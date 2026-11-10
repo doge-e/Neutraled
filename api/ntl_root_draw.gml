@@ -107,7 +107,27 @@ for (var _k = 0; _k < 7; _k += 1)
         else if (_kind == "patch") draw_set_color(c_aqua);
         else draw_set_color(c_fuchsia);
 
-        if (_selected) draw_text(24, _y, "→");
+        // 选中指示：用原版红心精灵（spr_heartsmall / spr_heart），不再用 "→" 字符
+        //   —— 用户 m10740：原版章节/存档选择是红心，箭头不符合原版设计。
+        //   垂直居中：字体行高与精灵高度不同，按行高居中；取不到精灵时退回旧箭头。
+        if (_selected)
+        {
+            // 优先 spr_heart（16x16，原版红心原生尺寸，1:1 画）；spr_heartsmall 只有 9x9，
+            //   放大到 16px 会糊（实测：像素红心被拉伸），仅作兜底。
+            var _hsp = asset_get_index("spr_heart");
+            if (_hsp == -1) _hsp = asset_get_index("spr_heartsmall");
+            if (_hsp != -1)
+            {
+                // 尺寸：原版菜单红心约 16px；文本从 x=40 起，x=24..40 只有 16px 可用，
+                //   因此固定缩放到 16px 高（不按字体行高缩放，否则会把 Chapter 文字压住 —— 实测）。
+                var _hh = sprite_get_height(_hsp);
+                var _fh = string_height("A");
+                var _hs = (_hh > 0) ? (16 / _hh) : 1;
+                // x=21：红心 16px 宽，止于 37 ⇒ 与 x=40 的文字留 3px 间隔（x=24 会贴住 "Ch"）
+                draw_sprite_ext(_hsp, 0, 21, _y + (_fh - 16) * 0.5, _hs, _hs, 0, c_white, 1);
+            }
+            else draw_text(24, _y, "→");
+        }
         draw_text(40, _y, _line);
     }
     _y += 34;

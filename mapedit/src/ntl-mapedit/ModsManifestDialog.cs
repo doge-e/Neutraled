@@ -157,6 +157,7 @@ public sealed class ModsManifestDialog : Form
         _grid.DefaultCellStyle.SelectionBackColor = Theme.Bg3;
         _grid.DefaultCellStyle.SelectionForeColor = Theme.Text;
         _grid.DefaultCellStyle.Font = Theme.UI(9f);
+        GridSafety.Attach(_grid);
         _grid.DataSource = _rows;
 
         var enabled = new DataGridViewCheckBoxColumn

@@ -49,6 +49,11 @@ public static class BattleSelfTest
             Check(badChoice.Validate(gd).Any(i => i.IsError && i.Message.Contains("choice 类型至少需要 2 个选项")),
                 "validate: choice 缺选项会报错");
 
+            // 回归（用户 2026-11-10 报「DataGridView 默认错误 → DataGridViewComboBoxCell 值无效」）：
+            // 下拉列的值不在 Items 里时 WinForms 会直接抛异常弹框。GridSafety 负责 ① 绑 DataError 兜底
+            // ② 写值时把未知值补进 Items（不静默改写）。这里在 STA 线程里把两条都跑一遍。
+            CheckGridSafety();
+
             // 回归（QA full1 抓到）：新增房间的「有没有同名房间」必须跟差分基线比。
             // 编辑器中 assets = 编辑后的数据（新房间已经在里面），拿它当对照会把每个新房间都判成「已有同名房间」
             // → 保存永远生成不了 mod。这里复现真实编辑态：edited 里先 Apply 新增房间，再用 baseline 当对照。
@@ -170,8 +175,25 @@ public static class BattleSelfTest
                   && overridesGml.Contains("obj_readable_Step_0_gml_5_0")
                   && overridesGml.Contains("自检文本改写"),
                 "generate: 文本覆盖脚本写入 key/文本并调用 ntl_set_lang_string");
-            Check(File.ReadAllText(Path.Combine(gmlDir, "main.gml")).Contains("ntlb_apply_text_overrides()"),
+            string mainGml = File.ReadAllText(Path.Combine(gmlDir, "main.gml"));
+            Check(mainGml.Contains("ntlb_apply_text_overrides()"),
                 "generate: main.gml 调用文本覆盖（保存即有覆盖）");
+            Check(mainGml.Contains("ntlb_init(\""),
+                "generate: main.gml 把本 mod 的配置内嵌进入口（多 mod 共存时数据跟着 main 走）");
+            string initGml = File.ReadAllText(Path.Combine(gmlDir, "ntlb_init.gml"));
+            Check(initGml.Contains("function ntlb_init(_dataText)")
+                  && initGml.Contains("_txt = _dataText")
+                  && initGml.Contains("_txt = ntlb_data_json();"),
+                "generate: ntlb_init 接受入口传入的数据（无参数调用回退 ntlb_data_json，旧 mod 兼容）");
+            Check(initGml.Contains("ntlb_mod_ids") && initGml.Contains("_first")
+                  && initGml.Contains("ntlb_settings_init(1 - _first)")
+                  && initGml.Contains("ntlb_dialogues_init(1 - _first)")
+                  && initGml.Contains("ntlb_cutscenes_init(1 - _first)"),
+                "generate: 多 mod 共存（初始化只做一次，其余 mod 追加自己的战斗/剧情/设置）");
+            Check(File.ReadAllText(Path.Combine(gmlDir, "ntlb_settings_init.gml")).Contains("ntlb_settings_init(_append)")
+                  && File.ReadAllText(Path.Combine(gmlDir, "ntlb_dialogues_init.gml")).Contains("ntlb_dialogues_init(_append)")
+                  && File.ReadAllText(Path.Combine(gmlDir, "ntlb_cutscenes_init.gml")).Contains("ntlb_cutscenes_init(_append)"),
+                "generate: 设置/对话/剧情初始化支持追加（不覆盖前面 mod 的数据）");
             var settingActions = gmlFiles.Where(f => System.Text.RegularExpressions.Regex.IsMatch(f, @"_setting_\d+\.gml$")).ToList();
             Check(settingActions.Count == project.File.Settings.Count,
                 "generate: 每个设置项一个面板动作脚本（" + settingActions.Count + "/" + project.File.Settings.Count + "）");
@@ -187,6 +209,12 @@ public static class BattleSelfTest
             var parsed = embedded != null ? BattleJson.Deserialize<BattlesFile>(embedded) : null;
             Check(parsed != null && parsed.Battles.Count == project.File.Battles.Count,
                 "generate: 内嵌 JSON 可反解析且场次数一致");
+            var mainEmbedded = ExtractMainEmbedded(mainGml);
+            var mainParsed = mainEmbedded != null ? BattleJson.Deserialize<BattlesFile>(mainEmbedded) : null;
+            Check(mainParsed != null
+                  && mainParsed.Battles.Count == project.File.Battles.Count
+                  && mainParsed.Cutscenes.Count == project.File.Cutscenes.Count,
+                "generate: 入口内嵌的数据可反解析，且与 sidecar 一致（多 mod 各带各的数据）");
             Check(parsed != null && parsed.Battles.Any(b => b.Turns.Any(t => t.Barrages.Any(g => g.RandomTypes.Count > 0))),
                 "generate: 内嵌 JSON 保留随机弹幕");
             Check(parsed != null && parsed.Battles.Any(b => b.Kind == "overworld" && b.Overworld.Patterns.Count >= 3),
@@ -760,6 +788,18 @@ public static class BattleSelfTest
         return project;
     }
 
+    /// <summary>从 main.gml 的 ntlb_init("...") 里取出内嵌 JSON（与写盘时的转义互逆）。</summary>
+    private static string? ExtractMainEmbedded(string mainGml)
+    {
+        int a = mainGml.IndexOf("ntlb_init(\"", StringComparison.Ordinal);
+        if (a < 0) return null;
+        a += "ntlb_init(\"".Length;
+        int b = mainGml.IndexOf("\");", a, StringComparison.Ordinal);
+        if (b <= a) return null;
+        var raw = mainGml.Substring(a, b - a);
+        return raw.Replace("\\\\", "\\").Replace("\\\"", "\"");
+    }
+
     /// <summary>从 ntlb_data.gml 里把 return "..." 的 JSON 取出来（与写盘时的转义互逆）。</summary>
     private static string? ExtractEmbedded(string dataGml)
     {
@@ -776,6 +816,34 @@ public static class BattleSelfTest
     {
         if (issues.Count == 0) return "";
         return "（" + string.Join(" / ", issues.Select(i => i.Message)) + "）";
+    }
+
+    /// <summary>DataGridView 下拉列回归：未知值不能抛「DataGridViewComboBoxCell 值无效」，且要真的写进去。</summary>
+    private static void CheckGridSafety()
+    {
+        Exception? err = null;
+        bool ok = false;
+        var t = new Thread(() =>
+        {
+            try
+            {
+                using var grid = new DataGridView();
+                var col = new DataGridViewComboBoxColumn { HeaderText = "kind" };
+                col.Items.AddRange("rain", "ring");
+                grid.Columns.Add(col);
+                grid.Rows.Add();
+                GridSafety.Attach(grid);                                   // DataError 兜底
+                GridSafety.SetComboValue(grid.Rows[0], 0, "wall");         // 值不在 Items 里
+                ok = col.Items.Contains("wall") && grid.Rows[0].Cells[0].Value?.ToString() == "wall";
+            }
+            catch (Exception ex) { err = ex; }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        Check(ok && err == null,
+            "grid: 下拉列遇到未知值时自动补进 Items（不再弹 DataGridView 错误框）"
+            + (err != null ? " —— " + err.GetType().Name + ": " + err.Message : ""));
     }
 
     private static void Check(bool ok, string what)

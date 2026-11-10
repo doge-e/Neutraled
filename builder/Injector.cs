@@ -162,6 +162,11 @@ public static class Injector
             if (!Directory.Exists(gmlDir0)) continue;
             var safeId0 = Sanitize(m.Id);
             string? mainName = null;
+            // 本 mod 的脚本先收集起来：等确定「哪些名字与已有资源冲突」后，统一把**调用点**改掉
+            //（只改脚本资源名、不改调用点 = 第二个 mod 的 main 调的其实是第一个 mod 的函数：
+            //  实测 battle.demo 先加载时 battle.selftest 的 2 场战斗/4 个设置项被静默丢弃）。
+            var modPlan = new List<(string file, string scriptName, bool isMain, ModEntry mod, string source)>();
+            var rename = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var f0 in Directory.GetFiles(gmlDir0, "*.gml").OrderBy(x => x))
             {
                 var baseName0 = Path.GetFileNameWithoutExtension(f0);
@@ -185,6 +190,7 @@ public static class Injector
                     if (usedNames.Contains(scriptName0))
                     {
                         scriptName0 = $"ntl_{safeId0}_{srcName}";
+                        rename[srcName] = scriptName0;
                         Paths.Log(L("    [警告] 脚本名冲突 {0} -> {1}", srcName, scriptName0));
                     }
                     usedNames.Add(scriptName0);
@@ -193,10 +199,24 @@ public static class Injector
                     //   它们的 entry 会被记成空 ⇒ 那些 mod 的入口永远不跑（实测：chapter1 里 3 个有 main
                     //   的 mod 只有 1 个跑了）。
                     bool isMain0 = string.Equals(srcName, "main", StringComparison.OrdinalIgnoreCase);
-                    plan.Add((f0, scriptName0, isMain0, m, srcText));
+                    modPlan.Add((f0, scriptName0, isMain0, m, srcText));
                     if (isMain0) mainName = scriptName0;
                 }
             }
+            // ★ 改名必须连调用点一起改：否则改名脚本只有资源名变了，本 mod 内部调用仍旧解析到
+            //   前一个 mod 的同名脚本（多战斗 mod 共存时第二个的配置/命令被静默吞掉）。
+            if (rename.Count > 0)
+            {
+                for (int pi = 0; pi < modPlan.Count; pi++)
+                {
+                    var pe = modPlan[pi];
+                    var rewritten = RewriteIdentifiers(pe.source, rename);
+                    if (!string.Equals(rewritten, pe.source, StringComparison.Ordinal))
+                        modPlan[pi] = (pe.file, pe.scriptName, pe.isMain, pe.mod, rewritten);
+                }
+                Paths.Log(L("    [脚本调用改写] {0}: {1} 个脚本名（本 mod 自包含，不与其它 mod 抢同名函数）", m.Id, rename.Count));
+            }
+            plan.AddRange(modPlan);
             modMain[m.Id] = mainName ?? "";
         }
 
@@ -1506,6 +1526,22 @@ public static class Injector
         var sb = new System.Text.StringBuilder();
         foreach (var c in s) sb.Append(char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '_');
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// 把脚本源码里对被改名脚本的引用一起换掉（前后不能是标识符字符、也不能是 '.'，
+    /// 避免动 global.xxx 这类成员访问）。只用于**单个 mod 自己的脚本内部**，
+    /// 因此不会把别的 mod 对同名脚本的调用改坏。
+    /// </summary>
+    private static string RewriteIdentifiers(string src, Dictionary<string, string> rename)
+    {
+        var result = src;
+        foreach (var kv in rename)
+        {
+            var rx = "(?<![A-Za-z0-9_.])" + System.Text.RegularExpressions.Regex.Escape(kv.Key) + "(?![A-Za-z0-9_])";
+            result = System.Text.RegularExpressions.Regex.Replace(result, rx, kv.Value);
+        }
+        return result;
     }
 
     private static string Escape(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");

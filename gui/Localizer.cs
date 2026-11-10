@@ -87,6 +87,12 @@ public static class Localizer
         ["在线获取（GameBanana）"] = "Online (GameBanana)",
         ["搜索"] = "Search",
         ["下载并转换"] = "Download & Convert",
+        ["请输入搜索关键词"] = "Enter a search keyword",
+        ["搜索中…"] = "Searching...",
+        ["找到 {0} 条结果"] = "Found {0} result(s)",
+        ["没有搜索结果（详见日志）"] = "No search results (see log)",
+        ["搜索失败，详见日志"] = "Search failed; see log",
+        ["搜索失败：{0}"] = "Search failed: {0}",
         ["关闭"] = "Close",
         // C4 P1-13：配置档只读弹窗
         ["配置档（只读）"] = "Profiles (read-only)",

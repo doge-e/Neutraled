@@ -131,26 +131,41 @@ public static class Conflicts
         // ---------- 3) patches（整脚本覆盖）冲突 —— 这条以前是**静默**的 ----------
         // Injector 对每个 mod 直接 QueueReplace(target)，后加载者覆盖先加载者，没有任何提示。
         // 源码级差异层（--layer-from-base）产出的正是 patches，所以这条检查对共存至关重要。
-        var patchByTarget = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var patchByTarget = new Dictionary<string, List<ModEntry>>(StringComparer.Ordinal);
         foreach (var m in mods)
             foreach (var p in m.Patches)
             {
                 if (string.IsNullOrWhiteSpace(p.Target)) continue;
                 if (m.PatchSkip.Contains(p.Target)) continue;      // 显式跳过的不算冲突
-                if (!patchByTarget.TryGetValue(p.Target, out var l)) patchByTarget[p.Target] = l = new List<string>();
-                l.Add(m.Name);
+                if (!patchByTarget.TryGetValue(p.Target, out var l)) patchByTarget[p.Target] = l = new List<ModEntry>();
+                l.Add(m);
             }
 
         foreach (var (target, list) in patchByTarget)
         {
             if (list.Count < 2) continue;
+            var names = list.Select(x => x.Name).Distinct().ToList();
+            // 多整包共存：整包被转成差异层后，层之间的 patch 重叠由部署期「三方合并」处理，
+            // 不能再报成「只有最后一个生效」的致命冲突（那会让玩家以为层被跳过了）。
+            bool allLayers = list.All(Coexist.IsLayer);
+            if (allLayers)
+            {
+                report.Findings.Add(new Finding
+                {
+                    Level = Level.Ok,
+                    Target = target,
+                    Mods = names,
+                    Detail = L("**层间合并**：{0} 个差异层都修改 '{1}' → 部署时三方合并（同一位置冲突处保留基底版本）", list.Count, target)
+                });
+                continue;
+            }
             report.Findings.Add(new Finding
             {
                 Level = Level.Error,
                 Target = target,
-                Mods = list.Distinct().ToList(),
+                Mods = names,
                 Detail = L("**patch 冲突**：{0} 个 mod 都整脚本覆盖 '{1}'，而 patch **没有链式**\n          ", list.Count, target) +
-                         string.Join(", ", list) +
+                         string.Join(", ", names) +
                          L("\n          → 实际结果：**只有最后一个生效，其余被静默丢弃**\n") +
                          L("          → 兜底方案（推荐顺序）：\n") +
                          L("             1) 把其中一个改成 Lua hook（mode: pre/post）—— 可共存、且能调用原实现 ntl_orig_") + target + "\n" +
@@ -167,7 +182,7 @@ public static class Conflicts
             {
                 Level = Level.Warn,
                 Target = target,
-                Mods = list.Concat(hooked.Select(x => x.mod)).Distinct().ToList(),
+                Mods = list.Select(x => x.Name).Concat(hooked.Select(x => x.mod)).Distinct().ToList(),
                 Detail = L("'{0}' 既被整脚本覆盖、又被 hook 包装 —— hook 会跑在**覆盖后的**版本上\n          ", target) +
                          L("          → 若 hook 里假设的是原版行为，结果会不对；建议二选一")
             });

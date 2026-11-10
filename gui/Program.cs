@@ -165,9 +165,19 @@ public static class Program
         dlg.PerformLayout();
         Console.WriteLine($"[layout] client area = {dlg.ClientSize.Width} x {dlg.ClientSize.Height}");
         int bad = 0;
-        foreach (Control c in dlg.Controls)
+        // v1.1.1：工具条目多了以后内容区改成了 AutoScroll（窗口高度封顶）。自检要递归进容器，
+        // 并按「是否有可滚动祖先」判定垂直溢出：横向溢出/文字裁切仍一律算错，纵向在滚动容器里允许超出。
+        foreach (var c in Descendants(dlg))
         {
-            bool over = c.Right > dlg.ClientSize.Width || c.Bottom > dlg.ClientSize.Height;
+            var absRight = c.Right;
+            var absBottom = c.Bottom;
+            for (var p = c.Parent; p != null && p != dlg; p = p.Parent)
+            {
+                absRight += p.Left;
+                absBottom += p.Top;
+            }
+            bool scrollable = HasScrollableAncestor(c, dlg);
+            bool over = absRight > dlg.ClientSize.Width || (!scrollable && absBottom > dlg.ClientSize.Height);
             string extra = "";
             if (c is Label lb && lb.Text.Length > 0)
             {
@@ -180,11 +190,29 @@ public static class Program
             // 判据不写死中文子串：直接与工具箱里那个开关的当前语言文本比对（改文案时两边同一个 key，不会失配）
             else if (c is CheckBox cb) extra = "  | " + cb.Text + (cb.Text == Localizer.T("部署加速档（跳过输入重定向）") ? $"  [Checked={cb.Checked}]" : "");
             if (over) bad++;
-            Console.WriteLine($"[layout] {c.GetType().Name,-10} T={c.Top,4} H={c.Height,3} B={c.Bottom,4} W={c.Width,4} R={c.Right,4} {(over ? "OVERFLOW" : "ok")}{extra}");
+            Console.WriteLine($"[layout] {c.GetType().Name,-10} T={absBottom - c.Height,4} H={c.Height,3} B={absBottom,4} W={c.Width,4} R={absRight,4} {(over ? "OVERFLOW" : "ok")}{extra}");
         }
         Console.WriteLine(bad == 0 ? "[layout] RESULT: all controls fit" : $"[layout] RESULT: {bad} control(s) overflow");
         // GUI-M09：出口码就是结论（原先恒为 0，脚本/CI 无法据此判失败）。
         return bad == 0 ? 0 : 1;
+    }
+
+    private static IEnumerable<Control> Descendants(Control root)
+    {
+        foreach (Control c in root.Controls)
+        {
+            yield return c;
+            foreach (var d in Descendants(c)) yield return d;
+        }
+    }
+
+    private static bool HasScrollableAncestor(Control c, Control stopAt)
+    {
+        for (var p = c.Parent; p != null && p != stopAt; p = p.Parent)
+        {
+            if (p is ScrollableControl sc && sc.AutoScroll) return true;
+        }
+        return false;
     }
 
     /// <summary>自检：按当前设置（或用 --fast-deploy on/off 临时覆盖）打印三条部署命令行。</summary>

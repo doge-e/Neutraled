@@ -126,8 +126,9 @@ public static class BattleGenerator
         // 3) 入口
         var main = new StringBuilder();
         main.AppendLine("/// 由 ntl-battle 生成的战斗 mod 入口：Neutraled 在启动时执行一次。");
-        main.AppendLine("/// 配置存在 gml/ntlb_data.gml（内嵌 JSON），运行时用 json_parse 读成 struct。");
-        main.AppendLine("ntlb_init();");
+        main.AppendLine("/// 配置内嵌在本入口脚本里（注入器只会给入口脚本改名，同一 mod 的其它脚本名是模板公共名）。");
+        main.AppendLine("/// 多个战斗 mod 同时启用时，gml/ntlb_data.gml 只会留下一个 —— 数据必须跟着 main 走。");
+        main.AppendLine("ntlb_init(\"" + embedded + "\");");
         main.AppendLine("var _ntlb_text_n = ntlb_apply_text_overrides();");
         main.AppendLine("if (_ntlb_text_n > 0) ntl_log(\"ntlb\", \"[文本] 原版文本改写 \" + string(_ntlb_text_n) + \" 条（lang key 覆盖）\");");
         File.WriteAllText(Path.Combine(gmlDir, "main.gml"), main.ToString(), new UTF8Encoding(false));

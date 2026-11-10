@@ -60,6 +60,12 @@ public sealed class BattleEditDialog : Form
 
     private readonly Label _error = new();
 
+    // 右侧实时预览（纯 UI，不参与保存；200ms 合并刷新）
+    private readonly BattlePreviewControl _preview = new();
+    private readonly Label _previewHint = new();
+    private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 200 };
+    private bool _previewDirty = true;
+
     public BattleEditDialog(GameData gd, BattleDef battle, string room, uint instanceId, string objectName)
     {
         _gd = gd;
@@ -69,7 +75,10 @@ public sealed class BattleEditDialog : Form
         _objectName = objectName;
 
         Text = "战斗编辑 —— " + (string.IsNullOrEmpty(room) ? "未绑定房间" : room) + " / " + objectName + " #" + instanceId;
-        ClientSize = new Size(980, 760);
+        // 预览面板占右侧一列，窗口按屏幕工作区夹紧，避免小屏不可用。
+        MinimumSize = new Size(1000, 640);
+        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        ClientSize = new Size(Math.Clamp(wa.Width - 80, 980, 1280), Math.Clamp(wa.Height - 120, 620, 820));
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Theme.Bg0;
         ForeColor = Theme.Text;
@@ -78,6 +87,22 @@ public sealed class BattleEditDialog : Form
 
         BuildUi();
         LoadBattle();
+
+        // 预览：所有输入控件的变化都只置脏，200ms 合并一次重建快照。
+        HookPreviewEvents(this);
+        RefreshPreview();
+        _previewTimer.Tick += (s, e) =>
+        {
+            if (!_previewDirty) return;
+            _previewDirty = false;
+            RefreshPreview();
+        };
+        _previewTimer.Start();
+        FormClosed += (s, e) =>
+        {
+            _previewTimer.Stop();
+            _previewTimer.Dispose();
+        };
     }
 
     private void BuildUi()
@@ -108,11 +133,287 @@ public sealed class BattleEditDialog : Form
         bottom.Controls.Add(cancel, 1, 0);
         bottom.Controls.Add(ok, 2, 0);
 
-        Controls.Add(tabs);
+        var content = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1,
+            BackColor = Theme.Bg0, Margin = new Padding(0), Padding = new Padding(0),
+        };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 452));
+        content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        content.Controls.Add(tabs, 0, 0);
+        content.Controls.Add(BuildPreviewPanel(), 1, 0);
+
+        Controls.Add(content);
         Controls.Add(bottom);
         AcceptButton = ok;
         CancelButton = cancel;
     }
+
+    // ---------------------------------------------------------------- 预览
+
+    private Control BuildPreviewPanel()
+    {
+        var panel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3,
+            BackColor = Theme.Bg1, Margin = new Padding(8, 0, 0, 0), Padding = new Padding(8, 0, 0, 0),
+        };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
+
+        var head = new Label
+        {
+            Text = "战斗预览（示意）", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Theme.TextDim, BackColor = Color.Transparent, Font = Theme.UI(9f, FontStyle.Bold),
+            Margin = new Padding(0),
+        };
+
+        _preview.Dock = DockStyle.Fill;
+        _preview.Margin = new Padding(0, 0, 0, 6);
+        _preview.Game = _gd;
+
+        _previewHint.Dock = DockStyle.Fill;
+        _previewHint.ForeColor = Theme.TextDim;
+        _previewHint.BackColor = Color.Transparent;
+        _previewHint.Font = Theme.UI(8.25f);
+        _previewHint.Text = "实时预览（示意）：敌人数量/位置/HP、选中回合的弹幕与提示、行动按钮、队伍 HP。\r\n" +
+                           "敌人优先用 EnemyDef.Sprite 的精灵；没有精灵时画名字 + HP 方块。\r\n" +
+                           "队伍 HP：暂无 party 配置，默认显示主角 100/100（游戏内读 global.hp）。";
+        _previewHint.Margin = new Padding(0);
+
+        panel.Controls.Add(head, 0, 0);
+        panel.Controls.Add(_preview, 0, 1);
+        panel.Controls.Add(_previewHint, 0, 2);
+        return panel;
+    }
+
+    /// <summary>递归订阅所有输入控件的变化，只置脏标记（由 200ms Timer 合并刷新）。</summary>
+    private void HookPreviewEvents(Control root)
+    {
+        foreach (Control c in root.Controls)
+        {
+            switch (c)
+            {
+                case TextBox tb:
+                    tb.TextChanged += (s, e) => _previewDirty = true;
+                    break;
+                case CheckBox cb:
+                    cb.CheckedChanged += (s, e) => _previewDirty = true;
+                    break;
+                case ComboBox cmb:
+                    cmb.SelectedIndexChanged += (s, e) => _previewDirty = true;
+                    cmb.TextChanged += (s, e) => _previewDirty = true;
+                    break;
+                case ListBox lb:
+                    lb.SelectedIndexChanged += (s, e) => _previewDirty = true;
+                    break;
+                case DataGridView grid:
+                    grid.CellValueChanged += (s, e) => _previewDirty = true;
+                    grid.RowsAdded += (s, e) => _previewDirty = true;
+                    grid.RowsRemoved += (s, e) => _previewDirty = true;
+                    grid.CurrentCellDirtyStateChanged += (s, e) => _previewDirty = true;
+                    break;
+            }
+            HookPreviewEvents(c);
+        }
+    }
+
+    private void RefreshPreview()
+    {
+        if (_preview.IsDisposed) return;
+        try
+        {
+            _preview.SetPreview(BuildPreviewData());
+        }
+        catch (Exception ex)
+        {
+            // 预览永远不能把编辑窗口弄崩：失败就画一条错误说明。
+            _preview.SetPreview(new BattlePreviewData
+            {
+                Id = _id.Text.Trim(),
+                Name = _name.Text.Trim(),
+                Kind = CurrentKind(),
+                ObjectName = _objectName,
+                Problem = "预览生成失败：" + ex.Message,
+            });
+        }
+    }
+
+    private string CurrentKind() =>
+        _kind.Text.Trim().ToLowerInvariant() == "overworld" ? "overworld" : "encounter";
+
+    /// <summary>从当前控件内容构建只读快照（不 Flush、不写 _b，取消不影响原数据）。</summary>
+    private BattlePreviewData BuildPreviewData()
+    {
+        var data = new BattlePreviewData
+        {
+            Id = _id.Text.Trim(),
+            Name = _name.Text.Trim(),
+            Kind = CurrentKind(),
+            TriggerMode = _triggerMode.SelectedIndex == 1 ? "interact" : "auto",
+            Enabled = _enabled.Checked,
+            StartMessage = _startMessage.Text,
+            RoundLimit = ParseInt(_roundLimit, 0),
+            LoopLastTurn = _loopLast.Checked,
+            ObjectName = _objectName,
+        };
+
+        data.Enemies.AddRange(PreviewEnemiesFromGrid());
+
+        foreach (var t in _turns)
+        {
+            var copy = new BattlePreviewTurn { Message = t.Message ?? "", Duration = Math.Max(1, t.Duration) };
+            foreach (var b in t.Barrages) copy.Barrages.Add(ToPreviewBarrage(b));
+            data.Turns.Add(copy);
+        }
+
+        // 正在编辑的回合以控件里的实时值为准（这些值还没 Flush 到 _turns）。
+        int sel = _turnList.SelectedIndex;
+        if (sel >= 0 && sel < data.Turns.Count)
+        {
+            data.SelectedTurn = sel;
+            var turn = data.Turns[sel];
+            turn.Message = _turnMessage.Text;
+            turn.Duration = Math.Max(1, ParseInt(_turnDuration, 240));
+            turn.Barrages.Clear();
+            turn.Barrages.AddRange(PreviewBarragesFromGrid());
+        }
+        else if (data.Turns.Count > 0)
+        {
+            data.SelectedTurn = 0;
+        }
+
+        data.Overworld = new BattlePreviewOverworld
+        {
+            Mode = _owMode.Text.Trim(),
+            Duration = Math.Max(1, ParseInt(_owDuration, 300)),
+            Damage = ParseInt(_owDamage, 4),
+            Radius = Math.Max(1, ParseInt(_owRadius, 20)),
+            Sprite = _owSprite.Text.Trim(),
+        };
+        data.Overworld.Patterns.AddRange(PreviewPatternsFromGrid());
+
+        var warnings = new List<string>();
+        if (CurrentKind() == "encounter")
+        {
+            if (data.Enemies.Count == 0) data.Problem = "还没有敌人：encounter 战斗至少需要 1 个敌人。";
+            else if (data.Enemies.Count > 3) data.Problem = "敌人有 " + data.Enemies.Count + " 个：保存时会拒绝（最多 3 个）。";
+            else if (data.Turns.Count == 0) data.Problem = "还没有回合：encounter 战斗至少需要 1 个回合。";
+        }
+        else if (data.Overworld.Patterns.Count == 0)
+        {
+            warnings.Add("地图弹幕战还没有配置弹幕模式。");
+        }
+        if (string.IsNullOrWhiteSpace(data.Id)) warnings.Add("战斗 ID 为空，保存会失败。");
+        data.Warning = string.Join("  ", warnings);
+        return data;
+    }
+
+    private static string GridText(DataGridViewRow r, int col) =>
+        (r.Cells[col].Value ?? "").ToString() ?? "";
+
+    /// <summary>
+    /// 只读：从敌人表格生成预览快照。不能用 ReadEnemyGrid()——那会把解析结果写回 row.Tag 里的
+    /// EnemyDef（也就是 _b.Enemies 的元素），预览一刷新就会把用户在「取消」前改的值偷偷写进数据。
+    /// </summary>
+    private List<BattlePreviewEnemy> PreviewEnemiesFromGrid()
+    {
+        var list = new List<BattlePreviewEnemy>();
+        foreach (DataGridViewRow r in _enemyGrid.Rows)
+        {
+            if (r.IsNewRow) continue;
+            var tag = r.Tag as EnemyDef;
+            var obj = GridText(r, 0);
+            var name = GridText(r, 1);
+            if (string.IsNullOrWhiteSpace(obj) && string.IsNullOrWhiteSpace(name)) continue;
+            double hp = Math.Max(1, ParseDbl(GridText(r, 2), tag?.Hp ?? 60));
+            double status = ParseDbl(GridText(r, 9), tag?.Status ?? 0);
+            string actsText = GridText(r, 11);
+            int actCount = string.IsNullOrWhiteSpace(actsText)
+                ? tag?.Acts?.Count ?? 2
+                : actsText.Split(new[] { ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim()).Count(x => x.Length > 0);
+            list.Add(new BattlePreviewEnemy
+            {
+                Object = obj,
+                Name = string.IsNullOrWhiteSpace(name) ? (string.IsNullOrWhiteSpace(obj) ? "Enemy" : obj) : name,
+                // 只有对象没改时才沿用 EnemyDef.Sprite：换了对象却留着旧精灵会很误导。
+                Sprite = tag != null && string.Equals(tag.Object, obj, StringComparison.OrdinalIgnoreCase)
+                    ? (tag.Sprite ?? "") : "",
+                Hp = Math.Max(0, (int)Math.Round(hp)),
+                MaxHp = Math.Max(1, (int)Math.Round(hp)),
+                At = (int)Math.Round(ParseDbl(GridText(r, 3), tag?.At ?? 0)),
+                Df = (int)Math.Round(ParseDbl(GridText(r, 4), tag?.Df ?? 0)),
+                Exp = (int)Math.Round(ParseDbl(GridText(r, 5), tag?.Exp ?? 0)),
+                Gold = (int)Math.Round(ParseDbl(GridText(r, 6), tag?.Gold ?? 0)),
+                X = tag?.X ?? -1,
+                Y = tag?.Y ?? -1,
+                Status = status == 0 ? "" : status.ToString("0.#"),
+                Comment = GridText(r, 10),
+                ActCount = actCount,
+            });
+        }
+        return list;
+    }
+
+    /// <summary>只读：当前回合的弹幕表格 → 预览快照（不写 row.Tag 里的 BarrageDef）。</summary>
+    private List<BattlePreviewBarrage> PreviewBarragesFromGrid()
+    {
+        var list = new List<BattlePreviewBarrage>();
+        foreach (DataGridViewRow r in _barrageGrid.Rows)
+        {
+            if (r.IsNewRow) continue;
+            var tag = r.Tag as BarrageDef;
+            list.Add(new BattlePreviewBarrage
+            {
+                Type = ParseInt(GridText(r, 0), tag?.Type ?? 0),
+                Count = Math.Max(1, ParseInt(GridText(r, 1), tag?.Count ?? 1)),
+                Ratio = ParseDbl(GridText(r, 2), tag?.Ratio ?? 1),
+                Damage = ParseDbl(GridText(r, 3), tag?.Damage ?? 0),
+                TimerMax = Math.Max(1, ParseInt(GridText(r, 4), tag?.TimerMax ?? 12)),
+                Delay = ParseInt(GridText(r, 11), tag?.Delay ?? 0),
+            });
+        }
+        return list;
+    }
+
+    /// <summary>只读：地图弹幕表格 → 预览快照（不写 row.Tag 里的 PatternDef）。</summary>
+    private List<BattlePreviewPattern> PreviewPatternsFromGrid()
+    {
+        var list = new List<BattlePreviewPattern>();
+        foreach (DataGridViewRow r in _patternGrid.Rows)
+        {
+            if (r.IsNewRow) continue;
+            var tag = r.Tag as PatternDef;
+            var kind = GridText(r, 0).Trim();
+            list.Add(new BattlePreviewPattern
+            {
+                Kind = string.IsNullOrWhiteSpace(kind)
+                    ? (string.IsNullOrWhiteSpace(tag?.Kind) ? "rain" : tag!.Kind)
+                    : kind,
+                Interval = Math.Max(1, ParseInt(GridText(r, 1), tag?.Interval ?? 20)),
+                Count = Math.Max(1, ParseInt(GridText(r, 2), tag?.Count ?? 3)),
+                Speed = ParseDbl(GridText(r, 3), tag?.Speed ?? 3),
+                Spread = ParseDbl(GridText(r, 4), tag?.Spread ?? 24),
+                Damage = (int)Math.Round(ParseDbl(GridText(r, 5), tag?.Damage ?? 4)),
+                Life = Math.Max(1, ParseInt(GridText(r, 6), tag?.Life ?? 180)),
+            });
+        }
+        return list;
+    }
+
+    private static BattlePreviewBarrage ToPreviewBarrage(BarrageDef b) => new()
+    {
+        Type = b.Type,
+        Count = Math.Max(1, b.Count),
+        Damage = b.Damage,
+        TimerMax = Math.Max(1, b.TimerMax),
+        Ratio = b.Ratio,
+        Delay = b.Delay,
+    };
 
     private TabPage NewTab(string text)
     {
@@ -299,11 +600,21 @@ public sealed class BattleEditDialog : Form
         delB.Click += (s, e) => { foreach (DataGridViewRow r in _barrageGrid.SelectedRows) _barrageGrid.Rows.Remove(r); };
         gridBar.Controls.Add(addB);
         gridBar.Controls.Add(delB);
+        // 「原版弹幕信息…」：把本 data.win 里真正决定 type 语义的 obj_dbulletcontroller
+        // 代码与弹幕素材摆出来（只读），编 type 时不用凭记忆猜。
+        var vanillaB = MakeBtn("原版弹幕信息…");
+        vanillaB.Click += (s, e) =>
+        {
+            using var dlg = new VanillaBarrageDialog(_gd);
+            dlg.ShowDialog(this);
+        };
+        gridBar.Controls.Add(vanillaB);
         var hint = new Label
         {
             Dock = DockStyle.Bottom, Height = 64, ForeColor = Theme.TextDim, Font = Theme.UI(8.5f),
             Text = "type 是原版 obj_dbulletcontroller 的弹幕模板编号，按目标章节（生成 mod 的 leaf）取该章编号；不同章节同号形状不同（例：章节2 的 26/27 是 Rouxls 专用攻击，别的章节用会崩）。\r\n" +
-                   "跨章节最稳的是 0（红心周围环形）与 1（上下边缘）；「随机 type」非空时每回合随机挑一个，ratio 浮动可给数量加随机。",
+                   "跨章节最稳的是 0（红心周围环形）与 1（上下边缘）；「随机 type」非空时每回合随机挑一个，ratio 浮动可给数量加随机。\r\n" +
+                   "右侧预览会按 type 画出示意形状（环形/上下边缘/放射/侧墙）；点「原版弹幕信息…」可看本 data.win 的控制器代码与弹幕素材。",
         };
 
         right.Controls.Add(_barrageGrid);
@@ -325,7 +636,9 @@ public sealed class BattleEditDialog : Form
         AddRow(form, 3, "敌人半径", Txt(_owRadius));
         AddRow(form, 4, "敌人精灵（可空）", Txt(_owSprite));
         ConfigureGrid(_patternGrid);
-        _patternGrid.Columns.Add(ComboCol("kind", 110));
+        // 这个下拉以前没有 Items（只声明了列），任何值都会被 DataGridView 判为无效 → 打开
+        // Overworld 弹幕页就弹「DataGridViewComboBoxCell 值无效」。补上生成器支持的 4 种模式。
+        _patternGrid.Columns.Add(ComboCol("kind", 110, "rain", "ring", "aim", "wall"));
         foreach (var (h, w) in new[] { ("interval", 70), ("count", 60), ("speed", 65), ("spread", 65), ("damage", 65), ("life", 60), ("angle", 60), ("随机角度", 70), ("随机数量", 70), ("随机速度", 70) })
             _patternGrid.Columns.Add(TextCol(h, w));
         _patternGrid.Dock = DockStyle.Fill;
@@ -527,6 +840,8 @@ public sealed class BattleEditDialog : Form
         g.RowTemplate.Height = 24;
         g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
         g.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
+        // 旧 sidecar / 跨章节对象名可能不在下拉项里；不挂 DataError 会弹默认错误框并中断编辑。
+        GridSafety.Attach(g);
     }
 
     private static DataGridViewTextBoxColumn TextCol(string header, int width) => new()
@@ -542,6 +857,18 @@ public sealed class BattleEditDialog : Form
             FlatStyle = FlatStyle.Flat,
         };
         foreach (var n in ObjectNames()) col.Items.Add(n);
+        return col;
+    }
+
+    /// <summary>固定选项的下拉列（例如 Overworld 弹幕的 kind）。</summary>
+    private static DataGridViewComboBoxColumn ComboCol(string header, int width, params string[] items)
+    {
+        var col = new DataGridViewComboBoxColumn
+        {
+            HeaderText = header, Width = width, SortMode = DataGridViewColumnSortMode.NotSortable,
+            FlatStyle = FlatStyle.Flat,
+        };
+        col.Items.AddRange(items);
         return col;
     }
 
@@ -565,7 +892,7 @@ public sealed class BattleEditDialog : Form
         int i = _enemyGrid.Rows.Add();
         var r = _enemyGrid.Rows[i];
         r.Tag = e;
-        r.Cells[0].Value = e.Object;
+        GridSafety.SetComboValue(r, 0, e.Object);
         r.Cells[1].Value = e.Name;
         r.Cells[2].Value = e.Hp.ToString();
         r.Cells[3].Value = e.At.ToString();
@@ -677,7 +1004,7 @@ public sealed class BattleEditDialog : Form
         int i = _patternGrid.Rows.Add();
         var r = _patternGrid.Rows[i];
         r.Tag = p;
-        r.Cells[0].Value = p.Kind;
+        GridSafety.SetComboValue(r, 0, p.Kind);
         r.Cells[1].Value = p.Interval.ToString();
         r.Cells[2].Value = p.Count.ToString();
         r.Cells[3].Value = p.Speed.ToString("0.##");

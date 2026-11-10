@@ -305,6 +305,8 @@ public static class Program
             Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan-test <data.win> [outJson]       - 原版交互/对话扫描自检（反编译+条件三态+lang 解析）");
             Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan <data.win> <object> [room] [x] [y] [outJson] - 扫描单个对象的原版交互/对白（只读；打印行摘要，可选导出 JSON 对账）");
             Console.WriteLine("  ntl-gui.exe mapedit settings-test <workDir>                      - 默认启动章节设置自检（读写/坏文件自愈/解析优先级）");
+            Console.WriteLine("  ntl-gui.exe mapedit record-test                                  - 游戏内录制导入自检（解析/钳制/转义/警告）");
+            Console.WriteLine("  ntl-gui.exe mapedit roomflow [data.win]                          - 只读：打印房间流程分类（主线/支线/特殊）与顺序");
             Console.WriteLine("  ntl-gui.exe mapedit battle-test [data.win] [outDir]              - 战斗配置校验/sidecar 往返/生成 mod 的自检");
             Console.WriteLine("  ntl-gui.exe mapedit battle-demo [data.win] [modsDir]             - 生成可直接部署的示例战斗 mod（默认 Neutraled/mods）");
             Console.WriteLine("  ntl-gui.exe mapedit room-probe <data.win> <roomName> [instId]   - 只读探针：房间宽高/图层/实例/瓦片数，给 instId 时打印该实例字段");
@@ -1280,6 +1282,36 @@ public static class Program
             NoExtra("settings-test <workDir>", 2);
             CheckSuiteWorkDir(args[1], "SETTINGS-TEST");
             return StartupSettingsSelfTest.Run(args[1]);
+        }
+        if (args[0] == "record-test")
+        {
+            NoExtra("record-test", 1);
+            return CutsceneRecordingSelfTest.Run();
+        }
+        if (args[0] == "roomflow")
+        {
+            // 只读：按左侧房间列表的规则打印流程分类（核对「房间分类/顺序」用，不写任何文件）。
+            NoExtra("roomflow [data.win]", 2);
+            string? data = args.Length > 1 ? args[1] : DefaultBattleDataWin();
+            if (string.IsNullOrEmpty(data) || !File.Exists(data))
+            {
+                Console.Error.WriteLine("[roomflow] data.win 不存在: " + (data ?? "(默认 backup 未找到)"));
+                return 1;
+            }
+            using var gd = new GameData(data);
+            var rooms = gd.Rooms.ToList();
+            var flow = RoomFlow.Build(rooms);
+            int mains = flow.Count(e => e.Section == RoomFlowSection.Main);
+            int sides = flow.Count(e => e.Section == RoomFlowSection.Side);
+            int specials = flow.Count(e => e.Section == RoomFlowSection.Special && !e.IsHeader);
+            Console.WriteLine($"[roomflow] {Path.GetFileName(data)}  房间 {rooms.Count}：主线 {mains} / 支线 {sides} / 特殊 {specials}");
+            foreach (var e in flow)
+            {
+                if (e.IsHeader) { Console.WriteLine("[----] " + e.Name); continue; }
+                string sec = e.Section == RoomFlowSection.Main ? "主线" : e.Section == RoomFlowSection.Side ? "支线" : "特殊";
+                Console.WriteLine($"[{sec}] order={e.Order:000} depth={e.Depth} data={e.DataIndex:000}  {e.Name}");
+            }
+            return 0;
         }
         if (args[0] == "native-tiles-test")
         {

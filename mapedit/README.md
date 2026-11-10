@@ -40,6 +40,15 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 & $exe mapedit manifest-test
 ```
 
+### 1.1.1 新增（2026-11-10，用户反馈驱动）
+
+- **右侧「只看选中」**：「属性」标题行右侧的复选框。勾选后，没选中任何东西时属性面板只显示一句操作提示（不再把房间属性 / 目标图层 / 对象列表全铺开）；在画布上点一个实例后只显示该实体的「原版交互（只读）」「Mod 战斗/对话/剧情」「变换属性」。配合下面的「仅本房间」，右侧不再需要长篇滚动。
+- **对象列表「仅本房间」**（默认勾选）：只列**当前房间实例真正引用到的对象**（外加当前选中实例的对象），room_krisroom 从 353 个降到 4–6 个；取消勾选回到全量对象列表。切换房间会自动重建；在画布上选中实例时列表会自动滚到对应对象。
+- **战斗预览可视化弹幕**：战斗编辑右侧的「战斗预览（示意）」现在按弹幕 `type` 画出四种示意形状（0 环形绕灵魂 / 1 上下边缘 / 2 放射 / 3 左右侧墙），数量 1–24 个、`delay>0` 半透明、`damage>0` 加外圈，左上角图例 `type N ×数量 dmg 延迟f`（超过 6 组显示「… 还有 N 组」）。
+- **「原版弹幕信息…」**：「回合 / 弹幕」页新增按钮，两个页签——① 控制器代码：obj_dbulletcontroller 等对象的事件列表 + 反编译代码（只读）；② 原版弹幕素材：名字含 bullet/dbullet/danmaku 的精灵 + 首帧预览 + 尺寸/帧数。用来对着原版形状设计 `type`。
+- **新 CLI `ntl-gui.exe mapedit roomflow [data.win]`**：打印房间流程分类（主线 123 / 支线 10 / 特殊 14）与每条的 order/depth/data 序号，房间排序规则可以离线核对，不必开 GUI。
+- **下拉列不再弹「DataGridView 默认错误」**：新增 `GridSafety`（`mapedit/src/ntl-mapedit/GridSafety.cs`）——所有表格统一挂 `DataError` 兜底（只记日志、不弹框），写下拉列值时未知值自动补进 `Items`（不静默改数据）。战斗编辑器 Overworld 弹幕的 type 列原来根本没填 `Items`，打开该页必崩，已修；`battle-test` 里加了 STA 回归用例（`grid: 下拉列遇到未知值时自动补进 Items`）。
+
 ## GUI 功能
 
 - 底部状态栏：左侧常驻「当前房间 · 尺寸 · 实例数 · 图块数」（有未保存改动时追加 `* 未保存`），其后是操作提示区（放置/拖拽/保存/撤销等消息只覆盖提示区，不会再冲掉房间信息）；右侧是坐标 / 缩放 / 当前工具。提示区单行放不下的完整内容（sidecar / 生成 mod / data.win 的绝对路径、校验错误明细）挂**悬停 ToolTip**，不必再去菜单里翻。
@@ -135,6 +144,8 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 
 战斗不是单独工具，而是地图实体属性：在地图上选中一个实例 → 右侧属性面板顶部「战斗」→「为此实体新建战斗…」（等价快捷键 `Ctrl+B`）。触发房间/坐标直接取自该实体（保存时写入 sidecar），不用手填。
 
+- **右侧常驻「战斗预览（示意）」**：对话框右侧实时绘制一个近似游戏内战斗画面——敌人数量/位置/HP（优先用敌人的 `Sprite`，没有精灵时画名字 + HP 方块）、开场文字、选中回合的弹幕组与提示、底部「战斗 / 行动 / 物品 / 仁慈」按钮、队伍 HP，右上角标出触发方式与类型；overworld 则画地图弹幕示意（玩家/敌人半径/4 种 pattern）。表格或文本框改动后 200ms 内自动刷新，不需要点按钮。队伍 HP 暂无 party 配置时默认显示「主角 100/100」（游戏内读 `global.hp`），仅作布局示意。
+- **不是所有实体都能加战斗/对话/剧情**：属性面板快捷按钮、右键菜单与 `Ctrl+B` / `Ctrl+Shift+B` / `Ctrl+Shift+K` 会先判定实体能力，不允许的入口直接置灰，并在工具提示 / 状态栏给出原因。规则：对象名或父链含 `enemy/monster/boss`（或事件代码里有战斗标记）→ 只给战斗；有原版交互事件 `Other_10`，或对象名/父链含 `interactable/npc/sign/door/shop/choicer/savepoint/readable` 等 → 只给对话/剧情；墙、装饰等普通实体全禁。已经绑定过的战斗/对话/剧情不受能力限制影响，仍可继续编辑或解除绑定。确实需要时，画布右键 →「高级（忽略能力限制）」可以强制添加（先弹警告，生成 mod 里可能出现「实体不响应 / 没有交互」）。
 - 战斗编辑对话框分页：
   - **基本**：id、名称、类型（`encounter` = 进原版战斗界面 / `overworld` = 地图上直接躲弹幕）、启用、开场文字、回合上限（0 = 不限，达到后判胜利）、循环最后一回合、初始紧张度、战斗前延迟帧数。
   - **敌人**（encounter）：最多 3 个敌人；对象（data.win 里的敌人对象或生成的 `ntlb_*` 自定义敌人）、名称、HP/AT/DF/EXP/Gold、宽恕值/上限、状态、评论、ACT（逗号分隔）。「添加敌人」遇到同对象行会自动给序号名（Enemy 2 / Enemy 3），第 4 行会提示上限，不再出现多行一模一样的默认敌人。
@@ -170,6 +181,24 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - 结束效果：setFlags / clearFlags / healPercent / gotoRoom / message（与战斗、对话共用 `ntlb_apply_effects`）。
 - 运行时：`ntlb_cutscene_tick` 每帧推进（移动用 lerp，对话等 `obj_dialoguer` 消失再继续），播放期间 `global.interact = 1` 屏蔽其他交互；控制台 `cutscene list` / `cutscene start <id>` / `cutscene stop`。
 - 真机验证：章节 2 用控制台手动开演（5 步：转向 → 移动 → 换精灵 → 2 行对话 → 设 flag 904）与「进入 room_dw_city_hacker 自动触发」两条路径都跑通，日志见 `[ntlb] [触发] 剧情 …` / `[ntlb] [剧情] 开始/结束`，截图 `tmp/cut-live-*.png`、`tmp/cut-area-trigger.png`。
+
+## 游戏内录制 → 导入剧情（端到端已实测）
+
+想让「原版房间里实际走一遍」直接变成剧情步骤：用游戏内 `record` 命令录制，再让编辑器导入。
+
+1. 产物里启用任意一个战斗/剧情 mod（它会注册控制台命令），进游戏后按 **F2** 打开控制台。
+2. `record start` 开始录制（会记录房间、移动、停留后的朝向/精灵）。
+3. 关掉控制台，用方向键走位；需要台词时打开控制台 `record text <一句话>`。
+4. `record stop` 导出到 `<程序目录>/Neutraled/logs/recorded-cutscene.txt`（管道文本：`#ntlb-record 1`、`room|`、`move|player|帧|x|y`、`face|player|right`、`action|player|spr_krisr_dark|1`、`text|…`）。
+5. 编辑器里选中该实体 →「编辑此实体的剧情…」→ 工具条 **「导入游戏内录制…」** → 选该文件 → 状态栏「已导入 N 步」，表格直接出现 move/face/action/text 步骤；保存写 sidecar，按设置自动生成 mod。
+
+实测（章节 2，真实存档）：在 room_dw_city_shopcar 开始录制 → 走到 room_dw_city_hacker → 加一句台词 → 导出 16 步 → 导入编辑器变成 18 步（含 2 个默认步骤）→ sidecar `cutscene_0_103067 room=room_dw_city_hacker inst=103067 steps=18` → 生成 mod 的 `gml/ntlb_data.gml` 含 `"id":"cutscene_0_103067"` 与导入台词。证据：`round7/evidence/recorded-cutscene.txt`、`ch2-sidecar.ntlbattle.json`、`gen-ntlb_data.gml`，截图 `round7/r9-record-*.png`、`r9-mer-imported2.png`。
+
+## 多个战斗/剧情 mod 共存（机制与限制）
+
+- 每个 mod 的入口脚本被注入器改名（`ntl_<id>_main`），**配置 JSON 由生成器内嵌进入口**（`ntlb_init("<json>")`），多个 mod 各带自己的数据；同名辅助脚本按 mod 前缀改名，并**改写本 mod 内部的调用点**（部署日志 `[脚本调用改写] <id>: N 个脚本名`）。
+- 运行时：第一个加载的 mod 建全局状态，后续 mod 追加自己的战斗/对话/剧情/设置项，控制台命令每个 mod 都注册（同名后加载者覆盖）；日志形如 `[就绪] <modid>: 合并 2 场战斗；累计 4 场战斗、2 段对话…`。
+- **旧版 mod 必须重新生成**：2026-11-10 之前生成的 mod 入口不带参数，也不建 `ntlb_set_val`/`ntlb_mod_ids` 等新全局。新版运行时会检测到状态不完整，打 `[警告] 检测到旧版战斗 mod 的初始化状态不完整，重置全局状态（旧版 mod 请用新版 MER 重新生成）` 后继续（不崩，但那个旧 mod 先前的数据会被清掉）。实测三 mod 混用：旧 demo → 警告+重置，两个新版 mod 累计 4 场战斗 / 2 段对话 / 2 段剧情 / 8 个设置项。
 
 ## Mod 设置项（游戏内「Mod 设置」面板）
 
@@ -209,7 +238,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 | `roundtrip <src> <dst>` | data.win 读写往返 |
 | `edit-test` / `tile-test` | 早期编辑/瓦片测试 |
 | `types` / `io` / `delegates` | 反射 UndertaleModLib API（排障用） |
-| `battle-test [data.win] [outDir]` | 战斗/对话/剧情/设置项/文本改写/地图差分自检（**97 项**）：示例工程（encounter 3 回合 + 随机弹幕 / overworld 3 种 pattern / 1 段纯对话 / 1 段 9 步剧情含 sound·shake·waitinput·event / 4 个设置项 / 1 条文本改写 / 1 组 roomPatches + 1 个新房间）、sidecar 往返（含 triggerMode/persistOnce/mode/sound gain、roomPatches/rooms）、Validate（新步骤类型、音效参数、房间差分校验、新增房间必须以基线比对否则误报）、choice 缺选项报错、生成 mod 的 gml/objects/data 数量（对象事件 13 个含文本对象）、`ntlb_*` 新函数、main.gml 调用文本覆盖、设置面板动作文件数、内嵌 JSON、mod.json 含 `roomPatches`/`rooms` 且 `files/Neutraled/editor/roomPatches.json` 存在、README 含地图段落、JSON 可反解析 |
+| `battle-test [data.win] [outDir]` | 战斗/对话/剧情/设置项/文本改写/地图差分自检（**140 项**，含多 mod 共存：入口内嵌配置、初始化追加语义、脚本调用改写）：示例工程（encounter 3 回合 + 随机弹幕 / overworld 3 种 pattern / 1 段纯对话 / 1 段 9 步剧情含 sound·shake·waitinput·event / 4 个设置项 / 1 条文本改写 / 1 组 roomPatches + 1 个新房间）、sidecar 往返（含 triggerMode/persistOnce/mode/sound gain、roomPatches/rooms）、Validate（新步骤类型、音效参数、房间差分校验、新增房间必须以基线比对否则误报）、choice 缺选项报错、生成 mod 的 gml/objects/data 数量（对象事件 13 个含文本对象）、`ntlb_*` 新函数、main.gml 调用文本覆盖、设置面板动作文件数、内嵌 JSON、mod.json 含 `roomPatches`/`rooms` 且 `files/Neutraled/editor/roomPatches.json` 存在、README 含地图段落、JSON 可反解析 |
 | `battle-demo [data.win] [modsDir] [leaf]` | 生成演示用战斗+对话+剧情+设置+地图差分 mod（默认 leaf=chapter1，真机验证用 chapter2），可直接 deploy |
 | `room-probe <data.win> <roomName> [instId]` | 只读探针：打印房间 width/height/speed/layers/instances/tiles；给 instId 时打印该实例 object/x/y/scale/rotation/color/layer（验证 roomPatches 真的进了产物） |
 | `mapedit mapedit-test <data.win> <workDir>`（下表命令都经 `ntl-gui.exe mapedit <命令>` 调用） | 编辑器数据层自检：编辑模型/基线闸门/房间流程排序（147=主线+支线+分组）/roomdiff 闭环（diff→apply→再 diff 为空）/启动默认目标 |
@@ -221,7 +250,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 
 - `document-test`：ch1..ch5 每章 **194 PASS / 0 FAIL**（A2 修复后由 lead 独立复跑；日志 `tmp/lead-verify-doctest`）。
 - `resource-browser-test`：ch1 **537** / ch2 **645** / ch5 **714** 项全 PASS，测试前后源 data.win SHA256 与大小不变。
-- `battle-test`：**97 PASS / 0 FAIL**（含剧情 `event`/`script` 步骤、文本改写往返、对话绑定房间/触发器、新增房间基线比对回归；跑在 `E:/aiwork/out/Neutraled2/mapedit/work/r4/bt`）。
+- `battle-test`：**140 PASS / 0 FAIL**（含剧情 `event`/`script` 步骤、文本改写往返、对话绑定房间/触发器、新增房间基线比对回归、多 mod 共存断言：`main.gml` 内嵌本 mod 配置、`ntlb_init(_dataText)` 无参回退 `ntlb_data_json()`、初始化追加语义 `(1 - _first)`）。
 - `mapedit-test`：PASS（原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；日志 `tmp/round3/work`）。
 - `manifest-test`：8 项 PASS（真实 mods 目录扫到 38 个 mod、校验 0 错误、重读 38/38、重复 id 检出 2 条；日志 `tmp/manifest-test.log`）。
 - `vanilla-scan-test`：PASS（ch1 副本 `tmp/round2/vst-final4-ch1.json`；ch2 live `tmp/round2/vst-final4-ch2.json`）：ch1 obj_readable_room1 对白 **428 行 = 可阅读 405 + 运行期 23**（msc 80、实例坐标 196,99 下可达 11、未知 4）、ch1 obj_npc_room 510 行（msc 98）、ch2 obj_readable_room1 **722 行 = 689 + 33**（msc 88）、ch2 obj_npc_room **824 行**（msc 164、含参数 3）；控制码残字 0；`room == 2` 判定 True、`global.filechoice` Unknown、`scr_text` 文本含调用点条件、else 行 truth=False、非交互 `Other_*` 标注、章节推断 1/2、继承事件 47/353 对象（ch2 有继承交互事件 `obj_npc_butler ← obj_npc_room`）。
@@ -229,6 +258,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - `settings-test`：25/25 PASS（默认章节归一化/缺省 auto/保存回读/坏文件加载 auto+备份 .bad-* /解析优先级/GuessChapter/IsBaselinePath）。
 - Round3 GUI e2e（`tmp/round3/scripts/r3-e2e.ps1`，证据 `tmp/round3/evidence/`，结果 `tmp/round3/results/results-r3-e2e.txt`）：**21/21 PASS** —— 沙箱基线打开 + 只读徽标、房间流程排序（首项 `room_krisroom` / 分组标题在第 133 项 / 关掉开关回到 data 顺序 147 项）、原版对话文本改写（打开→改写→保存→sidecar key 断言）、保存即生成 mod、焦点在筛选框时 Ctrl+S 仍保存、剧情步骤插入原版代码（ID 预填）、画布右键菜单、`data.win` SHA256 前后不变（`82C2BB61B8D78CD2`）。
 - Round2 UIA（`tmp/round2/`，脚本 `tmp/round2/scripts/`，证据 `tmp/round2/evidence/`）：**31/31 PASS** —— scenario1 inspector 10/10（原版交互段 + 三按钮同排 + 对白预览）、scenario2 对话框 12/12（三个按钮各开一次；曾因 SplitContainer 初始化顺序崩溃，已修）、scenario3 默认章节菜单 5/5、scenario4 无参数启动 4/4；继承版复测见 `tmp/round2/results/REPORT-round2.md`。解析器大修（花括号帧/msc 条件合并/else 三态/NaN 坐标）后的最终 dll 复测见 `tmp/round2/results/r2-display-verify.txt` 与 REPORT 追加节。
+- Round7 真机链路（证据 `round7/`）：① 游戏内录制 → 导出 16 步 → 编辑器「导入游戏内录制…」→ 18 步 → 保存 sidecar → 生成 mod（`r9-*.png`、`evidence/recorded-cutscene.txt`）；② 三个战斗 mod 共存（旧 demo 触发兼容警告并重置，两个新版累计 4 场战斗 / 2 段对话 / 2 段剧情 / 8 个设置项，`r11-coexist3.png`）；③ 在线获取可用（`--search "Deltarune"` 返回 9 条 `[GB] 序号 | id | 名称 | 作者 | 下载数`，GUI 按钮按同一格式解析，见 `gui/MainForm.cs` 的 `OnlineAsync`）。
 - `structure-test`：PASS，输出 `tmp/gui-test/ch1-struct-test.win` = 13,075,564 B，147 房间。
 - `stress-test`：PASS（日志 `tmp/stress-test.log`）：渲染 1665 ms（首次，含贴图缓存预热）→ 编辑后 118 ms，绘制 270 格 3 ms，擦除 2 ms，保存 597 ms，重载 300 ms，图块数/实例数/图层数/房间数全部一致。
 - GUI 端到端（真写盘，磁盘 `room-stat` / `room-inst` / sidecar 断言）脚本在 `tmp/`：

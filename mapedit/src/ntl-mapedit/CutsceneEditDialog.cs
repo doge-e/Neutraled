@@ -100,9 +100,11 @@ public sealed class CutsceneEditDialog : Form
         var up = new Button { Text = "上移", Width = 68, Height = 26 };
         var down = new Button { Text = "下移", Width = 68, Height = 26 };
         var vanilla = new Button { Text = "插入原版代码…", Width = 128, Height = 26 };
-        foreach (var b in new[] { add, del, up, down, vanilla }) { Theme.StyleButton(b); tools.Controls.Add(b); }
+        var record = new Button { Text = "导入游戏内录制…", Width = 136, Height = 26 };
+        foreach (var b in new[] { add, del, up, down, vanilla, record }) { Theme.StyleButton(b); tools.Controls.Add(b); }
         vanilla.Enabled = _vanillaEvents.Count > 0;
         vanilla.Click += (_, _) => InsertVanillaCode();
+        record.Click += (_, _) => ImportRecording();
         add.Click += (_, _) => AddRow(new CutsceneStep { Kind = "wait" });
         del.Click += (_, _) => { if (_grid.CurrentRow != null) _grid.Rows.Remove(_grid.CurrentRow); };
         up.Click += (_, _) => MoveRow(-1);
@@ -113,7 +115,7 @@ public sealed class CutsceneEditDialog : Form
                    + "event/script = 执行原版事件/脚本（「插入原版代码…」按对象事件挑，帧数=执行后等待）",
             AutoSize = false,
             Height = 26,
-            Width = 900,
+            Width = 760,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Theme.TextDim,
         };
@@ -264,6 +266,7 @@ public sealed class CutsceneEditDialog : Form
         _grid.DefaultCellStyle.SelectionForeColor = Theme.Text;
         _grid.EnableHeadersVisualStyles = false;
         _grid.Font = Theme.UI(9f);
+        GridSafety.Attach(_grid);
         _grid.Columns.Add(ComboCol("kind", "步骤", 92, Kinds));
         _grid.Columns.Add(ComboCol("actor", "角色", 74, Actors));
         _grid.Columns.Add(TextCol("frames", "帧数", 56));
@@ -346,6 +349,44 @@ public sealed class CutsceneEditDialog : Form
         row.Cells["note"].Value = st.Note;
         row.Tag = st.EvType >= 0 ? (st.EvType, st.EvSub) : null;
         ApplyKindRules(i);
+    }
+
+    /// <summary>导入游戏内录制（生成的 mod 控制台 record stop 写出的管道文本），追加为步骤。</summary>
+    private void ImportRecording()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "导入游戏内录制 —— 选择 Neutraled/logs/recorded-cutscene.txt",
+            Filter = "录制文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        var def = CutsceneRecording.DefaultPath();
+        if (def != null) dlg.FileName = def;
+        var root = FileRole.FindGameRoot();
+        if (!string.IsNullOrWhiteSpace(root))
+            dlg.InitialDirectory = System.IO.Path.Combine(root, "Neutraled", "logs");
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            var res = CutsceneRecording.Parse(System.IO.File.ReadAllText(dlg.FileName));
+            if (res.Steps.Count == 0)
+            {
+                Fail("录制文件里没有可用步骤：" + dlg.FileName);
+                return;
+            }
+            foreach (var st in res.Steps) AddRow(st);
+            var msg = $"已导入 {res.Steps.Count} 步";
+            if (res.Room.Length > 0 && !res.Room.Equals(_room, StringComparison.OrdinalIgnoreCase))
+                msg += $"（录制房间 {res.Room}，当前房间 {_room} —— 坐标可能需要调整）";
+            if (res.Warnings.Count > 0)
+                msg += "；" + res.Warnings.Count + " 行未识别（见日志）";
+            Fail(msg);
+            _issues.ForeColor = Theme.TextDim;
+        }
+        catch (Exception ex)
+        {
+            Fail("读取录制文件失败：" + ex.Message);
+        }
     }
 
     /// <summary>从当前房间/对象的原版事件里挑一个，插入一条 event 步骤。</summary>

@@ -108,7 +108,7 @@ public static class Paths
 
     /// <summary>Neutraled API 版本（用于缓存签名 / installed.json / 插件最低版本检查）。
     /// v1.1.0：单 exe 合并（builder+studio+mapedit → ntl-gui.exe）。</summary>
-    public static string ApiVersion() => "1.1.0";
+    public static string ApiVersion() => "1.1.1";
 
     public static string ChapterDir(string gameRoot, string chapter) =>
         chapter.Equals("root", StringComparison.OrdinalIgnoreCase)

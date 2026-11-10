@@ -214,6 +214,7 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.DefaultCellStyle.SelectionForeColor = Theme.Text;
         _grid.EnableHeadersVisualStyles = false;
         _grid.Font = Theme.UI(9f);
+        GridSafety.Attach(_grid);
         _grid.Columns.Add(TextCol("objectName", "对象", 170, true));
         _grid.Columns.Add(TextCol("eventName", "事件", 120, true));
         _grid.Columns.Add(TextCol("condition", "条件", 180, true));

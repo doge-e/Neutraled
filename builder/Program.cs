@@ -1729,6 +1729,30 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch { return ""; }
     }
 
+    /// <summary>
+    /// 缓存/启动路径的 mod 列表：与部署一样解析「多整包共存」，把本章差异层加进来。
+    /// launch 的扫描用 allChapters=true（缓存键同时覆盖 root 与章节产物），因此只对
+    /// 「本章/无章节」的 mod 做解析，避免把其它章节的整包也转成层；其余章节的条目原样保留。
+    /// </summary>
+    private static List<ModEntry> ResolveCoexistForCache(string gameRoot, string chapter, List<ModEntry> mods)
+    {
+        try
+        {
+            var scoped = mods.Where(m =>
+                string.IsNullOrEmpty(m.Chapter) ||
+                string.Equals(m.Chapter, chapter, StringComparison.OrdinalIgnoreCase)).ToList();
+            var res = Coexist.Resolve(gameRoot, chapter, scoped, BaseModId, BaseModNone);
+            if (res.Layers.Count == 0) return mods;
+            var outp = new List<ModEntry>(mods);
+            var present = new HashSet<string>(
+                outp.Select(m => m.Id + "|" + (m.Dir ?? "")), StringComparer.OrdinalIgnoreCase);
+            foreach (var l in res.Layers)
+                if (present.Add(l.Id + "|" + (l.Dir ?? ""))) outp.Add(l);
+            return outp;
+        }
+        catch { return mods; }
+    }
+
     /// <summary>--add-external &lt;exe&gt; [名字] [--ext-args ...]：把任意可执行文件注册成
     /// **外部章节**（章节选择器里能选、选中后退出 DELTARUNE 并拉起它）。
     /// 用途：像「冰封帷幕」这种**打包好的成品**（fused LÖVE exe，没有工程源码）也能作为章节玩。
@@ -2728,9 +2752,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
         // 本产物的输入签名（检查与写回必须调用同一个函数，否则会永远「重做」）。
         // baseWinOverride（自带 data / 被引用章节产物）也是输入：它的指纹变了就必须重建。
+        // ★ effectiveMods：多整包共存解析后的部署列表（含自动加入的差异层）。签名与缓存必须看到
+        //   同一份列表，否则 --launch 会按「没有层」的签名命中旧缓存，层永远不生效。
+        List<ModEntry>? effectiveMods = null;
         string DeploySignature(bool raw = false)
         {
-            var sigMods = modsOverride ?? Mods.ScanMods(modsRoot, chapter, false, true);
+            var sigMods = modsOverride ?? effectiveMods ?? Mods.ScanMods(modsRoot, chapter, false, true);
             var extra = ExternalSig(gameRoot);
             if (baseWinOverride != null && File.Exists(baseWinOverride))
             {
@@ -2757,6 +2784,23 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 Console.WriteLine(L("  （被自动启用的 mod 是因为别的 mod 依赖它）"));
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 依赖分析失败: {0}", ex.Message)); }
+
+        // 2.0) 多整包 data.win 共存：本章只能有一个整包基底，其余整包过去被静默忽略。
+        //      解析成功后，额外整包被替换成等价的差异层（Enabled=true）加入 mods，
+        //      于是下面的签名/基底选择/冲突检查/注入全链路都按「主基底 + 层」工作。
+        //      ★ 时间线产物（outDirOverride != null）和显式引用基底（baseWinOverride）不解析：
+        //        它们的 mod 子集/基底是父部署算好的，重复加层会让同一层应用两次。
+        if (outDirOverride == null && modsOverride == null &&
+            (string.IsNullOrEmpty(baseWinOverride) || !File.Exists(baseWinOverride)))
+        {
+            try
+            {
+                var coex = Coexist.Resolve(gameRoot, chapter, mods, BaseModId, BaseModNone);
+                mods = coex.Mods;
+                if (coex.Changed) effectiveMods = mods;
+            }
+            catch (Exception ex) { Console.WriteLine(L("[共存] [警告] 解析失败: {0}", ex.Message)); }
+        }
 
         // 2.1) 章节注册表（仅主部署时生成，避免时间线部署递归）
         if (outDirOverride == null)
@@ -3657,7 +3701,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
     static int CacheCheck(string gameRoot, string chapter)
     {
         chapter = string.IsNullOrEmpty(chapter) ? "root" : chapter;
-        var mods = Mods.ScanMods(Path.Combine(Paths.NeutraledRoot(gameRoot), "mods"), chapter, false, true);
+        var mods = ResolveCoexistForCache(gameRoot, chapter,
+            Mods.ScanMods(Path.Combine(Paths.NeutraledRoot(gameRoot), "mods"), chapter, false, true));
         var gameVer = Cache.GameVersion(gameRoot);
         var sig = Cache.Signature(gameVer, chapter, mods, ExternalSig(gameRoot), FontMerge.LineboxSig(gameRoot));
         var hit = Cache.Lookup(gameRoot, sig);
@@ -3713,7 +3758,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
     /// <summary>--cache-applied 报告当前配置是否已有缓存（GUI 用）。</summary>
     static int CacheApplied(string gameRoot, string chapter)
     {
-        var mods = Mods.ScanMods(Path.Combine(Paths.NeutraledRoot(gameRoot), "mods"), chapter, false, true);
+        var mods = ResolveCoexistForCache(gameRoot, chapter,
+            Mods.ScanMods(Path.Combine(Paths.NeutraledRoot(gameRoot), "mods"), chapter, false, true));
         var gameVer = Cache.GameVersion(gameRoot);
         var sig = Cache.Signature(gameVer, chapter, mods, ExternalSig(gameRoot), FontMerge.LineboxSig(gameRoot));
         var hit = Cache.Lookup(gameRoot, sig);
@@ -3843,7 +3889,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         else
         {
-            var mods = Mods.ScanMods(Path.Combine(Paths.NeutraledRoot(gameRoot), "mods"), chapter, false, true);
+            var mods = ResolveCoexistForCache(gameRoot, chapter,
+            Mods.ScanMods(Path.Combine(Paths.NeutraledRoot(gameRoot), "mods"), chapter, false, true));
             var gameVer = Cache.GameVersion(gameRoot);
             var targets = new List<string> { "root" };
             if (!string.Equals(chapter, "root", StringComparison.OrdinalIgnoreCase)) targets.Add(chapter);

@@ -20,6 +20,10 @@ public sealed class EditorForm : Form
     private readonly ListBox _tileList = new();
     private readonly TextBox _roomFilter = new();
     private readonly TextBox _objFilter = new();
+    /// <summary>对象列表旁的「仅本房间」开关：只列出当前房间里实际用到的对象（默认开，353 个全量对象太难找）。</summary>
+    private readonly CheckBox _onlyRoomObjects = new();
+    /// <summary>属性标题行的「只看选中」开关：勾上后没选中实体/图块时不显示整房间属性。</summary>
+    private readonly CheckBox _onlySelectedInfo = new();
     private readonly Panel _inspector = new();
     private readonly TableLayoutPanel _inspectorGrid = new();
     private readonly Label _statusLeft = new();
@@ -48,6 +52,8 @@ public sealed class EditorForm : Form
     /// <summary>当前 data.win 的原版代码扫描器（懒反编译，只读）。</summary>
     private VanillaCode? _vanilla;
     private readonly Dictionary<string, VanillaObjectInfo> _vanillaCache = new();
+    /// <summary>按对象名缓存能力判定（父链/交互事件/战斗标记都是对象级静态信息，与坐标无关）。</summary>
+    private readonly Dictionary<string, EntityCapability> _capabilityCache = new(StringComparer.Ordinal);
     /// <summary>无参数/双击启动时的来源说明（显示在状态栏）。</summary>
     private string _startupNote = "";
 
@@ -67,6 +73,14 @@ public sealed class EditorForm : Form
     private ToolStripMenuItem? _helperItem;
     private ToolStripMenuItem? _flowItem;
     private ToolStripMenuItem? _autoGenItem;
+    // 实体能力限制：战斗/对话/剧情入口在顶栏菜单与属性快捷按钮上的共享引用。
+    private ToolStripMenuItem? _miBattleEdit;
+    private ToolStripMenuItem? _miDialogueEdit;
+    private ToolStripMenuItem? _miCutsceneEdit;
+    private Button? _quickBattleBtn;
+    private Button? _quickDialogueBtn;
+    private Button? _quickCutsceneBtn;
+    private readonly ToolTip _entityTip = new() { AutoPopDelay = 20000, InitialDelay = 300, ReshowDelay = 100 };
     /// <summary>启动/行为设置（房间流程排序、保存时自动生成 mod…）。</summary>
     private readonly StartupSettings _settings = StartupSettings.Load();
     private Button? _undoBtn;
@@ -275,9 +289,12 @@ public sealed class EditorForm : Form
         view.DropDownItems.Add(Theme.Item("资源浏览器（只读）…", (s, e) => ShowResourceBrowser(), Keys.F4));
 
         var battleMenu = TopMenu("战斗(&B)");
-        battleMenu.DropDownItems.Add(Theme.Item("编辑选中实体的战斗…", (s, e) => EditSelectedBattle(), Keys.Control | Keys.B));
-        battleMenu.DropDownItems.Add(Theme.Item("编辑选中实体的对话…", (s, e) => EditSelectedDialogue(), Keys.Control | Keys.Shift | Keys.B));
-        battleMenu.DropDownItems.Add(Theme.Item("编辑选中实体的剧情…", (s, e) => EditSelectedCutscene(), Keys.Control | Keys.Shift | Keys.K));
+        _miBattleEdit = Theme.Item("编辑选中实体的战斗…", (s, e) => EditSelectedBattle(), Keys.Control | Keys.B);
+        battleMenu.DropDownItems.Add(_miBattleEdit);
+        _miDialogueEdit = Theme.Item("编辑选中实体的对话…", (s, e) => EditSelectedDialogue(), Keys.Control | Keys.Shift | Keys.B);
+        battleMenu.DropDownItems.Add(_miDialogueEdit);
+        _miCutsceneEdit = Theme.Item("编辑选中实体的剧情…", (s, e) => EditSelectedCutscene(), Keys.Control | Keys.Shift | Keys.K);
+        battleMenu.DropDownItems.Add(_miCutsceneEdit);
         battleMenu.DropDownItems.Add(Theme.Item("编辑本房间原版对话…", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
         battleMenu.DropDownItems.Add(new ToolStripSeparator());
         battleMenu.DropDownItems.Add(Theme.Item("全部战斗…", (s, e) => ShowBattleList()));
@@ -295,6 +312,7 @@ public sealed class EditorForm : Form
         battleMenu.DropDownItems.Add(Theme.Item("保存战斗配置（仅写 sidecar）", (s, e) => SaveBattles(true)));
         battleMenu.DropDownItems.Add(Theme.Item("导出 .ntlmod…", (s, e) => ExportNtlmod()));
         battleMenu.DropDownItems.Add(Theme.Item("安装 .ntlmod 到 mods/…", (s, e) => InstallNtlmodFromFile()));
+        battleMenu.DropDownOpening += (s, e) => UpdateEntityEntryStates();
 
         var help = TopMenu("帮助(&H)");
         help.DropDownItems.Add(Theme.Item("快捷键…", (s, e) => ShowHelp()));
@@ -547,6 +565,8 @@ public sealed class EditorForm : Form
             _lastRoomIndex = i;
             _doc.OpenRoom(_roomRows[i].Room);
             _canvas.FitToView();
+            // 对象列表开了「仅本房间」时必须跟着换房间重算，否则还列着上一个房间的对象。
+            RebuildObjectList();
         };
         _roomFilter.TextChanged += (s, e) => { if (!_syncingLists) RebuildRoomList(); };
         _roomList.ContextMenuStrip = BuildRoomContextMenu();
@@ -597,11 +617,21 @@ public sealed class EditorForm : Form
         return panel;
     }
 
-    private Panel BuildFilterHeader(string title, TextBox filter, string placeholder)
+    private Panel BuildFilterHeader(string title, TextBox filter, string placeholder, Control? trailing = null)
     {
         var panel = new Panel { Dock = DockStyle.Fill, AutoSize = true, BackColor = Theme.Bg1, Margin = new Padding(0) };
+        var headerHost = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Theme.Bg1 };
         var header = Theme.Header(title, 260);
-        header.Dock = DockStyle.Top;
+        header.Dock = DockStyle.Fill;
+        header.Margin = new Padding(0);
+        headerHost.Controls.Add(header);
+        if (trailing != null)
+        {
+            // 尾随开关（例如「仅本房间」）贴在标题行右侧：不额外占高度、不会把过滤框挤窄。
+            trailing.Dock = DockStyle.Right;
+            trailing.Margin = new Padding(0);
+            headerHost.Controls.Add(trailing);
+        }
         Theme.StyleTextBox(filter);
         filter.Dock = DockStyle.Top;
         filter.Margin = new Padding(0);
@@ -611,7 +641,7 @@ public sealed class EditorForm : Form
         var footer = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Line };
         panel.Controls.Add(host);
         panel.Controls.Add(footer);
-        panel.Controls.Add(header);
+        panel.Controls.Add(headerHost);
         return panel;
     }
 
@@ -685,6 +715,15 @@ public sealed class EditorForm : Form
 
     // ----------------------------------------------------------- right panel
 
+    private Button MakeQuickButton(string label, string tip, Action action)
+    {
+        var btn = new Button { Text = label, Width = 62, Height = 22, Margin = new Padding(2, 0, 2, 0), Tag = tip };
+        Theme.StyleButton(btn);
+        btn.Click += (s, e) => action();
+        _entityTip.SetToolTip(btn, tip);
+        return btn;
+    }
+
     private Control BuildRightPanel()
     {
         var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg1, Margin = new Padding(0) };
@@ -707,28 +746,33 @@ public sealed class EditorForm : Form
             Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), BackColor = Theme.Bg1,
         };
         insTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        insTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
+        insTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 302));
         insTop.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var insQuick = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false, AutoSize = false, BackColor = Theme.Bg1, Margin = new Padding(0),
-            Padding = new Padding(0, 2, 6, 2),
+            Padding = new Padding(0, 2, 4, 2),
         };
-        foreach (var (label, tip, action) in new (string, string, Action)[]
-        {
-            ("战斗", "为选中实体新建战斗（也可在画布右键 → 编辑此实体的战斗…）", EditSelectedBattle),
-            ("对话", "为选中实体新建纯对话（也可在画布右键 → 编辑此实体的对话…）", EditSelectedDialogue),
-            ("剧情", "为选中实体新建剧情（也可在画布右键 → 编辑此实体的剧情…）", EditSelectedCutscene),
-        })
-        {
-            var btn = new Button { Text = label, Width = 62, Height = 22, Margin = new Padding(2, 0, 2, 0) };
-            Theme.StyleButton(btn);
-            btn.Click += (s, e) => action();
-            var tipRef = new ToolTip();
-            tipRef.SetToolTip(btn, tip);
-            insQuick.Controls.Add(btn);
-        }
+        // 「只看选中」：用户反馈右侧属性面板总是先铺一整屏房间属性，选中实体后还要往下找。
+        // 勾上后没选中任何东西时只显示操作提示，选中后自然只剩该实体的信息（下面各分支本来就是单选分支）。
+        _onlySelectedInfo.Text = "只看选中";
+        _onlySelectedInfo.AutoSize = false;
+        _onlySelectedInfo.Width = 96;
+        _onlySelectedInfo.Height = 22;
+        _onlySelectedInfo.ForeColor = Theme.Text;
+        _onlySelectedInfo.BackColor = Theme.Bg1;
+        _onlySelectedInfo.Margin = new Padding(0, 2, 4, 2);
+        _onlySelectedInfo.AccessibleName = "只看选中实体";
+        _onlySelectedInfo.CheckedChanged += (s, e) => RebuildInspector();
+        _entityTip.SetToolTip(_onlySelectedInfo, "勾选后：属性面板只在画布上选中实例/图块时显示信息，不再显示整个房间的属性。");
+        insQuick.Controls.Add(_onlySelectedInfo);
+        _quickBattleBtn = MakeQuickButton("战斗", "为选中实体新建战斗（也可在画布右键 → 编辑此实体的战斗…）", () => EditSelectedBattle());
+        _quickDialogueBtn = MakeQuickButton("对话", "为选中实体新建纯对话（也可在画布右键 → 编辑此实体的对话…）", () => EditSelectedDialogue());
+        _quickCutsceneBtn = MakeQuickButton("剧情", "为选中实体新建剧情（也可在画布右键 → 编辑此实体的剧情…）", () => EditSelectedCutscene());
+        insQuick.Controls.Add(_quickBattleBtn);
+        insQuick.Controls.Add(_quickDialogueBtn);
+        insQuick.Controls.Add(_quickCutsceneBtn);
         insTop.Controls.Add(insHeader, 0, 0);
         insTop.Controls.Add(insQuick, 1, 0);
         panel.Controls.Add(insTop, 0, 0);
@@ -754,7 +798,22 @@ public sealed class EditorForm : Form
         objHeader.Dock = DockStyle.Fill;
         objHeader.Margin = new Padding(0);
         panel.Controls.Add(objHeader, 0, 2);
-        panel.Controls.Add(BuildFilterHeader("", _objFilter, "筛选对象…"), 0, 3);
+        // 「仅本房间」：353 个对象里绝大多数和当前房间无关，默认只列本房间用到的对象。
+        _onlyRoomObjects.Text = "仅本房间";
+        _onlyRoomObjects.AutoSize = false;
+        _onlyRoomObjects.Width = 96;
+        _onlyRoomObjects.ForeColor = Theme.Text;
+        _onlyRoomObjects.BackColor = Theme.Bg1;
+        _onlyRoomObjects.CheckAlign = ContentAlignment.MiddleLeft;
+        _onlyRoomObjects.Checked = true;
+        _onlyRoomObjects.AccessibleName = "对象只列本房间";
+        _onlyRoomObjects.CheckedChanged += (s, e) =>
+        {
+            RebuildObjectList();
+            SetStatusLine(_onlyRoomObjects.Checked ? "对象列表：只显示本房间用到的对象" : "对象列表：显示全部对象");
+        };
+        _entityTip.SetToolTip(_onlyRoomObjects, "只列出当前房间里实际用到的对象；取消勾选显示全部对象。");
+        panel.Controls.Add(BuildFilterHeader("", _objFilter, "筛选对象…", _onlyRoomObjects), 0, 3);
 
         _objList.Dock = DockStyle.Fill;
         _objList.DrawMode = DrawMode.OwnerDrawFixed;
@@ -767,6 +826,7 @@ public sealed class EditorForm : Form
         _objList.DrawItem += DrawObjectRow;
         _objList.SelectedIndexChanged += (s, e) =>
         {
+            if (_syncingLists) return;
             int i = _objList.SelectedIndex;
             if (i < 0 || i >= _objRows.Count) return;
             _canvas.PlaceObject = _objRows[i].Obj;
@@ -1122,7 +1182,7 @@ public sealed class EditorForm : Form
             RebuildTileList();
             UpdateStatus();
         };
-        _doc.SelectionChanged += () => { RebuildInspector(); _canvas.Invalidate(); };
+        _doc.SelectionChanged += () => { RebuildInspector(); SyncObjectListToSelection(); _canvas.Invalidate(); };
         _doc.RoomsChanged += () =>
         {
             RebuildRoomList();
@@ -1213,6 +1273,7 @@ public sealed class EditorForm : Form
             if (sidecarFresh) _battles.File.Mod.Leaf = BattleProject.ChapterLeaf(path);
             _vanilla = new VanillaCode(game.Data, path);
             _vanillaCache.Clear();
+            _capabilityCache.Clear();
             _startupNote = "";
             _objects.Clear();
             _objects.AddRange(game.Data.GameObjects);
@@ -1361,16 +1422,67 @@ public sealed class EditorForm : Form
         finally { _syncingLists = false; }
     }
 
+    /// <summary>画布上当前是否选中了任何东西（实例 / 图块 / 原生图块 / 精灵实例）。</summary>
+    private bool HasAnySelection()
+    {
+        if (_doc == null) return false;
+        return _doc.Selection.Count > 0
+            || _doc.SelectedTile != null
+            || _doc.SelectedNativeTile != null
+            || _doc.SelectedSprite != null
+            || _doc.TileSelectionCount > 0
+            || _doc.NativeSelectionCount > 0;
+    }
+
+    /// <summary>在画布上选中实例时，把右侧对象列表滚到并高亮对应对象（不切换放置工具）。</summary>
+    private void SyncObjectListToSelection()
+    {
+        if (_doc == null || _doc.Selection.Count == 0) return;
+        var def = _doc.Selection[0].ObjectDefinition;
+        if (def == null) return;
+        for (int i = 0; i < _objRows.Count; i++)
+        {
+            if (!ReferenceEquals(_objRows[i].Obj, def)) continue;
+            if (_objList.SelectedIndex == i) return;
+            _syncingLists = true;
+            try
+            {
+                _objList.SelectedIndex = i;
+                // ListBox 没有 EnsureVisible：把 TopIndex 调到能看到选中项（上下留 3 行余量）。
+                int visible = Math.Max(1, _objList.ClientSize.Height / Math.Max(1, _objList.ItemHeight));
+                if (i < _objList.TopIndex || i >= _objList.TopIndex + visible)
+                    _objList.TopIndex = Math.Max(0, i - 3);
+            }
+            finally { _syncingLists = false; }
+            return;
+        }
+    }
+
     private void RebuildObjectList()
     {
         if (_doc == null) return;
         string filter = _objFilter.Text.Trim();
+        // 「仅本房间」：只列当前房间实例用到的对象定义（保持 data.win 里的对象顺序）；选中实例的对象一定包含。
+        HashSet<UndertaleGameObject>? roomObjs = null;
+        if (_onlyRoomObjects.Checked && _doc.Room != null)
+        {
+            roomObjs = new HashSet<UndertaleGameObject>(ReferenceEqualityComparer.Instance);
+            foreach (var hit in RoomEdit.AllInstances(_doc.Room))
+            {
+                if (hit.Inst.ObjectDefinition != null) roomObjs.Add(hit.Inst.ObjectDefinition);
+            }
+            foreach (var sel in _doc.Selection)
+            {
+                if (sel.ObjectDefinition != null) roomObjs.Add(sel.ObjectDefinition);
+            }
+        }
         _syncingLists = true;
         try
         {
             _objRows.Clear();
             foreach (var obj in _objects)
             {
+                if (roomObjs != null && !roomObjs.Contains(obj)) continue;
                 string name = GameData.Name(obj.Name);
                 string sprite = GameData.Name(obj.Sprite?.Name);
                 if (filter.Length > 0 && !name.Contains(filter, StringComparison.OrdinalIgnoreCase) && !sprite.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
@@ -1444,10 +1556,19 @@ public sealed class EditorForm : Form
 
     private void RebuildInspector()
     {
+        // 三个 Mod 内容入口的可用性只由选中实例决定，放在这里统一刷新（所有调用点都会经过）。
+        UpdateEntityEntryStates();
         ClearInspector();
         if (_doc?.Room == null)
         {
             AddHint("打开 data.win 后，这里显示房间与实例属性。\n\n快捷键：V 选择 · H 平移 · B 放置 · X 擦除 · T 瓦片 · R 矩形 · L 直线 · C 圆形 · E 椭圆 · K 油漆桶 · S 瓦片选择\nF 适应 · G 网格 · Delete 删除 · Ctrl+Z 撤销");
+            FitInspectorHeight();
+            return;
+        }
+        if (_onlySelectedInfo.Checked && !HasAnySelection())
+        {
+            AddSection("只看选中实体");
+            AddHint("已开启「只看选中实体」：在画布上点一个实例，这里只显示它的属性 / 原版交互 / Mod 内容。\n\n关掉属性标题行右侧的「只看选中」可以恢复成「没选中时显示房间属性」。");
             FitInspectorHeight();
             return;
         }
@@ -1563,19 +1684,22 @@ public sealed class EditorForm : Form
             AddReadonly("对象", GameData.Name(inst.ObjectDefinition?.Name));
             AddReadonly("实例 ID", inst.InstanceID.ToString());
             AddVanillaSection(inst);
+            var instCap = CapabilityOf(inst);
+            AddReadonly("能力判定", instCap.Summary);
             AddSection("Mod 战斗（可编辑）");
             var instRoom = _doc.RoomName();
             var instBattle = _battles?.ForInstance(instRoom, inst.InstanceID);
             if (instBattle == null)
             {
                 AddReadonly("状态", "（未绑定）");
-                AddButtonRow("", "为此实体新建战斗…", EditSelectedBattle);
+                AddButtonRow("", "为此实体新建战斗…", () => EditSelectedBattle(),
+                    instCap.CanBattle ? null : instCap.BattleBlockedReason);
             }
             else
             {
                 AddReadonly("状态", instBattle.Id + "（" + instBattle.Kind + (instBattle.Enabled ? "" : "，已禁用") + "）");
                 AddReadonly("规模", instBattle.Turns.Count + " 回合 / " + instBattle.Enemies.Count + " 敌人");
-                AddButtonRow("", "编辑战斗…", EditSelectedBattle);
+                AddButtonRow("", "编辑战斗…", () => EditSelectedBattle());
                 AddButtonRow("", "解除绑定", () =>
                 {
                     if (_battles == null) return;
@@ -1589,13 +1713,14 @@ public sealed class EditorForm : Form
             if (instCutscene == null)
             {
                 AddReadonly("状态", "（未绑定）");
-                AddButtonRow("", "为此实体新建剧情…", EditSelectedCutscene);
+                AddButtonRow("", "为此实体新建剧情…", () => EditSelectedCutscene(),
+                    instCap.CanCutscene ? null : instCap.CutsceneBlockedReason);
             }
             else
             {
                 AddReadonly("状态", instCutscene.Id + "（" + instCutscene.Mode + (instCutscene.Enabled ? "" : "，已禁用") + "）");
                 AddReadonly("规模", instCutscene.Steps.Count + " 个步骤");
-                AddButtonRow("", "编辑剧情…", EditSelectedCutscene);
+                AddButtonRow("", "编辑剧情…", () => EditSelectedCutscene());
                 AddButtonRow("", "解除绑定", () =>
                 {
                     if (_battles == null) return;
@@ -1609,13 +1734,14 @@ public sealed class EditorForm : Form
             if (instDialogue == null)
             {
                 AddReadonly("状态", "（未绑定）");
-                AddButtonRow("", "为此实体新建纯对话…", EditSelectedDialogue);
+                AddButtonRow("", "为此实体新建纯对话…", () => EditSelectedDialogue(),
+                    instCap.CanDialogue ? null : instCap.DialogueBlockedReason);
             }
             else
             {
                 AddReadonly("状态", instDialogue.Id + (instDialogue.Enabled ? "" : "（已禁用）"));
                 AddReadonly("规模", instDialogue.Lines.Count + " 行文本");
-                AddButtonRow("", "编辑对话…", EditSelectedDialogue);
+                AddButtonRow("", "编辑对话…", () => EditSelectedDialogue());
                 AddButtonRow("", "解除绑定", () =>
                 {
                     if (_battles == null) return;
@@ -2023,11 +2149,18 @@ public sealed class EditorForm : Form
         AddField(label, tb);
     }
 
-    private void AddButtonRow(string label, string text, Action onClick)
+    private void AddButtonRow(string label, string text, Action onClick, string? disabledReason = null)
     {
         var b = new Button { Text = text, Height = 26, Dock = DockStyle.Fill };
         Theme.StyleButton(b);
         b.Click += (s, e) => onClick();
+        if (!string.IsNullOrWhiteSpace(disabledReason))
+        {
+            // 能力限制：禁用按钮用 ToolTip 说明原因（按钮本身仍可见，方便用户理解为什么不能点）。
+            b.Enabled = false;
+            b.AccessibleDescription = disabledReason;
+            _entityTip.SetToolTip(b, "不可用：" + disabledReason);
+        }
         AddField(label, b);
     }
 
@@ -2610,10 +2743,19 @@ public sealed class EditorForm : Form
     private ContextMenuStrip BuildCanvasContextMenu()
     {
         var menu = Theme.CreateMenu();
+        menu.ShowItemToolTips = true;
         var battle = Theme.Item("编辑此实体的战斗…", (s, e) => EditSelectedBattle());
         var dialogue = Theme.Item("编辑此实体的对话…", (s, e) => EditSelectedDialogue());
         var cutscene = Theme.Item("编辑此实体的剧情…", (s, e) => EditSelectedCutscene());
         var vanillaText = Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue());
+        // 强制入口只放在二级菜单里，并且点击后还要确认警告——默认路径一律按能力禁用。
+        var advanced = Theme.Item("高级（忽略能力限制）");
+        var forceBattle = Theme.Item("强制添加战斗…", (s, e) => ForceEntityEntry(EntityAbility.Battle));
+        var forceDialogue = Theme.Item("强制添加对话…", (s, e) => ForceEntityEntry(EntityAbility.Dialogue));
+        var forceCutscene = Theme.Item("强制添加剧情…", (s, e) => ForceEntityEntry(EntityAbility.Cutscene));
+        advanced.DropDownItems.Add(forceBattle);
+        advanced.DropDownItems.Add(forceDialogue);
+        advanced.DropDownItems.Add(forceCutscene);
         var copy = Theme.Item("复制", (s, e) => CopySelection());
         var paste = Theme.Item("粘贴", (s, e) => PasteClipboard());
         var del = Theme.Item("删除", (s, e) => DeleteSelection());
@@ -2623,20 +2765,58 @@ public sealed class EditorForm : Form
             new ToolStripSeparator(),
             vanillaText,
             new ToolStripSeparator(),
+            advanced,
+            new ToolStripSeparator(),
             copy, paste, del,
         });
         menu.Opening += (s, e) =>
         {
             bool hasSelection = _doc != null && _doc.Selection.Count > 0;
-            battle.Enabled = hasSelection;
-            dialogue.Enabled = hasSelection;
-            cutscene.Enabled = hasSelection;
+            bool single = _doc != null && _doc.Selection.Count == 1;
             vanillaText.Enabled = _doc?.Room != null;
             copy.Enabled = hasSelection;
             paste.Enabled = _doc?.Room != null;
             del.Enabled = hasSelection;
+            advanced.Enabled = single;
+            forceBattle.Enabled = forceDialogue.Enabled = forceCutscene.Enabled = single;
+
+            EntityCapability? cap = single ? CapabilityOf(_doc!.Selection[0]) : null;
+            var roomName = _doc?.RoomName() ?? "";
+            uint instId = single ? _doc!.Selection[0].InstanceID : 0;
+            ApplyCanvasEntry(battle, EntityAbility.Battle, cap, hasSelection, single,
+                single && _battles?.ForInstance(roomName, instId) != null);
+            ApplyCanvasEntry(dialogue, EntityAbility.Dialogue, cap, hasSelection, single,
+                single && _battles?.DialogueForInstance(roomName, instId) != null);
+            ApplyCanvasEntry(cutscene, EntityAbility.Cutscene, cap, hasSelection, single,
+                single && _battles?.CutsceneForInstance(roomName, instId) != null);
         };
         return menu;
+    }
+
+    /// <summary>画布右键里的战斗/对话/剧情项：无选/多选/能力不允许都禁用，并给悬停原因。</summary>
+    private static void ApplyCanvasEntry(ToolStripMenuItem item, EntityAbility ability, EntityCapability? cap,
+        bool hasSelection, bool single, bool bound)
+    {
+        if (!hasSelection)
+        {
+            item.Enabled = false;
+            item.ToolTipText = "不可用：先在地图上选中一个实体。";
+            return;
+        }
+        if (!single)
+        {
+            item.Enabled = false;
+            item.ToolTipText = "不可用：已选中多个实体，请只选中一个。";
+            return;
+        }
+        if (cap == null || cap.Allows(ability) || bound)
+        {
+            item.Enabled = true;
+            item.ToolTipText = "";
+            return;
+        }
+        item.Enabled = false;
+        item.ToolTipText = "不可用：" + (cap.BlockedReason(ability) ?? cap.Summary);
     }
 
     private ContextMenuStrip BuildRoomContextMenu()
@@ -3221,10 +3401,151 @@ public sealed class EditorForm : Form
         base.OnKeyUp(e);
     }
 
+    // -------------------------------------------------------- entity capabilities
+
+    /// <summary>
+    /// 判定一个实例能加什么 Mod 内容：敌人（名字/父链 enemy|monster|boss 或事件里有战斗标记）→ 只能战斗；
+    /// 可交互实体（Other_10 或 npc|sign|door|shop…）→ 只能对话/剧情；其余普通实体 → 都禁用。
+    /// 只是 UI 层限制，不改任何保存数据。
+    /// </summary>
+    private EntityCapability CapabilityOf(UndertaleRoom.GameObject inst)
+    {
+        var objectName = GameData.Name(inst.ObjectDefinition?.Name);
+        if (objectName.Length > 0 && _capabilityCache.TryGetValue(objectName, out var cached)) return cached;
+
+        var info = GetVanillaInfo(inst);
+        bool interaction = info?.InteractionEvent != null;
+        // 战斗标记要读事件代码文本：VanillaCode.Decompile 内部按 UndertaleCode 缓存，重复调用很便宜。
+        bool battleMarker = false;
+        if (info?.Events != null && _vanilla != null)
+        {
+            foreach (var ev in info.Events)
+            {
+                if (ev.Code == null) continue;
+                if (EntityCapabilities.LooksLikeBattleCode(_vanilla.Decompile(ev.Code)))
+                {
+                    battleMarker = true;
+                    break;
+                }
+            }
+        }
+        var cap = EntityCapabilities.Evaluate(objectName, info?.ParentChain, interaction, battleMarker);
+        if (objectName.Length > 0) _capabilityCache[objectName] = cap;
+        return cap;
+    }
+
+    /// <summary>刷新顶栏菜单 + 属性面板快捷按钮的可用性与悬停原因。</summary>
+    private void UpdateEntityEntryStates()
+    {
+        EntityCapability? cap = null;
+        string commonReason;
+        if (_doc == null) commonReason = "先打开一个 data.win。";
+        else if (_doc.Selection.Count == 0) commonReason = "先在地图上选中一个实体。";
+        else if (_doc.Selection.Count > 1) commonReason = "已选中多个实体：编辑战斗/对话/剧情需要只选中一个实体。";
+        else { cap = CapabilityOf(_doc.Selection[0]); commonReason = ""; }
+
+        var roomName = _doc?.RoomName() ?? "";
+        uint instId = _doc != null && _doc.Selection.Count == 1 ? _doc.Selection[0].InstanceID : 0;
+        bool boundBattle = cap != null && _battles?.ForInstance(roomName, instId) != null;
+        bool boundDialogue = cap != null && _battles?.DialogueForInstance(roomName, instId) != null;
+        bool boundCutscene = cap != null && _battles?.CutsceneForInstance(roomName, instId) != null;
+
+        ApplyEntityEntry(_miBattleEdit, _quickBattleBtn, EntityAbility.Battle, cap, commonReason, boundBattle);
+        ApplyEntityEntry(_miDialogueEdit, _quickDialogueBtn, EntityAbility.Dialogue, cap, commonReason, boundDialogue);
+        ApplyEntityEntry(_miCutsceneEdit, _quickCutsceneBtn, EntityAbility.Cutscene, cap, commonReason, boundCutscene);
+    }
+
+    private void ApplyEntityEntry(ToolStripMenuItem? menuItem, Button? button, EntityAbility ability,
+        EntityCapability? cap, string commonReason, bool bound)
+    {
+        bool enabled;
+        string reason;
+        if (cap == null)
+        {
+            enabled = false;
+            reason = commonReason;
+        }
+        else if (cap.Allows(ability) || bound)
+        {
+            // 已经绑定过的内容永远可以继续编辑/解除绑定：能力判定只拦「新建」。
+            enabled = true;
+            reason = "";
+        }
+        else
+        {
+            enabled = false;
+            reason = cap.BlockedReason(ability) ?? cap.Summary;
+        }
+
+        if (menuItem != null)
+        {
+            menuItem.Enabled = enabled;
+            menuItem.ToolTipText = enabled ? "" : "不可用：" + reason;
+            menuItem.AccessibleDescription = enabled ? "" : reason;
+        }
+        if (button != null)
+        {
+            button.Enabled = enabled;
+            var normal = button.Tag as string ?? "";
+            _entityTip.SetToolTip(button, enabled ? normal : "不可用：" + reason);
+            button.AccessibleDescription = enabled ? "" : reason;
+        }
+    }
+
+    /// <summary>「高级（忽略能力限制）」入口：先警告，确认后才带 force 打开编辑。</summary>
+    private void ForceEntityEntry(EntityAbility ability)
+    {
+        if (_doc == null || _doc.Selection.Count != 1)
+        {
+            MessageBox.Show(this, "请先在地图上只选中一个实体。", "高级", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var cap = CapabilityOf(_doc.Selection[0]);
+        var label = EntityLabel(ability);
+        if (!cap.Allows(ability))
+        {
+            var reason = cap.BlockedReason(ability) ?? cap.Summary;
+            var answer = MessageBox.Show(this,
+                "这个实体默认不允许添加" + label + "：\n\n" + reason +
+                "\n\n仍然强制添加吗？生成的 mod 里可能出现「实体不响应 / 没有交互」的情况。",
+                "高级：强制添加" + label, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (answer != DialogResult.Yes) return;
+        }
+        OpenEntityEntry(ability, force: true);
+    }
+
+    private void OpenEntityEntry(EntityAbility ability, bool force)
+    {
+        switch (ability)
+        {
+            case EntityAbility.Battle: EditSelectedBattle(force); break;
+            case EntityAbility.Dialogue: EditSelectedDialogue(force); break;
+            default: EditSelectedCutscene(force); break;
+        }
+    }
+
+    private static string EntityLabel(EntityAbility ability) => ability switch
+    {
+        EntityAbility.Battle => "战斗",
+        EntityAbility.Dialogue => "对话",
+        _ => "剧情",
+    };
+
+    private void ShowCapabilityBlocked(EntityCapability cap, EntityAbility ability)
+    {
+        var label = EntityLabel(ability);
+        var reason = cap.BlockedReason(ability) ?? cap.Summary;
+        _statusLeft.Text = "不能添加" + label + "：" + reason;
+        MessageBox.Show(this,
+            "这个实体不适合添加" + label + "：\n\n" + reason +
+            "\n\n提示：画布右键 → 高级（忽略能力限制）可以强制添加（不推荐）。",
+            "无法添加" + label, MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
     // ---------------------------------------------------------------- battle binding
 
     /// <summary>编辑（或新建）当前单选实例绑定的战斗。</summary>
-    private void EditSelectedBattle()
+    private void EditSelectedBattle(bool force = false)
     {
         if (_doc == null) return;
         if (_battles == null)
@@ -3242,6 +3563,15 @@ public sealed class EditorForm : Form
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
         var roomName = _doc.RoomName();
         var existed = _battles.ForInstance(roomName, inst.InstanceID) != null;
+        if (!force && !existed)
+        {
+            var cap = CapabilityOf(inst);
+            if (!cap.CanBattle)
+            {
+                ShowCapabilityBlocked(cap, EntityAbility.Battle);
+                return;
+            }
+        }
         var battle = _battles.GetOrCreateForInstance(roomName, inst.InstanceID, objectName);
         battle.InstanceX = inst.X;
         battle.InstanceY = inst.Y;
@@ -3326,7 +3656,7 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>编辑（或新建）当前单选实例绑定的纯对话。</summary>
-    private void EditSelectedDialogue()
+    private void EditSelectedDialogue(bool force = false)
     {
         if (_doc == null) return;
         if (_battles == null)
@@ -3344,6 +3674,15 @@ public sealed class EditorForm : Form
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
         var roomName = _doc.RoomName();
         var existed = _battles.DialogueForInstance(roomName, inst.InstanceID) != null;
+        if (!force && !existed)
+        {
+            var cap = CapabilityOf(inst);
+            if (!cap.CanDialogue)
+            {
+                ShowCapabilityBlocked(cap, EntityAbility.Dialogue);
+                return;
+            }
+        }
         var dialogue = _battles.GetOrCreateDialogueForInstance(roomName, inst.InstanceID, objectName);
         dialogue.InstanceX = inst.X;
         dialogue.InstanceY = inst.Y;
@@ -3410,7 +3749,7 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>编辑（或新建）当前单选实例绑定的简单剧情。</summary>
-    private void EditSelectedCutscene()
+    private void EditSelectedCutscene(bool force = false)
     {
         if (_doc == null) return;
         if (_battles == null)
@@ -3428,6 +3767,15 @@ public sealed class EditorForm : Form
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
         var roomName = _doc.RoomName();
         var existed = _battles.CutsceneForInstance(roomName, inst.InstanceID) != null;
+        if (!force && !existed)
+        {
+            var cap = CapabilityOf(inst);
+            if (!cap.CanCutscene)
+            {
+                ShowCapabilityBlocked(cap, EntityAbility.Cutscene);
+                return;
+            }
+        }
         var cutscene = _battles.GetOrCreateCutsceneForInstance(roomName, inst.InstanceID, objectName);
         cutscene.InstanceX = inst.X;
         cutscene.InstanceY = inst.Y;

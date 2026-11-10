@@ -5,6 +5,19 @@ namespace Neutraled.Studio;
 /// <summary>带语法高亮 / 行号 / 自动补全的代码编辑器（RichTextBox 派生）。</summary>
 public sealed class CodeEditor : RichTextBox
 {
+    private const int WM_SETREDRAW = 0x000B;
+    private const int EM_GETSCROLLPOS = 0x04DD;
+    private const int EM_SETSCROLLPOS = 0x04DE;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativePoint { public int X; public int Y; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, ref NativePoint lParam);
+
     private readonly List<Syntax.Rule> _rules = Syntax.Build();
     private readonly System.Windows.Forms.Timer _hlTimer = new();
     private readonly RichTextBox _gutter = new();
@@ -81,16 +94,26 @@ public sealed class CodeEditor : RichTextBox
     }
 
     /// <summary>重新着色（保留选区与滚动位置）。</summary>
+    /// <remarks>
+    /// 旧实现每 250ms 就 SelectAll + 逐段改格式，中间每一段选中都会让 RichTextBox 重绘并滚动到选区，
+    /// 于是编辑时整块文本反复闪、视口上下跳（用户反馈「studio 的代码编辑界面来回闪」）。
+    /// 现在整段用 WM_SETREDRAW 关掉重绘，结束后只发一次刷新；滚动位置用 EM_GET/SETSCROLLPOS 原样还原，
+    /// 不再调用 ScrollToCaret（那会把视口拽回插入点——玩家滚到别处看代码时最明显）。
+    /// </remarks>
     public void Highlight()
     {
         if (TextLength == 0) return;
         if (TextLength > 200000) return;   // 超大文件跳过高亮，避免卡顿
+        if (!IsHandleCreated) return;
 
         var selStart = SelectionStart;
         var selLen = SelectionLength;
-        var scroll = GetCharIndexFromPosition(new Point(1, 1));
+        var scrollPt = new NativePoint();
+        bool haveScroll = SendMessage(Handle, EM_GETSCROLLPOS, IntPtr.Zero, ref scrollPt) != IntPtr.Zero;
 
         SuspendLayout();
+        SendMessage(Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+        bool redrawOff = true;
         try
         {
             SelectAll();
@@ -112,9 +135,12 @@ public sealed class CodeEditor : RichTextBox
         catch { }
         finally
         {
-            Select(selStart, selLen);
-            try { SelectionStart = selStart; ScrollToCaret(); } catch { }
+            try { Select(selStart, selLen); } catch { }
+            if (redrawOff) SendMessage(Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+            redrawOff = false;
+            if (haveScroll) SendMessage(Handle, EM_SETSCROLLPOS, IntPtr.Zero, ref scrollPt);
             ResumeLayout();
+            Invalidate();
         }
     }
 

@@ -207,6 +207,7 @@ public static class LangTable_Extra
         d["'{0}' 既被整脚本覆盖、又被 hook 包装 —— hook 会跑在**覆盖后的**版本上\n          "] = "'{0}' is both replaced wholesale and wrapped by a hook -- the hook runs on the **overridden** version\n          ";
         d["(无前台窗口)"] = "(no foreground window)";
         d["**patch 冲突**：{0} 个 mod 都整脚本覆盖 '{1}'，而 patch **没有链式**\n          "] = "**Patch conflict**: {0} mods all replace the whole script '{1}', and patches are **not chained**\n          ";
+        d["**层间合并**：{0} 个差异层都修改 '{1}' → 部署时三方合并（同一位置冲突处保留基底版本）"] = "**Layer merge**: {0} diff layers all modify '{1}' -> three-way merged at deploy time (same-position conflicts keep the base version)";
         d["**代码冲突**：{0} 个 mod 都要替换 '{1}'，但都没声明 override\n          "] = "**Code conflict**: {0} mods all want to replace '{1}' but none declares override\n          ";
         d["GML 不报编译错，运行时才炸（还被崩溃隔离吞掉）。"] = "GML does not report a compile error; it blows up at runtime (and crash isolation swallows it).";
         d["GML 要求文件名 == 函数名，否则跨脚本调用会静默失败。"] = "GML requires filename == function name, otherwise cross-script calls fail silently.";

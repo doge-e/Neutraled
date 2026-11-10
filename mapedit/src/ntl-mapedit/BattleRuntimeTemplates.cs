@@ -108,11 +108,38 @@ function ntlb_find(_key)
 
     // ---------------------------------------------------------------- 初始化
     Files["ntlb_init"] = """
-function ntlb_init()
+function ntlb_init(_dataText)
 {
-    if (variable_global_exists("ntlb_ready") && global.ntlb_ready == 1) return 1;
-    global.ntlb_ready = 0;
-    global.ntlb_battles = [];
+    // 多个战斗/剧情 mod 共存（2026-11-10）：初始化只做一次，之后每个 mod 的 main 只合并自己的配置。
+    // 数据由**入口脚本**传入（生成器把 JSON 内嵌进 main.gml）：注入器只改入口脚本的名字
+    //（ntl_<id>_main），而 gml/ntlb_data.gml 这类同名脚本多个 mod 只会留下一个 ——
+    // 靠 main 自带数据，第二个 mod 才不会读到第一个 mod 的配置。旧 mod 不带参数调用时
+    // 仍回退到 ntlb_data_json()，保持兼容。
+    // 修前：第二个 mod 到这里直接 return 1，它的战斗/剧情/console 命令全部静默消失
+    //（实测 battle.demo 先加载时，battle.selftest 的 record 命令根本没注册）。
+    var _first = 0;
+    // 旧版生成器（2026-11-10 之前）的 ntlb_init 不会创建 ntlb_set_val / ntlb_settings 等全局，
+    // 新版 mod 若在它之后加载，追加分支会 ds_map_replace(undefined, ...) 直接崩掉整局
+    //（实测：battle.demo 旧版先跑 + battle.selftest 新版 → 无 [就绪] 日志、进程退出）。
+    // 状态缺关键全局时视为首个 mod 重置，并在日志里提示重新生成旧 mod。
+    var _stale = 0;
+    if (variable_global_exists("ntlb_ready") && global.ntlb_ready == 1)
+    {
+        if (!variable_global_exists("ntlb_battles") || !variable_global_exists("ntlb_set_val")
+            || !variable_global_exists("ntlb_settings") || !variable_global_exists("ntlb_dialogues")
+            || !variable_global_exists("ntlb_cutscenes") || !variable_global_exists("ntlb_mod_ids"))
+        {
+            _stale = 1;
+        }
+    }
+    if (_stale == 1) {
+        ntl_log("ntlb", "[警告] 检测到旧版战斗 mod 的初始化状态不完整，重置全局状态（旧版 mod 请用新版 MER 重新生成）");
+    }
+    if (!variable_global_exists("ntlb_ready") || global.ntlb_ready != 1 || _stale == 1)
+    {
+        _first = 1;
+        global.ntlb_ready = 0;
+        global.ntlb_battles = [];
     global.ntlb_cfg = undefined;
     global.ntlb_pending = -1;
     global.ntlb_pending_battle = undefined;
@@ -129,7 +156,7 @@ function ntlb_init()
     global.ntlb_once = ds_map_create();
     global.ntlb_wait_start = undefined;
     global.ntlb_settings = [];
-    global.ntlb_set_val = undefined;
+    global.ntlb_set_val = ds_map_create();
     global.ntlb_dialogues = [];
     global.ntlb_dialog_active = 0;
     global.ntlb_dialog_cur = undefined;
@@ -143,39 +170,76 @@ function ntlb_init()
     global.ntlb_cut_actor = noone;
     global.ntlb_cut_sx = 0;
     global.ntlb_cut_sy = 0;
+    // 游戏内录制（剧情动作）：记录玩家移动/朝向/精灵与手写文本，导出为 MER 可导入的管道文本。
+    global.ntlb_rec_active = 0;
+    global.ntlb_rec_lines = [];
+    global.ntlb_rec_room = "";
+    global.ntlb_rec_lastx = 0;
+    global.ntlb_rec_lasty = 0;
+    global.ntlb_rec_segf = 0;
+    global.ntlb_rec_lastface = -1;
+    global.ntlb_rec_lastspr = -1;
     global.ntlb_defeat_done = 0;
     global.ntlb_text_on = 0;
     global.ntlb_text_inst = noone;
     global.ntlb_text_msg = "";
     global.ntlb_text_life = 0;
+        global.ntlb_mod_ids = [];
+    }
 
     var _ok = 0;
+    var _cfg = undefined;
     try {
-        var _txt = ntlb_data_json();
-        var _cfg = json_parse(_txt);
-        if (is_struct(_cfg)) { global.ntlb_cfg = _cfg; _ok = 1; }
+        var _txt = _dataText;
+        if (!is_string(_txt) || string_length(_txt) <= 2) {
+            _txt = ntlb_data_json();
+        }
+        _cfg = json_parse(_txt);
+        if (is_struct(_cfg)) _ok = 1;
     } catch (e) {
         ntl_log("ntlb", "[错误] 战斗配置解析失败: " + string(e));
     }
     if (_ok == 0) { ntl_log("ntlb", "[错误] 没有可用的战斗配置，模块不启用"); return 0; }
 
-    var _bs = ntlb_arr(global.ntlb_cfg, "battles");
-    for (var _i = 0; _i < array_length(_bs); _i += 1) {
-        if (ntlb_bool(_bs[_i], "enabled", true)) array_push(global.ntlb_battles, _bs[_i]);
+    // 同一个 mod 的 main 可能被 on_init 重复广播调用：按 mod.id 去重。
+    var _mid = ntlb_str(ntlb_get(_cfg, "mod"), "id", "");
+    if (_mid == "") _mid = "mod" + string(array_length(global.ntlb_mod_ids) + 1);
+    for (var _mi = 0; _mi < array_length(global.ntlb_mod_ids); _mi += 1)
+    {
+        if (global.ntlb_mod_ids[_mi] == _mid) return 1;
     }
-    ntlb_settings_init();
-    ntlb_dialogues_init();
-    ntlb_cutscenes_init();
+    array_push(global.ntlb_mod_ids, _mid);
+    global.ntlb_cfg = _cfg;
+
+    var _bs = ntlb_arr(_cfg, "battles");
+    var _bAdd = 0;
+    for (var _i = 0; _i < array_length(_bs); _i += 1) {
+        if (ntlb_bool(_bs[_i], "enabled", true)) { array_push(global.ntlb_battles, _bs[_i]); _bAdd += 1; }
+    }
+    // _append 语义：1 = 不是第一个 mod，保留已有数据继续追加；0 = 第一个 mod，重置。
+    // 因此要传 1 - _first（修前传 _first 是反的：首个 mod 变成“追加”到未初始化的表 → 崩溃；
+    // 后续 mod 反而重置，抹掉前面 mod 的设置/对话/剧情）。
+    ntlb_settings_init(1 - _first);
+    ntlb_dialogues_init(1 - _first);
+    ntlb_cutscenes_init(1 - _first);
     global.ntlb_ready = 1;
-    ntl_hook("on_frame", ntlb_frame);
+    // 帧钩子只挂一次（同一帧不能跑多遍），但控制台命令每个 mod 都要注册：
+    // 同名命令 ntl_console_register 内部是 ds_map_replace，后加载的 mod 覆盖同名前缀即可；
+    // 这样即便先加载的旧版本 mod 只挂了钩子，后面新生成的 mod 的 record 等命令也不会被吞掉。
+    if (_first == 1)
+    {
+        ntl_hook("on_frame", ntlb_frame);
+    }
     ntl_console_register("battle", "Neutraled 战斗：列出/启动/停止配置的战斗", ntlb_cmd, "battle list|start <id>|ow <id>|stop|info", "action");
     ntl_console_register("dialogue", "Neutraled 纯对话：列出/播放配置的对话", ntlb_cmd_dialogue, "dialogue list|start <id>|stop", "action");
     ntl_console_register("cutscene", "Neutraled 简单剧情：列出/播放配置的剧情", ntlb_cmd_cutscene, "cutscene list|start <id>|stop", "action");
+    ntl_console_register("record", "Neutraled 游戏内录制：录制玩家动作并导出为 MER 可导入的剧情步骤", ntlb_cmd_record, "record start|stop|text <文本>|list|clear", "action");
     ntl_console_register("setting", "Neutraled mod 设置项：列出/修改（实时生效）", ntlb_cmd_setting, "setting list|set <id> <值>|reset <id>", "action");
-    ntl_log("ntlb", "[就绪] 已加载 " + string(array_length(global.ntlb_battles)) + " 场战斗、"
+    ntl_log("ntlb", "[就绪] " + _mid + ": 合并 " + string(_bAdd) + " 场战斗；累计 "
+        + string(array_length(global.ntlb_battles)) + " 场战斗、"
         + string(array_length(global.ntlb_dialogues)) + " 段对话、"
         + string(array_length(global.ntlb_cutscenes)) + " 段剧情、"
-        + string(array_length(global.ntlb_settings)) + " 个设置项（控制台: battle / dialogue / cutscene / setting）");
+        + string(array_length(global.ntlb_settings)) + " 个设置项（控制台: battle / dialogue / cutscene / record / setting）");
     return 1;
 }
 """;
@@ -204,6 +268,8 @@ function ntlb_frame(_args)
     if (global.ntlb_pending >= 0) { ntlb_battle_tick(); return 0; }
     var _mc = _mc0;
     if (_mc < 0 || !instance_exists(_mc)) return 0;
+    // 游戏内录制：不打断任何现有流程，只旁观玩家状态并在 stop 时导出。
+    ntlb_record_tick();
     // 剧情进行中：由剧情状态机接管（其中可能包含对话），播完才继续检查其它触发。
     if (global.ntlb_cut_active == 1) { ntlb_cutscene_tick(); return 0; }
     // 纯对话进行中：等 obj_dialoguer 自己结束（结束后执行 end effects）。
@@ -1046,10 +1112,20 @@ function ntlb_setting_cycle(_i)
 """;
 
     Files["ntlb_settings_init"] = """
-function ntlb_settings_init()
+function ntlb_settings_init(_append)
 {
-    global.ntlb_settings = [];
-    global.ntlb_set_val = ds_map_create();
+    // _append=1：本 mod 不是第一个加载的，保留已有设置表继续追加（多 mod 共存）
+    if (_append != 1)
+    {
+        global.ntlb_settings = [];
+        global.ntlb_set_val = ds_map_create();
+    }
+    else
+    {
+        // 防御：旧版 mod 可能没建过这些全局（追加分支直接 ds_map_replace(undefined) 会崩）
+        if (!variable_global_exists("ntlb_settings") || !is_array(global.ntlb_settings)) global.ntlb_settings = [];
+        if (!variable_global_exists("ntlb_set_val") || !is_real(global.ntlb_set_val)) global.ntlb_set_val = ds_map_create();
+    }
     var _ss = ntlb_arr(global.ntlb_cfg, "settings");
     for (var _i = 0; _i < array_length(_ss); _i += 1) {
         var _s = _ss[_i];
@@ -1060,7 +1136,7 @@ function ntlb_settings_init()
         try { _pv = ntl_mod_data_get("@@PREFIX@@.set." + _id); } catch (e) { _pv = undefined; }
         if (is_string(_pv) && _pv != "") _def = _pv;
         else if (is_real(_pv)) _def = string(_pv);
-        ds_map_add(global.ntlb_set_val, _id, _def);
+        ds_map_replace(global.ntlb_set_val, _id, _def);
         var _mid = "@@PREFIX@@." + _id;
         var _act = "@@PREFIX@@_setting_" + string(_i);
         ntl_menu_add(_mid, ntlb_str(_s, "label", _id), ntlb_setting_display(_i), _act, ntlb_str(_s, "description", ""));
@@ -1270,12 +1346,22 @@ function ntlb_check_dialogues()
 """;
 
     Files["ntlb_dialogues_init"] = """
-function ntlb_dialogues_init()
+function ntlb_dialogues_init(_append)
 {
-    global.ntlb_dialogues = [];
-    global.ntlb_dialog_active = 0;
-    global.ntlb_dialog_cur = undefined;
-    global.ntlb_dialog_frames = 0;
+    if (_append != 1)
+    {
+        global.ntlb_dialogues = [];
+        global.ntlb_dialog_active = 0;
+        global.ntlb_dialog_cur = undefined;
+        global.ntlb_dialog_frames = 0;
+    }
+    else
+    {
+        if (!variable_global_exists("ntlb_dialogues") || !is_array(global.ntlb_dialogues)) global.ntlb_dialogues = [];
+        if (!variable_global_exists("ntlb_dialog_active")) global.ntlb_dialog_active = 0;
+        if (!variable_global_exists("ntlb_dialog_cur")) global.ntlb_dialog_cur = undefined;
+        if (!variable_global_exists("ntlb_dialog_frames")) global.ntlb_dialog_frames = 0;
+    }
     var _ds = ntlb_arr(global.ntlb_cfg, "dialogues");
     for (var _i = 0; _i < array_length(_ds); _i += 1) {
         if (ntlb_bool(_ds[_i], "enabled", true)) array_push(global.ntlb_dialogues, _ds[_i]);
@@ -1320,6 +1406,187 @@ function ntlb_cmd_dialogue(_rest)
         return 0;
     }
     ntl_console_log("[dialogue] 未知子命令: " + _raw + "（list / start <id> / stop）");
+    return 0;
+}
+""";
+
+    // ---------------------------------------------------------------- 游戏内录制（剧情动作）
+    // MER 的剧情编辑器可以从「游戏内录制」导入：在游戏里按 F2 打开控制台，record start，
+    // 走动/转向/停下，record text 写一句台词，record stop 导出到
+    // <program_directory>/Neutraled/logs/recorded-cutscene.txt（一行一步的管道文本）。
+    Files["ntlb_record_facing"] = """
+function ntlb_record_facing()
+{
+    var _f = 0;
+    if (variable_global_exists("facing")) _f = global.facing;
+    if (_f == 1) return "right";
+    if (_f == 2) return "up";
+    if (_f == 3) return "left";
+    return "down";
+}
+""";
+
+    Files["ntlb_record_add"] = """
+function ntlb_record_add(_line)
+{
+    if (!is_array(global.ntlb_rec_lines)) global.ntlb_rec_lines = [];
+    array_push(global.ntlb_rec_lines, string(_line));
+    return array_length(global.ntlb_rec_lines);
+}
+""";
+
+    Files["ntlb_record_flush_move"] = """
+function ntlb_record_flush_move()
+{
+    if (global.ntlb_rec_segf <= 0) return 0;
+    var _fr = global.ntlb_rec_segf;
+    if (_fr < 1) _fr = 1;
+    if (_fr > 600) _fr = 600;
+    ntlb_record_add("move|player|" + string(_fr) + "|" + string(round(global.ntlb_rec_lastx)) + "|" + string(round(global.ntlb_rec_lasty)));
+    global.ntlb_rec_segf = 0;
+    return 1;
+}
+""";
+
+    Files["ntlb_record_start"] = """
+function ntlb_record_start()
+{
+    var _mc = asset_get_index("obj_mainchara");
+    if (_mc < 0 || !instance_exists(_mc)) {
+        ntl_console_log("[record] 场景里还没有玩家，进房间后再试");
+        return 0;
+    }
+    global.ntlb_rec_active = 1;
+    global.ntlb_rec_lines = [];
+    global.ntlb_rec_room = string(room_get_name(room));
+    global.ntlb_rec_lastx = _mc.x;
+    global.ntlb_rec_lasty = _mc.y;
+    global.ntlb_rec_segf = 0;
+    global.ntlb_rec_lastface = (variable_global_exists("facing")) ? global.facing : 0;
+    global.ntlb_rec_lastspr = _mc.sprite_index;
+    ntl_console_log("[record] 开始录制（房间 " + global.ntlb_rec_room + "）");
+    ntl_console_log("[record] 走动会记 move；停下会记 face/action；record text <文本> 加台词；record stop 导出");
+    return 1;
+}
+""";
+
+    Files["ntlb_record_stop"] = """
+function ntlb_record_stop()
+{
+    if (global.ntlb_rec_active != 1) {
+        ntl_console_log("[record] 当前没有在录制");
+        return 0;
+    }
+    ntlb_record_flush_move();
+    global.ntlb_rec_active = 0;
+    var _n = array_length(global.ntlb_rec_lines);
+    if (_n <= 0) {
+        ntl_console_log("[record] 没有录到任何动作（没有移动/转向，也没有 text）");
+        return 0;
+    }
+    var _out = "#ntlb-record 1" + chr(10) + "room|" + global.ntlb_rec_room + chr(10);
+    for (var _i = 0; _i < _n; _i += 1) _out += string(global.ntlb_rec_lines[_i]) + chr(10);
+    var _path = program_directory + "Neutraled/logs/recorded-cutscene.txt";
+    ntl_ensure_dir(_path);
+    var _ok = 0;
+    try {
+        var _f = file_text_open_write(_path);
+        if (_f >= 0) {
+            file_text_write_string(_f, _out);
+            file_text_close(_f);
+            _ok = 1;
+        }
+    } catch (e) {
+        ntl_console_log("[record] 导出失败: " + string(e));
+    }
+    if (_ok == 1) {
+        ntl_console_log("[record] 已导出 " + string(_n) + " 步 -> " + _path);
+        ntl_console_log("[record] 在 MER 剧情编辑器里点「导入游戏内录制…」即可");
+    } else {
+        ntl_console_log("[record] 导出失败（文件不可写）: " + _path);
+    }
+    return _ok;
+}
+""";
+
+    Files["ntlb_record_text"] = """
+function ntlb_record_text(_msg)
+{
+    if (global.ntlb_rec_active != 1) {
+        ntl_console_log("[record] 先 record start");
+        return 0;
+    }
+    var _t = string_trim(string(_msg));
+    if (_t == "") return 0;
+    _t = string_replace_all(_t, "|", "¦");
+    _t = string_replace_all(_t, chr(13), "");
+    _t = string_replace_all(_t, chr(10), string(chr(92)) + "n");
+    ntlb_record_add("text|" + _t);
+    ntl_console_log("[record] 台词已加入（当前 " + string(array_length(global.ntlb_rec_lines)) + " 步）");
+    return 1;
+}
+""";
+
+    Files["ntlb_record_tick"] = """
+function ntlb_record_tick()
+{
+    if (global.ntlb_rec_active != 1) return 0;
+    if (global.ntlb_cut_active == 1) return 0;
+    var _mc = asset_get_index("obj_mainchara");
+    if (_mc < 0 || !instance_exists(_mc)) return 0;
+    var _x = _mc.x;
+    var _y = _mc.y;
+    var _moved = (abs(_x - global.ntlb_rec_lastx) > 0.5) || (abs(_y - global.ntlb_rec_lasty) > 0.5);
+    if (_moved) {
+        global.ntlb_rec_segf += 1;
+        global.ntlb_rec_lastx = _x;
+        global.ntlb_rec_lasty = _y;
+        return 0;
+    }
+    if (global.ntlb_rec_segf > 0) ntlb_record_flush_move();
+    var _face = ntlb_record_facing();
+    var _facev = (variable_global_exists("facing")) ? global.facing : 0;
+    if (_facev != global.ntlb_rec_lastface) {
+        ntlb_record_add("face|player|" + _face);
+        global.ntlb_rec_lastface = _facev;
+    }
+    var _sp = _mc.sprite_index;
+    if (_sp != global.ntlb_rec_lastspr) {
+        var _sn = "";
+        try { _sn = sprite_get_name(_sp); } catch (e) { _sn = ""; }
+        if (_sn != "") ntlb_record_add("action|player|" + _sn + "|" + string(round(_mc.image_index)));
+        global.ntlb_rec_lastspr = _sp;
+    }
+    return 0;
+}
+""";
+
+    Files["ntlb_cmd_record"] = """
+function ntlb_cmd_record(_rest)
+{
+    var _raw = string_trim(string(_rest));
+    var _a = string_lower(_raw);
+    if (_a == "" || _a == "help") {
+        ntl_console_log("record start | record stop | record text <文本> | record list | record clear");
+        ntl_console_log("导出位置: " + program_directory + "Neutraled/logs/recorded-cutscene.txt");
+        return 0;
+    }
+    if (_a == "start") { return ntlb_record_start(); }
+    if (_a == "stop") { return ntlb_record_stop(); }
+    if (string_pos("text ", _raw) == 1) { return ntlb_record_text(string_trim(string_delete(_raw, 1, 5))); }
+    if (_a == "list") {
+        ntl_console_log("[record] 当前 " + string(array_length(global.ntlb_rec_lines)) + " 步：" + ((global.ntlb_rec_active == 1) ? "（录制中）" : ""));
+        for (var _i = 0; _i < array_length(global.ntlb_rec_lines); _i += 1) {
+            ntl_console_log("  " + string(global.ntlb_rec_lines[_i]));
+        }
+        return 0;
+    }
+    if (_a == "clear") {
+        global.ntlb_rec_lines = [];
+        ntl_console_log("[record] 已清空");
+        return 0;
+    }
+    ntl_console_log("[record] 未知子命令: " + _raw + "（start / stop / text <文本> / list / clear）");
     return 0;
 }
 """;
@@ -1718,17 +1985,32 @@ function ntlb_check_cutscenes()
 """;
 
     Files["ntlb_cutscenes_init"] = """
-function ntlb_cutscenes_init()
+function ntlb_cutscenes_init(_append)
 {
-    global.ntlb_cutscenes = [];
-    global.ntlb_cut_active = 0;
-    global.ntlb_cut_cur = undefined;
-    global.ntlb_cut_step = 0;
-    global.ntlb_cut_frames = 0;
-    global.ntlb_cut_sub = 0;
-    global.ntlb_cut_actor = noone;
-    global.ntlb_cut_sx = 0;
-    global.ntlb_cut_sy = 0;
+    if (_append != 1)
+    {
+        global.ntlb_cutscenes = [];
+        global.ntlb_cut_active = 0;
+        global.ntlb_cut_cur = undefined;
+        global.ntlb_cut_step = 0;
+        global.ntlb_cut_frames = 0;
+        global.ntlb_cut_sub = 0;
+        global.ntlb_cut_actor = noone;
+        global.ntlb_cut_sx = 0;
+        global.ntlb_cut_sy = 0;
+    }
+    else
+    {
+        if (!variable_global_exists("ntlb_cutscenes") || !is_array(global.ntlb_cutscenes)) global.ntlb_cutscenes = [];
+        if (!variable_global_exists("ntlb_cut_active")) global.ntlb_cut_active = 0;
+        if (!variable_global_exists("ntlb_cut_cur")) global.ntlb_cut_cur = undefined;
+        if (!variable_global_exists("ntlb_cut_step")) global.ntlb_cut_step = 0;
+        if (!variable_global_exists("ntlb_cut_frames")) global.ntlb_cut_frames = 0;
+        if (!variable_global_exists("ntlb_cut_sub")) global.ntlb_cut_sub = 0;
+        if (!variable_global_exists("ntlb_cut_actor")) global.ntlb_cut_actor = noone;
+        if (!variable_global_exists("ntlb_cut_sx")) global.ntlb_cut_sx = 0;
+        if (!variable_global_exists("ntlb_cut_sy")) global.ntlb_cut_sy = 0;
+    }
     var _cs = ntlb_arr(global.ntlb_cfg, "cutscenes");
     for (var _i = 0; _i < array_length(_cs); _i += 1) {
         if (ntlb_bool(_cs[_i], "enabled", true)) array_push(global.ntlb_cutscenes, _cs[_i]);

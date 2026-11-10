@@ -1157,12 +1157,20 @@ public sealed class MainForm : Form
     internal Form BuildToolboxDialog()
     {
         var dlg = new Form { Text = Localizer.T("工具箱"), Width = 640, Height = 520, StartPosition = FormStartPosition.CenterParent };
+        // 工具箱条目越加越多（v1.1.1 有 13 条 + 加速档说明），按内容撑高会超过 1080p 屏幕高度、底部按钮点不到。
+        // 改成：内容区 AutoScroll（窗口高度封顶到工作区），底部「关闭」常驻。
+        var body = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = SystemColors.Control };
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = SystemColors.Control };
+        var close = new Button { Text = Localizer.T("关闭"), Width = 92, Height = 30, Top = 9, DialogResult = DialogResult.Cancel, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        footer.Controls.Add(close);
+        dlg.Controls.Add(body);
+        dlg.Controls.Add(footer);
         int y = 12;
         Button Add(string text, string hint)
         {
             var b = new Button { Text = text, Left = 12, Top = y, Width = 600, Height = 40, TextAlign = ContentAlignment.MiddleLeft };
             var h = new Label { Text = hint, Left = 24, Top = y + 42, Width = 580, Height = 16, ForeColor = Color.DimGray };
-            dlg.Controls.Add(b); dlg.Controls.Add(h);
+            body.Controls.Add(b); body.Controls.Add(h);
             // GUI-M08：说明文案的行数随语言/字体变化（英文常折成两行，16px 会裁掉下半行）。
             // 用与 --check-toolbox-layout 相同的度量方式撑高，并按实际高度推进 y，避免文字压到下一条按钮上。
             h.Height = Math.Max(16, TextRenderer.MeasureText(h.Text, h.Font,
@@ -1252,16 +1260,19 @@ public sealed class MainForm : Form
             // 自然 miss 并重建 —— 旧版本「自动清空缓存 / 弹窗让你手清」的补丁分支已删除（它会误伤其它章节缓存）。
             Log(Localizer.T("部署加速档：已保存；下一次部署会按新挡位重建（缓存签名包含该开关，无需手动清缓存）"));
         };
-        dlg.Controls.AddRange(new Control[] { cbFast, lblFastCost });
+        body.Controls.AddRange(new Control[] { cbFast, lblFastCost });
 
         // 代价说明按实际字体度量高度（中英文行数不同），别让文案被裁掉；关闭按钮和对话框跟着长。
         lblFastCost.Height = TextRenderer.MeasureText(lblFastCost.Text, lblFastCost.Font,
             new Size(lblFastCost.Width, int.MaxValue), TextFormatFlags.WordBreak).Height + 4;
 
-        var closeTop = lblFastCost.Bottom + 14;
-        var close = new Button { Text = Localizer.T("关闭"), Left = 524, Top = closeTop, Width = 92, Height = 30, DialogResult = DialogResult.Cancel };
-        dlg.Controls.Add(close); dlg.CancelButton = close;
-        dlg.Height = closeTop + close.Height + 58;   // 标题栏 + 边框 + 底部留白
+        dlg.CancelButton = close;
+        // 内容自然高度 vs 屏幕可用高度：取小者；装不下就让 body 出滚动条（不再把窗口撑到屏幕外）。
+        int contentBottom = lblFastCost.Bottom + 16;
+        int maxClient = Math.Max(360, SystemInformation.WorkingArea.Height - 120);
+        int clientH = Math.Min(contentBottom, maxClient) + footer.Height;
+        dlg.ClientSize = new Size(624, clientH);
+        close.Left = Math.Max(12, footer.ClientSize.Width - close.Width - 12);
         return dlg;
     }
 
@@ -1450,25 +1461,40 @@ public sealed class MainForm : Form
         btnClose.Click += (_, _) => q.Close();
 
         var results = new List<int>();
+        var status = new Label { Left = 12, Top = 360, Width = 490, Height = 20, ForeColor = Color.Gainsboro, Text = "" };
+        q.Controls.Add(status);
         btnSearch.Click += async (_, _) =>
         {
             var query = tb.Text.Trim();
-            if (query == "") return;
-            list.Items.Clear(); results.Clear();
+            if (query == "") { status.Text = Localizer.T("请输入搜索关键词"); return; }
+            list.Items.Clear(); results.Clear(); btnFetch.Enabled = false;
+            btnSearch.Enabled = false; status.Text = Localizer.T("搜索中…");
             var lines = new List<string>();
-            await Program.RunBuilderAsync($"--search \"{query}\"", l => lines.Add(l));
-            foreach (var l in lines)
+            try
             {
-                var t = l.Trim();
-                if (!t.StartsWith("[")) continue;
-                var rb = t.IndexOf(']'); var idb = t.IndexOf("id=");
-                if (rb < 0 || idb < 0) continue;
-                var idStr = t.Substring(idb + 3).Split(',')[0].Trim();
-                if (!int.TryParse(idStr, out var id)) continue;
-                results.Add(id);
-                list.Items.Add(t);
+                var rc = await Program.RunBuilderAsync($"--search \"{query}\"", l => lines.Add(l));
+                // --search 的行格式是 "[GB] 序号 | id | 名称 | 作者 | 下载数 | 更新时间"
+                // （历史 GUI 找的是 "id="，该格式早已不存在，于是每条都被跳过 —— 这正是“纯摆设”的原因）。
+                foreach (var l in lines)
+                {
+                    var t = l.Trim();
+                    if (!t.StartsWith("[GB] ", StringComparison.Ordinal)) continue;
+                    var parts = t.Substring(5).Split('|');
+                    if (parts.Length < 4) continue;
+                    if (!int.TryParse(parts[1].Trim(), out var id)) continue;
+                    results.Add(id);
+                    list.Items.Add($"{parts[2].Trim()}  —  {parts[3].Trim()}  (#{id})");
+                }
+                status.Text = results.Count > 0
+                    ? Localizer.T("找到 {0} 条结果", results.Count)
+                    : (rc == 0 ? Localizer.T("没有搜索结果（详见日志）") : Localizer.T("搜索失败，详见日志"));
             }
-            btnFetch.Enabled = results.Count > 0;
+            catch (Exception ex)
+            {
+                status.Text = Localizer.T("搜索失败：{0}", ex.Message);
+                Log("[在线获取] " + ex.Message);
+            }
+            finally { btnSearch.Enabled = true; btnFetch.Enabled = results.Count > 0; }
         };
         btnFetch.Click += async (_, _) =>
         {

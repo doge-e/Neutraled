@@ -30,6 +30,12 @@ ntl-gui.exe --deploy --chapter chapter4
 ntl-gui.exe --uninstall      # 完整还原
 ```
 
+## 更新日志（1.1.1 / 2026-11-10）
+
+- **章节选择器**：选中行的 `→` 箭头换成像素红心（`spr_heart`，16px，与「Chapter N」留 3px 间隔；取不到精灵时自动退回箭头）。`api/ntl_root_draw.gml`。
+- **编辑器（MER / ntl-gui.exe mapedit）**：右侧新增「只看选中」（无选中时只给一句提示，选中后只显示该实体信息）与对象列表「仅本房间」（默认开，只列本房间实例用到的对象）；战斗预览按弹幕 `type` 画示意形状；「回合 / 弹幕」页新增「原版弹幕信息…」（控制器反编译代码 + 原版弹幕素材）；新增只读 CLI `mapedit roomflow`；所有表格下拉列统一走 `GridSafety`，不再弹「DataGridView 默认错误 / ComboBoxCell 值无效」。
+- **安装器 / 发布**：版本号 1.1.1（`builder/Paths.cs`、四个 csproj），发布包 `release/Neutraled-1.1.1`（install 61.06 MB 单文件 + src）。
+
 ## 导入传统 mod（自动转成 Neutraled 格式）
 
 不需要管它是哪种生态，一条命令自动识别：

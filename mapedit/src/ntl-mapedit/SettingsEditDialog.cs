@@ -110,6 +110,7 @@ public sealed class SettingsEditDialog : Form
         _grid.DefaultCellStyle.SelectionForeColor = Theme.Text;
         _grid.EnableHeadersVisualStyles = false;
         _grid.Font = Theme.UI(9f);
+        GridSafety.Attach(_grid);
         _grid.Columns.Add(TextCol("id", "id", 130));
         _grid.Columns.Add(TextCol("label", "显示名", 110));
         var type = new DataGridViewComboBoxColumn { HeaderText = "类型", Name = "type", Width = 76, FlatStyle = FlatStyle.Flat };
