@@ -127,6 +127,8 @@ powershell -ExecutionPolicy Bypass -File _test\autotest.ps1 -Actions "f2:1500,c:
 | 多显示器 | 截图里没有游戏 | `-Shot` 只截主屏；把游戏放主屏 |
 | 权限不一致 | 管理员启动的游戏收不到普通权限脚本的键 | 用与游戏相同权限的终端运行脚本（UIPI 会拦低权限 → 高权限窗口） |
 | `-Keys` 不能输入空格 | `-Keys "warp room"` 被拆成两个键名，输出 `skip unknown key` | 文本一律走 `-Action text`；`-Keys` 只放键名 |
+| 前台被其它窗口抢走 | **游戏看起来对按键毫无反应**，实际按键进了浏览器 / 编辑器；截图里能看到别的窗口在动（如地址栏出现字） | 脚本（v1.1.1 起）每次按键前校验 `GetForegroundWindow()` 是否属于游戏进程，不属于就重新聚焦并打印 `[warn]`。看到 `[warn] STILL not foreground` 说明抢焦点的一方压不住，先手动关掉/最小化它再跑 |
+| 命名 / 文字输入界面 | 方向键与 Enter 时灵时不灵，名字被清空后无法确认 | 一句话：**先 `-Action focus` 再单步按、每步截图**。名字必须非空（先在字母格按 Enter 写一个字母，再移动到「决定」）；确认键与焦点强相关，丢焦点时的表现和产品 bug 无法区分——所以要先排除焦点 |
 
 ## 五、与 fulltest 套件的关系
 
@@ -142,6 +144,7 @@ powershell -ExecutionPolicy Bypass -File _test\autotest.ps1 -Actions "f2:1500,c:
 
 ## 六、失败时的排查顺序
 
+0. **先证明按键真的到了游戏**：跑 `-Action keys -Keys "f2"` 开控制台（或任何能立刻看出变化的键），能开 = 输入链路 OK，问题在游戏行为；开不了 = 先查焦点（见下一条）与 `[warn]` 输出。
 1. `-Action focus` 看 `focus:` 行：`False` 或 pid 不对，先解决焦点，别往下试。
 2. 看 `-Shot` 截图：控制台开了吗？输入行有字吗？光标停在哪一项？
 3. 查 `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`：注入失败、控制台命令报错都在这里。
