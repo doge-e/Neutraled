@@ -1,0 +1,13 @@
+{
+    // 真实的 Kristal mod 元数据
+    "id": "my_custom_chapter",
+    "name": "My Custom Chapter",
+    "subtitle": "A Kristal-made adventure",
+    "version": "v2.1.0",
+    "engineVer": "0.6.0",
+    "chapter": 4,
+    "map": "room1",
+    "party": ["kris", "susie", "ralsei"],
+    "hardReset": false,
+    "hidden": false
+}

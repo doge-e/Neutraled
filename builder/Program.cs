@@ -2326,6 +2326,18 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         var scope = Path.Combine(Paths.ChapterDir(gameRoot, chapter), "Neutraled", "scope.json");
         if (File.Exists(scope)) { File.Delete(scope); Console.WriteLine(L("已删除产物作用域清单 scope.json")); }
 
+        // ★ 还原还要清掉部署签名（.ntl-deploy-<chapter>.sig）：它记录的是「上次写进去的产物指纹」。
+        //   以前还原只删 mods.json/scope.json，签名一直残留 ⇒ 磁盘上留着一份「说这里已部署」的账，
+        //   与 RestoreChapter 打印的「已回到未部署状态」自相矛盾；--deploy-state 虽用内容指纹兜底不会误报，
+        //   但任何按 .sig 是否存在判断部署状态的脚本/人都会被误导。实测 2026-11-11：6 章全部还原成原版后
+        //   6 个 .sig 仍在（chapter1 记录 17041676 字节的旧产物，live 只有 13072876）。
+        var sigFile = Path.Combine(Path.GetDirectoryName(win) ?? ".", ".ntl-deploy-" + chapter + ".sig");
+        if (File.Exists(sigFile))
+        {
+            try { File.Delete(sigFile); Console.WriteLine(L("已删除部署签名 .ntl-deploy-{0}.sig", chapter)); }
+            catch (Exception ex) { Console.WriteLine(L("[警告] 删除部署签名失败（不影响还原结果）: {0}", ex.Message)); }
+        }
+
         Console.WriteLine(L("恢复完成 ✓ {0} 已回到未部署状态", chapter));
         return 0;
     }

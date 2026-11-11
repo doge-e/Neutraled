@@ -33,7 +33,6 @@ snapshots/
 restore/
 logs/
 .tmp/
-_test/
 live-edits/
 *.log
 *.tmp
@@ -44,6 +43,11 @@ live-edits/
 .vscode/
 Thumbs.db
 desktop.ini
+
+# 测试目录：脚本是重要资产，纳入版本库；截图 / 抓取文本 / 一次性日志不纳入
+_test/*
+!_test/*.ps1
+!_test/kristal_sample/
 
 # 生成物（整理时新增：地图预览、API 注册表、构建输出、运行时残留）
 kristal-maps/
