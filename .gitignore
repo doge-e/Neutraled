@@ -87,4 +87,6 @@ agent/
 # 编辑器运行时状态：最近打开列表是本机路径，不进仓库
 # （editor/autotile/ 下的自动拼接规则是用户资产，故意不忽略）
 editor/recent.json
-tools/__pycache__/
+# 遍历脚本的临时窗口快照（可随时重建）
+.tmp_crashwin.json
+__pycache__/
