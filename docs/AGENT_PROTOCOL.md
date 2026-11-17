@@ -142,7 +142,8 @@ python agentctl.py watch 10
 
 ## 8. 已知限制
 
-1. **`step` 效果待复核**（旧记录：pause 后 `step 60` 推进 0 帧 —— 见 `agentmode/p2/P2-REPORT.md`）。2026-11-17 复核发现旧测法看的可能是 `ntl_frames`，而它由 `obj_ntl_core` 自己累加（`instance_deactivate_all(true)` 的 notme=true 会保留它），**冻结期间照样增长**，不能用来判断「游戏逻辑是否推进」。正确测法：`pause` 前后读某个原版对象的 `Step` 计数（例：`eval gml.var_get(gml.inst_first("obj_writer"), "siner")`），pause 后应恒定、`step 60` 后应 +≈30（30Hz 逻辑帧）。`pause` 期间控制台本身仍可用（这是设计）。
+1. ~~**`step` 不前进**~~ —— **误判，已撤回（2026-11-17 实测定案）**：`pause` → `step 120` → `resume`，用原版对象的帧计数器 `obj_writer.siner` 实测：**+135 帧**；不 step 的对照只 **+15 帧**（其中 ~3 帧是命令往返延迟），差值 ≈120 与 `step 120` 完全吻合 ⇒ **`step n` 真的推进 n 帧**（实现是两阶段：奇数帧 `instance_activate_all()`，偶数帧消耗预算，预算归零再 `instance_deactivate_all(true)`，所以需要 n+1 个真实帧）。旧测法看的是 `ntl_frames`，而它由 `obj_ntl_core` 自己累加、`instance_deactivate_all(true)` 保留调用者 ⇒ **冻结期间照样涨**，不能当指标；截图 md5 同样不可靠（`Draw` 也随实例一起冻结）。
+    **另一个坑**：`pause` 之后原版实例被 deactivate，`eval gml.inst_first("obj_writer")` 返回 noone、`var_get` 报错 ⇒ 冻结期间**读不到原版对象**（只能读全局量与 `obj_ntl_core` 自己）。要测就要在 `resume` 之后读，或比较 pause 前 / resume 后的差值。`pause` 期间控制台本身仍可用（这是设计）。
 2. **`speed` 只能降频，升频被 vsync 钳制**（2026-11-17 实测修正）：`speed 0.5` → `game_get_speed` 真的变 30 并保持；`speed 2`（报 120）之后仍是 60 —— 显示器 60Hz + vsync 上限，不是代码问题。现在 `speed` 会把目标值记进 `global.ntl_speed_target`，由 `ntl_console_power_tick` **每帧压回去**（否则会被别处改回原值），`speed 1` 清除。
 3. **`warp` 不是万能**：8 个 ch1 房间会 Code Error（依赖正常流程初始化的变量）。`warp` 本身只做 `room_goto`、**不重放任何剧情初始化**，所以跳进去的房间常常「能看不能玩」。**现已缓解（2026-11-17，见 §11）**：进过的房间会自动存「剧情快照」（`plot`/`darkzone`/`flag` 全表/队伍/道具槽），`warp` 时先回放再跳 ⇒ 走过的房间能正确恢复；**没走过的房间仍无快照**，只能裸跳（`warp <room> raw`）。静态反推不可行（§11.2 已试过）。
 4. **`file_text_write_string` 按 GBK 落盘** ⇒ state.json 里非 ASCII 必须转义
