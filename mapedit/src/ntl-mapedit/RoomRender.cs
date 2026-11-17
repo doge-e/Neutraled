@@ -20,10 +20,18 @@ public static class RoomRender
     public static readonly Color CanvasBackground = Color.FromArgb(255, 28, 28, 34);
 
     public static Bitmap Render(GameData gd, UndertaleRoom room, int scale = 1, bool trueBackground = false)
+        => RenderScaled(gd, room, Math.Max(1, scale), trueBackground);
+
+    /// <summary>
+    /// Render at an arbitrary (also fractional) scale. Unlike <see cref="Render(GameData, UndertaleRoom, int, bool)"/>
+    /// this can shrink, which is what the room-list thumbnails need: rendering a 3000×2000 room at 1× just to
+    /// scale it down would allocate tens of megabytes per row.
+    /// </summary>
+    public static Bitmap RenderScaled(GameData gd, UndertaleRoom room, float scale, bool trueBackground = false)
     {
-        scale = Math.Max(1, scale);
-        int w = Math.Max(1, (int)room.Width * scale);
-        int h = Math.Max(1, (int)room.Height * scale);
+        if (!(scale > 0f)) scale = 1f;
+        int w = Math.Max(1, (int)Math.Round(room.Width * (double)scale));
+        int h = Math.Max(1, (int)Math.Round(room.Height * (double)scale));
         var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
         g.Clear(room.DrawBackgroundColor && trueBackground ? GameData.ColorFromGM(room.BackgroundColor) : CanvasBackground);
@@ -31,8 +39,30 @@ public static class RoomRender
         g.PixelOffsetMode = PixelOffsetMode.Half;
         g.SmoothingMode = SmoothingMode.None;
         g.CompositingMode = CompositingMode.SourceOver;
-        if (scale != 1) g.ScaleTransform(scale, scale);
+        if (Math.Abs(scale - 1f) > 0.0001f) g.ScaleTransform(scale, scale);
+        RenderInto(gd, room, g, trueBackground);
+        return bmp;
+    }
 
+    /// <summary>
+    /// Square-ish preview for the room list (P1-7). Keeps the room's aspect ratio inside
+    /// <paramref name="maxSize"/>; never upscales. Callers cache the result (drawing 300+ rooms is slow).
+    /// </summary>
+    public static Bitmap RoomThumbnail(GameData gd, UndertaleRoom room, int maxSize = 32)
+    {
+        maxSize = Math.Max(8, maxSize);
+        float sx = maxSize / (float)Math.Max(1, (int)room.Width);
+        float sy = maxSize / (float)Math.Max(1, (int)room.Height);
+        float scale = Math.Min(1f, Math.Min(sx, sy));
+        return RenderScaled(gd, room, scale, false);
+    }
+
+    /// <summary>
+    /// The layer pass shared by every render entry point. <paramref name="g"/> is expected to have its
+    /// transform (scale) already applied.
+    /// </summary>
+    private static void RenderInto(GameData gd, UndertaleRoom room, Graphics g, bool trueBackground)
+    {
         var tints = new Dictionary<uint, ImageAttributes>();
         try
         {
@@ -76,7 +106,6 @@ public static class RoomRender
         {
             foreach (var a in tints.Values) a.Dispose();
         }
-        return bmp;
     }
 
     /// <summary>Draw one sprite frame with GM semantics (origin, scale, rotation, tint).</summary>

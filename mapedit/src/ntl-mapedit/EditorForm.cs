@@ -19,6 +19,18 @@ public sealed class EditorForm : Form
     private readonly ListBox _layerList = new();
     private readonly ListBox _objList = new();
     private readonly ListBox _tileList = new();
+    /// <summary>P1-9：画布底部的操作反馈队列（状态栏只有一行，批量结果会被下一条冲掉）。</summary>
+    private readonly FeedbackBar _feedbackBar = new();
+    private FeedbackLogDialog? _feedbackLog;
+    /// <summary>P1-13：当前瓦片笔刷预览 + 最近用过的 8 个（内存态）。</summary>
+    private readonly BrushBar _brushBar = new();
+    private readonly BrushHistory _brushHistory = new();
+    /// <summary>笔刷历史缩略图缓存（按 <see cref="BrushHistory"/> 的 key）；控件只借用，不接管所有权。</summary>
+    private readonly Dictionary<string, Bitmap?> _brushThumbs = new(StringComparer.Ordinal);
+    /// <summary>P1-7：房间列表缩略图缓存。key = 房间对象，value = 内容 hash + 图；hash 变了才重画。</summary>
+    private readonly Dictionary<UndertaleRoom, (long Hash, Bitmap? Bmp)> _roomThumbs = new();
+    /// <summary>房间列表缩略图的最大边长（行高 36，留边距）。</summary>
+    private const int RoomThumbSize = 32;
     private readonly TextBox _roomFilter = new();
     private readonly TextBox _objFilter = new();
     /// <summary>对象列表旁的「仅本房间」开关：只列出当前房间里实际用到的对象（默认开，353 个全量对象太难找）。</summary>
@@ -189,9 +201,7 @@ public sealed class EditorForm : Form
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 344));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         content.Controls.Add(BuildLeftPanel(), 0, 0);
-        _canvas.Dock = DockStyle.Fill;
-        _canvas.Margin = new Padding(0);
-        content.Controls.Add(_canvas, 1, 0);
+        content.Controls.Add(BuildCanvasHost(), 1, 0);
         content.Controls.Add(BuildRightPanel(), 2, 0);
         root.Controls.Add(content, 0, 2);
         root.Controls.Add(BuildStatusBar(), 0, 3);
@@ -203,7 +213,15 @@ public sealed class EditorForm : Form
             _statusZoom.Text = $"{_canvas.Zoom * 100:0}%";
         };
         _canvas.Edited += () => { RebuildLayers(); RebuildInspector(); UpdateTitle(); UpdateUndoState(); };
-        _canvas.Hint += msg => _statusLeft.Text = msg;
+        // P1-13：任何入口（瓦片列表 / 调色板 / Alt 或中键吸管）换了笔刷都记进历史并刷新预览。
+        _canvas.BrushChanged += () => RememberCurrentBrush();
+        // 画布的提示同时进状态栏与底部反馈队列：批量结果（自动拼接修正 N 格等）不会被下一条冲掉。
+        _canvas.Hint += msg =>
+        {
+            _statusLeft.Text = msg;
+            _statusTip.SetToolTip(_statusLeft, msg);
+            PushFeedback(msg);
+        };
         _canvas.ContextRequested += (inst, screen) =>
         {
             // 先锁定目标再弹菜单：菜单是复用的同一个对象，打开期间选择/房间变化都不能改写「右键的是谁」。
@@ -238,6 +256,8 @@ public sealed class EditorForm : Form
             Font = Theme.UI(9f),
             Margin = new Padding(0),
         };
+        // P1-12：菜单项的一行说明靠 ToolTipText 呈现（MenuHelp.Apply 在末尾统一补）。
+        ms.ShowItemToolTips = true;
         var file = TopMenu("文件(&F)");
         file.DropDownItems.Add(Theme.Item("打开 data.win…", (s, e) => OpenDialog(), Keys.Control | Keys.O));
         file.DropDownItems.Add(BuildChapterMenu());
@@ -257,8 +277,11 @@ public sealed class EditorForm : Form
 
         var edit = TopMenu("编辑(&E)");
         _miUndo = Theme.Item("撤销", (s, e) => DoUndo(), Keys.Control | Keys.Z);
+        // 文案随最近一步变化（「撤销 放置 12 块瓦片」），所以说明写死在这里而不是 MenuHelp 表里。
+        _miUndo.ToolTipText = "撤销最近一步编辑（会恢复图层显隐、坐标、图块与选择）。文字里带的是这一步做了什么、影响多少个。";
         edit.DropDownItems.Add(_miUndo);
         _miRedo = Theme.Item("重做", (s, e) => DoRedo(), Keys.Control | Keys.Y);
+        _miRedo.ToolTipText = "重做刚撤销的一步；做新的编辑后重做记录会被清空。";
         edit.DropDownItems.Add(_miRedo);
         // 菜单打开那一刻刷新文案（「撤销 放置 12 块瓦片」）；平时由 UpdateUndoState 管 enabled。
         edit.DropDownOpening += (s, e) => UpdateUndoState();
@@ -414,6 +437,8 @@ public sealed class EditorForm : Form
         ms.Items.Add(battleMenu);
         ms.Items.Add(view);
         ms.Items.Add(help);
+        // P1-12：给还没有说明的菜单项补一行「做什么 / 什么时候用」；已有 ToolTipText 的不会被覆盖。
+        MenuHelp.Apply(ms.Items);
         return ms;
     }
 
@@ -435,11 +460,23 @@ public sealed class EditorForm : Form
             if (gameRoot != null)
             {
                 string d = Path.Combine(gameRoot, $"chapter{ch}_windows", "data.win");
-                if (File.Exists(d)) live.DropDownItems.Add(Theme.Item($"Chapter {ch}", (s, e) => OpenPath(d, false)));
+                if (File.Exists(d))
+                {
+                    var liveItem = Theme.Item($"Chapter {ch}", (s, e) => OpenPath(d, false));
+                    liveItem.ToolTipText = $"打开 Chapter {ch} 的 data.win（可保存）。";
+                    live.DropDownItems.Add(liveItem);
+                }
                 string b = Path.Combine(gameRoot, "backup", $"chapter{ch}_windows", "data.win");
-                if (File.Exists(b)) baseline.DropDownItems.Add(Theme.Item($"Chapter {ch}", (s, e) => OpenPath(b, false)));
+                if (File.Exists(b))
+                {
+                    var baseItem = Theme.Item($"Chapter {ch}", (s, e) => OpenPath(b, false));
+                    baseItem.ToolTipText = $"打开 Chapter {ch} 的原版基线 data.win（只读）。";
+                    baseline.DropDownItems.Add(baseItem);
+                }
             }
         }
+        live.ToolTipText = @"打开 chapterN_windows\data.win：可直接保存（保存前会轮转 .bak 备份）。";
+        baseline.ToolTipText = @"打开 backup\chapterN_windows\data.win：只读基线，改动不会写回它。";
         // 可编辑的 live 放前面：默认入口不再导向 backup（C3a / A2）。
         root.DropDownItems.Add(live);
         root.DropDownItems.Add(baseline);
@@ -451,12 +488,14 @@ public sealed class EditorForm : Form
     {
         var root = Theme.Item("默认启动章节（双击 exe 时打开）");
         var auto = Theme.Item("自动（最近打开，其次 chapter1）");
+        auto.ToolTipText = "双击 exe 启动时先开最近打开的 data.win，没有记录就打开 Chapter 1。";
         auto.Click += (s, e) => SetDefaultChapter("auto");
         root.DropDownItems.Add(auto);
         for (int ch = 1; ch <= 5; ch++)
         {
             int n = ch;
             var item = Theme.Item("Chapter " + n);
+            item.ToolTipText = $"双击 exe 启动时固定打开 Chapter {n}（不看最近打开记录）。";
             item.Click += (s, e) => SetDefaultChapter("chapter" + n);
             root.DropDownItems.Add(item);
         }
@@ -630,7 +669,7 @@ public sealed class EditorForm : Form
 
         _roomList.Dock = DockStyle.Fill;
         _roomList.DrawMode = DrawMode.OwnerDrawFixed;
-        _roomList.ItemHeight = 24;
+        _roomList.ItemHeight = 36; // P1-7：高度给 32×32 缩略图留位置
         _roomList.BorderStyle = BorderStyle.None;
         _roomList.BackColor = Theme.Bg1;
         _roomList.ForeColor = Theme.Text;
@@ -758,6 +797,28 @@ public sealed class EditorForm : Form
             e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y + 2, 3, e.Bounds.Height - 4);
         }
         int textX = e.Bounds.X + 10 + row.Depth * 14;
+        // P1-7：行内缩略图（懒渲染：只为正在绘制的行取图）。列表太窄时不画，否则文字挤成省略号。
+        if (_roomList.Width >= 150)
+        {
+            var thumb = RoomThumbFor(row.Room);
+            var box = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + (e.Bounds.Height - RoomThumbSize) / 2,
+                RoomThumbSize, RoomThumbSize);
+            using (var bb = new SolidBrush(Theme.Bg0)) e.Graphics.FillRectangle(bb, box);
+            if (thumb != null)
+            {
+                e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                int dw = Math.Min(thumb.Width, RoomThumbSize);
+                int dh = Math.Min(thumb.Height, RoomThumbSize);
+                e.Graphics.DrawImage(thumb, new Rectangle(box.X + (RoomThumbSize - dw) / 2, box.Y + (RoomThumbSize - dh) / 2, dw, dh));
+            }
+            else
+            {
+                using var pen = new Pen(Theme.Line);
+                e.Graphics.DrawRectangle(pen, box);
+            }
+            textX = e.Bounds.X + 40 + row.Depth * 14;
+        }
         string prefix = row.Order > 0 ? row.Order.ToString("00") + "  " : "";
         // 右侧要给「支线」角标 + 尺寸留位，否则长房间名会压到角标上（实测 room_flowershop）。
         int rightReserve = row.Tag.Length > 0 ? 116 : 72;
@@ -816,6 +877,140 @@ public sealed class EditorForm : Form
         return btn;
     }
 
+    /// <summary>
+    /// P1-9：画布宿主。反馈浮层贴在画布底部（Dock=Bottom，不挤压画布内容，也不进状态栏）。
+    /// 单独包一层 Panel 是为了让浮层只覆盖画布宽度，不压到左右两侧的列表。
+    /// </summary>
+    private Control BuildCanvasHost()
+    {
+        var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Bg0 };
+        _canvas.Dock = DockStyle.Fill;
+        _canvas.Margin = new Padding(0);
+        host.Controls.Add(_canvas);
+        _feedbackBar.Dock = DockStyle.Bottom;
+        _feedbackBar.Visible = false;
+        _feedbackBar.ExpandRequested += OpenFeedbackLog;
+        host.Controls.Add(_feedbackBar);
+        return host;
+    }
+
+    /// <summary>P1-9：把一条提示同时留在底部反馈队列里（状态栏那行会被下一条覆盖）。</summary>
+    private void PushFeedback(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        _feedbackBar.Push(message);
+    }
+
+    /// <summary>P1-9：点反馈浮层 → 非模态「操作记录」窗口（展示完整历史，关掉只是隐藏）。</summary>
+    private void OpenFeedbackLog()
+    {
+        _feedbackLog ??= new FeedbackLogDialog();
+        // 窗口复用：只挂一次「清空」回调，避免多次打开后重复触发。
+        if (_feedbackLog.Tag == null)
+        {
+            _feedbackLog.Tag = "wired";
+            _feedbackLog.ClearRequested += () => _feedbackBar.ClearLog();
+        }
+        _feedbackLog.SetEntries(_feedbackBar.Log);
+        try
+        {
+            var origin = _canvas.PointToScreen(new Point(0, 0));
+            var area = Screen.FromControl(this).WorkingArea;
+            int x = Math.Max(area.Left + 8, Math.Min(origin.X + _canvas.Width - _feedbackLog.Width - 16, area.Right - _feedbackLog.Width - 8));
+            int y = Math.Max(area.Top + 8, Math.Min(origin.Y + _canvas.Height - _feedbackLog.Height - 40, area.Bottom - _feedbackLog.Height - 8));
+            _feedbackLog.Location = new Point(x, y);
+        }
+        catch
+        {
+            // 窗口还没创建句柄时 PointToScreen 可能抛；让 WinForms 自己挑位置即可。
+        }
+        if (!_feedbackLog.Visible) _feedbackLog.Show(this);
+        _feedbackLog.BringToFront();
+        _feedbackLog.Activate();
+    }
+
+    /// <summary>
+    /// P1-7：房间内容 hash（尺寸 + 各层类型/显隐/实例坐标）。只折叠足够的字段：
+    /// 判等用的是「缩略图会不会看起来一样」，不需要与 data.win 字节级一致。
+    /// </summary>
+    private static long RoomContentHash(UndertaleRoom room)
+    {
+        unchecked
+        {
+            long h = 1469598103934665603L; // FNV-1a 64 offset basis
+            void Mix(long v)
+            {
+                h ^= v;
+                h *= 1099511628211L;
+            }
+            Mix(room.Width);
+            Mix(room.Height);
+            Mix(room.Layers?.Count ?? 0);
+            if (room.Layers != null)
+            {
+                foreach (var layer in room.Layers)
+                {
+                    Mix((int)layer.LayerType);
+                    Mix(layer.IsVisible ? 1 : 0);
+                    Mix((long)Math.Round(layer.LayerDepth * 100f));
+                    var instances = layer.InstancesData?.Instances;
+                    Mix(instances?.Count ?? 0);
+                    if (instances != null)
+                    {
+                        int n = 0;
+                        foreach (var inst in instances)
+                        {
+                            if (n++ >= 48) break;
+                            Mix(inst.InstanceID);
+                            Mix((long)Math.Round(inst.X * 4f));
+                            Mix((long)Math.Round(inst.Y * 4f));
+                        }
+                    }
+                    Mix(layer.AssetsData?.LegacyTiles?.Count ?? 0);
+                    Mix(layer.TilesData?.TileData?.Length ?? 0);
+                }
+            }
+            return h;
+        }
+    }
+
+    /// <summary>
+    /// P1-7：取房间缩略图（懒渲染 + 内容 hash 缓存）。只会为「正在绘制的行」调用，
+    /// 300+ 房间时不会一次性渲染所有房间。hash 变了才重画。
+    /// </summary>
+    private Bitmap? RoomThumbFor(UndertaleRoom? room)
+    {
+        if (room == null || _doc?.Game == null) return null;
+        long hash = RoomContentHash(room);
+        if (_roomThumbs.TryGetValue(room, out var cached) && cached.Hash == hash) return cached.Bmp;
+        Bitmap? bmp = null;
+        try { bmp = RoomRender.RoomThumbnail(_doc.Game, room, RoomThumbSize); }
+        catch { bmp = null; }
+        if (cached.Bmp != null && !ReferenceEquals(cached.Bmp, bmp)) cached.Bmp.Dispose();
+        _roomThumbs[room] = (hash, bmp);
+        // LRU 上限：房间列表变动时（换文件/新增房间）旧条目会一直挂着位图，超过上限就清掉不在当前行里的。
+        if (_roomThumbs.Count > 260)
+        {
+            var alive = new HashSet<UndertaleRoom>(ReferenceEqualityComparer.Instance);
+            foreach (var row in _roomRows) if (row.Room != null) alive.Add(row.Room);
+            var dead = new List<UndertaleRoom>();
+            foreach (var kv in _roomThumbs) if (!alive.Contains(kv.Key)) dead.Add(kv.Key);
+            foreach (var key in dead)
+            {
+                _roomThumbs[key].Bmp?.Dispose();
+                _roomThumbs.Remove(key);
+            }
+        }
+        return bmp;
+    }
+
+    /// <summary>释放全部房间缩略图（换文件 / 关闭窗口时用）。</summary>
+    private void DisposeRoomThumbs()
+    {
+        foreach (var kv in _roomThumbs) kv.Value.Bmp?.Dispose();
+        _roomThumbs.Clear();
+    }
+
     private Control BuildRightPanel()
     {
         var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg1, Margin = new Padding(0) };
@@ -825,7 +1020,7 @@ public sealed class EditorForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 92)); // P1-13：笔刷条 30 + 两个按钮 30×2
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 22));
 
         var insHeader = Theme.Header("属性", 344);
@@ -939,9 +1134,15 @@ public sealed class EditorForm : Form
         tileHeader.Margin = new Padding(0);
         panel.Controls.Add(tileHeader, 0, 5);
 
-        var brushBtns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Bg1, Margin = new Padding(0) };
+        var brushBtns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Theme.Bg1, Margin = new Padding(0) };
         brushBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         brushBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        brushBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        // P1-13：当前笔刷画真图（文字名对同名图块没区分度）+ 最近 8 个可点格子。
+        _brushBar.Dock = DockStyle.Fill;
+        _brushBar.Margin = new Padding(6, 2, 6, 0);
+        _brushBar.RecentClicked += i => ApplyBrushFromHistory(i);
+        brushBtns.Controls.Add(_brushBar, 0, 0);
         _pickTileSourceBtn.Text = "选择图块来源…（精灵帧内选区域）";
         _pickTileSourceBtn.Dock = DockStyle.Fill;
         _pickTileSourceBtn.Margin = new Padding(8, 2, 8, 1);
@@ -952,8 +1153,8 @@ public sealed class EditorForm : Form
         _paletteBtn.Margin = new Padding(8, 1, 8, 2);
         Theme.StyleButton(_paletteBtn);
         _paletteBtn.Click += (s, e) => OpenTilePalette();
-        brushBtns.Controls.Add(_pickTileSourceBtn, 0, 0);
-        brushBtns.Controls.Add(_paletteBtn, 0, 1);
+        brushBtns.Controls.Add(_pickTileSourceBtn, 0, 1);
+        brushBtns.Controls.Add(_paletteBtn, 0, 2);
         panel.Controls.Add(brushBtns, 0, 6);
 
         _tileList.Dock = DockStyle.Fill;
@@ -972,10 +1173,7 @@ public sealed class EditorForm : Form
             if (_syncingLists) return;
             int i = _tileList.SelectedIndex;
             if (i < 0 || i >= _tileRows.Count) return;
-            _canvas.SetLegacyBrush(_tileRows[i].Tile);
-            SetTool(EditorTool.Tile);
-            _statusLeft.Text = $"瓦片笔刷：{_tileRows[i].Name}（左键拖动绘制 / 右键拖动擦除 / Alt+点击拾取）";
-            _canvas.Invalidate();
+            ApplyLegacyBrush(_tileRows[i].Tile, _tileRows[i].Name);
         };
         panel.Controls.Add(_tileList, 0, 7);
 
@@ -1148,30 +1346,133 @@ public sealed class EditorForm : Form
         ApplyTileBrush(spr, rect.Value);
     }
 
+    /// <summary>P1-13：设置旧式精灵图块笔刷（瓦片列表 / 调色板 / 笔刷历史格子共用入口）。</summary>
+    private void ApplyLegacyBrush(UndertaleRoom.Tile tile, string label)
+    {
+        _tileList.ClearSelected();
+        _canvas.SetLegacyBrush(tile); // 触发 BrushChanged → RememberCurrentBrush
+        SetTool(EditorTool.Tile);
+        _statusLeft.Text = $"瓦片笔刷：{label}（左键拖动绘制 / 右键拖动擦除 / Alt 或中键点击拾取）";
+        _canvas.Invalidate();
+        RebuildInspector();
+    }
+
     /// <summary>把「图集精灵 + 帧内源矩形」设成当前瓦片笔刷（选来源/调色板共用）。</summary>
     private void ApplyTileBrush(UndertaleSprite spr, Rectangle source, bool fromPalette = false)
     {
         if (_doc?.Game == null) return;
         var brush = RoomEdit.MakeTileBrush(_doc.Game.Data, spr, source);
-        _canvas.SetLegacyBrush(brush);
-        SetTool(EditorTool.Tile);
-        _tileList.ClearSelected();
-        _statusLeft.Text = $"瓦片笔刷：{GameData.Name(spr.Name)}（源 {brush.SourceX},{brush.SourceY} · {brush.Width}×{brush.Height}" +
-                           (fromPalette ? " · 调色板" : "") + "，左键拖动绘制 / 右键拖动擦除）";
-        _canvas.Invalidate();
-        RebuildInspector();
+        ApplyLegacyBrush(brush, $"{GameData.Name(spr.Name)}（源 {brush.SourceX},{brush.SourceY} · {brush.Width}×{brush.Height}" +
+                                (fromPalette ? " · 调色板" : "") + "）");
     }
 
     /// <summary>把原生 tileset 的某格设为当前原生笔刷（调色板/原生来源共用）。</summary>
     private void ApplyNativeBrush(NativeTileBrush brush, bool fromPalette = false)
     {
-        _canvas.SetNativeBrush(brush);
+        _canvas.SetNativeBrush(brush); // 触发 BrushChanged → RememberCurrentBrush
         SetTool(EditorTool.Tile);
         _tileList.ClearSelected();
         _statusLeft.Text = $"原生图块笔刷：id {brush.TileId} · flags {brush.Flags} · {brush.CellSize.W}×{brush.CellSize.H}" +
-                           (fromPalette ? " · 调色板" : "") + "（左键拖动绘制 / 右键拖动擦除 / Alt+点击拾取）";
+                           (fromPalette ? " · 调色板" : "") + "（左键拖动绘制 / 右键拖动擦除 / Alt 或中键点击拾取）";
         _canvas.Invalidate();
         RebuildInspector();
+    }
+
+    /// <summary>P1-13：把画布当前瓦片笔刷记进「最近 8 个」并刷新笔刷条（所有切换路径共用）。</summary>
+    private void RememberCurrentBrush()
+    {
+        if (_canvas.NativeBrush is { } native)
+        {
+            string label = $"原生 id {native.TileId} · flags {native.Flags} · {native.CellSize.W}×{native.CellSize.H}";
+            _brushHistory.Record(new BrushHistory.Entry(BrushHistory.KeyOf(native), label, true, native, null));
+        }
+        else if (_canvas.Brush is { } tile)
+        {
+            string label = $"{GameData.Name(tile.ObjectDefinition?.Name)} src {tile.SourceX},{tile.SourceY} · {tile.Width}×{tile.Height}";
+            _brushHistory.Record(new BrushHistory.Entry(BrushHistory.KeyOf(tile), label, false, null, tile));
+        }
+        RefreshBrushBar();
+    }
+
+    /// <summary>P1-13：刷新「当前笔刷」预览（画真图，不是文字名）与最近 8 格缩略图。</summary>
+    private void RefreshBrushBar()
+    {
+        string currentLabel = "当前笔刷：（未选择）";
+        Bitmap? current = null;
+        try
+        {
+            if (_canvas.NativeBrush is { } native && _doc?.Game != null)
+            {
+                currentLabel = $"原生 id {native.TileId} · flags {native.Flags} · {native.CellSize.W}×{native.CellSize.H}";
+                // GameData.Tile 返回的是内部缓存位图（别处在用），进控件前必须复制：控件会 Dispose 预览图。
+                var shared = _doc.Game.Tile(native.Background, native.TileId, native.Flags);
+                if (shared != null) current = new Bitmap(shared);
+            }
+            else if (_canvas.Brush is { } tile)
+            {
+                currentLabel = $"{GameData.Name(tile.ObjectDefinition?.Name)} src {tile.SourceX},{tile.SourceY} · {tile.Width}×{tile.Height}";
+                current = MakeTileThumb(tile);
+            }
+        }
+        catch
+        {
+            current?.Dispose();
+            current = null;
+            currentLabel = "当前笔刷：（预览不可用）";
+        }
+        _brushBar.SetCurrent(current, currentLabel);
+        var recent = new List<(Bitmap?, string)>();
+        foreach (var entry in _brushHistory.Items) recent.Add((BrushThumb(entry), entry.Label));
+        _brushBar.SetRecent(recent);
+    }
+
+    /// <summary>P1-13：笔刷历史某项的缩略图（按 key 缓存；控件只借用，不 Dispose）。</summary>
+    private Bitmap? BrushThumb(BrushHistory.Entry entry)
+    {
+        if (_brushThumbs.TryGetValue(entry.Key, out var cached)) return cached;
+        Bitmap? bmp = null;
+        try
+        {
+            if (entry.Native && entry.NativeBrush != null && _doc?.Game != null)
+            {
+                var shared = _doc.Game.Tile(entry.NativeBrush.Background, entry.NativeBrush.TileId, entry.NativeBrush.Flags);
+                if (shared != null) bmp = new Bitmap(shared);
+            }
+            else if (entry.Tile != null)
+            {
+                bmp = MakeTileThumb(entry.Tile);
+            }
+        }
+        catch { bmp = null; }
+        if (_brushThumbs.Count > 64)
+        {
+            foreach (var key in _brushThumbs.Keys.Where(k => _brushHistory.Find(k) == null).ToList())
+            {
+                _brushThumbs[key]?.Dispose();
+                _brushThumbs.Remove(key);
+            }
+        }
+        _brushThumbs[entry.Key] = bmp;
+        return bmp;
+    }
+
+    /// <summary>P1-13：点「最近用过的」格子 → 切回那个笔刷（原生/旧式自动分辨）。</summary>
+    private void ApplyBrushFromHistory(int index)
+    {
+        if (index < 0 || index >= _brushHistory.Items.Count) return;
+        var entry = _brushHistory.Items[index];
+        if (entry.Native && entry.NativeBrush != null) ApplyNativeBrush(entry.NativeBrush);
+        else if (entry.Tile != null) ApplyLegacyBrush(entry.Tile, entry.Label);
+    }
+
+    /// <summary>P1-13：换文件时清空笔刷历史（跨 data.win 的引用于新文件无效）。</summary>
+    private void DisposeBrushThumbs()
+    {
+        foreach (var kv in _brushThumbs) kv.Value?.Dispose();
+        _brushThumbs.Clear();
+        _brushHistory.Clear();
+        _brushBar.SetCurrent(null, null);
+        _brushBar.SetRecent(Array.Empty<(Bitmap?, string)>());
     }
 
     /// <summary>
@@ -1445,6 +1746,9 @@ public sealed class EditorForm : Form
             // P1-3：成功打开才写「最近打开」；写盘失败（只读目录等）不影响本次打开。
             if (_recent.Record(path)) _recent.Save(RecentFiles.FilePath(FindGameRoot()));
             RebuildRecentMenu();
+            // 换到另一个 data.win 后，旧文件里的图块/笔刷引用与房间缩略图都不再有效。
+            DisposeBrushThumbs();
+            DisposeRoomThumbs();
             return OpenOutcome.Opened;
         }
         catch (Exception ex)
@@ -2042,6 +2346,28 @@ public sealed class EditorForm : Form
         return row;
     }
 
+    /// <summary>
+    /// P1-12：属性面板里语义不直观的字段挂一行说明（颜色 / 旋转 / 缩放 / 图层 / 深度 / 可见）。
+    /// 命中的是显示用的 label 文本，所以单选、多选批量、按钮行都会自动带上。
+    /// </summary>
+    private static string? FieldTip(string? label)
+    {
+        if (string.IsNullOrEmpty(label)) return null;
+        if (label.Contains("颜色", StringComparison.Ordinal))
+            return "颜色按 #RRGGBB 输入（也接受 0xAARRGGBB 的十六进制）。多选时留空表示「不修改这个字段」。";
+        if (label.Contains("旋转", StringComparison.Ordinal))
+            return "GameMaker 的 rotation：正数 = 顺时针（度），写 0–360 之外会自动归一。配合负缩放可以做「镜像后再转」。";
+        if (label.Contains("缩放", StringComparison.Ordinal))
+            return "ScaleX / ScaleY：负数表示水平 / 垂直翻转（-1 就是镜像），绝对值是倍数，0 按 1 处理。";
+        if (label.Contains("图层", StringComparison.Ordinal))
+            return "搬到另一个实例图层会保留 InstanceID；图层的 depth 决定遮挡顺序，depth 大的画在上面。";
+        if (label.Contains("深度", StringComparison.Ordinal))
+            return "LayerDepth：越大越靠前（后画、盖住别人）。背景层与图块层也用同一个数值排序。";
+        if (label.Contains("可见", StringComparison.Ordinal))
+            return "取消勾选后该图层不绘制、也不参与点选与框选；改动会随 data.win 一起保存，撤销可恢复。";
+        return null;
+    }
+
     private void AddField(string label, Control field)
     {
         int row = AddRow(new Label
@@ -2064,6 +2390,13 @@ public sealed class EditorForm : Form
         {
             _inspectorGrid.Controls.Remove(field);
             _inspectorGrid.Controls.Add(field, 1, row);
+        }
+        // P1-12：字段与它的标签都挂同一条说明，鼠标停哪都能看到。
+        string? tip = FieldTip(label);
+        if (tip != null)
+        {
+            _entityTip.SetToolTip(field, tip);
+            if (lbl != null) _entityTip.SetToolTip(lbl, tip);
         }
     }
 
@@ -3300,16 +3633,22 @@ public sealed class EditorForm : Form
         var dialogue = Theme.Item("编辑此实体的对话…", (s, e) => WithMenuTarget(inst => EditInstanceDialogue(inst)));
         var cutscene = Theme.Item("编辑此实体的剧情…", (s, e) => WithMenuTarget(inst => EditInstanceCutscene(inst)));
         var vanillaText = Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue());
+        vanillaText.ToolTipText = "改本房间原版对话的文本（写到 Neutraled 的文本覆盖表，不改 data.win 本身）。";
         // 强制入口只放在二级菜单里，并且点击后还要确认警告——默认路径一律按能力禁用。
         var advanced = Theme.Item("高级（忽略能力限制）");
+        advanced.ToolTipText = "强制入口：跳过能力检查直接写。正常编辑用不到，强行写入可能让游戏读不到内容。";
         var forceBattle = Theme.Item("强制添加战斗…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Battle, inst)));
+        forceBattle.ToolTipText = "忽略能力限制，强行给这个实体加战斗条目（点击后还会再弹一次确认警告）。";
         var forceDialogue = Theme.Item("强制添加对话…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Dialogue, inst)));
+        forceDialogue.ToolTipText = "忽略能力限制，强行给这个实体加对话条目（点击后还会再弹一次确认警告）。";
         var forceCutscene = Theme.Item("强制添加剧情…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Cutscene, inst)));
+        forceCutscene.ToolTipText = "忽略能力限制，强行给这个实体加剧情条目（点击后还会再弹一次确认警告）。";
         advanced.DropDownItems.Add(forceBattle);
         advanced.DropDownItems.Add(forceDialogue);
         advanced.DropDownItems.Add(forceCutscene);
         var copy = Theme.Item("复制", (s, e) => CopySelection());
         var paste = Theme.Item("粘贴", (s, e) => PasteClipboard());
+        paste.ToolTipText = "把剪贴板里的实体粘进当前房间（可反复粘贴，每次粘贴一条撤销）。";
         var del = Theme.Item("删除", (s, e) => DeleteSelection());
         menu.Items.AddRange(new ToolStripItem[]
         {
@@ -3424,25 +3763,48 @@ public sealed class EditorForm : Form
     private ContextMenuStrip BuildRoomContextMenu()
     {
         var m = Theme.CreateMenu();
-        m.Items.Add(Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true)));
-        m.Items.Add(Theme.Item("新建空白房间…", (s, e) => NewRoomDialog(false)));
-        m.Items.Add(Theme.Item("复制当前房间", (s, e) => DuplicateRoomQuick()));
+        var newFromCur = Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true));
+        newFromCur.ToolTipText = "以当前房间为模板新建一个房间（内容照抄，再改名字）。";
+        m.Items.Add(newFromCur);
+        var newBlank = Theme.Item("新建空白房间…", (s, e) => NewRoomDialog(false));
+        newBlank.ToolTipText = "新建一个空房间（只继承尺寸等基本设置）。";
+        m.Items.Add(newBlank);
+        var dupRoom = Theme.Item("复制当前房间", (s, e) => DuplicateRoomQuick());
+        dupRoom.ToolTipText = "把当前房间整份复制成一个新房间（画布、图层、实例都带上）。";
+        m.Items.Add(dupRoom);
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(Theme.Item("重命名房间…", (s, e) => RenameRoomDialog()));
-        m.Items.Add(Theme.Item("删除房间", (s, e) => DeleteRoomAction()));
-        m.Items.Add(Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction()));
+        var renameRoom = Theme.Item("重命名房间…", (s, e) => RenameRoomDialog());
+        renameRoom.ToolTipText = "改房间在 data.win 里的资源名；改名后门、门链和代码里仍指向旧名的地方会找不到这个房间。";
+        m.Items.Add(renameRoom);
+        var delRoom = Theme.Item("删除房间", (s, e) => DeleteRoomAction());
+        delRoom.ToolTipText = "删掉这个房间；其他房间的 doorRoom 可能还指向它，删除前先确认门链。可用撤销恢复。";
+        m.Items.Add(delRoom);
+        var restoreOrder = Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction());
+        restoreOrder.ToolTipText = "按原版 RoomOrder 把流程顺序恢复回来（只动排序，不动房间内容）。";
+        m.Items.Add(restoreOrder);
         return m;
     }
 
     private ContextMenuStrip BuildLayerContextMenu()
     {
         var m = Theme.CreateMenu();
-        m.Items.Add(Theme.Item("新建实例层", (s, e) => AddLayerAction(false)));
-        m.Items.Add(Theme.Item("新建瓦片层", (s, e) => AddLayerAction(true)));
+        // P1-12：右键菜单也带一行说明（Theme.CreateMenu 已开 ShowItemToolTips）。
+        var addInst = Theme.Item("新建实例层", (s, e) => AddLayerAction(false));
+        addInst.ToolTipText = "加一个实例层（放对象实例）。新放置的实体默认进「放置目标图层」。";
+        m.Items.Add(addInst);
+        var addTile = Theme.Item("新建瓦片层", (s, e) => AddLayerAction(true));
+        addTile.ToolTipText = "加一个 GMS2 原生瓦片层：可以直接画图块，也能参与自动拼接。";
+        m.Items.Add(addTile);
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(Theme.Item("重命名图层…", (s, e) => RenameLayerDialog()));
-        m.Items.Add(Theme.Item("上移图层", (s, e) => MoveLayerAction(-1)));
-        m.Items.Add(Theme.Item("下移图层", (s, e) => MoveLayerAction(1)));
+        var renameLayer = Theme.Item("重命名图层…", (s, e) => RenameLayerDialog());
+        renameLayer.ToolTipText = "改图层在 data.win 里的名字；引用旧层名的流程会找不到这一层。";
+        m.Items.Add(renameLayer);
+        var upLayer = Theme.Item("上移图层", (s, e) => MoveLayerAction(-1));
+        upLayer.ToolTipText = "在图层列表里往上挪一格，同时调整 LayerDepth（绘制顺序随之改变）。";
+        m.Items.Add(upLayer);
+        var downLayer = Theme.Item("下移图层", (s, e) => MoveLayerAction(1));
+        downLayer.ToolTipText = "在图层列表里往下挪一格，同时调整 LayerDepth（绘制顺序随之改变）。";
+        m.Items.Add(downLayer);
         m.Items.Add(new ToolStripSeparator());
         // P1-1 锁定（互斥语义：同一项在「锁定当前图层 / 解锁当前图层」之间切换文案）。
         var lockItem = Theme.Item("锁定当前图层", (s, e) =>
@@ -3451,12 +3813,19 @@ public sealed class EditorForm : Form
             if (i < 0 || i >= _layerRows.Count) return;
             ToggleLayerLocked(_layerRows[i].Layer);
         });
+        lockItem.ToolTipText = "锁定后画布上不再响应这一层的选择 / 拖动 / 擦除 / 放置；锁定只是会话状态，不写 data.win。";
         m.Items.Add(lockItem);
         // P1-2 图层级的批量显隐（与视图菜单里按类型的两个开关等价，但作用于全部层）。
-        m.Items.Add(Theme.Item("显示全部图层", (s, e) => SetAllLayersVisible(true)));
-        m.Items.Add(Theme.Item("隐藏全部图层", (s, e) => SetAllLayersVisible(false)));
+        var showAll = Theme.Item("显示全部图层", (s, e) => SetAllLayersVisible(true));
+        showAll.ToolTipText = "把当前房间所有图层设为可见。";
+        m.Items.Add(showAll);
+        var hideAll = Theme.Item("隐藏全部图层", (s, e) => SetAllLayersVisible(false));
+        hideAll.ToolTipText = "把当前房间所有图层设为隐藏（只影响显示与选择，不动层里的内容）。";
+        m.Items.Add(hideAll);
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(Theme.Item("删除图层", (s, e) => DeleteLayerAction()));
+        var delLayer = Theme.Item("删除图层", (s, e) => DeleteLayerAction());
+        delLayer.ToolTipText = "删除这一层连同层里的实例 / 图块；可以用一次撤销恢复。";
+        m.Items.Add(delLayer);
         m.Opening += (s, e) =>
         {
             int i = _layerList.SelectedIndex;
@@ -3821,6 +4190,12 @@ public sealed class EditorForm : Form
             if (_doc.LastBackupPath != null) statusFull += "\nbackup: " + _doc.LastBackupPath;
             if (diff != null && diff.ChangeCount > 0 && _battles != null && _settings.AutoGenerateMod)
                 status += "；地图改动已写入 mod 的 roomPatches";
+            // P1-9：保存与备份轮转进反馈队列——下一句提示（自动生成 mod 等）很容易把状态栏冲掉。
+            PushFeedback(writeData
+                ? "已保存 " + Path.GetFileName(path) + "（" + stats + "）"
+                : "已保存编辑配置（原版 data.win 未改动）");
+            if (backupName.Length > 0)
+                PushFeedback("已轮转备份：" + backupName + "（更旧的依次是 .bak.1 … .bak.10）");
             SetStatusLine(status, statusFull);
             UpdateTitle();
             // 常驻房间面板（"当前房间 · 尺寸 · 实例 · 图块 · * 未保存"）由 UpdateStatus() 重算；
@@ -4343,13 +4718,16 @@ public sealed class EditorForm : Form
         {
             string path = _recent.Paths[i];
             var item = Theme.Item(MenuSafe((i + 1) + ". " + RecentFiles.Describe(path)));
-            item.ToolTipText = path;
+            // P1-12：条目文本是压缩过的（目录中段省略），完整路径与「点开会怎样」放说明里。
+            item.ToolTipText = path + "（文件被删或不是 data.win 时会自动从列表移除，不弹窗）";
             string captured = path;
             item.Click += (s, e) => OpenRecent(captured);
             _miRecent.DropDownItems.Add(item);
         }
         _miRecent.DropDownItems.Add(new ToolStripSeparator());
-        _miRecent.DropDownItems.Add(Theme.Item("清除最近打开列表", (s, e) => ClearRecentFiles()));
+        var clearRecent = Theme.Item("清除最近打开列表", (s, e) => ClearRecentFiles());
+        clearRecent.ToolTipText = "清空最近打开记录（只删列表文件，不影响任何 data.win）。";
+        _miRecent.DropDownItems.Add(clearRecent);
     }
 
     /// <summary>

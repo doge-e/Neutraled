@@ -187,6 +187,8 @@ public static class Theme
             BackColor = Bg2,
             ForeColor = Text,
             ShowImageMargin = false,
+            // P1-12：右键菜单项也带一行说明（ToolTipText）。
+            ShowItemToolTips = true,
             Font = UI(9f),
         };
         m.Renderer = CreateRenderer();

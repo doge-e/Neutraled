@@ -1855,6 +1855,118 @@ public static class MapeditSelfTest
                 }
             }
 
+            // ------------------------------------------------- task-11 A（P1-12）：菜单说明
+            Note("task-11：菜单 tooltip / 反馈队列 / 房间缩略图 / 笔刷历史");
+            Check(MenuHelp.Count >= 70, $"menuhelp: 说明表覆盖 {MenuHelp.Count} 个菜单项（≥70）");
+            Check(MenuHelp.Normalize("文件(&F)") == "文件(F)", "menuhelp: Normalize 去掉加速键 &");
+            Check(MenuHelp.TryTip("保存", out string tipSave) && tipSave.Length > 0,
+                "menuhelp: 表里的菜单项能取到一行说明");
+            Check(!MenuHelp.TryTip("这个菜单项不存在", out _), "menuhelp: 表里没有的文本返回 false");
+            try
+            {
+                var holder = new System.Windows.Forms.ContextMenuStrip();
+                var rootItem = new System.Windows.Forms.ToolStripMenuItem("文件(&F)");
+                var hasTip = new System.Windows.Forms.ToolStripMenuItem("保存");
+                hasTip.ToolTipText = "自定义说明";
+                var noTip = new System.Windows.Forms.ToolStripMenuItem("重命名房间…");
+                var missing = new System.Windows.Forms.ToolStripMenuItem("没有说明的项");
+                rootItem.DropDownItems.Add(hasTip);
+                rootItem.DropDownItems.Add(noTip);
+                rootItem.DropDownItems.Add(missing);
+                holder.Items.Add(rootItem);
+                int applied = MenuHelp.Apply(holder.Items);
+                Check(applied == 2 && !string.IsNullOrEmpty(noTip.ToolTipText),
+                    "menuhelp: Apply 给命中的项补说明并返回设置条数");
+                Check(hasTip.ToolTipText == "自定义说明", "menuhelp: 已有 ToolTipText 不被覆盖");
+                Check(string.IsNullOrEmpty(missing.ToolTipText), "menuhelp: 表里没有的项保持空说明");
+                holder.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Note("SKIP menuhelp: 构造菜单失败（" + ex.GetType().Name + "）");
+            }
+
+            // ------------------------------------------------- task-11 B（P1-9）：操作反馈队列
+            try
+            {
+                using var bar = new FeedbackBar();
+                var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                bar.Push("自动拼接：修正 7 格", t0);
+                Check(bar.ActiveCount == 1, "feedback: Push 后有一条活动提示");
+                bar.Push("自动拼接：修正 7 格", t0.AddSeconds(2));
+                Check(bar.ActiveCount == 1, "feedback: 相同文本合并到同一条（拖动不刷屏）");
+                bar.Push("已轮转备份：data.win.bak.1", t0.AddSeconds(5));
+                Check(bar.ActiveCount == 2, "feedback: 不同文本各占一条");
+                string composed = bar.ComposeText();
+                Check(composed.IndexOf("bak.1", StringComparison.Ordinal) >= 0 &&
+                      composed.IndexOf("bak.1", StringComparison.Ordinal) < composed.IndexOf("自动拼接", StringComparison.Ordinal),
+                    "feedback: ComposeText 最新的排在最前");
+                Check(bar.PruneExpired(t0.AddSeconds(5 + bar.HoldSeconds + bar.FadeSeconds + 5)) && bar.ActiveCount == 0,
+                    "feedback: 超过保留时长后自动移除（淡出结束）");
+                for (int i = 0; i < 140; i++) bar.Push("批量提示 " + i, t0.AddSeconds(20 + i * 5));
+                Check(bar.Log.Count == bar.LogCapacity, "feedback: 记录队列有上限（不无限增长）");
+                Check(bar.Log[bar.Log.Count - 1].Text == "批量提示 139", "feedback: 记录里最后一条是最新的");
+                Check(bar.ComposeText(maxChars: 12).Length <= 12, "feedback: ComposeText 可截断（tooltip 用）");
+                bar.Clear();
+                Check(bar.ActiveCount == 0 && bar.Log.Count == 0, "feedback: Clear 清空活动提示与记录");
+            }
+            catch (Exception ex)
+            {
+                Note("SKIP feedback: 无消息循环下构造控件失败（" + ex.GetType().Name + "）");
+            }
+
+            // ------------------------------------------------- task-11 C（P1-7）：房间缩略图渲染
+            using (var gdThumb = new GameData(liveWin))
+            {
+                var roomThumb = RoomEdit.CreateBlankRoom(gdThumb.Data, gdThumb.Rooms.First(), "room_task11_thumb");
+                roomThumb.Width = 320;
+                roomThumb.Height = 160;
+                using var fullBmp = RoomRender.Render(gdThumb, roomThumb, 1, false);
+                Check(fullBmp.Width == 320 && fullBmp.Height == 160, "thumb: 1× 渲染仍是原尺寸");
+                using var halfBmp = RoomRender.RenderScaled(gdThumb, roomThumb, 0.5f, false);
+                Check(halfBmp.Width == 160 && halfBmp.Height == 80, "thumb: RenderScaled 按 float 比例缩小");
+                using var thumb32 = RoomRender.RoomThumbnail(gdThumb, roomThumb, 32);
+                Check(Math.Max(thumb32.Width, thumb32.Height) <= 32 && thumb32.Width > 0 && thumb32.Height > 0,
+                    "thumb: 缩略图长边不超过 32");
+                Check(Math.Abs(thumb32.Width / (float)thumb32.Height - 320f / 160f) < 0.2f,
+                    "thumb: 缩略图保持房间宽高比（不拉伸）");
+                using var bigBmp = RoomRender.RoomThumbnail(gdThumb, roomThumb, 1024);
+                Check(bigBmp.Width == 320 && bigBmp.Height == 160, "thumb: 缩略图绝不放大超过原尺寸");
+            }
+
+            // ------------------------------------------------- task-11 D（P1-13）：笔刷历史与键
+            using (var gdBrush = new GameData(liveWin))
+            {
+                var roomBrush = RoomEdit.CreateBlankRoom(gdBrush.Data, gdBrush.Rooms.First(), "room_task11_brush");
+                var layerBrush = RoomEdit.AddTileLayer(gdBrush.Data, roomBrush, "BrushLayer", 0);
+                if (layerBrush.TilesData?.Background == null)
+                {
+                    Note("SKIP brush: AddTileLayer 退化成非瓦片层（没有 tileset）");
+                }
+                else
+                {
+                    var bgBrush = layerBrush.TilesData.Background;
+                    var brushA = new NativeTileBrush { Background = bgBrush, TileId = 5, Flags = 0 };
+                    var brushB = new NativeTileBrush { Background = bgBrush, TileId = 5, Flags = 1 };
+                    string keyA = BrushHistory.KeyOf(brushA);
+                    Check(keyA.StartsWith("n:", StringComparison.Ordinal) && keyA.EndsWith(":5:0", StringComparison.Ordinal),
+                        "brush: KeyOf 编码为 n:tileset:tokenId:flags");
+                    Check(BrushHistory.KeyOf(brushB) != keyA, "brush: 同 id 不同 flags 是不同历史项");
+                    var history = new BrushHistory();
+                    Check(history.Record(new BrushHistory.Entry(keyA, "A", true, brushA, null)), "brush: 首条记录返回 true");
+                    Check(!history.Record(new BrushHistory.Entry(keyA, "A", true, brushA, null)), "brush: 已在最前的项重复记录返回 false");
+                    Check(history.Record(new BrushHistory.Entry(BrushHistory.KeyOf(brushB), "B", true, brushB, null)) &&
+                          history.Items[0].Label == "B", "brush: 新笔刷插到最前");
+                    for (int i = 0; i < 12; i++)
+                        history.Record(new BrushHistory.Entry($"n:x:{i}:0", "x" + i, true, brushA, null));
+                    Check(history.Count == BrushHistory.Limit, "brush: 历史上限 8 条");
+                    Check(history.Find("n:x:11:0") != null && history.Find("n:x:0:0") == null,
+                        "brush: 超上限时丢最旧的（最新 8 条保留）");
+                    history.Clear();
+                    Check(history.Count == 0 && history.Find(keyA) == null, "brush: Clear 清空历史");
+                }
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }

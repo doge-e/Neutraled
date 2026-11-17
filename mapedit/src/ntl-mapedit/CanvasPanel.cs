@@ -44,6 +44,11 @@ public sealed class CanvasPanel : Control
     /// 免得「画布上已经换了笔刷、调色板还框着旧格子」。
     /// </summary>
     public Action<NativeTileBrush>? NativeBrushPicked;
+    /// <summary>
+    /// 当前瓦片笔刷变了（P1-13）：调色板、瓦片列表、画布 Alt/中键吸管、笔刷历史格子都会走这里，
+    /// 主窗口据此刷新「当前笔刷」预览与最近 8 个历史。
+    /// </summary>
+    public event Action? BrushChanged;
 
     /// <summary>图层是否被锁定（P1-1）：锁定层不参与拾取、框选、擦除、放置与瓦片绘制。</summary>
     private bool LayerLocked(UndertaleRoom.Layer layer) => _doc?.IsLayerLocked(layer) == true;
@@ -154,6 +159,7 @@ public sealed class CanvasPanel : Control
                 TargetLayer = _doc?.Room?.Layers.OrderBy(l => l.LayerDepth).FirstOrDefault(NativeTiles.IsNative);
         }
         Invalidate();
+        BrushChanged?.Invoke();
     }
 
     /// <summary>Select a legacy tile brush (clears the native brush).</summary>
@@ -169,6 +175,7 @@ public sealed class CanvasPanel : Control
                              ?? (_doc?.Room != null ? RoomEdit.TilesLayer(_doc.Room) : null);
         }
         Invalidate();
+        BrushChanged?.Invoke();
     }
 
     // -------------------------------------------------------- auto tiling (P0-6a)
@@ -1676,16 +1683,21 @@ public sealed class CanvasPanel : Control
                 var rect = Normalize(_dragStartWorld, _rubberEndWorld);
                 bool shift = (ModifierKeys & Keys.Shift) != 0;
                 var hits = new List<UndertaleRoom.GameObject>();
+                int lockedSkipped = 0;
                 foreach (var (layer, inst) in RoomEdit.AllInstances(_doc.Room))
                 {
                     // 框选同样受「隐藏层 / 锁定层」约束（P1-1）。隐藏层以前其实也会被框到，
                     // 这里顺带修正成和其它拾取路径一致。
-                    if (!layer.IsVisible || LayerLocked(layer)) continue;
+                    if (!layer.IsVisible) continue;
+                    if (LayerLocked(layer)) { lockedSkipped++; continue; }
                     if (inst.Nonexistent) continue;
                     if (RoomGeometry.IsHelper(inst) && !ShowHelpers) continue;
                     if (RoomGeometry.Bounds(inst).IntersectsWith(rect)) hits.Add(inst);
                 }
                 _doc.SelectMany(hits, shift);
+                // P1-9：框选时被锁定层挡掉的实体要给明确提示，否则用户会以为框选没生效。
+                if (lockedSkipped > 0)
+                    Hint?.Invoke($"框选 {hits.Count} 个实例；{lockedSkipped} 个实体在锁定层，已跳过");
             }
             else if (_drag == DragMode.MoveInstances && _dragMoved)
             {
