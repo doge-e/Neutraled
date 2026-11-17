@@ -23,6 +23,25 @@ internal sealed class TilePaletteDialog : Form
         private PointF _origin;
         private Rectangle _sel = Rectangle.Empty;
         private Point _hover = new(-1, -1);
+        // P0-6a 自动拼接：右键拖出一块 N×N 区域（3×3 或 4×4），作为手工规则表的采样模板。
+        // 左键仍然是「设为笔刷」，两套手势互不干扰。
+        private Point _regionStart = new(-1, -1);
+        private Point _regionEnd = new(-1, -1);
+        private bool _regionDragging;
+
+        /// <summary>框选区域的单元格矩形（列,行,宽,高）；没有框选时为空。</summary>
+        public Rectangle RegionCellRect
+        {
+            get
+            {
+                if (_regionStart.X < 0 || _regionStart.Y < 0) return Rectangle.Empty;
+                int c0 = Math.Min(_regionStart.X, _regionEnd.X);
+                int c1 = Math.Max(_regionStart.X, _regionEnd.X);
+                int r0 = Math.Min(_regionStart.Y, _regionEnd.Y);
+                int r1 = Math.Max(_regionStart.Y, _regionEnd.Y);
+                return new Rectangle(c0, r0, c1 - c0 + 1, r1 - r0 + 1);
+            }
+        }
 
         public PalettePanel(TilePaletteDialog owner)
         {
@@ -103,9 +122,28 @@ internal sealed class TilePaletteDialog : Form
             return RoomEdit.TilePaletteCellRect(_frame.Width, _frame.Height, _cellW, _cellH, col, row);
         }
 
+        /// <summary>客户端坐标 → 单元格（列,行）；不在图内返回 (-1,-1)。</summary>
+        private Point CellAt(Point client)
+        {
+            if (_frame == null || !Inside(client)) return new Point(-1, -1);
+            var src = ToSource(client);
+            return RoomEdit.TilePaletteCellAt(_frame.Width, _frame.Height, _cellW, _cellH, src.X, src.Y);
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             Focus();
+            if (e.Button == MouseButtons.Right && _frame != null && Inside(e.Location))
+            {
+                var cell = CellAt(e.Location);
+                if (cell.X >= 0 && cell.Y >= 0)
+                {
+                    _regionStart = cell;
+                    _regionEnd = cell;
+                    _regionDragging = true;
+                    Invalidate();
+                }
+            }
             if (e.Button == MouseButtons.Left && _frame != null && Inside(e.Location))
             {
                 var src = ToSource(e.Location);
@@ -121,8 +159,28 @@ internal sealed class TilePaletteDialog : Form
             base.OnMouseDown(e);
         }
 
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right && _regionDragging)
+            {
+                _regionDragging = false;
+                _owner.NotifyRegionChanged(RegionCellRect);
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (_regionDragging)
+            {
+                var cell = CellAt(e.Location);
+                if (cell.X >= 0 && cell.Y >= 0 && cell != _regionEnd)
+                {
+                    _regionEnd = cell;
+                    Invalidate();
+                }
+            }
             if (_frame != null)
             {
                 var cell = Inside(e.Location)
@@ -220,6 +278,23 @@ internal sealed class TilePaletteDialog : Form
                 using var pen = new Pen(Theme.Orange, 2f);
                 g.DrawRectangle(pen, sr.X, sr.Y, sr.Width - 1, sr.Height - 1);
             }
+
+            // P0-6a：右键框选的拼接块区域（虚线 + 淡填充）。
+            var region = RegionCellRect;
+            if (region.Width > 0 && region.Height > 0 && region.Width * region.Height > 1)
+            {
+                var first = CellRect(region.X, region.Y);
+                var last = CellRect(region.Right - 1, region.Bottom - 1);
+                if (first != Rectangle.Empty && last != Rectangle.Empty)
+                {
+                    var src = Rectangle.FromLTRB(first.Left, first.Top, last.Right, last.Bottom);
+                    var rr = ToScreen(src);
+                    using var regionFill = new SolidBrush(Color.FromArgb(36, Theme.Orange));
+                    g.FillRectangle(regionFill, rr);
+                    using var regionPen = new Pen(Theme.Orange, 1.5f) { DashStyle = DashStyle.Dash };
+                    g.DrawRectangle(regionPen, rr.X, rr.Y, rr.Width - 1, rr.Height - 1);
+                }
+            }
         }
     }
 
@@ -230,16 +305,22 @@ internal sealed class TilePaletteDialog : Form
     private readonly ComboBox _nativeCombo = new();
     private readonly ComboBox _cellCombo = new();
     private readonly ComboBox _zoomCombo = new();
+    private readonly Button _autoTileBtn = new();
     private readonly Label _info = new();
     private UndertaleSprite? _spr;
     private NativeTilesetInfo? _native;
     private Bitmap? _frame;
+    /// <summary>右键框选的单元格区域（列,行,宽,高）；空 = 没框。</summary>
+    private Rectangle _region = Rectangle.Empty;
 
     /// <summary>点了某格：图集精灵 + 该格的帧内源矩形（可直接喂 RoomEdit.MakeTileBrush）。</summary>
     public Action<UndertaleSprite, Rectangle>? Picked;
 
     /// <summary>点了原生 tileset 的某格：直接给出原生笔刷。</summary>
     public Action<NativeTileBrush>? PickedNative;
+
+    /// <summary>自动拼接规则被保存后触发（主窗口用它清掉规则缓存）。</summary>
+    public Action? AutoTileRulesChanged;
 
     private TilePaletteDialog(GameData gd, UndertaleRoom? room, UndertaleSprite? initial)
     {
@@ -304,6 +385,16 @@ internal sealed class TilePaletteDialog : Form
         _zoomCombo.SelectedIndexChanged += (s, e) => ApplyZoom();
         top.Controls.Add(_zoomCombo);
 
+        // P0-6a：「设为拼接块…」入口。只有原生 tileset 才启用（legacy 图块没有稳定的 tile id 语义）。
+        _autoTileBtn.Text = "设为拼接块…";
+        _autoTileBtn.Width = 112;
+        _autoTileBtn.Height = 26;
+        _autoTileBtn.Margin = new Padding(8, 0, 0, 0);
+        Theme.StyleButton(_autoTileBtn);
+        _autoTileBtn.Enabled = false;
+        _autoTileBtn.Click += (s, e) => OpenAutoTileRuleDialog();
+        top.Controls.Add(_autoTileBtn);
+
         _info.Dock = DockStyle.Fill;
         _info.Padding = new Padding(12, 0, 12, 0);
         _info.TextAlign = ContentAlignment.MiddleLeft;
@@ -320,7 +411,7 @@ internal sealed class TilePaletteDialog : Form
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
-            Text = "调色板非模态：点完格子可直接回主窗口绘制（不同格子 = 不同笔刷）",
+            Text = "调色板非模态：点完格子可直接回主窗口绘制（不同格子 = 不同笔刷）；右键拖动可框出 3×3/4×4 拼接块",
         };
         Theme.StyleLabel(hint, Theme.TextDim);
         bottom.Controls.Add(hint);
@@ -369,6 +460,8 @@ internal sealed class TilePaletteDialog : Form
         _native = null;
         _spr = spr;
         _frame = frame;
+        _region = Rectangle.Empty;
+        _autoTileBtn.Enabled = false;
         _panel.SetFrame(_frame);
         Text = "瓦片调色板（" + GameData.Name(spr.Name) + "）";
         ApplyCellSize();
@@ -386,6 +479,8 @@ internal sealed class TilePaletteDialog : Form
         _spr = null;
         _native = info;
         _frame = sheet;
+        _region = Rectangle.Empty;
+        _autoTileBtn.Enabled = true;
         _panel.SetFrame(sheet);
         _panel.SetCellSize(info.TileWidth, info.TileHeight);
         Text = "瓦片调色板（原生 " + info.Name + "）";
@@ -444,6 +539,58 @@ internal sealed class TilePaletteDialog : Form
         _info.Text = "格 (" + col + "," + row + ") · 源 " + source.X + "," + source.Y + " · " + source.Width + "×" + source.Height +
                      "    |    整帧 " + (_frame?.Width ?? 0) + "×" + (_frame?.Height ?? 0) + "    |    已设为当前瓦片笔刷";
         if (_spr != null) Picked?.Invoke(_spr, source);
+    }
+
+    /// <summary>右键框选结束：记下区域，供「设为拼接块…」使用。</summary>
+    internal void NotifyRegionChanged(Rectangle cells)
+    {
+        _region = cells;
+        if (cells == Rectangle.Empty)
+        {
+            _info.Text = "区域选择已清空";
+            return;
+        }
+        bool ok = cells.Width == cells.Height && (cells.Width == 3 || cells.Width == 4);
+        _info.Text = "已框选 " + cells.Width + "×" + cells.Height + " 区域（列 " + cells.X + "、行 " + cells.Y + "）    |    " +
+                     (ok ? "点「设为拼接块…」登记自动拼接规则" : "自动拼接第一期只支持 3×3 或 4×4");
+    }
+
+    /// <summary>
+    /// 打开「设为拼接块…」对话框：把框选区域转成 8 方向规则（可选名称、可勾选忽略方向），
+    /// 保存到该 tileset 的规则表。注意规则默认**不生效**——主窗口的「视图 → 自动拼接」要另外打开。
+    /// </summary>
+    private void OpenAutoTileRuleDialog()
+    {
+        if (_native == null)
+        {
+            _info.Text = "自动拼接只支持原生 tileset：先在上方选一个原生 tileset";
+            return;
+        }
+        var region = _region;
+        if (region == Rectangle.Empty)
+        {
+            _info.Text = "先在调色板上用右键拖出 3×3 或 4×4 的一块拼接块区域";
+            return;
+        }
+        if (region.Width != region.Height || (region.Width != 3 && region.Width != 4))
+        {
+            _info.Text = "框选区域是 " + region.Width + "×" + region.Height + "，自动拼接第一期只支持 3×3 或 4×4";
+            return;
+        }
+        var set = AutoTile.Load(AutoTile.TilesetKey(_native.Background), FileRole.FindGameRoot());
+        using var dlg = new AutoTileRuleDialog(_native, region, set);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.ResultRule == null) return;
+        string name = dlg.ResultRule.Name;
+        set.Rules.RemoveAll(rule => rule.Name == name);
+        set.Rules.Add(dlg.ResultRule);
+        if (!AutoTile.Save(set, FileRole.FindGameRoot()))
+        {
+            _info.Text = "拼接规则保存失败（游戏根 / 本地目录都不可写？）";
+            return;
+        }
+        AutoTileRulesChanged?.Invoke();
+        _info.Text = "已保存拼接规则「" + name + "」：中心 tile " + dlg.ResultRule.CenterTileId +
+                     "，约束 " + dlg.ResultRule.ConstraintCount + " 个方向（该 tileset 共 " + set.Rules.Count + " 条规则）";
     }
 
     internal void NotifyHover(int col, int row)

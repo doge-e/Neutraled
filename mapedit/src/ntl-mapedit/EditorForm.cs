@@ -76,6 +76,7 @@ public sealed class EditorForm : Form
     private ToolStripMenuItem? _snapItem;
     private ToolStripMenuItem? _helperItem;
     private ToolStripMenuItem? _flowItem;
+    private ToolStripMenuItem? _autoTileItem;
     private ToolStripMenuItem? _autoGenItem;
     // 实体能力限制：战斗/对话/剧情入口在顶栏菜单与属性快捷按钮上的共享引用。
     private ToolStripMenuItem? _miBattleEdit;
@@ -287,6 +288,20 @@ public sealed class EditorForm : Form
         _helperItem = Theme.Item("显示辅助对象", (s, e) => { if (_helperItem != null) _canvas.ShowHelpers = _helperItem.Checked; UpdateToolStatus(); });
         _helperItem.Checked = true;
         view.DropDownItems.Add(_helperItem);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        // P0-6a 瓦片自动拼接：**默认关闭**。规则表为空时本来就不会动作，但玩家可能以前存过规则，
+        // 不该在没主动打开的情况下改地图（docs/MER_Loenn_GAP.md §4.4）。
+        _autoTileItem = Theme.Item("自动拼接（落笔后按规则补邻域空格）", (s, e) =>
+        {
+            if (_autoTileItem == null) return;
+            _canvas.AutoTileEnabled = _autoTileItem.Checked;
+            UpdateToolStatus();
+        });
+        _autoTileItem.CheckOnClick = true;
+        _autoTileItem.Checked = false;
+        _autoTileItem.ToolTipText = "打开后：瓦片工具落笔（含拖动连续绘制）会把 8 邻域里仍是空格的格子补成规则要求的图块。" +
+                                    "规则在「瓦片调色板 → 设为拼接块…」里配；默认关闭，也不会覆盖任何已有图块。";
+        view.DropDownItems.Add(_autoTileItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         var rerenderItem = Theme.Item("重新渲染", (s, e) => _canvas.RefreshRoom());
         rerenderItem.ShortcutKeyDisplayString = "F5";
@@ -1110,6 +1125,8 @@ public sealed class EditorForm : Form
         var pal = TilePaletteDialog.Create(_doc.Game, _doc.Room, initial);
         pal.Picked = (spr, rect) => ApplyTileBrush(spr, rect, true);
         pal.PickedNative = brush => ApplyNativeBrush(brush, true);
+        // 调色板里登记/改了拼接规则 → 画布缓存的规则表失效，否则要重启一次才生效。
+        pal.AutoTileRulesChanged = () => _canvas.InvalidateAutoTileCache();
         pal.FormClosed += (s, e) => { if (ReferenceEquals(_palette, pal)) _palette = null; };
         _palette = pal;
         pal.Show(this);

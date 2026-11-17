@@ -904,6 +904,26 @@ public sealed class EditorDocument : IDisposable
         return moving.Count;
     }
 
+    /// <summary>
+    /// 瓦片自动拼接（P0-6a）：落笔后修正落笔格与 8 邻域的**空格**，返回被修正的格数。
+    ///
+    /// 规则表为空、图层不是原生图块层、或没有可补的空格时返回 0，不做任何改动。
+    /// 本方法**不压撤销栈**：调用方（CanvasPanel 的瓦片落笔）已经为整次落笔压了一条 undo，
+    /// 自动补的格子要和落笔本身一起回退，所以共用同一条。
+    /// </summary>
+    public int FixAutoTileNeighbors(UndertaleRoom.Layer? layer, IEnumerable<Point>? paintedCells, AutoTileRuleSet? rules)
+    {
+        var room = Room;
+        if (room == null || layer == null || paintedCells == null || rules == null) return 0;
+        int changed = AutoTile.FixNeighbors(room, layer, paintedCells, rules);
+        if (changed <= 0) return 0;
+        MarkDirty(RoomName());
+        InvalidateRender(RoomName());
+        RoomChanged?.Invoke();
+        StateChanged?.Invoke();
+        return changed;
+    }
+
     /// <summary>批量编辑后的统一收尾：标记脏、重渲染、通知界面。批量方法都走这里，语义只有一处。</summary>
     private void AfterBatchEdit()
     {

@@ -42,6 +42,12 @@ public sealed class CanvasPanel : Control
     public UndertaleRoom.Layer? TargetLayer { get; set; }
     public bool SpaceHeld { get; set; }
 
+    /// <summary>
+    /// 瓦片自动拼接开关（P0-6a，**默认关闭**）。关闭时落笔行为与以前完全一致。
+    /// 打开后也只对规则表里确认过的 tile 生效，并且只补空格（见 <see cref="AutoTile"/>）。
+    /// </summary>
+    public bool AutoTileEnabled { get; set; }
+
     public event Action<PointF>? CursorMoved;
     public event Action? Edited;
     public event Action? ZoomChanged;
@@ -78,6 +84,8 @@ public sealed class CanvasPanel : Control
     // IME 解绑后保存的输入上下文（见 ImmInput）；IntPtr.Zero = 本控件原本没有 IME 关联。
     private IntPtr _savedHimc;
     private bool _imeDetached;
+    // 自动拼接规则缓存：key = tileset 文件名（AutoTile.TilesetKey），值 null/空表 = 该 tileset 没有规则。
+    private readonly Dictionary<string, AutoTileRuleSet?> _autoTileRuleCache = new(StringComparer.OrdinalIgnoreCase);
     private PointF _rubberEndWorld;
     private UndertaleRoom.GameObject? _hover;
     private PointF _lastWorld;
@@ -153,6 +161,40 @@ public sealed class CanvasPanel : Control
                              ?? (_doc?.Room != null ? RoomEdit.TilesLayer(_doc.Room) : null);
         }
         Invalidate();
+    }
+
+    // -------------------------------------------------------- auto tiling (P0-6a)
+
+    /// <summary>规则表被改过之后调用：下一次落笔重新从磁盘读规则（缓存按 tileset 名分）。</summary>
+    public void InvalidateAutoTileCache() => _autoTileRuleCache.Clear();
+
+    /// <summary>
+    /// 当前图层的自动拼接规则：开关关闭、非原生图块层、或该 tileset 没有规则文件时返回 null。
+    /// 规则按 tileset 名缓存（同一 tileset 的多个图层共用一份），改动规则后由
+    /// <see cref="InvalidateAutoTileCache"/> 失效。
+    /// </summary>
+    private AutoTileRuleSet? ResolveAutoTileRules(UndertaleRoom.Layer layer)
+    {
+        if (!AutoTileEnabled || !NativeTiles.IsNative(layer)) return null;
+        string key = AutoTile.TilesetKey(layer.TilesData?.Background);
+        if (!_autoTileRuleCache.TryGetValue(key, out var rules))
+        {
+            rules = AutoTile.Load(key, FileRole.FindGameRoot());
+            _autoTileRuleCache[key] = rules;
+        }
+        return rules != null && rules.Rules.Count > 0 ? rules : null;
+    }
+
+    /// <summary>
+    /// 落笔后做自动拼接修正，返回补上的格数（0 = 没动作 / 开关关 / 规则表空）。
+    /// 擦除不补；补出来的空格与本次落笔共用调用方已经压好的那条 undo。
+    /// </summary>
+    private int ApplyAutoTile(UndertaleRoom.Layer layer, IReadOnlyList<Point> cells)
+    {
+        if (_tileErase) return 0;
+        var rules = ResolveAutoTileRules(layer);
+        if (rules == null) return 0;
+        return _doc?.FixAutoTileNeighbors(layer, cells, rules) ?? 0;
     }
 
     // ------------------------------------------------------------ view maths
@@ -708,10 +750,18 @@ public sealed class CanvasPanel : Control
         }
         if (changed <= 0) return;
         _tileStrokeChanged += changed;
+
+        // P0-6a 自动拼接：只对原生图块的「绘制」补空格（擦除不补），
+        // 与本次落笔共用同一条撤销（PushUndo 在 BeginTilePaint / CommitTileShape 里）。
+        int autoFixed = ApplyAutoTile(layer, cells);
+        if (autoFixed > 0) _tileStrokeChanged += autoFixed;
+
         _doc.MarkDirty(_doc.RoomName());
         RefreshRoom();
         Edited?.Invoke();
-        Hint?.Invoke(_tileErase ? $"已擦除 {changed} 个图块" : $"已绘制 {changed} 个图块");
+        string message = _tileErase ? $"已擦除 {changed} 个图块" : $"已绘制 {changed} 个图块";
+        if (autoFixed > 0) message += $"；自动拼接：已按规则修正 {autoFixed} 格";
+        Hint?.Invoke(message);
     }
 
     /// <summary>瓦片工具：按下开始一笔连续绘制（右键为连续擦除）。</summary>

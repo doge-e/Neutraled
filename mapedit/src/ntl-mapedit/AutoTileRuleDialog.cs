@@ -1,0 +1,242 @@
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace NtlMapEdit;
+
+/// <summary>
+/// 「设为拼接块…」对话框（P0-6a 第一期）。
+///
+/// 输入是瓦片调色板里右键框出的一块 3×3 / 4×4 区域，按相对位置把区域里的 tile id 映射到 8 个方向：
+/// - 3×3：中间格就是中心，四角四边直接对应 <see cref="AutoTileDirection"/>；
+/// - 4×4：中心可在四个中间格里选，**只取紧邻中心的那一圈**，更外圈忽略
+///   （第一期保守策略：4×4 的角映射在 DELTARUNE 的 tileset 上没有通用规律，猜错会改坏原版美术）。
+/// 每个方向都可以勾「忽略」= 该方向不约束（区域里本来就是空格的方向默认勾上且不可改）。
+/// 本对话框只产出规则对象，写盘与缓存刷新由调用方（TilePaletteDialog）负责。
+/// </summary>
+internal sealed class AutoTileRuleDialog : Form
+{
+    /// <summary>点「确定」后产出的规则；取消时为 null。</summary>
+    public AutoTileRule? ResultRule { get; private set; }
+
+    private readonly NativeTilesetInfo _info;
+    private readonly Rectangle _region;
+    private readonly int _size;
+    private readonly int[] _regionIds;
+    private readonly TextBox _nameBox = new();
+    private readonly ComboBox _centerCombo = new();
+    private readonly CheckBox[] _ignored = new CheckBox[AutoTile.DirectionCount];
+    private readonly Label[] _idLabels = new Label[AutoTile.DirectionCount];
+    private int _centerCol = 1;
+    private int _centerRow = 1;
+    private bool _refreshing;
+
+    public AutoTileRuleDialog(NativeTilesetInfo info, Rectangle region, AutoTileRuleSet existing)
+    {
+        _info = info;
+        _region = region;
+        _size = region.Width;
+        _regionIds = new int[_size * _size];
+
+        // 区域里每一格 → tileset 的 tile id（id = 行 * 列数 + 列，与调色板 NotifyPicked 一致）。
+        int columns = Math.Max(1, info.Columns);
+        for (int row = 0; row < _size; row++)
+        {
+            for (int col = 0; col < _size; col++)
+            {
+                int gx = region.X + col;
+                int gy = region.Y + row;
+                int id = gy * columns + gx;
+                _regionIds[row * _size + col] = id >= 0 && id < info.TileCount ? id : 0;
+            }
+        }
+
+        Text = "设为拼接块（自动拼接规则）";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        StartPosition = FormStartPosition.CenterParent;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        BackColor = Theme.Bg1;
+        ForeColor = Theme.Text;
+        Font = Theme.UI(9f);
+        ClientSize = new Size(486, 380);
+
+        int centerId = CenterTileId();
+        _nameBox.Text = "拼接块 " + centerId;
+        _nameBox.SetBounds(84, 12, 300, 24);
+        Theme.StyleTextBox(_nameBox);
+        Controls.Add(MakeLabel("规则名", 12, 16, 64));
+        Controls.Add(_nameBox);
+
+        var summary = MakeLabel(
+            "tileset " + info.Name + " · 区域 " + region.Width + "×" + region.Height +
+            "（列 " + region.X + "、行 " + region.Y + "） · 该 tileset 已有 " + existing.Rules.Count + " 条规则",
+            12, 44, 462);
+        Theme.StyleLabel(summary, Theme.TextDim);
+        Controls.Add(summary);
+
+        Controls.Add(MakeLabel("中心格", 12, 74, 64));
+        _centerCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        _centerCombo.FlatStyle = FlatStyle.Flat;
+        _centerCombo.BackColor = Theme.Bg2;
+        _centerCombo.ForeColor = Theme.Text;
+        _centerCombo.SetBounds(84, 72, 180, 24);
+        if (_size == 4)
+        {
+            _centerCombo.Items.Add("左上（区域 2,2 格）");
+            _centerCombo.Items.Add("右上（区域 3,2 格）");
+            _centerCombo.Items.Add("左下（区域 2,3 格）");
+            _centerCombo.Items.Add("右下（区域 3,3 格）");
+            _centerCombo.SelectedIndex = 0;
+        }
+        else
+        {
+            _centerCombo.Items.Add("中心（区域正中）");
+            _centerCombo.SelectedIndex = 0;
+            _centerCombo.Enabled = false;
+        }
+        _centerCombo.SelectedIndexChanged += (s, e) => OnCenterChanged();
+        Controls.Add(_centerCombo);
+
+        var header = MakeLabel("方向", 20, 106, 52);
+        Theme.StyleLabel(header, Theme.TextDim);
+        Controls.Add(header);
+        var headerId = MakeLabel("区域里该方向的 tile", 84, 106, 220);
+        Theme.StyleLabel(headerId, Theme.TextDim);
+        Controls.Add(headerId);
+        var headerIgnore = MakeLabel("忽略", 332, 106, 52);
+        Theme.StyleLabel(headerIgnore, Theme.TextDim);
+        Controls.Add(headerIgnore);
+
+        for (int d = 0; d < AutoTile.DirectionCount; d++)
+        {
+            int y = 128 + d * 24;
+            var dir = (AutoTileDirection)d;
+            Controls.Add(MakeLabel(AutoTile.DirectionName(dir), 20, y + 2, 52));
+            var idLabel = MakeLabel("", 84, y + 2, 220);
+            _idLabels[d] = idLabel;
+            Controls.Add(idLabel);
+            var cb = new CheckBox
+            {
+                Text = "",
+                AutoSize = false,
+            };
+            cb.SetBounds(332, y, 60, 22);
+            cb.BackColor = Theme.Bg1;
+            cb.ForeColor = Theme.Text;
+            cb.FlatStyle = FlatStyle.Flat;
+            cb.CheckedChanged += (s, e) => { if (!_refreshing) UpdateSummaryHint(); };
+            _ignored[d] = cb;
+            Controls.Add(cb);
+        }
+
+        var ok = new Button { Text = "确定" };
+        ok.SetBounds(300, 336, 80, 28);
+        Theme.StyleButton(ok, true);
+        ok.Click += (s, e) => Confirm();
+        Controls.Add(ok);
+
+        var cancel = new Button { Text = "取消" };
+        cancel.SetBounds(390, 336, 80, 28);
+        Theme.StyleButton(cancel);
+        cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+        Controls.Add(cancel);
+
+        AcceptButton = ok;
+        CancelButton = cancel;
+
+        RefreshDirections();
+        Shown += (s, e) => Theme.EnableDarkTitleBar(this);
+    }
+
+    private static Label MakeLabel(string text, int x, int y, int width) => new()
+    {
+        Text = text,
+        Left = x,
+        Top = y,
+        Width = width,
+        Height = 20,
+        ForeColor = Theme.Text,
+        Font = Theme.UI(9f),
+        TextAlign = ContentAlignment.MiddleLeft,
+    };
+
+    private void OnCenterChanged()
+    {
+        if (_size == 4)
+        {
+            int idx = Math.Max(0, _centerCombo.SelectedIndex);
+            _centerCol = idx is 1 or 3 ? 2 : 1;
+            _centerRow = idx >= 2 ? 2 : 1;
+        }
+        else
+        {
+            _centerCol = 1;
+            _centerRow = 1;
+        }
+        RefreshDirections();
+    }
+
+    /// <summary>按当前中心重算 8 个方向的预览；区域里是空格的方向强制「忽略」且不可改。</summary>
+    private void RefreshDirections()
+    {
+        _refreshing = true;
+        var preview = BuildRule("preview");
+        for (int d = 0; d < AutoTile.DirectionCount; d++)
+        {
+            int id = preview?.NeighborTileIds[d] ?? 0;
+            if (id > 0)
+            {
+                _idLabels[d].Text = "tile " + id;
+                _ignored[d].Enabled = true;
+            }
+            else
+            {
+                _idLabels[d].Text = "（区域里这一格是空格 → 不约束）";
+                _ignored[d].Enabled = false;
+                _ignored[d].Checked = true;
+            }
+        }
+        _refreshing = false;
+        UpdateSummaryHint();
+    }
+
+    private void UpdateSummaryHint()
+    {
+        // 目前只用于占位；保持方法存在便于以后在标题处显示「将约束 N 个方向」。
+    }
+
+    /// <summary>当前中心的 tile id（区域数据里取）。</summary>
+    private int CenterTileId()
+    {
+        if (_centerCol < 0 || _centerCol >= _size || _centerRow < 0 || _centerRow >= _size) return 0;
+        return _regionIds[_centerRow * _size + _centerCol];
+    }
+
+    private AutoTileRule? BuildRule(string name) =>
+        AutoTile.FromRegion(name, _size, _centerCol, _centerRow, _regionIds);
+
+    private void Confirm()
+    {
+        string name = _nameBox.Text.Trim();
+        if (name.Length == 0) name = "拼接块 " + CenterTileId();
+        var rule = AutoTile.FromRegion(name, _size, _centerCol, _centerRow, _regionIds);
+        if (rule == null || rule.CenterTileId <= 0)
+        {
+            MessageBox.Show(this, "中心格不是有效 tile（tile id 为 0），无法登记拼接块。", "设为拼接块",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        for (int d = 0; d < AutoTile.DirectionCount; d++)
+        {
+            if (_ignored[d].Checked)
+            {
+                rule.NeighborTileIds[d] = 0;
+                rule.IgnoredDirections[d] = true;
+            }
+        }
+        ResultRule = rule;
+        DialogResult = DialogResult.OK;
+        Close();
+    }
+}

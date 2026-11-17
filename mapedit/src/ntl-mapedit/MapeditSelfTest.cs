@@ -1169,6 +1169,174 @@ public static class MapeditSelfTest
                 }
             }
 
+            // ---------------------------------------------------------- task-7 D: 自动拼接规则（纯逻辑 + JSON）
+            {
+                var ids3 = new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+                var r3 = AutoTile.FromRegion("草地中心", 3, 1, 1, ids3);
+                Check(r3 != null && r3.CenterTileId == 5, "autotile: 3×3 区域中心格 = 区域 (1,1) 的 tile id");
+                Check(r3!.NeighborTileIds.SequenceEqual(new[] { 2, 3, 6, 9, 8, 7, 4, 1 }),
+                    "autotile: 3×3 区域按 上/右上/右/右下/下/左下/左/左上 映射 8 个方向");
+                Check(r3.ConstraintCount == 8 && !r3.IgnoredDirections.Any(b => b),
+                    "autotile: 全非空的 3×3 规则约束 8 个方向、无忽略");
+                Check(AutoTile.FromRegion("x", 2, 1, 1, new[] { 1, 2, 3, 4 }) == null,
+                    "autotile: 2×2 区域不生成规则（第一期只支持 3×3/4×4）");
+                Check(AutoTile.FromRegion("x", 3, 1, 1, new[] { 1, 2, 3, 4, 0, 6, 7, 8, 9 }) == null,
+                    "autotile: 中心格是空格时不生成规则（返回 null 不抛）");
+                Check(AutoTile.FromRegion("x", 3, 3, 1, ids3) == null, "autotile: 中心列越界返回 null");
+
+                var ids4 = Enumerable.Range(1, 16).ToArray();
+                var r4 = AutoTile.FromRegion("4x4", 4, 1, 1, ids4);
+                Check(r4 != null && r4.CenterTileId == 6, "autotile: 4×4 区域中心取 (1,1) = tile 6");
+                Check(r4!.NeighborTileIds.SequenceEqual(new[] { 2, 3, 7, 11, 10, 9, 5, 1 }),
+                    "autotile: 4×4 只取紧邻中心的一圈（外圈 4 个角不参与映射）");
+                var r4b = AutoTile.FromRegion("4x4b", 4, 2, 2, ids4);
+                Check(r4b != null && r4b.CenterTileId == 11 &&
+                      r4b.NeighborTileIds.SequenceEqual(new[] { 7, 8, 12, 16, 15, 14, 10, 6 }),
+                    "autotile: 4×4 中心选右下中间格时八方向相对位移仍正确");
+
+                var sparse = AutoTile.FromRegion("sparse", 3, 1, 1, new[] { 1, 2, 3, 4, 5, 6, 7, 8, 0 });
+                Check(sparse != null && sparse.IgnoredDirections[(int)AutoTileDirection.DownRight] &&
+                      !sparse.IgnoredDirections[(int)AutoTileDirection.Up] && sparse.ConstraintCount == 7,
+                    "autotile: 区域里是空格的方向自动记为忽略（约束 7 个方向）");
+
+                var neighborsOk = new[] { 2, 3, 6, 9, 8, 7, 4, 1 };
+                Check(AutoTile.Match(r3, neighborsOk), "autotile: 邻域完全符合时 Match 为真");
+                Check(!AutoTile.Match(r3, new[] { 2, 3, 6, 9, 8, 7, 4, 99 }),
+                    "autotile: 任一约束方向不同则 Match 为假");
+                Check(!AutoTile.Match(r3, new[] { 2, 3, 6, 9, 8, 7, 4, 0 }),
+                    "autotile: 约束方向是空格（0）不满足 Match");
+                Check(!AutoTile.Match(r3, null), "autotile: 邻域表为 null 时 Match 为假（不抛）");
+                Check(AutoTile.Match(sparse, new[] { 2, 3, 6, 9, 8, 7, 4, 1 }),
+                    "autotile: 被忽略的方向不参与比较");
+                Check(AutoTile.DirectionIndex(1, -1) == (int)AutoTileDirection.UpRight &&
+                      AutoTile.DirectionIndex(0, 0) == -1,
+                    "autotile: DirectionIndex 与 8 方向表一致（非八邻域返回 -1）");
+
+                var setD = new AutoTileRuleSet { Tileset = "unit-test", Rules = { r3!, sparse! } };
+                Check(ReferenceEquals(AutoTile.FindBestRule(setD, 5, neighborsOk), r3),
+                    "autotile: 多条规则都匹配时优先约束更多的（8 方向 > 7 方向）");
+                Check(ReferenceEquals(AutoTile.FindBestRule(setD, 5, new[] { 2, 3, 6, 0, 8, 7, 4, 1 }), sparse),
+                    "autotile: 只有宽松规则匹配时返回它（歧义按约束数降级）");
+                Check(AutoTile.FindBestRule(setD, 999, neighborsOk) == null, "autotile: 白名单外的中心没有规则");
+                Check(AutoTile.Resolve(setD, 5, neighborsOk) == 5 && AutoTile.Resolve(setD, 999, neighborsOk) == null,
+                    "autotile: Resolve 命中返回中心 id、未命中返回 null");
+                Check(AutoTile.IsKnownCenter(setD, 5) && !AutoTile.IsKnownCenter(setD, 999),
+                    "autotile: IsKnownCenter 只认规则表里出现过的中心");
+                Check(ReferenceEquals(AutoTile.FindTemplateByCenter(setD, 5), r3),
+                    "autotile: 模板取该中心约束最多的规则");
+
+                string rulePath = Path.Combine(fixture, "autotile-rules.json");
+                var roundtrip = new AutoTileRuleSet { Tileset = "unit-test", Rules = { r3!, sparse! } };
+                Check(AutoTile.Save(roundtrip, null, rulePath) && File.Exists(rulePath),
+                    "autotile: 规则表可写盘（指定路径）");
+                var loaded = AutoTile.LoadFile(rulePath);
+                Check(loaded.Rules.Count == 2 && loaded.Rules[0].CenterTileId == 5 &&
+                      loaded.Rules[0].NeighborTileIds.SequenceEqual(r3.NeighborTileIds),
+                    "autotile: JSON 往返保留规则数与 8 方向 tile id");
+                Check(loaded.Rules[0].IgnoredDirections.Length == 8 && loaded.Rules[1].IgnoredDirections[3],
+                    "autotile: 往返后数组长度仍是 8、忽略方向保留");
+                Check(loaded.Tileset == "unit-test", "autotile: 往返保留 tileset 名");
+
+                string brokenPath = Path.Combine(fixture, "autotile-broken.json");
+                File.WriteAllText(brokenPath, "{ this is not json ");
+                Check(AutoTile.LoadFile(brokenPath).Rules.Count == 0,
+                    "autotile: 损坏的规则文件回落到空表（不抛异常）");
+
+                string futurePath = Path.Combine(fixture, "autotile-future.json");
+                File.WriteAllText(futurePath,
+                    "{\"Version\":9,\"Tileset\":\"future\",\"FutureField\":1,\"Rules\":[{\"Name\":\"f\",\"CenterTileId\":7,\"NeighborTileIds\":[1,2],\"IgnoredDirections\":[true]}]}");
+                var future = AutoTile.LoadFile(futurePath);
+                Check(future.Rules.Count == 1 && future.Rules[0].CenterTileId == 7 &&
+                      future.Rules[0].NeighborTileIds.Length == 8 && future.Rules[0].NeighborTileIds[1] == 2,
+                    "autotile: 未知字段/未来版本/短数组都能读（数组补齐到 8，不抛）");
+                Check(AutoTile.RulePath("a/b:c").EndsWith(Path.Combine("autotile", "a_b_c.json")),
+                    "autotile: 规则文件名把非法字符换成 _（tileset 名不会带坏路径）");
+                Check(AutoTile.LocalDirectory().Contains("DRMapEditor") &&
+                      AutoTile.CandidatePaths("t", "C:\\g").Count == 3,
+                    "autotile: 候选路径 = 游戏根/本地/APPDATA 三条（去重后）");
+            }
+
+            // ---------------------------------------------------------- task-7 E: 落笔后邻域修正（FixNeighbors）
+            {
+                using var gdAt = new GameData(liveWin);
+                var roomAt = RoomEdit.CreateBlankRoom(gdAt.Data, gdAt.Rooms.First(), "room_task7_autotile");
+                roomAt.Width = 640;   // 模板房间只有 17×12 格（16px tileset），放大到 40×40 才能测到 (14,14)
+                roomAt.Height = 640;
+                var layerAt = RoomEdit.AddTileLayer(gdAt.Data, roomAt, "AutoTileLayer", 0);
+                bool nativeAt = layerAt.LayerType == UndertaleRoom.LayerType.Tiles && layerAt.TilesData?.TileData != null;
+                using var docAt = new EditorDocument(gdAt, liveWin);
+                docAt.OpenRoom(roomAt);
+                int colsAt = NativeTiles.Cols(layerAt, 0);
+                int rowsAt = NativeTiles.Rows(layerAt);
+                if (!nativeAt)
+                {
+                    Note("SKIP autotile: 房间建不出原生 Tiles 层，跳过落笔修正断言");
+                }
+                else if (colsAt < 16 || rowsAt < 16)
+                {
+                    Note("SKIP autotile: 原生网格太小（" + colsAt + "×" + rowsAt + "），跳过落笔修正断言");
+                }
+                else
+                {
+                    var localIds = new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+                    var ruleCenter5 = AutoTile.FromRegion("center5", 3, 1, 1, localIds)!;
+                    var ruleSetAt = new AutoTileRuleSet { Tileset = "unit-test", Rules = { ruleCenter5 } };
+                    var ruleCenter2 = new AutoTileRule { Name = "center2", CenterTileId = 2 };
+                    for (int d = 0; d < AutoTile.DirectionCount; d++) ruleCenter2.NeighborTileIds[d] = 22;
+                    ruleSetAt.Rules.Add(ruleCenter2);
+
+                    NativeTiles.Set(layerAt, 2, 2, NativeTiles.Value(5, 0));
+                    int fixed1 = AutoTile.FixNeighbors(roomAt, layerAt, new[] { new Point(2, 2) }, ruleSetAt, maxDepth: 1);
+                    Check(fixed1 == 8, "autotile: 中心格 8 邻域全空时一次补 8 格（maxDepth=1 只补一圈）");
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerAt, 2, 1)) == 2 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerAt, 3, 1)) == 3 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerAt, 3, 2)) == 6 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerAt, 3, 3)) == 9,
+                        "autotile: 补出的 tile 按方向写对（上/右上/右/右下）");
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerAt, 2, 3)) == 8 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerAt, 1, 3)) == 7 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerAt, 1, 2)) == 4 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerAt, 1, 1)) == 1,
+                        "autotile: 补出的 tile 按方向写对（下/左下/左/左上）");
+                    Check(AutoTile.FixNeighbors(roomAt, layerAt, new[] { new Point(2, 2) }, ruleSetAt, maxDepth: 1) == 0,
+                        "autotile: 重复调用幂等（邻域已合规，返回 0）");
+
+                    NativeTiles.Set(layerAt, 5, 5, NativeTiles.Value(5, 0));
+                    NativeTiles.Set(layerAt, 6, 5, NativeTiles.Value(42, 0));
+                    int fixed2 = AutoTile.FixNeighbors(roomAt, layerAt, new[] { new Point(5, 5) }, ruleSetAt, maxDepth: 1);
+                    Check(fixed2 == 7 && NativeTiles.TileId(NativeTiles.Get(layerAt, 6, 5)) == 42,
+                        "autotile: 已有内容的邻格绝不覆盖（补 7 格，原 tile 42 保留）");
+
+                    NativeTiles.Set(layerAt, 8, 8, NativeTiles.Value(5, 0));
+                    int fixed3 = AutoTile.FixNeighbors(roomAt, layerAt, new[] { new Point(8, 8) }, ruleSetAt, maxDepth: 1);
+                    Check(fixed3 == 8 && NativeTiles.TileId(NativeTiles.Get(layerAt, 8, 6)) == 0,
+                        "autotile: maxDepth=1 只补一层，不继续向外扩散");
+
+                    NativeTiles.Set(layerAt, 11, 11, NativeTiles.Value(5, 0));
+                    int fixed4 = AutoTile.FixNeighbors(roomAt, layerAt, new[] { new Point(11, 11) }, ruleSetAt, maxDepth: 2);
+                    Check(fixed4 == 11, "autotile: maxDepth=2 时补出的格会向下再补一层（8 + 3 = 11）");
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerAt, 11, 9)) == 22,
+                        "autotile: 第二层按该中心自己的规则补（tile 2 的邻格写成 22）");
+
+                    NativeTiles.Set(layerAt, 14, 14, NativeTiles.Value(77, 0));
+                    Check(AutoTile.FixNeighbors(roomAt, layerAt, new[] { new Point(14, 14) }, ruleSetAt) == 0,
+                        "autotile: 白名单外的中心 tile 不动（只认规则表里登记过的中心）");
+                    Check(AutoTile.FixNeighbors(roomAt, layerAt, new[] { new Point(14, 14) }, new AutoTileRuleSet()) == 0,
+                        "autotile: 规则表为空时什么也不做");
+                    Check(AutoTile.FixNeighbors(roomAt, null, new[] { new Point(14, 14) }, ruleSetAt) == 0,
+                        "autotile: layer=null 返回 0（不抛）");
+
+                    while (docAt.CanUndo) docAt.Undo();
+                    NativeTiles.Set(layerAt, 14, 14, NativeTiles.Value(5, 0));
+                    int docFixed = docAt.FixAutoTileNeighbors(layerAt, new[] { new Point(14, 14) }, ruleSetAt);
+                    Check(docFixed > 0 && docAt.Dirty, "autotile: EditorDocument 入口修正后把房间标脏");
+                    Check(!docAt.CanUndo, "autotile: 自动拼接不自行压撤销步（与落笔共用一条 undo）");
+                    Check(docAt.FixAutoTileNeighbors(layerAt, null, ruleSetAt) == 0 &&
+                          docAt.FixAutoTileNeighbors(null, new[] { new Point(1, 1) }, ruleSetAt) == 0,
+                        "autotile: EditorDocument 入口对 null 参数安全返回 0");
+                }
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }
