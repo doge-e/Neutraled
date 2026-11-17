@@ -42,7 +42,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 
 ### 1.2.0 新增（2026-11-18，对齐 Lönn）
 
-按 `docs/MER_Loenn_GAP.md` 的差距清单逐项补齐：**P0 十一项、P1 十五项全部落地**（P1-6 房间列表多选/拖拽排序与 P2-7 批量替换在后续两批补齐，见下）。`mapedit mapedit-test` 的自测基线从 89 PASS 增到 **630 PASS**。
+按 `docs/MER_Loenn_GAP.md` 的差距清单逐项补齐：**P0 十一项、P1 十五项全部落地**（P1-6 房间列表多选/拖拽排序在后续两批补齐），**P2 已做三项**（批量替换 / 分类过滤与上色 / 章节统计与质检，见下）。`mapedit mapedit-test` 的自测基线从 89 PASS 增到 **734 PASS**。
 
 - **可自定义键位**（P0-8）：`编辑 → 快捷键设置…`，双击改键、`Esc` 整批回滚、一键恢复默认；存 `%APPDATA%\Neutraled\mapedit-keys.json`。旧字母工具键仍可用（兼容）。
 - **选中即变换**（P0-1）：`Q/E` 改宽、`A/D` 改高、`L/R` 旋转 90°、`V/H` 翻转、按住 `Shift` 等比、方向键微移（默认 1px / `Shift` 8px / `Ctrl` 10px）。
@@ -70,11 +70,14 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - **数字房间索引与死引用**：DELTARUNE 的门大量写成 `doorRoom = <数字>`（ch4 实测 408 处，占门的 96%；ch1 98 处全是 `room_goto(数字)`），以前完全扫不到 —— 拖拽重排房间会让这些门**静默指向别的房间**，现在会统计并按房间聚合，删除/重排时提示「另有 N 处数字房间索引会指向别的房间」。
 - **相对跳转提醒**：`room_next/room_previous` 这类门（ch1 的 obj_doorC/D/E/F 是三层嵌套）无法换算成绝对跨度，现在只统计处数与来源并在删除/重排时提醒「回游戏验证门口」。
 - **死引用分档**：按名引用了 data.win 里不存在的房间（ch4 实测 13 个名字 / 23 处，例如 `room_dw_church_bookshelf_npcroom`）单独列为「原版数据本来如此」，不当成这次编辑造成的错误。
+- **键位表成为单一真相源**：菜单右侧显示的快捷键现在跟着键位表算（以前是写死的，`重做` 显示 `Ctrl+Y` 而实际默认是 `Ctrl+Shift+Z`）；**改绑后旧键立刻失效**（以前新旧两套同时生效）。`Ctrl+小键盘 +/−` 与主键盘等价；`Ctrl+Y` / `Esc` 只在对应命令仍是默认绑定时兼容。顺带补了两个以前只有快捷键没入口的菜单项：「查找房间（聚焦筛选框）…」`Ctrl+F`、「全屏」`F11`。
+- **按分类过滤与上色**（P2-2）：对象按「碰撞 / 战斗 / 对话 / 过场 / 触发器 / 机关 / 装饰 / 其他」八类划分（判定顺序即优先级，否定前缀如 `nonsolid` 不判碰撞）。右栏对象列表加「分类」下拉（与名称筛选叠加）；`视图 → 按分类上色` 在实例包围盒上描边 + 角落色标（不遮精灵），`视图 → 只显示所选分类` 把其它分类直接不绘制（拾取与框选一起过滤）。导出 PNG 与房间缩略图始终完整，不受过滤影响。
+- **章节统计与数据质检**（P2-8）：`房间 → 章节统计与质检…` 列出每个房间的尺寸 / 实例数 / 图块数 / 图层数 / 分类分布，按七条规则标出可疑项（空房间、有图层但实例 0、实例 >500、尺寸非 8 倍数、实例坐标越界、房间重名、空图层），列头可排序、双击跳房间，只读不改数据。
 
 ### 1.1.1 新增（2026-11-10，用户反馈驱动）
 
 - **右侧「只看选中」**：「属性」标题行右侧的复选框。勾选后，没选中任何东西时属性面板只显示一句操作提示（不再把房间属性 / 目标图层 / 对象列表全铺开）；在画布上点一个实例后只显示该实体的「原版交互（只读）」「Mod 战斗/对话/剧情」「变换属性」。配合下面的「仅本房间」，右侧不再需要长篇滚动。
-- **对象列表「仅本房间」**（默认勾选）：只列**当前房间实例真正引用到的对象**（外加当前选中实例的对象），room_krisroom 从 353 个降到 4–6 个；取消勾选回到全量对象列表。切换房间会自动重建；在画布上选中实例时列表会自动滚到对应对象。
+- **对象列表「仅本房间」**（默认勾选）：只列**当前房间实例真正引用到的对象**（外加当前选中实例的对象），room_krisroom 从 353 个降到 4–6 个；取消勾选回到全量对象列表。切换房间会自动重建；在画布上选中实例时列表会自动滚到对应对象。上方还有「分类」下拉（八类：碰撞/战斗/对话/过场/触发器/机关/装饰/其他），与名称筛选叠加生效；分类是启发式词表（看名字、父链、事件名、精灵名），不反编译事件代码，所以没有关键词的对象会落到「其他」。
 - **战斗预览可视化弹幕**：战斗编辑右侧的「战斗预览（示意）」现在按弹幕 `type` 画出四种示意形状（0 环形绕灵魂 / 1 上下边缘 / 2 放射 / 3 左右侧墙），数量 1–24 个、`delay>0` 半透明、`damage>0` 加外圈，左上角图例 `type N ×数量 dmg 延迟f`（超过 6 组显示「… 还有 N 组」）。
 - **「原版弹幕信息…」**：「回合 / 弹幕」页新增按钮，两个页签——① 控制器代码：obj_dbulletcontroller 等对象的事件列表 + 反编译代码（只读）；② 原版弹幕素材：名字含 bullet/dbullet/danmaku 的精灵 + 首帧预览 + 尺寸/帧数。用来对着原版形状设计 `type`。
 - **新 CLI `ntl-gui.exe mapedit roomflow [data.win]`**：打印房间流程分类（主线 123 / 支线 10 / 特殊 14）与每条的 order/depth/data 序号，房间排序规则可以离线核对，不必开 GUI。
@@ -141,7 +144,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 
 ### 快捷键（完整）
 
-> 以下是**默认键位**；`编辑 → 快捷键设置…` 可逐条改（双击改键、`Esc` 整批回滚、可恢复默认），存 `%APPDATA%\Neutraled\mapedit-keys.json`。
+> 以下是**默认键位**；`编辑 → 快捷键设置…` 可逐条改（双击改键、`Esc` 整批回滚、可恢复默认），存 `%APPDATA%\Neutraled\mapedit-keys.json`。改完之后**菜单右侧显示的键会跟着变，旧键立刻失效**（不再出现「改了键但旧键还能用」）。
 
 - 文件/编辑：`Ctrl+O` 打开、`Ctrl+S` 保存、`Ctrl+Shift+S` 另存、`Ctrl+Z` 撤销、`Ctrl+Y`/`Ctrl+Shift+Z` 重做、`F11` 全屏。
 - 选择：`Ctrl+A` 全选（瓦片选择工具下是「全选图块」）、`Ctrl+I` 反选、`Ctrl+Shift+A` 清空选择、`Ctrl+C/X/V/D` 复制/剪切/粘贴/克隆、`Shift`+双击选同类、`Ctrl+Shift+I` 追加同类、`Delete` 删除选中、`Esc` 清空选择。
@@ -290,7 +293,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - `document-test`：ch1..ch5 每章 **194 PASS / 0 FAIL**（A2 修复后由 lead 独立复跑；日志 `tmp/lead-verify-doctest`）。
 - `resource-browser-test`：ch1 **537** / ch2 **645** / ch5 **714** 项全 PASS，测试前后源 data.win SHA256 与大小不变。
 - `battle-test`：**140 PASS / 0 FAIL**（含剧情 `event`/`script` 步骤、文本改写往返、对话绑定房间/触发器、新增房间基线比对回归、多 mod 共存断言：`main.gml` 内嵌本 mod 配置、`ntlb_init(_dataText)` 无参回退 `ntlb_data_json()`、初始化追加语义 `(1 - _first)`）。
-- `mapedit-test`：**630 PASS / 0 FAIL / 1 SKIP**（1.2.0 基线 89 → 630；SKIP 是「ch4 里 `room_dw_church_darkbell` 这个按名引用目标在本机 data.win 中不存在」——数据事实，不是缺陷；含原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；Lönn 对齐各批的断言见 §1.2.0）。
+- `mapedit-test`：**734 PASS / 0 FAIL / 0 SKIP**（1.2.0 基线 89 → 734；含原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；Lönn 对齐各批的断言见 §1.2.0）。
 - `manifest-test`：8 项 PASS（真实 mods 目录扫到 38 个 mod、校验 0 错误、重读 38/38、重复 id 检出 2 条；日志 `tmp/manifest-test.log`）。
 - `vanilla-scan-test`：PASS（ch1 副本 `tmp/round2/vst-final4-ch1.json`；ch2 live `tmp/round2/vst-final4-ch2.json`）：ch1 obj_readable_room1 对白 **428 行 = 可阅读 405 + 运行期 23**（msc 80、实例坐标 196,99 下可达 11、未知 4）、ch1 obj_npc_room 510 行（msc 98）、ch2 obj_readable_room1 **722 行 = 689 + 33**（msc 88）、ch2 obj_npc_room **824 行**（msc 164、含参数 3）；控制码残字 0；`room == 2` 判定 True、`global.filechoice` Unknown、`scr_text` 文本含调用点条件、else 行 truth=False、非交互 `Other_*` 标注、章节推断 1/2、继承事件 47/353 对象（ch2 有继承交互事件 `obj_npc_butler ← obj_npc_room`）。
   行数比旧基线多（402→428、505→510、819→824）的原因已逐条核实：msc 多候选展开与 msgnextsubloc/msgsetsubloc 带参数行，均为真实对白；独立审计在 `tmp/round2/mer-display-audit.md`。
