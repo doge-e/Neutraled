@@ -1,18 +1,42 @@
 /// ntl_console_power_tick() —— 强力指令的每帧驱动（god / 单帧推进 / watch）
 if (!variable_global_exists("ntl_paused")) global.ntl_paused = 0;
 if (!variable_global_exists("ntl_step_frames")) global.ntl_step_frames = 0;
+if (!variable_global_exists("ntl_step_armed")) global.ntl_step_armed = 0;
 
-// 冻结状态下的单帧推进：放开一帧再冻回去
+// 冻结状态下的单帧推进 —— ★ 两阶段实现（2026-11-15 实测修复）
+// 旧实现把 activate_all() 和 deactivate_all() 放在同一帧里：本函数由 obj_ntl_core 的
+// Step 事件（api/events/Step_1.gml:78）调用，而它在本帧事件链的末尾执行 —— 激活后
+// 当帧再没有其他对象能跑 Step，下一帧又立刻被冻回去，于是「step n」等同于什么都没做
+// （实测 pause 后 step 60，前后截图 md5 完全相同）。
+// 现在拆成两阶段：奇数帧只激活（armed=0 → 1），偶数帧才消耗一帧预算并在预算归零时
+// 重新冻结。代价是 n 帧推进需要 n+1 帧真实时间，但每一帧都真的跑到了。
 if (global.ntl_paused == 1 && global.ntl_step_frames > 0)
 {
-    global.ntl_step_frames -= 1;
-    try { instance_activate_all(); }
-    catch (e) { ntl_log("power", "单帧推进: 激活实例失败 " + string(e)); }
-    if (global.ntl_step_frames <= 0)
+    if (global.ntl_step_armed == 0)
     {
-        try { instance_deactivate_all(true); }
-        catch (e) { ntl_log("power", "单帧推进: 重新冻结失败 " + string(e)); }
+        try { instance_activate_all(); global.ntl_step_armed = 1; }
+        catch (e_act) { ntl_log("power", "单帧推进: 激活实例失败 " + string(e_act)); }
     }
+    else
+    {
+        global.ntl_step_frames -= 1;
+        if (global.ntl_step_frames <= 0)
+        {
+            try { instance_deactivate_all(true); global.ntl_step_armed = 0; }
+            catch (e_deact) { ntl_log("power", "单帧推进: 重新冻结失败 " + string(e_deact)); }
+        }
+    }
+}
+
+// speed 目标值维持（2026-11-17）：见 ntl_console_power.gml 的 speed 分支注释。
+// 单独设一次会被别处改回原值，这里每帧压回去；speed 1 / 未设置时不干预。
+if (variable_global_exists("ntl_speed_target") && is_real(global.ntl_speed_target) && global.ntl_speed_target > 0)
+{
+    try
+    {
+        if (game_get_speed(gamespeed_fps) != global.ntl_speed_target) game_set_speed(global.ntl_speed_target, gamespeed_fps);
+    }
+    catch (e_spd) { }
 }
 
 // 延时脚本队列（autorun 里的 sleep）：每帧推进，到点执行
@@ -131,4 +155,15 @@ if (variable_global_exists("ntl_watch") && array_length(global.ntl_watch) > 0)
     }
     global.ntl_watch = _keep;
 }
+
+// 「跳过剧情」引擎（skipstory 命令）：每帧驱动，见 api/ntl_skip_story.gml
+try { ntl_skip_story("tick"); } catch (e_skip) {
+    if (!variable_global_exists("ntl_skip_err_n")) global.ntl_skip_err_n = 0;
+    global.ntl_skip_err_n += 1;
+    if (global.ntl_skip_err_n <= 3) ntl_log("skip", "tick 抛异常: " + string(e_skip));
+}
+
+// 剧情快照自动采集（每进入一个新房间存一份，供 warp 应用）：见 api/ntl_snap.gml
+try { ntl_snap("tick"); } catch (e_snap) { }
+
 return 0;

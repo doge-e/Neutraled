@@ -80,3 +80,7 @@ gui-alerts.json
 gui-conflicts-ack.txt
 gui_lang.txt.migrated
 object-hooks.json
+
+# Agent 模式运行时状态（state.json / inbox / outbox / snap 快照，随时变化）
+agent/
+tools/__pycache__/

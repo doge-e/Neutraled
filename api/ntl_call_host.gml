@@ -269,6 +269,20 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "arr_len") return array_length(_args[0]);
     if (_name == "arr_pop") { var _a3 = _args[0]; var _v3 = array_pop(_a3); return _v3; }
     if (_name == "arr_join") { var _a4 = _args[0]; var _s4 = ""; for (var _i4 = 0; _i4 < array_length(_a4); _i4 += 1) { if (_i4 > 0) _s4 += string(_args[1]); _s4 += string(_a4[_i4]); } return _s4; }
+    // ★ 全局数组元素写入：arr_set 改的是「桥传过来的数组副本」，写不回 global.X
+    //   （实测 gml.arr_set(gml.get_global("flag"), 900, 5) 返回 1 但 global.flag[900] 仍是 0）。
+    //   这里从全局拿**真引用**再改元素，才真正生效。用法：gml.set_global_elem("flag", 900, 5)
+    if (_name == "set_global_elem")
+    {
+        var _gn = string(_args[0]);
+        if (!variable_global_exists(_gn)) return 0;
+        var _gv = variable_global_get(_gn);
+        if (!is_array(_gv)) return 0;
+        var _gi = real(_args[1]);
+        if (_gi < 0 || _gi >= array_length(_gv)) return 0;
+        _gv[_gi] = _args[2];
+        return 1;
+    }
 
     // ---- 字典（map_*）----
     if (_name == "map_new") return ds_map_create();

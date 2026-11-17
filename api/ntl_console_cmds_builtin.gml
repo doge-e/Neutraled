@@ -59,6 +59,8 @@ _R("quit", "cmd.quit.d", "cmd.quit.u", "action");
 // ==================== 强力（玩家向）====================
 _R("speed", "cmd.speed.d", "cmd.speed.u", "power");
 _R("warp", "cmd.warp.d", "cmd.warp.u", "power");
+_R("snap", "cmd.snap.d", "cmd.snap.u", "power");
+_R("skipstory", "cmd.skipstory.d", "cmd.skipstory.u", "power");
 _R("hp", "cmd.hp.d", "cmd.hp.u", "power");
 _R("god", "cmd.god.d", "cmd.god.u", "power");
 _R("freeze", "cmd.freeze.d", "cmd.freeze.u", "power");

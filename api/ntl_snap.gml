@@ -1,0 +1,230 @@
+/// ntl_snap(op, [arg]) —— 「剧情快照」：把进入某房间时的剧情状态存下来，warp 时自动补上
+/// op = "save" [tag] | "load" <tag> | "applyroom" <roomIdx> | "list" | "auto" [on|off] | "tick" | "status"
+///
+/// ★ 为什么需要它（用户 2026-11-17 要求）：warp 只做 room_goto，**不重放剧情初始化**，
+///   于是跳进去的房间常常「能看不能玩」——房间对象在 Create/Step 里读 global.plot / global.flag[]，
+///   读到的是旧值或 0，轻则空场景、重则 Code Error（8 个 ch1 房间实测如此）。
+///   静态分析挖不出「每个房间该设什么」：plot 赋值大多散落在各对象的 Step 事件条件分支里
+///   （实测 137 个 ch1 房间里只有 13 个能在对象 Create 事件里找到 plot 常量，且几乎全是无关分支）。
+///   所以改用**实机采集**：正常跑过一遍剧情，每进入一个新房间就把当时的剧情状态存一份，
+///   之后 warp 到该房间时先把这份状态应用上，再切房间。
+///
+/// ★ 快照内容 = ntl_agent_state()（同一份 JSON：plot / flags 全表 / party / charSlots / 物品 / darkzone）。
+///   目录：<agent>/snap/<tag>.json（纯 ASCII，中文已 \uXXXX 转义）。
+///   ⚠ 与 agent 目录一样受 GM 文件沙箱影响（见 AGENT_PROTOCOL §8 第 12 条）：root 阶段落在
+///     %LOCALAPPDATA%\DELTARUNE\Neutraled\agent\snap\，chapter 阶段落在游戏根。
+var _op = string_lower(string_trim(string(argument[0])));
+var _arg = "";
+if (argument_count > 1) _arg = string(argument[1]);
+
+if (!variable_global_exists("ntl_snap_auto"))
+{
+    global.ntl_snap_auto = 1;      // 默认开：每进入一个新房间自动存一份（写失败就静默跳过）
+    global.ntl_snap_last = -1;
+    global.ntl_snap_n = 0;
+}
+
+// ---- 目录与文件名 ----
+if (_op == "dir") return ntl_agent_dir() + "snap/";
+
+// ---- 安全 tag：只留字母数字下划线，防止路径穿越 ----
+if (_op == "save")
+{
+    var _tag = string_trim(_arg);
+    if (_tag == "") _tag = "room_" + string(room);
+    var _safe = "";
+    var _len = string_length(_tag);
+    for (var _i = 1; _i <= _len; _i += 1)
+    {
+        var _ch = string_char_at(_tag, _i);
+        if ((_ch >= "a" && _ch <= "z") || (_ch >= "A" && _ch <= "Z") || (_ch >= "0" && _ch <= "9") || _ch == "_" || _ch == "-")
+        {
+            _safe += _ch;
+        }
+        else _safe += "_";
+    }
+    var _json = ntl_agent_state();
+    var _okS = ntl_agent_write(ntl_agent_dir() + "snap/" + _safe + ".json", _json);
+    if (_okS == 1) global.ntl_snap_n += 1;
+    return _okS;
+}
+
+// ---- 应用一份快照（只覆盖剧情量，不动 msg / 房间实例）----
+if (_op == "load")
+{
+    var _tag2 = string_trim(_arg);
+    if (_tag2 == "") return 0;
+    var _path = ntl_agent_dir() + "snap/" + _tag2 + ".json";
+    if (!file_exists(_path)) return 0;
+    var _txt = ntl_config_read_text(_path);
+    if (string_length(_txt) < 2) return 0;
+    var _j = undefined;
+    try { _j = json_parse(_txt); } catch (e_js) { return 0; }
+    if (!is_struct(_j)) return 0;
+    var _n = 0;
+    // 剧情点
+    if (variable_struct_exists(_j, "plot") && variable_global_exists("plot"))
+    {
+        global.plot = real(_j.plot); _n += 1;
+    }
+    if (variable_struct_exists(_j, "darkzone") && variable_global_exists("darkzone"))
+    {
+        global.darkzone = real(_j.darkzone); _n += 1;
+    }
+    if (variable_struct_exists(_j, "chapter") && variable_global_exists("chapter"))
+    {
+        global.chapter = real(_j.chapter); _n += 1;
+    }
+    // flag 全表（长度不一致时只填交集，不重建数组）
+    if (variable_struct_exists(_j, "flags") && variable_global_exists("flag"))
+    {
+        var _fl = _j.flags;
+        if (is_array(_fl))
+        {
+            var _fn = array_length(_fl);
+            var _cur = array_length(global.flag);
+            for (var _fi = 0; _fi < _fn; _fi += 1)
+            {
+                if (_fi < _cur) global.flag[_fi] = real(_fl[_fi]);
+            }
+            _n += 1;
+        }
+    }
+    // 队伍血量
+    if (variable_struct_exists(_j, "party") && variable_global_exists("hp"))
+    {
+        var _pa = _j.party;
+        if (is_array(_pa))
+        {
+            var _pn = array_length(_pa);
+            for (var _pi = 0; _pi < _pn; _pi += 1)
+            {
+                var _one = _pa[_pi];
+                if (is_struct(_one) && variable_struct_exists(_one, "id"))
+                {
+                    var _slot = real(_one.id);
+                    if (_slot >= 0 && _slot < array_length(global.hp)) global.hp[_slot] = real(_one.hp);
+                    if (variable_global_exists("maxhp") && _slot < array_length(global.maxhp)) global.maxhp[_slot] = real(_one.maxhp);
+                }
+            }
+            _n += 1;
+        }
+    }
+    // 角色槽
+    if (variable_struct_exists(_j, "charSlots") && variable_global_exists("char"))
+    {
+        var _cs = _j.charSlots;
+        if (is_array(_cs))
+        {
+            var _cn = array_length(_cs);
+            for (var _ci = 0; _ci < _cn; _ci += 1)
+            {
+                if (_ci < array_length(global.char)) global.char[_ci] = real(_cs[_ci]);
+            }
+            _n += 1;
+        }
+    }
+    // 武器 / 护甲 / 道具
+    if (variable_struct_exists(_j, "weapons") && variable_global_exists("weapon"))
+    {
+        var _wp = _j.weapons;
+        if (is_array(_wp))
+        {
+            var _wn = array_length(_wp);
+            for (var _wi = 0; _wi < _wn; _wi += 1)
+            {
+                if (_wi < array_length(global.weapon)) global.weapon[_wi] = real(_wp[_wi]);
+            }
+            _n += 1;
+        }
+    }
+    if (variable_struct_exists(_j, "armors") && variable_global_exists("armor"))
+    {
+        var _am = _j.armors;
+        if (is_array(_am))
+        {
+            var _an = array_length(_am);
+            for (var _ai = 0; _ai < _an; _ai += 1)
+            {
+                if (_ai < array_length(global.armor)) global.armor[_ai] = real(_am[_ai]);
+            }
+            _n += 1;
+        }
+    }
+    if (variable_struct_exists(_j, "items") && variable_global_exists("item"))
+    {
+        var _it = _j.items;
+        if (is_array(_it))
+        {
+            var _itn = array_length(_it);
+            for (var _ii = 0; _ii < _itn; _ii += 1)
+            {
+                var _io = _it[_ii];
+                if (is_struct(_io) && variable_struct_exists(_io, "slot"))
+                {
+                    var _st = real(_io.slot);
+                    if (_st >= 0 && _st < array_length(global.item)) global.item[_st] = real(_io.id);
+                }
+            }
+            _n += 1;
+        }
+    }
+    return _n;
+}
+
+// ---- 按房间号应用（warp 用）：有快照就应用，返回 1/0 ----
+if (_op == "applyroom")
+{
+    if (string_trim(_arg) == "") return 0;
+    var _rid = real(_arg);
+    var _rpath = ntl_agent_dir() + "snap/room_" + string(_rid) + ".json";
+    if (!file_exists(_rpath)) return 0;
+    var _r = ntl_snap("load", "room_" + string(_rid));
+    return (_r > 0) ? 1 : 0;
+}
+
+// ---- 列出已有快照 ----
+if (_op == "list")
+{
+    ntl_ensure_dir(ntl_agent_dir() + "snap/tmp.json");
+    var _out = "";
+    try
+    {
+        var _i2 = 0;
+        var _nm = file_find_first(ntl_agent_dir() + "snap/*.json", 0);
+        while (_nm != "")
+        {
+            _out += ((_out == "") ? "" : ",") + string(_nm);
+            _i2 += 1;
+            if (_i2 > 400) break;
+            _nm = file_find_next();
+        }
+        file_find_close();
+    }
+    catch (e_ls) { _out = ""; }
+    return _out;
+}
+
+// ---- 自动采集开关 ----
+if (_op == "auto")
+{
+    var _a = string_lower(string_trim(_arg));
+    if (_a == "off" || _a == "0") global.ntl_snap_auto = 0;
+    else global.ntl_snap_auto = 1;
+    return global.ntl_snap_auto;
+}
+if (_op == "status") return global.ntl_snap_auto;
+
+// ---------- tick：每帧（由 ntl_console_power_tick 调）----------
+if (_op != "tick") return 0;
+if (global.ntl_snap_auto != 1) return 0;
+if (room < 0) return 0;
+if (room == global.ntl_snap_last) return 0;
+global.ntl_snap_last = room;
+var _tagA = "room_" + string(room);
+var _pA = ntl_agent_dir() + "snap/" + _tagA + ".json";
+if (!file_exists(_pA))
+{
+    ntl_snap("save", _tagA);
+}
+return 0;

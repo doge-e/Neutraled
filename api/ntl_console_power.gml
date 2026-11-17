@@ -32,13 +32,21 @@ if (_cmd == "speed")
     try
     {
         game_set_speed(_fps, gamespeed_fps);
+        // ★ 2026-11-17 实测修复：只设一次不够 —— 实测 speed 2（报 120）之后 game_get_speed 仍是 60，
+        //   说明有别的东西在本帧之后把 fps 改回原值（60 FPS 差异层 / 房间切换都会）。
+        //   所以记下目标值，由 ntl_console_power_tick 每帧强制维持；speed 1 时清除。
+        global.ntl_speed_target = _fps;
+        if (_mul == 1) global.ntl_speed_target = 0;
         ntl_console_log(ntl_ts("speed.ok", [string(_mul), string(_cur), string(_fps)]));
     }
     catch (e) { ntl_console_log(ntl_t("out.fail") + string(e)); }
     return 1;
 }
 
-// ---- warp <房间名>：直接跳房间（比 goto 章节更激进）----
+// ---- warp <房间名> [raw]：直接跳房间（默认先应用该房间的剧情快照）----
+// ★ 为什么不是裸 room_goto：warp 不重放剧情初始化，房间对象在 Create/Step 里读
+//   global.plot / global.flag[]，读到旧值就空场景甚至 Code Error。快照由 ntl_snap 实机采集，
+//   warp 前先把它应用上；warp <房间> raw 可跳过这一步（保持旧的纯跳转行为）。
 if (_cmd == "warp")
 {
     if (array_length(_args) == 0) { ntl_console_log(ntl_t("warp.u")); return 1; }
@@ -49,10 +57,89 @@ if (_cmd == "warp")
         ntl_console_log(ntl_t("out.fail") + ntl_ts("warp.no", [_rn]));
         return 1;
     }
+    var _raw = 0;
+    if (array_length(_args) > 1 && string_lower(string_trim(_args[1])) == "raw") _raw = 1;
     // ★ 干跑：只报告会跳到哪个房间（含当前房间号）
     if (ntl_console_dry_block("warp", ntl_ts("dry.d_warp", [_rn, string(_rid), string(room)]))) return 1;
+    if (_raw == 0)
+    {
+        var _got = 0;
+        try { _got = ntl_snap("applyroom", string(_rid)); } catch (e_sn) { _got = 0; }
+        if (_got == 1) ntl_console_log(ntl_ts("warp.snap", [string(_rid)]));
+        else ntl_console_log(ntl_t("warp.nosnap"));
+    }
     ntl_console_log(ntl_ts("warp.ok", [_rn, string(_rid)]));
     try { room_goto(_rid); } catch (e) { ntl_console_log(ntl_ts("warp.roomfail", [e])); }
+    return 1;
+}
+
+// ---- snap：剧情快照（存档 / 应用 / 自动采集）----
+// 面向用户：warp 到被跳过剧情的房间时不再「能看不能玩」。
+// 快照内容 = ntl_agent_state()（plot / flags 全表 / 队伍 / 物品），见 api/ntl_snap.gml。
+if (_cmd == "snap")
+{
+    var _s1 = "";
+    var _s2 = "";
+    if (array_length(_args) > 0) _s1 = string_lower(string_trim(_args[0]));
+    if (array_length(_args) > 1) _s2 = string_trim(_args[1]);
+    if (_s1 == "list")
+    {
+        var _ls = ntl_snap("list");
+        if (_ls == "") _ls = "(空)";
+        ntl_console_log(ntl_ts("snap.list", [_ls]));
+        return 1;
+    }
+    if (_s1 == "load")
+    {
+        if (_s2 == "") { ntl_console_log(ntl_t("snap.u")); return 1; }
+        var _ln = ntl_snap("load", _s2);
+        if (_ln > 0) ntl_console_log(ntl_ts("snap.loaded", [_s2, string(_ln)]));
+        else ntl_console_log(ntl_t("snap.noload") + _s2);
+        return 1;
+    }
+    if (_s1 == "status")
+    {
+        var _stS = ntl_snap("status");
+        ntl_console_log(ntl_ts("snap.status", [(_stS == 1 ? "on" : "off"), string(global.ntl_snap_last), string(room)]));
+        return 1;
+    }
+    if (_s1 == "auto")
+    {
+        var _ao = ntl_snap("auto", (_s2 == "" ? "on" : _s2));
+        ntl_console_log(ntl_ts("snap.auto", [(_ao == 1 ? "on" : "off")]));
+        return 1;
+    }
+    var _tagS = (_s1 == "save") ? _s2 : _s1;
+    var _okS = ntl_snap("save", _tagS);
+    if (_okS == 1)
+    {
+        if (_tagS == "") _tagS = "room_" + string(room);
+        ntl_console_log(ntl_ts("snap.saved", [_tagS]));
+    }
+    else ntl_console_log(ntl_t("snap.savefail"));
+    return 1;
+}
+
+// ---- skipstory [帧数] / skipstory off：跳过剧情（自动连按 Z 走完整段过场）----
+// ★ 与原版的分工：原版「按住 C/Ctrl 快进」是加速打字机 + 自动连发（obj_writer.gml:194-212），
+//   但每句仍需按确认；本命令替玩家一路按 Z，直到剧情连续 3 秒没有任何变化才停。
+if (_cmd == "skipstory")
+{
+    var _sa = string_lower(string_trim(_rest));
+    if (_sa == "off" || _sa == "stop" || _sa == "0")
+    {
+        ntl_skip_story("stop");
+        ntl_console_log(ntl_t("skip.off"));
+        return 1;
+    }
+    var _maxf = 1800;
+    if (_sa != "")
+    {
+        var _mv2 = real(_sa);
+        if (is_real(_mv2) && _mv2 > 0) _maxf = min(36000, floor(_mv2));
+    }
+    ntl_skip_story("start", _maxf);
+    ntl_console_log(ntl_ts("skip.on", [string(_maxf)]));
     return 1;
 }
 
@@ -110,6 +197,7 @@ if (_cmd == "pause")
 {
     global.ntl_paused = 1;
     global.ntl_step_frames = 0;
+    global.ntl_step_armed = 0;
     try { instance_deactivate_all(true); } catch (e) { ntl_console_log(ntl_t("out.fail") + string(e)); return 1; }
     ntl_console_log(ntl_t("pause.ok"));
     return 1;
@@ -118,6 +206,7 @@ if (_cmd == "resume")
 {
     global.ntl_paused = 0;
     global.ntl_step_frames = 0;
+    global.ntl_step_armed = 0;
     try { instance_activate_all(); } catch (e) { ntl_console_log(ntl_t("out.fail") + string(e)); return 1; }
     ntl_console_log(ntl_t("resume.ok"));
     return 1;
@@ -129,6 +218,7 @@ if (_cmd == "step")
     if (_n > 600) _n = 600;
     global.ntl_paused = 1;
     global.ntl_step_frames = _n;
+    global.ntl_step_armed = 0;   // 两阶段推进：下一帧先激活，再一帧才真正跑
     ntl_console_log(ntl_ts("step.ok", [string(_n)]));
     return 1;
 }

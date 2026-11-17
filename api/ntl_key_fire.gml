@@ -11,7 +11,16 @@ var _k = argument[0];
 var _delay = (argument_count > 1) ? argument[1] : 0;
 var _rate = (argument_count > 2) ? argument[2] : 0;
 var _ks = string(_k);
-var _now = (ntl_has_focus() && keyboard_check_direct(_k)) ? 1 : 0;
+// ★ 虚拟键层（agent 的 input * 与 skipstory）：root 章节选择器等 Neutraled 自有 UI 读键走的就是本脚本，
+//   而本脚本里的 keyboard_check_direct 是**脚本内调用**，Injector 的函数重定向只作用于对象事件代码，
+//   所以 ntl_kb_guard_direct 的注入进不来（实测 ntl_key_fire 恒 0）。这里直接查虚拟键表补上，
+//   于是 root 选择器也能被 agent 全自动操作（2026-11-17 修；见 docs/AGENT_PROTOCOL.md §8 第 11 条）。
+var _virt = 0;
+if (!(variable_global_exists("ntl_console_open") && global.ntl_console_open))
+{
+    if (variable_global_exists("ntl_vk_down") && ntl_agent_vk_down(_k)) _virt = 1;
+}
+var _now = ((ntl_has_focus() && keyboard_check_direct(_k)) || _virt) ? 1 : 0;
 var _held = 0;
 var _t = 0;
 if (ds_map_exists(global.ntl_key_state, _ks))
