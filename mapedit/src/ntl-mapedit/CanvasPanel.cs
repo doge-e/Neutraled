@@ -52,6 +52,40 @@ public sealed class CanvasPanel : Control
 
     /// <summary>图层是否被锁定（P1-1）：锁定层不参与拾取、框选、擦除、放置与瓦片绘制。</summary>
     private bool LayerLocked(UndertaleRoom.Layer layer) => _doc?.IsLayerLocked(layer) == true;
+
+    /// <summary>
+    /// 按分类给实体上色（P2-2）。**纯画布叠加**：只画外框和小角标，不填充、不盖住精灵图；
+    /// 导出 PNG / 房间缩略图都不带分类色。
+    /// </summary>
+    public bool ShowCategoryColors { get; set; }
+
+    private ObjectCategory? _categoryFilter;
+    private Bitmap? _categoryBitmap;
+    private Bitmap? _categoryBitmapSource;
+    private string? _categoryBitmapRoom;
+    private ObjectCategory? _categoryBitmapFilter;
+
+    /// <summary>
+    /// 只显示某个分类的实体（null = 全部）。同时作用于渲染、拾取和框选，免得「看不看得见」与
+    /// 「能不能点中」不一致；导出 PNG 与房间缩略图不受影响。
+    /// </summary>
+    public ObjectCategory? CategoryFilter
+    {
+        get => _categoryFilter;
+        set
+        {
+            if (_categoryFilter == value) return;
+            _categoryFilter = value;
+            ClearCategoryBitmap();
+            Invalidate();
+        }
+    }
+
+    /// <summary>当前分类过滤是否生效（视图菜单勾选状态用）。</summary>
+    public bool FilterByCategory => _categoryFilter != null;
+
+    private bool CategoryVisible(UndertaleRoom.GameObject? inst)
+        => _categoryFilter == null || ObjectCategoryRules.Classify(inst?.ObjectDefinition) == _categoryFilter.Value;
     public UndertaleRoom.Layer? TargetLayer { get; set; }
     public bool SpaceHeld { get; set; }
 
@@ -338,7 +372,7 @@ public sealed class CanvasPanel : Control
         using (var shadow = new SolidBrush(Color.FromArgb(80, 0, 0, 0)))
             g.FillRectangle(shadow, dest.X + 4, dest.Y + 4, dest.Width, dest.Height);
 
-        var roomBitmap = _doc.RenderRoom(room);
+        var roomBitmap = RoomBitmapFor(room);
         if (roomBitmap != null)
         {
             g.InterpolationMode = _zoom >= 1f ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBilinear;
@@ -358,6 +392,7 @@ public sealed class CanvasPanel : Control
 
         if (ShowGrid) DrawGrid(g, dest);
         if (ShowHelpers) DrawHelperMarkers(g);
+        if (ShowCategoryColors) DrawCategoryOverlays(g);
         DrawSelection(g);
         DrawDragGhosts(g);
 
@@ -374,6 +409,77 @@ public sealed class CanvasPanel : Control
         if (_drag == DragMode.TileShape) DrawTileShapePreview(g);
 
         DrawRoomBadge(g, room);
+    }
+
+    /// <summary>
+    /// 画布底图：默认用文档缓存的那张渲染图；开启「只显示所选分类」时另做一份只含该分类的位图。
+    /// 缓存键 = 文档渲染图引用 + 房间名 + 分类，所以文档一改（InvalidateRender 换新位图）就自动重算。
+    /// </summary>
+    private Bitmap? RoomBitmapFor(UndertaleRoom room)
+    {
+        var source = _doc!.RenderRoom(room);
+        if (_categoryFilter == null) return source;
+        string name = _doc.RoomName(room);
+        if (_categoryBitmap != null && ReferenceEquals(_categoryBitmapSource, source)
+            && _categoryBitmapFilter == _categoryFilter && string.Equals(_categoryBitmapRoom, name, StringComparison.Ordinal))
+            return _categoryBitmap;
+        ClearCategoryBitmap();
+        var filter = _categoryFilter.Value;
+        _categoryBitmap = RoomRender.RenderScaled(_doc.Game, room, 1f, false,
+            inst => ObjectCategoryRules.Classify(inst?.ObjectDefinition) == filter);
+        _categoryBitmapSource = source;
+        _categoryBitmapRoom = name;
+        _categoryBitmapFilter = _categoryFilter;
+        return _categoryBitmap;
+    }
+
+    private void ClearCategoryBitmap()
+    {
+        _categoryBitmap?.Dispose();
+        _categoryBitmap = null;
+        _categoryBitmapSource = null;
+        _categoryBitmapRoom = null;
+        _categoryBitmapFilter = null;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) ClearCategoryBitmap();
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// 分类上色（P2-2）：只画在实体包围盒外侧 1px 的细框 + 左上角 4×4 角标。
+    /// 故意不填充整块包围盒——实体精灵本身必须保持原样可读，导出 PNG 也不带这个叠加。
+    /// </summary>
+    private void DrawCategoryOverlays(Graphics g)
+    {
+        if (_doc?.Room == null) return;
+        var pens = new Pen?[ObjectCategoryInfo.All.Length];
+        try
+        {
+            foreach (var (layer, inst) in RoomEdit.AllInstances(_doc.Room))
+            {
+                if (inst == null || inst.Nonexistent) continue;
+                if (!layer.IsVisible || LayerLocked(layer)) continue;
+                var category = ObjectCategoryRules.Classify(inst.ObjectDefinition);
+                if (_categoryFilter != null && category != _categoryFilter.Value) continue;
+                var bounds = RoomGeometry.Bounds(inst);
+                if (bounds.Width <= 0 || bounds.Height <= 0) continue;
+                var r = ToScreenRect(bounds);
+                var color = ObjectCategoryInfo.Color(category);
+                int index = (int)category;
+                var pen = pens[index] ??= new Pen(Color.FromArgb(210, color), 1.6f);
+                var outer = new RectangleF(r.X - 1f, r.Y - 1f, r.Width + 2f, r.Height + 2f);
+                g.DrawRectangle(pen, outer.X, outer.Y, outer.Width, outer.Height);
+                using var mark = new SolidBrush(Color.FromArgb(220, color));
+                g.FillRectangle(mark, outer.X, outer.Y, 4, 4);
+            }
+        }
+        finally
+        {
+            foreach (var pen in pens) pen?.Dispose();
+        }
     }
 
     private void DrawEmpty(Graphics g)
@@ -1426,6 +1532,8 @@ public sealed class CanvasPanel : Control
     {
         // P0-9：整摞命中 + 按下前的选择，供抬起时做重叠循环。选择快照必须取在下面改选择之前。
         _clickHits = RoomGeometry.PickAll(_doc?.Room, _dragStartWorld, ShowHelpers, LayerLocked);
+        // P2-2：分类过滤开启时，看不见的实体也不该被点中/拖走。
+        if (_categoryFilter != null) _clickHits = _clickHits.Where(CategoryVisible).ToList();
         _clickPrevSelection = _doc != null ? new List<UndertaleRoom.GameObject>(_doc.Selection) : new();
         var hit = _clickHits.Count > 0 ? _clickHits[0] : null;
         var native = PickNativeTile(_dragStartWorld);
@@ -1485,7 +1593,12 @@ public sealed class CanvasPanel : Control
 
     /// <summary>光标下的实例（与右键菜单共用 RoomGeometry.PickInstance，保证「菜单目标 == 看起来的实体」）。</summary>
     public UndertaleRoom.GameObject? Pick(PointF world)
-        => RoomGeometry.PickInstance(_doc?.Room, world, ShowHelpers, LayerLocked);
+    {
+        if (_doc?.Room == null) return null;
+        if (_categoryFilter == null)
+            return RoomGeometry.PickInstance(_doc.Room, world, ShowHelpers, LayerLocked);
+        return RoomGeometry.PickAll(_doc.Room, world, ShowHelpers, LayerLocked).FirstOrDefault(CategoryVisible);
+    }
 
     /// <summary>
     /// P1-1：光标下只有锁定层里的实体时，给状态栏一行提示（返回 true = 确实被锁定层挡住）。
@@ -1692,6 +1805,7 @@ public sealed class CanvasPanel : Control
                     if (LayerLocked(layer)) { lockedSkipped++; continue; }
                     if (inst.Nonexistent) continue;
                     if (RoomGeometry.IsHelper(inst) && !ShowHelpers) continue;
+                    if (!CategoryVisible(inst)) continue;   // P2-2：分类过滤开启时框不到看不见的实体
                     if (RoomGeometry.Bounds(inst).IntersectsWith(rect)) hits.Add(inst);
                 }
                 _doc.SelectMany(hits, shift);

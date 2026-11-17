@@ -97,6 +97,10 @@ public sealed class EditorForm : Form
     /// <summary>视图菜单里的按类型批量显隐（P1-2）：勾选状态由当前房间该类层是否全可见推导。</summary>
     private ToolStripMenuItem? _miShowTileLayers;
     private ToolStripMenuItem? _miShowInstanceLayers;
+    /// <summary>P2-2：P2 批次的实体分类过滤/上色入口（视图菜单两项 + 右侧对象列表的分类下拉）。</summary>
+    private ToolStripMenuItem? _miCategoryColors;
+    private ToolStripMenuItem? _miCategoryOnly;
+    private readonly ComboBox _objCategoryCombo = new();
     private ToolStripMenuItem? _autoGenItem;
     // 实体能力限制：战斗/对话/剧情入口在顶栏菜单与属性快捷按钮上的共享引用。
     private ToolStripMenuItem? _miBattleEdit;
@@ -373,6 +377,10 @@ public sealed class EditorForm : Form
         var bulkReplace = Theme.Item("批量替换图块 / 实例…", (s, e) => ShowBulkReplaceDialog());
         bulkReplace.ToolTipText = "把同一种 tile id 或同一个对象批量换成另一个：当前房间一条撤销；全章节会先写 data.win.bak，不可撤销。";
         room.DropDownItems.Add(bulkReplace);
+        var chapterStats = Theme.Item("章节统计与质检…", (s, e) => ShowChapterStats());
+        chapterStats.ToolTipText = "列出整章每个房间的规模、实例分类分布与可疑数据（空房间、空图层、实例跑出房间、重名…）。" +
+                                   "只读，不修改任何数据；双击某行跳到那个房间。";
+        room.DropDownItems.Add(chapterStats);
         room.DropDownItems.Add(new ToolStripSeparator());
         var layerMenu = Theme.Item("图层");
         var addInstanceLayerItem = Theme.Item("新建实例层", (s, e) => AddLayerAction(false));
@@ -446,6 +454,19 @@ public sealed class EditorForm : Form
         _miShowInstanceLayers = Theme.Item("显示全部实例层", (s, e) => ToggleLayerGroupVisibility(false));
         _miShowInstanceLayers.ToolTipText = "勾选 = 当前房间所有实例层都可见。点击在「全部显示 / 全部隐藏」之间切换（只影响实例层，不锁层）。";
         view.DropDownItems.Add(_miShowInstanceLayers);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        // P2-2 实体分类：上色是纯画布叠加（只画外框和角标），「只显示所选分类」才影响渲染与拾取。
+        // 导出 PNG / 房间缩略图永远不带分类色，所以这两项都不进 data.win、也不影响保存。
+        _miCategoryColors = Theme.Item("按分类给实体上色（画布）", (s, e) => ToggleCategoryColors());
+        _miCategoryColors.CheckOnClick = true;
+        _miCategoryColors.ToolTipText = "按 Collision / Battle / Dialogue / Cutscene / Trigger / Gimmick / Decor / Other 八类给画布上的实体描边并加左上角色块。" +
+                                        "只画在包围盒外侧，不填充、不盖住精灵；导出图片与房间缩略图不带这个上色。";
+        view.DropDownItems.Add(_miCategoryColors);
+        _miCategoryOnly = Theme.Item("只显示所选分类（其它分类不绘制）", (s, e) => ToggleCategoryOnly());
+        _miCategoryOnly.CheckOnClick = true;
+        _miCategoryOnly.ToolTipText = "让画布只渲染右侧对象列表「分类」下拉里选中的那一类实体：其它分类的实例直接不绘制，拾取与框选也只看这一类。" +
+                                      "下拉是「全部分类」时点它只会提示、不生效；导出图片不受影响（始终导出完整房间）。";
+        view.DropDownItems.Add(_miCategoryOnly);
         view.DropDownItems.Add(new ToolStripSeparator());
         // P1-1 全层锁定：一次锁/解锁当前房间所有层。锁定只是编辑器会话状态（不进撤销、不写 data.win），
         // 但「漏锁」比「漏解锁」危险得多，所以两项都常开、「解锁全部图层」永远可点。
@@ -1131,11 +1152,12 @@ public sealed class EditorForm : Form
 
     private Control BuildRightPanel()
     {
-        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg1, Margin = new Padding(0) };
+        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 9, BackColor = Theme.Bg1, Margin = new Padding(0) };
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); // P2-2：实体分类过滤下拉
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 92)); // P1-13：笔刷条 30 + 两个按钮 30×2
@@ -1220,6 +1242,35 @@ public sealed class EditorForm : Form
         _entityTip.SetToolTip(_onlyRoomObjects, "只列出当前房间里实际用到的对象；取消勾选显示全部对象。");
         panel.Controls.Add(BuildFilterHeader("", _objFilter, "筛选对象…", _onlyRoomObjects), 0, 3);
 
+        // P2-2：按实体分类筛选对象列表（与上面的文字筛选是 AND 关系）。
+        var categoryRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.Bg1, Margin = new Padding(0),
+        };
+        categoryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 46));
+        categoryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var categoryLabel = new Label
+        {
+            Text = "分类：", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Theme.TextDim, Margin = new Padding(8, 0, 0, 0),
+        };
+        categoryRow.Controls.Add(categoryLabel, 0, 0);
+        _objCategoryCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        _objCategoryCombo.Dock = DockStyle.Fill;
+        _objCategoryCombo.FlatStyle = FlatStyle.Flat;
+        _objCategoryCombo.BackColor = Theme.Bg2;
+        _objCategoryCombo.ForeColor = Theme.Text;
+        _objCategoryCombo.Margin = new Padding(0, 3, 8, 3);
+        _objCategoryCombo.AccessibleName = "实体分类筛选";
+        _objCategoryCombo.Items.Add("全部分类");
+        foreach (var category in ObjectCategoryInfo.All) _objCategoryCombo.Items.Add(ObjectCategoryInfo.DisplayName(category));
+        _objCategoryCombo.SelectedIndex = 0;
+        _objCategoryCombo.SelectedIndexChanged += (s, e) => OnCategoryFilterChanged();
+        _entityTip.SetToolTip(_objCategoryCombo,
+            "按实体分类筛选对象列表（与文字筛选同时生效）。分类看对象名、父对象、事件类型与精灵，判定顺序 Collision → Battle → … → Other。");
+        categoryRow.Controls.Add(_objCategoryCombo, 1, 0);
+        panel.Controls.Add(categoryRow, 0, 4);
+
         _objList.Dock = DockStyle.Fill;
         _objList.DrawMode = DrawMode.OwnerDrawFixed;
         _objList.ItemHeight = 36;
@@ -1245,12 +1296,12 @@ public sealed class EditorForm : Form
         objMenu.Items.Add(objVanillaItem);
         _objList.ContextMenuStrip = objMenu;
         _objFilter.TextChanged += (s, e) => RebuildObjectList();
-        panel.Controls.Add(_objList, 0, 4);
+        panel.Controls.Add(_objList, 0, 5);
 
         var tileHeader = Theme.Header("瓦片笔刷", 344);
         tileHeader.Dock = DockStyle.Fill;
         tileHeader.Margin = new Padding(0);
-        panel.Controls.Add(tileHeader, 0, 5);
+        panel.Controls.Add(tileHeader, 0, 6);
 
         var brushBtns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Theme.Bg1, Margin = new Padding(0) };
         brushBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
@@ -1273,7 +1324,7 @@ public sealed class EditorForm : Form
         _paletteBtn.Click += (s, e) => OpenTilePalette();
         brushBtns.Controls.Add(_pickTileSourceBtn, 0, 1);
         brushBtns.Controls.Add(_paletteBtn, 0, 2);
-        panel.Controls.Add(brushBtns, 0, 6);
+        panel.Controls.Add(brushBtns, 0, 7);
 
         _tileList.Dock = DockStyle.Fill;
         _tileList.DrawMode = DrawMode.OwnerDrawFixed;
@@ -1293,7 +1344,7 @@ public sealed class EditorForm : Form
             if (i < 0 || i >= _tileRows.Count) return;
             ApplyLegacyBrush(_tileRows[i].Tile, _tileRows[i].Name);
         };
-        panel.Controls.Add(_tileList, 0, 7);
+        panel.Controls.Add(_tileList, 0, 8);
 
         return panel;
     }
@@ -1869,6 +1920,8 @@ public sealed class EditorForm : Form
             DisposeRoomThumbs();
             // 反编译出来的 room_xxx 引用属于旧文件，下一次删除/重排时重扫。
             _roomRefScan = null;
+            // 对象定义换了文件，按对象定义缓存的分类结果必须作废（P2-2）。
+            ObjectCategoryRules.InvalidateCache();
             return OpenOutcome.Opened;
         }
         catch (Exception ex)
@@ -2119,6 +2172,8 @@ public sealed class EditorForm : Form
     {
         if (_doc == null) return;
         string filter = _objFilter.Text.Trim();
+        // P2-2：分类筛选与文字筛选是 AND 关系（分类为 null = 全部分类）。
+        ObjectCategory? category = SelectedObjectCategory();
         // 「仅本房间」：只列当前房间实例用到的对象定义（保持 data.win 里的对象顺序）；选中实例的对象一定包含。
         HashSet<UndertaleGameObject>? roomObjs = null;
         if (_onlyRoomObjects.Checked && _doc.Room != null)
@@ -2142,8 +2197,9 @@ public sealed class EditorForm : Form
                 if (roomObjs != null && !roomObjs.Contains(obj)) continue;
                 string name = GameData.Name(obj.Name);
                 string sprite = GameData.Name(obj.Sprite?.Name);
-                if (filter.Length > 0 && !name.Contains(filter, StringComparison.OrdinalIgnoreCase) && !sprite.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!ObjectFilter.Matches(name, sprite, ObjectCategoryRules.Classify(obj), filter, category)) continue;
                 string meta = (string.IsNullOrEmpty(sprite) ? "（无 sprite）" : sprite)
+                    + " · " + ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(obj))
                     + " · 深度 " + obj.Depth
                     + (obj.Visible ? "" : " · 不可见")
                     + (obj.Solid ? " · solid" : "")
@@ -2158,6 +2214,103 @@ public sealed class EditorForm : Form
             _objList.Refresh();
         }
         finally { _syncingLists = false; }
+    }
+
+    // ------------------------------------------------------------- P2-2 实体分类
+
+    /// <summary>对象列表「分类」下拉当前选中的分类（null = 全部分类）。</summary>
+    private ObjectCategory? SelectedObjectCategory()
+    {
+        int index = _objCategoryCombo.SelectedIndex;
+        if (index <= 0) return null;
+        int categoryIndex = index - 1;
+        if (categoryIndex < 0 || categoryIndex >= ObjectCategoryInfo.All.Length) return null;
+        return ObjectCategoryInfo.All[categoryIndex];
+    }
+
+    private void OnCategoryFilterChanged()
+    {
+        var category = SelectedObjectCategory();
+        // 勾着「只显示所选分类」时，下拉换一格画布立刻跟着换；没勾就只影响对象列表。
+        if (_miCategoryOnly?.Checked == true) _canvas.CategoryFilter = category;
+        RebuildObjectList();
+        UpdateCategoryStatus();
+    }
+
+    private void ToggleCategoryColors()
+    {
+        _canvas.ShowCategoryColors = _miCategoryColors?.Checked == true;
+        _canvas.Invalidate();
+        UpdateCategoryStatus();
+    }
+
+    private void ToggleCategoryOnly()
+    {
+        if (_miCategoryOnly?.Checked != true)
+        {
+            _canvas.CategoryFilter = null;
+            UpdateCategoryStatus();
+            return;
+        }
+        var category = SelectedObjectCategory();
+        if (category == null)
+        {
+            // 下拉还是「全部分类」：勾上没有意义，直接弹回去并告诉用户怎么用。
+            _miCategoryOnly.Checked = false;
+            _canvas.CategoryFilter = null;
+            SetStatusLine("分类筛选：先在右侧对象列表上方的「分类」下拉里选一个分类，再勾「只显示所选分类」。");
+            return;
+        }
+        _canvas.CategoryFilter = category;
+        UpdateCategoryStatus();
+    }
+
+    private void UpdateCategoryStatus()
+    {
+        var category = SelectedObjectCategory();
+        string list = category == null ? "对象列表：全部分类" : "对象列表：仅 " + ObjectCategoryInfo.DisplayName(category.Value);
+        string canvas = _canvas.FilterByCategory && _canvas.CategoryFilter != null
+            ? "画布只显示 " + ObjectCategoryInfo.DisplayName(_canvas.CategoryFilter.Value)
+            : (_canvas.ShowCategoryColors ? "画布按分类上色" : "画布正常");
+        SetStatusLine(list + " ｜ " + canvas);
+    }
+
+    // ------------------------------------------------------------- P2-8 章节统计与质检
+
+    private ChapterStatsDialog? _statsDialog;
+
+    /// <summary>房间 → 章节统计与质检…（非模态：双击某行跳房间后能直接接着看画布）。</summary>
+    private void ShowChapterStats()
+    {
+        if (_doc == null)
+        {
+            SetStatusLine("先打开一个 data.win 才能做章节统计");
+            return;
+        }
+        if (_statsDialog != null && !_statsDialog.IsDisposed)
+        {
+            _statsDialog.Activate();
+            return;
+        }
+        var dlg = new ChapterStatsDialog(_doc.Game, JumpToRoomFromStats);
+        dlg.FormClosed += (s, e) => _statsDialog = null;
+        _statsDialog = dlg;
+        dlg.Show(this);
+    }
+
+    private void JumpToRoomFromStats(UndertaleRoom room)
+    {
+        if (_doc == null || room == null) return;
+        _doc.OpenRoom(room);
+        _canvas.FitToView();
+        RebuildRoomList();
+        RebuildLayers();
+        RebuildInspector();
+        RebuildObjectList();
+        RebuildTileList();
+        UpdateTitle();
+        UpdateStatus();
+        SetStatusLine("跳到房间：" + GameData.Name(room.Name) + "（来自章节统计）");
     }
 
     private void UpdateStatus()

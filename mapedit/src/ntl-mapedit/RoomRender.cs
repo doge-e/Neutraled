@@ -28,6 +28,16 @@ public static class RoomRender
     /// scale it down would allocate tens of megabytes per row.
     /// </summary>
     public static Bitmap RenderScaled(GameData gd, UndertaleRoom room, float scale, bool trueBackground = false)
+        => RenderScaled(gd, room, scale, trueBackground, null);
+
+    /// <summary>
+    /// Same as <see cref="RenderScaled(GameData, UndertaleRoom, float, bool)"/> but draws only the instances for
+    /// which <paramref name="instanceFilter"/> returns true (P2-2「只显示所选分类」). A null filter draws everything,
+    /// so every existing caller (export, room-list thumbnails) keeps producing a complete image **without** any
+    /// category colouring: colour is a canvas-only overlay, never baked into the exported PNG.
+    /// </summary>
+    public static Bitmap RenderScaled(GameData gd, UndertaleRoom room, float scale, bool trueBackground,
+        Func<UndertaleRoom.GameObject?, bool>? instanceFilter)
     {
         if (!(scale > 0f)) scale = 1f;
         int w = Math.Max(1, (int)Math.Round(room.Width * (double)scale));
@@ -40,7 +50,7 @@ public static class RoomRender
         g.SmoothingMode = SmoothingMode.None;
         g.CompositingMode = CompositingMode.SourceOver;
         if (Math.Abs(scale - 1f) > 0.0001f) g.ScaleTransform(scale, scale);
-        RenderInto(gd, room, g, trueBackground);
+        RenderInto(gd, room, g, trueBackground, instanceFilter);
         return bmp;
     }
 
@@ -61,7 +71,8 @@ public static class RoomRender
     /// The layer pass shared by every render entry point. <paramref name="g"/> is expected to have its
     /// transform (scale) already applied.
     /// </summary>
-    private static void RenderInto(GameData gd, UndertaleRoom room, Graphics g, bool trueBackground)
+    private static void RenderInto(GameData gd, UndertaleRoom room, Graphics g, bool trueBackground,
+        Func<UndertaleRoom.GameObject?, bool>? instanceFilter = null)
     {
         var tints = new Dictionary<uint, ImageAttributes>();
         try
@@ -74,7 +85,7 @@ public static class RoomRender
                     switch (layer.LayerType)
                     {
                         case UndertaleRoom.LayerType.Instances:
-                            DrawInstances(gd, g, room, layer, tints);
+                            DrawInstances(gd, g, room, layer, tints, instanceFilter);
                             break;
                         case UndertaleRoom.LayerType.Background:
                             // Foreground background layers are drawn once in the pass below (never twice).
@@ -349,13 +360,14 @@ public static class RoomRender
     }
 
     private static void DrawInstances(GameData gd, Graphics g, UndertaleRoom room, UndertaleRoom.Layer layer,
-        Dictionary<uint, ImageAttributes> tints)
+        Dictionary<uint, ImageAttributes> tints, Func<UndertaleRoom.GameObject?, bool>? instanceFilter = null)
     {
         if (layer.InstancesData?.Instances == null) return;
         float ox = layer.XOffset, oy = layer.YOffset;
         foreach (var inst in layer.InstancesData.Instances)
         {
             if (inst.Nonexistent) continue;
+            if (instanceFilter != null && !instanceFilter(inst)) continue;
             // Invisible helper objects (collision masks, controllers) must not be drawn.
             if (inst.ObjectDefinition != null && !inst.ObjectDefinition.Visible) continue;
             var spr = inst.ObjectDefinition?.Sprite;

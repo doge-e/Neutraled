@@ -2578,6 +2578,235 @@ public static class MapeditSelfTest
                 Keymap.ResetToDefaults();
             }
 
+            // ---- task-16 A：共用分类器（P2-2）与对象过滤 ----
+            {
+                Check(ObjectCategoryInfo.All.Length == 8, "category: 8 类齐全");
+                Check(ObjectCategoryInfo.All[0] == ObjectCategory.Collision
+                    && ObjectCategoryInfo.All[7] == ObjectCategory.Other,
+                    "category: 固定判定顺序从碰撞到其他");
+                Check(ObjectCategoryInfo.All.All(c => !string.IsNullOrWhiteSpace(ObjectCategoryInfo.DisplayName(c))),
+                    "category: 每类都有中文名");
+                Check(ObjectCategoryInfo.All.Select(ObjectCategoryInfo.Color).Distinct().Count() == 8,
+                    "category: 8 类颜色互不相同（画布上色可区分）");
+                Check(ObjectCategoryInfo.DescribeDistribution(new[] { 0, 0, 0, 0, 0, 0, 0, 0 }) == "—",
+                    "category: 全 0 的分类分布显示为破折号");
+
+                Check(ObjectCategoryRules.ClassifyCore("obj_solidlong", null, null) == ObjectCategory.Collision,
+                    "category: 名字含 solid 判碰撞");
+                Check(ObjectCategoryRules.ClassifyCore("obj_blocktile", null, null, "spr_blocktile") == ObjectCategory.Collision,
+                    "category: block 名字判碰撞（优先级高于机关）");
+                Check(ObjectCategoryRules.ClassifyCore("obj_nonsolid_growtangle", null, null, "spr_nonsolid_growtangle") != ObjectCategory.Collision,
+                    "category: nonsolid 这类否定命名不判碰撞");
+                Check(ObjectCategoryRules.ClassifyCore("obj_battle_npc", null, null) == ObjectCategory.Battle,
+                    "category: 同时命中战斗与对话时战斗优先");
+                Check(ObjectCategoryRules.ClassifyCore("obj_npc_sign", null, null) == ObjectCategory.Dialogue,
+                    "category: npc 判对话");
+                Check(ObjectCategoryRules.ClassifyCore("obj_kingcutscene", null, null) == ObjectCategory.Cutscene,
+                    "category: cutscene 判过场");
+                Check(ObjectCategoryRules.ClassifyCore("obj_mysterything", null, new[] { "Other_10" }) == ObjectCategory.Trigger,
+                    "category: 只有一个 Other_10 交互事件判触发器");
+                Check(ObjectCategoryRules.ClassifyCore("obj_doorA", null, null) == ObjectCategory.Gimmick,
+                    "category: door 判机关");
+                Check(ObjectCategoryRules.ClassifyCore("obj_signpost", null, new[] { "Draw_0" }, "spr_signpost") == ObjectCategory.Decor,
+                    "category: 有 sprite 且无交互事件判装饰");
+                Check(ObjectCategoryRules.ClassifyCore("obj_timerthing", null, new[] { "Step_0" }, "spr_timerthing") == ObjectCategory.Other,
+                    "category: 有 Step 事件的非关键词对象归其他");
+                Check(ObjectCategoryRules.ClassifyCore("obj_thing", new[] { "obj_solid_parent" }, null) == ObjectCategory.Collision,
+                    "category: 父链含 solid 按继承判碰撞");
+                Check(ObjectCategoryRules.ClassifyCore("obj_thing", null, null, "spr_solid_01") == ObjectCategory.Collision,
+                    "category: spr_solid* 精灵的实体判碰撞");
+                Check(ObjectCategoryRules.ClassifyCore("obj_thing", null, null, null, new[] { "scr_battle_start();" }) == ObjectCategory.Battle,
+                    "category: 显式传代码样本时 scr_battle 判战斗");
+                Check(ObjectCategoryRules.ClassifyCore(null, null, null) == ObjectCategory.Other,
+                    "category: 无名对象安全归其他");
+
+                using (var gdCat = new GameData(liveWin))
+                {
+                    var objects = gdCat.Data.GameObjects?.Where(o => o != null).ToList();
+                    if (objects == null || objects.Count == 0)
+                    {
+                        Note("SKIP category: 这个 data.win 没有对象定义");
+                    }
+                    else
+                    {
+                        ObjectCategoryRules.InvalidateCache();
+                        var counts = new int[8];
+                        foreach (var obj in objects) counts[(int)ObjectCategoryRules.Classify(obj)]++;
+                        int nonOther = counts.Sum() - counts[(int)ObjectCategory.Other];
+                        Note("category: ch1 对象 " + objects.Count + " 个，分布 " + ObjectCategoryInfo.DescribeDistribution(counts, 8));
+                        Check(counts[(int)ObjectCategory.Collision] >= 3,
+                            "category: ch1 至少 3 个碰撞对象（solid/block）");
+                        Check(counts[(int)ObjectCategory.Battle] >= 15,
+                            "category: ch1 至少 15 个战斗对象（enemy/boss/battle）");
+                        Check(counts[(int)ObjectCategory.Dialogue] >= 3,
+                            "category: ch1 至少 3 个对话对象（npc/readable）");
+                        Check(counts[(int)ObjectCategory.Gimmick] >= 8,
+                            "category: ch1 至少 8 个机关对象（door/puzzle/switch）");
+                        Check(nonOther >= 40,
+                            "category: ch1 大多数对象能归入具体分类（非其他 >= 40）");
+                        Check(ObjectCategoryRules.CacheCount > 0, "category: 分类结果按对象定义进缓存");
+                        var first = objects[0];
+                        Check(ObjectCategoryRules.Classify(first) == ObjectCategoryRules.Classify(first),
+                            "category: 同一对象两次分类结果一致");
+                        ObjectCategoryRules.InvalidateCache();
+                        Check(ObjectCategoryRules.CacheCount == 0,
+                            "category: InvalidateCache 清空缓存（换 data.win 后必须重算）");
+
+                        var grow = objects.FirstOrDefault(o => GameData.Name(o.Name) == "obj_nonsolid_growtangle");
+                        if (grow != null)
+                            Check(ObjectCategoryRules.Classify(grow) != ObjectCategory.Collision,
+                                "category: 真实 obj_nonsolid_growtangle 不判碰撞");
+                        var blockTile = objects.FirstOrDefault(o => GameData.Name(o.Name) == "obj_blocktile");
+                        if (blockTile != null)
+                            Check(ObjectCategoryRules.Classify(blockTile) == ObjectCategory.Collision,
+                                "category: 真实 obj_blocktile 判碰撞");
+                    }
+                }
+
+                Check(ObjectFilter.Matches("obj_doorA", null, ObjectCategory.Gimmick, null, null),
+                    "filter: 没有分类与文字条件时全部通过");
+                Check(!ObjectFilter.Matches("obj_doorA", null, ObjectCategory.Gimmick, null, ObjectCategory.Battle),
+                    "filter: 分类不匹配被排除");
+                Check(ObjectFilter.Matches("obj_battle_enemy", null, ObjectCategory.Battle, "enemy", null),
+                    "filter: 文字条件匹配对象名");
+                Check(ObjectFilter.Matches("obj_x", "spr_door", ObjectCategory.Gimmick, "SPR_DOOR", ObjectCategory.Gimmick),
+                    "filter: 文字条件匹配精灵名且忽略大小写");
+                Check(ObjectFilter.Matches("obj_x", "spr_y", ObjectCategory.Other, "   ", ObjectCategory.Other),
+                    "filter: 空白文字条件等于不过滤");
+                var filterItems = new (string? Name, string? Sprite, ObjectCategory Category)[]
+                {
+                    ("obj_battle_enemy", null, ObjectCategory.Battle),
+                    ("obj_battle_boss", "spr_boss", ObjectCategory.Battle),
+                    ("obj_npc_sign", "spr_npc", ObjectCategory.Dialogue),
+                };
+                Check(ObjectFilter.CountMatches(filterItems, null, ObjectCategory.Battle) == 2
+                    && ObjectFilter.CountMatches(filterItems, "sign", null) == 1,
+                    "filter: 分类与文字条件按 AND 叠加计数");
+
+                // ---- task-16 C：章节统计与数据质检（P2-8） ----
+                Check(ChapterStats.Build(null).Count == 0, "stats: null 数据返回空表");
+                Check(ChapterStats.AllIssueKinds.Length == 7, "stats: 7 条质检规则齐备");
+                Check(ChapterStats.AllIssueKinds.All(k => ChapterStats.IssueName(k).Length > 0
+                    && ChapterStats.IssueDescription(k).Length > 0),
+                    "stats: 每条规则都有中文名与说明");
+                Check(ChapterStats.ColumnTitles.Length == 8, "stats: 表格 8 列");
+                Check(ChapterStats.Summary(10, 3) == "共 10 个房间，其中 3 个有标记",
+                    "stats: 汇总行文案");
+                using (var gdStats = new GameData(liveWin))
+                {
+                    var rows = ChapterStats.Build(gdStats.Data);
+                    Check(rows.Count == gdStats.Data.Rooms.Count, "stats: 行数 == data.Rooms 数量");
+                    Check(rows.Count > 0 && rows[0].Index == 1 && rows[^1].Index == rows.Count,
+                        "stats: 序号从 1 递增到最后一行");
+                    Check(rows.All(r => r.CategoryCounts.Sum() == r.InstanceCount),
+                        "stats: 每行分类分布加起来等于实例数");
+                    Check(rows.All(r => r.Name.Length > 0), "stats: 每行都有房间名");
+                    Check(rows.All(r => r.TileCount == ChapterStats.CountTiles(r.Room)),
+                        "stats: 图块数与 CountTiles 口径一致");
+                    Note("stats: ch1 " + rows.Count + " 个房间，" + ChapterStats.FlaggedCount(rows) + " 个有标记");
+                    var someRow = rows.FirstOrDefault(r => r.InstanceCount > 0);
+                    if (someRow != null)
+                    {
+                        int manual = 0;
+                        foreach (var _ in RoomEdit.AllInstances(someRow.Room)) manual++;
+                        Check(manual == someRow.InstanceCount, "stats: 实例数与 RoomEdit.AllInstances 一致");
+                        Check(someRow.CategoryText.Length > 0, "stats: 分类分布列有文字");
+                    }
+                    Check(ChapterStats.IndexOfRoom(rows, rows[0].Room) == 0, "stats: 按房间引用能在统计表里定位");
+                    UndertaleRoom? jumped = null;
+                    Check(ChapterStats.ActivateRow(rows[0], r => jumped = r) && ReferenceEquals(jumped, rows[0].Room),
+                        "stats: 双击回调收到对应房间");
+                    Check(!ChapterStats.ActivateRow(null, r => { }), "stats: 空行不触发跳转");
+
+                    var blank = new ChapterStatsRow
+                    {
+                        Index = 900, Name = "room_synthetic_blank", Width = 320, Height = 240,
+                        InstanceCount = 0, TileCount = 0, LayerCount = 1,
+                    };
+                    ChapterStats.Evaluate(blank, new[] { blank });
+                    Check(blank.Issues.Any(i => i.Kind == ChapterIssueKind.EmptyRoom)
+                        && blank.Issues.Any(i => i.Kind == ChapterIssueKind.LayersWithoutInstances),
+                        "stats: 空房间命中空房间 + 图层无实例");
+                    Check(blank.Flagged && blank.MarkerText.Length > 0, "stats: 命中规则的行标记非空");
+
+                    var badSize = new ChapterStatsRow
+                    {
+                        Index = 901, Name = "room_synthetic_badsize", Width = 322, Height = 240,
+                        InstanceCount = 4, TileCount = 1, LayerCount = 1,
+                    };
+                    ChapterStats.Evaluate(badSize, new[] { badSize }, new[] { ChapterIssueKind.BadRoomSize });
+                    Check(badSize.Issues.Any(i => i.Kind == ChapterIssueKind.BadRoomSize),
+                        "stats: 宽 322 判尺寸不是 8 的倍数");
+
+                    var crowded = new ChapterStatsRow
+                    {
+                        Index = 902, Name = "room_synthetic_crowded", Width = 320, Height = 240,
+                        InstanceCount = ChapterStats.MaxRecommendedInstances + 1, TileCount = 1, LayerCount = 1,
+                    };
+                    ChapterStats.Evaluate(crowded, new[] { crowded }, new[] { ChapterIssueKind.TooManyInstances });
+                    Check(crowded.Issues.Any(i => i.Kind == ChapterIssueKind.TooManyInstances),
+                        "stats: 实例数超过 500 判疑似堆积");
+
+                    var dupA = new ChapterStatsRow
+                    {
+                        Index = 903, Name = "room_synthetic_dup", Width = 320, Height = 240,
+                        InstanceCount = 1, TileCount = 0, LayerCount = 1,
+                    };
+                    var dupB = new ChapterStatsRow
+                    {
+                        Index = 904, Name = "room_synthetic_dup", Width = 320, Height = 240,
+                        InstanceCount = 1, TileCount = 0, LayerCount = 1,
+                    };
+                    ChapterStats.Evaluate(dupA, new[] { dupA, dupB }, new[] { ChapterIssueKind.DuplicateName });
+                    Check(dupA.Issues.Any(i => i.Kind == ChapterIssueKind.DuplicateName),
+                        "stats: 同名房间互相标出重复");
+
+                    var quiet = new ChapterStatsRow
+                    {
+                        Index = 905, Name = "room_synthetic_quiet", Width = 322, Height = 240,
+                        InstanceCount = 0, TileCount = 0, LayerCount = 0,
+                    };
+                    ChapterStats.Evaluate(quiet, new[] { quiet }, Array.Empty<ChapterIssueKind>());
+                    Check(quiet.Issues.Count == 0, "stats: 规则传空集合只统计不质检");
+
+                    var roomStat = RoomEdit.CreateBlankRoom(gdStats.Data, gdStats.Rooms.First(), "room_p2_stats");
+                    var layerStat = RoomEdit.AddInstanceLayer(gdStats.Data, roomStat, "StatLayer", 0);
+                    var objStat = gdStats.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null);
+                    if (objStat != null)
+                    {
+                        var placed = RoomEdit.AddInstance(gdStats.Data, roomStat, layerStat, objStat, -100, 20);
+                        var (outside, _) = ChapterStats.CountOutsideInstances(roomStat, 320, 240);
+                        Check(placed != null && outside >= 1, "stats: X=-100 的实例算到房间外");
+                        var tileLayerStat = RoomEdit.AddTileLayer(gdStats.Data, roomStat, "StatTileLayer", 0);
+                        var emptyTypes = ChapterStats.EmptyLayerTypes(roomStat);
+                        Check(!emptyTypes.Contains("实例层"), "stats: 有实例的实例层不算空图层");
+                        if (tileLayerStat.LayerType == UndertaleRoom.LayerType.Tiles)
+                            Check(emptyTypes.Contains("瓦片层"), "stats: 没有瓦片的瓦片层判空图层");
+                        else
+                            Note("SKIP stats: 这个房间没有可用 tileset，AddTileLayer 退回资产层");
+                    }
+                    else
+                    {
+                        Note("SKIP stats: 数据里没有带 sprite 的对象，跳过出界/空图层断言");
+                    }
+
+                    var sortRows = new List<ChapterStatsRow>
+                    {
+                        new() { Index = 1, Name = "room_c", Width = 320, Height = 240, InstanceCount = 2, TileCount = 1, LayerCount = 1 },
+                        new() { Index = 2, Name = "room_a", Width = 320, Height = 240, InstanceCount = 9, TileCount = 2, LayerCount = 1 },
+                        new() { Index = 3, Name = "room_b", Width = 320, Height = 240, InstanceCount = 2, TileCount = 3, LayerCount = 1 },
+                    };
+                    var byCount = ChapterStats.SortRows(sortRows, 3, false);
+                    Check(byCount[0].Name == "room_a" && byCount[1].Name == "room_c" && byCount[2].Name == "room_b",
+                        "stats: 按实例数降序且同值保持原顺序（稳定排序）");
+                    var byName = ChapterStats.SortRows(sortRows, 1, true);
+                    Check(byName[0].Name == "room_a" && byName[2].Name == "room_c",
+                        "stats: 按房间名升序且忽略大小写");
+                    Check(ChapterStats.FlaggedCount(sortRows) == 0 && ChapterStats.Summary(sortRows.Count, 0) == "共 3 个房间，其中 0 个有标记",
+                        "stats: 未命中规则时标记数为 0");
+                }
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }
