@@ -19,6 +19,21 @@ public static class RoomEdit
         }
     }
 
+    /// <summary>
+    /// 选同类（P0-7）：当前房间里所有与 template 引用同一个 ObjectDefinition 的实例。
+    /// template 没有对象定义（空白占位实例）或 room 为空时返回空表 —— 空白实例互相之间不该算「同类」，
+    /// 否则 Shift+双击会把整房间的无对象脏实例一起选上。
+    /// </summary>
+    public static List<UndertaleRoom.GameObject> SameObjectInstances(UndertaleRoom? room, UndertaleRoom.GameObject? template)
+    {
+        var result = new List<UndertaleRoom.GameObject>();
+        if (room == null || template?.ObjectDefinition == null) return result;
+        foreach (var (_, inst) in AllInstances(room))
+            if (ReferenceEquals(inst.ObjectDefinition, template.ObjectDefinition))
+                result.Add(inst);
+        return result;
+    }
+
     public static uint NextInstanceId(UndertaleData data)
     {
         uint max = 100000;

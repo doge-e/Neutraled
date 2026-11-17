@@ -1,5 +1,7 @@
+using System.Drawing;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
 
@@ -378,6 +380,794 @@ public static class MapeditSelfTest
             Check(noRecentRole == FileKind.LiveChapter, "startup: 无最近文件角色 LiveChapter");
             Check(!string.Equals(noRecentTarget, Path.GetFullPath(baselineWin), StringComparison.OrdinalIgnoreCase),
                 "startup: 默认目标不是 backup（A2 回归）");
+
+            // ---------------- 画布右键目标锁定：菜单必须作用于光标下那个实体，而不是当时的 Selection ----------------
+            {
+                using var gdTarget = new GameData(liveWin);
+                using var docTarget = new EditorDocument(gdTarget, liveWin);
+                UndertaleRoom? room = null;
+                UndertaleRoom.GameObject? instA = null, instB = null;
+                foreach (var r in gdTarget.Rooms)
+                {
+                    if (r.Layers == null) continue;
+                    var visible = RoomEdit.AllInstances(r)
+                        .Where(t => t.Layer.IsVisible && !t.Inst.Nonexistent)
+                        .Select(t => t.Inst)
+                        .ToList();
+                    if (visible.Count < 2) continue;
+                    room = r;
+                    instA = visible[0];
+                    instB = visible[1];
+                    break;
+                }
+                Check(room != null && instA != null && instB != null,
+                    "rightclick: fixture 里找到可测试房间（至少 2 个可见实例）");
+                if (room == null || instA == null || instB == null)
+                {
+                    Note("SKIP rightclick: fixture 里没有含 2 个可见实例的房间");
+                }
+                else
+                {
+                    UndertaleRoom roomInst = room;
+                    UndertaleRoom.GameObject a = instA;
+                    UndertaleRoom.GameObject b = instB;
+                    docTarget.OpenRoom(roomInst);
+                    // 拾取：把 A 挪到空旷处，光标下命中的必须就是它。
+                    a.X = 100000;
+                    a.Y = 100000;
+                    var hit = RoomGeometry.PickInstance(roomInst, new PointF(100000f, 100000f), true);
+                    Check(ReferenceEquals(hit, a), "rightclick: PickInstance 命中光标下的实例");
+                    var far = RoomGeometry.PickInstance(roomInst, new PointF(500000f, 500000f), true);
+                    Check(far == null || !ReferenceEquals(far, a),
+                        "rightclick: PickInstance 在远处不误命中该实例");
+
+                    // 右键那一刻锁定 A；之后选择怎么变都不影响菜单目标。
+                    var target = CanvasMenuTarget.Capture(docTarget, a);
+                    Check(target.IsInstance && target.InstanceId == a.InstanceID,
+                        "rightclick: Capture 固化右键实例与其 InstanceID");
+                    docTarget.SelectOnly(b);
+                    var resolved = target.Resolve(docTarget);
+                    Check(ReferenceEquals(resolved, a) && !ReferenceEquals(resolved, b),
+                        "rightclick: 菜单打开后 Selection 变了，目标仍是右键那个实体");
+                    docTarget.ClearSelection();
+                    Check(ReferenceEquals(target.Resolve(docTarget), a),
+                        "rightclick: 清空选择后菜单目标不变（不回落 Selection）");
+                    docTarget.SelectMany(new[] { a, b }, false);
+                    Check(ReferenceEquals(target.Resolve(docTarget), a),
+                        "rightclick: 多选时菜单目标锁定右键命中的成员");
+
+                    // 目标被删：解析失败，绝不退回到别的实体（旧 bug 会去编辑 B）。
+                    docTarget.PushUndo();
+                    RoomEdit.RemoveInstance(roomInst, a);
+                    Check(target.Resolve(docTarget) == null,
+                        "rightclick: 目标删除后解析为 null（不回落到其它实体）");
+                    docTarget.SelectOnly(b);
+                    var gone = target.Resolve(docTarget);
+                    Check(gone == null && !ReferenceEquals(gone, b),
+                        "rightclick: 目标删除 + 选中别的实体时也不会误编辑 B");
+
+                    // 撤销会整体 Clone 房间实例（引用失效、InstanceID 不变）：按 ID 找回同一个实体。
+                    Check(docTarget.Undo(), "rightclick: Undo 生效（恢复被删实例）");
+                    var restored = target.Resolve(docTarget);
+                    Check(restored != null && restored.InstanceID == a.InstanceID && !ReferenceEquals(restored, a),
+                        "rightclick: Undo 重建实例后按 InstanceID 找回同一实体（引用已换）");
+
+                    // 换房间：旧右键目标作废，不会指向新房间里的同 ID 实体。
+                    var otherRoom = gdTarget.Rooms.FirstOrDefault(r => !ReferenceEquals(r, roomInst));
+                    if (otherRoom != null)
+                    {
+                        docTarget.OpenRoom(otherRoom);
+                        Check(target.Resolve(docTarget) == null,
+                            "rightclick: 切换房间后旧右键目标解析为 null");
+                    }
+                    else Note("SKIP rightclick: fixture 只有一个房间，跳过换房间断言");
+
+                    // 空白处右键：房间级菜单，没有实体目标。
+                    docTarget.OpenRoom(roomInst);
+                    var blank = CanvasMenuTarget.Capture(docTarget, null);
+                    Check(!blank.IsInstance && blank.Resolve(docTarget) == null,
+                        "rightclick: 空白处右键是房间级菜单（无实体目标）");
+
+                    // 跨房间实例：不能照抄 InstanceID 去当前房间，避免撞上同 ID 的别的实体。
+                    var foreignInst = gdTarget.Rooms
+                        .Where(r => !ReferenceEquals(r, roomInst))
+                        .SelectMany(r => RoomEdit.AllInstances(r).Select(t => t.Inst))
+                        .FirstOrDefault();
+                    if (foreignInst != null)
+                    {
+                        var foreign = CanvasMenuTarget.Capture(docTarget, foreignInst);
+                        Check(!foreign.IsInstance && foreign.Resolve(docTarget) == null,
+                            "rightclick: 别的房间的实例只当房间级菜单（不按 ID 撞当前房间）");
+                    }
+                    else Note("SKIP rightclick: 没有第二个房间的实例，跳过跨房间断言");
+                }
+            }
+
+            // ---------------- P0 重叠对象循环选中：PickAll 整摞命中顺序 + NextInCycle 循环决策 ----------------
+            {
+                using var gdPick = new GameData(liveWin);
+                var roomPick = RoomEdit.CreateBlankRoom(gdPick.Data, gdPick.Rooms.First(), "room_p0_overlap");
+                var layerA = RoomEdit.AddInstanceLayer(gdPick.Data, roomPick, "P0A", -30000);
+                var layerB = RoomEdit.AddInstanceLayer(gdPick.Data, roomPick, "P0B", 30000);
+                var nearLayer = layerA.LayerDepth <= layerB.LayerDepth ? layerA : layerB;
+                var farLayer = ReferenceEquals(nearLayer, layerA) ? layerB : layerA;
+                Check(nearLayer.LayerDepth < farLayer.LayerDepth,
+                    "p0pick: 两个实例图层的 depth 能区分前后（排序后仍可判定）");
+                var objSolid = gdPick.Data.GameObjects?.FirstOrDefault(o =>
+                    o.Sprite != null && o.Sprite.Width > 0 && o.Sprite.Height > 0 && o.Visible);
+                Check(objSolid != null, "p0pick: fixture 里有带 sprite 的可见对象");
+                if (objSolid == null)
+                {
+                    Note("SKIP p0pick: fixture 里没有带 sprite 的可见对象，跳过重叠拾取断言");
+                }
+                else
+                {
+                    var front = RoomEdit.AddInstance(gdPick.Data, roomPick, nearLayer, objSolid, 100, 100);
+                    var back1 = RoomEdit.AddInstance(gdPick.Data, roomPick, farLayer, objSolid, 100, 100);
+                    var back2 = RoomEdit.AddInstance(gdPick.Data, roomPick, farLayer, objSolid, 100, 100);
+                    var back3 = RoomEdit.AddInstance(gdPick.Data, roomPick, farLayer, objSolid, 100, 100);
+                    var fb = RoomGeometry.Bounds(front);
+                    var world = new PointF(fb.Left + fb.Width / 2f, fb.Top + fb.Height / 2f);
+
+                    var hits = RoomGeometry.PickAll(roomPick, world, true);
+                    Check(hits.Count == 4, "p0pick: 同一像素命中 4 个重叠实例（跨层 + 同层全收）");
+                    Check(hits.Count > 0 && ReferenceEquals(hits[0], front),
+                        "p0pick: 层深小的先命中（跨层顺序）");
+                    Check(hits.Count > 3 && ReferenceEquals(hits[1], back3) && ReferenceEquals(hits[2], back2)
+                        && ReferenceEquals(hits[3], back1),
+                        "p0pick: 同层内后加入的先命中（列表尾 → 头）");
+                    Check(ReferenceEquals(RoomGeometry.PickInstance(roomPick, world, true), front),
+                        "p0pick: PickInstance 就是 PickAll 的第 0 个（选择与菜单看到的是同一个）");
+
+                    back2.Nonexistent = true;
+                    var noGhost = RoomGeometry.PickAll(roomPick, world, true);
+                    Check(noGhost.Count == 3 && !noGhost.Contains(back2), "p0pick: Nonexistent 实例被跳过");
+                    back2.Nonexistent = false;
+
+                    var helperObj = new UndertaleGameObject();   // 无 sprite → RoomGeometry.IsHelper 认定为辅助标记
+                    var helper = RoomEdit.AddInstance(gdPick.Data, roomPick, nearLayer, helperObj,
+                        (int)world.X, (int)world.Y);
+                    var withHelper = RoomGeometry.PickAll(roomPick, world, true);
+                    Check(withHelper.Count == 5 && ReferenceEquals(withHelper[0], helper),
+                        "p0pick: showHelpers=true 时无 sprite 的辅助标记也进命中表");
+                    var noHelper = RoomGeometry.PickAll(roomPick, world, false);
+                    Check(noHelper.Count == 4 && !noHelper.Contains(helper),
+                        "p0pick: showHelpers=false 时辅助标记被跳过（与画布默认一致）");
+
+                    nearLayer.IsVisible = false;
+                    var hidden = RoomGeometry.PickAll(roomPick, world, true);
+                    Check(hidden.Count == 3 && !hidden.Contains(front) && !hidden.Contains(helper),
+                        "p0pick: 隐藏图层里的实例不参与拾取");
+                    nearLayer.IsVisible = true;
+
+                    Check(RoomGeometry.PickAll(roomPick, new PointF(world.X + 5000f, world.Y + 5000f), true).Count == 0,
+                        "p0pick: 空白处没有命中");
+                    Check(RoomGeometry.PickAll(null, world, true).Count == 0,
+                        "p0pick: room=null 时返回空表（不抛异常）");
+
+                    // NextInCycle：唯一选中在整摞里 → 下一个；末尾回到第 0 个；否则给最靠前的。
+                    var stack = new List<UndertaleRoom.GameObject> { front, back3, back2, back1 };
+                    Check(RoomGeometry.NextInCycle(stack, Array.Empty<UndertaleRoom.GameObject>()) == front,
+                        "cycle: 没有选中时给最靠前的命中");
+                    Check(RoomGeometry.NextInCycle(stack, new[] { back1 }) == front,
+                        "cycle: 选中最后一个再点 → 回到第 0 个（真的转圈）");
+                    Check(RoomGeometry.NextInCycle(stack, new[] { front }) == back3,
+                        "cycle: 选中第 0 个再点 → 第 1 个");
+                    Check(RoomGeometry.NextInCycle(stack, new[] { back2 }) == back1,
+                        "cycle: 选中中间一个再点 → 它后面那个");
+                    Check(RoomGeometry.NextInCycle(stack, new[] { back3, back2 }) == front,
+                        "cycle: 多选时重新从最靠前的开始（不在多选里瞎转）");
+                    Check(RoomGeometry.NextInCycle(stack, new[] { helper }) == front,
+                        "cycle: 当前选中不在命中里 → 给最靠前的");
+                    Check(RoomGeometry.NextInCycle(new[] { back3 }, new[] { back3 }) == back3,
+                        "cycle: 命中只有 1 个时停在它自己");
+                    Check(RoomGeometry.NextInCycle(Array.Empty<UndertaleRoom.GameObject>(),
+                            Array.Empty<UndertaleRoom.GameObject>()) == null,
+                        "cycle: 没有命中时返回 null");
+                }
+            }
+
+            // ---------------- P0 备份轮转：.bak → .bak.1 … → .bak.10，5 分钟内节流，旧编号备份清理 ----------------
+            {
+                var bakDir = Path.Combine(fixture, "backup-rotate");
+                Directory.CreateDirectory(bakDir);
+                var bakTarget = Path.Combine(bakDir, "data.win");
+                var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+                Check(EditorDocument.BackupWithRotation(Path.Combine(bakDir, "missing.win"), t0) == null,
+                    "backup: 目标不存在时不备份（首次保存没有旧内容）");
+
+                File.WriteAllText(bakTarget, "v0");
+                var first = EditorDocument.BackupWithRotation(bakTarget, t0);
+                Check(first != null && File.Exists(bakTarget + ".bak"), "backup: 首次保存生成 .bak");
+                Check(File.ReadAllText(bakTarget + ".bak") == "v0", "backup: .bak 是上一版内容");
+                Check(!File.Exists(bakTarget + ".bak.1"), "backup: 首次保存不会凭空多出 .bak.1");
+
+                File.WriteAllText(bakTarget, "v1");
+                Check(EditorDocument.BackupWithRotation(bakTarget, t0.AddSeconds(299)) == null,
+                    "backup: 距上次备份 <300s 时跳过（不每次保存都刷盘）");
+                Check(!File.Exists(bakTarget + ".bak.1"), "backup: 节流跳过时没有发生轮转");
+                Check(File.ReadAllText(bakTarget + ".bak") == "v0", "backup: 节流跳过时 .bak 内容不变");
+
+                Check(EditorDocument.BackupWithRotation(bakTarget, t0.AddSeconds(300)) != null,
+                    "backup: 距上次恰好 300s 时恢复备份");
+                Check(File.Exists(bakTarget + ".bak.1") && File.ReadAllText(bakTarget + ".bak.1") == "v0",
+                    "backup: 旧 .bak 轮转为 .bak.1");
+                Check(File.ReadAllText(bakTarget + ".bak") == "v1", "backup: 新 .bak 是刚保存的这一版");
+
+                var cursor = t0.AddSeconds(300);
+                for (int n = 2; n <= 12; n++)
+                {
+                    cursor = cursor.AddSeconds(301);
+                    File.WriteAllText(bakTarget, "v" + n);
+                    EditorDocument.BackupWithRotation(bakTarget, cursor);
+                }
+                Check(File.Exists(bakTarget + ".bak.10"), "backup: 连续保存后保留 .bak.10");
+                Check(!File.Exists(bakTarget + ".bak.11"), "backup: 最多保留 10 份编号备份（不生成 .bak.11）");
+                Check(File.ReadAllText(bakTarget + ".bak.10") == "v2", "backup: .bak.10 是最老保留版本，更旧的被丢弃");
+                Check(File.ReadAllText(bakTarget + ".bak") == "v12", "backup: .bak 始终是最新保存前的版本");
+
+                File.WriteAllText(bakTarget + ".bak.12", "stale");
+                File.WriteAllText(bakTarget + ".bak.99", "stale2");
+                File.WriteAllText(bakTarget + ".bak.tmp", "not-numbered");
+                File.WriteAllText(Path.Combine(bakDir, "other.win.bak.12"), "other-file");
+                int removed = EditorDocument.CleanupStaleBackups(bakTarget);
+                Check(removed == 2 && !File.Exists(bakTarget + ".bak.12") && !File.Exists(bakTarget + ".bak.99"),
+                    "backup: CleanupStaleBackups 只删编号 >10 的遗留备份");
+                Check(File.Exists(bakTarget + ".bak.tmp") && File.Exists(Path.Combine(bakDir, "other.win.bak.12")),
+                    "backup: 清理不误删非编号文件与其他文件的备份");
+                Check(File.Exists(bakTarget + ".bak") && File.Exists(bakTarget + ".bak.10"),
+                    "backup: 清理不动 .bak 与 .bak.1..10");
+            }
+
+            // ---------------- P0 中键克隆：CloneInstance 实例级复制（新 ID、原实例不动、可撤销） ----------------
+            {
+                using var gdClone = new GameData(liveWin);
+                using var docClone = new EditorDocument(gdClone, liveWin);
+                var found = gdClone.Rooms
+                    .SelectMany(r => RoomEdit.AllInstances(r).Select(t => new { Room = r, t.Layer, t.Inst }))
+                    .FirstOrDefault();
+                Check(found != null, "clone: fixture 里有可克隆的实例");
+                if (found == null)
+                {
+                    Note("SKIP clone: fixture 里没有任何实例，跳过克隆断言");
+                }
+                else
+                {
+                    var room = found.Room;
+                    var layer = found.Layer;
+                    var srcInst = found.Inst;
+                    docClone.OpenRoom(room);
+                    int count0 = layer.InstancesData!.Instances!.Count;
+                    int roomCount0 = RoomEdit.AllInstances(room).Count();
+                    uint srcId = srcInst.InstanceID;
+                    srcInst.ScaleX = 1.5f;
+                    srcInst.ScaleY = -2f;
+                    srcInst.Rotation = 12.5f;
+                    srcInst.Color = 0x7F33CC99u;
+                    srcInst.ImageIndex = 3;
+                    srcInst.ImageSpeed = 0.25f;
+
+                    var clone = docClone.CloneInstance(srcInst);
+                    Check(clone != null, "clone: CloneInstance 返回新实例");
+                    if (clone != null)
+                    {
+                        Check(layer.InstancesData!.Instances!.Count == count0 + 1,
+                            "clone: 克隆加在同一图层（该层实例数 +1）");
+                        Check(RoomEdit.AllInstances(room).Count() == roomCount0 + 1, "clone: 克隆进入房间实例总表");
+                        Check(clone.InstanceID != srcId && clone.InstanceID >= 100000,
+                            "clone: 克隆拿到新的 InstanceID（旧版中键克隆会撞 ID）");
+                        Check(srcInst.InstanceID == srcId && layer.InstancesData!.Instances!.Contains(srcInst),
+                            "clone: 原实例留在原处（中键克隆不是剪切）");
+                        Check(clone.X == srcInst.X && clone.Y == srcInst.Y, "clone: 克隆就地重合（同坐标，靠 ID 区分）");
+                        Check(ReferenceEquals(clone.ObjectDefinition, srcInst.ObjectDefinition), "clone: 对象引用一致");
+                        Check(!ReferenceEquals(clone, srcInst), "clone: 是新的实例对象（不是同一引用）");
+                        Check(Math.Abs(clone.ScaleX - 1.5f) < 1e-4 && Math.Abs(clone.ScaleY + 2f) < 1e-4
+                            && Math.Abs(clone.Rotation - 12.5f) < 1e-4 && clone.Color == 0x7F33CC99u
+                            && clone.ImageIndex == 3 && Math.Abs(clone.ImageSpeed - 0.25f) < 1e-4,
+                            "clone: 缩放/旋转/颜色/图帧/播放速度都完整复制");
+                        Check(docClone.Selection.Count == 1 && ReferenceEquals(docClone.Selection[0], clone),
+                            "clone: 克隆后只选中新实例（可以直接拖动它）");
+                        Check(docClone.Dirty, "clone: 克隆把文档标脏（会提示保存）");
+                        var cloneLayer = RoomEdit.LayerOf(room, clone);
+                        Check(cloneLayer != null && ReferenceEquals(cloneLayer, layer),
+                            "clone: 克隆落在源实例所在图层");
+
+                        var otherRoom = gdClone.Rooms.FirstOrDefault(r => !ReferenceEquals(r, room));
+                        var foreign = otherRoom != null
+                            ? RoomEdit.AllInstances(otherRoom).Select(t => t.Inst).FirstOrDefault()
+                            : null;
+                        if (foreign != null)
+                            Check(docClone.CloneInstance(foreign) == null,
+                                "clone: 别的房间的实例不能克隆（返回 null，不跨房间乱加）");
+                        else Note("SKIP clone: 没有第二个房间的实例，跳过跨房间断言");
+
+                        Check(docClone.Undo() && RoomEdit.AllInstances(docClone.Room!).Count() == roomCount0,
+                            "clone: 撤销后实例总数回到克隆前");
+                    }
+
+                    docClone.OpenRoom(null);
+                    Check(docClone.CloneInstance(srcInst) == null, "clone: 没有打开房间时不克隆（返回 null）");
+                }
+            }
+
+            // ---------------- P0 保存备份接线：Save 真的生出 .bak，且 5 分钟内第二次保存不自刷 ----------------
+            {
+                var saveDir = Path.Combine(fixture, "save-rotate");
+                Directory.CreateDirectory(saveDir);
+                var saveWin = Path.Combine(saveDir, "data.win");
+                File.Copy(liveWin, saveWin, true);
+                var shaBefore = Sha256(saveWin);
+                using var gdSave = new GameData(saveWin);
+                using var docSave = new EditorDocument(gdSave, saveWin);
+
+                var res1 = docSave.Save();
+                Check(res1.Ok, "save: 第一次保存成功");
+                Check(docSave.LastBackupPath != null && docSave.LastBackupPath.EndsWith(".bak", StringComparison.Ordinal),
+                    "save: 保存后 LastBackupPath 指向 .bak（状态栏用它提示备份名）");
+                Check(File.Exists(saveWin + ".bak") && Sha256(saveWin + ".bak") == shaBefore,
+                    "save: .bak 内容 = 保存前的 data.win（真备份，不是空壳）");
+                Check(!File.Exists(saveWin + ".bak.1"), "save: 第一次保存不轮转");
+
+                var res2 = docSave.Save();
+                Check(res2.Ok && docSave.LastBackupPath == null,
+                    "save: 300s 内再保存成功但不重复备份（节流在真实保存路径生效）");
+                Check(Sha256(saveWin + ".bak") == shaBefore && !File.Exists(saveWin + ".bak.1"),
+                    "save: 节流跳过时 .bak 与编号备份都不变");
+            }
+
+            // ---------------- task-5 键位表：默认表、情境优先级（V 翻转 vs 选择工具）、显示与存取 ----------------
+            {
+                Keymap.ResetToDefaults();
+                Keys ctrlZ = Keys.Control | Keys.Z;
+                Check(Keymap.Commands.Count >= 50,
+                    "keymap: 动作表覆盖工具/文件/视图/变换/选同类（>=50 条）");
+                bool allNamed = true, allBound = true;
+                foreach (var c in Keymap.Commands)
+                {
+                    if (string.IsNullOrWhiteSpace(Keymap.DisplayName(c)) || Keymap.DisplayName(c) == c.ToString())
+                        allNamed = false;
+                    if (Keymap.Get(c) == Keys.None) allBound = false;
+                }
+                Check(allNamed, "keymap: 每条命令都有中文动作名（不是枚举名兜底）");
+                Check(allBound, "keymap: 默认表给每条命令都绑了键（没有未绑定项）");
+
+                Check(Keymap.Get(EditorCommand.ToolSelect) == Keys.D1, "keymap: 默认数字键 1 = 选择工具");
+                Check(Keymap.Get(EditorCommand.Undo) == ctrlZ, "keymap: 默认 Ctrl+Z = 撤销");
+                Check(Keymap.Get(EditorCommand.FlipH) == Keys.V, "keymap: 默认 V = 水平翻转");
+                Check(Keymap.Get(EditorCommand.SelectSimilar) == (Keys.Control | Keys.Shift | Keys.I),
+                    "keymap: 默认 Ctrl+Shift+I = 选中同类");
+
+                EditorCommand cmd;
+                Check(Keymap.TryResolve(Keys.V, true, out cmd) && cmd == EditorCommand.FlipH,
+                    "keymap: 选中集非空时 V 是翻转（变换优先于工具兼容键）");
+                Check(Keymap.TryResolve(Keys.V, false, out cmd) && cmd == EditorCommand.ToolSelect,
+                    "keymap: 选中集为空时 V 回到选择工具（老习惯不丢）");
+                Check(Keymap.TryResolve(Keys.H, true, out cmd) && cmd == EditorCommand.FlipV,
+                    "keymap: 上下文中的 H 是垂直翻转");
+                Check(Keymap.TryResolve(Keys.H, false, out cmd) && cmd == EditorCommand.ToolPan,
+                    "keymap: 上下文外的 H 是平移工具");
+                Check(Keymap.TryResolve(Keys.R, true, out cmd) && cmd == EditorCommand.RotateCW,
+                    "keymap: 上下文中的 R 是顺时针旋转");
+                Check(Keymap.TryResolve(Keys.R, false, out cmd) && cmd == EditorCommand.ToolTileRect,
+                    "keymap: 上下文外的 R 是矩形瓦片工具");
+                Check(Keymap.TryResolve(Keys.L, true, out cmd) && cmd == EditorCommand.RotateCCW,
+                    "keymap: 上下文中的 L 是逆时针旋转");
+                Check(Keymap.TryResolve(Keys.L, false, out cmd) && cmd == EditorCommand.ToolTileLine,
+                    "keymap: 上下文外的 L 是直线瓦片工具");
+                Check(Keymap.TryResolve(Keys.E, false, out cmd) && cmd == EditorCommand.ToolTileEllipse,
+                    "keymap: 上下文外的 E 是椭圆瓦片工具");
+                Check(Keymap.TryResolve(Keys.E, true, out cmd) && cmd == EditorCommand.TransformWidthInc,
+                    "keymap: 上下文中的 E 是加宽");
+                Check(Keymap.TryResolve(Keys.Q, false, out cmd) && cmd == EditorCommand.TransformWidthDec,
+                    "keymap: Q 无兼容字母 → 无选中时仍解析为收窄（文档层拒绝空选中，不会误改）");
+                Check(Keymap.TryResolve(Keys.Delete, false, out cmd) && cmd == EditorCommand.Delete,
+                    "keymap: Delete 仍直接删除（不被变换抢走）");
+                Check(Keymap.TryResolve(Keys.Left, false, out cmd) && cmd == EditorCommand.NudgeLeft,
+                    "keymap: 方向键 = 微移（Shift/Ctrl 调步长）");
+                Check(Keymap.TryResolve(Keys.Control | Keys.Left, false, out cmd) && cmd == EditorCommand.NudgeLeft,
+                    "keymap: Ctrl+方向键仍解析为微移（Ctrl 只调步长到 10px，不另占绑定）");
+                Check(Keymap.TryResolve(Keys.Shift | Keys.Up, true, out cmd) && cmd == EditorCommand.NudgeUp,
+                    "keymap: Shift+方向键仍解析为微移（Shift 调步长）");
+                Check(Keymap.TryResolve(Keys.Control | Keys.Shift | Keys.Up, false, out cmd) && cmd == EditorCommand.MoveLayerUp,
+                    "keymap: Ctrl+Shift+Up 仍是上移图层（精确绑定优先，不被方向键回退抢走）");
+                Check(!Keymap.TryResolve(Keys.Control | Keys.Alt | Keys.Right, false, out _),
+                    "keymap: Ctrl+Alt+方向键不是微移（只认 Ctrl/Shift 步长修饰）");
+                Check(Keymap.TryResolve(ctrlZ, false, out cmd) && cmd == EditorCommand.Undo,
+                    "keymap: Ctrl+Z 解析为撤销");
+                Check(Keymap.TryResolve(Keys.Control | Keys.Shift | Keys.Z, false, out cmd) && cmd == EditorCommand.Redo,
+                    "keymap: Ctrl+Shift+Z 解析为重做");
+                Check(Keymap.TryResolve(Keys.Control | Keys.Shift | Keys.A, true, out cmd)
+                    && cmd == EditorCommand.ClearSelection,
+                    "keymap: 带修饰键的组合只走主绑定（Ctrl+Shift+A 不会被变换抢走）");
+                Check(Keymap.TryResolve(Keys.Control | Keys.A, true, out cmd) && cmd == EditorCommand.SelectAll,
+                    "keymap: Ctrl+A 仍是全选");
+                Check(Keymap.TryResolve(Keys.F11, true, out cmd) && cmd == EditorCommand.ToggleFullscreen,
+                    "keymap: F11 仍是全屏（只有单字母让位给变换）");
+                Check(!Keymap.TryResolve(Keys.None, false, out _), "keymap: Keys.None 解析失败（不是有效按键）");
+                Check(!Keymap.TryResolve(Keys.Control | Keys.Alt | Keys.Q, false, out _),
+                    "keymap: 未绑定的组合键解析失败（不误触发）");
+
+                Check(Keymap.Describe(Keys.A) == "A", "keymap: Describe(A) 是 A（字母键不能显示成 ＋）");
+                Check(Keymap.Describe(ctrlZ) == "Ctrl+Z", "keymap: Describe(Ctrl+Z) 是 Ctrl+Z");
+                Check(Keymap.Describe(Keys.Control | Keys.Shift | Keys.A) == "Ctrl+Shift+A",
+                    "keymap: Describe 用 + 连接修饰键");
+                Check(Keymap.Describe(Keys.Left) == "←", "keymap: 方向键用箭头显示");
+                Check(Keymap.Describe((Keys)187) == "＋" && Keymap.Describe((Keys)189) == "－"
+                    && Keymap.Describe((Keys)220) == "\\", "keymap: OEM 键用全角符号/反斜杠显示");
+                Check(Keymap.Describe(Keys.None) == "未绑定", "keymap: 空绑定显示「未绑定」");
+                Check(Keymap.Describe(EditorCommand.SelectSimilar) == "Ctrl+Shift+I",
+                    "keymap: Describe(命令) 走当前绑定取显示文本");
+                Check(Keymap.DescribeLegacy(EditorCommand.ToolSelect) == "V"
+                    && Keymap.DescribeLegacy(EditorCommand.Undo) == "",
+                    "keymap: 兼容字母只给工具类命令显示（其它为空）");
+
+                var keysFile = Path.Combine(fixture, "keymap-test.json");
+                Keymap.Save(keysFile);
+                Check(File.Exists(keysFile), "keymap: Save 写出配置文件");
+                var keysJson = File.ReadAllText(keysFile);
+                Check(keysJson.Contains("FlipH") && keysJson.Contains("SelectSimilar"),
+                    "keymap: 配置文件用命令名作键（人可读、不怕枚举值漂移）");
+                Keymap.Set(EditorCommand.FlipH, Keys.J);
+                Check(Keymap.Get(EditorCommand.FlipH) == Keys.J, "keymap: Set 立即生效");
+                Check(Keymap.TryResolve(Keys.J, false, out cmd) && cmd == EditorCommand.FlipH,
+                    "keymap: 改绑后新键能被解析（不必重启）");
+                Keymap.Load(keysFile);
+                Check(Keymap.Get(EditorCommand.FlipH) == Keys.V, "keymap: Load 恢复文件里的绑定（放弃未保存改动）");
+
+                var badFile = Path.Combine(fixture, "keymap-broken.json");
+                File.WriteAllText(badFile, "{ this is not json");
+                Keymap.Load(badFile);
+                Check(Keymap.Get(EditorCommand.FlipH) == Keys.V, "keymap: 配置损坏时静默回落默认表（不崩不丢键）");
+
+                var partialFile = Path.Combine(fixture, "keymap-partial.json");
+                File.WriteAllText(partialFile, "{ \"FlipH\": 70 }");
+                Keymap.Load(partialFile);
+                Check(Keymap.Get(EditorCommand.FlipH) == Keys.F && Keymap.Get(EditorCommand.ToolSelect) == Keys.D1,
+                    "keymap: 只写一条时其余命令补默认值（升级新增命令不会变未绑定）");
+                Keymap.ResetToDefaults();
+                Check(Keymap.Get(EditorCommand.FlipH) == Keys.V, "keymap: ResetToDefaults 回到默认表");
+                Check(Keymap.ConfigPath.EndsWith("mapedit-keys.json", StringComparison.OrdinalIgnoreCase)
+                    && Keymap.ConfigPath.Contains("Neutraled", StringComparison.OrdinalIgnoreCase),
+                    "keymap: 用户配置路径在 APPDATA\\Neutraled 下");
+            }
+
+            // ---------------- task-5 键盘变换：ScaleX/ScaleY/Rotation 语义、等比、下限、翻转与多选撤销 ----------------
+            {
+                using var gdXf = new GameData(liveWin);
+                using var docXf = new EditorDocument(gdXf, liveWin);
+                var objXf = gdXf.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null && o.Visible);
+                Check(objXf != null, "transform: fixture 里有可变换的可见对象");
+                if (objXf == null)
+                {
+                    Note("SKIP transform: fixture 里没有可见对象，跳过变换断言");
+                }
+                else
+                {
+                    var roomXf = RoomEdit.CreateBlankRoom(gdXf.Data, gdXf.Rooms.First(), "room_task5_transform");
+                    var layerXf = RoomEdit.AddInstanceLayer(gdXf.Data, roomXf, "XfLayer", 0);
+                    docXf.OpenRoom(roomXf);
+                    var instA = RoomEdit.AddInstance(gdXf.Data, roomXf, layerXf, objXf, 200, 200);
+                    var instB = RoomEdit.AddInstance(gdXf.Data, roomXf, layerXf, objXf, 400, 200);
+
+                    Check(!docXf.CanUndo, "transform: 新打开的文档撤销栈是空的（基线）");
+                    Check(docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthInc) == 0,
+                        "transform: 没有选中时不改任何东西（返回 0）");
+                    Check(!docXf.CanUndo, "transform: 空选中的变换不推撤销栈");
+
+                    docXf.SelectOnly(instA);
+                    instA.ScaleX = 1f;
+                    instA.ScaleY = 1f;
+                    instA.Rotation = 0f;
+                    Check(docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthDec) == 1,
+                        "transform: 收窄作用于选中实体（返回 1）");
+                    Check(Math.Abs(instA.ScaleX - 0.95f) < 1e-4, "transform: 宽度每次 -0.05 一档");
+                    Check(docXf.Dirty, "transform: 变换把文档标脏（会提示保存）");
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthInc);
+                    Check(Math.Abs(instA.ScaleX - 1f) < 1e-4, "transform: 加宽回到原比例");
+
+                    instA.ScaleX = 2f;
+                    instA.ScaleY = 1f;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthDec, 1, true);
+                    Check(Math.Abs(instA.ScaleX - 1.95f) < 1e-4 && Math.Abs(instA.ScaleY - 0.975f) < 1e-4,
+                        "transform: Shift 等比缩放（宽收窄时高按同比例缩小）");
+
+                    instA.ScaleX = -2f;
+                    instA.ScaleY = 1f;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthDec);
+                    Check(Math.Abs(instA.ScaleX + 1.95f) < 1e-4,
+                        "transform: 已翻转的实体收窄是缩小幅值、保留负号（不会意外翻回去）");
+
+                    instA.ScaleX = 1f;
+                    for (int i = 0; i < 30; i++) docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthDec);
+                    Check(Math.Abs(instA.ScaleX - EditorDocument.TransformMinScaleMagnitude) < 1e-4,
+                        "transform: 收窄有下限 0.05（不会缩成 0 或负数）");
+                    instA.ScaleX = -1f;
+                    for (int i = 0; i < 30; i++) docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthDec);
+                    Check(Math.Abs(instA.ScaleX + EditorDocument.TransformMinScaleMagnitude) < 1e-4,
+                        "transform: 负比例收窄下限同样是 -0.05（幅值下限）");
+                    instA.ScaleX = 0f;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.WidthInc);
+                    Check(Math.Abs(instA.ScaleX - 1.05f) < 1e-4,
+                        "transform: ScaleX=0 视作 1 再加一档（0 不是合法比例）");
+
+                    instA.ScaleY = 1f;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.HeightDec);
+                    Check(Math.Abs(instA.ScaleY - 0.95f) < 1e-4, "transform: 高度每次 -0.05 一档");
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.HeightInc);
+                    Check(Math.Abs(instA.ScaleY - 1f) < 1e-4, "transform: 增高回到原比例");
+
+                    instA.Rotation = 0f;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.RotateCCW);
+                    Check(Math.Abs(instA.Rotation - 270f) < 1e-4,
+                        "transform: 逆时针 90° 从 0 到 270（旋转归一到 [0,360)）");
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.RotateCW);
+                    Check(Math.Abs(instA.Rotation) < 1e-4, "transform: 顺时针 90° 回到 0（不会变成 360）");
+                    instA.Rotation = 12.5f;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.RotateCW);
+                    Check(Math.Abs(instA.Rotation - 102.5f) < 1e-4, "transform: 带小数的旋转按 +90 并归一（12.5→102.5）");
+
+                    instA.ScaleX = 1.5f;
+                    instA.ScaleY = 1.25f;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.FlipX);
+                    Check(Math.Abs(instA.ScaleX + 1.5f) < 1e-4 && Math.Abs(instA.ScaleY - 1.25f) < 1e-4,
+                        "transform: 水平翻转 = ScaleX 取负（不动 ScaleY）");
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.FlipX);
+                    Check(Math.Abs(instA.ScaleX - 1.5f) < 1e-4, "transform: 再翻一次回到原样（± 对称）");
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.FlipY);
+                    Check(Math.Abs(instA.ScaleY + 1.25f) < 1e-4, "transform: 垂直翻转 = ScaleY 取负");
+                    var flipBounds = RoomGeometry.Bounds(instA);
+                    Check(flipBounds.Width > 0f && flipBounds.Height > 0f,
+                        "transform: 翻转后包围盒宽高仍为正（RoomGeometry.Bounds 已归一化负 scale，仍可点选）");
+
+                    instA.X = 100;
+                    instA.Y = 100;
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.MoveRight, 3);
+                    docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.MoveUp, 5);
+                    Check(instA.X == 103 && instA.Y == 95, "transform: 方向键微移按像素位移（右 +3、上 -5）");
+
+                    uint idA = instA.InstanceID, idB = instB.InstanceID;
+                    instA.ScaleX = 2f;
+                    instB.ScaleX = 3f;
+                    docXf.SelectMany(new[] { instA, instB }, false);
+                    Check(docXf.Selection.Count == 2, "transform: 多选两个实体");
+                    Check(docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.FlipX) == 2,
+                        "transform: 多选时逐个应用并返回个数");
+                    Check(Math.Abs(instA.ScaleX + 2f) < 1e-4 && Math.Abs(instB.ScaleX + 3f) < 1e-4,
+                        "transform: 多选全部翻转");
+                    Check(docXf.Undo(), "transform: 多选变换可撤销");
+                    var ra = docXf.Selection.FirstOrDefault(s => s.InstanceID == idA);
+                    var rb = docXf.Selection.FirstOrDefault(s => s.InstanceID == idB);
+                    Check(ra != null && rb != null && Math.Abs(ra.ScaleX - 2f) < 1e-4 && Math.Abs(rb.ScaleX - 3f) < 1e-4,
+                        "transform: 一次变换 = 一步撤销（撤销后两个实例的 ScaleX 都回滚）");
+
+                    docXf.OpenRoom(null);
+                    Check(docXf.ApplySelectionTransform(EditorDocument.SelectionTransform.FlipX) == 0,
+                        "transform: 没打开房间时变换无操作（返回 0）");
+                }
+            }
+
+            // ---------------- task-5 Shift+双击选中同类：RoomEdit.SameObjectInstances 跨层收集同一对象 ----------------
+            {
+                using var gdSame = new GameData(liveWin);
+                var roomSame = RoomEdit.CreateBlankRoom(gdSame.Data, gdSame.Rooms.First(), "room_task5_similar");
+                var sameLayerA = RoomEdit.AddInstanceLayer(gdSame.Data, roomSame, "SameA", -100);
+                var sameLayerB = RoomEdit.AddInstanceLayer(gdSame.Data, roomSame, "SameB", 100);
+                var objSame = gdSame.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null);
+                var objOther = gdSame.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null && !ReferenceEquals(o, objSame));
+                Check(objSame != null && objOther != null, "similar: fixture 里有两个不同对象");
+                if (objSame == null || objOther == null)
+                {
+                    Note("SKIP similar: fixture 里没有两个不同对象，跳过同类选择断言");
+                }
+                else
+                {
+                    var s1 = RoomEdit.AddInstance(gdSame.Data, roomSame, sameLayerA, objSame, 10, 10);
+                    var s2 = RoomEdit.AddInstance(gdSame.Data, roomSame, sameLayerA, objSame, 20, 10);
+                    var s3 = RoomEdit.AddInstance(gdSame.Data, roomSame, sameLayerB, objSame, 30, 10);
+                    var t1 = RoomEdit.AddInstance(gdSame.Data, roomSame, sameLayerB, objOther, 40, 10);
+                    var same = RoomEdit.SameObjectInstances(roomSame, s1);
+                    Check(same.Count == 3, "similar: 选中同类跨图层收集同对象实例（3 个）");
+                    Check(same.Contains(s1) && same.Contains(s2) && same.Contains(s3) && !same.Contains(t1),
+                        "similar: 只收同一对象定义，不收别的对象");
+                    Check(RoomEdit.SameObjectInstances(roomSame, t1).Count == 1, "similar: 另一个对象只有它自己");
+                    Check(RoomEdit.SameObjectInstances(null, s1).Count == 0, "similar: room=null 返回空表");
+                    Check(RoomEdit.SameObjectInstances(roomSame, null).Count == 0, "similar: template=null 返回空表");
+                    var naked = new UndertaleRoom.GameObject { InstanceID = 424242 };
+                    Check(RoomEdit.SameObjectInstances(roomSame, naked).Count == 0,
+                        "similar: 没有对象定义的实例不返回一堆无对象实例（返回空表）");
+
+                    using var docSame = new EditorDocument(gdSame, liveWin);
+                    docSame.OpenRoom(roomSame);
+                    docSame.SelectOnly(t1);
+                    docSame.SelectMany(same, true);
+                    Check(docSame.Selection.Count == 4 && docSame.IsSelected(s1) && docSame.IsSelected(t1),
+                        "similar: SelectMany(additive:true) 保留原选择并并入同类（键盘选同类入口用）");
+                }
+            }
+
+            // ---------------- task-6 A 原生瓦片翻转/旋转：TileFlags 位语义 + ApplyTileFlags 写回/撤销 ----------------
+            {
+                Check(TileFlags.Mask == 0b111, "tileflags: 只碰 flags 的低 3 位（mask=0b111，与 GameData.FlagsToRotateFlip 一致）");
+                Check(TileFlags.Toggle(0, TileFlags.Op.FlipHorizontal) == 1
+                      && TileFlags.Toggle(0, TileFlags.Op.FlipVertical) == 2
+                      && TileFlags.Toggle(0, TileFlags.Op.Rotate90) == 4,
+                    "tileflags: 水平/垂直/顺时针 90° 各自只置一位（1/2/4）");
+                var twice = TileFlags.Toggle(TileFlags.Toggle(3, TileFlags.Op.Rotate90), TileFlags.Op.Rotate90);
+                Check(twice == 3, "tileflags: 同一动作做两次回到原值（XOR 群）");
+                Check(TileFlags.Toggle(3, TileFlags.Op.FlipHorizontal) == 2,
+                    "tileflags: 叠加动作不清掉别的位（3 再水平镜像 = 2）");
+                Check(TileFlags.Toggle(0b1000 | 0b101, TileFlags.Op.Rotate90) == 0b1,
+                    "tileflags: 只保留低 3 位，高位（tile id 之外的位）不会串进来");
+                Check(TileFlags.Describe(0) == "无翻转", "tileflags: 0 显示「无翻转」");
+                Check(TileFlags.Describe(TileFlags.HorizontalBit) == "水平镜像"
+                      && TileFlags.Describe(TileFlags.VerticalBit) == "垂直镜像"
+                      && TileFlags.Describe(TileFlags.Rotate90Bit) == "顺时针 90°",
+                    "tileflags: 单个位各有可读名称");
+                Check(TileFlags.Describe(3).Contains("180°"), "tileflags: 水平+垂直（3）注明等效 180° 旋转");
+                Check(TileFlags.Describe(5) == "水平镜像 + 顺时针 90°", "tileflags: 组合位按固定顺序描述");
+                Check(TileFlags.Has(TileFlags.VerticalBit, TileFlags.Op.FlipVertical)
+                      && !TileFlags.Has(TileFlags.VerticalBit, TileFlags.Op.FlipHorizontal),
+                    "tileflags: Has 只认自己的位");
+                bool allRoundTrip = true;
+                foreach (int f in Enumerable.Range(0, 8))
+                    foreach (var op in new[] { TileFlags.Op.FlipHorizontal, TileFlags.Op.FlipVertical, TileFlags.Op.Rotate90 })
+                        if (TileFlags.Toggle(TileFlags.Toggle(f, op), op) != f) allRoundTrip = false;
+                Check(allRoundTrip, "tileflags: 8 种 flag 值 × 3 种动作做两次全部回到原值（往返不变式）");
+
+                using var gdTile = new GameData(liveWin);
+                using var docTile = new EditorDocument(gdTile, liveWin);
+                var roomTile = RoomEdit.CreateBlankRoom(gdTile.Data, gdTile.Rooms.First(), "room_task6_tile");
+                var layerTile = RoomEdit.AddTileLayer(gdTile.Data, roomTile, "TileFlagsLayer", 0);
+                bool tileOk = layerTile.LayerType == UndertaleRoom.LayerType.Tiles && layerTile.TilesData != null;
+                Check(tileOk, "tileflags: fixture 的 tileset 能建出原生 Tiles 层");
+                if (!tileOk)
+                {
+                    Note("SKIP tileflags: fixture 没有可用 tileset，跳过 ApplyTileFlags 写回断言");
+                }
+                else
+                {
+                    docTile.OpenRoom(roomTile);
+                    Check(NativeTiles.Set(layerTile, 0, 0, NativeTiles.Value(5, 0)), "tileflags: 预置格子 [0,0] id=5 flags=0");
+                    Check(NativeTiles.Set(layerTile, 1, 0, NativeTiles.Value(7, 3)), "tileflags: 预置格子 [1,0] id=7 flags=3");
+                    Check(NativeTiles.Get(layerTile, 2, 0) == 0, "tileflags: 新建瓦片层第 3 格是空格（id=0）");
+
+                    docTile.SetNativeSelection(new[] { new NativeTileRef(layerTile, 0, 0) }, false);
+                    Check(docTile.NativeSelectionCount == 1, "tileflags: 选中一格瓦片");
+                    Check(docTile.ApplyTileFlags(TileFlags.Op.FlipHorizontal) == 1, "tileflags: 选中一格翻转返回 1");
+                    Check(NativeTiles.Get(layerTile, 0, 0) == NativeTiles.Value(5, TileFlags.HorizontalBit),
+                        "tileflags: 水平镜像写回该格（tile id 不变，只改 flag 位）");
+                    Check(docTile.Dirty && docTile.CanUndo, "tileflags: 翻转把文档标脏并压了撤销步");
+                    docTile.Undo();
+                    Check(NativeTiles.Get(layerTile, 0, 0) == NativeTiles.Value(5, 0),
+                        "tileflags: Ctrl+Z 还原 flag 位（id 仍是 5）");
+
+                    docTile.SetNativeSelection(new[] { new NativeTileRef(layerTile, 0, 0), new NativeTileRef(layerTile, 1, 0) }, false);
+                    Check(docTile.NativeSelectionCount == 2, "tileflags: 框选两格瓦片");
+                    Check(docTile.ApplyTileFlags(TileFlags.Op.Rotate90) == 2, "tileflags: 批量旋转作用于全部选中格（2 格）");
+                    Check(NativeTiles.Get(layerTile, 0, 0) == NativeTiles.Value(5, TileFlags.Rotate90Bit)
+                          && NativeTiles.Get(layerTile, 1, 0) == NativeTiles.Value(7, TileFlags.HorizontalBit | TileFlags.VerticalBit | TileFlags.Rotate90Bit),
+                        "tileflags: 批量旋转保留各自原有 flag（0→4，3→7）");
+                    docTile.Undo();
+                    Check(NativeTiles.Get(layerTile, 0, 0) == NativeTiles.Value(5, 0)
+                          && NativeTiles.Get(layerTile, 1, 0) == NativeTiles.Value(7, 3),
+                        "tileflags: 一次撤销回退整批（两格都回到原值）");
+
+                    docTile.SetNativeSelection(new[] { new NativeTileRef(layerTile, 2, 0) }, false);
+                    Check(docTile.ApplyTileFlags(TileFlags.Op.FlipVertical) == 0, "tileflags: 空格子不产生改动（返回 0）");
+                    while (docTile.CanUndo) docTile.Undo();
+                    Check(!docTile.CanUndo, "tileflags: 撤销到栈空（基线）");
+                    Check(docTile.ApplyTileFlags(TileFlags.Op.Rotate90) == 0 && !docTile.CanUndo,
+                        "tileflags: 一格未改时不留下空撤销步（Ctrl+Z 不会白按）");
+                    docTile.ClearNativeSelection();
+                    Check(docTile.ApplyTileFlags(TileFlags.Op.FlipHorizontal) == 0, "tileflags: 没选中瓦片时返回 0（不抛）");
+                }
+            }
+
+            // ---------------- task-6 B 放置工具拖动连续放置：PlaceDragTracker 去重与栅格换算 ----------------
+            {
+                var cell1 = PlaceDragTracker.CellOf(new PointF(20, 30), 16);
+                Check(cell1.X == 1 && cell1.Y == 2, "place: 世界坐标按 16px 栅格取格（20,30 → 1,2，与 SnapPoint 一致用 Round）");
+                var cellNeg = PlaceDragTracker.CellOf(new PointF(-20, -30), 16);
+                Check(cellNeg.X == -1 && cellNeg.Y == -2, "place: 负坐标（房间外）也对称取格");
+                var cellTiny = PlaceDragTracker.CellOf(new PointF(7, 7), 0);
+                Check(cellTiny.X == 7 && cellTiny.Y == 7, "place: gridSize=0 退化成 1px（不除零）");
+                var cellNegGrid = PlaceDragTracker.CellOf(new PointF(24, 24), -16);
+                Check(cellNegGrid.X == 24 && cellNegGrid.Y == 24, "place: 负栅格同样退化，不会抛");
+
+                var tracker = new PlaceDragTracker();
+                Check(!tracker.Active && !tracker.ShouldPlace(0, 0) && tracker.Count == 0,
+                    "place: 未按下时 ShouldPlace 一律 false（鼠标只是停在画布上不会放置）");
+                tracker.Begin();
+                Check(tracker.Active, "place: Begin 之后进入一次拖动会话");
+                Check(tracker.ShouldPlace(0, 0) && tracker.ShouldPlace(0, 1), "place: 依次经过的新格子都放行");
+                Check(!tracker.ShouldPlace(0, 0), "place: 同一格重复经过只放一次（拖回来不叠物件）");
+                Check(tracker.Count == 2 && tracker.Contains(0, 1) && !tracker.Contains(5, 5),
+                    "place: Count/Contains 反映本次已放置的格子");
+                tracker.End();
+                Check(!tracker.Active && !tracker.Contains(0, 0), "place: End 清空会话（下一次按下重新计数）");
+                tracker.Begin();
+                Check(tracker.ShouldPlace(0, 0), "place: 新会话可以重新放上一轮放过的格子");
+                var c1 = PlaceDragTracker.CellOf(new PointF(33, 17), 16);
+                var c2 = PlaceDragTracker.CellOf(new PointF(35, 19), 16);
+                Check(c1 == c2 && tracker.ShouldPlace(c1.X, c1.Y) && !tracker.ShouldPlace(c2.X, c2.Y),
+                    "place: 同一格内的像素微移（33,17 与 35,19）不重复放置");
+                tracker.End();
+            }
+
+            // ---------------- task-6 C 多选批量属性：TryGetUniform / SetAll / MoveSelectionToLayer ----------------
+            {
+                using var gdBatch = new GameData(liveWin);
+                using var docBatch = new EditorDocument(gdBatch, liveWin);
+                var objBatch = gdBatch.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null && o.Visible);
+                Check(objBatch != null, "batch: fixture 里有可批量改的可见对象");
+                if (objBatch == null)
+                {
+                    Note("SKIP batch: fixture 里没有可见对象，跳过批量属性断言");
+                }
+                else
+                {
+                    var roomBatch = RoomEdit.CreateBlankRoom(gdBatch.Data, gdBatch.Rooms.First(), "room_task6_batch");
+                    var layerL = RoomEdit.AddInstanceLayer(gdBatch.Data, roomBatch, "BatchA", -10);
+                    var layerR = RoomEdit.AddInstanceLayer(gdBatch.Data, roomBatch, "BatchB", 10);
+                    var b1 = RoomEdit.AddInstance(gdBatch.Data, roomBatch, layerL, objBatch, 10, 20);
+                    var b2 = RoomEdit.AddInstance(gdBatch.Data, roomBatch, layerL, objBatch, 30, 20);
+                    var b3 = RoomEdit.AddInstance(gdBatch.Data, roomBatch, layerL, objBatch, 50, 20);
+                    var sel3 = new[] { b1, b2, b3 };
+
+                    Check(!EditorDocument.TryGetUniform(Array.Empty<UndertaleRoom.GameObject>(), i => i.X, out _),
+                        "batch: 空选择不算统一（属性面板没有值可显示）");
+                    Check(EditorDocument.TryGetUniform(sel3, i => i.Y, out int sameY) && sameY == 20,
+                        "batch: 三个 Y 相同 → 判定为统一值");
+                    Check(!EditorDocument.TryGetUniform(sel3, i => i.InstanceID, out _),
+                        "batch: InstanceID 各不相同时判定为混合值");
+                    float scale0 = b1.ScaleX;
+                    Check(EditorDocument.TryGetUniform(sel3, i => i.ScaleX, out float scaleAll) && Math.Abs(scaleAll - scale0) < 1e-6f,
+                        "batch: 没动过的缩放被视为统一值");
+
+                    docBatch.OpenRoom(roomBatch);
+                    Check(!docBatch.CanUndo, "batch: 新打开的文档撤销栈是空的（基线）");
+                    docBatch.SelectMany(sel3, false);
+                    Check(docBatch.Selection.Count == 3, "batch: 多选 3 个实例");
+                    int setN = docBatch.SetAll(sel3, (i, v) => i.X = v, 77);
+                    Check(setN == 3 && b1.X == 77 && b2.X == 77 && b3.X == 77,
+                        "batch: SetAll 把 X 一次写到全部选中实例");
+                    Check(docBatch.Dirty, "batch: 批量属性把文档标脏");
+                    Check(docBatch.SetAll(sel3, i => i.X, (i, v) => i.X = v, 77) == 0,
+                        "batch: 全员已是目标值时返回 0（不产生无用撤销步）");
+                    b2.X = 5;
+                    Check(docBatch.SetAll(sel3, i => i.X, (i, v) => i.X = v, 77) == 1 && b2.X == 77,
+                        "batch: 判等重载只写与目标值不同的实例（1 个）");
+                    Check(docBatch.SetAll(sel3, i => i.Rotation, (i, v) => i.Rotation = v, 90f) == 3,
+                        "batch: 换一个字段批量写旋转不碰别的字段");
+                    Check(b1.X == 77 && b2.X == 77 && b3.X == 77, "batch: 写旋转没有顺手改坐标");
+
+                    Check(docBatch.SetAll(Array.Empty<UndertaleRoom.GameObject>(), (i, v) => i.X = v, 5) == 0,
+                        "batch: 空选择批量写返回 0");
+
+                    while (docBatch.CanUndo) docBatch.Undo();
+                    Check(!docBatch.CanUndo, "batch: 撤销到栈空（基线）");
+                    var xs = RoomEdit.AllInstances(roomBatch).Select(p => p.Inst.X).OrderBy(v => v).ToArray();
+                    Check(xs.Length == 3 && xs[0] == 10 && xs[1] == 30 && xs[2] == 50,
+                        "batch: 撤销把整批 X 回到原值（一条撤销步回退整批）");
+                    var rot = RoomEdit.AllInstances(roomBatch).Select(p => p.Inst.Rotation).ToList();
+                    Check(rot.All(r => Math.Abs(r) < 1e-6f), "batch: 撤销把整批旋转回到 0");
+
+                    var instsNow = RoomEdit.AllInstances(roomBatch).Select(p => p.Inst).ToList();
+                    docBatch.SelectMany(instsNow, false);
+                    Check(docBatch.Selection.Count == 3, "batch: 撤销后按 InstanceID 重新选回 3 个实例");
+                    Check(docBatch.MoveSelectionToLayer(layerR) == 3, "batch: 批量搬层返回移动数 3");
+                    Check((layerR.InstancesData?.Instances.Count ?? 0) == 3 && (layerL.InstancesData?.Instances.Count ?? 0) == 0,
+                        "batch: 实例真的从原图层移到目标图层（原层清空）");
+                    Check(docBatch.MoveSelectionToLayer(layerR) == 0, "batch: 已全在目标层时返回 0（不压空撤销步）");
+                    docBatch.Undo();
+                    Check((layerL.InstancesData?.Instances.Count ?? 0) == 3 && (layerR.InstancesData?.Instances.Count ?? 0) == 0,
+                        "batch: 搬层可撤销（Ctrl+Z 回到原图层）");
+                    Check(layerL.InstancesData!.Instances.All(i => instsNow.Any(o => o.InstanceID == i.InstanceID)),
+                        "batch: 搬层不重建实例（InstanceID 保持稳定，战斗/对白绑定不会断）");
+                    Check(docBatch.MoveSelectionToLayer(null) == 0, "batch: target=null 返回 0（不抛）");
+                }
+            }
 
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;

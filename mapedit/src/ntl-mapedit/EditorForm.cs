@@ -38,6 +38,10 @@ public sealed class EditorForm : Form
     private readonly Button _paletteBtn = new();
     private TilePaletteDialog? _palette;
     private ContextMenuStrip? _canvasMenu;
+    /// <summary>画布右键目标快照：右键那一刻锁定，菜单打开期间的选择变化不影响它。</summary>
+    private CanvasMenuTarget? _canvasMenuTarget;
+    /// <summary>菜单 Opening 时解析出的目标实例（供菜单项可用性与标题使用），不会回落到 _doc.Selection。</summary>
+    private UndertaleRoom.GameObject? _menuTargetInstance;
     /// <summary>与当前 data.win 同目录的战斗配置（&lt;win&gt;.ntlbattle.json）。</summary>
     private BattleProject? _battles;
     /// <summary>算地图/房间差分的基线 data.win：原版基线用原文件本身；其它目标用打开时的快照（多次保存都相对原版累计差分）。</summary>
@@ -180,7 +184,10 @@ public sealed class EditorForm : Form
         _canvas.Hint += msg => _statusLeft.Text = msg;
         _canvas.ContextRequested += (inst, screen) =>
         {
+            // 先锁定目标再弹菜单：菜单是复用的同一个对象，打开期间选择/房间变化都不能改写「右键的是谁」。
+            _canvasMenuTarget = CanvasMenuTarget.Capture(_doc, inst);
             _canvasMenu ??= BuildCanvasContextMenu();
+            // 触发时机已经是右键抬起之后（CanvasPanel._menuPending），这里可以同步 Show。
             _canvasMenu.Show(_canvas, _canvas.PointToClient(screen));
         };
 
@@ -236,6 +243,9 @@ public sealed class EditorForm : Form
         edit.DropDownItems.Add(Theme.Item("再制", (s, e) => DuplicateSelection(), Keys.Control | Keys.D));
         edit.DropDownItems.Add(new ToolStripSeparator());
         edit.DropDownItems.Add(Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
+        edit.DropDownItems.Add(new ToolStripSeparator());
+        // P0-5：键位可配置的可见入口。不给默认快捷键（否则「设置」本身也抢一个字母）。
+        edit.DropDownItems.Add(Theme.Item("快捷键设置…", (s, e) => ShowKeymapDialog()));
 
         var room = TopMenu("房间(&R)");
         room.DropDownItems.Add(Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true), Keys.Control | Keys.N));
@@ -1605,15 +1615,21 @@ public sealed class EditorForm : Form
             AddReadonly("图层", GameData.Name(cell.Layer.LayerName));
             AddReadonly("格子", $"[{cell.X}, {cell.Y}]  {cell.Rect.Width}×{cell.Rect.Height}");
             AddReadonly("Tile ID", cell.TileId.ToString());
-            AddReadonly("Flags", $"{cell.Flags}（{(cell.Flags == 0 ? "无翻转" : "翻转/旋转位")}）");
+            AddReadonly("Flags", $"{cell.Flags}（{TileFlags.Describe(cell.Flags)}）");
             AddReadonly("Tileset", GameData.Name(cell.Layer.TilesData?.Background?.Name));
             AddReadonly("源矩形", NativeTiles.DescribeSource(cell.Layer, cell.Value));
+            if (_doc.NativeSelectionCount > 1)
+                AddReadonly("已选瓦片", $"{_doc.NativeSelectionCount} 格（下面的翻转/旋转与删除作用于全部选中格）");
+            AddSection("翻转 / 旋转");
+            AddButtonRow3("水平镜像 (Shift+V)", () => ApplyNativeTileFlags(TileFlags.Op.FlipHorizontal, "已水平镜像 {0} 个原生图块"),
+                          "垂直镜像 (Shift+H)", () => ApplyNativeTileFlags(TileFlags.Op.FlipVertical, "已垂直镜像 {0} 个原生图块"),
+                          "旋转 90° (Shift+R)", () => ApplyNativeTileFlags(TileFlags.Op.Rotate90, "已旋转 {0} 个原生图块 90°"));
             AddSection("操作");
             var delNative = new Button { Text = "删除此图块 (Delete)", Height = 28 };
             Theme.StyleButton(delNative);
             delNative.Click += (s, e) => DeleteSelection();
             AddSpan(delNative);
-            AddHint("原生 Tiles 层没有独立 Tile 对象，选中的是网格里的一个格子；删除即把该格 id 置 0（可撤销）。\n用「瓦片选择 (S)」右键点击也可直接擦除单格。");
+            AddHint("原生 Tiles 层没有独立 Tile 对象，选中的是网格里的一个格子；删除即把该格 id 置 0（可撤销）。\n翻转/旋转只改高 4 位里的 3 个 flag 位（水平/垂直/顺时针 90°），用「瓦片选择 (S)」框选后可批量处理（Shift+V/H/R）。\n用「瓦片选择 (S)」右键点击也可直接擦除单格。");
             FitInspectorHeight();
             return;
         }
@@ -1673,6 +1689,15 @@ public sealed class EditorForm : Form
             AlignBtn("分布 X", EditorDocument.AlignMode.DistributeX, "水平分布");
             AlignBtn("分布 Y", EditorDocument.AlignMode.DistributeY, "垂直分布");
             AddSpan(alignGrid);
+            AddSection("批量属性");
+            AddBatchNumberField("X", i => i.X, (i, v) => i.X = v, "已设置 {0} 个实体的 X");
+            AddBatchNumberField("Y", i => i.Y, (i, v) => i.Y = v, "已设置 {0} 个实体的 Y");
+            AddBatchFloatField("缩放 X", i => i.ScaleX, (i, v) => i.ScaleX = v, "已设置 {0} 个实体的缩放 X");
+            AddBatchFloatField("缩放 Y", i => i.ScaleY, (i, v) => i.ScaleY = v, "已设置 {0} 个实体的缩放 Y");
+            AddBatchFloatField("旋转", i => i.Rotation, (i, v) => i.Rotation = v, "已设置 {0} 个实体的旋转");
+            AddBatchColorField("颜色", i => i.Color, (i, v) => i.Color = v, "已设置 {0} 个实体的颜色");
+            AddBatchLayerField("已移动 {0} 个实体到目标图层");
+            AddHint("批量属性只写你填过的那几个字段：全员相同就显示该值，不同则留空并显示「(多个值)」；\n空框（没动它）不会提交，所以改旋转不会顺手覆盖别人的坐标。每改一个字段 = 一条撤销。");
             AddHint("拖动可整体移动；方向键微移（按住 Shift 每次 8px）。\n对齐/分布按「当前图像帧 × 缩放」估算的包围盒计算（有旋转时按绕中心的旋转外接矩形近似）。");
             FitInspectorHeight();
             return;
@@ -2211,6 +2236,139 @@ public sealed class EditorForm : Form
         AddField(label, tb);
     }
 
+    // ------------------------------------------------ 多选批量属性（P0-5）
+    // 多选时属性面板原本只能看不能改。这里给 X/Y/缩放/旋转/颜色/图层 各一个输入框：
+    //  · 全员值相同 → 预填该值；不同 → 留空 + 占位「(多个值)」，空框失焦不提交（用户没动这个字段）。
+    //  · 每次提交走 EditorDocument.SetAll：只写这一个字段、只压一条 undo，不会顺手覆盖别的字段。
+    //  · RebuildInspector 必须 BeginInvoke 延后——Leave 事件里同步销毁正在失焦的输入框会抛。
+
+    private TextBox AddBatchTextBox(string label, string text, bool mixed)
+    {
+        var tb = new TextBox { Text = text, AccessibleName = label };
+        Theme.StyleTextBox(tb);
+        if (mixed) tb.PlaceholderText = "(多个值)";
+        AddField(label, tb);
+        return tb;
+    }
+
+    /// <summary>把批量输入框恢复成「没动过」的样子（混合值 → 清空并恢复占位提示）。</summary>
+    private static void RevertBatchText(TextBox tb, bool uniform, string uniformText)
+    {
+        if (uniform) { tb.Text = uniformText; return; }
+        tb.Text = "";
+        tb.PlaceholderText = "(多个值)";
+    }
+
+    private void AddBatchNumberField(string label, Func<UndertaleRoom.GameObject, int> get,
+        Action<UndertaleRoom.GameObject, int> set, string messageFormat)
+    {
+        // 快照：面板可能在选择集变化后才失焦（重建/切换选择），那时不能把值写到新选择上。
+        var selection = _doc!.Selection.ToList();
+        bool uniform = EditorDocument.TryGetUniform(selection, get, out int value);
+        string display = value.ToString();
+        var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
+        tb.Leave += (s, e) =>
+        {
+            string text = tb.Text.Trim();
+            if (text.Length == 0) { if (uniform) tb.Text = display; return; }   // 混合值 + 空框 = 不提交
+            if (!int.TryParse(text, out int v)) { RevertBatchText(tb, uniform, display); return; }
+            if (uniform && v == value) return;                                  // 没变就不压 undo
+            CommitBatchEdit(() => _doc.SetAll(selection, get, set, v), messageFormat);
+        };
+        tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
+    }
+
+    private void AddBatchFloatField(string label, Func<UndertaleRoom.GameObject, float> get,
+        Action<UndertaleRoom.GameObject, float> set, string messageFormat)
+    {
+        var selection = _doc!.Selection.ToList();   // 快照，理由同 AddBatchNumberField
+        bool uniform = EditorDocument.TryGetUniform(selection, get, out float value);
+        string display = value.ToString("0.###");
+        var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
+        tb.Leave += (s, e) =>
+        {
+            string text = tb.Text.Trim();
+            if (text.Length == 0) { if (uniform) tb.Text = display; return; }
+            if (!float.TryParse(text, out float v)) { RevertBatchText(tb, uniform, display); return; }
+            if (uniform && Math.Abs(v - value) <= 0.0001f) return;
+            CommitBatchEdit(() => _doc.SetAll(selection, get, set, v), messageFormat);
+        };
+        tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
+    }
+
+    /// <summary>颜色按 #RRGGBB 输入（也接受不带 #），透明通道统一补 FF——和单选时的颜色选择器一致。</summary>
+    private void AddBatchColorField(string label, Func<UndertaleRoom.GameObject, uint> get,
+        Action<UndertaleRoom.GameObject, uint> set, string messageFormat)
+    {
+        var selection = _doc!.Selection.ToList();   // 快照，理由同 AddBatchNumberField
+        bool uniform = EditorDocument.TryGetUniform(selection, get, out uint value);
+        string display = $"#{value & 0xFFFFFF:X6}";
+        var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
+        tb.Leave += (s, e) =>
+        {
+            string text = tb.Text.Trim().TrimStart('#');
+            if (text.Length == 0) { if (uniform) tb.Text = display; return; }
+            if (!uint.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out uint v))
+            {
+                RevertBatchText(tb, uniform, display);
+                return;
+            }
+            uint full = 0xFF000000u | (v & 0xFFFFFFu);
+            if (uniform && full == value) return;
+            CommitBatchEdit(() => _doc.SetAll(selection, get, set, full), messageFormat);
+        };
+        tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
+    }
+
+    /// <summary>
+    /// 批量搬层：把选中实例整体移到某个实例层（保留 InstanceID，和 RoomPatchApply 的搬层语义一致）。
+    /// 下拉首项「(保持不变)」确保面板重建后不会误触发搬层。
+    /// </summary>
+    private void AddBatchLayerField(string messageFormat)
+    {
+        var layers = _doc?.Room?.Layers.Where(l => l.InstancesData?.Instances != null).ToList()
+                     ?? new List<UndertaleRoom.Layer>();
+        var combo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Theme.Bg2,
+            ForeColor = Theme.Text,
+            AccessibleName = "目标图层",
+        };
+        combo.Items.Add("(保持不变)");
+        foreach (var l in layers) combo.Items.Add(GameData.Name(l.LayerName));
+        combo.SelectedIndex = 0;
+        combo.SelectedIndexChanged += (s, e) =>
+        {
+            int idx = combo.SelectedIndex - 1;
+            if (idx < 0 || idx >= layers.Count || _doc?.Room == null) return;
+            int n = _doc.MoveSelectionToLayer(layers[idx]);
+            if (n == 0)
+            {
+                _statusLeft.Text = "所选实例已经在这个图层里";
+                BeginInvoke(new Action(RebuildInspector));
+                return;
+            }
+            _canvas.RefreshRoom();
+            UpdateTitle();
+            _statusLeft.Text = string.Format(messageFormat, n);
+            BeginInvoke(new Action(RebuildInspector));
+        };
+        AddField("目标图层", combo);
+    }
+
+    /// <summary>批量字段的统一提交口：n==0 表示全员已是该值（不压 undo、不刷新）。</summary>
+    private void CommitBatchEdit(Func<int> apply, string messageFormat)
+    {
+        if (_doc?.Room == null) return;
+        int n = apply();
+        if (n == 0) return;
+        _canvas.RefreshRoom();
+        UpdateTitle();
+        _statusLeft.Text = string.Format(messageFormat, n);
+        BeginInvoke(new Action(RebuildInspector));
+    }
+
     private void ApplyInstance(UndertaleRoom.GameObject inst, Action act)
     {
         if (_doc?.Room == null) return;
@@ -2739,20 +2897,29 @@ public sealed class EditorForm : Form
     /// <summary>Layer that placement tools draw into: canvas target, else first layer in the list.</summary>
     private UndertaleRoom.Layer? TargetLayer => _canvas.TargetLayer ?? (_layerRows.Count > 0 ? _layerRows[0].Layer : null);
 
-    /// <summary>选择工具下右键画布：直接进入战斗/对话/剧情编辑（不用先去菜单栏）。</summary>
+    /// <summary>
+    /// 画布右键：菜单只作用于「右键点到的那个实体」（_canvasMenuTarget 快照），而不是当时的 _doc.Selection。
+    /// 空白处右键 → 房间级菜单（实体项禁用，原版对话覆盖等房间级动作照常可用）。
+    /// 多选时右键其中一员：实体动作锁定这一员；复制/删除仍按 Loenn 语义作用于整组选择。
+    /// </summary>
     private ContextMenuStrip BuildCanvasContextMenu()
     {
         var menu = Theme.CreateMenu();
         menu.ShowItemToolTips = true;
-        var battle = Theme.Item("编辑此实体的战斗…", (s, e) => EditSelectedBattle());
-        var dialogue = Theme.Item("编辑此实体的对话…", (s, e) => EditSelectedDialogue());
-        var cutscene = Theme.Item("编辑此实体的剧情…", (s, e) => EditSelectedCutscene());
+        var targetLabel = Theme.Item("");
+        targetLabel.Enabled = false;
+        // P0-12：属性入口直接放在一级菜单 —— 右键某个实体后不用先去右侧面板里找它，
+        // 点这里就选中它、把属性面板滚到顶并给焦点。
+        var properties = Theme.Item("属性…", (s, e) => WithMenuTarget(inst => ShowInstanceProperties(inst)));
+        var battle = Theme.Item("编辑此实体的战斗…", (s, e) => WithMenuTarget(inst => EditInstanceBattle(inst)));
+        var dialogue = Theme.Item("编辑此实体的对话…", (s, e) => WithMenuTarget(inst => EditInstanceDialogue(inst)));
+        var cutscene = Theme.Item("编辑此实体的剧情…", (s, e) => WithMenuTarget(inst => EditInstanceCutscene(inst)));
         var vanillaText = Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue());
         // 强制入口只放在二级菜单里，并且点击后还要确认警告——默认路径一律按能力禁用。
         var advanced = Theme.Item("高级（忽略能力限制）");
-        var forceBattle = Theme.Item("强制添加战斗…", (s, e) => ForceEntityEntry(EntityAbility.Battle));
-        var forceDialogue = Theme.Item("强制添加对话…", (s, e) => ForceEntityEntry(EntityAbility.Dialogue));
-        var forceCutscene = Theme.Item("强制添加剧情…", (s, e) => ForceEntityEntry(EntityAbility.Cutscene));
+        var forceBattle = Theme.Item("强制添加战斗…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Battle, inst)));
+        var forceDialogue = Theme.Item("强制添加对话…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Dialogue, inst)));
+        var forceCutscene = Theme.Item("强制添加剧情…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Cutscene, inst)));
         advanced.DropDownItems.Add(forceBattle);
         advanced.DropDownItems.Add(forceDialogue);
         advanced.DropDownItems.Add(forceCutscene);
@@ -2761,6 +2928,9 @@ public sealed class EditorForm : Form
         var del = Theme.Item("删除", (s, e) => DeleteSelection());
         menu.Items.AddRange(new ToolStripItem[]
         {
+            targetLabel,
+            new ToolStripSeparator(),
+            properties,
             battle, dialogue, cutscene,
             new ToolStripSeparator(),
             vanillaText,
@@ -2771,48 +2941,95 @@ public sealed class EditorForm : Form
         });
         menu.Opening += (s, e) =>
         {
+            // 每次打开都按右键快照重新解析目标：菜单对象只构造一次，目标却每次都不同。
+            _menuTargetInstance = _canvasMenuTarget?.Resolve(_doc);
+            var target = _menuTargetInstance;
+            var targetName = target != null ? EntityTargetLabel(target) : "";
+            targetLabel.Text = target != null ? "目标：" + targetName : "（空白处：本房间级菜单）";
             bool hasSelection = _doc != null && _doc.Selection.Count > 0;
-            bool single = _doc != null && _doc.Selection.Count == 1;
             vanillaText.Enabled = _doc?.Room != null;
             copy.Enabled = hasSelection;
             paste.Enabled = _doc?.Room != null;
             del.Enabled = hasSelection;
-            advanced.Enabled = single;
-            forceBattle.Enabled = forceDialogue.Enabled = forceCutscene.Enabled = single;
+            // 复制/删除始终是「对当前选择」的批量动作：tooltip 写明作用范围，
+            // 避免在空白处右键后误以为菜单只动右键点到的对象。
+            var selectionTip = hasSelection
+                ? "作用于当前选中的 " + _doc!.Selection.Count + " 个实体"
+                : "当前没有选中的实体。";
+            copy.ToolTipText = selectionTip;
+            del.ToolTipText = selectionTip;
+            advanced.Enabled = target != null;
+            forceBattle.Enabled = forceDialogue.Enabled = forceCutscene.Enabled = target != null;
+            properties.Enabled = target != null;
+            properties.ToolTipText = target != null
+                ? "选中 " + targetName + "，并在右侧属性面板显示它的属性"
+                : "不可用：这里没有实体——右键要点在实体上。";
 
-            EntityCapability? cap = single ? CapabilityOf(_doc!.Selection[0]) : null;
+            EntityCapability? cap = target != null ? CapabilityOf(target) : null;
             var roomName = _doc?.RoomName() ?? "";
-            uint instId = single ? _doc!.Selection[0].InstanceID : 0;
-            ApplyCanvasEntry(battle, EntityAbility.Battle, cap, hasSelection, single,
-                single && _battles?.ForInstance(roomName, instId) != null);
-            ApplyCanvasEntry(dialogue, EntityAbility.Dialogue, cap, hasSelection, single,
-                single && _battles?.DialogueForInstance(roomName, instId) != null);
-            ApplyCanvasEntry(cutscene, EntityAbility.Cutscene, cap, hasSelection, single,
-                single && _battles?.CutsceneForInstance(roomName, instId) != null);
+            uint instId = target?.InstanceID ?? 0;
+            ApplyCanvasEntry(battle, EntityAbility.Battle, cap, target != null,
+                target != null && _battles?.ForInstance(roomName, instId) != null, targetName);
+            ApplyCanvasEntry(dialogue, EntityAbility.Dialogue, cap, target != null,
+                target != null && _battles?.DialogueForInstance(roomName, instId) != null, targetName);
+            ApplyCanvasEntry(cutscene, EntityAbility.Cutscene, cap, target != null,
+                target != null && _battles?.CutsceneForInstance(roomName, instId) != null, targetName);
         };
         return menu;
     }
 
-    /// <summary>画布右键里的战斗/对话/剧情项：无选/多选/能力不允许都禁用，并给悬停原因。</summary>
-    private static void ApplyCanvasEntry(ToolStripMenuItem item, EntityAbility ability, EntityCapability? cap,
-        bool hasSelection, bool single, bool bound)
+    /// <summary>
+    /// 画布右键菜单动作的统一入口：作用对象是右键锁定的目标（_canvasMenuTarget），
+    /// 不是点击那一刻的 _doc.Selection —— 菜单打开期间选择变化也不会改错实体。
+    /// </summary>
+    private void WithMenuTarget(Action<UndertaleRoom.GameObject> action)
     {
-        if (!hasSelection)
+        var inst = _canvasMenuTarget?.Resolve(_doc);
+        _menuTargetInstance = inst;
+        if (inst == null)
         {
-            item.Enabled = false;
-            item.ToolTipText = "不可用：先在地图上选中一个实体。";
+            _statusLeft.Text = "右键目标已不存在（房间已切换或实体已删除）：请重新右键要编辑的实体。";
             return;
         }
-        if (!single)
+        action(inst);
+    }
+
+    /// <summary>
+    /// 画布右键「属性…」（P0-12）：把右键那个实体变成当前选择、重建属性面板并滚到顶 + 给焦点，
+    /// 这样用户不用先去右侧列表里找它，也不用自己把面板滚回去。
+    /// </summary>
+    private void ShowInstanceProperties(UndertaleRoom.GameObject inst)
+    {
+        if (_doc == null) return;
+        _menuTargetInstance = inst;
+        _doc.SelectOnly(inst);
+        RebuildInspector();
+        _inspector.AutoScrollPosition = new Point(0, 0);
+        _inspector.Focus();
+        _statusLeft.Text = "属性：" + EntityTargetLabel(inst);
+    }
+
+    /// <summary>菜单标题/tooltip 里的实体显示名：对象名 + 实例 ID。</summary>
+    private static string EntityTargetLabel(UndertaleRoom.GameObject inst)
+    {
+        var objectName = GameData.Name(inst.ObjectDefinition?.Name);
+        return (objectName.Length > 0 ? objectName : "(无对象)") + " #" + inst.InstanceID;
+    }
+
+    /// <summary>画布右键里的战斗/对话/剧情项：没有右键目标（点在空白处）或能力不允许都禁用，并给悬停原因。</summary>
+    private static void ApplyCanvasEntry(ToolStripMenuItem item, EntityAbility ability, EntityCapability? cap,
+        bool hasTarget, bool bound, string targetName)
+    {
+        if (!hasTarget)
         {
             item.Enabled = false;
-            item.ToolTipText = "不可用：已选中多个实体，请只选中一个。";
+            item.ToolTipText = "不可用：这里没有实体——右键要点在实体上。";
             return;
         }
         if (cap == null || cap.Allows(ability) || bound)
         {
             item.Enabled = true;
-            item.ToolTipText = "";
+            item.ToolTipText = "目标：" + targetName;
             return;
         }
         item.Enabled = false;
@@ -3193,7 +3410,11 @@ public sealed class EditorForm : Form
             string status = writeData
                 ? $"已保存 {Path.GetFileName(path)}（{stats}）"
                 : $"已保存编辑配置（原版 data.win 未改动；{stats}）· {Path.GetFileName(sidecarPath)}";
+            // P0-11：告诉用户上一版被备份到哪了（轮转后是 .bak.1 之类，不是固定 .bak）。
+            string backupName = _doc.LastBackupPath != null ? Path.GetFileName(_doc.LastBackupPath) : "";
+            if (backupName.Length > 0) status += "；上一版备份 " + backupName;
             string statusFull = (writeData ? "data.win: " + path + "\n" : "") + "sidecar: " + sidecarPath;
+            if (_doc.LastBackupPath != null) statusFull += "\nbackup: " + _doc.LastBackupPath;
             if (diff != null && diff.ChangeCount > 0 && _battles != null && _settings.AutoGenerateMod)
                 status += "；地图改动已写入 mod 的 roomPatches";
             SetStatusLine(status, statusFull);
@@ -3352,37 +3573,245 @@ public sealed class EditorForm : Form
         }
         if (ActiveControl == _canvas && _doc != null)
         {
-            switch (keyData)
-            {
-                case Keys.V: SetTool(EditorTool.Select); return true;
-                case Keys.H: SetTool(EditorTool.Pan); return true;
-                case Keys.B: SetTool(EditorTool.Place); return true;
-                case Keys.X: SetTool(EditorTool.Erase); return true;
-                case Keys.T: SetTool(EditorTool.Tile); return true;
-                case Keys.R: SetTool(EditorTool.TileRect); return true;
-                case Keys.L: SetTool(EditorTool.TileLine); return true;
-                case Keys.C: SetTool(EditorTool.TileCircle); return true;
-                case Keys.E: SetTool(EditorTool.TileEllipse); return true;
-                case Keys.K: SetTool(EditorTool.TileFill); return true;
-                case Keys.S: SetTool(EditorTool.TileSelect); return true;
-                case Keys.F: _canvas.FitToView(); return true;
-                case Keys.G:
-                    if (_gridItem != null)
-                    {
-                        _gridItem.Checked = !_gridItem.Checked;
-                        _canvas.ShowGrid = _gridItem.Checked;
-                        _canvas.Invalidate();
-                        UpdateToolStatus();
-                    }
-                    return true;
-                case Keys.F5: _canvas.RefreshRoom(); return true;
-                case Keys.Left: Nudge((ModifierKeys & Keys.Shift) != 0 ? -8 : -1, 0); return true;
-                case Keys.Right: Nudge((ModifierKeys & Keys.Shift) != 0 ? 8 : 1, 0); return true;
-                case Keys.Up: Nudge(0, (ModifierKeys & Keys.Shift) != 0 ? -8 : -1); return true;
-                case Keys.Down: Nudge(0, (ModifierKeys & Keys.Shift) != 0 ? 8 : 1); return true;
-            }
+            // P0-5：画布有焦点时才用键位表派发（否则房间列表/图层列表的方向键会被抢走）。
+            // 情境优先级（见 Keymap 类注释）：工具是选择且选中集非空时，Q/E/A/D/L/R/V/H 解释为变换；
+            // 数字键任何时候都切工具；未命中键位表的键回落到 base，行为与以前按键无关的部分一致。
+            bool transformContext = _canvas.Tool == EditorTool.Select && _doc.Selection.Count > 0;
+            if (Keymap.TryResolve(keyData, transformContext, out var command) && ExecuteEditorCommand(command))
+                return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    // ------------------------------------------------------------- keymap (P0-5)
+
+    /// <summary>
+    /// 键位表命中的动作在这里派发。返回 false = 该动作在当前状态下不适用（例如没有选中却按了变换键），
+    /// 让按键继续走 base，避免「按键被吃掉但界面毫无反应」。
+    /// 会改选中实体的动作都走 <see cref="TransformSelection"/> 或 <see cref="NudgeKeyboard"/>：
+    /// 由它们负责一次按键一条 undo、刷新画布/属性面板，并在状态栏说明刚才发生了什么。
+    /// 情境优先级让同一个字母在不同状态下含义不同（选中时 V = 水平翻转，未选中时 V = 选择工具），
+    /// 状态栏这句提示就是让用户知道「刚才按的那下被解释成了哪个动作」。
+    /// </summary>
+    private bool ExecuteEditorCommand(EditorCommand command)
+    {
+        switch (command)
+        {
+            // 工具：数字键任何时候都能切；字母兼容键能不能走到这里由 Keymap 的情境规则决定。
+            case EditorCommand.ToolSelect: SetTool(EditorTool.Select); return true;
+            case EditorCommand.ToolPan: SetTool(EditorTool.Pan); return true;
+            case EditorCommand.ToolPlace: SetTool(EditorTool.Place); return true;
+            case EditorCommand.ToolErase: SetTool(EditorTool.Erase); return true;
+            case EditorCommand.ToolTile: SetTool(EditorTool.Tile); return true;
+            case EditorCommand.ToolTileRect: SetTool(EditorTool.TileRect); return true;
+            case EditorCommand.ToolTileLine: SetTool(EditorTool.TileLine); return true;
+            case EditorCommand.ToolTileCircle: SetTool(EditorTool.TileCircle); return true;
+            case EditorCommand.ToolTileEllipse: SetTool(EditorTool.TileEllipse); return true;
+            case EditorCommand.ToolTileFill: SetTool(EditorTool.TileFill); return true;
+            case EditorCommand.ToolTileSelect: SetTool(EditorTool.TileSelect); return true;
+
+            case EditorCommand.SelectAll: SelectAllInstances(); return true;
+            case EditorCommand.InvertSelection: InvertSelection(); return true;
+            case EditorCommand.ClearSelection:
+                if (_doc == null || _doc.Selection.Count == 0) return false;
+                _doc.ClearSelection();
+                UpdateStatus();
+                return true;
+            case EditorCommand.Delete: DeleteSelection(); return true;
+            case EditorCommand.Copy: CopySelection(); return true;
+            case EditorCommand.Cut: CutSelection(); return true;
+            case EditorCommand.Paste: PasteClipboard(); return true;
+            case EditorCommand.Duplicate: DuplicateSelection(); return true;
+            case EditorCommand.Undo: DoUndo(); return true;
+            case EditorCommand.Redo: DoRedo(); return true;
+            case EditorCommand.Save: Save(false); return true;
+            case EditorCommand.SaveAs: Save(true); return true;
+            case EditorCommand.Open: OpenDialog(); return true;
+            case EditorCommand.Find: return FocusRoomFilter();
+            case EditorCommand.NewRoom: NewRoomDialog(true); return true;
+            case EditorCommand.NewRoomBlank: NewRoomDialog(false); return true;
+            case EditorCommand.DuplicateRoom: DuplicateRoomQuick(); return true;
+            case EditorCommand.DeleteRoom: DeleteRoomAction(); return true;
+            case EditorCommand.RenameRoom: RenameRoomDialog(); return true;
+            case EditorCommand.RenameLayer: RenameLayerDialog(); return true;
+            case EditorCommand.AddInstanceLayer: AddLayerAction(false); return true;
+            case EditorCommand.AddTileLayer: AddLayerAction(true); return true;
+            case EditorCommand.MoveLayerUp: MoveLayerAction(-1); return true;
+            case EditorCommand.MoveLayerDown: MoveLayerAction(1); return true;
+            case EditorCommand.RefreshRender: _canvas.RefreshRoom(); return true;
+            case EditorCommand.ResourceBrowser: ShowResourceBrowser(); return true;
+
+            case EditorCommand.ToggleGrid:
+                if (_gridItem == null) return false;
+                _gridItem.Checked = !_gridItem.Checked;
+                _canvas.ShowGrid = _gridItem.Checked;
+                _canvas.Invalidate();
+                UpdateToolStatus();
+                _statusLeft.Text = _gridItem.Checked ? "网格：显示" : "网格：隐藏";
+                return true;
+            case EditorCommand.ToggleHelpers:
+                if (_helperItem == null) return false;
+                _helperItem.Checked = !_helperItem.Checked;
+                _canvas.ShowHelpers = _helperItem.Checked;
+                _canvas.Invalidate();
+                UpdateToolStatus();
+                _statusLeft.Text = _helperItem.Checked ? "辅助对象：显示" : "辅助对象：隐藏";
+                return true;
+            case EditorCommand.ZoomIn: _canvas.ZoomBy(1.25f); return true;
+            case EditorCommand.ZoomOut: _canvas.ZoomBy(0.8f); return true;
+            case EditorCommand.ZoomActual: _canvas.SetZoom(1f); return true;
+            case EditorCommand.ZoomFit: _canvas.FitToView(); return true;
+            case EditorCommand.ToggleFullscreen: return ToggleFullscreenMode();
+
+            // 方向键微移：步长 Ctrl 10 / Shift 8 / 否则 1，语义与改造前一致（Ctrl 是新增的粗调）。
+            case EditorCommand.NudgeLeft: return NudgeKeyboard(-KeyboardNudgeStep(), 0, "左");
+            case EditorCommand.NudgeRight: return NudgeKeyboard(KeyboardNudgeStep(), 0, "右");
+            case EditorCommand.NudgeUp: return NudgeKeyboard(0, -KeyboardNudgeStep(), "上");
+            case EditorCommand.NudgeDown: return NudgeKeyboard(0, KeyboardNudgeStep(), "下");
+
+            case EditorCommand.TransformWidthDec: return TransformSelection(EditorDocument.SelectionTransform.WidthDec, "已收窄 {0} 个实体的宽度");
+            case EditorCommand.TransformWidthInc: return TransformSelection(EditorDocument.SelectionTransform.WidthInc, "已加宽 {0} 个实体的宽度");
+            case EditorCommand.TransformHeightDec: return TransformSelection(EditorDocument.SelectionTransform.HeightDec, "已压低 {0} 个实体的高度");
+            case EditorCommand.TransformHeightInc: return TransformSelection(EditorDocument.SelectionTransform.HeightInc, "已增高 {0} 个实体的高度");
+            case EditorCommand.RotateCCW: return TransformSelection(EditorDocument.SelectionTransform.RotateCCW, "已逆时针旋转 {0} 个实体 90°");
+            case EditorCommand.RotateCW: return TransformSelection(EditorDocument.SelectionTransform.RotateCW, "已顺时针旋转 {0} 个实体 90°");
+            case EditorCommand.FlipH: return TransformSelection(EditorDocument.SelectionTransform.FlipX, "已翻转 {0} 个实体的 X 轴（左右）");
+            case EditorCommand.FlipV: return TransformSelection(EditorDocument.SelectionTransform.FlipY, "已翻转 {0} 个实体的 Y 轴（上下）");
+            case EditorCommand.SelectSimilar: return SelectSimilarFromSelection();
+
+            // 原生瓦片翻转/旋转（Shift+R/V/H）：作用于选中的瓦片格，和实体变换（裸 R/V/H）互不干扰。
+            case EditorCommand.RotateTile90: return TransformTileFlags(TileFlags.Op.Rotate90, "已旋转 {0} 个原生图块 90°");
+            case EditorCommand.FlipTileX: return TransformTileFlags(TileFlags.Op.FlipHorizontal, "已水平镜像 {0} 个原生图块");
+            case EditorCommand.FlipTileY: return TransformTileFlags(TileFlags.Op.FlipVertical, "已垂直镜像 {0} 个原生图块");
+            default: return false;
+        }
+    }
+
+    /// <summary>
+    /// 应用一次键盘变换并给出状态提示。Shift = 等比（Lönn 的锁比例），否则只改一个轴。
+    /// 没有选中时返回 false（不吞键），这样用户能看清「这个键现在没做事」而不是界面毫无反应。
+    /// </summary>
+    private bool TransformSelection(EditorDocument.SelectionTransform op, string messageFormat)
+    {
+        if (_doc == null || _doc.Selection.Count == 0) return false;
+        bool proportional = (ModifierKeys & Keys.Shift) != 0;
+        int n = _doc.ApplySelectionTransform(op, KeyboardNudgeStep(), proportional);
+        if (n == 0) return false;
+        _canvas.RefreshRoom();
+        if (_doc.Selection.Count == 1) RebuildInspector();
+        UpdateTitle();
+        _statusLeft.Text = string.Format(messageFormat, n) + (proportional ? "（Shift 等比）" : "");
+        return true;
+    }
+
+    /// <summary>
+    /// 原生 tile 的翻转/旋转（P0-7 的键盘入口，默认 Shift+R/V/H）。
+    /// 目标由 EditorDocument.ApplyTileFlags 决定：优先瓦片多选，否则属性面板里选中的单格。
+    /// 没有可改的格子时返回 false（不吞键），避免用户以为按键没反应。
+    /// </summary>
+    private bool TransformTileFlags(TileFlags.Op op, string messageFormat)
+    {
+        if (_doc?.Room == null) return false;
+        int n = _doc.ApplyTileFlags(op);
+        if (n == 0) return false;
+        _canvas.RefreshRoom();
+        UpdateTitle();
+        RebuildInspector();   // 面板里的 Flags 行要跟着变（键盘触发时焦点不在面板，直接重建安全）
+        _statusLeft.Text = string.Format(messageFormat, n);
+        return true;
+    }
+
+    /// <summary>
+    /// 属性面板按钮触发的原生瓦片翻转/旋转。与键盘入口（TransformTileFlags 不吞键）的区别：
+    /// 这里是用户明确点的按钮，所以哪怕一格都没改也要给一句状态说明。
+    /// </summary>
+    private void ApplyNativeTileFlags(TileFlags.Op op, string messageFormat)
+    {
+        if (_doc?.Room == null) return;
+        int n = _doc.ApplyTileFlags(op);
+        if (n == 0)
+        {
+            _statusLeft.Text = "没有可翻转的原生图块（空格子不处理）";
+            return;
+        }
+        _canvas.RefreshRoom();
+        UpdateTitle();
+        _statusLeft.Text = string.Format(messageFormat, n);
+        BeginInvoke(new Action(RebuildInspector));   // 面板里的 Flags 行要跟着更新
+    }
+
+    /// <summary>方向键微移，带状态提示（原 Nudge 只改数据不吭声，用户不知道到底动没动）。</summary>
+    private bool NudgeKeyboard(int dx, int dy, string direction)
+    {
+        if (_doc?.Room == null) return false;
+        bool tiles = _doc.TileSelectionCount > 0;
+        int n = tiles ? _doc.TileSelectionCount : _doc.Selection.Count;
+        if (n == 0) return false;
+        Nudge(dx, dy);
+        int distance = Math.Abs(dx) + Math.Abs(dy);
+        _statusLeft.Text = $"已向{direction}移动 {n} 个{(tiles ? "瓦片" : "实体")} {distance}px";
+        return true;
+    }
+
+    /// <summary>方向键步长：Ctrl 10px（粗调）/ Shift 8px（原行为，网格一整格）/ 否则 1px。</summary>
+    private int KeyboardNudgeStep()
+    {
+        if ((ModifierKeys & Keys.Control) != 0) return 10;
+        if ((ModifierKeys & Keys.Shift) != 0) return 8;
+        return 1;
+    }
+
+    /// <summary>
+    /// 键盘版「选同类」（P0-7）：以选中集里第一个实体为模板，把所有同 ObjectDefinition 的实例加进选择。
+    /// Shift+双击是图形入口，Ctrl+Shift+I 是键盘入口（见 Keymap 默认表）。
+    /// </summary>
+    private bool SelectSimilarFromSelection()
+    {
+        if (_doc?.Room == null || _doc.Selection.Count == 0) return false;
+        var template = _doc.Selection[0];
+        var same = RoomEdit.SameObjectInstances(_doc.Room, template);
+        if (same.Count == 0) return false;
+        _doc.SelectMany(same, true); // 保留当前选择，把同类加进来
+        _canvas.RefreshRoom();
+        RebuildInspector();
+        var name = template.ObjectDefinition?.Name?.Content is { Length: > 0 } n ? n : "(无对象)";
+        _statusLeft.Text = $"已选中 {_doc.Selection.Count} 个实体（同类 {name}）";
+        return true;
+    }
+
+    /// <summary>聚焦房间筛选框（对应 Keymap.Find）；Ctrl+F 原本没有任何行为。</summary>
+    private bool FocusRoomFilter()
+    {
+        _roomFilter.Focus();
+        _roomFilter.SelectAll();
+        _statusLeft.Text = "已聚焦房间筛选框：输入关键字过滤，Esc 取消选择";
+        return true;
+    }
+
+    /// <summary>F11 全屏：隐藏边框 + 最大化；再按一次恢复（不记原窗口状态，恢复成常规可调大小）。</summary>
+    private bool ToggleFullscreenMode()
+    {
+        if (FormBorderStyle == FormBorderStyle.None)
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = FormWindowState.Normal;
+            _statusLeft.Text = "已退出全屏";
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+            _statusLeft.Text = "已进入全屏（F11 退出）";
+        }
+        return true;
+    }
+
+    /// <summary>打开快捷键设置对话框（P0-5）：对话框自己负责捕获与 Keymap.Save()。</summary>
+    private void ShowKeymapDialog()
+    {
+        using var dialog = new KeymapDialog();
+        dialog.ShowDialog(this);
+        UpdateStatus();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -3492,15 +3921,29 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>「高级（忽略能力限制）」入口：先警告，确认后才带 force 打开编辑。</summary>
-    private void ForceEntityEntry(EntityAbility ability)
+    /// <summary>
+    /// 「高级（忽略能力限制）」入口：先警告，确认后才带 force 打开编辑。
+    /// target 为空时沿用顶栏/快捷键的单选语义；画布右键会显式传右键锁定到的实例。
+    /// </summary>
+    private void ForceEntityEntry(EntityAbility ability, UndertaleRoom.GameObject? target = null)
     {
-        if (_doc == null || _doc.Selection.Count != 1)
+        if (_doc?.Room == null) return;
+        var inst = target;
+        if (inst == null)
         {
-            MessageBox.Show(this, "请先在地图上只选中一个实体。", "高级", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (_doc.Selection.Count != 1)
+            {
+                MessageBox.Show(this, "请先在地图上只选中一个实体。", "高级", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            inst = _doc.Selection[0];
+        }
+        if (!IsInCurrentRoom(inst))
+        {
+            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的" + EntityLabel(ability) + "。";
             return;
         }
-        var cap = CapabilityOf(_doc.Selection[0]);
+        var cap = CapabilityOf(inst);
         var label = EntityLabel(ability);
         if (!cap.Allows(ability))
         {
@@ -3511,18 +3954,23 @@ public sealed class EditorForm : Form
                 "高级：强制添加" + label, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (answer != DialogResult.Yes) return;
         }
-        OpenEntityEntry(ability, force: true);
+        OpenEntityEntry(ability, force: true, inst);
     }
 
-    private void OpenEntityEntry(EntityAbility ability, bool force)
+    private void OpenEntityEntry(EntityAbility ability, bool force, UndertaleRoom.GameObject inst)
     {
         switch (ability)
         {
-            case EntityAbility.Battle: EditSelectedBattle(force); break;
-            case EntityAbility.Dialogue: EditSelectedDialogue(force); break;
-            default: EditSelectedCutscene(force); break;
+            case EntityAbility.Battle: EditInstanceBattle(inst, force); break;
+            case EntityAbility.Dialogue: EditInstanceDialogue(inst, force); break;
+            default: EditInstanceCutscene(inst, force); break;
         }
     }
+
+    /// <summary>实例此刻是否属于当前房间（层实例或房间 GameObjects 里）——菜单目标可能是旧快照。</summary>
+    private bool IsInCurrentRoom(UndertaleRoom.GameObject inst)
+        => _doc?.Room != null &&
+           (RoomEdit.LayerOf(_doc.Room, inst) != null || (_doc.Room.GameObjects?.Contains(inst) ?? false));
 
     private static string EntityLabel(EntityAbility ability) => ability switch
     {
@@ -3544,7 +3992,7 @@ public sealed class EditorForm : Form
 
     // ---------------------------------------------------------------- battle binding
 
-    /// <summary>编辑（或新建）当前单选实例绑定的战斗。</summary>
+    /// <summary>编辑（或新建）当前单选实例绑定的战斗（顶栏菜单/快捷键入口）。</summary>
     private void EditSelectedBattle(bool force = false)
     {
         if (_doc == null) return;
@@ -3559,7 +4007,23 @@ public sealed class EditorForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        var inst = _doc.Selection[0];
+        EditInstanceBattle(_doc.Selection[0], force);
+    }
+
+    /// <summary>编辑（或新建）指定实例绑定的战斗。画布右键菜单直接传右键目标，不再读 Selection。</summary>
+    private void EditInstanceBattle(UndertaleRoom.GameObject inst, bool force = false)
+    {
+        if (_doc?.Room == null) return;
+        if (_battles == null)
+        {
+            MessageBox.Show(this, "战斗配置尚未加载。", "战斗", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (!IsInCurrentRoom(inst))
+        {
+            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的战斗。";
+            return;
+        }
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
         var roomName = _doc.RoomName();
         var existed = _battles.ForInstance(roomName, inst.InstanceID) != null;
@@ -3655,7 +4119,7 @@ public sealed class EditorForm : Form
         EditSelectedBattle();
     }
 
-    /// <summary>编辑（或新建）当前单选实例绑定的纯对话。</summary>
+    /// <summary>编辑（或新建）当前单选实例绑定的纯对话（顶栏菜单/快捷键入口）。</summary>
     private void EditSelectedDialogue(bool force = false)
     {
         if (_doc == null) return;
@@ -3670,7 +4134,23 @@ public sealed class EditorForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        var inst = _doc.Selection[0];
+        EditInstanceDialogue(_doc.Selection[0], force);
+    }
+
+    /// <summary>编辑（或新建）指定实例绑定的纯对话。画布右键菜单直接传右键目标，不再读 Selection。</summary>
+    private void EditInstanceDialogue(UndertaleRoom.GameObject inst, bool force = false)
+    {
+        if (_doc?.Room == null) return;
+        if (_battles == null)
+        {
+            MessageBox.Show(this, "战斗/对话配置尚未加载。", "对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (!IsInCurrentRoom(inst))
+        {
+            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的对话。";
+            return;
+        }
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
         var roomName = _doc.RoomName();
         var existed = _battles.DialogueForInstance(roomName, inst.InstanceID) != null;
@@ -3748,7 +4228,7 @@ public sealed class EditorForm : Form
         EditSelectedDialogue();
     }
 
-    /// <summary>编辑（或新建）当前单选实例绑定的简单剧情。</summary>
+    /// <summary>编辑（或新建）当前单选实例绑定的简单剧情（顶栏菜单/快捷键入口）。</summary>
     private void EditSelectedCutscene(bool force = false)
     {
         if (_doc == null) return;
@@ -3763,7 +4243,23 @@ public sealed class EditorForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        var inst = _doc.Selection[0];
+        EditInstanceCutscene(_doc.Selection[0], force);
+    }
+
+    /// <summary>编辑（或新建）指定实例绑定的简单剧情。画布右键菜单直接传右键目标，不再读 Selection。</summary>
+    private void EditInstanceCutscene(UndertaleRoom.GameObject inst, bool force = false)
+    {
+        if (_doc?.Room == null) return;
+        if (_battles == null)
+        {
+            MessageBox.Show(this, "战斗/对话/剧情配置尚未加载。", "剧情", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (!IsInCurrentRoom(inst))
+        {
+            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的剧情。";
+            return;
+        }
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
         var roomName = _doc.RoomName();
         var existed = _battles.CutsceneForInstance(roomName, inst.InstanceID) != null;

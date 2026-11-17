@@ -40,4 +40,58 @@ public static class RoomGeometry
     /// <summary>An object with no sprite, or a non-visible object, is only shown as a marker.</summary>
     public static bool IsHelper(UndertaleRoom.GameObject inst)
         => inst.ObjectDefinition == null || inst.ObjectDefinition.Sprite == null || !inst.ObjectDefinition.Visible;
+
+    /// <summary>
+    /// 拾取光标下的实例：按层深从近到远、每层从后往前找第一个包含该点的实体。
+    /// 画布左键选择与右键菜单共用这一份逻辑（菜单必须和「看到的是谁」一致）。
+    /// </summary>
+    public static UndertaleRoom.GameObject? PickInstance(UndertaleRoom? room, PointF world, bool showHelpers)
+        => PickAll(room, world, showHelpers).FirstOrDefault();
+
+    /// <summary>
+    /// 光标下的**全部**命中实例，顺序与 <see cref="PickInstance"/> 的拾取顺序一致：
+    /// 层深升序（越小越靠前 = 越靠近观察者），同层内从列表尾往头（后画的盖住先画的）。
+    /// 「重叠对象循环选中」用它拿到整摞候选，PickInstance 就是这里的第 0 个。
+    /// 纯几何/纯数据，不碰 UI，可直接在自测里断言。
+    /// </summary>
+    public static List<UndertaleRoom.GameObject> PickAll(UndertaleRoom? room, PointF world, bool showHelpers)
+    {
+        var hits = new List<UndertaleRoom.GameObject>();
+        if (room?.Layers == null) return hits;
+        foreach (var layer in room.Layers.OrderBy(l => l.LayerDepth))
+        {
+            if (!layer.IsVisible) continue;
+            var list = layer.InstancesData?.Instances;
+            if (list == null) continue;
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var inst = list[i];
+                if (inst.Nonexistent) continue;
+                if (IsHelper(inst) && !showHelpers) continue;
+                if (Bounds(inst).Contains(world)) hits.Add(inst);
+            }
+        }
+        return hits;
+    }
+
+    /// <summary>
+    /// 重叠对象循环选中的「下一个」（P0-9）：<paramref name="hits"/> 是 <see cref="PickAll"/> 的顺序。
+    /// 当前唯一选中的实例也在 hits 里时返回它后面的那个（末尾回到 0），否则返回最靠前的命中。
+    /// 取「唯一选中」而不是「命中第 0 个」是为了让连续点击真的在整摞里转圈：
+    /// 选中第 2 个后再点，命中第 0 个 → 下一步给第 3 个，而不是弹回第 1 个。
+    /// 纯函数（不碰 UI/文档），循环语义由自测断言。
+    /// </summary>
+    public static UndertaleRoom.GameObject? NextInCycle(
+        IReadOnlyList<UndertaleRoom.GameObject> hits,
+        IReadOnlyList<UndertaleRoom.GameObject> selection)
+    {
+        if (hits.Count == 0) return null;
+        if (selection.Count == 1)
+        {
+            for (int i = 0; i < hits.Count; i++)
+                if (ReferenceEquals(hits[i], selection[0]))
+                    return hits[(i + 1) % hits.Count];
+        }
+        return hits[0];
+    }
 }

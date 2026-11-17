@@ -27,8 +27,19 @@ public sealed class EditorDocument : IDisposable
     private readonly List<string> _renderOrder = new();
     private readonly Stack<RoomSnapshot> _undo = new();
     private readonly Stack<RoomSnapshot> _redo = new();
-    private bool _backedUp;
     private bool _disposed;
+
+    // ---------------------------------------------------------------- backups
+    // P0-11：保存前备份并轮转。原先只在「第一次保存」留一个 .bak，之后永远不再更新 ——
+    // 连改十次也只有一个最初版本，出问题救不回来。现在每 ≥5 分钟备份一次并轮转：
+    // path.bak → path.bak.1 → … → path.bak.10，最旧的丢弃（编号副本 10 份 + 当前 .bak）。
+    private const int BackupKeep = 10;
+    private static readonly TimeSpan BackupMinInterval = TimeSpan.FromSeconds(300);
+    /// <summary>
+    /// 最近一次 Save 实际写出的备份文件全路径；null = 本次没备份（首次保存没有旧文件 /
+    /// 距上次备份不足 5 分钟 / IO 失败）。状态栏用它告诉用户「上一版存哪了」。
+    /// </summary>
+    public string? LastBackupPath { get; private set; }
 
     public event Action? StateChanged;      // title / dirty / undo availability
     public event Action? RoomChanged;       // current room object or its content changed
@@ -39,6 +50,9 @@ public sealed class EditorDocument : IDisposable
     {
         Game = game;
         FilePath = path;
+        // P0-11：打开文件时清掉轮转遗留的多余编号备份（.bak.11、.bak.12 …）。
+        // 内部已吞掉全部 IO 异常，清理失败不影响打开文件。
+        CleanupStaleBackups(path);
     }
 
     // ---------------------------------------------------------------- rooms
@@ -637,6 +651,266 @@ public sealed class EditorDocument : IDisposable
         SelectMany(created, false);
         StateChanged?.Invoke();
         return created;
+    }
+
+    /// <summary>
+    /// 中键克隆（P0-10）：把 src 原样复制进它所在的实例层（坐标不变，靠新 InstanceID 区分），
+    /// 选中克隆体并返回；src 已不在当前房间的任何实例层里时返回 null（右键/克隆目标过期那种情况）。
+    /// 走 AddInstanceCopy 这条与「再制/粘贴」相同的路径，避免手抄字段漏掉引用属性。
+    /// </summary>
+    public UndertaleRoom.GameObject? CloneInstance(UndertaleRoom.GameObject src)
+    {
+        var room = Room;
+        if (room == null) return null;
+        var layer = RoomEdit.LayerOf(room, src);
+        if (layer == null) return null;
+        PushUndo();
+        var clone = RoomEdit.AddInstanceCopy(Game.Data, room, layer, src, 0, 0);
+        MarkDirty(RoomName());
+        InvalidateRender(RoomName());
+        SelectOnly(clone);
+        StateChanged?.Invoke();
+        return clone;
+    }
+
+    // ------------------------------------------------ selection transform (P0-1)
+
+    /// <summary>选中实体的键盘变换动作（Q/E/A/D 改宽高，L/R 旋转，V/H 翻转，方向键位移）。</summary>
+    public enum SelectionTransform
+    {
+        WidthDec,
+        WidthInc,
+        HeightDec,
+        HeightInc,
+        RotateCCW,
+        RotateCW,
+        FlipX,
+        FlipY,
+        MoveLeft,
+        MoveRight,
+        MoveUp,
+        MoveDown,
+    }
+
+    /// <summary>每次 Q/E/A/D 的缩放步长。</summary>
+    public const float TransformScaleStep = 0.05f;
+
+    /// <summary>缩放绝对值下限：GameMaker 里 0 缩放等于不可见，翻转后也不该归零。</summary>
+    public const float TransformMinScaleMagnitude = 0.05f;
+
+    /// <summary>
+    /// 对当前选中集应用一次键盘变换（P0-1）。一次按键 = 一条 undo（不按帧推），
+    /// 返回实际被改的实例数；Selection 为空时返回 0 且不进撤销栈。
+    /// proportional（Shift）的「等比」语义：改一个轴会按同一比例缩放另一个轴（Lönn 的锁比例行为），
+    /// 另一轴为 0 时保持 0（用户显式清掉的轴不去猜）。
+    /// </summary>
+    public int ApplySelectionTransform(SelectionTransform op, int movePixels = 1, bool proportional = false)
+    {
+        var room = Room;
+        if (room == null || Selection.Count == 0) return 0;
+        int count = Selection.Count;
+        PushUndo();
+        foreach (var inst in Selection)
+        {
+            switch (op)
+            {
+                case SelectionTransform.WidthDec: StepScale(inst, true, -1f, proportional); break;
+                case SelectionTransform.WidthInc: StepScale(inst, true, +1f, proportional); break;
+                case SelectionTransform.HeightDec: StepScale(inst, false, -1f, proportional); break;
+                case SelectionTransform.HeightInc: StepScale(inst, false, +1f, proportional); break;
+                case SelectionTransform.RotateCCW: inst.Rotation = NormalizeRotation(inst.Rotation - 90f); break;
+                case SelectionTransform.RotateCW: inst.Rotation = NormalizeRotation(inst.Rotation + 90f); break;
+                case SelectionTransform.FlipX: inst.ScaleX = -inst.ScaleX; break;
+                case SelectionTransform.FlipY: inst.ScaleY = -inst.ScaleY; break;
+                case SelectionTransform.MoveLeft: inst.X -= movePixels; break;
+                case SelectionTransform.MoveRight: inst.X += movePixels; break;
+                case SelectionTransform.MoveUp: inst.Y -= movePixels; break;
+                case SelectionTransform.MoveDown: inst.Y += movePixels; break;
+            }
+        }
+        MarkDirty(RoomName());
+        InvalidateRender(RoomName());
+        RoomChanged?.Invoke();
+        StateChanged?.Invoke();
+        return count;
+    }
+
+    /// <summary>沿一个轴按 ±步长缩放，保留翻转符号；proportional 时另一轴按同一比例跟随。</summary>
+    private static void StepScale(UndertaleRoom.GameObject inst, bool horizontal, float direction, bool proportional)
+    {
+        float before = horizontal ? inst.ScaleX : inst.ScaleY;
+        // 0 缩放按 1 计（否则 0 + 0.05 只能看到 0.05 的碎步）；翻转过的负值保留符号。
+        float magnitude = Math.Abs(before) < 0.0001f ? 1f : Math.Abs(before);
+        float stepped = Math.Max(TransformMinScaleMagnitude, magnitude + TransformScaleStep * direction);
+        float sign = before < 0f ? -1f : 1f;
+        float factor = stepped / magnitude;
+        if (horizontal)
+        {
+            inst.ScaleX = sign * stepped;
+            if (proportional) inst.ScaleY = ScaleOtherAxis(inst.ScaleY, factor);
+        }
+        else
+        {
+            inst.ScaleY = sign * stepped;
+            if (proportional) inst.ScaleX = ScaleOtherAxis(inst.ScaleX, factor);
+        }
+    }
+
+    private static float ScaleOtherAxis(float value, float factor)
+    {
+        if (Math.Abs(value) < 0.0001f) return value; // 用户显式设的 0 不猜
+        float magnitude = Math.Max(TransformMinScaleMagnitude, Math.Abs(value) * factor);
+        return value < 0f ? -magnitude : magnitude;
+    }
+
+    /// <summary>角度归一到 [0, 360)，避免旋转多次后属性面板出现 -90 / 450 这类怪值。</summary>
+    private static float NormalizeRotation(float value)
+    {
+        float r = value % 360f;
+        if (r < 0f) r += 360f;
+        return r;
+    }
+
+    // ------------------------------------------------ native tile flip/rotate (P0-7)
+
+    /// <summary>
+    /// 把一次翻转/旋转应用到当前选中的原生 tile 上（P0-7）。
+    ///
+    /// 目标选择：多选（瓦片选择工具框出的一片）优先，否则是属性面板里选中的单格
+    /// （<see cref="SelectedNativeTile"/>）。空目标 / 目标全是空格子时返回 0，并且不留下空 undo。
+    ///
+    /// 只改高 4 位里的低 3 个 flag 位、保留低 28 位的 tile id —— 位语义见 <see cref="TileFlags"/>，
+    /// 必须和 <see cref="GameData.FlagsToRotateFlip"/> 一致，否则编辑器预览与游戏内渲染会分叉。
+    /// </summary>
+    public int ApplyTileFlags(TileFlags.Op op)
+    {
+        var room = Room;
+        if (room == null) return 0;
+        List<NativeTileRef>? targets = _nativeSelection.Count > 0
+            ? _nativeSelection.ToList()
+            : SelectedNativeTile is { } single ? new List<NativeTileRef> { single } : null;
+        if (targets == null || targets.Count == 0) return 0;
+        PushUndo();
+        int changed = 0;
+        foreach (var tile in targets)
+        {
+            uint value = NativeTiles.Get(tile.Layer, tile.X, tile.Y);
+            int id = NativeTiles.TileId(value);
+            if (id == 0) continue;                     // 空格子没有可翻的内容
+            int flags = NativeTiles.Flags(value);
+            int next = TileFlags.Toggle(flags, op);
+            if (next == flags) continue;               // 越界格（层被重置过）也不会假装改动
+            if (NativeTiles.Set(tile.Layer, tile.X, tile.Y, NativeTiles.Value(id, next))) changed++;
+        }
+        if (changed == 0)
+        {
+            DiscardLastUndo();
+            return 0;
+        }
+        // NativeTileRef 的 Value/Flags 是实时读网格的，不需要刷新缓存对象。
+        MarkDirty(RoomName());
+        InvalidateRender(RoomName());
+        RoomChanged?.Invoke();
+        StateChanged?.Invoke();
+        return changed;
+    }
+
+    // ------------------------------------------------ multi-selection batch edit (P0-5)
+
+    /// <summary>
+    /// 多选批量编辑：取选中集里某个字段的统一值。
+    /// 全员相同返回 true（value = 该值）；有任何不同返回 false（value = default），
+    /// 属性面板据此把输入框留空并显示「(多个值)」占位文字，而不是拿第一个实例的值冒充全体。
+    /// 空集合返回 false。
+    /// </summary>
+    public static bool TryGetUniform<T>(IEnumerable<UndertaleRoom.GameObject> selection,
+        Func<UndertaleRoom.GameObject, T> getter, out T value)
+    {
+        value = default!;
+        bool any = false;
+        var comparer = EqualityComparer<T>.Default;
+        foreach (var inst in selection)
+        {
+            T v = getter(inst);
+            if (!any)
+            {
+                value = v;
+                any = true;
+                continue;
+            }
+            if (!comparer.Equals(value, v)) return false;
+        }
+        return any;
+    }
+
+    /// <summary>
+    /// 多选批量编辑：把同一个字段值写进选中集全员，一次调用 = 一条 undo。
+    /// 返回被写入的实例数（集合为空返回 0）。
+    ///
+    /// 只写调用方明确传进来的字段：Inspector 里的每个输入框各自调用一次，
+    /// 用户没碰过的字段根本不会走到这里，所以「只改了旋转」不会顺手覆盖别人的坐标/颜色。
+    /// </summary>
+    public int SetAll<T>(IEnumerable<UndertaleRoom.GameObject> selection,
+        Action<UndertaleRoom.GameObject, T> setter, T value)
+    {
+        var room = Room;
+        if (room == null) return 0;
+        var targets = selection.ToList();
+        if (targets.Count == 0) return 0;
+        PushUndo();
+        foreach (var inst in targets) setter(inst, value);
+        AfterBatchEdit();
+        return targets.Count;
+    }
+
+    /// <summary>
+    /// 带判等的批量写入：全员已经是该值时不写、不压 undo、返回 0（避免「什么都没改也占一条撤销」）。
+    /// Inspector 用这个重载（传入与显示值相同的 getter）。
+    /// </summary>
+    public int SetAll<T>(IEnumerable<UndertaleRoom.GameObject> selection,
+        Func<UndertaleRoom.GameObject, T> getter, Action<UndertaleRoom.GameObject, T> setter, T value)
+    {
+        var room = Room;
+        if (room == null) return 0;
+        var comparer = EqualityComparer<T>.Default;
+        var changed = selection.Where(inst => !comparer.Equals(getter(inst), value)).ToList();
+        if (changed.Count == 0) return 0;
+        PushUndo();
+        foreach (var inst in changed) setter(inst, value);
+        AfterBatchEdit();
+        return changed.Count;
+    }
+
+    /// <summary>
+    /// 多选批量编辑：把选中实例整体搬到另一个实例图层（P0-5 的「图层」字段）。
+    ///
+    /// 直接搬引用而不是 AddInstanceCopy：InstanceID / CreationCode / 坐标都必须原样保留，
+    /// 换新 ID 会让房间创建顺序、战斗/对白按 ID 建立的绑定全部失效。
+    /// 目标不是实例图层、或全员已在目标层时返回 0（不进撤销栈）。
+    /// </summary>
+    public int MoveSelectionToLayer(UndertaleRoom.Layer? target)
+    {
+        var room = Room;
+        if (room == null || target?.InstancesData?.Instances == null || Selection.Count == 0) return 0;
+        var moving = Selection.Where(inst => !ReferenceEquals(RoomEdit.LayerOf(room, inst), target)).ToList();
+        if (moving.Count == 0) return 0;
+        PushUndo();
+        foreach (var inst in moving)
+        {
+            RoomEdit.LayerOf(room, inst)?.InstancesData?.Instances?.Remove(inst);
+            target.InstancesData.Instances.Add(inst);
+        }
+        AfterBatchEdit();
+        return moving.Count;
+    }
+
+    /// <summary>批量编辑后的统一收尾：标记脏、重渲染、通知界面。批量方法都走这里，语义只有一处。</summary>
+    private void AfterBatchEdit()
+    {
+        MarkDirty(RoomName());
+        InvalidateRender(RoomName());
+        RoomChanged?.Invoke();
+        StateChanged?.Invoke();
     }
 
     public int DeleteSelectedInstances()
@@ -1251,6 +1525,82 @@ public sealed class EditorDocument : IDisposable
     // ----------------------------------------------------------------- save
 
     /// <summary>
+    /// 保存前备份 path 的当前内容并轮转（P0-11）。返回本次写出的备份路径；
+    /// null = 跳过（距上次备份不足 <see cref="BackupMinInterval"/>）或失败（异常不外抛，备份不能连累保存）。
+    /// 抽成 static + 显式 nowUtc 是为了能在自测里不建文档、不写 data.win 地断言轮转文件名序列。
+    /// </summary>
+    public static string? BackupWithRotation(string path, DateTime nowUtc)
+    {
+        if (!File.Exists(path)) return null;          // 首次保存：没有旧内容可备份
+        var bak = path + ".bak";
+        if (File.Exists(bak))
+        {
+            DateTime last = DateTime.MinValue;
+            try { last = File.GetLastWriteTimeUtc(bak); } catch { /* 读不到就当作需要轮转，宁多留一份 */ }
+            if (last != DateTime.MinValue && nowUtc - last < BackupMinInterval) return null;
+            if (!RotateBackups(path)) return null;    // 轮转失败就别再 Copy（.bak 还在，会撞名）
+        }
+        File.Copy(path, bak);
+        // 让 .bak 的 mtime 就是「备份时刻」：跨进程/重开编辑器也能继续按 5 分钟节流
+        // （File.Copy 复制的是源文件的 mtime，不是拷贝时间，所以必须显式设置）。
+        try { File.SetLastWriteTimeUtc(bak, nowUtc); } catch { /* 时间戳设不上不影响内容 */ }
+        CleanupStaleBackups(path);
+        return bak;
+    }
+
+    /// <summary>把现有 .bak 依次挪成 .bak.1/.bak.2/…，最多保留 <see cref="BackupKeep"/> 份编号副本（最旧丢弃）。</summary>
+    private static bool RotateBackups(string path)
+    {
+        try
+        {
+            try { File.Delete(path + ".bak." + BackupKeep); }
+            catch (FileNotFoundException) { /* 还没到 10 份 */ }
+            for (int i = BackupKeep - 1; i >= 1; i--)
+            {
+                var from = path + ".bak." + i;
+                if (File.Exists(from)) File.Move(from, path + ".bak." + (i + 1), true);
+            }
+            File.Move(path + ".bak", path + ".bak.1", true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[save] backup rotate failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 删掉 <see cref="BackupKeep"/> 之外的遗留编号备份（path.bak.11、.bak.12 …，老版本/手动改名留下的）。
+    /// 打开文件与每次备份后各调一次；返回删掉的个数，全部 IO 异常都已吞掉。
+    /// </summary>
+    public static int CleanupStaleBackups(string path)
+    {
+        int removed = 0;
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var dir = Path.GetDirectoryName(full);
+            var leaf = Path.GetFileName(full);
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(leaf) || !Directory.Exists(dir)) return 0;
+            var prefix = Path.Combine(dir, leaf) + ".bak.";
+            foreach (var file in Directory.GetFiles(dir, leaf + ".bak.*"))
+            {
+                if (!file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!int.TryParse(file.AsSpan(prefix.Length), out int n)) continue;
+                if (n <= BackupKeep) continue;
+                try { File.Delete(file); removed++; }
+                catch (Exception ex) { Console.Error.WriteLine($"[save] backup cleanup {file} failed: {ex.Message}"); }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[save] backup cleanup failed: {ex.Message}");
+        }
+        return removed;
+    }
+
+    /// <summary>
     /// Writes the whole data.win back. Keeps a .bak of the previous file.
     /// 原版基线（gameRoot\backup\... / Neutraled\backup\...）默认只读：
     /// 在创建 .bak / .ntlsave.tmp 之前就返回拒绝，原文件与目录里的 sidecar 都不会被触碰。
@@ -1263,19 +1613,12 @@ public sealed class EditorDocument : IDisposable
         var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot());
         if (!allowBaselineWrite && kind == FileKind.Baseline)
             return SaveResult.Refused(path, FileRole.BaselineError(path));
-        if (!string.Equals(path, FilePath, StringComparison.OrdinalIgnoreCase)) _backedUp = false;
-        if (!_backedUp && File.Exists(path))
+        // P0-11：备份 + 轮转（≥5 分钟一次，最多留 10 份编号副本）。备份失败只打日志，绝不影响保存。
+        LastBackupPath = null;
+        if (File.Exists(path))
         {
-            try
-            {
-                var bak = path + ".bak";
-                if (!File.Exists(bak)) File.Copy(path, bak);
-                _backedUp = true;
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"[save] backup failed: {ex.Message}");
-            }
+            try { LastBackupPath = BackupWithRotation(path, DateTime.UtcNow); }
+            catch (Exception ex) { Console.Error.WriteLine($"[save] backup failed: {ex.Message}"); }
         }
         var tmp = path + ".ntlsave.tmp";
         try

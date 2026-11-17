@@ -46,18 +46,38 @@ public sealed class CanvasPanel : Control
     public event Action? Edited;
     public event Action? ZoomChanged;
     public event Action<string>? Hint;
-    /// <summary>选择工具下的右键菜单请求（参数：命中的实例，屏幕坐标）。</summary>
+    /// <summary>
+    /// 实体工具（选择/放置/擦除等，不含瓦片工具）下的右键菜单请求。
+    /// 参数：光标下命中的实例（空白处为 null），屏幕坐标。命中的是谁，菜单就只作用于谁。
+    /// </summary>
     public event Action<UndertaleRoom.GameObject?, Point>? ContextRequested;
 
     private enum DragMode { None, Pan, MoveInstances, Rubber, TilePaint, TileShape, TileRubber, MoveTiles }
 
     private DragMode _drag = DragMode.None;
+    // 右键菜单延迟到抬起时再弹：在 MouseDown 里同步 Show 会被紧随其后的 WM_RBUTTONUP
+    // 当作"点击外部"立刻关掉（实测第一次右键只有选择变化、菜单不出现）。
+    private bool _menuPending;
+    private UndertaleRoom.GameObject? _menuPendingHit;
+    private Point _menuPendingScreen;
     private Point _dragStartScreen;
     private PointF _dragStartWorld;
     private PointF _panStartOffset;
     private List<(UndertaleRoom.GameObject Inst, int X, int Y)> _dragOrig = new();
     private bool _dragMoved;
     private bool _dragUndoPushed;
+    // P0-9 重叠对象循环选中：按下时固定「命中整摞（拾取顺序）+ 按下前的选择」，抬起时若是纯点击
+    // （没有拖动）才切到下一个。循环放在抬起而不是按下，是因为按下即改选会抢走拖动：
+    // 选中顶层后一按一拖就变成拖下一层了。
+    private List<UndertaleRoom.GameObject>? _clickHits;
+    private List<UndertaleRoom.GameObject> _clickPrevSelection = new();
+    // P0-10 中键克隆：中键照旧进入 Pan（拖动/平移行为不变），抬起时位移 < 3px 才当作克隆点击。
+    private UndertaleRoom.GameObject? _middlePick;
+    // P0-9 放置工具拖动连续放置：按住左键拖过一片区域，每进入一个新格子放一个（同一格只放一次）。
+    private readonly PlaceDragTracker _placeTracker = new();
+    // IME 解绑后保存的输入上下文（见 ImmInput）；IntPtr.Zero = 本控件原本没有 IME 关联。
+    private IntPtr _savedHimc;
+    private bool _imeDetached;
     private PointF _rubberEndWorld;
     private UndertaleRoom.GameObject? _hover;
     private PointF _lastWorld;
@@ -1120,9 +1140,21 @@ public sealed class CanvasPanel : Control
         Focus();
         base.OnMouseDown(e);
         if (_doc?.Room == null) return;
+        if (e.Button != MouseButtons.Right) _menuPending = false;
         _dragStartScreen = e.Location;
         _dragStartWorld = ScreenToWorld(e.Location);
         _lastWorld = _dragStartWorld;
+        _clickHits = null;   // 上一次点击的命中摞作废（选择工具会在 StartSelect 里重填）
+        // 中键按下先记住光标下的实例：抬起时若几乎没动就克隆它（拖动则照旧平移）。
+        _middlePick = e.Button == MouseButtons.Middle ? Pick(_dragStartWorld) : null;
+        // Shift+双击（P0-7）：选中光标下实例的全部同类。要抢在下面的单击/拖动与平移分支之前处理，
+        // 否则第二下会被当成一次新的「选中并准备拖动」；不加 Shift 的双击行为完全不变。
+        if (e.Button == MouseButtons.Left && e.Clicks >= 2 && Tool == EditorTool.Select &&
+            (ModifierKeys & Keys.Shift) != 0)
+        {
+            SelectSimilarUnderCursor();
+            return;
+        }
 
         bool panStart = e.Button == MouseButtons.Middle ||
                         (e.Button == MouseButtons.Left && (SpaceHeld || Tool == EditorTool.Pan));
@@ -1163,19 +1195,18 @@ public sealed class CanvasPanel : Control
             }
             return;
         }
-        if (Tool == EditorTool.Select && e.Button == MouseButtons.Right)
+        // 瓦片工具的右键（擦除/反向绘制）已在上面处理；这里覆盖其余所有实体工具：
+        // 右键 = 针对光标下那个实体开属性菜单，而不是针对「当时碰巧选中」的实体。
+        if (e.Button == MouseButtons.Right)
         {
             var hitRight = Pick(_dragStartWorld);
-            if (hitRight != null)
-            {
-                if (_doc != null && !_doc.IsSelected(hitRight)) _doc.SelectOnly(hitRight);
-            }
-            else
-            {
-                _doc?.ClearSelection();
-            }
+            // 命中未选中的实体才改选择；已选中（含多选里的一员）保持不动，菜单目标由右键单独锁定。
+            if (hitRight != null && _doc != null && !_doc.IsSelected(hitRight)) _doc.SelectOnly(hitRight);
+            // 空白处不再清空选择：清空会让后续菜单动作落到别处，也违背「右键点空不等于取消选择」。
             Invalidate();
-            ContextRequested?.Invoke(hitRight, PointToScreen(e.Location));
+            _menuPending = true;
+            _menuPendingHit = hitRight;
+            _menuPendingScreen = PointToScreen(e.Location);
             return;
         }
         if (e.Button != MouseButtons.Left) return;
@@ -1186,7 +1217,11 @@ public sealed class CanvasPanel : Control
                 StartSelect();
                 break;
             case EditorTool.Place:
-                PlaceAt(_dragStartWorld);
+                // P0-9：按下先放光标下这一个，并开始记录本次拖动已经放过的格子；
+                // 之后鼠标每进入一个新格子再放一个（同一格来回拖不重复放）。
+                // 成功才记账：没选对象/没图层的失败提示不该把格子标成"已放"。
+                _placeTracker.Begin();
+                if (PlaceAt(_dragStartWorld)) RecordPlacedCell(_dragStartWorld);
                 break;
             case EditorTool.Erase:
                 EraseAt(_dragStartWorld);
@@ -1196,7 +1231,10 @@ public sealed class CanvasPanel : Control
 
     private void StartSelect()
     {
-        var hit = Pick(_dragStartWorld);
+        // P0-9：整摞命中 + 按下前的选择，供抬起时做重叠循环。选择快照必须取在下面改选择之前。
+        _clickHits = RoomGeometry.PickAll(_doc?.Room, _dragStartWorld, ShowHelpers);
+        _clickPrevSelection = _doc != null ? new List<UndertaleRoom.GameObject>(_doc.Selection) : new();
+        var hit = _clickHits.Count > 0 ? _clickHits[0] : null;
         var native = PickNativeTile(_dragStartWorld);
         var sprite = PickSprite(_dragStartWorld);
         int instDepth = hit != null && _doc?.Room != null
@@ -1221,6 +1259,8 @@ public sealed class CanvasPanel : Control
         }
         if (hit != null)
         {
+            if (_clickHits.Count > 1 && !shift)
+                Hint?.Invoke($"{_clickHits.Count} 个重叠实体：{EntityLabel(hit)}（再点一次循环到下一个）");
             if (shift) _doc!.ToggleSelection(hit);
             else if (!_doc!.IsSelected(hit)) _doc.SelectOnly(hit);
             if (_doc.IsSelected(hit))
@@ -1240,23 +1280,82 @@ public sealed class CanvasPanel : Control
         Invalidate();
     }
 
+    /// <summary>光标下的实例（与右键菜单共用 RoomGeometry.PickInstance，保证「菜单目标 == 看起来的实体」）。</summary>
     public UndertaleRoom.GameObject? Pick(PointF world)
+        => RoomGeometry.PickInstance(_doc?.Room, world, ShowHelpers);
+
+    /// <summary>
+    /// Shift+双击选同类（P0-7）：把光标下实例同一 ObjectDefinition 的所有实例（跨图层）一次选中。
+    /// 命中空白或该实例没有对象定义时不动选择（返回 false），交给调用方决定是否继续原有逻辑。
+    /// </summary>
+    public bool SelectSimilarUnderCursor()
     {
-        if (_doc?.Room?.Layers == null) return null;
-        foreach (var layer in _doc.Room.Layers.OrderBy(l => l.LayerDepth))
+        var hit = Pick(_dragStartWorld);
+        if (hit == null || _doc?.Room == null) return false;
+        var same = RoomEdit.SameObjectInstances(_doc.Room, hit);
+        if (same.Count == 0) return false;
+        _doc.SelectMany(same, false);
+        var name = hit.ObjectDefinition?.Name?.Content is { Length: > 0 } n ? n : "(无对象)";
+        Hint?.Invoke($"已选中 {same.Count} 个 {name}（同类）");
+        Invalidate();
+        return true;
+    }
+
+    /// <summary>按下点到抬起点的位移 < 3px（中键克隆与「纯点击」判定共用）。</summary>
+    private bool ClickNotMoved(Point up)
+    {
+        int dx = up.X - _dragStartScreen.X;
+        int dy = up.Y - _dragStartScreen.Y;
+        return dx * dx + dy * dy < 9;
+    }
+
+    /// <summary>状态栏用的实例标识：「对象名 #InstanceID」（与右键菜单的「目标：」同一读法）。</summary>
+    private static string EntityLabel(UndertaleRoom.GameObject inst)
+    {
+        var name = GameData.Name(inst.ObjectDefinition?.Name);
+        return (string.IsNullOrEmpty(name) ? "(无对象)" : name) + " #" + inst.InstanceID;
+    }
+
+    /// <summary>
+    /// 重叠循环选中（P0-9）：同一处叠了多个实例时，连点在同一摞里转圈
+    /// （顶层 → 第二层 → … → 顶层），不用先挪走/删掉上面那个才选得到下面被盖住的。
+    /// 只在纯点击（按下-抬起没拖动）时触发；拖动仍然是拖当前选中的那些。
+    /// </summary>
+    private void CycleOverlappingPick()
+    {
+        var hits = _clickHits;
+        _clickHits = null;
+        if (hits == null || hits.Count < 2 || _doc?.Room == null) return;
+        if ((ModifierKeys & Keys.Shift) != 0) return;   // Shift 是加/减选，不是循环
+        var next = RoomGeometry.NextInCycle(hits, _clickPrevSelection);
+        if (next == null) return;
+        if (_doc.Selection.Count == 1 && ReferenceEquals(_doc.Selection[0], next)) return;
+        _doc.SelectOnly(next);
+        _hover = next;
+        Hint?.Invoke($"重叠 {hits.Count} 个 → 已切到 {hits.IndexOf(next) + 1}/{hits.Count}：{EntityLabel(next)}");
+        Invalidate();
+    }
+
+    /// <summary>
+    /// 中键克隆（P0-10）：中键点一下就原地复制一个（同坐标、新 InstanceID），
+    /// 不用再走「复制 → 粘贴」两步。中键拖动仍是平移：位移 ≥ 3px 就不复制。
+    /// </summary>
+    private void CloneMiddlePick()
+    {
+        var src = _middlePick;
+        _middlePick = null;
+        if (src == null || _doc?.Room == null) return;
+        var clone = _doc.CloneInstance(src);
+        if (clone == null)
         {
-            if (!layer.IsVisible) continue;
-            var list = layer.InstancesData?.Instances;
-            if (list == null) continue;
-            for (int i = list.Count - 1; i >= 0; i--)
-            {
-                var inst = list[i];
-                if (inst.Nonexistent) continue;
-                if (RoomGeometry.IsHelper(inst) && !ShowHelpers) continue;
-                if (RoomGeometry.Bounds(inst).Contains(world)) return inst;
-            }
+            Hint?.Invoke("中键克隆失败：该实例已不在当前房间的任何实例层里");
+            return;
         }
-        return null;
+        _hover = clone;
+        RefreshRoom();
+        Hint?.Invoke($"已克隆 {EntityLabel(clone)}（中键；同坐标，靠新 InstanceID 区分）");
+        Edited?.Invoke();
+        Invalidate();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1270,6 +1369,16 @@ public sealed class CanvasPanel : Control
         {
             case DragMode.None:
                 UpdateHover(world);
+                // P0-9：放置工具按住左键拖动 = 沿路连续放置（每个新格子一个，同一格只放一次）。
+                // 整次拖动共用一条 undo（首次放置时压栈，后续传 pushUndo:false），
+                // 否则按住拖过 20 格后要按 20 次 Ctrl+Z 才能退回去。
+                if (Tool == EditorTool.Place && _placeTracker.Active)
+                {
+                    var cell = PlaceDragTracker.CellOf(world, GridSize);
+                    if (!_placeTracker.Contains(cell.X, cell.Y) &&
+                        PlaceAt(world, pushUndo: _placeTracker.Count == 0))
+                        _placeTracker.ShouldPlace(cell.X, cell.Y);
+                }
                 if (Tool == EditorTool.Place || IsTileTool || Tool == EditorTool.TileSelect) Invalidate();
                 return;
             case DragMode.TileRubber:
@@ -1363,6 +1472,12 @@ public sealed class CanvasPanel : Control
                 RefreshRoom();
                 Edited?.Invoke();
             }
+            // 纯点击（没有拖动）：同一处叠了多个实例时循环选中（P0-9）。
+            else if (_drag == DragMode.MoveInstances && !_dragMoved) CycleOverlappingPick();
+            // 中键抬起且几乎没动 = 克隆光标下的实例（P0-10）；拖过 3px 以上就是普通平移。
+            else if (_drag == DragMode.Pan && e.Button == MouseButtons.Middle &&
+                     _middlePick != null && ClickNotMoved(e.Location))
+                CloneMiddlePick();
             else if (_drag == DragMode.TileShape) CommitTileShape();
             else if (_drag == DragMode.TileRubber) CommitTileRubber();
             else if (_drag == DragMode.MoveTiles && _tileMoveMoved)
@@ -1379,10 +1494,29 @@ public sealed class CanvasPanel : Control
         _dragOrig.Clear();
         _dragUndoPushed = false;
         _dragMoved = false;
+        _middlePick = null;
+        _placeTracker.End();
+        _clickHits = null;
         _tileMoveOrig.Clear();
         _tileMoveUndoPushed = false;
         _tileMoveMoved = false;
         Invalidate();
+        // 右键抬起后才弹菜单（见 _menuPending 注释）。放在状态清理之后，菜单的嵌套消息循环
+        // 就不会和拖动状态互相干扰。
+        if (_menuPending && e.Button == MouseButtons.Right)
+        {
+            _menuPending = false;
+            var hit = _menuPendingHit;
+            var screen = _menuPendingScreen;
+            _menuPendingHit = null;
+            // 画布原先没有焦点时，Focus() 触发的 WM_SETFOCUS 尚在消息队列里；此时同步 Show 菜单，
+            // 紧随其后的焦点切换会把菜单当"失去激活"直接关掉（实测第一次右键只有选择变化、
+            // 菜单一闪即没）。投递到队列末尾，等焦点切换处理完再弹。
+            BeginInvoke(new Action(() =>
+            {
+                if (!IsDisposed && IsHandleCreated) ContextRequested?.Invoke(hit, screen);
+            }));
+        }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -1390,6 +1524,31 @@ public sealed class CanvasPanel : Control
         base.OnMouseWheel(e);
         float factor = e.Delta > 0 ? 1.15f : 1f / 1.15f;
         ZoomBy(factor, e.Location);
+    }
+
+    // 画布拿到焦点就解绑 IME：否则中文输入法会先吃掉 R/V/H 这些字母快捷键（见 ImmInput）。
+    // 只影响画布这一个控件，失焦时把原来的输入上下文装回去。
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        // 只有第一次进入才保存：控件已经解绑过时 ImmAssociateContext 会返回 Zero，
+        // 若每次都覆盖 _savedHimc，第一次拿到的真 HIMC 就丢了、之后再也装不回去。
+        if (!_imeDetached)
+        {
+            _savedHimc = ImmInput.Detach(this);
+            _imeDetached = true;
+        }
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        if (_imeDetached)
+        {
+            ImmInput.Restore(this, _savedHimc);
+            _savedHimc = IntPtr.Zero;
+            _imeDetached = false;
+        }
+        base.OnLostFocus(e);
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -1404,13 +1563,18 @@ public sealed class CanvasPanel : Control
 
     // ----------------------------------------------------------- tool actions
 
-    private void PlaceAt(PointF world)
+    /// <summary>
+    /// 在 world 处放一个实例。返回是否真的放下（没选对象/没图层 → false），
+    /// 拖动连续放置要靠这个返回值决定是否记账，避免把失败的格子当成"已放"。
+    /// pushUndo=false 用于拖动中的第 2..N 个：整次拖动只在第一个实例前压一条 undo。
+    /// </summary>
+    private bool PlaceAt(PointF world, bool pushUndo = true)
     {
-        if (_doc?.Room == null) return;
+        if (_doc?.Room == null) return false;
         if (PlaceObject == null)
         {
             Hint?.Invoke("先在右侧对象列表选择一个对象，再在画布上点击放置");
-            return;
+            return false;
         }
         var layer = TargetLayer != null && TargetLayer.InstancesData?.Instances != null
             ? TargetLayer
@@ -1418,10 +1582,10 @@ public sealed class CanvasPanel : Control
         if (layer == null)
         {
             Hint?.Invoke("当前房间没有实例图层，无法放置");
-            return;
+            return false;
         }
         var pt = SnapPoint(world);
-        _doc.PushUndo();
+        if (pushUndo) _doc.PushUndo();
         var inst = RoomEdit.AddInstance(_doc.Game.Data, _doc.Room, layer, PlaceObject, (int)MathF.Round(pt.X), (int)MathF.Round(pt.Y));
         _doc.SelectOnly(inst);
         _doc.MarkDirty(_doc.RoomName());
@@ -1429,6 +1593,14 @@ public sealed class CanvasPanel : Control
         Hint?.Invoke($"已放置 {GameData.Name(PlaceObject.Name)} @ ({(int)pt.X}, {(int)pt.Y})");
         Edited?.Invoke();
         Invalidate();
+        return true;
+    }
+
+    /// <summary>把 world 所在格记为「本次拖动已放」，按下时的第一次放置也走这里。</summary>
+    private void RecordPlacedCell(PointF world)
+    {
+        var cell = PlaceDragTracker.CellOf(world, GridSize);
+        _placeTracker.ShouldPlace(cell.X, cell.Y);
     }
 
     private void EraseAt(PointF world)
