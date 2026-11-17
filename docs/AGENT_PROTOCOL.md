@@ -245,6 +245,25 @@ skipstory 实现：
 
 ⇒ 全量遍历时应把第 1 类单列成「needs_story_state（warp 不可达，需前置剧情）」，不要和真正的崩溃混在一起算失败率。
 
+### 11.7 剧情快照跨章污染（2026-11-18 已修）
+
+全章遍历里 ch4 的正式房崩溃率异常（61.9%，21 间里 12 间报 `Variable obj_mainchara.tower_shake_xoffset(...) not set before reading it.`），一度被归成「warp 不可修复」。**实际是 snap 自己的 bug**。
+
+根因链：
+
+1. 快照文件名按 **room 资源索引**平铺命名（`snap/room_<idx>.json`），且 ch1–ch5 共用同一个 `snap/` 目录。同一 idx 在不同章是不同的房间 ⇒ 先跑的章占住文件名，后跑的章既存不下自己的快照（`tick` 里 `if (!file_exists) save`），又会在 warp 时读到别章的。
+2. `ntl_snap.gml` 的 load 分支**无条件** `global.chapter = real(_j.chapter)` ⇒ ch4 里 warp 到某个 idx 房间时套用了 ch1/ch2 的快照，`global.chapter` 被改成 1 或 2；随后新房间的 `obj_mainchara` 在 `Create` 里 `if (global.chapter == 4)` 不成立，`tower_shake_xoffset` 从未赋值，`Draw_0`（6 处读取）当场崩。
+
+现场证据：`Neutraled/agent/snap/` 里 279 个快照的 chapter 字段分布 = **chapter1 153 个 + chapter2 126 个，一个 ch4 都没有**；而 `tower_shake_xoffset = 0` 在 `obj_mainchara.gml:90`，缩进 4 空格，位于 `obj_mainchara.gml:81 if (global.chapter == 4)` 块内。
+
+修复（`api/ntl_snap.gml`）：
+
+- 快照目录**按章隔离**：`<agent>/snap/ch<N>/room_<idx>.json`（`_snapChTag` / `_snapRoot`，`save` / `load` / `applyroom` / `list` / `tick` / `dir` 全部改用它）。
+- 应用前**章校验**：`_snapCh != _curCh` 时 `return 0` 不应用，并累加 `global.ntl_snap_reject` / `ntl_snap_reject_room` 便于诊断。
+- 旧快照已按各自 `chapter` 字段迁移到 `snap/ch1/`（153）与 `snap/ch2/`（126）。
+
+教训：凡是「按资源索引命名、跨章共享目录」的持久化，都必须带章号；凡是「回放状态」都必须先校验它属于当前上下文。
+
 ---
 
 ## 12. 全自动流程（2026-11-17 实测）
@@ -270,4 +289,4 @@ a.send("skipstory 900")          # 跳过剧情：自动连按 Z，5 秒无变�
 
 ---
 
-生成时间：2026-11-17 23:50（§3.1/§3.2/§8 第 10-15 条/§10/§11/§12 为 agent 实机验证后补充；§8 第 11 条已修、第 13 条已按复核结果撤回、第 1/2 条按复核结果修订；§11.4 第 5 条与 §11.6 为全章遍历后的补充）
+生成时间：2026-11-18 00:35（§11.7 为快照跨章污染修复后补充；§3.1/§3.2/§8 第 10-15 条/§10/§11/§12 为 agent 实机验证后补充；§8 第 11 条已修、第 13 条已按复核结果撤回、第 1/2 条按复核结果修订；§11.4 第 5 条与 §11.6 为全章遍历后的补充）

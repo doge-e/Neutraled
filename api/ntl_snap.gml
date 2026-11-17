@@ -17,15 +17,24 @@ var _op = string_lower(string_trim(string(argument[0])));
 var _arg = "";
 if (argument_count > 1) _arg = string(argument[1]);
 
+// ★ 快照目录按章隔离（2026-11-18 修跨章污染 bug）：同一份 snap/ 目录下，
+//   ch1 的 room_2.json 与 ch4 的 room_2.json 是不同房间，旧实现按 room 资源索引
+//   平铺命名 ⇒ 后跑的章永远读不到自己的快照、还会误用别章的。现在一律 <agent>/snap/ch<N>/。
+var _snapChTag = "ch0";
+if (variable_global_exists("chapter")) _snapChTag = "ch" + string(real(global.chapter));
+var _snapRoot = ntl_agent_dir() + "snap/" + _snapChTag + "/";
+
 if (!variable_global_exists("ntl_snap_auto"))
 {
     global.ntl_snap_auto = 1;      // 默认开：每进入一个新房间自动存一份（写失败就静默跳过）
     global.ntl_snap_last = -1;
     global.ntl_snap_n = 0;
+    global.ntl_snap_reject = 0;    // 因章号不一致被拒绝应用的次数（见 load 分支）
+    global.ntl_snap_reject_room = -1;
 }
 
 // ---- 目录与文件名 ----
-if (_op == "dir") return ntl_agent_dir() + "snap/";
+if (_op == "dir") return _snapRoot;
 
 // ---- 安全 tag：只留字母数字下划线，防止路径穿越 ----
 if (_op == "save")
@@ -44,7 +53,7 @@ if (_op == "save")
         else _safe += "_";
     }
     var _json = ntl_agent_state();
-    var _okS = ntl_agent_write(ntl_agent_dir() + "snap/" + _safe + ".json", _json);
+    var _okS = ntl_agent_write(_snapRoot + _safe + ".json", _json);
     if (_okS == 1) global.ntl_snap_n += 1;
     return _okS;
 }
@@ -54,7 +63,7 @@ if (_op == "load")
 {
     var _tag2 = string_trim(_arg);
     if (_tag2 == "") return 0;
-    var _path = ntl_agent_dir() + "snap/" + _tag2 + ".json";
+    var _path = _snapRoot + _tag2 + ".json";
     if (!file_exists(_path)) return 0;
     var _txt = ntl_config_read_text(_path);
     if (string_length(_txt) < 2) return 0;
@@ -71,9 +80,23 @@ if (_op == "load")
     {
         global.darkzone = real(_j.darkzone); _n += 1;
     }
-    if (variable_struct_exists(_j, "chapter") && variable_global_exists("chapter"))
+    // ★ 章一致性校验（2026-11-18 修跨章污染 bug）：
+    // 快照文件名按 room 资源索引命名（room_<idx>.json），目录跨章共享，
+    // 所以 ch1/ch2 跑过之后留下的快照会在 ch4/ch5 遍历时被误应用。
+    // 更致命的是旧代码在这里无条件 global.chapter = 快照的章号 ⇒ 之后新房间
+    // 里对象的 Create 走错章分支（实测 obj_mainchara 的 tower_shake_xoffset 只在
+    // if (global.chapter == 4) 里赋值 ⇒ ch4 全章 Code Error）。
+    // 章号不一致直接拒绝应用（等于裸 warp，由调用方决定是否继续）。
+    if (variable_struct_exists(_j, "chapter"))
     {
-        global.chapter = real(_j.chapter); _n += 1;
+        var _snapCh = real(_j.chapter);
+        var _curCh = variable_global_exists("chapter") ? real(global.chapter) : _snapCh;
+        if (_snapCh != _curCh)
+        {
+            global.ntl_snap_reject += 1;
+            global.ntl_snap_reject_room = room;
+            return 0;
+        }
     }
     // flag 全表（长度不一致时只填交集，不重建数组）
     if (variable_struct_exists(_j, "flags") && variable_global_exists("flag"))
@@ -177,7 +200,7 @@ if (_op == "applyroom")
 {
     if (string_trim(_arg) == "") return 0;
     var _rid = real(_arg);
-    var _rpath = ntl_agent_dir() + "snap/room_" + string(_rid) + ".json";
+    var _rpath = _snapRoot + "room_" + string(_rid) + ".json";
     if (!file_exists(_rpath)) return 0;
     var _r = ntl_snap("load", "room_" + string(_rid));
     return (_r > 0) ? 1 : 0;
@@ -186,12 +209,12 @@ if (_op == "applyroom")
 // ---- 列出已有快照 ----
 if (_op == "list")
 {
-    ntl_ensure_dir(ntl_agent_dir() + "snap/tmp.json");
+    ntl_ensure_dir(_snapRoot + "tmp.json");
     var _out = "";
     try
     {
         var _i2 = 0;
-        var _nm = file_find_first(ntl_agent_dir() + "snap/*.json", 0);
+        var _nm = file_find_first(_snapRoot + "*.json", 0);
         while (_nm != "")
         {
             _out += ((_out == "") ? "" : ",") + string(_nm);
@@ -222,7 +245,7 @@ if (room < 0) return 0;
 if (room == global.ntl_snap_last) return 0;
 global.ntl_snap_last = room;
 var _tagA = "room_" + string(room);
-var _pA = ntl_agent_dir() + "snap/" + _tagA + ".json";
+var _pA = _snapRoot + _tagA + ".json";
 if (!file_exists(_pA))
 {
     ntl_snap("save", _tagA);
