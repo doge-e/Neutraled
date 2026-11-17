@@ -30,6 +30,13 @@ ntl-gui.exe --deploy --chapter chapter4
 ntl-gui.exe --uninstall      # 完整还原
 ```
 
+## 更新日志（1.2.0 / 2026-11-18）
+
+- **编辑器（MER / `ntl-gui.exe mapedit`）对齐 Lönn**：P0 十一项 + P1 十四项落地 —— 可自定义键位、选中即变换（Q/E/A/D/L/R/V/H、Shift 锁轴）、中键克隆、重叠对象循环选中、Shift+双击选同类、多选批量属性、自动拼接（手工规则 + **从选区学习**）、瓦片翻转/旋转写回、拖动连续放置、右键「属性…」与目标锁定、自动备份轮转、图层锁定/批量显隐、最近打开、F11、`Ctrl±`、撤销历史上限与具体命令、导出房间 PNG（默认干净）、操作反馈队列、房间列表缩略图、菜单/字段 tooltip、笔刷预览与最近 8 个。自测 `mapedit-test` **89 → 507 PASS**。详见 `mapedit/README.md` 的 1.2.0 段与 `docs/MER_Loenn_GAP.md` 的实现进度表。
+- **剧情快照按章隔离（修 ch4 全章 Code Error）**：快照原来按 room 索引平铺在 `Neutraled/agent/snap/`、五章共用，内容和章号互相污染 —— 套用别章快照会把 `global.chapter` 改掉，`obj_mainchara` 的 `if (global.chapter == 4)` 分支不成立，`tower_shake_xoffset` 从未赋值，Draw 一进房就崩。现在快照落到 `snap/ch<N>/`，应用前校验章号、不匹配直接拒绝。真机对照（同脚本同房间）：ch2 崩溃 **15/279 → 3/279**、ch4 **57.6% → 7.9%**。详见 `docs/AGENT_PROTOCOL.md` §11.7。
+- **Agent 模式**：新增 `skipstory`（整段跳过剧情：自动连按确认直到连续 5 秒无变化，遇内嵌选项即停）、`snap`（剧情快照，含 `snap status`）、`gml.set_global_elem`（写全局数组元素）；章节选择器支持虚拟键，agent 从 Steam 启动到进游戏可全程无人值守；`warp` 带快照回放与渲染。详见 `docs/AGENT_PROTOCOL.md` §10–§12。
+- **安装器 / 发布**：版本号 1.2.0，发布包 `release/Neutraled-1.2.0`。
+
 ## 更新日志（1.1.1 / 2026-11-10）
 
 - **章节选择器**：选中行的 `→` 箭头换成像素红心（`spr_heart`，16px，与「Chapter N」留 3px 间隔；取不到精灵时自动退回箭头）。`api/ntl_root_draw.gml`。

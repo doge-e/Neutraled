@@ -17,6 +17,43 @@
 **证据方法**：本盘点不靠印象。Lönn 一侧来自①发行版 `README.md`（`C:\Users\doge_e\Desktop\aiwork\in\Loenn\README.md`，191 行）②**Lönn.exe 解包出的未编译 Lua 源码**（见 §0.1）。MER 一侧来自源码逐行 grep/read，每条都给出 `文件:行号`；「没有」的判定方式是在 `mapedit/src/ntl-mapedit/` 全目录按关键词 grep 得到 **0 命中**，并核对菜单枚举 `BuildMenu()`（`mapedit/src/ntl-mapedit/EditorForm.cs:202-337`）与键盘枚举 `ProcessCmdKey`（`mapedit/src/ntl-mapedit/EditorForm.cs:3342-3428`）。
 > **行号约定**：本文行号基于盘点时的源码快照（2026-11-17 校正，实测 `EditorForm.cs` 4380 行 210 KB、`CanvasPanel.cs` 1454 行 58 KB、`EditorDocument.cs` 1309 行）。`mapedit/` 正在并行开发（盘点期间 `EditorForm.cs` 就新增了约 7 行，`BuildCanvasContextMenu` 之后的行号整体下移），行号会继续漂移；**每条引用同时给出符号名**（如 `RebuildInspector`、`ProcessCmdKey`、`PickInstance`），行号对不上时以符号名为准，用 grep 定位即可。
 
+### 0.3 实现进度（2026-11-18 更新，正文写于盘点当天）
+
+> 本盘点写于 2026-11-17，当时 P0 十一项**全部未实现**。此后分五批落地，`mapedit mapedit-test` 的自测基线从 89 PASS 涨到 **478 PASS**（每个条目都带断言）。下表只记状态与落点，具体实现要点仍看正文。
+
+| # | 差距 | 状态 | 落点 |
+| --- | --- | --- | --- |
+| P0-1 | 键盘变换（Q/E/A/D/L/R/V/H、Shift 轴锁定、Ctrl 1px） | ✅ | `8ad2378`：`Keymap.cs` + `EditorDocument.ApplySelectionTransform` |
+| P0-2 | 中键克隆 | ✅ | `8ad2378`：`CanvasPanel.CloneMiddlePick`（按下记候选，抬起位移 <3px 才克隆，拖动仍是平移） |
+| P0-3 | 重叠对象循环穿透 | ✅ | `8ad2378`：`RoomGeometry.PickAll` + `NextInCycle` |
+| P0-4 | 选中所有相似对象 | ✅ | `8ad2378`：Shift+双击 / `Ctrl+Shift+I`，`RoomEdit.SameObjectInstances` |
+| P0-5 | 多选批量属性 | ✅ | `8ad2378`：X/Y/缩放/旋转/颜色/图层七字段，混合值显示「(多个值)」 |
+| P0-6 | 自动拼接 | ✅ | `fc4576b` 一期（规则 + 落笔补邻域）+ `6fae042` 二期（**从选区学习规则**）；规则 JSON 存 `Neutraled/editor/autotile/` |
+| P0-7 | 瓦片翻转/旋转标志写回 | ✅ | `8ad2378`：`TileFlags.Toggle`（bit30/29/28，与渲染侧反向映射一致）+ `Shift+R/V/H` |
+| P0-8 | 键位硬编码 / 无设置窗口 | ✅ | `8ad2378`：`Keymap.cs` + `KeymapDialog`（双击改键、恢复默认、Esc 回滚），存 `%APPDATA%\Neutraled\mapedit-keys.json` |
+| P0-9 | 放置工具拖动连续放置 | ✅ | `8ad2378`：`PlaceDragTracker`（同格去重、整次拖动一条 undo） |
+| P0-10 | 属性面板「右键即开」路由 | ✅ | `8ad2378`：右键菜单首项「属性…」（`ShowInstanceProperties`），并有「目标：obj_x #id」行 |
+| P0-11 | 自动备份轮转 | ✅ | `8ad2378`：`.bak` 轮转（300 秒节流、保留 10 份、修正 mtime） |
+| P1-1 | 图层锁定 | ✅ | `6fae042`：`EditorDocument` 每文档内存态（**不写 data.win 的 IsVisible**） |
+| P1-2 | 按类型批量显隐 | ✅ | `6fae042`：视图菜单「显示全部图块层 / 实例层」 |
+| P1-3 | File → Recent | ✅ | `6fae042`：`RecentFiles`，8 条，`Neutraled/editor/recent.json` |
+| P1-4 | F11 全屏 | ✅ | `6fae042` |
+| P1-5 | Ctrl+= / Ctrl+- 缩放 | ✅ | `6fae042` |
+| P1-6 | 房间列表多选/拖拽排序 | ⬜ 未做（拖拽排序会改 data.win 房间顺序、影响默认起始房间，建议后置） | — |
+| P1-7 | 房间列表缩略图 | ✅ | `e42ac6e`：`RoomRender.RoomThumbnail(32)` 保持比例绝不放大 + 内容 hash 懒渲染（只画正在绘制的行） |
+| P1-8 | 撤销栈上限 + 历史描述 | ✅ | `6fae042`：默认 100（可设 10–1000），撤销菜单显示具体命令 |
+| P1-9 | 操作反馈队列 | ✅ | `e42ac6e`：`FeedbackBar`（同文本合并、按时间淡出、点击展开非模态记录窗口），画布 `Hint` 与保存/备份/自动拼接结果都进队列 |
+| P1-10 | 导出房间图片 | ✅ | `6fae042`：PNG，**默认只导出干净图片**（网格/辅助需显式勾选） |
+| P1-11 | 选择集反馈 | ✅ | `6fae042`：状态栏「已选 N 个实例 / M 块瓦片」+ `Ctrl+Shift+A` |
+| P1-12 | 菜单/字段 tooltip | ✅ | `e42ac6e`：`MenuHelp` 71 条说明表（只补空值），主菜单 + 三个右键菜单 + Inspector 复杂字段全覆盖 |
+| P1-13 | 笔刷预览 / 最近 8 个 | ✅ | `e42ac6e`：`BrushBar` 用真图显示当前笔刷 + 8 格可点历史（`BrushHistory` 去重插首） |
+| P1-14 | FitToView 按内容包围盒 | ✅ | `6fae042` |
+| P1-15 | 瓦片中键吸管 | ✅ | `6fae042`（仅瓦片工具；其它工具中键仍是平移/克隆） |
+
+**P2 八项全部未做**（属性字段数据驱动、分类过滤、依赖检查、多语言、主题、GUI 控制台、批量替换、章节统计）。三条硬「不做」的判定（地图级房间画布、Stylegrounds、调试菜单）见 §4，理由未变。
+
+**一处判定需要修正**：§4.4「autotiler 不做」的理由是「DR 的 data.win 不含 autotile 元数据」——这一点仍然成立（没有官方邻接表可还原），但结论已改为**换一种做法**：不猜官方语义，而是让用户定义规则、并能从现有地图**学习**规则（`AutoTileLearn`）。所以 P0-6 是「用可学习规则代替官方元数据」，不是「照搬 Lönn 的 autotiler」。
+
 ### 0.1 Lönn 源码从哪来（本次解包，可复现）
 
 `Lönn.exe` 是 LÖVE 11 的 fused 可执行文件，尾部拼接了 zip（LÖVE 的 .love 包）。手工解包（不依赖仓库，不 clone 大仓库）：
