@@ -83,4 +83,8 @@ object-hooks.json
 
 # Agent 模式运行时状态（state.json / inbox / outbox / snap 快照，随时变化）
 agent/
+
+# 编辑器运行时状态：最近打开列表是本机路径，不进仓库
+# （editor/autotile/ 下的自动拼接规则是用户资产，故意不忽略）
+editor/recent.json
 tools/__pycache__/
