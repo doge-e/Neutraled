@@ -26,6 +26,7 @@ internal sealed class AutoTileRuleDialog : Form
     private readonly ComboBox _centerCombo = new();
     private readonly CheckBox[] _ignored = new CheckBox[AutoTile.DirectionCount];
     private readonly Label[] _idLabels = new Label[AutoTile.DirectionCount];
+    private readonly Label _summaryHint = new();
     private int _centerCol = 1;
     private int _centerRow = 1;
     private bool _refreshing;
@@ -59,7 +60,7 @@ internal sealed class AutoTileRuleDialog : Form
         BackColor = Theme.Bg1;
         ForeColor = Theme.Text;
         Font = Theme.UI(9f);
-        ClientSize = new Size(486, 380);
+        ClientSize = new Size(486, 424);
 
         int centerId = CenterTileId();
         _nameBox.Text = "拼接块 " + centerId;
@@ -130,14 +131,19 @@ internal sealed class AutoTileRuleDialog : Form
             Controls.Add(cb);
         }
 
+        // 摘要行：把「将约束几个方向」和 4×4 的角格说明写在按钮上方，避免用户以为 4×4 四角也参与映射。
+        _summaryHint.SetBounds(12, 324, 462, 52);
+        Theme.StyleLabel(_summaryHint, Theme.TextDim);
+        Controls.Add(_summaryHint);
+
         var ok = new Button { Text = "确定" };
-        ok.SetBounds(300, 336, 80, 28);
+        ok.SetBounds(300, 380, 80, 28);
         Theme.StyleButton(ok, true);
         ok.Click += (s, e) => Confirm();
         Controls.Add(ok);
 
         var cancel = new Button { Text = "取消" };
-        cancel.SetBounds(390, 336, 80, 28);
+        cancel.SetBounds(390, 380, 80, 28);
         Theme.StyleButton(cancel);
         cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
         Controls.Add(cancel);
@@ -203,7 +209,17 @@ internal sealed class AutoTileRuleDialog : Form
 
     private void UpdateSummaryHint()
     {
-        // 目前只用于占位；保持方法存在便于以后在标题处显示「将约束 N 个方向」。
+        var rule = BuildRule("preview");
+        int constraints = rule?.ConstraintCount ?? 0;
+        string text = constraints == 0
+            ? "当前中心没有任何约束（这一圈可能全是空格）：确定后保存的规则不会补格子。"
+            : $"当前中心将约束 {constraints} 个方向（其余方向忽略）。";
+        if (_size == 4)
+        {
+            text += "\r\n4×4 区域只学习紧邻中心的 3×3 一圈，4×4 的外圈与四个角不参与映射：" +
+                    "角格需要当成邻接的话，请手工在规则里补，或改用 3×3 区域框选。";
+        }
+        _summaryHint.Text = text;
     }
 
     /// <summary>当前中心的 tile id（区域数据里取）。</summary>

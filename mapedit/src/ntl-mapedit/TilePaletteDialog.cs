@@ -322,6 +322,19 @@ internal sealed class TilePaletteDialog : Form
     /// <summary>自动拼接规则被保存后触发（主窗口用它清掉规则缓存）。</summary>
     public Action? AutoTileRulesChanged;
 
+    /// <summary>
+    /// P1-15：画布吸管（Alt 左键 / 瓦片工具下中键）拾到原生图块后，把调色板的选中框对齐到同一格，
+    /// 免得出现「画布上笔刷已经换了、调色板还框着旧格子」的错觉。
+    /// 只在同一个 tileset 时生效 —— 换 tileset 要重建整张帧图（走 SetNative），不属于吸管的职责。
+    /// </summary>
+    public void SelectNativeCell(NativeTileBrush brush)
+    {
+        if (brush == null || _native == null || _frame == null) return;
+        if (!ReferenceEquals(brush.Background, _native.Background)) return;
+        int columns = Math.Max(1, _native.Columns);
+        _panel.SelectCell(brush.TileId % columns, brush.TileId / columns);
+    }
+
     private TilePaletteDialog(GameData gd, UndertaleRoom? room, UndertaleSprite? initial)
     {
         _gd = gd;

@@ -1337,6 +1337,524 @@ public static class MapeditSelfTest
                 }
             }
 
+            // ---------------- P1-1 图层锁定 / P1-2 批量显隐 / P1-14 内容包围盒 ----------------
+            {
+                using var gdLock = new GameData(liveWin);
+                using var docLock = new EditorDocument(gdLock, liveWin);
+                var roomLock = RoomEdit.CreateBlankRoom(gdLock.Data, gdLock.Rooms.First(), "room_task8_lock");
+                var lockA = RoomEdit.AddInstanceLayer(gdLock.Data, roomLock, "LockA", 30000);
+                var lockB = RoomEdit.AddInstanceLayer(gdLock.Data, roomLock, "LockB", -30000);
+                var objLock = gdLock.Data.GameObjects?.FirstOrDefault(o =>
+                    o.Sprite != null && o.Sprite.Width > 0 && o.Sprite.Height > 0 && o.Visible);
+                if (objLock == null)
+                {
+                    Note("SKIP task8-lock: fixture 中没有带 sprite 的可见对象");
+                }
+                else
+                {
+                    var instA = RoomEdit.AddInstance(gdLock.Data, roomLock, lockA, objLock, 120, 120);
+                    var instB = RoomEdit.AddInstance(gdLock.Data, roomLock, lockB, objLock, 120, 120);
+                    var nearLayer = lockA.LayerDepth <= lockB.LayerDepth ? lockA : lockB;
+                    var farLayer = ReferenceEquals(nearLayer, lockA) ? lockB : lockA;
+                    var nearInst = ReferenceEquals(nearLayer, lockA) ? instA : instB;
+                    var farInst = ReferenceEquals(nearLayer, lockA) ? instB : instA;
+                    var nearBounds = RoomGeometry.Bounds(nearInst);
+                    var wp = new PointF(nearBounds.Left + nearBounds.Width / 2f, nearBounds.Top + nearBounds.Height / 2f);
+
+                    var stack = RoomGeometry.PickAll(roomLock, wp, true);
+                    Check(stack.Count == 2 && ReferenceEquals(stack[0], nearInst),
+                        "task8-lock: 两层重叠时命中 2 个，层序靠前的实例先返回");
+                    Check(RoomGeometry.PickAll(roomLock, wp, true, _ => false).Count == 2,
+                        "task8-lock: 谓词恒 false 时与不传谓词结果一致（不改变原有拾取语义）");
+                    Check(RoomGeometry.PickAll(roomLock, wp, true, l => ReferenceEquals(l, nearLayer)).Count == 1,
+                        "task8-lock: 锁定近层后拾取只命中远层的 1 个实例");
+                    Check(ReferenceEquals(RoomGeometry.PickInstance(roomLock, wp, true, l => ReferenceEquals(l, nearLayer)), farInst),
+                        "task8-lock: PickInstance 同样跳过锁定层（与 PickAll 同一谓词）");
+                    Check(RoomGeometry.PickAll(roomLock, wp, true, _ => true).Count == 0,
+                        "task8-lock: 两层都被判定锁定时拾取结果为空");
+
+                    docLock.OpenRoom(roomLock);
+                    Check(!docLock.IsLayerLocked(nearLayer), "task8-lock: 新建房间的图层默认不锁定");
+                    Check(docLock.LockedLayerCount == 0, "task8-lock: 初始锁定层计数为 0");
+                    Check(docLock.SetLayerLocked(nearLayer, true), "task8-lock: 锁定近层返回 true");
+                    Check(docLock.IsLayerLocked(nearLayer) && docLock.LockedLayerCount == 1,
+                        "task8-lock: 锁定后查询一致（计数 1）");
+                    Check(!docLock.SetLayerLocked(nearLayer, true), "task8-lock: 重复锁定返回 false（幂等）");
+                    Check(!docLock.Dirty, "task8-lock: 锁定是编辑器内存状态，不把房间标脏");
+                    Check(docLock.ToggleLayerLocked(nearLayer) && !docLock.IsLayerLocked(nearLayer),
+                        "task8-lock: 再切换一次即解锁");
+                    docLock.SelectOnly(nearInst);
+                    Check(docLock.Selection.Count == 1, "task8-lock: 先选中被锁层里的实例");
+                    docLock.SetLayerLocked(nearLayer, true);
+                    Check(docLock.Selection.Count == 0, "task8-lock: 锁定该层时把已选中的实例从选择集摘掉（锁了不能拖/删）");
+                    docLock.SetLayerLocked(nearLayer, false);
+
+                    using var canvasLock = new CanvasPanel { Size = new Size(900, 700) };
+                    canvasLock.Attach(docLock);
+                    docLock.SetLayerLocked(nearLayer, true);
+                    var lockedPick = canvasLock.Pick(wp);
+                    Check(lockedPick != null && ReferenceEquals(lockedPick, farInst),
+                        "task8-lock: CanvasPanel.Pick 跳过锁定图层（命中远层）");
+                    docLock.SetLayerLocked(nearLayer, false);
+                    Check(ReferenceEquals(canvasLock.Pick(wp), nearInst), "task8-lock: 解锁后 CanvasPanel.Pick 回到近层");
+
+                    var content = RoomGeometry.ContentBounds(roomLock, true);
+                    Check(content.Width > 0f && content.Height > 0f && content.Contains(0f, 0f),
+                        "task8-fit: ContentBounds 至少包含房间矩形（(0,0) 在框内）");
+                    Check(content.Contains(wp.X, wp.Y), "task8-fit: ContentBounds 包含实例位置");
+                    var outside = RoomEdit.AddInstance(gdLock.Data, roomLock, farLayer, objLock,
+                        (int)roomLock.Width + 200, (int)roomLock.Height + 200);
+                    var contentOut = RoomGeometry.ContentBounds(roomLock, true);
+                    Check(contentOut.Right > roomLock.Width + 100f && contentOut.Bottom > roomLock.Height + 100f,
+                        "task8-fit: 房间外的可见实例把包围盒撑大");
+                    outside.Nonexistent = true;
+                    Check(RoomGeometry.ContentBounds(roomLock, true).Right <= roomLock.Width + 100f,
+                        "task8-fit: Nonexistent 实例不计入包围盒");
+                    outside.Nonexistent = false;
+                    var offside = RoomEdit.AddInstance(gdLock.Data, roomLock, nearLayer, objLock, -600, -600);
+                    Check(RoomGeometry.ContentBounds(roomLock, true).Left < -500f,
+                        "task8-fit: 左侧远处的可见实例扩大包围盒左边界");
+                    nearLayer.IsVisible = false;
+                    Check(RoomGeometry.ContentBounds(roomLock, true).Left >= 0f,
+                        "task8-fit: 隐藏图层里的内容不计入包围盒");
+                    nearLayer.IsVisible = true;
+                    offside.Nonexistent = true;
+                    outside.Nonexistent = true;
+                    var empty = RoomGeometry.ContentBounds(null, true);
+                    Check(empty.Width == 0f && empty.Height == 0f, "task8-fit: room=null 返回空矩形（不抛）");
+
+                    // 搬层：锁定层不接受搬入；撤销后实例回到原层（InstanceID 不变）
+                    docLock.SelectOnly(nearInst);
+                    Check(docLock.Selection.Count == 1, "task8-lock: 搬层前选中近层实例");
+                    uint nearId = nearInst.InstanceID;
+                    docLock.SetLayerLocked(farLayer, true);
+                    Check(docLock.MoveSelectionToLayer(farLayer) == 0,
+                        "task8-lock: 锁定层不接受搬入的实例（MoveSelectionToLayer 返回 0）");
+                    docLock.SetLayerLocked(farLayer, false);
+                    Check(docLock.MoveSelectionToLayer(farLayer) == 1 &&
+                          farLayer.InstancesData != null && farLayer.InstancesData.Instances.Contains(nearInst),
+                        "task8-lock: 解锁后同一搬层操作成功");
+                    docLock.Undo();
+                    Check(nearLayer.InstancesData != null &&
+                          nearLayer.InstancesData.Instances.Any(i => i.InstanceID == nearId) &&
+                          farLayer.InstancesData != null &&
+                          !farLayer.InstancesData.Instances.Any(i => i.InstanceID == nearId),
+                        "task8-lock: 搬层可撤销（实例回到原图层，InstanceID 不变）");
+
+                    // 撤销重建选择时也要摘掉锁定层里的实例（否则锁了能靠撤销恢复选中）
+                    var curNear = nearLayer.InstancesData!.Instances.First(i => i.InstanceID == nearId);
+                    docLock.SelectOnly(curNear);
+                    docLock.SetLayerVisible(farLayer, false);
+                    docLock.SetLayerLocked(nearLayer, true);
+                    docLock.Undo();
+                    Check(docLock.Selection.Count == 0 && farLayer.IsVisible,
+                        "task8-lock: 撤销重建选择时也摘掉锁定层实例（锁了不能靠撤销恢复选中）");
+                    docLock.SetLayerLocked(nearLayer, false);
+
+                    canvasLock.FitToView();
+                    var fitBounds = RoomGeometry.ContentBounds(roomLock, true);
+                    var fitTopLeft = canvasLock.WorldToScreen(new PointF(fitBounds.Left, fitBounds.Top));
+                    var fitBottomRight = canvasLock.WorldToScreen(new PointF(fitBounds.Right, fitBounds.Bottom));
+                    Check(fitTopLeft.X >= -1f && fitTopLeft.Y >= -1f &&
+                          fitBottomRight.X <= canvasLock.Width + 1f && fitBottomRight.Y <= canvasLock.Height + 1f,
+                        "task8-fit: FitToView 后整个内容包围盒落在画布内（含 8px 余量）");
+                    Check(canvasLock.Zoom >= 0.05f && canvasLock.Zoom <= 8.001f,
+                        "task8-fit: FitToView 的缩放仍夹在 [0.05, 8] 区间");
+
+                    Check(EditorDocument.IsInstanceLayer(lockA) && !EditorDocument.IsTileLayer(lockA),
+                        "task8-vis: 实例层判定 IsInstanceLayer=true / IsTileLayer=false");
+                    Check(!EditorDocument.IsInstanceLayer(null) && !EditorDocument.IsTileLayer(null),
+                        "task8-vis: null 图层两个判定都为 false（不抛）");
+                    var (totalInst, hiddenInst) = EditorDocument.CountLayerVisibility(roomLock, EditorDocument.IsInstanceLayer);
+                    Check(totalInst >= 2 && hiddenInst == 0, "task8-vis: 新建房间的实例层全部可见");
+                    int hid = docLock.SetLayersVisible(EditorDocument.IsInstanceLayer, false);
+                    Check(hid >= 2 && !nearLayer.IsVisible && !farLayer.IsVisible,
+                        "task8-vis: 批量隐藏实例层（至少覆盖这两层）");
+                    Check(EditorDocument.CountLayerVisibility(roomLock, EditorDocument.IsInstanceLayer).Hidden == totalInst,
+                        "task8-vis: 批量隐藏后统计为全隐藏");
+                    Check(docLock.SetLayersVisible(EditorDocument.IsInstanceLayer, false) == 0,
+                        "task8-vis: 已全隐藏时再隐藏返回 0（不压空撤销步）");
+                    docLock.Undo();
+                    Check(nearLayer.IsVisible && farLayer.IsVisible,
+                        "task8-vis: 一次撤销恢复整批可见性（整批只压一条 undo）");
+                    Check(docLock.SetLayersVisible(EditorDocument.IsInstanceLayer, true) == 0,
+                        "task8-vis: 已全可见时再显示返回 0");
+                    Check(docLock.SetLayersVisible(l => ReferenceEquals(l, farLayer), false) == 1 && !farLayer.IsVisible,
+                        "task8-vis: 谓词只命中目标层时只改那一层");
+                    docLock.Undo();
+                    Check(farLayer.IsVisible, "task8-vis: 单层隐藏也能撤销回可见");
+
+                    Check(docLock.SetLayerLocked(farLayer, true), "task8-vis: 锁定远层准备验证与显隐互不干扰");
+                    Check(docLock.SetLayersVisible(null, false) >= 1, "task8-vis: 全隐藏（predicate=null 覆盖所有层）");
+                    docLock.Undo();
+                    Check(docLock.IsLayerLocked(farLayer) && farLayer.IsVisible,
+                        "task8-vis: 撤销可见性不会改变锁定状态（锁定不进撤销快照）");
+                    Check(docLock.LockedLayerCount == 1, "task8-vis: 撤销后锁定层计数仍为 1");
+                    docLock.SetLayerLocked(farLayer, false);
+
+                    // 全层锁定（视图菜单「锁定全部图层 / 解锁全部图层」）
+                    docLock.SelectOnly(nearLayer.InstancesData!.Instances.First());
+                    int lockAll = docLock.SetAllLayersLocked(true);
+                    Check(lockAll == roomLock.Layers.Count && docLock.LockedLayerCount == lockAll,
+                        "task8-lock: 锁定全部图层一次锁满房间所有层");
+                    Check(docLock.Selection.Count == 0,
+                        "task8-lock: 锁定全部图层把已有选中项一起摘掉（锁了不能再拖/删）");
+                    Check(docLock.SetAllLayersLocked(true) == 0, "task8-lock: 已全锁时再锁返回 0（不重复计数）");
+                    Check(docLock.SetAllLayersLocked(false) == lockAll && docLock.LockedLayerCount == 0,
+                        "task8-lock: 解锁全部图层清空锁定计数");
+
+                    // 锁定层的实例也不该被「删除」带走（对象列表 / 巡览等入口可以绕过选择过滤）
+                    var lockedTarget = nearLayer.InstancesData!.Instances.First();
+                    var freeTarget = farLayer.InstancesData!.Instances.First();
+                    uint freeTargetId = freeTarget.InstanceID;
+                    docLock.SetLayerLocked(nearLayer, true);
+                    docLock.SelectMany(new[] { lockedTarget, freeTarget }, false);
+                    Check(docLock.Selection.Count == 2,
+                        "task8-lock: 选择集里同时有锁定层与未锁定层的实例（模拟对象列表绕过锁定）");
+                    int deletedLocked = docLock.DeleteSelectedInstances();
+                    Check(deletedLocked == 1, "task8-lock: 删除选中跳过锁定层实例，只删未锁定层那 1 个");
+                    Check(RoomEdit.AllInstances(roomLock).Any(p => ReferenceEquals(p.Inst, lockedTarget)),
+                        "task8-lock: 锁定层里的实例没被删除");
+                    Check(docLock.Selection.Count == 1 && ReferenceEquals(docLock.Selection[0], lockedTarget),
+                        "task8-lock: 删除后选择集只留下被跳过的锁定层实例");
+                    docLock.Undo();
+                    Check(RoomEdit.AllInstances(roomLock).Any(p => p.Inst.InstanceID == freeTargetId),
+                        "task8-lock: 跳过锁定层的删除可撤销（被删实例按 InstanceID 回来）");
+                    docLock.SetLayerLocked(nearLayer, false);
+                    while (docLock.CanUndo) docLock.Undo();
+                }
+            }
+
+            // ---------------- P1-15 瓦片吸管取格链路 ----------------
+            {
+                using var gdHit = new GameData(liveWin);
+                using var docHit = new EditorDocument(gdHit, liveWin);
+                var roomHit = RoomEdit.CreateBlankRoom(gdHit.Data, gdHit.Rooms.First(), "room_task8_hit");
+                roomHit.Width = 640;
+                roomHit.Height = 640;
+                var tileLayerHit = RoomEdit.AddTileLayer(gdHit.Data, roomHit, "PickTileLayer", 0);
+                bool nativeOk = tileLayerHit.LayerType == UndertaleRoom.LayerType.Tiles &&
+                                tileLayerHit.TilesData?.TileData != null;
+                Check(nativeOk, "task8-hit: fixture 的 tileset 能建出原生瓦片层");
+                if (!nativeOk)
+                {
+                    Note("SKIP task8-hit: 没有可用 tileset，跳过吸管取格断言");
+                }
+                else
+                {
+                    Check(NativeTiles.Set(tileLayerHit, 3, 1, NativeTiles.Value(5, 0)),
+                        "task8-hit: 预置原生格 [3,1] = tile 5");
+                    docHit.OpenRoom(roomHit);
+                    using var canvasHit = new CanvasPanel { Size = new Size(900, 700) };
+                    canvasHit.Attach(docHit);
+                    var (cw, ch) = NativeTiles.CellSize(tileLayerHit);
+                    var world = new PointF(tileLayerHit.XOffset + 3 * cw + cw / 2f,
+                                           tileLayerHit.YOffset + 1 * ch + ch / 2f);
+                    var cellHit = canvasHit.PickNativeTile(world);
+                    Check(cellHit != null && cellHit.X == 3 && cellHit.Y == 1 && cellHit.TileId == 5,
+                        "task8-hit: 中键/Alt 吸管的取格链路命中 (3,1) 的 tile 5");
+                    var brushHit = cellHit != null ? NativeTileBrush.FromTile(cellHit) : null;
+                    Check(brushHit != null && brushHit.TileId == 5 && brushHit.Value == NativeTiles.Value(5, 0),
+                        "task8-hit: 拾取的格转成原生笔刷（id 与 flag 位一致）");
+                    Check(brushHit != null &&
+                          brushHit.WithFlags(TileFlags.HorizontalBit).Value == NativeTiles.Value(5, TileFlags.HorizontalBit),
+                        "task8-hit: 笔刷可带翻转位（WithFlags 走 flag 位）");
+                    Check(docHit.SetLayerLocked(tileLayerHit, true), "task8-hit: 锁定原生瓦片层");
+                    Check(canvasHit.PickNativeTile(world) == null,
+                        "task8-hit: 锁定层不参与原生瓦片拾取（吸管也取不到）");
+                    Check(docHit.SetLayerLocked(tileLayerHit, false), "task8-hit: 解锁原生瓦片层");
+                    Check(canvasHit.PickNativeTile(world) != null, "task8-hit: 解锁后重新可拾取");
+
+                    var infoHit = NativeTileEdit.EnumerateTilesets(gdHit, roomHit)
+                        .FirstOrDefault(i => ReferenceEquals(i.Background, tileLayerHit.TilesData!.Background));
+                    Check(infoHit != null && infoHit.Columns > 0, "task8-hit: 能从瓦片层背景枚举出 tileset 信息");
+                    if (infoHit != null && infoHit.Columns > 0)
+                    {
+                        int wantCol = 5 % infoHit.Columns;
+                        int wantRow = 5 / infoHit.Columns;
+                        Check(wantCol >= 0 && wantCol < infoHit.Columns && wantRow * infoHit.Columns + wantCol == 5,
+                            "task8-hit: 调色板对齐公式 col=id%列数 / row=id/列数（与 SelectNativeCell 同一算法）");
+                    }
+
+                    using var canvasTool = new CanvasPanel { Size = new Size(400, 300) };
+                    canvasTool.SetTool(EditorTool.Tile);
+                    Check(canvasTool.IsTileTool, "task8-hit: 瓦片工具下 IsTileTool=true（中键吸管分支的判据）");
+                    canvasTool.SetTool(EditorTool.Select);
+                    Check(!canvasTool.IsTileTool, "task8-hit: 选择工具下 IsTileTool=false（中键仍走平移/克隆）");
+                    canvasTool.SetTool(EditorTool.TileFill);
+                    Check(canvasTool.IsTileTool, "task8-hit: 油漆桶等其它瓦片工具也属于 IsTileTool");
+                }
+            }
+
+            // ---------------- task-9 A61 最近打开（RecentFiles） ----------------
+            string recentPath = Path.Combine(fixture, "recent-test.json");
+            var rec = new RecentFiles();
+            Check(rec.Count == 0, "recent: 新列表为空");
+            Check(rec.Record(@"C:\games\chapter1_windows\data.win"), "recent: 第一次记录返回 true");
+            Check(rec.Count == 1 && rec.Paths[0].EndsWith("data.win", StringComparison.OrdinalIgnoreCase),
+                "recent: 记录后首条就是它");
+            Check(!rec.Record(@"C:\games\chapter1_windows\data.win"), "recent: 重复记录同一条返回 false");
+            Check(!rec.Record(@"c:\GAMES\chapter1_windows\data.win"), "recent: 大小写不同仍视为同一条（去重）");
+            for (int i = 1; i <= 10; i++) rec.Record(@"C:\games\chapter1_windows\data" + i + ".win");
+            Check(rec.Count == RecentFiles.Limit, "recent: 最多保留 8 条（Limit）");
+            Check(rec.Paths[0].EndsWith(@"\data10.win", StringComparison.OrdinalIgnoreCase), "recent: 最新一条排最前");
+            Check(rec.Remove(@"C:\games\chapter1_windows\data10.win"), "recent: 可以删掉一条（打开失败时用）");
+            Check(!rec.Remove(@"C:\games\chapter1_windows\data10.win"), "recent: 删不存在的条目返回 false");
+            Check(rec.Save(recentPath), "recent: 列表写盘成功");
+            var rec2 = RecentFiles.Load(recentPath);
+            Check(rec2.Count == rec.Count && rec2.Paths[0] == rec.Paths[0], "recent: 保存后读回一致");
+            File.WriteAllText(recentPath, "{ 这不是 JSON");
+            Check(RecentFiles.Load(recentPath).Count == 0, "recent: 坏文件按空表处理（不抛异常）");
+            rec.Clear();
+            Check(rec.Count == 0, "recent: Clear 清空列表");
+            Check(RecentFiles.CompactMiddle("abcdefghij", 8) == "abc...ij", "recent: 长路径中间省略");
+            Check(RecentFiles.CompactMiddle("abc", 8) == "abc", "recent: 短路径原样返回");
+            Check(RecentFiles.CompactMiddle("abcdefghij", 2).Length == 5, "recent: 极小上限夹到 5 字符");
+            Check(RecentFiles.Describe(@"C:\x\DELTARUNE\chapter1_windows\data.win").StartsWith("Chapter 1", StringComparison.Ordinal),
+                "recent: 菜单描述能识别章节号");
+            Check(RecentFiles.Describe(@"D:\nowhere\data.win").StartsWith("未识别章节", StringComparison.Ordinal),
+                "recent: 无法识别的目录标注未识别章节");
+            Check(RecentFiles.FilePath(@"C:\game").EndsWith(Path.Combine("Neutraled", "editor", "recent.json"), StringComparison.OrdinalIgnoreCase),
+                "recent: 有游戏根时用 Neutraled\\editor\\recent.json");
+            Check(RecentFiles.FilePath(null).EndsWith("recent-files.json", StringComparison.OrdinalIgnoreCase),
+                "recent: 没有游戏根时退回本地应用数据");
+
+            // ---------------- task-9 D68 撤销上限与命令描述 ----------------
+            string prefsPath = Path.Combine(fixture, "settings-test.json");
+            if (File.Exists(prefsPath)) File.Delete(prefsPath);
+            Check(EditorPrefs.DefaultUndoLimit == 100, "settings: 默认撤销上限 100");
+            Check(EditorPrefs.ClampUndoLimit(5) == EditorPrefs.MinUndoLimit, "settings: 低于下限夹到 10");
+            Check(EditorPrefs.ClampUndoLimit(5000) == EditorPrefs.MaxUndoLimit, "settings: 高于上限夹到 1000");
+            Check(EditorPrefs.ClampUndoLimit(250) == 250, "settings: 区间内原样返回");
+            Check(EditorPrefs.LoadUndoLimit(prefsPath) == EditorPrefs.DefaultUndoLimit, "settings: 文件不存在回落默认");
+            Check(EditorPrefs.SaveUndoLimit(250, prefsPath), "settings: 保存成功");
+            Check(EditorPrefs.LoadUndoLimit(prefsPath) == 250, "settings: 保存后读出 250");
+            Check(EditorPrefs.SaveUndoLimit(5, prefsPath) && EditorPrefs.LoadUndoLimit(prefsPath) == EditorPrefs.MinUndoLimit,
+                "settings: 保存时夹紧到下限 10");
+            File.WriteAllText(prefsPath, "{ 坏掉的设置");
+            Check(EditorPrefs.LoadUndoLimit(prefsPath) == EditorPrefs.DefaultUndoLimit, "settings: 坏 JSON 回落默认");
+            Check(EditorPrefs.FilePath.EndsWith(Path.Combine("Neutraled", "settings.json"), StringComparison.OrdinalIgnoreCase),
+                "settings: 路径是 %APPDATA%\\Neutraled\\settings.json");
+
+            // 撤销栈：超过上限丢最旧 + 命令描述 + 补写/丢弃
+            using (var gdUndo = new GameData(liveWin))
+            {
+                using var docUndo = new EditorDocument(gdUndo, liveWin);
+                var roomUndo = RoomEdit.CreateBlankRoom(gdUndo.Data, gdUndo.Rooms.First(), "room_task9_undo");
+                var layerUndo = RoomEdit.AddInstanceLayer(gdUndo.Data, roomUndo, "UndoLayer", 0);
+                var objUndo = gdUndo.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null);
+                if (objUndo == null)
+                {
+                    Note("SKIP undo 上限块：当前 data.win 没有带 Sprite 的对象");
+                }
+                else
+                {
+                    docUndo.OpenRoom(roomUndo);
+                    docUndo.UndoLimit = 5;
+                    Check(docUndo.UndoLimit == 5, "undo: 上限可以设为 5");
+                    for (int i = 0; i < 8; i++)
+                    {
+                        docUndo.PushUndo("放置实体 " + (i + 1));
+                        RoomEdit.AddInstance(gdUndo.Data, roomUndo, layerUndo, objUndo, 10 + i, 10);
+                    }
+                    Check(docUndo.UndoLabel == "放置实体 8", "undo: 栈顶描述是最后一步操作");
+                    int steps = 0;
+                    while (docUndo.CanUndo && steps < 100) { docUndo.Undo(); steps++; }
+                    Check(steps == 5, "undo: 超过上限丢弃最旧的（8 步只保留 5 步）");
+                    Check(docUndo.RedoLabel == "放置实体 4", "undo: 撤销到栈底后重做栈顶是被裁掉边界后的第一条");
+                    docUndo.PushUndo("放置实体 9");
+                    Check(docUndo.UndoLabel == "放置实体 9", "undo: 新压栈的描述正确");
+                    Check(docUndo.UpdateLastUndoDescription("放置 1 块瓦片"), "undo: 可以补写栈顶描述（落笔后补数量）");
+                    Check(docUndo.UndoLabel == "放置 1 块瓦片", "undo: 补写后栈顶描述变了");
+                    Check(!docUndo.UpdateLastUndoDescription("放置 1 块瓦片"), "undo: 相同描述不重复刷新");
+                    docUndo.DiscardLastUndo();
+                    Check(!docUndo.CanUndo && docUndo.UndoLabel.Length == 0, "undo: DiscardLastUndo 后撤销栈为空");
+                }
+            }
+
+            // ---------------- task-9 E72 / task-10 导出房间图片（1× 渲染；默认不画脚手架） ----------------
+            using (var gdExp = new GameData(liveWin))
+            {
+                using var docExp = new EditorDocument(gdExp, liveWin);
+                var roomExp = RoomEdit.CreateBlankRoom(gdExp.Data, gdExp.Rooms.First(), "room_task9_export");
+                roomExp.Width = 320;
+                roomExp.Height = 240;
+                docExp.OpenRoom(roomExp);
+                using var canvasExp = new CanvasPanel { Size = new Size(420, 320) };
+                canvasExp.Attach(docExp);
+                canvasExp.ShowGrid = true;
+                canvasExp.ShowHelpers = true;
+                var bmpPlain = canvasExp.RenderExport();
+                Check(bmpPlain != null && bmpPlain.Width == 320 && bmpPlain.Height == 240,
+                    "export: 导出位图是房间原尺寸（不乘界面缩放）");
+                if (bmpPlain != null)
+                {
+                    // 空白房间整幅都是背景色：默认导出里网格线位置不该出现任何线条像素（x=16 是网格间隔位）。
+                    var onLine = bmpPlain.GetPixel(16, 8);
+                    var offLine = bmpPlain.GetPixel(20, 8);
+                    Check(onLine.ToArgb() == offLine.ToArgb(), "export: 默认导出不画网格线（网格线位置与空白像素同色）");
+                }
+                var bmpGuides = canvasExp.RenderExport(includeGuides: true);
+                Check(bmpGuides != null && bmpGuides.Width == 320 && bmpGuides.Height == 240,
+                    "export: 勾选包含脚手架时仍是原尺寸");
+                if (bmpPlain != null && bmpGuides != null)
+                {
+                    int guidesDiff = 0;
+                    for (int y = 0; y < bmpPlain.Height && guidesDiff == 0; y += 7)
+                        for (int x = 0; x < bmpPlain.Width && guidesDiff == 0; x += 7)
+                            if (bmpPlain.GetPixel(x, y).ToArgb() != bmpGuides.GetPixel(x, y).ToArgb()) guidesDiff++;
+                    Check(guidesDiff > 0, "export: 勾选包含网格/辅助后图片确实多了脚手架像素");
+                    Check(bmpGuides.GetPixel(16, 8).ToArgb() != bmpPlain.GetPixel(16, 8).ToArgb(),
+                        "export: 网格线正好落在网格间隔上（x=16）");
+                }
+                bmpPlain?.Dispose();
+                bmpGuides?.Dispose();
+                docExp.OpenRoom(null);
+                var bmpNone = canvasExp.RenderExport();
+                Check(bmpNone == null, "export: 没有房间时返回 null（调用方据此报错）");
+            }
+
+            // ---------------- task-10 P0-6b 从选区学习自动拼接规则 ----------------
+            using (var gdLearn = new GameData(liveWin))
+            {
+                using var docLearn = new EditorDocument(gdLearn, liveWin);
+                var roomLearn = RoomEdit.CreateBlankRoom(gdLearn.Data, gdLearn.Rooms.First(), "room_task10_learn");
+                roomLearn.Width = 640;
+                roomLearn.Height = 640;
+                var layerLearn = RoomEdit.AddTileLayer(gdLearn.Data, roomLearn, "LearnLayer", 0);
+                bool learnOk = layerLearn.LayerType == UndertaleRoom.LayerType.Tiles && layerLearn.TilesData?.TileData != null;
+                Check(learnOk, "learn: 原生瓦片层可用于学习");
+                if (learnOk)
+                {
+                    // 中心 tile 6 按 3 格间隔排成 4×4 = 16 个样本（8 邻域互不重叠），
+                    // 每个中心的 8 邻域都用同一模板 → 学习后每个方向应当 100% 一致。
+                    int[] template = { 2, 3, 4, 5, 7, 9, 11, 13 };
+                    var centers = new List<Point>();
+                    for (int cy = 2; cy <= 11; cy += 3)
+                        for (int cx = 2; cx <= 11; cx += 3)
+                            centers.Add(new Point(cx, cy));
+                    foreach (var c in centers)
+                    {
+                        NativeTiles.Set(layerLearn, c.X, c.Y, NativeTiles.Value(6, 0));
+                        for (int d = 0; d < AutoTile.DirectionCount; d++)
+                        {
+                            var (dx, dy) = AutoTile.Offsets[d];
+                            NativeTiles.Set(layerLearn, c.X + dx, c.Y + dy, NativeTiles.Value(template[d], 0));
+                        }
+                    }
+                    Check(centers.Count == 16, "learn: 源布局含 16 个中心样本");
+
+                    var learned = AutoTileLearn.Learn(new[] { layerLearn }, new Rectangle(0, 0, 16, 16));
+                    Check(learned.ScannedCells >= 16 * 9, "learn: 扫描到布局里的全部非空格");
+                    var ruleL = learned.Rules.FirstOrDefault(r => r.CenterTileId == 6);
+                    Check(ruleL != null, "learn: 中心 tile 6 生成一条规则");
+                    if (ruleL != null)
+                    {
+                        Check(ruleL.Name == "tile 6" && ruleL.SampleCount == 16, "learn: 规则名与样本数");
+                        Check(Math.Abs(ruleL.Confidence - 0.85) < 1e-3, "learn: 默认阈值 0.85 写进规则");
+                        bool sameAsLayout = ruleL.ConstraintCount == 8;
+                        for (int d = 0; d < AutoTile.DirectionCount; d++)
+                        {
+                            if (ruleL.NeighborTileIds[d] != template[d] || ruleL.IgnoredDirections[d]) sameAsLayout = false;
+                        }
+                        Check(sameAsLayout, "learn: 8 个方向的约束与源布局逐方向一致");
+                        Check(AutoTileLearn.DescribeConstraints(ruleL).Contains("上=" + template[0]),
+                            "learn: 约束描述用中文方向名");
+                    }
+
+                    // 端到端（lead 指定的硬要求）：拿学到的规则，在只有中心格的空图层上补邻域，
+                    // 结果必须和源布局逐方向一致。
+                    var setE2E = new AutoTileRuleSet { Tileset = "task10_learn" };
+                    setE2E.Rules.AddRange(learned.Rules);
+                    var layerE2E = RoomEdit.AddTileLayer(gdLearn.Data, roomLearn, "LearnE2E", 1);
+                    NativeTiles.Set(layerE2E, 5, 5, NativeTiles.Value(6, 0));
+                    int fixedE2E = AutoTile.FixNeighbors(roomLearn, layerE2E, new[] { new Point(5, 5) }, setE2E, maxDepth: 1);
+                    Check(fixedE2E == 8, "learn: 端到端——只有中心格时补出 8 个邻格");
+                    bool e2eMatch = true;
+                    for (int d = 0; d < AutoTile.DirectionCount; d++)
+                    {
+                        var (dx, dy) = AutoTile.Offsets[d];
+                        if (NativeTiles.Get(layerE2E, 5 + dx, 5 + dy) != NativeTiles.Value(template[d], 0)) e2eMatch = false;
+                    }
+                    Check(e2eMatch, "learn: 端到端补出的邻域与源布局一致（逐方向）");
+
+                    // 阈值：16 个样本里 3 个 Up 方向换成 tile 8 → 13/16 = 0.8125。
+                    // 默认 0.85 下这一方向不约束；阈值调到 0.8 又成为约束。
+                    var layerNoise = RoomEdit.AddTileLayer(gdLearn.Data, roomLearn, "LearnNoise", 2);
+                    int noiseLeft = 3;
+                    foreach (var c in centers)
+                    {
+                        NativeTiles.Set(layerNoise, c.X, c.Y, NativeTiles.Value(6, 0));
+                        for (int d = 0; d < AutoTile.DirectionCount; d++)
+                        {
+                            var (dx, dy) = AutoTile.Offsets[d];
+                            int id = template[d];
+                            if (d == 0 && noiseLeft > 0) { id = 8; noiseLeft--; }
+                            NativeTiles.Set(layerNoise, c.X + dx, c.Y + dy, NativeTiles.Value(id, 0));
+                        }
+                    }
+                    var noisy = AutoTileLearn.Learn(new[] { layerNoise }, new Rectangle(0, 0, 16, 16));
+                    var ruleNoise = noisy.Rules.FirstOrDefault(r => r.CenterTileId == 6);
+                    Check(ruleNoise != null, "learn: 噪声布局仍生成规则");
+                    if (ruleNoise != null)
+                    {
+                        Check(ruleNoise.IgnoredDirections[(int)AutoTileDirection.Up] && ruleNoise.NeighborTileIds[0] == 0,
+                            "learn: 13/16=0.81 低于 0.85 的方向变成不约束");
+                        Check(ruleNoise.ConstraintCount == 7, "learn: 其余 7 个方向仍是约束");
+                        Check(ruleNoise.NeighborTileIds[(int)AutoTileDirection.Right] == template[2],
+                            "learn: 未受噪声影响的方向保持原值");
+                    }
+                    var noisyLow = AutoTileLearn.Learn(new[] { layerNoise }, new Rectangle(0, 0, 16, 16), threshold: 0.8f);
+                    var ruleNoisyLow = noisyLow.Rules.FirstOrDefault(r => r.CenterTileId == 6);
+                    Check(ruleNoisyLow != null && !ruleNoisyLow.IgnoredDirections[0] && ruleNoisyLow.NeighborTileIds[0] == template[0],
+                        "learn: 阈值调到 0.8 后同一方向重新成为约束（阈值可配）");
+
+                    // 样本不足：单个 tile 99 中心 → 不生成规则，但记进 skipped。
+                    var layerFew = RoomEdit.AddTileLayer(gdLearn.Data, roomLearn, "LearnFew", 3);
+                    // 用 (5,5) 而不是大坐标：tileset 的 tile 高可能是 32 → 640 高只有 20 行，写越界会静默失败。
+                    NativeTiles.Set(layerFew, 5, 5, NativeTiles.Value(99, 0));
+                    var few = AutoTileLearn.Learn(new[] { layerFew }, null);
+                    Check(few.Rules.Count == 0 && few.ScannedCells == 1, "learn: 样本不足的 tile 不生成规则");
+                    Check(few.SkippedCenters == 1 && few.SkippedTileIds.Count == 1 && few.SkippedTileIds[0] == 99,
+                        "learn: 被跳过的 tile id 记在结果里");
+                    Check(AutoTileLearn.Learn(new UndertaleRoom.Layer?[] { null }, null).Rules.Count == 0,
+                        "learn: 空层集合返回空结果（不抛）");
+
+                    // JSON 往返：置信度/样本数必须一起落盘，读回后 8 方向约束不变。
+                    var setSer = new AutoTileRuleSet { Tileset = "task10_roundtrip" };
+                    if (ruleL != null) setSer.Rules.Add(ruleL);
+                    string ruleJson = Path.Combine(fixture, "autotile-learn.json");
+                    Check(AutoTile.Save(setSer, gameRoot: null, path: ruleJson), "learn: 规则保存到 JSON 成功");
+                    var loaded = AutoTile.LoadFile(ruleJson);
+                    Check(loaded.Rules.Count == 1 && loaded.Version == AutoTileRuleSet.CurrentVersion && loaded.Tileset == "task10_roundtrip",
+                        "learn: JSON 读回规则条数/版本/tileset 不变");
+                    if (loaded.Rules.Count == 1)
+                    {
+                        var lr = loaded.Rules[0];
+                        Check(lr.CenterTileId == 6 && lr.SampleCount == 16 && Math.Abs(lr.Confidence - 0.85) < 1e-3,
+                            "learn: 置信度与样本数随规则一起落盘");
+                        bool roundTrip = true;
+                        for (int d = 0; d < AutoTile.DirectionCount; d++)
+                        {
+                            if (lr.NeighborTileIds[d] != template[d] || lr.IgnoredDirections[d]) roundTrip = false;
+                        }
+                        Check(roundTrip, "learn: 8 方向约束 JSON 往返不变");
+                    }
+                    var setMerge = new AutoTileRuleSet { Tileset = "merge" };
+                    if (ruleL != null)
+                    {
+                        Check(AutoTileLearn.Merge(setMerge, new[] { ruleL }) == 1 && setMerge.Rules.Count == 1,
+                            "learn: Merge 把规则并进规则集");
+                        var replacement = new AutoTileRule { Name = ruleL.Name, CenterTileId = 6, SampleCount = 4 };
+                        Check(AutoTileLearn.Merge(setMerge, new[] { replacement }) == 1 && setMerge.Rules.Count == 1 && setMerge.Rules[0].SampleCount == 4,
+                            "learn: 同名规则是替换而不是追加");
+                    }
+                    Check(AutoTileLearn.DescribeConstraints(null) == "" &&
+                          AutoTileLearn.DescribeConstraints(new AutoTileRule { CenterTileId = 3 }) == "（无约束，不参与补格）",
+                        "learn: 无约束/null 的中文摘要");
+                }
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }

@@ -39,6 +39,14 @@ public sealed class CanvasPanel : Control
     public UndertaleRoom.Tile? Brush { get; set; }
     /// <summary>Native GMS2 tile brush. Mutually exclusive with <see cref="Brush"/> (legacy tiles).</summary>
     public NativeTileBrush? NativeBrush { get; set; }
+    /// <summary>
+    /// 吸管拾到原生图块笔刷后触发（P1-15）。主窗口用它把瓦片调色板的选中格对齐到刚拾取的图块，
+    /// 免得「画布上已经换了笔刷、调色板还框着旧格子」。
+    /// </summary>
+    public Action<NativeTileBrush>? NativeBrushPicked;
+
+    /// <summary>图层是否被锁定（P1-1）：锁定层不参与拾取、框选、擦除、放置与瓦片绘制。</summary>
+    private bool LayerLocked(UndertaleRoom.Layer layer) => _doc?.IsLayerLocked(layer) == true;
     public UndertaleRoom.Layer? TargetLayer { get; set; }
     public bool SpaceHeld { get; set; }
 
@@ -197,6 +205,41 @@ public sealed class CanvasPanel : Control
         return _doc?.FixAutoTileNeighbors(layer, cells, rules) ?? 0;
     }
 
+    /// <summary>整层格子快照（桶填充前后做差异用；下标与 NativeTiles 的 x/y 一致）。</summary>
+    private static uint[][] CloneTileRows(UndertaleRoom.Layer layer)
+    {
+        var data = layer.TilesData?.TileData;
+        if (data == null) return Array.Empty<uint[]>();
+        var copy = new uint[data.Length][];
+        for (int y = 0; y < data.Length; y++)
+        {
+            var row = data[y];
+            copy[y] = row == null ? Array.Empty<uint>() : (uint[])row.Clone();
+        }
+        return copy;
+    }
+
+    /// <summary>与快照比较，返回本次改动过的格子（层空间坐标）。</summary>
+    private static List<Point> ChangedCells(UndertaleRoom.Layer layer, uint[][] before)
+    {
+        var cells = new List<Point>();
+        var data = layer.TilesData?.TileData;
+        if (data == null) return cells;
+        int rows = Math.Min(data.Length, before.Length);
+        for (int y = 0; y < rows; y++)
+        {
+            var row = data[y];
+            var old = before[y];
+            if (row == null || old == null) continue;
+            int cols = Math.Min(row.Length, old.Length);
+            for (int x = 0; x < cols; x++)
+            {
+                if (row[x] != old[x]) cells.Add(new Point(x, y));
+            }
+        }
+        return cells;
+    }
+
     // ------------------------------------------------------------ view maths
 
     public PointF WorldToScreen(PointF w) => new(w.X * _zoom + _offset.X, w.Y * _zoom + _offset.Y);
@@ -212,15 +255,42 @@ public sealed class CanvasPanel : Control
             Invalidate();
             return;
         }
-        float rw = Math.Max(1f, _doc.Room.Width);
-        float rh = Math.Max(1f, _doc.Room.Height);
+        // P1-14：按内容包围盒取景（可见图层的实例 ∪ 图块 ∪ 房间矩形），四周再留 8px 余量。
+        // 空房间 / 内容全在房间内时 ContentBounds 就等于房间矩形，行为与旧的「整间房兜底」一致。
+        var content = RoomGeometry.ContentBounds(_doc.Room, ShowHelpers);
+        if (content.Width <= 0f || content.Height <= 0f)
+            content = new RectangleF(0f, 0f, Math.Max(1f, _doc.Room.Width), Math.Max(1f, _doc.Room.Height));
         const float pad = 28f;
-        float z = Math.Min((Width - pad * 2) / rw, (Height - pad * 2) / rh);
+        const float margin = 8f;
+        float cw = content.Width + margin * 2f;
+        float ch = content.Height + margin * 2f;
+        float z = Math.Min((Width - pad * 2f) / cw, (Height - pad * 2f) / ch);
         z = Math.Clamp(z, 0.05f, 8f);
         _zoom = z;
-        _offset = new PointF((Width - rw * z) / 2f, (Height - rh * z) / 2f);
+        _offset = new PointF(
+            (Width - content.Width * z) / 2f - content.X * z,
+            (Height - content.Height * z) / 2f - content.Y * z);
         ZoomChanged?.Invoke();
         Invalidate();
+    }
+
+    /// <summary>
+    /// P1-10 导出房间图片：按房间原尺寸 1× 渲染（不乘界面缩放）。图层显隐由 RoomRender 决定。
+    /// 默认导出「干净图片」：网格线 / 辅助对象虚线框是编辑时的脚手架，不属于产出物，只有
+    /// includeGuides = true 才叠加（导出对话框里「包含网格与辅助标记」默认不勾）。
+    /// 失败（没房间 / 渲染不出位图）返回 null，由调用方给出明确提示。
+    /// </summary>
+    public Bitmap? RenderExport(bool includeGuides = false)
+    {
+        if (_doc?.Room == null) return null;
+        var room = _doc.Room;
+        Bitmap? bmp = RoomRender.Render(_doc.Game, room, 1, false);
+        if (bmp == null) return null;
+        if (!includeGuides) return bmp;
+        using var g = Graphics.FromImage(bmp);
+        if (ShowGrid) DrawGridLines(g, new RectangleF(0f, 0f, bmp.Width, bmp.Height), GridSize);
+        if (ShowHelpers) DrawHelperMarkers(g, 1f, PointF.Empty);
+        return bmp;
     }
 
     public void SetZoom(float z, Point? anchor = null)
@@ -321,9 +391,11 @@ public sealed class CanvasPanel : Control
         TextRenderer.DrawText(g, text, f, new Rectangle(rect.X + 7, rect.Y + 3, size.Width, size.Height), Theme.TextDim);
     }
 
-    private void DrawGrid(Graphics g, RectangleF dest)
+    private void DrawGrid(Graphics g, RectangleF dest) => DrawGridLines(g, dest, GridSize * _zoom);
+
+    /// <summary>按给定间距（屏幕像素）画网格线。导出 PNG 是 1× 缩放，所以间距必须能从外面传进来。</summary>
+    private static void DrawGridLines(Graphics g, RectangleF dest, float step)
     {
-        float step = GridSize * _zoom;
         if (step < 5f) return;
         float major = step * 8f;
         using var minorPen = new Pen(Color.FromArgb(26, 255, 255, 255));
@@ -336,7 +408,10 @@ public sealed class CanvasPanel : Control
             g.DrawLine(((int)((y - dest.Y) / step) % 8 == 0) ? majorPen : minorPen, dest.X, y, dest.Right, y);
     }
 
-    private void DrawHelperMarkers(Graphics g)
+    private void DrawHelperMarkers(Graphics g) => DrawHelperMarkers(g, _zoom, new PointF(_offset.X, _offset.Y));
+
+    /// <summary>辅助对象标记。zoom / origin 显式传入，导出 PNG（1×、原点 0）复用同一套画法。</summary>
+    private void DrawHelperMarkers(Graphics g, float zoom, PointF origin)
     {
         if (_doc?.Room == null) return;
         using var fill = new SolidBrush(Color.FromArgb(28, Theme.Red));
@@ -345,7 +420,7 @@ public sealed class CanvasPanel : Control
         {
             if (inst.Nonexistent || !RoomGeometry.IsHelper(inst)) continue;
             var b = RoomGeometry.Bounds(inst);
-            var r = new RectangleF(WorldToScreen(new PointF(b.X, b.Y)), new SizeF(b.Width * _zoom, b.Height * _zoom));
+            var r = new RectangleF(origin.X + b.X * zoom, origin.Y + b.Y * zoom, b.Width * zoom, b.Height * zoom);
             if (r.Width < 6) { r.Inflate((6 - r.Width) / 2, 0); }
             if (r.Height < 6) { r.Inflate(0, (6 - r.Height) / 2); }
             g.FillRectangle(fill, r);
@@ -482,7 +557,7 @@ public sealed class CanvasPanel : Control
         if (_doc?.Room?.Layers == null) return null;
         foreach (var layer in _doc.Room.Layers.OrderBy(l => l.LayerDepth))
         {
-            if (!layer.IsVisible || !NativeTiles.IsNative(layer)) continue;
+            if (!layer.IsVisible || LayerLocked(layer) || !NativeTiles.IsNative(layer)) continue;
             if (!NativeTiles.CellAt(layer, world, out int x, out int y)) continue;
             if (NativeTiles.TileId(NativeTiles.Get(layer, x, y)) == 0) continue;
             return new NativeTileRef(layer, x, y);
@@ -496,7 +571,7 @@ public sealed class CanvasPanel : Control
         if (_doc?.Room?.Layers == null) return null;
         foreach (var layer in _doc.Room.Layers.OrderBy(l => l.LayerDepth))
         {
-            if (!layer.IsVisible) continue;
+            if (!layer.IsVisible || LayerLocked(layer)) continue;
             var ad = layer.AssetsData;
             if (ad == null) continue;
             if (HitSpriteList(layer, ad.NineSlices, world, out var nine)) return (layer, nine!);
@@ -664,7 +739,7 @@ public sealed class CanvasPanel : Control
         if (_doc?.Room?.Layers == null) return null;
         foreach (var layer in _doc.Room.Layers.OrderBy(l => l.LayerDepth))
         {
-            if (!layer.IsVisible) continue;
+            if (!layer.IsVisible || LayerLocked(layer)) continue;
             var list = layer.AssetsData?.LegacyTiles;
             if (list == null) continue;
             for (int i = list.Count - 1; i >= 0; i--)
@@ -693,7 +768,7 @@ public sealed class CanvasPanel : Control
         if (NativeBrush != null || Brush != null) return true;
         PickTileAsBrush(world);
         if (NativeBrush != null || Brush != null) return true;
-        Hint?.Invoke("先在右侧「瓦片笔刷」选一个图块，或按住 Alt 点击画布拾取");
+        Hint?.Invoke("先在右侧「瓦片笔刷」选一个图块，或按住 Alt / 中键点击画布拾取");
         return false;
     }
 
@@ -732,6 +807,12 @@ public sealed class CanvasPanel : Control
     private void CommitTileCells(UndertaleRoom.Layer layer, IReadOnlyList<Point> cells)
     {
         if (_doc?.Room == null) return;
+        // P1-1：锁定层拒绝落笔。调用方已压的那条 undo 会在收笔时因「本笔没有改变」被丢弃。
+        if (LayerLocked(layer))
+        {
+            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法在此绘制图块");
+            return;
+        }
         int changed;
         if (NativeTiles.IsNative(layer))
         {
@@ -761,6 +842,10 @@ public sealed class CanvasPanel : Control
         Edited?.Invoke();
         string message = _tileErase ? $"已擦除 {changed} 个图块" : $"已绘制 {changed} 个图块";
         if (autoFixed > 0) message += $"；自动拼接：已按规则修正 {autoFixed} 格";
+        // P1-8：落笔的最终数量要等这一笔结束才知道，补写栈顶那条描述。
+        _doc.UpdateLastUndoDescription(
+            (_tileErase ? "擦除 " : "放置 ") + _tileStrokeChanged + " 块瓦片" +
+            (autoFixed > 0 ? $"（自动拼接补 {autoFixed} 格）" : string.Empty));
         Hint?.Invoke(message);
     }
 
@@ -772,6 +857,12 @@ public sealed class CanvasPanel : Control
         if (layer == null)
         {
             Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
+            return;
+        }
+        // P1-1：三条瓦片落笔路径（笔刷 / 形状 / 油漆桶）都拒绝锁定层。
+        if (LayerLocked(layer))
+        {
+            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
             return;
         }
         bool native = NativeTiles.IsNative(layer);
@@ -789,7 +880,7 @@ public sealed class CanvasPanel : Control
         _tileErase = erase;
         _tileLastCell = SnapBrushCell(layer, world);
         _tileStrokeChanged = 0;
-        _doc.PushUndo();
+        _doc.PushUndo(_tileErase ? "擦除瓦片" : "放置瓦片");
         CommitTileCells(layer, new[] { _tileLastCell.Value });
         _drag = DragMode.TilePaint;
         Invalidate();
@@ -817,6 +908,12 @@ public sealed class CanvasPanel : Control
         if (layer == null)
         {
             Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
+            return;
+        }
+        // P1-1：三条瓦片落笔路径（笔刷 / 形状 / 油漆桶）都拒绝锁定层。
+        if (LayerLocked(layer))
+        {
+            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
             return;
         }
         bool native = NativeTiles.IsNative(layer);
@@ -888,7 +985,7 @@ public sealed class CanvasPanel : Control
         if (NativeTiles.IsNative(layer) ? NativeBrush == null : Brush == null) return;
         var cellSize = BrushCellSize(layer);
         var cells = ShapeCells(Tool, _tileShapeStartCell, _tileShapeEndCell, cellSize);
-        _doc.PushUndo();
+        _doc.PushUndo(_tileErase ? "擦除瓦片" : "放置瓦片");
         _tileStrokeChanged = 0;
         CommitTileCells(layer, cells);
         if (_tileStrokeChanged == 0) _doc.DiscardLastUndo();
@@ -904,8 +1001,15 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
             return;
         }
+        // P1-1：三条瓦片落笔路径（笔刷 / 形状 / 油漆桶）都拒绝锁定层。
+        if (LayerLocked(layer))
+        {
+            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
+            return;
+        }
         bool native = NativeTiles.IsNative(layer);
         int changed;
+        uint[][]? beforeRows = null;
         if (native)
         {
             if (!NativeTileEdit.SnapCell(layer, world, out var origin))
@@ -922,7 +1026,10 @@ public sealed class CanvasPanel : Control
                     return;
                 }
             }
-            _doc.PushUndo();
+            _doc.PushUndo(erase ? "整片擦除瓦片" : "整片替换瓦片");
+            // 桶填充能一次改一大片：自动拼接要拿「这次被填的每一格」当 BFS 起点，
+            // 所以在填充前留一份格子快照，填完做差异（比重新走一遍 flood 便宜，也不会和实际改动偏差）。
+            if (!erase) beforeRows = CloneTileRows(layer);
             changed = erase
                 ? NativeTileEdit.FloodErase(layer, origin)
                 : NativeTileEdit.FloodFill(layer, NativeBrush!, origin);
@@ -930,7 +1037,7 @@ public sealed class CanvasPanel : Control
         else
         {
             if (!EnsureTileBrush(world)) return;
-            _doc.PushUndo();
+            _doc.PushUndo(erase ? "整片擦除瓦片" : "整片替换瓦片");
             changed = erase
                 ? RoomEdit.FloodEraseTiles(_doc.Room, layer, world)
                 : RoomEdit.FloodFillTiles(_doc.Game.Data, _doc.Room, layer, Brush!, world);
@@ -941,10 +1048,21 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("这里没有可填充的连通区域");
             return;
         }
+        int autoFixed = 0;
+        if (!erase && beforeRows != null && changed > 0)
+        {
+            autoFixed = ApplyAutoTile(layer, ChangedCells(layer, beforeRows));
+        }
         _doc.MarkDirty(_doc.RoomName());
         RefreshRoom();
         Edited?.Invoke();
-        Hint?.Invoke(erase ? $"已整片擦除 {changed} 个图块" : $"已整片替换 {changed} 个图块");
+        _doc.UpdateLastUndoDescription((erase ? "整片擦除 " : "整片替换 ") + changed + " 个图块" +
+                                        (autoFixed > 0 ? $"（自动拼接补 {autoFixed} 格）" : string.Empty));
+        Hint?.Invoke(erase
+            ? $"已整片擦除 {changed} 个图块"
+            : autoFixed > 0
+                ? $"已整片替换 {changed} 个图块；自动拼接：已按规则修正 {autoFixed} 格"
+                : $"已整片替换 {changed} 个图块");
         Invalidate();
     }
 
@@ -952,15 +1070,18 @@ public sealed class CanvasPanel : Control
     {
         if (_doc?.Room == null) return;
         var layer = TileTargetLayer();
-        if (layer != null && NativeTiles.IsNative(layer) &&
+        if (layer != null && !LayerLocked(layer) && NativeTiles.IsNative(layer) &&
             NativeTiles.CellAt(layer, world, out int nx, out int ny) &&
             NativeTiles.TileId(NativeTiles.Get(layer, nx, ny)) != 0)
         {
             var cell = new NativeTileRef(layer, nx, ny);
-            NativeBrush = NativeTileBrush.FromTile(cell);
+            var picked = NativeTileBrush.FromTile(cell);
+            NativeBrush = picked;
             Brush = null;
             _doc.SelectNativeTile(cell);
-            Hint?.Invoke($"已拾取原生图块 id={cell.TileId} flags={cell.Flags}（{NativeBrush.CellSize.W}×{NativeBrush.CellSize.H}）");
+            Hint?.Invoke($"已拾取原生图块 id={cell.TileId} flags={cell.Flags}（{picked.CellSize.W}×{picked.CellSize.H}）");
+            // 让调色板跟着框到同一格（P1-15）；调色板没开时没人订阅，纯 no-op。
+            NativeBrushPicked?.Invoke(picked);
             Invalidate();
             return;
         }
@@ -988,6 +1109,12 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("当前房间没有图块图层，无法选择图块");
             return;
         }
+        // P1-1：锁定层上的瓦片也不许选中/删除/拖动（选择即移动/删除的入口）。
+        if (LayerLocked(layer))
+        {
+            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法选择图块");
+            return;
+        }
         bool shift = (ModifierKeys & Keys.Shift) != 0;
         if (NativeTiles.IsNative(layer))
         {
@@ -996,7 +1123,7 @@ public sealed class CanvasPanel : Control
             if (erase)
             {
                 if (native == null || native.Value == 0) return;
-                _doc.PushUndo();
+                _doc.PushUndo("删除原生图块");
                 if (!NativeTiles.Set(layer, nx, ny, 0)) { _doc.DiscardLastUndo(); return; }
                 _doc.SelectNativeTile(null);
                 _doc.MarkDirty(_doc.RoomName());
@@ -1024,7 +1151,7 @@ public sealed class CanvasPanel : Control
         if (erase)
         {
             if (hit == null) return;
-            _doc.PushUndo();
+            _doc.PushUndo("删除图块");
             int n = RoomEdit.RemoveTiles(layer, new[] { hit });
             if (n == 0) { _doc.DiscardLastUndo(); return; }
             _doc.MarkDirty(_doc.RoomName());
@@ -1094,7 +1221,7 @@ public sealed class CanvasPanel : Control
             dy = ny - _tileMoveOrig[0].Y;
         }
         if (dx == 0 && dy == 0) return;
-        if (!_tileMoveUndoPushed) { _doc.PushUndo(); _tileMoveUndoPushed = true; }
+        if (!_tileMoveUndoPushed) { _doc.PushUndo($"移动 {_tileMoveOrig.Count} 块瓦片"); _tileMoveUndoPushed = true; }
         _tileMoveMoved = true;
         foreach (var (tile, ox, oy) in _tileMoveOrig)
         {
@@ -1206,6 +1333,14 @@ public sealed class CanvasPanel : Control
             return;
         }
 
+        // P1-15：瓦片工具下中键 = 吸管（取该格图块当笔刷）。必须抢在下面的平移分支之前，
+        // 否则中键会先被 Pan 吃掉；其它工具的中键仍是「平移 + 没动就克隆」（P0-4/P0-9）。
+        if (e.Button == MouseButtons.Middle && IsTileTool)
+        {
+            _middlePick = null;   // 瓦片工具下中键不克隆实体，清掉免得抬起时走克隆分支
+            PickTileAsBrush(_dragStartWorld);
+            return;
+        }
         bool panStart = e.Button == MouseButtons.Middle ||
                         (e.Button == MouseButtons.Left && (SpaceHeld || Tool == EditorTool.Pan));
         if (panStart)
@@ -1252,6 +1387,7 @@ public sealed class CanvasPanel : Control
             var hitRight = Pick(_dragStartWorld);
             // 命中未选中的实体才改选择；已选中（含多选里的一员）保持不动，菜单目标由右键单独锁定。
             if (hitRight != null && _doc != null && !_doc.IsSelected(hitRight)) _doc.SelectOnly(hitRight);
+            else if (hitRight == null) HintLockedInstanceAt(_dragStartWorld);
             // 空白处不再清空选择：清空会让后续菜单动作落到别处，也违背「右键点空不等于取消选择」。
             Invalidate();
             _menuPending = true;
@@ -1282,7 +1418,7 @@ public sealed class CanvasPanel : Control
     private void StartSelect()
     {
         // P0-9：整摞命中 + 按下前的选择，供抬起时做重叠循环。选择快照必须取在下面改选择之前。
-        _clickHits = RoomGeometry.PickAll(_doc?.Room, _dragStartWorld, ShowHelpers);
+        _clickHits = RoomGeometry.PickAll(_doc?.Room, _dragStartWorld, ShowHelpers, LayerLocked);
         _clickPrevSelection = _doc != null ? new List<UndertaleRoom.GameObject>(_doc.Selection) : new();
         var hit = _clickHits.Count > 0 ? _clickHits[0] : null;
         var native = PickNativeTile(_dragStartWorld);
@@ -1316,13 +1452,23 @@ public sealed class CanvasPanel : Control
             if (_doc.IsSelected(hit))
             {
                 _drag = DragMode.MoveInstances;
-                _dragOrig = _doc.Selection.Select(i => (i, i.X, i.Y)).ToList();
+                // P1-1：拖动快照排除锁定层实例——锁定的层不该被拖动，也不该画移动 ghost。
+                _dragOrig = _doc.Selection
+                    .Where(i =>
+                    {
+                        var owner = RoomEdit.LayerOf(_doc.Room!, i);
+                        return owner == null || !LayerLocked(owner);
+                    })
+                    .Select(i => (i, i.X, i.Y))
+                    .ToList();
                 _dragMoved = false;
                 _dragUndoPushed = false;
             }
         }
         else
         {
+            // 空白（或只有锁定层里的实体）：给一行提示，再进入框选。
+            HintLockedInstanceAt(_dragStartWorld);
             if (!shift) _doc!.ClearSelection();
             _drag = DragMode.Rubber;
             _rubberEndWorld = _dragStartWorld;
@@ -1332,7 +1478,29 @@ public sealed class CanvasPanel : Control
 
     /// <summary>光标下的实例（与右键菜单共用 RoomGeometry.PickInstance，保证「菜单目标 == 看起来的实体」）。</summary>
     public UndertaleRoom.GameObject? Pick(PointF world)
-        => RoomGeometry.PickInstance(_doc?.Room, world, ShowHelpers);
+        => RoomGeometry.PickInstance(_doc?.Room, world, ShowHelpers, LayerLocked);
+
+    /// <summary>
+    /// P1-1：光标下只有锁定层里的实体时，给状态栏一行提示（返回 true = 确实被锁定层挡住）。
+    /// 用不过滤锁定的 PickAll 反查 —— 否则「点了锁定层没反应」会被当成命中失败，用户会反复点。
+    /// </summary>
+    private bool HintLockedInstanceAt(PointF world)
+    {
+        var room = _doc?.Room;
+        if (room == null) return false;
+        var hits = RoomGeometry.PickAll(room, world, ShowHelpers, null);
+        if (hits.Count == 0) return false;
+        foreach (var inst in hits)
+        {
+            var layer = RoomEdit.LayerOf(room, inst);
+            if (layer == null || !LayerLocked(layer)) return false;   // 有未锁定的命中 → 不算被挡住
+        }
+        var lockedLayer = RoomEdit.LayerOf(room, hits[0]);
+        Hint?.Invoke(lockedLayer == null
+            ? "该图层已锁定：无法选择 / 拖动这里的实体"
+            : $"图层「{GameData.Name(lockedLayer.LayerName)}」已锁定：无法选择 / 拖动这里的实体（在左侧图层列表点锁图标解锁）");
+        return true;
+    }
 
     /// <summary>
     /// Shift+双击选同类（P0-7）：把光标下实例同一 ObjectDefinition 的所有实例（跨图层）一次选中。
@@ -1486,7 +1654,7 @@ public sealed class CanvasPanel : Control
         if (dx == 0 && dy == 0) return;
         if (!_dragUndoPushed)
         {
-            _doc.PushUndo();
+            _doc.PushUndo($"移动 {_dragOrig.Count} 个实体");
             _dragUndoPushed = true;
         }
         _dragMoved = true;
@@ -1508,8 +1676,11 @@ public sealed class CanvasPanel : Control
                 var rect = Normalize(_dragStartWorld, _rubberEndWorld);
                 bool shift = (ModifierKeys & Keys.Shift) != 0;
                 var hits = new List<UndertaleRoom.GameObject>();
-                foreach (var (_, inst) in RoomEdit.AllInstances(_doc.Room))
+                foreach (var (layer, inst) in RoomEdit.AllInstances(_doc.Room))
                 {
+                    // 框选同样受「隐藏层 / 锁定层」约束（P1-1）。隐藏层以前其实也会被框到，
+                    // 这里顺带修正成和其它拾取路径一致。
+                    if (!layer.IsVisible || LayerLocked(layer)) continue;
                     if (inst.Nonexistent) continue;
                     if (RoomGeometry.IsHelper(inst) && !ShowHelpers) continue;
                     if (RoomGeometry.Bounds(inst).IntersectsWith(rect)) hits.Add(inst);
@@ -1634,8 +1805,13 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("当前房间没有实例图层，无法放置");
             return false;
         }
+        if (LayerLocked(layer))
+        {
+            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法放置实体");
+            return false;
+        }
         var pt = SnapPoint(world);
-        if (pushUndo) _doc.PushUndo();
+        if (pushUndo) _doc.PushUndo("放置实体");
         var inst = RoomEdit.AddInstance(_doc.Game.Data, _doc.Room, layer, PlaceObject, (int)MathF.Round(pt.X), (int)MathF.Round(pt.Y));
         _doc.SelectOnly(inst);
         _doc.MarkDirty(_doc.RoomName());
@@ -1663,7 +1839,7 @@ public sealed class CanvasPanel : Control
         // X 擦除按最上层内容决定目标：原生 tile 与实例谁在上擦谁；没有原生 tile 时保持旧的实例行为。
         if (native != null && nativeDepth <= instDepth)
         {
-            _doc.PushUndo();
+            _doc.PushUndo("擦除原生图块");
             int changed = NativeTileEdit.EraseCells(native.Layer, new[] { new Point(native.X, native.Y) });
             if (changed > 0)
             {
@@ -1677,8 +1853,12 @@ public sealed class CanvasPanel : Control
             }
             _doc.DiscardLastUndo();
         }
-        if (hit == null) return;
-        _doc.PushUndo();
+        if (hit == null)
+        {
+            HintLockedInstanceAt(world);
+            return;
+        }
+        _doc.PushUndo("删除实体");
         RoomEdit.RemoveInstance(_doc.Room, hit);
         _doc.Selection.Remove(hit);
         _doc.MarkDirty(_doc.RoomName());

@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 using UndertaleModLib.Models;
 
@@ -27,6 +28,8 @@ public sealed class EditorForm : Form
     private readonly Panel _inspector = new();
     private readonly TableLayoutPanel _inspectorGrid = new();
     private readonly Label _statusLeft = new();
+    /// <summary>状态栏常驻段（P1-11）：选中实例/瓦片数。选择变化时刷新，不会被操作提示冲掉。</summary>
+    private readonly Label _statusSel = new();
     private readonly Label _statusCoords = new();
     private readonly Label _statusZoom = new();
     private readonly Label _statusTool = new();
@@ -77,6 +80,11 @@ public sealed class EditorForm : Form
     private ToolStripMenuItem? _helperItem;
     private ToolStripMenuItem? _flowItem;
     private ToolStripMenuItem? _autoTileItem;
+    /// <summary>P0-6b「从选区学习自动拼接规则…」；没有非空原生瓦片层时禁用（在 DropDownOpening 里同步）。</summary>
+    private ToolStripMenuItem? _learnAutoTileItem;
+    /// <summary>视图菜单里的按类型批量显隐（P1-2）：勾选状态由当前房间该类层是否全可见推导。</summary>
+    private ToolStripMenuItem? _miShowTileLayers;
+    private ToolStripMenuItem? _miShowInstanceLayers;
     private ToolStripMenuItem? _autoGenItem;
     // 实体能力限制：战斗/对话/剧情入口在顶栏菜单与属性快捷按钮上的共享引用。
     private ToolStripMenuItem? _miBattleEdit;
@@ -91,6 +99,19 @@ public sealed class EditorForm : Form
     private Button? _undoBtn;
     private Button? _redoBtn;
     private Label? _zoomLabel;
+
+    // ------------------------------------------------------- P1-3 / P1-4 / P1-8
+    /// <summary>「文件 → 最近打开」的持久列表（最多 8 条；路径见 <see cref="RecentFiles.FilePath"/>）。</summary>
+    private RecentFiles _recent = new();
+    private ToolStripMenuItem? _miRecent;
+    /// <summary>编辑菜单的撤销/重做项：文案带具体操作（「撤销 移动 3 个实例」），菜单打开时刷新。</summary>
+    private ToolStripMenuItem? _miUndo;
+    private ToolStripMenuItem? _miRedo;
+    /// <summary>F11 进入全屏前的窗口边框/状态/矩形，退出时原样恢复（全屏不该弄丢窗口位置与大小）。</summary>
+    private FormBorderStyle _preFullscreenBorder = FormBorderStyle.Sizable;
+    private FormWindowState _preFullscreenState = FormWindowState.Normal;
+    private Rectangle _preFullscreenBounds;
+    private bool _isFullscreen;
 
     private static readonly Font RowFont = Theme.UI(8.5f);
     private static readonly Font RowFontSmall = Theme.UI(8f);
@@ -196,6 +217,9 @@ public sealed class EditorForm : Form
         FormClosing += OnEditorFormClosing;
 
         UpdateToolStatus();
+        // P1-3：最近打开列表读盘失败一律当空表（RecentFiles.Load 自己吞异常），绝不阻塞启动。
+        _recent = RecentFiles.Load(RecentFiles.FilePath(FindGameRoot()));
+        RebuildRecentMenu();
         if (!string.IsNullOrEmpty(initialPath)) OpenPath(initialPath!, false);
     }
 
@@ -218,6 +242,12 @@ public sealed class EditorForm : Form
         file.DropDownItems.Add(Theme.Item("打开 data.win…", (s, e) => OpenDialog(), Keys.Control | Keys.O));
         file.DropDownItems.Add(BuildChapterMenu());
         file.DropDownItems.Add(BuildDefaultChapterMenu());
+        // P1-3：最近打开。条目在 DropDownOpening 里按磁盘列表重建，所以外部改文件也能立刻反映。
+        _miRecent = Theme.Item("最近打开");
+        _miRecent.ToolTipText = "最近成功打开的 data.win（最多 8 条）。列表存在 <游戏根>\\Neutraled\\editor\\recent.json；" +
+                                "条目打不开时会自动从列表移除并在状态栏说明，不弹窗。";
+        _miRecent.DropDownOpening += (s, e) => RebuildRecentMenu();
+        file.DropDownItems.Add(_miRecent);
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(Theme.Item("保存", (s, e) => Save(false), Keys.Control | Keys.S));
         file.DropDownItems.Add(Theme.Item("另存为…", (s, e) => Save(true), Keys.Control | Keys.Shift | Keys.S));
@@ -226,8 +256,12 @@ public sealed class EditorForm : Form
         file.DropDownItems.Add(Theme.Item("退出", (s, e) => Close()));
 
         var edit = TopMenu("编辑(&E)");
-        edit.DropDownItems.Add(Theme.Item("撤销", (s, e) => DoUndo(), Keys.Control | Keys.Z));
-        edit.DropDownItems.Add(Theme.Item("重做", (s, e) => DoRedo(), Keys.Control | Keys.Y));
+        _miUndo = Theme.Item("撤销", (s, e) => DoUndo(), Keys.Control | Keys.Z);
+        edit.DropDownItems.Add(_miUndo);
+        _miRedo = Theme.Item("重做", (s, e) => DoRedo(), Keys.Control | Keys.Y);
+        edit.DropDownItems.Add(_miRedo);
+        // 菜单打开那一刻刷新文案（「撤销 放置 12 块瓦片」）；平时由 UpdateUndoState 管 enabled。
+        edit.DropDownOpening += (s, e) => UpdateUndoState();
         edit.DropDownItems.Add(new ToolStripSeparator());
         var delItem = Theme.Item("删除选中", (s, e) => DeleteSelection());
         delItem.ShortcutKeyDisplayString = "Del";
@@ -247,6 +281,7 @@ public sealed class EditorForm : Form
         edit.DropDownItems.Add(new ToolStripSeparator());
         // P0-5：键位可配置的可见入口。不给默认快捷键（否则「设置」本身也抢一个字母）。
         edit.DropDownItems.Add(Theme.Item("快捷键设置…", (s, e) => ShowKeymapDialog()));
+        edit.DropDownItems.Add(Theme.Item("撤销上限…", (s, e) => ShowUndoLimitDialog()));
 
         var room = TopMenu("房间(&R)");
         room.DropDownItems.Add(Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true), Keys.Control | Keys.N));
@@ -256,6 +291,7 @@ public sealed class EditorForm : Form
         room.DropDownItems.Add(Theme.Item("重命名房间…", (s, e) => RenameRoomDialog(), Keys.F2));
         room.DropDownItems.Add(Theme.Item("删除房间", (s, e) => DeleteRoomAction(), Keys.Control | Keys.Delete));
         room.DropDownItems.Add(Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction()));
+        room.DropDownItems.Add(Theme.Item("导出房间图片…", (s, e) => ExportRoomImage()));
         room.DropDownItems.Add(new ToolStripSeparator());
         var layerMenu = Theme.Item("图层");
         layerMenu.DropDownItems.Add(Theme.Item("新建实例层", (s, e) => AddLayerAction(false), Keys.Control | Keys.Shift | Keys.L));
@@ -302,6 +338,33 @@ public sealed class EditorForm : Form
         _autoTileItem.ToolTipText = "打开后：瓦片工具落笔（含拖动连续绘制）会把 8 邻域里仍是空格的格子补成规则要求的图块。" +
                                     "规则在「瓦片调色板 → 设为拼接块…」里配；默认关闭，也不会覆盖任何已有图块。";
         view.DropDownItems.Add(_autoTileItem);
+        // P0-6b：从当前房间的布局反推邻接规则。与上面的开关是两个方向：开关「用」规则，这里「学」规则。
+        _learnAutoTileItem = Theme.Item("从选区学习自动拼接规则…", (s, e) => LearnAutoTileFromSelection());
+        _learnAutoTileItem.ToolTipText = "用当前房间的原生瓦片布局反推邻接规则：选中一块区域（不选 = 整层），只把出现频率达到阈值的邻接关系写成约束。";
+        view.DropDownItems.Add(_learnAutoTileItem);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        // P1-2 按类型批量显隐：两项互不影响（各自只碰自己那类层），也不会动 P1-1 的锁定状态。
+        // Checked 由「该类层是否全部可见」推导，在 DropDownOpening 里重算，点一下 = 在「全显示/全隐藏」间切换。
+        _miShowTileLayers = Theme.Item("显示全部图块层", (s, e) => ToggleLayerGroupVisibility(true));
+        _miShowTileLayers.ToolTipText = "勾选 = 当前房间所有图块层都可见。点击在「全部显示 / 全部隐藏」之间切换（只影响图块层，不锁层）。";
+        view.DropDownItems.Add(_miShowTileLayers);
+        _miShowInstanceLayers = Theme.Item("显示全部实例层", (s, e) => ToggleLayerGroupVisibility(false));
+        _miShowInstanceLayers.ToolTipText = "勾选 = 当前房间所有实例层都可见。点击在「全部显示 / 全部隐藏」之间切换（只影响实例层，不锁层）。";
+        view.DropDownItems.Add(_miShowInstanceLayers);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        // P1-1 全层锁定：一次锁/解锁当前房间所有层。锁定只是编辑器会话状态（不进撤销、不写 data.win），
+        // 但「漏锁」比「漏解锁」危险得多，所以两项都常开、「解锁全部图层」永远可点。
+        var lockAllItem = Theme.Item("锁定全部图层", (s, e) => SetAllLayersLocked(true));
+        lockAllItem.ToolTipText = "把当前房间所有图层都设为锁定：画布上不再响应选择 / 拖动 / 擦除 / 放置。不写 data.win，也不进撤销。";
+        view.DropDownItems.Add(lockAllItem);
+        var unlockAllItem = Theme.Item("解锁全部图层", (s, e) => SetAllLayersLocked(false));
+        unlockAllItem.ToolTipText = "解除当前房间所有图层的锁定（锁定时被摘掉的选中不会自动恢复）。";
+        view.DropDownItems.Add(unlockAllItem);
+        view.DropDownOpening += (s, e) =>
+        {
+            SyncLayerVisibilityMenu();
+            SyncLearnAutoTileItem();
+        };
         view.DropDownItems.Add(new ToolStripSeparator());
         var rerenderItem = Theme.Item("重新渲染", (s, e) => _canvas.RefreshRoom());
         rerenderItem.ShortcutKeyDisplayString = "F5";
@@ -636,7 +699,9 @@ public sealed class EditorForm : Form
                 _layerList.SelectedIndex = idx;
                 return;
             }
-            if (e.X <= 26) ToggleLayerVisible(_layerRows[idx].Layer);
+            if (e.X <= 26) { ToggleLayerVisible(_layerRows[idx].Layer); return; }
+            // P1-1：第 2 个图标区（x 27..40）点锁。列表本身仍可点行切目标层。
+            if (e.X <= 42) ToggleLayerLocked(_layerRows[idx].Layer);
         };
         panel.Controls.Add(_layerList, 0, 3);
         return panel;
@@ -730,8 +795,10 @@ public sealed class EditorForm : Form
             using var p = new Pen(Theme.TextDim);
             e.Graphics.DrawEllipse(p, dot);
         }
+        // P1-1 锁图标（第 2 个可点区域，x 22..40）：锁定时橙色实心，未锁定是暗色空心。
+        DrawLayerLockIcon(e.Graphics, e.Bounds.X + 22, e.Bounds.Y + e.Bounds.Height / 2, _doc?.IsLayerLocked(row.Layer) == true);
         TextRenderer.DrawText(e.Graphics, row.Name, RowFont,
-            new Rectangle(e.Bounds.X + 26, e.Bounds.Y, e.Bounds.Width - 110, e.Bounds.Height),
+            new Rectangle(e.Bounds.X + 44, e.Bounds.Y, e.Bounds.Width - 128, e.Bounds.Height),
             sel ? Theme.Text : Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         TextRenderer.DrawText(e.Graphics, row.Detail, RowFontSmall,
             new Rectangle(e.Bounds.Right - 84, e.Bounds.Y, 78, e.Bounds.Height),
@@ -1127,7 +1194,14 @@ public sealed class EditorForm : Form
         pal.PickedNative = brush => ApplyNativeBrush(brush, true);
         // 调色板里登记/改了拼接规则 → 画布缓存的规则表失效，否则要重启一次才生效。
         pal.AutoTileRulesChanged = () => _canvas.InvalidateAutoTileCache();
-        pal.FormClosed += (s, e) => { if (ReferenceEquals(_palette, pal)) _palette = null; };
+        // P1-15：画布上用 Alt/中键吸走一格图块时，调色板跟着把选中框对齐到同一格。
+        _canvas.NativeBrushPicked = pal.SelectNativeCell;
+        pal.FormClosed += (s, e) =>
+        {
+            if (ReferenceEquals(_palette, pal)) _palette = null;
+            // 调色板关掉后别再让画布的吸管回调打到已释放的窗口。
+            _canvas.NativeBrushPicked = null;
+        };
         _palette = pal;
         pal.Show(this);
         var wa = Screen.FromControl(this).WorkingArea;
@@ -1187,8 +1261,17 @@ public sealed class EditorForm : Form
         _statusRoom.Padding = new Padding(10, 0, 0, 0);
         _statusRoom.ForeColor = Theme.Text;
         _statusRoom.Font = Theme.Mono(8.5f);
+        // P1-11 常驻选中计数：放在房间信息右侧（Dock=Left 的次序决定它紧贴 _statusRoom）。
+        _statusSel.Dock = DockStyle.Left;
+        _statusSel.Width = 210;
+        _statusSel.Text = "已选 0 个实例 / 0 块瓦片";
+        _statusSel.TextAlign = ContentAlignment.MiddleLeft;
+        _statusSel.Padding = new Padding(10, 0, 0, 0);
+        _statusSel.ForeColor = Theme.TextDim;
+        _statusSel.Font = Theme.Mono(8.5f);
         bar.Controls.Add(_statusLeft);
         bar.Controls.Add(_statusRoom);
+        bar.Controls.Add(_statusSel);
         bar.Controls.Add(_statusTool);
         bar.Controls.Add(_statusCoords);
         bar.Controls.Add(_statusZoom);
@@ -1209,7 +1292,13 @@ public sealed class EditorForm : Form
             RebuildTileList();
             UpdateStatus();
         };
-        _doc.SelectionChanged += () => { RebuildInspector(); SyncObjectListToSelection(); _canvas.Invalidate(); };
+        _doc.SelectionChanged += () =>
+        {
+            RebuildInspector();
+            SyncObjectListToSelection();
+            UpdateSelectionStatus();
+            _canvas.Invalidate();
+        };
         _doc.RoomsChanged += () =>
         {
             RebuildRoomList();
@@ -1269,18 +1358,27 @@ public sealed class EditorForm : Form
         if (dlg.ShowDialog(this) == DialogResult.OK) OpenPath(dlg.FileName, false);
     }
 
-    private void OpenPath(string path, bool force)
+    /// <summary>
+    /// 打开 data.win。返回结果的唯一用途是「最近打开」入口：
+    /// 那一条打不开时要把它从列表里删掉，而 silentFailure = true 让失败只写状态栏、不弹模态框
+    /// （用户点一条旧记录不该被一个对话框拦住）。
+    /// </summary>
+    /// <summary>打开 data.win 的结果。只有「最近打开」入口关心细分原因：文件没了 / 读不出来要从列表里摘掉，用户主动取消则保留。</summary>
+    private enum OpenOutcome { Opened, Missing, ReadFailed, Cancelled }
+
+    private OpenOutcome OpenPath(string path, bool force, bool silentFailure = false)
     {
         if (!File.Exists(path))
         {
+            if (silentFailure) { SetStatusLine("文件不存在：" + path); return OpenOutcome.Missing; }
             MessageBox.Show(this, "文件不存在：\n" + path, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            return OpenOutcome.Missing;
         }
         if (!force && _doc?.Dirty == true)
         {
             var r = MessageBox.Show(this, "当前文件有未保存的修改，仍要打开新文件吗？", "未保存的修改",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (r != DialogResult.Yes) return;
+            if (r != DialogResult.Yes) return OpenOutcome.Cancelled;
         }
         Cursor = Cursors.WaitCursor;
         _statusLeft.Text = "正在读取 " + path + " …";
@@ -1344,11 +1442,22 @@ public sealed class EditorForm : Form
             // 单行放不下的细节（data.win 绝对路径）挂 ToolTip（QA 体验 #7）。
             SetStatusLine(loaded, "data.win: " + path + "\n" + loaded);
             RecentStore.Record(path);
+            // P1-3：成功打开才写「最近打开」；写盘失败（只读目录等）不影响本次打开。
+            if (_recent.Record(path)) _recent.Save(RecentFiles.FilePath(FindGameRoot()));
+            RebuildRecentMenu();
+            return OpenOutcome.Opened;
         }
         catch (Exception ex)
         {
+            if (silentFailure)
+            {
+                Console.Error.WriteLine("[open] failed: " + ex.Message);
+                SetStatusLine("打开失败：" + ex.Message);
+                return OpenOutcome.ReadFailed;
+            }
             MessageBox.Show(this, "读取 data.win 失败：\n" + ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             _statusLeft.Text = "打开失败";
+            return OpenOutcome.ReadFailed;
         }
         finally
         {
@@ -1536,11 +1645,15 @@ public sealed class EditorForm : Form
         {
             _statusRoom.Text = "未打开文件";
             _statusLeft.Text = "就绪 — 文件 → 打开 data.win";
+            SyncLearnAutoTileItem();
             return;
         }
         int instances = RoomEdit.AllInstances(_doc.Room).Count();
         int tiles = _doc.Room.Layers?.Sum(l => (l.AssetsData?.LegacyTiles?.Count ?? 0) + NativeTiles.CountNonZero(l)) ?? 0;
         _statusRoom.Text = $"{_doc.RoomName()} · {_doc.Room.Width}×{_doc.Room.Height} · {instances} 实例 · {tiles} 图块" + (_doc.Dirty ? "  * 未保存" : "");
+        UpdateSelectionStatus();
+        // 房间内容/图层变了，「从选区学习」的可点状态也要跟着变（不必等用户展开菜单才刷新）。
+        SyncLearnAutoTileItem();
         // 启动说明/回灌提示只在打开流程写一次（OpenPath 的「已加载 … · 启动: …」、OnShown 的基线说明）。
         // 这里再写一次的话，保存后的「已保存编辑配置 …」会被启动说明冲掉（QA 体验：操作结果看不到）。
     }
@@ -1575,9 +1688,28 @@ public sealed class EditorForm : Form
 
     private void UpdateUndoState()
     {
-        if (_undoBtn != null) _undoBtn.Enabled = _doc?.CanUndo == true;
-        if (_redoBtn != null) _redoBtn.Enabled = _doc?.CanRedo == true;
+        bool canUndo = _doc?.CanUndo == true;
+        bool canRedo = _doc?.CanRedo == true;
+        if (_undoBtn != null) _undoBtn.Enabled = canUndo;
+        if (_redoBtn != null) _redoBtn.Enabled = canRedo;
+        // P1-8：菜单项直接写清这一步是什么操作（「撤销 移动 3 个实例」）。
+        // 没有描述的历史项（理论上不该出现）就只显示动词，不会留一串空白。
+        if (_miUndo != null)
+        {
+            _miUndo.Enabled = canUndo;
+            string label = MenuSafe(_doc?.UndoLabel);
+            _miUndo.Text = label.Length > 0 ? "撤销 " + label : "撤销";
+        }
+        if (_miRedo != null)
+        {
+            _miRedo.Enabled = canRedo;
+            string label = MenuSafe(_doc?.RedoLabel);
+            _miRedo.Text = label.Length > 0 ? "重做 " + label : "重做";
+        }
     }
+
+    /// <summary>菜单文字里 &amp; 是助记符前缀；命令描述（房间名、图层名）里出现时必须转义成 &amp;&amp;。</summary>
+    private static string MenuSafe(string? text) => (text ?? string.Empty).Trim().Replace("&", "&&");
 
     // -------------------------------------------------------------- inspector
 
@@ -2909,6 +3041,242 @@ public sealed class EditorForm : Form
         _statusLeft.Text = $"{GameData.Name(layer.LayerName)}：{(layer.IsVisible ? "显示" : "隐藏")}";
     }
 
+    // ------------------------------------------------ layer lock / batch visibility (P1-1/P1-2)
+
+    private void ToggleLayerLocked(UndertaleRoom.Layer layer)
+    {
+        if (_doc?.Room == null) return;
+        bool locked = _doc.ToggleLayerLocked(layer);
+        // 锁定会把该层已有的选中项摘掉（见 EditorDocument.PruneSelectionInLayer），
+        // 所以列表/属性面板/状态栏都要跟着刷新，不能只重画图标。
+        _layerList.Invalidate();
+        RebuildInspector();
+        UpdateSelectionStatus();
+        SetStatusLine(locked
+            ? $"{GameData.Name(layer.LayerName)}：已锁定（该层不再响应选择 / 拖动 / 擦除 / 放置）"
+            : $"{GameData.Name(layer.LayerName)}：已解锁");
+    }
+
+    /// <summary>
+    /// P0-6b：「从选区学习自动拼接规则…」的可点状态。没有原生瓦片层、或层上还是空的时禁用并说明原因，
+    /// 否则用户点了没反应会以为功能坏了。
+    /// </summary>
+    private void SyncLearnAutoTileItem()
+    {
+        if (_learnAutoTileItem == null) return;
+        var room = _doc?.Room;
+        if (room == null)
+        {
+            _learnAutoTileItem.Enabled = false;
+            _learnAutoTileItem.ToolTipText = "先打开一个 data.win 里的房间。";
+            return;
+        }
+        int nativeLayers = 0, filledLayers = 0;
+        foreach (var layer in room.Layers)
+        {
+            if (!NativeTiles.IsNative(layer)) continue;
+            nativeLayers++;
+            // 只要「有内容」这一个布尔，用早退扫描：大房间里 CountNonZero 会把每层每格都数一遍，
+            // 而本方法挂在 UpdateStatus 上（每次选择变化都会跑）。
+            if (LayerHasAnyTile(layer)) filledLayers++;
+        }
+        _learnAutoTileItem.Enabled = filledLayers > 0;
+        _learnAutoTileItem.ToolTipText = filledLayers > 0
+            ? "用当前房间的原生瓦片布局反推邻接规则：选中一块区域（不选 = 整层），只把出现频率达到阈值的邻接关系写成约束。" +
+              "学到的规则写进 tileset 的规则 JSON，之后打开「自动拼接」才生效。"
+            : nativeLayers == 0
+                ? "当前房间没有原生瓦片层（LayerType.Tiles）：自动拼接规则只能从 GMS2 tileset 图层学习。" +
+                  "先在「房间 → 图层 → 新建瓦片层」里加一层，并画上图块。"
+                : "当前房间的原生瓦片层还是空的：先画一小块图块（或粘贴一块布局），再回来学习。";
+    }
+
+    /// <summary>图层上是否至少有一个非空原生图块（找到第一个就返回，不数总数）。</summary>
+    private static bool LayerHasAnyTile(UndertaleRoom.Layer layer)
+    {
+        var rows = layer.TilesData?.TileData;
+        if (rows == null) return false;
+        foreach (var row in rows)
+        {
+            if (row == null) continue;
+            foreach (uint value in row)
+            {
+                if ((value & 0x0FFFFFFFu) != 0) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// P0-6b：把当前房间（同一 tileset 的层）当成样本，反推「中心 tile → 8 邻域约束」规则。
+    /// 选区来自原生瓦片选择（多格包围盒）；没有选中就扫整层。学习阈值在对话框里可调，
+    /// 每条规则的置信度与样本数会写进 JSON。
+    /// </summary>
+    private void LearnAutoTileFromSelection()
+    {
+        var room = _doc?.Room;
+        if (room == null)
+        {
+            SetStatusLine("没有打开房间");
+            return;
+        }
+        // 主 tileset：选了原生格就以选中格所在层为准，否则取第一个有内容的原生瓦片层。
+        UndertaleRoom.Layer? main = null;
+        if (_doc!.NativeSelectionCount > 0) main = _doc.NativeSelection[0].Layer;
+        if (main == null || !NativeTiles.IsNative(main))
+        {
+            main = room.Layers.FirstOrDefault(l => NativeTiles.IsNative(l) && NativeTiles.CountNonZero(l) > 0)
+                   ?? room.Layers.FirstOrDefault(l => NativeTiles.IsNative(l));
+        }
+        if (main == null)
+        {
+            SetStatusLine("当前房间没有原生瓦片层，无法学习自动拼接规则");
+            return;
+        }
+        var background = main.TilesData?.Background;
+        // 一个房间可能有多套 tileset：规则是按 tileset 存的，所以只从同一套 tileset 的层里学。
+        var layers = room.Layers
+            .Where(l => NativeTiles.IsNative(l) && ReferenceEquals(l.TilesData!.Background, background))
+            .ToList();
+        if (layers.Count == 0)
+        {
+            SetStatusLine("没有可学习的原生瓦片层");
+            return;
+        }
+        Rectangle? rect = null;
+        if (_doc.NativeSelectionCount > 0)
+        {
+            var cells = _doc.NativeSelection
+                .Where(r => r.Layer != null && ReferenceEquals(r.Layer.TilesData?.Background, background))
+                .ToList();
+            if (cells.Count > 0)
+            {
+                int minX = cells.Min(c => c.X), minY = cells.Min(c => c.Y);
+                int maxX = cells.Max(c => c.X), maxY = cells.Max(c => c.Y);
+                rect = new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1);
+            }
+        }
+        string key = AutoTile.TilesetKey(background);
+        string savePath = AutoTile.RulePath(key, FileRole.FindGameRoot());
+        var set = AutoTile.Load(key, FileRole.FindGameRoot());
+        using var dlg = new AutoTileLearnDialog(layers, rect, key, set, savePath);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        // 规则文件变了：画布缓存的旧规则表必须失效，否则要重启才会用上新规则。
+        _canvas.InvalidateAutoTileCache();
+        string where = dlg.SavedPath ?? savePath;
+        SetStatusLine($"已保存 {dlg.SavedRuleCount} 条自动拼接规则：{where}",
+            $"规则文件：{where}\r\n勾选「视图 → 自动拼接（落笔后按规则补邻域空格）」后落笔生效。");
+        UpdateToolStatus();
+    }
+
+    /// <summary>视图菜单「锁定全部图层 / 解锁全部图层」：整房间批量锁定，只影响编辑器交互，不改 data.win。</summary>
+    private void SetAllLayersLocked(bool locked)
+    {
+        if (_doc?.Room == null)
+        {
+            SetStatusLine("没有打开房间");
+            return;
+        }
+        int changed = _doc.SetAllLayersLocked(locked);
+        // 锁定会摘掉这些层上的选中项（EditorDocument.SetAllLayersLocked → PruneSelectionInLayer），
+        // 所以列表图标、属性面板、状态栏都要刷新。
+        _layerList.Invalidate();
+        RebuildInspector();
+        UpdateSelectionStatus();
+        SetStatusLine(locked
+            ? $"已锁定 {changed} 个图层（画布上不再响应选择 / 拖动 / 擦除 / 放置）"
+            : changed > 0 ? $"已解锁 {changed} 个图层" : "没有锁定的图层");
+        UpdateStatus();
+    }
+
+    /// <summary>视图菜单「显示全部图块层 / 显示全部实例层」的点击：全可见则全隐藏，否则全显示。</summary>
+    private void ToggleLayerGroupVisibility(bool tileLayers)
+    {
+        if (_doc?.Room == null)
+        {
+            SetStatusLine("没有打开房间");
+            return;
+        }
+        Func<UndertaleRoom.Layer, bool> predicate = tileLayers ? EditorDocument.IsTileLayer : EditorDocument.IsInstanceLayer;
+        var (total, hidden) = EditorDocument.CountLayerVisibility(_doc.Room, predicate);
+        if (total == 0)
+        {
+            SetStatusLine(tileLayers ? "当前房间没有图块层" : "当前房间没有实例层");
+            return;
+        }
+        bool makeVisible = hidden > 0;
+        int changed = _doc.SetLayersVisible(predicate, makeVisible);
+        if (changed > 0)
+        {
+            _canvas.RefreshRoom();
+            RebuildLayers();
+            RebuildInspector();
+        }
+        SyncLayerVisibilityMenu();
+        SetStatusLine(string.Format("{0}：{1} {2} 个（共 {3} 个）",
+            tileLayers ? "图块层" : "实例层", makeVisible ? "已显示" : "已隐藏", changed, total));
+        UpdateStatus();
+    }
+
+    /// <summary>图层列表右键「显示全部图层 / 隐藏全部图层」：不动锁定状态，只批量改 IsVisible。</summary>
+    private void SetAllLayersVisible(bool visible)
+    {
+        if (_doc?.Room == null) return;
+        int changed = _doc.SetLayersVisible(null, visible);
+        if (changed > 0)
+        {
+            _canvas.RefreshRoom();
+            RebuildLayers();
+            RebuildInspector();
+        }
+        SyncLayerVisibilityMenu();
+        SetStatusLine(visible ? $"已显示 {changed} 个图层" : $"已隐藏 {changed} 个图层");
+        UpdateStatus();
+    }
+
+    /// <summary>按「该类层是否全部可见」同步两个复选菜单的勾选与可用性（每次打开视图菜单重算）。</summary>
+    private void SyncLayerVisibilityMenu()
+    {
+        if (_miShowTileLayers == null || _miShowInstanceLayers == null) return;
+        var room = _doc?.Room;
+        var tile = EditorDocument.CountLayerVisibility(room, EditorDocument.IsTileLayer);
+        var inst = EditorDocument.CountLayerVisibility(room, EditorDocument.IsInstanceLayer);
+        _miShowTileLayers.Checked = tile.Total > 0 && tile.Hidden == 0;
+        _miShowTileLayers.Enabled = room != null && tile.Total > 0;
+        _miShowInstanceLayers.Checked = inst.Total > 0 && inst.Hidden == 0;
+        _miShowInstanceLayers.Enabled = room != null && inst.Total > 0;
+    }
+
+    /// <summary>P1-11 状态栏常驻段：实例 / 瓦片选中数（单选也计入）。</summary>
+    private void UpdateSelectionStatus()
+    {
+        int inst = _doc?.Selection.Count ?? 0;
+        int tiles = (_doc?.TileSelectionCount ?? 0) + (_doc?.NativeSelectionCount ?? 0);
+        // SelectedTile / SelectedNativeTile 是「单选指针」，不一定同时在集合里，单独补一次，
+        // 免得画布上明明显式高亮了一格、状态栏却写 0。
+        if (_doc?.SelectedTile != null && _doc.TileSelectionCount == 0) tiles++;
+        if (_doc?.SelectedNativeTile != null && _doc.NativeSelectionCount == 0) tiles++;
+        _statusSel.Text = $"已选 {inst} 个实例 / {tiles} 块瓦片";
+        _statusSel.ForeColor = inst + tiles > 0 ? Theme.Text : Theme.TextDim;
+    }
+
+    /// <summary>图层行上的小锁图标：锁定时实心（橙色），未锁定时空心（暗灰）。centerY 是行中线。</summary>
+    private static void DrawLayerLockIcon(Graphics g, int x, int centerY, bool locked)
+    {
+        var color = locked ? Theme.Orange : Theme.TextDim;
+        using var pen = new Pen(color, 1.3f);
+        int bodyW = 10;
+        int bodyH = 8;
+        var body = new Rectangle(x, centerY - 1, bodyW, bodyH);
+        if (locked)
+        {
+            using var brush = new SolidBrush(color);
+            g.FillRectangle(brush, body);
+        }
+        g.DrawRectangle(pen, body);
+        // 锁梁：开口朝下的半圆（从 180° 画到 360°）。
+        g.DrawArc(pen, x + 2, centerY - 7, 6, 8, 180, 180);
+    }
+
     // ------------------------------------------------------ room / layer edit UI
 
     /// <summary>Layer that placement tools draw into: canvas target, else first layer in the list.</summary>
@@ -3076,7 +3444,26 @@ public sealed class EditorForm : Form
         m.Items.Add(Theme.Item("上移图层", (s, e) => MoveLayerAction(-1)));
         m.Items.Add(Theme.Item("下移图层", (s, e) => MoveLayerAction(1)));
         m.Items.Add(new ToolStripSeparator());
+        // P1-1 锁定（互斥语义：同一项在「锁定当前图层 / 解锁当前图层」之间切换文案）。
+        var lockItem = Theme.Item("锁定当前图层", (s, e) =>
+        {
+            int i = _layerList.SelectedIndex;
+            if (i < 0 || i >= _layerRows.Count) return;
+            ToggleLayerLocked(_layerRows[i].Layer);
+        });
+        m.Items.Add(lockItem);
+        // P1-2 图层级的批量显隐（与视图菜单里按类型的两个开关等价，但作用于全部层）。
+        m.Items.Add(Theme.Item("显示全部图层", (s, e) => SetAllLayersVisible(true)));
+        m.Items.Add(Theme.Item("隐藏全部图层", (s, e) => SetAllLayersVisible(false)));
+        m.Items.Add(new ToolStripSeparator());
         m.Items.Add(Theme.Item("删除图层", (s, e) => DeleteLayerAction()));
+        m.Opening += (s, e) =>
+        {
+            int i = _layerList.SelectedIndex;
+            bool has = i >= 0 && i < _layerRows.Count;
+            lockItem.Enabled = has;
+            lockItem.Text = has && _doc?.IsLayerLocked(_layerRows[i].Layer) == true ? "解锁当前图层" : "锁定当前图层";
+        };
         return m;
     }
 
@@ -3537,6 +3924,26 @@ public sealed class EditorForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        // P1-4 / P1-5：F11 全屏、Ctrl+= 放大、Ctrl+- 缩小。放在文本框判断之前：
+        // 在筛选框/属性框里按 F11 也该能全屏；Ctrl+= 在文本框里没有语义，不会抢输入。
+        if (keyData == Keys.F11) { ToggleFullscreenMode(); return true; }
+        if ((keyData & Keys.Alt) == 0 && (keyData & Keys.Control) != 0)
+        {
+            switch (keyData & Keys.KeyCode)
+            {
+                case Keys.Oemplus:
+                case Keys.Add:
+                    _canvas.ZoomBy(1.25f);
+                    // P1-5：缩放入口可能从筛选框/属性框触发，缩放后把焦点交还画布（Control.Focus 不可聚焦时是空操作）。
+                    if (!_canvas.Focused) _canvas.Focus();
+                    return true;
+                case Keys.OemMinus:
+                case Keys.Subtract:
+                    _canvas.ZoomBy(0.8f);
+                    if (!_canvas.Focused) _canvas.Focus();
+                    return true;
+            }
+        }
         bool editingText = ActiveControl is TextBoxBase;
         // 焦点在筛选框/属性输入框时，文本框会吃掉 Ctrl+S 等组合键 —— 但「保存即生成 mod」这类全局动作
         // 必须仍然生效（否则用户输完筛选条件按 Ctrl+S 会静默什么都不发生）。
@@ -3585,7 +3992,14 @@ public sealed class EditorForm : Form
                 case Keys.Control | Keys.Shift | Keys.T: AddLayerAction(true); return true;
                 case Keys.Control | Keys.Shift | Keys.Up: MoveLayerAction(-1); return true;
                 case Keys.Control | Keys.Shift | Keys.Down: MoveLayerAction(1); return true;
-                case Keys.Escape: _doc.ClearSelection(); UpdateStatus(); return true;
+                // P1-11：Ctrl+Shift+A 显式清空选择（与 Keymap.ClearSelection 的默认绑定一致；
+                // 放在这里是因为画布失焦时也要能用，且它必须压过 Ctrl+A 的「全选实例」）。
+                case Keys.Control | Keys.Shift | Keys.A:
+                    _doc.ClearSelection();
+                    UpdateSelectionStatus();
+                    UpdateStatus();
+                    return true;
+                case Keys.Escape: _doc.ClearSelection(); UpdateSelectionStatus(); UpdateStatus(); return true;
             }
         }
         if (ActiveControl == _canvas && _doc != null)
@@ -3805,20 +4219,32 @@ public sealed class EditorForm : Form
         return true;
     }
 
-    /// <summary>F11 全屏：隐藏边框 + 最大化；再按一次恢复（不记原窗口状态，恢复成常规可调大小）。</summary>
+    /// <summary>
+    /// F11 全屏：隐藏边框 + 最大化。P1-4：进入前记下边框样式 / 窗口状态 / 矩形，退出时原样还回去 ——
+    /// 旧实现固定恢复成「常规 + 可调大小」，于是从最大化状态进全屏、退出后会变成一个小窗口（窗口位置也丢了）。
+    /// Esc 不参与进退全屏（避免与「取消选择」抢键），退出只认 F11。
+    /// </summary>
     private bool ToggleFullscreenMode()
     {
-        if (FormBorderStyle == FormBorderStyle.None)
+        if (!_isFullscreen)
         {
-            FormBorderStyle = FormBorderStyle.Sizable;
-            WindowState = FormWindowState.Normal;
-            _statusLeft.Text = "已退出全屏";
+            _preFullscreenBorder = FormBorderStyle;
+            _preFullscreenState = WindowState;
+            _preFullscreenBounds = Bounds;
+            _isFullscreen = true;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+            SetStatusLine("已进入全屏（F11 退出；窗口位置与大小已记录）");
         }
         else
         {
-            FormBorderStyle = FormBorderStyle.None;
-            WindowState = FormWindowState.Maximized;
-            _statusLeft.Text = "已进入全屏（F11 退出）";
+            FormBorderStyle = _preFullscreenBorder;
+            WindowState = _preFullscreenState;
+            // 恢复正常状态时把矩形写回去：Maximized→Normal 的切换会让 Windows 自己挑一个尺寸。
+            if (_preFullscreenState == FormWindowState.Normal && _preFullscreenBounds.Width > 0 && _preFullscreenBounds.Height > 0)
+                Bounds = _preFullscreenBounds;
+            _isFullscreen = false;
+            SetStatusLine("已退出全屏（窗口位置与大小已恢复）");
         }
         return true;
     }
@@ -3829,6 +4255,133 @@ public sealed class EditorForm : Form
         using var dialog = new KeymapDialog();
         dialog.ShowDialog(this);
         UpdateStatus();
+    }
+
+    // ------------------------------------------------- P1-3 / P1-8 / P1-10
+
+    /// <summary>P1-8 撤销上限：值存 %APPDATA%\Neutraled\settings.json（与 mapedit-keys.json 同目录），改完立刻对当前文档生效。</summary>
+    private void ShowUndoLimitDialog()
+    {
+        int current = _doc?.UndoLimit ?? EditorPrefs.LoadUndoLimit();
+        using var dialog = new UndoLimitDialog(current);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        int value = EditorPrefs.ClampUndoLimit(dialog.Value);
+        bool saved = EditorPrefs.SaveUndoLimit(value);
+        if (_doc != null) _doc.UndoLimit = value;
+        UpdateUndoState();
+        SetStatusLine(
+            $"撤销上限已设为 {value} 步" + (saved ? "" : "（写设置文件失败，本次运行内有效）"),
+            "设置文件: " + EditorPrefs.FilePath);
+    }
+
+    /// <summary>
+    /// P1-10 导出当前房间为 PNG（1× 原尺寸，图层显隐/网格/辅助按画布当前状态）。
+    /// 导出失败（磁盘满 / 无写权限 / 路径非法）必须让用户看得见：状态栏 + 对话框双通道，绝不静默。
+    /// </summary>
+    private void ExportRoomImage()
+    {
+        if (_doc?.Room == null)
+        {
+            SetStatusLine("没有打开房间，无法导出图片");
+            return;
+        }
+        string roomName = _doc.RoomName();
+        string initialDir = string.Empty;
+        if (_doc.FilePath.Length > 0)
+        {
+            try { initialDir = Path.GetDirectoryName(_doc.FilePath) ?? string.Empty; } catch { }
+        }
+        using var dlg = new ExportImageDialog(initialDir, SanitizeFileName(roomName) + ".png");
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        string target = dlg.FilePath;
+        var bmp = _canvas.RenderExport(dlg.IncludeGuides);
+        if (bmp == null)
+        {
+            SetStatusLine("导出失败：当前房间渲染不出图片");
+            MessageBox.Show(this, "导出失败：当前房间渲染不出图片。", "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        using (bmp)
+        {
+            try
+            {
+                bmp.Save(target, ImageFormat.Png);
+                SetStatusLine($"已导出房间图片：{Path.GetFileName(target)}（{bmp.Width}×{bmp.Height}）" + (dlg.IncludeGuides ? " · 含网格/辅助" : ""),
+                    "图片: " + target + "\n尺寸: " + bmp.Width + "×" + bmp.Height);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("[export] failed: " + ex.Message);
+                SetStatusLine("导出房间图片失败：" + ex.Message);
+                MessageBox.Show(this, "导出房间图片失败：\n" + ex.Message, "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+    }
+
+    /// <summary>把房间名变成合法文件名（房间名可能含 / : * 之类，Windows 下直接当文件名会抛异常）。</summary>
+    private static string SanitizeFileName(string? name)
+    {
+        string text = (name ?? string.Empty).Trim();
+        if (text.Length == 0) return "room";
+        foreach (char c in Path.GetInvalidFileNameChars()) text = text.Replace(c, '_');
+        return text;
+    }
+
+    /// <summary>重建「最近打开」子菜单：条目 = 章节 + 中间省略的目录，悬停显示完整路径，末尾一条清空。</summary>
+    private void RebuildRecentMenu()
+    {
+        if (_miRecent == null) return;
+        _miRecent.DropDownItems.Clear();
+        if (_recent.Count == 0)
+        {
+            var empty = Theme.Item("（还没有成功打开过文件）");
+            empty.Enabled = false;
+            _miRecent.DropDownItems.Add(empty);
+            return;
+        }
+        for (int i = 0; i < _recent.Paths.Count; i++)
+        {
+            string path = _recent.Paths[i];
+            var item = Theme.Item(MenuSafe((i + 1) + ". " + RecentFiles.Describe(path)));
+            item.ToolTipText = path;
+            string captured = path;
+            item.Click += (s, e) => OpenRecent(captured);
+            _miRecent.DropDownItems.Add(item);
+        }
+        _miRecent.DropDownItems.Add(new ToolStripSeparator());
+        _miRecent.DropDownItems.Add(Theme.Item("清除最近打开列表", (s, e) => ClearRecentFiles()));
+    }
+
+    /// <summary>
+    /// P1-3 从「最近打开」打开一条。打不开（文件被删 / 不是 data.win）→ 从列表移除 + 状态栏说明，
+    /// 不弹模态框；用户自己在「未保存修改」提示里点了取消则保留这条记录。
+    /// </summary>
+    private void OpenRecent(string path)
+    {
+        switch (OpenPath(path, false, silentFailure: true))
+        {
+            case OpenOutcome.Opened:
+                return;
+            case OpenOutcome.Cancelled:
+                SetStatusLine("已取消打开：" + path);
+                return;
+        }
+        if (_recent.Remove(path)) _recent.Save(RecentFiles.FilePath(FindGameRoot()));
+        RebuildRecentMenu();
+        SetStatusLine("最近打开失败，已从列表移除：" + path, "失效条目: " + path);
+    }
+
+    private void ClearRecentFiles()
+    {
+        if (_recent.Count == 0)
+        {
+            SetStatusLine("最近打开列表已经是空的");
+            return;
+        }
+        _recent.Clear();
+        _recent.Save(RecentFiles.FilePath(FindGameRoot()));
+        RebuildRecentMenu();
+        SetStatusLine("已清空最近打开列表");
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

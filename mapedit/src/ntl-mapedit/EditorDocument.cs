@@ -25,8 +25,11 @@ public sealed class EditorDocument : IDisposable
 
     private readonly Dictionary<string, Bitmap> _renders = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _renderOrder = new();
-    private readonly Stack<RoomSnapshot> _undo = new();
-    private readonly Stack<RoomSnapshot> _redo = new();
+    // P1-8：撤销栈从 Stack 换成 List<UndoEntry>（末尾 = 栈顶），这样既能记每条命令的描述，
+    // 又能在超过上限时丢掉最旧的一条（Stack 做不到从底部移除）。
+    private readonly List<UndoEntry> _undo = new();
+    private readonly List<UndoEntry> _redo = new();
+    private int _undoLimit = DefaultUndoLimit;
     private bool _disposed;
 
     // ---------------------------------------------------------------- backups
@@ -50,6 +53,9 @@ public sealed class EditorDocument : IDisposable
     {
         Game = game;
         FilePath = path;
+        // P1-8：撤销栈上限是编辑器级偏好（%APPDATA%\Neutraled\settings.json，与键位表同目录）；
+        // 文件缺失/损坏一律回落默认 100，不让配置问题影响打开文件。
+        _undoLimit = EditorPrefs.ClampUndoLimit(EditorPrefs.LoadUndoLimit());
         // P0-11：打开文件时清掉轮转遗留的多余编号备份（.bak.11、.bak.12 …）。
         // 内部已吞掉全部 IO 异常，清理失败不影响打开文件。
         CleanupStaleBackups(path);
@@ -254,7 +260,7 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || _tileSelection.Count == 0) return 0;
-        PushUndo();
+        PushUndo($"删除 {_tileSelection.Count} 块瓦片");
         int n = 0;
         foreach (var t in _tileSelection.ToList())
             if (RoomEdit.RemoveTile(room, t)) n++;
@@ -271,7 +277,7 @@ public sealed class EditorDocument : IDisposable
     {
         var tile = SelectedNativeTile;
         if (tile == null || Room == null || tile.Value == 0) return 0;
-        PushUndo();
+        PushUndo("删除 1 格原生图块");
         NativeTiles.Set(tile.Layer, tile.X, tile.Y, 0);
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -287,7 +293,7 @@ public sealed class EditorDocument : IDisposable
         var sprite = SelectedSprite;
         var layer = SelectedSpriteLayer;
         if (sprite == null || layer?.AssetsData == null || Room == null) return false;
-        PushUndo();
+        PushUndo("删除精灵实例");
         bool removed = layer.AssetsData.Sprites?.Remove(sprite) == true;
         if (!removed) removed = layer.AssetsData.NineSlices?.Remove(sprite) == true;
         if (!removed) { DiscardLastUndo(); return false; }
@@ -305,7 +311,7 @@ public sealed class EditorDocument : IDisposable
     {
         var sprite = SelectedSprite;
         if (sprite == null || Room == null) return;
-        PushUndo();
+        PushUndo("编辑精灵属性");
         mutate(sprite);
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -327,7 +333,7 @@ public sealed class EditorDocument : IDisposable
         var created = new List<UndertaleRoom.Tile>();
         var room = Room;
         if (room == null || layer.AssetsData?.LegacyTiles == null || _tileClipboard.Count == 0) return created;
-        PushUndo();
+        PushUndo($"粘贴 {_tileClipboard.Count} 块瓦片");
         uint nextId = RoomEdit.NextTileId(Game.Data);
         foreach (var src in _tileClipboard)
         {
@@ -420,7 +426,7 @@ public sealed class EditorDocument : IDisposable
     public int DeleteNativeTileSelection()
     {
         if (Room == null || _nativeSelection.Count == 0) return 0;
-        PushUndo();
+        PushUndo($"删除 {_nativeSelection.Count} 格原生图块");
         int changed = 0;
         foreach (var group in _nativeSelection.GroupBy(t => t.Layer))
             changed += NativeTileEdit.EraseCells(group.Key, group.Select(t => new Point(t.X, t.Y)));
@@ -446,7 +452,7 @@ public sealed class EditorDocument : IDisposable
     public int PasteNativeTiles(UndertaleRoom.Layer layer, int cellX, int cellY)
     {
         if (Room == null || !NativeTiles.IsNative(layer) || _nativeClipboard.Count == 0) return 0;
-        PushUndo();
+        PushUndo($"粘贴 {_nativeClipboard.Count} 格原生图块");
         var pasted = new List<NativeTileRef>();
         int changed = 0;
         foreach (var (dx, dy, value) in _nativeClipboard)
@@ -510,7 +516,7 @@ public sealed class EditorDocument : IDisposable
         float bottom = items.Max(t => t.Box.Bottom);
         float cx = (left + right) / 2f;
         float cy = (top + bottom) / 2f;
-        PushUndo();
+        PushUndo("对齐选中实例");
         int moved = 0;
 
         void MoveX(UndertaleRoom.GameObject inst, float x)
@@ -617,7 +623,7 @@ public sealed class EditorDocument : IDisposable
         var created = new List<UndertaleRoom.GameObject>();
         var room = Room;
         if (room == null || _clipboard.Count == 0) return created;
-        PushUndo();
+        PushUndo($"粘贴 {_clipboard.Count} 个实体");
         foreach (var (src, layerName) in _clipboard)
         {
             var layer = FindInstanceLayer(layerName) ?? RoomEdit.InstancesLayer(room);
@@ -638,7 +644,7 @@ public sealed class EditorDocument : IDisposable
         var created = new List<UndertaleRoom.GameObject>();
         var room = Room;
         if (room == null || Selection.Count == 0) return created;
-        PushUndo();
+        PushUndo($"再制 {Selection.Count} 个实体");
         foreach (var src in Selection.ToList())
         {
             var layer = RoomEdit.LayerOf(room, src) ?? RoomEdit.InstancesLayer(room);
@@ -664,7 +670,7 @@ public sealed class EditorDocument : IDisposable
         if (room == null) return null;
         var layer = RoomEdit.LayerOf(room, src);
         if (layer == null) return null;
-        PushUndo();
+        PushUndo("克隆实体");
         var clone = RoomEdit.AddInstanceCopy(Game.Data, room, layer, src, 0, 0);
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -709,7 +715,7 @@ public sealed class EditorDocument : IDisposable
         var room = Room;
         if (room == null || Selection.Count == 0) return 0;
         int count = Selection.Count;
-        PushUndo();
+        PushUndo(DescribeTransform(op, count, proportional));
         foreach (var inst in Selection)
         {
             switch (op)
@@ -790,7 +796,7 @@ public sealed class EditorDocument : IDisposable
             ? _nativeSelection.ToList()
             : SelectedNativeTile is { } single ? new List<NativeTileRef> { single } : null;
         if (targets == null || targets.Count == 0) return 0;
-        PushUndo();
+        PushUndo(DescribeTileFlagOp(op, targets.Count));
         int changed = 0;
         foreach (var tile in targets)
         {
@@ -851,13 +857,13 @@ public sealed class EditorDocument : IDisposable
     /// 用户没碰过的字段根本不会走到这里，所以「只改了旋转」不会顺手覆盖别人的坐标/颜色。
     /// </summary>
     public int SetAll<T>(IEnumerable<UndertaleRoom.GameObject> selection,
-        Action<UndertaleRoom.GameObject, T> setter, T value)
+        Action<UndertaleRoom.GameObject, T> setter, T value, string? description = null)
     {
         var room = Room;
         if (room == null) return 0;
         var targets = selection.ToList();
         if (targets.Count == 0) return 0;
-        PushUndo();
+        PushUndo(description ?? $"批量编辑 {targets.Count} 个实体");
         foreach (var inst in targets) setter(inst, value);
         AfterBatchEdit();
         return targets.Count;
@@ -868,14 +874,15 @@ public sealed class EditorDocument : IDisposable
     /// Inspector 用这个重载（传入与显示值相同的 getter）。
     /// </summary>
     public int SetAll<T>(IEnumerable<UndertaleRoom.GameObject> selection,
-        Func<UndertaleRoom.GameObject, T> getter, Action<UndertaleRoom.GameObject, T> setter, T value)
+        Func<UndertaleRoom.GameObject, T> getter, Action<UndertaleRoom.GameObject, T> setter, T value,
+        string? description = null)
     {
         var room = Room;
         if (room == null) return 0;
         var comparer = EqualityComparer<T>.Default;
         var changed = selection.Where(inst => !comparer.Equals(getter(inst), value)).ToList();
         if (changed.Count == 0) return 0;
-        PushUndo();
+        PushUndo(description ?? $"批量修改 {changed.Count} 个实体");
         foreach (var inst in changed) setter(inst, value);
         AfterBatchEdit();
         return changed.Count;
@@ -886,15 +893,16 @@ public sealed class EditorDocument : IDisposable
     ///
     /// 直接搬引用而不是 AddInstanceCopy：InstanceID / CreationCode / 坐标都必须原样保留，
     /// 换新 ID 会让房间创建顺序、战斗/对白按 ID 建立的绑定全部失效。
-    /// 目标不是实例图层、或全员已在目标层时返回 0（不进撤销栈）。
+    /// 目标不是实例图层、目标层已锁定、或全员已在目标层时返回 0（不进撤销栈）。
     /// </summary>
     public int MoveSelectionToLayer(UndertaleRoom.Layer? target)
     {
         var room = Room;
         if (room == null || target?.InstancesData?.Instances == null || Selection.Count == 0) return 0;
+        if (IsLayerLocked(target)) return 0;   // P1-1：锁定层不接受搬入的实例（否则锁定可被批量面板绕过）
         var moving = Selection.Where(inst => !ReferenceEquals(RoomEdit.LayerOf(room, inst), target)).ToList();
         if (moving.Count == 0) return 0;
-        PushUndo();
+        PushUndo($"移动 {moving.Count} 个实体到图层「{GameData.Name(target.LayerName)}」");
         foreach (var inst in moving)
         {
             RoomEdit.LayerOf(room, inst)?.InstancesData?.Instances?.Remove(inst);
@@ -937,10 +945,17 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || Selection.Count == 0) return 0;
-        PushUndo();
-        int n = Selection.Count;
-        foreach (var inst in Selection.ToList()) RoomEdit.RemoveInstance(room, inst);
-        Selection.Clear();
+        // P1-1：锁定层里的实体不能删。选择集正常情况下已经被 PruneSelectionInLayer 摘干净，
+        // 但对象列表 / 巡览等入口仍可能把锁定层实例塞回来，这里再兜一层。
+        var targets = Selection.Where(inst => !IsLayerLocked(RoomEdit.LayerOf(room, inst))).ToList();
+        if (targets.Count == 0) return 0;
+        PushUndo($"删除 {targets.Count} 个实体");
+        int n = targets.Count;
+        foreach (var inst in targets)
+        {
+            RoomEdit.RemoveInstance(room, inst);
+            Selection.Remove(inst);
+        }
         SelectedTile = null;
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -963,16 +978,50 @@ public sealed class EditorDocument : IDisposable
 
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
-    public string UndoLabel => _undo.Count > 0 ? _undo.Peek().RoomName : string.Empty;
-    public string RedoLabel => _redo.Count > 0 ? _redo.Peek().RoomName : string.Empty;
+
+    /// <summary>栈顶那条撤销命令的描述（「移动 3 个实例」）；空串 = 这条没写描述。</summary>
+    public string UndoLabel => _undo.Count > 0 ? _undo[^1].Description : string.Empty;
+    public string RedoLabel => _redo.Count > 0 ? _redo[^1].Description : string.Empty;
+
+    /// <summary>P1-8 撤销栈上限（默认 100；小于 1 按 100 处理）。超过上限丢最旧的一条。</summary>
+    public const int DefaultUndoLimit = 100;
+    public int UndoLimit
+    {
+        get => _undoLimit;
+        set
+        {
+            _undoLimit = value < 1 ? DefaultUndoLimit : value;
+            TrimUndo();
+        }
+    }
+
+    private void TrimUndo()
+    {
+        int limit = _undoLimit < 1 ? DefaultUndoLimit : _undoLimit;
+        while (_undo.Count > limit) _undo.RemoveAt(0);
+    }
 
     /// <summary>Snapshot the current room. Call right before mutating anything.</summary>
-    public void PushUndo()
+    public void PushUndo(string? description = null)
     {
         if (Room == null) return;
         _redo.Clear();
-        _undo.Push(Snapshot(Room));
+        _undo.Add(new UndoEntry(Snapshot(Room), description ?? string.Empty));
+        TrimUndo();
         StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 补写栈顶那条命令的描述。落笔类操作（拖动画瓦片、自动拼接）在压栈时还不知道最终数量，
+    /// 等这一笔结束再用真实数量刷新，例如「放置 12 块瓦片（自动拼接补 7 格）」。
+    /// </summary>
+    public bool UpdateLastUndoDescription(string? description)
+    {
+        if (_undo.Count == 0 || string.IsNullOrWhiteSpace(description)) return false;
+        if (string.Equals(_undo[^1].Description, description, StringComparison.Ordinal)) return false;
+        _undo[^1].Description = description;
+        StateChanged?.Invoke();
+        return true;
     }
 
     /// <summary>
@@ -982,27 +1031,76 @@ public sealed class EditorDocument : IDisposable
     public void DiscardLastUndo()
     {
         if (_undo.Count == 0) return;
-        _undo.Pop();
+        _undo.RemoveAt(_undo.Count - 1);
         StateChanged?.Invoke();
     }
 
     public bool Undo()
     {
         if (Room == null || _undo.Count == 0) return false;
-        var snap = _undo.Pop();
-        _redo.Push(Snapshot(Room));
-        Restore(snap);
+        var entry = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        _redo.Add(new UndoEntry(Snapshot(Room), entry.Description));
+        if (_redo.Count > (_undoLimit < 1 ? DefaultUndoLimit : _undoLimit))
+            _redo.RemoveAt(0);
+        Restore(entry.Snapshot);
         return true;
     }
 
     public bool Redo()
     {
         if (Room == null || _redo.Count == 0) return false;
-        var snap = _redo.Pop();
-        _undo.Push(Snapshot(Room));
-        Restore(snap);
+        var entry = _redo[^1];
+        _redo.RemoveAt(_redo.Count - 1);
+        _undo.Add(new UndoEntry(Snapshot(Room), entry.Description));
+        TrimUndo();
+        Restore(entry.Snapshot);
         return true;
     }
+
+    /// <summary>撤销栈里的一步：房间快照 + 用户看得懂的命令描述（显示在「编辑 → 撤销 …」）。</summary>
+    private sealed class UndoEntry
+    {
+        public UndoEntry(RoomSnapshot snapshot, string description)
+        {
+            Snapshot = snapshot;
+            Description = description;
+        }
+
+        public RoomSnapshot Snapshot { get; }
+        public string Description { get; set; }
+    }
+
+    /// <summary>把一次选择变换翻译成用户能读懂的一行（显示在「编辑 → 撤销 …」）。</summary>
+    private static string DescribeTransform(SelectionTransform op, int count, bool proportional)
+    {
+        string suffix = proportional ? "（等比）" : string.Empty;
+        return op switch
+        {
+            SelectionTransform.FlipX => $"翻转 {count} 个实体的 X 轴",
+            SelectionTransform.FlipY => $"翻转 {count} 个实体的 Y 轴",
+            SelectionTransform.RotateCW => $"旋转 {count} 个实体 90°（顺时针）",
+            SelectionTransform.RotateCCW => $"旋转 {count} 个实体 90°（逆时针）",
+            SelectionTransform.WidthDec => $"收窄 {count} 个实体的宽度{suffix}",
+            SelectionTransform.WidthInc => $"加宽 {count} 个实体的宽度{suffix}",
+            SelectionTransform.HeightDec => $"收窄 {count} 个实体的高度{suffix}",
+            SelectionTransform.HeightInc => $"加宽 {count} 个实体的高度{suffix}",
+            SelectionTransform.MoveLeft => $"移动 {count} 个实体（左）",
+            SelectionTransform.MoveRight => $"移动 {count} 个实体（右）",
+            SelectionTransform.MoveUp => $"移动 {count} 个实体（上）",
+            SelectionTransform.MoveDown => $"移动 {count} 个实体（下）",
+            _ => $"变换 {count} 个实体",
+        };
+    }
+
+    /// <summary>把一次原生图块翻转/旋转翻译成用户能读懂的一行。</summary>
+    private static string DescribeTileFlagOp(TileFlags.Op op, int count) => op switch
+    {
+        TileFlags.Op.FlipHorizontal => $"水平镜像 {count} 格原生图块",
+        TileFlags.Op.FlipVertical => $"垂直镜像 {count} 格原生图块",
+        TileFlags.Op.Rotate90 => $"旋转 {count} 格原生图块 90°",
+        _ => $"修改 {count} 格原生图块",
+    };
 
     private RoomSnapshot Snapshot(UndertaleRoom room)
     {
@@ -1154,6 +1252,9 @@ public sealed class EditorDocument : IDisposable
         _tileSelection.Clear();
         foreach (var (_, inst) in RoomEdit.AllInstances(room))
             if (snap.Selection.Contains(inst.InstanceID)) Selection.Add(inst);
+        // P1-1：锁定层不进选择集。撤销会把「锁定之前建立的选择」按 InstanceID 重建回来，
+        // 这里再摘一次，否则「锁定 → 撤销」就能恢复对锁定层的选中并继续拖动。
+        foreach (var lockedLayer in _lockedLayers) PruneSelectionInLayer(lockedLayer);
 
         InvalidateRender(snap.RoomName);
         EditedRooms.Add(snap.RoomName);
@@ -1247,7 +1348,7 @@ public sealed class EditorDocument : IDisposable
         width = (uint)Math.Clamp((int)width, 16, 10000);
         height = (uint)Math.Clamp((int)height, 16, 10000);
         if (room.Width == width && room.Height == height) return false;
-        PushUndo();
+        PushUndo($"改房间尺寸 {width}×{height}");
         room.Width = width;
         room.Height = height;
         MarkDirty(RoomName(room));
@@ -1390,7 +1491,7 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || layer == null || layer.LayerDepth == depth) return false;
-        PushUndo();
+        PushUndo("调整图层深度");
         layer.LayerDepth = depth;
         RoomEdit.SortLayers(room);
         MarkDirty(RoomName());
@@ -1403,7 +1504,7 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || layer == null || layer.IsVisible == visible) return false;
-        PushUndo();
+        PushUndo((visible ? "显示图层「" : "隐藏图层「") + GameData.Name(layer.LayerName) + "」");
         layer.IsVisible = visible;
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -1411,11 +1512,140 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
+    // ---------------------------------------------------------------- layer lock (P1-1)
+    // 锁定是纯编辑器状态：UndertaleRoom.Layer 是 UTMT 的库类型，不能加字段；而 IsVisible 是
+    // data.win 里的真实字段（会写盘）。锁定不该污染存档，所以只存在内存里，并按层对象引用记
+    // （撤销/重做把属性写回同一个 layer 对象，锁定状态因此不会被撤销「抖掉」）。
+    private readonly HashSet<UndertaleRoom.Layer> _lockedLayers = new(ReferenceEqualityComparer.Instance);
+
+    public bool IsLayerLocked(UndertaleRoom.Layer? layer) => layer != null && _lockedLayers.Contains(layer);
+
+    public int LockedLayerCount => _lockedLayers.Count;
+
+    /// <summary>锁定/解锁图层；返回是否真的变了。锁定时把该层已有的选中项摘掉，避免「锁了还能拖/删」。</summary>
+    public bool SetLayerLocked(UndertaleRoom.Layer? layer, bool locked)
+    {
+        if (layer == null) return false;
+        bool changed = locked ? _lockedLayers.Add(layer) : _lockedLayers.Remove(layer);
+        if (!changed) return false;
+        if (locked) PruneSelectionInLayer(layer);
+        return true;
+    }
+
+    public bool ToggleLayerLocked(UndertaleRoom.Layer? layer) => layer != null && SetLayerLocked(layer, !IsLayerLocked(layer));
+
+    /// <summary>
+    /// 一次性锁定/解锁当前房间所有图层（视图菜单「锁定全部图层 / 解锁全部图层」）。
+    /// 与单层锁定一样是编辑器会话状态：不进撤销快照、不 MarkDirty；返回真正改变的层数。
+    /// 锁定时会把这些层上的已有选中项摘掉，避免「锁完全选还能拖/删」。
+    /// </summary>
+    public int SetAllLayersLocked(bool locked)
+    {
+        var room = Room;
+        if (room?.Layers == null) return 0;
+        var changed = new List<UndertaleRoom.Layer>();
+        foreach (var layer in room.Layers)
+        {
+            if (layer == null) continue;
+            bool did = locked ? _lockedLayers.Add(layer) : _lockedLayers.Remove(layer);
+            if (did) changed.Add(layer);
+        }
+        if (locked)
+            foreach (var layer in changed)
+                PruneSelectionInLayer(layer);
+        return changed.Count;
+    }
+
+    private void PruneSelectionInLayer(UndertaleRoom.Layer layer)
+    {
+        var room = Room;
+        if (room == null) return;
+        bool changed = false;
+        for (int i = Selection.Count - 1; i >= 0; i--)
+        {
+            if (!ReferenceEquals(RoomEdit.LayerOf(room, Selection[i]), layer)) continue;
+            Selection.RemoveAt(i);
+            changed = true;
+        }
+        var legacy = layer.AssetsData?.LegacyTiles;
+        for (int i = _tileSelection.Count - 1; i >= 0; i--)
+        {
+            if (legacy?.Contains(_tileSelection[i]) != true) continue;
+            _tileSelection.RemoveAt(i);
+            changed = true;
+        }
+        for (int i = _nativeSelection.Count - 1; i >= 0; i--)
+        {
+            if (!ReferenceEquals(_nativeSelection[i].Layer, layer)) continue;
+            _nativeSelection.RemoveAt(i);
+            changed = true;
+        }
+        if (SelectedTile != null && legacy?.Contains(SelectedTile) == true) { SelectedTile = null; changed = true; }
+        if (SelectedNativeTile != null && ReferenceEquals(SelectedNativeTile.Layer, layer)) { SelectedNativeTile = null; changed = true; }
+        if (SelectedSpriteLayer != null && ReferenceEquals(SelectedSpriteLayer, layer))
+        {
+            SelectedSprite = null;
+            SelectedSpriteLayer = null;
+            changed = true;
+        }
+        if (changed)
+        {
+            if (SelectedNativeTile == null && _nativeSelection.Count > 0) SelectedNativeTile = _nativeSelection[^1];
+            SelectionChanged?.Invoke();
+        }
+    }
+
+    // ----------------------------------------------------- layer visibility batch (P1-2)
+
+    /// <summary>图块层：原生 GMS2 瓦片层，或带 legacy 图块列表的 asset 层。</summary>
+    public static bool IsTileLayer(UndertaleRoom.Layer? layer)
+        => layer != null &&
+           (layer.LayerType == UndertaleRoom.LayerType.Tiles || layer.AssetsData?.LegacyTiles != null);
+
+    /// <summary>实例层：带 InstancesData 的图层（GMS2 里实例层必有这个结构）。</summary>
+    public static bool IsInstanceLayer(UndertaleRoom.Layer? layer) => layer?.InstancesData?.Instances != null;
+
+    /// <summary>统计符合 predicate 的图层里有多少层、其中多少层隐藏（批量显隐菜单的勾选状态由它推导）。</summary>
+    public static (int Total, int Hidden) CountLayerVisibility(UndertaleRoom? room, Func<UndertaleRoom.Layer, bool>? predicate = null)
+    {
+        int total = 0;
+        int hidden = 0;
+        if (room?.Layers == null) return (0, 0);
+        foreach (var layer in room.Layers)
+        {
+            if (predicate != null && !predicate(layer)) continue;
+            total++;
+            if (!layer.IsVisible) hidden++;
+        }
+        return (total, hidden);
+    }
+
+    /// <summary>
+    /// 批量设置图层可见性（P1-2）：整批一条撤销、一次 MarkDirty，返回真正改变的层数。
+    /// 与 P1-1 的锁定完全独立 —— 这里不碰 _lockedLayers，锁定状态在隐藏/显示之间保持不变。
+    /// </summary>
+    public int SetLayersVisible(Func<UndertaleRoom.Layer, bool>? predicate, bool visible)
+    {
+        var room = Room;
+        if (room?.Layers == null) return 0;
+        var targets = new List<UndertaleRoom.Layer>();
+        foreach (var layer in room.Layers)
+            if ((predicate == null || predicate(layer)) && layer.IsVisible != visible) targets.Add(layer);
+        if (targets.Count == 0) return 0;
+        PushUndo($"{(visible ? "显示" : "隐藏")} {targets.Count} 个图层");
+        foreach (var layer in targets) layer.IsVisible = visible;
+        MarkDirty(RoomName());
+        InvalidateRender(RoomName());
+        RoomChanged?.Invoke();
+        StateChanged?.Invoke();
+        return targets.Count;
+    }
+
     public bool SetLayerOffset(UndertaleRoom.Layer layer, float x, float y)
     {
         if (Room == null || layer == null) return false;
         if (Math.Abs(layer.XOffset - x) < 0.0001f && Math.Abs(layer.YOffset - y) < 0.0001f) return false;
-        PushUndo();
+        PushUndo("调整图层偏移");
         layer.XOffset = x;
         layer.YOffset = y;
         MarkDirty(RoomName());
@@ -1436,7 +1666,7 @@ public sealed class EditorDocument : IDisposable
                     || (stretch.HasValue && bg.Stretch != stretch.Value)
                     || (color.HasValue && bg.Color != color.Value);
         if (!changed) return false;
-        PushUndo();
+        PushUndo("编辑背景属性");
         if (visible.HasValue) bg.Visible = visible.Value;
         if (tiledH.HasValue) bg.TiledHorizontally = tiledH.Value;
         if (tiledV.HasValue) bg.TiledVertically = tiledV.Value;
@@ -1454,7 +1684,7 @@ public sealed class EditorDocument : IDisposable
         if (Room == null || layer == null || layer.BackgroundData == null) return false;
         var bg = layer.BackgroundData;
         if (ReferenceEquals(bg.Sprite, sprite)) return false;
-        PushUndo();
+        PushUndo("更换背景精灵");
         bg.Sprite = sprite;
         bg.UpdateScale();
         MarkDirty(RoomName());

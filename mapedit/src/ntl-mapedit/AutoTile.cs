@@ -49,6 +49,15 @@ public sealed class AutoTileRule
     /// <summary>用户在规则对话框里手工勾掉的「忽略方向」（与 NeighborTileIds[d] == 0 等价）。</summary>
     public bool[] IgnoredDirections { get; set; } = new bool[AutoTile.DirectionCount];
 
+    /// <summary>
+    /// 学习这条规则时使用的置信度阈值（0..1）；0 = 手工创建的规则，或旧版文件没记录。
+    /// 写进 JSON，方便日后回看「这条规则是几成把握学出来的」。
+    /// </summary>
+    public double Confidence { get; set; }
+
+    /// <summary>学习这条规则时中心 tile 的样本数；0 = 手工规则。</summary>
+    public int SampleCount { get; set; }
+
     /// <summary>有效约束方向数（越大越「具体」，歧义时优先）。不写进 JSON。</summary>
     [JsonIgnore]
     public int ConstraintCount => AutoTile.CountConstraints(this);
@@ -497,6 +506,9 @@ public static class AutoTile
             rule.Name ??= "";
             rule.NeighborTileIds = PadInts(rule.NeighborTileIds);
             rule.IgnoredDirections = PadBools(rule.IgnoredDirections);
+            if (double.IsNaN(rule.Confidence)) rule.Confidence = 0d;
+            rule.Confidence = Math.Clamp(rule.Confidence, 0d, 1d);
+            if (rule.SampleCount < 0) rule.SampleCount = 0;
         }
         return set;
     }
