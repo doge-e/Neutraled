@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Reflection;
 using UndertaleModLib;
+using UndertaleModLib.Decompiler;
 using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
@@ -150,8 +151,8 @@ public sealed class VanillaCode
     private bool _langTried;
     private bool _decompileAvailable = true;
     private bool _decompileInitTried;
-    private object? _codeImporter;
-    private MethodInfo? _decompileExisting;
+    /// <summary>全局反编译上下文：与 builder 的 Injector.Decompile 同一套静态引用路径。构建一次约 1–3 秒，必须复用。</summary>
+    private GlobalDecompileContext? _gctx;
     private string? _decompileError;
     /// <summary>单事件对白行上限（老版本是 160，会静默截断；现在放大到 4000 并把截断暴露到 UI）。</summary>
     public const int MaxLines = 4000;
@@ -201,9 +202,14 @@ public sealed class VanillaCode
     }
 
     /// <summary>
-    /// 初始化反编译器。Underanalyzer 的 DecompileContext 只接受 IGMCode，而 UTMT 的 UndertaleCode
-    /// 没有在编译期暴露该接口实现，所以走 UTMT 自带的 CodeImportGroup（public 类型、方法 internal），
-    /// 这样也能复用 UndertaleData 的资产名解析（with (obj) 之类）。
+    /// 初始化反编译器。
+    /// 旧实现走反射：Assembly.LoadFrom(Path.GetDirectoryName(typeof(UndertaleData).Assembly.Location) + "Underanalyzer.dll")。
+    /// 单文件发布下 Assembly.Location 是空串 ⇒ 拼出裸文件名 "Underanalyzer.dll"（相对进程 cwd）⇒ 加载失败
+    /// ⇒ _decompileAvailable=false ⇒ 所有事件反编译为空、对白行为 0、vanilla-scan FAIL(13)。
+    /// 现在改成与 builder 的 Injector.Decompile 完全相同的静态引用路径（csproj 已 <Reference Include="Underanalyzer">，
+    /// 单文件发布会把它一起打包，不再有任何运行期 dll 探测）：
+    ///   new GlobalDecompileContext(data) + new Underanalyzer.Decompiler.DecompileContext(gctx, code, null).DecompileToString()
+    /// 上下文构建约 1–3 秒（要扫全资产表），所以缓存复用，不要每个事件重建。
     /// </summary>
     private void EnsureDecompiler()
     {
@@ -211,32 +217,12 @@ public sealed class VanillaCode
         _decompileInitTried = true;
         try
         {
-            var asm = typeof(UndertaleData).Assembly;
-            var uaAsm = Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(asm.Location) ?? "", "Underanalyzer.dll"));
-            var gctxType = asm.GetType("UndertaleModLib.Decompiler.GlobalDecompileContext")
-                           ?? throw new InvalidOperationException("找不到 GlobalDecompileContext");
-            var gctx = Activator.CreateInstance(gctxType, _data)
-                       ?? throw new InvalidOperationException("GlobalDecompileContext 创建失败");
-            var cigType = asm.GetType("UndertaleModLib.Compiler.CodeImportGroup")
-                          ?? uaAsm.GetType("Underanalyzer.Decompiler.CodeImportGroup")
-                          ?? asm.GetTypes().FirstOrDefault(t => t.Name == "CodeImportGroup")
-                          ?? uaAsm.GetTypes().FirstOrDefault(t => t.Name == "CodeImportGroup")
-                          ?? throw new InvalidOperationException("找不到 CodeImportGroup");
-            ConstructorInfo? ctor = null;
-            foreach (var c in cigType.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
-            {
-                var ps = c.GetParameters();
-                if (ps.Length == 3 && ps[0].ParameterType == typeof(UndertaleData)) { ctor = c; break; }
-            }
-            if (ctor == null) throw new InvalidOperationException("CodeImportGroup 没有 (data, context, settings) 构造器");
-            _codeImporter = ctor.Invoke(new object?[] { _data, gctx, null });
-            _decompileExisting = cigType.GetMethod("DecompileExistingCode", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-                                 ?? throw new InvalidOperationException("找不到 DecompileExistingCode");
+            _gctx = new GlobalDecompileContext(_data);
         }
         catch (Exception ex)
         {
             _decompileAvailable = false;
-            _decompileError = ex.GetType().Name + ": " + ex.Message;
+            _decompileError = "GlobalDecompileContext: " + ex.GetType().Name + ": " + ex.Message;
         }
     }
 
@@ -247,16 +233,15 @@ public sealed class VanillaCode
         if (_decompileCache.TryGetValue(code, out var cached)) return cached;
         string? text = null;
         EnsureDecompiler();
-        if (_decompileAvailable && _decompileExisting != null && _codeImporter != null)
+        if (_decompileAvailable && _gctx != null)
         {
             try
             {
-                text = (string?)_decompileExisting.Invoke(_codeImporter, new object?[] { code });
+                text = new global::Underanalyzer.Decompiler.DecompileContext(_gctx, code, null!).DecompileToString();
             }
             catch (Exception ex)
             {
-                var inner = ex is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : ex;
-                _decompileError = inner.GetType().Name + ": " + inner.Message;
+                _decompileError = ex.GetType().Name + ": " + ex.Message;
                 text = null;
             }
         }

@@ -302,7 +302,9 @@ public static class Program
             Console.WriteLine("  ntl-gui.exe mapedit structure-test <src data.win> <dst data.win> - 房间结构复制/删除/排序往返测试");
             Console.WriteLine("  ntl-gui.exe mapedit resource-browser-test <data.win>          - 资源浏览器只读自检（12 类资源可枚举 + 源文件不变）");
             Console.WriteLine("  ntl-gui.exe mapedit stress-test <src data.win> <dst data.win>    - 大房间（room_town_north）绘制/保存/重载冒烟");
-            Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan-test <data.win> [outJson]       - 原版交互/对话扫描自检（反编译+条件三态+lang 解析）");
+            Console.WriteLine("  ntl-gui.exe mapedit dump-code <data.win> <outDir> [--only all|scripts|objects|rooms|meta]");
+        Console.WriteLine("                                                                    - 全量反编译导出成可 grep 的 .gml 文本树 + index/strings/functions（只读）");
+        Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan-test <data.win> [outJson]       - 原版交互/对话扫描自检（反编译+条件三态+lang 解析）");
             Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan <data.win> <object> [room] [x] [y] [outJson] - 扫描单个对象的原版交互/对白（只读；打印行摘要，可选导出 JSON 对账）");
             Console.WriteLine("  ntl-gui.exe mapedit settings-test <workDir>                      - 默认启动章节设置自检（读写/坏文件自愈/解析优先级）");
             Console.WriteLine("  ntl-gui.exe mapedit record-test                                  - 游戏内录制导入自检（解析/钳制/转义/警告）");
@@ -1217,6 +1219,11 @@ public static class Program
             Console.WriteLine();
             Console.WriteLine("当前解析目标: " + resolved.Path + "（来源: " + resolved.Source + (resolved.IsBaseline ? "，只读" : "") + "）");
             return 0;
+        }
+        if (args[0] == "dump-code")
+        {
+            // 参数由 DumpCode 自行解析（含 --only），这里直接转交。
+            return DumpCode.Run(args);
         }
         if (args[0] == "vanilla-scan-test")
         {
