@@ -1,0 +1,31 @@
+{
+ "n": 20,
+ "diff": 2,
+ "rows": [
+  {
+   "idx": 121,
+   "name": "room_dw_city_savepoint",
+   "parts": [
+    "obj:obj_musicer_room",
+    "inst:33/34"
+   ],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 194,
+   "name": "room_dw_mansion_east_4f_b",
+   "parts": [
+    "obj:obj_soliddark",
+    "objcnt:obj_marker=2/1",
+    "inst:47/45"
+   ],
+   "v915": [
+    20,
+    null
+   ]
+  }
+ ]
+}

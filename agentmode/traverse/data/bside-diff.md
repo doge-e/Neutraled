@@ -1,0 +1,16 @@
+ch2: 配对 20 间 / 双方 ok 17 / **有差异 17** -> ch2-bside-diff.json
+  - #29 room_town_south: flag+34,915; flag-21; flag~220,221,222,223; msg≠
+  - #55 room_castle_town: flag+34,915; flag-21,264,336; flag~220,221,222,223; msg≠
+  - #61 room_dw_castle_area_2: flag+34,915; flag-21,264,336; flag~220,221,222,223; msg≠
+  - #75 room_dw_cyber_intro_connector: flag+34,915; flag-21,264,336; flag~220,221,222,223; obj-obj_caterpillarchara; msg≠
+  - #78 room_dw_cyber_savepoint: flag+34,915; flag-21,264,336; flag~220,221,222,223; obj-obj_caterpillarchara; msg≠
+  - #89 room_dw_cyber_musical_shop: plot 52->0; flag+34,915; flag-21,264,336; flag~220,221,222,223; obj-obj_caterpillarchara; msg≠
+  - #112 room_dw_city_entrance: flag+34,915; flag-21,264,336; flag~220,221,222,223; msg≠
+  - #121 room_dw_city_savepoint: flag+34,915; flag-21,264,336; flag~220,221,222,223; obj-obj_caterpillarchara,obj_musicer_room; msg≠
+  - #183 room_dw_mansion_kitchen: flag+34,915; flag-21,264,336,417,418,917; flag~220,221,222,223; msg≠
+  - #194 room_dw_mansion_east_4f_b: flag+34,915; flag-21,264,336,417,418,917; flag~220,221,222,223; obj+obj_soliddark; obj-obj_caterpillarchara; msg≠
+  - #200 room_dw_mansion_fountain: flag+34,915; flag-21,264,336,417,418,917; flag~220,221,222,223; msg≠
+  - #203 room_dw_mansion_noelle_room: flag+34,915; flag-21,264,336,417,418,917; flag~220,221,222,223; obj-obj_astream; msg≠
+  - #229 room_shop1: plot 0->75; flag+222,223,915; flag~220,224,225
+  - #230 room_shop_ch2_music: plot 0->75; flag+222,223,915; flag~220,224,225
+  - #231 room_shop_ch2_swatch: plot 0->75; flag+222,223,915; flag~220,224,225

@@ -1,0 +1,323 @@
+{
+ "stat": {
+  "snap_ok": 17,
+  "raw_ok": 20,
+  "snap_diff": 0,
+  "raw_diff": 17
+ },
+ "rows": [
+  {
+   "idx": 25,
+   "name": "room_town_north",
+   "snap": {
+    "st": "fail:room_flip_to:room_town_mid"
+   },
+   "raw": {
+    "st": "对照基线缺"
+   }
+  },
+  {
+   "idx": 29,
+   "name": "room_town_south",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,225=19->14,220=3->2"
+    ]
+   }
+  },
+  {
+   "idx": 35,
+   "name": "room_hospital_hallway",
+   "snap": {
+    "st": "fail:room_mismatch:room_hospital_"
+   },
+   "raw": {
+    "st": "对照基线缺"
+   }
+  },
+  {
+   "idx": 39,
+   "name": "room_townhall",
+   "snap": {
+    "st": "fail:room_flip_to:room_town_churc"
+   },
+   "raw": {
+    "st": "对照基线缺"
+   }
+  },
+  {
+   "idx": 55,
+   "name": "room_castle_town",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,264=30->None,225=19->14"
+    ]
+   }
+  },
+  {
+   "idx": 61,
+   "name": "room_dw_castle_area_2",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,264=30->None,225=19->14"
+    ]
+   }
+  },
+  {
+   "idx": 75,
+   "name": "room_dw_cyber_intro_connector",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,264=30->None,225=19->14",
+     "obj:obj_caterpillarchara"
+    ]
+   }
+  },
+  {
+   "idx": 78,
+   "name": "room_dw_cyber_savepoint",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,264=30->None,225=19->14",
+     "obj:obj_caterpillarchara"
+    ]
+   }
+  },
+  {
+   "idx": 89,
+   "name": "room_dw_cyber_musical_shop",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,264=30->None,225=19->14",
+     "plot",
+     "obj:obj_caterpillarchara"
+    ]
+   }
+  },
+  {
+   "idx": 112,
+   "name": "room_dw_city_entrance",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,264=30->None,225=19->14"
+    ]
+   }
+  },
+  {
+   "idx": 121,
+   "name": "room_dw_city_savepoint",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=22->10,223=14->17,264=30->None,225=19->14",
+     "obj:obj_caterpillarchara,obj_musicer_room"
+    ]
+   }
+  },
+  {
+   "idx": 183,
+   "name": "room_dw_mansion_kitchen",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:417=1->None,224=22->10,223=14->17,264=30->None"
+    ]
+   }
+  },
+  {
+   "idx": 194,
+   "name": "room_dw_mansion_east_4f_b",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:417=1->None,224=22->10,223=14->17,264=30->None",
+     "obj:obj_caterpillarchara,obj_soliddark"
+    ]
+   }
+  },
+  {
+   "idx": 200,
+   "name": "room_dw_mansion_fountain",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:417=1->None,224=22->10,223=14->17,264=30->None"
+    ]
+   }
+  },
+  {
+   "idx": 203,
+   "name": "room_dw_mansion_noelle_room",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:417=1->None,224=22->10,223=14->17,264=30->None"
+    ]
+   }
+  },
+  {
+   "idx": 229,
+   "name": "room_shop1",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=16->10,223=None->17,225=10->14,21=None->-10",
+     "plot"
+    ]
+   }
+  },
+  {
+   "idx": 230,
+   "name": "room_shop_ch2_music",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=16->10,223=None->17,225=10->14,21=None->-10",
+     "plot"
+    ]
+   }
+  },
+  {
+   "idx": 231,
+   "name": "room_shop_ch2_swatch",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=16->10,223=None->17,225=10->14,21=None->-10",
+     "plot"
+    ]
+   }
+  },
+  {
+   "idx": 232,
+   "name": "room_shop_ch2_spamton",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:224=16->10,223=None->17,225=10->14,21=None->-10",
+     "plot"
+    ]
+   }
+  },
+  {
+   "idx": 269,
+   "name": "room_dw_mansion_gigaqueen",
+   "snap": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": []
+   },
+   "raw": {
+    "st": "ok",
+    "f915": 20,
+    "msgs": [
+     "flag:386=None->1",
+     "plot"
+    ]
+   }
+  }
+ ]
+}

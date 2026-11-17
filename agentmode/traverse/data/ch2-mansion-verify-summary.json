@@ -1,0 +1,294 @@
+[
+ {
+  "idx": 156,
+  "room": "room_dw_mansion_dining_a",
+  "valid": 4,
+  "diff": [
+   "obj_caterpillarchara",
+   "obj_marker",
+   "obj_pushable_lancer"
+  ],
+  "cnt": [],
+  "consistent": false,
+  "plot": [
+   160,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "观测差异（未稳定复现）"
+ },
+ {
+  "idx": 157,
+  "room": "room_dw_mansion_entrance",
+  "valid": 4,
+  "diff": [
+   "obj_caterpillarchara",
+   "obj_cybercity_bg_screen",
+   "obj_forcefield",
+   "obj_npc_room",
+   "obj_queenscreen"
+  ],
+  "cnt": [
+   [
+    "obj_solidblock",
+    1,
+    2
+   ]
+  ],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [
+   "340",
+   "346"
+  ],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 164,
+  "room": "room_dw_mansion_east_1f_secret",
+  "valid": 4,
+  "diff": [
+   "obj_doorB",
+   "obj_doorw_musfade",
+   "obj_mansion_keygen_lock",
+   "obj_mansion_switch",
+   "obj_npc_sign",
+   "obj_readable_room1"
+  ],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 166,
+  "room": "room_dw_mansion_east_teacup_4",
+  "valid": 4,
+  "diff": [],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "无差异"
+ },
+ {
+  "idx": 181,
+  "room": "room_dw_mansion_east_2f_transformed_new",
+  "valid": 4,
+  "diff": [
+   "obj_chaseenemy",
+   "obj_forcefield",
+   "obj_lockedDoor_mansion_east_2f_transformed_new",
+   "obj_marker",
+   "obj_overworld_bulletarea",
+   "obj_queenart_mona",
+   "obj_queenart_red",
+   "obj_solidblock",
+   "obj_solidblock_destructable",
+   "obj_spamtonpainting"
+  ],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [
+   "362",
+   "395",
+   "396"
+  ],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 182,
+  "room": "room_dw_mansion_east_2f_shortcut",
+  "valid": 4,
+  "diff": [],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "无差异"
+ },
+ {
+  "idx": 184,
+  "room": "room_dw_mansion_east_2f_c",
+  "valid": 4,
+  "diff": [
+   "obj_solidblock",
+   "obj_swatch_potchaser"
+  ],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 185,
+  "room": "room_dw_mansion_east_2f_c_a",
+  "valid": 4,
+  "diff": [
+   "obj_ch2_room_mansion_east_2f_c_a",
+   "obj_forcefield",
+   "obj_hangplug",
+   "obj_mansion_vase",
+   "obj_saucer"
+  ],
+  "cnt": [
+   [
+    "obj_solidblock",
+    14,
+    15
+   ],
+   [
+    "obj_overworld_bulletarea",
+    1,
+    2
+   ]
+  ],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 186,
+  "room": "room_dw_mansion_east_2f_d",
+  "valid": 4,
+  "diff": [
+   "obj_chaseenemy",
+   "obj_overworld_bulletarea",
+   "obj_queenart_mona"
+  ],
+  "cnt": [],
+  "consistent": false,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "观测差异（未稳定复现）"
+ },
+ {
+  "idx": 187,
+  "room": "room_dw_mansion_east_3f",
+  "valid": 4,
+  "diff": [
+   "obj_ch2_room_mansion_3f",
+   "obj_npc_sign",
+   "obj_solidblock",
+   "obj_soliddark"
+  ],
+  "cnt": [
+   [
+    "obj_marker",
+    3,
+    2
+   ]
+  ],
+  "consistent": true,
+  "plot": [
+   0,
+   160
+  ],
+  "cum_flags": [],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 188,
+  "room": "room_dw_mansion_east_3f_projection",
+  "valid": 4,
+  "diff": [
+   "obj_chaseenemy",
+   "obj_marker",
+   "obj_npc_butler",
+   "obj_projector_footage",
+   "obj_readable_room1",
+   "obj_shadowMaker"
+  ],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 190,
+  "room": "room_dw_mansion_acid_tunnel",
+  "valid": 4,
+  "diff": [
+   "obj_npc_sign"
+  ],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "**确定性差异**"
+ },
+ {
+  "idx": 192,
+  "room": "room_dw_mansion_acid_tunnel_loop_rouxls",
+  "valid": 4,
+  "diff": [],
+  "cnt": [],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "无差异"
+ },
+ {
+  "idx": 194,
+  "room": "room_dw_mansion_east_4f_b",
+  "valid": 4,
+  "diff": [
+   "obj_ch2_scene_sideb_noelleroom",
+   "obj_forcefield",
+   "obj_solidblock",
+   "obj_soliddark"
+  ],
+  "cnt": [
+   [
+    "obj_marker",
+    1,
+    2
+   ]
+  ],
+  "consistent": true,
+  "plot": [
+   0,
+   0
+  ],
+  "cum_flags": [],
+  "verdict": "**确定性差异**"
+ }
+]

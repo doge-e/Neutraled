@@ -1,0 +1,8805 @@
+[
+ {
+  "idx": 156,
+  "room": "room_dw_mansion_dining_a",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 160,
+  "dz": 0,
+  "inst_n": 66,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_caterpillarchara",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_dining",
+    1
+   ],
+   [
+    "obj_ch2_scene20",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_candleabra",
+    4
+   ],
+   [
+    "obj_mansion_chandelier",
+    6
+   ],
+   [
+    "obj_mansion_plate",
+    7
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_npc_butler",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_pushable_lancer",
+    1
+   ],
+   [
+    "obj_sdr_dark",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    20
+   ],
+   [
+    "obj_sul_dark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "340": 1,
+   "346": 1,
+   "362": 1,
+   "392": 1,
+   "395": 1,
+   "396": 1,
+   "418": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 156,
+  "room": "room_dw_mansion_dining_a",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 64,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_dining",
+    1
+   ],
+   [
+    "obj_ch2_scene20",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_candleabra",
+    4
+   ],
+   [
+    "obj_mansion_chandelier",
+    6
+   ],
+   [
+    "obj_mansion_plate",
+    7
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_marker",
+    1
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_npc_butler",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_sdr_dark",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    20
+   ],
+   [
+    "obj_sul_dark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 156,
+  "room": "room_dw_mansion_dining_a",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 64,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_dining",
+    1
+   ],
+   [
+    "obj_ch2_scene20",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_candleabra",
+    4
+   ],
+   [
+    "obj_mansion_chandelier",
+    6
+   ],
+   [
+    "obj_mansion_plate",
+    7
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_marker",
+    1
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_npc_butler",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_sdr_dark",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    20
+   ],
+   [
+    "obj_sul_dark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 156,
+  "room": "room_dw_mansion_dining_a",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 64,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_dining",
+    1
+   ],
+   [
+    "obj_ch2_scene20",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_candleabra",
+    4
+   ],
+   [
+    "obj_mansion_chandelier",
+    6
+   ],
+   [
+    "obj_mansion_plate",
+    7
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_marker",
+    1
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_npc_butler",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_sdr_dark",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    20
+   ],
+   [
+    "obj_sul_dark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 157,
+  "room": "room_dw_mansion_entrance",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 69,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_entrance",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorw_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    4
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion_entrance",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_savepoint",
+    1
+   ],
+   [
+    "obj_sdl_dark",
+    5
+   ],
+   [
+    "obj_sdr_dark",
+    5
+   ],
+   [
+    "obj_shortcut_door",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_soliddark",
+    14
+   ],
+   [
+    "obj_sul_dark",
+    5
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_triggervolume",
+    3
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "418": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 157,
+  "room": "room_dw_mansion_entrance",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 84,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_caterpillarchara",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_entrance",
+    1
+   ],
+   [
+    "obj_cybercity_bg_screen",
+    6
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorw_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    2
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    4
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion_entrance",
+    1
+   ],
+   [
+    "obj_npc_room",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenscreen",
+    3
+   ],
+   [
+    "obj_savepoint",
+    1
+   ],
+   [
+    "obj_sdl_dark",
+    5
+   ],
+   [
+    "obj_sdr_dark",
+    5
+   ],
+   [
+    "obj_shortcut_door",
+    1
+   ],
+   [
+    "obj_solidblock",
+    2
+   ],
+   [
+    "obj_soliddark",
+    14
+   ],
+   [
+    "obj_sul_dark",
+    5
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_triggervolume",
+    3
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "340": 1,
+   "346": 1,
+   "418": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 157,
+  "room": "room_dw_mansion_entrance",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 84,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_caterpillarchara",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_entrance",
+    1
+   ],
+   [
+    "obj_cybercity_bg_screen",
+    6
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorw_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    2
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    4
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion_entrance",
+    1
+   ],
+   [
+    "obj_npc_room",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenscreen",
+    3
+   ],
+   [
+    "obj_savepoint",
+    1
+   ],
+   [
+    "obj_sdl_dark",
+    5
+   ],
+   [
+    "obj_sdr_dark",
+    5
+   ],
+   [
+    "obj_shortcut_door",
+    1
+   ],
+   [
+    "obj_solidblock",
+    2
+   ],
+   [
+    "obj_soliddark",
+    14
+   ],
+   [
+    "obj_sul_dark",
+    5
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_triggervolume",
+    3
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "340": 1,
+   "346": 1,
+   "418": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 157,
+  "room": "room_dw_mansion_entrance",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 69,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_entrance",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorw_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    4
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion_entrance",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_savepoint",
+    1
+   ],
+   [
+    "obj_sdl_dark",
+    5
+   ],
+   [
+    "obj_sdr_dark",
+    5
+   ],
+   [
+    "obj_shortcut_door",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_soliddark",
+    14
+   ],
+   [
+    "obj_sul_dark",
+    5
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_triggervolume",
+    3
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "418": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 164,
+  "room": "room_dw_mansion_east_1f_secret",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 45,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_1f_secret",
+    1
+   ],
+   [
+    "obj_ch2_sceneex1",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorw_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_top",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_top",
+    1
+   ],
+   [
+    "obj_mansion_keygen_lock",
+    1
+   ],
+   [
+    "obj_mansion_switch",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    13
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 164,
+  "room": "room_dw_mansion_east_1f_secret",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 42,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_1f_secret",
+    1
+   ],
+   [
+    "obj_ch2_sceneex1",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_top",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_top",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    13
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 164,
+  "room": "room_dw_mansion_east_1f_secret",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 42,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_1f_secret",
+    1
+   ],
+   [
+    "obj_ch2_sceneex1",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_top",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_top",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    13
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 164,
+  "room": "room_dw_mansion_east_1f_secret",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 45,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_1f_secret",
+    1
+   ],
+   [
+    "obj_ch2_sceneex1",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorw_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_left_top",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_side",
+    1
+   ],
+   [
+    "obj_mansion_doorframe_right_top",
+    1
+   ],
+   [
+    "obj_mansion_keygen_lock",
+    1
+   ],
+   [
+    "obj_mansion_switch",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    13
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 166,
+  "room": "room_dw_mansion_east_teacup_4",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 52,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markercup",
+    3
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    17
+   ],
+   [
+    "obj_teacup",
+    1
+   ],
+   [
+    "obj_teacupParallaxer",
+    1
+   ],
+   [
+    "obj_teacup_bullet",
+    9
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 166,
+  "room": "room_dw_mansion_east_teacup_4",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 52,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markercup",
+    3
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    17
+   ],
+   [
+    "obj_teacup",
+    1
+   ],
+   [
+    "obj_teacupParallaxer",
+    1
+   ],
+   [
+    "obj_teacup_bullet",
+    9
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 166,
+  "room": "room_dw_mansion_east_teacup_4",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 52,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markercup",
+    3
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    17
+   ],
+   [
+    "obj_teacup",
+    1
+   ],
+   [
+    "obj_teacupParallaxer",
+    1
+   ],
+   [
+    "obj_teacup_bullet",
+    9
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 166,
+  "room": "room_dw_mansion_east_teacup_4",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 52,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    4
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markercup",
+    3
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    17
+   ],
+   [
+    "obj_teacup",
+    1
+   ],
+   [
+    "obj_teacupParallaxer",
+    1
+   ],
+   [
+    "obj_teacup_bullet",
+    9
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 181,
+  "room": "room_dw_mansion_east_2f_transformed_new",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 77,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_controller_dw_mansion_east_2f_transformed_new",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_lockedDoor_mansion_east_2f_transformed_new",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    9
+   ],
+   [
+    "obj_marker",
+    2
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    3
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenart_mona",
+    3
+   ],
+   [
+    "obj_queenart_red",
+    2
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_solidblock_destructable",
+    2
+   ],
+   [
+    "obj_solidblocksized",
+    26
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 181,
+  "room": "room_dw_mansion_east_2f_transformed_new",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 73,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_chaseenemy",
+    1
+   ],
+   [
+    "obj_controller_dw_mansion_east_2f_transformed_new",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    9
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    26
+   ],
+   [
+    "obj_spamtonpainting",
+    6
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "362": 1,
+   "395": 1,
+   "396": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 181,
+  "room": "room_dw_mansion_east_2f_transformed_new",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 73,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_chaseenemy",
+    1
+   ],
+   [
+    "obj_controller_dw_mansion_east_2f_transformed_new",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    9
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    26
+   ],
+   [
+    "obj_spamtonpainting",
+    6
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "362": 1,
+   "395": 1,
+   "396": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 181,
+  "room": "room_dw_mansion_east_2f_transformed_new",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 77,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_controller_dw_mansion_east_2f_transformed_new",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_lockedDoor_mansion_east_2f_transformed_new",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    9
+   ],
+   [
+    "obj_marker",
+    2
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    3
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenart_mona",
+    3
+   ],
+   [
+    "obj_queenart_red",
+    2
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_solidblock_destructable",
+    2
+   ],
+   [
+    "obj_solidblocksized",
+    26
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 182,
+  "room": "room_dw_mansion_east_2f_shortcut",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 30,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_ch2_room_mansion_2f_shortcut",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_saucer_monty",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    7
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 182,
+  "room": "room_dw_mansion_east_2f_shortcut",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 30,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_ch2_room_mansion_2f_shortcut",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_saucer_monty",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    7
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 182,
+  "room": "room_dw_mansion_east_2f_shortcut",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 30,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_ch2_room_mansion_2f_shortcut",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_saucer_monty",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    7
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 182,
+  "room": "room_dw_mansion_east_2f_shortcut",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 30,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_ch2_room_mansion_2f_shortcut",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_saucer_monty",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    7
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 184,
+  "room": "room_dw_mansion_east_2f_c",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 50,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    4
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenvaseonwheels",
+    4
+   ],
+   [
+    "obj_solidblocksized",
+    18
+   ],
+   [
+    "obj_swatch_potchaser",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 184,
+  "room": "room_dw_mansion_east_2f_c",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 48,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    4
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenvaseonwheels",
+    4
+   ],
+   [
+    "obj_solidblock",
+    2
+   ],
+   [
+    "obj_solidblocksized",
+    18
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 184,
+  "room": "room_dw_mansion_east_2f_c",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 48,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    4
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenvaseonwheels",
+    4
+   ],
+   [
+    "obj_solidblock",
+    2
+   ],
+   [
+    "obj_solidblocksized",
+    18
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 184,
+  "room": "room_dw_mansion_east_2f_c",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 50,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    4
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenvaseonwheels",
+    4
+   ],
+   [
+    "obj_solidblocksized",
+    18
+   ],
+   [
+    "obj_swatch_potchaser",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 185,
+  "room": "room_dw_mansion_east_2f_c_a",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 67,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_ch2_room_mansion_east_2f_c_a",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    8
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_saucer",
+    14
+   ],
+   [
+    "obj_solidblock",
+    14
+   ],
+   [
+    "obj_solidblocksized",
+    10
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 185,
+  "room": "room_dw_mansion_east_2f_c_a",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 52,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_hangplug",
+    5
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    2
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblock",
+    15
+   ],
+   [
+    "obj_solidblocksized",
+    10
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 185,
+  "room": "room_dw_mansion_east_2f_c_a",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 52,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_hangplug",
+    5
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    2
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblock",
+    15
+   ],
+   [
+    "obj_solidblocksized",
+    10
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 185,
+  "room": "room_dw_mansion_east_2f_c_a",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 67,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_ch2_room_mansion_east_2f_c_a",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    2
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    8
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_saucer",
+    14
+   ],
+   [
+    "obj_solidblock",
+    14
+   ],
+   [
+    "obj_solidblocksized",
+    10
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 186,
+  "room": "room_dw_mansion_east_2f_d",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 33,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_stanchion",
+    3
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    2
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenart_mona",
+    2
+   ],
+   [
+    "obj_queenstatue_parallax",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 186,
+  "room": "room_dw_mansion_east_2f_d",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 30,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_chaseenemy",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_stanchion",
+    3
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenstatue_parallax",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 186,
+  "room": "room_dw_mansion_east_2f_d",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 30,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_chaseenemy",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_stanchion",
+    3
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenstatue_parallax",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 186,
+  "room": "room_dw_mansion_east_2f_d",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 36,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_battleLayerHighlight",
+    1
+   ],
+   [
+    "obj_battlealphaer",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_stanchion",
+    3
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markert",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_musictracker",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworld_bulletarea",
+    2
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queenart_mona",
+    2
+   ],
+   [
+    "obj_queenartfire",
+    5
+   ],
+   [
+    "obj_queenstatue_parallax",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 187,
+  "room": "room_dw_mansion_east_3f",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 51,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_3f",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorW",
+    3
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    3
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_soliddark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 187,
+  "room": "room_dw_mansion_east_3f",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 160,
+  "dz": 0,
+  "inst_n": 47,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorW",
+    3
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "392": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 187,
+  "room": "room_dw_mansion_east_3f",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 160,
+  "dz": 0,
+  "inst_n": 47,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorW",
+    3
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    2
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "392": 1,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 187,
+  "room": "room_dw_mansion_east_3f",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 51,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_3f",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorAny",
+    3
+   ],
+   [
+    "obj_doorW",
+    3
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    3
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_markerv",
+    1
+   ],
+   [
+    "obj_markerw",
+    1
+   ],
+   [
+    "obj_musicer_mansion",
+    1
+   ],
+   [
+    "obj_npc_sign",
+    2
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_soliddark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 188,
+  "room": "room_dw_mansion_east_3f_projection",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 35,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_projection",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_marker",
+    8
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_npc_butler",
+    3
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_projector_footage",
+    1
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_shadowMaker",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    5
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 188,
+  "room": "room_dw_mansion_east_3f_projection",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 22,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_projection",
+    1
+   ],
+   [
+    "obj_chaseenemy",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    5
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 188,
+  "room": "room_dw_mansion_east_3f_projection",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 22,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_projection",
+    1
+   ],
+   [
+    "obj_chaseenemy",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    5
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 188,
+  "room": "room_dw_mansion_east_3f_projection",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 35,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_projection",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_marker",
+    8
+   ],
+   [
+    "obj_markeru",
+    1
+   ],
+   [
+    "obj_npc_butler",
+    3
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_projector_footage",
+    1
+   ],
+   [
+    "obj_readable_room1",
+    1
+   ],
+   [
+    "obj_shadowMaker",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    5
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 190,
+  "room": "room_dw_mansion_acid_tunnel",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 96,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_scene21",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_marker",
+    14
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_npc_acid_house",
+    7
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_queencar_pickup",
+    1
+   ],
+   [
+    "obj_queenmonitor",
+    5
+   ],
+   [
+    "obj_sdl_dark",
+    7
+   ],
+   [
+    "obj_sdr_dark",
+    10
+   ],
+   [
+    "obj_solidblocksized",
+    21
+   ],
+   [
+    "obj_sul_dark",
+    4
+   ],
+   [
+    "obj_sur",
+    2
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 190,
+  "room": "room_dw_mansion_acid_tunnel",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 95,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_scene21",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_marker",
+    14
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_npc_acid_house",
+    7
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_queencar_pickup",
+    1
+   ],
+   [
+    "obj_queenmonitor",
+    5
+   ],
+   [
+    "obj_sdl_dark",
+    7
+   ],
+   [
+    "obj_sdr_dark",
+    10
+   ],
+   [
+    "obj_solidblocksized",
+    21
+   ],
+   [
+    "obj_sul_dark",
+    4
+   ],
+   [
+    "obj_sur",
+    2
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 190,
+  "room": "room_dw_mansion_acid_tunnel",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 95,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_scene21",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_marker",
+    14
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_npc_acid_house",
+    7
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_queencar_pickup",
+    1
+   ],
+   [
+    "obj_queenmonitor",
+    5
+   ],
+   [
+    "obj_sdl_dark",
+    7
+   ],
+   [
+    "obj_sdr_dark",
+    10
+   ],
+   [
+    "obj_solidblocksized",
+    21
+   ],
+   [
+    "obj_sul_dark",
+    4
+   ],
+   [
+    "obj_sur",
+    2
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 190,
+  "room": "room_dw_mansion_acid_tunnel",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 96,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_scene21",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorW",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_marker",
+    14
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_markerX",
+    1
+   ],
+   [
+    "obj_npc_acid_house",
+    7
+   ],
+   [
+    "obj_npc_sign",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_queencar_pickup",
+    1
+   ],
+   [
+    "obj_queenmonitor",
+    5
+   ],
+   [
+    "obj_sdl_dark",
+    7
+   ],
+   [
+    "obj_sdr_dark",
+    10
+   ],
+   [
+    "obj_solidblocksized",
+    21
+   ],
+   [
+    "obj_sul_dark",
+    4
+   ],
+   [
+    "obj_sur",
+    2
+   ],
+   [
+    "obj_sur_dark",
+    4
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 192,
+  "room": "room_dw_mansion_acid_tunnel_loop_rouxls",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 49,
+  "objs": [
+   [
+    "obj_actor",
+    2
+   ],
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_caterpillarchara",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop_vfx",
+    1
+   ],
+   [
+    "obj_cutscene_master",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    7
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_looping_tiled_area",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    3
+   ],
+   [
+    "obj_marker",
+    5
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_rouxls_simtown",
+    1
+   ],
+   [
+    "obj_simtown_landmaker",
+    6
+   ],
+   [
+    "obj_soliddark",
+    2
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 192,
+  "room": "room_dw_mansion_acid_tunnel_loop_rouxls",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 49,
+  "objs": [
+   [
+    "obj_actor",
+    2
+   ],
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_caterpillarchara",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop_vfx",
+    1
+   ],
+   [
+    "obj_cutscene_master",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    7
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_looping_tiled_area",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    3
+   ],
+   [
+    "obj_marker",
+    5
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_rouxls_simtown",
+    1
+   ],
+   [
+    "obj_simtown_landmaker",
+    6
+   ],
+   [
+    "obj_soliddark",
+    2
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 192,
+  "room": "room_dw_mansion_acid_tunnel_loop_rouxls",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 47,
+  "objs": [
+   [
+    "obj_actor",
+    2
+   ],
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_caterpillarchara",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop_vfx",
+    1
+   ],
+   [
+    "obj_cutscene_master",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    7
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_looping_tiled_area",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    3
+   ],
+   [
+    "obj_marker",
+    5
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_rouxls_simtown",
+    1
+   ],
+   [
+    "obj_simtown_landmaker",
+    6
+   ],
+   [
+    "obj_soliddark",
+    2
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 192,
+  "room": "room_dw_mansion_acid_tunnel_loop_rouxls",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 49,
+  "objs": [
+   [
+    "obj_actor",
+    2
+   ],
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_caterpillarchara",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop",
+    1
+   ],
+   [
+    "obj_ch2_scene21_loop_vfx",
+    1
+   ],
+   [
+    "obj_cutscene_master",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA_musfade",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_gradientglow",
+    7
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_looping_tiled_area",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    3
+   ],
+   [
+    "obj_marker",
+    5
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_queencar",
+    1
+   ],
+   [
+    "obj_rouxls_simtown",
+    1
+   ],
+   [
+    "obj_simtown_landmaker",
+    6
+   ],
+   [
+    "obj_soliddark",
+    2
+   ],
+   [
+    "obj_time",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 194,
+  "room": "room_dw_mansion_east_4f_b",
+  "rnd": 1,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 45,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_4f_b",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion_top",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_parallaxer_mansion",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_traffic_road_trigger",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 194,
+  "room": "room_dw_mansion_east_4f_b",
+  "rnd": 1,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 50,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_4f_b",
+    1
+   ],
+   [
+    "obj_ch2_scene_sideb_noelleroom",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    2
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion_top",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_parallaxer_mansion",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_soliddark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_traffic_road_trigger",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 194,
+  "room": "room_dw_mansion_east_4f_b",
+  "rnd": 2,
+  "want915": 7,
+  "ok": true,
+  "valid": true,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": 7,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 50,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_4f_b",
+    1
+   ],
+   [
+    "obj_ch2_scene_sideb_noelleroom",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_forcefield",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    2
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion_top",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_parallaxer_mansion",
+    1
+   ],
+   [
+    "obj_solidblock",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_soliddark",
+    1
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_traffic_road_trigger",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5,
+   "915": 7
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ },
+ {
+  "idx": 194,
+  "room": "room_dw_mansion_east_4f_b",
+  "rnd": 2,
+  "want915": 0,
+  "ok": true,
+  "valid": false,
+  "reason": "",
+  "chapter_flag": 2,
+  "f915": null,
+  "plot": 0,
+  "dz": 0,
+  "inst_n": 45,
+  "objs": [
+   [
+    "obj_astream",
+    2
+   ],
+   [
+    "obj_ch2_room_mansion_east_4f_b",
+    1
+   ],
+   [
+    "obj_darkcontroller",
+    1
+   ],
+   [
+    "obj_debugProfiler",
+    1
+   ],
+   [
+    "obj_doorA",
+    1
+   ],
+   [
+    "obj_doorAny",
+    2
+   ],
+   [
+    "obj_doorB",
+    1
+   ],
+   [
+    "obj_event_manager",
+    1
+   ],
+   [
+    "obj_event_manager_debug",
+    1
+   ],
+   [
+    "obj_gamecontroller",
+    1
+   ],
+   [
+    "obj_jean_debug",
+    1
+   ],
+   [
+    "obj_mainchara",
+    1
+   ],
+   [
+    "obj_mansion_chandelier",
+    1
+   ],
+   [
+    "obj_mansion_vase",
+    2
+   ],
+   [
+    "obj_marker",
+    1
+   ],
+   [
+    "obj_markerA",
+    1
+   ],
+   [
+    "obj_markerAny",
+    2
+   ],
+   [
+    "obj_markerB",
+    1
+   ],
+   [
+    "obj_musicer_mansion_top",
+    1
+   ],
+   [
+    "obj_ntl_core",
+    1
+   ],
+   [
+    "obj_overworldheart",
+    1
+   ],
+   [
+    "obj_parallaxer_mansion",
+    1
+   ],
+   [
+    "obj_solidblocksized",
+    16
+   ],
+   [
+    "obj_time",
+    1
+   ],
+   [
+    "obj_traffic_road_trigger",
+    1
+   ],
+   [
+    "obj_weirdroute_manipulator",
+    1
+   ]
+  ],
+  "flags": {
+   "9": 1,
+   "10": 1,
+   "15": 1,
+   "16": 0.85,
+   "17": 0.6,
+   "31": 1,
+   "34": 1,
+   "64": 24,
+   "220": 2,
+   "221": 2,
+   "222": 1,
+   "223": 17,
+   "224": 10,
+   "225": 14,
+   "605": 1,
+   "606": 1,
+   "611": 1,
+   "613": 1,
+   "614": 1,
+   "615": 1,
+   "622": 1,
+   "623": 1,
+   "800": 15,
+   "801": 5,
+   "802": 6,
+   "803": 5
+  },
+  "msg": [
+   "  很久很久以前，\n  在暗影的低语中流传着一个传说。"
+  ],
+  "choice": [
+   "是",
+   "否",
+   "有可能",
+   "不知道"
+  ]
+ }
+]

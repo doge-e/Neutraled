@@ -1,0 +1,366 @@
+{
+ "n": 45,
+ "room": "room_dw_mansion_east_4f_b",
+ "items": [
+  {
+   "obj": "obj_overworldheart",
+   "x": 38,
+   "y": 342,
+   "idx": 0,
+   "depth": 1000,
+   "img": 0
+  },
+  {
+   "obj": "obj_markerAny",
+   "x": 560,
+   "y": 236,
+   "idx": 1,
+   "depth": 100,
+   "img": 24
+  },
+  {
+   "obj": "obj_markerAny",
+   "x": 280,
+   "y": 196,
+   "idx": 2,
+   "depth": 100,
+   "img": 20
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 0,
+   "y": 280,
+   "idx": 3,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 200,
+   "y": 200,
+   "idx": 4,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 508,
+   "y": 160,
+   "idx": 5,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 520,
+   "y": 131,
+   "idx": 6,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 612,
+   "y": 160,
+   "idx": 7,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 240,
+   "y": 91,
+   "idx": 8,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 228,
+   "y": 120,
+   "idx": 9,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 332,
+   "y": 120,
+   "idx": 10,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 360,
+   "y": 240,
+   "idx": 11,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 360,
+   "y": 280,
+   "idx": 12,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 612,
+   "y": 280,
+   "idx": 13,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 760,
+   "y": 240,
+   "idx": 14,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 760,
+   "y": 200,
+   "idx": 15,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 920,
+   "y": 200,
+   "idx": 16,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 920,
+   "y": 280,
+   "idx": 17,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_solidblocksized",
+   "x": 0,
+   "y": 400,
+   "idx": 18,
+   "depth": 100,
+   "img": 0.5
+  },
+  {
+   "obj": "obj_doorAny",
+   "x": 548,
+   "y": 234,
+   "idx": 19,
+   "depth": 100,
+   "img": 0
+  },
+  {
+   "obj": "obj_doorAny",
+   "x": 269,
+   "y": 193,
+   "idx": 20,
+   "depth": 100,
+   "img": 0
+  },
+  {
+   "obj": "obj_doorB",
+   "x": 0,
+   "y": 320,
+   "idx": 21,
+   "depth": 100,
+   "img": 0
+  },
+  {
+   "obj": "obj_markerB",
+   "x": 1097,
+   "y": 302,
+   "idx": 22,
+   "depth": 100,
+   "img": 0
+  },
+  {
+   "obj": "obj_doorA",
+   "x": 1140,
+   "y": 320,
+   "idx": 23,
+   "depth": 100,
+   "img": 0
+  },
+  {
+   "obj": "obj_markerA",
+   "x": 26,
+   "y": 302,
+   "idx": 24,
+   "depth": 100,
+   "img": 0
+  },
+  {
+   "obj": "obj_marker",
+   "x": 200,
+   "y": 120,
+   "idx": 25,
+   "depth": 850050,
+   "img": 0
+  },
+  {
+   "obj": "obj_event_manager_debug",
+   "x": 0,
+   "y": 0,
+   "idx": 26,
+   "depth": 0,
+   "img": 2982
+  },
+  {
+   "obj": "obj_event_manager",
+   "x": 0,
+   "y": 0,
+   "idx": 27,
+   "depth": 0,
+   "img": 2982
+  },
+  {
+   "obj": "obj_ntl_core",
+   "x": 0,
+   "y": 0,
+   "idx": 28,
+   "depth": 0,
+   "img": 2982
+  },
+  {
+   "obj": "obj_gamecontroller",
+   "x": 0,
+   "y": 0,
+   "idx": 29,
+   "depth": 0,
+   "img": 2983
+  },
+  {
+   "obj": "obj_debugProfiler",
+   "x": 40,
+   "y": 240,
+   "idx": 30,
+   "depth": 0,
+   "img": 2982
+  },
+  {
+   "obj": "obj_jean_debug",
+   "x": 80,
+   "y": 240,
+   "idx": 31,
+   "depth": 0,
+   "img": 2982
+  },
+  {
+   "obj": "obj_musicer_mansion_top",
+   "x": -80,
+   "y": -40,
+   "idx": 32,
+   "depth": 0,
+   "img": 0
+  },
+  {
+   "obj": "obj_parallaxer_mansion",
+   "x": 0,
+   "y": 40,
+   "idx": 33,
+   "depth": 1000100,
+   "img": 78
+  },
+  {
+   "obj": "obj_mansion_vase",
+   "x": 620,
+   "y": 248,
+   "idx": 34,
+   "depth": 96800,
+   "img": 0
+  },
+  {
+   "obj": "obj_mansion_vase",
+   "x": 500,
+   "y": 248,
+   "idx": 35,
+   "depth": 96800,
+   "img": 0
+  },
+  {
+   "obj": "obj_mansion_chandelier",
+   "x": 500,
+   "y": -40,
+   "idx": 36,
+   "depth": 55000,
+   "img": 0
+  },
+  {
+   "obj": "obj_weirdroute_manipulator",
+   "x": -120,
+   "y": 40,
+   "idx": 37,
+   "depth": 0,
+   "img": 0
+  },
+  {
+   "obj": "obj_traffic_road_trigger",
+   "x": 320,
+   "y": 320,
+   "idx": 38,
+   "depth": 0,
+   "img": 0
+  },
+  {
+   "obj": "obj_ch2_room_mansion_east_4f_b",
+   "x": 0,
+   "y": 80,
+   "idx": 39,
+   "depth": 0,
+   "img": 0
+  },
+  {
+   "obj": "obj_darkcontroller",
+   "x": 0,
+   "y": 0,
+   "idx": 40,
+   "depth": 0,
+   "img": 78
+  },
+  {
+   "obj": "obj_mainchara",
+   "x": 26,
+   "y": 302,
+   "idx": 41,
+   "depth": 96220,
+   "img": 0
+  },
+  {
+   "obj": "obj_astream",
+   "x": 0,
+   "y": 0,
+   "idx": 42,
+   "depth": -200,
+   "img": 0
+  },
+  {
+   "obj": "obj_astream",
+   "x": 0,
+   "y": 0,
+   "idx": 43,
+   "depth": -200,
+   "img": 1
+  },
+  {
+   "obj": "obj_time",
+   "x": 0,
+   "y": 0,
+   "idx": 44,
+   "depth": -9999,
+   "img": 0
+  }
+ ]
+}

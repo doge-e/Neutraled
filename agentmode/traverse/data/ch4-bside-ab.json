@@ -1,0 +1,97 @@
+{
+ "chapter": 4,
+ "n": 10,
+ "diff": 0,
+ "rows": [
+  {
+   "idx": 22,
+   "name": "room_town_north",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 24,
+   "name": "room_town_mid",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 26,
+   "name": "room_town_south",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 28,
+   "name": "room_town_church",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 30,
+   "name": "room_town_shelter",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 31,
+   "name": "room_hospital_lobby",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 32,
+   "name": "room_hospital_hallway",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 33,
+   "name": "room_hospital_rudy",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 52,
+   "name": "room_lw_noellehouse_noelle",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  },
+  {
+   "idx": 79,
+   "name": "room_shop_music",
+   "parts": [],
+   "v915": [
+    20,
+    null
+   ]
+  }
+ ]
+}

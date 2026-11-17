@@ -1,0 +1,184 @@
+{
+ "chapter": 2,
+ "n": 14,
+ "diff": 13,
+ "rows": [
+  {
+   "idx": 156,
+   "name": "room_dw_mansion_dining_a",
+   "parts": [],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 157,
+   "name": "room_dw_mansion_entrance",
+   "parts": [
+    "flag:346=1/None,340=1/None",
+    "obj:obj_caterpillarchara,obj_cybercity_bg_screen,obj_fadein,obj_forcefield,obj_npc_room",
+    "objcnt:obj_solidblock=2/1"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 164,
+   "name": "room_dw_mansion_east_1f_secret",
+   "parts": [
+    "flag:346=1/None,340=1/None",
+    "obj:obj_caterpillarchara,obj_doorB,obj_doorw_musfade,obj_mansion_keygen_lock,obj_mansion_switch",
+    "objcnt:obj_solidblocksized=12/13"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 166,
+   "name": "room_dw_mansion_east_teacup_4",
+   "parts": [
+    "flag:346=1/None,340=1/None",
+    "obj:obj_caterpillarchara"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 181,
+   "name": "room_dw_mansion_east_2f_transformed_new",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "obj:obj_caterpillarchara,obj_chaseenemy,obj_forcefield,obj_lockedDoor_mansion_east_2f_transformed_new,obj_marker"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 182,
+   "name": "room_dw_mansion_east_2f_shortcut",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "obj:obj_caterpillarchara,obj_npc_sign,obj_saucer_monty,obj_solidblock"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 184,
+   "name": "room_dw_mansion_east_2f_c",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "obj:obj_caterpillarchara,obj_solidblock,obj_swatch_potchaser"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 185,
+   "name": "room_dw_mansion_east_2f_c_a",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "obj:obj_caterpillarchara,obj_ch2_room_mansion_east_2f_c_a,obj_forcefield,obj_hangplug,obj_mansion_vase",
+    "objcnt:obj_overworld_bulletarea=2/1,obj_solidblock=15/14"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 186,
+   "name": "room_dw_mansion_east_2f_d",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "obj:obj_caterpillarchara,obj_chaseenemy,obj_overworld_bulletarea,obj_queenart_mona"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 187,
+   "name": "room_dw_mansion_east_3f",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "plot:160/0",
+    "obj:obj_caterpillarchara,obj_ch2_room_mansion_3f,obj_npc_sign,obj_solidblock,obj_soliddark",
+    "objcnt:obj_marker=2/3"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 188,
+   "name": "room_dw_mansion_east_3f_projection",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "plot:160/0",
+    "obj:obj_caterpillarchara,obj_chaseenemy,obj_marker,obj_npc_butler,obj_projector_footage"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 190,
+   "name": "room_dw_mansion_acid_tunnel",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "plot:160/0",
+    "obj:obj_caterpillarchara,obj_ch2_scene21,obj_npc_sign,obj_queencar,obj_queencar_pickup",
+    "objcnt:obj_marker=12/14"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 192,
+   "name": "room_dw_mansion_acid_tunnel_loop_rouxls",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "plot:160/0",
+    "obj:obj_actor,obj_cutscene_master,obj_doorB,obj_marker,obj_npc_butler",
+    "objcnt:obj_caterpillarchara=2/1"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  },
+  {
+   "idx": 194,
+   "name": "room_dw_mansion_east_4f_b",
+   "parts": [
+    "flag:346=1/None,340=1/None,396=1/None,362=1/None,395=1/None",
+    "plot:160/0",
+    "obj:obj_ch2_scene_sideb_noelleroom,obj_forcefield,obj_solidblock,obj_soliddark",
+    "objcnt:obj_marker=2/1,obj_caterpillarchara=2/1"
+   ],
+   "v915": [
+    7,
+    null
+   ]
+  }
+ ]
+}
