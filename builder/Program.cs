@@ -563,6 +563,13 @@ public static class Program
             }
 
             // P0-2：--chapter 取值合法性（缺值已由 P0-4 预扫描覆盖）：非法值 exit 2，不再静默落到错误路径。
+            // 先接受数字简写：--chapter 2 / ch2 / chapter_2 → chapter2（用户和脚本都常这么写，
+            // 以前会被判「无效章节: 2」而整条命令拒掉）。
+            if (chapterExplicit && !IsChapterTarget(chapter))
+            {
+                var shorthand = NormalizeChapterShorthand(chapter);
+                if (shorthand != null) chapter = shorthand;
+            }
             if (chapterExplicit && !IsChapterTarget(chapter))
             {
                 Console.WriteLine(L("[错误] 无效章节: {0}（可用 root / chapter1 .. chapter5 / all）", chapter));
@@ -802,6 +809,20 @@ public static class Program
 
     /// <summary>--deploy 的目标解析（P0-2）：默认 root；显式单章 = root + 该章；--no-root 只部署该章。</summary>
     /// <summary>合法目标：root / all / chapter1..chapterN（P0-2 校验用）。</summary>
+    /// <summary>--chapter 的数字简写归一化：`2` / `ch2` / `chapter_2` / `chapter-2` → `chapter2`。
+    /// 认不出返回 null（由调用方按非法值处理）。只做形态归一，合法性仍由 IsChapterTarget 判定。</summary>
+    private static string? NormalizeChapterShorthand(string chapter)
+    {
+        if (string.IsNullOrWhiteSpace(chapter)) return null;
+        var s = chapter.Trim();
+        if (s.StartsWith("ch", StringComparison.OrdinalIgnoreCase)) s = s.Substring(2);
+        if (s.StartsWith("apter", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
+        s = s.TrimStart('_', '-', ' ', '\t');
+        if (s.Length == 0 || s.Length > 2) return null;
+        foreach (var c in s) if (!char.IsDigit(c)) return null;
+        return int.TryParse(s, out var n) && n >= 1 && n <= 9 ? "chapter" + n : null;
+    }
+
     private static bool IsChapterTarget(string chapter)
     {
         // UX-02 / builder-cli-006：以前接受 chapter1..chapter9 任意数字 ⇒ --deploy --chapter chapter9

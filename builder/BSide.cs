@@ -59,9 +59,54 @@ public static class BSide
         return null;
     }
 
-    /// <summary>玩家存档目录（与 junction 目标一致）。</summary>
+    /// <summary>托管存档目录（--link-saves 的 junction 目标）。**注意：它不等于游戏实际读取的目录**，
+    /// 没跑过 --link-saves 时它只是一份孤立副本（见 LiveSaveDir）。</summary>
     public static string SaveDir(string gameRoot) =>
         Path.Combine(Paths.NeutraledRoot(gameRoot), "saves", "DELTARUNE");
+
+    /// <summary>游戏**真正读取**的存档目录。
+    ///
+    /// 设计上玩家存档由 --link-saves 搬进 Neutraled/saves/DELTARUNE，再用 junction 把
+    /// %LOCALAPPDATA%\DELTARUNE 联过去；但链接**不是自动建的**。没建链接时
+    /// SaveDir 里的 filech*/dr.ini 游戏一律看不见（实测：Neutraled/saves/DELTARUNE/filech2_9
+    /// 与 %LOCALAPPDATA%\DELTARUNE\filech2_9 的 mtime 各自独立 ⇒ 是两份独立副本）。
+    /// 所以 B 面落槽位必须写到本函数返回的目录。</summary>
+    public static string LiveSaveDir(string gameRoot)
+    {
+        var managed = SaveDir(gameRoot);
+        var local = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DELTARUNE");
+        try
+        {
+            if (Directory.Exists(local))
+            {
+                var linkTarget = new DirectoryInfo(local).LinkTarget;
+                if (!string.IsNullOrEmpty(linkTarget))
+                {
+                    var resolved = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(local)!, linkTarget));
+                    if (string.Equals(resolved.TrimEnd('\\'), Path.GetFullPath(managed).TrimEnd('\\'),
+                            StringComparison.OrdinalIgnoreCase))
+                        return managed;   // 已联接：两处是同一份数据
+                }
+            }
+        }
+        catch { }
+        return local;   // 未联接：游戏读的是这里
+    }
+
+    /// <summary>true = 存档目录已通过 --link-saves 联接（写 SaveDir 就能被游戏看到）。</summary>
+    public static bool IsSaveDirLinked(string gameRoot) =>
+        string.Equals(LiveSaveDir(gameRoot), SaveDir(gameRoot), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>落槽位前的一行说明：把「写到哪、为什么是这里」讲清楚，否则玩家会以为命令没生效。</summary>
+    private static void LogSaveDirTarget(string gameRoot, string saveDir)
+    {
+        if (IsSaveDirLinked(gameRoot))
+            Paths.Log(L("  存档目录: ") + saveDir + L("（已联接，游戏直接可读）"));
+        else
+            Paths.Log(L("  存档目录: ") + saveDir
+                      + L("（游戏实际读取的位置；Neutraled/saves 未与它建立联接，想让存档受 --link-saves 管理可先跑一次该命令）"));
+    }
 
     /// <summary>dr.ini 段名（= 游戏里的 scr_ini_chapter(ch, slot)）：ch>=2 是 G_&lt;ch&gt;_&lt;slot&gt;，第 1 章是 G&lt;slot&gt;。</summary>
     public static string Section(int chapter, int slot) => chapter >= 2 ? $"G_{chapter}_{slot}" : $"G{slot}";
@@ -222,8 +267,10 @@ public static class BSide
         }
 
         // ---- 落到槽位 + 标记 SideB ----
-        var saveDir = SaveDir(gameRoot);
+        // 写「游戏真正读取的目录」，不是托管副本：没跑过 --link-saves 时两者是独立副本。
+        var saveDir = LiveSaveDir(gameRoot);
         Directory.CreateDirectory(saveDir);
+        LogSaveDirTarget(gameRoot, saveDir);
         var ini = Path.Combine(saveDir, "dr.ini");
         var slots = opt.AllSlots ? new[] { 0, 1, 2 } : new[] { slot };
 
@@ -252,8 +299,9 @@ public static class BSide
     public static int MakeBSideSave(string gameRoot, int chapter, int slot, bool allSlots = false)
     {
         var tmpl = ResolveTemplate(gameRoot, chapter, out var shipped);
-        var saveDir = SaveDir(gameRoot);
+        var saveDir = LiveSaveDir(gameRoot);
         Directory.CreateDirectory(saveDir);
+        LogSaveDirTarget(gameRoot, saveDir);
 
         bool haveTmpl = tmpl != null;
         if (haveTmpl)
@@ -291,6 +339,10 @@ public static class BSide
         foreach (var s3 in slots)
             if (File.Exists(Path.Combine(saveDir, "filech" + chapter + "_" + s3))) SetIniSideB(iniPath, chapter, s3);
         Paths.Log(L("  已标记 dr.ini SideB=1（章节 ") + chapter + L(" 槽位 ") + string.Join(",", slots) + L("）"));
+        if (made > 0)
+            Paths.Log(L("  提示：本命令只做「复制模板 + 打 SideB 标记」，不会改写存档里的进度。"
+                        + "若模板本身是普通存档（不是通关过一次的 B 面存档），进游戏后 B 面进度仍然是 0 —— "
+                        + "真 B 面内容只能用 --import-bside <你自己的 B 面存档> 导入。"));
         if (missing > 0) Paths.Log(L("  [警告] ") + missing + L(" 个槽位既无模板也无存档，已跳过"));
         return 0;
     }
