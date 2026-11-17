@@ -42,7 +42,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 
 ### 1.2.0 新增（2026-11-18，对齐 Lönn）
 
-按 `docs/MER_Loenn_GAP.md` 的差距清单逐项补齐：**P0 十一项全部落地，P1 十五项里十四项落地**（P1-6 房间列表拖拽排序按计划后置，因为拖拽会改 data.win 的房间顺序、影响默认起始房间）。`mapedit mapedit-test` 的自测基线从 89 PASS 增到 **507 PASS**。
+按 `docs/MER_Loenn_GAP.md` 的差距清单逐项补齐：**P0 十一项、P1 十五项全部落地**（P1-6 房间列表多选/拖拽排序与 P2-7 批量替换在后续两批补齐，见下）。`mapedit mapedit-test` 的自测基线从 89 PASS 增到 **587 PASS**。
 
 - **可自定义键位**（P0-8）：`编辑 → 快捷键设置…`，双击改键、`Esc` 整批回滚、一键恢复默认；存 `%APPDATA%\Neutraled\mapedit-keys.json`。旧字母工具键仍可用（兼容）。
 - **选中即变换**（P0-1）：`Q/E` 改宽、`A/D` 改高、`L/R` 旋转 90°、`V/H` 翻转、按住 `Shift` 等比、方向键微移（默认 1px / `Shift` 8px / `Ctrl` 10px）。
@@ -64,6 +64,8 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - **房间列表缩略图**（P1-7）：每行 32×32，按房间内容 hash 懒渲染（只渲染正在绘制的行，300+ 房间不卡）。
 - **菜单/字段 tooltip**（P1-12）：主菜单、房间/图层/画布三个右键菜单、Inspector 复杂字段都有说明；破坏性操作写明后果（重命名房间改的是 data.win 资源名、删除房间会影响其它房间的 doorRoom 引用）。
 - **笔刷预览与最近 8 个**（P1-13）：右栏「瓦片笔刷」区显示当前笔刷真图 + 最近 8 格可点历史。
+- **房间列表多选 / 拖拽重排 / 批量删除导出**（P1-6）：`Shift`/`Ctrl` 多选；上下拖动改 data.win 房间顺序、右键「按名称排序」「导出选中房间图片…」「删除选中房间…」（删除前列出被引用情况，至少保留一个房间）；筛选状态、按剧情流程排序、基线会话下禁用重排并说明原因。
+- **批量替换**（P2-7）：`编辑 → 批量替换…`，图块或实例可只换当前房间、也可换整个章节；输入时实时预览「当前房间 X 处 / 全章节 Y 处 · Z 个房间」。图块替换默认保留目标 flags（可选清除、或只匹配同 flags 的源）。**全章节替换不可撤销**，执行前会强制写一份 `.bak` 并把备份路径告诉你。
 
 ### 1.1.1 新增（2026-11-10，用户反馈驱动）
 
@@ -77,7 +79,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 ## GUI 功能
 
 - 底部状态栏：左侧常驻「当前房间 · 尺寸 · 实例数 · 图块数」（有未保存改动时追加 `* 未保存`），其后是操作提示区（放置/拖拽/保存/撤销等消息只覆盖提示区，不会再冲掉房间信息）；右侧是坐标 / 缩放 / 当前工具。提示区单行放不下的完整内容（sidecar / 生成 mod / data.win 的绝对路径、校验错误明细）挂**悬停 ToolTip**，不必再去菜单里翻。状态栏上方还有一条**操作反馈浮层**：最近几条提示在这里保留并淡出（同一文本合并计数），自动拼接「修正 N 格」、备份轮转、锁定层跳过这类批量结果不会被下一条冲掉，点一下打开「操作记录」窗口。
-- 左侧：房间列表（每行带 **32×32 缩略图**，按房间内容 hash 懒渲染，只渲染正在绘制的行；默认**按剧情线性流程排序**：主线编号「01/02/…」、支线紧跟其前置主线并缩进并标「支线」、测试/旧版房间收进底部「特殊 / 测试 / 旧版」分组；视图 → 「房间按剧情流程排序」可切回 data.win 原始顺序；筛选框中输入关键词时平铺为原始顺序）、图层列表（点眼睛图标切换可见性）。
+- 左侧：房间列表（每行带 **32×32 缩略图**，按房间内容 hash 懒渲染，只渲染正在绘制的行；`Shift`/`Ctrl` 多选、拖动可重排 data.win 房间顺序、右键有「按名称排序 / 导出选中房间图片… / 删除选中房间…」；默认**按剧情线性流程排序**：主线编号「01/02/…」、支线紧跟其前置主线并缩进并标「支线」、测试/旧版房间收进底部「特殊 / 测试 / 旧版」分组；视图 → 「房间按剧情流程排序」可切回 data.win 原始顺序；筛选框中输入关键词时平铺为原始顺序）、图层列表（点眼睛图标切换可见性）。
 - 中间：画布（滚轮缩放、`F` 适应窗口、拖拽平移、网格/辅助线显示开关、`V/H` 等工具）。
 - 右侧：「属性」标题行右侧常驻三个快捷按钮「战斗 / 对话 / 剧情」——选中实体后不必滚动属性面板，直接为它新建战斗/对话/剧情（等价于画布右键菜单里的同名项）。下面是可滚动的属性面板，按当前选择切换：
   - **房间**：名称、宽度/高度（16–10000，提交后左侧列表/标题/状态栏同步）、背景色、绘制背景色；「原版房间（只读）」段显示有无房间创建代码 + 「查看房间创建代码…」。
@@ -284,7 +286,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - `document-test`：ch1..ch5 每章 **194 PASS / 0 FAIL**（A2 修复后由 lead 独立复跑；日志 `tmp/lead-verify-doctest`）。
 - `resource-browser-test`：ch1 **537** / ch2 **645** / ch5 **714** 项全 PASS，测试前后源 data.win SHA256 与大小不变。
 - `battle-test`：**140 PASS / 0 FAIL**（含剧情 `event`/`script` 步骤、文本改写往返、对话绑定房间/触发器、新增房间基线比对回归、多 mod 共存断言：`main.gml` 内嵌本 mod 配置、`ntlb_init(_dataText)` 无参回退 `ntlb_data_json()`、初始化追加语义 `(1 - _first)`）。
-- `mapedit-test`：**507 PASS / 0 FAIL**（1.2.0 基线 89 → 507；含原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；Lönn 对齐各批的断言见 §1.2.0）。
+- `mapedit-test`：**587 PASS / 0 FAIL**（1.2.0 基线 89 → 587；含原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；Lönn 对齐各批的断言见 §1.2.0）。
 - `manifest-test`：8 项 PASS（真实 mods 目录扫到 38 个 mod、校验 0 错误、重读 38/38、重复 id 检出 2 条；日志 `tmp/manifest-test.log`）。
 - `vanilla-scan-test`：PASS（ch1 副本 `tmp/round2/vst-final4-ch1.json`；ch2 live `tmp/round2/vst-final4-ch2.json`）：ch1 obj_readable_room1 对白 **428 行 = 可阅读 405 + 运行期 23**（msc 80、实例坐标 196,99 下可达 11、未知 4）、ch1 obj_npc_room 510 行（msc 98）、ch2 obj_readable_room1 **722 行 = 689 + 33**（msc 88）、ch2 obj_npc_room **824 行**（msc 164、含参数 3）；控制码残字 0；`room == 2` 判定 True、`global.filechoice` Unknown、`scr_text` 文本含调用点条件、else 行 truth=False、非交互 `Other_*` 标注、章节推断 1/2、继承事件 47/353 对象（ch2 有继承交互事件 `obj_npc_butler ← obj_npc_room`）。
   行数比旧基线多（402→428、505→510、819→824）的原因已逐条核实：msc 多候选展开与 msgnextsubloc/msgsetsubloc 带参数行，均为真实对白；独立审计在 `tmp/round2/mer-display-audit.md`。
@@ -354,6 +356,8 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - **mods 清单编辑器写的是源侧清单**（类似 Everest.yaml 的元信息/校验文档）：Neutraled builder 部署时**不读它**，排序/启停读各 mod 自己的 `mod.json`（`LoadAfter`/`LoadBefore`）；产物里的 `Neutraled/mods.json` 是 builder 生成的运行时清单，不要手改。
 - **Mod 设置项只有 bool/choice/int 3 类**、6 种 feature 绑定（none/battlesEnabled/overworldEnabled/dialoguesEnabled/cutscenesEnabled/barrageDamagePercent）；同一 feature 多项绑定只取第一个（编辑器给警告）；值持久化 key 含 mod 前缀，改 mod id 会丢已保存值。
 - **地图编辑是直接改 data.win**：没有工程文件，撤销栈只在内存（关掉就没了；上限默认 100 条，`编辑 → 撤销历史上限…` 可改 10–1000）；保存整份重写 data.win（`.bak` 按 300 秒节流轮转、保留最近 10 份）；一次只开一个 data.win / 一个房间；撤销快照是整房间，超大房间编辑成本高。
+- **拖拽重排改的是 data.win 的房间顺序**：原版 GML 里有 `room_goto(<数字>)`、`room_next()/room_previous()` 这类按顺序或按索引的跳转（DR 的门大量使用相对跳转），重排后它们会指向别的房间。编辑器会在重排提示与删除确认里列出「按名引用者」和「相对跳转处数及来源」，但**不改写原版代码**，重排/删除后必须回游戏验证门口。
+- **全章节批量替换没有撤销**：只有执行前强制的 `.bak`（并把路径写在状态栏）；替换会写整份 data.win，文件上百 MB 时保存要等几秒。图块替换只在同一个 tileset 内换 id，实例替换只换对象引用（不动位置/缩放）。
 - **对齐/分布的包围盒**按「当前图像帧 × 缩放」估算；**有旋转时按绕中心的旋转外接矩形近似**（原版旋转绕 sprite origin，origin 不一定是中心，所以是近似值）。
 - 属性面板只覆盖编辑器认识的字段（实例：位置/缩放/旋转/帧/颜色；图块：位置/尺寸/源/缩放/颜色；背景：可见/平铺/拉伸/颜色/精灵）；对象的其它属性（父对象、mask、物理、事件等）只读。
 - **原版交互/对白显示是只读反编译推断**：事件继承只沿对象 ParentId 父链（不模拟代码级 event_inherited）；条件求值只覆盖常见子集（数字/字符串/room/x/y/比较/逻辑/四则/三目），其它一律 ?；with 体内条件按 ?；global.msc 只有 scr_text 里能找到对应 case 时才展开（找不到保留「(msc N)」占位）；对象级查看器没有实例坐标时 x/y 条件为 ?。
