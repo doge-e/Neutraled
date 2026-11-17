@@ -376,6 +376,24 @@ MER 侧统一前缀 `mapedit/src/ntl-mapedit/`，表中省略该前缀。核心�
 
 ### 3.1 P0 — 影响基本编辑
 
+> **实现状态（2026-11-18 更新）**：P0-1 … P0-11 **全部已实现并自测通过**（`mapedit mapedit-test` 341 PASS / 0 FAIL）。下表是本轮落地的位置与提交，原缺口描述保留在下面各小节，用于复盘「为什么当初缺」。
+>
+> | 条目 | 落地点 | 提交 |
+> | --- | --- | --- |
+> | P0-1 键盘变换 | `EditorDocument.ApplySelectionTransform` / `EditorForm.TransformSelection`、`Keymap.cs` | 8ad2378 |
+> | P0-2 中键克隆 | `CanvasPanel.CloneMiddlePick` / `EditorDocument.CloneInstance` | 8ad2378 |
+> | P0-3 重叠循环穿透 | `RoomGeometry.PickAll` / `NextInCycle` / `CanvasPanel.CycleOverlappingPick` | 8ad2378 |
+> | P0-4 选同类 | `RoomEdit.SameObjectInstances` / `CanvasPanel.SelectSimilarUnderCursor` / `EditorForm.SelectSimilarFromSelection` | 8ad2378 |
+> | P0-5 多选批量属性 | `EditorDocument.TryGetUniform` / `SetAll` / `MoveSelectionToLayer`、`EditorForm` 七字段批量区 | 8ad2378 |
+> | P0-6 自动拼接 | `AutoTile.cs` / `AutoTileRuleDialog.cs` / `EditorDocument.FixAutoTileNeighbors`（第一期：规则+邻域补空） | fc4576b |
+> | P0-7 瓦片翻转写回 | `TileFlags.cs` / `EditorDocument.ApplyTileFlags` / `EditorForm.ApplyNativeTileFlags` | 8ad2378 |
+> | P0-8 键位系统 | `Keymap.cs` / `KeymapDialog.cs`（`%APPDATA%\Neutraled\mapedit-keys.json`） | 8ad2378 |
+> | P0-9 拖动连续放置 | `PlaceDragTracker.cs` / `CanvasPanel.PlaceAt(…, pushUndo)` | 8ad2378 |
+> | P0-10 右键属性路由 | `CanvasMenuTarget.cs` / `EditorForm.WithMenuTarget` / `ShowInstanceProperties` | 8ad2378 |
+> | P0-11 备份轮转 | `EditorDocument.BackupWithRotation` / `RotateBackups` / `CleanupStaleBackups`（300s 节流、保留 10 份） | 8ad2378 |
+>
+> 已知未覆盖：自动拼接不接桶填充、无「自动学习」；4×4 角映射保守；备份峰值约 187MB/章。
+
 #### P0-1 选中对象没有键盘变换体系（改尺寸/旋转/翻转/轴锁定/精细步进全缺）
 
 - **Lönn 规范**：S13/S14/S15/S16/S17 + P6-P9 —— `Q/E/A/D` 改宽高、`L/R` 旋转、`V/H` 翻转、`Shift+V/H` 翻转整个选区、按住 `Ctrl` 变 1px 精细步进；`Shift`+拖动=轴锁定（S11）。
@@ -431,6 +449,9 @@ MER 侧统一前缀 `mapedit/src/ntl-mapedit/`，表中省略该前缀。核心�
   4. 落笔后调用 `FixNeighbors(room, x, y, layer)`：只重算受影响格与其 8 邻域，若该格有规则则替换成匹配的变体；重复直到稳定（限深 2 层）。
   5. 开关：编辑器菜单「视图 → 自动拼接」（默认关，避免误改原版地图）。
 - **工作量**：L（规则学习 + 落笔重算 + UI 标注，可分两期：先手工规则表，再自动学习）
+- **实现状态（2026-11-18）**：第一期（P0-6a）已落地 —— `AutoTile.cs`（规则纯逻辑 + JSON 读写 + 邻域补空 BFS 限深 2）、`AutoTileRuleDialog.cs`、`TilePaletteDialog` 右键拖框选 3×3/4×4 后「设为拼接块…」、视图菜单「自动拼接（落笔后按规则补邻域空格）」默认关、`EditorDocument.FixAutoTileNeighbors`（与落笔共用一条 undo）。提交 fc4576b。
+- **仍缺（P0-6b，下一批）**：①**规则来源 A 未实现** —— `Neutraled/editor/autotile/` 目录当前不存在、零规则文件，所以默认状态下打开「自动拼接」实际什么都不做，等于空功能；②桶填充（`BeginTileFill`）未接自动拼接；③4×4 角映射保守（只取紧邻中心一圈）。
+- **P0-6b 方案建议**：实现「从房间选区学习规则」—— 用户在**原版已画好**的地图上框选一块区域，扫描区域内每个 `(中心 tile, 8 邻接)` 组合、按频次聚合成规则（邻域取众数、剔除低频噪声），写进 `<tileset>.json`。这条路径不需要猜 tileset 元数据，完全以原版美术为证据，与 §4.4 的谨慎原则一致。
 
 #### P0-7 瓦片的翻转/旋转标志不能编辑（只读）
 
