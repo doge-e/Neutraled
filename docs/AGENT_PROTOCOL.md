@@ -224,11 +224,26 @@ skipstory 实现：
 2. 快照是**进入该房间那一刻**的状态；同一房间在剧情不同阶段有不同状态时，后采的会覆盖先采的（`snap <自定义名>` 可以保留多个）。
 3. 跨章节不通用：快照里有 `chapter` 字段，但 `warp` 只在当前章节内跳房间。
 4. 采集依赖「自动采集」开着（默认开）；`snap auto off` 后只能手动 `snap`。
+5. **`warp` 默认先应用快照，会把 flag 全表覆盖回快照里的值**（`api/ntl_snap.gml` 的 `applyroom` 对每个 `flag[i]` 做 `setflag`）。所以「先用 `setflag` 造状态、再 `warp`」是错的：状态会被快照还原。造状态之后要 `warp <房间> raw` 跳过快照，或 warp 完成后再补发一次 `setflag`。
 
 ### 11.5 实测（2026-11-17）
 
 - 自动采集：进 chapter1 后 `snap/` 自动出现 `room_0.json`（20.5 KB）/ `room_139.json`（PLACE_MENU）/ `room_1.json`（PLACE_CONTACT）。
 - 回放：设 `plot=7`、`flag[900]=5`、`flag[42]=1` → `snap room_1` → 全部清零 → `warp PLACE_CONTACT` → 输出「已应用该房间的剧情快照（room 1）」且三个值全部恢复。
+
+### 11.6 warp 后 Code Error 的三类根因（2026-11-17 全章实测）
+
+全章遍历（ch1–ch5 逐房间 `warp`）里出现三种完全不同的崩溃，处理方式也不同：
+
+| # | 根因 | 典型报错 | 能不能修 |
+|---|---|---|---|
+| 1 | **原版死分支**：代码引用了别的章节才有的房间/资源，正常流程永远走不到 | `Variable obj_savepoint.room_cc_throneroom(...) not set before reading it.`（ch2 有 11 间，含全部存档点） | 不是我们的 bug，也修不了：那是原版 GML 里本来就有的引用。只有在 warp 绕过前置剧情时才会踩到 |
+| 2 | **Create 只条件赋值**：对象在 `Create` 里按 `room` / `global.entrance` 分支赋初值，`Step` 第一行就读 | `Variable obj_flowershop_event.con(...) not set before reading it.` | 用剧情快照（§11.3）把 `global.entrance` 等前置补上；没走过该房间就没有快照 |
+| 3 | **实例引用失效** | `Unable to find instance for object index -163040246`（ch1 的 `obj_boxpuzzle_event` / `obj_lancerscare2`） | 同上：缺的是前置剧情造成的实例，需要快照或正常流程 |
+
+**「原版死分支」这一类的证据**（可复核）：逐字节对比原版备份与当前产物里 `room_cc_throneroom` / `room_cc_1f` / `obj_savepoint` 的出现次数，**两次完全一致**（ch1 1/1/36、ch2 1/1/50、ch3 1/1/43、ch4 1/1/32、ch5 0/1/35）⇒ 这些跨章房间名在原版 `data.win` 里就有，不是 Neutraled 分章裁切剥掉的。
+
+⇒ 全量遍历时应把第 1 类单列成「needs_story_state（warp 不可达，需前置剧情）」，不要和真正的崩溃混在一起算失败率。
 
 ---
 
@@ -255,4 +270,4 @@ a.send("skipstory 900")          # 跳过剧情：自动连按 Z，5 秒无变�
 
 ---
 
-生成时间：2026-11-17 22:35（§3.1/§3.2/§8 第 10-15 条/§10/§11/§12 为 agent 实机验证后补充；§8 第 11 条已修、第 13 条已按复核结果撤回、第 1/2 条按复核结果修订）
+生成时间：2026-11-17 23:50（§3.1/§3.2/§8 第 10-15 条/§10/§11/§12 为 agent 实机验证后补充；§8 第 11 条已修、第 13 条已按复核结果撤回、第 1/2 条按复核结果修订；§11.4 第 5 条与 §11.6 为全章遍历后的补充）
