@@ -348,7 +348,12 @@ function ntlb_setup_slots(_b)
             var _e = _en[_i];
             var _obj = asset_get_index(ntlb_str(_e, "object", ""));
             if (_obj < 0) _obj = _dummy;
-            global.monstertype[_i] = 1;
+            // monstertype 决定 scr_monstersetup() 走哪个 if 分支：它开头就 scr_monster_actreset(myself)
+            // 清空全部 act 字段，然后按 type 覆盖 name/hp/at/df/exp/gold/canact/actname…。
+            // 之前固定写 1 → 所有自定义敌人都被覆盖成 ch4 type 1（HP 130 / AT 7 / 4 个 act），
+            // MER 里配的 HP/AT/DF/act 全部失效。改为「本 mod 自己接管」的哨兵值 0：
+            // 0 不命中任何分支，scr_monstersetup 只会重置 act 表，随后由 ntlb_enemy_setup 写回 MER 的配置。
+            global.monstertype[_i] = 0;
             global.monsterinstancetype[_i] = _obj;
             var _ex = ntlb_num(_e, "x", -1);
             var _ey = ntlb_num(_e, "y", -1);
@@ -440,11 +445,13 @@ function ntlb_monstersetup()
     var _acts = ntlb_arr(_e, "acts");
     var _na = min(6, array_length(_acts));
     for (var _j = 0; _j < 6; _j += 1) {
-        global.act[myself][_j] = 0;
-        global.acttype[myself][_j] = 0;
-        global.actspell[myself][_j] = 0;
+        // 原版 ch1–ch5 的反编译源码里**没有** global.act / global.acttype / global.actspell
+        // （对 agentmode\dump\ch4 的 4652 个 .gml 全扫 = 0 命中），写它们只会凭空造出
+        // 以实例 id 为下标的巨大稀疏数组。真正被 scr_actinfo_temp 读取的字段是
+        // canact / actname / actdesc / actcost / actactor / actsimul（ch4 命中 734/742/294/177/208/281）。
         global.actactor[myself][_j] = 1;
         global.actcost[myself][_j] = 0;
+        global.actsimul[myself][_j] = 0;
         global.actdesc[myself][_j] = "";
         if (_j < _na) {
             global.canact[myself][_j] = 1;
