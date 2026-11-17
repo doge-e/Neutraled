@@ -42,7 +42,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 
 ### 1.2.0 新增（2026-11-18，对齐 Lönn）
 
-按 `docs/MER_Loenn_GAP.md` 的差距清单逐项补齐：**P0 十一项、P1 十五项全部落地**（P1-6 房间列表多选/拖拽排序与 P2-7 批量替换在后续两批补齐，见下）。`mapedit mapedit-test` 的自测基线从 89 PASS 增到 **587 PASS**。
+按 `docs/MER_Loenn_GAP.md` 的差距清单逐项补齐：**P0 十一项、P1 十五项全部落地**（P1-6 房间列表多选/拖拽排序与 P2-7 批量替换在后续两批补齐，见下）。`mapedit mapedit-test` 的自测基线从 89 PASS 增到 **630 PASS**。
 
 - **可自定义键位**（P0-8）：`编辑 → 快捷键设置…`，双击改键、`Esc` 整批回滚、一键恢复默认；存 `%APPDATA%\Neutraled\mapedit-keys.json`。旧字母工具键仍可用（兼容）。
 - **选中即变换**（P0-1）：`Q/E` 改宽、`A/D` 改高、`L/R` 旋转 90°、`V/H` 翻转、按住 `Shift` 等比、方向键微移（默认 1px / `Shift` 8px / `Ctrl` 10px）。
@@ -65,7 +65,11 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - **菜单/字段 tooltip**（P1-12）：主菜单、房间/图层/画布三个右键菜单、Inspector 复杂字段都有说明；破坏性操作写明后果（重命名房间改的是 data.win 资源名、删除房间会影响其它房间的 doorRoom 引用）。
 - **笔刷预览与最近 8 个**（P1-13）：右栏「瓦片笔刷」区显示当前笔刷真图 + 最近 8 格可点历史。
 - **房间列表多选 / 拖拽重排 / 批量删除导出**（P1-6）：`Shift`/`Ctrl` 多选；上下拖动改 data.win 房间顺序、右键「按名称排序」「导出选中房间图片…」「删除选中房间…」（删除前列出被引用情况，至少保留一个房间）；筛选状态、按剧情流程排序、基线会话下禁用重排并说明原因。
-- **批量替换**（P2-7）：`编辑 → 批量替换…`，图块或实例可只换当前房间、也可换整个章节；输入时实时预览「当前房间 X 处 / 全章节 Y 处 · Z 个房间」。图块替换默认保留目标 flags（可选清除、或只匹配同 flags 的源）。**全章节替换不可撤销**，执行前会强制写一份 `.bak` 并把备份路径告诉你。
+- **批量替换**（P2-7）：`编辑 → 批量替换…`，图块或实例可只换当前房间、也可换整个章节；输入时实时预览「当前房间 X 处 / 全章节 Y 处 · Z 个房间」。图块替换默认保留目标 flags（可选清除、或只匹配同 flags 的源）。**全章节替换不可撤销**，执行前会强制写一份 `.bak` 并把备份路径告诉你。没选中源图块时「确定」是禁用的。
+- **房间引用扫描覆盖全代码**：删除/重排房间时列出的「谁引用了它」，现在覆盖房间创建代码、房间 PreCreate（`gml_RoomCC_*`）、实例 CreationCode/PreCreateCode、对象全部事件（含继承）、脚本、以及孤儿代码资源。以前只扫房间创建代码，ch4 那种把门写进实例 PreCreate 的数据一个都看不到。
+- **数字房间索引与死引用**：DELTARUNE 的门大量写成 `doorRoom = <数字>`（ch4 实测 408 处，占门的 96%；ch1 98 处全是 `room_goto(数字)`），以前完全扫不到 —— 拖拽重排房间会让这些门**静默指向别的房间**，现在会统计并按房间聚合，删除/重排时提示「另有 N 处数字房间索引会指向别的房间」。
+- **相对跳转提醒**：`room_next/room_previous` 这类门（ch1 的 obj_doorC/D/E/F 是三层嵌套）无法换算成绝对跨度，现在只统计处数与来源并在删除/重排时提醒「回游戏验证门口」。
+- **死引用分档**：按名引用了 data.win 里不存在的房间（ch4 实测 13 个名字 / 23 处，例如 `room_dw_church_bookshelf_npcroom`）单独列为「原版数据本来如此」，不当成这次编辑造成的错误。
 
 ### 1.1.1 新增（2026-11-10，用户反馈驱动）
 
@@ -286,7 +290,7 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - `document-test`：ch1..ch5 每章 **194 PASS / 0 FAIL**（A2 修复后由 lead 独立复跑；日志 `tmp/lead-verify-doctest`）。
 - `resource-browser-test`：ch1 **537** / ch2 **645** / ch5 **714** 项全 PASS，测试前后源 data.win SHA256 与大小不变。
 - `battle-test`：**140 PASS / 0 FAIL**（含剧情 `event`/`script` 步骤、文本改写往返、对话绑定房间/触发器、新增房间基线比对回归、多 mod 共存断言：`main.gml` 内嵌本 mod 配置、`ntlb_init(_dataText)` 无参回退 `ntlb_data_json()`、初始化追加语义 `(1 - _first)`）。
-- `mapedit-test`：**587 PASS / 0 FAIL**（1.2.0 基线 89 → 587；含原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；Lönn 对齐各批的断言见 §1.2.0）。
+- `mapedit-test`：**630 PASS / 0 FAIL / 1 SKIP**（1.2.0 基线 89 → 630；SKIP 是「ch4 里 `room_dw_church_darkbell` 这个按名引用目标在本机 data.win 中不存在」——数据事实，不是缺陷；含原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；Lönn 对齐各批的断言见 §1.2.0）。
 - `manifest-test`：8 项 PASS（真实 mods 目录扫到 38 个 mod、校验 0 错误、重读 38/38、重复 id 检出 2 条；日志 `tmp/manifest-test.log`）。
 - `vanilla-scan-test`：PASS（ch1 副本 `tmp/round2/vst-final4-ch1.json`；ch2 live `tmp/round2/vst-final4-ch2.json`）：ch1 obj_readable_room1 对白 **428 行 = 可阅读 405 + 运行期 23**（msc 80、实例坐标 196,99 下可达 11、未知 4）、ch1 obj_npc_room 510 行（msc 98）、ch2 obj_readable_room1 **722 行 = 689 + 33**（msc 88）、ch2 obj_npc_room **824 行**（msc 164、含参数 3）；控制码残字 0；`room == 2` 判定 True、`global.filechoice` Unknown、`scr_text` 文本含调用点条件、else 行 truth=False、非交互 `Other_*` 标注、章节推断 1/2、继承事件 47/353 对象（ch2 有继承交互事件 `obj_npc_butler ← obj_npc_room`）。
   行数比旧基线多（402→428、505→510、819→824）的原因已逐条核实：msc 多候选展开与 msgnextsubloc/msgsetsubloc 带参数行，均为真实对白；独立审计在 `tmp/round2/mer-display-audit.md`。
@@ -356,7 +360,9 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 - **mods 清单编辑器写的是源侧清单**（类似 Everest.yaml 的元信息/校验文档）：Neutraled builder 部署时**不读它**，排序/启停读各 mod 自己的 `mod.json`（`LoadAfter`/`LoadBefore`）；产物里的 `Neutraled/mods.json` 是 builder 生成的运行时清单，不要手改。
 - **Mod 设置项只有 bool/choice/int 3 类**、6 种 feature 绑定（none/battlesEnabled/overworldEnabled/dialoguesEnabled/cutscenesEnabled/barrageDamagePercent）；同一 feature 多项绑定只取第一个（编辑器给警告）；值持久化 key 含 mod 前缀，改 mod id 会丢已保存值。
 - **地图编辑是直接改 data.win**：没有工程文件，撤销栈只在内存（关掉就没了；上限默认 100 条，`编辑 → 撤销历史上限…` 可改 10–1000）；保存整份重写 data.win（`.bak` 按 300 秒节流轮转、保留最近 10 份）；一次只开一个 data.win / 一个房间；撤销快照是整房间，超大房间编辑成本高。
-- **拖拽重排改的是 data.win 的房间顺序**：原版 GML 里有 `room_goto(<数字>)`、`room_next()/room_previous()` 这类按顺序或按索引的跳转（DR 的门大量使用相对跳转），重排后它们会指向别的房间。编辑器会在重排提示与删除确认里列出「按名引用者」和「相对跳转处数及来源」，但**不改写原版代码**，重排/删除后必须回游戏验证门口。
+- **拖拽重排改的是 data.win 的房间顺序**：原版 GML 里有 `room_goto(<数字>)`、`room_next()/room_previous()` 这类按顺序或按索引的跳转（DR 的门大量使用相对跳转与数字索引），重排后它们会指向别的房间。编辑器会在重排提示与删除确认里列出「按名引用者」「相对跳转处数及来源」「数字房间索引处数」，但**不改写原版代码**，重排/删除后必须回游戏验证门口。
+- **引用扫描是静态启发式，且有扫描预算**：识别的是 7 个约定变量名（`doorRoom`/`roomRoom`/`roomTarget`/`targetRoom`/`nextRoom`/`prevRoom`/`gotoRoom`）的赋值与 `room_goto(<数字>)`，自定义变量名（`doorIndex = 5`）与动态拼接的名字（`"room_" + x`）扫不到；单次扫描上限 6000 段代码，ch4 会在这里耗尽（它的实例 PreCreate 有 4366 段），所以 ch4 报出的数字索引数是**下界**。首次扫描需要几秒（UI 线程同步执行，大章节会短暂卡顿），结果按文档缓存。
+- **「死引用」≠ 我们弄坏了数据**：按名引用了 data.win 里不存在的房间（ch4 实测 13 个名字 / 23 处），这是原版数据本身的状态（分章后引用留在代码里），编辑器只如实列出，不当成错误。
 - **全章节批量替换没有撤销**：只有执行前强制的 `.bak`（并把路径写在状态栏）；替换会写整份 data.win，文件上百 MB 时保存要等几秒。图块替换只在同一个 tileset 内换 id，实例替换只换对象引用（不动位置/缩放）。
 - **对齐/分布的包围盒**按「当前图像帧 × 缩放」估算；**有旋转时按绕中心的旋转外接矩形近似**（原版旋转绕 sprite origin，origin 不一定是中心，所以是近似值）。
 - 属性面板只覆盖编辑器认识的字段（实例：位置/缩放/旋转/帧/颜色；图块：位置/尺寸/源/缩放/颜色；背景：可见/平铺/拉伸/颜色/精灵）；对象的其它属性（父对象、mask、物理、事件等）只读。
