@@ -1967,6 +1967,286 @@ public static class MapeditSelfTest
                 }
             }
 
+            // ------------------------------------------------- task-12 A（P1-6）：房间顺序 / 引用扫描
+            using (var gdOrder12 = new GameData(liveWin))
+            {
+                var dataOrder12 = gdOrder12.Data;
+                using var docOrder12 = new EditorDocument(gdOrder12, liveWin);
+                int roomCount12 = dataOrder12.Rooms.Count;
+                Check(roomCount12 >= 5, "roomorder: 真实 data.win 至少 5 个房间（后续断言前提）");
+                var r012 = dataOrder12.Rooms[0];
+                var r112 = dataOrder12.Rooms[1];
+                var r212 = dataOrder12.Rooms[2];
+                var r312 = dataOrder12.Rooms[3];
+                var r412 = dataOrder12.Rooms[4];
+                var orderNames12 = RoomOrder.SnapshotNames(dataOrder12);
+                Check(orderNames12.Count == roomCount12, "roomorder: SnapshotNames 长度与房间数一致");
+                Check(RoomOrder.IndexOf(dataOrder12, r012) == 0, "roomorder: IndexOf 首房间为 0");
+                Check(RoomOrder.IndexOf(dataOrder12, null) == -1, "roomorder: IndexOf(null) 返回 -1");
+                var distinct12 = RoomOrder.DistinctRooms(new[] { r012, r012, null, r112 });
+                Check(distinct12.Count == 2 && ReferenceEquals(distinct12[0], r012) && ReferenceEquals(distinct12[1], r112),
+                    "roomorder: DistinctRooms 去重并保持顺序");
+                Check(RoomOrder.MoveTo(dataOrder12, r012, 3) == 3 && ReferenceEquals(dataOrder12.Rooms[3], r012),
+                    "roomorder: MoveTo 把首房间移到下标 3");
+                // 此刻 [r1, r2, r3, r0, r4]
+                Check(RoomOrder.MoveBefore(dataOrder12, r012, r312) == 2 && ReferenceEquals(dataOrder12.Rooms[2], r012),
+                    "roomorder: 往前拖（MoveBefore）落在目标行上");
+                // 此刻 [r1, r2, r0, r3, r4]
+                Check(RoomOrder.MoveBefore(dataOrder12, r012, r412) == 3 && ReferenceEquals(dataOrder12.Rooms[3], r012),
+                    "roomorder: 往后拖（MoveBefore）修正偏移，落在目标行上");
+                Check(RoomOrder.MoveBefore(dataOrder12, r012, null) == roomCount12 - 1 &&
+                      ReferenceEquals(dataOrder12.Rooms[roomCount12 - 1], r012), "roomorder: MoveBefore(null) 移到末尾");
+                Check(RoomOrder.MoveTo(dataOrder12, r012, -50) == 0, "roomorder: MoveTo 负下标夹到 0");
+                Check(RoomOrder.MoveTo(dataOrder12, r112, 9999) == roomCount12 - 1, "roomorder: MoveTo 超范围夹到末尾");
+                Check(RoomOrder.MoveBefore(dataOrder12, r012, r012) == RoomOrder.IndexOf(dataOrder12, r012),
+                    "roomorder: MoveBefore 自己到自己不动");
+                Check(RoomOrder.RestoreNames(dataOrder12, orderNames12), "roomorder: RestoreNames 恢复原顺序");
+                Check(RoomOrder.IndexOf(dataOrder12, r012) == 0 && RoomOrder.IndexOf(dataOrder12, r112) == 1,
+                    "roomorder: 恢复后下标回到原位");
+                Check(!RoomOrder.RestoreNames(dataOrder12, new[] { "only-one" }), "roomorder: 名字数量不符时不改顺序");
+                var beforeSort12 = RoomOrder.SnapshotNames(dataOrder12);
+                RoomOrder.SortByName(dataOrder12);
+                var sortedNames12 = RoomOrder.SnapshotNames(dataOrder12);
+                bool ascending12 = true;
+                for (int i = 1; i < sortedNames12.Count; i++)
+                {
+                    if (StringComparer.OrdinalIgnoreCase.Compare(sortedNames12[i - 1], sortedNames12[i]) > 0)
+                    {
+                        ascending12 = false;
+                        break;
+                    }
+                }
+                Check(ascending12, "roomorder: SortByName 后房间名非降序");
+                Check(RoomOrder.SortByName(dataOrder12) == 0, "roomorder: 已经有序时 SortByName 返回 0（幂等）");
+                Check(RoomOrder.RestoreNames(dataOrder12, beforeSort12), "roomorder: 从排序结果恢复原顺序");
+
+                // 文档层：重排压一条可撤销记录，撤销后顺序回到原样
+                docOrder12.OpenRoom(r012);
+                while (docOrder12.CanUndo) docOrder12.Undo();
+                Check(!docOrder12.ReorderRoomBefore(r012, r112), "roomorder: 原地不动返回 false");
+                Check(!docOrder12.CanUndo, "roomorder: 原地不动不产生撤销记录");
+                Check(docOrder12.ReorderRoomBefore(r012, r312), "roomorder: 文档层重排返回 true");
+                Check(RoomOrder.IndexOf(dataOrder12, r012) == 2, "roomorder: 文档层重排后 r0 在下标 2");
+                Check(docOrder12.CanUndo && docOrder12.UndoLabel.IndexOf("调整房间顺序", StringComparison.Ordinal) >= 0,
+                    "roomorder: 重排压入带描述的一条撤销");
+                docOrder12.Undo();
+                Check(RoomOrder.IndexOf(dataOrder12, r012) == 0, "roomorder: 撤销重排后房间回到原下标");
+                Check(!docOrder12.CanUndo, "roomorder: 撤销后撤销栈为空");
+
+                while (docOrder12.CanUndo) docOrder12.Undo();
+                var beforeSortDoc12 = RoomOrder.SnapshotNames(dataOrder12);
+                int docSorted12 = docOrder12.SortRoomsByName();
+                Check(RoomOrder.SnapshotNames(dataOrder12).Count == roomCount12, "roomorder: 文档层排序后房间集合不变");
+                if (docSorted12 > 0)
+                {
+                    Check(docOrder12.CanUndo && docOrder12.UndoLabel.IndexOf("按名称排序", StringComparison.Ordinal) >= 0,
+                        "roomorder: 文档层排序压入带描述的撤销");
+                    docOrder12.Undo();
+                    var restored12 = RoomOrder.SnapshotNames(dataOrder12);
+                    bool sameOrder12 = restored12.Count == beforeSortDoc12.Count;
+                    for (int i = 0; sameOrder12 && i < restored12.Count; i++)
+                        if (!string.Equals(restored12[i], beforeSortDoc12[i], StringComparison.Ordinal)) sameOrder12 = false;
+                    Check(sameOrder12, "roomorder: 撤销按名称排序恢复原顺序");
+                }
+                else
+                {
+                    Note("SKIP roomorder: data.win 原始顺序恰好已经是字典序，跳过排序撤销断言");
+                }
+
+                // 引用：模拟 doorRoom 站点（Target 是房间对象引用），重排资源下标后仍解析同一房间
+                var site12 = new RoomReferenceSite
+                {
+                    CodeName = "房间 " + GameData.Name(r212.Name) + " 的创建代码",
+                    TargetRoomName = GameData.Name(r212.Name),
+                    Target = r212,
+                };
+                var sites12 = new List<RoomReferenceSite> { site12 };
+                int idxBefore12 = RoomOrder.IndexOf(dataOrder12, r212);
+                Check(idxBefore12 > 0, "roomref: 被引用房间原本不在下标 0（重排才有意义）");
+                Check(RoomOrder.MoveTo(dataOrder12, r212, 0) == 0, "roomref: 被引用房间移到下标 0");
+                Check(RoomOrder.IndexOf(dataOrder12, r212) == 0 && idxBefore12 != 0, "roomref: 重排后房间的资源下标确实变了");
+                Check(ReferenceEquals(site12.Target, r212), "roomref: 重排后站点引用的仍是同一个房间对象");
+                var found12 = RoomReferences.FindByName(sites12, site12.TargetRoomName);
+                Check(found12.Count == 1 && ReferenceEquals(found12[0].Target, r212),
+                    "roomref: 按名字查找重排后仍解析到同一房间（doorRoom 不受资源下标影响）");
+                Check(RoomReferences.ReferrerCount(sites12, r212) == 1, "roomref: ReferrerCount 统计引用数");
+                Check(RoomReferences.ReferrersOf(sites12, r212, 8).Count == 1, "roomref: ReferrersOf 返回引用位置");
+                Check(RoomReferences.ReferrersOf(sites12, r312).Count == 0, "roomref: 未引用的房间返回空表");
+                Check(RoomReferences.ReferrerCount(null, r212) == 0 && RoomReferences.FindByName(null, "x").Count == 0,
+                    "roomref: null 输入安全返回空");
+                RoomOrder.RestoreNames(dataOrder12, orderNames12);
+                Check(RoomOrder.IndexOf(dataOrder12, r212) == idxBefore12, "roomref: 恢复顺序后下标回原位");
+
+                var scanned12 = RoomReferences.Scan(dataOrder12, null, 120);
+                Note($"roomref: 真实 data.win 扫到 {scanned12.Count} 条 room_xxx 引用（上限 120 段代码）");
+                Check(RoomReferences.Scan(null).Count == 0, "roomref: Scan(null) 返回空表");
+                if (scanned12.Count > 0)
+                {
+                    var firstSite12 = scanned12[0];
+                    Check(firstSite12.Target != null && firstSite12.TargetRoomName.Length > 0, "roomref: Scan 站点带目标房间");
+                    Check(RoomReferences.ReferrersOf(scanned12, firstSite12.Target, 8).Count > 0,
+                        "roomref: Scan 到的引用能被 ReferrersOf 找回");
+                    Note("roomref: 第一条引用 = " + firstSite12);
+                }
+            }
+
+            // ------------------------------------------------- task-12 B（P2-7）：批量替换
+            using (var gdReplace12 = new GameData(liveWin))
+            using (var docReplace12 = new EditorDocument(gdReplace12, liveWin))
+            {
+                var roomReplace12 = RoomEdit.CreateBlankRoom(gdReplace12.Data, gdReplace12.Rooms.First(), "room_task12_replace");
+                roomReplace12.Width = 640;
+                roomReplace12.Height = 640;
+                var tileLayer12 = RoomEdit.AddTileLayer(gdReplace12.Data, roomReplace12, "ReplaceTiles", 0);
+                if (tileLayer12.TilesData?.TileData == null)
+                {
+                    Note("SKIP replace: AddTileLayer 退化成非瓦片层（没有 tileset）");
+                }
+                else
+                {
+                    NativeTiles.Set(tileLayer12, 0, 0, NativeTiles.Value(5, 0));
+                    NativeTiles.Set(tileLayer12, 1, 0, NativeTiles.Value(5, 1));
+                    NativeTiles.Set(tileLayer12, 2, 0, NativeTiles.Value(5, 3));
+                    NativeTiles.Set(tileLayer12, 3, 0, NativeTiles.Value(7, 2));
+                    var reqKeep12 = new BulkReplaceRequest { Kind = BulkReplaceKind.Tiles, SourceTileId = 5, TargetTileId = 9 };
+                    Check(reqKeep12.IsValid, "replace: 图块请求合法（源/目标不同且 > 0）");
+                    Check(!(new BulkReplaceRequest { Kind = BulkReplaceKind.Tiles, SourceTileId = 5, TargetTileId = 5 }).IsValid,
+                        "replace: 源 = 目标视为无效请求");
+                    Check(BulkReplace.Count(roomReplace12, reqKeep12) == 3, "replace: Count 数到 3 个源 tile");
+                    Check(BulkReplace.Apply(roomReplace12, reqKeep12) == 3, "replace: Apply 替换 3 格");
+                    Check(NativeTiles.TileId(NativeTiles.Get(tileLayer12, 0, 0)) == 9 &&
+                          NativeTiles.Flags(NativeTiles.Get(tileLayer12, 0, 0)) == 0, "replace: 无 flag 的格子换成目标 id");
+                    Check(NativeTiles.TileId(NativeTiles.Get(tileLayer12, 1, 0)) == 9 &&
+                          NativeTiles.Flags(NativeTiles.Get(tileLayer12, 1, 0)) == 1, "replace: 默认保留翻转/旋转位");
+                    Check(NativeTiles.TileId(NativeTiles.Get(tileLayer12, 2, 0)) == 9 &&
+                          NativeTiles.Flags(NativeTiles.Get(tileLayer12, 2, 0)) == 3, "replace: flags=3 的格子保留原 flags");
+                    Check(NativeTiles.TileId(NativeTiles.Get(tileLayer12, 3, 0)) == 7, "replace: 非源 id 的格子不动");
+                    Check(BulkReplace.Apply(roomReplace12, reqKeep12) == 0, "replace: 替换后再执行是幂等的（0 处）");
+
+                    NativeTiles.Set(tileLayer12, 1, 0, NativeTiles.Value(5, 3));
+                    var reqClear12 = new BulkReplaceRequest
+                    {
+                        Kind = BulkReplaceKind.Tiles, SourceTileId = 5, TargetTileId = 9, ClearTargetTileFlags = true,
+                    };
+                    Check(BulkReplace.Apply(roomReplace12, reqClear12) == 1, "replace: 勾选清除时只命中剩下的一格");
+                    Check(NativeTiles.Flags(NativeTiles.Get(tileLayer12, 1, 0)) == 0, "replace: 勾选清除后 flags 归零");
+
+                    NativeTiles.Set(tileLayer12, 1, 0, NativeTiles.Value(5, 1));
+                    NativeTiles.Set(tileLayer12, 2, 0, NativeTiles.Value(5, 2));
+                    var reqFlagMatch12 = new BulkReplaceRequest
+                    {
+                        Kind = BulkReplaceKind.Tiles, SourceTileId = 5, TargetTileId = 6,
+                        MatchSourceFlags = true, SourceTileFlags = 1,
+                    };
+                    Check(BulkReplace.Count(roomReplace12, reqFlagMatch12) == 1, "replace: 只匹配 flags=1 的格子（计数 1）");
+                    Check(BulkReplace.Apply(roomReplace12, reqFlagMatch12) == 1 &&
+                          NativeTiles.TileId(NativeTiles.Get(tileLayer12, 2, 0)) == 5,
+                        "replace: 只匹配 flags 时不改 flags=2 的格子");
+
+                    var foreignBg12 = new UndertaleBackground();
+                    var reqForeign12 = new BulkReplaceRequest
+                    {
+                        Kind = BulkReplaceKind.Tiles, SourceTileId = 6, TargetTileId = 11, SourceBackground = foreignBg12,
+                    };
+                    Check(BulkReplace.Count(roomReplace12, reqForeign12) == 0, "replace: 指定别的 tileset 时不匹配任何图层");
+                }
+
+                var objects12 = gdReplace12.Data.GameObjects?.Where(o => o != null).ToList();
+                if (objects12 == null || objects12.Count < 2)
+                {
+                    Note("SKIP replace: 没有两个对象可做实例替换");
+                }
+                else
+                {
+                    var instLayer12 = RoomEdit.AddInstanceLayer(gdReplace12.Data, roomReplace12, "ReplaceInstances", 0);
+                    var srcObj12 = objects12[0];
+                    var dstObj12 = objects12[1];
+                    var i112 = RoomEdit.AddInstance(gdReplace12.Data, roomReplace12, instLayer12, srcObj12, 10, 10);
+                    var i212 = RoomEdit.AddInstance(gdReplace12.Data, roomReplace12, instLayer12, srcObj12, 20, 20);
+                    var i312 = RoomEdit.AddInstance(gdReplace12.Data, roomReplace12, instLayer12, dstObj12, 30, 30);
+                    uint keepId12 = i112.InstanceID;
+                    var reqInst12 = new BulkReplaceRequest
+                    {
+                        Kind = BulkReplaceKind.Instances, SourceObject = srcObj12, TargetObject = dstObj12,
+                    };
+                    Check(reqInst12.IsValid, "replace: 实例替换请求合法");
+                    Check(BulkReplace.Count(roomReplace12, reqInst12) == 2, "replace: 数到 2 个源对象实例");
+                    int roomsHit12 = 0;
+                    int allHits12 = BulkReplace.CountAll(new[] { roomReplace12 }, reqInst12, out roomsHit12);
+                    Check(allHits12 == 2 && roomsHit12 == 1, "replace: CountAll 跨房间汇总命中数与房间数");
+                    int roomsHitNull12 = 0;
+                    Check(BulkReplace.CountAll(new UndertaleRoom?[] { null }, reqInst12, out roomsHitNull12) == 0 &&
+                          roomsHitNull12 == 0, "replace: CountAll 跳过 null 房间");
+                    Check(BulkReplace.Apply(roomReplace12, reqInst12) == 2, "replace: 实例替换 2 个");
+                    Check(ReferenceEquals(i112.ObjectDefinition, dstObj12) && ReferenceEquals(i212.ObjectDefinition, dstObj12),
+                        "replace: 实例的对象引用换成目标对象");
+                    Check(i112.InstanceID == keepId12 && i112.X == 10 && i112.Y == 10,
+                        "replace: 实例的其他字段（InstanceID / 坐标）不变");
+                    Check(ReferenceEquals(i312.ObjectDefinition, dstObj12) &&
+                          BulkReplace.Apply(roomReplace12, reqInst12) == 0, "replace: 实例替换幂等");
+                }
+
+                docReplace12.OpenRoom(roomReplace12);
+                while (docReplace12.CanUndo) docReplace12.Undo();
+                var reqDoc12 = new BulkReplaceRequest { Kind = BulkReplaceKind.Tiles, SourceTileId = 6, TargetTileId = 13 };
+                int nDoc12 = docReplace12.ReplaceInRoom(reqDoc12);
+                Check(nDoc12 == 1, "replace: 文档层批量替换返回改动数（1 处）");
+                Check(docReplace12.CanUndo && docReplace12.UndoLabel.IndexOf("批量替换", StringComparison.Ordinal) >= 0,
+                    "replace: 批量替换压入一条带描述的撤销");
+                docReplace12.Undo();
+                Check(NativeTiles.TileId(NativeTiles.Get(tileLayer12, 1, 0)) == 6, "replace: 撤销后图块回到原 id");
+                Check(docReplace12.ReplaceInRoom(new BulkReplaceRequest
+                {
+                    Kind = BulkReplaceKind.Tiles, SourceTileId = 999, TargetTileId = 1,
+                }) == 0, "replace: 没有命中时不压撤销");
+                Check(!docReplace12.CanUndo, "replace: 无命中的替换不留撤销记录");
+            }
+
+            // ------------------------------------------------- task-12 A：批量删除房间
+            using (var gdDelete12 = new GameData(liveWin))
+            using (var docDelete12 = new EditorDocument(gdDelete12, liveWin))
+            {
+                var dataDelete12 = gdDelete12.Data;
+                int beforeDelete12 = dataDelete12.Rooms.Count;
+                docDelete12.OpenRoom(dataDelete12.Rooms[0]);
+                var victims12 = new List<UndertaleRoom> { dataDelete12.Rooms[1], dataDelete12.Rooms[2] };
+                int deleted12 = docDelete12.DeleteRooms(victims12);
+                Check(deleted12 == 2, "rooms: DeleteRooms 删除 2 个房间");
+                Check(dataDelete12.Rooms.Count == beforeDelete12 - 2, "rooms: 资源表少 2 个房间");
+                Check(RoomOrder.IndexOf(dataDelete12, victims12[0]) == -1, "rooms: 被删房间已不在资源表");
+                Check(docDelete12.DeleteRooms(null) == 0, "rooms: DeleteRooms(null) 返回 0");
+                int restDelete12 = dataDelete12.Rooms.Count;
+                int allDeleted12 = docDelete12.DeleteRooms(dataDelete12.Rooms.ToList());
+                Check(allDeleted12 == restDelete12 - 1, "rooms: 批量删除全部时至少保留 1 个房间");
+                Check(dataDelete12.Rooms.Count == 1, "rooms: 房间表最后剩 1 个");
+            }
+
+            // ------------------------------------------------- task-12 B：全章节替换的死亡备份（ForceBackup 不节流）
+            {
+                string backupDir12 = Path.Combine(fixture, "backup-rotate");
+                Directory.CreateDirectory(backupDir12);
+                string target12 = Path.Combine(backupDir12, "data.win");
+                File.WriteAllText(target12, "v1");
+                string? firstBak12 = EditorDocument.ForceBackup(target12);
+                Check(firstBak12 == target12 + ".bak" && File.Exists(target12 + ".bak"),
+                    "backup: 首次 ForceBackup 生成 .bak");
+                Check(File.ReadAllText(target12 + ".bak") == "v1", "backup: .bak 内容是上一版");
+                File.WriteAllText(target12, "v2");
+                Check(EditorDocument.ForceBackup(target12) != null && File.ReadAllText(target12 + ".bak") == "v2",
+                    "backup: 第二次 ForceBackup 覆盖 .bak 为新内容");
+                Check(File.Exists(target12 + ".bak.1") && File.ReadAllText(target12 + ".bak.1") == "v1",
+                    "backup: 旧 .bak 轮转成 .bak.1");
+                File.WriteAllText(target12, "v3");
+                Check(EditorDocument.ForceBackup(target12) != null && File.ReadAllText(target12 + ".bak.2") == "v1",
+                    "backup: 连续轮转保留 .bak.2");
+                Check(EditorDocument.ForceBackup(Path.Combine(backupDir12, "missing.win")) == null,
+                    "backup: 文件不存在时返回 null");
+                Check(EditorDocument.ForceBackup(null) == null, "backup: 路径为 null 时返回 null");
+                File.WriteAllText(target12, "v4");
+                Check(EditorDocument.ForceBackup(target12) != null && File.ReadAllText(target12 + ".bak") == "v4",
+                    "backup: ForceBackup 不节流，紧接着调用仍写备份");
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }

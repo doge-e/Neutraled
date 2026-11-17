@@ -932,6 +932,52 @@ public sealed class EditorDocument : IDisposable
         return changed;
     }
 
+    /// <summary>
+    /// 批量替换（P2-7）：在当前房间把同一 tile id / 同一对象替换成目标，返回实际改动数。
+    /// 一条 undo（描述里带命中数）；跨房间批量替换不做单房间撤销，见
+    /// <see cref="MarkAllRoomsDirty"/> —— 那条路径由调用方先写「死亡备份」。
+    /// </summary>
+    public int ReplaceInRoom(BulkReplaceRequest? request)
+    {
+        var room = Room;
+        if (room == null || request == null || !request.IsValid) return 0;
+        int hits = BulkReplace.Count(room, request);
+        if (hits <= 0) return 0;
+        PushUndo($"批量替换 {hits} 处（{request.Describe()}）");
+        int changed = BulkReplace.Apply(room, request);
+        if (changed <= 0) { DiscardLastUndo(); return 0; }
+        MarkDirty(RoomName());
+        InvalidateRender(RoomName());
+        RoomChanged?.Invoke();
+        SelectionChanged?.Invoke();      // 实例换了 ObjectDefinition，属性面板要重画
+        StateChanged?.Invoke();
+        return changed;
+    }
+
+    /// <summary>
+    /// 全章节批量替换后的收尾：把这些房间都记为「编辑过」并丢掉它们的渲染缓存，返回标记数。
+    /// 跨房间替换没有单房间 undo —— 保存时靠 <see cref="EditedRooms"/> 的差分把这些房间写回 data.win。
+    /// </summary>
+    public int MarkAllRoomsDirty(IEnumerable<UndertaleRoom>? rooms = null)
+    {
+        var list = rooms == null ? Game.Rooms.ToList() : RoomOrder.DistinctRooms(rooms);
+        int n = 0;
+        foreach (var room in list)
+        {
+            if (room == null) continue;
+            string name = RoomName(room);
+            InvalidateRender(name);
+            EditedRooms.Add(name);
+            n++;
+        }
+        if (n > 0)
+        {
+            Dirty = true;
+            StateChanged?.Invoke();
+        }
+        return n;
+    }
+
     /// <summary>批量编辑后的统一收尾：标记脏、重渲染、通知界面。批量方法都走这里，语义只有一处。</summary>
     private void AfterBatchEdit()
     {
@@ -1159,6 +1205,7 @@ public sealed class EditorDocument : IDisposable
             }
         }
         snap.Selection.AddRange(Selection.Select(s => s.InstanceID));
+        snap.DataOrderNames = RoomOrder.SnapshotNames(Game.Data).ToArray();
         return snap;
     }
 
@@ -1245,6 +1292,9 @@ public sealed class EditorDocument : IDisposable
             foreach (int id in snap.CreationOrder) ids.Add(id);
         }
         RoomEdit.SortLayers(room);
+        // P1-6：房间资源顺序也回滚。普通编辑的快照也带顺序，撤销时若顺序没变就什么也不做；
+        // 顺序变了才通知房间列表重建（拖拽重排 / 按名称排序的撤销靠这一条）。
+        bool orderChanged = RoomOrder.RestoreNames(Game.Data, snap.DataOrderNames);
 
         SelectedTile = null;
         ClearAssetSelection();
@@ -1261,6 +1311,7 @@ public sealed class EditorDocument : IDisposable
         Dirty = true;
         RoomChanged?.Invoke();
         SelectionChanged?.Invoke();
+        if (orderChanged) RoomsChanged?.Invoke();
         StateChanged?.Invoke();
     }
 
@@ -1273,6 +1324,8 @@ public sealed class EditorDocument : IDisposable
         public readonly List<LayerSnapshot> Layers = new();
         public readonly List<int> CreationOrder = new();
         public readonly List<uint> Selection = new();
+        /// <summary>P1-6：data.Rooms 资源顺序（拖拽重排 / 按名称排序要能撤销）。null = 老快照，不恢复顺序。</summary>
+        public string[]? DataOrderNames;
     }
 
     /// <summary>Per-layer undo state. Layer edits (depth reorder, offset, visibility, background
@@ -1378,6 +1431,42 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
+    /// <summary>P1-6：批量删除房间（结构性编辑，与单个删除一致，不进撤销栈）。
+    /// 当前房间在删除集合里时切到剩下的第一个房间；始终至少保留一个房间。</summary>
+    public int DeleteRooms(IEnumerable<UndertaleRoom>? rooms)
+    {
+        if (rooms == null) return 0;
+        var targets = RoomOrder.DistinctRooms(rooms);
+        if (targets.Count == 0) return 0;
+        int remaining = Game.Data?.Rooms?.Count ?? 0;
+        int deleted = 0;
+        foreach (var room in targets)
+        {
+            if (room == null) continue;
+            if (remaining <= 1) break;                    // 至少保留一个房间（与单个删除同规则）
+            string name = RoomName(room);
+            if (!RoomEdit.DeleteRoom(Game.Data!, room)) continue;
+            remaining--;
+            deleted++;
+            EditedRooms.Remove(name);
+            InvalidateRender(name);
+        }
+        if (deleted == 0) return 0;
+        Dirty = true;
+        bool removedCurrent = Room == null;
+        foreach (var room in targets)
+            if (ReferenceEquals(room, Room)) removedCurrent = true;
+        if (removedCurrent)
+        {
+            var next = Game.Rooms.FirstOrDefault();
+            if (next == null) { Room = null; RoomChanged?.Invoke(); }
+            else { Room = null; OpenRoom(next); }        // Room=null：即使 next 与旧引用相同也强制重开
+        }
+        RoomsChanged?.Invoke();
+        StateChanged?.Invoke();
+        return deleted;
+    }
+
     // ------------------------------------------------------ 房间顺序（「删除房间」的可逆表达）
 
     /// <summary>房间是否已从 GeneralInfo.RoomOrder（玩家流程顺序）里摘除。
@@ -1441,6 +1530,68 @@ public sealed class EditorDocument : IDisposable
                 if (order[j] != null && ReferenceEquals(order[j].Resource, prev)) return j + 1;
         }
         return 0;
+    }
+
+    /// <summary>P1-6：把房间移到 data.Rooms 的指定下标（拖拽排序）。一条 undo；
+    /// 撤销会同时恢复资源顺序（见 <see cref="RoomSnapshot.DataOrderNames"/>）。</summary>
+    public bool ReorderRoom(UndertaleRoom? room, int insertIndex)
+    {
+        var data = Game.Data;
+        if (room == null || data?.Rooms == null) return false;
+        int from = RoomOrder.IndexOf(data, room);
+        if (from < 0) return false;
+        int to = Math.Clamp(insertIndex, 0, data.Rooms.Count - 1);
+        if (to == from) return false;
+        string name = RoomName(room);
+        PushUndo($"调整房间顺序：{name}");
+        if (RoomOrder.MoveTo(data, room, to) < 0) { DiscardLastUndo(); return false; }
+        MarkDirty(RoomName());
+        RoomsChanged?.Invoke();
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>P1-6：把房间拖到 beforeRoom 之前（beforeRoom = null → 末尾）。返回是否真的动了。
+    /// 与 <see cref="ReorderRoom"/> 的区别是语义：这里按「插到某房间之前」算，避免拖拽时把目标下标
+    /// 当成最终下标导致稳定错开一行。原地不动时不留空撤销。</summary>
+    public bool ReorderRoomBefore(UndertaleRoom? room, UndertaleRoom? beforeRoom)
+    {
+        var data = Game.Data;
+        if (room == null || data?.Rooms == null) return false;
+        int from = RoomOrder.IndexOf(data, room);
+        if (from < 0) return false;
+        if (beforeRoom != null && RoomOrder.IndexOf(data, beforeRoom) < 0) return false;
+        string name = RoomName(room);
+        PushUndo($"调整房间顺序：{name}");
+        int moved = RoomOrder.MoveBefore(data, room, beforeRoom);
+        if (moved < 0 || moved == from)
+        {
+            DiscardLastUndo();
+            return false;
+        }
+        MarkDirty(RoomName());
+        RoomsChanged?.Invoke();
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>P1-6：按房间资源名重排 data.Rooms（可撤销）。返回实际移动的房间数。</summary>
+    public int SortRoomsByName()
+    {
+        var data = Game.Data;
+        if (data?.Rooms == null) return 0;
+        bool pushed = Room != null;
+        if (pushed) PushUndo("按名称排序房间");
+        int changed = RoomOrder.SortByName(data);
+        if (changed <= 0)
+        {
+            if (pushed) DiscardLastUndo();
+            return 0;
+        }
+        MarkDirty(RoomName());
+        RoomsChanged?.Invoke();
+        StateChanged?.Invoke();
+        return changed;
     }
 
     // ------------------------------------------------------ structural: layers
@@ -1848,6 +1999,31 @@ public sealed class EditorDocument : IDisposable
             Console.Error.WriteLine($"[save] backup cleanup failed: {ex.Message}");
         }
         return removed;
+    }
+
+    /// <summary>
+    /// P2-7：强制写一份备份（<b>不节流</b>，与保存前的 5 分钟节流不同）。
+    /// 全章节批量替换不可撤销又是破坏性操作，落盘前先用它把「死亡备份」写到 data.win.bak
+    /// （已有的 .bak 先轮转成 .bak.1 … .bak.10）。返回备份全路径；失败返回 null。
+    /// </summary>
+    public static string? ForceBackup(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+        try
+        {
+            string bak = path + ".bak";
+            if (File.Exists(bak) && !RotateBackups(path))
+                Console.Error.WriteLine("[backup] force backup: rotate failed, overwriting .bak anyway");
+            File.Copy(path, bak, true);
+            try { File.SetLastWriteTimeUtc(bak, DateTime.UtcNow); } catch { /* 时间戳只是节流用的，失败无妨 */ }
+            CleanupStaleBackups(path);
+            return bak;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[backup] force backup failed: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>

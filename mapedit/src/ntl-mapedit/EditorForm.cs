@@ -125,6 +125,13 @@ public sealed class EditorForm : Form
     private Rectangle _preFullscreenBounds;
     private bool _isFullscreen;
 
+    // ------------------------------------------------------- P1-6 / P2-7
+    /// <summary>房间列表拖拽重排：左键按下时的行下标与屏幕点（超过系统拖拽阈值才真正开始拖）。</summary>
+    private int _roomDragIndex = -1;
+    private Point _roomDragStart;
+    /// <summary>room_xxx 引用的扫描结果缓存（批量删除确认框用）。换文件/重新载入时清空。</summary>
+    private List<RoomReferenceSite>? _roomRefSites;
+
     private static readonly Font RowFont = Theme.UI(8.5f);
     private static readonly Font RowFontSmall = Theme.UI(8f);
     private static readonly Font RowMono = Theme.Mono(8f);
@@ -314,7 +321,19 @@ public sealed class EditorForm : Form
         room.DropDownItems.Add(Theme.Item("重命名房间…", (s, e) => RenameRoomDialog(), Keys.F2));
         room.DropDownItems.Add(Theme.Item("删除房间", (s, e) => DeleteRoomAction(), Keys.Control | Keys.Delete));
         room.DropDownItems.Add(Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction()));
-        room.DropDownItems.Add(Theme.Item("导出房间图片…", (s, e) => ExportRoomImage()));
+        var sortRooms = Theme.Item("按名称排序房间", (s, e) => SortRoomsByNameAction());
+        sortRooms.ToolTipText = "按 data.win 里的房间资源名重排 ROOM 表（可 Ctrl+Z 撤销）。安全网：" +
+                                "room_goto(索引) 之类按序号引用的代码会受影响。";
+        room.DropDownItems.Add(sortRooms);
+        var exportSelected = Theme.Item("导出选中房间图片…", (s, e) => ExportSelectedRooms());
+        exportSelected.ToolTipText = "把房间列表里选中的房间各导出一张 1× 干净 PNG（不含网格/辅助）；重名自动加 -2/-3。";
+        room.DropDownItems.Add(exportSelected);
+        var exportOne = Theme.Item("导出房间图片…", (s, e) => ExportRoomImage());
+        exportOne.ToolTipText = "把当前房间导出为 1× 干净 PNG；可在对话框里勾选包含网格/辅助标记。";
+        room.DropDownItems.Add(exportOne);
+        var bulkReplace = Theme.Item("批量替换图块 / 实例…", (s, e) => ShowBulkReplaceDialog());
+        bulkReplace.ToolTipText = "把同一种 tile id 或同一个对象批量换成另一个：当前房间一条撤销；全章节会先写 data.win.bak，不可撤销。";
+        room.DropDownItems.Add(bulkReplace);
         room.DropDownItems.Add(new ToolStripSeparator());
         var layerMenu = Theme.Item("图层");
         layerMenu.DropDownItems.Add(Theme.Item("新建实例层", (s, e) => AddLayerAction(false), Keys.Control | Keys.Shift | Keys.L));
@@ -676,9 +695,19 @@ public sealed class EditorForm : Form
         _roomList.IntegralHeight = false;
         _roomList.Margin = new Padding(0);
         _roomList.DrawItem += DrawRoomRow;
+        // P1-6：多选（Ctrl/Shift 点选）用于批量删除 / 批量导出；拖拽（DragDrop）用于重排 data.Rooms。
+        _roomList.SelectionMode = SelectionMode.MultiExtended;
+        _roomList.AllowDrop = true;
         _roomList.SelectedIndexChanged += (s, e) =>
         {
             if (_syncingLists || _doc == null) return;
+            // 多选只是「选中一批房间」，不切换当前编辑房间：否则 Ctrl 点第二个房间会把画布切走，
+            // 批量操作的心智模型就断了。退回单选时才真正打开。
+            if (_roomList.SelectedIndices.Count > 1)
+            {
+                UpdateSelectionStatus();
+                return;
+            }
             int i = _roomList.SelectedIndex;
             if (i < 0 || i >= _roomRows.Count) return;
             if (_roomRows[i].IsHeader)
@@ -694,15 +723,28 @@ public sealed class EditorForm : Form
             _canvas.FitToView();
             // 对象列表开了「仅本房间」时必须跟着换房间重算，否则还列着上一个房间的对象。
             RebuildObjectList();
+            UpdateSelectionStatus();
         };
         _roomFilter.TextChanged += (s, e) => { if (!_syncingLists) RebuildRoomList(); };
         _roomList.ContextMenuStrip = BuildRoomContextMenu();
         _roomList.MouseDown += (s, e) =>
         {
-            if (e.Button != MouseButtons.Right) return;
             int idx = _roomList.IndexFromPoint(e.Location);
-            if (idx >= 0 && idx < _roomRows.Count) _roomList.SelectedIndex = idx;
+            if (e.Button == MouseButtons.Right)
+            {
+                // 右键点在多选集合里时不要塌缩选择：批量操作（删除 / 导出）就是从这里进的。
+                if (idx >= 0 && idx < _roomRows.Count && !_roomList.GetSelected(idx)) _roomList.SelectedIndex = idx;
+                return;
+            }
+            if (e.Button == MouseButtons.Left)
+            {
+                _roomDragIndex = idx;
+                _roomDragStart = e.Location;
+            }
         };
+        _roomList.MouseMove += (s, e) => OnRoomListMouseMove(e);
+        _roomList.DragOver += (s, e) => { e.Effect = RoomReorderBlockedReason() == null ? DragDropEffects.Move : DragDropEffects.None; };
+        _roomList.DragDrop += OnRoomListDragDrop;
         panel.Controls.Add(_roomList, 0, 1);
 
         var layerHeader = Theme.Header("图层", 260);
@@ -1749,6 +1791,8 @@ public sealed class EditorForm : Form
             // 换到另一个 data.win 后，旧文件里的图块/笔刷引用与房间缩略图都不再有效。
             DisposeBrushThumbs();
             DisposeRoomThumbs();
+            // 反编译出来的 room_xxx 引用属于旧文件，下一次批量删除时重扫。
+            _roomRefSites = null;
             return OpenOutcome.Opened;
         }
         catch (Exception ex)
@@ -1817,6 +1861,91 @@ public sealed class EditorForm : Form
             _roomList.Refresh();
         }
         finally { _syncingLists = false; }
+    }
+
+    // ------------------------------------------- P1-6 房间列表多选 / 拖拽重排
+
+    /// <summary>房间列表里用户选中的房间（跳过分组标题；多选按列表顺序）。没有真实选中时退回当前房间。</summary>
+    private List<UndertaleRoom> SelectedRooms()
+    {
+        var picked = new List<UndertaleRoom>();
+        foreach (var item in _roomList.SelectedItems)
+            if (item is RoomRow row && !row.IsHeader && row.Room != null) picked.Add(row.Room);
+        var distinct = RoomOrder.DistinctRooms(picked);
+        if (distinct.Count == 0 && _doc?.Room != null) distinct.Add(_doc.Room);
+        return distinct;
+    }
+
+    /// <summary>拖拽重排是否允许。返回 null = 允许，否则是给用户看的拒绝原因。</summary>
+    private string? RoomReorderBlockedReason()
+    {
+        if (_doc?.Room == null) return "没有打开房间";
+        if (_roomFilter.Text.Trim().Length > 0)
+            return "先清空左侧房间筛选框：过滤后的列表被裁过，拖拽位置对应不到真实房序";
+        if (_settings.SortRoomsByFlow)
+            return "当前是「按剧情流程排序」视图：流程顺序和 data.Rooms 顺序不是一回事，先在视图菜单里取消它";
+        if (IsBaselineEdit())
+            return "基线编辑会话不能改房间资源顺序（会直接改动原版 data.win 的 ROOM 表，room_goto(索引) 会静默跳错房间）";
+        return null;
+    }
+
+    private void OnRoomListMouseMove(MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left || _roomDragIndex < 0 || _roomDragIndex >= _roomRows.Count) return;
+        if (_roomRows[_roomDragIndex].IsHeader) return;
+        var drag = SystemInformation.DragSize;
+        if (Math.Abs(e.X - _roomDragStart.X) < drag.Width && Math.Abs(e.Y - _roomDragStart.Y) < drag.Height) return;
+        string? blocked = RoomReorderBlockedReason();
+        if (blocked != null)
+        {
+            _roomDragIndex = -1;
+            SetStatusLine("不能拖拽重排：" + blocked);
+            return;
+        }
+        var row = _roomRows[_roomDragIndex];
+        _roomDragIndex = -1;
+        _roomList.DoDragDrop(row, DragDropEffects.Move);
+    }
+
+    private void OnRoomListDragDrop(object? sender, DragEventArgs e)
+    {
+        if (e.Data?.GetData(typeof(RoomRow)) is not RoomRow dragged || dragged.IsHeader) return;
+        if (_doc?.Room == null || RoomReorderBlockedReason() != null) return;
+        var pt = _roomList.PointToClient(new Point(e.X, e.Y));
+        int idx = _roomList.IndexFromPoint(pt);
+        UndertaleRoom? before = null;
+        if (idx >= 0 && idx < _roomRows.Count)
+        {
+            // 目标行的上半 → 插到它前面；下半 → 插到它后面（= 下一行之前）。
+            var rect = _roomList.GetItemRectangle(idx);
+            int insert = pt.Y < rect.Top + rect.Height / 2 ? idx : idx + 1;
+            if (insert < _roomRows.Count) before = _roomRows[insert].Room;
+        }
+        var room = dragged.Room;
+        // DoDragDrop 期间不能重建列表：拖放结束后再真正改顺序（RoomsChanged 会重建房间列表）。
+        BeginInvoke(new Action(() => ApplyRoomDrop(room, before)));
+    }
+
+    private void ApplyRoomDrop(UndertaleRoom? room, UndertaleRoom? before)
+    {
+        if (_doc == null || room == null) return;
+        var data = _doc.Game.Data;
+        int from = RoomOrder.IndexOf(data, room);
+        if (from < 0) return;
+        int beforeIndex = before == null ? data.Rooms.Count : RoomOrder.IndexOf(data, before);
+        if (before == null && from == data.Rooms.Count - 1) return; // 已经在末尾
+        if (before != null && (beforeIndex == from || beforeIndex == from + 1)) return; // 原地
+        if (!_doc.ReorderRoomBefore(room, before)) return;
+        // 重排会重建列表：把被拖的房间重新选中，用户才看得出落到哪了。
+        _syncingLists = true;
+        int idx = _roomRows.FindIndex(r => !r.IsHeader && ReferenceEquals(r.Room, room));
+        if (idx >= 0) _roomList.SelectedIndex = idx;
+        _syncingLists = false;
+        string msg = $"已重排房间：{GameData.Name(room.Name)} → 第 {RoomOrder.IndexOf(data, room) + 1} 位（Ctrl+Z 撤销）；" +
+                     "room_goto(索引) 之类按序号引用的代码会受影响。";
+        SetStatusLine(msg, "房间资源下标 = room_goto(n) 的 n。重排只改 ROOM 表里的先后，不改房间内容。");
+        PushFeedback(msg);
+        UpdateSelectionStatus();
     }
 
     private void RebuildLayers()
@@ -3582,6 +3711,14 @@ public sealed class EditorForm : Form
     /// <summary>P1-11 状态栏常驻段：实例 / 瓦片选中数（单选也计入）。</summary>
     private void UpdateSelectionStatus()
     {
+        // P1-6：房间列表多选时优先显示「已选 N 个房间」，否则实例/瓦片计数会被误读成房间数。
+        var multiRooms = SelectedRooms();
+        if (multiRooms.Count > 1)
+        {
+            _statusSel.Text = $"已选 {multiRooms.Count} 个房间（可批量删除 / 导出）";
+            _statusSel.ForeColor = Theme.Text;
+            return;
+        }
         int inst = _doc?.Selection.Count ?? 0;
         int tiles = (_doc?.TileSelectionCount ?? 0) + (_doc?.NativeSelectionCount ?? 0);
         // SelectedTile / SelectedNativeTile 是「单选指针」，不一定同时在集合里，单独补一次，
@@ -3782,6 +3919,16 @@ public sealed class EditorForm : Form
         var restoreOrder = Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction());
         restoreOrder.ToolTipText = "按原版 RoomOrder 把流程顺序恢复回来（只动排序，不动房间内容）。";
         m.Items.Add(restoreOrder);
+        m.Items.Add(new ToolStripSeparator());
+        var delBatch = Theme.Item("删除选中的房间…", (s, e) => DeleteRoomAction());
+        delBatch.ToolTipText = "多选时一次确认删掉全部选中房间（至少留一个）；会先列出代码里引用这些房间的位置。";
+        m.Items.Add(delBatch);
+        var exportSel = Theme.Item("导出选中房间图片…", (s, e) => ExportSelectedRooms());
+        exportSel.ToolTipText = "把选中的房间各导出一张 1× 干净 PNG（不含网格/辅助），重名自动加 -2/-3。";
+        m.Items.Add(exportSel);
+        var bulk = Theme.Item("批量替换图块 / 实例…", (s, e) => ShowBulkReplaceDialog());
+        bulk.ToolTipText = "当前房间一条撤销；全章节先写 data.win.bak 死亡备份，逐房间替换且不可撤销。";
+        m.Items.Add(bulk);
         return m;
     }
 
@@ -3967,6 +4114,13 @@ public sealed class EditorForm : Form
     private void DeleteRoomAction()
     {
         if (_doc?.Room == null) return;
+        // P1-6：房间列表多选时走批量删除（一次确认 + 按 room_xxx 引用列出受影响位置）。
+        var batch = SelectedRooms();
+        if (batch.Count > 1)
+        {
+            DeleteRoomsBatch(batch);
+            return;
+        }
         string name = _doc.RoomName();
         if (_doc.Game.Rooms.Count() <= 1)
         {
@@ -4009,6 +4163,153 @@ public sealed class EditorForm : Form
         if (r != DialogResult.Yes) return;
         if (!_doc.DeleteRoom()) return;
         _statusLeft.Text = $"已删除房间：{name}";
+    }
+
+    /// <summary>P1-6 批量删除：一次确认，删前按代码里的 room_xxx 常量列出引用者（门 / 房间跳转）。
+    /// 基线编辑会话下退化成「从流程顺序摘除」（与单房间删除同一套安全策略）。</summary>
+    private void DeleteRoomsBatch(List<UndertaleRoom> targets)
+    {
+        if (_doc == null) return;
+        int total = _doc.Game.Rooms.Count();
+        int keep = Math.Max(1, total - targets.Count);
+        if (targets.Count >= total)
+        {
+            MessageBox.Show(this, "至少要保留一个房间：请少选几个。", "批量删除房间", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var names = targets.Select(r => GameData.Name(r.Name)).ToList();
+        string nameList = string.Join("\n", names.Take(12).Select(n => "· " + n));
+        if (names.Count > 12) nameList += $"\n· …另有 {names.Count - 12} 个";
+
+        var sites = EnsureRoomReferences();
+        var refLines = new List<string>();
+        foreach (var room in targets)
+        {
+            var refs = RoomReferences.ReferrersOf(sites, room, 4);
+            if (refs.Count > 0)
+                refLines.Add($"· {GameData.Name(room.Name)}：{string.Join("、", refs.Select(s => s.CodeName))}");
+        }
+        string refNote = refLines.Count > 0
+            ? "\n\n代码里的房间引用（删除后这些位置会指向不存在的房间）：\n" + string.Join("\n", refLines.Take(10))
+            : "\n\n没有在这些房间的创建代码里找到 room_xxx 引用。";
+
+        if (IsBaselineEdit())
+        {
+            var rb = MessageBox.Show(this,
+                $"从流程顺序摘除 {targets.Count} 个房间？\n\n{nameList}{refNote}\n\n" +
+                "基线编辑不物理删除原版房间（房间编号 = ROOM 表下标，删中间房间会让其后编号全体 -1）。" +
+                "这里只把它们从 RoomOrder 摘除，保存时写进 mod 的 removeFromOrder，原版 data.win 不动。",
+                "批量删除房间（从流程顺序摘除）", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (rb != DialogResult.Yes) return;
+            int removed = 0;
+            foreach (var room in targets)
+                if (_doc.SetRemovedFromOrder(room, true)) removed++;
+            RebuildRoomList();
+            UpdateStatus();
+            _statusLeft.Text = $"已从流程顺序摘除 {removed} 个房间（保存后写入 removeFromOrder；原版 data.win 不动）";
+            return;
+        }
+
+        var r = MessageBox.Show(this,
+            $"删除 {targets.Count} 个房间？\n\n{nameList}{refNote}\n\n" +
+            $"删除会同时从 RoomOrder 里移除；至少保留一个房间（删完剩 {keep} 个）。\n" +
+            "批量删除不进撤销栈，保存后才会写回 data.win。",
+            "批量删除房间", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (r != DialogResult.Yes) return;
+        int deleted = _doc.DeleteRooms(targets);
+        if (deleted <= 0)
+        {
+            SetStatusLine("没有删除任何房间（可能都已经不在了）");
+            return;
+        }
+        RebuildRoomList();
+        UpdateStatus();
+        _statusLeft.Text = $"已删除 {deleted} 个房间（不进撤销栈；保存后写回 data.win）";
+    }
+
+    /// <summary>room_xxx 引用扫描结果（反编译房间创建代码与实例创建代码，带缓存）。</summary>
+    private List<RoomReferenceSite> EnsureRoomReferences()
+    {
+        if (_roomRefSites != null) return _roomRefSites;
+        if (_doc == null) return _roomRefSites = new List<RoomReferenceSite>();
+        var previous = Cursor;
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            _roomRefSites = RoomReferences.Scan(_doc.Game.Data, _vanilla);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("[roomref] scan failed: " + ex.Message);
+            _roomRefSites = new List<RoomReferenceSite>();
+        }
+        finally { Cursor = previous; }
+        return _roomRefSites;
+    }
+
+    /// <summary>P1-6 批量导出：选中房间各出一张 1× 干净 PNG（不含网格/辅助，与单张导出一致），重名自动加 -2/-3。</summary>
+    private void ExportSelectedRooms()
+    {
+        if (_doc == null) { SetStatusLine("没有打开文件，无法导出"); return; }
+        var targets = SelectedRooms();
+        if (targets.Count == 0) { SetStatusLine("先在房间列表里选中要导出的房间"); return; }
+        using var dlg = new FolderBrowserDialog
+        {
+            Description = $"选择导出目录（{targets.Count} 个房间，1× 尺寸 PNG）",
+            UseDescriptionForTitle = true,
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        string dir = dlg.SelectedPath;
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var failures = new List<string>();
+        int ok = 0;
+        var previous = Cursor;
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            foreach (var room in targets)
+            {
+                string baseName = SanitizeFileName(GameData.Name(room.Name));
+                string fileName = baseName;
+                int suffix = 2;
+                while (!used.Add(fileName)) fileName = baseName + "-" + suffix++;
+                try
+                {
+                    using var bmp = RoomRender.Render(_doc.Game, room, 1, false);
+                    bmp.Save(Path.Combine(dir, fileName + ".png"), ImageFormat.Png);
+                    ok++;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(fileName + "：" + ex.Message);
+                }
+            }
+        }
+        finally { Cursor = previous; }
+        string msg = $"已导出 {ok} 个房间图片 → {dir}";
+        if (failures.Count > 0) msg += $"；{failures.Count} 个失败";
+        SetStatusLine(msg, failures.Count > 0 ? "失败项：\n" + string.Join("\n", failures.Take(12)) : "目录: " + dir);
+        PushFeedback(msg);
+        if (failures.Count > 0)
+            MessageBox.Show(this, msg + "\n\n" + string.Join("\n", failures.Take(12)),
+                "批量导出", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    /// <summary>按资源名重排 data.Rooms（可撤销）。安全网：状态栏/反馈提示 room_goto(索引) 受影响。</summary>
+    private void SortRoomsByNameAction()
+    {
+        if (_doc == null) return;
+        int changed = _doc.SortRoomsByName();
+        if (changed == 0)
+        {
+            SetStatusLine("房间已经按名称排好序了");
+            return;
+        }
+        RebuildRoomList();
+        UpdateStatus();
+        string msg = $"已按名称排序：{changed} 个房间位置变化（Ctrl+Z 撤销）；room_goto(索引) 之类按序号引用的代码会受影响。";
+        SetStatusLine(msg, "只改 ROOM 表里的先后，不改房间内容与名字。");
+        PushFeedback(msg);
     }
 
     /// <summary>把当前房间放回流程顺序（撤销基线编辑里的「删除房间」）。</summary>
@@ -4691,6 +4992,147 @@ public sealed class EditorForm : Form
                 MessageBox.Show(this, "导出房间图片失败：\n" + ex.Message, "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
+    }
+
+    // ------------------------------------------------------- P2-7 批量替换
+
+    /// <summary>P2-7：批量替换图块 / 实例。当前房间 = 一条撤销；全章节 = 先写死亡备份、逐房间替换、不可撤销。</summary>
+    private void ShowBulkReplaceDialog()
+    {
+        if (_doc?.Room == null)
+        {
+            SetStatusLine("先打开一个房间，再用批量替换");
+            return;
+        }
+        if (IsBaselineEdit())
+        {
+            MessageBox.Show(this,
+                "基线编辑会话不能批量替换：跨房间改动会直接落到原版 data.win。\n" +
+                "请先「文件 → 另存为」到一个工作文件，或改用游戏文件的章节打开。",
+                "批量替换", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var objects = _doc.Game.Data.GameObjects?.Where(o => o != null).ToList();
+        using var dlg = new BulkReplaceDialog(objects, BuildBulkReplaceInitial(), BuildBulkReplacePreview);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result == null) return;
+        var req = dlg.Result;
+        if (dlg.AllRooms) RunBulkReplaceAllRooms(req);
+        else RunBulkReplaceCurrentRoom(req);
+    }
+
+    /// <summary>预填：选中实例都指向同一个对象 → 当源对象；否则当前原生笔刷 → 当源 tile id。</summary>
+    private BulkReplaceRequest? BuildBulkReplaceInitial()
+    {
+        if (_doc == null) return null;
+        var defs = _doc.Selection
+            .Select(i => i.ObjectDefinition)
+            .Where(o => o != null)
+            .Distinct()
+            .ToList();
+        if (defs.Count == 1 && defs[0] != null)
+            return new BulkReplaceRequest { Kind = BulkReplaceKind.Instances, SourceObject = defs[0] };
+        var brush = _canvas.NativeBrush;
+        if (brush != null && brush.TileId > 0)
+            return new BulkReplaceRequest
+            {
+                Kind = BulkReplaceKind.Tiles,
+                SourceTileId = brush.TileId,
+                SourceBackground = brush.Background,
+            };
+        return null;
+    }
+
+    private BulkReplacePreview BuildBulkReplacePreview(BulkReplaceRequest? request)
+    {
+        var preview = new BulkReplacePreview();
+        if (request == null || _doc == null) return preview;
+        if (_doc.Room != null) preview.RoomHits = BulkReplace.Count(_doc.Room, request);
+        var rooms = _doc.Game.Rooms.ToList();
+        preview.AllHits = BulkReplace.CountAll(rooms, request, out int roomsWithHits);
+        preview.AllRooms = roomsWithHits;
+        return preview;
+    }
+
+    private void RunBulkReplaceCurrentRoom(BulkReplaceRequest request)
+    {
+        if (_doc == null) return;
+        int changed = _doc.ReplaceInRoom(request);
+        if (changed <= 0)
+        {
+            SetStatusLine("批量替换：当前房间没有命中任何格子 / 实例");
+            return;
+        }
+        _canvas.RefreshRoom();
+        RebuildRoomList();
+        UpdateTitle();
+        string msg = $"已替换 {changed} 处（{request.Describe()}）；可 Ctrl+Z 撤销。";
+        SetStatusLine(msg);
+        PushFeedback(msg);
+    }
+
+    private void RunBulkReplaceAllRooms(BulkReplaceRequest request)
+    {
+        if (_doc == null) return;
+        var rooms = _doc.Game.Rooms.ToList();
+        int count = BulkReplace.CountAll(rooms, request, out int roomsWithHits);
+        if (count <= 0)
+        {
+            SetStatusLine("批量替换：全章节没有命中任何格子 / 实例");
+            return;
+        }
+        var confirm = MessageBox.Show(this,
+            $"全章节替换：命中 {count} 处 / {roomsWithHits} 个房间。\n\n" +
+            "会先把当前 data.win 复制成一份「死亡备份」（<文件名>.bak，并轮转旧备份），然后逐房间直接改内存里的房间数据。\n" +
+            "这个操作不能撤销：撤不回来只能用刚才的备份手动恢复。\n\n确定继续？",
+            "全章节批量替换", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (confirm != DialogResult.Yes) return;
+        string? backup = EditorDocument.ForceBackup(_doc.FilePath);
+        if (backup == null)
+        {
+            MessageBox.Show(this, "死亡备份失败（磁盘满 / 无权限 / 路径不可写），已中止替换。",
+                "全章节批量替换", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            SetStatusLine("全章节替换已中止：死亡备份失败");
+            return;
+        }
+        int done = 0;
+        int totalChanged = 0;
+        string? failure = null;
+        var previous = Cursor;
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                try
+                {
+                    totalChanged += BulkReplace.Apply(rooms[i], request);
+                    done++;
+                }
+                catch (Exception ex)
+                {
+                    failure = $"已完成 {done} 个房间，第 {done + 1} 个失败：{ex.Message}";
+                    Console.Error.WriteLine("[bulkreplace] " + failure);
+                    break;
+                }
+            }
+        }
+        finally { Cursor = previous; }
+        _doc.MarkAllRoomsDirty(rooms);
+        _canvas.RefreshRoom();
+        RebuildRoomList();
+        UpdateTitle();
+        UpdateStatus();
+        if (failure != null)
+        {
+            SetStatusLine("全章节替换中途停止：" + failure, "备份: " + backup);
+            PushFeedback("全章节替换中途停止：" + failure);
+            MessageBox.Show(this, "全章节替换中途停止。\n\n" + failure + "\n\n备份: " + backup,
+                "批量替换失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        string msg = $"全章节替换完成：{totalChanged} 处 / {roomsWithHits} 个房间（扫了 {done} 个房间）；备份 {Path.GetFileName(backup)}";
+        SetStatusLine(msg, "备份: " + backup + "\n全章节替换不可撤销");
+        PushFeedback(msg);
     }
 
     /// <summary>把房间名变成合法文件名（房间名可能含 / : * 之类，Windows 下直接当文件名会抛异常）。</summary>
