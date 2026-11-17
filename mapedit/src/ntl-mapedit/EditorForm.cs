@@ -129,8 +129,8 @@ public sealed class EditorForm : Form
     /// <summary>房间列表拖拽重排：左键按下时的行下标与屏幕点（超过系统拖拽阈值才真正开始拖）。</summary>
     private int _roomDragIndex = -1;
     private Point _roomDragStart;
-    /// <summary>room_xxx 引用的扫描结果缓存（批量删除确认框用）。换文件/重新载入时清空。</summary>
-    private List<RoomReferenceSite>? _roomRefSites;
+    /// <summary>房间引用扫描结果缓存（按名引用 + 相对跳转；删除/重排提示用）。换文件/重新载入时清空。</summary>
+    private RoomReferenceScan? _roomRefScan;
 
     private static readonly Font RowFont = Theme.UI(8.5f);
     private static readonly Font RowFontSmall = Theme.UI(8f);
@@ -1791,8 +1791,8 @@ public sealed class EditorForm : Form
             // 换到另一个 data.win 后，旧文件里的图块/笔刷引用与房间缩略图都不再有效。
             DisposeBrushThumbs();
             DisposeRoomThumbs();
-            // 反编译出来的 room_xxx 引用属于旧文件，下一次批量删除时重扫。
-            _roomRefSites = null;
+            // 反编译出来的 room_xxx 引用属于旧文件，下一次删除/重排时重扫。
+            _roomRefScan = null;
             return OpenOutcome.Opened;
         }
         catch (Exception ex)
@@ -1941,9 +1941,21 @@ public sealed class EditorForm : Form
         int idx = _roomRows.FindIndex(r => !r.IsHeader && ReferenceEquals(r.Room, room));
         if (idx >= 0) _roomList.SelectedIndex = idx;
         _syncingLists = false;
+        var scan = EnsureRoomScan();
+        string jumpHint = scan.RelativeJumpTotal > 0
+            ? $"另有 {scan.RelativeJumpTotal} 处相对跳转（{scan.RelativeJumpSummary(3)}）会跟着错位。"
+            : "";
+        string indexHint = scan.DoorIndexReferences > 0
+            ? $"另有 {scan.DoorIndexReferences} 处数字房间索引（doorRoom = 数字 / room_goto(数字)）会指向别的房间。"
+            : "";
+        string deadHint = scan.DeadNamedReferences.Count > 0
+            ? $"\n\nℹ 引用里还有 {scan.DeadNamedReferences.Count} 个 data.Rooms 里不存在的房间名（原版数据本来如此，不是这次操作造成的）：{scan.DeadNamedSummary(3)}。"
+            : "";
         string msg = $"已重排房间：{GameData.Name(room.Name)} → 第 {RoomOrder.IndexOf(data, room) + 1} 位（Ctrl+Z 撤销）；" +
-                     "room_goto(索引) 之类按序号引用的代码会受影响。";
-        SetStatusLine(msg, "房间资源下标 = room_goto(n) 的 n。重排只改 ROOM 表里的先后，不改房间内容。");
+                     "room_goto(索引) / room_next 之类按序号或顺位跳转的代码会受影响。" + jumpHint + indexHint;
+        SetStatusLine(msg,
+            "房间资源下标 = room_goto(n) 的 n；room_next 取流程顺序里的下一个房间。重排只改 ROOM 表里的先后，不改房间内容。\n" +
+            RelativeJumpNote(scan).Trim() + deadHint);
         PushFeedback(msg);
         UpdateSelectionStatus();
     }
@@ -4133,6 +4145,16 @@ public sealed class EditorForm : Form
                 : "\n\n⚠ 这是引擎特殊房间（章节初始化/测试用），删除后原版流程可能找不到它，游戏可能无法启动。")
             : "";
 
+        // P1-6 补全：谁引用了这个房间 + 有没有相对跳转（doorRoom / room_next 门链）。
+        var scan = EnsureRoomScan();
+        var refs = RoomReferences.ReferrersOf(scan.Sites, _doc.Room, 8);
+        string refNote = refs.Count > 0
+            ? "\n\n代码里的房间引用（删除后这些位置会指向不存在的房间）：\n" +
+              string.Join("\n", refs.Select(s => s.CodeName).Distinct().Take(6).Select(c => "· " + c))
+            : "";
+        string jumpNote = RelativeJumpNote(scan);
+        string indexNote = RoomIndexNote(scan);
+
         // ★ 基线编辑一律不物理删原版房间：房间编号 = ROOM 表下标，删中间房间会让其后编号全体 -1，
         //   而原版字节码里的房间常量是裸 int、不会被重写（会静默跳错房间）。
         //   所以「删除」= 从 RoomOrder 摘除，保存时写进 mod 的 removeFromOrder（可逆、data.win 不动）。
@@ -4148,7 +4170,7 @@ public sealed class EditorForm : Form
                 $"从流程顺序摘除房间「{name}」？\n\n" +
                 "原版房间编号 = ROOM 表下标，物理删除会让其后所有房间编号 -1（字节码里的房间常量不会被重写，会静默跳错房间）。\n" +
                 "所以这里只把它从 RoomOrder 里摘除：房间资源与编号保留，门链 room_goto_next 会跳过它。\n\n" +
-                "改动保存时写进 mod 的 removeFromOrder（原版 data.win 不动），可用「恢复房间到流程顺序」撤销。" + engineWarn,
+                "改动保存时写进 mod 的 removeFromOrder（原版 data.win 不动），可用「恢复房间到流程顺序」撤销。" + engineWarn + refNote + jumpNote + indexNote,
                 "删除房间（从流程顺序摘除）", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (rb != DialogResult.Yes) return;
             if (!_doc.SetRemovedFromOrder(_doc.Room, true)) return;
@@ -4158,7 +4180,7 @@ public sealed class EditorForm : Form
         }
 
         var r = MessageBox.Show(this,
-            $"删除房间「{name}」？\n\n删除会同时从 RoomOrder 里移除它；这个操作不进撤销栈。\n保存后才会写回 data.win。" + engineWarn,
+            $"删除房间「{name}」？\n\n删除会同时从 RoomOrder 里移除它；这个操作不进撤销栈。\n保存后才会写回 data.win。" + engineWarn + refNote + jumpNote + indexNote,
             "删除房间", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (r != DialogResult.Yes) return;
         if (!_doc.DeleteRoom()) return;
@@ -4181,24 +4203,30 @@ public sealed class EditorForm : Form
         string nameList = string.Join("\n", names.Take(12).Select(n => "· " + n));
         if (names.Count > 12) nameList += $"\n· …另有 {names.Count - 12} 个";
 
-        var sites = EnsureRoomReferences();
+        var scan = EnsureRoomScan();
         var refLines = new List<string>();
         foreach (var room in targets)
         {
-            var refs = RoomReferences.ReferrersOf(sites, room, 4);
-            if (refs.Count > 0)
-                refLines.Add($"· {GameData.Name(room.Name)}：{string.Join("、", refs.Select(s => s.CodeName))}");
+            var refs = RoomReferences.ReferrersOf(scan.Sites, room, 32);
+            if (refs.Count == 0) continue;
+            // 同一段代码里可能有多处赋值（doorRoom = room_x 出现两次），显示时按代码名去重，再补处数。
+            var codes = refs.Select(s => s.CodeName).Distinct().ToList();
+            string more = refs.Count > codes.Count ? $"（共 {refs.Count} 处）" : "";
+            refLines.Add($"· {GameData.Name(room.Name)}：{string.Join("、", codes.Take(4))}" +
+                         (codes.Count > 4 ? " 等" : "") + more);
         }
         string refNote = refLines.Count > 0
             ? "\n\n代码里的房间引用（删除后这些位置会指向不存在的房间）：\n" + string.Join("\n", refLines.Take(10))
-            : "\n\n没有在这些房间的创建代码里找到 room_xxx 引用。";
+            : "\n\n没有在这些房间的创建代码、对象事件或脚本里找到 room_xxx 引用。";
+        string jumpNote = RelativeJumpNote(scan);
+        string indexNote = RoomIndexNote(scan);
 
         if (IsBaselineEdit())
         {
             var rb = MessageBox.Show(this,
                 $"从流程顺序摘除 {targets.Count} 个房间？\n\n{nameList}{refNote}\n\n" +
                 "基线编辑不物理删除原版房间（房间编号 = ROOM 表下标，删中间房间会让其后编号全体 -1）。" +
-                "这里只把它们从 RoomOrder 摘除，保存时写进 mod 的 removeFromOrder，原版 data.win 不动。",
+                "这里只把它们从 RoomOrder 摘除，保存时写进 mod 的 removeFromOrder，原版 data.win 不动。" + jumpNote + indexNote,
                 "批量删除房间（从流程顺序摘除）", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (rb != DialogResult.Yes) return;
             int removed = 0;
@@ -4213,7 +4241,7 @@ public sealed class EditorForm : Form
         var r = MessageBox.Show(this,
             $"删除 {targets.Count} 个房间？\n\n{nameList}{refNote}\n\n" +
             $"删除会同时从 RoomOrder 里移除；至少保留一个房间（删完剩 {keep} 个）。\n" +
-            "批量删除不进撤销栈，保存后才会写回 data.win。",
+            "批量删除不进撤销栈，保存后才会写回 data.win。" + jumpNote + indexNote,
             "批量删除房间", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (r != DialogResult.Yes) return;
         int deleted = _doc.DeleteRooms(targets);
@@ -4227,24 +4255,69 @@ public sealed class EditorForm : Form
         _statusLeft.Text = $"已删除 {deleted} 个房间（不进撤销栈；保存后写回 data.win）";
     }
 
-    /// <summary>room_xxx 引用扫描结果（反编译房间创建代码与实例创建代码，带缓存）。</summary>
-    private List<RoomReferenceSite> EnsureRoomReferences()
+    /// <summary>
+    /// 房间引用扫描结果（按名引用 + 相对跳转；反编译房间创建代码、对象事件与脚本，结果带缓存）。
+    /// 首次调用要反编译上千段代码，所以带 scan 上限免得 ch4 那种 137MB 文件把界面卡太久。
+    /// </summary>
+    private RoomReferenceScan EnsureRoomScan(int maxCodes = 6000)
     {
-        if (_roomRefSites != null) return _roomRefSites;
-        if (_doc == null) return _roomRefSites = new List<RoomReferenceSite>();
+        if (_roomRefScan != null) return _roomRefScan;
+        if (_doc == null) return _roomRefScan = new RoomReferenceScan();
         var previous = Cursor;
         Cursor = Cursors.WaitCursor;
         try
         {
-            _roomRefSites = RoomReferences.Scan(_doc.Game.Data, _vanilla);
+            _roomRefScan = RoomReferences.ScanDetailed(_doc.Game.Data, _vanilla, maxCodes);
+            SetStatusLine("房间引用：" + _roomRefScan.Summary, _roomRefScan.Summary);
+            PushFeedback("房间引用：" + _roomRefScan.Summary);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine("[roomref] scan failed: " + ex.Message);
-            _roomRefSites = new List<RoomReferenceSite>();
+            _roomRefScan = new RoomReferenceScan();
         }
         finally { Cursor = previous; }
-        return _roomRefSites;
+        return _roomRefScan;
+    }
+
+    /// <summary>
+    /// 相对跳转（room_next / room_previous / room_goto_next / room_goto_previous）的存在性提醒。
+    /// 它们按「流程顺序里的下一个 / 上一个房间」跳，静态算不出跨度，所以只提醒不推算。
+    /// </summary>
+    private string RelativeJumpNote(RoomReferenceScan scan)
+    {
+        if (scan.RelativeJumpTotal <= 0) return "";
+        string sources = scan.RelativeJumpSummary(4);
+        string truncated = scan.BudgetExhausted ? "（扫描已达上限，可能还有更多）" : "";
+        return $"\n\n⚠ 代码里有 {scan.RelativeJumpTotal} 处相对跳转（room_next / room_previous 系列）{truncated}：{sources}。" +
+               "\n它们按「流程顺序里的下一个 / 上一个房间」跳转，删除或重排房间会让这类门链整体错位 ——" +
+               "静态算不出具体跨度，操作后请进游戏确认这些门。";
+    }
+
+    /// <summary>
+    /// 数字房间索引（doorRoom = 219 / room_goto(219)）的存在性提醒：ch4 的门 96% 是这种写法，
+    /// 删除或重排房间会让它们静默指向别的房间（房间编号 = data.Rooms 下标）。死引用单独一条，
+    /// 说明是原版数据本来如此、不是这次编辑造成的。
+    /// </summary>
+    private string RoomIndexNote(RoomReferenceScan scan)
+    {
+        string text = "";
+        if (scan.DoorIndexReferences > 0 || scan.DoorIndexInvalid > 0)
+        {
+            string truncated = scan.BudgetExhausted ? "（扫描已达上限，可能还有更多）" : "";
+            text += $"\n\n⚠ 代码里有 {scan.DoorIndexReferences} 处数字房间索引（doorRoom = 219 / room_goto(219) 这类写法）{truncated}";
+            if (scan.DoorIndexInvalid > 0) text += $"，其中 {scan.DoorIndexInvalid} 处越界（指向不存在的房间编号）";
+            text += "。";
+            string top = scan.DoorIndexSummary(3);
+            if (top.Length > 0) text += "\n引用最集中：" + top + "。";
+            text += "\n数字索引按 data.Rooms 下标指向房间 —— 删除或重排中间的房间，这些门会静默跳到别的房间。";
+        }
+        if (scan.DeadNamedReferences.Count > 0)
+        {
+            text += $"\n\nℹ 另有 {scan.DeadNamedReferences.Count} 个名字被代码按名引用、但 data.Rooms 里没有（{scan.DeadNamedSummary(3)}）。";
+            text += "\n这是原版数据本来就这样（游戏里读成未定义变量），不是这次编辑造成的。";
+        }
+        return text;
     }
 
     /// <summary>P1-6 批量导出：选中房间各出一张 1× 干净 PNG（不含网格/辅助，与单张导出一致），重名自动加 -2/-3。</summary>
@@ -4307,8 +4380,18 @@ public sealed class EditorForm : Form
         }
         RebuildRoomList();
         UpdateStatus();
-        string msg = $"已按名称排序：{changed} 个房间位置变化（Ctrl+Z 撤销）；room_goto(索引) 之类按序号引用的代码会受影响。";
-        SetStatusLine(msg, "只改 ROOM 表里的先后，不改房间内容与名字。");
+        var scan = EnsureRoomScan();
+        string jumpHint = scan.RelativeJumpTotal > 0
+            ? $"另有 {scan.RelativeJumpTotal} 处相对跳转（{scan.RelativeJumpSummary(3)}）会跟着错位。"
+            : "";
+        string indexHint = scan.DoorIndexReferences > 0
+            ? $"另有 {scan.DoorIndexReferences} 处数字房间索引（doorRoom = 数字 / room_goto(数字)）会指向别的房间。"
+            : "";
+        string deadHint = scan.DeadNamedReferences.Count > 0
+            ? $"\n\nℹ 引用里还有 {scan.DeadNamedReferences.Count} 个 data.Rooms 里不存在的房间名（原版数据本来如此，不是这次操作造成的）：{scan.DeadNamedSummary(3)}。"
+            : "";
+        string msg = $"已按名称排序：{changed} 个房间位置变化（Ctrl+Z 撤销）；room_goto(索引) / room_next 之类按序号或顺位跳转的代码会受影响。" + jumpHint + indexHint;
+        SetStatusLine(msg, "只改 ROOM 表里的先后，不改房间内容与名字。\n" + RelativeJumpNote(scan).Trim() + deadHint);
         PushFeedback(msg);
     }
 

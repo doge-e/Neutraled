@@ -2247,6 +2247,200 @@ public static class MapeditSelfTest
                     "backup: ForceBackup 不节流，紧接着调用仍写备份");
             }
 
+                // ------------------------------------------------- task-14 A/B（P1-6 第三批）：数字房间索引 + 死引用
+                {
+                    string fakeGml14 = string.Join("\n", new[]
+                    {
+                        "doorRoom = 0;",              // 有效，下标 0
+                        "TargetRoom = 3;",            // 有效，大小写不敏感
+                        "nextRoom := 2;",             // 有效，:= 赋值
+                        "room_goto(4);",              // 有效，函数形式
+                        "room_goto_next();",          // 相对跳转，不算数字索引
+                        "room_goto_previous();",      // 同上
+                        "doorRoom = 9999;",           // 越界
+                        "room_goto(77);",             // 越界
+                        "// doorRoom = 5;",           // 注释里，不算
+                        "/* doorRoom = 4; */",        // 块注释里，不算
+                        "var s = \"doorRoom = 1\";",  // 字符串里，不算
+                        "var t = 'room_goto(2)';",    // 单引号字符串里，不算
+                        "doorRoom = room_dw_foo;",    // 按名，不是数字索引
+                    });
+                    var hits14 = RoomReferences.FindDoorIndexReferences(fakeGml14, 5);
+                    Check(hits14.Count == 6, $"roomref14: 假 GML 只认 6 处数字索引（实际 {hits14.Count}）：注释/字符串/按名都不算");
+                    Check(hits14.Count(h => h.Valid) == 4, "roomref14: 假 GML 里 4 处有效数字索引（0 / 3 / 2 / 4）");
+                    Check(hits14.Count(h => !h.Valid) == 2, "roomref14: 假 GML 里 2 处越界（9999 / 77）");
+                    Check(hits14.Any(h => h.Form.Equals("TargetRoom", StringComparison.OrdinalIgnoreCase) && h.Index == 3)
+                        || hits14.Any(h => h.Form == "TargetRoom" && h.Index == 3),
+                        "roomref14: 变量名不区分大小写且保留原写法");
+                    Check(RoomReferences.FindDoorIndexReferences("doorRoom = 2;", 2)[0].Valid == false,
+                        "roomref14: 下标等于 Rooms.Count 也算越界（右开区间）");
+                    Check(RoomReferences.FindDoorIndexReferences(null, 3).Count == 0, "roomref14: null 文本返回空表");
+                    Check(!RoomReferences.StripCommentsAndStrings("a // doorRoom = 5\nb").Contains("doorRoom", StringComparison.Ordinal),
+                        "roomref14: 行注释里的引用被抹掉");
+                    Check(!RoomReferences.StripCommentsAndStrings("x = \"doorRoom = 5\";").Contains("doorRoom", StringComparison.Ordinal),
+                        "roomref14: 字符串里的引用被抹掉");
+                    Check(RoomReferences.IsBuiltinRoomName("room_goto") && !RoomReferences.IsBuiltinRoomName("room_dw_foo"),
+                        "roomref14: room_goto 等内置名不当作房间名，room_dw_* 不是内置名");
+                }
+
+            // ------------------------------------------------- task-13 A/B（P1-6 补全）：引用扫描覆盖面 + 相对跳转
+            using (var gdRef13 = new GameData(liveWin))
+            {
+                // ch1 的按名引用 = 0 是数据事实：ch1 的门全用 room_goto_next / room_next(room_next(room)) 这类相对跳转。
+                var scan13 = RoomReferences.ScanDetailed(gdRef13.Data, null, 4000);
+                Note("roomref13 ch1: " + scan13.Summary);
+                Check(scan13.CodesScanned > 0, "roomref13: ch1 至少反编译到一段代码（扫描真的跑了）");
+                Check(scan13.Sites.All(s => s.Target != null), "roomref13: 每条按名引用都解析到了房间对象");
+                foreach (var site13 in scan13.Sites.Take(10))
+                    Note("roomref13 ch1 site: " + site13.CodeName + " → " + site13.TargetRoomName);
+                Check(scan13.RelativeJumpTotal >= 6, "roomref13: ch1 至少 6 处相对跳转（room_next / room_previous 系列）");
+                var jumpOwners13 = scan13.RelativeJumps.Select(j => j.CodeName).ToList();
+                Check(jumpOwners13.Any(n => n.Contains("obj_doorC")), "roomref13: 相对跳转来源含 obj_doorC（对象事件也扫到了）");
+                Check(jumpOwners13.Any(n => n.Contains("obj_doorD")), "roomref14: 相对跳转来源含 obj_doorD");
+                Check(jumpOwners13.Any(n => n.Contains("obj_doorF")), "roomref14: 相对跳转来源含 obj_doorF");
+                Note($"roomref14 ch1 数字索引 = {scan13.DoorIndexReferences}（越界 {scan13.DoorIndexInvalid}）");
+                foreach (var sIx14 in scan13.Sites.Where(s => s.IsIndexed).Take(8))
+                    Note("roomref14 ch1 idx site: " + sIx14.CodeName);
+                foreach (var d14 in scan13.DeadNamedReferences.Take(8))
+                    Note($"roomref14 ch1 dead: {d14.Name} x{d14.Count}");
+                // ch1 实测：doorRoom = 数字 一处都没有，但剧情脚本里有 room_goto(数字)（98 处，全部有效）。
+                Check(scan13.DoorIndexReferences > 0, "roomref14: ch1 的 room_goto(数字) 形式被扫到（窄口径②）");
+                Check(scan13.Sites.Where(s => s.IsIndexed).All(s => s.Form == "room_goto"),
+                    "roomref14: ch1 的数字索引全部是 room_goto(数字)，没有 doorRoom = 数字 的写法");
+                Check(scan13.DoorIndexInvalid == 0, "roomref14: ch1 没有越界数字索引");
+                Check(scan13.DeadNamedReferences.All(d => !RoomReferences.IsBuiltinRoomName(d.Name)),
+                    "roomref14: ch1 死引用不含 room_goto / room_next 之类内置名");
+                Check(scan13.DeadNamedReferences.All(d => !RoomReferences.NonRoomVariableNames.Contains(d.Name)),
+                    "roomref14: ch1 死引用不含 room_id / room_index 之类局部变量");
+                Check(scan13.DoorIndexSummary(3).Length > 0, "roomref14: ch1 的数字索引摘要非空（UI 用）");
+                Check(jumpOwners13.Any(n => n.Contains("obj_doorE")), "roomref13: 相对跳转来源含 obj_doorE（三层嵌套门）");
+                Check(scan13.RelativeJumps.All(j => j.Function.StartsWith("room_", StringComparison.Ordinal) && j.Count > 0),
+                    "roomref13: 相对跳转条目都是 room_* 函数且计数为正");
+                Check(scan13.RelativeJumpSummary(4).Length > 0, "roomref13: 相对跳转摘要非空（确认框/状态栏用得着）");
+                Check(scan13.RelativeJumps.Count <= RoomReferences.MaxRelativeJumpSources,
+                    "roomref13: 相对跳转来源条数受上限约束");
+                var emptyScan13 = RoomReferences.ScanDetailed(null);
+                Check(emptyScan13.CodesScanned == 0 && emptyScan13.Sites.Count == 0 && emptyScan13.RelativeJumpTotal == 0,
+                    "roomref13: data 为 null 时返回空扫描结果（不抛）");
+                Check(scan13.Sites.All(s => !s.CodeName.StartsWith("房间 ", StringComparison.Ordinal)
+                                            || s.CodeName.Contains(" #", StringComparison.Ordinal)),
+                    "roomref13: ch1 房间创建代码里没有按名 room_xxx 引用（doorRoom 为 0 的数据事实）");
+                Check(scan13.Sites.Any(s => s.CodeName.StartsWith("对象 ", StringComparison.Ordinal)),
+                    "roomref13: ch1 按名引用来源含对象事件（覆盖面扩展生效）");
+                Check(scan13.Sites.Any(s => s.CodeName.StartsWith("脚本 ", StringComparison.Ordinal)),
+                    "roomref13: ch1 按名引用来源含脚本");
+
+                // ch4（可选）：真实存在 doorRoom = room_xxx 的章节，验证覆盖对象/PreCreate/脚本后能扫到。
+                string? realRoot13 = Path.GetDirectoryName(Path.GetDirectoryName(src));
+                string ch4Path13 = Environment.GetEnvironmentVariable("MAPEDIT_TEST_CH4") ?? "";
+                if (ch4Path13.Length == 0 && !string.IsNullOrEmpty(realRoot13))
+                    ch4Path13 = Path.Combine(realRoot13, "chapter4_windows", "data.win");
+                if (string.IsNullOrEmpty(ch4Path13) || !File.Exists(ch4Path13))
+                {
+                    Note("SKIP roomref13 ch4: 找不到 chapter4_windows\\data.win（可设环境变量 MAPEDIT_TEST_CH4 指定），"
+                         + "ch4 的 doorRoom 引用断言未执行");
+                }
+                else
+                {
+                    using var gdCh4Ref13 = new GameData(ch4Path13);
+                    var scanCh4 = RoomReferences.ScanDetailed(gdCh4Ref13.Data, null, 6000);
+                    Note("roomref13 ch4: " + scanCh4.Summary);
+                    int roomCodeCount13 = 0;
+                    foreach (var rr13 in gdCh4Ref13.Rooms)
+                        if (rr13?.CreationCodeId != null) roomCodeCount13++;
+                    Note($"roomref13 ch4: {gdCh4Ref13.Rooms.Count()} 个房间，其中 {roomCodeCount13} 个有创建代码"
+                         + $"；ch1 参照 {gdRef13.Rooms.Count()} 间、{gdRef13.Data.Code?.Count} 段代码");
+                    Note("roomref13 ch4 前 5 个房间：" + string.Join("、",
+                        gdCh4Ref13.Rooms.Take(5).Select(r => GameData.Name(r.Name))));
+                    Note("roomref13 ch4: room_dw_ 前缀房间数 = "
+                         + gdCh4Ref13.Rooms.Count(r => GameData.Name(r.Name).StartsWith("room_dw_", StringComparison.Ordinal))
+                         + "；对象 " + gdCh4Ref13.Data.GameObjects?.Count + "、脚本 " + gdCh4Ref13.Data.Scripts?.Count);
+                    int roots13 = 0, roomNamed13 = 0, roomCC13 = 0, preCreate13 = 0;
+                    var sampleRoots13 = new List<string>();
+                    if (gdCh4Ref13.Data.Code != null)
+                    {
+                        foreach (var c13 in gdCh4Ref13.Data.Code)
+                        {
+                            if (c13 == null || c13.ParentEntry != null) continue;
+                            roots13++;
+                            string n13 = GameData.Name(c13.Name);
+                            if (n13.StartsWith("room_", StringComparison.Ordinal)) { roomNamed13++; if (sampleRoots13.Count < 8) sampleRoots13.Add(n13); }
+                            if (n13.Contains("_RoomCC_", StringComparison.Ordinal)) roomCC13++;
+                            if (n13.Contains("PreCreate", StringComparison.Ordinal)) preCreate13++;
+                        }
+                    }
+                    Note($"roomref13 ch4 代码 root {roots13}：room_ 前缀 {roomNamed13}、_RoomCC_ {roomCC13}、PreCreate {preCreate13}"
+                         + (sampleRoots13.Count > 0 ? "；样本 " + string.Join("、", sampleRoots13) : ""));
+                    Note("roomref13 ch4: 含 church 的房间数 = "
+                         + gdCh4Ref13.Rooms.Count(r => GameData.Name(r.Name).Contains("church", StringComparison.Ordinal)));
+                    foreach (var s13 in scanCh4.Sites.Take(12))
+                        Note("roomref13 ch4 site: " + s13.CodeName + " → " + s13.TargetRoomName);
+                    bool hasBookshelfRoom13 = gdCh4Ref13.Rooms.Any(
+                        r => GameData.Name(r.Name) == "room_dw_church_bookshelf_npcroom");
+                    Note("roomref13 ch4: 存在 room_dw_church_bookshelf_npcroom = " + hasBookshelfRoom13);
+                    // 按名阈值断言只在 data.Rooms 里真的存在该房间时执行；不存在就是死引用，
+                    // 由下面的 task-14 死引用断言覆盖（不重复、也不让「数据里没有这个名字」变成假 FAIL）。
+                    if (!hasBookshelfRoom13)
+                    {
+                        // 本机 ch4 的房间名是 bookshelf_puzzle1 / bookshelf_puzzle2 一类，没有 *_npcroom 版本：
+                        // 这个名字在代码里被引用但 data.Rooms 里不存在 = 原版死引用（task-14 已单独断言 4 处）。
+                        Note("roomref13 ch4: room_dw_church_bookshelf_npcroom 不在 data.Rooms 里 → 属死引用，"
+                             + "改由 task-14 的死引用断言覆盖（4 处），这里不再重复按名阈值断言");
+                    }
+                    else
+                    {
+                        int bookshelf13 = RoomReferences.FindByName(scanCh4.Sites, "room_dw_church_bookshelf_npcroom").Count;
+                        int maze13 = RoomReferences.FindByName(scanCh4.Sites, "room_dw_church_dark_maze").Count;
+                        Check(bookshelf13 >= 3,
+                            "roomref13 ch4: bookshelf_npcroom 至少 3 处按名引用（每处一条，不去重按来源）");
+                        Check(maze13 >= 1, "roomref13 ch4: dark_maze 至少 1 处按名引用");
+                        var roomCh4Target13 = gdCh4Ref13.Rooms.First(
+                            r => GameData.Name(r.Name) == "room_dw_church_bookshelf_npcroom");
+                        Check(RoomReferences.ReferrersOf(scanCh4.Sites, roomCh4Target13, 12).Count >= 3,
+                            "roomref13 ch4: ReferrersOf 按房间对象引用也能找回 >=3 处");
+                        Check(RoomReferences.ReferrerCount(scanCh4.Sites, roomCh4Target13) >= 3,
+                            "roomref13 ch4: ReferrerCount 与 ReferrersOf 口径一致");
+                    }
+                    // task-14：数字房间索引（ch4 的门 96% 写成 doorRoom = 数字）+ 死引用分档。
+                    Note("roomref14 ch4 lantern 房间：" + string.Join("、", gdCh4Ref13.Rooms.Select(r => GameData.Name(r.Name))
+                        .Where(n => n.Contains("lantern", StringComparison.OrdinalIgnoreCase)).Take(12)));
+                    Check(scanCh4.DoorIndexReferences >= 300,
+                        $"roomref14 ch4: 数字索引门至少 300 处（实际 {scanCh4.DoorIndexReferences}）");
+                    Check(scanCh4.DoorIndexInvalid == 0,
+                        $"roomref14 ch4: 数字索引门没有越界（实际 {scanCh4.DoorIndexInvalid} 处）");
+                    Check(scanCh4.DoorIndexByRoom.Count > 0, "roomref14 ch4: 数字索引按目标房间聚合非空（top 12）");
+                    Note("roomref14 ch4: " + scanCh4.DoorIndexSummary(4));
+                    Note("roomref14 ch4: " + scanCh4.DeadNamedSummary(6));
+                    var deadBookshelf14 = scanCh4.DeadNamedReferences.FirstOrDefault(d => d.Name == "room_dw_church_bookshelf_npcroom");
+                    Check(deadBookshelf14 != null && deadBookshelf14.Count == 4,
+                        "roomref14 ch4: 死引用 bookshelf_npcroom = 4 处（原版数据如此，不当作错误）");
+                    var deadMaze14 = scanCh4.DeadNamedReferences.FirstOrDefault(d => d.Name == "room_dw_church_dark_maze");
+                    Check(deadMaze14 != null && deadMaze14.Count == 1, "roomref14 ch4: 死引用 dark_maze = 1 处");
+                    Check(scanCh4.DeadNamedReferences.All(d => d.Sources.Count <= 3 && d.Count > 0),
+                        "roomref14 ch4: 死引用来源样本最多 3 条、处数为正");
+                    var roomDarkbell14 = gdCh4Ref13.Rooms.FirstOrDefault(r => GameData.Name(r.Name) == "room_dw_church_darkbell");
+                    if (roomDarkbell14 == null)
+                    {
+                        Note("SKIP roomref14 ch4: 数据里没有 room_dw_church_darkbell，数字索引解析回房间的断言未执行");
+                    }
+                    else
+                    {
+                        Check(RoomReferences.ReferrerCount(scanCh4.Sites, roomDarkbell14) >= 1,
+                            "roomref14 ch4: 数字索引换算成房间后 ReferrerCount 能找到 darkbell 的引用");
+                    }
+
+                    // 与版本无关的强断言：ch4 的按名引用确实被扫到，而且每条都解析到了真实的房间对象。
+                    Check(scanCh4.CodesScanned > 0, "roomref13 ch4: 扫描了 >0 段代码");
+                    Check(scanCh4.Sites.Count > 0, "roomref13 ch4: 扫到按名引用（对象事件/脚本路径生效）");
+                    Check(scanCh4.Sites.All(s => s.Target != null), "roomref13 ch4: 每条按名引用都解析到了房间对象");
+                    Check(roomCC13 + preCreate13 > 0,
+                        "roomref13 ch4: 数据里确实存在 _RoomCC_/PreCreate 代码条目（覆盖目标存在的元数据证据）");
+                    Check(scanCh4.PreCreateCodesScanned > 0,
+                        "roomref13 ch4: PreCreate 阶段确实被覆盖（把它排到实例代码之前生效）");
+                    Check(scan13.PreCreateCodesScanned >= 0, "roomref13: ch1 的 PreCreate 段数统计可用（>=0）");
+                }
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }

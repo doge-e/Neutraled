@@ -38,7 +38,10 @@ internal sealed class BulkReplaceDialog : Form
     private readonly Button _cancel = new();
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 350 };
     private readonly Func<BulkReplaceRequest?, BulkReplacePreview>? _previewFn;
+    private readonly ToolTip _tip = new() { AutoPopDelay = 20000, InitialDelay = 300 };
     private bool _syncing;
+    /// <summary>是否已有「源图块」来源（选中格 / 调色板笔刷 / 手填 id）。没有时禁用「开始替换」并说明原因。</summary>
+    private bool _hasTileSource;
 
     /// <summary>用户确认后的请求；取消/未确认时为 null。</summary>
     public BulkReplaceRequest? Result { get; private set; }
@@ -153,7 +156,15 @@ internal sealed class BulkReplaceDialog : Form
         _sourceId.Maximum = 0x0FFFFFFF;
         _sourceId.Value = 1;
         StyleNumber(_sourceId);
-        _sourceId.ValueChanged += (s, e) => SchedulePreview();
+        _sourceId.ValueChanged += (s, e) =>
+        {
+            if (!_syncing) _hasTileSource = true;   // 用户自己填了 id，就算指定了源
+            SchedulePreview();
+        };
+        _tip.SetToolTip(_sourceId, "要替换掉的 tile id（0 是空格，不能当源）。数字与瓦片调色板里显示的一致。");
+        _tip.SetToolTip(_targetId, "替换成哪个 tile id。只在同一个 tileset 内换 id，跨 tileset 请分两次。");
+        _tip.SetToolTip(_matchFlags, "勾选后只替换翻转/旋转位也等于右侧位值的格子；不勾就替换该 id 的所有格子。");
+        _tip.SetToolTip(_clearFlags, "勾选后目标格子的翻转/旋转位清零；默认保留原来的翻转/旋转。");
 
         var targetLabel = new Label { Text = "目标 tile id：" };
         targetLabel.SetBounds(204, 30, 90, 22);
@@ -291,6 +302,7 @@ internal sealed class BulkReplaceDialog : Form
         _scope.SelectedIndex = 0;
         if (initial.Kind == BulkReplaceKind.Tiles)
         {
+            _hasTileSource = initial.SourceTileId > 0;
             if (initial.SourceTileId > 0) _sourceId.Value = Math.Min(initial.SourceTileId, (int)_sourceId.Maximum);
             _targetId.Value = initial.TargetTileId > 0 ? Math.Min(initial.TargetTileId, (int)_targetId.Maximum) : _sourceId.Value;
             _matchFlags.Checked = initial.MatchSourceFlags;
@@ -369,19 +381,41 @@ internal sealed class BulkReplaceDialog : Form
         return tileReq;
     }
 
+    /// <summary>统一控制「开始替换」能否点：不能点时把原因挂到按钮 tooltip 上（而不是等用户点了再弹框）。</summary>
+    private void SetOkEnabled(bool enabled, string reason)
+    {
+        _ok.Enabled = enabled;
+        _tip.SetToolTip(_ok, enabled ? "按当前设置执行替换。" : reason);
+    }
+
     private void RefreshPreview()
     {
-        var req = BuildRequest(out string problem);
         bool allRooms = _scope.SelectedIndex == 1;
         string scopeText = allRooms ? "全章节" : "当前房间";
+
+        // C 项：源图块没选中时不让点「开始替换」，直接在预览区与按钮 tooltip 里说明怎么取得源。
+        if (_type.SelectedIndex != 1 && !_hasTileSource)
+        {
+            const string noSource =
+                "没有可用的源图块：先在画布上用瓦片工具点一格原生图块（或在调色板里选一个格子）作为源。\r\n" +
+                "已经知道 id 的话，也可以直接在上面填「源 tile id」。";
+            _preview.Text = noSource;
+            SetOkEnabled(false, noSource);
+            return;
+        }
+
+        var req = BuildRequest(out string problem);
         if (req == null)
         {
             _preview.Text = problem + "\r\n范围：" + scopeText;
+            SetOkEnabled(false, problem);
             return;
         }
+        SetOkEnabled(true, "");
         if (_previewFn == null)
         {
             _preview.Text = "范围：" + scopeText + "　·　" + req.Describe();
+            SetOkEnabled(true, "");
             return;
         }
         try
@@ -395,6 +429,7 @@ internal sealed class BulkReplaceDialog : Form
         catch (Exception ex)
         {
             _preview.Text = "预览失败：" + ex.Message;
+            SetOkEnabled(false, "预览失败，先把上面的问题修好再替换。");
         }
     }
 
