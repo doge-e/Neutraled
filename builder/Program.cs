@@ -2623,7 +2623,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         int scripts = Directory.Exists(apiDir) ? Directory.GetFiles(apiDir, "*.gml").Length : 0;
 
         // Neutraled 自身版本（发布包里没有游戏目录时也能打印）
-        Console.WriteLine($"Neutraled {Paths.ApiVersion()}" + (scripts > 0 ? L("  （{0} 个 api 脚本）", scripts) : ""));
+        Console.WriteLine($"Neutraled {Paths.ProductVersion()}" + L("  （API {0}）", Paths.ApiVersion()) + (scripts > 0 ? L("  （{0} 个 api 脚本）", scripts) : ""));
         if (!File.Exists(Path.Combine(gameRoot, "DELTARUNE.exe")))
         {
             Console.WriteLine(L("  未检测到游戏目录：可用 --game \"<游戏目录>\" 指定后再查看游戏版本"));

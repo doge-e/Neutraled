@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 
 namespace Neutraled.Builder;
@@ -107,8 +108,28 @@ public static class Paths
     public static string RootDataWin(string gameRoot) => Path.Combine(gameRoot, "data.win");
 
     /// <summary>Neutraled API 版本（用于缓存签名 / installed.json / 插件最低版本检查）。
-    /// v1.1.0：单 exe 合并（builder+studio+mapedit → ntl-gui.exe）。</summary>
+    /// v1.1.0：单 exe 合并（builder+studio+mapedit → ntl-gui.exe）。
+    /// 注意：这是「注入 data.win 的 API 兼容层」版本，与产品版本（ProductVersion）独立 ——
+    /// 改它会让已部署章节全部标记为需重部署；只改 API 实现而不变兼容性时不要动。</summary>
     public static string ApiVersion() => "1.1.1";
+
+    /// <summary>Neutraled 产品版本（取自程序集版本，随 csproj &lt;Version&gt; 变化）。
+    /// 用于 --version 等面向用户的显示；内部兼容性判断仍用 ApiVersion。</summary>
+    public static string ProductVersion()
+    {
+        // 优先取 InformationalVersion（csproj &lt;Version&gt;，可能带 "+commit" 后缀），它不受 AssemblyVersion 影响；
+        // 取不到才回退 AssemblyVersion。
+        var asm = typeof(Paths).Assembly;
+        var info = asm.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrEmpty(info))
+        {
+            var cut = info.IndexOf('+');
+            return cut > 0 ? info.Substring(0, cut) : info;
+        }
+        var v = asm.GetName().Version;
+        if (v is null) return ApiVersion();
+        return v.Build > 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : $"{v.Major}.{v.Minor}";
+    }
 
     public static string ChapterDir(string gameRoot, string chapter) =>
         chapter.Equals("root", StringComparison.OrdinalIgnoreCase)
