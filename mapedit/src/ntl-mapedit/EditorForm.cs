@@ -119,6 +119,8 @@ public sealed class EditorForm : Form
     /// <summary>编辑菜单的撤销/重做项：文案带具体操作（「撤销 移动 3 个实例」），菜单打开时刷新。</summary>
     private ToolStripMenuItem? _miUndo;
     private ToolStripMenuItem? _miRedo;
+    /// <summary>主菜单：快捷键对话框保存后整体刷新一次菜单上的快捷键文案（P0-5/P1-5）。</summary>
+    private MenuStrip? _mainMenu;
     /// <summary>F11 进入全屏前的窗口边框/状态/矩形，退出时原样恢复（全屏不该弄丢窗口位置与大小）。</summary>
     private FormBorderStyle _preFullscreenBorder = FormBorderStyle.Sizable;
     private FormWindowState _preFullscreenState = FormWindowState.Normal;
@@ -266,7 +268,9 @@ public sealed class EditorForm : Form
         // P1-12：菜单项的一行说明靠 ToolTipText 呈现（MenuHelp.Apply 在末尾统一补）。
         ms.ShowItemToolTips = true;
         var file = TopMenu("文件(&F)");
-        file.DropDownItems.Add(Theme.Item("打开 data.win…", (s, e) => OpenDialog(), Keys.Control | Keys.O));
+        var openItem = Theme.Item("打开 data.win…", (s, e) => OpenDialog());
+        MenuShortcuts.Apply(openItem, EditorCommand.Open);
+        file.DropDownItems.Add(openItem);
         file.DropDownItems.Add(BuildChapterMenu());
         file.DropDownItems.Add(BuildDefaultChapterMenu());
         // P1-3：最近打开。条目在 DropDownOpening 里按磁盘列表重建，所以外部改文件也能立刻反映。
@@ -276,36 +280,55 @@ public sealed class EditorForm : Form
         _miRecent.DropDownOpening += (s, e) => RebuildRecentMenu();
         file.DropDownItems.Add(_miRecent);
         file.DropDownItems.Add(new ToolStripSeparator());
-        file.DropDownItems.Add(Theme.Item("保存", (s, e) => Save(false), Keys.Control | Keys.S));
-        file.DropDownItems.Add(Theme.Item("另存为…", (s, e) => Save(true), Keys.Control | Keys.Shift | Keys.S));
+        var saveItem = Theme.Item("保存", (s, e) => Save(false));
+        MenuShortcuts.Apply(saveItem, EditorCommand.Save);
+        file.DropDownItems.Add(saveItem);
+        var saveAsItem = Theme.Item("另存为…", (s, e) => Save(true));
+        MenuShortcuts.Apply(saveAsItem, EditorCommand.SaveAs);
+        file.DropDownItems.Add(saveAsItem);
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(Theme.Item("重新载入", (s, e) => { if (_doc != null) OpenPath(_doc.FilePath, true); }));
         file.DropDownItems.Add(Theme.Item("退出", (s, e) => Close()));
 
         var edit = TopMenu("编辑(&E)");
-        _miUndo = Theme.Item("撤销", (s, e) => DoUndo(), Keys.Control | Keys.Z);
+        _miUndo = Theme.Item("撤销", (s, e) => DoUndo());
+        MenuShortcuts.Apply(_miUndo, EditorCommand.Undo);
         // 文案随最近一步变化（「撤销 放置 12 块瓦片」），所以说明写死在这里而不是 MenuHelp 表里。
         _miUndo.ToolTipText = "撤销最近一步编辑（会恢复图层显隐、坐标、图块与选择）。文字里带的是这一步做了什么、影响多少个。";
         edit.DropDownItems.Add(_miUndo);
-        _miRedo = Theme.Item("重做", (s, e) => DoRedo(), Keys.Control | Keys.Y);
+        _miRedo = Theme.Item("重做", (s, e) => DoRedo());
+        MenuShortcuts.Apply(_miRedo, EditorCommand.Redo);
         _miRedo.ToolTipText = "重做刚撤销的一步；做新的编辑后重做记录会被清空。";
         edit.DropDownItems.Add(_miRedo);
         // 菜单打开那一刻刷新文案（「撤销 放置 12 块瓦片」）；平时由 UpdateUndoState 管 enabled。
         edit.DropDownOpening += (s, e) => UpdateUndoState();
         edit.DropDownItems.Add(new ToolStripSeparator());
         var delItem = Theme.Item("删除选中", (s, e) => DeleteSelection());
-        delItem.ShortcutKeyDisplayString = "Del";
+        MenuShortcuts.Apply(delItem, EditorCommand.Delete);
         edit.DropDownItems.Add(delItem);
-        edit.DropDownItems.Add(Theme.Item("全选实例", (s, e) => SelectAllInstances(), Keys.Control | Keys.A));
-        edit.DropDownItems.Add(Theme.Item("反选实例", (s, e) => InvertSelection(), Keys.Control | Keys.I));
-        var deselectItem = Theme.Item("取消选择", (s, e) => _doc?.ClearSelection());
-        deselectItem.ShortcutKeyDisplayString = "Esc";
+        var selectAllItem = Theme.Item("全选实例", (s, e) => SelectAllInstances());
+        MenuShortcuts.Apply(selectAllItem, EditorCommand.SelectAll);
+        edit.DropDownItems.Add(selectAllItem);
+        var invertItem = Theme.Item("反选实例", (s, e) => InvertSelection());
+        MenuShortcuts.Apply(invertItem, EditorCommand.InvertSelection);
+        edit.DropDownItems.Add(invertItem);
+        var deselectItem = Theme.Item("取消选择", (s, e) => { _doc?.ClearSelection(); UpdateSelectionStatus(); UpdateStatus(); });
+        MenuShortcuts.Apply(deselectItem, EditorCommand.ClearSelection);
+        deselectItem.ToolTipText = "清空当前选择（实例与瓦片）。默认快捷键 Ctrl+Shift+A；Esc 也能用。";
         edit.DropDownItems.Add(deselectItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
-        edit.DropDownItems.Add(Theme.Item("剪切", (s, e) => CutSelection(), Keys.Control | Keys.X));
-        edit.DropDownItems.Add(Theme.Item("复制", (s, e) => CopySelection(), Keys.Control | Keys.C));
-        edit.DropDownItems.Add(Theme.Item("粘贴", (s, e) => PasteClipboard(), Keys.Control | Keys.V));
-        edit.DropDownItems.Add(Theme.Item("再制", (s, e) => DuplicateSelection(), Keys.Control | Keys.D));
+        var cutItem = Theme.Item("剪切", (s, e) => CutSelection());
+        MenuShortcuts.Apply(cutItem, EditorCommand.Cut);
+        edit.DropDownItems.Add(cutItem);
+        var copyItem = Theme.Item("复制", (s, e) => CopySelection());
+        MenuShortcuts.Apply(copyItem, EditorCommand.Copy);
+        edit.DropDownItems.Add(copyItem);
+        var pasteItem = Theme.Item("粘贴", (s, e) => PasteClipboard());
+        MenuShortcuts.Apply(pasteItem, EditorCommand.Paste);
+        edit.DropDownItems.Add(pasteItem);
+        var duplicateItem = Theme.Item("再制", (s, e) => DuplicateSelection());
+        MenuShortcuts.Apply(duplicateItem, EditorCommand.Duplicate);
+        edit.DropDownItems.Add(duplicateItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
         edit.DropDownItems.Add(Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
         edit.DropDownItems.Add(new ToolStripSeparator());
@@ -314,12 +337,28 @@ public sealed class EditorForm : Form
         edit.DropDownItems.Add(Theme.Item("撤销上限…", (s, e) => ShowUndoLimitDialog()));
 
         var room = TopMenu("房间(&R)");
-        room.DropDownItems.Add(Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true), Keys.Control | Keys.N));
-        room.DropDownItems.Add(Theme.Item("新建空白房间…", (s, e) => NewRoomDialog(false), Keys.Control | Keys.Shift | Keys.N));
-        room.DropDownItems.Add(Theme.Item("复制当前房间", (s, e) => DuplicateRoomQuick(), Keys.Control | Keys.Shift | Keys.D));
+        // P0-5：Ctrl+F 一直可用但没有菜单入口，这里补上（点击后焦点移到左侧房间筛选框）。
+        var findRoomItem = Theme.Item("查找房间（聚焦筛选框）…", (s, e) => FocusRoomFilter());
+        findRoomItem.ToolTipText = "把焦点移到左侧房间列表上方的筛选框：输入关键字即时过滤房间，Esc 取消选择。";
+        MenuShortcuts.Apply(findRoomItem, EditorCommand.Find);
+        room.DropDownItems.Add(findRoomItem);
         room.DropDownItems.Add(new ToolStripSeparator());
-        room.DropDownItems.Add(Theme.Item("重命名房间…", (s, e) => RenameRoomDialog(), Keys.F2));
-        room.DropDownItems.Add(Theme.Item("删除房间", (s, e) => DeleteRoomAction(), Keys.Control | Keys.Delete));
+        var newRoomItem = Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true));
+        MenuShortcuts.Apply(newRoomItem, EditorCommand.NewRoom);
+        room.DropDownItems.Add(newRoomItem);
+        var newBlankRoomItem = Theme.Item("新建空白房间…", (s, e) => NewRoomDialog(false));
+        MenuShortcuts.Apply(newBlankRoomItem, EditorCommand.NewRoomBlank);
+        room.DropDownItems.Add(newBlankRoomItem);
+        var duplicateRoomItem = Theme.Item("复制当前房间", (s, e) => DuplicateRoomQuick());
+        MenuShortcuts.Apply(duplicateRoomItem, EditorCommand.DuplicateRoom);
+        room.DropDownItems.Add(duplicateRoomItem);
+        room.DropDownItems.Add(new ToolStripSeparator());
+        var renameRoomItem = Theme.Item("重命名房间…", (s, e) => RenameRoomDialog());
+        MenuShortcuts.Apply(renameRoomItem, EditorCommand.RenameRoom);
+        room.DropDownItems.Add(renameRoomItem);
+        var deleteRoomItem = Theme.Item("删除房间", (s, e) => DeleteRoomAction());
+        MenuShortcuts.Apply(deleteRoomItem, EditorCommand.DeleteRoom);
+        room.DropDownItems.Add(deleteRoomItem);
         room.DropDownItems.Add(Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction()));
         var sortRooms = Theme.Item("按名称排序房间", (s, e) => SortRoomsByNameAction());
         sortRooms.ToolTipText = "按 data.win 里的房间资源名重排 ROOM 表（可 Ctrl+Z 撤销）。安全网：" +
@@ -336,35 +375,49 @@ public sealed class EditorForm : Form
         room.DropDownItems.Add(bulkReplace);
         room.DropDownItems.Add(new ToolStripSeparator());
         var layerMenu = Theme.Item("图层");
-        layerMenu.DropDownItems.Add(Theme.Item("新建实例层", (s, e) => AddLayerAction(false), Keys.Control | Keys.Shift | Keys.L));
-        layerMenu.DropDownItems.Add(Theme.Item("新建瓦片层", (s, e) => AddLayerAction(true), Keys.Control | Keys.Shift | Keys.T));
+        var addInstanceLayerItem = Theme.Item("新建实例层", (s, e) => AddLayerAction(false));
+        MenuShortcuts.Apply(addInstanceLayerItem, EditorCommand.AddInstanceLayer);
+        layerMenu.DropDownItems.Add(addInstanceLayerItem);
+        var addTileLayerItem = Theme.Item("新建瓦片层", (s, e) => AddLayerAction(true));
+        MenuShortcuts.Apply(addTileLayerItem, EditorCommand.AddTileLayer);
+        layerMenu.DropDownItems.Add(addTileLayerItem);
         layerMenu.DropDownItems.Add(new ToolStripSeparator());
-        layerMenu.DropDownItems.Add(Theme.Item("重命名图层…", (s, e) => RenameLayerDialog(), Keys.F3));
-        layerMenu.DropDownItems.Add(Theme.Item("上移图层", (s, e) => MoveLayerAction(-1), Keys.Control | Keys.Shift | Keys.Up));
-        layerMenu.DropDownItems.Add(Theme.Item("下移图层", (s, e) => MoveLayerAction(1), Keys.Control | Keys.Shift | Keys.Down));
+        var renameLayerItem = Theme.Item("重命名图层…", (s, e) => RenameLayerDialog());
+        MenuShortcuts.Apply(renameLayerItem, EditorCommand.RenameLayer);
+        layerMenu.DropDownItems.Add(renameLayerItem);
+        var moveLayerUpItem = Theme.Item("上移图层", (s, e) => MoveLayerAction(-1));
+        MenuShortcuts.Apply(moveLayerUpItem, EditorCommand.MoveLayerUp);
+        layerMenu.DropDownItems.Add(moveLayerUpItem);
+        var moveLayerDownItem = Theme.Item("下移图层", (s, e) => MoveLayerAction(1));
+        MenuShortcuts.Apply(moveLayerDownItem, EditorCommand.MoveLayerDown);
+        layerMenu.DropDownItems.Add(moveLayerDownItem);
         layerMenu.DropDownItems.Add(new ToolStripSeparator());
         layerMenu.DropDownItems.Add(Theme.Item("删除图层", (s, e) => DeleteLayerAction()));
         room.DropDownItems.Add(layerMenu);
 
         var view = TopMenu("视图(&V)");
         var fitItem = Theme.Item("适应窗口", (s, e) => _canvas.FitToView());
-        fitItem.ShortcutKeyDisplayString = "F";
+        MenuShortcuts.Apply(fitItem, EditorCommand.ZoomFit);
         view.DropDownItems.Add(fitItem);
-        view.DropDownItems.Add(Theme.Item("实际大小", (s, e) => _canvas.SetZoom(1f), Keys.Control | Keys.D0));
+        var zoomActualItem = Theme.Item("实际大小", (s, e) => _canvas.SetZoom(1f));
+        MenuShortcuts.Apply(zoomActualItem, EditorCommand.ZoomActual);
+        view.DropDownItems.Add(zoomActualItem);
         var zoomInItem = Theme.Item("放大", (s, e) => _canvas.ZoomBy(1.25f));
-        zoomInItem.ShortcutKeyDisplayString = "＋";
+        MenuShortcuts.Apply(zoomInItem, EditorCommand.ZoomIn);
         view.DropDownItems.Add(zoomInItem);
         var zoomOutItem = Theme.Item("缩小", (s, e) => _canvas.ZoomBy(0.8f));
-        zoomOutItem.ShortcutKeyDisplayString = "－";
+        MenuShortcuts.Apply(zoomOutItem, EditorCommand.ZoomOut);
         view.DropDownItems.Add(zoomOutItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         _gridItem = Theme.Item("显示网格", (s, e) => { if (_gridItem != null) _canvas.ShowGrid = _gridItem.Checked; UpdateToolStatus(); });
         _gridItem.Checked = true;
+        MenuShortcuts.Apply(_gridItem, EditorCommand.ToggleGrid);
         view.DropDownItems.Add(_gridItem);
         _snapItem = Theme.Item("吸附网格", (s, e) => { if (_snapItem != null) _canvas.SnapGrid = _snapItem.Checked; UpdateToolStatus(); });
         view.DropDownItems.Add(_snapItem);
         _helperItem = Theme.Item("显示辅助对象", (s, e) => { if (_helperItem != null) _canvas.ShowHelpers = _helperItem.Checked; UpdateToolStatus(); });
         _helperItem.Checked = true;
+        MenuShortcuts.Apply(_helperItem, EditorCommand.ToggleHelpers);
         view.DropDownItems.Add(_helperItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         // P0-6a 瓦片自动拼接：**默认关闭**。规则表为空时本来就不会动作，但玩家可能以前存过规则，
@@ -409,14 +462,21 @@ public sealed class EditorForm : Form
         };
         view.DropDownItems.Add(new ToolStripSeparator());
         var rerenderItem = Theme.Item("重新渲染", (s, e) => _canvas.RefreshRoom());
-        rerenderItem.ShortcutKeyDisplayString = "F5";
+        MenuShortcuts.Apply(rerenderItem, EditorCommand.RefreshRender);
         view.DropDownItems.Add(rerenderItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         _flowItem = Theme.Item("房间按剧情流程排序", (s, e) => ToggleFlowSort());
         _flowItem.Checked = _settings.SortRoomsByFlow;
         view.DropDownItems.Add(_flowItem);
         view.DropDownItems.Add(new ToolStripSeparator());
-        view.DropDownItems.Add(Theme.Item("资源浏览器（只读）…", (s, e) => ShowResourceBrowser(), Keys.F4));
+        var resourceItem = Theme.Item("资源浏览器（只读）…", (s, e) => ShowResourceBrowser());
+        MenuShortcuts.Apply(resourceItem, EditorCommand.ResourceBrowser);
+        view.DropDownItems.Add(resourceItem);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        var fullscreenItem = Theme.Item("全屏", (s, e) => ToggleFullscreenMode());
+        fullscreenItem.ToolTipText = "隐藏边框并最大化；再按一次（或再点一次）恢复原来的窗口位置与大小。Esc 不参与进退全屏。";
+        MenuShortcuts.Apply(fullscreenItem, EditorCommand.ToggleFullscreen);
+        view.DropDownItems.Add(fullscreenItem);
 
         var battleMenu = TopMenu("战斗(&B)");
         _miBattleEdit = Theme.Item("编辑选中实体的战斗…", (s, e) => EditSelectedBattle(), Keys.Control | Keys.B);
@@ -458,7 +518,23 @@ public sealed class EditorForm : Form
         ms.Items.Add(help);
         // P1-12：给还没有说明的菜单项补一行「做什么 / 什么时候用」；已有 ToolTipText 的不会被覆盖。
         MenuHelp.Apply(ms.Items);
+        // P0-5/P1-5：菜单上的快捷键文案必须来自键位表。每次展开下拉都重算一次 ——
+        // 用户在「快捷键设置…」里改绑后，打开菜单看到的就已经是新键位，不会残留旧文字。
+        _mainMenu = ms;
+        AttachShortcutRefresh(ms.Items);
+        MenuShortcuts.RefreshAll(ms.Items);
         return ms;
+    }
+
+    /// <summary>给每个下拉菜单挂「展开时刷新快捷键文案」。</summary>
+    private static void AttachShortcutRefresh(ToolStripItemCollection items)
+    {
+        foreach (ToolStripItem item in items)
+        {
+            if (item is not ToolStripMenuItem menu) continue;
+            menu.DropDownOpening += (s, e) => MenuShortcuts.RefreshAll(menu.DropDownItems);
+            AttachShortcutRefresh(menu.DropDownItems);
+        }
     }
 
     private ToolStripMenuItem TopMenu(string text)
@@ -2156,6 +2232,13 @@ public sealed class EditorForm : Form
     /// <summary>菜单文字里 &amp; 是助记符前缀；命令描述（房间名、图层名）里出现时必须转义成 &amp;&amp;。</summary>
     private static string MenuSafe(string? text) => (text ?? string.Empty).Trim().Replace("&", "&&");
 
+    /// <summary>提示文案里的快捷键：工具类优先显示旧版兼容字母（V/H/B…），其余用主绑定；未绑定返回空串。</summary>
+    private static string KeyHint(EditorCommand command)
+    {
+        string legacy = Keymap.DescribeLegacy(command);
+        return legacy.Length > 0 ? legacy : MenuShortcuts.Describe(command);
+    }
+
     // -------------------------------------------------------------- inspector
 
     private void RebuildInspector()
@@ -2165,7 +2248,17 @@ public sealed class EditorForm : Form
         ClearInspector();
         if (_doc?.Room == null)
         {
-            AddHint("打开 data.win 后，这里显示房间与实例属性。\n\n快捷键：V 选择 · H 平移 · B 放置 · X 擦除 · T 瓦片 · R 矩形 · L 直线 · C 圆形 · E 椭圆 · K 油漆桶 · S 瓦片选择\nF 适应 · G 网格 · Delete 删除 · Ctrl+Z 撤销");
+            // 这一段以前把字母/组合键写死在文案里，改绑后就会和事实不符；现在从键位表现算。
+            AddHint("打开 data.win 后，这里显示房间与实例属性。\n\n快捷键：" +
+                KeyHint(EditorCommand.ToolSelect) + " 选择 · " + KeyHint(EditorCommand.ToolPan) + " 平移 · " +
+                KeyHint(EditorCommand.ToolPlace) + " 放置 · " + KeyHint(EditorCommand.ToolErase) + " 擦除 · " +
+                KeyHint(EditorCommand.ToolTile) + " 瓦片 · " + KeyHint(EditorCommand.ToolTileRect) + " 矩形 · " +
+                KeyHint(EditorCommand.ToolTileLine) + " 直线 · " + KeyHint(EditorCommand.ToolTileCircle) + " 圆形 · " +
+                KeyHint(EditorCommand.ToolTileEllipse) + " 椭圆 · " + KeyHint(EditorCommand.ToolTileFill) + " 油漆桶 · " +
+                KeyHint(EditorCommand.ToolTileSelect) + " 瓦片选择\n" +
+                KeyHint(EditorCommand.ZoomFit) + " 适应 · " + KeyHint(EditorCommand.ToggleGrid) + " 网格 · " +
+                KeyHint(EditorCommand.Delete) + " 删除 · " + KeyHint(EditorCommand.Undo) + " 撤销\n" +
+                "（完整列表见「编辑 → 快捷键设置…」；菜单上显示的也是当前键位。）");
             FitInspectorHeight();
             return;
         }
@@ -4683,93 +4776,49 @@ public sealed class EditorForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        // P1-4 / P1-5：F11 全屏、Ctrl+= 放大、Ctrl+- 缩小。放在文本框判断之前：
-        // 在筛选框/属性框里按 F11 也该能全屏；Ctrl+= 在文本框里没有语义，不会抢输入。
-        if (keyData == Keys.F11) { ToggleFullscreenMode(); return true; }
-        if ((keyData & Keys.Alt) == 0 && (keyData & Keys.Control) != 0)
-        {
-            switch (keyData & Keys.KeyCode)
-            {
-                case Keys.Oemplus:
-                case Keys.Add:
-                    _canvas.ZoomBy(1.25f);
-                    // P1-5：缩放入口可能从筛选框/属性框触发，缩放后把焦点交还画布（Control.Focus 不可聚焦时是空操作）。
-                    if (!_canvas.Focused) _canvas.Focus();
-                    return true;
-                case Keys.OemMinus:
-                case Keys.Subtract:
-                    _canvas.ZoomBy(0.8f);
-                    if (!_canvas.Focused) _canvas.Focus();
-                    return true;
-            }
-        }
         bool editingText = ActiveControl is TextBoxBase;
-        // 焦点在筛选框/属性输入框时，文本框会吃掉 Ctrl+S 等组合键 —— 但「保存即生成 mod」这类全局动作
-        // 必须仍然生效（否则用户输完筛选条件按 Ctrl+S 会静默什么都不发生）。
         if (editingText)
         {
+            // 文本框焦点：这几个组合键与输入无关、也不在键位表里（Ctrl+B 等是战斗编辑器入口），保持硬编码。
             switch (keyData)
             {
-                case Keys.Control | Keys.S: Save(false); return true;
-                case Keys.Control | Keys.Shift | Keys.S: Save(true); return true;
-                case Keys.Control | Keys.O: OpenDialog(); return true;
                 case Keys.Control | Keys.B: EditSelectedBattle(); return true;
                 case Keys.Control | Keys.Shift | Keys.B: EditSelectedDialogue(); return true;
                 case Keys.Control | Keys.Shift | Keys.K: EditSelectedCutscene(); return true;
                 case Keys.Control | Keys.Shift | Keys.E: EditVanillaDialogue(); return true;
             }
-        }
-        if (_doc != null && !editingText)
-        {
-            switch (keyData)
-            {
-                case Keys.Control | Keys.Z: DoUndo(); return true;
-                case Keys.Control | Keys.Y: DoRedo(); return true;
-                case Keys.Control | Keys.Shift | Keys.Z: DoRedo(); return true;
-                case Keys.Control | Keys.S: Save(false); return true;
-                case Keys.Control | Keys.Shift | Keys.S: Save(true); return true;
-                case Keys.Control | Keys.O: OpenDialog(); return true;
-                case Keys.Control | Keys.A: SelectAllInstances(); return true;
-                case Keys.Control | Keys.I: InvertSelection(); return true;
-                case Keys.Control | Keys.C: CopySelection(); return true;
-                case Keys.Control | Keys.X: CutSelection(); return true;
-                case Keys.Control | Keys.V: PasteClipboard(); return true;
-                case Keys.Control | Keys.D: DuplicateSelection(); return true;
-                case Keys.Control | Keys.B: EditSelectedBattle(); return true;
-                case Keys.Control | Keys.Shift | Keys.B: EditSelectedDialogue(); return true;
-                case Keys.Control | Keys.Shift | Keys.K: EditSelectedCutscene(); return true;
-                case Keys.Control | Keys.Shift | Keys.E: EditVanillaDialogue(); return true;
-                case Keys.Control | Keys.D0: _canvas.SetZoom(1f); return true;
-                case Keys.Delete: DeleteSelection(); return true;
-                case Keys.Control | Keys.Delete: DeleteRoomAction(); return true;
-                case Keys.F2: RenameRoomDialog(); return true;
-                case Keys.F3: RenameLayerDialog(); return true;
-                case Keys.Control | Keys.N: NewRoomDialog(true); return true;
-                case Keys.Control | Keys.Shift | Keys.N: NewRoomDialog(false); return true;
-                case Keys.Control | Keys.Shift | Keys.D: DuplicateRoomQuick(); return true;
-                case Keys.Control | Keys.Shift | Keys.L: AddLayerAction(false); return true;
-                case Keys.Control | Keys.Shift | Keys.T: AddLayerAction(true); return true;
-                case Keys.Control | Keys.Shift | Keys.Up: MoveLayerAction(-1); return true;
-                case Keys.Control | Keys.Shift | Keys.Down: MoveLayerAction(1); return true;
-                // P1-11：Ctrl+Shift+A 显式清空选择（与 Keymap.ClearSelection 的默认绑定一致；
-                // 放在这里是因为画布失焦时也要能用，且它必须压过 Ctrl+A 的「全选实例」）。
-                case Keys.Control | Keys.Shift | Keys.A:
-                    _doc.ClearSelection();
-                    UpdateSelectionStatus();
-                    UpdateStatus();
-                    return true;
-                case Keys.Escape: _doc.ClearSelection(); UpdateSelectionStatus(); UpdateStatus(); return true;
-            }
-        }
-        if (ActiveControl == _canvas && _doc != null)
-        {
-            // P0-5：画布有焦点时才用键位表派发（否则房间列表/图层列表的方向键会被抢走）。
-            // 情境优先级（见 Keymap 类注释）：工具是选择且选中集非空时，Q/E/A/D/L/R/V/H 解释为变换；
-            // 数字键任何时候都切工具；未命中键位表的键回落到 base，行为与以前按键无关的部分一致。
-            bool transformContext = _canvas.Tool == EditorTool.Select && _doc.Selection.Count > 0;
-            if (Keymap.TryResolve(keyData, transformContext, out var command) && ExecuteEditorCommand(command))
+            // 文本框里仍放行保存/另存/打开与 F11 / Ctrl+= / Ctrl+-（旧实现同样在文本框判断之前处理）。
+            if (Keymap.ResolveCommand(keyData, false, canvasFocused: false, textInput: true) is { } textCommand
+                && ExecuteEditorCommand(textCommand))
                 return true;
+            return base.ProcessCmdKey(ref msg, keyData);
         }
+        if (_doc != null)
+        {
+            // 不在键位表里的实体编辑组合键：保持原样（快捷键设置对话框不提供这些动作）。
+            switch (keyData)
+            {
+                case Keys.Control | Keys.B: EditSelectedBattle(); return true;
+                case Keys.Control | Keys.Shift | Keys.B: EditSelectedDialogue(); return true;
+                case Keys.Control | Keys.Shift | Keys.K: EditSelectedCutscene(); return true;
+                case Keys.Control | Keys.Shift | Keys.E: EditVanillaDialogue(); return true;
+            }
+            bool canvasFocused = ActiveControl == _canvas;
+            // 情境优先级（见 Keymap 类注释）：工具是选择且选中集非空时，Q/E/A/D/L/R/V/H 解释为变换。
+            bool transformContext = canvasFocused && _canvas.Tool == EditorTool.Select && _doc.Selection.Count > 0;
+            // P0-5/P1-5：不再保留第二套硬编码快捷键。所有键位表里的动作统一由 Keymap 解析 + 派发，
+            // 所以改绑之后旧键不会「偷偷」继续生效。解析结果与画布焦点无关（房间列表/图层面板里按
+            // Ctrl+Z / Ctrl+S / Delete 照样能用），只有工具切换、微移、变换这些画布专属动作要求画布焦点。
+            if (Keymap.ResolveCommand(keyData, transformContext, canvasFocused) is { } command
+                && ExecuteEditorCommand(command))
+                return true;
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        // 没有打开文件时，F11 / Ctrl+= / Ctrl+- 仍然可用（旧实现把这三组放在文本框判断之前）。
+        if (Keymap.ResolveCommand(keyData, false, canvasFocused: false, textInput: true) is { } idleCommand
+            && idleCommand is EditorCommand.ToggleFullscreen or EditorCommand.ZoomIn or EditorCommand.ZoomOut
+            && ExecuteEditorCommand(idleCommand))
+            return true;
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
@@ -4803,8 +4852,10 @@ public sealed class EditorForm : Form
             case EditorCommand.SelectAll: SelectAllInstances(); return true;
             case EditorCommand.InvertSelection: InvertSelection(); return true;
             case EditorCommand.ClearSelection:
-                if (_doc == null || _doc.Selection.Count == 0) return false;
+                // 即使当前没有选中也吞掉按键：否则空选中时按 Esc 会被系统当成「取消」发出提示音。
+                if (_doc == null) return false;
                 _doc.ClearSelection();
+                UpdateSelectionStatus();
                 UpdateStatus();
                 return true;
             case EditorCommand.Delete: DeleteSelection(); return true;
@@ -4847,10 +4898,11 @@ public sealed class EditorForm : Form
                 UpdateToolStatus();
                 _statusLeft.Text = _helperItem.Checked ? "辅助对象：显示" : "辅助对象：隐藏";
                 return true;
-            case EditorCommand.ZoomIn: _canvas.ZoomBy(1.25f); return true;
-            case EditorCommand.ZoomOut: _canvas.ZoomBy(0.8f); return true;
-            case EditorCommand.ZoomActual: _canvas.SetZoom(1f); return true;
-            case EditorCommand.ZoomFit: _canvas.FitToView(); return true;
+            // 缩放后把键盘焦点还给画布：否则用 Ctrl+= 放大之后焦点留在菜单/面板上，方向键微移就没反应。
+            case EditorCommand.ZoomIn: _canvas.ZoomBy(1.25f); _canvas.Focus(); return true;
+            case EditorCommand.ZoomOut: _canvas.ZoomBy(0.8f); _canvas.Focus(); return true;
+            case EditorCommand.ZoomActual: _canvas.SetZoom(1f); _canvas.Focus(); return true;
+            case EditorCommand.ZoomFit: _canvas.FitToView(); _canvas.Focus(); return true;
             case EditorCommand.ToggleFullscreen: return ToggleFullscreenMode();
 
             // 方向键微移：步长 Ctrl 10 / Shift 8 / 否则 1，语义与改造前一致（Ctrl 是新增的粗调）。
@@ -4993,7 +5045,11 @@ public sealed class EditorForm : Form
             _isFullscreen = true;
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
-            SetStatusLine("已进入全屏（F11 退出；窗口位置与大小已记录）");
+            // 键位可以改绑，所以提示里不写死 F11：取当前绑定，没绑定就指向菜单。
+            string exitKey = Keymap.Describe(EditorCommand.ToggleFullscreen);
+            SetStatusLine(exitKey.Length > 0 && exitKey != "未绑定"
+                ? $"已进入全屏（{exitKey} 退出；窗口位置与大小已记录）"
+                : "已进入全屏（用「视图 → 全屏」退出；窗口位置与大小已记录）");
         }
         else
         {
@@ -5013,6 +5069,8 @@ public sealed class EditorForm : Form
     {
         using var dialog = new KeymapDialog();
         dialog.ShowDialog(this);
+        // 对话框点「完成」会直接写 Keymap 并持久化；取消则已由对话框回滚。两种情况下菜单都重算一次最省心。
+        if (_mainMenu != null) MenuShortcuts.RefreshAll(_mainMenu.Items);
         UpdateStatus();
     }
 

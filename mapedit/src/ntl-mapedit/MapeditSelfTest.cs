@@ -2441,6 +2441,143 @@ public static class MapeditSelfTest
                 }
             }
 
+            // ===== task-15 A/B：菜单快捷键文案跟随键位表 + 统一 ResolveCommand =====
+            {
+                Keymap.ResetToDefaults();
+
+                // A 项：菜单不再写死 ShortcutKeys，而是把 Keymap 的绑定渲染成 ShortcutKeyDisplayString。
+                var t15MenuUndo = new System.Windows.Forms.ToolStripMenuItem("撤销");
+                var t15MenuRedo = new System.Windows.Forms.ToolStripMenuItem("重做");
+                var t15MenuSave = new System.Windows.Forms.ToolStripMenuItem("保存");
+                var t15MenuSaveAs = new System.Windows.Forms.ToolStripMenuItem("另存为");
+                var t15MenuOpen = new System.Windows.Forms.ToolStripMenuItem("打开");
+                var t15MenuDelete = new System.Windows.Forms.ToolStripMenuItem("删除选中");
+                MenuShortcuts.Apply(t15MenuUndo, EditorCommand.Undo);
+                MenuShortcuts.Apply(t15MenuRedo, EditorCommand.Redo);
+                MenuShortcuts.Apply(t15MenuSave, EditorCommand.Save);
+                MenuShortcuts.Apply(t15MenuSaveAs, EditorCommand.SaveAs);
+                MenuShortcuts.Apply(t15MenuOpen, EditorCommand.Open);
+                MenuShortcuts.Apply(t15MenuDelete, EditorCommand.Delete);
+
+                Check(t15MenuUndo.ShortcutKeys == Keys.None && t15MenuRedo.ShortcutKeys == Keys.None,
+                    "menu: 应用后不再占用 ShortcutKeys（否则会和键位表重复触发）");
+                Check(t15MenuUndo.ShortcutKeyDisplayString == Keymap.Describe(EditorCommand.Undo),
+                    "menu: 撤销显示文案 == Keymap.Describe(Undo)");
+                Check(t15MenuUndo.ShortcutKeyDisplayString == "Ctrl+Z", "menu: 默认撤销显示 Ctrl+Z");
+                Check(t15MenuRedo.ShortcutKeyDisplayString == "Ctrl+Shift+Z", "menu: 默认重做显示 Ctrl+Shift+Z");
+                Check(t15MenuSave.ShortcutKeyDisplayString == "Ctrl+S", "menu: 默认保存显示 Ctrl+S");
+                Check(t15MenuSaveAs.ShortcutKeyDisplayString == "Ctrl+Shift+S", "menu: 默认另存为显示 Ctrl+Shift+S");
+                Check(t15MenuOpen.ShortcutKeyDisplayString == "Ctrl+O", "menu: 默认打开显示 Ctrl+O");
+                Check(t15MenuDelete.ShortcutKeyDisplayString == Keymap.Describe(Keymap.Get(EditorCommand.Delete)),
+                    "menu: 删除显示文案 == Keymap.Describe(Delete)");
+
+                // 全部命令：Apply 之后文案与键位表一致（覆盖任务要求的 32 项清单与其余命令）。
+                int t15Applied = 0;
+                int t15Mismatch = 0;
+                foreach (var t15Cmd in Keymap.Commands)
+                {
+                    var t15Item = new System.Windows.Forms.ToolStripMenuItem(Keymap.DisplayName(t15Cmd));
+                    MenuShortcuts.Apply(t15Item, t15Cmd);
+                    t15Applied++;
+                    if (t15Item.ShortcutKeyDisplayString != MenuShortcuts.Describe(t15Cmd)) t15Mismatch++;
+                }
+                Check(t15Applied >= 50, "menu: 遍历到的命令数 >= 50（清单覆盖检查有实际意义）");
+                Check(t15Mismatch == 0, "menu: 所有命令 Apply 后的文案都等于键位表当前绑定");
+
+                // 改绑之后：Refresh 让已存在的菜单项立刻换成新键位文案；恢复默认再换回来。
+                Keymap.Set(EditorCommand.Undo, Keys.Control | Keys.U);
+                Check(MenuShortcuts.Describe(EditorCommand.Undo) == "Ctrl+U", "menu: 改绑后 Describe 反映新键位");
+                Check(MenuShortcuts.Refresh(t15MenuUndo), "menu: 已注册的菜单项能被 Refresh 刷新");
+                Check(t15MenuUndo.ShortcutKeyDisplayString == "Ctrl+U", "menu: 改绑后菜单文案跟着变成 Ctrl+U");
+                Check(MenuShortcuts.CommandOf(t15MenuUndo) == EditorCommand.Undo, "menu: 菜单项记住了自己的命令");
+                Keymap.ResetToDefaults();
+                MenuShortcuts.Refresh(t15MenuUndo);
+                Check(t15MenuUndo.ShortcutKeyDisplayString == "Ctrl+Z", "menu: 恢复默认后菜单文案回到 Ctrl+Z");
+
+                // 无绑定时显示空串（菜单不显示任何键位）。
+                Keymap.Set(EditorCommand.Save, Keys.None);
+                var t15MenuNoKey = new System.Windows.Forms.ToolStripMenuItem("保存");
+                MenuShortcuts.Apply(t15MenuNoKey, EditorCommand.Save);
+                Check(t15MenuNoKey.ShortcutKeyDisplayString == "", "menu: 命令没有绑定时不显示任何快捷键");
+                Keymap.ResetToDefaults();
+
+                // 递归刷新：父菜单展开时子项文案一起重算（EditorForm 用它挂 DropDownOpening）。
+                var t15Parent = new System.Windows.Forms.ToolStripMenuItem("父");
+                var t15Child1 = new System.Windows.Forms.ToolStripMenuItem("子1");
+                var t15Child2 = new System.Windows.Forms.ToolStripMenuItem("子2");
+                MenuShortcuts.Apply(t15Child1, EditorCommand.Undo);
+                MenuShortcuts.Apply(t15Child2, EditorCommand.Redo);
+                t15Parent.DropDownItems.Add(t15Child1);
+                t15Parent.DropDownItems.Add(new System.Windows.Forms.ToolStripSeparator());
+                t15Parent.DropDownItems.Add(t15Child2);
+                Keymap.Set(EditorCommand.Undo, Keys.Control | Keys.U);
+                int t15Refreshed = MenuShortcuts.RefreshAll(t15Parent.DropDownItems);
+                Check(t15Refreshed == 2, "menu: RefreshAll 只刷新注册过的菜单项（跳过分隔条）");
+                Check(t15Child1.ShortcutKeyDisplayString == "Ctrl+U" && t15Child2.ShortcutKeyDisplayString == "Ctrl+Shift+Z",
+                    "menu: RefreshAll 递归刷新子菜单文案");
+                Keymap.ResetToDefaults();
+
+                // B 项：统一解析。不再需要画布焦点也能用全局动作，画布专属动作仍受焦点限制。
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Z, false, true) == EditorCommand.Undo,
+                    "key: Ctrl+Z → 撤销");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Shift | Keys.Z, false, true) == EditorCommand.Redo,
+                    "key: 默认 Ctrl+Shift+Z → 重做");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Y, false, true) == EditorCommand.Redo,
+                    "key: Ctrl+Y 兼容重做（默认绑定下）");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Y, false, false) == EditorCommand.Redo,
+                    "key: 焦点不在画布时 Ctrl+Y 仍然重做（全局动作不再要求画布焦点）");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.S, false, false) == EditorCommand.Save,
+                    "key: 焦点不在画布时 Ctrl+S 仍然保存");
+                Check(Keymap.ResolveCommand(Keys.Delete, false, false) == EditorCommand.Delete,
+                    "key: 焦点不在画布时 Delete 仍然删除选中");
+                Check(Keymap.ResolveCommand(Keys.Escape, false, false) == EditorCommand.ClearSelection,
+                    "key: Esc 兼容清空选择（且是全局动作）");
+                Check(Keymap.ResolveCommand(Keys.V, false, false) == null,
+                    "key: 焦点不在画布时裸 V 不切工具（避免在房间列表里误触）");
+                Check(Keymap.ResolveCommand(Keys.Left, false, false) == null,
+                    "key: 焦点不在画布时方向键不微移");
+                Check(Keymap.ResolveCommand(Keys.V, false, true) == EditorCommand.ToolSelect,
+                    "key: 画布焦点下裸 V = 旧版工具字母（选择工具）");
+                Check(Keymap.ResolveCommand(Keys.V, true, true) == EditorCommand.FlipH,
+                    "key: 画布焦点 + 选中集非空时裸 V = 水平翻转（情境优先）");
+
+                // 改绑之后旧键必须立刻失效（这正是原来硬编码 switch 的缺陷所在）。
+                Keymap.Set(EditorCommand.Redo, Keys.Control | Keys.Shift | Keys.Y);
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Y, false, true) == null,
+                    "key: 改绑后旧的 Ctrl+Y 立刻失效");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Shift | Keys.Z, false, true) == null,
+                    "key: 改绑后默认的 Ctrl+Shift+Z 也失效");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Shift | Keys.Y, false, true) == EditorCommand.Redo,
+                    "key: 改绑后的新键 Ctrl+Shift+Y → 重做");
+                Keymap.ResetToDefaults();
+
+                // 文本框焦点：只放行保存/另存/打开/全屏/缩放，字母与选择键留给文本框。
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.A, false, true, textInput: true) == null,
+                    "key: 文本框焦点下 Ctrl+A 不解析为全选实例（留给文本框全选）");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.S, false, true, textInput: true) == EditorCommand.Save,
+                    "key: 文本框焦点下 Ctrl+S 仍是保存");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Z, false, true, textInput: true) == null,
+                    "key: 文本框焦点下 Ctrl+Z 留给文本框自己的撤销");
+
+                // Ctrl+= / Ctrl+- 与数字键盘等价（任务 B 要求四键都能触发）。
+                Check(Keymap.ResolveCommand(Keys.Control | (Keys)187, false, true) == EditorCommand.ZoomIn,
+                    "key: Ctrl+= 放大");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Add, false, true) == EditorCommand.ZoomIn,
+                    "key: Ctrl+小键盘加号 也放大");
+                Check(Keymap.ResolveCommand(Keys.Control | (Keys)189, false, true) == EditorCommand.ZoomOut,
+                    "key: Ctrl+- 缩小");
+                Check(Keymap.ResolveCommand(Keys.Control | Keys.Subtract, false, true) == EditorCommand.ZoomOut,
+                    "key: Ctrl+小键盘减号 也缩小");
+                Check(Keymap.ResolveCommand(Keys.F11, false, false) == EditorCommand.ToggleFullscreen,
+                    "key: F11 全屏（无画布焦点也生效）");
+                Check(Keymap.IsGlobalCommand(EditorCommand.Undo) && Keymap.IsGlobalCommand(EditorCommand.Save),
+                    "key: 撤销/保存被标记为全局动作");
+                Check(!Keymap.IsGlobalCommand(EditorCommand.FlipH) && !Keymap.IsGlobalCommand(EditorCommand.ToolSelect),
+                    "key: 变换/工具切换仍是画布专属动作");
+
+                Keymap.ResetToDefaults();
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }

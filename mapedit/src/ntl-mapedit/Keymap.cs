@@ -279,6 +279,104 @@ public static class Keymap
         return false;
     }
 
+    // ------------------------------------------------------------ command resolution (P0-5/P1-5)
+
+    /// <summary>
+    /// 兼容键：不在主绑定表里、也不写 JSON 的「历史默认键」。只在对应命令仍然是默认绑定时生效 ——
+    /// 用户一旦把命令改绑到别的键，旧键立刻失效（否则改绑后新旧两套键并存，键位表永远无法真正废止一个键）。
+    /// </summary>
+    private static readonly (Keys Key, EditorCommand Command)[] CompatibilityKeys =
+    {
+        (Keys.Control | Keys.Y, EditorCommand.Redo),      // Ctrl+Y：老菜单里显示过的「重做」
+        (Keys.Escape, EditorCommand.ClearSelection),      // Esc：清空选择的老习惯键
+    };
+
+    /// <summary>
+    /// 「与画布焦点无关」的命令：文件/编辑/房间/图层/视图缩放这类动作，焦点在房间列表、图层列表或工具栏时也要能用。
+    /// 不在表里的（工具切换、微移、变换、选同类、瓦片变换、网格/辅助/渲染/适配/资源浏览器）只在画布有焦点时解析 ——
+    /// 否则方向键会被画布抢走，房间列表就翻不动了（画布专属动作也需要画布上下文才有意义）。
+    /// </summary>
+    private static readonly HashSet<EditorCommand> GlobalCommands = new()
+    {
+        EditorCommand.SelectAll, EditorCommand.InvertSelection, EditorCommand.ClearSelection,
+        EditorCommand.Delete, EditorCommand.Copy, EditorCommand.Cut, EditorCommand.Paste, EditorCommand.Duplicate,
+        EditorCommand.Undo, EditorCommand.Redo,
+        EditorCommand.Save, EditorCommand.SaveAs, EditorCommand.Open, EditorCommand.Find,
+        EditorCommand.NewRoom, EditorCommand.NewRoomBlank, EditorCommand.DuplicateRoom,
+        EditorCommand.DeleteRoom, EditorCommand.RenameRoom, EditorCommand.RenameLayer,
+        EditorCommand.AddInstanceLayer, EditorCommand.AddTileLayer,
+        EditorCommand.MoveLayerUp, EditorCommand.MoveLayerDown,
+        EditorCommand.ZoomIn, EditorCommand.ZoomOut, EditorCommand.ZoomActual,
+        EditorCommand.ToggleFullscreen,
+    };
+
+    /// <summary>文本框焦点时仍放行的命令：与旧 ProcessCmdKey 的文本框白名单一致，外加顶部全局的 F11 / 缩放。</summary>
+    private static readonly HashSet<EditorCommand> TextInputCommands = new()
+    {
+        EditorCommand.Save, EditorCommand.SaveAs, EditorCommand.Open,
+        EditorCommand.ToggleFullscreen, EditorCommand.ZoomIn, EditorCommand.ZoomOut,
+    };
+
+    /// <summary>该命令是否与画布焦点无关（焦点在房间列表等控件时仍应响应）。</summary>
+    public static bool IsGlobalCommand(EditorCommand command) => GlobalCommands.Contains(command);
+
+    /// <summary>
+    /// 纯函数版按键解析（P0-5/P1-5）：ProcessCmdKey 与自测共用同一条规则。
+    /// <paramref name="transformContext"/> = 画布焦点 + 选择工具 + 选中集非空（裸字母让位给变换）。
+    /// <paramref name="canvasFocused"/> = 焦点在画布上；false 时只返回 <see cref="GlobalCommands"/> 里的动作。
+    /// <paramref name="textInput"/> = 焦点在文本框/筛选框：只放行 <see cref="TextInputCommands"/>，
+    /// 否则 Ctrl+A / Ctrl+C / 方向键会抢走输入框自己的编辑行为。
+    /// 返回 null = 这个按键当前不该由编辑器处理，调用方继续走 base。
+    /// </summary>
+    public static EditorCommand? ResolveCommand(Keys keyData, bool transformContext, bool canvasFocused, bool textInput = false)
+    {
+        if (keyData == Keys.None) return null;
+        var command = ResolveCore(keyData, transformContext);
+        // P1-5：数字键盘 +/- 与主键盘 =/- 等价。只有原始按键没命中时才回退，
+        // 这样用户把缩放改绑到 Ctrl+Add 本身时仍然优先用自己的绑定。
+        if (command == null)
+        {
+            var normalized = NormalizeZoomKey(keyData);
+            if ((int)normalized != (int)keyData) command = ResolveCore(normalized, transformContext);
+        }
+        if (command == null) return null;
+        if (textInput) return TextInputCommands.Contains(command.Value) ? command : null;
+        if (!canvasFocused && !GlobalCommands.Contains(command.Value)) return null;
+        return command;
+    }
+
+    private static EditorCommand? ResolveCore(Keys keyData, bool transformContext)
+    {
+        if (TryResolve(keyData, transformContext, out var command)) return command;
+        if (TryResolveCompatibility(keyData, out command)) return command;
+        return null;
+    }
+
+    private static bool TryResolveCompatibility(Keys keyData, out EditorCommand command)
+    {
+        foreach (var (key, cmd) in CompatibilityKeys)
+        {
+            if ((int)key == (int)keyData && Get(cmd) == DefaultBindings[cmd])
+            {
+                command = cmd;
+                return true;
+            }
+        }
+        command = default;
+        return false;
+    }
+
+    private static Keys NormalizeZoomKey(Keys keyData)
+    {
+        if ((keyData & Keys.Modifiers) != Keys.Control) return keyData;
+        return (keyData & Keys.KeyCode) switch
+        {
+            Keys.Add => Keys.Control | OemPlus,
+            Keys.Subtract => Keys.Control | OemMinus,
+            _ => keyData,
+        };
+    }
+
     private static EditorCommand? FindPrimary(int keyCode)
     {
         foreach (var pair in _bindings)
