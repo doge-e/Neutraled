@@ -161,6 +161,17 @@ python agentctl.py watch 10
 14. **`gml.arr_set` 是改副本，不是改全局**：Lua 桥把数组参数转成副本传进宿主，`arr_set` 改的是副本。写全局数组元素要用 `gml.set_global_elem("flag", 900, 5)` 或 `setflag`。
 15. **api 脚本里不要用 `instance_count()`**（2026-11-17 实测）：它在本运行时会抛异常，而 `ntl_console_power_tick` 的 `try { ... } catch (e) { }` 会**静默吞掉**，表现是「命令启动了、状态变量也变了，但功能完全没反应」—— 因为 tick 里异常点之后的代码整段不执行。用 `instance_number(obj_x)` 代替。同类风险：任何可能抛异常的函数都不要放在 tick 的中段，先在脚本里 try/catch 局部化。
 
+16. **长等待必须续心跳**（2026-11-18 实测）：Agent 独占靠 `heartbeat.txt`，游戏 **30 s** 收不到心跳就 `exclusive=0`，
+    此后 `input tap` **静默失效**（不报错、命令照收，但按键不注入）。`Agent.send()` 内部会续，但**自己手写的轮询循环必须每轮调 `a.heartbeat()`**
+    （`wait_room()` / `relaunch()` 已内建）。现场 `event.log`：`heartbeat timeout 30s -> exclusive=0 @1807`，随后 `input tap enter` 无反应、房间一直停在 `PLACE_MENU`。
+17. **崩溃检测看 `state.json` 的 mtime，不要看内容**：撞 Code Error 时整个游戏循环停住，`state.json` 不再刷新但**旧内容还在**，
+    `a.state()` 照样返回上一次的房间/帧号 ⇒ 只看内容会把死进程判成活的（本次遍历就这样误判了一轮）。用 `a.is_frozen(2.5)`（比对 mtime），恢复用 `a.relaunch(chapter, slot)`。
+
+18. **`state.json` 里的 `flags` 不是实时的**（2026-11-18 实测）：`setflag 916 0` 命令自己回显 `flag[916] = 0`，
+    紧接着 `a.state()` 仍读到 1 —— `state.json` 每秒才整份覆写一次，读到的是上一轮快照。
+    要确认「游戏里现在到底是多少」，用 `eval gml.arr_get(gml.get_global("flag"), 916)`（返回 `= 0`）。
+    这条坑曾让 B 面开关的验证结论完全反过来：以为是「B 面改了没效果」，其实是 `state` 读到旧值 + 另一条 flag 把 B 面判失败。
+
 ## 9. 扩展点（mod 作者）
 
 mod 可以通过 `ntl_agent_input` 之外的方式接入：
@@ -271,22 +282,31 @@ skipstory 实现：
 从 Steam 启动到进游戏，**不需要任何真人按键**（`Agent` = `Neutraled/tools/agentctl.py`）：
 
 ```python
-a = Agent(); a.ensure()          # 双目录写 mode.flag
-# 等接管：轮询 state()，直到 frame 开始跳动（游戏刚启动时命令会被当历史跳过）
-a.send("input tap enter 12")     # root 章节选择器：Enter 进入选中章节
-a.send("input tap z 12")         # 存档槽 PLACE_MENU：Z（或 Enter）进入游戏
-a.send("skipstory 900")          # 跳过剧情：自动连按 Z，5 秒无变化自动停 / 遇内嵌选项停
+a = Agent(); a.ensure()              # 双目录写 mode.flag（并清掉上一轮残留命令）
+st = a.relaunch(chapter=2, slot=0)   # 杀进程 -> Steam 启动 -> 选章 -> 选槽 -> 进游戏
+print(st["room"], st["plot"])        # 例：room_dw_castle_area_2_transformed 205
+a.send("skipstory 900")              # 跳过剧情：自动连按 Z，5 秒无变化自动停 / 遇内嵌选项停
 ```
 
-实测记录：
+实测记录（2026-11-18）：
 
-| 步骤 | 命令 | 结果 |
+| 场景 | 调用 | 结果 |
 |---|---|---|
+| 游戏已崩（Code Error 弹窗） | `a.is_frozen(2.5)` | `True`（state.json 已 78 s 未更新） |
+| 崩溃后重进 | `a.relaunch(chapter=2, slot=0)` | 111 s：杀进程 + Steam 启动 + 章节选择 + 存档槽 + 进游戏 |
+| 已在存档界面 | `a.relaunch(chapter=2, slot=0, restart=False)` | **15.5 s** 进游戏（`PLACE_MENU` → `room_dw_castle_area_2_transformed`） |
 | 章节选择器移动光标 | `input tap down 10` | 红心 Chapter 1 → Chapter 2（截图确认） |
-| 进入选中章节 | `input tap enter 12` | scope root → chapter1，room PLACE_MENU |
-| 存档槽进入游戏 | `input tap z 12` ×2 | PLACE_MENU → PLACE_CONTACT（第 1 次在淡入期无效，与 §10 的 ONEBUFFER 现象一致） |
 | 跳过开场对白 | `skipstory 900` | `obj_krisroom.con` 1→30，55 次确认，plot 0→1 |
+
+**心跳坑（重要）**：Agent 独占靠 `heartbeat.txt` 续命，游戏 30 s 没看到心跳就自动 `exclusive=0`，
+此后 `input tap` **静默失效**。`send()` 内部会续，但**自己手写的等待循环必须每轮调 `a.heartbeat()`**
+（`wait_room()` / `relaunch()` 已内部续心跳）。现场证据：`event.log` 里
+`heartbeat timeout 30s -> exclusive=0 @1807`，紧接着 `input tap enter` 毫无反应、`room` 一直停在 `PLACE_MENU`。
+
+**崩溃检测必须看 mtime，不能看内容**：游戏撞 Code Error 时整个游戏循环停住，
+`state.json` 不再刷新但**旧内容还在**，`a.state()` 照样返回上一次的房间/帧号 ——
+只看 `state()` 会把死进程当成活的（本机的 133 间遍历脚本就是这样误判了一轮）。
 
 ---
 
-生成时间：2026-11-18 00:35（§11.7 为快照跨章污染修复后补充；§3.1/§3.2/§8 第 10-15 条/§10/§11/§12 为 agent 实机验证后补充；§8 第 11 条已修、第 13 条已按复核结果撤回、第 1/2 条按复核结果修订；§11.4 第 5 条与 §11.6 为全章遍历后的补充）
+生成时间：2026-11-18 16:20（§12 与 §8 第 16/17 条为 agentctl 自动重启/心跳/mtime 检测落地后重写；此前：§11.7 快照跨章污染修复；§3.1/§3.2/§8 第 10-15 条/§10/§11 为 agent 实机验证补充；§8 第 11 条已修、第 13 条已撤回、第 1/2 条按复核修订；§11.4 第 5 条与 §11.6 为全章遍历后补充）

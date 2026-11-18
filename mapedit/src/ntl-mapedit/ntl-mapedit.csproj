@@ -10,9 +10,9 @@
     <RootNamespace>NtlMapEdit</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.0.0</FileVersion>
+    <FileVersion>1.2.1.0</FileVersion>
     <!-- UTMT 依赖库默认在 <游戏根>\UTMT\（本文件在 <游戏根>\Neutraled\mapedit\src\ntl-mapedit\ → 上溯 4 层）。
          换机器用环境变量 NTL_UTMT_DIR 指过去即可；原来这里写死 E:\steam\... 的绝对路径，别的目录根本没法构建。 -->
     <UtmtDir Condition="'$(NTL_UTMT_DIR)' != ''">$(NTL_UTMT_DIR)</UtmtDir>

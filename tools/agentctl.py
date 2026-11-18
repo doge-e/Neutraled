@@ -31,6 +31,8 @@ agentctl.py —— Neutraled Agent 通道的客户端（游戏侧协议的另一
     python agentctl.py state
     python agentctl.py send "warp room_krisroom"
     python agentctl.py watch 10          # 每 0.5s 打印一次房间/帧号
+    python agentctl.py frozen 2.5        # state.json 2.5s 没更新 = frozen（Code Error/卡死）
+    python agentctl.py restart 2 1       # 杀进程重启 -> 过章节选择 -> 选槽 1 -> 进游戏
 """
 from __future__ import annotations
 
@@ -225,6 +227,107 @@ class Agent:
     def events(self) -> str:
         return self._read("event.log")
 
+    # ---------- 存活 / 崩溃恢复 ----------
+    # 背景：游戏撞上 GameMaker 的 Code Error 弹窗时，**整个游戏循环停住**，
+    # state.json 不再刷新，但文件里的旧内容还在 —— 只读 state() 会拿到过期快照，
+    # 误判成「游戏还活着」。所以判断存活必须看 state.json 的 mtime，而不是内容。
+    def state_mtime(self) -> float:
+        """state.json 最近一次写入的 unix 时间（0 = 两个目录里都没有）。"""
+        best = 0.0
+        for p in self._all_paths("state.json"):
+            try:
+                best = max(best, os.path.getmtime(p))
+            except OSError:
+                pass
+        return best
+
+    def is_frozen(self, seconds: float = 2.5) -> bool:
+        """state.json 超过 seconds 秒没更新 = 游戏停了（Code Error / 卡死 / 未启动）。"""
+        mt = self.state_mtime()
+        return mt <= 0 or (time.time() - mt) > seconds
+
+    def wait_room(self, name: str | None = None, timeout: float = 60.0,
+                  poll: float = 0.4) -> dict:
+        """等到 room 变成 name（name=None = 等任意非 PLACE_* 的游戏内房间）。"""
+        deadline = time.time() + timeout
+        last: dict = {}
+        while time.time() < deadline:
+            try:
+                st = self.state(retries=2)
+            except RuntimeError:
+                time.sleep(poll)
+                continue
+            last = st
+            self.heartbeat()   # 长等待也要续心跳，否则 30s 后游戏自动解除独占
+            room = st.get("room") or ""
+            if name is None:
+                if room and not room.startswith("PLACE_"):
+                    return st
+            elif room == name:
+                return st
+            time.sleep(poll)
+        return last
+
+    def relaunch(self, chapter: int = 2, slot: int = 0, timeout: float = 240.0,
+                 restart: bool = True) -> dict:
+        """（可选先杀进程）重启游戏，并自动过「章节选择 -> 存档槽」进游戏。
+
+        返回最后一次读到的 state；`state["room"]` 不是 PLACE_* 就算成功。
+        依赖 mode.flag 仍在（Agent 模式开机即接管），所以不会打断人工操作太久。
+        """
+        import subprocess
+
+        if restart:
+            subprocess.run(["taskkill", "/F", "/IM", "DELTARUNE.exe"], capture_output=True)
+            t0 = time.time()
+            while time.time() - t0 < 25:
+                r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DELTARUNE.exe"],
+                                   capture_output=True, text=True, errors="replace")
+                if "DELTARUNE.exe" not in r.stdout:
+                    break
+                time.sleep(0.5)
+            before = self.state_mtime()
+            subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "Start-Process 'steam://rungameid/1671210'"], capture_output=True)
+            t0 = time.time()
+            while time.time() - t0 < timeout and self.state_mtime() <= before:
+                time.sleep(1.0)
+
+        self.ensure()        # 清掉上一轮残留命令，否则一启动就会重放
+        self._pos.clear()    # outbox 可能被新实例重写，读位置要重算
+
+        # 开机流程：PLACE_CHAPTER_SELECT_2x -> （选章）-> room_legend -> PLACE_MENU（存档槽）
+        #           -> （选槽）-> 游戏内房间。legend 不是「进游戏」，别在那一步就返回。
+        deadline = time.time() + timeout
+        tapped_chapter = False
+        tapped_slot = False
+        st: dict = {}
+        while time.time() < deadline:
+            try:
+                st = self.state(retries=2)
+            except RuntimeError:
+                time.sleep(0.5)
+                continue
+            room = st.get("room") or ""
+            up = room.upper()
+            self.heartbeat()   # 同上：导航期间不能断心跳
+            if "CHAPTER_SELECT" in up and not tapped_chapter:
+                for _ in range(max(0, chapter - 1)):
+                    self.send("input tap down 8", timeout=15)
+                    time.sleep(0.5)
+                self.send("input tap enter 8", timeout=15)
+                tapped_chapter = True
+            elif up.startswith("PLACE_") and "CHAPTER_SELECT" not in up and not tapped_slot:
+                for _ in range(max(0, slot)):
+                    self.send("input tap down 8", timeout=15)
+                    time.sleep(0.5)
+                self.send("input tap enter 8", timeout=15)
+                tapped_slot = True
+            elif tapped_slot and room and not up.startswith("PLACE_") and "LEGEND" not in up:
+                return st
+            time.sleep(0.5)
+        return st
+
 
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
@@ -242,6 +345,17 @@ def main(argv: list[str]) -> int:
         for r in recs:
             print(r.get("out", ""))
         return 0 if recs else 2
+    if cmd == "frozen":
+        secs = float(argv[2]) if len(argv) > 2 else 2.5
+        print("frozen" if a.is_frozen(secs) else "alive")
+        return 0
+    if cmd == "restart":
+        ch = int(argv[2]) if len(argv) > 2 else 2
+        sl = int(argv[3]) if len(argv) > 3 else 0
+        st = a.relaunch(chapter=ch, slot=sl)
+        print(json.dumps({k: st.get(k) for k in ("room", "chapter", "plot", "frame")},
+                         ensure_ascii=False))
+        return 0
     if cmd == "watch":
         n = int(argv[2]) if len(argv) > 2 else 10
         for _ in range(n):

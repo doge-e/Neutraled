@@ -30,6 +30,13 @@ ntl-gui.exe --deploy --chapter chapter4
 ntl-gui.exe --uninstall      # 完整还原
 ```
 
+## 更新日志（1.2.1 / 2026-11-18）
+
+- **修 `--make-bside` 在真实存档上不生效**：B 面除了 `flag[915]`/`flag[916]`，还受 `scr_sideb_checkencounters()` 制约 —— `obj_weirdroute_manipulator.gml:706` 每帧检查 19 个「A 面遭遇战打过」的标记（531–535 / 538 / 553–556 / 559–567），值不是 0 也不是 6 就把 `flag[916]` 置 1，B 面当场作废（现象＝改完存档进游戏毫无变化）。现在 `--make-bside` 会把这 19 个标记一起清零，读回校验也检查 `flag[531]==6`。真机验证：改槽 2 → 读档进游戏 → `915=20 / 916=0 / phase=4`，豪宅入口重新出现 `obj_forcefield` ×2。详见 `docs/BSIDE_AB_TEST.md`。
+- **Agent 模式（`tools/agentctl.py`）新增自动恢复能力**：`is_frozen()`（按 `state.json` 的 mtime 判崩溃，不看内容 —— 撞 Code Error 时旧内容还在）、`wait_room()`、`relaunch(chapter, slot)`（杀进程 → Steam 启动 → 选章 → 选槽 → 进游戏；实测从存档界面 15.5 s、崩溃后 111 s），CLI 增加 `frozen` / `restart`。`docs/AGENT_PROTOCOL.md` 补 §8 第 16–18 条（心跳 30 s 超时会让 `input` 静默失效；`state()` 的 `flags` 不是实时值，要用 `eval`）。
+- **B 面 A/B 实测（ch2 mansion 47 间，agent 自动跑完）**：8 间有确定性差异 —— `room_dw_mansion_entrance` 的 `obj_forcefield`、`room_dw_mansion_dining3` 的 `obj_marker` 58→2、`room_dw_mansion_tasquePaintings` 的爪印 5→29、`room_dw_mansion_top` 的背景线条与 marker 等。方法（`warp raw` + A 面 `flag[531]=0` + 用 `eval` 读真值）与全部结果见 `docs/BSIDE_AB_TEST.md`。
+- **安装器 / 发布**：版本号 1.2.1（四个 csproj）。
+
 ## 更新日志（1.2.0 / 2026-11-18）
 
 - **编辑器（MER / `ntl-gui.exe mapedit`）对齐 Lönn**：**P0 十一项 + P1 十五项全部落地** —— 可自定义键位、选中即变换（Q/E/A/D/L/R/V/H、Shift 锁轴）、中键克隆、重叠对象循环选中、Shift+双击选同类、多选批量属性、自动拼接（手工规则 + **从选区学习**）、瓦片翻转/旋转写回、拖动连续放置、右键「属性…」与目标锁定、自动备份轮转、图层锁定/批量显隐、最近打开、F11、`Ctrl±`、撤销历史上限与具体命令、导出房间 PNG（默认干净）、操作反馈队列、房间列表缩略图（+ 多选、拖拽重排、批量删除/导出）、菜单/字段 tooltip、笔刷预览与最近 8 个、按内容批量替换、按分类过滤与上色（八类，可只在画布显示某几类）、章节统计与数据质检（7 条规则、双击跳房间）；键位表成为单一真相源（菜单显示的快捷键跟着改绑变、改绑后旧键立刻失效）。自测 `mapedit-test` **89 → 734 PASS**。详见 `mapedit/README.md` 的 1.2.0 段与 `docs/MER_Loenn_GAP.md` 的实现进度表。
