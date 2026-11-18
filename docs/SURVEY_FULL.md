@@ -3697,6 +3697,13 @@ ch4 那批 `room_dw_church_*` 崩溃极易被误读成「房间不存在 / Neutr
 
 ### 5.0 静态事实与采集口径
 
+> **后期修订（2026-11-18，commit `11bf610`）：B 面存档功能重做 —— 本节里「随包模板 / 导入真实 B 面存档」的说法是当时的状况，现已作废。**
+>
+> - 原因：B 面开关就是存档里的 `global.flag[915]`（进度）+ `global.flag[916]`（失败标记），见 `obj_weirdroute_manipulator.gml:603` 的 `if (global.flag[915] == 0 && global.flag[531] == 6) global.flag[915] = 1;` 与 `scr_sideb_get_phase()`；`filech*_b` / `[side_b] complete` / `[G_x_y] SideB` 是通关 ch5 B 面的产物，写它们不会让游戏认为在玩 B 面。
+> - 因此 `bside/`（README + `templates/chapter2.sav`、`chapter3.sav`）与 `--import-bside` / `--save-name` / `--template-only` 整套已删除；`--make-bside` 现在**直接改写真实存档的 flag[915]/[916]**（ch2 且进度 ≥1 时补 `flag[531]=6`），房间 / 队伍 / plot 一律不动。
+> - 配套开关：`--bside-list [--chapter N]` 列出每个槽位的真实进度与阶段、`--from-slot T` 从别的槽位复制、`--phase P`（`--flag915 N` 同义）指定起始进度。
+> - 下文 §5.0.1、§5.1 第 1 条、§5.2 里提到模板 `bside/templates/chapter3.sav` 或「导入真实 B 面存档」的句子，都是那次调查当时的记录，**保留作历史证据**，实操请按本条为准。
+
 - **B 面没有独立房间**：扫 `Neutraled/index/ch1..ch5.json`，房间名里含 sideb / b_side / b-side 的是 **0 个**。
 - data.win 里 sideb 字符串只出现在**脚本名 / 变量名 / 对象名**里，不是房间名 -> **B 面 = 同一批房间在 B 面状态下换行为**。
 - **差异是间接的，所以不能只靠「逐房间比对实例清单」**：ch4 dump 里直接读 `global.flag[915]/[916]` 的对象只有 4 个（`obj_ch4_PDC14A_noelle`、`obj_frozennpc`、`obj_lancergotchi`、`room_town_hospital`），但 `scr_sideb_active()` 被 **107 个文件**调用（对白变体 `scr_text.gml` 4 处、敌人配置、场景对象）⇒ 要比**运行时状态**：非零 flag 差集、plot、当前对白槽、队伍/敌人配置。
