@@ -30,8 +30,8 @@ ds_map_add(_zh, "cmd.speed.d",  "游戏速度倍率（0.25-8；speed 1 还原）
 ds_map_add(_zh, "cmd.speed.u",  "speed <倍率>");
 ds_map_add(_zh, "cmd.warp.d",   "直接跳到任意房间（比 goto 章节更激进）");
 ds_map_add(_zh, "cmd.warp.u",   "warp <房间名> [raw]");
-ds_map_add(_zh, "cmd.snap.d",   "剧情快照：把当前剧情状态存档，warp 时自动补上被跳过的剧情初始化");
-ds_map_add(_zh, "cmd.snap.u",   "snap [存档名] / snap load <名> / snap list / snap auto on|off / snap status");
+ds_map_add(_zh, "cmd.snap.d",   "游戏状态快照：存下房间+坐标+plot/flags/队伍，改完 API 重启后 snap restore 直接接着玩（warp 也自动补剧情）");
+ds_map_add(_zh, "cmd.snap.u",   "snap [名] / snap restore <名>（回到该房间该坐标） / snap load <名>（只还原剧情量） / snap list / snap auto on|off / snap status");
 ds_map_add(_zh, "cmd.skipstory.d", "跳过剧情：自动连按确认，直到过场连续 5 秒不再变化（原版按住 C/Ctrl 是加速而非跳过；遇内嵌选项会自动停）");
 ds_map_add(_zh, "cmd.skipstory.u", "skipstory [最大帧数 默认 1800] / skipstory off");
 ds_map_add(_zh, "cmd.hp.d",     "查看/设置玩家血量（自动探测 HP 变量）");
@@ -232,8 +232,8 @@ ds_map_add(_en, "cmd.speed.d",  "Game speed multiplier (0.25-8; speed 1 restores
 ds_map_add(_en, "cmd.speed.u",  "speed <multiplier>");
 ds_map_add(_en, "cmd.warp.d",   "Jump straight to any room (more aggressive than goto)");
 ds_map_add(_en, "cmd.warp.u",   "warp <room name> [raw]");
-ds_map_add(_en, "cmd.snap.d",   "Story snapshot: save the current story state; warp applies it so skipped story init is restored");
-ds_map_add(_en, "cmd.snap.u",   "snap [name] / snap load <name> / snap list / snap auto on|off / snap status");
+ds_map_add(_en, "cmd.snap.d",   "State snapshot: save room + position + plot/flags/party, so after an API deploy + restart snap restore drops you right back; warp also applies the story values");
+ds_map_add(_en, "cmd.snap.u",   "snap [name] / snap restore <name> (jump back to that room and position) / snap load <name> (story values only) / snap list / snap auto on|off / snap status");
 ds_map_add(_en, "cmd.skipstory.d", "Skip a story scene: auto-presses confirm until the scene stops changing for 5s (vanilla C/Ctrl is fast-forward, not skip; stops at inline choices)");
 ds_map_add(_en, "cmd.skipstory.u", "skipstory [max frames, default 1800] / skipstory off");
 ds_map_add(_en, "cmd.hp.d",     "Show/set player HP (auto-detects the HP variable)");

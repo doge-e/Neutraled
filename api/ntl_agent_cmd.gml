@@ -110,6 +110,10 @@ if (string_copy(_line, 1, 8) == "fastfwd ")
     return "[fastfwd] 每帧自动压 alarm = " + string(global.ntl_ff_auto);
 }
 
+// walk <x> <y> [最多帧数]：走到目标坐标（一次命令走完全程，外部不再逐帧闭环）
+if (string_copy(_line, 1, 5) == "walk ") return ntl_agent_walk(string_delete(_line, 1, 5));
+if (_line == "walk") return ntl_agent_walk("status");
+
 // instances：把当前房间全部实例写成 instances.json（P4 房间巡检用）
 if (_line == "instances") return ntl_agent_instances();
 

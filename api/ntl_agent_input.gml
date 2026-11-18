@@ -25,6 +25,13 @@ if (_op == "down" || _op == "press" || _op == "hold")
 {
     ds_map_replace(global.ntl_vk_down, _k, 1);
     ds_map_replace(global.ntl_vk_press, _k, _f);
+    // hold 带帧数 = 按住 N 帧后自动松开（原来 hold 并进 down 分支、不调度 autoup，永不松开）
+    if (_op == "hold" && array_length(_args) >= 3)
+    {
+        var _hn = max(2, floor(real(string(_args[2]))));
+        ds_map_replace(global.ntl_vk_autoup, _k, _f + _hn);
+        return "[input] hold " + string(_args[1]) + " (vk " + _k + ", 按住 " + string(_hn) + " 帧)";
+    }
     return "[input] down " + string(_args[1]) + " (vk " + _k + ")";
 }
 if (_op == "up" || _op == "release")

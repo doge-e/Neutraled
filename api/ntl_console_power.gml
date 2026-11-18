@@ -97,6 +97,14 @@ if (_cmd == "snap")
         else ntl_console_log(ntl_t("snap.noload") + _s2);
         return 1;
     }
+    if (_s1 == "restore" || _s1 == "resume" || _s1 == "goto")
+    {
+        if (_s2 == "") { ntl_console_log(ntl_t("snap.u")); return 1; }
+        var _rs = ntl_snap("restore", _s2);
+        if (_rs == 1) ntl_console_log(ntl_ts("snap.restored", [_s2]));
+        else ntl_console_log(ntl_t("snap.norestore") + _s2);
+        return 1;
+    }
     if (_s1 == "status")
     {
         var _stS = ntl_snap("status");

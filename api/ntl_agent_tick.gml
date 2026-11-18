@@ -16,6 +16,7 @@ if (!variable_global_exists("ntl_agent_frame"))
     global.ntl_agent_hb_data = "<none>";
     global.ntl_agent_hb_time = date_current_datetime();
     global.ntl_agent_f12_last = 0;
+    global.ntl_agent_f12_hold = 0;   // 1 = 玩家按 F12 主动交还（心跳恢复也不自动收回）
     global.ntl_agent_inbox_last = "<init>";
     global.ntl_guard_calls = 0;   // 诊断：guard 被游戏调用的次数
     global.ntl_guard_hits = 0;    // 诊断：其中虚拟键命中（返回 true）的次数
@@ -68,6 +69,7 @@ if (global.ntl_agent_on == 1)
     if (_f12 == 1 && global.ntl_agent_f12_last == 0)
     {
         global.ntl_agent_exclusive = (global.ntl_agent_exclusive == 1) ? 0 : 1;
+        global.ntl_agent_f12_hold = (global.ntl_agent_exclusive == 1) ? 0 : 1;
         ntl_agent_append(_dir + "event.log", "f12 -> exclusive=" + string(global.ntl_agent_exclusive) + " @" + string(_f));
         keyboard_clear(vk_f12);
     }
@@ -82,6 +84,14 @@ if (global.ntl_agent_on == 1 && (_f mod 30) == 7)
     {
         global.ntl_agent_hb_data = _hb;
         global.ntl_agent_hb_time = date_current_datetime();
+        // ★ 心跳恢复 + 处于「超时掉线」（不是玩家按 F12 主动交还）→ 自动重新接管。
+        //   原来只有 F12 一条恢复路径，而注入的 F12 事件 keyboard_check_direct 看不到，
+        //   自动化场景下一旦超时就是永久失控制，只能重启游戏。
+        if (global.ntl_agent_exclusive == 0 && global.ntl_agent_f12_hold == 0)
+        {
+            global.ntl_agent_exclusive = 1;
+            ntl_agent_append(_dir + "event.log", "heartbeat resumed -> exclusive=1 @" + string(_f));
+        }
     }
     else
     {
@@ -89,6 +99,7 @@ if (global.ntl_agent_on == 1 && (_f mod 30) == 7)
         if (_idle > 30 && global.ntl_agent_exclusive == 1)
         {
             global.ntl_agent_exclusive = 0;
+            global.ntl_agent_f12_hold = 0;
             ntl_agent_append(_dir + "event.log", "heartbeat timeout 30s -> exclusive=0 @" + string(_f));
         }
     }
@@ -129,6 +140,9 @@ if (global.ntl_agent_on == 1) ntl_agent_autoup_tick();
 
 // ---------- 原版输入层注入维持（每帧，必须晚于 obj_time 的清零）----------
 if (global.ntl_agent_on == 1) ntl_agent_btn_tick();
+
+// ---------- walk 原语（每帧决策，必须在 btn_tick 之后才能覆盖方向位）----------
+if (global.ntl_agent_on == 1) ntl_agent_walk_tick();
 
 // ---------- 持续快进（fastfwd on）：每帧把所有实例的 alarm 压到 1 ----------
 if (!variable_global_exists("ntl_ff_auto")) global.ntl_ff_auto = 0;

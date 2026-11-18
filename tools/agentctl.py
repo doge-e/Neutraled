@@ -241,6 +241,54 @@ class Agent:
                 pass
         return best
 
+    # ---------- 实时实例明细 ----------
+    def instances(self, timeout: float = 12.0, settle: float = 3.0) -> dict:
+        """房间里每个实例的明细：{n, room, items: [{obj, x, y, idx, depth, img}]}。
+
+        ★ 坑（实测 2026-11-18）：instances.json 是 commands 侧异步写盘的，
+        send("instances") 返回后**立刻读常常还是上一份文件**——读到 13 秒前的位置，
+        于是把「角色在走」误判成「角色不动」。这里记 mtime 前后对比，等文件真的
+        刷新才返回；超时返当前内容并置 stale=True。
+        """
+        def mtime() -> float:
+            best: float = 0.0
+            for q in self._all_paths("instances.json"):
+                try:
+                    best = max(best, os.path.getmtime(q))
+                except OSError:
+                    pass
+            return best
+
+        before = mtime()
+        self.send("instances", timeout=timeout)
+        deadline = time.time() + settle
+        fresh = False
+        while time.time() < deadline:
+            self.heartbeat()          # 等待期间也要续心跳，否则 30s 后独占失效
+            if mtime() > before + 1e-6:
+                fresh = True
+                break
+            time.sleep(0.05)
+        raw = self._read("instances.json")
+        try:
+            data = json.loads(raw) if raw.strip() else {}
+        except json.JSONDecodeError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        data.setdefault("n", 0)
+        data.setdefault("room", "")
+        data.setdefault("items", [])
+        data["stale"] = not fresh
+        return data
+
+    def player(self) -> dict | None:
+        """当前 obj_mainchara 实例（x/y/depth/img），不在房间里返回 None。"""
+        for it in self.instances().get("items", []):
+            if it.get("obj") == "obj_mainchara":
+                return it
+        return None
+
     def is_frozen(self, seconds: float = 2.5) -> bool:
         """state.json 超过 seconds 秒没更新 = 游戏停了（Code Error / 卡死 / 未启动）。"""
         mt = self.state_mtime()
@@ -267,6 +315,43 @@ class Agent:
                 return st
             time.sleep(poll)
         return last
+
+    def _eval_last(self, gml: str, timeout: float = 10.0) -> str:
+        """执行 eval 并返回末行（成功时形如 '= 值'，失败时是命令回显）。"""
+        try:
+            res = self.send("eval " + gml, timeout=timeout)
+        except RuntimeError:
+            return ""
+        text = "".join(x.get("out", "") for x in res)
+        lines = [l.strip() for l in text.splitlines() if l.strip()]
+        return lines[-1] if lines else ""
+
+    def has_writer(self) -> bool:
+        """房间里是否还有 obj_writer（有 = 对白还没推完）。"""
+        return self._eval_last('gml.inst_first("obj_writer")') != "= -4"
+
+    def wait_control(self, timeout: float = 45.0) -> dict:
+        """等角色真正拿到操作权：反复推 Z，直到 obj_writer 消失。
+
+        为什么需要：warp / snap restore 只还原剧情量（plot / flags / 队伍），
+        不还原剧情控制器进度与对白队列 —— 跳进去常常停在对白框上，此时任何
+        方向输入都被吞掉，walk 会误报「卡住」（2026-11-18 实测：warp 到
+        room_krisroom 后按 45 次 Z 都不动，对白一推完立刻恢复）。
+
+        返回 {"writer": 还有对白框, "pushed": 推了几轮, "player": {...}|None}。
+        """
+        deadline = time.time() + timeout
+        pushed = 0
+        while time.time() < deadline:
+            if not self.has_writer():
+                break
+            try:
+                self.send("input repeat z 30 8", timeout=6)
+            except RuntimeError:
+                pass
+            pushed += 1
+            time.sleep(0.65)
+        return {"writer": self.has_writer(), "pushed": pushed, "player": self.player()}
 
     def relaunch(self, chapter: int = 2, slot: int = 0, timeout: float = 240.0,
                  restart: bool = True) -> dict:

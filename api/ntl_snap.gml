@@ -195,6 +195,42 @@ if (_op == "load")
     return _n;
 }
 
+// ---- 完整恢复：剧情量 + 房间 + 玩家坐标（用户 2026-11-18 要的「游戏状态快照」）----
+// 与 load 的差别：load 只覆盖剧情量、停在原地，得自己再 warp；restore 一步回到
+// 「某房间 + 某坐标 + 当时的 plot/flags/队伍」，重启游戏后也能直接接上，
+// 不用重走「章节选择 → 造身体 → 名字 → 开场对白」。
+if (_op == "restore" || _op == "resume")
+{
+    var _tagR = string_trim(_arg);
+    if (_tagR == "") _tagR = "room_" + string(room);
+    var _pathR = _snapRoot + _tagR + ".json";
+    if (!file_exists(_pathR)) return 0;
+    var _txtR = ntl_config_read_text(_pathR);
+    if (string_length(_txtR) < 2) return 0;
+    var _jR = undefined;
+    try { _jR = json_parse(_txtR); } catch (e_r) { return 0; }
+    if (!is_struct(_jR)) return 0;
+    if (!variable_struct_exists(_jR, "roomIdx")) return 0;
+    var _ridR = real(_jR.roomIdx);
+    if (_ridR < 0) return 0;
+    // 先应用剧情量（load 内部会做章一致性校验，不一致直接 -1 退出，不动房间）
+    var _ap = ntl_snap("load", _tagR);
+    if (_ap <= 0) return -1;
+    // 玩家落点：等房间实例创建完再摆（见下面的 tick pending）
+    if (variable_struct_exists(_jR, "player") && is_struct(_jR.player))
+    {
+        if (variable_struct_exists(_jR.player, "x") && variable_struct_exists(_jR.player, "y"))
+        {
+            global.ntl_snap_pend = 1;
+            global.ntl_snap_pend_x = real(_jR.player.x);
+            global.ntl_snap_pend_y = real(_jR.player.y);
+            global.ntl_snap_pend_wait = 3;
+        }
+    }
+    room_goto(_ridR);
+    return 1;
+}
+
 // ---- 按房间号应用（warp 用）：有快照就应用，返回 1/0 ----
 if (_op == "applyroom")
 {
@@ -240,6 +276,29 @@ if (_op == "status") return global.ntl_snap_auto;
 
 // ---------- tick：每帧（由 ntl_console_power_tick 调）----------
 if (_op != "tick") return 0;
+
+// restore 之后把玩家摆回快照坐标：必须等房间实例创建完（room_goto 当帧还没有
+// obj_mainchara），且要躲开房间 Create 里对玩家坐标的初始化，所以等 3 帧。
+if (variable_global_exists("ntl_snap_pend") && global.ntl_snap_pend == 1)
+{
+    if (!variable_global_exists("ntl_snap_pend_wait")) global.ntl_snap_pend_wait = 0;
+    if (global.ntl_snap_pend_wait > 0) global.ntl_snap_pend_wait -= 1;
+    else
+    {
+        var _pobj = asset_get_index("obj_mainchara");
+        if (_pobj >= 0)
+        {
+            var _pinstR = instance_find(_pobj, 0);
+            if (_pinstR != noone)
+            {
+                _pinstR.x = global.ntl_snap_pend_x;
+                _pinstR.y = global.ntl_snap_pend_y;
+                global.ntl_snap_pend = 0;
+            }
+        }
+    }
+}
+
 if (global.ntl_snap_auto != 1) return 0;
 if (room < 0) return 0;
 if (room == global.ntl_snap_last) return 0;
