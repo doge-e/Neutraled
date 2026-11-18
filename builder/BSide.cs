@@ -1,65 +1,48 @@
-using System.Text;
-using System.Text.RegularExpressions;
 using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>B-side（B 面）存档支持。
+/// <summary>B 面（b-side / weird route）存档：直接改写存档里的 B 面状态。
 ///
-/// 游戏机制（反编译实证）：
-///   global.flag[915]  = B 面进度（阶段阈值 1.5 / 4 / 7 / 20）
-///   global.flag[916]  = B 面失败/结束标记（0 = 进行中）
-///   scr_sideb_get_phase()  → 由 flag[915] 得到阶段 1/2/3
-///   scr_sideb_active()     → phase >= 3，即 flag[915] >= 7
-///   dr.ini 段名            → scr_ini_chapter(ch, slot) = "G_&lt;ch&gt;_&lt;slot&gt;"（ch>=2）或 "G&lt;slot&gt;"
-///   dr.ini 键 "SideB"      → 该存档是否为 B 面（通关时由 scr_complete_save_file 写入）
-///   dr.ini 键 "Name"       → 存档槽显示的名字（与存档文件第 1 行同一个值）
-///   存档文件名             → filech&lt;chapter&gt;_&lt;slot&gt;（纯文本，行序同 scr_saveprocess）
+/// 游戏机制（反编译实证，见 dump/ch2 与 dump/ch5）：
+///   · **B 面是否开启 = global.flag[915] > 0 且 global.flag[916] == 0**（scr_sideb_get_phase）。
+///   · 进度全在 flag[915] 里：1 / 1.5 / 1.75 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 19 / 20（赋值点见 Phases 与
+///     obj_weirdroute_manipulator 等；scr_sideb_active() = phase >= 3，即 flag[915] >= 7）。
+///   · 第一次开启：obj_weirdroute_manipulator.gml:603  `if (flag[915] == 0 && flag[531] == 6) flag[915] = 1;`
+///     —— flag[531] 是 city 入口那场遭遇的完成标记，所以从更早的位置转 B 面时要把它补成 6。
+///   · ch3/ch4/ch5 **只读不写** flag[915]（三章唯一赋值是共用的 obj_room_town_hospital.gml:364 = 19），
+///     所以「ch2 通了 B 面（915 = 20）」是后续章节 B 面对白/敌人/场景的前提。
+///   · 通关 ch5 的 B 面结局才产生 `filech5_*_b` 文件名与 dr.ini 的 [side_b] complete / [G_x_y] SideB
+///     （scr_complete_save_file_b：槽位 +3、filechoice_route = "_b"）。**那是通关产物，不是开关**，
+///     写它不会让游戏认为你在玩 B 面。
 ///
-/// 正确的做法是：用一份**真实的 B 面存档内容**作为模板写入目标槽位，
-/// 并同步 INI 的 SideB 标记 —— 而不是凭空把 SideB 设为 1（那样存档内容与标记不一致）。
-///
-/// 关于「名字」：存档文件**第 1 行就是角色名**（scr_saveprocess 的第一个字段），
-/// 玩家在游戏里命名时最多 12 个字母（原版命名界面 DEVICE_CHOICE 的 STRINGMAX = 12）。导入的存档若第 1 行为空（例如纯数值备份），
-/// 游戏里就会显示成没有名字/默认值 ⇒ 导入时必须把玩家输入的名字写进第 1 行，
-/// 并同步 dr.ini 的 Name，否则「存档内容」与「存档槽显示」会各说各话。
+/// 所以「以 B 面开启存档」= 拿一份该章的真实存档，把 flag[915] / flag[916] 改成目标阶段值
+/// （ch2 的起点还要补 flag[531] = 6）。不复制模板、不改 currentroom、不碰 dr.ini ——
+/// 存档内容与标记就不会再互相矛盾。
 /// </summary>
 public static class BSide
 {
-    /// <summary>游戏内命名界面的名字上限：原版 DEVICE_CHOICE（软键盘）STRINGMAX = 12，即最多 12 个字母。</summary>
-    public const int MaxNameChars = 12;
+    /// <summary>一个 B 面阶段的展示信息：flag[915] 的值 / 该阶段通常所在房间（仅用于提示）/ 说明。</summary>
+    public sealed record PhaseInfo(double FlagValue, string RoomName, string Title);
 
-    /// <summary>模板目录 Neutraled/bside/。里面有两份来源不同的模板，**物理分开**是为了让个人存档不可能混进发布包：
-    ///   · bside/chapterN.sav            —— 玩家自己用 --import-bside 导入的模板（个人数据，打包时被排除）；
-    ///   · bside/templates/chapterN.sav  —— **随包分发的默认模板**（已清洗、不含个人数据；打包器只保留这一层）。
-    /// --make-bside 的取用顺序见 ResolveTemplate。</summary>
-    public static string TemplateDir(string gameRoot) => Path.Combine(Paths.NeutraledRoot(gameRoot), "bside");
+    /// <summary>ch2 的 B 面进度表（来自各对象的赋值点，顺序即剧情顺序）。</summary>
+    public static readonly PhaseInfo[] Phases =
+    [
+        new(1,    "room_dw_city_intro",         "B 面起点：city 入口，Kris 带 Noelle 走向错路"),
+        new(1.5,  "room_dw_city_big_1",         "city 街区：第一段遭遇全部完成"),
+        new(2,    "room_dw_city_big_2",         "city 街区：第二段遭遇全部完成"),
+        new(3,    "room_dw_city_big_2",         "Addison 剧情之后（拿到武器）"),
+        new(4,    "room_dw_city_big_2",         "city 主街区（商店之后）"),
+        new(5,    "room_dw_city_mice2",         "老鼠谜题（Noelle 施法），此时 plot = 77"),
+        new(6,    "room_dw_city_berdly",        "Berdly 战胜利"),
+        new(7,    "room_dw_city_mansion_front", "进入豪宅（entrance = 24）"),
+        new(8,    "room_dw_mansion_entrance",   "豪宅大厅"),
+        new(9,    "room_dw_mansion_east_4f_b",  "东塔 4F-B（Noelle 房间）"),
+        new(19,   "room_hospital_rudy",         "医院 Rudy 病房"),
+        new(20,   "room_hospital_hallway",      "医院走廊（ch2 B 面结局）"),
+    ];
 
-    public static string TemplatePath(string gameRoot, int chapter) =>
-        Path.Combine(TemplateDir(gameRoot), $"chapter{chapter}.sav");
-
-    /// <summary>随包默认模板目录：Neutraled/bside/templates/（发布包里只带这里的 *.sav）。</summary>
-    public static string ShippedTemplateDir(string gameRoot) => Path.Combine(TemplateDir(gameRoot), "templates");
-
-    /// <summary>随包默认模板：Neutraled/bside/templates/chapterN.sav。</summary>
-    public static string ShippedTemplatePath(string gameRoot, int chapter) =>
-        Path.Combine(ShippedTemplateDir(gameRoot), $"chapter{chapter}.sav");
-
-    /// <summary>按「先用玩家自己导入的，再用随包默认的」找该章节的 B 面模板。
-    /// 返回 null = 两份都没有（调用方走「把现有存档标记为 B 面」的兜底）。
-    /// <paramref name="shipped"/> = true 表示用的是随包默认模板（日志要能说清是哪一份，
-    /// 否则玩家会以为自己的导入没生效）。</summary>
-    public static string? ResolveTemplate(string gameRoot, int chapter, out bool shipped)
-    {
-        var own = TemplatePath(gameRoot, chapter);
-        if (File.Exists(own)) { shipped = false; return own; }
-        var def = ShippedTemplatePath(gameRoot, chapter);
-        if (File.Exists(def)) { shipped = true; return def; }
-        shipped = false;
-        return null;
-    }
-
-    /// <summary>托管存档目录（--link-saves 的 junction 目标）。**注意：它不等于游戏实际读取的目录**，
+    /// <summary>托管存档目录（--link-saves 的 junction 目标）。**注意它不等于游戏实际读取的目录**，
     /// 没跑过 --link-saves 时它只是一份孤立副本（见 LiveSaveDir）。</summary>
     public static string SaveDir(string gameRoot) =>
         Path.Combine(Paths.NeutraledRoot(gameRoot), "saves", "DELTARUNE");
@@ -68,9 +51,8 @@ public static class BSide
     ///
     /// 设计上玩家存档由 --link-saves 搬进 Neutraled/saves/DELTARUNE，再用 junction 把
     /// %LOCALAPPDATA%\DELTARUNE 联过去；但链接**不是自动建的**。没建链接时
-    /// SaveDir 里的 filech*/dr.ini 游戏一律看不见（实测：Neutraled/saves/DELTARUNE/filech2_9
-    /// 与 %LOCALAPPDATA%\DELTARUNE\filech2_9 的 mtime 各自独立 ⇒ 是两份独立副本）。
-    /// 所以 B 面落槽位必须写到本函数返回的目录。</summary>
+    /// SaveDir 里的 filech*/dr.ini 游戏一律看不见（实测：两处 filech2_9 的 mtime 各自独立
+    /// ⇒ 是两份独立副本）。所以 B 面落槽位必须写到本函数返回的目录。</summary>
     public static string LiveSaveDir(string gameRoot)
     {
         var managed = SaveDir(gameRoot);
@@ -108,284 +90,220 @@ public static class BSide
                       + L("（游戏实际读取的位置；Neutraled/saves 未与它建立联接，想让存档受 --link-saves 管理可先跑一次该命令）"));
     }
 
-    /// <summary>dr.ini 段名（= 游戏里的 scr_ini_chapter(ch, slot)）：ch>=2 是 G_&lt;ch&gt;_&lt;slot&gt;，第 1 章是 G&lt;slot&gt;。</summary>
+    /// <summary>存档文件路径：filech&lt;chapter&gt;_&lt;slot&gt;（扩展名都没有，游戏就是这么写的）。</summary>
+    public static string SavePath(string saveDir, int chapter, int slot) =>
+        Path.Combine(saveDir, "filech" + chapter + "_" + slot);
+
+    /// <summary>dr.ini 段名（= 游戏里的 scr_ini_chapter(ch, slot)）：ch&gt;=2 是 G_&lt;ch&gt;_&lt;slot&gt;，第 1 章是 G&lt;slot&gt;。</summary>
     public static string Section(int chapter, int slot) => chapter >= 2 ? $"G_{chapter}_{slot}" : $"G{slot}";
 
-    /// <summary>从存档文件名识别章节 / 槽位：filech2 / filech2_0 / filech2_9 / chapter2.sav / ch2-1。
-    /// 识别不出返回 false（章节 0）—— 调用方应提示显式 --chapter。</summary>
-    public static bool TryParseTarget(string sourcePath, out int chapter, out int slot)
+    /// <summary>复现 scr_sideb_get_phase()：0 = 未开启（或已失败），1/2/3/4 = 阶段 4 只有 ch5 收尾会到。</summary>
+    public static int PhaseOf(double flag915, double flag916)
     {
-        chapter = 0; slot = 0;
-        if (string.IsNullOrWhiteSpace(sourcePath)) return false;
-        var name = Path.GetFileNameWithoutExtension(sourcePath);
-        var m = Regex.Match(name, @"^(?:file)?ch(?:apter)?[_\-\s]*(\d{1,2})(?:[_\-\s]+(\d{1,2}))?$", RegexOptions.IgnoreCase);
-        if (!m.Success) return false;
-        if (!int.TryParse(m.Groups[1].Value, out var c) || c < 1 || c > 9) return false;
-        chapter = c;
-        if (m.Groups[2].Success && int.TryParse(m.Groups[2].Value, out var s) && s >= 0) slot = s;
-        return true;
+        if (flag916 != 0) return 0;
+        if (flag915 > 0 && flag915 < 4) return 1;
+        if (flag915 >= 4 && flag915 < 7) return 2;
+        if (flag915 >= 7 && flag915 < 20) return 3;
+        if (flag915 >= 20) return 4;
+        return 0;
     }
 
-    /// <summary>校验并规范化玩家名字。失败返回 null 并给出原因（error）。
-    /// 规范化 = 去掉换行/首尾空白、禁止控制字符、长度 1..<see cref="MaxNameChars"/>、
-    /// **转大写**（游戏内命名界面只能输入大写字母，跟着同一约定才和游戏自己的存档一致）。</summary>
-    public static string? NormalizeName(string? raw, out string? error)
+    /// <summary>阶段/进度的中文说明（列表与日志用）。</summary>
+    public static string PhaseTitle(double flag915, double flag916)
     {
-        error = null;
-        var s = (raw ?? "").Replace("\r", "").Replace("\n", "").Trim();
-        if (s.Length == 0) { error = L("名字不能是空的"); return null; }
-        foreach (var ch in s)
-            if (char.IsControl(ch)) { error = L("名字里不能有控制字符"); return null; }
-        if (s.Length > MaxNameChars)
-        {
-            error = L("名字太长：最多 {0} 个字母（游戏内命名上限），当前 {1} 个", MaxNameChars, s.Length);
-            return null;
-        }
-        return s.ToUpperInvariant();
+        if (flag916 != 0) return L("已失败/已结束（flag[916] = {0}）", flag916);
+        if (flag915 <= 0) return L("未开启 B 面");
+        var p = PhaseOf(flag915, 0);
+        var known = Phases.FirstOrDefault(x => Math.Abs(x.FlagValue - flag915) < 0.001);
+        var where = known != null ? known.Title : L("阶段之间");
+        return L("phase {0}（{1}）", p, where);
     }
 
-    /// <summary>导入选项。</summary>
-    public sealed class ImportOptions
-    {
-        /// <summary>源存档路径（例如 <导出目录>\filech2）。</summary>
-        public string Source = "";
-        /// <summary>目标章节；0 = 从文件名自动识别。</summary>
-        public int Chapter;
-        /// <summary>目标槽位；-1 = 从文件名自动识别（识别不出用 0）。</summary>
-        public int Slot = -1;
-        /// <summary>玩家名字；空 = 交互式询问（终端）/ 报错（非终端，需要 --save-name）。</summary>
-        public string? Name;
-        /// <summary>true（默认）＝ 写进 Neutraled/saves/DELTARUNE/filech&lt;ch&gt;_&lt;slot&gt; 并标记 SideB；
-        /// false = 只导入模板（--template-only）。</summary>
-        public bool Apply = true;
-        /// <summary>Apply 时写入 0/1/2 三个槽位。</summary>
-        public bool AllSlots;
-        /// <summary>允许交互式询问名字（GUI/管道调用时为 false）。</summary>
-        public bool AskName = true;
-    }
-
-    /// <summary>导入一份**真实的**存档作为 B 面模板并（默认）直接落到槽位、标记 B 面。
+    /// <summary>把一段存档改写成 B 面状态。
     ///
-    /// 步骤（每一步都对应一条真实规则，不是可选装饰）：
-    ///   1) 按实际章节把模板改名成 bside/chapter&lt;N&gt;.sav（--import-bside 的源文件名千奇百怪）；
-    ///   2) 把玩家名字写进存档第 1 行（≤12 个字母）—— 存档第 1 行就是角色名，空着游戏里就是无名；
-    ///   3) --template-only 之外：写入 saves/DELTARUNE/filech&lt;N&gt;_&lt;slot&gt;，并写 dr.ini 的
-    ///      SideB="1.000000" + Name="&lt;名字&gt;"（标记与内容必须一致）。
+    /// 只改三样东西：flag[915]（目标进度）、flag[916]（清 0，表示进行中）、ch2 的 flag[531]（= 6，
+    /// 那场开启遭遇的完成标记）。currentroom / plot / 时间 / 队伍一律不动 —— 玩家继续从存档原来的位置玩，
+    /// 但剧情已经按 B 面分支走。
+    ///
+    /// <paramref name="fromSlot"/> &gt;= 0 时从那个槽位复制一份再改（目标槽位可以不存在）；
+    /// = -1 时就地改写目标槽位。
     /// 返回 0 成功 / 1 失败。</summary>
-    public static int Import(string gameRoot, ImportOptions opt)
+    public static int MakeBSide(string gameRoot, int chapter, int slot, int fromSlot, double? flag915, bool allSlots)
     {
-        if (string.IsNullOrWhiteSpace(opt.Source) || !File.Exists(opt.Source))
+        if (chapter < 1 || chapter > 9)
         {
-            Paths.Log(L("  [错误] 存档不存在: {0}", opt.Source ?? ""));
+            Paths.Log(L("  [错误] 章节号不对: {0}", chapter));
             return 1;
         }
 
-        // ---- 章节 / 槽位 ----
-        int chapter = opt.Chapter, slot = opt.Slot;
-        if (chapter <= 0 || slot < 0)
-        {
-            if (TryParseTarget(opt.Source, out var c2, out var s2))
-            {
-                if (chapter <= 0) chapter = c2;
-                if (slot < 0) slot = s2;
-                Paths.Log(L("  已按文件名识别: 第 {0} 章 / 槽位 {1}", chapter, slot));
-            }
-        }
-        if (chapter <= 0)
-        {
-            Paths.Log(L("  [错误] 认不出这是第几章的存档: {0}", Path.GetFileName(opt.Source)));
-            Paths.Log(L("         文件名要像 filech2 / filech3_0，或者显式给出 --chapter chapterN"));
-            return 1;
-        }
-        if (slot < 0) slot = 0;
-
-        var lines = File.ReadAllLines(opt.Source);
-        if (lines.Length == 0)
-        {
-            Paths.Log(L("  [错误] 存档是空文件: {0}", opt.Source));
-            return 1;
-        }
-
-        // ---- 名字（存档第 1 行）----
-        var name = string.IsNullOrWhiteSpace(opt.Name) ? null : opt.Name;
-        if (name == null && opt.AskName && !Console.IsInputRedirected)
-        {
-            for (int tries = 0; tries < 3 && name == null; tries++)
-            {
-                Console.Write(L("  请输入角色名字（最多 {0} 个字母，直接回车取消）: ", MaxNameChars));
-                var input = Console.ReadLine();
-                if (input == null || input.Trim().Length == 0)
-                {
-                    Paths.Log(L("  已取消：存档第 1 行就是角色名，没有名字就不导入"));
-                    return 1;
-                }
-                var ok = NormalizeName(input, out var err);
-                if (ok == null) Paths.Log("  " + err);
-                else name = ok;
-            }
-        }
-        if (name == null)
-        {
-            var fixedName = NormalizeName(opt.Name, out var err0);
-            if (fixedName == null)
-            {
-                if (!string.IsNullOrWhiteSpace(opt.Name)) Paths.Log("  " + err0);
-                Paths.Log(L("  [错误] 没有名字。用 --save-name <名字> 指定（最多 {0} 个字母）：", MaxNameChars));
-                Paths.Log(L("         游戏里存档第 1 行就是角色名，名字为空的话存档槽会显示不出来"));
-                return 1;
-            }
-            name = fixedName;
-        }
-        else
-        {
-            // ★ 显式传入的名字也要走同一套校验：NormalizeName 返回 null 就是非法（超长/含控制字符），
-            //   这里绝不能 `?? name` 把未校验的原值放过去（否则 10 个字母的名字会照写不误）。
-            var ok2 = NormalizeName(name, out var err2);
-            if (ok2 == null) { Paths.Log("  " + err2); return 1; }
-            name = ok2;
-        }
-
-        if (!name.Equals(lines[0].Trim(), StringComparison.Ordinal))
-            Paths.Log(L("  名字（存档第 1 行）: {0}（原来是 \"{1}\"）", name, lines[0].Trim()));
-        else
-            Paths.Log(L("  名字（存档第 1 行）: {0}", name));
-        lines[0] = name;
-
-        // ---- 写模板（文件名按实际章节改）----
-        Directory.CreateDirectory(TemplateDir(gameRoot));
-        var tmpl = TemplatePath(gameRoot, chapter);
-        var text = string.Join("\r\n", lines) + "\r\n";
-        File.WriteAllText(tmpl, text, new UTF8Encoding(false));
-        Paths.Log(L("  B 面模板已导入: {0}（{1} 行）", tmpl, lines.Length));
-        if (File.Exists(ShippedTemplatePath(gameRoot, chapter)))
-            Paths.Log(L("  这是你自己的模板（脚本/打包只认 bside/templates/ 里的随包模板，这份不会进发布包）"));
-
-        if (!opt.Apply)
-        {
-            Paths.Log(L("  --template-only：没写进游戏存档，也没标记 SideB（之后可用 --make-bside 落槽位）"));
-            return 0;
-        }
-
-        // ---- 落到槽位 + 标记 SideB ----
-        // 写「游戏真正读取的目录」，不是托管副本：没跑过 --link-saves 时两者是独立副本。
         var saveDir = LiveSaveDir(gameRoot);
         Directory.CreateDirectory(saveDir);
+        LogSaveDirTarget(gameRoot, saveDir);
+
+        // 默认值：ch2 = B 面起点（从存档当前位置接续走 B 面），其他章 = 20（ch2 B 面已通）。
+        var value = flag915 ?? (chapter == 2 ? 1.0 : 20.0);
+        if (value < 0 || value > 100)
+        {
+            Paths.Log(L("  [错误] flag[915] 的值不合理: {0}", value));
+            return 1;
+        }
+
+        var slots = allSlots ? new[] { 0, 1, 2 } : new[] { Math.Clamp(slot, 0, 5) };
+        int changed = 0, missing = 0, skipped = 0;
+
+        foreach (var s in slots)
+        {
+            var src = fromSlot >= 0 ? SavePath(saveDir, chapter, fromSlot) : SavePath(saveDir, chapter, s);
+            var dst = SavePath(saveDir, chapter, s);
+
+            if (!File.Exists(src))
+            {
+                missing++;
+                Paths.Log(L("  槽 {0}: 没有可用的源存档（{1} 不存在），跳过", s, Path.GetFileName(src)));
+                continue;
+            }
+
+            SaveFile sf;
+            try { sf = SaveFile.Load(src); }
+            catch (Exception ex)
+            {
+                skipped++;
+                Paths.Log(L("  槽 {0}: 读存档失败：{1}", s, ex.Message));
+                continue;
+            }
+
+            if (!sf.HasFlags)
+            {
+                skipped++;
+                Paths.Log(L("  槽 {0}: 存档只有 {1} 行，放不下 flag 表（需要 {2} 行），跳过", s, sf.Lines.Count, SaveFile.FlagBase + SaveFile.FlagCount));
+                continue;
+            }
+            if (!sf.LooksModern)
+                Paths.Log(L("  槽 {0}: [警告] 存档有 {1} 行（ch2–ch5 通常是 {2} 行），仍按 flag 基址 {3} 处理",
+                    s, sf.Lines.Count, SaveFile.ExpectedLines, SaveFile.FlagBase));
+
+            var before = sf.GetFlag(915);
+            sf.SetFlag(915, value);
+            sf.SetFlag(916, 0);
+            var touched531 = false;
+            if (chapter == 2 && value >= 1) touched531 = sf.SetFlag(531, 6);
+
+            try { sf.Save(dst); }
+            catch (Exception ex)
+            {
+                skipped++;
+                Paths.Log(L("  槽 {0}: 写存档失败：{1}", s, ex.Message));
+                continue;
+            }
+
+            // 读回校验（写盘后的文件才作数）
+            double check915 = 0, check916 = 1;
+            try
+            {
+                var back = SaveFile.Load(dst);
+                check915 = back.GetFlag(915);
+                check916 = back.GetFlag(916);
+            }
+            catch { }
+            if (Math.Abs(check915 - value) > 0.001 || check916 != 0)
+            {
+                skipped++;
+                Paths.Log(L("  槽 {0}: [错误] 写回校验失败（读回 915 = {1} / 916 = {2}）", s, check915, check916));
+                continue;
+            }
+
+            changed++;
+            Paths.Log(L("  槽 {0}: flag[915] {1} → {2} / flag[916] = 0{3} / {4}",
+                s, before, value, touched531 ? L(" / flag[531] = 6") : "",
+                PhaseTitle(value, 0)));
+            Paths.Log(L("         角色 {0} · 房间 {1} · plot {2}（位置未改动，继续玩即按 B 面分支）",
+                sf.PlayerName, sf.CurrentRoom, sf.Plot));
+        }
+
+        if (changed == 0)
+        {
+            Paths.Log(L("  [错误] 没有生成任何 B 面存档"));
+            Paths.Log(L("         需要一个源存档：先正常进一次第 {0} 章（游戏会生成该槽位存档），", chapter));
+            Paths.Log(L("         或者用 --from-slot <现成的槽位> 复制一份再改。"));
+            return 1;
+        }
+
+        Paths.Log(L("  完成：{0} 个槽位已转成 B 面", changed)
+                  + (missing > 0 ? L("，{0} 个缺少源存档", missing) : "")
+                  + (skipped > 0 ? L("，{0} 个被跳过", skipped) : ""));
+        if (chapter == 2 && value >= 1)
+            Paths.Log(L("  说明：flag[531] 一起写成了 6（B 面开启那场遭遇的完成标记），否则游戏会把 B 面判成没开始。"));
+        if (chapter != 2 && value >= 20)
+            Paths.Log(L("  说明：第 {0} 章自己不写 flag[915]，它只读这个值判断 B 面对白/敌人；20 = ch2 B 面已通。", chapter));
+        return 0;
+    }
+
+    /// <summary>列出该章每个槽位的 B 面状态（只读）。顺带把 dr.ini 的 SideB 标出来作参考 ——
+    /// 那个标记只在「通关 ch5 的 B 面结局」时被写入，**不代表现在是不是 B 面存档**。</summary>
+    public static int ListSlots(string gameRoot, int chapter)
+    {
+        var saveDir = LiveSaveDir(gameRoot);
         LogSaveDirTarget(gameRoot, saveDir);
         var ini = Path.Combine(saveDir, "dr.ini");
-        var slots = opt.AllSlots ? new[] { 0, 1, 2 } : new[] { slot };
+        Paths.Log(L("第 {0} 章存档槽（0–2 进行中 / 3–5 已完成）：", chapter));
 
-        foreach (var s3 in slots)
+        int found = 0;
+        for (int s = 0; s <= 5; s++)
         {
-            var target = Path.Combine(saveDir, "filech" + chapter + "_" + s3);
-            File.WriteAllText(target, text, new UTF8Encoding(false));
-            Paths.Log(L("  已写入 B 面存档: ") + target);
-            SetIniEntry(ini, Section(chapter, s3), "SideB", "1.000000");
-            SetIniEntry(ini, Section(chapter, s3), "Name", name);
-        }
-        Paths.Log(L("  已标记 dr.ini: 第 {0} 章 槽位 {1} → SideB=1 / Name=\"{2}\"",
-            chapter, string.Join(",", slots), name));
+            var path = SavePath(saveDir, chapter, s);
+            var sideB = ReadIniEntry(ini, Section(chapter, s), "SideB");
+            if (!File.Exists(path))
+            {
+                Paths.Log(L("  槽 {0}: （空）{1}", s,
+                    sideB != null ? L("  dr.ini SideB = {0}", sideB) : ""));
+                continue;
+            }
 
+            found++;
+            try
+            {
+                var sf = SaveFile.Load(path);
+                var v915 = sf.GetFlag(915);
+                var v916 = sf.GetFlag(916);
+                Paths.Log(L("  槽 {0}: 角色 {1} · flag[915] = {2} · flag[916] = {3} · {4} · 房间 {5} · plot {6}",
+                    s, sf.PlayerName, v915, v916, PhaseTitle(v915, v916), sf.CurrentRoom, sf.Plot));
+                Paths.Log(L("         {0} 行{1}{2}", sf.Lines.Count,
+                    sf.LooksModern ? "" : L("（不是 ch2–ch5 的标准 {0} 行）", SaveFile.ExpectedLines),
+                    sideB != null ? L(" · dr.ini SideB = {0}（通关产物，不是开关）", sideB) : ""));
+            }
+            catch (Exception ex)
+            {
+                Paths.Log(L("  槽 {0}: 读失败：{1}", s, ex.Message));
+            }
+        }
+
+        if (found == 0) Paths.Log(L("  这一章没有任何存档。先正常进一次游戏建一个，再用 --make-bside 转换。"));
         return 0;
     }
 
-    /// <summary>把模板应用到指定槽位（生成 filech&lt;ch&gt;_&lt;slot&gt; 并设置 INI 的 SideB=1）。
-    ///
-    /// 模板取用顺序（ResolveTemplate）：玩家自己导入的 bside/chapterN.sav → 随包默认的
-    /// bside/templates/chapterN.sav → 都没有才走下面的兜底。
-    ///
-    /// **没有模板时的兜底**：如果该章节槽位**已经有存档**（玩家正常开过一次），
-    /// 就直接把它标记成 B 面 —— 这样「任意章节直接开 B 面」不必先弄到一份 B 面模板。
-    /// （存档内容就是这一章的起始状态，标记与内容一致，不是凭空伪造。）</summary>
-    public static int MakeBSideSave(string gameRoot, int chapter, int slot, bool allSlots = false)
+    /// <summary>只读 dr.ini 的一个键（取不到返回 null）。</summary>
+    private static string? ReadIniEntry(string iniPath, string section, string key)
     {
-        var tmpl = ResolveTemplate(gameRoot, chapter, out var shipped);
-        var saveDir = LiveSaveDir(gameRoot);
-        Directory.CreateDirectory(saveDir);
-        LogSaveDirTarget(gameRoot, saveDir);
-
-        bool haveTmpl = tmpl != null;
-        if (haveTmpl)
-            Paths.Log(L("  B 面模板: {0}{1}", tmpl!, shipped ? L("（随包默认）") : L("（你自己导入的）")));
-        var slots = allSlots ? new[] { 0, 1, 2 } : new[] { slot };
-        int made = 0, converted = 0, missing = 0;
-
-        foreach (var s2 in slots)
+        try
         {
-            var target = Path.Combine(saveDir, "filech" + chapter + "_" + s2);
-            if (haveTmpl)
+            if (!File.Exists(iniPath)) return null;
+            bool inSection = false;
+            foreach (var raw in File.ReadAllLines(iniPath))
             {
-                File.Copy(tmpl!, target, true);
-                Paths.Log(L("  已写入 B 面存档: ") + target);
-                made++;
-            }
-            else if (File.Exists(target))
-            {
-                Paths.Log(L("  已把现有存档标记为 B 面: ") + target + L("（无模板，按现有内容处理）"));
-                converted++;
-            }
-            else missing++;
-        }
-
-        if (made == 0 && converted == 0)
-        {
-            Paths.Log(L("  [错误] 第 ") + chapter + L(" 章既没有 B 面模板、也没有现成存档，无法凭空造一个（标记与内容必须一致）"));
-            Paths.Log(L("         两条路任选："));
-            Paths.Log(L("           1) 先正常进一次第 ") + chapter + L(" 章（游戏会生成该槽位存档），再跑一次本命令 → 会把它标记成 B 面"));
-            Paths.Log(L("           2) 用 --import-bside <一份真实的B面存档> --chapter ") + chapter + L(" 导入模板后，可一键生成任意槽位"));
-            return 1;
-        }
-
-        var iniPath = Path.Combine(saveDir, "dr.ini");
-        foreach (var s3 in slots)
-            if (File.Exists(Path.Combine(saveDir, "filech" + chapter + "_" + s3))) SetIniSideB(iniPath, chapter, s3);
-        Paths.Log(L("  已标记 dr.ini SideB=1（章节 ") + chapter + L(" 槽位 ") + string.Join(",", slots) + L("）"));
-        if (made > 0)
-            Paths.Log(L("  提示：本命令只做「复制模板 + 打 SideB 标记」，不会改写存档里的进度。"
-                        + "若模板本身是普通存档（不是通关过一次的 B 面存档），进游戏后 B 面进度仍然是 0 —— "
-                        + "真 B 面内容只能用 --import-bside <你自己的 B 面存档> 导入。"));
-        if (missing > 0) Paths.Log(L("  [警告] ") + missing + L(" 个槽位既无模板也无存档，已跳过"));
-        return 0;
-    }
-
-    /// <summary>写 dr.ini 的 [G_&lt;ch&gt;_&lt;slot&gt;] SideB=1（不存在则追加段）。</summary>
-    private static void SetIniSideB(string iniPath, int chapter, int slot) =>
-        SetIniEntry(iniPath, Section(chapter, slot), "SideB", "1.000000");
-
-    /// <summary>写 dr.ini 的一个键（值会加双引号，格式与游戏自己写的一致）：段不存在则追加段，键不存在则插到段首。</summary>
-    private static void SetIniEntry(string iniPath, string section, string key, string value)
-    {
-        var lines = File.Exists(iniPath) ? File.ReadAllLines(iniPath).ToList() : new List<string>();
-
-        int secStart = -1, secEnd = lines.Count;
-        for (int i = 0; i < lines.Count; i++)
-        {
-            if (lines[i].Trim() == $"[{section}]") { secStart = i; continue; }
-            if (secStart >= 0 && lines[i].TrimStart().StartsWith("[")) { secEnd = i; break; }
-        }
-
-        var entry = key + "=\"" + value + "\"";
-
-        if (secStart < 0)
-        {
-            lines.Add($"[{section}]");
-            lines.Add(entry);
-        }
-        else
-        {
-            bool replaced = false;
-            for (int i = secStart + 1; i < secEnd; i++)
-            {
-                var t = lines[i].TrimStart();
-                if (t.StartsWith(key + "=") || t.StartsWith(key + " ="))
+                var line = raw.Trim();
+                if (line.StartsWith("[") && line.EndsWith("]"))
                 {
-                    lines[i] = entry;
-                    replaced = true;
-                    break;
+                    inSection = line == "[" + section + "]";
+                    continue;
                 }
+                if (!inSection || line.Length == 0 || line.StartsWith(";") || line.StartsWith("#")) continue;
+                var eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                if (!line[..eq].Trim().Equals(key, StringComparison.OrdinalIgnoreCase)) continue;
+                return line[(eq + 1)..].Trim().Trim('"');
             }
-            if (!replaced) lines.Insert(secStart + 1, entry);
         }
-
-        File.WriteAllLines(iniPath, lines, new UTF8Encoding(false));
+        catch { }
+        return null;
     }
 }

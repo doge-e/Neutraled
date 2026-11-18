@@ -240,9 +240,8 @@ public static class Program
             string? saveTarget = null;
             int bsideSlot = 0;
             bool bsideAllSlots = false;
-            bool slotExplicit = false;         // --slot 是否显式给出（--import-bside 用它区分「自动识别槽位」）
-            string bsideName = "";             // --import-bside: 玩家名字（写进存档第 1 行，≤12 个字母）
-            bool bsideTemplateOnly = false;    // --import-bside: 只导入模板，不落槽位、不标 SideB
+            int bsideFromSlot = -1;            // --from-slot：源槽位（-1 = 就地改写目标槽位）
+            double? bsideFlag915 = null;       // --flag915 / --phase：目标 B 面进度（null = 按章节取默认）
             bool sendF2 = false;
             bool keepProc = false;
             string? sendText = null;
@@ -409,9 +408,14 @@ public static class Program
                     case "--listobjs" when i + 1 < args.Length: cmd = "listobjs"; objFilter = args[++i]; break;
                     case "--listrooms": cmd = "listrooms"; break;
                     case "--gameinfo": cmd = "gameinfo"; break;
-                    case "--import-bside" when i + 1 < args.Length: cmd = "import-bside"; importPath = args[++i]; break;
-                    case "--save-name" when i + 1 < args.Length: bsideName = args[++i]; break;   // ★ 不能用 --name：那个被 mod 名占用了
-                    case "--template-only": bsideTemplateOnly = true; break;
+                    case "--from-slot" when i + 1 < args.Length: bsideFromSlot = int.Parse(args[++i]); break;
+                    case "--flag915" when i + 1 < args.Length:
+                        if (double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f915)) bsideFlag915 = f915;
+                        break;
+                    case "--phase" when i + 1 < args.Length:   // 与 --flag915 同义：值就是 flag[915] 的进度
+                        if (double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fph)) bsideFlag915 = fph;
+                        break;
+                    case "--bside-list": cmd = "bside-list"; break;
                 case "--import-kristal-map" when i + 1 < args.Length: cmd = "import-kristal-map"; importPath = args[++i]; break;
                 case "--map-id" when i + 1 < args.Length: mapId = args[++i]; break;
                 case "--install": cmd = "install"; break;
@@ -509,7 +513,7 @@ public static class Program
                 case "--cache-max-set" when i + 1 < args.Length: cmd = "cache-max-set"; cacheMaxMb = args[++i]; break;
                 case "--map-out" when i + 1 < args.Length: mapOut = args[++i]; break;
                     case "--make-bside": cmd = "make-bside"; break;
-                    case "--slot" when i + 1 < args.Length: bsideSlot = chapSlot = int.Parse(args[++i]); slotExplicit = true; break;
+                    case "--slot" when i + 1 < args.Length: bsideSlot = chapSlot = int.Parse(args[++i]); break;
                     case "--all-slots": bsideAllSlots = true; break;
                     case "--dumpall" when i + 1 < args.Length: cmd = "dumpall"; importPath = args[++i]; break;
                     case "--no-save-rename": DisableSaveRename = true; break;
@@ -600,16 +604,8 @@ public static class Program
                 "listobjs" => ListObjects(gameRoot, ReadChapter(chapter, chapterExplicit), objFilter!),
                 "listrooms" => ListRooms(gameRoot, ReadChapter(chapter, chapterExplicit), "*"),
                 "gameinfo" => GameInfo(gameRoot, ReadChapter(chapter, chapterExplicit)),
-                "import-bside" => BSide.Import(gameRoot, new BSide.ImportOptions
-                {
-                    Source = importPath!,
-                    Chapter = chapterExplicit ? ChapterNum(chapter) : 0,   // 没显式 --chapter 就从文件名识别（filech2 → 2）
-                    Slot = slotExplicit ? bsideSlot : -1,
-                    Name = string.IsNullOrWhiteSpace(bsideName) ? null : bsideName,
-                    Apply = !bsideTemplateOnly,
-                    AllSlots = bsideAllSlots,
-                }),
-                "make-bside" => BSide.MakeBSideSave(gameRoot, ChapterNum(chapterExplicit ? chapter : "chapter2"), bsideSlot, bsideAllSlots),
+                "make-bside" => BSide.MakeBSide(gameRoot, ChapterNum(chapterExplicit ? chapter : "chapter2"), bsideSlot, bsideFromSlot, bsideFlag915, bsideAllSlots),
+                "bside-list" => BSide.ListSlots(gameRoot, ChapterNum(chapterExplicit ? chapter : "chapter2")),
                 "dumpall" => DumpAll(gameRoot, ReadChapter(chapter, chapterExplicit), importPath!),
                 "link-saves" => LinkSaves(gameRoot, saveTarget!),
                 "repair-saves" => RepairSaveLinksCli(gameRoot),
@@ -974,12 +970,13 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         lines.Add(L("  --backup-status [--json]        只读：四层备份现状（baseline/snapshot/restorepoint/save）+ 可重建缓存 + legacy .backup_files"));
         lines.Add(L("                                  会话文件 Neutraled\\deploy-session.json；游戏运行中拒绝写盘"));
         lines.Add("");
-        lines.Add(L("  存档 / B 面（详见 bside/README.txt）:"));
-        lines.Add(L("  --import-bside <存档> [--chapter chapterN] [--slot S] [--save-name <名字>] [--all-slots] [--template-only]"));
-        lines.Add(L("                                  导入一份真实 B 面存档：按**实际章节**改名成 bside/chapterN.sav，"));
-        lines.Add(L("                                  把玩家名字（≤12 个字母）写进存档第 1 行，直接落到槽位并标记 dr.ini 的 SideB"));
-        lines.Add(L("  --make-bside --chapter N [--slot S|--all-slots]   用模板生成 B 面存档（先用你自己导入的，再用随包默认模板；都没有就标记现有存档）"));
-        lines.Add(L("                                  模板位置：bside/templates/chapterN.sav 随包分发；bside/chapterN.sav 是你自己导入的（不进发布包）"));
+        lines.Add(L("  存档 / B 面:"));
+        lines.Add(L("  --bside-list [--chapter N]      只读：列出该章每个存档槽的 B 面状态（flag[915]/[916]、阶段、房间）"));
+        lines.Add(L("  --make-bside --chapter N [--slot S|--all-slots] [--from-slot T] [--phase P|--flag915 N]"));
+        lines.Add(L("                                  把真实存档改写成 B 面状态：写 flag[915]（进度）+ flag[916]=0，"));
+        lines.Add(L("                                  ch2 还会补 flag[531]=6（B 面开启那场遭遇的完成标记）"));
+        lines.Add(L("                                  默认进度：ch2 = 1（从当前位置开始走 B 面），其它章 = 20（ch2 B 面已通）"));
+        lines.Add(L("                                  --from-slot T 从槽 T 复制一份再改；位置/队伍/plot 都不动（写回后读校验）"));
         lines.Add("");
         lines.Add(L("  外部章节（Kristal / 冰封帷幕这类成品）:"));
         lines.Add(L("  --add-external <exe> [名字]     注册成外部章节（章节选择器里可选）"));

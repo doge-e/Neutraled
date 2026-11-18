@@ -19,11 +19,12 @@
 | `--update-check` | 只读检测游戏是否更新 — check read-only whether the game updated |  | 常用 / common | 原版备份 / Vanilla backup |
 | `--verify-backup` | 只读校验原版备份 — verify original backups read-only |  | 常用 / common | 原版备份 / Vanilla backup |
 | `--all-slots` | 对所有存档槽位生效 — apply to every save slot |  | 开发 / dev | B 面 / B-side |
-| `--import-bside` | 导入真实 B 面存档到槽位 — import a real B-side save into a slot | 是 / yes | 进阶 / advanced | B 面 / B-side |
-| `--make-bside` | 用模板生成 B 面存档 — generate a B-side save from a template |  | 进阶 / advanced | B 面 / B-side |
-| `--save-name` | 导入 B 面存档时写入玩家名 — write the player name when importing a B-side save | 是 / yes | 开发 / dev | B 面 / B-side |
+| `--bside-list` | 列出各存档槽的 B 面状态 — list the B-side state of every save slot |  | 进阶 / advanced | B 面 / B-side |
+| `--flag915` | 直接指定 B 面进度 flag[915] — set the B-side progress flag[915] directly | 是 / yes | 开发 / dev | B 面 / B-side |
+| `--from-slot` | 从指定槽位复制一份再改写 — copy from this slot before rewriting | 是 / yes | 开发 / dev | B 面 / B-side |
+| `--make-bside` | 把现有存档改写成 B 面（写 flag[915]/[916]） — rewrite an existing save into B-side state (flag[915]/[916]) |  | 进阶 / advanced | B 面 / B-side |
+| `--phase` | B 面阶段（同 --flag915，如 1/20） — B-side phase (same as --flag915, e.g. 1/20) | 是 / yes | 开发 / dev | B 面 / B-side |
 | `--slot` | 指定存档槽位 — select the save slot | 是 / yes | 进阶 / advanced | B 面 / B-side |
-| `--template-only` | 只导入 B 面模板不落槽位 — import the B-side template without applying it |  | 开发 / dev | B 面 / B-side |
 | `--cache-applied` | 查看当前 live 使用了哪份缓存 — show which cache entry is applied to live |  | 开发 / dev | 缓存 / Cache |
 | `--cache-check` | 按参数预演缓存是否命中 — preview whether the cache hits for the given target |  | 进阶 / advanced | 缓存 / Cache |
 | `--cache-clear` | 清空部署缓存 — clear the deploy cache |  | 进阶 / advanced | 缓存 / Cache |

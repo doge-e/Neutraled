@@ -70,36 +70,10 @@ foreach ($stale in @('ntl-builder.exe', 'ntl-studio.exe', 'ntl-mapedit.exe', 'sd
 }
 
 # ---- 2) src/：源码 + 运行期载荷 ----
-$copyDirs = @('api', 'docs', 'fonts', 'tools', 'bside', 'scripts', 'plugins', 'web', 'themes', 'templates', 'kristal', 'kristal-maps', 'live', 'sdk', 'builder', 'gui', 'studio', 'mapedit')
+$copyDirs = @('api', 'docs', 'fonts', 'tools', 'scripts', 'plugins', 'web', 'themes', 'templates', 'kristal', 'kristal-maps', 'live', 'sdk', 'builder', 'gui', 'studio', 'mapedit')
 foreach ($d in $copyDirs) {
     $s = Join-Path $N $d
     if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s -Destination (Join-Path $srcDir $d) -Recurse -Force; Write-Host ('  + ' + $d + '/') }
-}
-# bside/：分两层，靠**物理位置**区分个人数据与随包数据 ——
-#   bside/templates/*.sav = **随包默认模板**（用户已抹掉个人数据，随发布包分发）
-#   bside/*.sav（根层）   = 玩家用 --import-bside 导入的个人存档 → 绝不进发布包
-$bsideDst = Join-Path $srcDir 'bside'
-if (Test-Path -LiteralPath $bsideDst) {
-    Get-ChildItem -LiteralPath $bsideDst -File -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -ne '.txt' } | Remove-Item -Force -ErrorAction SilentlyContinue
-    $tmplDst = Join-Path $bsideDst 'templates'
-    if (Test-Path -LiteralPath $tmplDst) {
-        Get-ChildItem -LiteralPath $tmplDst -File -Force -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -ne '.sav' -and $_.Extension -ne '.txt' } | Remove-Item -Force -ErrorAction SilentlyContinue
-        $shipped = @(Get-ChildItem -LiteralPath $tmplDst -File -Filter '*.sav' -ErrorAction SilentlyContinue)
-        if ($shipped.Count -gt 0) {
-            Write-Host ('  bside/ (README + ' + $shipped.Count + ' shipped template(s))')
-            foreach ($t in $shipped) {
-                $h = (Get-FileHash -LiteralPath $t.FullName -Algorithm SHA256).Hash.Substring(0, 16).ToLower()
-                Write-Host ('        templates/' + $t.Name + '  ' + $t.Length + ' B  sha256=' + $h)
-            }
-        } else {
-            Write-Warning 'bside/templates/ 里没有 *.sav：发布包不会带 B 面默认模板'
-        }
-    } else {
-        Write-Warning 'bside/templates/ 不存在：发布包不会带 B 面默认模板'
-    }
-    Write-Host '  bside/ : personal *.sav (root level) excluded'
 }
 
 # 编译中间产物不进发布包

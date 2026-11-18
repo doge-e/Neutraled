@@ -281,12 +281,19 @@ public static class LangTable_Program
         d["（无 → 全量导出）"] = "(none → full export)";
         d["  [错误] 窗口抢焦点只在 Windows 上可用（当前 {0}）"] = "  [error] stealing window focus is Windows-only (current: {0})";
         d["[重做] {0} 输入未变（签名 {1}），但产物内容对不上（记录 {2} / 当前 {3}）—— 产物被还原或替换过，必须重新部署"] = "[Redo] {0} inputs unchanged (signature {1}) but the output content does not match (recorded {2} / current {3}) -- the output was restored or replaced, a redeploy is required";
-        d["  存档 / B 面（详见 bside/README.txt）:"] = "Saves / B-side (see bside/README.txt):";
-        d["  --import-bside <存档> [--chapter chapterN] [--slot S] [--save-name <名字>] [--all-slots] [--template-only]"] = "--import-bside <save> [--chapter chapterN] [--slot S] [--save-name <name>] [--all-slots] [--template-only]";
-        d["                                  导入一份真实 B 面存档：按**实际章节**改名成 bside/chapterN.sav，"] = "import a real B-side save: renamed to bside/chapterN.sav for the ACTUAL chapter,";
-        d["                                  把玩家名字（≤12 个字母）写进存档第 1 行，直接落到槽位并标记 dr.ini 的 SideB"] = "writes the player name (max 12 letters) into save line 1, fills the slot and marks SideB in dr.ini";
-        d["  --make-bside --chapter N [--slot S|--all-slots]   用模板生成 B 面存档（先用你自己导入的，再用随包默认模板；都没有就标记现有存档）"] = "--make-bside --chapter N [--slot S|--all-slots]   build a B-side save from a template (your import first, then the shipped default; without either, mark an existing save as B-side)";
-        d["                                  模板位置：bside/templates/chapterN.sav 随包分发；bside/chapterN.sav 是你自己导入的（不进发布包）"] = "template locations: bside/templates/chapterN.sav ships with the release; bside/chapterN.sav is your own import (never packaged)";
+        d["  存档 / B 面:"] = "  Saves / B-side:";
+        d["  --bside-list [--chapter N]      只读：列出该章每个存档槽的 B 面状态（flag[915]/[916]、阶段、房间）"] =
+            "  --bside-list [--chapter N]      read-only: list the B-side state of every save slot (flag[915]/[916], phase, room)";
+        d["  --make-bside --chapter N [--slot S|--all-slots] [--from-slot T] [--phase P|--flag915 N]"] =
+            "  --make-bside --chapter N [--slot S|--all-slots] [--from-slot T] [--phase P|--flag915 N]";
+        d["                                  把真实存档改写成 B 面状态：写 flag[915]（进度）+ flag[916]=0，"] =
+            "                                  rewrite a real save into the B-side state: set flag[915] (progress) + flag[916]=0,";
+        d["                                  ch2 还会补 flag[531]=6（B 面开启那场遭遇的完成标记）"] =
+            "                                  for ch2 it also sets flag[531]=6 (completion of the encounter that opens the B-side)";
+        d["                                  默认进度：ch2 = 1（从当前位置开始走 B 面），其它章 = 20（ch2 B 面已通）"] =
+            "                                  default progress: ch2 = 1 (start the B-side from the current position), other chapters = 20 (ch2 B-side cleared)";
+        d["                                  --from-slot T 从槽 T 复制一份再改；位置/队伍/plot 都不动（写回后读校验）"] =
+            "                                  --from-slot T copies slot T first; position / party / plot are untouched (read back and verified after writing)";
         // C4 P0-3：部署会话（--launch 记录 / --restore-session 还原）
         d["  --restore-chapter all|root|chapterN   把 live 还原成原版（单章或 all 全部；备份校验不通过则拒绝，退出码 3）"] = "  --restore-chapter all|root|chapterN   restore live to vanilla (one chapter or all; refuses when backup verification fails, exit 3)";
         d["  --restore-session [--dry-run] [--json]   按上次 --launch 的部署会话还原（默认不自动还原）"] = "  --restore-session [--dry-run] [--json]   restore the deploy session recorded by the last --launch (no auto-restore by default)";

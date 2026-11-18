@@ -118,7 +118,7 @@ public static class CjkFont
         {
             // ★ 必须包含 lang/：外部语言包里的字（尤其简体之外的字形）如果不在字形集里，
             //   切到那门语言后整片字会画不出来 —— 实测 zh-TW 的 節/擇/內/容/關/結/換/遊/戲 全是空洞。
-            foreach (var sub in new[] { "api", "docs", "lang", "themes", "templates", "plugins", "web", "sdk", "scripts", "live", "bside" })
+            foreach (var sub in new[] { "api", "docs", "lang", "themes", "templates", "plugins", "web", "sdk", "scripts", "live" })
             {
                 var d = Path.Combine(root, sub);
                 if (Directory.Exists(d)) files.AddRange(Directory.GetFiles(d, "*", SearchOption.AllDirectories));
