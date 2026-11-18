@@ -41,6 +41,9 @@ public sealed class VanillaDialogueLine
     }
 
     public string BestKey => Key;
+
+    /// <summary>玩家视图：去掉控制码、按原版打字机把 &amp; 与 / 还原成换行（见 <see cref="VanillaText"/>）。</summary>
+    public string PlayerText => VanillaText.Render(Text);
 }
 
 /// <summary>一个原版对象事件（Create_0 / Other_10 / …）的解析结果。</summary>
@@ -181,6 +184,9 @@ public sealed class VanillaCode
     public string? LangPath { get { EnsureLang(); return _langPath; } }
 
     public int LangEntryCount { get { EnsureLang(); return _lang?.Count ?? 0; } }
+
+    /// <summary>当前 data.win 对应的 lang 表（key -> 当前语言文本）；null = 没找到 lang 文件。</summary>
+    public IReadOnlyDictionary<string, string>? LangMap { get { EnsureLang(); return _lang; } }
 
     public string LangStatus
     {

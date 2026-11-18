@@ -255,7 +255,7 @@ public sealed class VanillaCodeDialog : Form
         else if (l.MsgIndex >= 0) sb.Append("msg[").Append(l.MsgIndex).Append("]  ");
         if (l.RequiresArgs) sb.Append("[参数]  ");
         if (l.RuntimeText) sb.Append("[运行期文本/控制码]  ");
-        sb.Append(l.DisplayText.Replace(" / ", " ⏎ "));
+        sb.Append(l.RuntimeText ? l.DisplayText : l.PlayerText.Replace("\n", " ⏎ "));
         if (l.RequiresArgs) sb.Append("  （文本含参数替换，实际显示会带变量）");
         if (!string.IsNullOrEmpty(l.Condition)) sb.Append("   条件: ").Append(l.Condition);
         if (!string.IsNullOrEmpty(l.Key)) sb.Append("   key: ").Append(l.Key);

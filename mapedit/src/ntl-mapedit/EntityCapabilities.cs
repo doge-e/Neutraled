@@ -29,6 +29,8 @@ public sealed class EntityCapability
     public EntityKind Kind = EntityKind.Other;
     public bool HasInteractionEvent;
     public bool HasBattleMarker;
+    /// <summary>对象事件里有 mydmg / myself 赋值（原版敌人的实例字段特征）。</summary>
+    public bool HasBattleFields;
 
     public bool CanBattle;
     public bool CanDialogue;
@@ -86,9 +88,25 @@ public sealed class EntityCapability
 /// </summary>
 public static class EntityCapabilities
 {
+    /// <summary>名字兜底：只有在拿不到任何原版机制证据时才用它（会漏判，见 docs/ENTITY_ALIGNMENT.md）。</summary>
     private static readonly string[] EnemyTokens =
     {
         "enemy", "monster", "boss",
+    };
+
+    /// <summary>原版敌人的父类（dump ch1..ch5 里敌人对象都挂在这些基类下）。</summary>
+    private static readonly string[] EnemyBaseClasses =
+    {
+        "obj_enemy", "obj_darkener", "obj_monster",
+    };
+
+    /// <summary>
+    /// 会写 mydmg/myself 但不是敌人的战斗基础设施。obj_battlecontroller 自己也有 myself 字段（战斗槽位号），
+    /// 不排除的话会被判成"敌人"。
+    /// </summary>
+    private static readonly string[] BattleInfrastructure =
+    {
+        "obj_battlecontroller", "obj_heroparent",
     };
 
     private static readonly string[] InteractiveTokens =
@@ -105,19 +123,26 @@ public static class EntityCapabilities
     /// <param name="parentChain">父对象链（VanillaObjectInfo.ParentChain；可为空）。</param>
     /// <param name="hasInteractionEvent">是否有 Other_10 交互事件（含继承）。</param>
     /// <param name="hasBattleMarker">事件代码里是否出现战斗相关标记（见 <see cref="LooksLikeBattleCode"/>）。</param>
+    /// <param name="hasBattleFields">对象自己的事件里是否给 mydmg / myself 赋值（见 <see cref="LooksLikeBattleFields"/>）。</param>
     public static EntityCapability Evaluate(string objectName, IReadOnlyList<string>? parentChain,
-        bool hasInteractionEvent, bool hasBattleMarker)
+        bool hasInteractionEvent, bool hasBattleMarker, bool hasBattleFields = false)
     {
         var cap = new EntityCapability
         {
             ObjectName = objectName ?? "",
             HasInteractionEvent = hasInteractionEvent,
             HasBattleMarker = hasBattleMarker,
+            HasBattleFields = hasBattleFields,
         };
 
         string chain = ((objectName ?? "") + " " + string.Join(" ", parentChain ?? Array.Empty<string>()))
             .ToLowerInvariant();
-        bool enemy = HasAnyToken(chain, EnemyTokens);
+
+        // 原版机制优先：父类 + 实例战斗字段；名字 token 只作兜底（dump ch1 实测会漏 obj_headhathy / obj_joker / obj_rudinnranger）。
+        bool heroChain = parentChain != null && parentChain.Any(p => string.Equals(p, "obj_heroparent", StringComparison.OrdinalIgnoreCase));
+        bool enemy = HasAnyToken(chain, EnemyBaseClasses)
+                     || (hasBattleFields && !heroChain && !HasAnyToken(chain, BattleInfrastructure))
+                     || HasAnyToken(chain, EnemyTokens);
         bool interactive = hasInteractionEvent || HasAnyToken(chain, InteractiveTokens);
 
         var nameTag = string.IsNullOrWhiteSpace(objectName) ? "该对象" : objectName;
@@ -155,7 +180,9 @@ public static class EntityCapabilities
         }
 
         // 战斗标记：事件代码里出现战斗流程（global.fighting / mnfight / scr_battle…）。
-        if (hasBattleMarker && !cap.CanBattle)
+        // 战斗基础设施（控制器 / 主角基类）不因这条放行 —— 它们自己也引用战斗流程。
+        bool infrastructure = HasAnyToken(chain, BattleInfrastructure);
+        if (hasBattleMarker && !infrastructure && !cap.CanBattle)
         {
             cap.CanBattle = true;
             cap.BattleBlockedReason = null;
@@ -163,6 +190,18 @@ public static class EntityCapabilities
         }
 
         return cap;
+    }
+
+    /// <summary>
+    /// 对象事件里是否给敌人实例字段赋值（mydmg / myself）。这是原版敌人的真实特征：
+    /// ch1 的 obj_headhathy / obj_joker / obj_rudinnranger 名字里没有 enemy/boss/monster，
+    /// 但都有 <c>mydmg = …</c> / <c>myself = …</c>；而 global.myfight / global.monsterinstance[i].myself
+    /// 属于战斗控制器，行首带 global.，不会命中。
+    /// </summary>
+    public static bool LooksLikeBattleFields(string? code)
+    {
+        if (string.IsNullOrEmpty(code)) return false;
+        return System.Text.RegularExpressions.Regex.IsMatch(code, @"(?m)^[ \t]*(mydmg|myself)[ \t]*=");
     }
 
     /// <summary>事件代码是否像「战斗流程」代码（用于允许给带战斗标记的对象加战斗）。</summary>

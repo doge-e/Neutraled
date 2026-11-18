@@ -45,7 +45,8 @@ public sealed class CutsceneEditDialog : Form
         _target = cutscene;
         _room = room;
         _vanillaEvents = vanillaEvents ?? Array.Empty<VanillaEventInfo>();
-        Text = $"剧情编辑 —— {room} / {objectName} #{instanceId}";
+        // 标题显式标注 mod 层：原版这个实体没有「剧情条目」这种东西，对话框里编辑的是 Neutraled 侧车。
+        Text = $"Neutraled 附加剧情 —— {room} / {objectName} #{instanceId}";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1720, 800);
         MinimumSize = new Size(1500, 700);

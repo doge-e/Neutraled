@@ -30,7 +30,8 @@ public sealed class DialogueEditDialog : Form
     public DialogueEditDialog(DialogueDef dialogue, string room, uint instanceId, string objectName)
     {
         _target = dialogue;
-        Text = $"对话编辑 —— {room} / {objectName} #{instanceId}";
+        // 标题显式标注 mod 层：原版这个实体没有「对话条目」这种东西，对话框里编辑的是 Neutraled 侧车。
+        Text = $"Neutraled 附加对话 —— {room} / {objectName} #{instanceId}";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(760, 800);
         MinimumSize = new Size(680, 700);

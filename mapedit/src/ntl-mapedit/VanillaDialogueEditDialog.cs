@@ -30,7 +30,7 @@ public sealed class VanillaDialogueEditDialog : Form
     private readonly Label _issues = new();
     private readonly Label _summary = new();
 
-    public VanillaDialogueEditDialog(VanillaCode vanilla, UndertaleRoom room, BattleProject battles)
+    public VanillaDialogueEditDialog(VanillaCode vanilla, UndertaleRoom room, BattleProject battles, string? focus = null)
     {
         _battles = battles;
         _roomName = GameData.Name(room.Name);
@@ -150,6 +150,22 @@ public sealed class VanillaDialogueEditDialog : Form
 
         Scan(vanilla, room);
         RebuildGrid();
+        // 「按台词反查」跳进来时预填筛选（对象名/key/原文都行）：直接落到那个实体上，不用自己再翻。
+        if (!string.IsNullOrWhiteSpace(focus))
+        {
+            _filter.Text = focus.Trim();
+            if (_grid.Rows.Count == 0)
+            {
+                _filter.Text = "";
+                _issues.Text = "  没有在这个房间里匹配到「" + focus.Trim() + "」，已显示全部对话";
+            }
+            else
+            {
+                _grid.ClearSelection();
+                _grid.Rows[0].Selected = true;
+                _grid.CurrentCell = _grid.Rows[0].Cells[0];
+            }
+        }
     }
 
     private void Scan(VanillaCode vanilla, UndertaleRoom room)
@@ -175,7 +191,7 @@ public sealed class VanillaDialogueEditDialog : Form
                         EventName = ev.Friendly,
                         Condition = line.Condition ?? "",
                         Key = key,
-                        Original = line.Text ?? "",
+                        Original = VanillaText.OneLine(line.Text),
                         Override = existing?.Text ?? "",
                     });
                 }

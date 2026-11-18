@@ -74,7 +74,8 @@ public sealed class BattleEditDialog : Form
         _instanceId = instanceId;
         _objectName = objectName;
 
-        Text = "战斗编辑 —— " + (string.IsNullOrEmpty(room) ? "未绑定房间" : room) + " / " + objectName + " #" + instanceId;
+        // 标题显式标注 mod 层：原版这个实体没有「战斗条目」这种东西，对话框里编辑的是 Neutraled 侧车。
+        Text = "Neutraled 附加战斗 —— " + (string.IsNullOrEmpty(room) ? "未绑定房间" : room) + " / " + objectName + " #" + instanceId;
         // 预览面板占右侧一列，窗口按屏幕工作区夹紧，避免小屏不可用。
         MinimumSize = new Size(1000, 640);
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;

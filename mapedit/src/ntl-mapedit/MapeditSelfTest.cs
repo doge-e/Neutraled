@@ -2683,6 +2683,36 @@ public static class MapeditSelfTest
                     && ObjectFilter.CountMatches(filterItems, "sign", null) == 1,
                     "filter: 分类与文字条件按 AND 叠加计数");
 
+                // ---- 实体能力判定：按原版机制（父类 + 实例战斗字段），名字 token 只作兜底 ----
+                Check(EntityCapabilities.LooksLikeBattleFields("mydmg = 10;\nmyself = 2;"),
+                    "cap: 行首 mydmg/myself 赋值算敌人字段");
+                Check(!EntityCapabilities.LooksLikeBattleFields("global.myfight = 0;"),
+                    "cap: global.myfight 不算敌人字段");
+                Check(!EntityCapabilities.LooksLikeBattleFields("global.monsterinstance[i].myself = i;"),
+                    "cap: global.monsterinstance[i].myself 不算敌人字段");
+                var capHathy = EntityCapabilities.Evaluate("obj_headhathy", new[] { "obj_darkener" }, false, false,
+                    EntityCapabilities.LooksLikeBattleFields("mydmg = 7;"));
+                Check(capHathy.Kind == EntityKind.Enemy && capHathy.CanBattle,
+                    "cap: obj_headhathy（名字不含 enemy）按战斗字段判为敌人");
+                var capJoker = EntityCapabilities.Evaluate("obj_joker", null, false, false,
+                    EntityCapabilities.LooksLikeBattleFields("myself = 1;"));
+                Check(capJoker.CanBattle, "cap: obj_joker（名字不含 enemy）按战斗字段判为敌人");
+                var capHero = EntityCapabilities.Evaluate("obj_mainchara", new[] { "obj_heroparent" }, false, false,
+                    EntityCapabilities.LooksLikeBattleFields("myself = 0;"));
+                Check(!capHero.CanBattle && capHero.Kind != EntityKind.Enemy,
+                    "cap: 主角系（obj_heroparent 子类）不因 myself 被判成敌人");
+                var capHeroBase = EntityCapabilities.Evaluate("obj_heroparent", null, false, true,
+                    EntityCapabilities.LooksLikeBattleFields("myself = 0;"));
+                Check(!capHeroBase.CanBattle && capHeroBase.Kind != EntityKind.Enemy,
+                    "cap: obj_heroparent 自身不算敌人");
+                var capCtrl = EntityCapabilities.Evaluate("obj_battlecontroller", null, false, true,
+                    EntityCapabilities.LooksLikeBattleFields("myself = 0;"));
+                Check(!capCtrl.CanBattle && capCtrl.Kind != EntityKind.Enemy,
+                    "cap: obj_battlecontroller 是战斗控制器，不算敌人");
+                var capNpc = EntityCapabilities.Evaluate("obj_npc_toriel", null, true, false, false);
+                Check(capNpc.Kind == EntityKind.Interactive && capNpc.CanDialogue,
+                    "cap: 有 Other_10 交互事件的对象可加对话");
+
                 // ---- task-16 C：章节统计与数据质检（P2-8） ----
                 Check(ChapterStats.Build(null).Count == 0, "stats: null 数据返回空表");
                 Check(ChapterStats.AllIssueKinds.Length == 7, "stats: 7 条质检规则齐备");

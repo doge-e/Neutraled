@@ -335,6 +335,11 @@ public sealed class EditorForm : Form
         edit.DropDownItems.Add(duplicateItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
         edit.DropDownItems.Add(Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
+        // 反向入口：从「游戏里的这一句台词」找回到实体（对话编辑器是本房间→实体，这里是台词→实体）。
+        var dialogueSearchItem = Theme.Item("按台词搜索实体（原版对话反查）…", (s, e) => SearchVanillaDialogue());
+        dialogueSearchItem.ToolTipText = "输入游戏里看到的台词，反查出它出自哪个对象/事件/行，再跳到那个房间的实体上编辑。";
+        MenuShortcuts.Apply(dialogueSearchItem, EditorCommand.DialogueSearch);
+        edit.DropDownItems.Add(dialogueSearchItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
         // P0-5：键位可配置的可见入口。不给默认快捷键（否则「设置」本身也抢一个字母）。
         edit.DropDownItems.Add(Theme.Item("快捷键设置…", (s, e) => ShowKeymapDialog()));
@@ -2920,6 +2925,31 @@ public sealed class EditorForm : Form
                      "创建代码…", () => ShowInstanceCode(inst));
     }
 
+    /// <summary>
+    /// 右键菜单「编辑此实体的原版交互」：直接打开原版事件查看器（反编译代码 + 对白）。
+    /// 这是「实体交互与原版对齐」的入口——先让用户看到原版怎么做的，再决定要不要加 Neutraled 侧车内容。
+    /// </summary>
+    private void ShowVanillaInteraction(UndertaleRoom.GameObject inst)
+    {
+        if (_vanilla == null || _doc?.Room == null) return;
+        if (inst?.ObjectDefinition == null)
+        {
+            MessageBox.Show(this, "这个实例没有对象定义。", "无法查看", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        VanillaObjectInfo info;
+        try
+        {
+            info = _vanilla.ScanObject(inst.ObjectDefinition, _vanilla.RoomIndex(_doc.Room), inst.X, inst.Y);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "解析原版交互失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        ShowVanillaViewer(inst, info);
+    }
+
     private void ShowVanillaViewer(UndertaleRoom.GameObject inst, VanillaObjectInfo info)
     {
         if (_vanilla == null || _doc?.Room == null || inst.ObjectDefinition == null) return;
@@ -4024,9 +4054,16 @@ public sealed class EditorForm : Form
         // P0-12：属性入口直接放在一级菜单 —— 右键某个实体后不用先去右侧面板里找它，
         // 点这里就选中它、把属性面板滚到顶并给焦点。
         var properties = Theme.Item("属性…", (s, e) => WithMenuTarget(inst => ShowInstanceProperties(inst)));
-        var battle = Theme.Item("编辑此实体的战斗…", (s, e) => WithMenuTarget(inst => EditInstanceBattle(inst)));
-        var dialogue = Theme.Item("编辑此实体的对话…", (s, e) => WithMenuTarget(inst => EditInstanceDialogue(inst)));
-        var cutscene = Theme.Item("编辑此实体的剧情…", (s, e) => WithMenuTarget(inst => EditInstanceCutscene(inst)));
+        // 原版 vs Neutraled 分层：第一项永远是「该实体在原版游戏里怎么实现的」（只读），
+        // 下面三项才是 Neutraled 自造的侧车内容（原版数据里不存在），避免把 mod 内容误当成原版。
+        var vanillaInteraction = Theme.Item("编辑此实体的原版交互（代码 + 对白）…", (s, e) => WithMenuTarget(inst => ShowVanillaInteraction(inst)));
+        vanillaInteraction.ToolTipText = "打开原版事件查看器：这个实体在原版游戏里的事件反编译代码与全部对白（只读，来源是该对象的 Other_10 等事件）。";
+        var battle = Theme.Item("Neutraled 附加战斗…", (s, e) => WithMenuTarget(inst => EditInstanceBattle(inst)));
+        battle.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一组自定义战斗。改原版实现请用上一项。";
+        var dialogue = Theme.Item("Neutraled 附加对话…", (s, e) => WithMenuTarget(inst => EditInstanceDialogue(inst)));
+        dialogue.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一段自定义对话。改原版对白请用上一项或「编辑本房间原版对话」。";
+        var cutscene = Theme.Item("Neutraled 附加剧情…", (s, e) => WithMenuTarget(inst => EditInstanceCutscene(inst)));
+        cutscene.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一段自定义剧情。改原版过场请用上一项。";
         var vanillaText = Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue());
         vanillaText.ToolTipText = "改本房间原版对话的文本（写到 Neutraled 的文本覆盖表，不改 data.win 本身）。";
         // 强制入口只放在二级菜单里，并且点击后还要确认警告——默认路径一律按能力禁用。
@@ -4050,6 +4087,8 @@ public sealed class EditorForm : Form
             targetLabel,
             new ToolStripSeparator(),
             properties,
+            vanillaInteraction,
+            new ToolStripSeparator(),
             battle, dialogue, cutscene,
             new ToolStripSeparator(),
             vanillaText,
@@ -4875,7 +4914,7 @@ public sealed class EditorForm : Form
             "  E 椭圆：拖出包围盒两角整片填充；右键为整片擦除\n" +
             "  K 油漆桶：左键替换连通同图块区域，右键整片擦除（点空白处填满连通空白）\n\n" +
             "视图\n  滚轮 以光标为中心缩放\n  F 适应窗口 · Ctrl+0 实际大小 · G 网格 · F5 重新渲染\n  F4 资源浏览器（只读：房间/对象/精灵/背景/字体/音效/脚本代码/着色器/序列/时间线/纹理页/路径）\n\n" +
-            "编辑\n  选择工具下右键画布：编辑此实体的战斗/对话/剧情、编辑本房间原版对话、复制/粘贴/删除\n  拖动 移动选中实例 · 方向键 微移 1px（Shift 8px）\n  框选 空白处拖出矩形 · Shift 加选 · Ctrl+A 全选 · Ctrl+I 反选\n  Delete 删除 · Ctrl+C/X/V 复制/剪切/粘贴 · Ctrl+D 再制\n  Ctrl+Z 撤销 · Ctrl+Y 重做\n" +
+            "编辑\n  选择工具下右键画布：编辑此实体的原版交互（代码+对白，只读）、Neutraled 附加战斗/对话/剧情、编辑本房间原版对话、复制/粘贴/删除\n  拖动 移动选中实例 · 方向键 微移 1px（Shift 8px）\n  框选 空白处拖出矩形 · Shift 加选 · Ctrl+A 全选 · Ctrl+I 反选\n  Delete 删除 · Ctrl+C/X/V 复制/剪切/粘贴 · Ctrl+D 再制\n  Ctrl+Z 撤销 · Ctrl+Y 重做\n" +
             "  S 瓦片选择：拖框选图块（Shift 加选/反选）· 拖动已选图块移动 · 右键删单块\n     Ctrl+A/C/X/V/D 对图块同样有效（粘贴落在光标处）\n\n" +
             "文件\n  Ctrl+O 打开 · Ctrl+S 保存（保存即自动生成 mod）· Ctrl+Shift+S 另存为\n" +
             "  原版基线（backup/）也能直接编辑：data.win 不改，对话/战斗/剧情/文本改写存到 Neutraled/editor/ 并生成 mod\n\n" +
@@ -5022,6 +5061,7 @@ public sealed class EditorForm : Form
             case EditorCommand.SaveAs: Save(true); return true;
             case EditorCommand.Open: OpenDialog(); return true;
             case EditorCommand.Find: return FocusRoomFilter();
+            case EditorCommand.DialogueSearch: SearchVanillaDialogue(); return true;
             case EditorCommand.NewRoom: NewRoomDialog(true); return true;
             case EditorCommand.NewRoomBlank: NewRoomDialog(false); return true;
             case EditorCommand.DuplicateRoom: DuplicateRoomQuick(); return true;
@@ -5530,19 +5570,20 @@ public sealed class EditorForm : Form
         bool interaction = info?.InteractionEvent != null;
         // 战斗标记要读事件代码文本：VanillaCode.Decompile 内部按 UndertaleCode 缓存，重复调用很便宜。
         bool battleMarker = false;
+        bool battleFields = false;
         if (info?.Events != null && _vanilla != null)
         {
             foreach (var ev in info.Events)
             {
                 if (ev.Code == null) continue;
-                if (EntityCapabilities.LooksLikeBattleCode(_vanilla.Decompile(ev.Code)))
-                {
-                    battleMarker = true;
-                    break;
-                }
+                // 同一份反编译文本同时判断两种证据：普通战斗流程标记 + 敌人实例字段（mydmg/myself）。
+                var text = _vanilla.Decompile(ev.Code);
+                if (!battleMarker && EntityCapabilities.LooksLikeBattleCode(text)) battleMarker = true;
+                if (!battleFields && EntityCapabilities.LooksLikeBattleFields(text)) battleFields = true;
+                if (battleMarker && battleFields) break;
             }
         }
-        var cap = EntityCapabilities.Evaluate(objectName, info?.ParentChain, interaction, battleMarker);
+        var cap = EntityCapabilities.Evaluate(objectName, info?.ParentChain, interaction, battleMarker, battleFields);
         if (objectName.Length > 0) _capabilityCache[objectName] = cap;
         return cap;
     }
@@ -6314,7 +6355,7 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>编辑当前房间原版对话文本（按 lang key 覆盖，不改 data.win；保存后写进 sidecar 并生成 mod）。</summary>
-    private void EditVanillaDialogue()
+    private void EditVanillaDialogue(string? focus = null)
     {
         if (_doc == null) return;
         if (_battles == null || _vanilla == null)
@@ -6327,7 +6368,7 @@ public sealed class EditorForm : Form
             MessageBox.Show(this, "请先在左侧打开一个房间。", "原版对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles);
+        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _battles.Normalize();
         SaveBattles(false);
@@ -6340,6 +6381,145 @@ public sealed class EditorForm : Form
             if (gen != null) _statusLeft.Text += ModStatusSuffix(gen);
         }
         RebuildInspector();
+    }
+
+    /// <summary>按台词反查实体：把「游戏里的一句话」映射回 对象/事件/行 → 房间实例 → 对话编辑器。</summary>
+    private void SearchVanillaDialogue()
+    {
+        if (_doc == null || _vanilla == null)
+        {
+            MessageBox.Show(this, "先打开一个 data.win（原版基线或编辑目标都行）再搜台词。", "按台词搜索实体",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        int current = VanillaCode.GuessChapter(_doc.FilePath);
+        var langs = LoadChapterLangMaps(current);
+        if (langs.Count == 0)
+        {
+            MessageBox.Show(this, "没有找到任何章节的 lang 表（<游戏根>/chapterN_windows/lang/lang_zh.json 或 lang_en.json）。\n\n"
+                + "原版对话的文本都存在那里，缺了它就只能看到 lang key。", "按台词搜索实体",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        using var dlg = new DialogueSearchDialog(langs, current, CountRoomsWithObject);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Selected == null) return;
+        var hit = dlg.Selected;
+        if (hit.Chapter != current)
+        {
+            MessageBox.Show(this, "这条台词属于 chapter" + hit.Chapter + "：\n\n"
+                + hit.Owner + " · " + hit.Event + " 第 " + hit.Line + " 行\n" + hit.Text.Replace("\n", " ") + "\n\n"
+                + "当前打开的是 chapter" + current + "，先在「文件 → 打开游戏章节」切到那一章再搜。",
+                "按台词搜索实体", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var room = FindFirstRoomWithObject(hit.Owner);
+        if (room == null)
+        {
+            MessageBox.Show(this, "找到了出处，但当前章节没有任何房间放置 " + hit.Owner + " 的实例：\n\n"
+                + hit.Event + " 第 " + hit.Line + " 行\n" + hit.Text.Replace("\n", " ") + "\n\n"
+                + "它可能是被别的对象实例化的全局对象，或者由脚本按需创建 —— 这种情况请在「资源浏览器」里查对象代码。",
+                "按台词搜索实体", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        OpenRoomByName(room);
+        EditVanillaDialogue(hit.Owner);
+    }
+
+    /// <summary>读所有章节的 lang 表（当前章节优先用已加载的那份，避免与 VanillaCode 里的解析结果不一致）。</summary>
+    private List<DialogueSearchDialog.ChapterLang> LoadChapterLangMaps(int current)
+    {
+        var list = new List<DialogueSearchDialog.ChapterLang>();
+        if (current > 0 && _vanilla?.LangMap is { Count: > 0 } curMap)
+        {
+            list.Add(new DialogueSearchDialog.ChapterLang
+            {
+                Chapter = current,
+                Path = _vanilla.LangPath ?? "",
+                Map = curMap,
+            });
+        }
+        var root = GameRoot();
+        for (int ch = 1; ch <= 5; ch++)
+        {
+            if (ch == current && list.Count > 0) continue;
+            var dir = Path.Combine(root, "chapter" + ch + "_windows", "lang");
+            if (!Directory.Exists(dir)) continue;
+            foreach (var name in new[] { "lang_zh.json", "lang_en.json", "lang_ja.json" })
+            {
+                var p = Path.Combine(dir, name);
+                if (!File.Exists(p)) continue;
+                try
+                {
+                    var map = LoadLangFile(p);
+                    if (map.Count == 0) continue;
+                    list.Add(new DialogueSearchDialog.ChapterLang { Chapter = ch, Path = p, Map = map });
+                    break;
+                }
+                catch { }
+            }
+        }
+        return list;
+    }
+
+    private static Dictionary<string, string> LoadLangFile(string path)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path), new System.Text.Json.JsonDocumentOptions
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
+        });
+        if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return map;
+        foreach (var prop in doc.RootElement.EnumerateObject())
+            if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+                map[prop.Name] = prop.Value.GetString() ?? "";
+        return map;
+    }
+
+    /// <summary>当前章节里放置了该对象实例的房间数（0 = 只在脚本里被创建）。</summary>
+    private int CountRoomsWithObject(string objectName)
+    {
+        if (string.IsNullOrEmpty(objectName) || _doc?.Game?.Data == null) return 0;
+        int n = 0;
+        try
+        {
+            foreach (var room in _doc.Game.Data.Rooms)
+            {
+                if (room == null) continue;
+                foreach (var (_, inst) in RoomEdit.AllInstances(room))
+                {
+                    if (inst?.ObjectDefinition?.Name?.Content == objectName) { n++; break; }
+                }
+            }
+        }
+        catch { }
+        return n;
+    }
+
+    /// <summary>第一个放置了该对象实例的房间名（优先当前已打开的房间）；null = 没有。</summary>
+    private string? FindFirstRoomWithObject(string objectName)
+    {
+        if (string.IsNullOrEmpty(objectName) || _doc?.Game?.Data == null) return null;
+        string? first = null;
+        try
+        {
+            var currentRoom = _doc.RoomName();
+            foreach (var room in _doc.Game.Data.Rooms)
+            {
+                if (room == null) continue;
+                bool has = false;
+                foreach (var (_, inst) in RoomEdit.AllInstances(room))
+                {
+                    if (inst?.ObjectDefinition?.Name?.Content == objectName) { has = true; break; }
+                }
+                if (!has) continue;
+                var nm = GameData.Name(room.Name);
+                if (!string.IsNullOrEmpty(nm) && nm == currentRoom) return nm;
+                first ??= nm;
+            }
+        }
+        catch { }
+        return first;
     }
 
     private void ToggleFlowSort()
