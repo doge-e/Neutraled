@@ -98,5 +98,5 @@ Neutraled 附加剧情…                     ← 原「编辑此实体的剧情
 
 ## 还没做的
 
-- 三个侧车对话框（`DialogueEditDialog` / `BattleEditDialog` / `CutsceneEditDialog`）内部还没有「这是 mod 附加内容」的常驻提示，目前只有菜单 tooltip。
+- 侧车对话框的 mod 分层：三个对话框标题都加了 `Neutraled 附加` 前缀；`DialogueEditDialog` 顶部另有一条常驻橙色提示（`EditInstanceDialogue` 用得最多）。`BattleEditDialog` / `CutsceneEditDialog` 内部还没有 banner（布局结构不同，改造成本高一点）。
 - `TextOverrides`（本房间原版对话文本覆盖）的生效链路在 UI 上没有说明——用户改完不知道运行时怎么被替换。
