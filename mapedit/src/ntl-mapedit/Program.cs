@@ -1549,6 +1549,109 @@ public static class Program
             }
             finally { gd?.Dispose(); }
         }
+        if (args[0] == "index-export")
+        {
+            // 静态实体索引：把整章「房间 → 实例（对象 / 坐标 / 图层 / 深度 / 代码量）」导出成 JSON。
+            // 用途：替代「真把游戏玩一遍」来拿房间/实体位置 —— data.win 里本来就存着全部房间的
+            // 全部实例与坐标，MER 的 RoomEdit.AllInstances 直接读得到（2026-11-18 加）。
+            // 随后由 MER 侧把「对象代码里的对白/战斗」按对象名接到这些实例上，就能回答
+            // 「这句台词出自哪个房间哪个位置的哪个实体」。
+            NoExtra("index-export <data.win> <out.json> [--with-code]", 4);
+            if (args.Length < 3)
+            {
+                Console.Error.WriteLine("用法: ntl-gui.exe mapedit index-export <data.win> <out.json> [--with-code]");
+                return 2;
+            }
+            if (!File.Exists(args[1]))
+            {
+                Console.Error.WriteLine("[index-export] data.win 不存在: " + args[1]);
+                return 2;
+            }
+            using var gdExp = new GameData(args[1]);
+            // --with-code：同时导出每个实例的 CreationCode 反编译文本。
+            // 必要性：房间里的 NPC / 可读物往往用一个通用对象（如 obj_npc_room）摆位，
+            // 「这个 NPC 是谁、说什么」全在实例创建代码里，对象表里查不到。
+            bool withCode = args.Length > 3 && args[3] == "--with-code";
+            VanillaCode? vcx = withCode ? new VanillaCode(gdExp.Data, Path.GetFullPath(args[1])) : null;
+            var roomsOut = new List<object>();
+            int totalInst = 0, totalCode = 0;
+            foreach (var room in gdExp.Data.Rooms)
+            {
+                var insts = new List<object>();
+                // 注意：旧式房间的实例挂在 room.GameObjects 平铺列表里（不在 Layers 下），
+                // RoomEdit.AllInstances 只走 Layers，会漏 —— 2026-11-18 实测 room_town_mid 的
+                // obj_town_mid_sans_w 就漏了，导致「一句台词找不到房间」。
+                var all = new List<(UndertaleRoom.Layer? Layer, UndertaleRoom.GameObject Inst)>();
+                foreach (var (layer0, inst0) in RoomEdit.AllInstances(room)) all.Add((layer0, inst0));
+                if (room.GameObjects != null)
+                    foreach (var inst0 in room.GameObjects) all.Add((null, inst0));
+                foreach (var (layer, inst) in all)
+                {
+                    var obj = inst.ObjectDefinition;
+                    string objName = obj != null ? GameData.Name(obj.Name) : "";
+                    int codeLen = 0;
+                    if (inst.CreationCode != null) codeLen += inst.CreationCode.Instructions.Count;
+                    if (inst.PreCreateCode != null) codeLen += inst.PreCreateCode.Instructions.Count;
+                    totalCode += codeLen;
+                    string? codeText = null;
+                    if (withCode && inst.CreationCode != null)
+                    {
+                        try
+                        {
+                            var t = vcx!.Decompile(inst.CreationCode);
+                            if (!string.IsNullOrEmpty(t))
+                                codeText = t!.Length > 3000 ? t.Substring(0, 3000) + "\n…（截断）" : t;
+                        }
+                        catch (Exception ex)
+                        {
+                            codeText = "（反编译失败: " + ex.Message + "）";
+                        }
+                    }
+                    insts.Add(new
+                    {
+                        id = inst.InstanceID,
+                        obj = objName,
+                        x = inst.X,
+                        y = inst.Y,
+                        sx = inst.ScaleX,
+                        sy = inst.ScaleY,
+                        rot = inst.Rotation,
+                        color = inst.Color,
+                        layer = layer != null ? GameData.Name(layer.LayerName) : "",
+                        depth = layer != null ? layer.LayerDepth : 0,
+                        codeLen,
+                        code = codeText,
+                    });
+                }
+                totalInst += insts.Count;
+                roomsOut.Add(new
+                {
+                    name = GameData.Name(room.Name),
+                    index = roomsOut.Count,
+                    width = room.Width,
+                    height = room.Height,
+                    instances = insts,
+                });
+            }
+            var doc = new
+            {
+                source = args[1],
+                roomCount = roomsOut.Count,
+                instanceCount = totalInst,
+                codeInstructions = totalCode,
+                rooms = roomsOut,
+            };
+            var json = JsonSerializer.Serialize(doc, new JsonSerializerOptions
+            {
+                WriteIndented = false,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            });
+            File.WriteAllText(args[2], json, new UTF8Encoding(false));
+            Console.WriteLine("[index-export] rooms=" + roomsOut.Count + " instances=" + totalInst
+                + " instanceCodeInstr=" + totalCode + " -> " + args[2]);
+            return 0;
+        }
         if (args[0] == "room-probe")
         {
             // 只读探针：打印某个房间的头字段与实例/瓦片数量（验证 roomPatches 是否真的进了产物 data.win）。

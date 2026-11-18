@@ -6355,7 +6355,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>编辑当前房间原版对话文本（按 lang key 覆盖，不改 data.win；保存后写进 sidecar 并生成 mod）。</summary>
-    private void EditVanillaDialogue(string? focus = null)
+    /// <param name="focus">预填筛选词，落到那个实体上。</param>
+    /// <param name="extraObjects">房间外的对象（动态创建的分支实体），也一并列出来供编辑。</param>
+    private void EditVanillaDialogue(string? focus = null, IReadOnlyList<UndertaleGameObject>? extraObjects = null)
     {
         if (_doc == null) return;
         if (_battles == null || _vanilla == null)
@@ -6368,7 +6370,7 @@ public sealed class EditorForm : Form
             MessageBox.Show(this, "请先在左侧打开一个房间。", "原版对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus);
+        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _battles.Normalize();
         SaveBattles(false);
@@ -6401,7 +6403,10 @@ public sealed class EditorForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        using var dlg = new DialogueSearchDialog(langs, current, CountRoomsWithObject);
+        bool spawnIndexed = current > 0 && SpawnIndex.HasData(current);
+        DLog("search: chapter=" + current + " spawnIndexed=" + spawnIndexed + " langs=" + langs.Count);
+        using var dlg = new DialogueSearchDialog(langs, current, CountRoomsWithObject,
+            spawnIndexed ? o => SpawnIndex.CreatorsOf(current, o) : null, spawnIndexed);
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Selected == null) return;
         var hit = dlg.Selected;
         if (hit.Chapter != current)
@@ -6412,17 +6417,101 @@ public sealed class EditorForm : Form
                 "按台词搜索实体", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        var room = FindFirstRoomWithObject(hit.Owner);
-        if (room == null)
+        // 定位：先找静态实例所在房间；静态没有就沿运行时创建链往上追（对象 → 创建者 → 创建者所在房间）。
+        var spot = LocateOwnerChain(hit.Owner);
+        var ownerObj = FindObjectByName(hit.Owner);
+        if (spot == null)
         {
-            MessageBox.Show(this, "找到了出处，但当前章节没有任何房间放置 " + hit.Owner + " 的实例：\n\n"
-                + hit.Event + " 第 " + hit.Line + " 行\n" + hit.Text.Replace("\n", " ") + "\n\n"
-                + "它可能是被别的对象实例化的全局对象，或者由脚本按需创建 —— 这种情况请在「资源浏览器」里查对象代码。",
+            MessageBox.Show(this, "找到了出处，但当前章节没有任何房间放置 " + hit.Owner
+                + " 的实例，也没有索引到它的运行时创建点：\n\n"
+                + hit.Event + " 第 " + hit.Line + " 行\n" + VanillaText.OneLine(hit.Text) + "\n\n"
+                + (ownerObj == null ? "这个对象在当前 data.win 里也找不到。" :
+                    "仍可以直接打开这个对象的原版代码与对白（不依附某个房间实例）。"),
                 "按台词搜索实体", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (ownerObj != null) ShowVanillaObject(ownerObj);
             return;
         }
-        OpenRoomByName(room);
-        EditVanillaDialogue(hit.Owner);
+        var (roomName, _, via, condition) = spot.Value;
+        DLog("hit=" + hit.Owner + " room=" + roomName + " via=" + (via ?? "-") + " cond=" + (condition ?? "-"));
+        OpenRoomByName(roomName);
+        // 房间外的动态实体：把「它」也塞进对话列表，否则这句台词在当前房间里看不到。
+        var extras = via == null || ownerObj == null ? null : new[] { ownerObj };
+        if (via != null)
+        {
+            _statusLeft.Text = "「" + VanillaText.OneLine(hit.Text) + "」来自 " + hit.Owner + "（" + hit.Event + " 第 "
+                + hit.Line + " 行），由 " + via + (string.IsNullOrEmpty(condition) ? "" : " 在「" + condition + "」时") 
+                + " 运行时创建 → 已跳到 " + roomName + " 并把该实体的对白并入列表";
+        }
+        // 筛选词用原对象（用户要找的那句属于它），extras 保证它即使在房间外也在列表里。
+        EditVanillaDialogue(hit.Owner, extras);
+    }
+
+    /// <summary>
+    /// 找「在哪个房间能改到这个对象」：静态实例优先；否则沿运行时创建链往上追（最多 3 跳，防止环）。
+    /// 返回 (房间名, 预填筛选用的对象名, 动态创建者 or null, 创建条件)。
+    /// </summary>
+    private (string Room, string Focus, string? Via, string? Condition)? LocateOwnerChain(string objName)
+        => LocateOwnerChain(objName, 0, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+    private (string Room, string Focus, string? Via, string? Condition)? LocateOwnerChain(string objName, int depth, HashSet<string> seen)
+    {
+        if (string.IsNullOrWhiteSpace(objName) || depth > 3) return null;
+        if (!seen.Add(objName)) return null;
+        var room = FindFirstRoomWithObject(objName);
+        DLog("locate[" + depth + "] " + objName + " -> room=" + (room ?? "null"));
+        if (room != null) return (room, objName, null, null);
+        int chapter = _doc == null ? 0 : VanillaCode.GuessChapter(_doc.FilePath);
+        if (chapter <= 0 || !SpawnIndex.HasData(chapter))
+        {
+            DLog("locate[" + depth + "] 无索引: chapter=" + chapter);
+            return null;
+        }
+        var creators = SpawnIndex.CreatorsOf(chapter, objName);
+        DLog("locate[" + depth + "] " + objName + " creators=" + creators.Count
+            + (creators.Count > 0 ? " [" + string.Join(" | ", creators.Take(4).Select(c => c.Creator + ":" + c.Condition)) + "]" : ""));
+        foreach (var site in creators)
+        {
+            var up = LocateOwnerChain(site.Creator, depth + 1, seen);
+            if (up != null) return (up.Value.Room, up.Value.Focus, site.Creator, site.Condition);
+        }
+        return null;
+    }
+
+    /// <summary>按对象名在当前 data.win 里找对象定义（不区分大小写）。</summary>
+    private UndertaleGameObject? FindObjectByName(string objName)
+    {
+        if (string.IsNullOrWhiteSpace(objName)) return null;
+        var gd = _doc?.Game?.Data;
+        if (gd?.GameObjects == null) return null;
+        var found = gd.GameObjects.FirstOrDefault(o => o != null
+            && string.Equals(GameData.Name(o.Name), objName, StringComparison.OrdinalIgnoreCase));
+        DLog("FindObjectByName(" + objName + ") = " + (found == null ? "null" : GameData.Name(found.Name)));
+        return found;
+    }
+
+    /// <summary>直接打开某个对象的原版代码/对白查看器（不要求它在当前房间有实例）。</summary>
+    private void ShowVanillaObject(UndertaleGameObject obj)
+    {
+        if (_vanilla == null || _doc?.Room == null || obj == null) return;
+        VanillaObjectInfo info;
+        try
+        {
+            info = _vanilla.ScanObject(obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "解析原版交互失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        try
+        {
+            using var dlg = new VanillaCodeDialog(this, _vanilla, obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN, info, null, null);
+            dlg.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "打开原版事件查看器失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     /// <summary>读所有章节的 lang 表（当前章节优先用已加载的那份，避免与 VanillaCode 里的解析结果不一致）。</summary>
@@ -6610,11 +6699,48 @@ public sealed class EditorForm : Form
         dlg.ShowDialog(this);
     }
 
+    /// <summary>
+    /// 打开指定名字的房间（忽略大小写）。不依赖 <c>SelectedIndexChanged</c>：
+    /// 那个事件在「多选残留」或「同步中」时会被跳过，导致程序化跳转静默失败。
+    /// </summary>
     private void OpenRoomByName(string name)
     {
-        var row = _roomRows.FirstOrDefault(r => r.Name == name);
-        if (row == null) return;
-        _roomList.SelectedItem = row;
+        if (string.IsNullOrWhiteSpace(name) || _doc == null) return;
+        var row = _roomRows.FirstOrDefault(r => !r.IsHeader
+            && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (row?.Room == null)
+        {
+            DLog("OpenRoomByName 找不到房间: " + name);
+            return;
+        }
+        int idx = _roomRows.IndexOf(row);
+        _syncingLists = true;
+        try
+        {
+            if (idx >= 0 && idx < _roomList.Items.Count)
+            {
+                _roomList.ClearSelected();
+                _roomList.SelectedIndex = idx;
+            }
+            _lastRoomIndex = idx;
+        }
+        finally { _syncingLists = false; }
+        _doc.OpenRoom(row.Room);
+        _canvas.FitToView();
+        RebuildObjectList();
+        UpdateSelectionStatus();
+        DLog("OpenRoomByName ok: " + name + " -> " + _doc.RoomName());
+    }
+
+    /// <summary>临时诊断日志（按台词反查的定位链路），写在 %TEMP%\ntl-dsearch.log。</summary>
+    internal static void DLog(string msg)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "ntl-dsearch.log"),
+                DateTime.Now.ToString("HH:mm:ss.fff") + "  " + msg + Environment.NewLine, System.Text.Encoding.UTF8);
+        }
+        catch { }
     }
 
     protected override void Dispose(bool disposing)

@@ -2713,6 +2713,35 @@ public static class MapeditSelfTest
                 Check(capNpc.Kind == EntityKind.Interactive && capNpc.CanDialogue,
                     "cap: 有 Other_10 交互事件的对象可加对话");
 
+                // ---- 动态创建索引（SpawnIndex）：房间实例表里没有的实体，靠创建点两跳定位 ----
+                var spawnSite = new SpawnSite
+                {
+                    Spawned = "obj_a",
+                    Creator = "obj_b",
+                    Condition = "if (scr_sideb_active())",
+                    Line = 67,
+                };
+                Check(spawnSite.Where == "obj_b · if (scr_sideb_active())" && spawnSite.KindText == "对象",
+                    "spawn: SpawnSite.Where 拼出「创建者 · 条件」");
+                var spawnBare = new SpawnSite { Spawned = "obj_a", Creator = "room_x", Kind = "r" };
+                Check(spawnBare.Where == "room_x" && spawnBare.KindText == "房间",
+                    "spawn: 无条件的房间创建点只显示创建者");
+                Check(SpawnIndex.CreatorsOf(0, "obj_a").Count == 0
+                    && SpawnIndex.CreatorsOf(99, "obj_a").Count == 0
+                    && !SpawnIndex.HasData(0) && !SpawnIndex.HasData(99),
+                    "spawn: 章节号非法/无缓存时返回空表且不抛");
+                if (SpawnIndex.HasData(5))
+                {
+                    var sansSites = SpawnIndex.CreatorsOf(5, "obj_town_mid_sans_w");
+                    Check(sansSites.Any(sp => sp.Creator == "obj_room_town_mid"
+                            && sp.Condition.Contains("scr_sideb_active")),
+                        "spawn: ch5 obj_town_mid_sans_w 由 obj_room_town_mid 在 B 面分支创建");
+                }
+                else
+                {
+                    Check(true, "spawn: ch5 没有创建索引缓存，跳过真实数据断言");
+                }
+
                 // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
                 Check(ObjectCategoryRules.ClassifyCore("obj_headhathy", new[] { "obj_darkener" }, null, null,
                         new[] { "mydmg = 7;" }) == ObjectCategory.Battle,

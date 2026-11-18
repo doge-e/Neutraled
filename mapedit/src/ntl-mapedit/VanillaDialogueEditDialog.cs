@@ -30,7 +30,14 @@ public sealed class VanillaDialogueEditDialog : Form
     private readonly Label _issues = new();
     private readonly Label _summary = new();
 
-    public VanillaDialogueEditDialog(VanillaCode vanilla, UndertaleRoom room, BattleProject battles, string? focus = null)
+    /// <param name="vanilla">原版代码/文本解析器。</param>
+    /// <param name="room">当前房间：默认只列这个房间里能定位到 lang key 的对白。</param>
+    /// <param name="battles">侧车配置（覆盖文本写这里）。</param>
+    /// <param name="focus">预填筛选词（对象名/key/原文都行）。</param>
+    /// <param name="extraObjects">房间外的对象（例如运行时才创建的分支实体）：也把它们能定位到 key 的对白列进来，
+    /// 否则「按台词反查」找到的台词在这个房间里看不到、也改不了。</param>
+    public VanillaDialogueEditDialog(VanillaCode vanilla, UndertaleRoom room, BattleProject battles, string? focus = null,
+        IReadOnlyList<UndertaleGameObject>? extraObjects = null)
     {
         _battles = battles;
         _roomName = GameData.Name(room.Name);
@@ -148,7 +155,7 @@ public sealed class VanillaDialogueEditDialog : Form
             }
         };
 
-        Scan(vanilla, room);
+        Scan(vanilla, room, extraObjects);
         RebuildGrid();
         // 「按台词反查」跳进来时预填筛选（对象名/key/原文都行）：直接落到那个实体上，不用自己再翻。
         if (!string.IsNullOrWhiteSpace(focus))
@@ -168,7 +175,10 @@ public sealed class VanillaDialogueEditDialog : Form
         }
     }
 
-    private void Scan(VanillaCode vanilla, UndertaleRoom room)
+    private int _roomLines;
+    private int _extraLines;
+
+    private void Scan(VanillaCode vanilla, UndertaleRoom room, IReadOnlyList<UndertaleGameObject>? extraObjects)
     {
         var idx = vanilla.RoomIndex(room);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -176,31 +186,54 @@ public sealed class VanillaDialogueEditDialog : Form
         {
             var obj = inst.ObjectDefinition;
             if (obj == null) continue;
-            var info = vanilla.ScanObject(obj, idx, inst.X, inst.Y, quick: true);
-            foreach (var ev in info.Events)
-            {
-                foreach (var line in ev.Lines)
-                {
-                    var key = (line.Key ?? "").Trim();
-                    if (key.Length == 0) continue;
-                    if (!seen.Add(key)) continue;
-                    var existing = _battles.TextOverrideFor(key);
-                    _rows.Add(new Row
-                    {
-                        ObjectName = info.ObjectName,
-                        EventName = ev.Friendly,
-                        Condition = line.Condition ?? "",
-                        Key = key,
-                        Original = VanillaText.OneLine(line.Text),
-                        Override = existing?.Text ?? "",
-                    });
-                }
-            }
+            AddLines(vanilla.ScanObject(obj, idx, inst.X, inst.Y, quick: true), seen, ref _roomLines);
             if (_rows.Count > 5000) break;
         }
+        // 房间外的对象（运行时动态创建的分支实体）：坐标未知，用 NaN 让行级条件判为「未知」而不是「不可达」。
+        if (extraObjects != null)
+        {
+            EditorForm.DLog("scan extras=" + extraObjects.Count);
+            foreach (var obj in extraObjects)
+            {
+                if (obj == null) continue;
+                int before = _extraLines;
+                // extras 是「明确要看」的对象（例如按台词反查命中的动态实体），对白可能在 Step/Draw 里，
+                // 所以这里必须全量扫描；quick=true 会跳过 Step_*，实测 obj_town_mid_teacup 的对白在 Step_0，被跳过就一条都拿不到。
+                var info = vanilla.ScanObject(obj, idx, float.NaN, float.NaN, quick: false);
+                AddLines(info, seen, ref _extraLines);
+                EditorForm.DLog("scan extra " + info.ObjectName + " events=" + info.Events.Count
+                    + " added=" + (_extraLines - before) + " keyed=" + info.DialogueLineCount);
+                if (_rows.Count > 5000) break;
+            }
+        }
+        string extra = _extraLines > 0 ? "（其中 " + _extraLines + " 条来自房间外的动态实体）" : "";
         _summary.Text = _rows.Count > 0
-            ? string.Format("  共 {0} 条可改写的原版对话（按 lang key 定位；只在有 key 的行出现）", _rows.Count)
+            ? string.Format("  共 {0} 条可改写的原版对话（按 lang key 定位；只在有 key 的行出现）{1}", _rows.Count, extra)
             : "  当前房间没有扫描到可改写的原版对话行（有些文本是运行期拼的，没有 lang key）";
+    }
+
+    private void AddLines(VanillaObjectInfo info, HashSet<string> seen, ref int counter)
+    {
+        foreach (var ev in info.Events)
+        {
+            foreach (var line in ev.Lines)
+            {
+                var key = (line.Key ?? "").Trim();
+                if (key.Length == 0) continue;
+                if (!seen.Add(key)) continue;
+                var existing = _battles.TextOverrideFor(key);
+                _rows.Add(new Row
+                {
+                    ObjectName = info.ObjectName,
+                    EventName = ev.Friendly,
+                    Condition = line.Condition ?? "",
+                    Key = key,
+                    Original = VanillaText.OneLine(line.Text),
+                    Override = existing?.Text ?? "",
+                });
+                counter++;
+            }
+        }
     }
 
     private void BuildGrid()

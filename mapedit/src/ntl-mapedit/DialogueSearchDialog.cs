@@ -39,8 +39,29 @@ public sealed class DialogueSearchDialog : Form
         /// <summary>当前章节内放置了该对象的房间数；-1 = 不是当前章节（查不到）。</summary>
         public int RoomCount = -1;
 
+        /// <summary>运行时创建点：房间实例表里没有这个对象时，是「谁」在什么条件下把它创建出来的。</summary>
+        public IReadOnlyList<SpawnSite> Spawns = Array.Empty<SpawnSite>();
+
+        /// <summary>本章是否有动态创建索引；false 时「0 个实例」只能说明没摆进房间，不能断言是全局对象。</summary>
+        public bool SpawnIndexed;
+
         public string ChapterText => "ch" + Chapter;
-        public string RoomText => RoomCount < 0 ? "—" : RoomCount == 0 ? "0（仅全局对象）" : RoomCount.ToString();
+
+        /// <summary>「出现在哪」：静态实例数优先，其次运行时创建点，最后才是「查不到」。</summary>
+        public string RoomText
+        {
+            get
+            {
+                if (RoomCount < 0) return "—";
+                if (RoomCount > 0) return RoomCount + " 个实例";
+                if (Spawns.Count > 0)
+                {
+                    var names = Spawns.Select(sp => sp.Creator).Where(c => c.Length > 0).Distinct().Take(3).ToList();
+                    if (names.Count > 0) return "动态 ← " + string.Join(" / ", names);
+                }
+                return SpawnIndexed ? "0（脚本创建）" : "0（未索引）";
+            }
+        }
         public override string ToString() => ChapterText + " " + Owner + " " + Event + " " + Line + " " + Text;
     }
 
@@ -54,6 +75,8 @@ public sealed class DialogueSearchDialog : Form
     private readonly List<ChapterLang> _langs;
     private readonly int _current;
     private readonly Func<string, int> _roomCount;
+    private readonly Func<string, IReadOnlyList<SpawnSite>>? _spawnLookup;
+    private readonly bool _spawnIndexed;
     private readonly List<Hit> _hits = new();
 
     private readonly TextBox _search = new();
@@ -65,11 +88,17 @@ public sealed class DialogueSearchDialog : Form
     /// <summary>用户确认的那条；null = 取消。</summary>
     public Hit? Selected { get; private set; }
 
-    public DialogueSearchDialog(IReadOnlyList<ChapterLang> langs, int currentChapter, Func<string, int> roomCount)
+    /// <param name="roomCount">当前章节里放置某对象的房间数（-1 表示不是当前章节）。</param>
+    /// <param name="spawnLookup">当前章节里某对象的运行时创建点（见 <see cref="SpawnIndex"/>）；null = 没有索引。</param>
+    /// <param name="spawnIndexed">当前章节是否已建动态创建索引。</param>
+    public DialogueSearchDialog(IReadOnlyList<ChapterLang> langs, int currentChapter, Func<string, int> roomCount,
+        Func<string, IReadOnlyList<SpawnSite>>? spawnLookup = null, bool spawnIndexed = false)
     {
         _langs = langs?.ToList() ?? new List<ChapterLang>();
         _current = currentChapter;
         _roomCount = roomCount;
+        _spawnLookup = spawnLookup;
+        _spawnIndexed = spawnIndexed;
 
         Text = "按台词搜索实体（原版对话反查）";
         StartPosition = FormStartPosition.CenterParent;
@@ -141,7 +170,7 @@ public sealed class DialogueSearchDialog : Form
         _hint.Dock = DockStyle.Fill;
         _hint.TextAlign = ContentAlignment.MiddleLeft;
         _hint.ForeColor = Theme.TextDim;
-        _hint.Text = "双击结果 = 打开那个房间、定位到该实体并预填对话筛选；改完保存写进 TextOverrides（不改 data.win）。";
+        _hint.Text = "双击结果 = 打开那个房间、定位到该实体并预填对话筛选；「动态 ←」表示房间实例表里没有它，是运行时创建的分支专属实体，双击会跳到创建者所在房间。";
         info.Controls.Add(_status, 0, 0);
         info.Controls.Add(_hint, 0, 1);
         var open = new Button { Text = "打开并定位", Dock = DockStyle.Fill };
@@ -198,9 +227,15 @@ public sealed class DialogueSearchDialog : Form
         _grid.Columns.Add(TextCol("owner", "对象（实体）", 240));
         _grid.Columns.Add(TextCol("ev", "事件", 130));
         _grid.Columns.Add(TextCol("line", "行", 56));
-        _grid.Columns.Add(TextCol("rooms", "房间数", 90));
+        _grid.Columns.Add(TextCol("rooms", "出现位置", 250));
         _grid.Columns.Add(TextCol("key", "lang key", 330));
-        _grid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) AcceptSelected(); };
+        // 双击直接取被点的那一行（用 CurrentRow 会因选中/当前格的更新时序打开上一行）。
+        _grid.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= _grid.Rows.Count) return;
+            _grid.CurrentCell = _grid.Rows[e.RowIndex].Cells[0];
+            AcceptSelected();
+        };
         _grid.CellFormatting += (_, e) =>
         {
             if (e.RowIndex < 0 || e.RowIndex >= _grid.Rows.Count) return;
@@ -260,17 +295,19 @@ public sealed class DialogueSearchDialog : Form
         foreach (var h in _hits)
         {
             if (h.RoomCount < 0 && h.Chapter == _current) h.RoomCount = _roomCount(h.Owner);
+            h.SpawnIndexed = _spawnIndexed && h.Chapter == _current;
+            if (h.SpawnIndexed && _spawnLookup != null) h.Spawns = _spawnLookup(h.Owner);
             int i = _grid.Rows.Add(h.ChapterText, OneLine(h.Text), h.Owner, h.Event, h.Line.ToString(), h.RoomText, h.Key);
             _grid.Rows[i].Tag = h;
         }
         _status.Text = "  " + _hits.Count + " 条命中" + (hitLimit ? "（已达上限 " + MaxHits + "，请缩小关键词）" : "") + " · 双击打开";
     }
 
-    /// <summary>把带换行/控制符的台词压成一行给表格显示（保留原文里的可见符号，只压空白）。</summary>
+    /// <summary>把带换行/控制符的台词压成一行给表格显示（先按原版打字机规则渲染，再压空白）。</summary>
     private static string OneLine(string s)
     {
         if (string.IsNullOrEmpty(s)) return "";
-        var t = s.Replace("\r", " ").Replace("\n", " ");
+        var t = VanillaText.Render(s).Replace("\r", " ").Replace("\n", " ");
         t = Regex.Replace(t, @"[ \t]{2,}", " ");
         return t.Trim();
     }
