@@ -182,6 +182,8 @@ public static class BSide
                 Paths.Log(L("  槽 {0}: [警告] 存档有 {1} 行（ch2–ch5 通常是 {2} 行），仍按 flag 基址 {3} 处理",
                     s, sf.Lines.Count, SaveFile.ExpectedLines, SaveFile.FlagBase));
 
+            BackupBeforeWrite(dst);
+
             var before = sf.GetFlag(915);
             sf.SetFlag(915, value);
             sf.SetFlag(916, 0);
@@ -238,6 +240,32 @@ public static class BSide
         return 0;
     }
 
+    /// <summary>改写存档前先留一份原样备份：filech2_2 → filech2_2.bak-20261118-154501。
+    /// 只保留最近 10 份，避免反复试验把存档目录塞满；备份失败不阻断改写（打印警告）。</summary>
+    private static void BackupBeforeWrite(string path)
+    {
+        if (!File.Exists(path)) return;
+        try
+        {
+            var bak = path + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            File.Copy(path, bak, overwrite: true);
+            Paths.Log(L("  备份原存档：{0}", Path.GetFileName(bak)));
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                var files = new DirectoryInfo(dir).GetFiles(Path.GetFileName(path) + ".bak-*");
+                Array.Sort(files, (a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+                for (var i = 10; i < files.Length; i++)
+                {
+                    try { files[i].Delete(); } catch { }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Paths.Log(L("  [警告] 备份原存档失败（{0}），仍继续改写", ex.Message));
+        }
+    }
     /// <summary>列出该章每个槽位的 B 面状态（只读）。顺带把 dr.ini 的 SideB 标出来作参考 ——
     /// 那个标记只在「通关 ch5 的 B 面结局」时被写入，**不代表现在是不是 B 面存档**。</summary>
     public static int ListSlots(string gameRoot, int chapter)
