@@ -38,7 +38,7 @@ ntl-gui.exe --uninstall      # 完整还原
 - **剧情快照按章隔离（修 ch4 全章 Code Error）**：快照原来按 room 索引平铺在 `Neutraled/agent/snap/`、五章共用，内容和章号互相污染 —— 套用别章快照会把 `global.chapter` 改掉，`obj_mainchara` 的 `if (global.chapter == 4)` 分支不成立，`tower_shake_xoffset` 从未赋值，Draw 一进房就崩。现在快照落到 `snap/ch<N>/`，应用前校验章号、不匹配直接拒绝。真机对照（同脚本同房间）：ch2 崩溃 **15/279 → 3/279**、ch4 **57.6% → 7.9%**。详见 `docs/AGENT_PROTOCOL.md` §11.7。
 - **Agent 模式**：新增 `skipstory`（整段跳过剧情：自动连按确认直到连续 5 秒无变化，遇内嵌选项即停）、`snap`（剧情快照，含 `snap status`）、`gml.set_global_elem`（写全局数组元素）；章节选择器支持虚拟键，agent 从 Steam 启动到进游戏可全程无人值守；`warp` 带快照回放与渲染。详见 `docs/AGENT_PROTOCOL.md` §10–§12。
 - **CLI**：`ntl-gui.exe --version` 改为显示产品版本（`Neutraled 1.2.0  （API 1.1.1）`）—— 此前误把「API 兼容层版本 1.1.1」当成产品版本打印，会让人误判发布版本。
-- **安装器 / 发布**：版本号 1.2.0，发布包 `release/Neutraled-1.2.0`（install 单文件 64.07 MB + src 1006 文件）。
+- **安装器 / 发布**：版本号 1.2.0，发布包 `release/Neutraled-1.2.0`（install 单文件 64.12 MB + src 1012 文件）。
 - **全遍历调查（真机跑完 ch1–ch5 全部房间）**：普通路线 **1257 间可达 1083 间（86.2%）**，失败 174 间里 107 间是房间自己的 Creation Code 立刻把玩家送走（原版设计，不是失败）。67 间 warp 崩溃**全部采到了 Code Error 原文**，逐条归因到「原版数据引用 / 缺前置实例 / 画不存在资源」。**Neutraled 自身的问题只找到 1 类 —— 剧情快照跨章污染，已修**。B 面结论：它不是另一套房间，而是同一批房间换行为；**ch1 没有 B 面内容**；ch2 有房间构件重布置（独立复验 9/14 个房间有确定性差异）；ch3/ch4/ch5 是对白/敌人/场景分支。完整报告见 `docs/SURVEY_FULL.md`（含原始 jsonl 与复现脚本）。
 
 ## 更新日志（1.1.1 / 2026-11-10）
