@@ -56,12 +56,16 @@ public sealed class DialogueSearchDialog : Form
                 if (RoomCount > 0) return RoomCount + " 个实例";
                 if (Spawns.Count > 0)
                 {
-                    var names = Spawns.Select(sp => sp.Creator).Where(c => c.Length > 0).Distinct().Take(3).ToList();
-                    if (names.Count > 0) return "动态 ← " + string.Join(" / ", names);
+                    var all = Spawns.Select(sp => sp.Where).Where(w => w.Length > 0).Distinct().ToList();
+                    var parts = all.Take(2).Select(Short).ToList();
+                    if (parts.Count > 0)
+                        return "动态 ← " + string.Join(" / ", parts) + (all.Count > parts.Count ? " 等 " + all.Count + " 处" : "");
                 }
                 return SpawnIndexed ? "0（脚本创建）" : "0（未索引）";
             }
         }
+        private static string Short(string s) => s.Length <= 34 ? s : s.Substring(0, 33) + "…";
+
         public override string ToString() => ChapterText + " " + Owner + " " + Event + " " + Line + " " + Text;
     }
 
@@ -227,7 +231,7 @@ public sealed class DialogueSearchDialog : Form
         _grid.Columns.Add(TextCol("owner", "对象（实体）", 240));
         _grid.Columns.Add(TextCol("ev", "事件", 130));
         _grid.Columns.Add(TextCol("line", "行", 56));
-        _grid.Columns.Add(TextCol("rooms", "出现位置", 250));
+        _grid.Columns.Add(TextCol("rooms", "出现位置（含触发条件）", 340));
         _grid.Columns.Add(TextCol("key", "lang key", 330));
         // 双击直接取被点的那一行（用 CurrentRow 会因选中/当前格的更新时序打开上一行）。
         _grid.CellDoubleClick += (_, e) =>
