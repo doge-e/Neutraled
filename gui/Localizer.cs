@@ -207,8 +207,8 @@ public static class Localizer
         ["就地改写（直接改这个槽位）"] = "In place (rewrite this slot)",
         ["槽位 {0}"] = "Slot {0}",
         ["起始阶段:"] = "Start at:",
-        ["B 面开关是存档里的 flag[915] / flag[916]：位置（房间、plot）保持不动，继续玩即按 B 面分支。"] =
-            "The B-side switch is flag[915] / flag[916] inside the save: the position (room, plot) stays as is, and the story takes the B-side branch as you keep playing.",
+        ["B 面开关是存档里的 flag[915] / flag[916]：位置（房间、plot）保持不动，继续玩即按 B 面分支。改写前会自动备份原存档。"] =
+            "The B-side switch is flag[915] / flag[916] inside the save: the position (room, plot) stays as is, and the story takes the B-side branch as you keep playing. The original save is backed up before rewriting.",
         ["改写存档中..."] = "Rewriting the save...",
         ["导入"] = "Import",
         ["失败，详见日志"] = "Failed; see log",

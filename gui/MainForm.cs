@@ -1333,7 +1333,7 @@ public sealed class MainForm : Form
         stage.SelectedIndex = 0;
         var hint = new Label
         {
-            Text = Localizer.T("B 面开关是存档里的 flag[915] / flag[916]：位置（房间、plot）保持不动，继续玩即按 B 面分支。"),
+            Text = Localizer.T("B 面开关是存档里的 flag[915] / flag[916]：位置（房间、plot）保持不动，继续玩即按 B 面分支。改写前会自动备份原存档。"),
             Left = 12, Top = 176, Width = 520, Height = 48, ForeColor = Color.DimGray
         };
         var ok = new Button { Text = Localizer.T("确定"), Left = 330, Top = 262, Width = 90, DialogResult = DialogResult.OK };
