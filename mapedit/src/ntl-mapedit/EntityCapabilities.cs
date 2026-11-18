@@ -94,17 +94,17 @@ public static class EntityCapabilities
         "enemy", "monster", "boss",
     };
 
-    /// <summary>原版敌人的父类（dump ch1..ch5 里敌人对象都挂在这些基类下）。</summary>
-    private static readonly string[] EnemyBaseClasses =
+    /// <summary>原版敌人的父类（dump ch1..ch5 里敌人对象都挂在这些基类下）。ObjectCategory 也复用这份名单。</summary>
+    public static readonly string[] EnemyBaseClasses =
     {
         "obj_enemy", "obj_darkener", "obj_monster",
     };
 
     /// <summary>
-    /// 会写 mydmg/myself 但不是敌人的战斗基础设施。obj_battlecontroller 自己也有 myself 字段（战斗槽位号），
+    /// 会写 mydmg/myself 但不是敌人的战斗基础设施（ObjectCategory 也复用这份名单）。obj_battlecontroller 自己也有 myself 字段（战斗槽位号），
     /// 不排除的话会被判成"敌人"。
     /// </summary>
-    private static readonly string[] BattleInfrastructure =
+    public static readonly string[] BattleInfrastructure =
     {
         "obj_battlecontroller", "obj_heroparent",
     };

@@ -157,12 +157,21 @@ public static class ObjectCategoryRules
             || IsSolidSprite(spriteName))
             return ObjectCategory.Collision;
 
-        // 2) 战斗：enemy / monster / boss / battle（battletester 用子串，因为它是单词 glued 形式）。
-        if (HasWord(objectName, BattleWords)
-            || HasWordChain(parentChain, BattleWords)
-            || HasText(objectName, "battletester")
-            || HasTextChain(parentChain, "battletester")
-            || HasCodeMarker(codeSamples, BattleCodeMarkers))
+        // 2) 战斗：原版机制优先 —— 敌人基类链 / 实例里的战斗字段（mydmg|myself 行首赋值）；
+        //    战斗基础设施（控制器 / 主角基类）先排除，它们自己也引用战斗流程。名字 token 只作兜底。
+        //    名单与能力判定共用，避免两套真相源（见 docs/ENTITY_ALIGNMENT.md）。
+        bool battleInfra = HasText(objectName, EntityCapabilities.BattleInfrastructure)
+            || HasTextChain(parentChain, EntityCapabilities.BattleInfrastructure);
+        bool heroChain = HasTextChain(parentChain, "obj_heroparent")
+            || HasText(objectName, "obj_heroparent");
+        bool enemyMechanism = HasTextChain(parentChain, EntityCapabilities.EnemyBaseClasses)
+            || (codeSamples != null && codeSamples.Any(EntityCapabilities.LooksLikeBattleFields));
+        if (!battleInfra
+            && (enemyMechanism
+                || (!heroChain && (HasWord(objectName, BattleWords) || HasWordChain(parentChain, BattleWords)))
+                || HasText(objectName, "battletester")
+                || HasTextChain(parentChain, "battletester")
+                || HasCodeMarker(codeSamples, BattleCodeMarkers)))
             return ObjectCategory.Battle;
 
         // 3) 对话：npc / readable / dialog；npc_room、npc_sign 由 npc 词条覆盖。

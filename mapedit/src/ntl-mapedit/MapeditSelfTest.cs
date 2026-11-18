@@ -2713,6 +2713,19 @@ public static class MapeditSelfTest
                 Check(capNpc.Kind == EntityKind.Interactive && capNpc.CanDialogue,
                     "cap: 有 Other_10 交互事件的对象可加对话");
 
+                // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
+                Check(ObjectCategoryRules.ClassifyCore("obj_headhathy", new[] { "obj_darkener" }, null, null,
+                        new[] { "mydmg = 7;" }) == ObjectCategory.Battle,
+                    "cat: obj_headhathy 按战斗字段归战斗");
+                Check(ObjectCategoryRules.ClassifyCore("obj_clubsenemy", new[] { "obj_enemy" }, null) == ObjectCategory.Battle,
+                    "cat: 敌人基类链归战斗");
+                Check(ObjectCategoryRules.ClassifyCore("obj_battlecontroller", null, null, null,
+                        new[] { "global.myfight = 0;\nmyself = 0;" }) != ObjectCategory.Battle,
+                    "cat: obj_battlecontroller 是战斗基础设施，不归战斗");
+                Check(ObjectCategoryRules.ClassifyCore("obj_mainchara", new[] { "obj_heroparent" }, null, null,
+                        new[] { "myself = 0;" }) != ObjectCategory.Battle,
+                    "cat: 主角系不因 myself 归战斗");
+
                 // ---- task-16 C：章节统计与数据质检（P2-8） ----
                 Check(ChapterStats.Build(null).Count == 0, "stats: null 数据返回空表");
                 Check(ChapterStats.AllIssueKinds.Length == 7, "stats: 7 条质检规则齐备");
