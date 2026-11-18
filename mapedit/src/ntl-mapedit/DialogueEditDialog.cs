@@ -52,6 +52,20 @@ public sealed class DialogueEditDialog : Form
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
+        // 常驻提示（不是一次性 tooltip）：这一整个对话框编辑的都是 Neutraled 侧车，
+        // 原版该实体没有「对话条目」这种东西；要改原版对白得走「原版交互」或「文本覆盖」。
+        var banner = new Label
+        {
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Text = "Neutraled 附加内容 —— 原版游戏数据里没有这一项。要改原版实现，请用画布右键 →「编辑此实体的原版交互（代码 + 对白）」。",
+        };
+        Theme.StyleLabel(banner, Theme.Orange);
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        root.Controls.Add(banner, 0, 0);
+        root.SetColumnSpan(banner, 2);
+        root.RowCount = 1;
+
         AddRow(root, "对话 ID", _id, dialogue.Id);
         AddRow(root, "名称", _name, dialogue.Name);
         AddRow(root, "启用", _enabled, null, dialogue.Enabled);
