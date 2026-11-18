@@ -174,6 +174,8 @@ public sealed class EditorForm : Form
         public UndertaleGameObject Obj = null!;
         public string Name = "";
         public string Sprite = "";
+        /// <summary>非空 = 这个对象在本房间里不是静态摆的，而是运行时由脚本创建（内容 = 创建者 · 条件）。</summary>
+        public string Dynamic = "";
         public override string ToString() => Name;
     }
 
@@ -1292,13 +1294,25 @@ public sealed class EditorForm : Form
             if (i < 0 || i >= _objRows.Count) return;
             _canvas.PlaceObject = _objRows[i].Obj;
             SetTool(EditorTool.Place);
-            _statusLeft.Text = $"放置对象：{_objRows[i].Name}（B 键回到放置工具）" + DescribeObjectVanilla(_objRows[i].Obj);
+            var row = _objRows[i];
+            _statusLeft.Text = $"放置对象：{row.Name}（B 键回到放置工具）"
+                + (row.Dynamic.Length > 0 ? "  ★ 该对象在本房间是运行时动态创建的（" + row.Dynamic + "），画布上没有它的静态实例" : "")
+                + DescribeObjectVanilla(row.Obj);
             _canvas.Invalidate();
         };
         var objMenu = new ContextMenuStrip { BackColor = Theme.Bg1, ForeColor = Theme.Text };
         var objVanillaItem = new ToolStripMenuItem("查看原版交互 / 事件…");
         objVanillaItem.Click += (s, e) => ShowObjectVanillaViewer(SelectedObjectRow()?.Obj);
         objMenu.Items.Add(objVanillaItem);
+        // 动态创建的对象（画布上没有实例）也要能直接进对白编辑——这是「实体交互与原版对齐」的入口。
+        var objDialogueItem = new ToolStripMenuItem("编辑该对象的原版对话…");
+        objDialogueItem.Click += (s, e) =>
+        {
+            var rowObj = SelectedObjectRow()?.Obj;
+            if (rowObj == null) return;
+            EditVanillaDialogue(GameData.Name(rowObj.Name), new[] { rowObj });
+        };
+        objMenu.Items.Add(objDialogueItem);
         _objList.ContextMenuStrip = objMenu;
         _objFilter.TextChanged += (s, e) => RebuildObjectList();
         panel.Controls.Add(_objList, 0, 5);
@@ -2181,17 +2195,51 @@ public sealed class EditorForm : Form
         ObjectCategory? category = SelectedObjectCategory();
         // 「仅本房间」：只列当前房间实例用到的对象定义（保持 data.win 里的对象顺序）；选中实例的对象一定包含。
         HashSet<UndertaleGameObject>? roomObjs = null;
+        Dictionary<UndertaleGameObject, string>? dynamicNote = null;
         if (_onlyRoomObjects.Checked && _doc.Room != null)
         {
             roomObjs = new HashSet<UndertaleGameObject>(ReferenceEqualityComparer.Instance);
+            dynamicNote = new Dictionary<UndertaleGameObject, string>(ReferenceEqualityComparer.Instance);
+            // 种子：本房间实例用到的对象 + 房间自己的名字（房间创建代码也能 instance_create）。
+            var seeds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _doc.RoomName() };
             foreach (var hit in RoomEdit.AllInstances(_doc.Room))
             {
-                if (hit.Inst.ObjectDefinition != null) roomObjs.Add(hit.Inst.ObjectDefinition);
+                if (hit.Inst.ObjectDefinition == null) continue;
+                roomObjs.Add(hit.Inst.ObjectDefinition);
+                seeds.Add(GameData.Name(hit.Inst.ObjectDefinition.Name));
             }
             foreach (var sel in _doc.Selection)
             {
-                if (sel.ObjectDefinition != null) roomObjs.Add(sel.ObjectDefinition);
+                if (sel.ObjectDefinition == null) continue;
+                roomObjs.Add(sel.ObjectDefinition);
+                seeds.Add(GameData.Name(sel.ObjectDefinition.Name));
             }
+            // 两跳扩散：房间控制器对象按剧情创建的实体（它们没有静态实例，用户在画布上永远找不到）。
+            int chapter = VanillaCode.GuessChapter(_doc.FilePath);
+            if (chapter > 0 && SpawnIndex.HasData(chapter))
+            {
+                var seen = new HashSet<string>(seeds, StringComparer.OrdinalIgnoreCase);
+                var frontier = new HashSet<string>(seeds, StringComparer.OrdinalIgnoreCase);
+                for (int depth = 0; depth < 2 && frontier.Count > 0; depth++)
+                {
+                    var next = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var creator in frontier)
+                    {
+                        foreach (var site in SpawnIndex.SpawnsBy(chapter, creator))
+                        {
+                            if (site.Spawned.Length == 0 || !seen.Add(site.Spawned)) continue;
+                            next.Add(site.Spawned);
+                            var spawned = _objects.FirstOrDefault(o =>
+                                string.Equals(GameData.Name(o.Name), site.Spawned, StringComparison.OrdinalIgnoreCase));
+                            if (spawned == null) continue;
+                            roomObjs.Add(spawned);
+                            if (!dynamicNote.ContainsKey(spawned)) dynamicNote[spawned] = site.Where;
+                        }
+                    }
+                    frontier = next;
+                }
+            }
+            if (roomObjs.Count == 0) { roomObjs = null; dynamicNote = null; }
         }
         _syncingLists = true;
         try
@@ -2203,13 +2251,16 @@ public sealed class EditorForm : Form
                 string name = GameData.Name(obj.Name);
                 string sprite = GameData.Name(obj.Sprite?.Name);
                 if (!ObjectFilter.Matches(name, sprite, ObjectCategoryRules.Classify(obj), filter, category)) continue;
+                string dynamicInfo = "";
+                if (dynamicNote != null && dynamicNote.TryGetValue(obj, out var dn)) dynamicInfo = dn;
                 string meta = (string.IsNullOrEmpty(sprite) ? "（无 sprite）" : sprite)
                     + " · " + ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(obj))
                     + " · 深度 " + obj.Depth
                     + (obj.Visible ? "" : " · 不可见")
                     + (obj.Solid ? " · solid" : "")
-                    + (obj.Persistent ? " · persistent" : "");
-                _objRows.Add(new ObjectRow { Obj = obj, Name = name, Sprite = meta });
+                    + (obj.Persistent ? " · persistent" : "")
+                    + (dynamicInfo.Length > 0 ? "  ★ 动态创建 ← " + dynamicInfo : "");
+                _objRows.Add(new ObjectRow { Obj = obj, Name = name, Sprite = meta, Dynamic = dynamicInfo });
                 if (_objRows.Count >= 4000) break;   // 只是防御性上限；ch1..ch5 的对象总数都远低于此
             }
             _objList.BeginUpdate();

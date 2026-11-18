@@ -42,6 +42,8 @@ public sealed class SpawnSite
 public static class SpawnIndex
 {
     private static readonly Dictionary<int, Dictionary<string, List<SpawnSite>>> _loaded = new();
+    /// <summary>反向索引：创建者 → 它创建出来的对象（懒建，和 _loaded 一起失效）。</summary>
+    private static readonly Dictionary<int, Dictionary<string, List<SpawnSite>>> _byCreator = new();
 
     /// <summary>某章缓存文件路径。</summary>
     public static string CacheFile(int chapter)
@@ -106,9 +108,37 @@ public static class SpawnIndex
         return map.TryGetValue(objName, out var list) ? list : Array.Empty<SpawnSite>();
     }
 
+    /// <summary>
+    /// 某个对象 / 房间在运行时创建出来的对象（反向索引）。
+    /// 用途：房间视图里「本房间会出现哪些实体」——除了静态实例，还要列出房间控制器按剧情创建的动态实体。
+    /// </summary>
+    public static IReadOnlyList<SpawnSite> SpawnsBy(int chapter, string creator)
+    {
+        if (chapter <= 0 || string.IsNullOrEmpty(creator)) return Array.Empty<SpawnSite>();
+        if (!_byCreator.TryGetValue(chapter, out var rev))
+        {
+            rev = new Dictionary<string, List<SpawnSite>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var list in Load(chapter).Values)
+            {
+                foreach (var site in list)
+                {
+                    if (!rev.TryGetValue(site.Creator, out var bucket))
+                        rev[site.Creator] = bucket = new List<SpawnSite>();
+                    bucket.Add(site);
+                }
+            }
+            _byCreator[chapter] = rev;
+        }
+        return rev.TryGetValue(creator, out var found) ? found : Array.Empty<SpawnSite>();
+    }
+
     /// <summary>该章是否有索引数据（false = 还没生成缓存，UI 应说明「未索引」而不是谎报「仅全局对象」）。</summary>
     public static bool HasData(int chapter) => chapter > 0 && Load(chapter).Count > 0;
 
     /// <summary>清掉进程内缓存（重建缓存后调用）。</summary>
-    public static void Invalidate(int chapter) => _loaded.Remove(chapter);
+    public static void Invalidate(int chapter)
+    {
+        _loaded.Remove(chapter);
+        _byCreator.Remove(chapter);
+    }
 }
