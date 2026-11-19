@@ -21,8 +21,18 @@ public sealed class CodeEditor : UserControl
     private sealed class CodeBox : TextBox
     {
         public event EventHandler? Scrolled;
+        /// <summary>Ctrl+滚轮：返回 true 表示已处理（不要滚动）。</summary>
+        public Func<int, bool>? ZoomWheel;
+
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x020A // WM_MOUSEWHEEL
+                && (ModifierKeys & Keys.Control) == Keys.Control
+                && ZoomWheel != null)
+            {
+                int delta = (short)((long)m.WParam >> 16);
+                if (ZoomWheel(delta)) return;   // 吞掉消息，避免同时滚动
+            }
             base.WndProc(ref m);
             switch (m.Msg)
             {
@@ -38,10 +48,14 @@ public sealed class CodeEditor : UserControl
 
     private readonly Panel _gutter = new();
     private readonly CodeBox _edit = new();
-    private readonly Font _numFont = Theme.Mono(8.5f);
+    private Font _numFont = Theme.Mono(8f);
+    private Font _codeFont = Theme.Mono(10f);
     private readonly ToolTip _tip = new();
     private bool _wordWrap = true;
     private bool _loading;
+
+    /// <summary>代码字号（点）。Ctrl+滚轮或 <see cref="StepFontSize"/> 改，行号字号跟着差 2 点下限 6。</summary>
+    public float FontSize => _codeFont.SizeInPoints;
 
     public CodeEditor()
     {
@@ -57,7 +71,7 @@ public sealed class CodeEditor : UserControl
         _edit.AcceptsTab = true;
         _edit.WordWrap = _wordWrap;
         _edit.ScrollBars = ScrollBars.Vertical;
-        _edit.Font = Theme.Mono(9f);
+        _edit.Font = _codeFont;
         _edit.BackColor = Theme.Bg1;
         _edit.ForeColor = Theme.Text;
         _edit.BorderStyle = BorderStyle.None;
@@ -71,7 +85,9 @@ public sealed class CodeEditor : UserControl
         _edit.Scrolled += (s, e) => _gutter.Invalidate();
         _edit.Resize += (s, e) => _gutter.Invalidate();
         _edit.KeyDown += EditKeyDown;
+        _edit.ZoomWheel = delta => StepFontSize(delta > 0 ? 0.5f : -0.5f);
         _tip.SetToolTip(_gutter, "行号（软换行时只标在逻辑行的第一行）");
+        _tip.SetToolTip(_edit, "Ctrl+滚轮可缩放字号");
 
         Controls.Add(_edit);
         Controls.Add(_gutter);
@@ -128,6 +144,24 @@ public sealed class CodeEditor : UserControl
         return true;
     }
 
+    /// <summary>缩放字号（Ctrl+滚轮 / 工具栏按钮）。范围 7–22 点，返回是否变化。</summary>
+    public bool StepFontSize(float delta)
+    {
+        float next = Math.Clamp((float)Math.Round(_codeFont.SizeInPoints + delta, 1), 7f, 22f);
+        if (Math.Abs(next - _codeFont.SizeInPoints) < 0.01f) return false;
+        var oldCode = _codeFont;
+        var oldNum = _numFont;
+        _codeFont = Theme.Mono(next);
+        _numFont = Theme.Mono(Math.Max(6f, next - 2.5f));
+        _edit.Font = _codeFont;
+        oldCode.Dispose();
+        oldNum.Dispose();
+        UpdateGutterWidth();
+        _gutter.Invalidate();
+        _edit.Invalidate();
+        return true;
+    }
+
     /// <summary>当前光标所在行（1 起）。</summary>
     public int CaretLine => _edit.GetLineFromCharIndex(_edit.SelectionStart) + 1;
 
@@ -158,7 +192,8 @@ public sealed class CodeEditor : UserControl
         g.Clear(Theme.Bg2);
         var lines = _edit.Lines;
         int viewH = _edit.ClientSize.Height;
-        int lineH = _numFont.Height + 2;
+        int lineH = Math.Max(1, _edit.Font.Height);   // 对齐代码行高，字号变化时行号不错位
+        int dy = (lineH - _numFont.Height) / 2;
         var fmt = TextFormatFlags.NoPadding | TextFormatFlags.Right;
         for (int i = 0; i < lines.Length; i++)
         {
@@ -167,14 +202,14 @@ public sealed class CodeEditor : UserControl
             var pt = _edit.GetPositionFromCharIndex(ci);
             if (pt.Y > viewH) break;
             if (pt.Y < -lineH * 2) continue;
-            var rect = new Rectangle(2, pt.Y, _gutter.Width - 6, lineH);
+            var rect = new Rectangle(2, pt.Y + dy, _gutter.Width - 6, lineH);
             TextRenderer.DrawText(g, (i + 1).ToString(), _numFont, rect, Theme.TextDim, fmt);
         }
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _tip.Dispose(); _numFont.Dispose(); }
+        if (disposing) { _tip.Dispose(); _numFont.Dispose(); _codeFont.Dispose(); }
         base.Dispose(disposing);
     }
 }

@@ -34,6 +34,8 @@ public sealed class VanillaCodeDialog : Form
     private readonly Label _codeLabel = new();
     private readonly Button _saveBtn = new();
     private readonly Button _revertBtn = new();
+    private readonly Button _zoomBtn = new();
+    private SplitContainer _split = null!;
     private bool _busy;
 
     public VanillaCodeDialog(Form owner, VanillaCode vc, UndertaleGameObject obj, int roomIndex, float x, float y,
@@ -52,8 +54,10 @@ public sealed class VanillaCodeDialog : Form
         _roomName = roomName ?? "";
 
         Text = "原版事件 / 代码 — " + GameData.Name(obj.Name);
-        Size = new Size(1180, 760);
-        MinimumSize = new Size(900, 580);
+        // 代码是这窗口的主内容：默认给足空间（1718×918 的屏幕上几乎占满可用区域），
+        // 左栏只留事件/对白列表的窄条，按 F11 还能把左栏整个折叠掉。
+        Size = new Size(1500, 872);
+        MinimumSize = new Size(1080, 640);
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Theme.Bg0;
         ForeColor = Theme.Text;
@@ -73,12 +77,13 @@ public sealed class VanillaCodeDialog : Form
             SplitterWidth = 6,
             BackColor = Theme.Bg0,
             // 顺序很重要：WinForms 的 PanelNMinSize setter 会立刻校验 SplitterDistance，
-            // 在默认 150 宽上设 300/320 会抛 "SplitterDistance must be between Panel1MinSize and Width - Panel2MinSize"。
+            // 在默认 150 宽上设 300/420 会抛 "SplitterDistance must be between Panel1MinSize and Width - Panel2MinSize"。
             Size = new Size(1060, 540),
-            SplitterDistance = 500,
-            Panel1MinSize = 260,
-            Panel2MinSize = 320,
+            SplitterDistance = 420,
+            Panel1MinSize = 240,
+            Panel2MinSize = 420,
         };
+        _split = split;
         var left = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg0, Padding = new Padding(8, 0, 4, 0) };
         var right = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg0, Padding = new Padding(4, 0, 8, 0) };
 
@@ -147,7 +152,23 @@ public sealed class VanillaCodeDialog : Form
         Theme.StyleButton(_revertBtn);
         _revertBtn.Enabled = canSave;
         _revertBtn.Click += (s, e) => RevertCurrentCode();
+        _zoomBtn.Text = "放大代码 (F11)";
+        _zoomBtn.Width = 120;
+        _zoomBtn.Height = 27;
+        Theme.StyleButton(_zoomBtn);
+        _zoomBtn.Click += (s, e) => ToggleZoom();
+
+        var fontDown = new Button { Text = "A-", Width = 40, Height = 27 };
+        Theme.StyleButton(fontDown);
+        fontDown.Click += (s, e) => _code.StepFontSize(-1f);
+        var fontUp = new Button { Text = "A+", Width = 40, Height = 27 };
+        Theme.StyleButton(fontUp);
+        fontUp.Click += (s, e) => _code.StepFontSize(1f);
+
         toolbar.Controls.Add(wrap);
+        toolbar.Controls.Add(fontDown);
+        toolbar.Controls.Add(fontUp);
+        toolbar.Controls.Add(_zoomBtn);
         toolbar.Controls.Add(_saveBtn);
         toolbar.Controls.Add(_revertBtn);
 
@@ -189,12 +210,25 @@ public sealed class VanillaCodeDialog : Form
         Controls.Add(_summary);
         Controls.Add(buttons);
         KeyPreview = true;
-        KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+        KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.Escape) { Close(); return; }
+            if (e.KeyCode == Keys.F11) { ToggleZoom(); e.SuppressKeyPress = true; return; }
+            if (e.Control && e.KeyCode == Keys.Oemplus) { _code.StepFontSize(1f); e.SuppressKeyPress = true; }
+            if (e.Control && e.KeyCode == Keys.OemMinus) { _code.StepFontSize(-1f); e.SuppressKeyPress = true; }
+        };
         Shown += (s, e) =>
         {
             if (_eventList.Items.Count > 0) _eventList.SelectedIndex = 0;
         };
         RefreshEvents();
+    }
+
+    /// <summary>折叠/展开左栏（事件 + 对白列表），让代码区铺满整窗。</summary>
+    private void ToggleZoom()
+    {
+        _split.Panel1Collapsed = !_split.Panel1Collapsed;
+        _zoomBtn.Text = _split.Panel1Collapsed ? "显示左栏 (F11)" : "放大代码 (F11)";
     }
 
     private static void StyleList(ListBox lb)
@@ -470,8 +504,8 @@ public sealed class VanillaCodeDialog : Form
         using var dlg = new Form
         {
             Text = canSave ? title.Replace("（只读）", "") : title,
-            Size = new Size(980, 680),
-            MinimumSize = new Size(620, 420),
+            Size = new Size(1360, 880),
+            MinimumSize = new Size(820, 520),
             StartPosition = FormStartPosition.CenterParent,
             BackColor = Theme.Bg0,
             ForeColor = Theme.Text,
@@ -505,8 +539,16 @@ public sealed class VanillaCodeDialog : Form
         var copy = new Button { Text = "复制代码", Width = 100, Height = 28 };
         Theme.StyleButton(copy);
         copy.Click += (s, e) => { try { Clipboard.SetText(editor.Text); } catch { } };
+        var fUp = new Button { Text = "A+", Width = 40, Height = 28 };
+        Theme.StyleButton(fUp);
+        fUp.Click += (s, e) => editor.StepFontSize(1f);
+        var fDown = new Button { Text = "A-", Width = 40, Height = 28 };
+        Theme.StyleButton(fDown);
+        fDown.Click += (s, e) => editor.StepFontSize(-1f);
         buttons.Controls.Add(close);
         buttons.Controls.Add(copy);
+        buttons.Controls.Add(fUp);
+        buttons.Controls.Add(fDown);
 
         if (canSave)
         {
