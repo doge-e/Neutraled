@@ -1,0 +1,180 @@
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace NtlMapEdit;
+
+/// <summary>
+/// 带行号、可直接编辑、可切换软换行的代码框。
+///
+/// 为什么不用现成组件：MER 原来用的是只读 TextBox + 横向滚动条，长行读起来要一直左右拖，
+/// 也没法改。这里把「看」和「改」合成一个控件：左边自绘行号（跟着滚动走），右边是可编辑的
+/// TextBox，换行开关默认打开。
+///
+/// 行号用的是 <see cref="TextBoxBase.GetFirstCharIndexFromLine"/> +
+/// <see cref="Control.GetPositionFromCharIndex"/> 的真实坐标，所以**软换行时也准确**：
+/// 一个逻辑行折成三行时，行号只画在它第一行的位置，与编辑器里的表现一致。
+/// </summary>
+public sealed class CodeEditor : UserControl
+{
+    /// <summary>内部 TextBox：TextBoxBase 的滚动事件是 protected，只能自己拦窗口消息，
+    /// 否则滚动时行号栏不重绘、行号会与代码错位。</summary>
+    private sealed class CodeBox : TextBox
+    {
+        public event EventHandler? Scrolled;
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            switch (m.Msg)
+            {
+                case 0x0115: // WM_VSCROLL
+                case 0x020A: // WM_MOUSEWHEEL
+                case 0x0100: // WM_KEYDOWN
+                case 0x0201: // WM_LBUTTONDOWN
+                    Scrolled?.Invoke(this, EventArgs.Empty);
+                    break;
+            }
+        }
+    }
+
+    private readonly Panel _gutter = new();
+    private readonly CodeBox _edit = new();
+    private readonly Font _numFont = Theme.Mono(8.5f);
+    private readonly ToolTip _tip = new();
+    private bool _wordWrap = true;
+    private bool _loading;
+
+    public CodeEditor()
+    {
+        BackColor = Theme.Bg1;
+        _gutter.Dock = DockStyle.Left;
+        _gutter.Width = 44;
+        _gutter.BackColor = Theme.Bg2;
+        _gutter.Paint += GutterPaint;
+
+        _edit.Dock = DockStyle.Fill;
+        _edit.Multiline = true;
+        _edit.AcceptsReturn = true;
+        _edit.AcceptsTab = true;
+        _edit.WordWrap = _wordWrap;
+        _edit.ScrollBars = ScrollBars.Vertical;
+        _edit.Font = Theme.Mono(9f);
+        _edit.BackColor = Theme.Bg1;
+        _edit.ForeColor = Theme.Text;
+        _edit.BorderStyle = BorderStyle.None;
+        _edit.TextChanged += (s, e) =>
+        {
+            UpdateGutterWidth();
+            _gutter.Invalidate();
+            if (!_loading) Dirty = true;
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
+        _edit.Scrolled += (s, e) => _gutter.Invalidate();
+        _edit.Resize += (s, e) => _gutter.Invalidate();
+        _edit.KeyDown += EditKeyDown;
+        _tip.SetToolTip(_gutter, "行号（软换行时只标在逻辑行的第一行）");
+
+        Controls.Add(_edit);
+        Controls.Add(_gutter);
+    }
+
+    /// <summary>内容被用户改动过（用于「未保存」提示与关闭确认）。</summary>
+    public bool Dirty { get; set; }
+
+    /// <summary>文本变化（程序 load 时不触发）。</summary>
+    public event EventHandler? Changed;
+
+    /// <summary>要显示/编辑的代码。设置时不会把 Dirty 弄脏。</summary>
+    public override string Text
+    {
+        get => _edit.Text;
+        set
+        {
+            _loading = true;
+            try { _edit.Text = value ?? ""; }
+            finally { _loading = false; }
+            Dirty = false;
+            UpdateGutterWidth();
+            _gutter.Invalidate();
+        }
+    }
+
+    public bool ReadOnly2
+    {
+        get => _edit.ReadOnly;
+        set { _edit.ReadOnly = value; _edit.BackColor = value ? Theme.Bg2 : Theme.Bg1; }
+    }
+
+    /// <summary>软换行开关。打开后长行折行显示（不再有横向滚动条）。</summary>
+    public bool WordWrap
+    {
+        get => _wordWrap;
+        set
+        {
+            _wordWrap = value;
+            _edit.WordWrap = value;
+            _edit.ScrollBars = value ? ScrollBars.Vertical : ScrollBars.Both;
+            _gutter.Invalidate();
+        }
+    }
+
+    /// <summary>选中并滚动到第一处 needle（对白行 → 代码定位用）。</summary>
+    public bool SelectFirst(string? needle)
+    {
+        if (string.IsNullOrEmpty(needle)) return false;
+        int idx = _edit.Text.IndexOf(needle, StringComparison.Ordinal);
+        if (idx < 0) return false;
+        _edit.Select(idx, Math.Min(needle.Length, 200));
+        _edit.ScrollToCaret();
+        return true;
+    }
+
+    /// <summary>当前光标所在行（1 起）。</summary>
+    public int CaretLine => _edit.GetLineFromCharIndex(_edit.SelectionStart) + 1;
+
+    public int LineCount => _edit.Lines.Length;
+
+    private void EditKeyDown(object? sender, KeyEventArgs e)
+    {
+        // Tab 缩进：TextBox 默认会跳焦点，代码框里必须是插入制表符。
+        if (e.KeyCode == Keys.Tab && !e.Shift && !e.Control && !e.Alt)
+        {
+            int start = _edit.SelectionStart;
+            _edit.SelectedText = "    ";
+            _edit.SelectionStart = start + 4;
+            e.SuppressKeyPress = true;
+        }
+    }
+
+    private void UpdateGutterWidth()
+    {
+        int digits = Math.Max(2, LineCount.ToString().Length);
+        int w = TextRenderer.MeasureText(new string('9', digits), _numFont).Width + 12;
+        if (w != _gutter.Width) _gutter.Width = w;
+    }
+
+    private void GutterPaint(object? sender, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Theme.Bg2);
+        var lines = _edit.Lines;
+        int viewH = _edit.ClientSize.Height;
+        int lineH = _numFont.Height + 2;
+        var fmt = TextFormatFlags.NoPadding | TextFormatFlags.Right;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            int ci = _edit.GetFirstCharIndexFromLine(i);
+            if (ci < 0) break;
+            var pt = _edit.GetPositionFromCharIndex(ci);
+            if (pt.Y > viewH) break;
+            if (pt.Y < -lineH * 2) continue;
+            var rect = new Rectangle(2, pt.Y, _gutter.Width - 6, lineH);
+            TextRenderer.DrawText(g, (i + 1).ToString(), _numFont, rect, Theme.TextDim, fmt);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _tip.Dispose(); _numFont.Dispose(); }
+        base.Dispose(disposing);
+    }
+}

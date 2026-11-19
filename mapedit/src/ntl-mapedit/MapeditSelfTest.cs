@@ -242,6 +242,29 @@ public static class MapeditSelfTest
             Check(rtSteps.Count == 2 && rtSteps[1].Kind == "script" && rtSteps[1].EvObject == "",
                 "roundtrip: script 步骤保留且不绑定对象");
 
+            // ---------------- 原版代码改写：记录 / 归一 / 撤销 / sidecar 往返 ----------------
+            var coPath = Path.Combine(fixture, "code-override.ntlbattle.json");
+            var co = BattleProject.LoadOrNew(coPath);
+            Check(co.CodeOverrideFor("gml_Object_obj_door_Draw_0") == null, "codeover: 初始为空");
+            Check(co.SetCodeOverride("gml_Object_obj_door_Draw_0", "// x\r\nshow_debug_message(1);", "obj_door", "Draw_0", "room_krisroom"),
+                "codeover: Set 返回 true 表示有变化");
+            var coOne = co.CodeOverrideFor("gml_Object_obj_door_Draw_0");
+            Check(coOne != null && coOne.Text.Contains("show_debug_message"), "codeover: 文本已记录");
+            Check(coOne != null && !coOne.Text.Contains("\r"), "codeover: 文本按 \n 归一（不保留 CRLF）");
+            Check(coOne != null && coOne.ObjectName == "obj_door" && coOne.EventName == "Draw_0" && coOne.Room == "room_krisroom",
+                "codeover: 来源字段（对象/事件/房间）记录");
+            Check(!co.SetCodeOverride("gml_Object_obj_door_Draw_0", "// x\nshow_debug_message(1);"),
+                "codeover: 内容与已有改写相同时返回 false");
+            co.Normalize();
+            var coSave = co.Save(coPath, true, game);
+            Check(coSave.Ok, "codeover: sidecar 写出成功");
+            var co2 = BattleProject.Load(coPath);
+            Check(co2.File.CodeOverrides.Count == 1 && co2.File.CodeOverrides[0].CodeName == "gml_Object_obj_door_Draw_0",
+                "codeover: sidecar 往返保留 1 条");
+            Check(co2.SetCodeOverride("gml_Object_obj_door_Draw_0", null), "codeover: 传 null 撤销");
+            co2.Normalize();
+            Check(co2.File.CodeOverrides.Count == 0, "codeover: 撤销后列表为空");
+
             // ---------------- live data.win：允许原地保存并真正落盘 ----------------
             var liveHashBefore = Sha256(liveWin);
             uint oldWidth = 0, newWidth = 0;

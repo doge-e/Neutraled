@@ -78,7 +78,16 @@ public static class BattleGenerator
         }
 
         // 1) 数据：内嵌一份（不依赖 files 路径），同时写一份人可读的到 files/
-        var json = BattleJson.Serialize(file, compact: true);
+        //    代码覆盖的 GML 源码不进运行期 JSON：它们体积大、原样塞进 GML 字符串要多层转义，
+        //    而且运行期（ntlb_init）根本用不到 —— 由部署器直接编译进 data.win。
+        var savedCodeOverrides = file.CodeOverrides;
+        string json;
+        try
+        {
+            file.CodeOverrides = new List<CodeOverrideDef>();
+            json = BattleJson.Serialize(file, compact: true);
+        }
+        finally { file.CodeOverrides = savedCodeOverrides; }
         var embedded = json.Replace("\\", "\\\\").Replace("\"", "\\\"");
         var dataGml = "/// 由 ntl-battle 生成：战斗配置（内嵌单行 JSON，json_parse 直接读）\n" +
                       "function ntlb_data_json()\n{\n    return \"" + embedded + "\";\n}\n";
@@ -158,12 +167,29 @@ public static class BattleGenerator
             result.ObjectFiles++;
         }
 
+        // 4.5) 原版代码覆盖：每一条一个 GML 文件，部署器按 codeOverrides 段编译替换。
+        foreach (var co in file.CodeOverrides)
+        {
+            var rel = "objects/code/" + SafeFileName(co.CodeName) + ".gml";
+            var full = Path.Combine(modDir, rel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, co.Text ?? "", new UTF8Encoding(false));
+            result.ObjectFiles++;
+        }
+
         // 5) mod.json
         var modJson = BuildModJson(file, enemyObj, bulletObj, owObj, textObj);
         File.WriteAllText(Path.Combine(modDir, "mod.json"), modJson, new UTF8Encoding(false));
 
-        // 6) files/ 给人看的副本
-        File.WriteAllText(Path.Combine(filesDir, "battles.json"), BattleJson.Serialize(file), new UTF8Encoding(false));
+        // 6) files/ 给人看的副本（与运行期同款，同样不含代码覆盖源码）
+        string readable;
+        try
+        {
+            file.CodeOverrides = new List<CodeOverrideDef>();
+            readable = BattleJson.Serialize(file);
+        }
+        finally { file.CodeOverrides = savedCodeOverrides; }
+        File.WriteAllText(Path.Combine(filesDir, "battles.json"), readable, new UTF8Encoding(false));
         result.DataFiles++;
         if (file.RoomPatches.Count > 0 || file.NewRooms.Count > 0)
         {
@@ -196,6 +222,16 @@ public static class BattleGenerator
         if (s.Length == 0) s = "battle";
         if (s.Length > 24) s = s[..24];
         return s;
+    }
+
+    /// <summary>代码条目名转安全文件名（只留字母数字与 _ . -，其余换成 _）。</summary>
+    private static string SafeFileName(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in (name ?? "").Trim())
+            sb.Append(char.IsLetterOrDigit(ch) || ch == '_' || ch == '.' || ch == '-' ? ch : '_');
+        var s = sb.ToString();
+        return s.Length == 0 ? "code" : s;
     }
 
     private static string JsonStr(string s) =>
@@ -247,6 +283,20 @@ public static class BattleGenerator
         // 房间差分 / 新增房间：由部署器（builder/RoomPatches.cs）从 mod.json 读取并注入产物。
         // 只在有内容时输出这两个键，保持旧的 mod.json 形状不变。
         var extra = new List<string>();
+        if (file.CodeOverrides.Count > 0)
+        {
+            var co = new StringBuilder();
+            co.AppendLine("  \"codeOverrides\": [");
+            for (int i = 0; i < file.CodeOverrides.Count; i++)
+            {
+                var c = file.CodeOverrides[i];
+                co.AppendLine("    { \"name\": " + JsonStr(c.CodeName) + ", \"file\": " +
+                              JsonStr("objects/code/" + SafeFileName(c.CodeName) + ".gml") + " }" +
+                              (i == file.CodeOverrides.Count - 1 ? "" : ","));
+            }
+            co.Append("  ]");
+            extra.Add(co.ToString());
+        }
         if (file.RoomPatches.Count > 0)
             extra.Add("  \"roomPatches\": " + IndentJson(BattleJson.Serialize(file.RoomPatches), 2));
         if (file.NewRooms.Count > 0)

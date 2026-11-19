@@ -2734,7 +2734,7 @@ public sealed class EditorForm : Form
             }
         }
 
-        AddSection("原版房间（只读）");
+        AddSection("原版房间");
         if (_vanilla == null)
         {
             AddReadonly("状态", "（未加载）");
@@ -2752,7 +2752,8 @@ public sealed class EditorForm : Form
             if (roomCode != null)
             {
                 var codeRef = roomCode;
-                AddButtonRow("", "查看房间创建代码…", () => VanillaCodeDialog.ShowCode(this, "房间创建代码（只读） — " + _doc.RoomName(), _vanilla.Decompile(codeRef) ?? "（反编译不可用）"));
+                AddButtonRow("", "查看 / 改写房间创建代码…", () => VanillaCodeDialog.ShowCode(this, "房间创建代码 — " + _doc.RoomName(),
+                    _vanilla.Decompile(codeRef) ?? "（反编译不可用）", _battles, codeRef.Name?.Content, null, "Create", _doc.RoomName()));
             }
         }
 
@@ -2908,7 +2909,7 @@ public sealed class EditorForm : Form
         }
         try
         {
-            using var dlg = new VanillaCodeDialog(this, _vanilla, obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN, info, null, null);
+            using var dlg = new VanillaCodeDialog(this, _vanilla, obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN, info, null, null, _battles, _doc.RoomName());
             dlg.ShowDialog(this);
         }
         catch (Exception ex)
@@ -2938,7 +2939,7 @@ public sealed class EditorForm : Form
 
     private void AddVanillaSection(UndertaleRoom.GameObject inst)
     {
-        AddSection("原版交互（只读）");
+        AddSection("原版交互");
         if (_vanilla == null)
         {
             AddReadonly("状态", "（未加载）");
@@ -3011,7 +3012,7 @@ public sealed class EditorForm : Form
         if (_vanilla == null || _doc?.Room == null || inst.ObjectDefinition == null) return;
         try
         {
-            using var dlg = new VanillaCodeDialog(this, _vanilla, inst.ObjectDefinition, _vanilla.RoomIndex(_doc.Room), inst.X, inst.Y, info, inst.CreationCode, inst.PreCreateCode);
+            using var dlg = new VanillaCodeDialog(this, _vanilla, inst.ObjectDefinition, _vanilla.RoomIndex(_doc.Room), inst.X, inst.Y, info, inst.CreationCode, inst.PreCreateCode, _battles, _doc.RoomName());
             dlg.ShowDialog(this);
         }
         catch (Exception ex)
@@ -3026,12 +3027,14 @@ public sealed class EditorForm : Form
         string objName = GameData.Name(inst.ObjectDefinition?.Name);
         if (inst.CreationCode != null)
         {
-            VanillaCodeDialog.ShowCode(this, "实例创建代码（只读） — " + objName, _vanilla.Decompile(inst.CreationCode) ?? "（反编译不可用）");
+            VanillaCodeDialog.ShowCode(this, "实例创建代码 — " + objName, _vanilla.Decompile(inst.CreationCode) ?? "（反编译不可用）",
+                _battles, inst.CreationCode.Name?.Content, objName, "Create", _doc?.RoomName());
             return;
         }
         if (inst.PreCreateCode != null)
         {
-            VanillaCodeDialog.ShowCode(this, "实例预创建代码（只读） — " + objName, _vanilla.Decompile(inst.PreCreateCode) ?? "（反编译不可用）");
+            VanillaCodeDialog.ShowCode(this, "实例预创建代码 — " + objName, _vanilla.Decompile(inst.PreCreateCode) ?? "（反编译不可用）",
+                _battles, inst.PreCreateCode.Name?.Content, objName, "PreCreate", _doc?.RoomName());
             return;
         }
         if (_doc?.Room?.CreationCodeId != null)
@@ -3039,7 +3042,8 @@ public sealed class EditorForm : Form
             var rc = _doc.Room.CreationCodeId;
             if (rc != null)
             {
-                VanillaCodeDialog.ShowCode(this, "房间创建代码（只读） — " + _doc.RoomName(), _vanilla.Decompile(rc) ?? "（反编译不可用）");
+                VanillaCodeDialog.ShowCode(this, "房间创建代码 — " + _doc.RoomName(), _vanilla.Decompile(rc) ?? "（反编译不可用）",
+                    _battles, rc.Name?.Content, null, "Create", _doc.RoomName());
                 return;
             }
         }
@@ -4113,7 +4117,7 @@ public sealed class EditorForm : Form
         // 原版 vs Neutraled 分层：第一项永远是「该实体在原版游戏里怎么实现的」（只读），
         // 下面三项才是 Neutraled 自造的侧车内容（原版数据里不存在），避免把 mod 内容误当成原版。
         var vanillaInteraction = Theme.Item("编辑此实体的原版交互（代码 + 对白）…", (s, e) => WithMenuTarget(inst => ShowVanillaInteraction(inst)));
-        vanillaInteraction.ToolTipText = "打开原版事件查看器：这个实体在原版游戏里的事件反编译代码与全部对白（只读，来源是该对象的 Other_10 等事件）。";
+        vanillaInteraction.ToolTipText = "打开原版事件查看器：这个实体在原版游戏里的事件反编译代码与全部对白，代码可直接改写（保存进 mod，部署后生效）。";
         var battle = Theme.Item("Neutraled 附加战斗…", (s, e) => WithMenuTarget(inst => EditInstanceBattle(inst)));
         battle.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一组自定义战斗。改原版实现请用上一项。";
         var dialogue = Theme.Item("Neutraled 附加对话…", (s, e) => WithMenuTarget(inst => EditInstanceDialogue(inst)));
@@ -4978,7 +4982,7 @@ public sealed class EditorForm : Form
             "  E 椭圆：拖出包围盒两角整片填充；右键为整片擦除\n" +
             "  K 油漆桶：左键替换连通同图块区域，右键整片擦除（点空白处填满连通空白）\n\n" +
             "视图\n  滚轮 以光标为中心缩放\n  F 适应窗口 · Ctrl+0 实际大小 · G 网格 · F5 重新渲染\n  F4 资源浏览器（只读：房间/对象/精灵/背景/字体/音效/脚本代码/着色器/序列/时间线/纹理页/路径）\n\n" +
-            "编辑\n  选择工具下右键画布：编辑此实体的原版交互（代码+对白，只读）、Neutraled 附加战斗/对话/剧情、编辑本房间原版对话、复制/粘贴/删除\n  拖动 移动选中实例 · 方向键 微移 1px（Shift 8px）\n  框选 空白处拖出矩形 · Shift 加选 · Ctrl+A 全选 · Ctrl+I 反选\n  Delete 删除 · Ctrl+C/X/V 复制/剪切/粘贴 · Ctrl+D 再制\n  Ctrl+Z 撤销 · Ctrl+Y 重做\n" +
+            "编辑\n  选择工具下右键画布：编辑此实体的原版交互（代码+对白，可改写）、Neutraled 附加战斗/对话/剧情、编辑本房间原版对话、复制/粘贴/删除\n  拖动 移动选中实例 · 方向键 微移 1px（Shift 8px）\n  框选 空白处拖出矩形 · Shift 加选 · Ctrl+A 全选 · Ctrl+I 反选\n  Delete 删除 · Ctrl+C/X/V 复制/剪切/粘贴 · Ctrl+D 再制\n  Ctrl+Z 撤销 · Ctrl+Y 重做\n" +
             "  S 瓦片选择：拖框选图块（Shift 加选/反选）· 拖动已选图块移动 · 右键删单块\n     Ctrl+A/C/X/V/D 对图块同样有效（粘贴落在光标处）\n\n" +
             "文件\n  Ctrl+O 打开 · Ctrl+S 保存（保存即自动生成 mod）· Ctrl+Shift+S 另存为\n" +
             "  原版基线（backup/）也能直接编辑：data.win 不改，对话/战斗/剧情/文本改写存到 Neutraled/editor/ 并生成 mod\n\n" +
@@ -6698,7 +6702,7 @@ public sealed class EditorForm : Form
         }
         try
         {
-            using var dlg = new VanillaCodeDialog(this, _vanilla, obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN, info, null, null);
+            using var dlg = new VanillaCodeDialog(this, _vanilla, obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN, info, null, null, _battles, _doc.RoomName());
             dlg.ShowDialog(this);
         }
         catch (Exception ex)

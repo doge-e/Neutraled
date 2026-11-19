@@ -21,6 +21,9 @@ public sealed class BattlesFile
     /// <summary>原版对话文本覆盖：按 lang key 改写原版台词（不改 data.win，生成 mod 后由 ntl_set_lang_string 生效）。</summary>
     public List<TextOverrideDef> TextOverrides { get; set; } = new();
 
+    /// <summary>原版代码覆盖：按代码条目名整体替换（改原版实体的对话/战斗/剧情逻辑；生成 mod.json 的 codeOverrides 段）。</summary>
+    public List<CodeOverrideDef> CodeOverrides { get; set; } = new();
+
     /// <summary>地图/房间差分：相对原版基线的改动（保存时重新 diff 得到，生成 mod.json 的 roomPatches 段）。</summary>
     public List<RoomPatch> RoomPatches { get; set; } = new();
 
@@ -82,6 +85,24 @@ public sealed class TextOverrideDef
     public string EventName { get; set; } = "";
     /// <summary>编辑前的原版文本（只作记录，方便恢复/对比）。</summary>
     public string Original { get; set; } = "";
+}
+
+/// <summary>
+/// 原版代码条目覆盖：按 code entry 名（如 gml_Object_obj_readable_room1_Other_10）整体替换成用户改过的 GML。
+/// 生成 mod 时写成 objects/code/&lt;条目名&gt;.gml，并在 mod.json 的 codeOverrides 段声明；
+/// 部署器（builder/Injector.cs）按名找到 data.win 里已存在的条目直接重编译替换 —— 因此对象本身、
+/// 事件挂载关系都不动，只改代码，这正是「像改自己的代码一样改原版实体」需要的最小改动面。
+/// </summary>
+public sealed class CodeOverrideDef
+{
+    /// <summary>代码条目名（data.Code 里的 Name，如 gml_Object_obj_x_Other_10 / gml_RoomCC_&lt;room&gt;_&lt;n&gt;_Create）。</summary>
+    public string CodeName { get; set; } = "";
+    /// <summary>覆盖后的完整 GML 源码。</summary>
+    public string Text { get; set; } = "";
+    /// <summary>来源对象/事件（只作记录，便于在编辑器里认出来）。</summary>
+    public string ObjectName { get; set; } = "";
+    public string EventName { get; set; } = "";
+    public string Room { get; set; } = "";
 }
 
 public sealed class BattleModInfo
@@ -392,6 +413,37 @@ public sealed class BattleProject
 
     public TextOverrideDef? TextOverrideFor(string key) =>
         File.TextOverrides.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.Ordinal));
+
+    /// <summary>该代码条目当前的覆盖（没有则 null）。</summary>
+    public CodeOverrideDef? CodeOverrideFor(string codeName) =>
+        File.CodeOverrides.FirstOrDefault(c => string.Equals(c.CodeName, codeName, StringComparison.Ordinal));
+
+    /// <summary>写/删一条代码覆盖。text 为空（或与原版相同）时删除；返回 true 表示列表有变化。</summary>
+    public bool SetCodeOverride(string codeName, string? text, string? objectName = null, string? eventName = null, string? room = null)
+    {
+        codeName = (codeName ?? "").Trim();
+        if (codeName.Length == 0) return false;
+        var exist = CodeOverrideFor(codeName);
+        bool empty = string.IsNullOrWhiteSpace(text);
+        if (empty)
+        {
+            if (exist == null) return false;
+            File.CodeOverrides.Remove(exist);
+            return true;
+        }
+        if (exist == null)
+        {
+            exist = new CodeOverrideDef { CodeName = codeName };
+            File.CodeOverrides.Add(exist);
+        }
+        var next = text!.Replace("\r\n", "\n");
+        if (string.Equals(exist.Text, next, StringComparison.Ordinal)) return false;
+        exist.Text = next;
+        if (!string.IsNullOrWhiteSpace(objectName)) exist.ObjectName = objectName!.Trim();
+        if (!string.IsNullOrWhiteSpace(eventName)) exist.EventName = eventName!.Trim();
+        if (!string.IsNullOrWhiteSpace(room)) exist.Room = room!.Trim();
+        return true;
+    }
 
     public static BattleProject LoadOrNew(string sidecarPath)
     {
@@ -735,6 +787,21 @@ public sealed class BattleProject
                 File.TextOverrides.RemoveAt(i);
         }
 
+        // 原版代码覆盖：条目名 trim、去掉空条目，同一条目只保留最后一份（用户最后一次编辑生效）。
+        File.CodeOverrides ??= new List<CodeOverrideDef>();
+        var seenCodeNames = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = File.CodeOverrides.Count - 1; i >= 0; i--)
+        {
+            var c = File.CodeOverrides[i];
+            if (c == null) { File.CodeOverrides.RemoveAt(i); continue; }
+            c.CodeName = (c.CodeName ?? "").Trim();
+            c.ObjectName = (c.ObjectName ?? "").Trim();
+            c.EventName = (c.EventName ?? "").Trim();
+            c.Room = (c.Room ?? "").Trim();
+            if (c.CodeName.Length == 0 || string.IsNullOrWhiteSpace(c.Text) || !seenCodeNames.Add(c.CodeName))
+                File.CodeOverrides.RemoveAt(i);
+        }
+
         // 地图/房间差分：名字 trim、null 列表补空、空 patch 丢掉（只留真改动）。
         File.RoomPatches ??= new List<RoomPatch>();
         for (int i = File.RoomPatches.Count - 1; i >= 0; i--)
@@ -855,8 +922,9 @@ public sealed class BattleProject
         if (string.IsNullOrWhiteSpace(m.Author)) Warn("mod.author 为空，会生成到 mods/<id>/Neutraled/ 下");
 
         if (File.Battles.Count == 0 && File.Dialogues.Count == 0 && File.Cutscenes.Count == 0
-            && File.TextOverrides.Count == 0 && File.RoomPatches.Count == 0 && File.NewRooms.Count == 0)
-            Err("至少需要一场战斗、一段对话、一段剧情、一条原版文本改写或一处地图/房间改动（否则生成的 mod 没有任何内容）");
+            && File.TextOverrides.Count == 0 && File.RoomPatches.Count == 0 && File.NewRooms.Count == 0
+            && File.CodeOverrides.Count == 0)
+            Err("至少需要一场战斗、一段对话、一段剧情、一条原版文本改写、一处原版代码改写或一处地图/房间改动（否则生成的 mod 没有任何内容）");
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var b in File.Battles)
         {
