@@ -2906,6 +2906,47 @@ public static class MapeditSelfTest
                     Check(HumanText.Depth(0).Contains("默认"), "human: depth 0 说成默认层");
                 }
 
+                // ---- 头像：附加图层与自定义图登记表 ----
+                {
+                    var fmL = new FaceMap();
+                    fmL.ParseForTest("if (global.fc == 4)\n{\n  draw_sprite_ext(642, 0, x, y, 1, 1, 0, 16777215, 1);\n  draw_sprite_ext(face, 0, x, y, 1, 1, 0, 16777215, 1);\n  face = 561;\n}", 2);
+                    Check(fmL.LayersOf(4).Contains(642), "face: 附加图层收集纯数字 sprite（Toriel 身体 642）");
+                    Check(!fmL.LayersOf(4).Contains(561), "face: 主脸是变量 face，不当作附加图层");
+                    Check(fmL.LayersOf(9).Count == 0, "face: 没有附加层时返回空表不抛");
+            fmL.ParseForTest("if (global.fc == 18)\n{\n  ntl_face_draw(637, face_index, x, y, 1, 1, 0, 16777215, 1);\n  ntl_face_draw(face, face_index, x, y, 1, 1, 0, 16777215, 1);\n  face = 636;\n}", 2);
+            Check(fmL.LayersOf(18).Contains(637),
+                "face: 部署过的 data.win（draw_sprite_ext 被 Injector 换成 ntl_face_draw）同样能收附加层");
+
+                    string tmp = Path.Combine(Path.GetTempPath(), "ntl-faceov-" + Guid.NewGuid().ToString("N"));
+                    try
+                    {
+                        var ov = FaceOverrides.At(tmp);
+                        Check(ov.Swaps.Count == 0 && !ov.IsCustom("spr_x", -1), "faceov: 目录不存在时为空表");
+                        ov.Set("spr_x", -1, "a.png");
+                        ov.Save();
+                        Check(FaceOverrides.At(tmp).FileOf("spr_x", 3) == "a.png", "faceov: 整张登记对该 sprite 任意帧都生效");
+                        var ov2 = FaceOverrides.At(tmp);
+                        ov2.Set("spr_x", 3, "b.png");
+                        ov2.Save();
+                        Check(FaceOverrides.At(tmp).FileOf("spr_x", 3) == "b.png", "faceov: 单帧登记优先于整张");
+                        var ov3 = FaceOverrides.At(tmp);
+                        ov3.Remove("spr_x", 3);
+                        ov3.Save();
+                        Check(FaceOverrides.At(tmp).FileOf("spr_x", 3) == "a.png", "faceov: 删掉单帧后回落到整张");
+                        var ov4 = FaceOverrides.At(tmp);
+                        ov4.RemoveSprite("spr_x");
+                        ov4.Save();
+                        Check(!FaceOverrides.At(tmp).IsCustom("spr_x", 3), "faceov: RemoveSprite 清掉该 sprite 全部登记");
+                        Check(FaceOverrides.SafeName("spr_face/t5") == "spr_face_t5", "faceov: 文件名清洗非法字符");
+                        Check(FaceOverrides.FacesDirOf(@"D:\G\chapter2_windows\data.win") == Path.Combine(@"D:\G", "Neutraled", "faces"),
+                              "faceov: data.win 路径推出游戏根的 Neutraled\\faces");
+                    }
+                    finally
+                    {
+                        try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+                    }
+                }
+
                 // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
                 Check(ObjectCategoryRules.ClassifyCore("obj_headhathy", new[] { "obj_darkener" }, null, null,
                         new[] { "mydmg = 7;" }) == ObjectCategory.Battle,

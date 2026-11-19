@@ -83,6 +83,37 @@ DELTARUNE 的对话头像由 **两个控制码** 决定，跨句延续：
 
 改头像 **不改原版事件代码**，只改覆盖文本 —— 和改译文是同一条落地路径（sidecar → mod）。
 
+## 2.7 换头像图（逐层）
+
+一个说话人的头像**不是一张图**。`obj_face` 里同一个 `global.fc` 分支可能画好几次，
+例如 Toriel（fc=4）：
+
+```gml
+if (global.fc == 4)
+{
+    draw_sprite_ext(642, 0, x - 7, y + 29, f, f, 0, 16777215, 1);   // 身体 spr_face_tbody
+    face = 556;                                                      // 脸（随表情控制码变 556–565）
+    draw_sprite_ext(face, face_index, x, y, f, f, 0, 16777215, 1);
+}
+```
+
+所以要「换头像图」得先能选中某一层。「改头像…」对话框底部就是这张表：
+
+| 层 | 来源 | 说明 |
+|---|---|---|
+| 主脸 | 当前表情解析出的 sprite + 帧 | 换它 = 换这个表情 |
+| 附加 | 同一 fc 分支里其它 `draw_sprite_ext(<数字>, …)` | 换它 = 只换身体/装饰，不动脸 |
+
+- 选一行 → **「换图…」** → 挑一张 PNG：图片被复制到 `Neutraled\faces\`，
+  并登记进 `Neutraled\faces\index.json`（`sprite` + 帧号 + 文件名）。已换过的层显示绿色「已换 → 文件名」。
+- **「还原这层」** 删除登记，回到原版图。
+- 粒度：登记为**整张 sprite**（所有帧一起换）；引擎也支持单帧，单帧记录优先于整张记录。
+- **生效方式：重启游戏即可，不用重新部署** —— 运行时由 `api/ntl_face_scan.gml` 读 index.json、
+  `api/ntl_face_draw.gml` 查表替换；`builder/Injector.cs` 的 `RedirectFaceDraw` 已经把 `obj_face`
+  里的 `draw_sprite_ext(` 全换成了 `ntl_face_draw(`。
+- 引擎读这个目录的逻辑同样认「部署过的 data.win」：MER 解析层级时两种写法都收
+  （原版 `draw_sprite_ext(642, …)` 与部署后的 `ntl_face_draw(642, …)`）。
+
 ## 3. 同一个词要不要统一译法
 
 **按 lang key 覆盖，不按原文。** 每个出现位置的 key 是

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UndertaleModLib;
@@ -72,6 +73,14 @@ public sealed class FaceSlot
     public int Sprite = -1;
     /// <summary>表情 → sprite 索引（代码里 <c>if (global.fe == N) face = X;</c>）。</summary>
     public readonly Dictionary<int, int> PerExpr = new();
+    /// <summary>
+    /// 这个说话人的头像**附加图层**（同一 fc 分支里另外画的 sprite，按出现顺序去重）。
+    /// 例：Toriel 除了脸还有 <c>spr_face_tbody</c>（身体），代码里写死
+    /// <c>draw_sprite_ext(642, 0, x - 7, y + 29, …)</c>。
+    /// 只收「第一个参数是纯数字」的调用——主脸那行是 <c>draw_sprite_ext(face, …)</c>，不会被误收。
+    /// 换头像时要逐层给图，所以先要把这些层收集出来。
+    /// </summary>
+    public readonly List<int> Layers = new();
 }
 
 /// <summary>从 data.win 的 obj_face 代码里解析出来的 (fc, fe) → 头像 sprite 表。</summary>
@@ -87,6 +96,11 @@ public sealed class FaceMap
     private static readonly Regex FeRx = new(@"^if\s*\(\s*global\.fe\s*==\s*(\d+)", RegexOptions.Compiled);
     private static readonly Regex FaceRx = new(@"^face\s*=\s*(\d+)\s*;", RegexOptions.Compiled);
     private static readonly Regex ChapRx = new(@"global\.chapter\s*(>=|<=|==|!=|>|<)\s*(\d+)", RegexOptions.Compiled);
+    /// <summary>
+    /// 附加层调用。原版是 <c>draw_sprite_ext(642, 0, …)</c>；Neutraled 部署过的 data.win 里
+    /// Injector 的 RedirectFaceDraw 已经把它换成 <c>ntl_face_draw(642, 0, …)</c>，两种都要认。
+    /// </summary>
+    private static readonly Regex LayerRx = new(@"(?:draw_sprite_ext|ntl_face_draw)\s*\(\s*(\d+)\s*,", RegexOptions.Compiled);
 
     /// <summary>解析 obj_face 的全部事件，构建头像表。<paramref name="chapter"/> 用来求值 <c>global.chapter</c> 条件。</summary>
     public static FaceMap Load(VanillaCode vc, int chapter)
@@ -105,6 +119,16 @@ public sealed class FaceMap
         }
         map.ParseSpeakers(vc);
         if (map.Slots.Count == 0) map.Note = "obj_face 代码里没有解析到 global.fc 分支";
+        try
+        {
+            var lay = map.Slots.Where(kv => kv.Value.Layers.Count > 0)
+                               .Select(kv => kv.Key.ToString(CultureInfo.InvariantCulture) + ":" + string.Join(",", kv.Value.Layers));
+            EditorForm.DLog("facemap ch=" + chapter.ToString(CultureInfo.InvariantCulture)
+                + " events=" + events.Count.ToString(CultureInfo.InvariantCulture)
+                + " slots=" + map.Slots.Count.ToString(CultureInfo.InvariantCulture)
+                + " layers=[" + string.Join(";", lay) + "]");
+        }
+        catch { }
         return map;
     }
 
@@ -152,6 +176,17 @@ public sealed class FaceMap
                     continue;
                 }
                 continue;   // 单语句块：只跳这一行
+            }
+
+            if (curFc >= 0)
+            {
+                var lm = LayerRx.Match(t);
+                if (lm.Success)
+                {
+                    int layer = int.Parse(lm.Groups[1].Value);
+                    var ls = Slots[curFc].Layers;
+                    if (!ls.Contains(layer)) ls.Add(layer);
+                }
             }
 
             var fm = FcRx.Match(t);
@@ -300,6 +335,16 @@ public sealed class FaceMap
     }
 
     /// <summary>某个 fc 可用的表情号（升序）。按子图索引的实现没有静态表情表，给 0..15 让用户试。</summary>
+    /// <summary>该说话人的头像附加图层（sprite 索引，主脸不在里面）。</summary>
+    public IReadOnlyList<int> LayersOf(int fc)
+    {
+        if (!Slots.TryGetValue(fc, out var slot)) return Array.Empty<int>();
+        return slot.Layers.ToArray();
+    }
+
+    /// <summary>供自测注入一段 obj_face 风格的代码，避免依赖具体章节的 data.win。</summary>
+    internal void ParseForTest(string code, int chapter) => ParseText(code, chapter);
+
     public IReadOnlyList<int> ExpressionsOf(int fc)
     {
         if (fc <= 0 || !Slots.TryGetValue(fc, out var slot)) return Array.Empty<int>();

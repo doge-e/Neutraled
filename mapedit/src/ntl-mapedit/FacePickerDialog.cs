@@ -18,6 +18,13 @@ public sealed class FacePickerDialog : Form
     private PictureBox _preview = null!;
     private Label _caption = null!;
     private Button _noneBtn = null!;
+    private ListView _layers = null!;
+    private Button _changeLayerBtn = null!;
+    private Button _revertLayerBtn = null!;
+    private Label _layerHint = null!;
+    private FaceOverrides? _ov;
+    /// <summary>图层列表每行对应的 (sprite 索引, sub)；sub=-1 表示整张 sprite。</summary>
+    private readonly List<(int Sprite, int Sub)> _layerRows = new();
     private int _fc;
     private int _fe = -1;
     /// <summary>说话人列表每一行对应的 fc（列表按名字排序，不能拿 FcList 的索引去对）。</summary>
@@ -36,7 +43,7 @@ public sealed class FacePickerDialog : Form
         _fe = fe;
 
         Text = "改头像 —— 说话人与表情";
-        Size = new Size(620, 460);
+        Size = new Size(740, 660);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         MaximizeBox = false;
@@ -120,14 +127,63 @@ public sealed class FacePickerDialog : Form
         bottom.Controls.Add(cancel);
         bottom.Controls.Add(_noneBtn);
 
+        var layersPanel = new Panel { Dock = DockStyle.Bottom, Height = 186, Padding = new Padding(12, 4, 12, 8) };
+
+        var layersHead = new Label { Text = "这一说话人的头像图层（可逐层换成自己的图）", Dock = DockStyle.Top, Height = 22 };
+        Theme.StyleLabel(layersHead, Theme.Text);
+
+        _layerHint = new Label { Dock = DockStyle.Bottom, Height = 34, Text = "" };
+        Theme.StyleLabel(_layerHint, Theme.TextDim);
+
+        _layers = new ListView
+        {
+            Dock = DockStyle.Fill,
+            View = View.Details,
+            FullRowSelect = true,
+            MultiSelect = false,
+            HideSelection = false,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Theme.Bg1,
+            ForeColor = Theme.Text,
+        };
+        _layers.Columns.Add("层", 70);
+        _layers.Columns.Add("sprite", 250);
+        _layers.Columns.Add("现在用的是", 320);
+        _layers.SelectedIndexChanged += (_, _) => UpdateLayerButtons();
+        _layers.DoubleClick += (_, _) => ChangeLayerImage();
+
+        var layerBtns = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 38,
+            FlowDirection = FlowDirection.LeftToRight,
+            Padding = new Padding(0, 6, 0, 0),
+        };
+        _changeLayerBtn = new Button { Text = "换图…", Width = 96, Height = 28 };
+        _revertLayerBtn = new Button { Text = "还原这层", Width = 100, Height = 28 };
+        Theme.StyleButton(_changeLayerBtn, true);
+        Theme.StyleButton(_revertLayerBtn);
+        _changeLayerBtn.Click += (_, _) => ChangeLayerImage();
+        _revertLayerBtn.Click += (_, _) => RevertLayer();
+        layerBtns.Controls.Add(_changeLayerBtn);
+        layerBtns.Controls.Add(_revertLayerBtn);
+
+        layersPanel.Controls.Add(_layers);
+        layersPanel.Controls.Add(layerBtns);
+        layersPanel.Controls.Add(_layerHint);
+        layersPanel.Controls.Add(layersHead);
+
         Controls.Add(rightPanel);
         Controls.Add(leftPanel);
         Controls.Add(bottom);
+        Controls.Add(layersPanel);
         Controls.Add(hint);
         AcceptButton = ok;
         CancelButton = cancel;
 
         FillSpeakers(speakerHint);
+        _ov = FaceOverrides.ForGame(_gd?.SourcePath);
+        FillLayers();
     }
 
     private void FillSpeakers(string? speakerHint)
@@ -207,6 +263,7 @@ public sealed class FacePickerDialog : Form
     private void UpdatePreview()
     {
         _preview.Image = FaceImage(_fc, _fe);
+        if (_layers != null) FillLayers();
         string nm = _faces?.NameOf(_fc) ?? "";
         if (nm.Length == 0) nm = "#" + _fc.ToString(CultureInfo.InvariantCulture);
         _caption.Text = _fc <= 0
@@ -253,4 +310,145 @@ public sealed class FacePickerDialog : Form
         g.DrawImage(src, new Rectangle((size - w) / 2, (size - h) / 2, w, h));
         return bmp;
     }
+    // ---------------- 图层（逐层换图） ----------------
+
+    /// <summary>
+    /// 列出这一说话人画头像时会用到的所有 sprite：主脸（当前表情那一帧）+ obj_face 里
+    /// 另外画的附加层（例如 Toriel 的身体 spr_face_tbody）。换图粒度就是 sprite + 帧。
+    /// </summary>
+    private void FillLayers()
+    {
+        _layers.Items.Clear();
+        _layerRows.Clear();
+        if (_faces == null || _fc <= 0)
+        {
+            _layerHint.Text = "先在上面选一个说话人。";
+            UpdateLayerButtons();
+            return;
+        }
+
+        var slot = _faces.Resolve(_fc, _fe >= 0 ? _fe : 0);
+        if (slot != null)
+        {
+            var (spr, sub) = slot.Value;
+            AddLayerRow("主脸", spr, sub);
+        }
+        var extraLayers = _faces.LayersOf(_fc);
+        EditorForm.DLog("filllayers fc=" + _fc.ToString(CultureInfo.InvariantCulture)
+            + " fe=" + _fe.ToString(CultureInfo.InvariantCulture)
+            + " slot=" + (slot == null ? "null" : slot.Value.Sprite.ToString(CultureInfo.InvariantCulture) + "#" + slot.Value.Sub.ToString(CultureInfo.InvariantCulture))
+            + " layers=[" + string.Join(",", extraLayers) + "]");
+        foreach (int spr in extraLayers)
+        {
+            if (slot != null && spr == slot.Value.Sprite) continue;
+            AddLayerRow("附加", spr, -1);
+        }
+
+        if (_layers.Items.Count > 0) _layers.Items[0].Selected = true;
+        _layerHint.Text = _ov == null
+            ? "找不到章节 data.win，无法定位 Neutraled\\faces\\index.json。"
+            : "换图后重新启动游戏生效（不用重新部署）。文件放在 " + _ov.Dir;
+        UpdateLayerButtons();
+    }
+
+    private void AddLayerRow(string kind, int sprite, int sub)
+    {
+        string nm = SpriteName(sprite);
+        string custom = _ov?.FileOf(nm, sub) ?? "";
+        string state = custom.Length > 0 ? "已换 → " + custom : "原版";
+        var it = new ListViewItem(kind);
+        it.SubItems.Add(nm);
+        it.SubItems.Add(sub >= 0 ? state + "（第 " + sub + " 帧）" : state);
+        it.ForeColor = custom.Length > 0 ? Theme.Green : Theme.Text;
+        _layers.Items.Add(it);
+        _layerRows.Add((sprite, sub));
+    }
+
+    private string SpriteName(int idx)
+    {
+        try
+        {
+            if (_gd == null || idx < 0 || idx >= _gd.Data.Sprites.Count) return "#" + idx.ToString(CultureInfo.InvariantCulture);
+            var nm = _gd.Data.Sprites[idx]?.Name;
+            if (nm == null) return "#" + idx.ToString(CultureInfo.InvariantCulture);
+            var s = GameData.Name(nm);
+            return s.Length > 0 ? s : "#" + idx.ToString(CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            return "#" + idx.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private void UpdateLayerButtons()
+    {
+        bool has = _layers.SelectedIndices.Count > 0 && _layers.SelectedIndices[0] < _layerRows.Count;
+        _changeLayerBtn.Enabled = has && _ov != null;
+        bool custom = false;
+        if (has)
+        {
+            var (spr, sub) = _layerRows[_layers.SelectedIndices[0]];
+            custom = _ov?.IsCustom(SpriteName(spr), sub) == true;
+        }
+        _revertLayerBtn.Enabled = custom;
+    }
+
+    private void ChangeLayerImage()
+    {
+        if (_ov == null || _layers.SelectedIndices.Count == 0) return;
+        int i = _layers.SelectedIndices[0];
+        if (i >= _layerRows.Count) return;
+        var (spr, sub) = _layerRows[i];
+        string nm = SpriteName(spr);
+
+        using var dlg = new OpenFileDialog
+        {
+            Title = "选一张 PNG 当 " + nm + " 的头像图",
+            Filter = "图片 (*.png)|*.png|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            string saved = _ov.Import(nm, sub, dlg.FileName);
+            _layerHint.Text = "已换：" + nm + " → " + saved + "。重新启动游戏生效（不用重新部署）。";
+            FillLayers();
+            SelectRow(i);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "换图失败：" + ex.Message, "改头像", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void RevertLayer()
+    {
+        if (_ov == null || _layers.SelectedIndices.Count == 0) return;
+        int i = _layers.SelectedIndices[0];
+        if (i >= _layerRows.Count) return;
+        var (spr, sub) = _layerRows[i];
+        string nm = SpriteName(spr);
+        try
+        {
+            _ov.Remove(nm, sub);
+            _ov.Save();
+            _layerHint.Text = "已还原 " + nm + "（PNG 文件仍留在 faces 目录，只是不再登记）。";
+            FillLayers();
+            SelectRow(i);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "还原失败：" + ex.Message, "改头像", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void SelectRow(int index)
+    {
+        if (index >= 0 && index < _layers.Items.Count)
+        {
+            _layers.Items[index].Selected = true;
+            _layers.Items[index].Focused = true;
+        }
+    }
 }
+
