@@ -19,6 +19,8 @@ public sealed class VanillaDialogueEditDialog : Form
         public string Condition = "";
         public string Key = "";
         public string Original = "";
+        /// <summary>原版文本原文（含 \F/\E/&/% 等控制码），改头像时要在它的基础上重拼控制码。</summary>
+        public string Raw = "";
         public string Override = "";
         /// <summary>这句话所属实例的坐标（运行时动态创建的实体是 NaN）。</summary>
         public float X = float.NaN;
@@ -80,6 +82,9 @@ public sealed class VanillaDialogueEditDialog : Form
     /// <summary>obj_face 解析出来的 fc/fe → sprite 表。</summary>
     private FaceMap? _faces;
     private readonly Dictionary<(int Sprite, int Sub), Image?> _faceIcons = new();
+    /// <summary>\F<chr> / \E<chr> 控制码：改头像时要先把旧的剥掉，否则会互相覆盖。</summary>
+    private static readonly System.Text.RegularExpressions.Regex FaceCodeRx =
+        new(@"\\[FE].", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <param name="vanilla">原版代码/文本解析器。</param>
     /// <param name="room">当前房间：默认只列这个房间里能定位到 lang key 的对白。</param>
@@ -236,9 +241,13 @@ public sealed class VanillaDialogueEditDialog : Form
         Theme.StyleButton(save, true);
         Theme.StyleButton(clearSel);
         Theme.StyleButton(close);
+        var faceBtn = new Button { Text = "改头像…", Width = 96, Height = 28 };
+        Theme.StyleButton(faceBtn);
+        faceBtn.Click += (_, _) => PickFace();
         bottom.Controls.Add(quickLabel);
         bottom.Controls.Add(_quickText);
         bottom.Controls.Add(applySel);
+        bottom.Controls.Add(faceBtn);
         bottom.Controls.Add(save);
         bottom.Controls.Add(clearSel);
         _issues.AutoSize = false;
@@ -438,6 +447,7 @@ public sealed class VanillaDialogueEditDialog : Form
                     Condition = line.Condition ?? "",
                     Key = key,
                     Original = VanillaText.OneLine(line.Text),
+                    Raw = line.Text ?? "",
                     Override = existing?.Text ?? "",
                     X = line.X,
                     Y = line.Y,
@@ -633,6 +643,55 @@ public sealed class VanillaDialogueEditDialog : Form
         _count.Text = _rows.Count == 0
             ? ""
             : string.Format("  显示 {0}/{1} 条（其中待译 {2} 条）", shown, _rows.Count, pending);
+    }
+
+
+    /// <summary>给选中的对白挑说话人/表情：把 \\F<chr>\\E<chr> 写进覆盖文本开头。
+    /// 这样改的是「这张卡片用哪个头像」，不动原版事件代码。</summary>
+    private void PickFace()
+    {
+        var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
+        if (rows.Count == 0 && _grid.Rows.Count > 0) rows.Add(_grid.Rows[0]);
+        if (rows.Count == 0) { _issues.Text = "  没有可改的行"; _issues.ForeColor = Theme.TextDim; return; }
+        if (_faces == null) { _issues.Text = "  没有解析到头像表（obj_face），改不了头像"; _issues.ForeColor = Theme.Orange; return; }
+        var first = rows[0].Tag as Row;
+        int curFc = first?.Fc ?? 0;
+        int curFe = first?.Fe ?? -1;
+        using var dlg = new FacePickerDialog(_faces, _gd, curFc, curFe, curFc > 0 ? _faces.NameOf(curFc) : null);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        int fc = dlg.SelectedFc, fe = dlg.SelectedFe;
+        int n = 0;
+        foreach (var gr in rows)
+        {
+            if (gr.Tag is not Row r) continue;
+            if (ApplyFace(r, gr, fc, fe)) n++;
+        }
+        string desc = fc <= 0 ? "不显示头像" : _faces.NameOf(fc) + (fe >= 0 ? " \\E" + FaceMap.ECharForFe(fe) : "");
+        _issues.Text = string.Format("  已把 {0} 行的头像改成 {1}；点「保存覆盖」才写入配置", n, desc);
+        _issues.ForeColor = Theme.TextDim;
+    }
+
+    /// <summary>把 (fc, fe) 落到一行上：重拼覆盖文本（剥掉旧控制码、前置新控制码）并刷新头像格。</summary>
+    private bool ApplyFace(Row r, DataGridViewRow gr, int fc, int fe)
+    {
+        if (_faces == null) return false;
+        // 底本优先用用户已经写好的覆盖文本；否则用原版原文（保留 & / ^ 这些排版码，剥掉 \F \E 与 %）。
+        string baseText = (r.Override ?? "").Trim().Length > 0 ? r.Override! : r.Raw;
+        if (baseText.Length == 0) baseText = r.Original;
+        string stripped = FaceCodeRx.Replace(baseText ?? "", "").Replace("%", "");
+        string text = (_faces.PrefixOf(fc, fe) + stripped).Trim();
+        r.Override = text;
+        r.Fc = fc;
+        r.Fe = fe;
+        r.Face = FaceIcon(fc, fe, out string info);
+        r.FaceInfo = info;
+        gr.Cells["override"].Value = text;
+        if (gr.DataGridView?.Columns.Contains("face") == true)
+        {
+            gr.Cells["face"].Value = r.Face;
+            gr.Cells["face"].ToolTipText = info;
+        }
+        return true;
     }
 
     /// <summary>把表格里的「覆盖文本」写回 battles.File.TextOverrides（按 key 去重/删除）。</summary>

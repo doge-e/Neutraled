@@ -278,6 +278,71 @@ public sealed class FaceMap
         return Speakers.TryGetValue(speaker.Trim(), out int fc) ? fc : 0;
     }
 
+    /// <summary>fc → 人类可读的说话人名（取 scr_speaker 里的头一个别名）；空/未知返回空串。</summary>
+    public string NameOf(int fc)
+    {
+        if (fc <= 0) return "";
+        string best = "";
+        foreach (var kv in Speakers)
+        {
+            if (kv.Value != fc) continue;
+            if (best.Length == 0 || kv.Key.Length < best.Length) best = kv.Key;
+        }
+        return best;
+    }
+
+    /// <summary>所有能画出头像的 fc（升序）；0 表示「不显示头像」，不在这里。</summary>
+    public IReadOnlyList<int> FcList()
+    {
+        var list = Slots.Keys.Where(k => k > 0).ToList();
+        list.Sort();
+        return list;
+    }
+
+    /// <summary>某个 fc 可用的表情号（升序）。按子图索引的实现没有静态表情表，给 0..15 让用户试。</summary>
+    public IReadOnlyList<int> ExpressionsOf(int fc)
+    {
+        if (fc <= 0 || !Slots.TryGetValue(fc, out var slot)) return Array.Empty<int>();
+        if (slot.BySubImage) return Enumerable.Range(0, 16).ToArray();
+        var list = slot.PerExpr.Keys.ToList();
+        list.Sort();
+        return list;
+    }
+
+    /// <summary>把 (fc, fe) 写成原版控制码前缀，例如 "\Fs\E0 "（\F 后跟说话人字母）。</summary>
+    public string PrefixOf(int fc, int fe)
+    {
+        if (fc <= 0) return "";
+        char f = FCharForFc(fc);
+        var sb = new System.Text.StringBuilder("\\F");
+        sb.Append(f);
+        if (fe >= 0)
+        {
+            sb.Append("\\E");
+            sb.Append(ECharForFe(fe));
+        }
+        sb.Append(' ');
+        return sb.ToString();
+    }
+
+    /// <summary>fc → \F 后面的那个字符（与 obj_writer 的映射相反）。未知返回 '0'。</summary>
+    public static char FCharForFc(int fc) => fc switch
+    {
+        0 => '0', 1 => 'S', 2 => 'R', 3 => 'N', 4 => 'T', 5 => 'L', 6 => 's',
+        9 => 'U', 10 => 'A', 11 => 'a', 12 => 'B', 15 => 'r', 18 => 'u',
+        20 => 'K', 21 => 'Q',
+        _ => '0',
+    };
+
+    /// <summary>fe → \E 后面的那个字符（0-9 用数字，10-35 用 A-Z，36-61 用 a-z）。</summary>
+    public static char ECharForFe(int fe)
+    {
+        if (fe >= 0 && fe <= 9) return (char)('0' + fe);
+        if (fe >= 10 && fe <= 35) return (char)('A' + (fe - 10));
+        if (fe >= 36 && fe <= 61) return (char)('a' + (fe - 36));
+        return '0';
+    }
+
     /// <summary>(fc, fe) → (sprite 索引, 子图号)；解析不到返回 null。</summary>
     public (int Sprite, int Sub)? Resolve(int fc, int fe)
     {

@@ -2824,6 +2824,14 @@ public static class MapeditSelfTest
                         Check(fm.Speakers.Count == 0, "face: ch1 没有 scr_speaker，名字表为空且不抛");
                         Check(fm.FcOf("susie") == 0 && fm.FcOf(null) == 0, "face: 未知说话人回退为 0");
                         Check(FaceMap.Load(vcFace, 99).Slots.Count > 0, "face: chapter 越界只影响分支求值、不抛");
+                        // 改头像：fc/fe ↔ 控制码字符必须能双向还原（F 与 E 的映射是 obj_writer 里两套不同的表）。
+                        Check(FaceMap.FCharForFc(1) == 'S' && FaceMap.FCharForFc(6) == 's' && FaceMap.FCharForFc(20) == 'K',
+                            "face: fc → \\F 字符 1/6/20 → S/s/K");
+                        Check(FaceMap.ECharForFe(0) == '0' && FaceMap.ECharForFe(11) == 'B' && FaceMap.ECharForFe(36) == 'a',
+                            "face: fe → \\E 字符 0/11/36 → 0/B/a");
+                        Check(fm.PrefixOf(0, -1) == "", "face: fc=0 不生成控制码（= 不显示头像）");
+                        Check(VanillaText.Render(fm.PrefixOf(1, 11) + "Hi") == "Hi",
+                            "face: 生成的前缀会被 VanillaText 当控制码吃掉（不显示成字面）");
                     }
                 }
 
