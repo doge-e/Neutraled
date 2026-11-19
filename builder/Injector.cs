@@ -703,6 +703,13 @@ public static class Injector
         // 唯一可行的办法是 patch 游戏自己的输入管理器：控制台打开时直接跳过。
         ApplyConsoleInputBlock(group, data);
 
+        // ---------- 5.36) 头像绘制重定向 ----------
+        // 原版 obj_face 的 Draw 里是 draw_sprite_ext(face, face_index, ...)，
+        // 重定向到 ntl_face_draw( 之后才能在运行时按 Neutraled/faces/index.json 换图
+        // （api/ntl_face_override.gml）。不这么做的话，换头像图只能靠重新打包 data.win。
+        try { RedirectFaceDraw(group, data); }
+        catch (Exception ex) { Paths.Log(L("  [警告] 头像绘制重定向失败: {0}", ex.Message)); }
+
         // ---------- 5.4) 游戏增强补丁（菜单循环 / 存档循环 / 全角字距） ----------
         ApplyGamePatches(group, data, mods, gameRoot, chapter);
 
@@ -1188,6 +1195,50 @@ public static class Injector
             catch { }
         }
         Paths.Log(L("    调用重定向: {0} 处（{1} 个代码块）", repl, blocks));
+    }
+
+    /// <summary>头像绘制重定向：把原版 obj_face 的 Draw 里 draw_sprite_ext( 改成 ntl_face_draw(。
+    ///
+    /// 目的：让 Neutraled/faces/index.json 的 PNG 替换在运行时生效 —— 换头像图不必重新打包 data.win。
+    /// 只动 obj_face 系列对象（每章 1 个 Draw 事件、十几处调用），开销可忽略；
+    /// wrapper 在 gml_Script_ntl_ 前缀下，Injector 不会再改写它，所以不会自我递归。
+    /// 找不到时响亮告警（绝不打印假的「已生效」）。</summary>
+    private static void RedirectFaceDraw(CodeImportGroup group, UndertaleData data)
+    {
+        GlobalDecompileContext? gctx = null;
+        int totalCodes = 0, totalCalls = 0;
+        foreach (var code in data.Code)
+        {
+            var nm = code.Name?.Content;
+            if (string.IsNullOrEmpty(nm)) continue;
+            if (!nm.StartsWith("gml_Object_obj_face_", StringComparison.Ordinal)) continue;
+
+            gctx ??= new GlobalDecompileContext(data);
+            string src;
+            try { src = DecompileWith(gctx, data, nm); }
+            catch (Exception ex) { Paths.Log(L("    [警告] {0} 反编译失败: {1}", nm, ex.Message)); continue; }
+            if (string.IsNullOrEmpty(src) || !src.Contains("draw_sprite_ext(")) continue;
+
+            var sb = new System.Text.StringBuilder(src.Length);
+            int i = 0, n = 0;
+            while (true)
+            {
+                int k = src.IndexOf("draw_sprite_ext(", i, StringComparison.Ordinal);
+                if (k < 0) { sb.Append(src, i, src.Length - i); break; }
+                sb.Append(src, i, k - i).Append("ntl_face_draw(");
+                i = k + "draw_sprite_ext(".Length;
+                n++;
+            }
+            if (n == 0) continue;
+            group.QueueReplace(code, sb.ToString());
+            Paths.Log(L("    头像绘制: {0}（{1} 处）", nm, n));
+            totalCodes++;
+            totalCalls += n;
+        }
+        if (totalCalls == 0)
+            Paths.Log(L("    [警告] 没找到 obj_face 的 draw_sprite_ext ⇒ 自定义头像图不会生效"));
+        else
+            Paths.Log(L("    头像绘制重定向: {0} 个事件 / {1} 处调用", totalCodes, totalCalls));
     }
 
     /// <summary>把游戏里所有输入读取函数重定向到带控制台守卫的包装函数。

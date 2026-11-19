@@ -119,6 +119,10 @@ if (file_exists(program_directory + "Neutraled/perf.flag"))
     try { ntl_perf_test(); } catch (e) { ntl_log("perf", "基准失败: " + string(e)); }
 }
 
+// --- 自定义对话头像（先于 live：live 的 on_init 若抛错会拖走 live_init 后半段）---
+try { ntl_face_scan(); }
+catch (e_face) { ntl_log("res", "[头像] 扫描失败: " + string(e_face)); }
+
 // --- 运行时 mod（live 目录：改文件即生效，无需重新部署 data.win）---
 ntl_live_init();
 

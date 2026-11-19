@@ -4,6 +4,10 @@
 /// 3) 执行 on_init
 ntl_log("live", "★★★★★ LIVE-INIT-NEW-BUILD ★★★★★");
 if (!variable_global_exists("ntl_live_debug")) global.ntl_live_debug = 0;
+// ---------- 第 0 部分：自定义对话头像（最先跑，后面 live/emit 抛错也挡不住它）----------
+try { ntl_face_scan(); }
+catch (e_f) { ntl_log("res", "[头像] 扫描失败: " + string(e_f)); }
+
 
 // ★ F5 接线 debug_live：config.json 的 debug_live 以前 zero 消费点 —— 现在接到 global.ntl_live_debug。
 //   消费者是 ntl_live_emit.gml:44：为 1 时每个事件都会打一行
@@ -85,4 +89,5 @@ ntl_log("live", "live 运行时: " + string(_loaded) + " 个（live/） + " + st
 
 // ---------- 第 3 部分：执行 on_init ----------
 ntl_live_emit("on_init", 0);
+
 return _loaded + _fromMods;
