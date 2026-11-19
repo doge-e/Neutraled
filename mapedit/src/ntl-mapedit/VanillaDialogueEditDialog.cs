@@ -37,6 +37,14 @@ public sealed class VanillaDialogueEditDialog : Form
         /// <summary>这句在事件代码里的行号（-1 = 未知）：同一段剧情/战斗的对白在代码里连续赋值，
         /// 按它排序 + 看上下文面板就知道这句的前后是什么。</summary>
         public int CodeLine = -1;
+        /// <summary>说话人编号（原文 \F 控制码 → global.fc；0 = 不说话，没有头像）。</summary>
+        public int Fc;
+        /// <summary>表情编号（原文 \E 控制码 → global.fe）。</summary>
+        public int Fe;
+        /// <summary>按 obj_face 的规则算出来的头像（data.win 里的真 sprite；解析不到为 null）。</summary>
+        public Image? Face;
+        /// <summary>头像来自哪个 sprite（提示用）。</summary>
+        public string FaceInfo = "";
 
         /// <summary>「在房间哪个位置」——汉化组只知道位置，靠这一列把台词和画面上的 NPC 对上。</summary>
         public string Spot => float.IsNaN(X) || float.IsNaN(Y)
@@ -66,6 +74,12 @@ public sealed class VanillaDialogueEditDialog : Form
     private readonly Action<string, float, float>? _locate;
     /// <summary>本章 lang 表：原文 → 出现次数。用来提示「同一句话在别处还有几处」（各自独立 key）。</summary>
     private readonly Dictionary<string, int> _textCount = new(StringComparer.Ordinal);
+    /// <summary>用来从 data.win 取头像 sprite 帧（为空则不显示头像）。</summary>
+    private readonly GameData? _gd;
+    private readonly int _chapter;
+    /// <summary>obj_face 解析出来的 fc/fe → sprite 表。</summary>
+    private FaceMap? _faces;
+    private readonly Dictionary<(int Sprite, int Sub), Image?> _faceIcons = new();
 
     /// <param name="vanilla">原版代码/文本解析器。</param>
     /// <param name="room">当前房间：默认只列这个房间里能定位到 lang key 的对白。</param>
@@ -75,11 +89,16 @@ public sealed class VanillaDialogueEditDialog : Form
     /// 否则「按台词反查」找到的台词在这个房间里看不到、也改不了。</param>
     /// <param name="locate">双击一行时回调（对象名, x, y）：让主窗口在画布上选中那个实例，
     /// 这样「只在游戏里见过这个 NPC 站在哪」的人能立刻把台词和画面上的实体对上。</param>
+    /// <param name="gd">用来从 data.win 取头像 sprite；为空则不显示头像列。</param>
+    /// <param name="chapter">当前章节号：obj_face 里有 global.chapter 分支，求值要用。</param>
     public VanillaDialogueEditDialog(VanillaCode vanilla, UndertaleRoom room, BattleProject battles, string? focus = null,
-        IReadOnlyList<UndertaleGameObject>? extraObjects = null, Action<string, float, float>? locate = null)
+        IReadOnlyList<UndertaleGameObject>? extraObjects = null, Action<string, float, float>? locate = null,
+        GameData? gd = null, int chapter = 0)
     {
         _battles = battles;
         _locate = locate;
+        _gd = gd;
+        _chapter = chapter;
         _roomName = GameData.Name(room.Name);
         // 「同一个词在别处还有几处」：按本章 lang 表的原文统计（每个出现位置是独立 key）。
         if (vanilla.LangMap is { } langMap)
@@ -284,6 +303,13 @@ public sealed class VanillaDialogueEditDialog : Form
     {
         var idx = vanilla.RoomIndex(room);
         _roomIdx = idx;
+        if (_gd != null)
+        {
+            try { _faces = FaceMap.Load(vanilla, _chapter); }
+            catch (Exception ex) { _faces = null; EditorForm.DLog("face map failed: " + ex.Message); }
+            if (_faces != null && _faces.Note.Length > 0) EditorForm.DLog("face map note: " + _faces.Note);
+            else if (_faces != null) EditorForm.DLog("face map slots=" + _faces.Slots.Count);
+        }
         var seen = new HashSet<string>(StringComparer.Ordinal);
         // 用带 legacy 的遍历：旧格式房间的实例平铺在 room.GameObjects 里，只走图层会一条都扫不到。
         foreach (var (_, inst) in RoomEdit.AllInstancesWithLegacy(room))
@@ -328,13 +354,78 @@ public sealed class VanillaDialogueEditDialog : Form
         return m.Success && int.TryParse(m.Groups[1].Value, out int v) ? v : -1;
     }
 
+    /// <summary>按 (fc, fe) 取 data.win 里的头像缩略图；没有头像或解析不到返回 null。</summary>
+    private Image? FaceIcon(int fc, int fe, out string info)
+    {
+        info = "";
+        if (_faces == null || _gd == null) return null;
+        var hit = _faces.Resolve(fc, fe);
+        if (hit == null) return null;
+        var key = hit.Value;
+        var sprites = _gd.Data?.Sprites;
+        UndertaleSprite? spr = null;
+        try
+        {
+            if (sprites != null && key.Sprite >= 0 && key.Sprite < sprites.Count) spr = sprites[key.Sprite];
+        }
+        catch { spr = null; }
+        info = "fc=" + fc + (fe >= 0 ? " fe=" + fe : "") + " · " + (spr != null ? GameData.Name(spr.Name) : ("spr#" + key.Sprite));
+        if (_faceIcons.TryGetValue(key, out var cached)) return cached;
+        Image? img = null;
+        try
+        {
+            if (spr != null)
+            {
+                var src = _gd.Frame(spr, key.Sub);
+                if (src != null) img = Shrink(src, 40);
+            }
+        }
+        catch (Exception ex)
+        {
+            EditorForm.DLog("face icon failed fc=" + fc + " sp=" + key.Sprite + ": " + ex.Message);
+        }
+        _faceIcons[key] = img;
+        return img;
+    }
+
+    /// <summary>把头像帧等比缩放到 size×size 的方框里居中（表格里一列只有几十像素）。</summary>
+    private static Image Shrink(Bitmap src, int size)
+    {
+        var bmp = new Bitmap(size, size);
+        using var g = Graphics.FromImage(bmp);
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+        float scale = Math.Min((float)size / src.Width, (float)size / src.Height);
+        int w = Math.Max(1, (int)(src.Width * scale));
+        int h = Math.Max(1, (int)(src.Height * scale));
+        g.DrawImage(src, (size - w) / 2, (size - h) / 2, w, h);
+        return bmp;
+    }
+
     private void AddLines(VanillaCode vanilla, VanillaObjectInfo info, HashSet<string> seen, ref int counter, string dynamicFrom = "")
     {
         foreach (var ev in info.Events)
         {
+            // ch5 起说话人不在文本里，而是 c_speaker / c_facenext 命令流指定的；
+            // 这里按命令顺序把「每条 msg 的说话人/表情」抽出来，按 key 配对。
+            Dictionary<string, MsgFace>? script = null;
+            if (_faces != null && ev.Code != null)
+            {
+                try { script = FaceScript.Parse(vanilla.Decompile(ev.Code) ?? ""); }
+                catch (Exception ex) { script = null; EditorForm.DLog("face script failed " + ev.Friendly + ": " + ex.Message); }
+            }
+            // fc/fe 在原版是全局状态、跨句延续；静态解析看不到事件入口，
+            // 所以每个事件从「无头像」起算——本事件内设置的 \F/\E 仍然正确生效。
+            int fc = 0, fe = 0;
             foreach (var line in ev.Lines)
             {
+                FaceCodes.Scan(line.Text, ref fc, ref fe);
                 var key = (line.Key ?? "").Trim();
+                if (script != null && script.TryGetValue(key, out var mf))
+                {
+                    if (mf.Speaker.Length > 0 && _faces!.Speakers.TryGetValue(mf.Speaker, out int sfc)) fc = sfc;
+                    if (mf.Expr.Length > 0 && FaceCodes.ECharOf(mf.Expr[0]) is int ef) fe = ef;
+                }
                 if (key.Length == 0) continue;
                 if (!seen.Add(key)) continue;
                 var existing = _battles.TextOverrideFor(key);
@@ -356,6 +447,10 @@ public sealed class VanillaDialogueEditDialog : Form
                     RoomTag = roomTag,
                     RoomIdx = roomIdx,
                     CodeLine = line.CodeLine,
+                    Fc = fc,
+                    Fe = fe,
+                    Face = FaceIcon(fc, fe, out string faceInfo),
+                    FaceInfo = faceInfo,
                 });
                 counter++;
             }
@@ -392,6 +487,7 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.Font = Theme.UI(9f);
         GridSafety.Attach(_grid);
         _grid.Columns.Add(TextCol("objectName", "对象", 170, true));
+        _grid.Columns.Add(FaceCol());
         _grid.Columns.Add(TextCol("spot", "位置（房间里在哪）", 130, true));
         _grid.Columns.Add(TextCol("roomTag", "条件限定房间", 150, true));
         _grid.Columns.Add(TextCol("trans", "翻译", 52, true));
@@ -449,6 +545,18 @@ public sealed class VanillaDialogueEditDialog : Form
             }
         };
     }
+
+    /// <summary>头像列：从 data.win 的 obj_face 规则还原（\F 说话人 + \E 表情）。</summary>
+    private static DataGridViewImageColumn FaceCol() => new()
+    {
+        Name = "face",
+        HeaderText = "头像",
+        Width = 54,
+        ReadOnly = true,
+        ImageLayout = DataGridViewImageCellLayout.Zoom,
+        SortMode = DataGridViewColumnSortMode.NotSortable,
+        DefaultCellStyle = new DataGridViewCellStyle { NullValue = null, BackColor = Theme.Bg2 },
+    };
 
     private static DataGridViewTextBoxColumn TextCol(string name, string header, int width, bool readOnly) => new()
     {
@@ -515,9 +623,10 @@ public sealed class VanillaDialogueEditDialog : Form
                 && r.Key.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Original.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.RoomTag, r.TransState, r.SameTextText, r.EventName,
+            int i = _grid.Rows.Add(r.ObjectName, r.Face, r.Spot, r.RoomTag, r.TransState, r.SameTextText, r.EventName,
                 r.CodeLine >= 0 ? r.CodeLine.ToString() : "", r.Condition, r.Key, r.Original, r.Override);
             _grid.Rows[i].Tag = r;
+            if (r.FaceInfo.Length > 0) _grid.Rows[i].Cells["face"].ToolTipText = r.FaceInfo;
             shown++;
             if (r.Untranslated) pending++;
         }

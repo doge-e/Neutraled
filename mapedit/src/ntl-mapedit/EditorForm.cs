@@ -6429,7 +6429,8 @@ public sealed class EditorForm : Form
             MessageBox.Show(this, "请先在左侧打开一个房间。", "原版对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects, LocateInstanceOnCanvas);
+        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects, LocateInstanceOnCanvas,
+            _doc.Game, VanillaCode.GuessChapter(_doc.FilePath));
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _battles.Normalize();
         SaveBattles(false);

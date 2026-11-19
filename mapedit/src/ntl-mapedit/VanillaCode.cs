@@ -199,6 +199,9 @@ public sealed class VanillaCode
 
     public string DataWinPath => _dataWinPath;
 
+    /// <summary>底层的 data.win 模型：头像表解析、sprite 取图等需要直接读资源。</summary>
+    public UndertaleData Data => _data;
+
     /// <summary>lang 文件路径；null 表示同目录/回退目录都没有。</summary>
     public string? LangPath { get { EnsureLang(); return _langPath; } }
 

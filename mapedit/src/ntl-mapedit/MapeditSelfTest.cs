@@ -2789,6 +2789,44 @@ public static class MapeditSelfTest
                 Check(VanillaText.HasCjk("アイスクリーム"), "trans: 日文假名也算已译（汉化包的日文行不动）");
                 Check(VanillaText.OneLine("Hello&there/%") == "Hello ⏎ there", "trans: OneLine 把换行压成 ⏎");
 
+                // ---- 对话头像：由文本控制码 / 命令流静态还原（obj_face + scr_speaker） ----
+                {
+                    int fc = 0, fe = 0;
+                    FaceCodes.Scan("\\FS \\EB hi", ref fc, ref fe);
+                    Check(fc == 1 && fe == 11, "face: 文本 \\FS \\EB 还原出 fc=1 fe=11");
+                    Check(FaceCodes.ECharOf('0') == 0 && FaceCodes.ECharOf('B') == 11 && FaceCodes.ECharOf('a') == 36,
+                        "face: 表情字符映射 0 / B / a → 0 / 11 / 36（A=10 起）");
+                    Check(FaceCodes.ECharOf('#') == null, "face: 非表情字符返回 null");
+                    Check(FaceCodes.FCharOf('S') == 1 && FaceCodes.FCharOf('K') == 20,
+                        "face: 说话人字母映射 S→1 K→20");
+
+                    var script = FaceScript.Parse(
+                        "c_speaker(\"susie\");\n" +
+                        "c_msgsetloc(0, \"\\E0* Hi/\", \"k1\");\n" +
+                        "c_facenext(\"sans\", \"2\");\n" +
+                        "c_msgnextloc(\"\\E2* yo/\", \"k2\");");
+                    Check(script.TryGetValue("k1", out var m1) && m1.Speaker == "susie" && m1.Expr == "0",
+                        "face: c_speaker 决定后续 msg 的说话人");
+                    Check(script.TryGetValue("k2", out var m2) && m2.Speaker == "sans" && m2.Expr == "2",
+                        "face: c_facenext 决定下一条 msg 的说话人与表情");
+
+                    var legacy = FaceScript.Parse("global.msg[0] = stringsetloc(\"Hello you\", \"old1\");");
+                    Check(legacy.ContainsKey("old1") && legacy["old1"].Speaker.Length == 0,
+                        "face: ch1/ch2 的 stringsetloc 写法也能取到 key");
+
+                    using (var gdFace = new GameData(liveWin))
+                    {
+                        var vcFace = new VanillaCode(gdFace.Data, liveWin);
+                        var fm = FaceMap.Load(vcFace, 1);
+                        Check(fm.Slots.Count > 0, "face: 从 obj_face 解析出 fc 分支（ch1）");
+                        Check(fm.Resolve(0, -1) == null, "face: fc=0 表示不说话，没有头像");
+                        Check(fm.Resolve(1, 0) != null, "face: fc=1 能解析出 sprite");
+                        Check(fm.Speakers.Count == 0, "face: ch1 没有 scr_speaker，名字表为空且不抛");
+                        Check(fm.FcOf("susie") == 0 && fm.FcOf(null) == 0, "face: 未知说话人回退为 0");
+                        Check(FaceMap.Load(vcFace, 99).Slots.Count > 0, "face: chapter 越界只影响分支求值、不抛");
+                    }
+                }
+
                 // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
                 Check(ObjectCategoryRules.ClassifyCore("obj_headhathy", new[] { "obj_darkener" }, null, null,
                         new[] { "mydmg = 7;" }) == ObjectCategory.Battle,
