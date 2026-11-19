@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using UndertaleModLib.Models;
 
@@ -29,6 +30,10 @@ public sealed class VanillaDialogueEditDialog : Form
         /// <summary>本章 lang 表里与这句原文完全相同的 key 数量（含自己）。&gt;1 说明同一个词/句在别处也出现，
         /// 但它们各自是独立 key，可以各译各的——只有同一个 key 被多处引用时才必须统一。</summary>
         public int SameText;
+        /// <summary>条件里的房间里限定（<c>room == N</c> 解析出的名字）；空 = 这句不受房间限制。</summary>
+        public string RoomTag = "";
+        /// <summary>上面那个 N；-1 = 无房间条件。</summary>
+        public int RoomIdx = -1;
 
         /// <summary>「在房间哪个位置」——汉化组只知道位置，靠这一列把台词和画面上的 NPC 对上。</summary>
         public string Spot => float.IsNaN(X) || float.IsNaN(Y)
@@ -46,6 +51,9 @@ public sealed class VanillaDialogueEditDialog : Form
     private readonly DataGridView _grid = new();
     private readonly TextBox _filter = new();
     private readonly CheckBox _onlyUntranslated = new();
+    private readonly CheckBox _onlyThisRoom = new();
+    /// <summary>当前房间的资源索引（条件是 room == N 时用它比对）。</summary>
+    private int _roomIdx = -1;
     private readonly TextBox _quickText = new();
     private readonly Label _issues = new();
     private readonly Label _summary = new();
@@ -102,10 +110,11 @@ public sealed class VanillaDialogueEditDialog : Form
         var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 0, BackColor = Theme.Bg1 };
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var filterRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.Bg1 };
+        var filterRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, BackColor = Theme.Bg1 };
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
+        filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         var fl = new Label { Text = "筛选", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
         Theme.StyleLabel(fl, Theme.TextDim);
         _filter.Dock = DockStyle.Fill;
@@ -118,9 +127,18 @@ public sealed class VanillaDialogueEditDialog : Form
         _onlyUntranslated.BackColor = Theme.Bg1;
         _onlyUntranslated.TextAlign = ContentAlignment.MiddleLeft;
         _onlyUntranslated.CheckedChanged += (_, _) => RebuildGrid();
+        _onlyThisRoom.Text = "只看本房间";
+        _onlyThisRoom.Dock = DockStyle.Fill;
+        _onlyThisRoom.ForeColor = Theme.Text;
+        _onlyThisRoom.BackColor = Theme.Bg1;
+        _onlyThisRoom.TextAlign = ContentAlignment.MiddleLeft;
+        _onlyThisRoom.CheckedChanged += (_, _) => RebuildGrid();
+        var roomTip = new ToolTip();
+        roomTip.SetToolTip(_onlyThisRoom, "只显示这句台词在本房间会说的话：条件里写了 room == 本房间，或者它就是这个房间里摆的实例。");
         filterRow.Controls.Add(fl, 0, 0);
         filterRow.Controls.Add(_filter, 1, 0);
         filterRow.Controls.Add(_onlyUntranslated, 2, 0);
+        filterRow.Controls.Add(_onlyThisRoom, 3, 0);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         root.Controls.Add(filterRow, 0, root.RowCount);
         root.RowCount++;
@@ -232,12 +250,14 @@ public sealed class VanillaDialogueEditDialog : Form
     private void Scan(VanillaCode vanilla, UndertaleRoom room, IReadOnlyList<UndertaleGameObject>? extraObjects)
     {
         var idx = vanilla.RoomIndex(room);
+        _roomIdx = idx;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (_, inst) in RoomEdit.AllInstances(room))
+        // 用带 legacy 的遍历：旧格式房间的实例平铺在 room.GameObjects 里，只走图层会一条都扫不到。
+        foreach (var (_, inst) in RoomEdit.AllInstancesWithLegacy(room))
         {
             var obj = inst.ObjectDefinition;
             if (obj == null) continue;
-            AddLines(vanilla.ScanObject(obj, idx, inst.X, inst.Y, quick: true), seen, ref _roomLines);
+            AddLines(vanilla, vanilla.ScanObject(obj, idx, inst.X, inst.Y, quick: true), seen, ref _roomLines);
             if (_rows.Count > 5000) break;
         }
         // 房间外的对象（运行时动态创建的分支实体）：坐标未知，用 NaN 让行级条件判为「未知」而不是「不可达」。
@@ -251,7 +271,7 @@ public sealed class VanillaDialogueEditDialog : Form
                 // extras 是「明确要看」的对象（例如按台词反查命中的动态实体），对白可能在 Step/Draw 里，
                 // 所以这里必须全量扫描；quick=true 会跳过 Step_*，实测 obj_town_mid_teacup 的对白在 Step_0，被跳过就一条都拿不到。
                 var info = vanilla.ScanObject(obj, idx, float.NaN, float.NaN, quick: false);
-                AddLines(info, seen, ref _extraLines, "运行时创建");
+                AddLines(vanilla, info, seen, ref _extraLines, "运行时创建");
                 EditorForm.DLog("scan extra " + info.ObjectName + " events=" + info.Events.Count
                     + " added=" + (_extraLines - before) + " keyed=" + info.DialogueLineCount);
                 if (_rows.Count > 5000) break;
@@ -259,11 +279,23 @@ public sealed class VanillaDialogueEditDialog : Form
         }
         string extra = _extraLines > 0 ? "（其中 " + _extraLines + " 条来自运行时创建的实体）" : "";
         _summary.Text = _rows.Count > 0
-            ? string.Format("  「位置」= 这句话由房间里哪个坐标的实例说出，对着游戏画面找即可{0}", extra)
+            ? string.Format("  「位置」= 这句话由房间里哪个坐标的实例说出；「条件限定房间」= 代码里 room == N 指定的场景（空=不限场景）。同原文很多行时勾「只看本房间」{0}", extra)
             : "  当前房间没有扫描到可改写的原版对话行（有些文本是运行期拼的，没有 lang key）";
     }
 
-    private void AddLines(VanillaObjectInfo info, HashSet<string> seen, ref int counter, string dynamicFrom = "")
+    /// <summary>条件里的 <c>room == N</c>：N 就是房间资源索引（GML 的 room 变量），换成房间名才认得出场景。</summary>
+    private static readonly Regex RoomCondRx = new(
+        @"\broom\s*==\s*(\d+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>从行级条件里解析出 <c>room == N</c> 的房间资源索引；没有房间限定时返回 -1。</summary>
+    internal static int RoomConstraintOf(string? condition)
+    {
+        if (string.IsNullOrEmpty(condition)) return -1;
+        var m = RoomCondRx.Match(condition);
+        return m.Success && int.TryParse(m.Groups[1].Value, out int v) ? v : -1;
+    }
+
+    private void AddLines(VanillaCode vanilla, VanillaObjectInfo info, HashSet<string> seen, ref int counter, string dynamicFrom = "")
     {
         foreach (var ev in info.Events)
         {
@@ -273,6 +305,8 @@ public sealed class VanillaDialogueEditDialog : Form
                 if (key.Length == 0) continue;
                 if (!seen.Add(key)) continue;
                 var existing = _battles.TextOverrideFor(key);
+                int roomIdx = RoomConstraintOf(line.Condition);
+                string roomTag = roomIdx >= 0 ? (vanilla.RoomNameOf(roomIdx) ?? ("room#" + roomIdx)) : "";
                 _rows.Add(new Row
                 {
                     ObjectName = info.ObjectName.Length > 0 ? info.ObjectName : line.Owner,
@@ -286,6 +320,8 @@ public sealed class VanillaDialogueEditDialog : Form
                     Dynamic = dynamicFrom,
                     Untranslated = line.Untranslated,
                     SameText = _textCount.TryGetValue(line.Text ?? "", out var same) ? same : 1,
+                    RoomTag = roomTag,
+                    RoomIdx = roomIdx,
                 });
                 counter++;
             }
@@ -321,14 +357,15 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.Font = Theme.UI(9f);
         GridSafety.Attach(_grid);
         _grid.Columns.Add(TextCol("objectName", "对象", 170, true));
-        _grid.Columns.Add(TextCol("spot", "位置（房间里在哪）", 150, true));
+        _grid.Columns.Add(TextCol("spot", "位置（房间里在哪）", 130, true));
+        _grid.Columns.Add(TextCol("roomTag", "条件限定房间", 150, true));
         _grid.Columns.Add(TextCol("trans", "翻译", 52, true));
         _grid.Columns.Add(TextCol("sameText", "同原文", 64, true));
         _grid.Columns.Add(TextCol("eventName", "事件", 110, true));
-        _grid.Columns.Add(TextCol("condition", "条件", 180, true));
-        _grid.Columns.Add(TextCol("key", "lang key", 320, true));
-        _grid.Columns.Add(TextCol("original", "原版文本", 330, true));
-        _grid.Columns.Add(TextCol("override", "覆盖文本（可编辑；清空=不改）", 330, false));
+        _grid.Columns.Add(TextCol("condition", "条件", 160, true));
+        _grid.Columns.Add(TextCol("key", "lang key", 280, true));
+        _grid.Columns.Add(TextCol("original", "原版文本", 300, true));
+        _grid.Columns.Add(TextCol("override", "覆盖文本（可编辑；清空=不改）", 300, false));
         _grid.CellDoubleClick += (_, e) =>
         {
             if (e.RowIndex < 0 || e.RowIndex >= _grid.Rows.Count) return;
@@ -367,6 +404,12 @@ public sealed class VanillaDialogueEditDialog : Form
             if (col == "sameText" && r.SameText > 1)
             {
                 e.CellStyle.ForeColor = Theme.TextDim;
+                return;
+            }
+            if (col == "roomTag" && r.RoomIdx >= 0)
+            {
+                // 本房间的行高亮：一眼看出「这句就是我现在站的场景里说的」。
+                e.CellStyle.ForeColor = r.RoomIdx == _roomIdx ? Theme.Green : Theme.TextDim;
             }
         };
     }
@@ -387,6 +430,7 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.Rows.Clear();
         var f = Filter;
         bool onlyNew = _onlyUntranslated.Checked;
+        bool onlyRoom = _onlyThisRoom.Checked;
         // 按位置排序：汉化组在游戏里看到的是「房间左边/右下角那个 NPC」，按 x/y 从小到大扫，
         // 视觉顺序和画面对得上；运行时动态创建的实体没有坐标，排在最后。
         var ordered = _rows
@@ -397,13 +441,20 @@ public sealed class VanillaDialogueEditDialog : Form
         foreach (var r in ordered)
         {
             if (onlyNew && !r.Untranslated) continue;
+            if (onlyRoom)
+            {
+                // 只在「条件明确限定本房间」或「就是本房间摆的实例」时保留；
+                // 无条件但对象在本房间有实例的（X 不是 NaN）也算——它在本房间确实会说这句。
+                bool hit = r.RoomIdx >= 0 ? r.RoomIdx == _roomIdx : !float.IsNaN(r.X);
+                if (!hit) continue;
+            }
             if (f.Length > 0
                 && r.ObjectName.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.EventName.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Key.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Original.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.TransState, r.SameTextText, r.EventName, r.Condition, r.Key, r.Original, r.Override);
+            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.RoomTag, r.TransState, r.SameTextText, r.EventName, r.Condition, r.Key, r.Original, r.Override);
             _grid.Rows[i].Tag = r;
             shown++;
             if (r.Untranslated) pending++;

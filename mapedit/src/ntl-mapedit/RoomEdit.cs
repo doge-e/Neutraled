@@ -20,6 +20,29 @@ public static class RoomEdit
     }
 
     /// <summary>
+    /// 连旧式房间平铺的 <c>room.GameObjects</c> 一起给（老格式房间的实例不在 layer 里）。
+    /// 与 <see cref="AllInstances"/> 的区别：后者只走图层，旧式房间会返回空表 ——
+    /// 「某某实体在这个房间里怎么找不到」多数就是踩到了这个。layer 可能是 null。
+    /// 注意：同一实例可能同时被 layer 与 GameObjects 引用（MER 保存时会把图层实例镜像一份进
+    /// GameObjects），调用方需要按 InstanceID 去重。
+    /// </summary>
+    public static IEnumerable<(UndertaleRoom.Layer? Layer, UndertaleRoom.GameObject Inst)> AllInstancesWithLegacy(UndertaleRoom room)
+    {
+        var seen = new HashSet<UndertaleRoom.GameObject>();
+        foreach (var (l, i) in AllInstances(room))
+        {
+            if (!seen.Add(i)) continue;
+            yield return (l, i);
+        }
+        if (room.GameObjects == null) yield break;
+        foreach (var i in room.GameObjects)
+        {
+            if (i == null || !seen.Add(i)) continue;
+            yield return (null, i);
+        }
+    }
+
+    /// <summary>
     /// 选同类（P0-7）：当前房间里所有与 template 引用同一个 ObjectDefinition 的实例。
     /// template 没有对象定义（空白占位实例）或 room 为空时返回空表 —— 空白实例互相之间不该算「同类」，
     /// 否则 Shift+双击会把整房间的无对象脏实例一起选上。

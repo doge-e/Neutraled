@@ -222,6 +222,36 @@ public sealed class VanillaCode
     }
 
     /// <summary>
+    /// 房间资源索引 → 房间名（索引就是 GML 里 room 变量 / <c>room == N</c> 比较的那个值）。
+    /// 汉化组在条件里看到 <c>room == 45</c> 时，靠这个换成「room_schoollobby」才知道自己在哪个场景。
+    /// </summary>
+    public string? RoomNameOf(int index)
+    {
+        if (index < 0) return null;
+        try
+        {
+            var rooms = _data.Rooms;
+            if (index < rooms.Count)
+            {
+                var nm = rooms[index]?.Name?.Content;
+                if (!string.IsNullOrEmpty(nm)) return nm;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>本章房间总数（索引合法范围 0..Count-1）。</summary>
+    public int RoomCount
+    {
+        get
+        {
+            try { return _data.Rooms.Count; }
+            catch { return 0; }
+        }
+    }
+
+    /// <summary>
     /// 初始化反编译器。
     /// 旧实现走反射：Assembly.LoadFrom(Path.GetDirectoryName(typeof(UndertaleData).Assembly.Location) + "Underanalyzer.dll")。
     /// 单文件发布下 Assembly.Location 是空串 ⇒ 拼出裸文件名 "Underanalyzer.dll"（相对进程 cwd）⇒ 加载失败

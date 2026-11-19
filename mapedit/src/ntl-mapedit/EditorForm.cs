@@ -4115,6 +4115,13 @@ public sealed class EditorForm : Form
         dialogue.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一段自定义对话。改原版对白请用上一项或「编辑本房间原版对话」。";
         var cutscene = Theme.Item("Neutraled 附加剧情…", (s, e) => WithMenuTarget(inst => EditInstanceCutscene(inst)));
         cutscene.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一段自定义剧情。改原版过场请用上一项。";
+        var vanillaTextThis = Theme.Item("编辑此实体的原版对话（文本覆盖）…", (s, e) => WithMenuTarget(inst =>
+        {
+            var objName = inst.ObjectDefinition != null ? GameData.Name(inst.ObjectDefinition.Name) : "";
+            EditVanillaDialogue(objName.Length > 0 ? objName : null);
+        }));
+        vanillaTextThis.ToolTipText = "只列这个实体说的原版对白（按对象名筛选，带房间坐标与「只看本房间」）。"
+            + "汉化时在画面上找到 NPC、右键它、用这项就能直接改它说的话。";
         var vanillaText = Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue());
         vanillaText.ToolTipText = "改本房间原版对话的文本（写到 Neutraled 的文本覆盖表，不改 data.win 本身）。";
         // 强制入口只放在二级菜单里，并且点击后还要确认警告——默认路径一律按能力禁用。
@@ -4142,6 +4149,7 @@ public sealed class EditorForm : Form
             new ToolStripSeparator(),
             battle, dialogue, cutscene,
             new ToolStripSeparator(),
+            vanillaTextThis,
             vanillaText,
             new ToolStripSeparator(),
             advanced,
@@ -6445,7 +6453,7 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         UndertaleRoom.GameObject? best = null;
         double bestD = double.MaxValue;
-        foreach (var (_, inst) in RoomEdit.AllInstances(_doc.Room))
+        foreach (var (_, inst) in RoomEdit.AllInstancesWithLegacy(_doc.Room))
         {
             if (inst.ObjectDefinition == null) continue;
             if (!string.Equals(GameData.Name(inst.ObjectDefinition.Name), objName, StringComparison.OrdinalIgnoreCase)) continue;

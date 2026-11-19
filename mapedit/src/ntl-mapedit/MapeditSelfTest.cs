@@ -2429,6 +2429,24 @@ public static class MapeditSelfTest
                             "roomref14 ch4: 数字索引换算成房间后 ReferrerCount 能找到 darkbell 的引用");
                     }
 
+                    // ---- 房间条件解析：把 room == N 换成房间名（汉化组靠这个认出场景） ----
+                    Check(VanillaDialogueEditDialog.RoomConstraintOf("room == 45 && x > 140") == 45,
+                        "room: 条件里的 room == N 解析出索引");
+                    Check(VanillaDialogueEditDialog.RoomConstraintOf("room==7") == 7,
+                        "room: 无空格 room==N 也认");
+                    Check(VanillaDialogueEditDialog.RoomConstraintOf("con == 10 && !d_ex()") == -1,
+                        "room: 没有房间限定返回 -1");
+                    Check(VanillaDialogueEditDialog.RoomConstraintOf(null) == -1
+                        && VanillaDialogueEditDialog.RoomConstraintOf("") == -1,
+                        "room: null/空条件不抛");
+                    var vcRoom = new VanillaCode(gdCh4Ref13.Data, ch4Path13);
+                    Check(vcRoom.RoomCount == gdCh4Ref13.Data.Rooms.Count,
+                        "room: RoomCount 与 data.Rooms 一致");
+                    string firstRoom0 = GameData.Name(gdCh4Ref13.Data.Rooms[0].Name);
+                    Check(vcRoom.RoomNameOf(0) == firstRoom0, "room: RoomNameOf(0) 与 data.Rooms[0] 同名");
+                    Check(vcRoom.RoomNameOf(-1) == null && vcRoom.RoomNameOf(int.MaxValue) == null,
+                        "room: 越界/负数返回 null 不抛");
+
                     // 与版本无关的强断言：ch4 的按名引用确实被扫到，而且每条都解析到了真实的房间对象。
                     Check(scanCh4.CodesScanned > 0, "roomref13 ch4: 扫描了 >0 段代码");
                     Check(scanCh4.Sites.Count > 0, "roomref13 ch4: 扫到按名引用（对象事件/脚本路径生效）");
