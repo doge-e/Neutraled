@@ -1,13 +1,16 @@
 ﻿# Neutraled 发布打包器 -> <Out>\Neutraled-<Version>\{install,src}
 #   install/ = 单文件自包含安装器（ntl-gui.exe：管理器 + builder CLI + 编辑器 + Studio 的唯一入口）
 #   src/     = 源码 + 运行期载荷（也是 --install 的复制源）
-# 用法: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Out <输出目录>] [-Version <版本>] [-Flavor full|trim] [-NoPublish] [-NoVerify] [-KeepStage]
+# 用法: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Out <输出目录>] [-Version <版本>] [-Flavor full|trim] [-NoPublish] [-NoVerify] [-KeepStage] [-FailAt none|swap|restore]
 #   默认 full（约 60 MB：exe 38.39 + Magick 原生库 21.41）。
 #   版本：-Version 省略时从 gui\Neutraled.Gui.csproj 读取，并与 builder/studio/mapedit 三个项目的 <Version> 交叉校验；
 #         显式传入但与项目声明不一致时直接失败（在任何文件被改动之前）。
 #   产物安全：先在 <Out>\.staging-<dir>-<时间戳>\ 构建并校验，全部通过后才替换 <Out>\Neutraled-<Version>；
 #         旧产物改名为 .bak-<时间戳> 保留（只保留最近一份），失败时正式产物保持不变。
+#         替换带回滚：旧目录移走后若 staging 无法移入，自动把备份移回原位并校验文件数/exe 大小；
+#         恢复失败时保留 staging 与备份、打印两者路径与状态并失败，绝不自动删除可能用于恢复的内容。
 #         任何情况下都不会删除、覆盖仓库目录或已有正式发布目录。
+#   -FailAt 仅用于验证回滚路径的故障注入（swap = staging 移入失败后恢复成功；restore = 替换失败且恢复也失败），正式发布请保持 none。
 #   ⚠ 不要用 trim 出正式包：实测 -p:PublishTrimmed=true 会把 System.Text.Json 的反射序列化剪掉，
 #     导致 mod.json 读取报 'Reflection-based serialization has been disabled' 而静默丢 mod、冲突分析失真
 #     （c2 电池：--conflicts 从 exit 2 变 exit 0）。裁剪路线要等 JSON 改成 source-generated 后再评估。
@@ -17,12 +20,22 @@ param(
     [ValidateSet('trim', 'full')][string]$Flavor = 'full',
     [switch]$NoPublish,
     [switch]$NoVerify,
-    [switch]$KeepStage
+    [switch]$KeepStage,
+    [ValidateSet('none', 'swap', 'restore')][string]$FailAt = 'none'
 )
 $ErrorActionPreference = 'Stop'
 $N = Split-Path $PSScriptRoot -Parent
 
 function Fail([string]$msg) { throw ('[package] ' + $msg) }
+
+# 目录指纹（文件数 + install 内安装器大小）：用于「恢复后仍需与替换前一致」的校验
+function Get-DirFingerprint([string]$path) {
+    $scan = @(Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction SilentlyContinue)
+    $exeLen = 0
+    $exePath = Join-Path $path 'install\ntl-gui.exe'
+    if (Test-Path -LiteralPath $exePath) { $exeLen = (Get-Item -LiteralPath $exePath).Length }
+    return [pscustomobject]@{ Files = $scan.Count; ExeLen = $exeLen }
+}
 
 # ---- 0) 版本：默认从项目文件读，显式传入必须与项目声明一致 ----
 function ReadProjVersion([string]$rel) {
@@ -108,6 +121,7 @@ Write-Host ('  staging  : ' + $stage)
 Write-Host ('  flavor   : ' + $Flavor)
 
 $ok = $false
+$protectStage = $false
 try {
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
@@ -194,13 +208,56 @@ try {
         Write-Host '  + README.txt'
     }
 
-    # ---- 7) 原子替换：旧产物改名备份，staging 变成正式目录 ----
-    if (Test-Path -LiteralPath $rel) {
-        $backup = $rel + '.bak-' + $stamp
-        Move-Item -LiteralPath $rel -Destination $backup
-        Write-Host ('  [swap] 旧产物已保留为: ' + $backup)
+    # ---- 7) 原子替换：旧产物改名备份，staging 变成正式目录（失败自动回滚）----
+    $backup = $null
+    $oldPrint = $null
+    $relMoved = $false
+    try {
+        if (Test-Path -LiteralPath $rel) {
+            $oldPrint = Get-DirFingerprint $rel
+            $backup = $rel + '.bak-' + $stamp
+            if (Test-Path -LiteralPath $backup) { $backup = $backup + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
+            Move-Item -LiteralPath $rel -Destination $backup -ErrorAction Stop
+            $relMoved = -not (Test-Path -LiteralPath $rel)
+            if (-not $relMoved) { Fail ('旧产物移动后正式目录仍然存在，中止替换（未改动旧目录）: ' + $rel) }
+            Write-Host ('  [swap] 旧产物已保留为: ' + $backup)
+        }
+        if ($FailAt -eq 'swap' -or $FailAt -eq 'restore') { throw '(测试注入) 模拟 staging 移入正式目录失败' }
+        Move-Item -LiteralPath $stage -Destination $rel -ErrorAction Stop
     }
-    Move-Item -LiteralPath $stage -Destination $rel
+    catch {
+        $swapErr = $_.Exception.Message
+        if (-not $relMoved) {
+            # 旧目录没有被移走，正式产物仍在原位，无需回滚
+            Fail ('替换中止，正式目录未受影响: ' + $rel + '；原因: ' + $swapErr)
+        }
+        # 旧目录已被移走：尝试把备份移回原位
+        $restoreErr = ''
+        $restored = $false
+        try {
+            if ($FailAt -eq 'restore') { throw '(测试注入) 模拟恢复失败' }
+            if (Test-Path -LiteralPath $rel) { throw ('恢复目标已存在，拒绝覆盖: ' + $rel) }
+            Move-Item -LiteralPath $backup -Destination $rel -ErrorAction Stop
+            $newPrint = Get-DirFingerprint $rel
+            if ($newPrint.Files -ne $oldPrint.Files -or $newPrint.ExeLen -ne $oldPrint.ExeLen) {
+                throw ('已移回但内容校验不一致: 期望 ' + $oldPrint.Files + ' 文件 / exe ' + $oldPrint.ExeLen + ' B，实际 ' + $newPrint.Files + ' 文件 / exe ' + $newPrint.ExeLen + ' B')
+            }
+            $restored = $true
+        }
+        catch {
+            $restoreErr = $_.Exception.Message
+        }
+        if ($restored) {
+            Fail ('替换失败，已恢复原正式目录（文件数与安装器大小校验一致）: ' + $rel + '；原因: ' + $swapErr)
+        }
+        # 恢复失败：保留 staging 与备份，打印路径与状态，交由人工处理
+        $protectStage = $true
+        $relState = '不存在'
+        if (Test-Path -LiteralPath $rel) { $relState = '存在（可能不完整，未覆盖）' }
+        $bakState = '不存在'
+        if (Test-Path -LiteralPath $backup) { $bakState = '存在（保留，可用于人工恢复）' }
+        Fail ('替换失败且自动恢复失败，需人工处理（未删除任何内容）: 正式目录=' + $rel + '（' + $relState + '）；备份=' + $backup + '（' + $bakState + '）；staging=' + $stage + '（保留）；替换失败原因: ' + $swapErr + '；恢复失败原因: ' + $restoreErr)
+    }
     $ok = $true
     # 只保留最近一份 .bak，更早的清理掉（这些是本脚本自己创建的备份）
     Get-ChildItem -LiteralPath $Out -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($leaf + '.bak-*') } | Sort-Object Name -Descending | Select-Object -Skip 1 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
@@ -212,7 +269,7 @@ catch {
 }
 finally {
     if (-not $ok -and (Test-Path -LiteralPath $stage)) {
-        if ($KeepStage) { Write-Warning ('保留失败临时目录供排查: ' + $stage) }
+        if ($KeepStage -or $protectStage) { Write-Warning ('保留失败临时目录供排查: ' + $stage) }
         else { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
