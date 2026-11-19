@@ -26,6 +26,9 @@ public sealed class VanillaDialogueEditDialog : Form
         public string Dynamic = "";
         /// <summary>true = 文本看起来还没被翻译（汉化组要改的就是这些）。</summary>
         public bool Untranslated;
+        /// <summary>本章 lang 表里与这句原文完全相同的 key 数量（含自己）。&gt;1 说明同一个词/句在别处也出现，
+        /// 但它们各自是独立 key，可以各译各的——只有同一个 key 被多处引用时才必须统一。</summary>
+        public int SameText;
 
         /// <summary>「在房间哪个位置」——汉化组只知道位置，靠这一列把台词和画面上的 NPC 对上。</summary>
         public string Spot => float.IsNaN(X) || float.IsNaN(Y)
@@ -33,6 +36,8 @@ public sealed class VanillaDialogueEditDialog : Form
             : "(" + X.ToString("0") + ", " + Y.ToString("0") + ")";
 
         public string TransState => Untranslated ? "待译" : "已译";
+
+        public string SameTextText => SameText > 1 ? SameText + " 处" : "";
     }
 
     private readonly BattleProject _battles;
@@ -46,6 +51,8 @@ public sealed class VanillaDialogueEditDialog : Form
     private readonly Label _summary = new();
     private readonly Label _count = new();
     private readonly Action<string, float, float>? _locate;
+    /// <summary>本章 lang 表：原文 → 出现次数。用来提示「同一句话在别处还有几处」（各自独立 key）。</summary>
+    private readonly Dictionary<string, int> _textCount = new(StringComparer.Ordinal);
 
     /// <param name="vanilla">原版代码/文本解析器。</param>
     /// <param name="room">当前房间：默认只列这个房间里能定位到 lang key 的对白。</param>
@@ -61,6 +68,16 @@ public sealed class VanillaDialogueEditDialog : Form
         _battles = battles;
         _locate = locate;
         _roomName = GameData.Name(room.Name);
+        // 「同一个词在别处还有几处」：按本章 lang 表的原文统计（每个出现位置是独立 key）。
+        if (vanilla.LangMap is { } langMap)
+        {
+            foreach (var kv in langMap)
+            {
+                var t = kv.Value;
+                if (string.IsNullOrEmpty(t)) continue;
+                _textCount[t] = _textCount.TryGetValue(t, out var n) ? n + 1 : 1;
+            }
+        }
         Text = "编辑原版对话文本 —— " + _roomName;
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1560, 820);
@@ -268,6 +285,7 @@ public sealed class VanillaDialogueEditDialog : Form
                     Y = line.Y,
                     Dynamic = dynamicFrom,
                     Untranslated = line.Untranslated,
+                    SameText = _textCount.TryGetValue(line.Text ?? "", out var same) ? same : 1,
                 });
                 counter++;
             }
@@ -305,6 +323,7 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.Columns.Add(TextCol("objectName", "对象", 170, true));
         _grid.Columns.Add(TextCol("spot", "位置（房间里在哪）", 150, true));
         _grid.Columns.Add(TextCol("trans", "翻译", 52, true));
+        _grid.Columns.Add(TextCol("sameText", "同原文", 64, true));
         _grid.Columns.Add(TextCol("eventName", "事件", 110, true));
         _grid.Columns.Add(TextCol("condition", "条件", 180, true));
         _grid.Columns.Add(TextCol("key", "lang key", 320, true));
@@ -343,6 +362,11 @@ public sealed class VanillaDialogueEditDialog : Form
             if (col == "spot" && r.Dynamic.Length > 0)
             {
                 e.CellStyle.ForeColor = Theme.Accent;
+                return;
+            }
+            if (col == "sameText" && r.SameText > 1)
+            {
+                e.CellStyle.ForeColor = Theme.TextDim;
             }
         };
     }
@@ -379,7 +403,7 @@ public sealed class VanillaDialogueEditDialog : Form
                 && r.Key.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Original.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.TransState, r.EventName, r.Condition, r.Key, r.Original, r.Override);
+            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.TransState, r.SameTextText, r.EventName, r.Condition, r.Key, r.Original, r.Override);
             _grid.Rows[i].Tag = r;
             shown++;
             if (r.Untranslated) pending++;
