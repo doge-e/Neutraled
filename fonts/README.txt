@@ -54,3 +54,12 @@ OFL Noto（微软雅黑观感，用户反馈「中文变成雅黑了」）。
 复核：--font-native --chapter chapterN --font-source base-mod  ⇒ 日志应出现「[缓存] base-mod 字形」
 与「本机字形覆盖: … cjk←base-mod（替换 N，回退 OFL M）」。
 
+缓存命中时页图必须补复制（2026-11-19 修，改 FontNative 前必读）
+--------------------------------------------------------------
+字形页 ntl_native_base_mod_page.png 在**缓存命中**时位于 cache/font-native/<章节>/，而 Build() 的
+落盘阶段只从 `.tmp/font-native-src/<章节>/**` 复制 png —— 缓存命中时那个目录是空的（CjkFont 没跑）。
+后果：合并目录里只有 ntl_font_cjk.json 没有页图，FontImport 的 `if (!File.Exists(sp)) continue;`
+静默跳掉所有引用该页的字形（实测 4974 -> 1511），root 自检 (f) 立刻掉到 26.3%，部署中止。
+修法：NativeTable 记 SheetPath，落盘阶段按它把页图补进 outDir。
+复核：部署日志的「字体: ntl_font_cjk N 字形，纹理页 WxH」应 ≥4000（ch1 之外都该是 4974）。
+

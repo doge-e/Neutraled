@@ -38,6 +38,8 @@ internal sealed class NativeTable
 {
     public string Kind = "";
     public string Sheet = "";
+    /// <summary>页图在磁盘上的真实路径（缓存命中时在 cache 目录，不在 srcDir 里 —— 落盘阶段必须按它补复制）。</summary>
+    public string SheetPath = "";
     public string From = "";
     public int Count;
     public double EmSize;
@@ -170,6 +172,7 @@ public static class FontNative
             var def = JsonSerializer.Deserialize<FontDef>(File.ReadAllText(Path.Combine(dir, name + ".json")), Paths.Json);
             if (def == null || def.Glyphs.Count == 0) return null;
             var tbl = new NativeTable { Kind = kind, Sheet = string.IsNullOrEmpty(def.Page) ? name + "_page.png" : def.Page, From = from, Count = def.Glyphs.Count, EmSize = def.EmSize };
+            tbl.SheetPath = Path.Combine(dir, tbl.Sheet);   // ★ 缓存命中时 dir=cacheDir，srcDir 里没有这张 png
             foreach (var gl in def.Glyphs) if (!tbl.Map.ContainsKey(gl.Char)) tbl.Map[gl.Char] = gl;
             tables[kind] = tbl;
             if (verbose) Paths.Log(L("  本机字形源 [{0}]: {1} 字形 EmSize={2} 页 {3}  ← {4}", kind, def.Glyphs.Count, def.EmSize, tbl.Sheet, from));
@@ -256,6 +259,14 @@ public static class FontNative
         {
             var dst = Path.Combine(outDir, Path.GetFileName(p));
             if (!File.Exists(dst)) File.Copy(p, dst, true);
+        }
+        // ★ 缓存命中时 base-mod 的页图只在 cache 目录里，srcDir 是空的 —— 必须按 SheetPath 补一份，
+        //   否则 FontImport 找不到 sheet（"if (!File.Exists(sp)) continue;"）会静默丢掉几千个字形。
+        foreach (var t in tables.Values)
+        {
+            if (string.IsNullOrEmpty(t.SheetPath) || !File.Exists(t.SheetPath)) continue;
+            var dst = Path.Combine(outDir, Path.GetFileName(t.SheetPath));
+            if (!File.Exists(dst)) File.Copy(t.SheetPath, dst, true);
         }
 
         var reportDir = Path.Combine(outDir, "_report");
