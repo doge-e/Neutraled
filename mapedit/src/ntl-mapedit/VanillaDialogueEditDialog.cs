@@ -19,6 +19,20 @@ public sealed class VanillaDialogueEditDialog : Form
         public string Key = "";
         public string Original = "";
         public string Override = "";
+        /// <summary>这句话所属实例的坐标（运行时动态创建的实体是 NaN）。</summary>
+        public float X = float.NaN;
+        public float Y = float.NaN;
+        /// <summary>非空 = 这个实体不在房间实例表里，而是运行时由该对象（或脚本）创建。</summary>
+        public string Dynamic = "";
+        /// <summary>true = 文本看起来还没被翻译（汉化组要改的就是这些）。</summary>
+        public bool Untranslated;
+
+        /// <summary>「在房间哪个位置」——汉化组只知道位置，靠这一列把台词和画面上的 NPC 对上。</summary>
+        public string Spot => float.IsNaN(X) || float.IsNaN(Y)
+            ? (Dynamic.Length > 0 ? "动态 ← " + Dynamic : "—")
+            : "(" + X.ToString("0") + ", " + Y.ToString("0") + ")";
+
+        public string TransState => Untranslated ? "待译" : "已译";
     }
 
     private readonly BattleProject _battles;
@@ -26,9 +40,12 @@ public sealed class VanillaDialogueEditDialog : Form
     private readonly List<Row> _rows = new();
     private readonly DataGridView _grid = new();
     private readonly TextBox _filter = new();
+    private readonly CheckBox _onlyUntranslated = new();
     private readonly TextBox _quickText = new();
     private readonly Label _issues = new();
     private readonly Label _summary = new();
+    private readonly Label _count = new();
+    private readonly Action<string, float, float>? _locate;
 
     /// <param name="vanilla">原版代码/文本解析器。</param>
     /// <param name="room">当前房间：默认只列这个房间里能定位到 lang key 的对白。</param>
@@ -36,10 +53,13 @@ public sealed class VanillaDialogueEditDialog : Form
     /// <param name="focus">预填筛选词（对象名/key/原文都行）。</param>
     /// <param name="extraObjects">房间外的对象（例如运行时才创建的分支实体）：也把它们能定位到 key 的对白列进来，
     /// 否则「按台词反查」找到的台词在这个房间里看不到、也改不了。</param>
+    /// <param name="locate">双击一行时回调（对象名, x, y）：让主窗口在画布上选中那个实例，
+    /// 这样「只在游戏里见过这个 NPC 站在哪」的人能立刻把台词和画面上的实体对上。</param>
     public VanillaDialogueEditDialog(VanillaCode vanilla, UndertaleRoom room, BattleProject battles, string? focus = null,
-        IReadOnlyList<UndertaleGameObject>? extraObjects = null)
+        IReadOnlyList<UndertaleGameObject>? extraObjects = null, Action<string, float, float>? locate = null)
     {
         _battles = battles;
+        _locate = locate;
         _roomName = GameData.Name(room.Name);
         Text = "编辑原版对话文本 —— " + _roomName;
         StartPosition = FormStartPosition.CenterParent;
@@ -65,17 +85,25 @@ public sealed class VanillaDialogueEditDialog : Form
         var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 0, BackColor = Theme.Bg1 };
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var filterRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.Bg1 };
+        var filterRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.Bg1 };
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
         var fl = new Label { Text = "筛选", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
         Theme.StyleLabel(fl, Theme.TextDim);
         _filter.Dock = DockStyle.Fill;
         _filter.PlaceholderText = "按对象 / key / 原文过滤…";
         Theme.StyleTextBox(_filter);
         _filter.TextChanged += (_, _) => RebuildGrid();
+        _onlyUntranslated.Text = "只看待翻译";
+        _onlyUntranslated.Dock = DockStyle.Fill;
+        _onlyUntranslated.ForeColor = Theme.Text;
+        _onlyUntranslated.BackColor = Theme.Bg1;
+        _onlyUntranslated.TextAlign = ContentAlignment.MiddleLeft;
+        _onlyUntranslated.CheckedChanged += (_, _) => RebuildGrid();
         filterRow.Controls.Add(fl, 0, 0);
         filterRow.Controls.Add(_filter, 1, 0);
+        filterRow.Controls.Add(_onlyUntranslated, 2, 0);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         root.Controls.Add(filterRow, 0, root.RowCount);
         root.RowCount++;
@@ -133,11 +161,17 @@ public sealed class VanillaDialogueEditDialog : Form
         _issues.ForeColor = Theme.TextDim;
         bottom.Controls.Add(_issues);
         _summary.AutoSize = false;
-        _summary.Width = 520;
+        _summary.Width = 430;
         _summary.Height = 28;
         _summary.TextAlign = ContentAlignment.MiddleLeft;
         _summary.ForeColor = Theme.TextDim;
         bottom.Controls.Add(_summary);
+        _count.AutoSize = false;
+        _count.Width = 300;
+        _count.Height = 28;
+        _count.TextAlign = ContentAlignment.MiddleLeft;
+        _count.ForeColor = Theme.TextDim;
+        bottom.Controls.Add(_count);
         bottom.Controls.Add(close);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         root.Controls.Add(bottom, 0, root.RowCount);
@@ -200,19 +234,19 @@ public sealed class VanillaDialogueEditDialog : Form
                 // extras 是「明确要看」的对象（例如按台词反查命中的动态实体），对白可能在 Step/Draw 里，
                 // 所以这里必须全量扫描；quick=true 会跳过 Step_*，实测 obj_town_mid_teacup 的对白在 Step_0，被跳过就一条都拿不到。
                 var info = vanilla.ScanObject(obj, idx, float.NaN, float.NaN, quick: false);
-                AddLines(info, seen, ref _extraLines);
+                AddLines(info, seen, ref _extraLines, "运行时创建");
                 EditorForm.DLog("scan extra " + info.ObjectName + " events=" + info.Events.Count
                     + " added=" + (_extraLines - before) + " keyed=" + info.DialogueLineCount);
                 if (_rows.Count > 5000) break;
             }
         }
-        string extra = _extraLines > 0 ? "（其中 " + _extraLines + " 条来自房间外的动态实体）" : "";
+        string extra = _extraLines > 0 ? "（其中 " + _extraLines + " 条来自运行时创建的实体）" : "";
         _summary.Text = _rows.Count > 0
-            ? string.Format("  共 {0} 条可改写的原版对话（按 lang key 定位；只在有 key 的行出现）{1}", _rows.Count, extra)
+            ? string.Format("  「位置」= 这句话由房间里哪个坐标的实例说出，对着游戏画面找即可{0}", extra)
             : "  当前房间没有扫描到可改写的原版对话行（有些文本是运行期拼的，没有 lang key）";
     }
 
-    private void AddLines(VanillaObjectInfo info, HashSet<string> seen, ref int counter)
+    private void AddLines(VanillaObjectInfo info, HashSet<string> seen, ref int counter, string dynamicFrom = "")
     {
         foreach (var ev in info.Events)
         {
@@ -224,12 +258,16 @@ public sealed class VanillaDialogueEditDialog : Form
                 var existing = _battles.TextOverrideFor(key);
                 _rows.Add(new Row
                 {
-                    ObjectName = info.ObjectName,
+                    ObjectName = info.ObjectName.Length > 0 ? info.ObjectName : line.Owner,
                     EventName = ev.Friendly,
                     Condition = line.Condition ?? "",
                     Key = key,
                     Original = VanillaText.OneLine(line.Text),
                     Override = existing?.Text ?? "",
+                    X = line.X,
+                    Y = line.Y,
+                    Dynamic = dynamicFrom,
+                    Untranslated = line.Untranslated,
                 });
                 counter++;
             }
@@ -265,17 +303,47 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.Font = Theme.UI(9f);
         GridSafety.Attach(_grid);
         _grid.Columns.Add(TextCol("objectName", "对象", 170, true));
-        _grid.Columns.Add(TextCol("eventName", "事件", 120, true));
+        _grid.Columns.Add(TextCol("spot", "位置（房间里在哪）", 150, true));
+        _grid.Columns.Add(TextCol("trans", "翻译", 52, true));
+        _grid.Columns.Add(TextCol("eventName", "事件", 110, true));
         _grid.Columns.Add(TextCol("condition", "条件", 180, true));
         _grid.Columns.Add(TextCol("key", "lang key", 320, true));
         _grid.Columns.Add(TextCol("original", "原版文本", 330, true));
         _grid.Columns.Add(TextCol("override", "覆盖文本（可编辑；清空=不改）", 330, false));
+        _grid.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= _grid.Rows.Count) return;
+            if (_grid.Rows[e.RowIndex].Tag is not Row r) return;
+            if (_locate == null) return;
+            if (float.IsNaN(r.X) || float.IsNaN(r.Y))
+            {
+                _issues.Text = "  这条来自运行时创建的实体，房间画布上没有它的静态实例（看「位置」列的创建者）";
+                _issues.ForeColor = Theme.TextDim;
+                return;
+            }
+            _locate(r.ObjectName, r.X, r.Y);
+            _issues.Text = string.Format("  已在画布上选中 {0} {1}", r.ObjectName, r.Spot);
+            _issues.ForeColor = Theme.TextDim;
+        };
         _grid.CellFormatting += (_, e) =>
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
-            if (_grid.Columns[e.ColumnIndex].Name != "override") return;
-            if (_grid.Rows[e.RowIndex].Tag is Row r && !string.IsNullOrEmpty(r.Override))
-                e.CellStyle.ForeColor = Theme.Green;
+            if (_grid.Rows[e.RowIndex].Tag is not Row r) return;
+            string col = _grid.Columns[e.ColumnIndex].Name;
+            if (col == "override")
+            {
+                if (!string.IsNullOrEmpty(r.Override)) e.CellStyle.ForeColor = Theme.Green;
+                return;
+            }
+            if (col == "trans")
+            {
+                e.CellStyle.ForeColor = r.Untranslated ? Theme.Orange : Theme.TextDim;
+                return;
+            }
+            if (col == "spot" && r.Dynamic.Length > 0)
+            {
+                e.CellStyle.ForeColor = Theme.Accent;
+            }
         };
     }
 
@@ -294,17 +362,31 @@ public sealed class VanillaDialogueEditDialog : Form
     {
         _grid.Rows.Clear();
         var f = Filter;
-        foreach (var r in _rows)
+        bool onlyNew = _onlyUntranslated.Checked;
+        // 按位置排序：汉化组在游戏里看到的是「房间左边/右下角那个 NPC」，按 x/y 从小到大扫，
+        // 视觉顺序和画面对得上；运行时动态创建的实体没有坐标，排在最后。
+        var ordered = _rows
+            .OrderBy(r => float.IsNaN(r.X) ? float.MaxValue : r.X)
+            .ThenBy(r => float.IsNaN(r.Y) ? float.MaxValue : r.Y)
+            .ThenBy(r => r.ObjectName, StringComparer.OrdinalIgnoreCase);
+        int shown = 0, pending = 0;
+        foreach (var r in ordered)
         {
+            if (onlyNew && !r.Untranslated) continue;
             if (f.Length > 0
                 && r.ObjectName.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.EventName.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Key.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Original.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            int i = _grid.Rows.Add(r.ObjectName, r.EventName, r.Condition, r.Key, r.Original, r.Override);
+            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.TransState, r.EventName, r.Condition, r.Key, r.Original, r.Override);
             _grid.Rows[i].Tag = r;
+            shown++;
+            if (r.Untranslated) pending++;
         }
+        _count.Text = _rows.Count == 0
+            ? ""
+            : string.Format("  显示 {0}/{1} 条（其中待译 {2} 条）", shown, _rows.Count, pending);
     }
 
     /// <summary>把表格里的「覆盖文本」写回 battles.File.TextOverrides（按 key 去重/删除）。</summary>

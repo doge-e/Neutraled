@@ -6421,7 +6421,7 @@ public sealed class EditorForm : Form
             MessageBox.Show(this, "请先在左侧打开一个房间。", "原版对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects);
+        using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects, LocateInstanceOnCanvas);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _battles.Normalize();
         SaveBattles(false);
@@ -6434,6 +6434,29 @@ public sealed class EditorForm : Form
             if (gen != null) _statusLeft.Text += ModStatusSuffix(gen);
         }
         RebuildInspector();
+    }
+
+    /// <summary>
+    /// 在画布上选中「房间里 (x, y) 处的该对象实例」并缩放到看得见的位置。
+    /// 汉化组只知道「谁、在哪个房间哪个位置」，用坐标把对话行落回到画面上。
+    /// </summary>
+    private void LocateInstanceOnCanvas(string objName, float x, float y)
+    {
+        if (_doc?.Room == null) return;
+        UndertaleRoom.GameObject? best = null;
+        double bestD = double.MaxValue;
+        foreach (var (_, inst) in RoomEdit.AllInstances(_doc.Room))
+        {
+            if (inst.ObjectDefinition == null) continue;
+            if (!string.Equals(GameData.Name(inst.ObjectDefinition.Name), objName, StringComparison.OrdinalIgnoreCase)) continue;
+            double d = Math.Abs(inst.X - x) + Math.Abs(inst.Y - y);
+            if (d < bestD) { bestD = d; best = inst; }
+        }
+        if (best == null) return;
+        _doc.SelectOnly(best);
+        _canvas.FitToView();
+        RebuildInspector();
+        _statusLeft.Text = string.Format("已定位：{0} ({1}, {2})", objName, best.X.ToString("0"), best.Y.ToString("0"));
     }
 
     /// <summary>按台词反查实体：把「游戏里的一句话」映射回 对象/事件/行 → 房间实例 → 对话编辑器。</summary>

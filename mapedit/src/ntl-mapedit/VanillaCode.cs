@@ -44,6 +44,20 @@ public sealed class VanillaDialogueLine
 
     /// <summary>玩家视图：去掉控制码、按原版打字机把 &amp; 与 / 还原成换行（见 <see cref="VanillaText"/>）。</summary>
     public string PlayerText => VanillaText.Render(Text);
+
+    /// <summary>这条对白所属的对象名（= 谁在说这句话；汉化组据此定位实体）。</summary>
+    public string Owner = "";
+    /// <summary>所属实例的坐标；运行时动态创建的实体是 NaN（没有静态位置）。</summary>
+    public float X = float.NaN;
+    public float Y = float.NaN;
+
+    /// <summary>true = 这条文本看起来还没被翻译（有英文、无中日韩字符）。</summary>
+    public bool Untranslated => VanillaText.LooksUntranslated(Text);
+
+    /// <summary>位置文本：静态实例给坐标，动态实体给空（调用方补创建者）。</summary>
+    public string SpotText => float.IsNaN(X) || float.IsNaN(Y)
+        ? ""
+        : "(" + X.ToString("0") + ", " + Y.ToString("0") + ")";
 }
 
 /// <summary>一个原版对象事件（Create_0 / Other_10 / …）的解析结果。</summary>
@@ -375,6 +389,17 @@ public sealed class VanillaCode
             info.InteractionEvent = events.FirstOrDefault(e => e.IsInteraction);
         if (info.DialogueLineCount == 0 && info.Events.Count == 0)
             info.Note = "（该对象事件里没有发现 global.msg 赋值）";
+        // 回填「谁在说这句话 + 在哪个位置说」：汉化组只知道「谁 / 哪个房间 / 哪个位置」，
+        // 需要从对白行反过来拿到对象名与坐标，才能在不认识 obj 名的前提下定位实体。
+        foreach (var ev in info.Events)
+        {
+            foreach (var ln in ev.Lines)
+            {
+                if (ln.Owner.Length == 0) ln.Owner = info.ObjectName;
+                ln.X = x;
+                ln.Y = y;
+            }
+        }
         return info;
     }
 

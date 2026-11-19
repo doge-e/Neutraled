@@ -71,4 +71,29 @@ public static class VanillaText
 
     /// <summary>true = 这条字符串渲染后没有任何正文（纯控制码/空串）。</summary>
     public static bool IsControlOnly(string? raw) => Render(raw).Trim().Length == 0;
+
+    /// <summary>true = 文本里含中日韩字符（汉化后视为已翻译）。</summary>
+    public static bool HasCjk(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        foreach (char c in text)
+            if ((c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3040 && c <= 0x30FF) || (c >= 0xAC00 && c <= 0xD7AF)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// true = 看起来还没被翻译：有拉丁字母、且没有任何中日韩字符。
+    /// 汉化包的 lang_en.json 是「已翻译的行换成中文、未翻译的行保留英文」，所以这条判据直接等于「待翻译」。
+    /// 纯控制码 / 空串 / 只有数字符号的不算待翻译（那种行没有可翻译的正文）。
+    /// </summary>
+    public static bool LooksUntranslated(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        bool latin = false;
+        foreach (char c in text)
+        {
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { latin = true; break; }
+        }
+        return latin && !HasCjk(text);
+    }
 }

@@ -2742,6 +2742,16 @@ public static class MapeditSelfTest
                     Check(true, "spawn: ch5 没有创建索引缓存，跳过真实数据断言");
                 }
 
+                // ---- 汉化组视角：这句是不是还没翻译（lang 表已译行是中文，未译行还是英文） ----
+                Check(VanillaText.LooksUntranslated("Hello there!"), "trans: 纯英文句子算待译");
+                Check(!VanillaText.LooksUntranslated("你好，世界"), "trans: 中文句子算已译");
+                Check(!VanillaText.LooksUntranslated("Gerson Boom 签名"), "trans: 中文里夹英文人名仍算已译");
+                Check(!VanillaText.LooksUntranslated("%%"), "trans: 纯控制码不算待译");
+                Check(!VanillaText.LooksUntranslated(""), "trans: 空串不算待译");
+                Check(!VanillaText.LooksUntranslated("123 45"), "trans: 只有数字不算待译");
+                Check(VanillaText.HasCjk("アイスクリーム"), "trans: 日文假名也算已译（汉化包的日文行不动）");
+                Check(VanillaText.OneLine("Hello&there/%") == "Hello ⏎ there", "trans: OneLine 把换行压成 ⏎");
+
                 // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
                 Check(ObjectCategoryRules.ClassifyCore("obj_headhathy", new[] { "obj_darkener" }, null, null,
                         new[] { "mydmg = 7;" }) == ObjectCategory.Battle,
