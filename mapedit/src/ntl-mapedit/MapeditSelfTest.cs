@@ -2827,6 +2827,41 @@ public static class MapeditSelfTest
                     }
                 }
 
+                // ---- 剧本视图：事件代码 → 卡片流（跨对象通读一段剧情用） ----
+                {
+                    var flow = StoryScript.Parse(
+                        "c_speaker(\"susie\");\n" +
+                        "c_msgsetloc(0, \"\\E0* Hi/\", \"k1\");\n" +
+                        "c_facenext(\"sans\", \"2\");\n" +
+                        "c_msgnextloc(\"\\E2* yo/\", \"k2\");\n" +
+                        "c_wait(30);\n" +
+                        "c_wait(12);\n" +
+                        "c_walkdirect(100, 200, 10);\n",
+                        null);
+                    Check(flow.Count == 4, "story: 两句台词 + 合并后的等待 + 一个动作 = 4 张卡");
+                    Check(flow[0].Kind == StoryCardKind.Dialogue && flow[0].Speaker == "susie" && flow[0].Key == "k1",
+                        "story: 第一张是 susie 的台词（key k1）");
+                    Check(flow[0].Player.Contains("Hi") && !flow[0].Player.Contains("\\E"),
+                        "story: 台词渲染掉 \\E0 控制码（只剩正文）");
+                    Check(flow[1].Speaker == "sans" && flow[1].Fe == 2, "story: c_facenext 让下一句换说话人与表情");
+                    Check(flow[2].Kind == StoryCardKind.Wait, "story: 连续等待合并成一张");
+                    Check(flow[3].Kind == StoryCardKind.Action && flow[3].Command == "c_walkdirect",
+                        "story: 走路命令产出一张动作卡");
+
+                    var legacyFlow = StoryScript.Parse("global.msg[0] = stringsetloc(\"Hello\", \"old1\");", null);
+                    Check(legacyFlow.Count == 1 && legacyFlow[0].Key == "old1",
+                        "story: ch1/ch2 的 stringsetloc 写法也展开成台词卡");
+
+                    var choiceFlow = StoryScript.Parse("c_msgchoice(\"Yes&No\", \"c1\");", null);
+                    Check(choiceFlow.Count == 1 && choiceFlow[0].Kind == StoryCardKind.Choice,
+                        "story: 选项命令展开成选项卡");
+
+                    Check(StoryScript.Parse(null, null).Count == 0 && StoryScript.Parse("", null).Count == 0,
+                        "story: 空代码返回空表不抛");
+                    Check(StoryScript.Parse("var x = 1;\nfoo();", null).Count == 0, "story: 普通代码不产卡");
+                    Check(StoryScript.Describe(flow).Contains("susie"), "story: Describe 摘要里带说话人");
+                }
+
                 // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
                 Check(ObjectCategoryRules.ClassifyCore("obj_headhathy", new[] { "obj_darkener" }, null, null,
                         new[] { "mydmg = 7;" }) == ObjectCategory.Battle,

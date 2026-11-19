@@ -39,6 +39,8 @@ public enum EditorCommand
     Find,
     /// <summary>按台词反查实体（全局对白搜索）。</summary>
     DialogueSearch,
+    /// <summary>按剧本查看对话流（把一段剧情的命令流展开成卡片，跨对象通读）。</summary>
+    StoryView,
     NewRoom,
     NewRoomBlank,
     DuplicateRoom,
@@ -138,6 +140,7 @@ public static class Keymap
         [EditorCommand.Open] = Keys.Control | Keys.O,
         [EditorCommand.Find] = Keys.Control | Keys.F,
         [EditorCommand.DialogueSearch] = Keys.Control | Keys.Shift | Keys.F,
+        [EditorCommand.StoryView] = Keys.Control | Keys.Shift | Keys.L,
         [EditorCommand.NewRoom] = Keys.Control | Keys.N,
         [EditorCommand.NewRoomBlank] = Keys.Control | Keys.Shift | Keys.N,
         [EditorCommand.DuplicateRoom] = Keys.Control | Keys.Shift | Keys.D,
@@ -305,6 +308,7 @@ public static class Keymap
         EditorCommand.Delete, EditorCommand.Copy, EditorCommand.Cut, EditorCommand.Paste, EditorCommand.Duplicate,
         EditorCommand.Undo, EditorCommand.Redo,
         EditorCommand.Save, EditorCommand.SaveAs, EditorCommand.Open, EditorCommand.Find, EditorCommand.DialogueSearch,
+        EditorCommand.StoryView,
         EditorCommand.NewRoom, EditorCommand.NewRoomBlank, EditorCommand.DuplicateRoom,
         EditorCommand.DeleteRoom, EditorCommand.RenameRoom, EditorCommand.RenameLayer,
         EditorCommand.AddInstanceLayer, EditorCommand.AddTileLayer,
@@ -470,6 +474,7 @@ public static class Keymap
         EditorCommand.Open => "打开 data.win",
         EditorCommand.Find => "查找房间（聚焦筛选框）",
         EditorCommand.DialogueSearch => "按台词搜索实体",
+        EditorCommand.StoryView => "按剧本查看对话流",
         EditorCommand.NewRoom => "新建房间（复制当前）",
         EditorCommand.NewRoomBlank => "新建空白房间",
         EditorCommand.DuplicateRoom => "复制当前房间",

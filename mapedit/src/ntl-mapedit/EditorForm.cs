@@ -342,6 +342,11 @@ public sealed class EditorForm : Form
         dialogueSearchItem.ToolTipText = "输入游戏里看到的台词，反查出它出自哪个对象/事件/行，再跳到那个房间的实体上编辑。";
         MenuShortcuts.Apply(dialogueSearchItem, EditorCommand.DialogueSearch);
         edit.DropDownItems.Add(dialogueSearchItem);
+        // 正向入口：按「一段剧情」通读，卡片流里连着看多句台词（跨对象用左上角下拉切换）。
+        var storyScriptItem = Theme.Item("按剧本查看对话流（跨对象）…", (s, e) => ShowStoryScript());
+        storyScriptItem.ToolTipText = "把本房间各对象事件里的命令流（c_speaker / c_msgsetloc / c_walk…）按代码顺序展开成卡片：带头像、可直接通读一段剧情，双击卡片回到对话编辑器。";
+        MenuShortcuts.Apply(storyScriptItem, EditorCommand.StoryView);
+        edit.DropDownItems.Add(storyScriptItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
         // P0-5：键位可配置的可见入口。不给默认快捷键（否则「设置」本身也抢一个字母）。
         edit.DropDownItems.Add(Theme.Item("快捷键设置…", (s, e) => ShowKeymapDialog()));
@@ -5121,6 +5126,7 @@ public sealed class EditorForm : Form
             case EditorCommand.Open: OpenDialog(); return true;
             case EditorCommand.Find: return FocusRoomFilter();
             case EditorCommand.DialogueSearch: SearchVanillaDialogue(); return true;
+            case EditorCommand.StoryView: ShowStoryScript(); return true;
             case EditorCommand.NewRoom: NewRoomDialog(true); return true;
             case EditorCommand.NewRoomBlank: NewRoomDialog(false); return true;
             case EditorCommand.DuplicateRoom: DuplicateRoomQuick(); return true;
@@ -6466,6 +6472,110 @@ public sealed class EditorForm : Form
         _canvas.FitToView();
         RebuildInspector();
         _statusLeft.Text = string.Format("已定位：{0} ({1}, {2})", objName, best.X.ToString("0"), best.Y.ToString("0"));
+    }
+
+    private FaceMap? _faceMapCache;
+    private int _faceMapChapter = -99;
+
+    /// <summary>按章节缓存头像表（obj_face 的 fc 分支 + scr_speaker 的名字表），换章或换 data.win 时重建。</summary>
+    private FaceMap GetFaceMap(int chapter)
+    {
+        if (_faceMapCache != null && _faceMapChapter == chapter) return _faceMapCache;
+        try
+        {
+            _faceMapCache = FaceMap.Load(_vanilla!, chapter);
+        }
+        catch
+        {
+            _faceMapCache = new FaceMap();
+        }
+        _faceMapChapter = chapter;
+        return _faceMapCache;
+    }
+
+    /// <summary>
+    /// 剧本视图：把本房间每个对象事件里的命令流按代码顺序展开成卡片（类似 Celeste 的对话编辑器）。
+    /// 起点除了静态实例，还包含「房间控制器运行时创建的对象」——ch5 的很多剧情实体（如 obj_town_mid_sans_w）
+    /// 根本没有静态实例，不去扩两跳用户就永远看不到那段剧情。
+    /// </summary>
+    private void ShowStoryScript()
+    {
+        if (_doc == null || _vanilla == null)
+        {
+            MessageBox.Show(this, "先打开一个 data.win（原版基线或编辑目标都行）再看剧本。", "按剧本查看对话流",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        int chapter = VanillaCode.GuessChapter(_doc.FilePath);
+        var faces = GetFaceMap(chapter);
+
+        // 1) 参与展开的对象：本房间实例 + 选中实例 + 房间自己 + 两跳动态创建。
+        var picked = new List<UndertaleGameObject>();
+        var seenObj = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seeds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _doc.RoomName() };
+        void AddObj(UndertaleGameObject? o)
+        {
+            if (o == null) return;
+            string n = GameData.Name(o.Name);
+            if (n.Length == 0 || !seenObj.Add(n)) return;
+            picked.Add(o);
+        }
+        foreach (var hit in RoomEdit.AllInstancesWithLegacy(_doc.Room))
+        {
+            AddObj(hit.Inst.ObjectDefinition);
+            if (hit.Inst.ObjectDefinition != null) seeds.Add(GameData.Name(hit.Inst.ObjectDefinition.Name));
+        }
+        foreach (var sel in _doc.Selection) AddObj(sel.ObjectDefinition);
+        if (chapter > 0 && SpawnIndex.HasData(chapter))
+        {
+            var seenName = new HashSet<string>(seeds, StringComparer.OrdinalIgnoreCase);
+            var frontier = new HashSet<string>(seeds, StringComparer.OrdinalIgnoreCase);
+            for (int depth = 0; depth < 2 && frontier.Count > 0; depth++)
+            {
+                var next = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string creator in frontier)
+                {
+                    foreach (var site in SpawnIndex.SpawnsBy(chapter, creator))
+                    {
+                        if (site.Spawned.Length == 0 || !seenName.Add(site.Spawned)) continue;
+                        next.Add(site.Spawned);
+                        AddObj(_objects.FirstOrDefault(o =>
+                            string.Equals(GameData.Name(o.Name), site.Spawned, StringComparison.OrdinalIgnoreCase)));
+                    }
+                }
+                frontier = next;
+            }
+        }
+
+        // 2) 逐个事件解析命令流。
+        var events = new List<StoryEvent>();
+        foreach (var obj in picked)
+        {
+            string objName = GameData.Name(obj.Name);
+            foreach (var ev in _vanilla.EnumerateEvents(obj))
+            {
+                string code = _vanilla.Decompile(ev.Code) ?? "";
+                if (code.Length == 0) continue;
+                var cards = StoryScript.Parse(code, faces);
+                if (cards.Count == 0) continue;
+                var se = new StoryEvent { ObjectName = objName, EventName = ev.Name };
+                se.Cards.AddRange(cards);
+                events.Add(se);
+            }
+        }
+        DLog("story: objects=" + picked.Count + " events=" + events.Count + " chapter=" + chapter);
+        if (events.Count == 0)
+        {
+            MessageBox.Show(this,
+                "本房间的对象事件里没有解析出可读的对话流。\n（没有 c_speaker / c_msgsetloc / global.msg[i] = stringsetloc 这类命令）",
+                "按剧本查看对话流", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        using var dlg = new StoryScriptDialog(events, faces, _doc.Game,
+            (card, se) => EditVanillaDialogue(se.ObjectName));
+        dlg.ShowDialog(this);
     }
 
     /// <summary>按台词反查实体：把「游戏里的一句话」映射回 对象/事件/行 → 房间实例 → 对话编辑器。</summary>
