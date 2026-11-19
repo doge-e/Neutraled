@@ -3084,6 +3084,42 @@ public static class MapeditSelfTest
                 }
             }
 
+            // ---------------- 代码工作区（studio 合并）----------------
+            try
+            {
+                var rules = CodeSyntax.Build();
+                Check(rules.Count == 6, "codesyntax: 六条着色规则");
+                Check(rules[0].Name == "comment" && rules[1].Name == "string" && rules[2].Name == "keyword"
+                      && rules[3].Name == "builtin" && rules[4].Name == "nsfunc" && rules[5].Name == "number",
+                    "codesyntax: 规则优先级为 注释/字符串/关键字/内建/限定名/数字");
+                Check(rules[2].Pattern.IsMatch("if (x == 1)") && !rules[2].Pattern.IsMatch("iffy"),
+                    "codesyntax: 关键字按单词边界匹配（iffy 不算 if）");
+                var strMatch = rules[1].Pattern.Match("var s = \"a\\\"b\";");
+                Check(strMatch.Success && strMatch.Value.EndsWith("\""), "codesyntax: 字符串规则跨转义引号成对匹配");
+                Check(rules[0].Pattern.IsMatch("// if x") && rules[0].Pattern.IsMatch("/* a */"), "codesyntax: 行注释与块注释都识别");
+                Check(CodeSyntax.Keywords.Contains("function") && CodeSyntax.Keywords.Contains("repeat"), "codesyntax: 关键字含 GML 关键字");
+                Check(Array.IndexOf(CodeSyntax.Builtins, "inst_first") >= 0 && Array.IndexOf(CodeSyntax.Builtins, "arr_get") >= 0,
+                    "codesyntax: 内建函数含 inst_first / arr_get");
+
+                Check(Keymap.Describe(EditorCommand.CodeWorkspace) == "F8", "keymap: 代码工作区默认 F8");
+                Check(Keymap.IsGlobalCommand(EditorCommand.CodeWorkspace), "keymap: 代码工作区属于全局命令（文本焦点下也生效）");
+                Check(Keymap.DisplayName(EditorCommand.CodeWorkspace).Contains("代码"), "keymap: 代码工作区有中文显示名");
+
+                var wsRoot = CodeWorkspace.DetectGameRoot();
+                Check(wsRoot != null && File.Exists(Path.Combine(wsRoot!, "DELTARUNE.exe")), "codews: 找到游戏根 " + (wsRoot ?? "(null)"));
+                var wsNtl = CodeWorkspace.DetectNeutraledRoot(wsRoot);
+                Check(wsNtl != null && Directory.Exists(wsNtl!), "codews: 找到 Neutraled 根 " + (wsNtl ?? "(null)"));
+                var wsSyms = CodeWorkspace.LoadSymbols(wsNtl);
+                Check(wsSyms.Count > CodeSyntax.Builtins.Length, "codews: 符号表大于内建数（读到 api-registry）" + wsSyms.Count);
+                Check(wsSyms.Contains("inst_first"), "codews: 符号表含内建 inst_first");
+                Check(CodeWorkspace.LogPath.EndsWith("dr-api.log", StringComparison.OrdinalIgnoreCase), "codews: 日志路径指向 dr-api.log");
+                Check(CodeWorkspace.ReadLogTail(5) is not null, "codews: 读日志尾部不抛异常");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "codesyntax/codews 异常: " + ex.Message);
+            }
+
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }

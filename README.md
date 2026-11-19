@@ -35,6 +35,7 @@ ntl-gui.exe --uninstall      # 完整还原
 - **修 `--make-bside` 在真实存档上不生效**：B 面除了 `flag[915]`/`flag[916]`，还受 `scr_sideb_checkencounters()` 制约 —— `obj_weirdroute_manipulator.gml:706` 每帧检查 19 个「A 面遭遇战打过」的标记（531–535 / 538 / 553–556 / 559–567），值不是 0 也不是 6 就把 `flag[916]` 置 1，B 面当场作废（现象＝改完存档进游戏毫无变化）。现在 `--make-bside` 会把这 19 个标记一起清零，读回校验也检查 `flag[531]==6`。真机验证：改槽 2 → 读档进游戏 → `915=20 / 916=0 / phase=4`，豪宅入口重新出现 `obj_forcefield` ×2。详见 `docs/BSIDE_AB_TEST.md`。
 - **Agent 模式（`tools/agentctl.py`）新增自动恢复能力**：`is_frozen()`（按 `state.json` 的 mtime 判崩溃，不看内容 —— 撞 Code Error 时旧内容还在）、`wait_room()`、`relaunch(chapter, slot)`（杀进程 → Steam 启动 → 选章 → 选槽 → 进游戏；实测从存档界面 15.5 s、崩溃后 111 s），CLI 增加 `frozen` / `restart`。`docs/AGENT_PROTOCOL.md` 补 §8 第 16–18 条（心跳 30 s 超时会让 `input` 静默失效；`state()` 的 `flags` 不是实时值，要用 `eval`）。
 - **B 面 A/B 实测（ch2 mansion 47 间，agent 自动跑完）**：8 间有确定性差异 —— `room_dw_mansion_entrance` 的 `obj_forcefield`、`room_dw_mansion_dining3` 的 `obj_marker` 58→2、`room_dw_mansion_tasquePaintings` 的爪印 5→29、`room_dw_mansion_top` 的背景线条与 marker 等。方法（`warp raw` + A 面 `flag[531]=0` + 用 `eval` 读真值）与全部结果见 `docs/BSIDE_AB_TEST.md`。
+- **代码工作区并入地图编辑器（MER）**：`F8`（或点画布上方「地图 | 代码」）把中心区切到代码视图 —— 左侧文件树（`live` / `mods` / `docs`）、中间带语法着色与行号的编辑器（默认折行；`Ctrl+S` 存脚本而不是 data.win；`Ctrl+Space` / `Ctrl+J` 补全，符号表来自 `api-registry.json`，实测 2373 个）、底部 `dr-api.log` 实时日志；工具栏含新建/打开/保存/刷新/补全/热重载（写 `reload.flag`）/打开目录/日志。着色顺序注释 → 字符串 → 关键字 → 内建函数 → 命名空间函数 → 数字（深色配色）。注意：**上色期间 RichTextBox 会触发 TextChanged**，已屏蔽，否则打开文件即被当成「未保存改动」。自测 `mapedit-test` 829 → **845 PASS**。详见 `docs/MER_CODE_WORKSPACE.md`。
 - **安装器 / 发布**：版本号 1.2.1（四个 csproj）。
 
 ## 更新日志（1.2.0 / 2026-11-18）
@@ -101,8 +102,8 @@ ntl-gui.exe --import-mod <包目录 | zip | xdelta | data.win> [--dry-run]
 | **游戏内 Mod 设置面板** | 设置菜单第 6 行（部署补丁注入，样式与官方项一致；原版 Return to Title / Back 顺移到第 7、8 行）：章节开关 / 已加载模组数 / 界面语言（6 种，即时切换；zh/en 完整，外部 4 种翻译进行中）/ 重新部署并重启 / mod 自注册项；打开后走游戏原生二级菜单页（`global.submenu == 51`），`↑↓` 选择、`Z`/`Enter` 确认、`X` 返回；字号用官方菜单字体（`mainbig`），菜单框保持原版尺寸、多加的行靠滚动条容纳（见 docs/MANAGE.md §11、§11.4、docs/MODMENU-API.md） |
 | **内建字体补全** | 部署时按产物真正会用到的文本，自动把内置像素字体包的字形补进 `fnt_main` / `fnt_mainbig` / `fnt_small` / `fnt_legend`（只补真的缺的）；原版基底 + 中文 lang 包也不会再出现「整段文字空白」；译文本体由人工本地化组提供（见 docs/MANAGE.md §11.2、`--font-probe`） |
 | **Web UI** | 零依赖 HttpListener 静态页（`--web`，跨平台；WinForms GUI 仍是 Windows 原生前端） |
-| GUI / Studio | `ntl-gui.exe` 图形管理器、`ntl-gui.exe studio` 代码编辑器 |
-| **地图 / 战斗 / 剧情编辑器** | `mapedit/`（`ntl-gui.exe mapedit`）：直接打开原版 data 编辑房间/图层/实例/瓦片；原版对话改文（文本覆盖）、战斗与剧情编辑；保存即生成 Neutraled mod；左侧房间按剧情流程排序（支线缩进挂主线下） |
+| GUI / Studio | `ntl-gui.exe` 图形管理器、`ntl-gui.exe studio` 代码编辑器（**同一套 live 脚本编辑能力也已并入地图编辑器**，见下一行的「代码工作区」；studio 保留为独立入口） |
+| **地图 / 战斗 / 剧情编辑器** | `mapedit/`（`ntl-gui.exe mapedit`）：直接打开原版 data 编辑房间/图层/实例/瓦片；原版对话改文（文本覆盖）、战斗与剧情编辑；保存即生成 Neutraled mod；左侧房间按剧情流程排序（支线缩进挂主线下）；**代码工作区**（`F8`）：中心区在「地图 / 代码」间切换，直接编辑 `live` / `mods` 脚本（语法着色、行号、补全、`dr-api.log` 实时日志、热重载），`Ctrl+S` 存脚本而不是 data.win |
 
 > 术语：**mod** 与 **模组** 同义（本文档两种写法混用，指同一个对象）；**部署** = 由 builder 生成各章节 `data.win` 并切换产物，**安装** = 把 Neutraled 装进游戏目录、或把 mod 包导入 `mods/` —— 两者不是一回事。
 ## 文档

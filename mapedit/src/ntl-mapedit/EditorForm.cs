@@ -131,6 +131,17 @@ public sealed class EditorForm : Form
     private Rectangle _preFullscreenBounds;
     private bool _isFullscreen;
 
+    // ------------------------------------------------------- 代码工作区（F8）
+    /// <summary>「代码」区块（原 studio 的 live 脚本编辑器并进来）。懒加载：第一次切过去才扫盘。</summary>
+    private readonly CodeWorkspace _codeWorkspace = new() { Visible = false, Dock = DockStyle.Fill, Margin = new Padding(0) };
+    /// <summary>中间区域：画布宿主（地图视图）。与 <see cref="_codeWorkspace"/> 互斥显示。</summary>
+    private Panel? _canvasHost;
+    /// <summary>中间区顶部的「地图 | 代码」切换条按钮。</summary>
+    private Button? _viewMapBtn;
+    private Button? _viewCodeBtn;
+    /// <summary>视图菜单里的「代码工作区」勾选项。</summary>
+    private ToolStripMenuItem? _miCodeWorkspace;
+
     // ------------------------------------------------------- P1-6 / P2-7
     /// <summary>房间列表拖拽重排：左键按下时的行下标与屏幕点（超过系统拖拽阈值才真正开始拖）。</summary>
     private int _roomDragIndex = -1;
@@ -216,7 +227,7 @@ public sealed class EditorForm : Form
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 344));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         content.Controls.Add(BuildLeftPanel(), 0, 0);
-        content.Controls.Add(BuildCanvasHost(), 1, 0);
+        content.Controls.Add(BuildCenterArea(), 1, 0);
         content.Controls.Add(BuildRightPanel(), 2, 0);
         root.Controls.Add(content, 0, 2);
         root.Controls.Add(BuildStatusBar(), 0, 3);
@@ -505,6 +516,12 @@ public sealed class EditorForm : Form
         var resourceItem = Theme.Item("资源浏览器（只读）…", (s, e) => ShowResourceBrowser());
         MenuShortcuts.Apply(resourceItem, EditorCommand.ResourceBrowser);
         view.DropDownItems.Add(resourceItem);
+        // 代码工作区：把 live 脚本编辑（原 studio）并进编辑器，与地图视图互斥切换。
+        _miCodeWorkspace = Theme.Item("代码工作区（live 脚本）", (s, e) => ToggleCodeWorkspace());
+        _miCodeWorkspace.ToolTipText = "左侧文件树（live / mods / docs）+ 语法着色编辑器 + dr-api.log 尾部日志；" +
+                                       "Ctrl+S 保存脚本（不写 data.win）、Ctrl+Space 补全、改完 live 脚本按「热重载」交给游戏。";
+        MenuShortcuts.Apply(_miCodeWorkspace, EditorCommand.CodeWorkspace);
+        view.DropDownItems.Add(_miCodeWorkspace);
         view.DropDownItems.Add(new ToolStripSeparator());
         var fullscreenItem = Theme.Item("全屏", (s, e) => ToggleFullscreenMode());
         fullscreenItem.ToolTipText = "隐藏边框并最大化；再按一次（或再点一次）恢复原来的窗口位置与大小。Esc 不参与进退全屏。";
@@ -1042,7 +1059,84 @@ public sealed class EditorForm : Form
         _feedbackBar.Visible = false;
         _feedbackBar.ExpandRequested += OpenFeedbackLog;
         host.Controls.Add(_feedbackBar);
+        _canvasHost = host;
         return host;
+    }
+
+    /// <summary>
+    /// 中间区域：顶部一条「地图 | 代码」切换条，下面两个互斥的 Fill 面板（画布 / 代码工作区）。
+    ///
+    /// 为什么不用 TabControl：深色主题下 TabPage 的选中态、边框、背景都要自己重画，而这里只需要
+    /// 两个视图二选一，一条按钮条更贴合现有 Theme，也不影响画布自己的鼠标与键盘处理。
+    /// </summary>
+    private Control BuildCenterArea()
+    {
+        var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Bg0 };
+
+        var bar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 30,
+            BackColor = Theme.Bg1,
+            Padding = new Padding(6, 3, 6, 3),
+            ColumnCount = 2,
+            RowCount = 1,
+        };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 152));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Bg1, WrapContents = false, Margin = new Padding(0) };
+        _viewMapBtn = new Button { Text = "地图", Width = 64, Height = 24, Margin = new Padding(0, 0, 4, 0) };
+        Theme.StyleButton(_viewMapBtn);
+        _viewMapBtn.Click += (_, _) => ToggleCodeWorkspace(false);
+        flow.Controls.Add(_viewMapBtn);
+        _viewCodeBtn = new Button { Text = "代码", Width = 64, Height = 24, Margin = new Padding(0, 0, 4, 0) };
+        Theme.StyleButton(_viewCodeBtn);
+        _viewCodeBtn.Click += (_, _) => ToggleCodeWorkspace(true);
+        flow.Controls.Add(_viewCodeBtn);
+
+        var hint = new Label
+        {
+            Text = "F8 切换  ·  代码区里 Ctrl+S 存脚本（不是 data.win）",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleRight,
+            ForeColor = Theme.TextDim,
+            BackColor = Theme.Bg1,
+            Font = Theme.UI(8.5f),
+        };
+        bar.Controls.Add(flow, 0, 0);
+        bar.Controls.Add(hint, 1, 0);
+
+        host.Controls.Add(_codeWorkspace);
+        host.Controls.Add(BuildCanvasHost());
+        host.Controls.Add(bar);
+        UpdateViewButtons();
+        return host;
+    }
+
+    /// <summary>切换「地图 / 代码」视图（<paramref name="code"/>=null 时取反）。第一次进代码区才加载文件树。</summary>
+    private void ToggleCodeWorkspace(bool? code = null)
+    {
+        bool showCode = code ?? !_codeWorkspace.Visible;
+        if (showCode) _codeWorkspace.EnsureLoaded();
+        _codeWorkspace.Visible = showCode;
+        if (_canvasHost != null) _canvasHost.Visible = !showCode;
+        UpdateViewButtons();
+        if (showCode) _codeWorkspace.Editor.FocusEditor();
+        else _canvas.Focus();
+        _statusLeft.Text = showCode ? "已切到代码工作区（F8 切回地图）" : "已切回地图视图（F8 切到代码）";
+    }
+
+    private void UpdateViewButtons()
+    {
+        bool code = _codeWorkspace.Visible;
+        foreach (var (btn, active) in new[] { (_viewMapBtn, !code), (_viewCodeBtn, code) })
+        {
+            if (btn == null) continue;
+            btn.BackColor = active ? Theme.Accent : Theme.Bg2;
+            btn.FlatAppearance.BorderColor = active ? Theme.Accent : Theme.Line;
+        }
+        if (_miCodeWorkspace != null) _miCodeWorkspace.Checked = code;
     }
 
     /// <summary>P1-9：把一条提示同时留在底部反馈队列里（状态栏那行会被下一条覆盖）。</summary>
@@ -4880,6 +4974,12 @@ public sealed class EditorForm : Form
     /// <summary>有未保存修改时拦截关闭：保存/不保存/取消（矩阵 MG-143 / MG-144）。</summary>
     private void OnEditorFormClosing(object? sender, FormClosingEventArgs e)
     {
+        // 代码区里可能有没保存的脚本（与 data.win 的 dirty 是两套状态，要分别问）。
+        if (!_codeWorkspace.ConfirmDiscard(this))
+        {
+            e.Cancel = true;
+            return;
+        }
         if (_doc?.Dirty != true) return;
         if (e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.TaskManagerClosing) return;
         var r = MessageBox.Show(this,
@@ -5084,6 +5184,19 @@ public sealed class EditorForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        // 代码工作区优先处理：编辑器内部是 RichTextBox（TextBoxBase），若走到下面的编辑分支，
+        // Ctrl+S 会被当成「保存 data.win」。这里先让代码区吃掉自己的快捷键，再让 F8 切换视图。
+        if (_codeWorkspace.Visible)
+        {
+            if (keyData == Keymap.Get(EditorCommand.CodeWorkspace)) { ToggleCodeWorkspace(false); return true; }
+            if (_codeWorkspace.HandleShortcut(keyData)) return true;
+        }
+        else if (keyData == Keymap.Get(EditorCommand.CodeWorkspace))
+        {
+            ToggleCodeWorkspace(true);
+            return true;
+        }
+
         bool editingText = ActiveControl is TextBoxBase;
         if (editingText)
         {
@@ -5179,6 +5292,7 @@ public sealed class EditorForm : Form
             case EditorCommand.Find: return FocusRoomFilter();
             case EditorCommand.DialogueSearch: SearchVanillaDialogue(); return true;
             case EditorCommand.StoryView: ShowStoryScript(); return true;
+            case EditorCommand.CodeWorkspace: ToggleCodeWorkspace(); return true;
             case EditorCommand.NewRoom: NewRoomDialog(true); return true;
             case EditorCommand.NewRoomBlank: NewRoomDialog(false); return true;
             case EditorCommand.DuplicateRoom: DuplicateRoomQuick(); return true;
