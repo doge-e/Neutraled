@@ -174,6 +174,9 @@ public sealed class VanillaCodeDialog : Form
 
         _code.ReadOnly2 = false;
         _code.WordWrap = true;
+        // 必须显式 Dock=Fill：CodeEditor 是 UserControl，默认尺寸 150×100，
+        // 少了这行就变成「一条窄竖条贴在右栏左上角」（2026-11-19 用户实测报的 bug）。
+        _code.Dock = DockStyle.Fill;
         right.Controls.Add(_code);
         right.Controls.Add(toolbar);
         right.Controls.Add(_codeLabel);
