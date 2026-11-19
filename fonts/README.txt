@@ -44,3 +44,13 @@ SourceHeight / Offset 都不产生垂直位移）。游戏自带 fnt_main 的拉
   1) 产物级：ntl-gui.exe --font-probe <章节 data.win> <输出目录>  ⇒ ä/ü/ß 墨迹底 = 12、ç = 14、A = 12
   2) 真机级：控制台 log 一行「MIX Aa ÄÖÜäöüßéñçÇ 中文 HHH」，截图逐字量墨迹底（ASCII 与非降部带声调字必须相等）
 修复/复核脚本：tools/font-align-fix.py（--apply 应用；不带参数只打印直方图）
+禁用 mod 目录与字形缓存（2026-11-19）
+--------------------------------------------------------------
+mods 被改名时（mods.off / mods-off / mods.disabled …，为了干净基线），部署期仍会去这些目录里
+找基线 mod（默认 hanhua）的 <章节>/ref/data.win 搬汉化像素字形 —— 否则 CJK 只能回退成包里的
+OFL Noto（微软雅黑观感，用户反馈「中文变成雅黑了」）。
+搬出来的字形页同时镜像到 Neutraled/cache/font-native/<章节>/（已被 .gitignore，不进仓库/发布包）；
+之后即使把 mods.off 整个删掉，部署仍能用上次搬好的汉化字形（缓存比源 data.win 旧才会重搬）。
+复核：--font-native --chapter chapterN --font-source base-mod  ⇒ 日志应出现「[缓存] base-mod 字形」
+与「本机字形覆盖: … cjk←base-mod（替换 N，回退 OFL M）」。
+

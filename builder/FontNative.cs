@@ -141,13 +141,26 @@ public static class FontNative
             else if (kind.Equals("base-mod", StringComparison.OrdinalIgnoreCase))
             {
                 var win = FindBaseModRef(gameRoot, scope, cfg.BaseModIds);
-                if (win == null)
+                var cacheDir = Path.Combine(Paths.NeutraledRoot(gameRoot), "cache", "font-native", scope);
+                var cacheJson = Path.Combine(cacheDir, name + ".json");
+                if (CanUseCache(cacheJson, win))
                 {
-                    if (verbose) Paths.Log(L("  [跳过] base-mod: 没有找到基线 mod 的 ref/data.win"));
+                    // ★ 缓存命中：基线 mod 已被删除/改名也照样有汉化像素字形
+                    dir = cacheDir;
+                    from = win != null ? win + "（缓存）" : L("(缓存；源 data.win 已不可用)");
+                    if (verbose) Paths.Log(L("  [缓存] base-mod 字形: {0}", cacheDir));
+                }
+                else if (win != null)
+                {
+                    from = win;
+                    CjkFont.FromDataWin(dir, win, fontName, name);
+                    SaveCache(dir, cacheDir);
+                }
+                else
+                {
+                    if (verbose) Paths.Log(L("  [跳过] base-mod: 没有找到基线 mod 的 ref/data.win（也没有缓存）"));
                     return null;
                 }
-                from = win;
-                CjkFont.FromDataWin(dir, win, fontName, name);
             }
             else
             {
@@ -295,29 +308,81 @@ public static class FontNative
         return outDir;
     }
 
-    /// <summary>&lt;mods&gt;/&lt;id&gt;[/作者]/&lt;章节|root&gt;/ref/data.win —— 按 id 顺序、章节优先于 root。</summary>
+    /// <summary>&lt;mods&gt;/&lt;id&gt;[/作者]/&lt;章节|root&gt;/ref/data.win —— 按 id 顺序、章节优先于 root。
+    /// 同时在「已禁用的 mod 根」里找（mods.off / mods-off / mods.disabled …）：用户为了干净基线把
+    /// mods 改名后，汉化字形仍在磁盘上，不该因为目录名被禁用就退化成 OFL 雅黑（实测用户反馈「中文变成雅黑了」）。</summary>
     private static string? FindBaseModRef(string gameRoot, string scope, List<string> ids)
     {
-        var modsRoot = Paths.ModsRoot(gameRoot);
-        foreach (var id in ids)
+        foreach (var modsRoot in ResolveModsRoots(gameRoot))
         {
-            var modDir = Path.Combine(modsRoot, id);
-            if (!Directory.Exists(modDir)) continue;
-            var roots = new List<string> { modDir };
-            var subs = Directory.GetDirectories(modDir);
-            Array.Sort(subs, StringComparer.OrdinalIgnoreCase);   // 固定顺序：目录枚举顺序因文件系统而异，参考包必须可复现
-            roots.AddRange(subs);
-            foreach (var root in roots)
+            foreach (var id in ids)
             {
-                foreach (var sc in new[] { scope, "root" })
+                var modDir = Path.Combine(modsRoot, id);
+                if (!Directory.Exists(modDir)) continue;
+                var roots = new List<string> { modDir };
+                var subs = Directory.GetDirectories(modDir);
+                Array.Sort(subs, StringComparer.OrdinalIgnoreCase);   // 固定顺序：目录枚举顺序因文件系统而异，参考包必须可复现
+                roots.AddRange(subs);
+                foreach (var root in roots)
                 {
-                    if (string.IsNullOrEmpty(sc)) continue;
-                    var p = Path.Combine(root, sc, "ref", "data.win");
-                    if (File.Exists(p)) return p;
+                    foreach (var sc in new[] { scope, "root" })
+                    {
+                        if (string.IsNullOrEmpty(sc)) continue;
+                        var p = Path.Combine(root, sc, "ref", "data.win");
+                        if (File.Exists(p)) return p;
+                    }
                 }
             }
         }
         return null;
+    }
+
+    /// <summary>可作基线字形来源的 mod 根目录，按优先级：&lt;Neutraled&gt;/mods，其次是同级的
+    /// 「已禁用」目录（名字以 mods 开头但不是 mods，如 mods.off / mods-off / mods.disabled）。</summary>
+    private static List<string> ResolveModsRoots(string gameRoot)
+    {
+        var roots = new List<string>();
+        var main = Paths.ModsRoot(gameRoot);
+        if (Directory.Exists(main)) roots.Add(main);
+        try
+        {
+            var ntl = Paths.NeutraledRoot(gameRoot);
+            var dirs = Directory.GetDirectories(ntl);
+            Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+            foreach (var d in dirs)
+            {
+                var nm = Path.GetFileName(d);
+                if (nm.Equals("mods", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!nm.StartsWith("mods", StringComparison.OrdinalIgnoreCase)) continue;
+                roots.Add(d);
+            }
+        }
+        catch { /* 目录读不到就当没有 */ }
+        return roots;
+    }
+
+    /// <summary>缓存是否可用：缓存 JSON 存在，且（源 data.win 缺失 或 缓存不比源旧）。</summary>
+    private static bool CanUseCache(string cacheJson, string? refWin)
+    {
+        try
+        {
+            if (!File.Exists(cacheJson)) return false;
+            if (string.IsNullOrEmpty(refWin) || !File.Exists(refWin)) return true;
+            return File.GetLastWriteTimeUtc(cacheJson) >= File.GetLastWriteTimeUtc(refWin);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>把刚搬出来的基线字形页镜像进缓存（失败只当没有缓存，不影响本次部署）。</summary>
+    private static void SaveCache(string srcDir, string cacheDir)
+    {
+        try
+        {
+            ResetDir(cacheDir);
+            foreach (var f in Directory.GetFiles(srcDir))
+                File.Copy(f, Path.Combine(cacheDir, Path.GetFileName(f)), true);
+        }
+        catch { /* 缓存写不了就算了 */ }
     }
 
     private static void ResetDir(string dir)

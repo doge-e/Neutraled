@@ -11,6 +11,10 @@ data.win
 
 # 第三方 mod 内容（≈2.5GB，版权归各作者）
 mods/
+# 被「禁用」的 mod 目录（mods.off / mods-off …）：同样不纳入版本库，但只要还在磁盘上，
+# 部署期仍会从里面搬汉化字形（见 builder/FontNative.cs ResolveModsRoots）
+mods.off/
+mods-*/
 
 # 构建产物 / 依赖 / 二进制
 builder/bin/
@@ -83,6 +87,11 @@ object-hooks.json
 
 # Agent 模式运行时状态（state.json / inbox / outbox / snap 快照，随时变化）
 agent/
+
+# 对话头像覆盖（faces/index.json + 用户导入的 PNG，本机数据；格式见 docs/FACE_OVERRIDE.md）
+faces/
+# 部署期字形缓存（从本机 data.win / 汉化 mod 搬出来的字页，版权归原字体，不进仓库）
+cache/font-native/
 
 # 编辑器运行时状态：最近打开列表是本机路径，不进仓库
 # （editor/autotile/ 下的自动拼接规则是用户资产，故意不忽略）
