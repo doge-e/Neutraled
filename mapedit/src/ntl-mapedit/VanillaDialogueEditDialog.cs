@@ -34,6 +34,9 @@ public sealed class VanillaDialogueEditDialog : Form
         public string RoomTag = "";
         /// <summary>上面那个 N；-1 = 无房间条件。</summary>
         public int RoomIdx = -1;
+        /// <summary>这句在事件代码里的行号（-1 = 未知）：同一段剧情/战斗的对白在代码里连续赋值，
+        /// 按它排序 + 看上下文面板就知道这句的前后是什么。</summary>
+        public int CodeLine = -1;
 
         /// <summary>「在房间哪个位置」——汉化组只知道位置，靠这一列把台词和画面上的 NPC 对上。</summary>
         public string Spot => float.IsNaN(X) || float.IsNaN(Y)
@@ -55,6 +58,8 @@ public sealed class VanillaDialogueEditDialog : Form
     /// <summary>当前房间的资源索引（条件是 room == N 时用它比对）。</summary>
     private int _roomIdx = -1;
     private readonly TextBox _quickText = new();
+    /// <summary>上下文预览：选中某行时显示同一段对话（同对象同事件）里它前后几句。</summary>
+    private readonly TextBox _context = new();
     private readonly Label _issues = new();
     private readonly Label _summary = new();
     private readonly Label _count = new();
@@ -146,6 +151,34 @@ public sealed class VanillaDialogueEditDialog : Form
         BuildGrid();
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.Controls.Add(_grid, 0, root.RowCount);
+        root.RowCount++;
+
+        // 上下文：一段剧情/一场战斗的对白在代码里是连续赋值的，单看一行不知道前后说了什么，
+        // 翻译最容易翻错语境。这里把「同对象同事件」的前后几句按代码行号排出来，▶ 标当前行。
+        var contextPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Bg1 };
+        contextPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var contextTitle = new Label
+        {
+            Text = "上下文（同一段对话 / 战斗里，这句前面和后面接的是什么）",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        Theme.StyleLabel(contextTitle, Theme.TextDim);
+        contextPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        contextPanel.Controls.Add(contextTitle, 0, 0);
+        _context.Dock = DockStyle.Fill;
+        _context.Multiline = true;
+        _context.ReadOnly = true;
+        _context.ScrollBars = ScrollBars.Vertical;
+        _context.BorderStyle = BorderStyle.None;
+        _context.BackColor = Theme.Bg2;
+        _context.ForeColor = Theme.Text;
+        _context.Font = Theme.UI(9f);
+        _context.PlaceholderText = "选中一行，这里显示同一段对话里它前后各几句（▶ = 你选中的那句）。";
+        contextPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        contextPanel.Controls.Add(_context, 0, 1);
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 104));
+        root.Controls.Add(contextPanel, 0, root.RowCount);
         root.RowCount++;
 
         var bottom = new FlowLayoutPanel
@@ -322,6 +355,7 @@ public sealed class VanillaDialogueEditDialog : Form
                     SameText = _textCount.TryGetValue(line.Text ?? "", out var same) ? same : 1,
                     RoomTag = roomTag,
                     RoomIdx = roomIdx,
+                    CodeLine = line.CodeLine,
                 });
                 counter++;
             }
@@ -335,6 +369,7 @@ public sealed class VanillaDialogueEditDialog : Form
             if (_grid.SelectedRows.Count > 0 && _grid.SelectedRows[0].Tag is Row r)
             {
                 _quickText.Text = r.Override;
+                UpdateContext(r);
             }
         };
         _grid.Dock = DockStyle.Fill;
@@ -362,6 +397,7 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.Columns.Add(TextCol("trans", "翻译", 52, true));
         _grid.Columns.Add(TextCol("sameText", "同原文", 64, true));
         _grid.Columns.Add(TextCol("eventName", "事件", 110, true));
+        _grid.Columns.Add(TextCol("codeLine", "行", 44, true));
         _grid.Columns.Add(TextCol("condition", "条件", 160, true));
         _grid.Columns.Add(TextCol("key", "lang key", 280, true));
         _grid.Columns.Add(TextCol("original", "原版文本", 300, true));
@@ -425,6 +461,28 @@ public sealed class VanillaDialogueEditDialog : Form
 
     private string Filter => (_filter.Text ?? "").Trim();
 
+    /// <summary>选出「同一段对话」：同对象 + 同事件，按代码行号排；▶ 标出当前行。</summary>
+    private void UpdateContext(Row cur)
+    {
+        var seq = _rows
+            .Where(x => string.Equals(x.ObjectName, cur.ObjectName, StringComparison.Ordinal)
+                && string.Equals(x.EventName, cur.EventName, StringComparison.Ordinal))
+            .OrderBy(x => x.CodeLine < 0 ? int.MaxValue : x.CodeLine)
+            .ThenBy(x => x.Key, StringComparer.Ordinal)
+            .ToList();
+        int i = seq.IndexOf(cur);
+        if (i < 0) { _context.Text = ""; return; }
+        var sb = new System.Text.StringBuilder();
+        for (int k = Math.Max(0, i - 2); k <= Math.Min(seq.Count - 1, i + 4); k++)
+        {
+            var x = seq[k];
+            sb.Append(k == i ? "▶ " : "   ");
+            sb.Append(x.Original.Length > 0 ? x.Original : x.Key);
+            sb.Append("\r\n");
+        }
+        _context.Text = sb.ToString();
+    }
+
     private void RebuildGrid()
     {
         _grid.Rows.Clear();
@@ -436,7 +494,10 @@ public sealed class VanillaDialogueEditDialog : Form
         var ordered = _rows
             .OrderBy(r => float.IsNaN(r.X) ? float.MaxValue : r.X)
             .ThenBy(r => float.IsNaN(r.Y) ? float.MaxValue : r.Y)
-            .ThenBy(r => r.ObjectName, StringComparer.OrdinalIgnoreCase);
+            .ThenBy(r => r.ObjectName, StringComparer.OrdinalIgnoreCase)
+            // 同一个实体、同一个事件里的对白按代码行号排：一段剧情/战斗的句子次序就是代码里的赋值次序。
+            .ThenBy(r => r.EventName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.CodeLine < 0 ? int.MaxValue : r.CodeLine);
         int shown = 0, pending = 0;
         foreach (var r in ordered)
         {
@@ -454,7 +515,8 @@ public sealed class VanillaDialogueEditDialog : Form
                 && r.Key.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Original.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.RoomTag, r.TransState, r.SameTextText, r.EventName, r.Condition, r.Key, r.Original, r.Override);
+            int i = _grid.Rows.Add(r.ObjectName, r.Spot, r.RoomTag, r.TransState, r.SameTextText, r.EventName,
+                r.CodeLine >= 0 ? r.CodeLine.ToString() : "", r.Condition, r.Key, r.Original, r.Override);
             _grid.Rows[i].Tag = r;
             shown++;
             if (r.Untranslated) pending++;

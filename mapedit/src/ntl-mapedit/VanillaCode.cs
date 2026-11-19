@@ -30,6 +30,11 @@ public sealed class VanillaDialogueLine
     /// <summary>true = 这一行只有控制码/运行期文本（lang 与字面量都解析不出可读正文），UI 单列，不计入可阅读行数。</summary>
     public bool RuntimeText;
 
+    /// <summary>这一行在反编译出来的事件代码里的行号（0 起，-1 = 未知）。
+    /// 同一段剧情/战斗的多句对白在代码里是**连续赋值**，按它排序就能看出「这段话的顺序」，
+    /// 翻译时靠它判断上下文（前一句是什么、后一句接什么）。</summary>
+    public int CodeLine = -1;
+
     public string DisplayText
     {
         get
@@ -469,7 +474,7 @@ public sealed class VanillaCode
 
     /// <summary>把一条已解析出「文本 + lang key」的对白写进 ev.Lines：语言文件优先，其次英文字面量。</summary>
     private void EmitResolved(VanillaEventInfo ev, int msgIdx, string? literal, string? key,
-        bool requiresArgs, string cond, TriTruth truth, int mscNo, int cap)
+        bool requiresArgs, string cond, TriTruth truth, int mscNo, int cap, int codeLine = -1)
     {
         if (ev.Lines.Count >= cap) { ev.Truncated = true; return; }
         ev.MsgAssignCount++;
@@ -491,6 +496,7 @@ public sealed class VanillaCode
             EventFriendly = ev.Friendly,
             RequiresArgs = requiresArgs,
             MscNo = mscNo,
+            CodeLine = codeLine,
         });
     }
 
@@ -609,6 +615,9 @@ public sealed class VanillaCode
     private void ParseText(VanillaEventInfo ev, string text, int roomIndex, float px, float py)
     {
         var lines = text.Split('\n');
+        // 当前正在解析的代码行号：局部函数（AddLine / EmitResolved 调用点）靠它给每条对白记顺序，
+        // 让 UI 能按「代码里的赋值次序」排出一段剧情/战斗的完整对话流。
+        int curLine = -1;
         var stack = new List<Frame>();
         Frame? lastClosed = null;
         int depth = 0;
@@ -680,6 +689,7 @@ public sealed class VanillaCode
                         EventName = ev.Name,
                         EventFriendly = ev.Friendly,
                         RequiresArgs = requiresArgs,
+                        CodeLine = curLine,
                     });
                 }
                 return;
@@ -689,7 +699,7 @@ public sealed class VanillaCode
             {
                 ev.MsgAssignCount--;
                 EmitResolved(ev, msgIdx, UnescapeGml(ss.Groups[1].Value), UnescapeGml(ss.Groups[2].Value),
-                    false, cond, truth, -1, cap);
+                    false, cond, truth, -1, cap, curLine);
                 return;
             }
             var lm = LiteralOnly.Match(rhs);
@@ -726,7 +736,7 @@ public sealed class VanillaCode
                     pendingMsc.Clear();
                     string? key = a.Count >= 3 ? StrLit(a[^1]) : null;
                     string? lit = StrLit(a[1]);
-                    EmitResolved(ev, idx, lit, key, false, cond, truth, -1, cap);
+                    EmitResolved(ev, idx, lit, key, false, cond, truth, -1, cap, curLine);
                     return true;
                 }
                 case "msgnextloc":
@@ -736,7 +746,7 @@ public sealed class VanillaCode
                     string? lit = StrLit(a[0]);
                     string? key = a.Count >= 2 ? StrLit(a[^1]) : null;
                     msgNo++;
-                    EmitResolved(ev, msgNo, lit, key, false, cond, truth, -1, cap);
+                    EmitResolved(ev, msgNo, lit, key, false, cond, truth, -1, cap, curLine);
                     return true;
                 }
                 case "msgsetsubloc":
@@ -746,7 +756,7 @@ public sealed class VanillaCode
                     pendingMsc.Clear();
                     string? fmt = StrLit(a[1]);
                     string? key = StrLit(a[^1]);
-                    EmitResolved(ev, idx, fmt != null ? FormatPlaceholders(fmt) : null, key, true, cond, truth, -1, cap);
+                    EmitResolved(ev, idx, fmt != null ? FormatPlaceholders(fmt) : null, key, true, cond, truth, -1, cap, curLine);
                     return true;
                 }
                 case "msgnextsubloc":
@@ -755,7 +765,7 @@ public sealed class VanillaCode
                     string? fmt = StrLit(a[0]);
                     string? key = a.Count >= 2 ? StrLit(a[^1]) : null;
                     msgNo++;
-                    EmitResolved(ev, msgNo, fmt != null ? FormatPlaceholders(fmt) : null, key, true, cond, truth, -1, cap);
+                    EmitResolved(ev, msgNo, fmt != null ? FormatPlaceholders(fmt) : null, key, true, cond, truth, -1, cap, curLine);
                     return true;
                 }
                 case "scr_text":
@@ -804,12 +814,14 @@ public sealed class VanillaCode
                     EventFriendly = target.Friendly,
                     RequiresArgs = t.RequiresArgs,
                     MscNo = mscNo,
+                    CodeLine = t.CodeLine,
                 });
             }
         }
 
         for (int idx = 0; idx < lines.Length; idx++)
         {
+            curLine = idx;
             string raw = lines[idx].TrimEnd('\r');
             string t = StripStrings(raw).Trim();
             if (t.Length == 0 || t.StartsWith("//", StringComparison.Ordinal)) continue;

@@ -2447,6 +2447,25 @@ public static class MapeditSelfTest
                     Check(vcRoom.RoomNameOf(-1) == null && vcRoom.RoomNameOf(int.MaxValue) == null,
                         "room: 越界/负数返回 null 不抛");
 
+                    // 上下文：每条对白都记录自己在事件代码里的行号 —— UI 靠它把「一段剧情/战斗」的句子按代码顺序排出来，
+                    // 翻译才看得出前一句/后一句是什么。
+                    UndertaleGameObject? ctxObj = null;
+                    VanillaObjectInfo? ctxInfo = null;
+                    foreach (var cand in gdCh4Ref13.Data.GameObjects)
+                    {
+                        var ci = vcRoom.ScanObject(cand, -1, float.NaN, float.NaN, quick: false);
+                        if (ci.DialogueLineCount > 2) { ctxObj = cand; ctxInfo = ci; break; }
+                    }
+                    Check(ctxObj != null, "context: ch4 里能找到有对白的对象");
+                    if (ctxInfo != null)
+                    {
+                        var ctxEv = ctxInfo.Events.First(e => e.Lines.Count > 2);
+                        Check(ctxEv.Lines.All(l => l.CodeLine >= 0), "context: 每条对白都带代码行号");
+                        var codeLines = ctxEv.Lines.Select(l => l.CodeLine).ToList();
+                        Check(codeLines.SequenceEqual(codeLines.OrderBy(x => x)),
+                            "context: 解析顺序与代码行号顺序一致（对话流可按行号还原）");
+                    }
+
                     // 与版本无关的强断言：ch4 的按名引用确实被扫到，而且每条都解析到了真实的房间对象。
                     Check(scanCh4.CodesScanned > 0, "roomref13 ch4: 扫描了 >0 段代码");
                     Check(scanCh4.Sites.Count > 0, "roomref13 ch4: 扫到按名引用（对象事件/脚本路径生效）");
