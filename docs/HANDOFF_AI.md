@@ -8,7 +8,7 @@
 
 ## 0. 一句话现状
 
-Neutraled 是 DELTARUNE 的 mod 工具链（不修改原版 data.win 的注入层 + 打包部署 + 三个编辑器合一的单一入口 `ntl-gui.exe` + 游戏内 Agent 自动化）。产品版本 **1.2.1**，HEAD `256393f`，`main` 分支**领先 origin/main 62 个提交（未推送）**。最近三轮的工作都在 MER（地图编辑器）上：实体信息「说人话」→ 代码工作区并入 → 原版代码只读入口。
+Neutraled 是 DELTARUNE 的 mod 工具链（不修改原版 data.win 的注入层 + 打包部署 + 三个编辑器合一的单一入口 `ntl-gui.exe` + 游戏内 Agent 自动化）。产品版本 **1.2.1**，HEAD `17e7f24`，`main` 与 `origin/main` **已同步**（2026-11-19 推送，此前积压的 62 个提交已全部上远端）。最近三轮的工作都在 MER（地图编辑器）上：实体信息「说人话」→ 代码工作区并入 → 原版代码只读入口。
 
 ## 1. 项目背景
 
@@ -206,14 +206,15 @@ fe83364 feat(mapedit): 代码工作区并入地图编辑器（F8 切换，语法
 | T3 | ch1 的动态创建索引与原版代码可读性 | ch1 dump 缺 `assets.tsv`，`instance_create` 的数字索引无法还原成对象名 ⇒ spawn 索引 ch1 为 0 条，原版代码里仍是数字索引 |
 | T4 | 原版代码导出没有增量 | 换 data.win 后要整章重导（覆盖）；ch2 已导过，ch1/ch3–ch5 未导 |
 | T5 | `--make-bside` 不更新 `dr.ini` | 存档选择界面的名字/时间来自 `dr.ini` 的 `[G_ch_slot]`，与存档文件本身可能不一致（真机见过：界面 TORIEL / 文件里 KRIS）。是否同步待定 |
-| T6 | 62 个提交未推送 | 协作与回滚风险；是否分批推/开 PR 待定 |
+| T6 | ~~62 个提交未推送~~ | 【已解决】2026-11-19 已推送到 `origin/main`（`8879e76..17e7f24`），远端 main = `17e7f24` |
+| T7 | 1.2.1 发布包是旧产物 | `release\Neutraled-1.2.1\install\ntl-gui.exe` 停在 2026-11-18，缺折行修复/代码工作区/原版代码入口；需重跑 `tools\package.ps1 -Version 1.2.1`（见 §7.1 ①） |
 
 ### 4.4 已知 Bug / 技术债
 
 | 级别 | 事项 |
 | --- | --- |
 | 高 | `EditorForm.cs` 366 KB（约 7 千行）单文件：修一处要读全局，改错风险高；`MapeditSelfTest.cs` 235 KB 同理 |
-| 高 | 62 个提交只在本地（`origin/main` 停在 2026-11-08 的 `8879e76`） |
+| ~~高~~ | ~~62 个提交只在本地~~ 【已解决 2026-11-19】 |
 | 中 | MER 的 GUI 无法用 `desktop_control` 稳定自动化（控件 rect 会漂、菜单需焦点、截图坐标与物理像素不是 1:1）⇒ 新功能必须人工验收或写断言 |
 | 中 | 打包/构建环境脆弱：`package.ps1` 必须保留 UTF-8 BOM；构建前要杀 `ntl-gui`（dll 被锁）；VBCSCompiler 会锁 `ntl-mapedit.sourcelink.json`（需 `Stop-Process` 掉「.NET Host」） |
 | 中 | `--deploy` 缓存 key 不含 api 源码 ⇒ 改 api 后普通启动会用旧缓存（必须 `--force`） |
@@ -278,21 +279,22 @@ bin/ntl-gui.exe --deploy --chapter chapter2 --force
 ### 5.3 尚待用户决定
 
 1. `--make-bside` 是否同步 `dr.ini` 的 `[G_ch_slot]`（名字/时间/房间）？（会影响存档界面的显示一致性）
-2. 62 个未推送提交怎么处理：直接推 `main` / 分批推 / 转成 PR？
-3. `mods.off/` 里 39 个 mod 是否恢复？`mods/` 现在只有 1 个目录是否是有意状态？
-4. 是否给 ch1 重跑 dump（补 `assets.tsv`）以打通原版代码可读性与 spawn 索引？
-5. 下一个功能优先级：翻译工作流（批量导出/回填台词）还是继续 MER 功能对齐？
+2. `mods.off/` 里 39 个 mod 是否恢复？`mods/` 现在只有 1 个目录是否是有意状态？
+3. 是否给 ch1 重跑 dump（补 `assets.tsv`）以打通原版代码可读性与 spawn 索引？
+4. 下一个功能优先级：翻译工作流（批量导出/回填台词）还是继续 MER 功能对齐？
+5. 是否给 1.2.1 打 tag（仓库现有 tag 只到 v1.0.7，1.2.x 尚未打）？
 
-## 6. 当前代码状态【事实核实，2026-11-19 22:06】
+## 6. 当前代码状态【事实核实，2026-11-19 22:25】
 
 | 项 | 值 |
 | --- | --- |
 | 分支 | `main`，远端 `origin` = `git@github.com:doge-e/Neutraled.git` |
-| HEAD | `256393f` feat(mapedit): 原版代码只读入口… |
-| origin/main | `8879e76`（2026-11-08）⇒ **ahead 62**，未推送 |
+| HEAD | `17e7f24` docs(handoff): 新增面向 AI 协作的项目交接报告（上一提交 `256393f` 原版代码只读入口） |
+| origin/main | `17e7f24`（与 HEAD 同步，2026-11-19 推送；推送前是 2026-11-08 的 `8879e76`，积压 62 个提交） |
 | 未提交改动 | 无（工作区 `git status --porcelain` 只有 `?? index/entities.json`，4.98 MB 的旧产物，属故意不提交） |
 | 产品版本 | `1.2.1`（gui / mapedit / builder / studio 四个 csproj） |
 | bin 产物 | `bin\ntl-gui.exe` 64,185,267 B，mtime 2026-11-19 22:05:20（含本轮原版代码入口） |
+| 发布包 | **落后**：`release\Neutraled-1.2.1\install\ntl-gui.exe` 是 2026-11-18 17:50 的旧产物（64,123,791 B），不含折行修复/代码工作区/原版代码入口；最新一次打包产物落在 `release\Neutraled-1.2.0\install\`（2026-11-19 20:23，64,166,576 B，目录名与版本号已不一致） |
 | 源码规模 | mapedit 88 .cs / 42,131 行；builder 121 .cs / 37,096 行；gui 8；studio 8；api 409 .gml |
 | 文档 | `docs/` 29 个 md；根 `README.md` 含 1.2.1 更新日志 |
 | 缓存 | `%APPDATA%\Neutraled\mapedit\spawn-ch1..ch5.json` + `vanilla\ch2\`（已导出） |
@@ -323,34 +325,35 @@ bin/ntl-gui.exe --deploy --chapter chapter2 --force
 
 ### 7.1 三个最重要的待办
 
-**① 把 62 个提交推送到 origin/main（含 tag 1.2.1）**
-- 目标：本地只有一份、机器坏了全没；ChatGPT 侧也无法基于远端做 review。
-- 价值：把「协作基础」补上，成本极低（`git push`，注意别把 `index/entities.json` 带上去）。
-- 依赖：先确认 §5.3 的第 2 项（直接推还是 PR）。
+**① 重打包并发布 1.2.1 发布包**（代码已推送，但发布包还是旧的）
+- 现状：`release\Neutraled-1.2.1\install\ntl-gui.exe` = 2026-11-18 的旧产物，不含「代码框默认折行」「代码工作区（F8）」「原版代码只读入口」三项；最近一次打包的产物错落在 `release\Neutraled-1.2.0\`（目录名与版本号不一致）。
+- 做：`tools\package.ps1 -Version 1.2.1`（保留 BOM；打包前杀 `ntl-gui`、必要时杀 VBCSCompiler）→ 校验 `--version` = 1.2.1、install 里 exe 大小与 `bin\ntl-gui.exe` 一致 → 覆盖 `Neutraled\bin\ntl-gui.exe`。
+- 价值：用户拿到的安装包才能反映已完成的全部功能；也顺手修掉「发布目录名与版本号漂移」。
+- 依赖：无（约 10 分钟）。
 
-**② 台词反查补「英文可搜 + 跨章建索引」（翻译工作流闭环）**
+**② ch3–ch5 的 B 面遍历 + 差异清单收口**
+- 目标：把 R3 从「普通路线 + ch2 B 面」补成「五章 B 面全覆盖」，产出每章 B 面差异房间表。
+- 做法：复用 `agentmode/traverse/_bside_ab*.py`（`warp raw` + `flag[915]=20`/`0` + `eval` 读真值 + 快照不覆盖 Create 期），每章 40–60 间。
+- 价值：B 面存档改写（R1）的效果需要这份清单来证明；也是 MER 精准编辑 B 面内容的依据。
+- 依赖：游戏可被 agent 接管（`--deploy` 当前产物 + 重启）；单章约 1–2 小时，可后台跑。
+
+**③ 台词反查补「英文可搜 + 跨章建索引」（翻译工作流闭环）**
 - 目标：汉化组拿到英文原文也能定位；ch1–ch5 任意一句台词都能定位到对象/事件/行/房间或创建者。
 - 做法：扫每章对象代码的 `stringsetloc("英文", key)` 建 `key → 英文原文` 表（ch5 约 1700 对象，可后台跑一次缓存成 json），搜索时同时匹配 lang 表值与英文原文；ch1 另需重 dump 补 `assets.tsv`。
 - 价值：这是用户 R4 需求的最后一块拼图（目前「能搜中文、不能搜英文」）。
 - 依赖：需要一次全量扫描（可复用 `mapedit dump-code` 的产物，不必重新反编译）。
 
-**③ ch3–ch5 的 B 面遍历 + 差异清单收口**
-- 目标：把 R3 从「普通路线 + ch2 B 面」补成「五章 B 面全覆盖」，产出每章 B 面差异房间表。
-- 做法：复用 `agentmode/traverse/_bside_ab*.py`（`warp raw` + `flag[915]=20`/`0` + `eval` 读真值 + 快照不覆盖 Create 期），每章 40–60 间。
-- 价值：B 面存档改写（R1）的效果需要这份清单来证明；也是 MER 精准编辑 B 面内容的依据。
-- 依赖：①游戏可被 agent 接管（`--deploy` 当前产物 + 重启）；②单章约 1–2 小时，可后台跑。
-
-### 7.2 依赖关系
+### 7.2 依赖关系（编号对应 §7.1）
 
 ```
-①推送  --(无依赖)-->  立即做
-③B 面遍历 --(需要能启动游戏+agent 接管)--> 可与 ① 并行
-②英文索引 --(需要 dump-code 产物; ch1 需重 dump)--> 依赖 ③ 之后或并行（磁盘/CPU 不冲突）
+①重打包 1.2.1  --(无依赖)-->  立即做（10 分钟）
+②B 面遍历     --(需要游戏可启动 + agent 接管)--> 可与 ① 并行
+③英文索引     --(需要 dump-code 产物；ch1 要先重 dump)--> 可与 ② 并行（磁盘/CPU 不冲突）
 ```
 
 ### 7.3 建议优先顺序
 
-**先 ①，再 ③，最后 ②**。理由：① 风险最低、解锁协作；③ 有现成脚本、纯执行；② 工程量最大且会牵动 `DialogueSearchDialog` 的索引结构（宜在做完 ③ 后一次性设计）。
+**先 ①，再 ②，最后 ③**。理由：① 成本最低（无需改代码，只是把已完成的成果打进发布包）；② 有现成脚本、纯执行、可与 ① 并行；③ 工程量最大且会牵动 `DialogueSearchDialog` 的索引结构（宜等 ② 的结论出来再一次性设计）。
 
 ## 8. 需要 ChatGPT 重点关注的事项
 
@@ -416,6 +419,8 @@ python tools/agentctl.py eval 'gml.get_global("plot")'
 - `Get-ChildItem` 统计各目录文件数与体积（§2.3、§3、§6）；
 - `gui/Neutraled.Gui.csproj`、`mapedit/src/ntl-mapedit/ntl-mapedit.csproj`（目标框架、依赖、版本）；
 - 854 PASS 自测输出（`C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\mer-test\selftest.log`）；
-- `bin\ntl-gui.exe` 的发布输出（`PUBLISH_EXIT=0`、`BIN=64185267 2026-11-19T22:05:20`）。
+- `bin\ntl-gui.exe` 的发布输出（`PUBLISH_EXIT=0`、`BIN=64185267 2026-11-19T22:05:20`）；
+- `git push` 结果（`8879e76..17e7f24  main -> main`，`PUSH_EXIT=0`）与 `git ls-remote origin refs/heads/main` = `17e7f246ce4de311cfa1ee530203cc89b8b6f5a7`；
+- `release\*\install\ntl-gui.exe` 的体积与 mtime 逐目录对比（§6 发布包一行）。
 
 未核实、未写入的地方：`mods.off/` 各 mod 的具体清单、`SURVEY_FULL.md` 的逐房间数字、`dr.ini` 当前段内容。需要时可再查。
