@@ -588,6 +588,17 @@ public static class Injector
 
         PhaseTimer.Mark("2.7b 房间差分");
 
+        // ---------- 2\.7c\) 原版代码条目覆盖（mod.json 的 codeOverrides 段） ----------
+        //   ★ 为什么需要：地图编辑器要能像改自己的代码一样改原版实体（对话/战斗/剧情/房间创建代码），
+        //     而 objects 段是「新建对象 / 补挂事件」——对既有对象要连 sprite/parent/深度一起声明，
+        //     容易误伤原版对象，也覆盖不到 gml_Script_* / gml_RoomCC_* 这类非对象条目。
+        //   ★ 为什么放在这里：下面 Import #1 会把队列真正写进 data.Code，之后的 5.34/5.36 改写
+        //     （输入重定向、头像重定向）反编译时看到的就是用户改过的代码 —— 增强补丁照样作用在它上面，
+        //     不会出现「先被我们的改写覆盖掉用户改动」。
+        //   ★ 只按名替换已存在的条目：改不到就响亮告警，绝不新建（避免拼错名字时静默生成一堆死代码）。
+        try { ApplyCodeOverrides(group, data, mods); }
+        catch (Exception ex) { Paths.Log(L("  [警告] 原版代码覆盖失败: {0}", ex.Message)); }
+
         // ---------- 2\.8\) 资源名守卫（只告警，不中止） ----------
         // 到这里产物的资源集合已经定型（精灵包 / references 复制 / patches / 新增对象 / 新增房间都进完了），
         // 正适合拿它当「这个名字在不在」的基准：层只带代码不带资源，字符串形式的引用运行期只会静默返回 -1。
@@ -739,6 +750,42 @@ public static class Injector
 
     /// <summary>最近一次注入用到的引用源（供写盘前修复使用）。</summary>
     public static List<UndertaleData> LastRefSources { get; private set; } = new();
+
+    /// <summary>应用 mod.json 的 codeOverrides 段：按 code entry 名把**已存在**的条目整体重编译替换。
+    /// 条目不存在时只告警不新建 —— 拼错名字应当被看见，而不是在产物里悄悄多一条没人调用的死代码。</summary>
+    private static void ApplyCodeOverrides(CodeImportGroup group, UndertaleData data, List<ModEntry> mods)
+    {
+        int repl = 0, miss = 0, skip = 0, noFile = 0;
+        foreach (var m in mods)
+        {
+            if (m.CodeOverrides == null || m.CodeOverrides.Count == 0) continue;
+            Paths.Log(L("  原版代码覆盖: {0}（{1} 条声明）", m.Id, m.CodeOverrides.Count));
+            foreach (var co in m.CodeOverrides)
+            {
+                var name = (co.Name ?? "").Trim();
+                if (name.Length == 0 || string.IsNullOrWhiteSpace(co.File)) { skip++; continue; }
+                var file = Path.Combine(m.Dir, co.File);
+                if (!File.Exists(file))
+                {
+                    Paths.Log(L("    [警告] {0}: 代码源文件缺失: {1}", m.Id, file));
+                    noFile++;
+                    continue;
+                }
+                var code = data.Code.ByName(name);
+                if (code == null)
+                {
+                    Paths.Log(L("    [警告] {0}: data.win 里没有代码条目 {1}（codeOverrides 只能改已存在的条目，不会新建）", m.Id, name));
+                    miss++;
+                    continue;
+                }
+                group.QueueReplace(code, File.ReadAllText(file));
+                repl++;
+                Paths.Log(L("    代码 {0} ← {1}", name, co.File));
+            }
+        }
+        if (repl + miss + skip + noFile > 0)
+            Paths.Log(L("  代码覆盖合计: 替换 {0} / 条目不存在 {1} / 缺源文件 {2} / 跳过 {3}", repl, miss, noFile, skip));
+    }
 
     /// <summary>游戏体验增强补丁（Neutraled 特色）。</summary>
     private static void ApplyGamePatches(CodeImportGroup group, UndertaleData data, List<ModEntry> mods,

@@ -225,6 +225,7 @@ public static class Coexist
                 Enabled = m.Enabled, Chapter = m.Chapter, Main = m.Main, Dir = m.Dir,
                 Patches = m.Patches, FindReplace = m.FindReplace, PatchSkip = m.PatchSkip,
                 Objects = m.Objects, Rooms = m.Rooms, RoomPatches = m.RoomPatches,
+                CodeOverrides = m.CodeOverrides,
                 RefSource = m.RefSource, RefAssets = m.RefAssets, References = m.References,
                 Adapt = m.Adapt, KristalExternal = m.KristalExternal,
                 LoadAfter = m.LoadAfter, LoadBefore = m.LoadBefore,

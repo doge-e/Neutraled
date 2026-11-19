@@ -50,6 +50,19 @@ public sealed class ModObject
     public List<ModObjectEvent> Events { get; set; } = new();
 }
 
+/// <summary>一条原版代码条目覆盖：把 data.Code 里同名条目整体换成这里的 GML 源。
+/// ★ 为什么不用 objects 段表达：objects 段是「新建对象 / 补挂事件」，对既有对象要连
+///   sprite/parent/depth/visible 一起声明，容易误伤原版对象；而且它按对象名找，改不了
+///   房间创建代码（gml_RoomCC_*）、脚本（gml_Script_*）这类不属于对象事件的条目。
+///   这里只按 code entry 名定位，命中就整段重编译替换，改动面最小。</summary>
+public sealed class ModCodeOverride
+{
+    /// <summary>代码条目名（data.Code 的 Name，如 gml_Object_obj_x_Other_10 / gml_Script_foo）。</summary>
+    public string Name { get; set; } = "";
+    /// <summary>GML 源文件（相对章节目录）。</summary>
+    public string File { get; set; } = "";
+}
+
 /// <summary>mod 新建房间的视图（只带**启用**的视图；未启用的视图引擎按默认处理）。</summary>
 public sealed class ModRoomView
 {
@@ -310,6 +323,9 @@ public sealed class ModEntry
 
     /// <summary>已有房间的差分补丁（见 ModRoomPatch）；地图编辑器保存「原版 data 编辑」时生成。</summary>
     public List<ModRoomPatch> RoomPatches { get; set; } = new();
+
+    /// <summary>原版代码条目覆盖（见 ModCodeOverride）：按 code entry 名整体替换，对象本身不动。</summary>
+    public List<ModCodeOverride> CodeOverrides { get; set; } = new();
 
     public string? RefSource { get; set; }
     public string? RefAssets { get; set; }
