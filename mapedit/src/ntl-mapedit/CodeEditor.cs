@@ -51,8 +51,10 @@ public sealed class CodeEditor : UserControl
     private Font _numFont = Theme.Mono(8f);
     private Font _codeFont = Theme.Mono(10f);
     private readonly ToolTip _tip = new();
-    // 默认不折行：与 UTMT 的代码视图一致（长行靠横向滚动，行号 & 缩进 1:1 对应逻辑行）。
-    private bool _wordWrap = false;
+    // 默认折行（可读优先）：反编译文本一条语句一行，但语句本身可能很长（stringsetloc 的 key、
+    // 长条件），不折行就只能横向拖着读，用户看到的是「从字符串中间开始」的残行。
+    // 需要与 UTMT 逐行对齐时，取消勾选「自动换行」即可（那时才给横向滚动条）。
+    private bool _wordWrap = true;
     private bool _loading;
 
     /// <summary>代码字号（点）。Ctrl+滚轮或 <see cref="StepFontSize"/> 改，行号字号跟着差 2 点下限 6。</summary>

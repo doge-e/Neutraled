@@ -134,7 +134,7 @@ public sealed class VanillaCodeDialog : Form
         var wrap = new CheckBox
         {
             Text = "自动换行",
-            Checked = false,
+            Checked = true,
             AutoSize = true,
             ForeColor = Theme.Text,
             BackColor = Theme.Bg0,
@@ -174,8 +174,9 @@ public sealed class VanillaCodeDialog : Form
         toolbar.Controls.Add(_revertBtn);
 
         _code.ReadOnly2 = false;
-        // 默认不折行：与 UTMT 的代码视图一致（长行横向滚动，行号与缩进 1:1 对应逻辑行）。
-        _code.WordWrap = false;
+        // 默认折行：长语句（stringsetloc 的 key、长条件）不折行就只能横向拖着读，
+        // 看起来像「一行挤成一坨」。要对齐 UTMT 的逐行视图时取消勾选「自动换行」。
+        _code.WordWrap = true;
         // 必须显式 Dock=Fill：CodeEditor 是 UserControl，默认尺寸 150×100，
         // 少了这行就变成「一条窄竖条贴在右栏左上角」（2026-11-19 用户实测报的 bug）。
         _code.Dock = DockStyle.Fill;
@@ -554,7 +555,7 @@ public sealed class VanillaCodeDialog : Form
             Font = Theme.UI(9f),
         };
         Theme.EnableDarkTitleBar(dlg);
-        var editor = new CodeEditor { Dock = DockStyle.Fill, WordWrap = false };
+        var editor = new CodeEditor { Dock = DockStyle.Fill, WordWrap = true };
         var existing = canSave ? battles!.CodeOverrideFor(codeName!) : null;
         editor.Text = existing != null ? existing.Text : (string.IsNullOrEmpty(code) ? "（这段代码是空的）" : code!);
         string baseline = code ?? "";
@@ -564,7 +565,7 @@ public sealed class VanillaCodeDialog : Form
             ? (existing != null ? "✎ 当前显示的是你已记录的改写（部署后生效）" : "可编辑；点「保存代码改写」记录进 mod，部署后生效。")
             : "（这个条目没有可写载体，只能查看）";
 
-        var wrap = new CheckBox { Text = "自动换行", Checked = false, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg0, Margin = new Padding(2, 6, 12, 0) };
+        var wrap = new CheckBox { Text = "自动换行", Checked = true, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg0, Margin = new Padding(2, 6, 12, 0) };
         wrap.CheckedChanged += (s, e) => editor.WordWrap = wrap.Checked;
 
         var buttons = new FlowLayoutPanel
