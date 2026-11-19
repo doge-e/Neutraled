@@ -3114,6 +3114,46 @@ public static class MapeditSelfTest
                 Check(wsSyms.Contains("inst_first"), "codews: 符号表含内建 inst_first");
                 Check(CodeWorkspace.LogPath.EndsWith("dr-api.log", StringComparison.OrdinalIgnoreCase), "codews: 日志路径指向 dr-api.log");
                 Check(CodeWorkspace.ReadLogTail(5) is not null, "codews: 读日志尾部不抛异常");
+
+                // ---- 原版代码（只读）----
+                var vdir2 = CodeWorkspace.VanillaDirFor(2);
+                Check(Path.IsPathRooted(vdir2) && vdir2.EndsWith(Path.Combine("vanilla", "ch2"), StringComparison.OrdinalIgnoreCase),
+                    "codews: 原版代码缓存目录按章隔离（vanilla\\ch2）");
+                Check(CodeWorkspace.VanillaDirFor(0).EndsWith("ch1", StringComparison.OrdinalIgnoreCase),
+                    "codews: 章号不认识时兜底 ch1");
+                // 不能用 vdir2（ch2）做「未导出」断言：这台机器上开发者可能已经真的导出过 ch2，
+                // 断言会随环境漂移。改用一个必然不存在的临时目录。
+                var vmissing = Path.Combine(Path.GetTempPath(), "ntl-vanilla-missing-" + Guid.NewGuid().ToString("N"));
+                Check(!CodeWorkspace.VanillaDirReady(null) && !CodeWorkspace.VanillaDirReady(vmissing),
+                    "codews: 没导出时 VanillaDirReady=false");
+
+                var vtmp = Path.Combine(Path.GetTempPath(), "ntl-vanilla-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(Path.Combine(vtmp, "objects"));
+                    Directory.CreateDirectory(Path.Combine(vtmp, "scripts"));
+                    File.WriteAllText(Path.Combine(vtmp, "objects", "obj_a.gml"), "// obj_a\nif (x == 1) { flag_915 = 20; }\n");
+                    File.WriteAllText(Path.Combine(vtmp, "scripts", "scr_b.gml"), "// scr_b\nfunction f() { return 1; }\n");
+                    File.WriteAllText(Path.Combine(vtmp, "index.tsv"), "kind\n");
+
+                    var vf = CodeWorkspace.FilterVanillaFiles(vtmp, "obj_a");
+                    Check(vf.Count == 1 && vf[0].Replace('\\', '/') == "objects/obj_a.gml",
+                        "codews: 原版代码按文件名过滤命中 1 个（objects/obj_a.gml）");
+                    Check(CodeWorkspace.FilterVanillaFiles(vtmp, "不存在的名字").Count == 0, "codews: 过滤无命中返回空");
+
+                    var vh = CodeWorkspace.SearchVanilla(vtmp, "flag_915");
+                    Check(vh.Count == 1 && vh[0].Line == 2 && vh[0].Rel.Replace('\\', '/') == "objects/obj_a.gml",
+                        "codews: 原版代码全文搜索命中行号 2");
+                    Check(CodeWorkspace.SearchVanilla(vtmp, "zzz_not_there").Count == 0, "codews: 全文搜索无命中返回空");
+                    Check(CodeWorkspace.VanillaDirReady(vtmp), "codews: 有 index.tsv 视为已导出");
+                }
+                finally
+                {
+                    try { Directory.Delete(vtmp, true); } catch { }
+                }
+
+                Check(MenuHelp.All.Any(kv => kv.Key.Contains("代码工作区") && kv.Value.Contains("原版代码")),
+                    "codews: 帮助里说明原版代码只读入口");
             }
             catch (Exception ex)
             {

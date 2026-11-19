@@ -14,7 +14,7 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
 
 | 区域 | 内容 |
 | --- | --- |
-| 左 | 文件树三根：`live`（运行时脚本，改完热重载）/ `mods`（编译期 mod）/ `docs`（文档）。只收 `.ntl `.gml `.json `.txt `.md `.ini`，递归深度 ≤6。 |
+| 左 | 文件树四根：`原版代码（只读）· chN`（从 data.win 反编译出来的游戏本体代码，橙色）/ `live`（运行时脚本，改完热重载）/ `mods`（编译期 mod）/ `docs`（文档）。后三根只收 `.ntl `.gml `.json `.txt `.md `.ini`，递归深度 ≤6；原版根只列 `.gml`、展开到哪读到哪。树上方是「过滤原版代码（按文件名）」输入框。 |
 | 中 | 编辑器：行号 + 语法着色 + 折行（默认开）+ 补全。 |
 | 下 | `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log` 的尾部，2 秒轮询；只有原本就贴在底部时才自动滚，方便翻旧日志。 |
 
@@ -43,6 +43,43 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
 | Shift+F6 | 热重载（写 `Neutraled/reload.flag`，游戏下一帧重载 live 脚本，不用重启） |
 | Enter / 双击 | 文件树上打开选中的文件 |
 
+## 原版代码（只读入口）
+
+代码视图的左树顶部多一根 **原版代码（只读）· chN**（橙色），和 `live` / `mods` / `docs` 明确分开。
+它来自**当前打开的 data.win**，用于「读原版逻辑 → 对照着改自己的脚本」，全程不碰 data.win。
+
+**导出与缓存**
+
+- 工具栏「导出原版」→ 后台起一个子进程 `ntl-gui.exe mapedit dump-code <data.win> <目录>`
+  （进程内调用时回退成 `dotnet <dll> mapedit dump-code …`），stdout/stderr 逐行回贴状态栏，界面不阻塞。
+- 目录 = `%APPDATA%\Neutraled\mapedit\vanilla\chN\`（**按章隔离**，ch1..ch5 各一份互不覆盖），
+  产物是 `scripts/ objects/ rooms/ child/ orphan/*.gml` + `index.tsv` + `assets.tsv` + `globals.txt` / `strings.txt` / `functions.txt`。
+  `index.tsv` 存在即视为「已导出」，打开 MER 时直接复用，不会重复跑。
+- ch2 实测：**3559 个文件 / 14.5 MB / 约 40 秒**。导出完成后树自动从「未导出」变成五个子目录。
+
+**只读语义（重要）**
+
+- 双击 / Enter 打开 → 编辑器 `ReadOnly = true`，右上角文件标签显示 `原版 · <文件名>`，
+  着色、行号、折行、补全、字号照旧可用。
+- `Ctrl+S` **不会写盘**（也不会保存 data.win）：状态栏提示「原版代码是只读的（来自 data.win）」，文件 mtime 不变。
+- 原版代码**不参与脚本 dirty，也不参与 data.win dirty**：打开/浏览原版代码后关窗口、切「地图 ↔ 代码」都不会问「要不要保存」。
+  （脚本 dirty 与 data.win dirty 仍是两套，见上一节。）
+
+**定位**
+
+- **按文件名过滤**：树上方的输入框，260 ms 防抖，只列文件名命中的 `.gml`（上限 3000），
+  根节点标题会变成 `原版代码（只读）· ch2 · 过滤「obj_mainchar」→ N 个文件`；清空恢复完整树。
+- **全文搜索**：工具栏「搜原版」用过滤框里的关键字逐行扫全章 `.gml`（上限 800 处命中），
+  结果按 `相对路径:行号` 列在树里（悬停看该行文本），**双击跳到那一行**（选中整行并滚动到位）。
+- 树是**按需加载**的：只列目录名，展开一个目录才读磁盘，三千个文件不会拖慢打开。
+- 反编译出来的 `.gml` 顶部有 `// 资源索引已按 data.win 解析为名字` 注释；解析不到的资源仍是数字索引。
+
+**已知限制**
+
+- 树只索引 `.gml`（`index.tsv` / `assets.tsv` 等要「打开目录」去资源管理器看）。
+- 导出是整章全量，没有单文件增量：换了 data.win 要重新点一次「导出原版」才能看到新内容（会覆盖同目录）。
+- ch1 的 dump 不带 `assets.tsv`，所以 ch1 原版代码里的对象/脚本索引仍是数字（可读性差些，与 `mapedit dump-code` 的老问题一致）。
+
 ## 与 data.win 的关系
 
 代码工作区只读写 `Neutraled/live`、`Neutraled/mods`、`Neutraled/docs` 下的源文件；
@@ -55,7 +92,7 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
 - 超过 20 万字符的文件不上色（避免卡顿），仍可正常编辑。
 - MER 最小窗口宽度（1080）下工具栏按钮会被挤，建议保持默认 1520 宽。
 
-## 两个容易踩的实现坑（改这块代码前先看）
+## 三个容易踩的实现坑（改这块代码前先看）
 
 1. **上色会让 RichTextBox 触发 `TextChanged`**：`Highlight()` 里的 `SelectionColor` / `SelectionFont`
    赋值会被控件当成内容变化。若不屏蔽，打开文件立刻被判为「未保存的改动」，而且
@@ -64,3 +101,9 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
 2. **`WM_SETREDRAW` 关掉再打开后不一定自己重画**：表现为「有行号、没文字」（行数对，字看不见），
    点一下编辑器或 `Ctrl+A` 才出来。修法是在恢复重绘后显式 `_box.Invalidate()`。
    这两条都是 1.2.1 收尾时真机验出来的。
+3. **焦点在代码工作区里时，按键不能被全局键位表抢走**：`EditorForm.ProcessCmdKey` 原来只看
+   `ActiveControl is TextBoxBase`，而过滤框 / 编辑器都嵌在容器里，直接子控件是容器，
+   于是 `Ctrl+A` 被解释成「全选实例」、`Delete` 被解释成「删除选中实体」——在「过滤原版代码」
+   框里打字就删掉了房间实例、data.win 变脏（真机踩过一次，幸好没保存）。
+   现在两处都修了：`_codeWorkspace.Visible` 分支里若 `_codeWorkspace.ContainsFocus` 就直接
+   `return base.ProcessCmdKey(...)`，以及 `editingText` 改成用 `FocusedLeaf()` 逐层找真正的焦点控件。

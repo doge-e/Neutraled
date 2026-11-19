@@ -133,6 +133,35 @@ public sealed class CodeTextEditor : UserControl
         }
     }
 
+    /// <summary>
+    /// 只读（原版代码用）：键盘输入被拒，但程序仍可设置文本与上色。
+    /// 置只读时顺手清掉 dirty —— 原版代码永远不会是「未保存的改动」。
+    /// </summary>
+    public bool ReadOnly
+    {
+        get => _box.ReadOnly;
+        set
+        {
+            _box.ReadOnly = value;
+            if (value) Dirty = false;
+        }
+    }
+
+    /// <summary>跳到第 <paramref name="line"/> 行（1 起）并选中整行。原版代码按关键字搜索定位用。</summary>
+    public void GoToLine(int line)
+    {
+        int total = _box.Lines.Length;
+        if (total <= 0) return;
+        if (line < 1) line = 1;
+        if (line > total) line = total;
+        int start = _box.GetFirstCharIndexFromLine(line - 1);
+        if (start < 0) return;
+        _box.SelectionStart = start;
+        _box.SelectionLength = _box.Lines[line - 1].Length;
+        _box.ScrollToCaret();
+        NotifyCaret();
+    }
+
     /// <summary>软换行开关（默认开）。关掉时给横向滚动条，长行横向拖。</summary>
     public bool WordWrap
     {

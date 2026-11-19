@@ -1985,6 +1985,8 @@ public sealed class EditorForm : Form
             _battles = BattleProject.LoadOrNew(sidecarPath);
             if (sidecarFresh) _battles.File.Mod.Leaf = BattleProject.ChapterLeaf(path);
             _vanilla = new VanillaCode(game.Data, path);
+            // 代码工作区里的「原版代码（只读）」树跟着当前 data.win 走（按章缓存，导出一次可反复读）。
+            _codeWorkspace.SetVanillaSource(path, VanillaCode.GuessChapter(path));
             _vanillaCache.Clear();
             _capabilityCache.Clear();
             _startupNote = "";
@@ -5182,6 +5184,19 @@ public sealed class EditorForm : Form
         }
     }
 
+    /// <summary>逐层展开 <see cref="ContainerControl.ActiveControl"/>，返回真正持有焦点的控件；没有则返回自身。</summary>
+    private Control FocusedLeaf()
+    {
+        Control cur = this;
+        // 上限 16 层：容器嵌套不会更深，同时避免异常状态下死循环。
+        for (int i = 0; i < 16; i++)
+        {
+            if (cur is ContainerControl cc && cc.ActiveControl is { } next && next != cur) cur = next;
+            else break;
+        }
+        return cur;
+    }
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         // 代码工作区优先处理：编辑器内部是 RichTextBox（TextBoxBase），若走到下面的编辑分支，
@@ -5190,6 +5205,10 @@ public sealed class EditorForm : Form
         {
             if (keyData == Keymap.Get(EditorCommand.CodeWorkspace)) { ToggleCodeWorkspace(false); return true; }
             if (_codeWorkspace.HandleShortcut(keyData)) return true;
+            // 焦点在代码工作区里（过滤框 / 树 / 编辑器）时，其余按键一律交给控件自己处理。
+            // 否则会掉进下面的全局键位表：Ctrl+A 变成「全选实例」、Delete 变成「删除选中实体」，
+            // 在「过滤原版代码」框里打字就会误删房间实例并让 data.win 变脏（真实踩过的坑）。
+            if (_codeWorkspace.ContainsFocus) return base.ProcessCmdKey(ref msg, keyData);
         }
         else if (keyData == Keymap.Get(EditorCommand.CodeWorkspace))
         {
@@ -5197,7 +5216,9 @@ public sealed class EditorForm : Form
             return true;
         }
 
-        bool editingText = ActiveControl is TextBoxBase;
+        // 不能只看 ActiveControl：属性面板 / 代码区里的文本框都嵌在容器里，直接子控件是容器，
+        // 于是 Ctrl+A / Delete 会被下面的全局键位表抢走（编辑框里删字符变成删实体）。递归找真正的焦点控件。
+        bool editingText = FocusedLeaf() is TextBoxBase;
         if (editingText)
         {
             // 文本框焦点：这几个组合键与输入无关、也不在键位表里（Ctrl+B 等是战斗编辑器入口），保持硬编码。
