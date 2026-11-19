@@ -51,7 +51,8 @@ public sealed class CodeEditor : UserControl
     private Font _numFont = Theme.Mono(8f);
     private Font _codeFont = Theme.Mono(10f);
     private readonly ToolTip _tip = new();
-    private bool _wordWrap = true;
+    // 默认不折行：与 UTMT 的代码视图一致（长行靠横向滚动，行号 & 缩进 1:1 对应逻辑行）。
+    private bool _wordWrap = false;
     private bool _loading;
 
     /// <summary>代码字号（点）。Ctrl+滚轮或 <see cref="StepFontSize"/> 改，行号字号跟着差 2 点下限 6。</summary>
@@ -70,7 +71,8 @@ public sealed class CodeEditor : UserControl
         _edit.AcceptsReturn = true;
         _edit.AcceptsTab = true;
         _edit.WordWrap = _wordWrap;
-        _edit.ScrollBars = ScrollBars.Vertical;
+        // 不折行时必须给横向滚动条，否则长行会被硬裁掉（TextBox 不折行且无横向滚动 = 文本看不见）。
+        _edit.ScrollBars = _wordWrap ? ScrollBars.Vertical : ScrollBars.Both;
         _edit.Font = _codeFont;
         _edit.BackColor = Theme.Bg1;
         _edit.ForeColor = Theme.Text;

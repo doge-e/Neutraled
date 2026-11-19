@@ -2937,6 +2937,13 @@ public sealed class EditorForm : Form
         }
     }
 
+    /// <summary>
+    /// 属性面板是否展开「技术细节」：父对象链、事件引擎原名、lang 来源、msc 统计等。
+    /// 零基础用户默认看不到这些（他们只需要「这是谁、怎么触发、说什么」），
+    /// 但专业用户要对照 UTMT 时必须能一键看到，所以做成可展开而不是删掉。
+    /// </summary>
+    private bool _showTech;
+
     private void AddVanillaSection(UndertaleRoom.GameObject inst)
     {
         AddSection("原版交互");
@@ -2952,12 +2959,6 @@ public sealed class EditorForm : Form
             return;
         }
         var inter = info.InteractionEvent;
-        string interText;
-        if (inter == null) interText = "（未发现 Other_10）";
-        else if (inter.Inherited) interText = inter.Friendly + " · 继承自 " + inter.OwnerObject;
-        else interText = inter.Friendly;
-        AddReadonly("交互事件", interText);
-        if (info.ParentChain.Count > 0) AddReadonly("父对象", string.Join(" → ", info.ParentChain));
         var allLines = info.Events.SelectMany(e => e.Lines).ToList();
         int reachable = allLines.Count(l => l.Truth != TriTruth.False);
         int mscTotal = allLines.Count(l => l.MscNo > 0);
@@ -2965,12 +2966,59 @@ public sealed class EditorForm : Form
         int unknownTotal = allLines.Count(l => l.Truth == TriTruth.Unknown);
         bool truncated = info.Events.Any(e => e.Truncated);
         string inhNote = info.InheritedDialogueLineCount > 0 ? "；其中继承 " + info.InheritedDialogueLineCount + " 行" : "";
+
+        // ---- 一句话卡：先回答「这是什么、会不会跟我说话、打不打、我能不能改」----
+        var cap = CapabilityOf(inst);
+        var bits = new List<string>();
+        // 类别名优先说「它跟玩家怎么打交道」，而不是引擎分类（obj_npc_room 的父链让它归到「碰撞」，
+        // 但它明明会说 824 行话——零基础用户看到「碰撞」只会困惑）。
+        string kind;
+        if (cap.CanBattle) kind = "战斗单位";
+        else if (info.DialogueLineCount > 0) kind = "可交互实体（会说话）";
+        else
+        {
+            try { kind = ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(inst.ObjectDefinition)); }
+            catch { kind = "实体"; }
+        }
+        bits.Add(kind);
+        bits.Add(inter == null ? "不响应交互键" : HumanText.Event(inter.Name));
+        if (info.DialogueLineCount > 0)
+            bits.Add("有对白 " + info.DialogueLineCount + " 行（可阅读 " + info.DisplayableLineCount + " 行）");
+        else
+            bits.Add("没有对白");
+        if (cap.CanBattle) bits.Add("可加战斗");
+        if (cap.CanDialogue) bits.Add("可加 Neutraled 对话");
+        if (cap.CanCutscene) bits.Add("可加 Neutraled 剧情");
+        AddHint("这是什么：" + string.Join(" · ", bits) + "。");
+
+        string interText = inter == null
+            ? "（这个对象没有 Other_10，玩家按交互键不会有反应）"
+            : HumanText.Event(inter.Name)
+              + (inter.Inherited ? "（继承自 " + inter.OwnerObject + "）" : "")
+              + "  ·  " + inter.Name;
+        AddReadonly("玩家怎么触发", interText);
+
+        AddButtonRow("引擎概念", _showTech ? "技术细节 ▾" : "技术细节 ▸", () =>
+        {
+            _showTech = !_showTech;
+            RebuildInspector();
+        });
+
+        if (_showTech)
+        {
+            try { AddReadonly("引擎分类", ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(inst.ObjectDefinition))); }
+            catch { }
+            if (info.ParentChain.Count > 0) AddReadonly("父对象链", string.Join(" → ", info.ParentChain));
+            AddReadonly("事件引擎原名", inter?.Name ?? "（无 Other_10）");
+            AddReadonly("文本来源", _vanilla.LangPath == null
+                ? "未找到 lang 文件（只显示 key）：" + _vanilla.LangStatus
+                : "lang: " + _vanilla.LangPath + "（" + _vanilla.LangEntryCount + " 条）");
+        }
+
         AddReadonly("对白行", info.DialogueLineCount + " 行（可阅读 " + info.DisplayableLineCount + " 行；运行期文本/控制码 " + info.RuntimeTextLineCount + " 行；当前房间/坐标可达 " + reachable + " 行" + inhNote + "）"
             + (truncated ? "  ⚠ 超过 " + VanillaCode.MaxLines + " 行已截断" : ""));
-        AddReadonly("文本统计", "msc 旧式文本 " + mscTotal + " 行 · 含参数替换 " + argTotal + " 行 · 未知条件 " + unknownTotal + " 行");
-        AddReadonly("文本来源", _vanilla.LangPath == null
-            ? "未找到 lang 文件（只显示 key）：" + _vanilla.LangStatus
-            : "lang: " + _vanilla.LangPath + "（" + _vanilla.LangEntryCount + " 条）");
+        if (_showTech)
+            AddReadonly("文本统计", "msc 旧式文本 " + mscTotal + " 行 · 含参数替换 " + argTotal + " 行 · 未知条件 " + unknownTotal + " 行");
         if (!string.IsNullOrEmpty(info.Note)) AddHint(info.Note);
         var previews = allLines
             .Where(l => l.Truth != TriTruth.False && !l.RuntimeText && !string.IsNullOrWhiteSpace(l.DisplayText))

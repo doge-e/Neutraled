@@ -16,6 +16,8 @@ public sealed class VanillaDialogueEditDialog : Form
     {
         public string ObjectName = "";
         public string EventName = "";
+        /// <summary>事件的人话名（「玩家按交互键时」），只用于显示与筛选；EventName 仍是引擎原名。</summary>
+        public string EventHuman = "";
         public string Condition = "";
         public string Key = "";
         public string Original = "";
@@ -444,6 +446,7 @@ public sealed class VanillaDialogueEditDialog : Form
                 {
                     ObjectName = info.ObjectName.Length > 0 ? info.ObjectName : line.Owner,
                     EventName = ev.Friendly,
+                    EventHuman = HumanText.Event(ev.Name),
                     Condition = line.Condition ?? "",
                     Key = key,
                     Original = VanillaText.OneLine(line.Text),
@@ -629,11 +632,12 @@ public sealed class VanillaDialogueEditDialog : Form
             }
             if (f.Length > 0
                 && r.ObjectName.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
-                && r.EventName.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
+                && (r.EventHuman + " " + r.EventName).IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Key.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Original.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            int i = _grid.Rows.Add(r.ObjectName, r.Face, r.Spot, r.RoomTag, r.TransState, r.SameTextText, r.EventName,
+            int i = _grid.Rows.Add(r.ObjectName, r.Face, r.Spot, r.RoomTag, r.TransState, r.SameTextText,
+                r.EventHuman.Length > 0 ? r.EventHuman : r.EventName,
                 r.CodeLine >= 0 ? r.CodeLine.ToString() : "", r.Condition, r.Key, r.Original, r.Override);
             _grid.Rows[i].Tag = r;
             if (r.FaceInfo.Length > 0) _grid.Rows[i].Cells["face"].ToolTipText = r.FaceInfo;

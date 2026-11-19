@@ -228,7 +228,7 @@ internal sealed class StoryFlowPanel : Panel
             var hdr = new Rectangle(6, y, width, HeaderH);
             using (var b = new SolidBrush(Theme.Bg2)) g.FillRectangle(b, hdr);
             using (var b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, new Rectangle(hdr.X, hdr.Y, 4, hdr.Height));
-            TextRenderer.DrawText(g, ev.ObjectName + "  ·  " + ev.EventName, fObj,
+            TextRenderer.DrawText(g, ev.ObjectName + "  ·  " + HumanText.Event(ev.EventName) + "（" + ev.EventName + "）", fObj,
                 new Rectangle(hdr.X + 12, hdr.Y + 4, width - 220, HeaderH - 6), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             TextRenderer.DrawText(g, cards.Count.ToString(CultureInfo.InvariantCulture) + " 张", fSmall,

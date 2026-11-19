@@ -32,6 +32,7 @@ public sealed class VanillaCodeDialog : Form
     private readonly Label _summary = new();
     private readonly Label _eventHint = new();
     private readonly Label _codeLabel = new();
+    private readonly Label _metaLabel = new();
     private readonly Button _saveBtn = new();
     private readonly Button _revertBtn = new();
     private readonly Button _zoomBtn = new();
@@ -133,7 +134,7 @@ public sealed class VanillaCodeDialog : Form
         var wrap = new CheckBox
         {
             Text = "自动换行",
-            Checked = true,
+            Checked = false,
             AutoSize = true,
             ForeColor = Theme.Text,
             BackColor = Theme.Bg0,
@@ -173,12 +174,24 @@ public sealed class VanillaCodeDialog : Form
         toolbar.Controls.Add(_revertBtn);
 
         _code.ReadOnly2 = false;
-        _code.WordWrap = true;
+        // 默认不折行：与 UTMT 的代码视图一致（长行横向滚动，行号与缩进 1:1 对应逻辑行）。
+        _code.WordWrap = false;
         // 必须显式 Dock=Fill：CodeEditor 是 UserControl，默认尺寸 150×100，
         // 少了这行就变成「一条窄竖条贴在右栏左上角」（2026-11-19 用户实测报的 bug）。
         _code.Dock = DockStyle.Fill;
+
+        // 元数据条（对齐 UTMT 的代码属性：Name / Locals / Arguments / Offset）。
+        // Dock=Top 的排版规则是「后添加的更靠上」，所以先加它、再加 _codeLabel，它就显示在标题行下方。
+        _metaLabel.Dock = DockStyle.Top;
+        _metaLabel.Height = 22;
+        _metaLabel.Padding = new Padding(0, 2, 0, 0);
+        _metaLabel.ForeColor = Theme.TextDim;
+        _metaLabel.Font = Theme.Mono(8.5f);
+        _metaLabel.Text = "";
+
         right.Controls.Add(_code);
         right.Controls.Add(toolbar);
+        right.Controls.Add(_metaLabel);
         right.Controls.Add(_codeLabel);
 
         split.Panel1.Controls.Add(left);
@@ -281,7 +294,8 @@ public sealed class VanillaCodeDialog : Form
             string inh = ev.Inherited ? "（继承自 " + ev.OwnerObject + "）" : "";
             bool over = _battles?.CodeOverrideFor(ev.CodeName) != null;
             string mark = over ? "  ✎已改写" : "";
-            _eventList.Items.Add(new EventRow(ev, $"{ev.Name}  {ev.Friendly}{inh}  ·  {ev.Lines.Count} 行（可达 {reach}）{mark}"));
+            // 人话在前、引擎名在后（对照 UTMT 时仍能一眼认出原名）
+            _eventList.Items.Add(new EventRow(ev, $"{HumanText.Event(ev.Name)}  ({ev.Name}){inh}  ·  {ev.Lines.Count} 行（可达 {reach}）{mark}"));
         }
         if (_instanceCode != null)
             _eventList.Items.Add(new EventRow(null, "实例创建代码" + (Overridden(_instanceCode) ? "  ✎已改写" : ""), false));
@@ -354,6 +368,31 @@ public sealed class VanillaCodeDialog : Form
         else _code.Text = _vc.Decompile(code) ?? "（没有反编译结果）";
         _code.Dirty = false;
         UpdateCodeLabel();
+        UpdateMeta(code);
+    }
+
+    /// <summary>
+    /// 代码元数据条：条目名 + 指令数/局部变量/参数/字节数 + 「属于哪个对象、哪个事件（人话）」。
+    /// 对应 UTMT 代码视图右上角那几条 Name / Locals count / Arguments count / Offset。
+    /// </summary>
+    private void UpdateMeta(UndertaleCode? code)
+    {
+        var ent = CurrentEntry();
+        if (code == null || ent == null)
+        {
+            var nm = code?.Name?.Content;
+            _metaLabel.Text = string.IsNullOrEmpty(nm) ? "" : nm;
+            return;
+        }
+        var sb = new StringBuilder();
+        sb.Append(ent.Value.Name);
+        sb.Append("　·　指令 ").Append(code.Instructions?.Count ?? 0);
+        sb.Append("　·　局部变量 ").Append(code.LocalsCount);
+        sb.Append("　·　参数 ").Append(code.ArgumentsCount);
+        sb.Append("　·　字节 ").Append(code.Length);
+        sb.Append("　　｜　　属于 ").Append(_info.ObjectName);
+        sb.Append(" · ").Append(HumanText.Event(ent.Value.EventName));
+        _metaLabel.Text = sb.ToString();
     }
 
     private void UpdateCodeLabel()
@@ -515,7 +554,7 @@ public sealed class VanillaCodeDialog : Form
             Font = Theme.UI(9f),
         };
         Theme.EnableDarkTitleBar(dlg);
-        var editor = new CodeEditor { Dock = DockStyle.Fill, WordWrap = true };
+        var editor = new CodeEditor { Dock = DockStyle.Fill, WordWrap = false };
         var existing = canSave ? battles!.CodeOverrideFor(codeName!) : null;
         editor.Text = existing != null ? existing.Text : (string.IsNullOrEmpty(code) ? "（这段代码是空的）" : code!);
         string baseline = code ?? "";
@@ -525,7 +564,7 @@ public sealed class VanillaCodeDialog : Form
             ? (existing != null ? "✎ 当前显示的是你已记录的改写（部署后生效）" : "可编辑；点「保存代码改写」记录进 mod，部署后生效。")
             : "（这个条目没有可写载体，只能查看）";
 
-        var wrap = new CheckBox { Text = "自动换行", Checked = true, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg0, Margin = new Padding(2, 6, 12, 0) };
+        var wrap = new CheckBox { Text = "自动换行", Checked = false, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg0, Margin = new Padding(2, 6, 12, 0) };
         wrap.CheckedChanged += (s, e) => editor.WordWrap = wrap.Checked;
 
         var buttons = new FlowLayoutPanel

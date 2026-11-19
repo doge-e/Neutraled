@@ -2891,6 +2891,19 @@ public static class MapeditSelfTest
                         "story: 空代码返回空表不抛");
                     Check(StoryScript.Parse("var x = 1;\nfoo();", null).Count == 0, "story: 普通代码不产卡");
                     Check(StoryScript.Describe(flow).Contains("susie"), "story: Describe 摘要里带说话人");
+
+                    // ---- 人话映射（HumanText）：只做呈现，必须覆盖 DELTARUNE 最常用的事件 ----
+                    Check(HumanText.Event("Other_10") == "玩家按交互键时", "human: Other_10 = 玩家按交互键时");
+                    Check(HumanText.Event("Create_0") == "实例被创建时", "human: Create_0 = 实例被创建时");
+                    Check(HumanText.Event("Step_0").Contains("每帧"), "human: Step_0 = 每帧");
+                    Check(HumanText.Event("Alarm_3").Contains("计时器 3"), "human: Alarm_3 带编号");
+                    Check(HumanText.KeyName("90") == "Z", "human: KeyPress_90 = Z");
+                    Check(HumanText.Event("Other_99").Contains("99"), "human: 未编号的 Other 事件保留编号不返回空");
+                    Check(HumanText.Event("").Length == 0, "human: 空事件名返回空串");
+                    Check(HumanText.Event("SomeUnknownEvent").Length > 0, "human: 认不出的事件名原样返回（绝不返回空）");
+                    Check(HumanText.EventShort("Draw_64") == "绘制界面", "human: EventShort 去掉括号说明");
+                    Check(HumanText.ObjectShort("obj_npc_room") == "npc_room", "human: ObjectShort 去掉 obj_ 前缀");
+                    Check(HumanText.Depth(0).Contains("默认"), "human: depth 0 说成默认层");
                 }
 
                 // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
