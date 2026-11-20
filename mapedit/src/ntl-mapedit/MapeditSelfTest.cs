@@ -2162,6 +2162,120 @@ public static class MapeditSelfTest
                 Check(brushCache.Count == 0, "brushcache: Dispose 可重复调用");
             }
 
+            // ------------------------------------------------- task-06：操作记录窗口落点夹取（FeedbackLogPlacement）
+            {
+                var waStd = new Rectangle(0, 0, 1920, 1040);
+                var popupStd = new Size(536, 339);
+                var canvasStd = new Size(1800, 900);
+                var originStd = new Point(40, 60);
+
+                var fit = FeedbackLogPlacement.Clamp(originStd, canvasStd, popupStd, waStd);
+                Check(fit == new Point(originStd.X + canvasStd.Width - popupStd.Width - FeedbackLogPlacement.RightInset,
+                                       originStd.Y + canvasStd.Height - popupStd.Height - FeedbackLogPlacement.BottomInset),
+                    "placement: 放得下时落在画布右下角内侧（不夹取）");
+
+                var wideCanvas = new Size(waStd.Width + 400, 900);
+                var right = FeedbackLogPlacement.Clamp(originStd, wideCanvas, popupStd, waStd);
+                Check(right.X == waStd.Right - popupStd.Width - FeedbackLogPlacement.Margin && right.Y == fit.Y,
+                    "placement: 右边缘越界时夹到工作区右侧留白（Y 不受影响）");
+
+                var tallCanvas = new Size(1800, waStd.Height + 400);
+                var bottom = FeedbackLogPlacement.Clamp(originStd, tallCanvas, popupStd, waStd);
+                Check(bottom.Y == waStd.Bottom - popupStd.Height - FeedbackLogPlacement.Margin && bottom.X == fit.X,
+                    "placement: 下边缘越界时夹到工作区底部留白（X 不受影响）");
+
+                var offscreen = new Point(-1500, -1400);
+                var leftTop = FeedbackLogPlacement.Clamp(offscreen, canvasStd, popupStd, waStd);
+                Check(leftTop.X == waStd.Left + FeedbackLogPlacement.Margin && leftTop.Y == waStd.Top + FeedbackLogPlacement.Margin,
+                    "placement: 画布在左上屏幕外时夹到工作区左上留白");
+
+                var tiny = FeedbackLogPlacement.Clamp(new Point(10, 10), new Size(20, 20), popupStd, waStd);
+                Check(tiny.X == waStd.Left + FeedbackLogPlacement.Margin && tiny.Y == waStd.Top + FeedbackLogPlacement.Margin,
+                    "placement: 画布比窗口小（候选落到边界外）时夹到左上留白");
+
+                var waLeft = new Rectangle(-1920, -120, 1920, 1040);
+                var originNeg = new Point(-1880, -60);
+                var neg = FeedbackLogPlacement.Clamp(originNeg, canvasStd, popupStd, waLeft);
+                Check(neg == new Point(originNeg.X + canvasStd.Width - popupStd.Width - FeedbackLogPlacement.RightInset,
+                                       originNeg.Y + canvasStd.Height - popupStd.Height - FeedbackLogPlacement.BottomInset),
+                    "placement: 负坐标副屏内按同一策略定位（结果保持负坐标）");
+
+                var negRight = FeedbackLogPlacement.Clamp(new Point(-2000, -60), new Size(4000, 900), popupStd, waLeft);
+                Check(negRight.X == waLeft.Right - popupStd.Width - FeedbackLogPlacement.Margin && negRight.X < 0,
+                    "placement: 负坐标工作区里右越界夹到负的上界");
+
+                var exactWide = FeedbackLogPlacement.Clamp(originStd, canvasStd, new Size(waStd.Width, 300), waStd);
+                Check(exactWide.X == waStd.Left + FeedbackLogPlacement.Margin,
+                    "placement: 窗口与工作区等宽时落在左侧留白");
+
+                var huge = FeedbackLogPlacement.Clamp(originStd, canvasStd, new Size(waStd.Width + 200, waStd.Height + 200), waStd);
+                Check(huge == new Point(waStd.Left + FeedbackLogPlacement.Margin, waStd.Top + FeedbackLogPlacement.Margin),
+                    "placement: 窗口比工作区大时退化为左上留白（保证左上角可见）");
+
+                var onlyWide = FeedbackLogPlacement.Clamp(originStd, canvasStd, new Size(waStd.Width + 200, popupStd.Height), waStd);
+                Check(onlyWide.X == waStd.Left + FeedbackLogPlacement.Margin &&
+                      onlyWide.Y == originStd.Y + canvasStd.Height - popupStd.Height - FeedbackLogPlacement.BottomInset,
+                    "placement: 只超宽时仅 X 退化、Y 照常");
+
+                var onlyTall = FeedbackLogPlacement.Clamp(originStd, canvasStd, new Size(popupStd.Width, waStd.Height + 200), waStd);
+                Check(onlyTall.Y == waStd.Top + FeedbackLogPlacement.Margin &&
+                      onlyTall.X == originStd.X + canvasStd.Width - popupStd.Width - FeedbackLogPlacement.RightInset,
+                    "placement: 只超高时仅 Y 退化、X 照常");
+
+                Check(FeedbackLogPlacement.Clamp(originStd, canvasStd, popupStd, waStd) == fit,
+                    "placement: 同一输入重复调用结果一致（纯函数无隐藏状态）");
+                Check(FeedbackLogPlacement.Clamp(huge, new Size(0, 0), new Size(waStd.Width + 200, waStd.Height + 200), waStd) == huge,
+                    "placement: 退化落点再夹一次不变");
+
+                var zero = FeedbackLogPlacement.Clamp(originStd, canvasStd, new Size(0, 0), waStd);
+                Check(zero.X >= waStd.Left + FeedbackLogPlacement.Margin && zero.X <= waStd.Right - FeedbackLogPlacement.Margin &&
+                      zero.Y >= waStd.Top + FeedbackLogPlacement.Margin && zero.Y <= waStd.Bottom - FeedbackLogPlacement.Margin,
+                    "placement: 零尺寸窗口不抛异常且夹进工作区");
+
+                static Point LegacyClamp(Point o, Size c, Size p, Rectangle a)
+                {
+                    int lx = Math.Max(a.Left + 8, Math.Min(o.X + c.Width - p.Width - 16, a.Right - p.Width - 8));
+                    int ly = Math.Max(a.Top + 8, Math.Min(o.Y + c.Height - p.Height - 40, a.Bottom - p.Height - 8));
+                    return new Point(lx, ly);
+                }
+                var sameCases = new (Point O, Size C, Size P, Rectangle A)[]
+                {
+                    (originStd, canvasStd, popupStd, waStd),
+                    (offscreen, canvasStd, popupStd, waStd),
+                    (originStd, wideCanvas, popupStd, waStd),
+                    (originStd, tallCanvas, popupStd, waStd),
+                    (originNeg, canvasStd, popupStd, waLeft),
+                    (new Point(-2000, -60), new Size(4000, 900), popupStd, waLeft),
+                    (new Point(100, 100), new Size(10, 10), new Size(600, 400), waStd),
+                    (new Point(300, 300), new Size(5000, 5000), new Size(2000, 1200), waStd),
+                };
+                bool legacySame = true;
+                foreach (var sc in sameCases)
+                    legacySame &= FeedbackLogPlacement.Clamp(sc.O, sc.C, sc.P, sc.A) == LegacyClamp(sc.O, sc.C, sc.P, sc.A);
+                Check(legacySame, "placement: 与提取前的内联公式逐位等价（行为未变）");
+
+                var probes = new (Point O, Size C, Size P, Rectangle A)[]
+                {
+                    (new Point(0, 0), new Size(100, 100), popupStd, waStd),
+                    (new Point(1800, 900), new Size(500, 500), popupStd, waStd),
+                    (new Point(-500, 200), new Size(2000, 300), popupStd, waStd),
+                    (new Point(200, -400), new Size(300, 2000), popupStd, waStd),
+                    (originNeg, canvasStd, popupStd, waLeft),
+                    (new Point(-1000, 0), new Size(4000, 4000), new Size(10, 10), waLeft),
+                    (new Point(0, 0), new Size(0, 0), popupStd, waStd),
+                };
+                bool invariant = true;
+                foreach (var q in probes)
+                {
+                    var p = FeedbackLogPlacement.Clamp(q.O, q.C, q.P, q.A);
+                    int loX = q.A.Left + FeedbackLogPlacement.Margin, hiX = q.A.Right - q.P.Width - FeedbackLogPlacement.Margin;
+                    int loY = q.A.Top + FeedbackLogPlacement.Margin, hiY = q.A.Bottom - q.P.Height - FeedbackLogPlacement.Margin;
+                    invariant &= p.X >= loX && (hiX < loX ? p.X == loX : p.X <= hiX);
+                    invariant &= p.Y >= loY && (hiY < loY ? p.Y == loY : p.Y <= hiY);
+                }
+                Check(invariant, "placement: 任意输入都落在工作区留白内（窗口超大时退化为左上）");
+            }
+
             }
 
 

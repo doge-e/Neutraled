@@ -1162,9 +1162,7 @@ public sealed class EditorForm : Form
         {
             var origin = _canvas.PointToScreen(new Point(0, 0));
             var area = Screen.FromControl(this).WorkingArea;
-            int x = Math.Max(area.Left + 8, Math.Min(origin.X + _canvas.Width - _feedbackLog.Width - 16, area.Right - _feedbackLog.Width - 8));
-            int y = Math.Max(area.Top + 8, Math.Min(origin.Y + _canvas.Height - _feedbackLog.Height - 40, area.Bottom - _feedbackLog.Height - 8));
-            _feedbackLog.Location = new Point(x, y);
+            _feedbackLog.Location = FeedbackLogPlacement.Clamp(origin, _canvas.Size, _feedbackLog.Size, area);
         }
         catch
         {
