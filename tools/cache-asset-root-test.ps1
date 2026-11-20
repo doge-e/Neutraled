@@ -20,6 +20,7 @@
   T3 发布布局与开发布局 api 指纹一致
   T4 改动 api/*.gml 的 mtime 后指纹变化（证明读的是目录内容，不是常量）
   T5 api 目录缺失时降级 noapi 且正常退出
+  T5g 守卫：T5 的 rename 只作用于临时布局，绝不碰真实仓库 api/
 
 用法：
   pwsh -File tools\cache-asset-root-test.ps1            # 跑完自动清理临时目录
@@ -145,6 +146,25 @@ try {
     # --- T5：api 目录缺失时降级为 noapi 且不崩溃（rename 后无论断言如何都要改回）
     $apiDir = Join-Path $ntl 'api'
     $apiAway = Join-Path $ntl 'api-away'
+
+    # --- T5g 安全守卫：T5 会 rename api 目录，必须先证明目标在本次临时布局内。
+    #     真实仓库 api/ 被 rename 会打断构建与其它测试，所以把判定写成可复用的 scriptblock，
+    #     并对「真实 api」做一次反向断言（必须判为不安全），证明守卫本身有判别力。
+    $realApi = Join-Path $repo 'api'
+    $tmpFull = [System.IO.Path]::GetFullPath($tmpRoot).TrimEnd([char[]]@('\', '/'))
+    $realFull = [System.IO.Path]::GetFullPath($realApi).TrimEnd([char[]]@('\', '/'))
+    $apiFull = [System.IO.Path]::GetFullPath($apiDir).TrimEnd([char[]]@('\', '/'))
+    $isSafeT5Target = {
+        param([string]$candidate)
+        $c = [System.IO.Path]::GetFullPath($candidate).TrimEnd([char[]]@('\', '/'))
+        if ($c.Equals($realFull, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+        return $c.StartsWith($tmpFull + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    }
+    Assert 'T5g-1 T5 rename 目标位于临时布局内（不碰真实仓库 api）' (& $isSafeT5Target $apiDir) ("target=" + $apiFull)
+    Assert 'T5g-2 守卫对真实仓库 api 判为不安全（有判别力）' (-not (& $isSafeT5Target $realApi)) ("real=" + $realFull)
+    if (-not (& $isSafeT5Target $apiDir)) {
+        throw ('拒绝在非临时布局内执行 T5 rename: ' + $apiFull)
+    }
     try {
         Rename-Item -LiteralPath $apiDir -NewName 'api-away'
         $pub3 = Invoke-CacheCheck $pubDll

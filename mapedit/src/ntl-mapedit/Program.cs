@@ -297,7 +297,7 @@ public static class Program
             Console.WriteLine("  ntl-gui.exe mapedit texture <data.win> <outDir>  - 导出前 8 张纹理页为 PNG");
             Console.WriteLine("测试（离线，不碰游戏本体）:");
             Console.WriteLine("  ntl-gui.exe mapedit document-test <src data.win> <dst data.win>  - 编辑模型全量测试（房间/图层/实例/瓦片/剪贴板/对齐）");
-            Console.WriteLine("  ntl-gui.exe mapedit mapedit-test <src data.win> <workDir>        - mer 写盘守卫自检（原版基线只读/live 可保存/sidecar/默认启动目标）");
+            Console.WriteLine("  ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups]  - mer 写盘守卫自检（默认跑全部 20 组；--filter 只跑一组便于定位）");
             Console.WriteLine("  ntl-gui.exe mapedit native-tiles-test <src data.win> <workDir> - 原生 LayerTilesData 批量绘制/撤销/保存/重载闭环");
             Console.WriteLine("  ntl-gui.exe mapedit structure-test <src data.win> <dst data.win> - 房间结构复制/删除/排序往返测试");
             Console.WriteLine("  ntl-gui.exe mapedit resource-browser-test <data.win>          - 资源浏览器只读自检（12 类资源可枚举 + 源文件不变）");
@@ -1179,12 +1179,33 @@ public static class Program
         }
         if (args[0] == "mapedit-test")
         {
-            Need("mapedit-test <src data.win> <workDir>", 3);
-            NoExtra("mapedit-test <src data.win> <workDir>", 3);
+            // 【Testability】--filter <组> 只跑一组；--list-groups 列出全部组。
+            string? group = null;
+            var pos = new List<string>();
+            for (int i = 1; i < args.Length; i++)
+            {
+                if (args[i] == "--list-groups")
+                {
+                    MapeditSelfTest.ListGroups();
+                    return 0;
+                }
+                if (args[i] == "--filter")
+                {
+                    if (i + 1 >= args.Length) throw new CliError(2, "--filter 缺少组名");
+                    group = args[++i];
+                    continue;
+                }
+                pos.Add(args[i]);
+            }
+            if (pos.Count != 2)
+            {
+                Console.Error.WriteLine("用法: ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups]");
+                throw new CliError(2);
+            }
             Console.WriteLine("  src 只读；fixture 只建在 workDir 下，workDir 不得位于真实游戏根内。");
-            CheckSuiteSource(args[1], "MAPEDIT-TEST");
-            CheckSuiteWorkDir(args[2], "MAPEDIT-TEST");
-            return MapeditSelfTest.Run(args[1], args[2]);
+            CheckSuiteSource(pos[0], "MAPEDIT-TEST");
+            CheckSuiteWorkDir(pos[1], "MAPEDIT-TEST");
+            return MapeditSelfTest.Run(pos[0], pos[1], group);
         }
         if (args[0] == "default-chapter")
         {

@@ -11,8 +11,9 @@
 | CLI 自检 | `ntl-gui.exe --selftest` / `--lint` / `--verify --chapter chapter1` / `--content-check all` | 部署注入结果、静态规则、文本 × 字体覆盖 | 每次改完 builder / api / 字体，先跑这一层 |
 | PowerShell 套件 | `_test/fulltest-static.ps1` / `fulltest-game.ps1` / `fulltest-external.ps1` | 静态全量、逐章真机启动、外部章节 | 发版前、大改后 |
 | 真实游玩 / 按键注入 | `_test/autotest.ps1` | 单步按键、控制台输入、截图 | 复现具体交互 bug、人工或 AI 试玩 |
+| MER 自测 | `mapedit mapedit-test <原版 data.win> <临时目录> [--filter <组> | --list-groups]` | MER 编辑器的写盘守卫 / 瓦片 / 批处理 / 引用扫描 / 分类器等 20 组断言（当前基线 854 PASS） | 改 `mapedit/src/ntl-mapedit/` 后必跑；定位失败用 `--filter` 单跑一组 |
 
-三种入口不互斥：CLI 自检回答「部署对不对」，fulltest 回答「整套流程还绿不绿」，autotest 回答「这一步按键为什么没反应」。
+这些入口不互斥：CLI 自检回答「部署对不对」，fulltest 回答「整套流程还绿不绿」，MER 自测回答「编辑器改动的行为有没有退化」，autotest 回答「这一步按键为什么没反应」。
 
 常用跑法：
 
@@ -20,6 +21,15 @@
 & .\gui\bin\Release\net9.0-windows\ntl-gui.exe --lint          # --doctor / --smoke 也属这一层
 powershell -ExecutionPolicy Bypass -File _test\fulltest-static.ps1
 powershell -ExecutionPolicy Bypass -File _test\autotest.ps1 -Action focus
+
+# MER 自测（20 组，约 17 s；输出重定向后数 PASS 行，别只看退出码）
+$env:DOTNET_ROOT='C:\Users\doge_e\.dotnet'
+dotnet .\gui\bin\Release\net9.0-windows\ntl-gui.dll mapedit mapedit-test `
+  "C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\chapter1_windows\data.win" `
+  C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\mer-test
+# 组清单 / 只跑一组：
+#   ... mapedit mapedit-test --list-groups
+#   ... mapedit mapedit-test <src> <wd> --filter tiles-place
 ```
 
 > `--selftest` 是端到端自测，可能会启动游戏；只想离线校验时加 `--no-launch`。

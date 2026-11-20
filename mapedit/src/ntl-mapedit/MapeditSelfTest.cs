@@ -12,8 +12,20 @@ namespace NtlMapEdit;
 /// </summary>
 public static class MapeditSelfTest
 {
-    public static int Run(string src, string workDir)
+    public static int Run(string src, string workDir) => Run(src, workDir, null);
+
+    public static int Run(string src, string workDir, string? filter)
     {
+        bool wantAll = string.IsNullOrWhiteSpace(filter) || filter.Equals("all", StringComparison.OrdinalIgnoreCase);
+        bool Want(string id) => wantAll || string.Equals(filter, id, StringComparison.OrdinalIgnoreCase);
+        if (!wantAll && !Groups.Any(g => string.Equals(g.Id, filter, StringComparison.OrdinalIgnoreCase)))
+        {
+            Console.WriteLine("MAPEDIT-TEST FAIL: 未知测试组: " + filter);
+            ListGroups();
+            return 2;
+        }
+        if (!wantAll)
+            Console.WriteLine("  [filter] 只跑组 " + filter!.ToLowerInvariant() + "（" + Groups.First(g => string.Equals(g.Id, filter, StringComparison.OrdinalIgnoreCase)).Title + "）");
         int fails = 0;
         void Check(bool ok, string label)
         {
@@ -73,6 +85,9 @@ public static class MapeditSelfTest
             Note($"src={src} ({srcInfo.Length} B)");
             Note("真实 backup 未触碰；以下写操作只发生在 fixture。");
 
+            // [group: file-safety]
+            if (Want("file-safety"))
+            {
             // ---------------- FileRole.Classify 四类 ----------------
             Check(FileRole.Classify(Path.Combine(game, "data.win"), game) == FileKind.LiveRoot,
                 "classify: <gameRoot>\\data.win -> LiveRoot");
@@ -169,7 +184,11 @@ public static class MapeditSelfTest
             bpAbsent.File.Battles.Add(new BattleDef { Id = "fixture-absent", Name = "absent", Room = "room_krisroom", ObjectName = "obj_absent", InstanceId = 2 });
             var absentRes = bpAbsent.Save(absentSidecar, false, game);
             Check(!absentRes.Ok && !File.Exists(absentSidecar), "backup sidecar: 不存在的 sidecar 也不会被创建");
+            }
 
+            // [group: doc-roundtrip]
+            if (Want("doc-roundtrip"))
+            {
             // ---------------- 房间流程排序：每房一次、主线编号递增、支线紧随前置主线 ----------------
             using (var gdFlow = new GameData(liveWin))
             {
@@ -264,7 +283,11 @@ public static class MapeditSelfTest
             Check(co2.SetCodeOverride("gml_Object_obj_door_Draw_0", null), "codeover: 传 null 撤销");
             co2.Normalize();
             Check(co2.File.CodeOverrides.Count == 0, "codeover: 撤销后列表为空");
+            }
 
+            // [group: live-save]
+            if (Want("live-save"))
+            {
             // ---------------- live data.win：允许原地保存并真正落盘 ----------------
             var liveHashBefore = Sha256(liveWin);
             uint oldWidth = 0, newWidth = 0;
@@ -342,7 +365,11 @@ public static class MapeditSelfTest
                 Check(again.ChangeCount == 0 && again.NewRooms.Count == 0,
                     "roomdiff: 回灌后再 diff 为空（幂等闭环）");
             }
+            }
 
+            // [group: mod-startup]
+            if (Want("mod-startup"))
+            {
             // ---------------- .ntlmod 装机闭环：导出包 -> Neutraled/mods/<id>/<author>/<leaf> ----------------
             string pkgDir = Path.Combine(fixture, "packages");
             Directory.CreateDirectory(pkgDir);
@@ -403,7 +430,11 @@ public static class MapeditSelfTest
             Check(noRecentRole == FileKind.LiveChapter, "startup: 无最近文件角色 LiveChapter");
             Check(!string.Equals(noRecentTarget, Path.GetFullPath(baselineWin), StringComparison.OrdinalIgnoreCase),
                 "startup: 默认目标不是 backup（A2 回归）");
+            }
 
+            // [group: canvas-target]
+            if (Want("canvas-target"))
+            {
             // ---------------- 画布右键目标锁定：菜单必须作用于光标下那个实体，而不是当时的 Selection ----------------
             {
                 using var gdTarget = new GameData(liveWin);
@@ -589,7 +620,11 @@ public static class MapeditSelfTest
                         "cycle: 没有命中时返回 null");
                 }
             }
+            }
 
+            // [group: backup-rotate]
+            if (Want("backup-rotate"))
+            {
             // ---------------- P0 备份轮转：.bak → .bak.1 … → .bak.10，5 分钟内节流，旧编号备份清理 ----------------
             {
                 var bakDir = Path.Combine(fixture, "backup-rotate");
@@ -642,7 +677,11 @@ public static class MapeditSelfTest
                 Check(File.Exists(bakTarget + ".bak") && File.Exists(bakTarget + ".bak.10"),
                     "backup: 清理不动 .bak 与 .bak.1..10");
             }
+            }
 
+            // [group: clone-instance]
+            if (Want("clone-instance"))
+            {
             // ---------------- P0 中键克隆：CloneInstance 实例级复制（新 ID、原实例不动、可撤销） ----------------
             {
                 using var gdClone = new GameData(liveWin);
@@ -713,7 +752,11 @@ public static class MapeditSelfTest
                     Check(docClone.CloneInstance(srcInst) == null, "clone: 没有打开房间时不克隆（返回 null）");
                 }
             }
+            }
 
+            // [group: backup-save]
+            if (Want("backup-save"))
+            {
             // ---------------- P0 保存备份接线：Save 真的生出 .bak，且 5 分钟内第二次保存不自刷 ----------------
             {
                 var saveDir = Path.Combine(fixture, "save-rotate");
@@ -738,7 +781,11 @@ public static class MapeditSelfTest
                 Check(Sha256(saveWin + ".bak") == shaBefore && !File.Exists(saveWin + ".bak.1"),
                     "save: 节流跳过时 .bak 与编号备份都不变");
             }
+            }
 
+            // [group: keymap-transform]
+            if (Want("keymap-transform"))
+            {
             // ---------------- task-5 键位表：默认表、情境优先级（V 翻转 vs 选择工具）、显示与存取 ----------------
             {
                 Keymap.ResetToDefaults();
@@ -1008,7 +1055,11 @@ public static class MapeditSelfTest
                         "similar: SelectMany(additive:true) 保留原选择并并入同类（键盘选同类入口用）");
                 }
             }
+            }
 
+            // [group: tiles-place]
+            if (Want("tiles-place"))
+            {
             // ---------------- task-6 A 原生瓦片翻转/旋转：TileFlags 位语义 + ApplyTileFlags 写回/撤销 ----------------
             {
                 Check(TileFlags.Mask == 0b111, "tileflags: 只碰 flags 的低 3 位（mask=0b111，与 GameData.FlagsToRotateFlip 一致）");
@@ -1191,7 +1242,11 @@ public static class MapeditSelfTest
                     Check(docBatch.MoveSelectionToLayer(null) == 0, "batch: target=null 返回 0（不抛）");
                 }
             }
+            }
 
+            // [group: autotile]
+            if (Want("autotile"))
+            {
             // ---------------------------------------------------------- task-7 D: 自动拼接规则（纯逻辑 + JSON）
             {
                 var ids3 = new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
@@ -1359,7 +1414,11 @@ public static class MapeditSelfTest
                         "autotile: EditorDocument 入口对 null 参数安全返回 0");
                 }
             }
+            }
 
+            // [group: layers]
+            if (Want("layers"))
+            {
             // ---------------- P1-1 图层锁定 / P1-2 批量显隐 / P1-14 内容包围盒 ----------------
             {
                 using var gdLock = new GameData(liveWin);
@@ -1547,7 +1606,11 @@ public static class MapeditSelfTest
                     while (docLock.CanUndo) docLock.Undo();
                 }
             }
+            }
 
+            // [group: pipette]
+            if (Want("pipette"))
+            {
             // ---------------- P1-15 瓦片吸管取格链路 ----------------
             {
                 using var gdHit = new GameData(liveWin);
@@ -1608,7 +1671,11 @@ public static class MapeditSelfTest
                     Check(canvasTool.IsTileTool, "task8-hit: 油漆桶等其它瓦片工具也属于 IsTileTool");
                 }
             }
+            }
 
+            // [group: editor-files]
+            if (Want("editor-files"))
+            {
             // ---------------- task-9 A61 最近打开（RecentFiles） ----------------
             string recentPath = Path.Combine(fixture, "recent-test.json");
             var rec = new RecentFiles();
@@ -1736,7 +1803,11 @@ public static class MapeditSelfTest
                 var bmpNone = canvasExp.RenderExport();
                 Check(bmpNone == null, "export: 没有房间时返回 null（调用方据此报错）");
             }
+            }
 
+            // [group: selection-learn]
+            if (Want("selection-learn"))
+            {
             // ---------------- task-10 P0-6b 从选区学习自动拼接规则 ----------------
             using (var gdLearn = new GameData(liveWin))
             {
@@ -1877,7 +1948,11 @@ public static class MapeditSelfTest
                         "learn: 无约束/null 的中文摘要");
                 }
             }
+            }
 
+            // [group: ui-feedback]
+            if (Want("ui-feedback"))
+            {
             // ------------------------------------------------- task-11 A（P1-12）：菜单说明
             Note("task-11：菜单 tooltip / 反馈队列 / 房间缩略图 / 笔刷历史");
             Check(MenuHelp.Count >= 70, $"menuhelp: 说明表覆盖 {MenuHelp.Count} 个菜单项（≥70）");
@@ -1989,7 +2064,11 @@ public static class MapeditSelfTest
                     Check(history.Count == 0 && history.Find(keyA) == null, "brush: Clear 清空历史");
                 }
             }
+            }
 
+            // [group: roomrefs]
+            if (Want("roomrefs"))
+            {
             // ------------------------------------------------- task-12 A（P1-6）：房间顺序 / 引用扫描
             using (var gdOrder12 = new GameData(liveWin))
             {
@@ -2500,7 +2579,11 @@ public static class MapeditSelfTest
                     Check(scan13.PreCreateCodesScanned >= 0, "roomref13: ch1 的 PreCreate 段数统计可用（>=0）");
                 }
             }
+            }
 
+            // [group: shortcuts]
+            if (Want("shortcuts"))
+            {
             // ===== task-15 A/B：菜单快捷键文案跟随键位表 + 统一 ResolveCommand =====
             {
                 Keymap.ResetToDefaults();
@@ -2637,7 +2720,11 @@ public static class MapeditSelfTest
 
                 Keymap.ResetToDefaults();
             }
+            }
 
+            // [group: catalog-static]
+            if (Want("catalog-static"))
+            {
             // ---- task-16 A：共用分类器（P2-2）与对象过滤 ----
             {
                 Check(ObjectCategoryInfo.All.Length == 8, "category: 8 类齐全");
@@ -3083,7 +3170,11 @@ public static class MapeditSelfTest
                         "stats: 未命中规则时标记数为 0");
                 }
             }
+            }
 
+            // [group: codews]
+            if (Want("codews"))
+            {
             // ---------------- 代码工作区（studio 合并）----------------
             try
             {
@@ -3159,6 +3250,7 @@ public static class MapeditSelfTest
             {
                 Check(false, "codesyntax/codews 异常: " + ex.Message);
             }
+            }
 
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
@@ -3168,6 +3260,42 @@ public static class MapeditSelfTest
             Console.WriteLine("MAPEDIT-TEST FAIL: " + ex);
             return 1;
         }
+    }
+
+    /// <summary>自测分组：每组对应源码里一段连续测试区，--filter 只跑其中一组。</summary>
+    public sealed record GroupSpec(string Id, string Title);
+
+    public static IReadOnlyList<GroupSpec> Groups { get; } = new GroupSpec[]
+    {
+        new("file-safety",     "FileRole 分类 + baseline 只读 + sidecar 改道"),
+        new("doc-roundtrip",   "文档房间排序 + 文本/原版代码 sidecar 往返"),
+        new("live-save",       "live data.win 原地保存 + sidecar + 房间差分补丁"),
+        new("mod-startup",     ".ntlmod 装机闭环 + 启动默认目标"),
+        new("canvas-target",   "画布右键目标锁定 + 重叠对象循环选中"),
+        new("backup-rotate",   "备份轮转 .bak→.bak.10 与 5 分钟节流"),
+        new("clone-instance",  "中键克隆实例（新 ID / 原实例不动 / 可撤销）"),
+        new("backup-save",     "保存备份接线（Save 真生出 .bak）"),
+        new("keymap-transform","键位表 + 键盘变换 + Shift 双击选中同类"),
+        new("tiles-place",     "瓦片翻转/旋转 + 拖动连续放置 + 多选批量属性"),
+        new("autotile",        "自动拼接规则学习 + 落笔邻域修正"),
+        new("layers",          "图层锁定 / 批量显隐 / 内容包围盒"),
+        new("pipette",         "瓦片中键吸管取格链路"),
+        new("editor-files",    "最近打开 + 撤销上限 + 导出房间图片"),
+        new("selection-learn", "从选区学习自动拼接规则"),
+        new("ui-feedback",     "菜单说明 + 反馈队列 + 缩略图 + 笔刷历史"),
+        new("roomrefs",        "房间引用扫描 / 批量替换 / 删除 / 死亡备份 / 死引用"),
+        new("shortcuts",       "键位单一真相源（MenuShortcuts）"),
+        new("catalog-static",  "分类器 / 实体能力 / 动态创建 / 汉化 / 头像 / 剧本 / 反查索引"),
+        new("codews",          "代码工作区（studio 合并）+ 原版代码只读"),
+    };
+
+    /// <summary>打印全部测试组（mapedit-test --list-groups）。</summary>
+    public static void ListGroups()
+    {
+        Console.WriteLine("MER 自测分组（mapedit-test --filter <组>；默认跑全部）：");
+        foreach (var g in Groups)
+            Console.WriteLine("  " + g.Id.PadRight(18) + " " + g.Title);
+        Console.WriteLine("  " + "all".PadRight(18) + " 运行全部组（等价于不传 --filter）");
     }
 
     private static bool IsUnder(string full, string dir)
