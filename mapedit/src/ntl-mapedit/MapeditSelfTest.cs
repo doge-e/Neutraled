@@ -2032,6 +2032,67 @@ public static class MapeditSelfTest
                 Check(bigBmp.Width == 320 && bigBmp.Height == 160, "thumb: 缩略图绝不放大超过原尺寸");
             }
 
+            // ------------------------------------------------- task-04 A（P1-7）：房间缩略图缓存行为（RoomThumbCache）
+            using (var gdCache = new GameData(liveWin))
+            {
+                var roomA = RoomEdit.CreateBlankRoom(gdCache.Data, gdCache.Rooms.First(), "room_task04_cache_a");
+                roomA.Width = 320;
+                roomA.Height = 160;
+                var roomB = RoomEdit.CreateBlankRoom(gdCache.Data, gdCache.Rooms.First(), "room_task04_cache_b");
+                roomB.Width = 160;
+                roomB.Height = 160;
+                var roomC = RoomEdit.CreateBlankRoom(gdCache.Data, gdCache.Rooms.First(), "room_task04_cache_c");
+                roomC.Width = 96;
+                roomC.Height = 96;
+                var all = new List<UndertaleRoom> { roomA, roomB, roomC };
+                static bool Freed(Bitmap? bmp)
+                {
+                    if (bmp == null) return false;
+                    try { _ = bmp.Width; return false; }
+                    catch { return true; }
+                }
+
+                using var cache = new RoomThumbCache(16, 2);
+                var firstA = cache.Get(gdCache, roomA, () => all);
+                Check(firstA != null && cache.Count == 1, "thumbcache: 首次请求生成位图并缓存");
+                var againA = cache.Get(gdCache, roomA, () => all);
+                Check(ReferenceEquals(firstA, againA), "thumbcache: 内容未变时复用同一 Bitmap（命中缓存）");
+                roomA.Width = 480;
+                var changedA = cache.Get(gdCache, roomA, () => all);
+                Check(changedA != null && !ReferenceEquals(firstA, changedA), "thumbcache: 内容变化后重新生成缩略图");
+                Check(Freed(firstA), "thumbcache: 被替换的旧位图已释放");
+                Check(cache.Count == 1, "thumbcache: 替换后仍只占一个条目");
+
+                roomA.Width = 320;
+                cache.Clear();
+                Check(cache.Count == 0 && Freed(changedA), "thumbcache: Clear 释放并清空条目");
+                var bA = cache.Get(gdCache, roomA, () => all);
+                var bB = cache.Get(gdCache, roomB, () => all);
+                Check(bA != null && bB != null && cache.Count == 2, "thumbcache: 两个房间各占一条");
+                var bC = cache.Get(gdCache, roomC, () => new[] { roomC });
+                Check(bC != null && cache.Count == 1, "thumbcache: 超容量时淘汰不在活动列表里的房间");
+                Check(Freed(bA) && Freed(bB), "thumbcache: 被淘汰的位图已释放");
+                Check(ReferenceEquals(cache.Get(gdCache, roomC, () => new[] { roomC }), bC), "thumbcache: 淘汰后活动房间仍命中");
+
+                using (var small = new RoomThumbCache(16, 1))
+                {
+                    small.Get(gdCache, roomA, () => all);
+                    small.Get(gdCache, roomB, () => all);
+                    Check(small.Count == 2, "thumbcache: 活跃房间超过容量时不驱逐活跃条目（容量只约束非活跃）");
+                }
+                using (var noTrim = new RoomThumbCache(16, 1))
+                {
+                    noTrim.Get(gdCache, roomA);
+                    noTrim.Get(gdCache, roomB);
+                    Check(noTrim.Count == 2, "thumbcache: aliveRooms=null 时跳过淘汰（无界面场景可增长）");
+                }
+
+                var lastBmp = cache.Get(gdCache, roomC, () => new[] { roomC });
+                cache.Dispose();
+                cache.Dispose();
+                Check(cache.Count == 0 && Freed(lastBmp), "thumbcache: Dispose 释放全部位图且可重复调用");
+            }
+
             // ------------------------------------------------- task-11 D（P1-13）：笔刷历史与键
             using (var gdBrush = new GameData(liveWin))
             {
@@ -2064,7 +2125,46 @@ public static class MapeditSelfTest
                     Check(history.Count == 0 && history.Find(keyA) == null, "brush: Clear 清空历史");
                 }
             }
+            // ------------------------------------------------- task-04 B（P1-13）：笔刷缩略图缓存行为（BrushThumbCache）
+            {
+                static bool Freed(Bitmap? bmp)
+                {
+                    if (bmp == null) return false;
+                    try { _ = bmp.Width; return false; }
+                    catch { return true; }
+                }
+
+                int renders = 0;
+                using var brushCache = new BrushThumbCache(e =>
+                {
+                    renders++;
+                    return new Bitmap(8, 8);
+                }, 1);
+                var entryA = new BrushHistory.Entry("n:test:1:0", "A", true, null, null);
+                var entryB = new BrushHistory.Entry("n:test:2:0", "B", true, null, null);
+                var entryC = new BrushHistory.Entry("n:test:3:0", "C", true, null, null);
+                var alive = new[] { entryA, entryC };
+                Func<string, bool> isAlive = key => alive.Any(e => e.Key == key);
+
+                var tA = brushCache.Get(entryA, isAlive);
+                var tA2 = brushCache.Get(entryA, isAlive);
+                Check(tA != null && ReferenceEquals(tA, tA2) && renders == 1, "brushcache: 同一 key 只渲染一次（命中缓存）");
+                var tB = brushCache.Get(entryB, isAlive);
+                Check(tB != null && renders == 2 && brushCache.Count == 2, "brushcache: 不同 key 各自渲染");
+                var tC = brushCache.Get(entryC, isAlive);
+                Check(tC != null && brushCache.Count == 2 && ReferenceEquals(brushCache.Get(entryA, isAlive), tA),
+                    "brushcache: 超容量时淘汰不在历史里的条目，保留仍在历史的");
+                Check(Freed(tB), "brushcache: 被淘汰的位图已释放");
+                brushCache.Clear();
+                Check(brushCache.Count == 0 && Freed(tA) && Freed(tC), "brushcache: Clear 释放并清空条目");
+                brushCache.Dispose();
+                brushCache.Dispose();
+                Check(brushCache.Count == 0, "brushcache: Dispose 可重复调用");
             }
+
+            }
+
+
 
             // [group: roomrefs]
             if (Want("roomrefs"))

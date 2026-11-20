@@ -26,7 +26,7 @@ public sealed class EditorForm : Form
     private readonly BrushBar _brushBar = new();
     private readonly BrushHistory _brushHistory = new();
     /// <summary>笔刷历史缩略图缓存（按 <see cref="BrushHistory"/> 的 key）；控件只借用，不接管所有权。</summary>
-    private readonly Dictionary<string, Bitmap?> _brushThumbs = new(StringComparer.Ordinal);
+    private readonly BrushThumbCache _brushThumbs;
     /// <summary>P1-7：房间列表缩略图缓存（懒渲染 + 内容 hash 判等 + 容量淘汰，见 <see cref="RoomThumbCache"/>）。</summary>
     private readonly RoomThumbCache _roomThumbs = new(RoomThumbSize);
     /// <summary>房间列表缩略图的最大边长（行高 36，留边距）。</summary>
@@ -201,6 +201,7 @@ public sealed class EditorForm : Form
 
     public EditorForm(string? initialPath)
     {
+        _brushThumbs = new BrushThumbCache(MakeBrushThumb);
         Text = "Neutraled 地图编辑器";
         Size = new Size(1520, 940);
         MinimumSize = new Size(1080, 660);
@@ -1649,33 +1650,26 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>P1-13：笔刷历史某项的缩略图（按 key 缓存；控件只借用，不 Dispose）。</summary>
-    private Bitmap? BrushThumb(BrushHistory.Entry entry)
+    private Bitmap? BrushThumb(BrushHistory.Entry entry) => _brushThumbs.Get(entry, key => _brushHistory.Find(key) != null);
+
+    /// <summary>P1-13：把历史项画成 26×26 缩略图（原生瓦片位图复制 / 旧式精灵图块裁剪）。</summary>
+    private Bitmap? MakeBrushThumb(BrushHistory.Entry entry)
     {
-        if (_brushThumbs.TryGetValue(entry.Key, out var cached)) return cached;
-        Bitmap? bmp = null;
         try
         {
             if (entry.Native && entry.NativeBrush != null && _doc?.Game != null)
             {
+                // GameData.Tile 返回的是内部缓存位图（别处在用），缓存前必须复制：缓存会 Dispose 自己那份。
                 var shared = _doc.Game.Tile(entry.NativeBrush.Background, entry.NativeBrush.TileId, entry.NativeBrush.Flags);
-                if (shared != null) bmp = new Bitmap(shared);
+                if (shared != null) return new Bitmap(shared);
             }
             else if (entry.Tile != null)
             {
-                bmp = MakeTileThumb(entry.Tile);
+                return MakeTileThumb(entry.Tile);
             }
         }
-        catch { bmp = null; }
-        if (_brushThumbs.Count > 64)
-        {
-            foreach (var key in _brushThumbs.Keys.Where(k => _brushHistory.Find(k) == null).ToList())
-            {
-                _brushThumbs[key]?.Dispose();
-                _brushThumbs.Remove(key);
-            }
-        }
-        _brushThumbs[entry.Key] = bmp;
-        return bmp;
+        catch { return null; }
+        return null;
     }
 
     /// <summary>P1-13：点「最近用过的」格子 → 切回那个笔刷（原生/旧式自动分辨）。</summary>
@@ -1690,7 +1684,6 @@ public sealed class EditorForm : Form
     /// <summary>P1-13：换文件时清空笔刷历史（跨 data.win 的引用于新文件无效）。</summary>
     private void DisposeBrushThumbs()
     {
-        foreach (var kv in _brushThumbs) kv.Value?.Dispose();
         _brushThumbs.Clear();
         _brushHistory.Clear();
         _brushBar.SetCurrent(null, null);
