@@ -219,3 +219,22 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify-fast.ps1
 - 用户未跟踪文件 `docs/REVIEW_BUNDLE_CACHE_FP.md`、`index/entities.json`：只出现在 `git status`，
   未读取、未修改、未提交。
 - 未推送、未打 tag、未执行正式发布。
+
+## 勘误（2026-11-20，任务 07 实测推翻 §2.3 / §2.4 的 DPI 推断）
+
+本节更正上文 §2.3「推断」与 §2.4「待验证」中关于「`PointToScreen` 是物理像素、`Control.Size` 是逻辑（DIP）
+像素，二者单位不一致」的判断。任务 07 用隔离的 PerMonitorV2 探针实测（`out\Neutraled2\dpi-probe\`，
+P/Invoke 并排比对 WinForms 属性与 Win32 原始值）得到：
+
+- `Control.Size` **恒等于** `GetWindowRect` 的宽高（真实 96 DPI 与伪造 `WM_DPICHANGED` 的 144 DPI 两种状态下均成立）；
+- `Control.PointToScreen` **恒等于** `ClientToScreen`；
+- `Screen.WorkingArea` / `Bounds` 与 `SystemInformation.WorkingArea` / `SM_CXSCREEN` 一致。
+
+⇒ `origin`、`_canvas.Size`、`_feedbackLog.Size`、`area` 四者**同为物理像素**，原定位公式不存在单位混用，
+**不需要**按 `DeviceDpi/96` 换算（插入换算反而会缩小结果）。§7 第 1 条因此作废；`TilePaletteDialog`
+（§7 第 2 条）同理不受影响。
+
+证据、验证边界（真实 125%/150% 与真实跨屏迁移**未验证**）与最低成本后续方案见
+`docs/FEEDBACK_LOG_DPI_REVIEW.md`；`FeedbackLogPlacement.cs` 的单位注释已同步更正。
+本轮未改任何定位行为，`ui-feedback` 64 PASS、全量 889 PASS / 1 SKIP 与本文档基线逐项一致。
+

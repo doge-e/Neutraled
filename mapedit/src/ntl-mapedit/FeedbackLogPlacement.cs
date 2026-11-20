@@ -7,9 +7,10 @@ namespace NtlMapEdit;
 /// 「操作记录」窗口（<see cref="FeedbackLogDialog"/>）的落点计算：把「画布右下角再让进一圈」的
 /// 理想位置夹进可用工作区。纯函数、不碰任何 UI 状态，因此可以脱离窗口在自测里断言边界。
 ///
-/// 单位：调用方必须传入同一单位。当前调用点传的是 <c>PointToScreen</c>（物理像素）与
-/// <c>Control.Size</c>（PerMonitorV2 下的逻辑像素）——这是既有行为，本轮原样保留；
-/// 非 100% DPI 下两者不一致的风险见 docs/EDITORFORM_EXTRACTION_04.md。
+/// 单位：调用方必须传入同一单位。当前调用点传 <c>PointToScreen</c>、<c>Control.Size</c> 与
+/// <c>Screen.WorkingArea</c>；实测（本机 96 DPI 与伪造 WM_DPICHANGED 的 144 DPI 两种状态下）
+/// <c>Control.Size</c> 恒等于 <c>GetWindowRect</c>、<c>PointToScreen</c> 恒等于 <c>ClientToScreen</c>，
+/// 三者同为物理像素，不存在 DPI 下的单位混用。证据与验证边界见 docs/FEEDBACK_LOG_DPI_REVIEW.md。
 /// </summary>
 public static class FeedbackLogPlacement
 {
