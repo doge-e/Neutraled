@@ -27,8 +27,8 @@ public sealed class EditorForm : Form
     private readonly BrushHistory _brushHistory = new();
     /// <summary>笔刷历史缩略图缓存（按 <see cref="BrushHistory"/> 的 key）；控件只借用，不接管所有权。</summary>
     private readonly Dictionary<string, Bitmap?> _brushThumbs = new(StringComparer.Ordinal);
-    /// <summary>P1-7：房间列表缩略图缓存。key = 房间对象，value = 内容 hash + 图；hash 变了才重画。</summary>
-    private readonly Dictionary<UndertaleRoom, (long Hash, Bitmap? Bmp)> _roomThumbs = new();
+    /// <summary>P1-7：房间列表缩略图缓存（懒渲染 + 内容 hash 判等 + 容量淘汰，见 <see cref="RoomThumbCache"/>）。</summary>
+    private readonly RoomThumbCache _roomThumbs = new(RoomThumbSize);
     /// <summary>房间列表缩略图的最大边长（行高 36，留边距）。</summary>
     private const int RoomThumbSize = 32;
     private readonly TextBox _roomFilter = new();
@@ -1175,85 +1175,20 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P1-7：房间内容 hash（尺寸 + 各层类型/显隐/实例坐标）。只折叠足够的字段：
-    /// 判等用的是「缩略图会不会看起来一样」，不需要与 data.win 字节级一致。
-    /// </summary>
-    private static long RoomContentHash(UndertaleRoom room)
-    {
-        unchecked
-        {
-            long h = 1469598103934665603L; // FNV-1a 64 offset basis
-            void Mix(long v)
-            {
-                h ^= v;
-                h *= 1099511628211L;
-            }
-            Mix(room.Width);
-            Mix(room.Height);
-            Mix(room.Layers?.Count ?? 0);
-            if (room.Layers != null)
-            {
-                foreach (var layer in room.Layers)
-                {
-                    Mix((int)layer.LayerType);
-                    Mix(layer.IsVisible ? 1 : 0);
-                    Mix((long)Math.Round(layer.LayerDepth * 100f));
-                    var instances = layer.InstancesData?.Instances;
-                    Mix(instances?.Count ?? 0);
-                    if (instances != null)
-                    {
-                        int n = 0;
-                        foreach (var inst in instances)
-                        {
-                            if (n++ >= 48) break;
-                            Mix(inst.InstanceID);
-                            Mix((long)Math.Round(inst.X * 4f));
-                            Mix((long)Math.Round(inst.Y * 4f));
-                        }
-                    }
-                    Mix(layer.AssetsData?.LegacyTiles?.Count ?? 0);
-                    Mix(layer.TilesData?.TileData?.Length ?? 0);
-                }
-            }
-            return h;
-        }
-    }
-
-    /// <summary>
     /// P1-7：取房间缩略图（懒渲染 + 内容 hash 缓存）。只会为「正在绘制的行」调用，
-    /// 300+ 房间时不会一次性渲染所有房间。hash 变了才重画。
+    /// 300+ 房间时不会一次性渲染所有房间；hash 变了才重画。
+    /// 位图的生命周期（重画/释放/超上限淘汰）由 <see cref="RoomThumbCache"/> 负责，这里只做「有没有当前文件」的短路。
     /// </summary>
     private Bitmap? RoomThumbFor(UndertaleRoom? room)
     {
         if (room == null || _doc?.Game == null) return null;
-        long hash = RoomContentHash(room);
-        if (_roomThumbs.TryGetValue(room, out var cached) && cached.Hash == hash) return cached.Bmp;
-        Bitmap? bmp = null;
-        try { bmp = RoomRender.RoomThumbnail(_doc.Game, room, RoomThumbSize); }
-        catch { bmp = null; }
-        if (cached.Bmp != null && !ReferenceEquals(cached.Bmp, bmp)) cached.Bmp.Dispose();
-        _roomThumbs[room] = (hash, bmp);
-        // LRU 上限：房间列表变动时（换文件/新增房间）旧条目会一直挂着位图，超过上限就清掉不在当前行里的。
-        if (_roomThumbs.Count > 260)
-        {
-            var alive = new HashSet<UndertaleRoom>(ReferenceEqualityComparer.Instance);
-            foreach (var row in _roomRows) if (row.Room != null) alive.Add(row.Room);
-            var dead = new List<UndertaleRoom>();
-            foreach (var kv in _roomThumbs) if (!alive.Contains(kv.Key)) dead.Add(kv.Key);
-            foreach (var key in dead)
-            {
-                _roomThumbs[key].Bmp?.Dispose();
-                _roomThumbs.Remove(key);
-            }
-        }
-        return bmp;
+        return _roomThumbs.Get(_doc.Game, room, RoomThumbAliveRooms);
     }
 
-    /// <summary>释放全部房间缩略图（换文件 / 关闭窗口时用）。</summary>
-    private void DisposeRoomThumbs()
+    /// <summary>淘汰时用来判断「仍挂在线上的房间」：当前房间列表里所有行。</summary>
+    private IEnumerable<UndertaleRoom?> RoomThumbAliveRooms()
     {
-        foreach (var kv in _roomThumbs) kv.Value.Bmp?.Dispose();
-        _roomThumbs.Clear();
+        foreach (var row in _roomRows) yield return row.Room;
     }
 
     private Control BuildRightPanel()
@@ -2037,7 +1972,7 @@ public sealed class EditorForm : Form
             RebuildRecentMenu();
             // 换到另一个 data.win 后，旧文件里的图块/笔刷引用与房间缩略图都不再有效。
             DisposeBrushThumbs();
-            DisposeRoomThumbs();
+            _roomThumbs.Clear();
             // 反编译出来的 room_xxx 引用属于旧文件，下一次删除/重排时重扫。
             _roomRefScan = null;
             // 对象定义换了文件，按对象定义缓存的分类结果必须作废（P2-2）。
