@@ -297,7 +297,7 @@ public static class Program
             Console.WriteLine("  ntl-gui.exe mapedit texture <data.win> <outDir>  - 导出前 8 张纹理页为 PNG");
             Console.WriteLine("测试（离线，不碰游戏本体）:");
             Console.WriteLine("  ntl-gui.exe mapedit document-test <src data.win> <dst data.win>  - 编辑模型全量测试（房间/图层/实例/瓦片/剪贴板/对齐）");
-            Console.WriteLine("  ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups]  - mer 写盘守卫自检（默认跑全部 20 组；--filter 只跑一组便于定位）");
+            Console.WriteLine("  ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups] [--expect-assembly <dll>] [--allow-stale] [--print-contract]  - mer 写盘守卫自检（默认跑全部 21 组；先校验加载的 ntl-mapedit.dll 与源码是否同步）");
             Console.WriteLine("  ntl-gui.exe mapedit native-tiles-test <src data.win> <workDir> - 原生 LayerTilesData 批量绘制/撤销/保存/重载闭环");
             Console.WriteLine("  ntl-gui.exe mapedit structure-test <src data.win> <dst data.win> - 房间结构复制/删除/排序往返测试");
             Console.WriteLine("  ntl-gui.exe mapedit resource-browser-test <data.win>          - 资源浏览器只读自检（12 类资源可枚举 + 源文件不变）");
@@ -1180,7 +1180,11 @@ public static class Program
         if (args[0] == "mapedit-test")
         {
             // 【Testability】--filter <组> 只跑一组；--list-groups 列出全部组。
+            // task 10：--expect-assembly / --allow-stale / --print-contract 用于程序集身份校验。
             string? group = null;
+            string? expectAssembly = null;
+            bool allowStale = false;
+            bool printContract = false;
             var pos = new List<string>();
             for (int i = 1; i < args.Length; i++)
             {
@@ -1195,17 +1199,33 @@ public static class Program
                     group = args[++i];
                     continue;
                 }
+                if (args[i] == "--expect-assembly")
+                {
+                    if (i + 1 >= args.Length) throw new CliError(2, "--expect-assembly 缺少路径");
+                    expectAssembly = args[++i];
+                    continue;
+                }
+                if (args[i] == "--allow-stale")
+                {
+                    allowStale = true;
+                    continue;
+                }
+                if (args[i] == "--print-contract")
+                {
+                    printContract = true;
+                    continue;
+                }
                 pos.Add(args[i]);
             }
             if (pos.Count != 2)
             {
-                Console.Error.WriteLine("用法: ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups]");
+                Console.Error.WriteLine("用法: ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups] [--expect-assembly <dll>] [--allow-stale] [--print-contract]");
                 throw new CliError(2);
             }
             Console.WriteLine("  src 只读；fixture 只建在 workDir 下，workDir 不得位于真实游戏根内。");
             CheckSuiteSource(pos[0], "MAPEDIT-TEST");
             CheckSuiteWorkDir(pos[1], "MAPEDIT-TEST");
-            return MapeditSelfTest.Run(pos[0], pos[1], group);
+            return MapeditSelfTest.Run(pos[0], pos[1], group, expectAssembly, allowStale, printContract);
         }
         if (args[0] == "default-chapter")
         {

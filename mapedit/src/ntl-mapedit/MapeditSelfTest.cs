@@ -14,10 +14,36 @@ public static class MapeditSelfTest
 {
     public static int Run(string src, string workDir) => Run(src, workDir, null);
 
-    public static int Run(string src, string workDir, string? filter)
+    public static int Run(string src, string workDir, string? filter) => Run(src, workDir, filter, null, false, false);
+
+    /// <param name="expectAssembly">--expect-assembly：调用方声明应当加载的 ntl-mapedit.dll；路径不一致即拒绝运行。</param>
+    /// <param name="allowStale">--allow-stale：源码比程序集新时仍运行（显式降级，日志带 STALE-OVERRIDE）。</param>
+    /// <param name="printContract">--print-contract：打印每组实际断言数与契约下限。</param>
+    public static int Run(string src, string workDir, string? filter, string? expectAssembly, bool allowStale, bool printContract)
     {
+        // 程序集身份校验必须最先做：旧 DLL 里连断言都没有，跑下去只会得到一个假 PASS。
+        int identityExit = CheckAssemblyIdentity(expectAssembly, allowStale);
+        if (identityExit != 0) return identityExit;
+
         bool wantAll = string.IsNullOrWhiteSpace(filter) || filter.Equals("all", StringComparison.OrdinalIgnoreCase);
-        bool Want(string id) => wantAll || string.Equals(filter, id, StringComparison.OrdinalIgnoreCase);
+        int totalChecks = 0;
+        var groupChecks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        string? curGroup = null;
+        int curStart = 0;
+        // 每组开头都会调用 Want(id)：在这里结算上一组的断言数，不必在 20 个组块里各插一对计数器。
+        void SettleGroup()
+        {
+            if (curGroup == null) return;
+            groupChecks[curGroup] = totalChecks - curStart;
+            curGroup = null;
+        }
+        bool Want(string id)
+        {
+            SettleGroup();
+            bool run = wantAll || string.Equals(filter, id, StringComparison.OrdinalIgnoreCase);
+            if (run) { curGroup = id; curStart = totalChecks; }
+            return run;
+        }
         if (!wantAll && !Groups.Any(g => string.Equals(g.Id, filter, StringComparison.OrdinalIgnoreCase)))
         {
             Console.WriteLine("MAPEDIT-TEST FAIL: 未知测试组: " + filter);
@@ -29,6 +55,7 @@ public static class MapeditSelfTest
         int fails = 0;
         void Check(bool ok, string label)
         {
+            totalChecks++;
             Console.WriteLine((ok ? "PASS " : "FAIL ") + label);
             if (!ok) fails++;
         }
@@ -3584,6 +3611,72 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: identity]
+            if (Want("identity"))
+            {
+            var fakeRoot = Path.Combine(fixture, "identity", "root");
+            var fakeProj = Path.Combine(fakeRoot, "mapedit", "src", "ntl-mapedit");
+            Directory.CreateDirectory(fakeProj);
+            var fakeEntry = Path.Combine(fakeProj, "MapeditSelfTest.cs");
+            var fakeOther = Path.Combine(fakeProj, "Other.cs");
+            File.WriteAllText(fakeEntry, "// fake entry\n");
+            File.WriteAllText(fakeOther, "// fake other\n");
+            // bin/ 下的生成物不是构建输入，必须被新鲜度扫描忽略。
+            var fakeBin = Path.Combine(fakeProj, "bin", "Release");
+            Directory.CreateDirectory(fakeBin);
+            var fakeGenerated = Path.Combine(fakeBin, "Generated.cs");
+            File.WriteAllText(fakeGenerated, "// generated\n");
+
+            Check(SelfTestIdentity.FindSourceRoot(Path.Combine(fakeRoot, "gui", "bin", "Release")) == Path.GetFullPath(fakeRoot),
+                "identity: 从 gui/bin/Release 上溯 4 层找到仓库根（以 mapedit/src/ntl-mapedit/MapeditSelfTest.cs 为标记）");
+            var unrelated = Path.Combine(fixture, "identity", "unrelated");
+            Directory.CreateDirectory(unrelated);
+            Check(SelfTestIdentity.FindSourceRoot(unrelated) != Path.GetFullPath(fakeRoot),
+                "identity: 无关目录不会冒认仓库根");
+            Check(SelfTestIdentity.FindSourceRoot(null) == null, "identity: startDir 为空时返回 null（不抛）");
+
+            var fakeAsm = new SelfTestIdentity.AssemblyIdentity(true, Path.Combine(fakeProj, "ntl-mapedit.dll"), 1024,
+                new string('A', 64), DateTime.UtcNow, "1.2.1.0", "1.2.1");
+            File.SetLastWriteTimeUtc(fakeEntry, fakeAsm.LastWriteUtc.AddMinutes(-6));
+            File.SetLastWriteTimeUtc(fakeOther, fakeAsm.LastWriteUtc.AddMinutes(-5));
+            File.SetLastWriteTimeUtc(fakeGenerated, fakeAsm.LastWriteUtc.AddMinutes(30));
+            var srcOld = SelfTestIdentity.NewestSource(fakeRoot);
+            Check(srcOld != null && !srcOld.NewestRelPath.Contains("Generated.cs", StringComparison.Ordinal),
+                "identity: 新鲜度扫描忽略 bin/ 下的生成文件");
+            Check(SelfTestIdentity.Evaluate(fakeAsm, srcOld, out _, 0) == SelfTestIdentity.Freshness.Fresh,
+                "identity: 源码旧于程序集 → fresh（正常构建后）");
+            File.SetLastWriteTimeUtc(fakeOther, fakeAsm.LastWriteUtc.AddMinutes(5));
+            var srcNew = SelfTestIdentity.NewestSource(fakeRoot);
+            Check(SelfTestIdentity.Evaluate(fakeAsm, srcNew, out var staleDetail, 0) == SelfTestIdentity.Freshness.Stale,
+                "identity: 源码比程序集新 → stale（旧 DLL 假通过的主场景）");
+            Check(staleDetail.Contains("Other.cs", StringComparison.Ordinal), "identity: stale 诊断指出具体源文件");
+            Check(SelfTestIdentity.Evaluate(fakeAsm, null, out _, 0) == SelfTestIdentity.Freshness.NoSourceTree,
+                "identity: 找不到源码树 → no-source-tree（降级，不当作 stale）");
+            var noFile = new SelfTestIdentity.AssemblyIdentity(false, "", 0, "", DateTime.MinValue, "", "");
+            Check(SelfTestIdentity.Evaluate(noFile, srcNew, out _, 0) == SelfTestIdentity.Freshness.NoAssemblyFile,
+                "identity: 程序集无文件路径（单文件发布）→ no-assembly-file");
+
+            Check(SelfTestIdentity.MatchesExpectation(@"C:\x\ntl-mapedit.dll", @"c:\X\ntl-mapedit.dll", out _),
+                "identity: --expect-assembly 路径比对忽略大小写");
+            Check(!SelfTestIdentity.MatchesExpectation(@"C:\x\ntl-mapedit.dll", @"C:\y\ntl-mapedit.dll", out var mm),
+                "identity: --expect-assembly 路径不一致 → 不匹配");
+            Check(mm.Contains("不一致", StringComparison.Ordinal), "identity: 不匹配时给出实际与期望两条路径");
+            Check(SelfTestIdentity.MatchesExpectation("", @"C:\y\ntl-mapedit.dll", out _) == false,
+                "identity: 实际路径为空（内存加载）时 --expect-assembly 判失败");
+
+            var self = SelfTestIdentity.DescribeAssembly();
+            Check(self.HasFile && self.Bytes > 0 && self.Sha256.Length == 64,
+                "identity: 当前进程的程序集有文件身份（大小 + SHA256）");
+            Check(self.Location.EndsWith("ntl-mapedit.dll", StringComparison.OrdinalIgnoreCase),
+                "identity: 实际加载的是 ntl-mapedit.dll（" + self.Location + "）");
+
+            Check(Groups.Select(g => g.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() == Groups.Count,
+                "identity: 测试组 id 唯一");
+            Check(Groups.All(g => g.MinChecks > 0), "identity: 每组都声明了断言下限（MinChecks > 0）");
+            Check(Groups.Any(g => string.Equals(g.Id, "identity", StringComparison.OrdinalIgnoreCase)),
+                "identity: 契约表包含 identity 自身");
+            }
+
             // [group: codews]
             if (Want("codews"))
             {
@@ -3664,6 +3757,28 @@ public static class MapeditSelfTest
             }
             }
 
+            SettleGroup();
+            if (totalChecks == 0)
+            {
+                Console.WriteLine("MAPEDIT-TEST FAIL: 本次执行 0 条断言（筛选器或测试发现异常）");
+                return 1;
+            }
+            if (printContract)
+                foreach (var kv in groupChecks.OrderBy(k => k.Key, StringComparer.Ordinal))
+                    Console.WriteLine("CONTRACT-ACTUAL " + kv.Key + "=" + kv.Value);
+            // 契约下限：抓「组块执行了、但断言被跳过 / 该组断言在旧版程序集里还不存在」。
+            // 这是进程内一致性检查，对「实现本机制之前构建的旧 DLL」无效——那种情况由运行前的源码新鲜度判定拦下。
+            foreach (var g in Groups)
+            {
+                bool ran = wantAll || string.Equals(filter, g.Id, StringComparison.OrdinalIgnoreCase);
+                if (!ran) continue;
+                int actual = groupChecks.TryGetValue(g.Id, out var n) ? n : 0;
+                if (actual < g.MinChecks)
+                    Check(false, "contract " + g.Id + ": 只执行 " + actual + " 条断言，契约下限 " + g.MinChecks
+                        + "（旧版程序集 / 断言被跳过 / 组块提前返回）");
+                else if (printContract)
+                    Console.WriteLine("CONTRACT group=" + g.Id + " checks=" + actual + " min=" + g.MinChecks);
+            }
             Console.WriteLine(fails == 0 ? "MAPEDIT-TEST PASS" : $"MAPEDIT-TEST FAIL ({fails})");
             return fails == 0 ? 0 : 1;
         }
@@ -3675,30 +3790,31 @@ public static class MapeditSelfTest
     }
 
     /// <summary>自测分组：每组对应源码里一段连续测试区，--filter 只跑其中一组。</summary>
-    public sealed record GroupSpec(string Id, string Title);
+    public sealed record GroupSpec(string Id, string Title, int MinChecks);
 
     public static IReadOnlyList<GroupSpec> Groups { get; } = new GroupSpec[]
     {
-        new("file-safety",     "FileRole 分类 + baseline 只读 + sidecar 改道"),
-        new("doc-roundtrip",   "文档房间排序 + 文本/原版代码 sidecar 往返"),
-        new("live-save",       "live data.win 原地保存 + sidecar + 房间差分补丁"),
-        new("mod-startup",     ".ntlmod 装机闭环 + 启动默认目标"),
-        new("canvas-target",   "画布右键目标锁定 + 重叠对象循环选中"),
-        new("backup-rotate",   "备份轮转 .bak→.bak.10 与 5 分钟节流"),
-        new("clone-instance",  "中键克隆实例（新 ID / 原实例不动 / 可撤销）"),
-        new("backup-save",     "保存备份接线（Save 真生出 .bak）"),
-        new("keymap-transform","键位表 + 键盘变换 + Shift 双击选中同类"),
-        new("tiles-place",     "瓦片翻转/旋转 + 拖动连续放置 + 多选批量属性"),
-        new("autotile",        "自动拼接规则学习 + 落笔邻域修正"),
-        new("layers",          "图层锁定 / 批量显隐 / 内容包围盒"),
-        new("pipette",         "瓦片中键吸管取格链路"),
-        new("editor-files",    "最近打开 + 撤销上限 + 导出房间图片"),
-        new("selection-learn", "从选区学习自动拼接规则"),
-        new("ui-feedback",     "菜单说明 + 反馈队列 + 缩略图 + 笔刷历史"),
-        new("roomrefs",        "房间引用扫描 / 批量替换 / 删除 / 死亡备份 / 死引用"),
-        new("shortcuts",       "键位单一真相源（MenuShortcuts）"),
-        new("catalog-static",  "分类器 / 实体能力 / 动态创建 / 汉化 / 头像 / 剧本 / 反查索引"),
-        new("codews",          "代码工作区（studio 合并）+ 原版代码只读"),
+        new("file-safety",     "FileRole 分类 + baseline 只读 + sidecar 改道", 28),
+        new("doc-roundtrip",   "文档房间排序 + 文本/原版代码 sidecar 往返", 16),
+        new("live-save",       "live data.win 原地保存 + sidecar + 房间差分补丁", 9),
+        new("mod-startup",     ".ntlmod 装机闭环 + 启动默认目标", 12),
+        new("canvas-target",   "画布右键目标锁定 + 重叠对象循环选中", 27),
+        new("backup-rotate",   "备份轮转 .bak→.bak.10 与 5 分钟节流", 13),
+        new("clone-instance",  "中键克隆实例（新 ID / 原实例不动 / 可撤销）", 12),
+        new("backup-save",     "保存备份接线（Save 真生出 .bak）", 4),
+        new("keymap-transform","键位表 + 键盘变换 + Shift 双击选中同类", 68),
+        new("tiles-place",     "瓦片翻转/旋转 + 拖动连续放置 + 多选批量属性", 51),
+        new("autotile",        "自动拼接规则学习 + 落笔邻域修正", 35),
+        new("layers",          "图层锁定 / 批量显隐 / 内容包围盒", 42),
+        new("pipette",         "瓦片中键吸管取格链路", 11),
+        new("editor-files",    "最近打开 + 撤销上限 + 导出房间图片", 36),
+        new("selection-learn", "从选区学习自动拼接规则", 20),
+        new("ui-feedback",     "菜单说明 + 反馈队列 + 缩略图 + 笔刷历史", 76),
+        new("roomrefs",        "房间引用扫描 / 批量替换 / 删除 / 死亡备份 / 死引用", 106),
+        new("shortcuts",       "键位单一真相源（MenuShortcuts）", 33),
+        new("catalog-static",  "分类器 / 实体能力 / 动态创建 / 汉化 / 头像 / 剧本 / 反查索引", 109),
+        new("codews",          "代码工作区（studio 合并）+ 原版代码只读", 20),
+        new("identity",        "自测程序集身份 / 构建新鲜度 / 断言契约", 14),
     };
 
     /// <summary>打印全部测试组（mapedit-test --list-groups）。</summary>
@@ -3709,6 +3825,56 @@ public static class MapeditSelfTest
             Console.WriteLine("  " + g.Id.PadRight(18) + " " + g.Title);
         Console.WriteLine("  " + "all".PadRight(18) + " 运行全部组（等价于不传 --filter）");
     }
+
+    /// <summary>
+    /// 打印程序集身份与构建新鲜度，并在「路径不符合调用方声明」或「源码比程序集新」时拒绝运行。
+    /// 返回 0 = 可以继续；3 = 身份/新鲜度不满足（独立的退出码，和断言失败 1、参数错误 2 区分开）。
+    /// </summary>
+    private static int CheckAssemblyIdentity(string? expectAssembly, bool allowStale)
+    {
+        var asm = SelfTestIdentity.DescribeAssembly();
+        Console.WriteLine(asm.ToLine());
+
+        // 只从程序集所在目录上溯找源码树：源码树是「这份 DLL 的来源」的语义。
+        // 不回退到 Environment.CurrentDirectory —— 隔离 harness 里 cwd 常常仍指向真实仓库，
+        // 那样「仓库外/发布目录运行」会被误判成 stale（回归脚本实测到过这个误报）。
+        string? root = SelfTestIdentity.FindSourceRoot(AppContext.BaseDirectory);
+        var src = root == null ? null : SelfTestIdentity.NewestSource(root);
+        Console.WriteLine(src != null ? src.ToLine() : "SOURCE root=none");
+
+        var fresh = SelfTestIdentity.Evaluate(asm, src, out string freshDetail);
+        Console.WriteLine("IDENTITY freshness=" + FreshnessWord(fresh) + " detail=" + freshDetail);
+
+        if (!SelfTestIdentity.MatchesExpectation(asm.Location, expectAssembly, out string expectDetail))
+        {
+            Console.WriteLine("MAPEDIT-TEST FAIL: --expect-assembly " + expectDetail);
+            return 3;
+        }
+        if (!string.IsNullOrWhiteSpace(expectAssembly))
+            Console.WriteLine("IDENTITY expect=ok " + Path.GetFullPath(expectAssembly!));
+
+        if (fresh == SelfTestIdentity.Freshness.Stale)
+        {
+            if (!allowStale)
+            {
+                Console.WriteLine("MAPEDIT-TEST FAIL: 加载的 ntl-mapedit.dll 比源码旧，拒绝运行（否则会输出假 PASS）");
+                Console.WriteLine("  修法：dotnet build gui/Neutraled.Gui.csproj -c Release（只构建 ntl-mapedit.csproj 不会更新 gui/bin 下的副本）");
+                Console.WriteLine("  仅确知要跑旧程序集时才加 --allow-stale，日志会带 STALE-OVERRIDE。");
+                return 3;
+            }
+            Console.WriteLine("STALE-OVERRIDE 已用 --allow-stale 强制执行：结果可能缺少源码里的新断言，不能当作通过证据。");
+        }
+        return 0;
+    }
+
+    private static string FreshnessWord(SelfTestIdentity.Freshness f) => f switch
+    {
+        SelfTestIdentity.Freshness.Fresh => "fresh",
+        SelfTestIdentity.Freshness.Stale => "stale",
+        SelfTestIdentity.Freshness.NoSourceTree => "no-source-tree",
+        SelfTestIdentity.Freshness.NoAssemblyFile => "no-assembly-file",
+        _ => f.ToString().ToLowerInvariant(),
+    };
 
     private static bool IsUnder(string full, string dir)
     {

@@ -94,6 +94,13 @@ public static class Program
                         || System.Text.RegularExpressions.Regex.IsMatch(rest[0], @"^(root|chapter\d+)$",
                             System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                     rest = new[] { "gui" }.Concat(rest).ToArray();
+                // 任务 10：自测门卫 —— 必须在转发之前执行，且门卫代码属于 gui（旧的 mapedit 程序集
+                // 里没有这段检查，靠它自己防不住被替换的旧副本）。
+                if (rest.Length > 0 && rest[0].Equals("mapedit-test", StringComparison.OrdinalIgnoreCase))
+                {
+                    int guard = SelfTestGuard.Ensure(rest);
+                    if (guard != 0) return guard;
+                }
                 return NtlMapEdit.Program.Main(rest);
             }
             if (sub.Equals("studio", StringComparison.OrdinalIgnoreCase))

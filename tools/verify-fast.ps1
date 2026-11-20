@@ -12,8 +12,9 @@
   1) tools\*.ps1 语法检查（Parser::ParseFile，逐个文件报告）
   2) tools\cache-asset-root-test.ps1   发布/安装布局 api 指纹回归（T1–T5）
   3) tools\cache-build-fp-test.ps1     开发布局 build 指纹回归（S1/S2/S2b/S3）
+  4) tools\selftest-identity-test.ps1  mapedit 自测程序集身份回归（旧 dll / 源码更新后必须拒绝运行，不得输出假 PASS）
   -IncludePackage 时额外跑：
-  4) tools\package-swap-rollback-test.ps1  发布目录替换的回滚保护（全部输出在 %TEMP%，会真实跑一次 package.ps1，较慢）
+  5) tools\package-swap-rollback-test.ps1  发布目录替换的回滚保护（全部输出在 %TEMP%，会真实跑一次 package.ps1，较慢）
 
 完整部署验证请用 tools\verify-all.ps1（它会部署、启动游戏并按章跑剧情），
 那属于破坏性/长流程验证，不在本入口范围。
@@ -43,7 +44,7 @@ function Report([string]$name, [int]$code, [string]$detail) {
     Write-Host ("[" + $tag + "] " + $name + "  exit=" + $code + "  " + $detail)
 }
 
-$total = if ($IncludePackage) { 4 } else { 3 }
+$total = if ($IncludePackage) { 5 } else { 4 }
 Write-Host ("===== 非破坏性快速验证（" + $total + " 项，不部署/不启动游戏） =====")
 
 # ---------- 1) 脚本语法检查 ----------
@@ -86,6 +87,7 @@ if ($DotnetRoot) { $dotnetArg = @('-DotnetRoot', $DotnetRoot) }
 
 Invoke-ChildScript '缓存 asset 根指纹回归' (Join-Path $toolsDir 'cache-asset-root-test.ps1') $dotnetArg
 Invoke-ChildScript '缓存 build 指纹回归' (Join-Path $toolsDir 'cache-build-fp-test.ps1') $dotnetArg
+Invoke-ChildScript '自测程序集身份回归' (Join-Path $toolsDir 'selftest-identity-test.ps1') $dotnetArg
 
 if ($IncludePackage) {
     Invoke-ChildScript '发布目录替换回滚保护' (Join-Path $toolsDir 'package-swap-rollback-test.ps1') @()
