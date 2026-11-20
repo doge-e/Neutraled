@@ -2412,6 +2412,68 @@ public static class MapeditSelfTest
                     "paletteplace: 同一输入重复调用结果一致（纯函数无隐藏状态）");
             }
 
+            // ------------------------------------------------- task-09：窗口越界回收（WindowPlacementClamp）
+            {
+                var waD = new Rectangle(0, 0, 1920, 1040);
+
+                // —— 已在工作区内：原样返回（不重排、不吸附到任何理想锚点）
+                var inD = new Rectangle(300, 200, 536, 379);
+                Check(WindowPlacementClamp.ClampInto(inD, waD) == inD,
+                    "dpiplace: 完全在工作区内时原样返回（不改位置也不改尺寸）");
+
+                // —— 右越界 → 左移；下越界 → 上移
+                Check(WindowPlacementClamp.ClampInto(new Rectangle(1700, 200, 536, 379), waD).X == waD.Right - 536,
+                    "dpiplace: 右侧越界时左边移到工作区右缘内侧");
+                Check(WindowPlacementClamp.ClampInto(new Rectangle(300, 900, 536, 379), waD).Y == waD.Bottom - 379,
+                    "dpiplace: 下侧越界时上边移到工作区下缘内侧");
+
+                // —— 左侧/上侧越界（用户把窗口拖到屏幕外）→ 拉回
+                Check(WindowPlacementClamp.ClampInto(new Rectangle(-200, -150, 536, 379), waD) == new Rectangle(0, 0, 536, 379),
+                    "dpiplace: 左/上越界时拉回工作区左上角");
+
+                // —— 窗口比工作区大：物理放不下 → 退化为左上对齐，尺寸不变
+                var hugeD = new Rectangle(500, 500, 2400, 1600);
+                Check(WindowPlacementClamp.ClampInto(hugeD, waD) == new Rectangle(0, 0, 2400, 1600),
+                    "dpiplace: 窗口比工作区大时退化为左上对齐（尺寸不变、标题栏仍可见）");
+
+                // —— 负坐标工作区（副屏在主屏左侧）
+                var waNegD = new Rectangle(-1920, 0, 1920, 1040);
+                // 窗口 (-100..436) 的右缘越过工作区右缘 0 ⇒ 左移到 -536 让右缘贴合工作区右界
+                Check(WindowPlacementClamp.ClampInto(new Rectangle(-100, 300, 536, 379), waNegD) == new Rectangle(-536, 300, 536, 379),
+                    "dpiplace: 负坐标工作区（左侧副屏）按同一规则夹取");
+                Check(WindowPlacementClamp.ClampInto(new Rectangle(-900, 300, 536, 379), waNegD) == new Rectangle(-900, 300, 536, 379),
+                    "dpiplace: 负坐标工作区内未越界时原样返回（副屏正常摆放不受影响）");
+
+                // —— 工作区变小（换屏 / 任务栏变高）：原位置变成越界 → 夹回
+                var waSmallD = new Rectangle(0, 0, 1280, 720);
+                // 原本 (300,200) 在 1280x720 里仍放得下 ⇒ 不动；换成右侧/下方都越界的 (900,500)
+                Check(WindowPlacementClamp.ClampInto(inD, waSmallD) == inD,
+                    "dpiplace: 工作区变小后仍然放得下的窗口不动");
+                Check(WindowPlacementClamp.ClampInto(new Rectangle(900, 500, 536, 379), waSmallD) == new Rectangle(1280 - 536, 720 - 379, 536, 379),
+                    "dpiplace: 工作区变小后原位置越界，夹回新的右下边界");
+
+                // —— DPI 放大：WinForms 建议矩形把窗口撑到 804x569，越界后夹回（模拟探针实测场景）
+                var scaledD = new Rectangle(1618, 770, 804, 569);
+                Check(WindowPlacementClamp.ClampInto(scaledD, new Rectangle(0, 0, 1718, 870)) == new Rectangle(1718 - 804, 870 - 569, 804, 569),
+                    "dpiplace: 144DPI 建议矩形 804x569 越界后夹回（探针实测场景）");
+
+                // —— 尺寸永不变 + 幂等
+                Check(WindowPlacementClamp.ClampInto(scaledD, waD).Size == scaledD.Size &&
+                      WindowPlacementClamp.ClampInto(hugeD, waD).Size == hugeD.Size,
+                    "dpiplace: 夹取永不改变窗口尺寸（只移动左上角）");
+                var onceD = WindowPlacementClamp.ClampInto(scaledD, waD);
+                Check(WindowPlacementClamp.ClampInto(onceD, waD) == onceD,
+                    "dpiplace: 夹取幂等（连续两次结果相同，可在 DpiChanged 里安全重复调用）");
+
+                // —— IsFullyInside：边界恰好贴合算在内（避免「贴边被当越界」而反复移动）
+                Check(WindowPlacementClamp.IsFullyInside(new Rectangle(1920 - 536, 1040 - 379, 536, 379), waD),
+                    "dpiplace: 右/下边缘恰好贴合工作区算完全在内");
+                Check(!WindowPlacementClamp.IsFullyInside(new Rectangle(1920 - 535, 0, 536, 379), waD),
+                    "dpiplace: 越界 1px 判为不在内");
+                Check(!WindowPlacementClamp.IsFullyInside(hugeD, waD),
+                    "dpiplace: 大于工作区的窗口判为不在内");
+            }
+
             }
 
 

@@ -639,6 +639,18 @@ internal sealed class TilePaletteDialog : Form
         _frame = null;
         base.OnFormClosed(e);
     }
+    /// <summary>
+    /// PER-MONITOR V2：跨屏/改缩放后 WinForms 会按系统建议矩形重设窗口尺寸与位置（base 里完成），
+    /// 建议矩形可能越出工作区（尤其窗口比新屏工作区还大时）。这里只在越界时拉回来，
+    /// 不越界就保持用户拖出来的位置 —— 调色板是用户可能挪到副屏的窗口，不能被强制吸回编辑器右侧。
+    /// </summary>
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (IsDisposed || !IsHandleCreated) return;
+        var target = WindowPlacementClamp.ClampInto(Bounds, Screen.FromControl(this).WorkingArea);
+        if (target.Location != Location) Location = target.Location;
+    }
 
     /// <summary>创建调色板窗口（非模态；由调用方 Show(owner)）。</summary>
     public static TilePaletteDialog Create(GameData gd, UndertaleSprite? initial)

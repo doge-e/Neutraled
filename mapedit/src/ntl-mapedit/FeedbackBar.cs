@@ -317,4 +317,18 @@ internal sealed class FeedbackLogDialog : Form
         base.OnShown(e);
         Theme.EnableDarkTitleBar(this);
     }
+
+    /// <summary>
+    /// PER-MONITOR V2：窗口跨到另一块不同缩放的屏幕（或系统缩放被改）时，WinForms 在 base 里
+    /// 按系统建议矩形重设尺寸与位置。实测（伪造 WM_DPICHANGED 探针）：进入本方法时 Bounds 仍是旧值、
+    /// 只有 base 返回后才变成新建议矩形，因此夹取必须放在 base 之后，不能读「还没稳定的尺寸」。
+    /// 只在越界时移动（不越界就保持用户当前的摆放，不吸附回画布右下角）。
+    /// </summary>
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (IsDisposed || !IsHandleCreated) return;
+        var target = WindowPlacementClamp.ClampInto(Bounds, Screen.FromControl(this).WorkingArea);
+        if (target.Location != Location) Location = target.Location;
+    }
 }
