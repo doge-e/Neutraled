@@ -1728,10 +1728,8 @@ public sealed class EditorForm : Form
         };
         _palette = pal;
         pal.Show(this);
-        var wa = Screen.FromControl(this).WorkingArea;
-        int x = Math.Min(Math.Max(wa.Left + 8, Right - pal.Width - 24), wa.Right - pal.Width - 8);
-        int y = Math.Max(wa.Top + 8, Top + 90);
-        pal.Location = new Point(x, Math.Min(y, wa.Bottom - pal.Height - 8));
+        // 落点：贴编辑器右缘再叠 24px，整体夹进主窗口所在屏的工作区（算法与边界见 TilePalettePlacement）。
+        pal.Location = TilePalettePlacement.Compute(Bounds, pal.Size, Screen.FromControl(this).WorkingArea);
     }
 
     /// <summary>更换背景层的精灵。</summary>

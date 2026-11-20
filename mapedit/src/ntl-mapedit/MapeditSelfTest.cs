@@ -2276,6 +2276,142 @@ public static class MapeditSelfTest
                 Check(invariant, "placement: 任意输入都落在工作区留白内（窗口超大时退化为左上）");
             }
 
+            // ------------------------------------------------- task-08：瓦片调色板落点（TilePalettePlacement）
+            {
+                var waP = new Rectangle(0, 0, 1920, 1040);
+                var ownerP = new Rectangle(100, 60, 1000, 800);   // Right=1100、Top=60
+                var popP = new Size(536, 379);
+
+                // —— X：右侧充足 → 贴右叠 24
+                var fitP = TilePalettePlacement.Compute(ownerP, popP, waP);
+                Check(fitP.X == ownerP.Right - popP.Width - TilePalettePlacement.OverlapRight,
+                    "paletteplace: 右侧放得下时贴编辑器右缘并往左叠 24px");
+
+                // —— X：候选恰好等于右界（放得下的临界）与超出 1px
+                var exactEdgeP = new Rectangle(0, 60, waP.Width + 16, 800);   // Right = 1936 = wa.Right+16
+                var overEdgeP = new Rectangle(0, 60, waP.Width + 17, 800);    // Right = 1937
+                Check(TilePalettePlacement.Compute(exactEdgeP, popP, waP).X == waP.Right - popP.Width - TilePalettePlacement.Margin,
+                    "paletteplace: 候选恰好等于工作区右界时不偏移（临界值）");
+                Check(TilePalettePlacement.Compute(overEdgeP, popP, waP).X == waP.Right - popP.Width - TilePalettePlacement.Margin,
+                    "paletteplace: 候选超出工作区右界 1px 时夹到右界");
+
+                // —— X：编辑器太窄/靠左 → 夹到左留白（不翻到屏幕左侧外）
+                var narrowP = new Rectangle(0, 60, 400, 800);
+                Check(TilePalettePlacement.Compute(narrowP, popP, waP).X == waP.Left + TilePalettePlacement.Margin,
+                    "paletteplace: 编辑器太窄/靠左时夹到工作区左留白（实测无左右翻转）");
+
+                // —— X：编辑器本身超出工作区右缘 → 上界生效
+                var beyondP = new Rectangle(1600, 60, 800, 800);   // Right = 2400 > 1920
+                Check(TilePalettePlacement.Compute(beyondP, popP, waP).X == waP.Right - popP.Width - TilePalettePlacement.Margin,
+                    "paletteplace: 编辑器超出工作区右缘时夹到工作区右留白");
+
+                // —— X：左右都不足（窗口比工作区宽）→ 右对齐、左溢出
+                var widePopP = new Size(waP.Width + 200, 300);
+                var overP = TilePalettePlacement.Compute(ownerP, widePopP, waP);
+                Check(overP.X == waP.Right - widePopP.Width - TilePalettePlacement.Margin && overP.X < waP.Left,
+                    "paletteplace: 窗口比工作区宽时右对齐、左侧溢出（既有退化策略）");
+
+                // —— X：与工作区等宽 → 左溢出 8（右对齐策略的边界）
+                Check(TilePalettePlacement.Compute(ownerP, new Size(waP.Width, 300), waP).X == waP.Left - TilePalettePlacement.Margin,
+                    "paletteplace: 窗口与工作区等宽时左溢出 8px");
+
+                // —— Y：编辑器顶边下移 90
+                Check(fitP.Y == ownerP.Top + TilePalettePlacement.OwnerTopOffset,
+                    "paletteplace: 垂直方向按编辑器顶边下移 90px");
+
+                // —— Y 下限：编辑器上沿在屏外
+                var aboveP = new Rectangle(100, -200, 1000, 800);
+                Check(TilePalettePlacement.Compute(aboveP, popP, waP).Y == waP.Top + TilePalettePlacement.Margin,
+                    "paletteplace: 编辑器上沿在屏外时夹到工作区顶部留白");
+
+                // —— Y 上界：编辑器很靠下
+                var lowP = new Rectangle(100, 700, 1000, 300);
+                Check(TilePalettePlacement.Compute(lowP, popP, waP).Y == waP.Bottom - popP.Height - TilePalettePlacement.Margin,
+                    "paletteplace: 编辑器靠下时夹到工作区底部留白");
+
+                // —— Y：窗口比工作区高 → 下对齐、上溢出
+                var tallPopP = new Size(400, waP.Height + 120);
+                var tallP = TilePalettePlacement.Compute(ownerP, tallPopP, waP);
+                Check(tallP.Y == waP.Bottom - tallPopP.Height - TilePalettePlacement.Margin && tallP.Y < waP.Top,
+                    "paletteplace: 窗口比工作区高时下对齐、上溢出");
+
+                // —— 负坐标工作区（副屏在主屏左侧）
+                var waNegP = new Rectangle(-1920, -200, 1920, 1040);
+                var ownerNegP = new Rectangle(-1700, -100, 900, 700);   // Right=-800、Top=-100
+                var negP = TilePalettePlacement.Compute(ownerNegP, popP, waNegP);
+                Check(negP.X == ownerNegP.Right - popP.Width - TilePalettePlacement.OverlapRight && negP.X < 0 &&
+                      negP.Y == ownerNegP.Top + TilePalettePlacement.OwnerTopOffset,
+                    "paletteplace: 负坐标副屏内按同一策略定位（结果保持负坐标）");
+
+                // —— 零尺寸窗口不抛异常，结果仍落在工作区留白内
+                var zeroP = TilePalettePlacement.Compute(ownerP, Size.Empty, waP);
+                Check(zeroP.X >= waP.Left + TilePalettePlacement.Margin && zeroP.X <= waP.Right - TilePalettePlacement.Margin &&
+                      zeroP.Y >= waP.Top + TilePalettePlacement.Margin && zeroP.Y <= waP.Bottom - TilePalettePlacement.Margin,
+                    "paletteplace: 零尺寸窗口不抛异常且落在工作区留白内");
+
+                // —— 单调性：编辑器右缘增大时落点非递减（不会左右反复翻转）
+                bool monotonic = true;
+                int prevX = int.MinValue;
+                for (int ow = 0; ow <= 4000; ow += 50)
+                {
+                    int x = TilePalettePlacement.Compute(new Rectangle(0, 60, ow, 800), popP, waP).X;
+                    if (prevX != int.MinValue) monotonic &= x >= prevX;
+                    prevX = x;
+                }
+                Check(monotonic, "paletteplace: 编辑器右缘增大时 X 单调不减（无反复翻转）");
+
+                // —— 逐位等价：与提取前的内联公式（同一组输入）
+                static Point LegacyPalette(Rectangle o, Size p, Rectangle a)
+                {
+                    int lx = Math.Min(Math.Max(a.Left + 8, o.Right - p.Width - 24), a.Right - p.Width - 8);
+                    int ly = Math.Max(a.Top + 8, o.Top + 90);
+                    return new Point(lx, Math.Min(ly, a.Bottom - p.Height - 8));
+                }
+                var sameP = new (Rectangle O, Size P, Rectangle A)[]
+                {
+                    (ownerP, popP, waP),
+                    (narrowP, popP, waP),
+                    (beyondP, popP, waP),
+                    (aboveP, popP, waP),
+                    (lowP, popP, waP),
+                    (ownerP, widePopP, waP),
+                    (ownerP, tallPopP, waP),
+                    (ownerNegP, popP, waNegP),
+                    (new Rectangle(0, 0, 1920, 1040), new Size(760, 640), new Rectangle(0, 0, 1280, 720)),
+                    (new Rectangle(300, 200, 400, 300), new Size(1000, 900), new Rectangle(0, 0, 1000, 700)),
+                };
+                bool legacySameP = true;
+                foreach (var sc in sameP)
+                    legacySameP &= TilePalettePlacement.Compute(sc.O, sc.P, sc.A) == LegacyPalette(sc.O, sc.P, sc.A);
+                Check(legacySameP, "paletteplace: 与提取前的内联公式逐位等价（行为未变）");
+
+                // —— 不变量：窗口不宽于工作区时，落点必在工作区留白内
+                bool invariantP = true;
+                var probesP = new (Rectangle O, Size P, Rectangle A)[]
+                {
+                    (ownerP, popP, waP),
+                    (narrowP, popP, waP),
+                    (beyondP, popP, waP),
+                    (aboveP, popP, waP),
+                    (lowP, popP, waP),
+                    (ownerNegP, popP, waNegP),
+                    (new Rectangle(-500, -300, 2000, 1500), new Size(400, 300), waP),
+                    (new Rectangle(0, 0, 100, 100), new Size(0, 0), waP),
+                };
+                foreach (var q in probesP)
+                {
+                    if (q.P.Width + 2 * TilePalettePlacement.Margin > q.A.Width) continue;
+                    var pt = TilePalettePlacement.Compute(q.O, q.P, q.A);
+                    invariantP &= pt.X >= q.A.Left + TilePalettePlacement.Margin &&
+                                  pt.X <= q.A.Right - q.P.Width - TilePalettePlacement.Margin;
+                }
+                Check(invariantP, "paletteplace: 窗口不宽于工作区时 X 必落在左右留白之间");
+
+                // —— 同一输入重复调用结果一致（已有调色板再次打开走 Show/BringToFront、不重算位置，那部分在 OpenTilePalette 里）
+                Check(TilePalettePlacement.Compute(ownerP, popP, waP) == fitP,
+                    "paletteplace: 同一输入重复调用结果一致（纯函数无隐藏状态）");
+            }
+
             }
 
 
