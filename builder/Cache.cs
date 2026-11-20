@@ -42,13 +42,47 @@ public static class Cache
         public string NtlVersion = "";
     }
 
+    /// <summary>定位 Neutraled 资源根（同时含 api/ 与 fonts/ 的目录）。
+    ///
+    /// 为什么需要：ApiFingerprint/FontsFingerprint 原先只按开发布局
+    /// Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api") 定位，
+    /// 这隐含要求 exe 位于 &lt;Neutraled&gt;\gui\bin\Release\net9.0-windows\。
+    /// 发布/安装布局是 &lt;Neutraled&gt;\bin\ntl-gui.exe，上溯 4 级会落到
+    /// &lt;gameRoot&gt;\..\api（不存在）⇒ 指纹恒为 "noapi"/"nofonts"
+    /// ⇒ 改 api/*.gml 或字体包后部署签名不变 ⇒ --launch/--deploy 命中旧缓存、
+    /// 静默跑旧 API 脚本（实测：发布版 --cache-check 打印 "api 指纹 : noapi"，
+    /// 开发版对同一份 api/ 打印正常的 16 位哈希）。
+    ///
+    /// 策略：从 exe 所在目录向上最多 8 级，找「含 api 子目录、且同层还有
+    /// builder/fonts/lang 之一」的目录；找不到返回 null，调用方回退旧行为，
+    /// 保证非常规布局（例如把 exe 单独拷出来跑）不出现新异常。</summary>
+    private static string? AssetRoot()
+    {
+        try
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (int depth = 0; dir != null && depth < 8; depth++, dir = dir.Parent)
+            {
+                if (!Directory.Exists(Path.Combine(dir.FullName, "api"))) continue;
+                if (Directory.Exists(Path.Combine(dir.FullName, "builder")) ||
+                    Directory.Exists(Path.Combine(dir.FullName, "fonts")) ||
+                    Directory.Exists(Path.Combine(dir.FullName, "lang")))
+                    return dir.FullName;
+            }
+        }
+        catch { }
+        return null;
+    }
+
     /// <summary>api/ 目录内容指纹（文件名 + 大小 + 修改时间）。</summary>
     public static string ApiFingerprint()
     {
         try
         {
-            var apiDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api");
-            apiDir = Path.GetFullPath(apiDir);
+            var root = AssetRoot();
+            var apiDir = root != null
+                ? Path.Combine(root, "api")
+                : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api"));
             if (!Directory.Exists(apiDir)) return "noapi";
             var files = Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories)
                                  .OrderBy(f => f, StringComparer.Ordinal).ToArray();
@@ -73,7 +107,10 @@ public static class Cache
     {
         try
         {
-            var dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "fonts"));
+            var root = AssetRoot();
+            var dir = root != null
+                ? Path.Combine(root, "fonts")
+                : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "fonts"));
             if (!Directory.Exists(dir)) return "nofonts";
             // ★ 只统计**影响渲染**的文件（*.json 与 *.png）：fonts/ 下的许可文档（OFL-NOTICE.txt、
             //   ofl/*.txt）与渲染无关，算进指纹会让「改文档」触发一次没必要的全量重建
@@ -144,15 +181,45 @@ public static class Cache
     private static string IndexPath(string gameRoot) => Path.Combine(CacheRoot(gameRoot), "index.json");
 
     /// <summary>计算配置签名。</summary>
-    /// <summary>构建器自身的指纹（exe 大小 + 修改时间）：注入补丁的逻辑改了 ⇒ 必须重新部署。</summary>
+    /// <summary>构建器自身的指纹（程序集大小 + 修改时间）：部署/注入逻辑改了 ⇒ 必须重新部署。
+    ///
+    /// 为什么不用 Environment.ProcessPath 单一路径：开发布局是 dotnet ntl-gui.dll 启动，ProcessPath
+    /// 指向 dotnet 宿主 exe（长度/mtime 固定）⇒ 重建 dll 后签名不变 ⇒ --launch/--deploy 命中旧缓存。
+    /// 也不能只算入口程序集：入口是 ntl-gui.dll（很小、很少变），真正的部署/注入逻辑在
+    /// ntl-builder.dll ⇒ 只算入口时改 builder 源码、重建 ntl-builder.dll 后签名仍不变
+    /// （实测：touch ntl-gui.dll 或 ntl-builder.dll 后 --cache-check 的状态签名都不变）。
+    /// 所以这里同时纳入入口程序集与本程序集；单文件发布时两者的 Location 都为空，回退
+    /// ProcessPath（= 发布 exe 本身，行为与旧版一致）。</summary>
     private static string BuilderFingerprint()
     {
         try
         {
-            var self = Environment.ProcessPath;
-            if (string.IsNullOrEmpty(self) || !File.Exists(self)) return "nobuild";
-            var fi = new FileInfo(self);
-            return fi.Length.ToString() + "@" + fi.LastWriteTimeUtc.Ticks.ToString();
+            var paths = new List<string>();
+            try
+            {
+                var loc = System.Reflection.Assembly.GetEntryAssembly()?.Location;
+                if (!string.IsNullOrEmpty(loc) && File.Exists(loc)) paths.Add(loc);
+            }
+            catch { }
+            try
+            {
+                var core = typeof(Cache).Assembly.Location;
+                if (!string.IsNullOrEmpty(core) && File.Exists(core) && !paths.Contains(core)) paths.Add(core);
+            }
+            catch { }
+            if (paths.Count == 0)
+            {
+                var self = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(self) || !File.Exists(self)) return "nobuild";
+                paths.Add(self);
+            }
+            var parts = new List<string>(paths.Count);
+            foreach (var p in paths)
+            {
+                var fi = new FileInfo(p);
+                parts.Add(fi.Length.ToString() + "@" + fi.LastWriteTimeUtc.Ticks.ToString());
+            }
+            return string.Join("|", parts);
         }
         catch { return "err"; }
     }
