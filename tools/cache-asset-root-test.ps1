@@ -1,22 +1,31 @@
 ﻿<#
 回归测试：部署缓存把「api/」「fonts/」目录内容计入部署签名，但指纹的目录定位
-原先只对开发布局（<Neutraled>\gui\bin\Release\net9.0-windows\）成立：
-  Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api")
-发布/安装布局是 <Neutraled>\bin\ntl-gui.exe，上溯 4 级会落到 <game 根>-..\api（不存在）
+原先写成 Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api")，
+只对开发布局（<Neutraled>\gui\bin\Release\net9.0-windows\）成立。
+
+发布/安装布局是 <Neutraled>\bin\ntl-gui.exe，上溯 4 级落在 <game 根>\..\api（不存在）
 ⇒ 指纹恒为 "noapi" / "nofonts" ⇒ 改 api/*.gml 或字体包后签名不变
 ⇒ --launch / --deploy 命中旧缓存、静默跑旧 API（唯一绕法是 --force）。
 
-本脚本用「模拟发布布局」复现并回归：
-  <tmp>\Neutraled\bin\ntl-gui.dll          ← 复制开发构建产物
-  <tmp>\Neutraled\api\...                  ← 复制真实 api/
-  <tmp>\Neutraled\fonts\...                ← 复制真实 fonts/
-然后断言：模拟发布布局下的 api 指纹与开发布局**完全一致**（修复前一边是 noapi）。
+修复后的定位判据（Cache.AssetRoot()）：从 AppContext.BaseDirectory 向上至多 8 级，
+找「含 api 子目录、且同一层还有 builder\、fonts\、lang\ 三者之一」的目录。
+所以本脚本构造的模拟发布布局只要满足这两条即可：
+  <tmp>\Neutraled\bin\ntl-gui.dll     ← 复制开发构建产物（bin 与 api 同层）
+  <tmp>\Neutraled\api\...             ← 复制真实 api/（提供 api 子目录）
+  <tmp>\Neutraled\fonts\...           ← 复制真实 fonts/（同层提供 fonts，约 1.3 MB）
+
+断言：
+  T1 开发布局 api 指纹有效（16 hex）
+  T2 模拟发布布局 api 指纹可解析（修复前是 noapi）
+  T3 发布布局与开发布局 api 指纹一致
+  T4 改动 api/*.gml 的 mtime 后指纹变化（证明读的是目录内容，不是常量）
+  T5 api 目录缺失时降级 noapi 且正常退出
 
 用法：
-  pwsh -File tools\cache-asset-root-test.ps1           # 跑完自动清理临时目录
-  pwsh -File tools\cache-asset-root-test.ps1 -Keep     # 保留临时目录便于排查
+  pwsh -File tools\cache-asset-root-test.ps1            # 跑完自动清理临时目录
+  pwsh -File tools\cache-asset-root-test.ps1 -Keep      # 保留临时目录便于排查
   pwsh -File tools\cache-asset-root-test.ps1 -DotnetRoot 'C:\Users\me\.dotnet'
-退出码：0 全部通过；1 有断言失败；2 环境不满足（缺构建产物 / 缺 dotnet）。
+退出码：0 全部通过；1 有断言失败；2 环境不满足（缺构建产物 / 缺 dotnet / 复制布局失败）。
 #>
 param(
     [switch]$Keep,
@@ -26,7 +35,9 @@ $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $repo = Split-Path -Parent $PSScriptRoot
-$devDll = Join-Path $repo 'gui\bin\Release\net9.0-windows\ntl-gui.dll'
+$devOut = Join-Path $repo 'gui\bin\Release\net9.0-windows'
+$devDll = Join-Path $devOut 'ntl-gui.dll'
+$fontsDir = Join-Path $repo 'fonts'
 
 function Resolve-Dotnet {
     $candidates = @()
@@ -49,24 +60,30 @@ function Get-ApiFingerprint([string]$text) {
 }
 
 function Invoke-CacheCheck([string]$dllPath) {
-    $out = & $script:dotnet $dllPath --cache-check 2>&1 | Out-String
-    $code = $LASTEXITCODE
+    # 原生命令写 stderr 时 Stop 会抛 NativeCommandError，这里局部降级以便拿到退出码
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $script:dotnet $dllPath --cache-check 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    }
+    finally { $ErrorActionPreference = $prev }
     return @{ Text = $out; Code = $code }
 }
 
 function New-PublishLayout([string]$root) {
     $ntl = Join-Path $root 'Neutraled'
-    New-Item -ItemType Directory -Force -Path (Join-Path $ntl 'bin') | Out-Null
-    Copy-Item -Path (Join-Path (Split-Path $devDll) '*') -Destination (Join-Path $ntl 'bin') -Recurse -Force
+    $bin = Join-Path $ntl 'bin'
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    Copy-Item -Path (Join-Path $devOut '*') -Destination $bin -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repo 'api') -Destination (Join-Path $ntl 'api') -Recurse -Force
-    $fonts = Join-Path $repo 'fonts'
-    if (Test-Path -LiteralPath $fonts) {
-        Copy-Item -LiteralPath $fonts -Destination (Join-Path $ntl 'fonts') -Recurse -Force
+    if (Test-Path -LiteralPath $fontsDir) {
+        Copy-Item -LiteralPath $fontsDir -Destination (Join-Path $ntl 'fonts') -Recurse -Force
     }
     return $ntl
 }
 
-$fail = 0
+$script:fail = 0
 function Assert([string]$name, [bool]$ok, [string]$detail) {
     if ($ok) { Write-Host ("PASS  " + $name + "  " + $detail) }
     else { Write-Host ("FAIL  " + $name + "  " + $detail); $script:fail++ }
@@ -87,45 +104,73 @@ $env:DOTNET_ROOT = Split-Path -Parent $script:dotnet
 Write-Host ("dotnet : " + $script:dotnet)
 Write-Host ("dev dll: " + $devDll)
 
-# --- T1/T2/T3：开发布局基线 + 模拟发布布局一致性
-$dev = Invoke-CacheCheck $devDll
-$devFp = Get-ApiFingerprint $dev.Text
-Assert 'T1 开发布局 api 指纹有效' ($dev.Code -eq 0 -and $devFp -match '^[0-9a-f]{16}$') ("api=" + $devFp)
-
-$tmpRoot = Join-Path $env:TEMP ('ntl-cache-fp-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$ntl = New-PublishLayout $tmpRoot
+$tmpRoot = Join-Path $env:TEMP ('ntl-cache-fp-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID)
+$code = 0
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
 try {
+    # --- T1：开发布局基线
+    $dev = Invoke-CacheCheck $devDll
+    $devFp = Get-ApiFingerprint $dev.Text
+    Assert 'T1 开发布局 api 指纹有效' ($dev.Code -eq 0 -and $devFp -match '^[0-9a-f]{16}$') ("api=" + $devFp)
+
+    # --- 构造模拟发布布局（复制到本次独有的临时目录）
+    Write-Host ("临时布局: " + $tmpRoot)
+    $ntl = New-PublishLayout $tmpRoot
     $pubDll = Join-Path $ntl 'bin\ntl-gui.dll'
+    if (-not (Test-Path -LiteralPath $pubDll)) { throw ('临时布局缺少 ' + $pubDll) }
+
     $pub = Invoke-CacheCheck $pubDll
     $pubFp = Get-ApiFingerprint $pub.Text
     Assert 'T2 模拟发布布局 api 指纹可解析（修复前为 noapi）' ($pub.Code -eq 0 -and $pubFp -match '^[0-9a-f]{16}$') ("api=" + $pubFp)
     Assert 'T3 发布布局与开发布局 api 指纹一致' ($pubFp -ne '' -and $pubFp -eq $devFp) ("dev=" + $devFp + " pub=" + $pubFp)
 
-    # T4：指纹确实读取 api 文件内容（改一个文件的 mtime，指纹必须变）
+    # --- T4：指纹确实读取 api 目录内容（改一个文件的 mtime，指纹必须变）
     $probe = Get-ChildItem -LiteralPath (Join-Path $ntl 'api') -Recurse -File -Filter '*.gml' | Select-Object -First 1
     if ($probe) {
-        $probe.LastWriteTimeUtc = $probe.LastWriteTimeUtc.AddMinutes(5)
-        $pub2 = Invoke-CacheCheck $pubDll
-        $pubFp2 = Get-ApiFingerprint $pub2.Text
+        $probeOrig = $probe.LastWriteTimeUtc
+        try {
+            $probe.LastWriteTimeUtc = $probeOrig.AddMinutes(5)
+            $pub2 = Invoke-CacheCheck $pubDll
+            $pubFp2 = Get-ApiFingerprint $pub2.Text
+        }
+        finally {
+            if (Test-Path -LiteralPath $probe.FullName) { (Get-Item -LiteralPath $probe.FullName).LastWriteTimeUtc = $probeOrig }
+        }
         Assert 'T4 改动 api 文件后指纹变化（证明不是常量）' ($pubFp2 -match '^[0-9a-f]{16}$' -and $pubFp2 -ne $pubFp) ("before=" + $pubFp + " after=" + $pubFp2)
-    } else {
+    }
+    else {
         Assert 'T4 改动 api 文件后指纹变化（证明不是常量）' $false '找不到可改的 api/*.gml'
     }
 
-    # T5：api 目录缺失时降级为 noapi 且不崩溃
+    # --- T5：api 目录缺失时降级为 noapi 且不崩溃（rename 后无论断言如何都要改回）
     $apiDir = Join-Path $ntl 'api'
-    Rename-Item -LiteralPath $apiDir -NewName 'api-away'
-    $pub3 = Invoke-CacheCheck $pubDll
-    $pubFp3 = Get-ApiFingerprint $pub3.Text
-    Assert 'T5 api 目录缺失时降级为 noapi 且正常退出' ($pub3.Code -eq 0 -and $pubFp3 -eq 'noapi') ("api=" + $pubFp3)
-    Rename-Item -LiteralPath (Join-Path $ntl 'api-away') -NewName 'api'
+    $apiAway = Join-Path $ntl 'api-away'
+    try {
+        Rename-Item -LiteralPath $apiDir -NewName 'api-away'
+        $pub3 = Invoke-CacheCheck $pubDll
+        $pubFp3 = Get-ApiFingerprint $pub3.Text
+        Assert 'T5 api 目录缺失时降级为 noapi 且正常退出' ($pub3.Code -eq 0 -and $pubFp3 -eq 'noapi') ("api=" + $pubFp3)
+    }
+    finally {
+        if (Test-Path -LiteralPath $apiAway) { Rename-Item -LiteralPath $apiAway -NewName 'api' }
+    }
+}
+catch {
+    Write-Host ("[错误] " + $_.Exception.Message) -ForegroundColor Red
+    $code = 2
 }
 finally {
+    $sw.Stop()
+    Write-Host ("耗时: " + [int]$sw.Elapsed.TotalMilliseconds + " ms")
     if ($Keep) { Write-Host ("临时布局保留: " + $tmpRoot) }
-    else { Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    elseif (Test-Path -LiteralPath $tmpRoot) {
+        try { Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction Stop }
+        catch { Write-Host ("[警告] 临时目录清理失败，请手动删除: " + $tmpRoot + "  " + $_.Exception.Message) -ForegroundColor Yellow }
+    }
 }
 
+if ($code -ne 0) { exit $code }
 Write-Host ''
-if ($fail -eq 0) { Write-Host '结果: 全部通过'; exit 0 }
-Write-Host ("结果: " + $fail + " 项失败")
+if ($script:fail -eq 0) { Write-Host '结果: 全部通过'; exit 0 }
+Write-Host ("结果: " + $script:fail + " 项失败")
 exit 1
