@@ -1441,6 +1441,16 @@ public sealed class EditorForm : Form
         return bmp;
     }
 
+    /// <summary>
+    /// 释放并清空对象缩略图。换 data.win（<see cref="LoadDocument"/>）与关闭窗口时共用这一个入口，
+    /// 顺序必须是「先 Dispose 再 Clear」——反向顺序会先清空字典、让释放循环拿不到任何位图。
+    /// </summary>
+    private void DropObjectThumbs()
+    {
+        foreach (var b in _thumbs.Values) b?.Dispose();
+        _thumbs.Clear();
+    }
+
     private void DrawTileRow(object? sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= _tileRows.Count) return;
@@ -1920,9 +1930,7 @@ public sealed class EditorForm : Form
             _startupNote = "";
             _objects.Clear();
             _objects.AddRange(game.Data.GameObjects);
-            _thumbs.Clear();
-            // drop thumbnails of the previous document
-            foreach (var b in _thumbs.Values) b?.Dispose();
+            DropObjectThumbs();   // 释放上一个文档的对象缩略图（先 Dispose 再 Clear）
             WireDocument();
             _canvas.Attach(_doc);
             _fileRole = FileRole.Classify(path, FindGameRoot());
@@ -7056,8 +7064,7 @@ public sealed class EditorForm : Form
         if (disposing)
         {
             _doc?.Dispose();
-            foreach (var b in _thumbs.Values) b?.Dispose();
-            _thumbs.Clear();
+            DropObjectThumbs();
         }
         base.Dispose(disposing);
     }
