@@ -3675,6 +3675,69 @@ public static class MapeditSelfTest
             Check(Groups.All(g => g.MinChecks > 0), "identity: 每组都声明了断言下限（MinChecks > 0）");
             Check(Groups.Any(g => string.Equals(g.Id, "identity", StringComparison.OrdinalIgnoreCase)),
                 "identity: 契约表包含 identity 自身");
+
+            // ---- 任务 11：源码内容身份（manifest-sha256-v1）----
+            // mtime 既能被「改完内容再把时间戳改回去」绕过，也会把「只 touch / 换行风格不同」误报成过期；
+            // 这里验证内容判据本身：收集规则、排序、行尾归一、以及构建期与运行期算出同一个哈希。
+            var contentRoot = Path.Combine(fixture, "identity", "content");
+            var contentProj = Path.Combine(contentRoot, "mapedit", "src", "ntl-mapedit");
+            Directory.CreateDirectory(Path.Combine(contentProj, "bin", "Release"));
+            Directory.CreateDirectory(Path.Combine(contentProj, "obj"));
+            var aCs = Path.Combine(contentProj, "A.cs");
+            var bProj = Path.Combine(contentProj, "B.csproj");
+            File.WriteAllText(aCs, "class A { }\n");
+            File.WriteAllText(bProj, "<Project/>\n");
+            File.WriteAllText(Path.Combine(contentProj, "bin", "Release", "Gen.cs"), "// gen\n");
+            File.WriteAllText(Path.Combine(contentProj, "obj", "Gen2.cs"), "// gen2\n");
+            File.WriteAllText(Path.Combine(contentProj, "notes.txt"), "not source\n");
+
+            var cap1 = SourceIdentity.Capture(contentRoot);
+            var baseHash = cap1?.Hash ?? "";
+            var baseManifest = cap1?.Manifest ?? "";
+            Check(cap1 != null && cap1.FileCount == 2, "content: 只收集 .cs/.csproj，忽略 bin/obj 与非源码文件（2 个文件）");
+            Check(cap1 != null && cap1.Files[0].RelPath == "A.cs" && cap1.Files[1].RelPath == "B.csproj",
+                "content: 清单按相对路径 Ordinal 排序（A.cs 在 B.csproj 之前）");
+            Check(baseHash.Length == 64 && baseHash == SourceIdentity.HashManifest(baseManifest),
+                "content: 清单哈希 = SHA-256(UTF-8(清单文本))");
+
+            File.SetLastWriteTimeUtc(aCs, DateTime.UtcNow.AddHours(1));
+            Check(SourceIdentity.Capture(contentRoot)?.Hash == baseHash,
+                "content: 只改 mtime 不改变内容身份（时间戳不再是判据）");
+
+            File.WriteAllText(aCs, "class B { }\n");
+            var capChanged = SourceIdentity.Capture(contentRoot);
+            Check(capChanged != null && capChanged.Hash != baseHash,
+                "content: 等长内容改动会改变身份（不是只看字节数）");
+
+            File.WriteAllText(aCs, "class A { }\r\n");
+            Check(SourceIdentity.Capture(contentRoot)?.Hash == baseHash,
+                "content: CRLF 与 LF 归一后身份相同（检出方式不影响）");
+
+            Check(SourceIdentity.Compare(baseHash, baseManifest, cap1, out _, out _) == SourceIdentity.ContentState.Match,
+                "content: 哈希一致 → Match");
+            Check(SourceIdentity.Compare(baseHash, baseManifest, capChanged, out var cDetail, out var cDiffs) == SourceIdentity.ContentState.Mismatch
+                  && cDiffs.Any(d => d.Contains("A.cs", StringComparison.Ordinal)),
+                "content: 哈希不一致 → Mismatch 且指出改动文件");
+            Check(cDetail.Contains("不一致", StringComparison.Ordinal), "content: Mismatch 诊断写明清单哈希变化");
+            Check(SourceIdentity.Compare("", "", capChanged, out _, out _) == SourceIdentity.ContentState.NoEmbedded,
+                "content: 程序集无内嵌清单 → NoEmbedded（旧构建，必须拒绝）");
+            Check(SourceIdentity.Compare(baseHash, baseManifest, null, out _, out _) == SourceIdentity.ContentState.NoSourceTree,
+                "content: 无源码树 → NoSourceTree（按既有策略降级放行）");
+
+            Check(SourceIdentity.TryParseManifest(baseManifest, out var parsedManifest, out _) && parsedManifest.Count == 2,
+                "content: 清单可解析回文件条目");
+            Check(!SourceIdentity.TryParseManifest("broken line", out _, out _),
+                "content: 格式错误的清单解析失败（不静默接受）");
+
+            var selfRoot = SelfTestIdentity.FindSourceRoot(AppContext.BaseDirectory);
+            var liveIdentity = selfRoot == null ? null : SourceIdentity.Capture(selfRoot);
+            Check(liveIdentity != null && liveIdentity.Hash == SourceIdentityInfo.ManifestHash,
+                "content: 运行时重算的清单哈希 == 程序集内嵌 ManifestHash（构建期与运行期实现一致）");
+            Check(SourceIdentityInfo.Algorithm == SourceIdentity.Algorithm
+                  && SourceIdentityInfo.ProjectRelDir == SourceIdentity.ProjectRelDir,
+                "content: 内嵌算法名与目录约定和运行时实现一致");
+            Check(liveIdentity != null && liveIdentity.FileCount == SourceIdentityInfo.FileCount,
+                "content: 内嵌文件数与现场收集数一致（扩展名/排除规则没有漂移）");
             }
 
             // [group: codews]
@@ -3814,7 +3877,7 @@ public static class MapeditSelfTest
         new("shortcuts",       "键位单一真相源（MenuShortcuts）", 33),
         new("catalog-static",  "分类器 / 实体能力 / 动态创建 / 汉化 / 头像 / 剧本 / 反查索引", 109),
         new("codews",          "代码工作区（studio 合并）+ 原版代码只读", 20),
-        new("identity",        "自测程序集身份 / 构建新鲜度 / 断言契约", 14),
+        new("identity",        "自测程序集身份 / 源码内容校验 / 断言契约", 27),
     };
 
     /// <summary>打印全部测试组（mapedit-test --list-groups）。</summary>
@@ -3827,23 +3890,41 @@ public static class MapeditSelfTest
     }
 
     /// <summary>
-    /// 打印程序集身份与构建新鲜度，并在「路径不符合调用方声明」或「源码比程序集新」时拒绝运行。
-    /// 返回 0 = 可以继续；3 = 身份/新鲜度不满足（独立的退出码，和断言失败 1、参数错误 2 区分开）。
+    /// 打印程序集身份，并把「这份 dll 是否由当前源码构建」用**内容**判据核实：
+    /// 构建时生成的 SourceIdentityInfo 里内嵌了源码清单哈希，这里重新采集并比较。
+    /// 返回 0 = 可以继续；3 = 身份不满足（独立退出码，和断言失败 1、参数错误 2 区分开）。
+    ///
+    /// 为什么不再用 mtime 阻塞：时间戳只能说明「文件被动过」，既会被「改了内容再把时间戳改回去」绕过，
+    /// 也会把「只 touch / 换行风格不同」误报成过期。内容一致才是真的同源。
+    /// mtime 结论仍然打印（MTIME 行）作为诊断，但不再是放行判据。
     /// </summary>
     private static int CheckAssemblyIdentity(string? expectAssembly, bool allowStale)
     {
         var asm = SelfTestIdentity.DescribeAssembly();
         Console.WriteLine(asm.ToLine());
 
+        // 内嵌清单由 ntl-mapedit.csproj 的 GenerateSourceIdentity 目标在编译前生成。
+        Console.WriteLine("CONTENT algorithm=" + SourceIdentityInfo.Algorithm
+            + " embedded-files=" + SourceIdentityInfo.FileCount
+            + " embedded-hash=" + (string.IsNullOrEmpty(SourceIdentityInfo.ManifestHash) ? "-" : SourceIdentityInfo.ManifestHash));
+
         // 只从程序集所在目录上溯找源码树：源码树是「这份 DLL 的来源」的语义。
         // 不回退到 Environment.CurrentDirectory —— 隔离 harness 里 cwd 常常仍指向真实仓库，
         // 那样「仓库外/发布目录运行」会被误判成 stale（回归脚本实测到过这个误报）。
         string? root = SelfTestIdentity.FindSourceRoot(AppContext.BaseDirectory);
-        var src = root == null ? null : SelfTestIdentity.NewestSource(root);
-        Console.WriteLine(src != null ? src.ToLine() : "SOURCE root=none");
+        var current = root == null ? null : SourceIdentity.Capture(root);
+        if (current != null)
+            Console.WriteLine("SOURCE root=" + current.Root + " files=" + current.FileCount + " hash=" + current.Hash);
+        else
+            Console.WriteLine("SOURCE root=none");
 
+        var src = root == null ? null : SelfTestIdentity.NewestSource(root);
         var fresh = SelfTestIdentity.Evaluate(asm, src, out string freshDetail);
-        Console.WriteLine("IDENTITY freshness=" + FreshnessWord(fresh) + " detail=" + freshDetail);
+        var state = SourceIdentity.Compare(SourceIdentityInfo.ManifestHash, SourceIdentityInfo.Manifest, current,
+            out string contentDetail, out var diffs);
+        Console.WriteLine("IDENTITY identity=" + SourceIdentity.StateWord(state)
+            + " freshness=" + FreshnessWord(fresh) + " detail=" + contentDetail);
+        Console.WriteLine("MTIME detail=" + freshDetail + "（只作诊断：内容一致时 mtime 更新不再阻塞）");
 
         if (!SelfTestIdentity.MatchesExpectation(asm.Location, expectAssembly, out string expectDetail))
         {
@@ -3853,16 +3934,27 @@ public static class MapeditSelfTest
         if (!string.IsNullOrWhiteSpace(expectAssembly))
             Console.WriteLine("IDENTITY expect=ok " + Path.GetFullPath(expectAssembly!));
 
-        if (fresh == SelfTestIdentity.Freshness.Stale)
+        if (state == SourceIdentity.ContentState.NoEmbedded)
         {
+            // 程序集里没有清单 = 构建流程被绕过（手工拷贝/旧构建）。这条不允许 --allow-stale 放行：
+            // 允许放行等于允许「身份不明的 dll 跑测试并输出 PASS」。
+            Console.WriteLine("MAPEDIT-TEST FAIL: 程序集里没有内嵌源码清单，无法证明它由当前源码构建，拒绝运行");
+            Console.WriteLine("  修法：dotnet build gui/Neutraled.Gui.csproj -c Release（生成目标在 ntl-mapedit.csproj 里，只构建 mapedit 不会更新 gui/bin 下的副本）");
+            return 3;
+        }
+        if (state == SourceIdentity.ContentState.Mismatch)
+        {
+            foreach (var line in diffs.Take(12)) Console.WriteLine("  " + line);
+            if (diffs.Count == 0)
+                Console.WriteLine("  （文件集合一致但清单哈希不同：检查清单格式/排序/行尾归一规则是否与构建时一致）");
             if (!allowStale)
             {
-                Console.WriteLine("MAPEDIT-TEST FAIL: 加载的 ntl-mapedit.dll 比源码旧，拒绝运行（否则会输出假 PASS）");
+                Console.WriteLine("MAPEDIT-TEST FAIL: 源码内容与 ntl-mapedit.dll 内嵌清单不一致，拒绝运行（否则会输出假 PASS）");
                 Console.WriteLine("  修法：dotnet build gui/Neutraled.Gui.csproj -c Release（只构建 ntl-mapedit.csproj 不会更新 gui/bin 下的副本）");
                 Console.WriteLine("  仅确知要跑旧程序集时才加 --allow-stale，日志会带 STALE-OVERRIDE。");
                 return 3;
             }
-            Console.WriteLine("STALE-OVERRIDE 已用 --allow-stale 强制执行：结果可能缺少源码里的新断言，不能当作通过证据。");
+            Console.WriteLine("STALE-OVERRIDE 已用 --allow-stale 强制执行：源码与程序集内容不一致，结果不能当作通过证据。");
         }
         return 0;
     }

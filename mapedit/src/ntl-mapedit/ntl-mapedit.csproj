@@ -19,6 +19,13 @@
     <UtmtDir Condition="'$(UtmtDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\UTMT</UtmtDir>
     <!-- WFO1000: our runtime properties are not designer-serialized (this form is code-built). -->
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
+    <!-- 自测内容身份（任务 11）：构建时把本目录源码清单（相对路径 + 字节数 + SHA-256）编进 dll，运行时重算并比较。
+         这里手写 obj 路径而不用 IntermediateOutputPath：生成目标要在 CoreCompile 之前产出它，路径必须在这一层就确定。
+         不写时间戳、不写构建时间：同一份源码两次构建得到同一个常量，构建保持可复现。 -->
+    <SourceIdentityFile>$(MSBuildProjectDirectory)\obj\$(Configuration)\$(TargetFramework)\SourceIdentity.g.cs</SourceIdentityFile>
+    <SourceIdentityDir>$(MSBuildProjectDirectory)</SourceIdentityDir>
+    <SourceIdentityRelDir>mapedit/src/ntl-mapedit</SourceIdentityRelDir>
+    <SourceIdentityAlgorithm>manifest-sha256-v1</SourceIdentityAlgorithm>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="UndertaleModLib"><HintPath>$(UtmtDir)\UndertaleModLib.dll</HintPath></Reference>
@@ -28,4 +35,135 @@
     <Reference Include="Magick.NET.Core"><HintPath>$(UtmtDir)\Magick.NET.Core.dll</HintPath></Reference>
     <None Include="$(UtmtDir)\Magick.Native-Q8-x64.dll" CopyToOutputDirectory="PreserveNewest" Link="Magick.Native-Q8-x64.dll" />
   </ItemGroup>
+
+  <!-- ===== 自测内容身份（任务 11）：构建时生成 SourceIdentityInfo ===== -->
+  <!-- gui/SelfTestGuard.cs 与 mapedit 自测都靠这个类判断「这份 dll 是不是由当前源码构建的」。
+       生成文件放在 obj/ 下（不进版本库）；同一份源码两次构建得到同一份常量，构建可复现。 -->
+  <UsingTask TaskName="NtlGenerateSourceIdentity" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceDir ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+      <Algorithm ParameterType="System.String" Required="true" />
+      <ProjectRelDir ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.Globalization" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // 注意：RoslynCodeTaskFactory 链接的是 MSBuild 自带的旧引用集，
+        // 只能用 SHA256.Create()/ComputeHash()，不能用 SHA256.HashData / Convert.ToHexString。
+        if (!Directory.Exists(SourceDir))
+        {
+            Log.LogError("SourceIdentity: 源码目录不存在: " + SourceDir);
+            return false;
+        }
+
+        // 行尾归一成 LF：C# 源码行尾不影响语义，git autocrlf / 编辑器换行风格变化不该被当成「源码变了」。
+        Func<byte[], byte[]> normalize = raw =>
+        {
+            var outp = new byte[raw.Length];
+            int n = 0;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                if (raw[i] == 13)
+                {
+                    outp[n++] = 10;
+                    if (i + 1 < raw.Length && raw[i + 1] == 10) i++;
+                }
+                else outp[n++] = raw[i];
+            }
+            if (n == outp.Length) return outp;
+            var trim = new byte[n];
+            Array.Copy(outp, trim, n);
+            return trim;
+        };
+
+        Func<byte[], string> sha256Hex = data =>
+        {
+            using (var sha = SHA256.Create())
+            {
+                var h = sha.ComputeHash(data);
+                var sb = new StringBuilder(h.Length * 2);
+                for (int i = 0; i < h.Length; i++) sb.Append(h[i].ToString("X2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        };
+
+        var entries = new List<KeyValuePair<string, string>>();
+        foreach (var abs in Directory.GetFiles(SourceDir, "*", SearchOption.AllDirectories))
+        {
+            var rel = abs.Substring(SourceDir.Length).TrimStart('\\', '/').Replace('\\', '/');
+            bool isSource = rel.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                         || rel.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
+            if (!isSource) continue;
+            if (rel.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (rel.StartsWith("obj/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (rel.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (rel.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            var norm = normalize(File.ReadAllBytes(abs));
+            entries.Add(new KeyValuePair<string, string>(rel,
+                rel + "|" + norm.LongLength.ToString(CultureInfo.InvariantCulture) + "|" + sha256Hex(norm)));
+        }
+        // 排序键只用相对路径（Ordinal）：与运行时 SourceIdentity.Capture 完全一致，
+        // 这样同一份源码在构建期与运行期算出的清单文本逐字节相同。
+        entries.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+
+        var lines = new List<string>();
+        foreach (var pair in entries) lines.Add(pair.Value);
+        var manifest = lines.Count == 0 ? string.Empty : string.Join("\n", lines.ToArray()) + "\n";
+        var manifestHash = sha256Hex(new UTF8Encoding(false).GetBytes(manifest));
+
+        var gen = new StringBuilder();
+        gen.Append("// <auto-generated>\n");
+        gen.Append("// 由 ntl-mapedit.csproj 的 GenerateSourceIdentity 目标生成，请勿手改。\n");
+        gen.Append("// 清单哈希 = SHA-256(UTF-8(每行 '相对路径|字节数|SHA-256' + LF))，行尾已归一成 LF。\n");
+        gen.Append("// </auto-generated>\n");
+        gen.Append("namespace NtlMapEdit;\n\n");
+        gen.Append("internal static class SourceIdentityInfo\n{\n");
+        gen.Append("    public const string Algorithm = \"").Append(Algorithm).Append("\";\n");
+        gen.Append("    public const string ProjectRelDir = \"").Append(ProjectRelDir).Append("\";\n");
+        gen.Append("    public const int FileCount = ").Append(entries.Count.ToString(CultureInfo.InvariantCulture)).Append(";\n");
+        gen.Append("    public const string ManifestHash = \"").Append(manifestHash).Append("\";\n");
+        if (entries.Count == 0)
+        {
+            gen.Append("    public const string Manifest = \"\";\n");
+        }
+        else
+        {
+            gen.Append("    public const string Manifest =\n");
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var literal = entries[i].Value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                gen.Append("        \"").Append(literal).Append("\\n\"");
+                gen.Append(i + 1 < entries.Count ? " +\n" : ";\n");
+            }
+        }
+        gen.Append("}\n");
+
+        var outDir = Path.GetDirectoryName(OutputFile);
+        if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+        File.WriteAllText(OutputFile, gen.ToString(), new UTF8Encoding(false));
+        Log.LogMessage(string.Format(CultureInfo.InvariantCulture,
+            "SourceIdentity: {0} 个源文件 → {1}（清单哈希 {2}）", entries.Count, OutputFile, manifestHash));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <ItemGroup>
+    <!-- 生成文件在 obj/ 下，SDK 默认的 Compile 通配会排除它，必须显式加进编译。 -->
+    <Compile Include="$(SourceIdentityFile)" />
+    <!-- 增量判据：参与身份计算的源码文件本身就是构建输入。 -->
+    <SourceIdentityInput Include="$(SourceIdentityDir)\**\*.cs;$(SourceIdentityDir)\*.csproj"
+                         Exclude="$(SourceIdentityDir)\bin\**;$(SourceIdentityDir)\obj\**" />
+  </ItemGroup>
+
+  <Target Name="GenerateSourceIdentity" BeforeTargets="BeforeCompile;CoreCompile"
+          Inputs="@(SourceIdentityInput)" Outputs="$(SourceIdentityFile)">
+    <NtlGenerateSourceIdentity SourceDir="$(SourceIdentityDir)" OutputFile="$(SourceIdentityFile)"
+                               Algorithm="$(SourceIdentityAlgorithm)" ProjectRelDir="$(SourceIdentityRelDir)" />
+  </Target>
 </Project>

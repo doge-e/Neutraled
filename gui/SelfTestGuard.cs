@@ -3,8 +3,8 @@ using System.Security.Cryptography;
 
 namespace Neutraled.Gui;
 
-/// <summary>自测门卫（任务 10）：在把 mapedit-test 交给 ntl-mapedit.dll 之前，确认实际加载的那份程序集
-/// 就是当前源码构建出来的产物。
+/// <summary>自测门卫（任务 10 / 任务 11）：在把 mapedit-test 交给 ntl-mapedit.dll 之前，确认实际加载的那份
+/// 程序集就是当前源码构建出来的产物。
 ///
 /// 为什么门卫必须在 gui（而不是 mapedit）里：防护代码如果写在 mapedit 内部，那它自己也来自被加载的
 /// 那份程序集 —— 一旦 gui/bin 下躺着一份旧 ntl-mapedit.dll，旧的 Program.Main 根本不知道有这层检查，
@@ -12,10 +12,12 @@ namespace Neutraled.Gui;
 /// 所以门卫必须由 gui 侧执行，并且**不静态引用** mapedit 的新类型（否则旧 dll 会抛 TypeLoadException，
 /// 而不是给出可读的拒绝原因）。
 ///
-/// 检查两项：
+/// 检查三项：
 ///   1) 覆盖度标记：加载的程序集里必须有 NtlMapEdit.SelfTestIdentity（只有含身份校验代码的构建才有）。
-///      旧构建 / 被替换的副本没有 → 直接拒绝，退出码 3。
 ///   2) 路径：程序集必须来自本目录的 ntl-mapedit.dll（防混入别处的副本）。
+///   3) 内容身份（任务 11）：必须有构建时生成的 NtlMapEdit.SourceIdentityInfo，且清单哈希非空 ——
+///      这证明这份 dll 至少带上了「我承诺按源码清单校验自己」的常量。真正的比较在 mapedit 侧做
+///      （那里能上溯找源码树）；这里只拦「连常量都没有」的构建，因为那种 dll 的校验必然走过场。
 /// 时间戳与 commit 只做诊断输出，**不**作为拒绝依据：增量构建会让 dll 比 exe 新，提交前构建会让
 /// ProductVersion 里的 commit 落后于 HEAD —— 两者都会误报。</summary>
 public static class SelfTestGuard
@@ -24,6 +26,7 @@ public static class SelfTestGuard
     public const int ExitRefused = 3;
 
     private const string MarkerType = "NtlMapEdit.SelfTestIdentity";
+    private const string ContentType = "NtlMapEdit.SourceIdentityInfo";
 
     /// <summary>mapeditArgs[0] 是 mapedit-test 时校验；返回 0 = 放行，3 = 拒绝运行。</summary>
     public static int Ensure(string[] mapeditArgs)
@@ -64,9 +67,26 @@ public static class SelfTestGuard
             problems.Add("加载的 ntl-mapedit.dll 里没有 " + MarkerType + "：这是旧构建或被替换的副本；"
                 + "它的 mapedit-test 不认识 --expect-assembly / --print-contract，会静默跳过新增断言并输出假 PASS");
 
+        // 内容身份常量（任务 11）：没有它，说明构建时生成源码清单的步骤没跑过（旧构建 / 手工拷贝的 dll）。
+        var contentType = asm.GetType(ContentType, throwOnError: false);
+        string contentAlgorithm = ConstString(contentType, "Algorithm");
+        string contentHash = ConstString(contentType, "ManifestHash");
+        int contentFiles = ConstInt(contentType, "FileCount");
+        Console.WriteLine("GUARD content=" + (contentType == null ? "<none>" : contentAlgorithm)
+            + " files=" + contentFiles + " hash=" + (string.IsNullOrEmpty(contentHash) ? "-" : contentHash));
+
+        if (contentType == null)
+            problems.Add("加载的 ntl-mapedit.dll 里没有 " + ContentType + "：构建时没生成源码清单，"
+                + "无法按内容证明它由当前源码构建（旧构建，或 GenerateSourceIdentity 目标被跳过）");
+        else if (string.IsNullOrWhiteSpace(contentHash) || contentHash.Length != 64)
+            problems.Add("内嵌源码清单哈希为空或长度不是 64（" + (contentHash.Length == 0 ? "<empty>" : contentHash) + "）："
+                + "生成目标产出了空清单，内容身份校验会形同虚设");
+        else if (contentFiles <= 0)
+            problems.Add("内嵌源码清单的文件数为 " + contentFiles + "：生成目标没有收集到源码");
+
         if (problems.Count == 0)
         {
-            Console.WriteLine("GUARD ok: 程序集含自测身份校验代码，路径与本目录一致");
+            Console.WriteLine("GUARD ok: 程序集含自测身份校验代码与源码内容清单，路径与本目录一致");
             return 0;
         }
 
@@ -77,6 +97,29 @@ public static class SelfTestGuard
             + "再 dotnet build gui/Neutraled.Gui.csproj -c Release"
             + "（gui/bin 下的 ntl-mapedit.dll 只由后者更新；只构建前者不会同步过去）");
         return ExitRefused;
+    }
+
+    private static string ConstString(Type? type, string field)
+    {
+        if (type == null) return "";
+        try
+        {
+            var f = type.GetField(field, BindingFlags.Public | BindingFlags.Static);
+            return f?.GetValue(null) as string ?? "";
+        }
+        catch { return ""; }
+    }
+
+    private static int ConstInt(Type? type, string field)
+    {
+        if (type == null) return 0;
+        try
+        {
+            var f = type.GetField(field, BindingFlags.Public | BindingFlags.Static);
+            var v = f?.GetValue(null);
+            return v is int i ? i : 0;
+        }
+        catch { return 0; }
     }
 
     private static string SafeFullPath(string path)

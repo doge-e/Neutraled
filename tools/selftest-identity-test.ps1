@@ -1,34 +1,45 @@
 ﻿<#
-自测程序集身份回归（任务 10）
+自测程序集内容身份回归（任务 11）
 
-验证 mapedit 自测在「实际加载的 ntl-mapedit.dll 与当前源码不一致」时**拒绝运行**，
-而不是静默输出假 PASS（任务 09 实测：gui/bin 下躺着一份旧 dll 时，新加的 15 条 dpiplace
-断言一条没跑，进程仍打印 MAPEDIT-TEST PASS 并返回 0）。
+验证 mapedit 自测不再靠文件时间戳判断「程序集是否由当前源码构建」，而是比对
+源码内容清单（manifest-sha256-v1）：构建时把 mapedit/src/ntl-mapedit 下所有
+.cs/.csproj 的 rel|size|sha256 清单编译进 ntl-mapedit.dll，运行时重算并比较。
+
+为什么需要它：任务 09 实测「gui/bin 下躺着一份旧 dll 时，新加的 15 条 dpiplace
+断言一条没跑，进程仍打印 MAPEDIT-TEST PASS 并返回 0」；任务 10 的 mtime 判据
+能被改时间戳绕过（内容没变却拒绝，或内容变了但时间戳被拉新则放行）。
 
 覆盖场景（全部在 %TEMP% 的隔离副本上跑；不碰仓库构建产物、不碰 bin\ntl-gui.exe、
 不碰存档 / dr.ini / mods / index）：
-  1) 仓库内正常放行：GUARD ok + freshness=fresh + MAPEDIT-TEST PASS
-  2) 隔离 harness 造「源码比 dll 新」→ 退出码 3，且不得出现 MAPEDIT-TEST PASS
-  3) 同一 harness 加 --allow-stale → 退出码 0，日志带 STALE-OVERRIDE
-  4) 删掉 harness 里的源码树 → 退出码 0，freshness=no-source-tree（发布版/仓库外不误报）
-  5) --expect-assembly 指向不存在的路径 → 退出码 3
-  6) 旧程序集（-OldAssembly，可选）→ 退出码 3，GUARD problem 指出缺 SelfTestIdentity
+  1) 仓库内正常放行：GUARD ok + content-match + MAPEDIT-TEST PASS
+  2) 隔离 harness 带完整源码副本（内容一致）→ 放行，证明判据是内容而非位置/时间
+  3) 只把源文件 mtime 改成比 dll 新 → 仍放行（content-match；freshness=stale 仅诊断）
+  4) 等长改一个源文件的字节 → 退出码 3 + content-mismatch + changed: 差异
+  5) 内容还原但时间戳变新 → 放行（等价内容不误报）
+  6) 追加一个新 .cs 文件 → 退出码 3 + content-mismatch + added: 差异
+  7) 同一 harness 加 --allow-stale → 退出码 0，日志带 STALE-OVERRIDE
+  8) 删掉 harness 里的源码树 → 退出码 0，identity=no-source-tree（发布版/仓库外不误报）
+  9) --expect-assembly 指向不存在的路径 → 退出码 3
+ 10) 旧程序集（-OldAssembly，可选；无 SelfTestIdentity）→ 退出码 3，--allow-stale 也不能绕过
+ 11) 任务 10 的程序集（-NoContentAssembly，可选；有 SelfTestIdentity 但无源码清单）→ 退出码 3
 
 用法：
   pwsh -File tools\selftest-identity-test.ps1
   pwsh -File tools\selftest-identity-test.ps1 -DotnetRoot 'C:\Users\me\.dotnet'
-  pwsh -File tools\selftest-identity-test.ps1 -OldAssembly 'C:\tmp\old\ntl-mapedit.dll'
+  pwsh -File tools\selftest-identity-test.ps1 -OldAssembly 'C:\tmp\old\ntl-mapedit.dll' -NoContentAssembly 'C:\tmp\task10\ntl-mapedit.dll'
 
-生成一份旧程序集（用于场景 6）：
-  git archive --format=tar -o old.tar 127d9b9
+生成可选样本：
+  git archive --format=tar -o old.tar <旧提交>   # 127d9b9=无身份校验；fb1aafc=有 marker 无内容清单
   tar -xf old.tar -C <dir>
   $env:NTL_UTMT_DIR='<gameRoot>\UTMT'
   dotnet build <dir>\mapedit\src\ntl-mapedit\ntl-mapedit.csproj -c Release
+
 退出码：0 全部通过；1 有失败；2 环境不满足。
 #>
 param(
     [string]$DotnetRoot = '',
-    [string]$OldAssembly = ''
+    [string]$OldAssembly = '',
+    [string]$NoContentAssembly = ''
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -40,10 +51,12 @@ $bin = Join-Path $repoRoot 'gui\bin\Release\net9.0-windows'
 $exe = Join-Path $bin 'ntl-gui.exe'
 $dll = Join-Path $bin 'ntl-mapedit.dll'
 $src = Join-Path $gameRoot 'chapter1_windows\data.win'
+$projSrc = Join-Path $repoRoot 'mapedit\src\ntl-mapedit'
 
 if (-not (Test-Path -LiteralPath $exe)) { Write-Host ('[FAIL] 缺少 ' + $exe + '（先构建 gui/Neutraled.Gui.csproj）') -ForegroundColor Red; exit 2 }
 if (-not (Test-Path -LiteralPath $dll)) { Write-Host ('[FAIL] 缺少 ' + $dll + '（先构建 gui/Neutraled.Gui.csproj）') -ForegroundColor Red; exit 2 }
 if (-not (Test-Path -LiteralPath $src)) { Write-Host ('[FAIL] 缺少 ' + $src) -ForegroundColor Red; exit 2 }
+if (-not (Test-Path -LiteralPath $projSrc)) { Write-Host ('[FAIL] 缺少源码目录 ' + $projSrc) -ForegroundColor Red; exit 2 }
 
 if ($DotnetRoot) { $env:DOTNET_ROOT = $DotnetRoot }
 elseif (-not $env:DOTNET_ROOT) {
@@ -53,7 +66,7 @@ elseif (-not $env:DOTNET_ROOT) {
 
 $script:fail = 0
 $script:total = 0
-$script:work = Join-Path $env:TEMP ('ntl-selftest-identity-' + $PID)
+$script:work = Join-Path $env:TEMP ('ntl-selftest-content-identity-' + $PID)
 New-Item -ItemType Directory -Force -Path $script:work | Out-Null
 
 function Report([string]$name, [bool]$ok, [string]$detail) {
@@ -75,74 +88,153 @@ function Run-Case([string]$exePath, [string[]]$arguments, [string]$logName) {
     return [pscustomobject]@{ Code = $code; Text = $text; Log = $log }
 }
 
+function Check([object]$case, [int]$code, [string[]]$need, [string[]]$deny) {
+    if ($case.Code -ne $code) { return $false }
+    foreach ($p in $need) { if ($case.Text -notmatch $p) { return $false } }
+    foreach ($p in $deny) { if ($case.Text -match $p) { return $false } }
+    return $true
+}
+
+function Why([object]$case, [int]$code, [string[]]$need, [string[]]$deny) {
+    $miss = @()
+    if ($case.Code -ne $code) { $miss += ('exit=' + $case.Code + '（期望 ' + $code + '）') }
+    foreach ($p in $need) { if ($case.Text -notmatch $p) { $miss += ('缺 /' + $p + '/') } }
+    foreach ($p in $deny) { if ($case.Text -match $p) { $miss += ('不应出现 /' + $p + '/') } }
+    if ($miss.Count -eq 0) { return ('exit=' + $case.Code) }
+    return ($miss -join '; ')
+}
+
+function Copy-SourceTree([string]$fromDir, [string]$toDir) {
+    $n = 0
+    $files = Get-ChildItem -LiteralPath $fromDir -Recurse -File | Where-Object {
+        ($_.Extension -eq '.cs' -or $_.Extension -eq '.csproj') -and ($_.FullName -notmatch '\\(bin|obj)\\')
+    }
+    foreach ($f in $files) {
+        $rel = $f.FullName.Substring($fromDir.Length).TrimStart('\')
+        $dst = Join-Path $toDir $rel
+        $dstDir = Split-Path -Parent $dst
+        if (-not (Test-Path -LiteralPath $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
+        Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+        $n++
+    }
+    return $n
+}
+
 $workDir = Join-Path $script:work 'fixture'
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 
-Write-Host ('===== 自测程序集身份回归（工作目录 ' + $script:work + '） =====')
+Write-Host ('===== 自测程序集内容身份回归（工作目录 ' + $script:work + '） =====')
 Write-Host ''
 
-# ---------- 1) 仓库内正常放行 ----------
+$need1 = @('GUARD ok', 'GUARD content=manifest-sha256-v1', 'identity=content-match', 'MAPEDIT-TEST PASS')
 $r1 = Run-Case $exe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case1-repo.log'
-$ok1 = ($r1.Code -eq 0) -and ($r1.Text -match 'GUARD ok') -and ($r1.Text -match 'freshness=fresh') -and ($r1.Text -match 'MAPEDIT-TEST PASS')
-$d1 = 'exit=' + $r1.Code
-if (-not $ok1) {
-    if ($r1.Text -match 'freshness=stale') { $d1 += '（gui/bin 下的 ntl-mapedit.dll 比源码旧：dotnet build gui/Neutraled.Gui.csproj -c Release）' }
-    elseif ($r1.Text -notmatch 'MAPEDIT-TEST PASS') { $d1 += '（没有 MAPEDIT-TEST PASS）' }
-}
-Report '仓库内正常放行（fresh + PASS）' $ok1 $d1
+$ok1 = Check $r1 0 $need1 @()
+Report '仓库内放行（content-match + PASS）' $ok1 (Why $r1 0 $need1 @())
 
-# ---------- 准备隔离 harness ----------
 $harness = Join-Path $script:work 'harness'
-Copy-Item -LiteralPath $bin -Destination $harness -Recurse -Force
+New-Item -ItemType Directory -Force -Path $harness | Out-Null
+Copy-Item -Path (Join-Path $bin '*') -Destination $harness -Recurse -Force
 $hExe = Join-Path $harness 'ntl-gui.exe'
 $hDll = Join-Path $harness 'ntl-mapedit.dll'
+$hProj = Join-Path $harness 'mapedit\src\ntl-mapedit'
+$copied = Copy-SourceTree $projSrc $hProj
 $dllTime = (Get-Item -LiteralPath $hDll).LastWriteTimeUtc
-$fakeProj = Join-Path $harness 'mapedit\src\ntl-mapedit'
-New-Item -ItemType Directory -Force -Path $fakeProj | Out-Null
-$fakeFile = Join-Path $fakeProj 'MapeditSelfTest.cs'
-Copy-Item -LiteralPath (Join-Path $repoRoot 'mapedit\src\ntl-mapedit\MapeditSelfTest.cs') -Destination $fakeFile -Force
-(Get-Item -LiteralPath $fakeFile).LastWriteTimeUtc = $dllTime.AddMinutes(5)
-Write-Host ('  harness: ' + $harness + '（dll ' + $dllTime.ToString('o') + '，伪装源码 +5 分钟）')
+Write-Host ('  harness: ' + $harness + '（源码 ' + $copied + ' 个文件，dll ' + $dllTime.ToString('o') + '）')
 
-# ---------- 2) 源码比 dll 新 → 拒绝 ----------
-$r2 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case2-stale.log'
-$ok2 = ($r2.Code -eq 3) -and ($r2.Text -match 'freshness=stale') -and ($r2.Text -notmatch 'MAPEDIT-TEST PASS')
-Report '源码比 dll 新 → 退出码 3 且不出现 PASS' $ok2 ('exit=' + $r2.Code)
+$need2 = @('GUARD ok', 'identity=content-match', 'MAPEDIT-TEST PASS')
+$r2 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case2-harness-match.log'
+$ok2 = Check $r2 0 $need2 @()
+Report '隔离副本内容一致 → 放行（判据是内容，不是位置）' $ok2 (Why $r2 0 $need2 @())
 
-# ---------- 3) --allow-stale 显式覆盖 ----------
-$r3 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity', '--allow-stale') 'case3-override.log'
-$ok3 = ($r3.Code -eq 0) -and ($r3.Text -match 'STALE-OVERRIDE')
-Report '--allow-stale 放行并留 STALE-OVERRIDE 记号' $ok3 ('exit=' + $r3.Code)
+$probe = Join-Path $hProj 'SourceIdentity.cs'
+$backupDir = Join-Path $script:work 'backup'
+New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+$backupFile = Join-Path $backupDir 'SourceIdentity.cs'
+Copy-Item -LiteralPath $probe -Destination $backupFile -Force
+$original = [System.IO.File]::ReadAllText($probe)
+(Get-Item -LiteralPath $probe).LastWriteTimeUtc = $dllTime.AddMinutes(5)
+$need3 = @('identity=content-match', 'freshness=stale', 'MAPEDIT-TEST PASS')
+$r3 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case3-mtime-only.log'
+$ok3 = Check $r3 0 $need3 @()
+Report '只改 mtime → 仍放行（freshness=stale 仅诊断）' $ok3 (Why $r3 0 $need3 @())
 
-# ---------- 4) 找不到源码树 → 降级放行（不误报） ----------
+$patched = $original -replace 'public static class SourceIdentity', 'publik static class SourceIdentity'
+if ($patched -eq $original) {
+    $script:fail++
+    $script:total++
+    Write-Host '[FAIL] 场景 4：SourceIdentity.cs 里没找到可替换的锚点' -ForegroundColor Red
+} else {
+    [System.IO.File]::WriteAllText($probe, $patched, (New-Object System.Text.UTF8Encoding($false)))
+    $need4 = @('identity=content-mismatch', 'changed: SourceIdentity.cs', 'MAPEDIT-TEST FAIL')
+    $r4 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case4-content-changed.log'
+    $ok4 = Check $r4 3 $need4 @('MAPEDIT-TEST PASS')
+    Report '等长改内容 → 退出码 3 且指出 changed' $ok4 (Why $r4 3 $need4 @('MAPEDIT-TEST PASS'))
+}
+
+Copy-Item -LiteralPath $backupFile -Destination $probe -Force
+(Get-Item -LiteralPath $probe).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes(10)
+$need5 = @('identity=content-match', 'MAPEDIT-TEST PASS')
+$r5 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case5-restored.log'
+$ok5 = Check $r5 0 $need5 @()
+Report '内容还原但时间戳变新 → 放行（等价内容不误报）' $ok5 (Why $r5 0 $need5 @())
+
+$extra = Join-Path $hProj 'ExtraProbe.cs'
+[System.IO.File]::WriteAllText($extra, '// probe' + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+$need6 = @('identity=content-mismatch', 'added: ExtraProbe.cs', 'MAPEDIT-TEST FAIL')
+$r6 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case6-file-added.log'
+$ok6 = Check $r6 3 $need6 @('MAPEDIT-TEST PASS')
+Report '新增源文件 → 退出码 3 且指出 added' $ok6 (Why $r6 3 $need6 @('MAPEDIT-TEST PASS'))
+
+# 场景 7/8 故意让「源码清单与程序集不一致」或「没有源码树」，identity 组自带的
+# live 一致性断言（liveIdentity.Hash == 内嵌清单）在这种情况下必然失败，因此这两条只
+# 验证放行策略本身，改跑与环境无关的 pipette 组。
+$need7 = @('STALE-OVERRIDE', 'identity=content-mismatch', 'MAPEDIT-TEST PASS')
+$r7 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'pipette', '--allow-stale') 'case7-override.log'
+$ok7 = Check $r7 0 $need7 @()
+Report '--allow-stale 放行并留 STALE-OVERRIDE 记号' $ok7 (Why $r7 0 $need7 @())
+
 Remove-Item -LiteralPath (Join-Path $harness 'mapedit') -Recurse -Force
-$r4 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity') 'case4-nosource.log'
-$ok4 = ($r4.Code -eq 0) -and ($r4.Text -match 'freshness=no-source-tree') -and ($r4.Text -match 'MAPEDIT-TEST PASS')
-Report '无源码树 → 降级放行（发布版/仓库外不误报）' $ok4 ('exit=' + $r4.Code)
+$need8 = @('identity=no-source-tree', 'SOURCE root=none', 'MAPEDIT-TEST PASS')
+$r8 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'pipette') 'case8-nosource.log'
+$ok8 = Check $r8 0 $need8 @()
+Report '无源码树 → 降级放行（发布版/仓库外不误报）' $ok8 (Why $r8 0 $need8 @())
 
-# ---------- 5) --expect-assembly 指向错误路径 ----------
 $missing = Join-Path $script:work 'missing\ntl-mapedit.dll'
-$r5 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity', '--expect-assembly', $missing) 'case5-expect.log'
-$ok5 = ($r5.Code -eq 3) -and ($r5.Text -match '--expect-assembly 不一致')
-Report '--expect-assembly 路径不符 → 退出码 3' $ok5 ('exit=' + $r5.Code)
+$need9 = @('--expect-assembly 不一致')
+$r9 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity', '--expect-assembly', $missing) 'case9-expect.log'
+$ok9 = Check $r9 3 $need9 @('MAPEDIT-TEST PASS')
+Report '--expect-assembly 路径不符 → 退出码 3' $ok9 (Why $r9 3 $need9 @('MAPEDIT-TEST PASS'))
 
-# ---------- 6) 旧程序集（可选） ----------
 if ($OldAssembly -and (Test-Path -LiteralPath $OldAssembly)) {
     Copy-Item -LiteralPath $OldAssembly -Destination $hDll -Force
-    $r6 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'ui-feedback') 'case6-olddll.log'
-    $ok6 = ($r6.Code -eq 3) -and ($r6.Text -match 'GUARD problem') -and ($r6.Text -notmatch 'MAPEDIT-TEST PASS')
-    Report '旧程序集（缺 SelfTestIdentity）→ 退出码 3' $ok6 ('exit=' + $r6.Code)
+    $need10 = @('GUARD problem', 'MAPEDIT-TEST FAIL')
+    $r10 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'ui-feedback') 'case10-olddll.log'
+    $ok10 = Check $r10 3 $need10 @('MAPEDIT-TEST PASS')
+    Report '旧程序集（缺 SelfTestIdentity）→ 退出码 3' $ok10 (Why $r10 3 $need10 @('MAPEDIT-TEST PASS'))
+    $r10b = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'ui-feedback', '--allow-stale') 'case10b-olddll-allow.log'
+    $ok10b = Check $r10b 3 $need10 @('MAPEDIT-TEST PASS')
+    Report '旧程序集 + --allow-stale → 仍退出码 3（guard 不可绕过）' $ok10b (Why $r10b 3 $need10 @('MAPEDIT-TEST PASS'))
 } else {
     Write-Host '[SKIP] 旧程序集场景（未提供 -OldAssembly；生成方法见脚本头注释）' -ForegroundColor Yellow
+}
+
+if ($NoContentAssembly -and (Test-Path -LiteralPath $NoContentAssembly)) {
+    Copy-Item -LiteralPath $NoContentAssembly -Destination $hDll -Force
+    $need11 = @('GUARD problem', '源码清单', 'MAPEDIT-TEST FAIL')
+    $r11 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'ui-feedback') 'case11-nocontent.log'
+    $ok11 = Check $r11 3 $need11 @('MAPEDIT-TEST PASS')
+    Report '任务 10 程序集（无内容清单）→ 退出码 3' $ok11 (Why $r11 3 $need11 @('MAPEDIT-TEST PASS'))
+} else {
+    Write-Host '[SKIP] 无内容清单程序集场景（未提供 -NoContentAssembly）' -ForegroundColor Yellow
 }
 
 Write-Host ''
 $passed = $script:total - $script:fail
 if ($script:fail -eq 0) {
-    Write-Host ('SELFTEST-IDENTITY: ' + $passed + '/' + $script:total + ' PASS') -ForegroundColor Green
+    Write-Host ('SELFTEST-CONTENT-IDENTITY: ' + $passed + '/' + $script:total + ' PASS') -ForegroundColor Green
     Write-Host ('日志: ' + $script:work)
     exit 0
 }
-Write-Host ('SELFTEST-IDENTITY: ' + $passed + '/' + $script:total + ' PASS，' + $script:fail + ' FAIL') -ForegroundColor Red
+Write-Host ('SELFTEST-CONTENT-IDENTITY: ' + $passed + '/' + $script:total + ' PASS，' + $script:fail + ' FAIL') -ForegroundColor Red
 Write-Host ('日志: ' + $script:work)
 exit 1
