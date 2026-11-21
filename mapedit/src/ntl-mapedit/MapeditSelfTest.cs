@@ -3811,6 +3811,79 @@ public static class MapeditSelfTest
                     try { Directory.Delete(vtmp, true); } catch { }
                 }
 
+                // ---- 原版代码树的来源身份 / 过期检测 ----
+                // 背景：每次部署都会重写 data.win，树里还是上一次导出的代码；界面不提示就是静默错误。
+                var vsrc = Path.Combine(Path.GetTempPath(), "ntl-vsrc-" + Guid.NewGuid().ToString("N") + ".win");
+                var vsrcOther = Path.Combine(Path.GetTempPath(), "ntl-vsrc-other-" + Guid.NewGuid().ToString("N") + ".win");
+                var vdirSrc = Path.Combine(Path.GetTempPath(), "ntl-vsrc-tree-" + Guid.NewGuid().ToString("N"));
+                var vdirNoFields = Path.Combine(Path.GetTempPath(), "ntl-vsrc-nofields-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1");
+                    File.WriteAllText(vsrcOther, "DUMMY-DATA-WIN-1");
+                    Directory.CreateDirectory(vdirSrc);
+                    Directory.CreateDirectory(vdirNoFields);
+                    var vsFile = new FileInfo(vsrc);
+                    string vsSha;
+                    using (var vsFs = File.OpenRead(vsrc)) vsSha = Convert.ToHexString(SHA1.HashData(vsFs));
+                    File.WriteAllText(Path.Combine(vdirSrc, VanillaSource.FileName),
+                        VanillaSource.KeySource + "\t" + vsrc + "\n"
+                        + VanillaSource.KeyLength + "\t" + vsFile.Length + "\n"
+                        + VanillaSource.KeyMtime + "\t" + vsFile.LastWriteTimeUtc.Ticks + "\n"
+                        + VanillaSource.KeySha1 + "\t" + vsSha + "\n"
+                        + "outDir\t" + vdirSrc + "\n");
+
+                    var vsInfo = VanillaSource.Read(vdirSrc);
+                    // Read 返回可空；断言里仍要检查「读到了」，这里补一个非空占位让后续比较不必到处写 !
+                    if (vsInfo == null) vsInfo = new VanillaSourceInfo("(none)", -1, -1, null);
+                    Check(vsInfo.SourcePath != "(none)" && vsInfo.Length == vsFile.Length
+                          && vsInfo.MtimeUtcTicks == vsFile.LastWriteTimeUtc.Ticks
+                          && string.Equals(vsInfo.Sha1, vsSha, StringComparison.OrdinalIgnoreCase)
+                          && VanillaSource.SamePath(vsInfo.SourcePath, vsrc),
+                        "vanilla: summary.txt 的来源身份能读回（路径/大小/时间戳/哈希）");
+                    Check(VanillaSource.Compare(vsInfo, vsrc, out var vsWhyFresh) == VanillaFreshness.Fresh,
+                        "vanilla: 大小与时间戳都没变 -> Fresh" + (vsWhyFresh.Length > 0 ? "（" + vsWhyFresh + "）" : ""));
+
+                    File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1-EXTRA");
+                    Check(VanillaSource.Compare(vsInfo, vsrc, out var vsWhySize) == VanillaFreshness.Stale && vsWhySize.Contains("大小"),
+                        "vanilla: data.win 变大 -> Stale 且原因提到大小（" + vsWhySize + "）");
+
+                    File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1");
+                    File.SetLastWriteTimeUtc(vsrc, new DateTime(vsInfo.MtimeUtcTicks, DateTimeKind.Utc).AddMinutes(5));
+                    Check(VanillaSource.Compare(vsInfo, vsrc, out var vsWhyTime) == VanillaFreshness.Stale && vsWhyTime.Contains("修改时间"),
+                        "vanilla: 同大小但修改时间变了 -> Stale 且原因提到修改时间（" + vsWhyTime + "）");
+
+                    File.SetLastWriteTimeUtc(vsrc, new DateTime(vsInfo.MtimeUtcTicks, DateTimeKind.Utc));
+                    Check(VanillaSource.Compare(vsInfo, vsrcOther, out var vsWhyOther) == VanillaFreshness.Stale && vsWhyOther.Contains("导出自"),
+                        "vanilla: 换成另一个 data.win -> Stale 且说明导出自哪个文件");
+
+                    // 先算 Compare 再断言：写在 && 右侧的话 out 变量在短路时未赋值，CS0165。
+                    var vsNoneState = VanillaSource.Compare(null, vsrc, out var vsWhyNone);
+                    Check(VanillaSource.Read(vmissing) == null && vsNoneState == VanillaFreshness.Unknown,
+                        "vanilla: 没有 summary.txt -> 读不到记录判为 Unknown（" + vsWhyNone + "）");
+
+                    File.WriteAllText(Path.Combine(vdirNoFields, VanillaSource.FileName), VanillaSource.KeySource + "\t" + vsrc + "\n");
+                    Check(VanillaSource.Read(vdirNoFields) == null,
+                        "vanilla: summary.txt 缺大小/时间戳字段 -> 视为没有记录（不猜）");
+
+                    Check(VanillaSource.Compare(vsInfo, null, out var vsWhyNoData) == VanillaFreshness.Unknown && vsWhyNoData.Contains("没有打开"),
+                        "vanilla: 没打开 data.win -> Unknown");
+                    var vsGone = Path.Combine(Path.GetTempPath(), "ntl-vsrc-gone-" + Guid.NewGuid().ToString("N") + ".win");
+                    Check(VanillaSource.Compare(vsInfo, vsGone, out var vsWhyGone) == VanillaFreshness.Unknown && vsWhyGone.Contains("不在"),
+                        "vanilla: 记录的 data.win 已不存在 -> Unknown（不假设一致）");
+
+                    Check(VanillaSource.SamePath(vsrc, vsrc.ToUpperInvariant()) && VanillaSource.SamePath(vsrc, vsrc + "\\"),
+                        "vanilla: 路径比较忽略大小写与尾部分隔符");
+                    Check(!VanillaSource.SamePath(vsrc, vsrcOther), "vanilla: 不同文件不算同一来源");
+                }
+                finally
+                {
+                    try { File.Delete(vsrc); } catch { }
+                    try { File.Delete(vsrcOther); } catch { }
+                    try { Directory.Delete(vdirSrc, true); } catch { }
+                    try { Directory.Delete(vdirNoFields, true); } catch { }
+                }
+
                 Check(MenuHelp.All.Any(kv => kv.Key.Contains("代码工作区") && kv.Value.Contains("原版代码")),
                     "codews: 帮助里说明原版代码只读入口");
             }
@@ -3876,7 +3949,7 @@ public static class MapeditSelfTest
         new("roomrefs",        "房间引用扫描 / 批量替换 / 删除 / 死亡备份 / 死引用", 106),
         new("shortcuts",       "键位单一真相源（MenuShortcuts）", 33),
         new("catalog-static",  "分类器 / 实体能力 / 动态创建 / 汉化 / 头像 / 剧本 / 反查索引", 109),
-        new("codews",          "代码工作区（studio 合并）+ 原版代码只读", 20),
+        new("codews",          "代码工作区（studio 合并）+ 原版代码只读 / 树过期检测", 31),
         new("identity",        "自测程序集身份 / 源码内容校验 / 断言契约", 27),
     };
 

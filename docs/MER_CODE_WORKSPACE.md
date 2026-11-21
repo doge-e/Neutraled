@@ -54,8 +54,38 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
   （进程内调用时回退成 `dotnet <dll> mapedit dump-code …`），stdout/stderr 逐行回贴状态栏，界面不阻塞。
 - 目录 = `%APPDATA%\Neutraled\mapedit\vanilla\chN\`（**按章隔离**，ch1..ch5 各一份互不覆盖），
   产物是 `scripts/ objects/ rooms/ child/ orphan/*.gml` + `index.tsv` + `assets.tsv` + `globals.txt` / `strings.txt` / `functions.txt`。
-  `index.tsv` 存在即视为「已导出」，打开 MER 时直接复用，不会重复跑。
 - ch2 实测：**3559 个文件 / 14.5 MB / 约 40 秒**。导出完成后树自动从「未导出」变成五个子目录。
+
+**过期检测（`index.tsv` 存在 ≠ 树是当前 data.win 的）**
+
+导出目录按章复用，而每次 `--deploy` 都会重写 `chapterN_windows/data.win`（脚本、资源索引全变）。
+只看 `index.tsv` 的话，下次打开 MER 会继续拿上次导出的旧树，界面上没有任何提示 ——
+拿旧代码对照原版行为、或照抄旧资源索引，都是**静默错**，比报错难发现得多。
+
+所以 `dump-code` 会把来源身份作为额外几行追加进同目录的 `summary.txt`（不新增文件）：
+
+| 字段 | 含义 |
+| --- | --- |
+| `source` | 导出时用的 data.win 绝对路径 |
+| `sourceLength` | 该文件字节数 |
+| `sourceMtimeUtcTicks` | 该文件 `LastWriteTimeUtc.Ticks` |
+| `sourceSha1` | 该文件 SHA1（诊断用，MER 比对时不重算） |
+| `sourceChangedDuringExport` | 只在导出期间源文件被改过时出现（值为 `yes`，同时往 stderr 打一行警告） |
+
+MER 打开树时用「来源路径 + 大小 + 修改时间」比对当前 data.win，得到三态（`VanillaSource.Compare`）：
+
+- **Fresh** —— 根节点照旧 `原版代码（只读）· ch2`（橙色），不额外提示。
+- **Stale** —— 标题变 `原版代码（只读）· ch2 · ⚠ 已过期`（红色）；子目录前面先插两行：
+  `⚠ 已过期：<原因>`（红色）与「点工具栏「导出原版」重跑一次即可更新；ch2 实测约 40 秒」（灰色）；
+  根节点 tooltip 末尾也有同一句。原因分三种：换了 data.win 路径 / 大小从 A 变 B / 修改时间从 T1 变 T2。
+- **Unknown** —— 标题加 `· 未校验`（灰色），说明是「没有导出记录（旧版本导出的树）」「当前没有打开 data.win」
+  或「记录的 data.win 已经不在」。点一次「导出原版」就会补上来源记录。
+  本功能之前导出的树天然属于这一态（`summary.txt` 里没有这几行），不会被误判成 Fresh。
+
+**为什么不重算哈希**：打开 MER 时不该为 68 MB 的 data.win 多花一次全量读盘；用大小 + 修改时间
+对「部署重写 data.win」这个真实场景足够（部署一定会改这两个里的至少一个）。
+代价是「大小和修改时间都没变、内容却变了」的复制方式（`robocopy /COPYALL` 这类保留时间戳的工具）检测不出来 ——
+`sourceSha1` 留在 `summary.txt` 里就是给这种情况手工核对的。
 
 **只读语义（重要）**
 
@@ -78,6 +108,7 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
 
 - 树只索引 `.gml`（`index.tsv` / `assets.tsv` 等要「打开目录」去资源管理器看）。
 - 导出是整章全量，没有单文件增量：换了 data.win 要重新点一次「导出原版」才能看到新内容（会覆盖同目录）。
+  忘了重导不会静默出错：树会标 `⚠ 已过期` 并说明原因（见上一节）。
 - ch1 的 dump 不带 `assets.tsv`，所以 ch1 原版代码里的对象/脚本索引仍是数字（可读性差些，与 `mapedit dump-code` 的老问题一致）。
 
 ## 与 data.win 的关系
@@ -92,7 +123,7 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
 - 超过 20 万字符的文件不上色（避免卡顿），仍可正常编辑。
 - MER 最小窗口宽度（1080）下工具栏按钮会被挤，建议保持默认 1520 宽。
 
-## 三个容易踩的实现坑（改这块代码前先看）
+## 四个容易踩的实现坑（改这块代码前先看）
 
 1. **上色会让 RichTextBox 触发 `TextChanged`**：`Highlight()` 里的 `SelectionColor` / `SelectionFont`
    赋值会被控件当成内容变化。若不屏蔽，打开文件立刻被判为「未保存的改动」，而且
@@ -107,3 +138,6 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
    框里打字就删掉了房间实例、data.win 变脏（真机踩过一次，幸好没保存）。
    现在两处都修了：`_codeWorkspace.Visible` 分支里若 `_codeWorkspace.ContainsFocus` 就直接
    `return base.ProcessCmdKey(...)`，以及 `editingText` 改成用 `FocusedLeaf()` 逐层找真正的焦点控件。
+4. **改 `summary.txt` 的格式要同时改 `VanillaSource.Read` 的容错**：它按 `key<TAB>value` 逐行解析，
+   认不出 / 缺字段就 `return null`，对应「未校验」，**不猜**。新增字段只能追加，不能改已有键名
+   （老树还在磁盘上，改成不认就会把 Fresh 打回 Unknown，虽然后果只是多提示一次重导）。

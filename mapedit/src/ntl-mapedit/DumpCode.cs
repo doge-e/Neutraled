@@ -77,6 +77,18 @@ public static class DumpCode
         }
 
         var sw = Stopwatch.StartNew();
+        // 来源身份：MER 据此判断缓存树是否还对应当前 data.win（每次部署都会重写 data.win）。
+        long srcLen = 0, srcTicks = 0;
+        string srcSha1 = "";
+        try
+        {
+            var srcInfo = new FileInfo(src);
+            srcLen = srcInfo.Length;
+            srcTicks = srcInfo.LastWriteTimeUtc.Ticks;
+            using var fs = File.OpenRead(src);
+            srcSha1 = Convert.ToHexString(SHA1.HashData(fs));
+        }
+        catch { /* 拿不到身份就留空，读取方按「未校验」处理 */ }
         Console.WriteLine("[dump-code] 读取 " + src + " (" + (new FileInfo(src).Length / 1024) + " KB)");
         GameData gd;
         try
@@ -342,6 +354,20 @@ public static class DumpCode
 
         var summary = new StringBuilder();
         summary.Append("source\t").Append(src).Append('\n');
+        summary.Append(VanillaSource.KeyLength).Append('\t').Append(srcLen).Append('\n');
+        summary.Append(VanillaSource.KeyMtime).Append('\t').Append(srcTicks).Append('\n');
+        summary.Append(VanillaSource.KeySha1).Append('\t').Append(srcSha1).Append('\n');
+        // 导出期间 data.win 被换掉（例如同时在部署）：这棵树可能是两版混合，明确标出来，别让它冒充一致版本。
+        try
+        {
+            var now = new FileInfo(src);
+            if (now.Exists && (now.Length != srcLen || now.LastWriteTimeUtc.Ticks != srcTicks))
+            {
+                summary.Append(VanillaSource.KeyChangedDuringExport).Append("\tyes\n");
+                Console.Error.WriteLine("[警告] 导出期间 data.win 被修改过（大小/修改时间变了），这棵树可能混了两个版本；建议重新导出");
+            }
+        }
+        catch { }
         summary.Append("outDir\t").Append(outDir).Append('\n');
         summary.Append("entries\t").Append(total).Append('\n');
         summary.Append("chars\t").Append(totalChars).Append('\n');

@@ -488,6 +488,7 @@ public sealed class CodeWorkspace : UserControl
     private void AddVanillaRoot()
     {
         TreeNode root;
+        string stateNote = "";
         if (_vanillaDir == null)
         {
             root = new TreeNode("原版代码（只读）· 未打开 data.win") { ForeColor = Theme.TextDim };
@@ -499,7 +500,32 @@ public sealed class CodeWorkspace : UserControl
         }
         else
         {
-            root = new TreeNode("原版代码（只读）· ch" + _chapter) { ForeColor = Theme.Orange };
+            // 导出记录 vs 当前 data.win。每次部署都会重写 data.win，树里还是上一次导出的代码；
+            // 不提示的话用户会拿旧代码对照原版行为、照抄旧资源索引 —— 静默错，比报错更难发现。
+            // 判据用「来源路径 + 大小 + 修改时间」，打开 MER 时不需要为 68 MB 的文件重算哈希。
+            var vinfo = VanillaSource.Read(_vanillaDir);
+            var vstate = VanillaSource.Compare(vinfo, _dataPath, out var vwhy);
+
+            var title = "原版代码（只读）· ch" + _chapter;
+            if (vstate == VanillaFreshness.Stale) title += " · ⚠ 已过期";
+            else if (vstate == VanillaFreshness.Unknown) title += " · 未校验";
+            root = new TreeNode(title)
+            {
+                ForeColor = vstate == VanillaFreshness.Stale ? Theme.Red
+                          : vstate == VanillaFreshness.Unknown ? Theme.TextDim
+                          : Theme.Orange,
+            };
+            if (vstate == VanillaFreshness.Stale)
+            {
+                root.Nodes.Add(new TreeNode("⚠ 已过期：" + vwhy) { ForeColor = Theme.Red });
+                root.Nodes.Add(new TreeNode("（点工具栏「导出原版」重跑一次即可更新；ch2 实测约 40 秒）") { ForeColor = Theme.TextDim });
+                stateNote = "⚠ 树里的代码不是当前 data.win 的：" + vwhy;
+            }
+            else if (vstate == VanillaFreshness.Unknown)
+            {
+                root.Nodes.Add(new TreeNode("（" + vwhy + "；点「导出原版」重跑会把来源记录补上）") { ForeColor = Theme.TextDim });
+                stateNote = "未校验：" + vwhy;
+            }
             foreach (var sub in new[] { "objects", "scripts", "rooms", "child", "orphan" })
             {
                 var dir = Path.Combine(_vanillaDir, sub);
@@ -511,7 +537,8 @@ public sealed class CodeWorkspace : UserControl
         }
         root.ToolTipText = _vanillaDir == null
             ? "打开一个 data.win 之后就能把它的代码反编译出来读"
-            : "来源：" + (_dataPath ?? "?") + "\n缓存：" + _vanillaDir + "\n只读：Ctrl+S 不写盘，也不会改 data.win";
+            : "来源：" + (_dataPath ?? "?") + "\n缓存：" + _vanillaDir + "\n只读：Ctrl+S 不写盘，也不会改 data.win"
+              + (stateNote.Length > 0 ? "\n" + stateNote : "");
         _tree.Nodes.Insert(0, root);
         _vanillaRoot = root;
     }
