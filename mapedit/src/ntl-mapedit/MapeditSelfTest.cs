@@ -3817,8 +3817,10 @@ public static class MapeditSelfTest
                 var vsrcOther = Path.Combine(Path.GetTempPath(), "ntl-vsrc-other-" + Guid.NewGuid().ToString("N") + ".win");
                 var vdirSrc = Path.Combine(Path.GetTempPath(), "ntl-vsrc-tree-" + Guid.NewGuid().ToString("N"));
                 var vdirNoFields = Path.Combine(Path.GetTempPath(), "ntl-vsrc-nofields-" + Guid.NewGuid().ToString("N"));
+                var vdirChanged = Path.Combine(Path.GetTempPath(), "ntl-vsrc-changed-" + Guid.NewGuid().ToString("N"));
                 try
                 {
+                    Directory.CreateDirectory(vdirChanged);
                     File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1");
                     File.WriteAllText(vsrcOther, "DUMMY-DATA-WIN-1");
                     Directory.CreateDirectory(vdirSrc);
@@ -3875,6 +3877,50 @@ public static class MapeditSelfTest
                     Check(VanillaSource.SamePath(vsrc, vsrc.ToUpperInvariant()) && VanillaSource.SamePath(vsrc, vsrc + "\\"),
                         "vanilla: 路径比较忽略大小写与尾部分隔符");
                     Check(!VanillaSource.SamePath(vsrc, vsrcOther), "vanilla: 不同文件不算同一来源");
+
+                    // ---- 导出期间源被改过（任务 14）：不得判 Fresh，也不得降级成「没有记录」 ----
+                    // summary.txt 由 dump-code 写；这里直接构造各种标记值。vsrc 此刻大小/时间都与记录一致，
+                    // 所以除了标记本身，没有任何别的理由判 Stale —— 断言能钉住「只看标记就变 Suspect」。
+                    Func<string?, string> vcSummary = marker =>
+                        VanillaSource.KeySource + "\t" + vsrc + "\n"
+                        + VanillaSource.KeyLength + "\t" + new FileInfo(vsrc).Length + "\n"
+                        + VanillaSource.KeyMtime + "\t" + new FileInfo(vsrc).LastWriteTimeUtc.Ticks + "\n"
+                        + (marker == null ? "" : VanillaSource.KeyChangedDuringExport + "\t" + marker + "\n");
+                    var vcFile = Path.Combine(vdirChanged, VanillaSource.FileName);
+
+                    File.WriteAllText(vcFile, vcSummary("yes"));
+                    var vcYesInfo = VanillaSource.Read(vdirChanged);
+                    var vcYesState = VanillaSource.Compare(vcYesInfo, vsrc, out var vcWhyYes);
+                    Check(vcYesInfo != null && vcYesInfo.ChangedDuringExport == "yes"
+                          && vcYesState == VanillaFreshness.Suspect && vcWhyYes.Contains("导出期间"),
+                        "vanilla: 导出期间源被改过 -> Suspect（即使大小/时间都对得上也不判 Fresh）且原因说明（" + vcWhyYes + "）");
+
+                    File.WriteAllText(vcFile, vcSummary("no"));
+                    Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Fresh,
+                        "vanilla: sourceChangedDuringExport=no -> 仍按来源比较判 Fresh");
+
+                    File.WriteAllText(vcFile, vcSummary(null));
+                    Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Fresh,
+                        "vanilla: 旧版 summary.txt 没有该字段 -> 兼容，仍判 Fresh");
+
+                    File.WriteAllText(vcFile, vcSummary("YES"));
+                    Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Suspect,
+                        "vanilla: 标记大小写不敏感（YES -> Suspect）");
+
+                    File.WriteAllText(vcFile, vcSummary("maybe"));
+                    var vcBadState = VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out var vcWhyBad);
+                    Check(vcBadState == VanillaFreshness.Suspect && vcWhyBad.Contains("读不懂"),
+                        "vanilla: 标记值无法识别 -> 保守判 Suspect 并说明（" + vcWhyBad + "）");
+
+                    File.WriteAllText(vcFile, vcSummary(""));
+                    var vcEmptyState = VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out var vcWhyEmpty);
+                    Check(vcEmptyState == VanillaFreshness.Suspect && vcWhyEmpty.Contains("空值"),
+                        "vanilla: 标记值为空 -> 保守判 Suspect 并说明空值（" + vcWhyEmpty + "）");
+
+                    File.WriteAllText(vcFile, vcSummary("yes"));
+                    var vcNoDataState = VanillaSource.Compare(VanillaSource.Read(vdirChanged), null, out var vcWhyNoData);
+                    Check(vcNoDataState == VanillaFreshness.Suspect && vcWhyNoData.Contains("导出期间"),
+                        "vanilla: 期间变化的树即使没打开 data.win 也不降级成未知（" + vcWhyNoData + "）");
                 }
                 finally
                 {
@@ -3882,7 +3928,25 @@ public static class MapeditSelfTest
                     try { File.Delete(vsrcOther); } catch { }
                     try { Directory.Delete(vdirSrc, true); } catch { }
                     try { Directory.Delete(vdirNoFields, true); } catch { }
+                    try { Directory.Delete(vdirChanged, true); } catch { }
                 }
+
+                // ---- 树的自绘颜色（任务 14 界面验证发现）----
+                // OwnerDrawText 下早期实现写死「有子节点=亮、叶子=灰」，把节点上的 ForeColor
+                // （过期/未校验/导出期间变化）全吞了 —— 界面看不出树已经旧了。
+                var tcRed = new TreeNode("x") { ForeColor = Theme.Red };
+                tcRed.Nodes.Add(new TreeNode("child"));
+                Check(CodeWorkspace.TreeTextColor(tcRed) == Theme.Red,
+                    "codews: 树自绘尊重告警红（有子节点也不能被吞）");
+                var tcOrange = new TreeNode("x") { ForeColor = Theme.Orange };
+                Check(CodeWorkspace.TreeTextColor(tcOrange) == Theme.Orange,
+                    "codews: 树自绘尊重新鲜橙");
+                var tcLeaf = new TreeNode("leaf");
+                var tcBranch = new TreeNode("branch");
+                tcBranch.Nodes.Add(new TreeNode("c"));
+                Check(CodeWorkspace.TreeTextColor(tcLeaf) == Theme.TextDim
+                      && CodeWorkspace.TreeTextColor(tcBranch) == Theme.Text,
+                    "codews: 未显式上色的节点沿用原观感（叶子灰、有子节点亮）");
 
                 Check(MenuHelp.All.Any(kv => kv.Key.Contains("代码工作区") && kv.Value.Contains("原版代码")),
                     "codews: 帮助里说明原版代码只读入口");
@@ -3949,7 +4013,7 @@ public static class MapeditSelfTest
         new("roomrefs",        "房间引用扫描 / 批量替换 / 删除 / 死亡备份 / 死引用", 106),
         new("shortcuts",       "键位单一真相源（MenuShortcuts）", 33),
         new("catalog-static",  "分类器 / 实体能力 / 动态创建 / 汉化 / 头像 / 剧本 / 反查索引", 109),
-        new("codews",          "代码工作区（studio 合并）+ 原版代码只读 / 树过期检测", 31),
+        new("codews",          "代码工作区（studio 合并）+ 原版代码只读 / 树过期检测 / 导出期间变化 / 自绘颜色", 41),
         new("identity",        "自测程序集身份 / 源码内容校验 / 断言契约", 27),
     };
 

@@ -233,7 +233,7 @@ public sealed class CodeWorkspace : UserControl
             e.DrawDefault = false;
             var back = e.Node.IsSelected ? Theme.Bg3 : Theme.Bg1;
             using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
-            var color = e.Node.IsSelected ? Theme.Text : (e.Node.Nodes.Count > 0 ? Theme.Text : Theme.TextDim);
+            var color = TreeTextColor(e.Node);
             TextRenderer.DrawText(e.Graphics, e.Node.Text, _tree.Font, e.Bounds, color, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
         };
         _tree.NodeMouseDoubleClick += (_, e) => OpenNode(e.Node);
@@ -452,6 +452,19 @@ public sealed class CodeWorkspace : UserControl
         _tree.Nodes.Add(node);
     }
 
+    /// <summary>
+    /// 树节点文字色。OwnerDrawText 下必须自己算 —— 早期版本直接写死「有子节点=亮、叶子=灰」，
+    /// 把节点上的 ForeColor（过期/未校验/导出期间变化的告警色）全吞了，界面看不出树已经旧了。
+    /// 规则：选中优先；显式设置的告警色（红/橙）优先于默认规则；其余沿用原观感。
+    /// </summary>
+    internal static Color TreeTextColor(TreeNode node)
+    {
+        if (node.IsSelected) return Theme.Text;
+        var fg = node.ForeColor;
+        if (fg == Theme.Red || fg == Theme.Orange) return fg;
+        return node.Nodes.Count > 0 ? Theme.Text : Theme.TextDim;
+    }
+
     private static readonly string[] CodeExts = { ".ntl", ".gml", ".json", ".txt", ".md", ".ini" };
 
     private void FillNode(TreeNode parent, string dir, int depth)
@@ -507,15 +520,22 @@ public sealed class CodeWorkspace : UserControl
             var vstate = VanillaSource.Compare(vinfo, _dataPath, out var vwhy);
 
             var title = "原版代码（只读）· ch" + _chapter;
-            if (vstate == VanillaFreshness.Stale) title += " · ⚠ 已过期";
+            if (vstate == VanillaFreshness.Suspect) title += " · ⚠ 导出期间变化";
+            else if (vstate == VanillaFreshness.Stale) title += " · ⚠ 已过期";
             else if (vstate == VanillaFreshness.Unknown) title += " · 未校验";
             root = new TreeNode(title)
             {
-                ForeColor = vstate == VanillaFreshness.Stale ? Theme.Red
-                          : vstate == VanillaFreshness.Unknown ? Theme.TextDim
-                          : Theme.Orange,
+                ForeColor = vstate == VanillaFreshness.Unknown ? Theme.TextDim
+                          : vstate == VanillaFreshness.Fresh ? Theme.Orange
+                          : Theme.Red,
             };
-            if (vstate == VanillaFreshness.Stale)
+            if (vstate == VanillaFreshness.Suspect)
+            {
+                root.Nodes.Add(new TreeNode("⚠ " + vwhy) { ForeColor = Theme.Red });
+                root.Nodes.Add(new TreeNode("（不能当当前 data.win 的代码用；点工具栏「导出原版」重导一次）") { ForeColor = Theme.TextDim });
+                stateNote = "⚠ 这棵树生成时有变化：" + vwhy + "；建议重新导出";
+            }
+            else if (vstate == VanillaFreshness.Stale)
             {
                 root.Nodes.Add(new TreeNode("⚠ 已过期：" + vwhy) { ForeColor = Theme.Red });
                 root.Nodes.Add(new TreeNode("（点工具栏「导出原版」重跑一次即可更新；ch2 实测约 40 秒）") { ForeColor = Theme.TextDim });

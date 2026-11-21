@@ -70,10 +70,16 @@ studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。�
 | `sourceLength` | 该文件字节数 |
 | `sourceMtimeUtcTicks` | 该文件 `LastWriteTimeUtc.Ticks` |
 | `sourceSha1` | 该文件 SHA1（诊断用，MER 比对时不重算） |
-| `sourceChangedDuringExport` | 只在导出期间源文件被改过时出现（值为 `yes`，同时往 stderr 打一行警告） |
+| `sourceChangedDuringExport` | 只在导出期间源文件被改过时写 `yes`（同时往 stderr 打一行警告）；字段缺失 = 没变过 |
 
-MER 打开树时用「来源路径 + 大小 + 修改时间」比对当前 data.win，得到三态（`VanillaSource.Compare`）：
+MER 打开树时用「来源路径 + 大小 + 修改时间」比对当前 data.win，得到四态（`VanillaSource.Compare`）：
 
+- **Suspect（导出期间变化）** —— 导出记录自己说这次导出期间 data.win 被改过（`sourceChangedDuringExport=yes`），
+  或该字段的值读不懂（既不是 `yes/true/1` 也不是 `no/false/0`）。标题变
+  `原版代码（只读）· ch2 · ⚠ 导出期间变化`（红色），子目录前插两行：`⚠ <原因>`（红色）与
+  「不能当当前 data.win 的代码用；点工具栏「导出原版」重导一次」（灰色），tooltip 末尾写「建议重新导出」。
+  **这一态优先于大小/时间比对**：即使两者都和当前 data.win 对得上也不判 Fresh —— 半旧半新的树比纯旧树更容易骗人。
+  凭据就是导出那一刻的二次 stat：写进 summary 之后再 stat 一次，大小或 mtime 变了才落这个标记。
 - **Fresh** —— 根节点照旧 `原版代码（只读）· ch2`（橙色），不额外提示。
 - **Stale** —— 标题变 `原版代码（只读）· ch2 · ⚠ 已过期`（红色）；子目录前面先插两行：
   `⚠ 已过期：<原因>`（红色）与「点工具栏「导出原版」重跑一次即可更新；ch2 实测约 40 秒」（灰色）；
@@ -81,6 +87,8 @@ MER 打开树时用「来源路径 + 大小 + 修改时间」比对当前 data.w
 - **Unknown** —— 标题加 `· 未校验`（灰色），说明是「没有导出记录（旧版本导出的树）」「当前没有打开 data.win」
   或「记录的 data.win 已经不在」。点一次「导出原版」就会补上来源记录。
   本功能之前导出的树天然属于这一态（`summary.txt` 里没有这几行），不会被误判成 Fresh。
+- 老 `summary.txt` **缺** `sourceChangedDuringExport` 字段时按「没变过」处理（仍走正常的来源比对）；
+  只有「有值但读不懂」才升级成 Suspect —— 前者是兼容，后者是有记录却不可信，不能混为一谈。
 
 **为什么不重算哈希**：打开 MER 时不该为 68 MB 的 data.win 多花一次全量读盘；用大小 + 修改时间
 对「部署重写 data.win」这个真实场景足够（部署一定会改这两个里的至少一个）。
@@ -123,7 +131,7 @@ MER 打开树时用「来源路径 + 大小 + 修改时间」比对当前 data.w
 - 超过 20 万字符的文件不上色（避免卡顿），仍可正常编辑。
 - MER 最小窗口宽度（1080）下工具栏按钮会被挤，建议保持默认 1520 宽。
 
-## 四个容易踩的实现坑（改这块代码前先看）
+## 五个容易踩的实现坑（改这块代码前先看）
 
 1. **上色会让 RichTextBox 触发 `TextChanged`**：`Highlight()` 里的 `SelectionColor` / `SelectionFont`
    赋值会被控件当成内容变化。若不屏蔽，打开文件立刻被判为「未保存的改动」，而且
@@ -141,3 +149,12 @@ MER 打开树时用「来源路径 + 大小 + 修改时间」比对当前 data.w
 4. **改 `summary.txt` 的格式要同时改 `VanillaSource.Read` 的容错**：它按 `key<TAB>value` 逐行解析，
    认不出 / 缺字段就 `return null`，对应「未校验」，**不猜**。新增字段只能追加，不能改已有键名
    （老树还在磁盘上，改成不认就会把 Fresh 打回 Unknown，虽然后果只是多提示一次重导）。
+   单字段的容错要写清楚：`sourceChangedDuringExport` 缺字段按「没变过」走正常比对，
+   有值但读不懂（不是 yes/true/1 也不是 no/false/0）升级 Suspect —— 别把这两种合成一种。
+5. **原版代码树是自绘的（`OwnerDrawText`），节点颜色必须走 `CodeWorkspace.TreeTextColor`**：
+   `BuildTree()` 设了 `DrawMode = TreeViewDrawMode.OwnerDrawText` + `DrawNode` 自己刷背景，
+   早期版本在 `DrawNode` 里把前景色写死成「选中=亮 / 有子节点=亮 / 叶子=灰」，
+   节点上设的 `ForeColor`（橙=当前、红=过期、灰=未校验）**全被吞掉** —— 代码里明明是红色，
+   界面上却是白的，提示等于不存在（这个 bug 一直活到 1.2.1 才发现，因为光看代码看不出来）。
+   现在统一走 `TreeTextColor(node)`：选中优先 → 显式红/橙优先 → 其余沿用原观感。
+   **新增告警色一律给节点 `ForeColor`，别在 `DrawNode` 里另写规则**；自测 `codews` 组有 3 条断言钉住它。
