@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""诊断：从 PLACE_MENU warp vs 从其他房间 warp。"""
+"""Diagnosis: warp from PLACE_MENU vs warp from another room."""
 import json, sys, time
 from ntl import Ntl
 
@@ -13,7 +13,7 @@ def dump(tag, s):
         tag, s.get("room"), s.get("roomIdx"), s.get("frame"), s.get("chapter"),
         s.get("plot"), s.get("darkzone")))
 
-print("=== step1: 回 PLACE_MENU ===")
+print("=== step1: back to PLACE_MENU ===")
 o = n.cmd("warp PLACE_MENU", timeout=10)
 print("out:", " ".join((o or "").split())[:200])
 time.sleep(2)
@@ -28,7 +28,7 @@ for i in range(10):
     dump("  +%.1fs" % ((i+1)*0.4), s)
     if str(s.get("room")) == target:
         break
-print("=== step3: 再 warp 一次（若失败） ===")
+print("=== step3: warp once more (if it failed) ===")
 o = n.cmd("warp " + target, timeout=10)
 print("out:", " ".join((o or "").split())[:250])
 time.sleep(2.5)

@@ -26,7 +26,7 @@ APPLY = "--apply" in sys.argv
 
 def ink(al, x, y, w, h):
     bb = al.crop((x, y, x + w, y + h)).getbbox()
-    return bb  # (l,t,r,b) 相对裁剪块；None = 空
+    return bb  # (l,t,r,b) relative to the crop block; None = empty
 
 pk = json.load(open(PACK, encoding="utf-8"))
 gl = [g for g in pk["Glyphs"] if g["Sheet"] == ARK]
@@ -42,7 +42,7 @@ for g in gl:
     if bb: hist_old[bb[3] - 1] += 1
 print("旧墨迹底直方图（行号:字形数）:", dict(sorted(hist_old.items())))
 
-# ---- 本机（游戏自带）字形墨迹底 ----
+# ---- Native (game-provided) glyph ink bottom ----
 nat = {}
 if os.path.exists(NAT_JSON) and os.path.exists(NAT_PNG):
     nj = json.load(open(NAT_JSON, encoding="utf-8"))
@@ -78,26 +78,26 @@ if not APPLY:
     print("（未加 --apply，仅报告）")
     sys.exit(0)
 
-# ---------- 备份 ----------
+# ---------- Backup ----------
 os.makedirs(BACKUP, exist_ok=True)
 for f in ["ntl_font_cjk.json", ARK]:
     dst = os.path.join(BACKUP, f)
     if not os.path.exists(dst): shutil.copy2(os.path.join(FONTS, f), dst)
 print("备份 ->", BACKUP)
 
-# ---------- 重建页 ----------
+# ---------- Rebuild page ----------
 new = Image.new("RGBA", (SHEET_W, SHEET_H), (0, 0, 0, 0))
 cx = 0; cy = 0; rowH = 0
 moved = 0; grew = 0
 for g in gl:
     bb = old[g["Char"]]
     w = g["SW"]; sh_old = g["SH"]
-    if bb is None:                       # 空字形（如空格）：原样搬运
+    if bb is None:                       # Empty glyph (e.g. space): copy as-is
         crop = sheet.crop((g["SX"], g["SY"], g["SX"] + w, g["SY"] + sh_old))
         h = sh_old
     else:
-        it, ib = bb[1], bb[3] - 1        # 墨迹行（块内）
-        need_h = ib + SHIFT + 1          # 下移后墨迹底所在行 + 1
+        it, ib = bb[1], bb[3] - 1        # Ink row (within the block)
+        need_h = ib + SHIFT + 1          # Row where the ink bottom lands after shifting + 1
         h = max(sh_old, need_h)
         if h > sh_old: grew += 1
         crop = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -118,7 +118,7 @@ new.save(os.path.join(FONTS, ARK), optimize=True)
 json.dump(pk, open(PACK, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print("已写回 %s + %s（%d 字节）" % (PACK, ARK, os.path.getsize(os.path.join(FONTS, ARK))))
 
-# ---------- 自检 ----------
+# ---------- Self-check ----------
 chk = Image.open(os.path.join(FONTS, ARK)).convert("RGBA").split()[3]
 bad = []
 hist_new = collections.Counter()

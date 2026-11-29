@@ -1,34 +1,34 @@
 ﻿<#
-回归测试：开发布局（dotnet gui\bin\Release\net9.0-windows\ntl-gui.dll）下，
-部署签名的 build= 项必须反映 **ntl-gui.dll / ntl-builder.dll 自身** 的重建，
-而不是 dotnet 宿主 exe，也不能只算入口程序集。
+Regression test: in the dev layout (dotnet gui\bin\Release\net9.0-windows\ntl-gui.dll),
+the deploy signature's build= entry must reflect a rebuild of **ntl-gui.dll / ntl-builder.dll themselves**,
+not the dotnet host exe, and must not count only the entry assembly.
 
-现象（修复前）：
-  · Cache.BuilderFingerprint() 用 Environment.ProcessPath；开发布局下它指向 dotnet.exe
-    （长度+mtime 固定）⇒ 改 builder 源码、重建 dll 后签名不变
-  · 只算入口程序集（ntl-gui.dll，约 179 KB、很少重建）时，部署/注入逻辑真正所在的
-    ntl-builder.dll 变了签名也不变（实测确认过）
-  ⇒ --launch / --deploy 命中旧缓存、静默用旧注入补丁（唯一绕法 --force）
+Symptom (before the fix):
+  · Cache.BuilderFingerprint() used Environment.ProcessPath; in the dev layout that points at dotnet.exe
+    (fixed length+mtime) ⇒ changing builder sources and rebuilding the dll leaves the signature unchanged
+  · when only the entry assembly was counted (ntl-gui.dll, about 179 KB, rarely rebuilt), the signature stayed the same even when
+    ntl-builder.dll — where the deploy/inject logic really lives — changed (confirmed by measurement)
+  ⇒ --launch / --deploy hit the stale cache and silently use the old injection patch (the only workaround is --force)
 
-隔离设计（本版重点）：
-  先把整套「开发布局」复制到 %TEMP%\ntl-build-fp-<时间>-<PID>\Neutraled\
-    bin   ← gui\bin\Release\net9.0-windows\ 全量副本（约 190 MB）
-    api   ← 真实 api/ 副本
-    fonts ← 真实 fonts/ 副本（约 1.3 MB）
-  之后只在**临时副本**上改 mtime 复现缺陷；仓库里的构建产物只读不写，
-  所以测试失败、抛异常或被中断都不会在仓库留下修改。
+Isolation design (the focus of this version):
+  First copy the whole "dev layout" to %TEMP%\ntl-build-fp-<time>-<PID>\Neutraled\
+    bin   ← full copy of gui\bin\Release\net9.0-windows\ (about 190 MB)
+    api   ← copy of the real api/
+    fonts ← copy of the real fonts/ (about 1.3 MB)
+  Only then is mtime changed on the **temporary copy** to reproduce the defect; the repository's build artifacts are read-only,
+  so a failing, throwing or interrupted test leaves no modifications in the repository.
 
-断言：
-  S1 临时布局 --cache-check 能拿到 16 位状态签名（基线）
-  S2 只改 ntl-gui.dll 的 mtime（内容不动）后，状态签名必须变化
-  S2b 只改 ntl-builder.dll 的 mtime 后，状态签名必须变化
-  S3 恢复 mtime 后，状态签名必须回到基线
+Assertions:
+  S1 temp layout --cache-check can get a 16-hex-digit state signature (baseline)
+  S2 after changing only the mtime of ntl-gui.dll (content unchanged), the state signature must change
+  S2b after changing only the mtime of ntl-builder.dll, the state signature must change
+  S3 after restoring the mtime, the state signature must return to the baseline
 
-用法：
+Usage:
   pwsh -File tools\cache-build-fp-test.ps1
-  pwsh -File tools\cache-build-fp-test.ps1 -Keep        # 保留临时布局便于排查
+  pwsh -File tools\cache-build-fp-test.ps1 -Keep        # keep the temp layout for troubleshooting
   pwsh -File tools\cache-build-fp-test.ps1 -DotnetRoot 'C:\Users\me\.dotnet'
-退出码：0 通过；1 失败；2 环境不满足（缺构建产物 / 缺 dotnet / 复制布局失败）。
+Exit codes: 0 passed; 1 failed; 2 environment not satisfied (missing build artifacts / missing dotnet / layout copy failed).
 #>
 param(
     [switch]$Keep,
@@ -60,7 +60,7 @@ function Get-StatusSig([string]$text) {
 }
 
 function Invoke-CacheCheck([string]$dllPath) {
-    # 原生命令写 stderr 时 Stop 会抛 NativeCommandError，这里局部降级以便拿到退出码
+    # Native commands writing to stderr make Stop throw NativeCommandError; degrade locally here so the exit code can be read
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -125,7 +125,7 @@ try {
         $baseSig = Get-StatusSig $base.Text
         Assert 'S1 临时布局状态签名可读' ($base.Code -eq 0 -and $baseSig -ne '') ("sig=" + $baseSig)
 
-        # S2：只动 ntl-gui.dll 的 mtime（内容不变）
+        # S2: change only the mtime of ntl-gui.dll (content unchanged)
         Set-MtimeUtc $pubDll $guiOrig.AddHours(3)
         $guiTouched = $true
         $t = Invoke-CacheCheck $pubDll
@@ -134,7 +134,7 @@ try {
         $guiTouched = $false
         Assert 'S2 改 ntl-gui.dll mtime 后签名变化（修复前不变）' ($tSig -ne '' -and $tSig -ne $baseSig) ("base=" + $baseSig + " touched=" + $tSig)
 
-        # S2b：只动 ntl-builder.dll 的 mtime（部署/注入逻辑真正所在）
+        # S2b: change only the mtime of ntl-builder.dll (where the deploy/inject logic really lives)
         if (Test-Path -LiteralPath $builderDll) {
             $bOrig = (Get-Item -LiteralPath $builderDll).LastWriteTimeUtc
         }
@@ -154,7 +154,7 @@ try {
         Assert 'S3 恢复 mtime 后签名回到基线' ($rSig -eq $baseSig) ("restored=" + $rSig + " base=" + $baseSig)
     }
     finally {
-        # 双保险：无论断言失败还是异常，都先恢复临时副本的 mtime
+        # Belt and braces: whether an assertion fails or an exception is thrown, restore the temp copy's mtime first
         if ($guiTouched -and (Test-Path -LiteralPath $pubDll)) { Set-MtimeUtc $pubDll $guiOrig }
         if ($bTouched -and $bOrig -and (Test-Path -LiteralPath $builderDll)) { Set-MtimeUtc $builderDll $bOrig }
     }

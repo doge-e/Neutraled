@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""probe_entry.py —— 探明「存档槽菜单 → 进入游戏」的按键流程，并可选 warp 一个房间看对象差异。
+"""probe_entry.py — probe the key sequence for "save slot menu -> enter game", optionally warp to one room to compare objects.
 
-用法：
+Usage:
   python probe_entry.py --chapter 2 --slot 0 [--warp room_hospital_hallway]
 
-槽位顺序：菜单里第一个槽位 = filech<N>_0，第二个 = _1 …（down 键往下走）。
-脚本会：goto 章节 → 打印菜单状态 → 按 slot 次数 tap down → tap z → 每步 dump
-        room/plot/flags 900-920/darkzone/party/slots → 成功后（可选）warp 目标房间并 dump 对象。
+Slot order: the first slot in the menu = filech<N>_0, the second = _1 ... (the down key moves down).
+The script: goto the chapter -> print the menu state -> tap down slot times -> tap z -> dump after each step
+        room/plot/flags 900-920/darkzone/party/slots -> on success (optionally) warp to the target room and dump its objects.
 """
 from __future__ import annotations
 
@@ -65,9 +65,9 @@ def main(argv):
     t = Traverser(a.chapter, "bside" if a.slot >= 0 else "normal")
     if not a.no_boot:
         if not t.boot_if_needed():
-            log("boot 失败"); return 1
+            log("boot failed"); return 1
         if not t.goto_chapter():
-            log("goto 失败"); return 1
+            log("goto failed"); return 1
     time.sleep(0.8)
     dump(t.n, "menu")
 
@@ -82,7 +82,7 @@ def main(argv):
         time.sleep(1.4)
         r = dump(t.n, "z#%d" % (i + 1), objs=False)
         if r.get("room") and r.get("room") not in ("PLACE_MENU", "ROOM_INITIALIZE"):
-            log(">>> 进入成功：%s" % r.get("room"))
+            log(">>> entered successfully: %s" % r.get("room"))
             break
         if i + 1 < a.steps:
             t.n.cmd("input tap down", timeout=5.0)

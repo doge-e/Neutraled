@@ -3,7 +3,7 @@ p="agentmode/traverse/data/ch4-normal.jsonl"
 rows=[json.loads(l) for l in io.open(p,encoding="utf-8") if l.strip()]
 seen={}
 for r in rows: seen[r["idx"]]=r
-print("记录",len(rows),"独立房间",len(seen))
+print("records",len(rows),"distinct rooms",len(seen))
 from collections import Counter
 c=Counter()
 for r in seen.values():

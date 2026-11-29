@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""_mainchara_probe.py —— ch4 的 obj_mainchara.tower_shake_xoffset 预置实验
+"""_mainchara_probe.py — ch4 experiment: pre-setting obj_mainchara.tower_shake_xoffset
 
-1. 启动并进 ch4；2. 读 obj_mainchara 实例 id 与该变量是否存在；3. 设置变量；
-4. warp 到安全房间，再读 id/变量（判断 mainchara 是否 persistent）；
-5. 若变量还在 -> warp 危险房间看是否还崩。"""
+1. start and enter ch4; 2. read the obj_mainchara instance id and whether the variable exists; 3. set the variable;
+4. warp to a safe room, then read the id/variable again (to tell whether mainchara is persistent);
+5. if the variable is still there -> warp to the dangerous room and see whether it still crashes."""
 import json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ntl import Ntl
@@ -24,12 +24,12 @@ def ev(n, expr, timeout=8):
 n = Ntl()
 n.ensure()
 st = n.state()
-print("初始 scope=%s room=%s alive=%s" % (st.get("scope"), st.get("room"), n.alive(6)))
+print("initial scope=%s room=%s alive=%s" % (st.get("scope"), st.get("room"), n.alive(6)))
 if n.game_pid() is None:
-    print("启动游戏")
+    print("starting the game")
     n.start_game()
     time.sleep(3.0)
-print("等游戏上线:", wait_alive(n, 150.0))
+print("waiting for the game to come up:", wait_alive(n, 150.0))
 t0 = time.time()
 while time.time() - t0 < 120:
     st = n.state()
@@ -38,26 +38,26 @@ while time.time() - t0 < 120:
     time.sleep(0.5)
 print("scope=%s room=%s frame=%s" % (st.get("scope"), st.get("room"), st.get("frame")))
 
-print("--- 1) 读 mainchara 实例")
+print("--- 1) read the mainchara instance")
 print("inst_count:", ev(n, 'gml.inst_count("obj_mainchara")'))
 print("inst_first:", ev(n, 'gml.inst_first("obj_mainchara")'))
 print("var_get   :", ev(n, 'gml.var_get(gml.inst_first("obj_mainchara"), "tower_shake_xoffset")'))
 
-print("--- 2) 设置 tower_shake_xoffset=0")
+print("--- 2) set tower_shake_xoffset=0")
 print("inst_set:", ev(n, 'gml.inst_set(gml.inst_first("obj_mainchara"), "tower_shake_xoffset", 0)'))
 print("var_get :", ev(n, 'gml.var_get(gml.inst_first("obj_mainchara"), "tower_shake_xoffset")'))
 
-print("--- 3) warp 安全房间 room_title_placeholder -> 判断是否 persistent")
+print("--- 3) warp to the safe room room_title_placeholder -> check persistence")
 print(n.cmd("warp room_title_placeholder", timeout=25).strip()[:160])
 ok = n.wait_for(lambda s: str(s.get("room")) == "room_title_placeholder", timeout=10)
-print("到位:", ok)
+print("arrived:", ok)
 time.sleep(0.8)
 print("inst_first:", ev(n, 'gml.inst_first("obj_mainchara")'))
 print("var_get   :", ev(n, 'gml.var_get(gml.inst_first("obj_mainchara"), "tower_shake_xoffset")'))
 
-print("--- 4) warp 危险房间 room_cutscene_tester")
-print("warp 输出:", n.cmd("warp room_cutscene_tester", timeout=25).strip()[:160])
+print("--- 4) warp to the dangerous room room_cutscene_tester")
+print("warp output:", n.cmd("warp room_cutscene_tester", timeout=25).strip()[:160])
 time.sleep(3.0)
 st2 = n.state()
-print("崩溃后: alive=%s room=%s frame=%s stamp_age=%.1f" % (n.alive(5), st2.get("room"), st2.get("frame"), n.stamp_age()))
+print("after the crash: alive=%s room=%s frame=%s stamp_age=%.1f" % (n.alive(5), st2.get("room"), st2.get("frame"), n.stamp_age()))
 print("done")

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""对 B'/C' 对照里出现实例差异的房间做 A/B/A 交替复验（raw 模式，同一次游戏会话）。"""
+"""Re-verify, with alternating A/B/A runs, the rooms that showed instance differences in the B'/C' comparison (raw mode, within one game session)."""
 import json
 import os
 import sys

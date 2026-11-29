@@ -3,32 +3,32 @@ using System.Security.Cryptography;
 
 namespace Neutraled.Gui;
 
-/// <summary>自测门卫（任务 10 / 任务 11）：在把 mapedit-test 交给 ntl-mapedit.dll 之前，确认实际加载的那份
-/// 程序集就是当前源码构建出来的产物。
+/// <summary>Self-test guard (task 10 / task 11): before handing mapedit-test to ntl-mapedit.dll, confirm that the assembly
+/// actually loaded is the artifact built from the current source tree.
 ///
-/// 为什么门卫必须在 gui（而不是 mapedit）里：防护代码如果写在 mapedit 内部，那它自己也来自被加载的
-/// 那份程序集 —— 一旦 gui/bin 下躺着一份旧 ntl-mapedit.dll，旧的 Program.Main 根本不知道有这层检查，
-/// 于是照样静默输出 MAPEDIT-TEST PASS（任务 09 实测：新加的 15 条 dpiplace 断言一条没跑，仍报 PASS）。
-/// 所以门卫必须由 gui 侧执行，并且**不静态引用** mapedit 的新类型（否则旧 dll 会抛 TypeLoadException，
-/// 而不是给出可读的拒绝原因）。
+/// Why the guard must live in gui (not mapedit): if the protection code lived inside mapedit it would itself come from
+/// the loaded assembly -- once a stale ntl-mapedit.dll sits in gui/bin, the old Program.Main knows nothing about this check
+/// and still silently prints MAPEDIT-TEST PASS (measured in task 09: none of the 15 newly added dpiplace assertions ran, yet it still reported PASS).
+/// So the guard must be executed by the gui side, and must **not statically reference** mapedit's new types (otherwise the old dll throws TypeLoadException
+/// instead of giving a readable refusal reason).
 ///
-/// 检查三项：
-///   1) 覆盖度标记：加载的程序集里必须有 NtlMapEdit.SelfTestIdentity（只有含身份校验代码的构建才有）。
-///   2) 路径：程序集必须来自本目录的 ntl-mapedit.dll（防混入别处的副本）。
-///   3) 内容身份（任务 11）：必须有构建时生成的 NtlMapEdit.SourceIdentityInfo，且清单哈希非空 ——
-///      这证明这份 dll 至少带上了「我承诺按源码清单校验自己」的常量。真正的比较在 mapedit 侧做
-///      （那里能上溯找源码树）；这里只拦「连常量都没有」的构建，因为那种 dll 的校验必然走过场。
-/// 时间戳与 commit 只做诊断输出，**不**作为拒绝依据：增量构建会让 dll 比 exe 新，提交前构建会让
-/// ProductVersion 里的 commit 落后于 HEAD —— 两者都会误报。</summary>
+/// Three checks:
+///   1) Coverage marker: the loaded assembly must contain NtlMapEdit.SelfTestIdentity (only builds with the identity-check code have it).
+///   2) Path: the assembly must come from this directory's ntl-mapedit.dll (guards against a copy from elsewhere).
+///   3) Content identity (task 11): it must have the build-time NtlMapEdit.SourceIdentityInfo and a non-empty manifest hash --
+///      which proves the dll at least carries the constant "I promise to verify myself against the source manifest". The real comparison happens on the mapedit side
+///      (where it can walk up to find the source tree); here we only reject builds that lack even the constant, because verification for those dlls is necessarily a no-op.
+/// Timestamps and commit are diagnostic output only and are **not** grounds for refusal: incremental builds make the dll newer than the exe, and building before committing leaves
+/// the commit in ProductVersion behind HEAD -- both would produce false alarms.</summary>
 public static class SelfTestGuard
 {
-    /// <summary>拒绝运行时的退出码（与 mapedit 侧约定一致：0=PASS、1=断言失败、2=参数/环境错误、3=身份拒绝）。</summary>
+    /// <summary>Exit code when refusing to run (agreed with the mapedit side: 0=PASS, 1=assertion failure, 2=argument/environment error, 3=identity refusal).</summary>
     public const int ExitRefused = 3;
 
     private const string MarkerType = "NtlMapEdit.SelfTestIdentity";
     private const string ContentType = "NtlMapEdit.SourceIdentityInfo";
 
-    /// <summary>mapeditArgs[0] 是 mapedit-test 时校验；返回 0 = 放行，3 = 拒绝运行。</summary>
+    /// <summary>Checks when mapeditArgs[0] is mapedit-test; returns 0 = allow, 3 = refuse to run.</summary>
     public static int Ensure(string[] mapeditArgs)
     {
         if (mapeditArgs.Length == 0 ||
@@ -53,21 +53,21 @@ public static class SelfTestGuard
         var problems = new List<string>();
 
         if (!hasFile)
-            problems.Add("程序集不在磁盘上（单文件发布 / 内存加载），无法确认构建身份");
+            problems.Add("The assembly is not on disk (single-file publish / in-memory load); cannot confirm build identity");
         else
         {
             var expected = Path.Combine(AppContext.BaseDirectory, "ntl-mapedit.dll");
             string actualFull = SafeFullPath(location);
             string expectedFull = SafeFullPath(expected);
             if (!string.Equals(actualFull, expectedFull, StringComparison.OrdinalIgnoreCase))
-                problems.Add("加载的程序集不是本目录的 ntl-mapedit.dll：实际 " + actualFull + "，应为 " + expectedFull);
+                problems.Add("The loaded assembly is not this directory's ntl-mapedit.dll: actual " + actualFull + ", expected " + expectedFull);
         }
 
         if (asm.GetType(MarkerType, throwOnError: false) == null)
-            problems.Add("加载的 ntl-mapedit.dll 里没有 " + MarkerType + "：这是旧构建或被替换的副本；"
-                + "它的 mapedit-test 不认识 --expect-assembly / --print-contract，会静默跳过新增断言并输出假 PASS");
+            problems.Add("The loaded ntl-mapedit.dll has no " + MarkerType + ": it is a stale build or a replaced copy; "
+                + "its mapedit-test does not know --expect-assembly / --print-contract and will silently skip the new assertions and print a fake PASS");
 
-        // 内容身份常量（任务 11）：没有它，说明构建时生成源码清单的步骤没跑过（旧构建 / 手工拷贝的 dll）。
+        // Content-identity constant (task 11): without it, the build step that generates the source manifest never ran (stale build / hand-copied dll).
         var contentType = asm.GetType(ContentType, throwOnError: false);
         string contentAlgorithm = ConstString(contentType, "Algorithm");
         string contentHash = ConstString(contentType, "ManifestHash");
@@ -76,26 +76,26 @@ public static class SelfTestGuard
             + " files=" + contentFiles + " hash=" + (string.IsNullOrEmpty(contentHash) ? "-" : contentHash));
 
         if (contentType == null)
-            problems.Add("加载的 ntl-mapedit.dll 里没有 " + ContentType + "：构建时没生成源码清单，"
-                + "无法按内容证明它由当前源码构建（旧构建，或 GenerateSourceIdentity 目标被跳过）");
+            problems.Add("The loaded ntl-mapedit.dll has no " + ContentType + ": no source manifest was generated at build time, "
+                + "so it cannot be proven by content that it was built from the current source (stale build, or the GenerateSourceIdentity target was skipped)");
         else if (string.IsNullOrWhiteSpace(contentHash) || contentHash.Length != 64)
-            problems.Add("内嵌源码清单哈希为空或长度不是 64（" + (contentHash.Length == 0 ? "<empty>" : contentHash) + "）："
-                + "生成目标产出了空清单，内容身份校验会形同虚设");
+            problems.Add("The embedded source manifest hash is empty or not 64 characters long (" + (contentHash.Length == 0 ? "<empty>" : contentHash) + "): "
+                + "the generation target produced an empty manifest, so content-identity verification would be meaningless");
         else if (contentFiles <= 0)
-            problems.Add("内嵌源码清单的文件数为 " + contentFiles + "：生成目标没有收集到源码");
+            problems.Add("The embedded source manifest lists " + contentFiles + " file(s): the generation target collected no source");
 
         if (problems.Count == 0)
         {
-            Console.WriteLine("GUARD ok: 程序集含自测身份校验代码与源码内容清单，路径与本目录一致");
+            Console.WriteLine("GUARD ok: the assembly contains the self-test identity code and the source content manifest, and the path matches this directory");
             return 0;
         }
 
         foreach (var p in problems)
             Console.WriteLine("GUARD problem: " + p);
-        Console.WriteLine("MAPEDIT-TEST FAIL: 拒绝运行自测（加载的 ntl-mapedit.dll 与当前源码不一致）");
-        Console.WriteLine("  修法: dotnet build mapedit/src/ntl-mapedit/ntl-mapedit.csproj -c Release，"
-            + "再 dotnet build gui/Neutraled.Gui.csproj -c Release"
-            + "（gui/bin 下的 ntl-mapedit.dll 只由后者更新；只构建前者不会同步过去）");
+        Console.WriteLine("MAPEDIT-TEST FAIL: refusing to run the self-test (the loaded ntl-mapedit.dll does not match the current source)");
+        Console.WriteLine("  Fix: dotnet build mapedit/src/ntl-mapedit/ntl-mapedit.csproj -c Release, "
+            + "then dotnet build gui/Neutraled.Gui.csproj -c Release"
+            + " (the ntl-mapedit.dll under gui/bin is updated only by the latter; building only the former does not sync it)");
         return ExitRefused;
     }
 

@@ -3,25 +3,25 @@ using System.Runtime.InteropServices;
 
 namespace Neutraled.Gui;
 
-/// <summary>Neutraled 唯一入口（v1.1.0 起 builder / Studio / 地图·战斗·剧情编辑器全部合并进本 exe）。
-/// 分派规则（先匹配者优先）：
-///   ntl-gui.exe --check-toolbox-layout | --print-deploy-args | --set-fast-deploy  → 管理器自检（原样保留）
-///   ntl-gui.exe mapedit [命令…]（别名 mer）                                        → 地图 / 战斗 / 剧情编辑器（GUI 或 CLI）
-///   ntl-gui.exe studio [命令…]                                                    → Studio 脚本编辑器（含 --headless）
-///   ntl-gui.exe --headless alerts|selftest|plan|deploy-state|lang-report          → 管理器无窗口自检
-///   ntl-gui.exe &lt;data.win | chapterN&gt;（单个非旗标参数）                          → 直接打开编辑器（拖到 exe 图标上也行）
-///   ntl-gui.exe                                                                   → 管理器窗口（唯一"用户直接打开"的形态）
-///   ntl-gui.exe &lt;任何其它参数&gt;                                                   → builder CLI（--deploy/--launch/--lint/--watch-external/--install …）
-/// 合并方式：builder / studio / mapedit 三个工程改成 Library，由本工程引用；它们各自保留 Program.Main 作库入口，
-/// 所以 CLI 行为（参数、输出、退出码）与合并前逐字一致。</summary>
+/// <summary>Neutraled's single entry point (since v1.1.0 builder / Studio / the map, battle and story editors are all merged into this exe).
+/// Dispatch rules (first match wins):
+///   ntl-gui.exe --check-toolbox-layout | --print-deploy-args | --set-fast-deploy  → manager self-checks (kept as-is)
+///   ntl-gui.exe mapedit [command...] (alias mer)                                  → map / battle / story editor (GUI or CLI)
+///   ntl-gui.exe studio [command...]                                               → Studio script editor (including --headless)
+///   ntl-gui.exe --headless alerts|selftest|plan|deploy-state|lang-report          → windowless manager self-checks
+///   ntl-gui.exe &lt;data.win | chapterN&gt; (a single non-flag argument)                → opens the editor directly (dragging onto the exe icon works too)
+///   ntl-gui.exe                                                                   → manager window (the only "user opens it directly" form)
+///   ntl-gui.exe &lt;any other arguments&gt;                                             → builder CLI (--deploy/--launch/--lint/--watch-external/--install ...)
+/// Merge approach: builder / studio / mapedit became libraries referenced by this project; each keeps Program.Main as its library entry,
+/// so CLI behaviour (arguments, output, exit codes) is byte-for-byte the same as before the merge.</summary>
 public static class Program
 {
-    /// <summary>游戏根目录（从 exe 上溯探测，无硬编码）。</summary>
+    /// <summary>Game root (probed upwards from the exe; nothing hard-coded).</summary>
     public static string GameRoot => DetectGameRoot();
 
     public static string NeutraledRoot => Path.Combine(GameRoot, "Neutraled");
 
-    /// <summary>当前 exe。合并后"再拉起 builder"就等于再拉起自己（--watch-external / 并行部署 / CLI 转发都走它）。</summary>
+    /// <summary>The current exe. After the merge, "launching builder again" means launching itself again (--watch-external / parallel deploy / CLI forwarding all go through it).</summary>
     public static string SelfExe => Neutraled.Builder.Paths.SelfExe;
 
     public static string ModsRoot => Path.Combine(NeutraledRoot, "mods");
@@ -49,27 +49,27 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        // ── 1) 管理器自检/应急入口（都不开窗口、不部署、不碰游戏目录）──
-        //   ntl-gui.exe --print-deploy-args [--fast-deploy on|off]  → 打印三条部署路径拼出的命令行
-        //   ntl-gui.exe --check-toolbox-layout [zh|en]              → 量工具箱对话框的控件边界/文字高度
-        //   ntl-gui.exe --set-fast-deploy on|off                    → 直接改设置（等价于工具箱里勾选）
-        // 自检命令必须用退出码表达结论（GUI-M09）：0=通过、1=发现问题、2=参数错误。
+        // ── 1) Manager self-check/emergency entries (no window, no deploy, no touching the game folder) ──
+        //   ntl-gui.exe --print-deploy-args [--fast-deploy on|off]  → prints the command lines built by the three deploy paths
+        //   ntl-gui.exe --check-toolbox-layout [zh|en]              → measures the toolbox dialog's control bounds / text height
+        //   ntl-gui.exe --set-fast-deploy on|off                    → changes the setting directly (same as ticking it in the toolbox)
+        // Self-check commands must express their verdict through the exit code (GUI-M09): 0=pass, 1=problems found, 2=argument error.
         if (args.Any(a => a.Equals("--check-toolbox-layout", StringComparison.OrdinalIgnoreCase)))
             return CheckToolboxLayout(args);
 
         if (args.Any(a => a.Equals("--print-deploy-args", StringComparison.OrdinalIgnoreCase)))
             return PrintDeployArgs(args);
 
-        // 应急入口（等价于工具箱里勾选，GUI 打不开时也能改；不启动窗口）：
-        // 用法: ntl-gui.exe --set-fast-deploy on|off
+        // Emergency entry (same as ticking it in the toolbox; lets you change it when the GUI cannot open; does not start a window):
+        // usage: ntl-gui.exe --set-fast-deploy on|off
         for (int i = 0; i < args.Length - 1; i++)
             if (args[i].Equals("--set-fast-deploy", StringComparison.OrdinalIgnoreCase))
             {
                 try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
-                // GUI-L12：非法值不能静默当 off 写盘（那会把玩家明确的设置悄悄改掉）。
+                // GUI-L12: an invalid value must not be silently written as off (that would quietly override the player's explicit setting).
                 if (!DeployOptions.TryParseFlag(args[i + 1], out var fast))
                 {
-                    Console.Error.WriteLine("[selfcheck] ERROR: --set-fast-deploy 只接受 on|off（也认 true/false、1/0、yes/no），收到: " + args[i + 1]);
+                    Console.Error.WriteLine("[selfcheck] ERROR: --set-fast-deploy only accepts on|off (also accepts true/false, 1/0, yes/no); got: " + args[i + 1]);
                     return 2;
                 }
                 DeployOptions.Load(NeutraledRoot);
@@ -80,22 +80,22 @@ public static class Program
                 return 0;
             }
 
-        // ── 2) 子命令：mapedit / studio（它们现在是库，Main 原样转发）──
+        // ── 2) Subcommands: mapedit / studio (they are libraries now; Main forwards verbatim) ──
         if (args.Length > 0)
         {
             var sub = args[0];
             if (sub.Equals("mapedit", StringComparison.OrdinalIgnoreCase) || sub.Equals("mer", StringComparison.OrdinalIgnoreCase))
             {
-                // 也支持 `ntl-gui.exe mapedit <data.win|chapterN>` 直接开编辑器（编辑器自己的 CLI 里
-                // 裸路径不是命令名，会落到「未知命令」；这里等价地补一个 gui 子命令）。
+                // Also supports `ntl-gui.exe mapedit <data.win|chapterN>` to open the editor directly (in the editor's own CLI a
+                // bare path is not a command name and falls through to "unknown command"; here we equivalently add a gui subcommand).
                 var rest = args.Skip(1).ToArray();
                 if (rest.Length >= 1
                     && (File.Exists(rest[0])
                         || System.Text.RegularExpressions.Regex.IsMatch(rest[0], @"^(root|chapter\d+)$",
                             System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                     rest = new[] { "gui" }.Concat(rest).ToArray();
-                // 任务 10：自测门卫 —— 必须在转发之前执行，且门卫代码属于 gui（旧的 mapedit 程序集
-                // 里没有这段检查，靠它自己防不住被替换的旧副本）。
+                // Task 10: self-test guard -- must run before forwarding, and the guard code belongs to gui (the old mapedit assembly
+                // has no such check, so it cannot protect itself against a replaced old copy).
                 if (rest.Length > 0 && rest[0].Equals("mapedit-test", StringComparison.OrdinalIgnoreCase))
                 {
                     int guard = SelfTestGuard.Ensure(rest);
@@ -106,21 +106,21 @@ public static class Program
             if (sub.Equals("studio", StringComparison.OrdinalIgnoreCase))
                 return Neutraled.Studio.Program.Main(args.Skip(1).ToArray());
 
-            // 拖一个 data.win / 章节名到 exe 图标上 = 直接开编辑器（不经过管理器）。
+            // Dropping a data.win / chapter name onto the exe icon = open the editor directly (bypassing the manager).
             if (args.Length == 1 && !sub.StartsWith("-", StringComparison.Ordinal)
                 && (File.Exists(sub) || System.Text.RegularExpressions.Regex.IsMatch(sub, @"^(root|chapter\d+)$",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                 return NtlMapEdit.Program.Main(new[] { "gui", sub });
         }
 
-        // ── 3) 管理器无窗口自检/自动化入口（C4 P1-12）：绝不创建窗口，只读文件或转发 builder。──
+        // ── 3) Windowless manager self-check/automation entry (C4 P1-12): never creates a window, only reads files or forwards to builder. ──
         //   ntl-gui.exe --headless alerts|selftest|plan|deploy-state|lang-report [--json]
         if (Headless.IsHeadless(args))
             return Headless.Run(args);
 
-        // ── 4) 图形界面（无参数，或显式 --gui）──
-        // 只有**独占控制台**（双击 / 快捷方式 / 资源管理器启动）才隐藏控制台窗口；
-        // 从 cmd / PowerShell 启动时保留窗口，别把用户自己的终端藏掉。
+        // ── 4) GUI (no arguments, or an explicit --gui) ──
+        // The console window is hidden only when it **owns the console** (double-click / shortcut / launched from Explorer);
+        // when started from cmd / PowerShell the window is kept, so the user's own terminal is not hidden.
         if (args.Length == 0 || args.Any(a => a.Equals("--gui", StringComparison.OrdinalIgnoreCase)))
         {
             HideConsoleIfOwned();
@@ -129,7 +129,7 @@ public static class Program
             return 0;
         }
 
-        // ── 5) 其余一律当 builder CLI（--deploy / --launch / --lint / --watch-external / --install …）──
+        // ── 5) Everything else goes to the builder CLI (--deploy / --launch / --lint / --watch-external / --install ...) ──
         return Neutraled.Builder.Program.Main(args);
     }
 
@@ -142,8 +142,8 @@ public static class Program
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-    /// <summary>仅当本进程是该控制台的唯一使用者时隐藏控制台窗口（双击/快捷方式 = 独占）。
-    /// 从 cmd/PowerShell 启动时 GetConsoleProcessList 至少还有 shell 自己，计数 &gt; 1 → 不动窗口。</summary>
+    /// <summary>Hides the console window only when this process is the sole user of the console (double-click/shortcut = exclusive).
+    /// When started from cmd/PowerShell, GetConsoleProcessList still contains the shell itself, so count &gt; 1 → the window is left alone.</summary>
     private static void HideConsoleIfOwned()
     {
         try
@@ -154,15 +154,15 @@ public static class Program
             uint count = GetConsoleProcessList(pids, (uint)pids.Length);
             if (count <= 1) ShowWindow(h, 0);
         }
-        catch { /* 拿不到控制台信息就不动它 */ }
+        catch { /* leave it alone if the console information is unavailable */ }
     }
 
-    /// <summary>结构自检：构造工具箱对话框（不显示），量控件边界/文字高度并打印开关与代价文案。
-    /// 用法: ntl-gui.exe --check-toolbox-layout [zh|en]（不带语言就沿用 config.json 的 lang）。</summary>
+    /// <summary>Structural self-check: constructs the toolbox dialog (without showing it), measures control bounds/text height and prints the switch and cost descriptions.
+    /// usage: ntl-gui.exe --check-toolbox-layout [zh|en] (without a language it follows config.json's lang).</summary>
     private static int CheckToolboxLayout(string[] args)
     {
         try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
-        using var owner = new MainForm();          // 构造里会 Localizer.Load(config.json.lang)，所以语言在这之后再定
+        using var owner = new MainForm();          // the constructor calls Localizer.Load(config.json.lang), so the language is set after that
         foreach (var a in args)
             if (a is "zh" or "en") Localizer.Current = a;
         Console.WriteLine($"[layout] language = {Localizer.Current}");
@@ -172,8 +172,8 @@ public static class Program
         dlg.PerformLayout();
         Console.WriteLine($"[layout] client area = {dlg.ClientSize.Width} x {dlg.ClientSize.Height}");
         int bad = 0;
-        // v1.1.1：工具条目多了以后内容区改成了 AutoScroll（窗口高度封顶）。自检要递归进容器，
-        // 并按「是否有可滚动祖先」判定垂直溢出：横向溢出/文字裁切仍一律算错，纵向在滚动容器里允许超出。
+        // v1.1.1: as tool entries grew, the content area became AutoScroll (window height is capped). The self-check must recurse into containers
+        // and treat vertical overflow according to "has a scrollable ancestor": horizontal overflow/clipped text is always an error, while vertical overflow is allowed inside a scroll container.
         foreach (var c in Descendants(dlg))
         {
             var absRight = c.Right;
@@ -194,13 +194,13 @@ public static class Program
                 if (clipped) over = true;
                 extra = $"  needH={need.Height,3} {(clipped ? "TEXT-CLIPPED" : "text-fits")} | " + lb.Text.Replace(Environment.NewLine, " ⏎ ");
             }
-            // 判据不写死中文子串：直接与工具箱里那个开关的当前语言文本比对（改文案时两边同一个 key，不会失配）
+            // The criterion does not hard-code a Chinese substring: it compares directly against the current language text of that switch in the toolbox (both sides use the same key, so it cannot drift when the wording changes)
             else if (c is CheckBox cb) extra = "  | " + cb.Text + (cb.Text == Localizer.T("部署加速档（跳过输入重定向）") ? $"  [Checked={cb.Checked}]" : "");
             if (over) bad++;
             Console.WriteLine($"[layout] {c.GetType().Name,-10} T={absBottom - c.Height,4} H={c.Height,3} B={absBottom,4} W={c.Width,4} R={absRight,4} {(over ? "OVERFLOW" : "ok")}{extra}");
         }
         Console.WriteLine(bad == 0 ? "[layout] RESULT: all controls fit" : $"[layout] RESULT: {bad} control(s) overflow");
-        // GUI-M09：出口码就是结论（原先恒为 0，脚本/CI 无法据此判失败）。
+        // GUI-M09: the exit code is the verdict (it used to be always 0, so scripts/CI could not fail on it).
         return bad == 0 ? 0 : 1;
     }
 
@@ -222,7 +222,7 @@ public static class Program
         return false;
     }
 
-    /// <summary>自检：按当前设置（或用 --fast-deploy on/off 临时覆盖）打印三条部署命令行。</summary>
+    /// <summary>Self-check: prints the three deploy command lines for the current settings (or a temporary --fast-deploy on/off override).</summary>
     private static int PrintDeployArgs(string[] args)
     {
         try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
@@ -230,10 +230,10 @@ public static class Program
         for (int i = 0; i < args.Length - 1; i++)
             if (args[i].Equals("--fast-deploy", StringComparison.OrdinalIgnoreCase))
             {
-                // GUI-L12：非法值报错退出，不静默当 off。
+                // GUI-L12: an invalid value fails with an error instead of silently counting as off.
                 if (!DeployOptions.TryParseFlag(args[i + 1], out var fast))
                 {
-                    Console.Error.WriteLine("[selfcheck] ERROR: --fast-deploy 只接受 on|off，收到: " + args[i + 1]);
+                    Console.Error.WriteLine("[selfcheck] ERROR: --fast-deploy only accepts on|off; got: " + args[i + 1]);
                     return 2;
                 }
                 DeployOptions.FastDeploy = fast;
@@ -242,17 +242,17 @@ public static class Program
 
         Console.WriteLine("[selfcheck] fast-deploy = " + (DeployOptions.FastDeploy ? "on" : "off"));
         Console.WriteLine("[selfcheck] settings    = " + DeployOptions.SettingsPath(NeutraledRoot));
-        // 与 GUI 实际行为保持一致（UX-04）：【部署】= --launch <章节> --no-start（写部署会话、走缓存，只是不拉起 Steam）。
+        // Match the GUI's actual behaviour (UX-04): [Deploy] = --launch <chapter> --no-start (writes the deploy session, uses the cache, just does not start Steam).
         Console.WriteLine("[selfcheck] deploy          : " + DeployOptions.AppendFastDeploy("--launch chapter1 --no-start"));
         Console.WriteLine("[selfcheck] deploy all      : " + DeployOptions.AppendFastDeploy("--launch all --no-start"));
         Console.WriteLine("[selfcheck] deploy + launch : " + DeployOptions.AppendFastDeploy("--launch chapter1"));
         return 0;
     }
 
-    /// <summary>后台起一个"外部章节守候"进程（不阻塞 GUI）。
-    /// 游戏里选中 Kristal 章节时会写 launch-request.json 并退出，守候进程看到请求就拉起 Kristal 引擎。
-    /// 为什么必须这样：实测 GML 运行时没有任何启动进程的内置函数（execute_program 等都不存在）。
-    /// 合并后守候进程 = 自己（ntl-gui.exe --watch-external）。</summary>
+    /// <summary>Starts an "external chapter watcher" process in the background (does not block the GUI).
+    /// When a Kristal chapter is selected in-game, launch-request.json is written and the game exits; the watcher sees the request and starts the Kristal engine.
+    /// Why this is necessary: measured GML runtime has no built-in function to start a process (execute_program etc. do not exist).
+    /// After the merge the watcher process = itself (ntl-gui.exe --watch-external).</summary>
     public static void StartExternalWatcher()
     {
         try
@@ -270,7 +270,7 @@ public static class Program
         catch { }
     }
 
-    /// <summary>运行 builder 命令（合并后就是运行自己 + builder 参数），实时回传输出行。</summary>
+    /// <summary>Runs a builder command (after the merge this is running itself with builder arguments), streaming output lines back in real time.</summary>
     public static async Task<int> RunBuilderAsync(string args, Action<string>? onLine = null,
         CancellationToken ct = default)
     {
@@ -303,6 +303,6 @@ public static class Program
         return p.ExitCode;
     }
 
-    // C4 P1-13 / P1-6：这里原来有一个 LaunchGame()（裸 steam:// 启动，绕过 --launch 的部署与缓存），
-    // 已无任何调用点 —— 留着只会让人误以为还能用，所以删除。
+    // C4 P1-13 / P1-6: there used to be a LaunchGame() here (bare steam:// launch, bypassing --launch's deploy and cache),
+    // and it has no call sites left -- keeping it would only make people think it still works, so it was removed.
 }

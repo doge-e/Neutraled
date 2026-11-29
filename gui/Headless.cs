@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 namespace Neutraled.Gui;
 
 /// <summary>
-/// 无窗口自检/自动化入口（C4 P1-12）：<c>ntl-gui.exe --headless alerts|selftest|plan|deploy-state|lang-report</c>。
-/// 约定：这里**绝不**创建窗口 / 不 Initialize WinForms；只读文件或转发 builder，退出码 0=通过、1=自检失败、2=参数错误。
+/// Windowless self-check/automation entry (C4 P1-12): <c>ntl-gui.exe --headless alerts|selftest|plan|deploy-state|lang-report</c>.
+/// Convention: this **never** creates a window / never calls Initialize WinForms; it only reads files or forwards to builder. Exit codes: 0=pass, 1=self-check failed, 2=argument error.
 /// </summary>
 public static class Headless
 {
@@ -22,7 +22,7 @@ public static class Headless
         if (hi >= 0) rest = rest.Skip(hi + 1).ToList();
         bool json = rest.RemoveAll(a => a.Equals("--json", StringComparison.OrdinalIgnoreCase)) > 0;
         var sub = rest.FirstOrDefault(a => !a.StartsWith("-")) ?? "";
-        // 位置参数（plan 的 --action 值之外）也允许 --action deploy 这种写法
+        // Besides the positional argument (plan's action value), the --action deploy form is also accepted
         string Opt(string name, string dflt = "")
         {
             var k = rest.FindIndex(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -47,12 +47,12 @@ public static class Headless
                 return LangReport(json);
             default:
                 Console.WriteLine("[headless] usage: ntl-gui.exe --headless alerts|selftest|plan|deploy-state|lang-report [options] [--json]");
-                Console.WriteLine("  alerts       --log <dr-api.log> [--state <gui-alerts.json>]   增量错误行（首次建基线、不重复报）");
-                Console.WriteLine("  selftest                                                      断言章节解析/argv/退出码文案/告警偏移/冲突 ack");
+                Console.WriteLine("  alerts       --log <dr-api.log> [--state <gui-alerts.json>]   incremental error lines (first run establishes a baseline; no repeats)");
+                Console.WriteLine("  selftest                                                      asserts chapter parsing/argv/exit-code messages/alert offsets/conflict ack");
                 Console.WriteLine("  plan         --action deploy|launch|restore|import|packs|conflicts|layer|fetch|readonly --chapter <root|chapterN|all>");
-                Console.WriteLine("  deploy-state --chapter <root|chapterN|all>                    转发 builder --deploy-state（--json 时逐字段相同）");
-                Console.WriteLine("  lang-report                                                   读取 config.json 的唯一语言真源");
-                // GUI-L10：不带子命令就是用法错误（原先 rc0，脚本无法区分「跑完了」和「什么也没跑」）。
+                Console.WriteLine("  deploy-state --chapter <root|chapterN|all>                    forwards to builder --deploy-state (identical fields with --json)");
+                Console.WriteLine("  lang-report                                                   reads the single language source of truth in config.json");
+                // GUI-L10: no subcommand is a usage error (it used to return rc0, so scripts could not tell "finished" from "did nothing").
                 return 2;
         }
     }
@@ -61,7 +61,7 @@ public static class Headless
 
     private static int Alerts(bool json, string logPath, string statePath)
     {
-        // GUI-L11：日志不存在 ≠ 没有新告警。旧实现返回空列表并 rc0，调用方会以为「一切正常」。
+        // GUI-L11: a missing log != no new alerts. The old implementation returned an empty list with rc0, so callers assumed "everything is fine".
         if (!File.Exists(logPath))
         {
             if (json)
@@ -76,8 +76,8 @@ public static class Headless
             }
             else
             {
-                Console.Error.WriteLine("[headless] ERROR: 日志文件不存在: " + logPath);
-                Console.Error.WriteLine("[headless] 提示：游戏至少启动过一次后才有 dr-api.log；或用 --log <路径> 指定。");
+                Console.Error.WriteLine("[headless] ERROR: log file does not exist: " + logPath);
+                Console.Error.WriteLine("[headless] hint: dr-api.log only exists after the game has been launched at least once, or point --log <path> at it.");
             }
             return 2;
         }
@@ -155,7 +155,7 @@ public static class Headless
         }
     }
 
-    // ==================== deploy-state（转发 builder，--json 时逐字段相同）====================
+    // ==================== deploy-state (forwards to builder; identical fields with --json) ====================
 
     private static int DeployState(bool json, string chapter)
     {
@@ -170,8 +170,8 @@ public static class Headless
             return rc;
         }
 
-        // builder 在 JSON 前后还打「游戏根: …」等人类可读行：取出第一个 '{' 到最后一个 '}' 再重新格式化输出，
-        // 这样字段与 CLI --json 完全一致，便于逐字段比对。
+        // builder also prints human-readable lines ("game root: ...") around the JSON: take everything from the first '{' to the last '}' and reformat the output,
+        // so the fields match CLI --json exactly and can be compared field by field.
         var raw = string.Join("\n", lines);
         int a = raw.IndexOf('{'), b = raw.LastIndexOf('}');
         if (a < 0 || b <= a)
@@ -226,7 +226,7 @@ public static class Headless
         else
         {
             Console.WriteLine($"[headless] lang      = {lang}");
-            Console.WriteLine($"[headless] effective = {effective}（来源: {(source == "config" ? "config.json" : "默认值")}）");
+            Console.WriteLine($"[headless] effective = {effective} (source: {(source == "config" ? "config.json" : "default")})");
             Console.WriteLine($"[headless] config    = {configPath}");
         }
         return 0;
@@ -245,18 +245,18 @@ public static class Headless
             Console.WriteLine($"[headless-selftest] {(ok ? "PASS" : "FAIL")} {name}{(detail.Length > 0 ? "  (" + detail + ")" : "")}");
         }
 
-        Check("chapter: all 不允许用于 import", !UiLogic.PlanChapter("all", UiLogic.ActionKind.ImportMod).Ok);
-        Check("chapter: all 允许用于 deploy", UiLogic.PlanChapter("all", UiLogic.ActionKind.Deploy).Ok);
-        Check("chapter: 空选择只读默认 chapter1", UiLogic.ChapterAllowed("", UiLogic.ActionKind.ReadOnly) == "chapter1");
-        Check("chapter: 空选择写命令默认 root", UiLogic.ChapterAllowed("", UiLogic.ActionKind.Deploy) == "root");
+        Check("chapter: all not allowed for import", !UiLogic.PlanChapter("all", UiLogic.ActionKind.ImportMod).Ok);
+        Check("chapter: all allowed for deploy", UiLogic.PlanChapter("all", UiLogic.ActionKind.Deploy).Ok);
+        Check("chapter: empty selection, read-only defaults to chapter1", UiLogic.ChapterAllowed("", UiLogic.ActionKind.ReadOnly) == "chapter1");
+        Check("chapter: empty selection, write command defaults to root", UiLogic.ChapterAllowed("", UiLogic.ActionKind.Deploy) == "root");
         Check("argv: deploy chapter1", UiLogic.BuildArgs(UiLogic.ActionKind.Deploy, "chapter1") == "--launch chapter1 --no-start");   // UX-04
         Check("argv: launch root", UiLogic.BuildArgs(UiLogic.ActionKind.Launch, "root") == "--launch root");
         Check("argv: conflicts chapter2", UiLogic.BuildArgs(UiLogic.ActionKind.Conflicts, "chapter2") == "--conflicts --chapter chapter2");
-        Check("exit: 0 -> 无文案", UiLogic.MessageForExit(0, UiLogic.ActionKind.Deploy) == null);
-        Check("exit: 2 -> 冲突文案", (UiLogic.MessageForExit(2, UiLogic.ActionKind.Conflicts) ?? "").Contains("冲突"));
-        Check("exit: 3 -> 基线文案", (UiLogic.MessageForExit(3, UiLogic.ActionKind.Deploy) ?? "").Contains("基线"));
+        Check("exit: 0 -> no message", UiLogic.MessageForExit(0, UiLogic.ActionKind.Deploy) == null);
+        Check("exit: 2 -> conflict message", (UiLogic.MessageForExit(2, UiLogic.ActionKind.Conflicts) ?? "").Contains("冲突"));
+        Check("exit: 3 -> baseline message", (UiLogic.MessageForExit(3, UiLogic.ActionKind.Deploy) ?? "").Contains("基线"));
 
-        // 告警偏移：首次静默建基线；追加 ERROR 后只报新增；再跑一次为空
+        // Alert offsets: first run silently establishes a baseline; after appending ERROR only the new lines are reported; a second run returns nothing
         var tmp = Path.Combine(Program.NeutraledRoot, ".tmp", "gui-headless-selftest");
         try
         {
@@ -269,9 +269,9 @@ public static class Headless
             File.AppendAllText(log, "[错误] boom\nERROR boom2\n[info] ok\n");
             var second = UiLogic.NewAlerts(log, state);
             var third = UiLogic.NewAlerts(log, state);
-            Check("alerts: 首次静默（历史错误不算新增）", first.Count == 0, $"count={first.Count}");
-            Check("alerts: 追加 ERROR 后报 2 条", second.Count == 2, $"count={second.Count}");
-            Check("alerts: 不重复报旧行", third.Count == 0, $"count={third.Count}");
+            Check("alerts: first run is silent (historical errors are not new)", first.Count == 0, $"count={first.Count}");
+            Check("alerts: after appending ERROR, 2 lines are reported", second.Count == 2, $"count={second.Count}");
+            Check("alerts: old lines are not re-reported", third.Count == 0, $"count={third.Count}");
 
             var conflicts = Path.Combine(tmp, "conflicts.json");
             var ack = Path.Combine(tmp, "conflicts-ack.txt");
@@ -281,7 +281,7 @@ public static class Headless
             var newAfter = UiLogic.ConflictsIsNew(conflicts, ack);
             File.WriteAllText(conflicts, "{\"error\":1}");
             var newChanged = UiLogic.ConflictsIsNew(conflicts, ack);
-            Check("conflicts: 首次算新/ack 后不再新/内容变了又算新", newBefore && !newAfter && newChanged);
+            Check("conflicts: new at first / not new after ack / new again when the content changes", newBefore && !newAfter && newChanged);
         }
         catch (Exception ex)
         {

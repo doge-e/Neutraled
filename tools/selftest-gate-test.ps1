@@ -1,19 +1,19 @@
 ﻿<#
-自测证据门禁（tools\selftest-gate.ps1）的隔离回归。
+Isolated regression for the self-test evidence gate (tools\selftest-gate.ps1).
 
-验证目标（门禁自己不许「看起来通过」）：
-  · 真实仓库上跑一次全量自测：门禁必须 exit 0 并输出 SELFTEST-GATE PASS，
-    且保护边界（存档 / dr.ini / Mods / mods.off / index / bin / release）在跑前跑后完全不变
-  · 由 baseline 日志派生的 replay 场景：退出码非零、STALE-OVERRIDE、缺最终 PASS、截断、
-    缺组、MinChecks 不足、存在 FAIL 行、重复 CONTRACT、声明组缺失、日志缺失/空/无法解析
-    → 门禁必须 exit 1 且给出对应诊断（既看退出码，也看诊断文本）
-  · 不误报：LF 行尾、Windows 路径分隔符、合法附加诊断行（note/SOURCE/MTIME/FIXTURE）→ exit 0
-  · -MinTotal 生效
-  · verify-fast 接线：子脚本 exit 0 但结论行不足（缺 SELFTEST-GATE PASS / identity 8/9）→ 整体必须失败
+Verification goals (the gate itself must not "look like it passed"):
+  · run the full self-test once on the real repository: the gate must exit 0 and print SELFTEST-GATE PASS,
+    and the protection boundary (saves / dr.ini / Mods / mods.off / index / bin / release) must be completely unchanged before and after
+  · replay scenarios derived from the baseline log: non-zero exit code, STALE-OVERRIDE, missing final PASS, truncation,
+    missing group, insufficient MinChecks, a FAIL line present, duplicate CONTRACT, declared group missing, log missing/empty/unparsable
+    → the gate must exit 1 and give the corresponding diagnostic (both the exit code and the diagnostic text are checked)
+  · no false positives: LF line endings, Windows path separators, legitimate extra diagnostic lines (note/SOURCE/MTIME/FIXTURE) → exit 0
+  · -MinTotal takes effect
+  · verify-fast wiring: child script exits 0 but the conclusion line is insufficient (missing SELFTEST-GATE PASS / identity 8/9) → the whole run must fail
 
-全部临时产物在 %TEMP%\ntl-selftest-gate-test-*；不写仓库、不碰存档、不启动游戏。
-用法：pwsh -File tools\selftest-gate-test.ps1 [-DotnetRoot <dir>] [-Keep]
-退出码：0 全部通过；1 有失败；2 环境不满足。
+All temp artifacts live in %TEMP%\ntl-selftest-gate-test-*; nothing is written to the repository, no saves are touched, the game is not launched.
+Usage: pwsh -File tools\selftest-gate-test.ps1 [-DotnetRoot <dir>] [-Keep]
+Exit codes: 0 all passed; 1 something failed; 2 environment not satisfied.
 #>
 param(
     [string]$DotnetRoot = "",
@@ -53,7 +53,7 @@ function Write-Text([string]$path, [string]$text) {
     [System.IO.File]::WriteAllText($path, $text, $utf8Bom)
 }
 
-# ---------- 保护边界快照 ----------
+# ---------- Protection boundary snapshot ----------
 function Get-BoundarySnapshot {
     $rows = @()
     $saveDir = Join-Path $env:LOCALAPPDATA 'DELTARUNE'
@@ -88,7 +88,7 @@ Write-Host ('===== 自测证据门禁回归（工作目录 ' + $work + '） ====
 $dotnetArgForGate = @()
 if ($DotnetRoot) { $dotnetArgForGate = @('-DotnetRoot', $DotnetRoot) }
 
-# ---------- A. 真实证据跑（唯一一次全量自测） ----------
+# ---------- A. Real evidence run (the single full self-test run) ----------
 Write-Host ''
 Write-Host '--- A. 真实全量：门禁必须 PASS，保护边界不变 ---'
 $evDir = Join-Path $work 'evidence'
@@ -130,7 +130,7 @@ $fullText = [System.IO.File]::ReadAllText($fullLog)
 $groupsText = [System.IO.File]::ReadAllText($groupsLog)
 $fullLines = [System.IO.File]::ReadAllLines($fullLog)
 
-# ---------- B. replay 失败场景（从 baseline 派生） ----------
+# ---------- B. Replay failure scenarios (derived from the baseline) ----------
 Write-Host ''
 Write-Host '--- B. replay 场景：门禁必须 fail-closed ---'
 
@@ -238,7 +238,7 @@ Check ($r15.Exit -eq 1) 'B15 -MinTotal 9999 → 门禁 exit=1' ('exit=' + $r15.E
 $r16 = Invoke-Gate @('-ReplayLog', $fullLog, '-ReplayGroups', $groupsLog, '-ReplayExit', '0', '-MinTotal', '900')
 Check ($r16.Exit -eq 0) 'B16 -MinTotal 900（低于实跑断言数）→ 门禁 exit=0' ('exit=' + $r16.Exit)
 
-# ---------- C. verify-fast 接线（桩脚本，隔离） ----------
+# ---------- C. verify-fast wiring (stub script, isolated) ----------
 Write-Host ''
 Write-Host '--- C. verify-fast 接线：结论行不足必须整体失败 ---'
 $stubRoot = Join-Path $work 'vfstub'
@@ -287,7 +287,7 @@ $gateLog = Join-Path (Join-Path $work 'vflogs-c6') '05-selftest-gate.log'
 Check ((Test-Path -LiteralPath $identLog) -and ([System.IO.File]::ReadAllText($identLog) -match 'SELFTEST-CONTENT-IDENTITY: 9/9 PASS')) 'C6 身份回归结论独立成文件、事后仍可复核'
 Check ((Test-Path -LiteralPath $gateLog) -and ([System.IO.File]::ReadAllText($gateLog) -match 'SELFTEST-GATE PASS')) 'C7 门禁结论独立成文件（不被其它步骤覆盖）'
 
-# ---------- 收尾 ----------
+# ---------- Wrap-up ----------
 Write-Host ''
 if ($Keep) { Write-Host ('临时目录保留：' + $work) }
 else {

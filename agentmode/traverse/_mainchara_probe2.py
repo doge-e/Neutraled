@@ -28,13 +28,13 @@ while time.time()-t0 < 120:
     time.sleep(0.5)
 print("B scope=%s room=%s frame=%s" % (st.get("scope"), st.get("room"), st.get("frame")))
 print("mainchara inst_count=%s first=%s" % (ev(n, 'gml.inst_count("obj_mainchara")'), ev(n, 'gml.inst_first("obj_mainchara")')))
-print("--- warp 到 room_cutscene_tester（会崩）")
+print("--- warp to room_cutscene_tester (crashes)")
 print(n.cmd("warp room_cutscene_tester", timeout=25).strip()[:120])
 time.sleep(3.0)
 st = n.state()
 print("C room=%s frame=%s age=%.1f" % (st.get("room"), st.get("frame"), n.stamp_age()))
-print("D 对话框:", n.cmd("state", timeout=6).strip()[:80])
-# 找 Code Error 窗口
+print("D dialog:", n.cmd("state", timeout=6).strip()[:80])
+# find the Code Error window
 import subprocess
-print("--- 现在的游戏房间（从 state.stamp 判断是否刷新）")
+print("--- current game room (judge from state.stamp whether it refreshed)")
 print("E age=%.1f" % n.stamp_age())

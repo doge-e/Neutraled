@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""B 面三组对照（同一批 20 间、同一 warp 顺序）：
+"""Three-group B-side comparison (same 20 rooms, same warp order):
    A = snap + post-warp 915=20   (ch2-bside.snap.jsonl)
    B = raw  + pre-warp  915=20   (ch2-bside.raw915-20.jsonl)
-   C = raw  + pre-warp  915=0    (ch2-bside.jsonl)   <- 对照，用来剥离「raw 无快照重置」的副作用
-   B vs C 的差集 = 纯 flag[915] 造成的运行时差异。
+   C = raw  + pre-warp  915=0    (ch2-bside.jsonl)   <- control, used to strip the side effects of "raw without snapshot reset"
+   The B vs C difference set = the runtime difference caused purely by flag[915].
 """
 import json
 import os
@@ -30,7 +30,7 @@ def load(name):
 
 
 def cmp(a, b):
-    """a/b 都 ok 时返回差异描述列表"""
+    """Return a list of difference descriptions when both a/b are ok."""
     if not a or not b or not a.get("ok") or not b.get("ok"):
         return None
     fa = a.get("flags") or {}
@@ -68,15 +68,15 @@ def main():
     print("A(snap+post915=20)=%d B(raw+pre915=20)=%d C(raw+pre915=0)=%d" % (len(A), len(B), len(C)))
     print("")
     lines = []
-    lines.append("| idx | 房间 | A vs 普通 | B vs 普通 | C vs 普通 | **B vs C（纯 915 效应）** |")
+    lines.append("| idx | Room | A vs normal | B vs normal | C vs normal | **B vs C (pure 915 effect)** |")
     lines.append("|---|---|---|---|---|---|")
     nB, nC, nBC = 0, 0, 0
     for i in idxs:
         a, b, c = A.get(i), B.get(i), C.get(i)
         name = (a or b or c or {}).get("name") or "?"
         dA, dB, dC = cmp(a, None), cmp(b, None), cmp(b, c)
-        # A/B/C vs 普通基线：用 ch2-normal
-        # 这里只比 A/B/C 三者互比 + B vs C
+        # A/B/C vs the normal baseline: use ch2-normal
+        # here we only compare A/B/C against each other plus B vs C
         row = {"idx": i, "name": name}
         bc = cmp(b, c)
         if bc and (bc["flags"] or bc["plot"] or bc["objs"] or bc["obj_counts"]):
@@ -95,9 +95,9 @@ def main():
             row["bc"] = "—"
         print("  #%-4s %-32s %s" % (i, name, row["bc"]))
     print("")
-    print("B vs C 有语义差异的房间数：%d / %d" % (nBC, len(idxs)))
+    print("rooms with a semantic B vs C difference: %d / %d" % (nBC, len(idxs)))
     print("")
-    # 输出 JSON
+    # write out the JSON
     json.dump({"n": len(idxs), "b_vs_c_diff": nBC},
               open(os.path.join(DATA, "ch2-bside-ab.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)

@@ -1,38 +1,38 @@
 ﻿<#
-全量 mapedit 自测的 fail-closed 门禁（任务 12）
+Full-suite mapedit self-test fail-closed gate (task 12)
 
-为什么需要它：tools\verify-fast.ps1 原来只按子进程退出码判定，从不检查自测输出内容。
-只要日志里出现过一次 MAPEDIT-TEST PASS 就可能被当成通过，于是「日志被截断」「跑了
---allow-stale」「某些组没达到 MinChecks」「有 FAIL 但结论行仍是 PASS」这些情况都可能被
-误判为验证成功。
+Why it is needed: tools\verify-fast.ps1 used to judge only by the child process exit code and never inspected the self-test output.
+A single MAPEDIT-TEST PASS anywhere in the log could be taken as a pass, so "log truncated", "ran with
+--allow-stale", "some group fell short of MinChecks", "FAIL present but the conclusion line still says PASS" could all be
+misjudged as success.
 
-本脚本的做法：真实跑一次全量自测（--print-contract），把输出当作**证据**逐条核对，
-任一条不满足都返回 1（fail-closed）。核对项：
+What this script does: run the full self-test once for real (--print-contract) and check the output line by line as **evidence**;
+any unmet item returns 1 (fail-closed). Items checked:
 
-  1) 自测进程退出码必须为 0；
-  2) 日志必须存在、非空，且行数足以容纳「组数 × 2 条契约行 + 结论行」；
-  3) 恰好一条 MAPEDIT-TEST PASS，且它是**最后一条** MAPEDIT-TEST 行；出现任何
-     MAPEDIT-TEST FAIL 即失败（不能只看「日志里出现 PASS」）；
-  4) --list-groups 声明的每个组都必须有且仅有一条 CONTRACT group=<id> checks=<n> min=<m>
-     与一条 CONTRACT-ACTUAL <id>=<n>；多出未声明的组、重复行、字段无法解析都算失败；
-  5) 每组 checks >= min，且 checks 必须等于同名 CONTRACT-ACTUAL 的数字（两处证据自洽）；
-  6) ^PASS 行数必须等于各组 checks 之和；^FAIL 行数必须为 0；
-  7) STALE-OVERRIDE 与 GUARD problem 必须出现 0 次；全量日志里必须出现 GUARD ok
-     （证明运行前的程序集身份门卫真的执行过）；
-  8) 日志里不得出现 [filter] 行（全量跑不该带筛选器）。
+  1) the self-test process exit code must be 0;
+  2) the log must exist, be non-empty, and have enough lines for "group count × 2 contract lines + conclusion line";
+  3) exactly one MAPEDIT-TEST PASS, and it must be the **last** MAPEDIT-TEST line; any
+     MAPEDIT-TEST FAIL means failure (it is not enough to just look for "PASS appears in the log");
+  4) every group declared by --list-groups must have exactly one CONTRACT group=<id> checks=<n> min=<m>
+     and one CONTRACT-ACTUAL <id>=<n>; extra undeclared groups, duplicate lines and unparsable fields all count as failure;
+  5) each group's checks >= min, and checks must equal the number in the same-named CONTRACT-ACTUAL (the two pieces of evidence must agree);
+  6) the ^PASS line count must equal the sum of each group's checks; the ^FAIL line count must be 0;
+  7) STALE-OVERRIDE and GUARD problem must appear 0 times; the full log must contain GUARD ok
+     (proving the assembly identity guard really ran before the run);
+  8) the log must not contain [filter] lines (a full run should not carry a filter).
 
-总量不写死为 955：完整性由「组契约自洽」判断，新增/删除正常断言只要同步更新
-MapeditSelfTest.Groups 的 MinChecks 就会自动适配。-MinTotal 是可选的兜底（默认 0 关闭），
-更新规则：只在确认要守住某个已达成总量时才启用，且「只增不减」——新增断言后同步上调。
+The total is not hard-coded to 955: completeness is judged by "group contracts agreeing", and adding/removing normal assertions
+adapts automatically as long as MapeditSelfTest.Groups MinChecks is updated in sync. -MinTotal is an optional fallback (default 0 = off);
+update rule: enable it only when you want to hold a total that has already been reached, and "only raise, never lower" — raise it in sync after adding assertions.
 
-用法：
+Usage:
   pwsh -File tools\selftest-gate.ps1
   pwsh -File tools\selftest-gate.ps1 -DotnetRoot 'C:\Users\me\.dotnet'
   pwsh -File tools\selftest-gate.ps1 -MinTotal 955
-  # 只解析既有证据（回归测试用；生产路径必须真实跑一次）：
+  # Parse existing evidence only (for regression tests; the production path must run for real):
   pwsh -File tools\selftest-gate.ps1 -ReplayLog <full.log> -ReplayGroups <groups.log> -ReplayExit 0
 
-退出码：0 证据完整且通过；1 证据缺失/不完整/有失败；2 环境不满足（缺 exe 或 data.win）。
+Exit codes: 0 evidence complete and passing; 1 evidence missing/incomplete or a failure; 2 environment not satisfied (missing exe or data.win).
 #>
 param(
     [string]$DotnetRoot = '',
@@ -66,7 +66,7 @@ function Read-Evidence([string]$path) {
     try { return [System.IO.File]::ReadAllLines($path) } catch { return $null }
 }
 
-# ---------- 取得证据 ----------
+# ---------- Gather evidence ----------
 $fullLog = ''
 $groupsLog = ''
 $exitCode = 0
@@ -125,10 +125,10 @@ if ($lines.Count -eq 0) {
     exit 1
 }
 
-# ---------- 1) 退出码 ----------
+# ---------- 1) Exit code ----------
 if ($exitCode -ne 0) { $problems.Add('自测退出码 ' + $exitCode + '（要求 0）') }
 
-# ---------- 2) 权威组清单 ----------
+# ---------- 2) Authoritative group list ----------
 $groupIds = @()
 foreach ($l in $groupLines) {
     if ($l -match '^\s{2}([a-z0-9][a-z0-9-]*)\s{2,}\S') {
@@ -138,12 +138,12 @@ foreach ($l in $groupLines) {
 $groupIds = @($groupIds | Select-Object -Unique)
 if ($groupIds.Count -eq 0) { $problems.Add('--list-groups 没有解析出任何测试组（输出格式变化、命令失败或文件不是组清单）') }
 
-# ---------- 日志基本完整性 ----------
+# ---------- Basic log integrity ----------
 if ($groupIds.Count -gt 0 -and $lines.Count -lt ($groupIds.Count * 2 + 1)) {
     $problems.Add('日志只有 ' + $lines.Count + ' 行，少于「' + $groupIds.Count + ' 组 × 2 条契约行 + 结论行」，疑为截断')
 }
 
-# ---------- 3) 最终结论行 ----------
+# ---------- 3) Final conclusion line ----------
 $concl = @($lines | Where-Object { $_ -match '^MAPEDIT-TEST ' })
 $lastConcl = ''
 if ($concl.Count -gt 0) { $lastConcl = [string]$concl[$concl.Count - 1] }
@@ -153,7 +153,7 @@ if ($failConcl.Count -gt 0) { $problems.Add('日志里有 ' + $failConcl.Count +
 if ($passConcl.Count -ne 1) { $problems.Add('MAPEDIT-TEST PASS 出现 ' + $passConcl.Count + ' 次（必须恰好 1 次）') }
 if ($lastConcl -ne 'MAPEDIT-TEST PASS') { $problems.Add('最后一条 MAPEDIT-TEST 行不是 PASS: ' + $lastConcl + '（结论缺失、被截断或后面还有其它结论）') }
 
-# ---------- 4) 契约行解析 ----------
+# ---------- 4) Contract line parsing ----------
 $contracts = @{}
 $actuals = @{}
 $contractDup = @()
@@ -179,7 +179,7 @@ if ($contractDup.Count -gt 0) { $problems.Add('CONTRACT group= 行重复: ' + ((
 if ($actualDup.Count -gt 0) { $problems.Add('CONTRACT-ACTUAL 行重复: ' + (($actualDup | Select-Object -Unique) -join ', ')) }
 if ($contractBad.Count -gt 0) { $problems.Add('无法解析的契约行 ' + $contractBad.Count + ' 条（第一条: ' + $contractBad[0] + '）') }
 
-# ---------- 5) 组覆盖 + 每组合规 ----------
+# ---------- 5) Group coverage + per-group compliance ----------
 $sumChecks = 0
 $sumMin = 0
 foreach ($id in $groupIds) {
@@ -206,7 +206,7 @@ foreach ($id in @($actuals.Keys)) {
     if ($groupIds -notcontains $id) { $problems.Add('CONTRACT-ACTUAL 里出现未声明的组: ' + $id) }
 }
 
-# ---------- 6) 断言统计自洽 ----------
+# ---------- 6) Assertion count self-consistency ----------
 $passLines = @($lines | Where-Object { $_ -match '^PASS ' })
 $failLines = @($lines | Where-Object { $_ -match '^FAIL ' })
 if ($failLines.Count -gt 0) { $problems.Add('日志里有 ' + $failLines.Count + ' 条 FAIL 断言（第一条: ' + $failLines[0] + '）') }
@@ -214,7 +214,7 @@ if ($passLines.Count -ne $sumChecks) {
     $problems.Add('PASS 行数 ' + $passLines.Count + ' 与各组 checks 之和 ' + $sumChecks + ' 不一致（证据不自洽）')
 }
 
-# ---------- 7) 放行标记与门卫 ----------
+# ---------- 7) Allow markers and guard ----------
 $staleCount = @($lines | Where-Object { $_ -match 'STALE-OVERRIDE' }).Count
 if ($staleCount -gt 0) { $problems.Add('日志里出现 STALE-OVERRIDE ' + $staleCount + ' 次（--allow-stale 的强制执行结果不能当作通过证据）') }
 $guardProblem = @($lines | Where-Object { $_ -match '^GUARD problem' }).Count
@@ -222,16 +222,16 @@ if ($guardProblem -gt 0) { $problems.Add('日志里出现 GUARD problem ' + $gua
 $guardOk = @($lines | Where-Object { $_ -match '^GUARD ok' }).Count
 if ($guardOk -lt 1) { $problems.Add('日志里没有 GUARD ok：无法证明运行前执行过程序集身份校验') }
 
-# ---------- 8) 必须是全量 ----------
+# ---------- 8) Must be a full run ----------
 $filterRows = @($lines | Where-Object { $_ -match '^\s*\[filter\]' }).Count
 if ($filterRows -gt 0) { $problems.Add('日志里出现 [filter] 行：这不是全量运行') }
 
-# ---------- 可选总量兜底 ----------
+# ---------- Optional total fallback ----------
 if ($MinTotal -gt 0 -and $sumChecks -lt $MinTotal) {
     $problems.Add('断言总数 ' + $sumChecks + ' 低于 -MinTotal ' + $MinTotal)
 }
 
-# ---------- 报告 ----------
+# ---------- Report ----------
 Write-Host ''
 Write-Host ('SELFTEST-GATE 组数=' + $groupIds.Count + ' 断言=' + $sumChecks + '（各组下限合计 ' + $sumMin + '）PASS 行=' + $passLines.Count + ' FAIL 行=' + $failLines.Count)
 foreach ($id in $groupIds) {

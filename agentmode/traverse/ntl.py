@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""ntl.py —— traverse 用的 Agent 薄封装（复用 tools/agentctl.py，不重写协议）。
+"""ntl.py — thin Agent wrapper used by traverse (reuses tools/agentctl.py, does not reimplement the protocol).
 
-用法：
+Usage:
     from ntl import Ntl
     n = Ntl()
-    n.ensure()                 # 建 mode.flag + 清 inbox + 心跳
-    n.state()                  # 结构化状态（含 flags 全表）
-    n.cmd("warp room_krisroom")# 发一条命令，返回输出文本
-    n.alive()                  # state.stamp 是否还在动
+    n.ensure()                 # create mode.flag + clear inbox + heartbeat
+    n.state()                  # structured state (with the full flags table)
+    n.cmd("warp room_krisroom")# send one command, return the output text
+    n.alive()                  # whether state.stamp is still moving
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ class Ntl:
         self.a = Agent(timeout=timeout)
         self.timeout = timeout
 
-    # ---------- 生命周期 ----------
+    # ---------- lifecycle ----------
     def ensure(self):
         self.a.ensure()
 
@@ -60,7 +60,7 @@ class Ntl:
     def heartbeat(self):
         self.a.heartbeat()
 
-    # ---------- 读 ----------
+    # ---------- reads ----------
     def state(self) -> dict:
         return self.a.state()
 
@@ -83,7 +83,7 @@ class Ntl:
         except (OSError, json.JSONDecodeError):
             return None
 
-    # ---------- 写 ----------
+    # ---------- writes ----------
     def cmd(self, *cmds: str, timeout: float | None = None) -> str:
         recs = self.a.send(*cmds, timeout=timeout or self.timeout)
         return "\n".join((r.get("out") or "") for r in recs)
@@ -102,7 +102,7 @@ class Ntl:
             return False
 
     def wait_for(self, pred, timeout: float = 8.0, poll: float = 0.12):
-        """轮询 state 直到 pred(state) 为真；返回 state 或 None。"""
+        """Poll state until pred(state) is true; return the state or None."""
         end = time.time() + timeout
         last = None
         while time.time() < end:
@@ -117,7 +117,7 @@ class Ntl:
             time.sleep(poll)
         return last
 
-    # ---------- 进程 ----------
+    # ---------- process ----------
     @staticmethod
     def game_pid():
         try:
@@ -164,7 +164,7 @@ def main(argv):
         out = n.cmd(*argv[2:])
         print(out)
         return 0
-    # 默认：打印精简状态
+    # default: print a compact state
     st = n.state()
     keys = ("frame", "scope", "room", "roomIdx", "instances", "paused", "exclusive",
             "chapter", "plot", "darkzone", "fps")

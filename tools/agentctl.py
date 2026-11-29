@@ -41,9 +41,9 @@ import os
 import sys
 import time
 
-# ★ 中文输出（控制台 help / skip 文案 / msg 文本都是中文）：Windows 下 Python 默认用
-#   locale 编码（cp936）写 stdout，被 PowerShell / IDE 按 UTF-8 读就成了乱码。
-#   这里强制 UTF-8，玩家和脚本都能看到正常中文（Python 3.7+）。
+# ★ Chinese output (console help / skip text / msg text are all Chinese): on Windows Python writes stdout with the
+#   locale encoding (cp936) by default, which PowerShell / IDEs read as UTF-8 and turn into mojibake.
+#   This forces UTF-8 so both players and scripts see proper Chinese (Python 3.7+).
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -66,7 +66,7 @@ class Agent:
     def __init__(self, root: str | None = None, timeout: float = 8.0):
         self.root = root or game_root()
         self.dir = os.path.join(self.root, "Neutraled", "agent")
-        # 双目录：游戏根（chapter scope）+ 沙箱（root scope）
+        # Two directories: game root (chapter scope) + sandbox (root scope)
         dirs = [self.dir, _sandbox_agent_dir()]
         self.dirs: list[str] = []
         for d in dirs:
@@ -74,10 +74,10 @@ class Agent:
             if key not in [os.path.normcase(os.path.normpath(x)) for x in self.dirs]:
                 self.dirs.append(d)
         self.timeout = timeout
-        # 序号必须跨进程单调：游戏侧只执行 seq > 上次的批次，客户端重启后从 1 开始会被旧序号挡住。
-        # 用「毫秒时间戳」当基准，天然大于历史上任何一次运行（也远小于 GML real 的精度上限）。
+        # The sequence number must be monotonic across processes: the game only executes batches with seq > the previous one, so a client restarting from 1 is blocked by the old sequence number.
+        # Use a "millisecond timestamp" as the base: naturally larger than any past run (and still far below the precision limit of GML real).
         self._seq = int(time.time() * 1000)
-        # 每个目录的 outbox 读位置（初始化时跳过历史记录）
+        # Outbox read position per directory (history is skipped at init)
         self._pos: dict[str, int] = {}
         for d in self.dirs:
             try:
@@ -88,7 +88,7 @@ class Agent:
             if os.path.exists(p):
                 self._pos[p] = os.path.getsize(p)
 
-    # ---------- 文件 ----------
+    # ---------- Files ----------
     def _p(self, name: str) -> str:
         """主目录里的路径（兼容旧脚本；读写请用 _write/_read）。"""
         return os.path.join(self.dir, name)
@@ -127,9 +127,9 @@ class Agent:
         except OSError:
             return ""
 
-    # ---------- 生命周期 ----------
+    # ---------- Lifecycle ----------
     def ensure(self) -> None:
-        # 清掉上一轮遗留的 inbox，否则游戏一启动就会把旧命令重放一遍（两处都清）
+        # Clear the inbox left over from the previous round, otherwise the game replays the old commands as soon as it starts (clear both places)
         self._write("inbox.txt", "")
         self._write("mode.flag", "on")
         self.heartbeat()
@@ -148,7 +148,7 @@ class Agent:
         alive = any(os.path.exists(p) for p in self._all_paths("mode.flag"))
         return alive and "on @" in self._read("event.log")
 
-    # ---------- 状态 ----------
+    # ---------- State ----------
     def state(self, retries: int = 20) -> dict:
         for _ in range(retries):
             raw = self._read("state.json")
@@ -172,7 +172,7 @@ class Agent:
                 return st
         raise TimeoutError("游戏帧号没有前进（游戏卡死？）")
 
-    # ---------- 命令 ----------
+    # ---------- Commands ----------
     def send(self, *cmds: str, timeout: float | None = None) -> list[dict]:
         """发一批命令，返回这一批的 outbox 记录（可能为空 = 游戏暂停/未响应）。"""
         timeout = timeout or self.timeout
@@ -206,7 +206,7 @@ class Agent:
             if pos is None:
                 self._pos[p] = size
                 continue
-            if size < pos:      # 文件被重建/截断（换 scope 后重开）
+            if size < pos:      # File was rebuilt/truncated (reopened after a scope switch)
                 pos = 0
             try:
                 with open(p, "r", encoding="ascii", errors="replace") as f:
@@ -227,10 +227,10 @@ class Agent:
     def events(self) -> str:
         return self._read("event.log")
 
-    # ---------- 存活 / 崩溃恢复 ----------
-    # 背景：游戏撞上 GameMaker 的 Code Error 弹窗时，**整个游戏循环停住**，
-    # state.json 不再刷新，但文件里的旧内容还在 —— 只读 state() 会拿到过期快照，
-    # 误判成「游戏还活着」。所以判断存活必须看 state.json 的 mtime，而不是内容。
+    # ---------- Liveness / crash recovery ----------
+    # Background: when the game hits GameMaker's Code Error dialog, **the whole game loop stalls**,
+    # state.json is no longer refreshed, but the old content is still in the file — reading state() alone yields a stale snapshot,
+    # which is misread as "the game is still alive". So liveness must be judged by state.json's mtime, not its content.
     def state_mtime(self) -> float:
         """state.json 最近一次写入的 unix 时间（0 = 两个目录里都没有）。"""
         best = 0.0
@@ -241,7 +241,7 @@ class Agent:
                 pass
         return best
 
-    # ---------- 实时实例明细 ----------
+    # ---------- Live instance details ----------
     def instances(self, timeout: float = 12.0, settle: float = 3.0) -> dict:
         """房间里每个实例的明细：{n, room, items: [{obj, x, y, idx, depth, img}]}。
 
@@ -264,7 +264,7 @@ class Agent:
         deadline = time.time() + settle
         fresh = False
         while time.time() < deadline:
-            self.heartbeat()          # 等待期间也要续心跳，否则 30s 后独占失效
+            self.heartbeat()          # Keep the heartbeat alive while waiting, otherwise the exclusive lock expires after 30s
             if mtime() > before + 1e-6:
                 fresh = True
                 break
@@ -306,7 +306,7 @@ class Agent:
                 time.sleep(poll)
                 continue
             last = st
-            self.heartbeat()   # 长等待也要续心跳，否则 30s 后游戏自动解除独占
+            self.heartbeat()   # Even long waits must keep the heartbeat alive, otherwise the game releases the exclusive lock after 30s
             room = st.get("room") or ""
             if name is None:
                 if room and not room.startswith("PLACE_"):
@@ -378,11 +378,11 @@ class Agent:
             while time.time() - t0 < timeout and self.state_mtime() <= before:
                 time.sleep(1.0)
 
-        self.ensure()        # 清掉上一轮残留命令，否则一启动就会重放
-        self._pos.clear()    # outbox 可能被新实例重写，读位置要重算
+        self.ensure()        # Clear commands left over from the previous round, otherwise they are replayed on startup
+        self._pos.clear()    # The outbox may be rewritten by a new instance, so the read position must be recomputed
 
-        # 开机流程：PLACE_CHAPTER_SELECT_2x -> （选章）-> room_legend -> PLACE_MENU（存档槽）
-        #           -> （选槽）-> 游戏内房间。legend 不是「进游戏」，别在那一步就返回。
+        # Boot flow: PLACE_CHAPTER_SELECT_2x -> (chapter select) -> room_legend -> PLACE_MENU (save slot)
+        #           -> (slot select) -> in-game room. legend is not "entering the game", so do not return at that step.
         deadline = time.time() + timeout
         tapped_chapter = False
         tapped_slot = False
@@ -395,7 +395,7 @@ class Agent:
                 continue
             room = st.get("room") or ""
             up = room.upper()
-            self.heartbeat()   # 同上：导航期间不能断心跳
+            self.heartbeat()   # Same as above: the heartbeat must not be dropped during navigation
             if "CHAPTER_SELECT" in up and not tapped_chapter:
                 for _ in range(max(0, chapter - 1)):
                     self.send("input tap down 8", timeout=15)

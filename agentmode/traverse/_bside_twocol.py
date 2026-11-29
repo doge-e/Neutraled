@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""B 面两版采样并列对比：
-   快照+post-warp（ch2-bside.snap.jsonl）  vs  raw+pre-warp（ch2-bside.jsonl）
-  两者的基线都是普通路线 ch2-normal.jsonl（fresh-snap 重跑版）。
+"""Side-by-side comparison of the two B-side samplings:
+   snapshot+post-warp (ch2-bside.snap.jsonl)  vs  raw+pre-warp (ch2-bside.jsonl)
+  Both use the normal route ch2-normal.jsonl (fresh-snap rerun) as baseline.
 """
 import json
 import os
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-# 引擎/加载时序对象：不作为 B 面语义差异
+# engine/loading-timing objects: not treated as B-side semantic differences
 NOISE = {"obj_astream", "obj_animation", "obj_time", "obj_ntl_core", "obj_roomcontroller",
          "obj_gamecontroller", "obj_loadscreen", "obj_debugcontroller", "obj_event_manager",
          "obj_event_manager_debug", "obj_writer", "obj_overworldc", "obj_overworldheart"}
@@ -29,7 +29,7 @@ def load(name):
 
 
 def diff_one(base, other):
-    """返回 (flag_extra, plot_changed, obj_delta, inst_delta)"""
+    """Return (flag_extra, plot_changed, obj_delta, inst_delta)."""
     if not base or not other or not base.get("ok") or not other.get("ok"):
         return None
     fb = base.get("flags") or {}
@@ -53,9 +53,9 @@ def main():
     snap = load("ch2-bside.snap.jsonl")
     raw = load("ch2-bside.jsonl")
     idxs = sorted(set(snap) | set(raw))
-    print("normal=%d snap版=%d raw版=%d" % (len(base), len(snap), len(raw)))
+    print("normal=%d snap version=%d raw version=%d" % (len(base), len(snap), len(raw)))
     print("")
-    print("| idx | 房间 | snap版状态 | raw版状态 | snap 差异 | raw 差异 |")
+    print("| idx | Room | snap version status | raw version status | snap diff | raw diff |")
     print("|---|---|---|---|---|---|")
     stat = {"snap_ok": 0, "raw_ok": 0, "snap_diff": 0, "raw_diff": 0}
     rows = []
@@ -66,14 +66,14 @@ def main():
         for tag, src in (("snap", snap.get(i)), ("raw", raw.get(i))):
             d = diff_one(b, src)
             if src is None:
-                row[tag] = {"st": "未采"}
+                row[tag] = {"st": "not sampled"}
                 continue
             if not src.get("ok"):
                 row[tag] = {"st": "fail:" + str(src.get("reason") or "")[:28]}
                 continue
             stat[tag + "_ok"] += 1
             if d is None:
-                row[tag] = {"st": "对照基线缺"}
+                row[tag] = {"st": "baseline missing"}
                 continue
             fe, pc, od, inst, f915b, f915o = d
             msgs = []
@@ -95,7 +95,7 @@ def main():
             row["raw"].get("st") + ("(915=%s)" % row["raw"].get("f915") if row["raw"].get("f915") is not None else ""),
             "; ".join(a) or "—", "; ".join(r) or "—"))
     print("")
-    print("snap版 ok=%d 有语义差异=%d | raw版 ok=%d 有语义差异=%d" % (
+    print("snap version ok=%d semantic diffs=%d | raw version ok=%d semantic diffs=%d" % (
         stat["snap_ok"], stat["snap_diff"], stat["raw_ok"], stat["raw_diff"]))
     json.dump({"stat": stat, "rows": rows},
               open(os.path.join(DATA, "ch2-bside-twocol.json"), "w", encoding="utf-8"),

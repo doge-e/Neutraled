@@ -5,7 +5,7 @@ NEEDLES = ["scr_draw_battle_outline", "room_dw_teevie_cutscene_01", "spr_cutscen
 for ch in (1,2,3,4,5):
     p = os.path.join(GAME, "chapter%d_windows" % ch, "data.win")
     if not os.path.exists(p):
-        print("ch%d 缺失 %s" % (ch, p)); continue
+        print("ch%d missing %s" % (ch, p)); continue
     data = open(p, "rb").read()
     out = []
     for n in NEEDLES:

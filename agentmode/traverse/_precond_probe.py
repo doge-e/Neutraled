@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""_precond_probe.py —— 崩溃房间的「进入前置条件」自动推导。
+"""_precond_probe.py — automatic derivation of the entry preconditions of crashing rooms.
 
-思路（lead 23:18 提示的落地点）：warp 失败 = 房间 Create_0 的某个分支没走到，
-于是 Step_0 读到一个从未赋值的变量。这些分支通常取决于**全局变量**（如 global.entrance）。
-对每个房间试若干 (全局变量, 值) 组合，找出能让它「warp 后不崩」的最小前置条件。
+Idea (where lead's 23:18 hint landed): a failed warp = some branch of the room's Create_0 was not taken,
+so Step_0 reads a variable that was never assigned. Those branches usually depend on **global variables** (e.g. global.entrance).
+For each room, try several (global variable, value) combinations to find the minimal precondition under which it "does not crash after warp".
 
-用法： python _precond_probe.py [--chapter 1] [--rooms a,b] [--force]
-输出： agentmode/traverse/data/ch<N>-precond.json
+Usage: python _precond_probe.py [--chapter 1] [--rooms a,b] [--force]
+Output: agentmode/traverse/data/ch<N>-precond.json
 """
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ from traverse import CRASH_ROOMS_CH1, Traverser, log, parse_gml_error
 
 OUT = "agentmode/traverse/data/ch%d-precond.json"
 
-# 候选前置：先基线(None)，再按「一次只改一个全局」逐个试。
-# 顺序按经验概率排（entrance 已经在 flowershop_2f 上验证有效）。
+# Candidate preconditions: baseline (None) first, then one global at a time.
+# Ordered by empirical likelihood (entrance is already verified to work on flowershop_2f).
 TRIALS = [
     ("__baseline__", None, None),
     ("entrance=1", "entrance", 1),
@@ -43,7 +43,7 @@ TRIALS = [
 ]
 
 def rooms_from_data(chapter: int) -> list:
-    """从遍历数据里取失败房间（reason 以 crash/frame_stalled 开头）。"""
+    """Take failed rooms from the traversal data (reason starting with crash/frame_stalled)."""
     p = "agentmode/traverse/data/ch%d-normal.jsonl" % chapter
     if not os.path.exists(p):
         return []
@@ -110,14 +110,14 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--chapter", type=int, default=1)
     ap.add_argument("--rooms", default="")
-    ap.add_argument("--force", action="store_true", help="已测过的也重测")
-    ap.add_argument("--from-data", action="store_true", help="从 data/ch<N>-normal.jsonl 取失败房间")
+    ap.add_argument("--force", action="store_true", help="re-test rooms that were already tested")
+    ap.add_argument("--from-data", action="store_true", help="take failed rooms from data/ch<N>-normal.jsonl")
     a = ap.parse_args(argv[1:])
     rooms = [x.strip() for x in a.rooms.split(",") if x.strip()]
     if not rooms:
         rooms = rooms_from_data(a.chapter) if a.from_data else list(CRASH_ROOMS_CH1)
     if not rooms:
-        log("没有要探测的房间（ch%d）" % a.chapter)
+        log("no rooms to probe (ch%d)" % a.chapter)
         return 1
     out = OUT % a.chapter
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -133,21 +133,21 @@ def main(argv):
 
     for room in rooms:
         log("=" * 56)
-        log("房间 %s" % room)
+        log("room %s" % room)
         room_recs = [r for r in results if r.get("room") == room]
-        # 已经有 ok 结论就不用再试
+        # skip if an ok conclusion already exists
         if not a.force and any(r.get("outcome") == "ok" for r in room_recs):
-            log("  已有可行前置，跳过")
+            log("  a working precondition already exists, skipping")
             continue
         for label, gvar, gval in TRIALS:
             if not a.force and (gvar or "__baseline__") in got.get(room, set()):
-                log("  跳过已测 %s" % label)
+                log("  skipping already tested %s" % label)
                 continue
-            log("  试 %s" % label)
+            log("  trying %s" % label)
             t = Traverser(a.chapter, "normal")
             try:
                 if not t.boot_if_needed() or not t.goto_chapter():
-                    log("    准备失败")
+                    log("    preparation failed")
                     break
                 rec = warp_and_check(t, room, gvar, gval)
             except Exception as e:
@@ -158,7 +158,7 @@ def main(argv):
             results = [r for r in results if not (r.get("room") == room and (r.get("gvar") or "__baseline__") == (gvar or "__baseline__"))] + [rec]
             json.dump(results, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
             if rec.get("outcome") == "ok":
-                log("    ✓ 找到前置：%s" % label)
+                log("    ✓ precondition found: %s" % label)
                 try:
                     t.n.kill_game()
                 except Exception:
@@ -170,7 +170,7 @@ def main(argv):
                 pass
             time.sleep(1.5)
     log("=" * 56)
-    log("前置条件探测完成 -> %s" % out)
+    log("precondition probe complete -> %s" % out)
     return 0
 
 

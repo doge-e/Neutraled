@@ -1,19 +1,19 @@
-﻿# Neutraled 发布打包器 -> <Out>\Neutraled-<Version>\{install,src}
-#   install/ = 单文件自包含安装器（ntl-gui.exe：管理器 + builder CLI + 编辑器 + Studio 的唯一入口）
-#   src/     = 源码 + 运行期载荷（也是 --install 的复制源）
-# 用法: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Out <输出目录>] [-Version <版本>] [-Flavor full|trim] [-NoPublish] [-NoVerify] [-KeepStage] [-FailAt none|swap|restore]
-#   默认 full（约 60 MB：exe 38.39 + Magick 原生库 21.41）。
-#   版本：-Version 省略时从 gui\Neutraled.Gui.csproj 读取，并与 builder/studio/mapedit 三个项目的 <Version> 交叉校验；
-#         显式传入但与项目声明不一致时直接失败（在任何文件被改动之前）。
-#   产物安全：先在 <Out>\.staging-<dir>-<时间戳>\ 构建并校验，全部通过后才替换 <Out>\Neutraled-<Version>；
-#         旧产物改名为 .bak-<时间戳> 保留（只保留最近一份），失败时正式产物保持不变。
-#         替换带回滚：旧目录移走后若 staging 无法移入，自动把备份移回原位并校验文件数/exe 大小；
-#         恢复失败时保留 staging 与备份、打印两者路径与状态并失败，绝不自动删除可能用于恢复的内容。
-#         任何情况下都不会删除、覆盖仓库目录或已有正式发布目录。
-#   -FailAt 仅用于验证回滚路径的故障注入（swap = staging 移入失败后恢复成功；restore = 替换失败且恢复也失败），正式发布请保持 none。
-#   ⚠ 不要用 trim 出正式包：实测 -p:PublishTrimmed=true 会把 System.Text.Json 的反射序列化剪掉，
-#     导致 mod.json 读取报 'Reflection-based serialization has been disabled' 而静默丢 mod、冲突分析失真
-#     （c2 电池：--conflicts 从 exit 2 变 exit 0）。裁剪路线要等 JSON 改成 source-generated 后再评估。
+﻿# Neutraled release packager -> <Out>\Neutraled-<Version>\{install,src}
+#   install/ = single-file self-contained installer (ntl-gui.exe: the single entry point for the manager + builder CLI + editor + Studio)
+#   src/     = sources + runtime payload (also the copy source for --install)
+# Usage: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Out <output dir>] [-Version <version>] [-Flavor full|trim] [-NoPublish] [-NoVerify] [-KeepStage] [-FailAt none|swap|restore]
+#   Defaults to full (about 60 MB: exe 38.39 + Magick native libs 21.41).
+#   Version: when -Version is omitted, read it from gui\Neutraled.Gui.csproj and cross-check it against the <Version> of the builder/studio/mapedit projects;
+#         an explicit value that disagrees with the project declaration fails immediately (before any file is touched).
+#   Artifact safety: build and verify in <Out>\.staging-<dir>-<timestamp>\ first, and only replace <Out>\Neutraled-<Version> once everything passes;
+#         the old artifact is renamed to .bak-<timestamp> and kept (only the most recent one), so a failure leaves the live artifact untouched.
+#         Replacement rolls back: if staging cannot be moved in after the old directory is moved away, the backup is moved back automatically and its file count/exe size are verified;
+#         if the restore fails, staging and the backup are kept, both paths and their states are printed, and the script fails; content that may be needed for recovery is never deleted automatically.
+#         under no circumstances does it delete or overwrite the repository directory or an existing live release directory.
+#   -FailAt is only for fault injection when validating the rollback paths (swap = staging move-in fails and the restore succeeds; restore = replacement fails and the restore fails too); keep it at none for real releases.
+#   ⚠ Do not ship a release built with trim: measurements show -p:PublishTrimmed=true trims away System.Text.Json reflection serialization,
+#     so mod.json reading reports 'Reflection-based serialization has been disabled', mods are silently dropped and conflict analysis is distorted
+#     (c2 battery: --conflicts goes from exit 2 to exit 0). Re-evaluate trimming only after the JSON code is switched to source-generated.
 param(
     [string]$Out = '',
     [string]$Version = '',
@@ -28,7 +28,7 @@ $N = Split-Path $PSScriptRoot -Parent
 
 function Fail([string]$msg) { throw ('[package] ' + $msg) }
 
-# 目录指纹（文件数 + install 内安装器大小）：用于「恢复后仍需与替换前一致」的校验
+# Directory fingerprint (file count + installer size in install): used for the "must still match the pre-replacement state after restore" check
 function Get-DirFingerprint([string]$path) {
     $scan = @(Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction SilentlyContinue)
     $exeLen = 0
@@ -37,12 +37,12 @@ function Get-DirFingerprint([string]$path) {
     return [pscustomobject]@{ Files = $scan.Count; ExeLen = $exeLen }
 }
 
-# ---- 0) 版本：默认从项目文件读，显式传入必须与项目声明一致 ----
+# ---- 0) Version: read from the project file by default; an explicit value must match the project declaration ----
 function ReadProjVersion([string]$rel) {
     $p = Join-Path $N $rel
     if (-not (Test-Path -LiteralPath $p)) { Fail ('找不到项目文件: ' + $p) }
     $raw = [System.IO.File]::ReadAllText($p)
-    # 只取产品版本 <Version>，不要 AssemblyVersion/FileVersion（后两者可能故意不同）
+    # Take only the product version <Version>, not AssemblyVersion/FileVersion (the latter two may intentionally differ)
     $m = [regex]::Match($raw, '<Version>\s*([0-9][^<]*?)\s*</Version>')
     if (-not $m.Success) { Fail ('项目文件里没有 <Version>: ' + $p) }
     return $m.Groups[1].Value.Trim()
@@ -78,7 +78,7 @@ if (-not (Test-Path -LiteralPath $dotnet)) {
     if (Test-Path -LiteralPath $userDotnet) { $dotnet = $userDotnet } else { $dotnet = 'dotnet' }
 }
 
-# 会话输出约定：默认 <aiwork>\out\<会话名>\release；E: 盘不存在时退回用户目录（换机不再写死）
+# Session output convention: default <aiwork>\out\<session name>\release; falls back to the user directory when drive E: does not exist (no longer hard-coded across machines)
 if ([string]::IsNullOrEmpty($Out)) {
     $outRoot = $env:NTL_OUT_ROOT
     if ([string]::IsNullOrEmpty($outRoot)) {
@@ -92,7 +92,7 @@ if ([string]::IsNullOrEmpty($Out)) {
     $Out = Join-Path (Join-Path $outRoot $sess) 'release'
 }
 
-# ---- 1) 输出路径校验（在任何写入/删除之前）----
+# ---- 1) Output path validation (before any write/delete) ----
 $Out = [System.IO.Path]::GetFullPath($Out)
 $leaf = 'Neutraled-' + $Version
 if ($leaf -notmatch '^Neutraled-[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9\.]+)?$') { Fail ('版本号不合法: ' + $Version) }
@@ -126,7 +126,7 @@ try {
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
 
-    # ---- 2) install/：自包含单文件安装器 ----
+    # ---- 2) install/: self-contained single-file installer ----
     if (-not $NoPublish) {
         $trimArgs = @()
         if ($Flavor -eq 'trim') {
@@ -137,36 +137,36 @@ try {
         & $dotnet publish (Join-Path $N 'gui\Neutraled.Gui.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true @trimArgs -o $installDir -v q --nologo
         if ($LASTEXITCODE -ne 0) { Fail 'publish failed' }
     }
-    # 只留运行必需：pdb / xml 文档 / deps 之类不进发布包
+    # Keep only what is needed at runtime: pdb / xml docs / deps and the like stay out of the release package
     foreach ($pat in @('*.pdb', '*.xml', '*.deps.json', '*.runtimeconfig.json')) {
         Get-ChildItem -LiteralPath $installDir -Filter $pat -File -ErrorAction SilentlyContinue | Remove-Item -Force
     }
     $exe = Join-Path $installDir 'ntl-gui.exe'
     if (-not (Test-Path -LiteralPath $exe)) { Fail ('installer not found: ' + $exe) }
-    # v1.1.0：builder/studio/编辑器都是库，发布包里不该再有它们的 apphost
+    # v1.1.0: builder/studio/editor are all libraries now, so their apphosts should no longer be in the release package
     foreach ($stale in @('ntl-builder.exe', 'ntl-studio.exe', 'ntl-mapedit.exe', 'sdump.exe')) {
         $p = Join-Path $installDir $stale
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Warning ('removed stale exe: ' + $stale) }
     }
 
-    # ---- 3) src/：源码 + 运行期载荷 ----
+    # ---- 3) src/: sources + runtime payload ----
     $copyDirs = @('api', 'docs', 'fonts', 'tools', 'scripts', 'plugins', 'web', 'themes', 'templates', 'kristal', 'kristal-maps', 'live', 'sdk', 'builder', 'gui', 'studio', 'mapedit')
     foreach ($d in $copyDirs) {
         $s = Join-Path $N $d
         if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s -Destination (Join-Path $srcDir $d) -Recurse -Force; Write-Host ('  + ' + $d + '/') }
     }
 
-    # 编译中间产物不进发布包
+    # Build intermediates stay out of the release package
     Get-ChildItem -LiteralPath $srcDir -Recurse -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'bin' -or $_.Name -eq 'obj' -or $_.Name -eq '.vs' -or $_.Name -eq 'node_modules' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
-    # lang/：只带成品语言包（译者的临时分片 _<code>.partNN.json 不进）
+    # lang/: only finished language packs (the translator's temporary shards _<code>.partNN.json stay out)
     $langDst = Join-Path $srcDir 'lang'
     New-Item -ItemType Directory -Force -Path $langDst | Out-Null
     $langCount = 0
     Get-ChildItem -LiteralPath (Join-Path $N 'lang') -File -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '_*.part*.json' -and $_.Name -notlike '*.bak' } | ForEach-Object { Copy-Item $_.FullName (Join-Path $langDst $_.Name) -Force; $langCount++ }
     Write-Host ('  + lang/ (' + $langCount + ' packs)')
 
-    # mods/：只带示例 mod（开发树里可能有几个 GB 的用户 mod）
+    # mods/: only sample mods (the dev tree may hold gigabytes of user mods)
     $modsDst = Join-Path $srcDir 'mods'
     New-Item -ItemType Directory -Force -Path $modsDst | Out-Null
     foreach ($m in @('ExampleMod', 'InteropA', 'InteropB', 'HookExample')) {
@@ -179,17 +179,17 @@ try {
         if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s (Join-Path $srcDir $f) -Force; Write-Host ('  + ' + $f) }
     }
 
-    # ---- 4) 自检：安装器要求 src/ 里有 api/ 与 docs/ ----
+    # ---- 4) Self-check: the installer requires api/ and docs/ inside src/ ----
     foreach ($need in @('api', 'docs')) {
         if (-not (Test-Path -LiteralPath (Join-Path $srcDir $need))) { Fail ('src/' + $need + ' 缺失，安装器找不到源目录') }
     }
 
-    # ---- 5) 版本自检：实际运行候选包，确认输出版本 ----
+    # ---- 5) Version self-check: actually run the candidate package and confirm the reported version ----
     if (-not $NoVerify) {
         $verOut = ''
         try { $verOut = (& $exe --version 2>&1 | Out-String) } catch { $verOut = '' }
         if ([string]::IsNullOrWhiteSpace($verOut)) { Fail ('候选包版本自检失败：' + $exe + ' --version 无输出') }
-        # 必须匹配「以 Neutraled 开头 + 版本号」的整行：staging 路径里也含 1.2.1，不能只做全文匹配
+        # Must match the whole line "starts with Neutraled + version number": the staging path also contains 1.2.1, so a whole-text match is not enough
         $verPat = '^\s*Neutraled\s+' + [regex]::Escape($Version) + '(\s|$)'
         $verLine = ($verOut -split "\r?\n" | Where-Object { $_ -match $verPat } | Select-Object -First 1)
         if ([string]::IsNullOrWhiteSpace($verLine)) {
@@ -199,7 +199,7 @@ try {
     }
     else { Write-Warning 'NoVerify：跳过候选包 --version 自检' }
 
-    # ---- 6) 发布根目录的 README.txt（写进 staging，随目录一起替换）----
+    # ---- 6) README.txt in the release root (written into staging and swapped in with the directory) ----
     $tplPath = Join-Path $PSScriptRoot 'release-readme.txt'
     if (Test-Path -LiteralPath $tplPath) {
         $enc = New-Object System.Text.UTF8Encoding($false)
@@ -208,7 +208,7 @@ try {
         Write-Host '  + README.txt'
     }
 
-    # ---- 7) 原子替换：旧产物改名备份，staging 变成正式目录（失败自动回滚）----
+    # ---- 7) Atomic swap: rename the old artifact to a backup, staging becomes the live directory (auto-rollback on failure) ----
     $backup = $null
     $oldPrint = $null
     $relMoved = $false
@@ -228,10 +228,10 @@ try {
     catch {
         $swapErr = $_.Exception.Message
         if (-not $relMoved) {
-            # 旧目录没有被移走，正式产物仍在原位，无需回滚
+            # The old directory was not moved away; the live artifact is still in place, so no rollback is needed
             Fail ('替换中止，正式目录未受影响: ' + $rel + '；原因: ' + $swapErr)
         }
-        # 旧目录已被移走：尝试把备份移回原位
+        # The old directory was moved away: try moving the backup back into place
         $restoreErr = ''
         $restored = $false
         try {
@@ -250,7 +250,7 @@ try {
         if ($restored) {
             Fail ('替换失败，已恢复原正式目录（文件数与安装器大小校验一致）: ' + $rel + '；原因: ' + $swapErr)
         }
-        # 恢复失败：保留 staging 与备份，打印路径与状态，交由人工处理
+        # Restore failed: keep staging and the backup, print their paths and states, and leave it to manual handling
         $protectStage = $true
         $relState = '不存在'
         if (Test-Path -LiteralPath $rel) { $relState = '存在（可能不完整，未覆盖）' }
@@ -259,12 +259,12 @@ try {
         Fail ('替换失败且自动恢复失败，需人工处理（未删除任何内容）: 正式目录=' + $rel + '（' + $relState + '）；备份=' + $backup + '（' + $bakState + '）；staging=' + $stage + '（保留）；替换失败原因: ' + $swapErr + '；恢复失败原因: ' + $restoreErr)
     }
     $ok = $true
-    # 只保留最近一份 .bak，更早的清理掉（这些是本脚本自己创建的备份）
+    # Keep only the most recent .bak and clean up older ones (these are backups this script created itself)
     Get-ChildItem -LiteralPath $Out -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($leaf + '.bak-*') } | Sort-Object Name -Descending | Select-Object -Skip 1 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 catch {
     $m = $_.Exception.Message
-    if ($m.StartsWith('[package]')) { throw }   # Fail 已经带前缀，原样抛出
+    if ($m.StartsWith('[package]')) { throw }   # Fail already carries a prefix, so rethrow as-is
     Fail ('打包失败（正式产物未改动）: ' + $m)
 }
 finally {

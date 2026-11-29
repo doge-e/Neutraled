@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""_verify_savepoint.py —— 验证「跨章快照污染」修复对 needs_story_state 房间的影响。
+"""_verify_savepoint.py — verify the effect of the cross-chapter snapshot contamination fix on needs_story_state rooms.
 
-对指定章节里「warp 后崩在 obj_savepoint.room_cc_throneroom / obj_castle_torch.room_cc_1f」
-的房间逐间 warp，每间记录：
-  · eval gml.get_global("chapter")     —— 若等于本章号，说明没有套用别章快照
-  · eval gml.get_global("ntl_snap_reject") —— >0 = 还有跨章快照被拒（说明快照目录没清干净）
-  · 是否出现 Code Error 对话框、当前房间是否为目标房间
-用法：
+For the rooms of the given chapter that crash after warp on obj_savepoint.room_cc_throneroom / obj_castle_torch.room_cc_1f,
+warp into each one in turn and record:
+  · eval gml.get_global("chapter")     — if it equals this chapter's number, no other chapter's snapshot was applied
+  · eval gml.get_global("ntl_snap_reject") — >0 means cross-chapter snapshots are still being rejected (the snapshot directory was not cleaned up)
+  · whether the Code Error dialog appeared, and whether the current room is the target room
+Usage:
   python _verify_savepoint.py --chapter 2 [--fresh-snap] [--no-boot]
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ import crash_text as CT  # noqa: E402
 import winenum as W  # noqa: E402
 from traverse import Traverser, log  # noqa: E402
 
-# needs_story_state 房间（来自报告 §3.0 统一表：obj_savepoint.room_cc_throneroom / obj_castle_torch.room_cc_1f）
+# needs_story_state rooms (from the unified table in report §3.0: obj_savepoint.room_cc_throneroom / obj_castle_torch.room_cc_1f)
 ROOMS = {
     1: ["room_flowershop_2f"],
     2: ["room_castle_town", "room_dw_castle_area_2", "room_dw_castle_area_2_transformed",

@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""_bside_probe.py —— 摸清「B 面怎么进、怎么确认已激活」。
+"""_bside_probe.py — figure out how the B-side is entered and how to confirm it is active.
 
-结论目标：
-  1. 从 PLACE_MENU 用虚拟键进哪个存档槽会进 B 面（ch2 槽 0/1 的 dr.ini 有 SideB=1）
-  2. 进去后 global.flag[915]（B 面进度）/ flag[916]（失败标记）的值
-  3. scr_sideb_active() 是否真（= flag[915] >= 7）
-  4. 该章含 sideb 场景对象的房间，在 B 面激活后 objs 是否真的变化
+Goals:
+  1. Which save slot, entered with virtual keys from PLACE_MENU, leads into the B-side (ch2 slots 0/1 have SideB=1 in dr.ini)
+  2. The values of global.flag[915] (B-side progress) / flag[916] (failure marker) after entering
+  3. Whether scr_sideb_active() is actually true (= flag[915] >= 7)
+  4. Whether the objs of this chapter's rooms containing sideb scene objects really change once the B-side is active
 
-用法： python _bside_probe.py --chapter 2 [--slot 0] [--no-boot]
+Usage: python _bside_probe.py --chapter 2 [--slot 0] [--no-boot]
 """
 from __future__ import annotations
 
@@ -47,18 +47,18 @@ def main(argv):
     ap.add_argument("--chapter", type=int, default=2)
     ap.add_argument("--slot", type=int, default=0)
     ap.add_argument("--no-boot", action="store_true")
-    ap.add_argument("--warp", default="", help="进游戏后 warp 到这些房间（逗号分隔）")
+    ap.add_argument("--warp", default="", help="rooms to warp to after entering the game (comma-separated)")
     a = ap.parse_args(argv[1:])
 
     n = Ntl()
     if not a.no_boot:
         if n.game_pid() is None:
-            log("启动游戏")
+            log("starting the game")
             n.start_game()
             time.sleep(5)
         n.ensure()
         time.sleep(1)
-    # 等帧跳动
+    # Wait for the frame counter to move
     end = time.time() + 60
     while time.time() < end:
         s = st(n)
@@ -68,14 +68,14 @@ def main(argv):
         time.sleep(0.5)
 
     s = st(n)
-    log("初始: " + json.dumps(brief(s), ensure_ascii=False))
+    log("initial: " + json.dumps(brief(s), ensure_ascii=False))
     if s.get("room") in MENU_ROOMS:
-        log("在章节选择/菜单，切到 chapter%d" % a.chapter)
+        log("in the chapter select / menu, switching to chapter%d" % a.chapter)
         if (s.get("scope") or "") != "chapter%d" % a.chapter:
             n.cmd("goto %d" % a.chapter, timeout=10)
             time.sleep(8)
             n.ensure()
-        # 选槽：先 down slot 次，再 z
+        # Pick the slot: press down slot times, then z
         for _ in range(a.slot):
             n.cmd("input tap down", timeout=5)
             time.sleep(0.7)
@@ -83,19 +83,19 @@ def main(argv):
         time.sleep(3.0)
         n.ensure()
         time.sleep(1.0)
-    log("进入后: " + json.dumps(brief(st(n)), ensure_ascii=False))
+    log("after entry: " + json.dumps(brief(st(n)), ensure_ascii=False))
 
-    # 强制 B 面 phase 3（flag 915 >= 7）——如果当前不是
+    # Force B-side phase 3 (flag 915 >= 7) if it is not already
     s = st(n)
     fl = s.get("flags") or []
     v = fl[915] if len(fl) > 915 else 0
-    log("flag[915] 当前 = %s" % v)
+    log("flag[915] currently = %s" % v)
     if (v or 0) < 7:
-        log("flag[915] < 7，setflag 915 20 强制 phase>=3")
+        log("flag[915] < 7, setflag 915 20 to force phase>=3")
         n.cmd("setflag 915 20", timeout=5)
         time.sleep(1.0)
         n.ensure()
-        log("设置后: " + json.dumps(brief(st(n)), ensure_ascii=False))
+        log("after setting: " + json.dumps(brief(st(n)), ensure_ascii=False))
 
     for room in [x.strip() for x in a.warp.split(",") if x.strip()]:
         log("warp %s" % room)
@@ -112,9 +112,9 @@ def main(argv):
             for it in (inst or {}).get("items") or []:
                 cnt[it.get("obj")] = cnt.get(it.get("obj"), 0) + 1
             sb = {k: v for k, v in cnt.items() if "sideb" in (k or "").lower() or "newsb" in (k or "").lower()}
-            log("  对象数=%d，其中 sideb 相关=%s" % (len(cnt), json.dumps(sb, ensure_ascii=False)))
+            log("  object count=%d, of which sideb-related=%s" % (len(cnt), json.dumps(sb, ensure_ascii=False)))
         except Exception as e:
-            log("  instances 失败: %s" % e)
+            log("  instances failed: %s" % e)
     return 0
 
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 bside_rooms 的房间名映射成运行时 idx（用 ch<N>-normal.jsonl 里的 name->idx）。"""
+"""Map the room names from bside_rooms to runtime idx values (using the name->idx mapping in ch<N>-normal.jsonl)."""
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

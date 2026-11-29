@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""crash_text.py —— 从 GameMaker 的 "Code Error" 对话框里取出错误原文。
+"""crash_text.py — read the raw error text out of GameMaker's "Code Error" dialog.
 
-三种手段（按可靠性排序，逐个回退）：
-  1. 对对话框里的 Edit 控件发 WM_GETTEXT（跨进程；GetWindowTextW 跨进程拿不到控件正文，这是之前抓空的根因）
-  2. 点 Copy 按钮（BM_CLICK），游戏把完整错误栈放进剪贴板，再读 CF_UNICODETEXT
-  3. 都不用：只返回对话框标题
+Three techniques (ordered by reliability, each falling back to the next):
+  1. Send WM_GETTEXT to the dialog's Edit control (works across processes; GetWindowTextW cannot read another process's control text — that was the root cause of the earlier empty captures)
+  2. Click the Copy button (BM_CLICK); the game puts the full error stack on the clipboard, then read CF_UNICODETEXT
+  3. Neither: return only the dialog title
 
-用法： python crash_text.py [--close]
+Usage: python crash_text.py [--close]
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ CF_UNICODETEXT = 13
 
 
 def read_edit_text(h, cap: int = 65536) -> str:
-    """跨进程 WM_GETTEXT（GetWindowTextW 跨进程只能拿窗口标题，拿不到控件正文）。"""
+    """Cross-process WM_GETTEXT (cross-process GetWindowTextW only gets the window title, not the control text)."""
     buf = ctypes.create_unicode_buffer(cap)
     try:
         user32.SendMessageW(h, WM_GETTEXT, cap, ctypes.cast(buf, ctypes.c_void_p))
@@ -106,17 +106,17 @@ def click_copy(h) -> bool:
 
 
 def error_text(pid: int, dlg=None) -> dict:
-    """取错误原文：优先 Edit 控件正文，其次 Copy→剪贴板。返回 {source, text}。"""
+    """Get the raw error text: prefer the Edit control text, then Copy→clipboard. Returns {source, text}."""
     dlg = dlg or error_dialog(pid)
     if not dlg:
         return {"source": None, "text": ""}
-    # 1) Edit 控件
+    # 1) Edit control
     for c in W.children(dlg):
         if W.cls(c) in ("Edit", "RichEdit20W", "RICHEDIT50W"):
             t = read_edit_text(c)
             if t.strip():
                 return {"source": "edit", "text": t}
-    # 2) Copy → 剪贴板（先清空，避免读到上一轮的旧文本）
+    # 2) Copy → clipboard (clear it first so stale text from a previous round is not read)
     clear_clipboard()
     if click_copy(dlg):
         end = time.time() + 3.0

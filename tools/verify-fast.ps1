@@ -1,38 +1,38 @@
 ﻿<#
-非破坏性快速验证入口（缓存指纹回归 + 脚本语法 + 自测证据门禁）
+Non-destructive fast verification entry point (cache fingerprint regression + script syntax + self-test evidence gate)
 
-本入口**刻意不做**以下事情（避免误伤开发环境与用户数据）：
-  · 不部署（不调用 ntl-gui.exe --deploy）
-  · 不启动游戏（不 Start-Process steam://rungameid/...）
-  · 不覆盖 bin\ntl-gui.exe、不替换正式发布目录、不打 tag、不推送
-  · 不修改存档 / dr.ini / mods / mods.off / index
-  · 不修改仓库构建产物（两个缓存测试在 %TEMP% 的副本布局上跑，自测只读 data.win）
+This entry point **deliberately does not** do the following (to avoid damaging the dev environment and user data):
+  · no deploy (does not call ntl-gui.exe --deploy)
+  · no game launch (no Start-Process steam://rungameid/...)
+  · does not overwrite bin\ntl-gui.exe, does not replace the live release directory, does not tag, does not push
+  · does not modify saves / dr.ini / mods / mods.off / index
+  · does not modify repository build artifacts (the two cache tests run on a copied layout in %TEMP%; the self-test only reads data.win)
 
-包含的检查：
-  1) tools\*.ps1 语法检查（Parser::ParseFile，逐个文件报告）
-  2) tools\cache-asset-root-test.ps1   发布/安装布局 api 指纹回归（T1–T5）
-  3) tools\cache-build-fp-test.ps1     开发布局 build 指纹回归（S1/S2/S2b/S3）
-  4) tools\selftest-identity-test.ps1  mapedit 自测程序集身份回归（旧 dll / 源码更新后必须拒绝运行，不得输出假 PASS）
-  5) tools\selftest-gate.ps1           mapedit 全量自测证据门禁（fail-closed：退出码 + 21 组契约下限 + 零断言失败 + 无 STALE-OVERRIDE + 身份 GUARD ok）
-  -IncludePackage 时额外跑：
-  6) tools\package-swap-rollback-test.ps1  发布目录替换的回滚保护（全部输出在 %TEMP%，会真实跑一次 package.ps1，较慢）
+Checks included:
+  1) tools\*.ps1 syntax check (Parser::ParseFile, reported file by file)
+  2) tools\cache-asset-root-test.ps1   release/install layout api fingerprint regression (T1–T5)
+  3) tools\cache-build-fp-test.ps1     dev layout build fingerprint regression (S1/S2/S2b/S3)
+  4) tools\selftest-identity-test.ps1  mapedit self-test assembly identity regression (must refuse to run after a stale dll / source update, and must not print a false PASS)
+  5) tools\selftest-gate.ps1           mapedit full self-test evidence gate (fail-closed: exit code + 21-group contract minimums + zero assertion failures + no STALE-OVERRIDE + identity GUARD ok)
+  With -IncludePackage, additionally runs:
+  6) tools\package-swap-rollback-test.ps1  rollback protection for the release directory swap (all output in %TEMP%; really runs package.ps1 once, slow)
 
-门禁语义（fail-closed）：
-  · 每个子脚本的输出落独立日志（$LogDir\NN-*.log），互不覆盖，身份回归的结论不会被后续步骤覆盖
-  · 除退出码外还断言结论行：身份回归必须出现 SELFTEST-CONTENT-IDENTITY: N/N PASS，
-    证据门禁必须出现 SELFTEST-GATE PASS；缺失/结论行不足即判该项失败
-  · 子脚本退出码 0 但结论行不满足时同样判失败（不信任退出码单一口径）
-  · 门禁脚本自身已核对：组数/每组 MinChecks/断言总数/零 FAIL/无 --allow-stale 强跑
+Gate semantics (fail-closed):
+  · each child script's output goes to its own log ($LogDir\NN-*.log), never overwriting each other, so the identity regression verdict is not overwritten by later steps
+  · besides the exit code it also asserts on conclusion lines: the identity regression must print SELFTEST-CONTENT-IDENTITY: N/N PASS,
+    the evidence gate must print SELFTEST-GATE PASS; a missing/insufficient conclusion line fails that item
+  · a child exit code of 0 with an unsatisfied conclusion line still fails (the exit code alone is not trusted)
+  · the gate script itself has been cross-checked: group count / per-group MinChecks / total assertions / zero FAIL / no forced run with --allow-stale
 
-完整部署验证请用 tools\verify-all.ps1（它会部署、启动游戏并按章跑剧情），
-那属于破坏性/长流程验证，不在本入口范围。
+For full deployment verification use tools\verify-all.ps1 (it deploys, launches the game and plays through the chapters);
+that is destructive/long-running verification and is out of scope for this entry point.
 
-用法：
+Usage:
   pwsh -File tools\verify-fast.ps1
   pwsh -File tools\verify-fast.ps1 -IncludePackage
   pwsh -File tools\verify-fast.ps1 -DotnetRoot 'C:\Users\me\.dotnet'
   pwsh -File tools\verify-fast.ps1 -LogDir 'D:\tmp\vf'
-退出码：0 全部通过；1 有失败；2 环境不满足。
+Exit codes: 0 all passed; 1 something failed; 2 environment not satisfied.
 #>
 param(
     [switch]$IncludePackage,
@@ -59,7 +59,7 @@ function Report([string]$name, [int]$code, [string]$detail) {
 $total = if ($IncludePackage) { 6 } else { 5 }
 Write-Host ("===== 非破坏性快速验证（" + $total + " 项，不部署/不启动游戏） =====")
 
-# ---------- 1) 脚本语法检查 ----------
+# ---------- 1) Script syntax check ----------
 Write-Host ''
 Write-Host "[1/$total] 脚本语法检查"
 $scripts = @(Get-ChildItem -LiteralPath $toolsDir -Filter '*.ps1' -File | Sort-Object Name)
@@ -78,7 +78,7 @@ foreach ($s in $scripts) {
 if ($synBad.Count -eq 0) { Report '语法检查' 0 ($scripts.Count.ToString() + ' 个 .ps1') }
 else { Report '语法检查' 1 ('失败: ' + ($synBad -join ', ')) }
 
-# ---------- 子脚本执行（落日志 + 结论行断言） ----------
+# ---------- Child script execution (log capture + conclusion line assertions) ----------
 function Invoke-ChildScript([string]$name, [string]$file, [string[]]$extra, [string]$logName, [string[]]$require) {
     Write-Host ''
     Write-Host ("===== 运行 " + $name + " =====")

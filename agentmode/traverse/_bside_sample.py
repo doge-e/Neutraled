@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
-"""_bside_sample.py —— B 面阶段一采样器。
+"""_bside_sample.py — B-side phase-1 sampler.
 
-为什么是「构造状态」而不是真实 B 面存档：
-  ch2 的 bside/templates/chapter2.sav 与既存 filech2_0 内容同 hash（普通存档），
-  --make-bside 写到 Neutraled/saves/DELTARUNE/（游戏实际读 %LOCALAPPDATA%\DELTARUNE\），
-  且游戏内槽 0 点不进去 ⇒ 真实 B 面基线不可得。详见 docs/SURVEY_FULL.md §5.1。
+Why "constructed state" instead of a real B-side save:
+  ch2's bside/templates/chapter2.sav has the same hash as the existing filech2_0 (a normal save),
+  --make-bside writes into Neutraled/saves/DELTARUNE/ (the game actually reads %LOCALAPPDATA%\DELTARUNE\),
+  and in-game slot 0 cannot be entered ⇒ a real B-side baseline is unobtainable. See docs/SURVEY_FULL.md §5.1.
 
-本脚本对每间房采两次：
+This script samples every room twice:
   normal ： setflag 915 0 + warp <room> raw
   bside  ： setflag 915 20（phase 3）+ warp <room> raw
-每间采完回读 flag[915] / flag[916] / state.chapter 做校验（lead 要求：任一不对该条标无效）。
+After each room flag[915] / flag[916] / state.chapter are read back for verification (lead's requirement: if any is wrong the record is marked invalid).
 
-用法： python _bside_sample.py --chapter 2 [--rooms a,b,c] [--retry]
-输出： agentmode/traverse/data/ch<N>-bside.jsonl （每行一个房间）
+Usage: python _bside_sample.py --chapter 2 [--rooms a,b,c] [--retry]
+Output: agentmode/traverse/data/ch<N>-bside.jsonl (one line per room)
 """
 from __future__ import annotations
 
@@ -66,18 +66,18 @@ def nz_flags(s: dict) -> dict:
 
 
 def sample(n: Ntl, idx: int, name: str, bside: bool) -> dict:
-    """采一间房。bide=True -> 先 setflag 915 20 再 warp raw。"""
+    """Sample one room. bide=True -> setflag 915 20 first, then warp raw."""
     t0 = time.time()
     rec = {"ok": False, "t": round(time.time(), 3)}
     try:
-        # ★ 必须用带快照的 warp：裸跳(raw) 时房间 Creation Code 因前置 flag 不满足会立刻
-        #   把玩家弹回 PLACE_MENU（实测 room_hospital_hallway 就是 creation_code_redirect），
-        #   那样根本采不到房间内状态。快照会把 flag 全表覆盖回普通路线的值，
-        #   所以 B 面标志必须在**到位之后**补写（lead 口径：warp 后补一次 setflag + 回读校验）。
-        # ★ 每次都先回 PLACE_MENU：从「上一次成功进入的房间」直接 warp，目标房的
-        #   Creation/Step 逻辑会按上一房间残留的状态把玩家弹回去（实测从
-        #   room_hospital_lobby warp 任何房都落回 #34）。菜单房没有这类逻辑，
-        #   普通路线遍历也是这个形态（起点=PLACE_MENU）才 279 间全跑通。
+        # * Must use a snapshot warp: on a bare warp (raw) the room's Creation Code bounces the player
+        #   straight back to PLACE_MENU because the prerequisite flags are not satisfied (in practice
+        #   room_hospital_hallway is exactly creation_code_redirect), so no in-room state gets collected.
+        #   The snapshot overwrites the whole flag table with the normal-route values, so the B-side flag
+        #   must be written **after arrival** (lead's call: setflag after warp + read-back check).
+        # * Always return to PLACE_MENU first: warping alone from the last entered room makes the target's
+        #   Creation/Step logic bounce the player back on leftover state (in practice any warp from
+        #   room_hospital_lobby lands on #34); the menu room has no such logic, and normal-route traversal works the same way (start = PLACE_MENU), passing all 279 rooms.
         n.cmd("warp PLACE_MENU", timeout=8)
         time.sleep(1.2)
         wob = n.cmd("warp %s" % name, timeout=10)
@@ -95,14 +95,14 @@ def sample(n: Ntl, idx: int, name: str, bside: bool) -> dict:
             if time.time() - t_w > 2.5 and not n.alive(max_age=3.0):
                 rec["reason"] = "crash_on_warp"
                 return rec
-            # 房间确实换了但落点不是目标房：Creation Code 把玩家转走（redirect）
+            # Room really did change but landed somewhere else: Creation Code redirected the player
             if cur != -1 and cur != idx and time.time() - t_w > 1.5:
                 rec["reason"] = "redirect:%s" % st.get("room")
                 return rec
         if cur != idx:
             rec["reason"] = "room_mismatch:%s" % st.get("room")
             return rec
-        # 到位后写 B 面标志（普通 = 清零），再等几帧让 Step 重新判断
+        # After arrival write the B-side flag (normal = cleared), then wait a few frames for Step to re-evaluate
         n.cmd("setflag 915 %d" % (20 if bside else 0), timeout=6)
         n.cmd("setflag 916 0", timeout=6)
         time.sleep(0.6)
@@ -161,10 +161,10 @@ def main(argv):
         n.heartbeat()
         time.sleep(0.5)
 
-    # 确保在目标章
+    # Make sure we are in the target chapter
     st = n.state()
     if (st.get("scope") or "") != "chapter%d" % a.chapter:
-        log("当前 scope=%s，goto %d" % (st.get("scope"), a.chapter))
+        log("current scope=%s, goto %d" % (st.get("scope"), a.chapter))
         n.cmd("goto %d" % a.chapter, timeout=10)
         end = time.time() + 90
         while time.time() < end:
@@ -173,9 +173,9 @@ def main(argv):
             if (st.get("scope") or "") == "chapter%d" % a.chapter:
                 break
             n.heartbeat()
-    log("当前: scope=%s room=%s chapter=%s" % (st.get("scope"), st.get("room"), st.get("chapter")))
+    log("current: scope=%s room=%s chapter=%s" % (st.get("scope"), st.get("room"), st.get("chapter")))
 
-    # 房间清单（bside_rooms 里是房间名；--rooms 里可以给 idx 或名字）
+    # Room list (bside_rooms holds room names; --rooms accepts either idx or name)
     from traverse import Traverser
     t = Traverser(a.chapter, "bside", restart=False)
     rooms_all = t.get_rooms()
@@ -192,7 +192,7 @@ def main(argv):
             elif x in name2idx:
                 want.append(name2idx[x])
             else:
-                log("警告：房间名不存在 %s" % x)
+                log("warning: room name does not exist %s" % x)
     else:
         want, missing = [], []
         for nm in rooms_of(a.chapter):
@@ -201,11 +201,11 @@ def main(argv):
             else:
                 missing.append(nm)
         if missing:
-            log("本章不存在的采样房（跳过）：" + ", ".join(missing))
+            log("sample rooms that do not exist in this chapter (skipped): " + ", ".join(missing))
     if a.limit:
         want = want[:a.limit]
     want = [i for i in want if i in room_map]
-    log("待采 %d 间: %s" % (len(want), ",".join(room_map[i] for i in want[:6]) + ("..." if len(want) > 6 else "")))
+    log("rooms to sample: %d, %s" % (len(want), ",".join(room_map[i] for i in want[:6]) + ("..." if len(want) > 6 else "")))
 
     p = data_path(a.chapter)
     done = set() if a.retry else load_done(p)
@@ -222,11 +222,11 @@ def main(argv):
             rb = sample(n, idx, name, bside=True)
         else:
             rb = {"ok": False, "reason": "skip_normal_failed"}
-            # 普通失败也试一次 B 面（可能 B 面分支不同）
+            # On a normal failure also try the B-side once (the B-side branch may differ)
             rb = sample(n, idx, name, bside=True)
         rec["normal"] = rn
         rec["bside"] = rb
-        # 校验
+        # Verification
         vn = (rn.get("flag915") == 0 and rn.get("state_chapter") == a.chapter)
         vb = (rb.get("flag915") == 20 and rb.get("state_chapter") == a.chapter)
         rec["valid_normal"] = bool(vn)
@@ -258,9 +258,9 @@ def main(argv):
             "ok" if rn.get("ok") else rn.get("reason"),
             "ok" if rb.get("ok") else rb.get("reason"),
             rec["valid_normal"], rec["valid_bside"]))
-        # 崩溃恢复
+        # Crash recovery
         if not n.alive(max_age=4.0):
-            log("进程不在了，重启回章")
+            log("process is gone, restarting back into the chapter")
             n.kill_game()
             time.sleep(2.5)
             n.start_game()
@@ -277,7 +277,7 @@ def main(argv):
                 time.sleep(10)
                 n.ensure()
     fh.close()
-    log("完成 %d 间，写入 %s" % (okc, p))
+    log("done with %d rooms, written to %s" % (okc, p))
     return 0
 
 

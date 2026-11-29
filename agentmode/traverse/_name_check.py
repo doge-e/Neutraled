@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""_name_check.py —— 检查崩溃里被当变量读的名字，在本章 index 里是否存在房间/对象。
+"""_name_check.py — check whether names read as variables in crashes exist as rooms/objects in this chapter's index.
 
-用法：python _name_check.py [--chapters 4]
-产物：logs/name-check.md
+Usage: python _name_check.py [--chapters 4]
+Output: logs/name-check.md
 """
 from __future__ import annotations
 
@@ -53,12 +53,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chapters", default="1,2,3,4,5")
     a = ap.parse_args()
-    out = ["# 崩溃里「被当变量读的名字」在本章 index 里的存在性", ""]
-    out.append("判据：从 data/ch<N>-normal.jsonl 每条的 crash.parsed.var 取 . 后部分"
-               "（如 obj_doorAny.room_dw_church_intro4 得到 room_dw_church_intro4），"
-               "再到 index/ch<N>.json 的房间名集合 / 对象名集合里查。")
+    out = ["# Existence, in this chapter's index, of names read as variables in crashes", ""]
+    out.append("Criterion: take the part after the dot in crash.parsed.var of each record in data/ch<N>-normal.jsonl"
+               " (e.g. obj_doorAny.room_dw_church_intro4 yields room_dw_church_intro4),"
+               " then look it up in the room-name set / object-name set of index/ch<N>.json.")
     out.append("")
-    out.append("| 章 | 名字 | 出现次数 | 在本章 index 房间 | 在本章 index 对象 | 崩溃对象 | 代表房间 |")
+    out.append("| Ch | Name | Occurrences | Room in this chapter's index | Object in this chapter's index | Crash object | Representative room |")
     out.append("|---|---|---:|---|---|---|---|")
     summary = []
     for ch in [int(x) for x in a.chapters.split(",") if x.strip()]:
@@ -80,11 +80,11 @@ def main():
                 e["room"] = r.get("name")
         for (nm, obj), e in agg.items():
             out.append("| %d | %s | %d | %s | %s | %s | %s |" % (
-                ch, nm, e["n"], "有" if nm in rooms else "—",
-                "有" if nm in objs else "—", obj or "—", e["room"]))
+                ch, nm, e["n"], "yes" if nm in rooms else "—",
+                "yes" if nm in objs else "—", obj or "—", e["room"]))
         n_room = sum(1 for (nm, _o) in agg if nm in rooms)
         summary.append((ch, len(agg), n_room))
-    out.insert(2, "小结：" + "；".join("ch%d %d 个名字，其中 %d 个在本章 index 里是房间名" % s for s in summary))
+    out.insert(2, "Summary: " + "; ".join("ch%d %d names, of which %d are room names in this chapter's index" % s for s in summary))
     txt = "\n".join(out)
     print(txt)
     os.makedirs(LOGS, exist_ok=True)

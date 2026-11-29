@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""干净起步的 A/B 对照：
+"""A/B comparison with a clean start:
    C' = raw + pre-warp 915=0   (ch2-bside.raw0-clean.jsonl)
    B' = raw + pre-warp 915=20  (ch2-bside.jsonl)
-两组都先 kill 游戏、从 root 重新进 ch2 后开跑，同顺序、同参数，唯一差别是 flag[915]。
-=> B' vs C' 的差集就是 flag[915] 的纯效应。
+Both groups kill the game first and restart ch2 from root before running, with the same order and parameters; the only difference is flag[915].
+=> The B' vs C' difference set is the pure effect of flag[915].
 """
 import json
 import os
@@ -34,14 +34,14 @@ def main():
     C = load("ch2-bside.raw0-clean.jsonl")  # 915=0 clean
     N = load("ch2-normal.jsonl")
     idxs = sorted(set(B) | set(C))
-    print("B'(raw+pre915=20, clean)=%d  C'(raw+pre915=0, clean)=%d  普通基线=%d" % (len(B), len(C), len(N)))
+    print("B'(raw+pre915=20, clean)=%d  C'(raw+pre915=0, clean)=%d  normal baseline=%d" % (len(B), len(C), len(N)))
     print("")
     diff = 0
     rows = []
     for i in idxs:
         b, c = B.get(i), C.get(i)
         if not b or not c or not b.get("ok") or not c.get("ok"):
-            print("  #%-4s %-32s 采集缺失" % (i, (b or c or {}).get("name")))
+            print("  #%-4s %-32s missing sample" % (i, (b or c or {}).get("name")))
             continue
         fa, fc = b.get("flags") or {}, c.get("flags") or {}
         fd = [(k, fa.get(k), fc.get(k)) for k in set(fa) | set(fc)
@@ -66,9 +66,9 @@ def main():
             parts.append("inst:%s/%s" % inst)
         if msg[0] != msg[1]:
             parts.append("msg≠")
-        # 915 校验
+        # 915 check
         v915 = (fa.get("915"), fc.get("915"))
-        tag = "" if v915 == (20, None) else " [915校验:%s]" % (v915,)
+        tag = "" if v915 == (20, None) else " [915 check:%s]" % (v915,)
         if parts:
             diff += 1
             rows.append({"idx": i, "name": b.get("name"), "parts": parts, "v915": v915})
@@ -76,7 +76,7 @@ def main():
         else:
             print("  #%-4s %-32s —" % (i, b.get("name")))
     print("")
-    print("B' vs C' 有差异的房间数：%d / %d" % (diff, len(idxs)))
+    print("rooms with a B' vs C' difference: %d / %d" % (diff, len(idxs)))
     json.dump({"n": len(idxs), "diff": diff, "rows": rows},
               open(os.path.join(DATA, "ch2-bside-ab2.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)

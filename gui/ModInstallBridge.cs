@@ -2,19 +2,19 @@ using System.Text.Json;
 
 namespace Neutraled.Gui;
 
-/// <summary>GUI 侧读 mod 列表的桥（C4 P1-13：不引用 builder 程序集，保持独立）。
+/// <summary>GUI-side bridge that reads the mod list (C4 P1-13: does not reference the builder assembly, stays independent).
 ///
-/// 数据源 = ntl-gui.exe --mod-list --json —— 与部署用的是同一个扫描器（builder/ModScanner.cs）。
-/// 以前这里自己用 Directory.GetFiles(modsRoot, "mod.json", AllDirectories) 递归扫、按 name 去重，
-/// 与部署的叶子规则不同（实测 72 vs 71），会出现「GUI 里看得到、部署时却扫不到」的幽灵。
-/// 现在规则只有一份，GUI 只负责显示与把勾选写回 mod.json。</summary>
+/// Data source = ntl-gui.exe --mod-list --json -- the same scanner used for deploys (builder/ModScanner.cs).
+/// This used to recurse on its own with Directory.GetFiles(modsRoot, "mod.json", AllDirectories) and dedupe by name,
+/// which differed from the deploy leaf rules (measured 72 vs 71), producing ghosts that "show up in the GUI but are not found at deploy time".
+/// Now there is only one set of rules; the GUI only displays them and writes the checked state back to mod.json.</summary>
 public static class ModInstallBridge
 {
     public sealed class ModInfo
     {
-        /// <summary>mod.json 的绝对路径（勾选写回用）。</summary>
+        /// <summary>Absolute path of mod.json (used when writing the checked state back).</summary>
         public string Path = "";
-        /// <summary>叶子目录（mods/<mod>/<author>/<chapter> 或旧格式）。</summary>
+        /// <summary>Leaf directory (mods/<mod>/<author>/<chapter> or the legacy layout).</summary>
         public string Dir = "";
         public string Id = "";
         public string Name = "";
@@ -24,7 +24,7 @@ public static class ModInstallBridge
         public bool Enabled = true;
     }
 
-    /// <summary>读 --mod-list --json。返回 (mods, error)：error 非空表示读取/解析失败（调用方照旧写日志）。</summary>
+    /// <summary>Reads --mod-list --json. Returns (mods, error): a non-empty error means the read/parse failed (the caller logs it as before).</summary>
     public static async Task<(List<ModInfo> Mods, string Error)> LoadAsync(string ntlRoot)
     {
         var lines = new List<string>();
@@ -66,7 +66,7 @@ public static class ModInstallBridge
         return (list, rc == 0 ? "" : Localizer.T("--mod-list --json 退出码 {0}", rc));
     }
 
-    /// <summary>同步封装（联动对话框等老调用点用；会阻塞 UI 线程约 0.3-0.8 秒）。</summary>
+    /// <summary>Synchronous wrapper (used by older call sites such as the linking dialog; blocks the UI thread for about 0.3-0.8 seconds).</summary>
     public static List<ModInfo> List(string ntlRoot) => LoadAsync(ntlRoot).GetAwaiter().GetResult().Mods;
 
     private static string Str(JsonElement e, string name) =>

@@ -10,7 +10,7 @@ try:
     print("scope:", st.get("scope"), "room:", st.get("room"), "idx:", st.get("roomIdx"), "frame:", st.get("frame"))
 except Exception as e:
     print("state err:", e)
-# 最近 outbox
+# most recent outbox
 for d in agent_dir_candidates():
     p = os.path.join(d, "outbox.ndjson")
     if os.path.exists(p):

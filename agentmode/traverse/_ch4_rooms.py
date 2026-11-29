@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""在 ch4 真机采集数据里定位 lead 点名的 4 个 sideb 相关对象所在房间，并挑城镇/商店房间。"""
+"""Locate, in the live ch4 collected data, the rooms holding the 4 sideb-related objects named by the lead, and pick town/shop rooms."""
 import json
 import os
 
@@ -15,14 +15,14 @@ for line in open(os.path.join(DATA, "ch4-normal.jsonl"), encoding="utf-8"):
     if r.get("ok"):
         recs[int(r["idx"])] = r
 
-print("== 含 target 对象的房间 ==")
+print("== rooms containing the target objects ==")
 for t in TARGETS:
     hits = [(i, r.get("name")) for i, r in sorted(recs.items())
             if t in {o for o, c in (r.get("objs") or [])}]
-    print("%-28s -> %s" % (t, hits if hits else "（无）"))
+    print("%-28s -> %s" % (t, hits if hits else "(none)"))
 
 print("")
-print("== 城镇 / 商店房间（ok）==")
+print("== town / shop rooms (ok) ==")
 for i, r in sorted(recs.items()):
     n = r.get("name") or ""
     if n.startswith("room_town") or n.startswith("room_shop"):

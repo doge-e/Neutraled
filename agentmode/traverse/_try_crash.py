@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""_try_crash.py —— 复现一个房间崩溃并用 WM_GETTEXT 抓错误原文（验证 crash_text 新版）。"""
+"""_try_crash.py — reproduce a room crash and grab the raw error text with WM_GETTEXT (exercise the new crash_text)."""
 import json
 import sys
 import time

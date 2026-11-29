@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""_failstat.py —— 统计某章 jsonl 的失败原因分布（正式房/测试房分开），并给代表房间+报错首行。
+"""_failstat.py — tally the failure-reason distribution of a chapter's jsonl (official/test rooms separated), with a representative room and the first error line.
 
-用法：python _failstat.py --chapter 4
-产物：logs/ch<N>-fail.md
+Usage: python _failstat.py --chapter 4
+Output: logs/ch<N>-fail.md
 """
 from __future__ import annotations
 
@@ -77,10 +77,10 @@ def summarize(ch, tag=""):
     formal = [r for r in fails if not TEST_RE.search(str(r.get("name") or ""))]
     out = []
     out.append("## chapter%d%s" % (ch, tag))
-    out.append("采集 %d 间 / 失败 %d（正式房 %d / 测试·调试房 %d）" % (
+    out.append("collected %d rooms / failed %d (official rooms %d / test-debug rooms %d)" % (
         len(recs), len(fails), len(formal), len(fails) - len(formal)))
     out.append("")
-    out.append("| 原因键 | 命中 | 其中正式房 | 代表房间 | 报错首行 |")
+    out.append("| Reason key | Hits | Of which official rooms | Representative room | First error line |")
     out.append("|---|---:|---:|---|---|")
     for k, n in cnt.most_common():
         rf = [r for r in fails if key(r) == k and not TEST_RE.search(str(r.get("name") or ""))]
@@ -96,18 +96,18 @@ def main():
     a = ap.parse_args()
     os.makedirs(L, exist_ok=True)
     lines, recs, fails = summarize(a.chapter)
-    # 修复前后对照（仅 ch4 有 pre-snapfix 备份）
+    # Before/after comparison of the fix (only ch4 has a pre-snapfix backup)
     pre = os.path.join(D, "ch%d-normal.pre-snapfix.jsonl" % a.chapter)
     if os.path.exists(pre):
         pr = load(pre)
         pf = [r for r in pr.values() if not r.get("ok")]
         lines.append("")
-        lines.append("### 修复前后（pre-snapfix %d 条 vs 本轮 %d 条）" % (len(pr), len(recs)))
+        lines.append("### Before/after the fix (pre-snapfix %d records vs this round's %d)" % (len(pr), len(recs)))
         lines.append("")
-        lines.append("| | 采集 | 失败 | 崩溃类 |")
+        lines.append("| | Collected | Failed | Crash-type |")
         lines.append("|---|---:|---:|---:|")
-        lines.append("| 修复前 | %d | %d | %d |" % (len(pr), len(pf), sum(1 for r in pf if str(r.get("reason") or "").startswith("crash"))))
-        lines.append("| 修复后 | %d | %d | %d |" % (len(recs), len(fails), sum(1 for r in fails if str(r.get("reason") or "").startswith("crash"))))
+        lines.append("| Before fix | %d | %d | %d |" % (len(pr), len(pf), sum(1 for r in pf if str(r.get("reason") or "").startswith("crash"))))
+        lines.append("| After fix | %d | %d | %d |" % (len(recs), len(fails), sum(1 for r in fails if str(r.get("reason") or "").startswith("crash"))))
     txt = "\n".join(lines)
     print(txt)
     with open(os.path.join(L, "ch%d-fail.md" % a.chapter), "w", encoding="utf-8") as f:

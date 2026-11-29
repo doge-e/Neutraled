@@ -37,11 +37,11 @@ $before = (Get-FileHash (Join-Path $Sandbox 'data.win') -Algorithm SHA256).Hash
 $beforeCh1 = (Get-FileHash (Join-Path $Sandbox 'chapter1_windows\data.win') -Algorithm SHA256).Hash
 Write-Host '  sandbox ready (DELTARUNE.exe + data.win + chapter1_windows/data.win)'
 
-# Layout compatibility: versioned layout -> <release root>\Neutraled-<ver>\install\ntl-gui.exe（tools\package.ps1 现在的输出）
+# Layout compatibility: versioned layout -> <release root>\Neutraled-<ver>\install\ntl-gui.exe (what tools\package.ps1 outputs today)
 #                      installer layout -> <release root>\install\ntl-gui.exe
 #                      legacy layout    -> <release root>\bin\ntl-gui.exe
-# 注意：不能写成 @( (子表达式), ... ) —— 子表达式返回多个字符串时会被当成一个数组元素，
-# 后续 & $exe 就变成"路径1 路径2"一个不存在的命令。分步 += 才能保证每个候选是单个字符串。
+# Note: do not write @( (subexpression), ... ) — when the subexpression returns multiple strings they are treated as a single array element,
+# and the later & $exe becomes one nonexistent command "path1 path2". Only step-by-step += guarantees each candidate is a single string.
 $exeCands = @()
 $exeCands += @(Get-ChildItem -LiteralPath $Out -Directory -Filter 'Neutraled-*' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending |

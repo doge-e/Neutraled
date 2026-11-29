@@ -27,12 +27,12 @@ for ch in (1,2,3,4,5):
 agg = collections.Counter()
 for (ch, kind, nm, obj, room), n in names.items():
     agg[(kind, nm)] += 1
-print("name-kind 聚合（跨章）：")
+print("name-kind aggregation (cross-chapter):")
 for (kind, nm), n in agg.most_common():
     chs = sorted({k[0] for k in names if k[1]==kind and k[2]==nm})
-    print("  %-6s %-34s 房间数=%d 章=%s" % (kind, nm, n, chs))
+    print("  %-6s %-34s rooms=%d chapters=%s" % (kind, nm, n, chs))
 print()
-print("疑似「资源名被当变量」的（var 名以 room_/scr_/obj_/spr_ 开头）：")
+print("suspected \"resource name used as a variable\" cases (var names starting with room_/scr_/obj_/spr_):")
 for (kind, nm), n in agg.most_common():
     if kind=="var" and re.match(r"^(room_|scr_|obj_|spr_|snd_|bgm_)", nm):
         print("   ", nm, n)

@@ -32,17 +32,17 @@ public sealed class MainForm : Form
     private readonly Button _btnKristal = new();
     private bool _busy;
     private bool _refreshingMods;
-    /// <summary>写 mod.json 的 JSON 选项：**必须**放宽转义（CLAUDE.md 硬坑 15：GML 的 json_parse
-    /// 吃不下 \uXXXX 转义，description 里一个中文被转义成 \u6E90 就会整份解析失败、mod 被静默跳过）。
-    /// 默认 Encoder 会把非 ASCII 全部转义 —— 2026-10-31 真机复现：[live] mod.json 解析失败。</summary>
+    /// <summary>JSON options for writing mod.json: escaping **must** be relaxed (CLAUDE.md hard pitfall 15: GML's json_parse
+    /// cannot swallow \uXXXX escapes, so one Chinese character in description escaped as \u6E90 makes the whole file fail to parse and the mod is silently skipped).
+    /// The default Encoder escapes all non-ASCII — reproduced on a real machine on 2026-10-31: [live] mod.json parse failed.</summary>
     private static readonly JsonSerializerOptions ModJsonOptions = new()
     {
         WriteIndented = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
-    /// <summary>「退出后自动还原」等待任务的取消源（C4 P0-3）。重新部署/手动还原时要能取消上一次的等待。</summary>
+    /// <summary>Cancellation source for the "restore after exit" wait task (C4 P0-3). Re-deploying or restoring manually must be able to cancel the previous wait.</summary>
     private CancellationTokenSource? _autoRestoreCts;
-    /// <summary>UX-31：部署加速档的二次确认状态（首次勾选弹一次，本次会话内确认过就不再弹）。</summary>
+    /// <summary>UX-31: second-confirmation state for fast deploy (prompted once on the first check; not shown again in this session once confirmed).</summary>
     private static bool _fastDeployConfirmed;
     private bool _suppressFastToggle;
 
@@ -59,37 +59,37 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
-        Localizer.MigrateLegacy(Program.NeutraledRoot);   // C4 P1-5：旧 gui_lang.txt 并入 config.json.lang 后归档
+        Localizer.MigrateLegacy(Program.NeutraledRoot);   // C4 P1-5: legacy gui_lang.txt is merged into config.json.lang and then archived
         Localizer.Load(Program.NeutraledRoot);
-        DeployOptions.Load(Program.NeutraledRoot);   // 部署加速档（Neutraled/gui_deploy.txt）
+        DeployOptions.Load(Program.NeutraledRoot);   // Fast deploy (Neutraled/gui_deploy.txt)
 
         Text = Localizer.T("Neutraled — DELTARUNE Mod 管理器");
-        // GUI-M01：900x620 时底部「缓存管理/工具箱」与顶部「权限/Kristal」必然被裁（控件最右到 x≈1128）。
-        // 最小尺寸按实际内容宽度收紧到 1190x700（AutoScroll 仍保留，DPI/字体变大时还能滚动触达）。
+        // GUI-M01: at 900x620 the bottom "Cache / Toolbox" and top "Permissions / Kristal" buttons are always clipped (the rightmost control reaches x≈1128).
+        // Minimum size is tightened to the actual content width, 1190x700 (AutoScroll is kept, so larger DPI/fonts can still be reached by scrolling).
         Width = 1190; Height = 740; MinimumSize = new Size(1190, 700);
         StartPosition = FormStartPosition.CenterScreen;
 
-        // GUI-M01：窗口缩到 MinimumSize(900x620) 时顶部/底部按钮会被右边裁掉。
-        // 两个面板改成可横向滚动（内容最小宽度 = 实际最右控件），并略加高避免滚动条压住按钮；
-        // 这样小窗口下所有按钮都能通过滚动触达，不需要重排整套布局。
+        // GUI-M01: when the window shrinks to MinimumSize(900x620), the top/bottom buttons are clipped on the right.
+        // Both panels are now horizontally scrollable (content min width = the actual rightmost control) and slightly taller so the scrollbar does not cover the buttons;
+        // this way every button is reachable by scrolling in a small window, with no need to rework the whole layout.
         var topPanel = new Panel { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8), AutoScroll = true, AutoScrollMinSize = new Size(1030, 0) };
         _lblChapter.Text = Localizer.T("章节:"); _lblChapter.Left = 8; _lblChapter.Top = 14; _lblChapter.Width = 50; _lblChapter.AutoSize = false;
         _chapterCombo.Left = 60; _chapterCombo.Top = 10; _chapterCombo.Width = 150;
         _chapterCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        // C4 P0-2：默认目标改为 root（以前默认 chapter4，裸点【部署】会莫名部署第 4 章，见 A3 F01）。
-        _chapterCombo.Items.AddRange(new object[] { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "all" });   // ntl:chapter4-ok 显式章节列表
+        // C4 P0-2: the default target is now root (it used to be chapter4, so a bare click on [Deploy] deployed chapter 4 for no reason; see A3 F01).
+        _chapterCombo.Items.AddRange(new object[] { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "all" });   // ntl:chapter4-ok explicit chapter list
         _chapterCombo.SelectedIndex = 0;
         _btnRefresh.Text = Localizer.T("刷新"); _btnRefresh.Left = 222; _btnRefresh.Top = 9; _btnRefresh.Width = 70;
         _btnRefresh.Click += async (_, _) => await RefreshModsAsync();
 
         _langCombo.Left = 306; _langCombo.Top = 10; _langCombo.Width = 100;
         _langCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _langCombo.Items.AddRange(new object[] { "中文", "English" });
+        _langCombo.Items.AddRange(new object[] { "Chinese", "English" });
         _langCombo.SelectedIndex = Localizer.Current == "en" ? 1 : 0;
         _langCombo.SelectedIndexChanged += (_, _) =>
         {
             Localizer.Current = _langCombo.SelectedIndex == 1 ? "en" : "zh";
-            SaveConfigLang(Localizer.Current);   // config.json.lang = 语言唯一真源（游戏内语言与 GUI 用同一个开关）
+            SaveConfigLang(Localizer.Current);   // config.json.lang = the single source of truth for language (in-game language and the GUI share one switch)
             ApplyLocalizedTexts();
         };
         _chapterCombo.SelectedIndexChanged += (_, _) => UpdateDeployState();
@@ -105,9 +105,9 @@ public sealed class MainForm : Form
         _btnPerm.Text = Localizer.T("权限"); _btnPerm.Left = 884; _btnPerm.Top = 9; _btnPerm.Width = 60;
         _btnPerm.Click += (_, _) => ShowPermissionsDialog();
         topPanel.Controls.Add(_btnPerm);
-        // Kristal 是专有名词，中英一致（保持硬编码）
+        // Kristal is a proper noun, the same in both languages (kept hard-coded)
         _btnKristal.Text = "Kristal"; _btnKristal.Left = 950; _btnKristal.Top = 9; _btnKristal.Width = 70;
-        _btnKristal.Click += (_, _) => ShowKristalDialog();   // UX-12：方法内部改为异步并按退出码给结论
+        _btnKristal.Click += (_, _) => ShowKristalDialog();   // UX-12: the method is async internally and reports a verdict based on the exit code
         topPanel.Controls.Add(_btnKristal);
         _btnDiag.Click += (_, _) => ShowDiagnosticsDialog();
         topPanel.Controls.Add(_btnDiag);
@@ -125,7 +125,7 @@ public sealed class MainForm : Form
         _modList.Columns.Add(Localizer.T("作者"), 130);
         _modList.Columns.Add(Localizer.T("章节"), 90);
         _modList.Columns.Add(Localizer.T("状态"), 80);
-        // GUI-I05：右键菜单 / 双击切换启用 / 列头排序（旧实现只能靠勾选框，列头点了没反应）。
+        // GUI-I05: context menu / double-click to toggle enabled / column-header sorting (the old implementation only had checkboxes and a column-header click did nothing).
         var modMenu = new ContextMenuStrip();
         modMenu.Items.Add(Localizer.T("启用 / 禁用"), null, async (_, _) => await ToggleSelectedModsAsync());
         modMenu.Items.Add(Localizer.T("打开所在文件夹"), null, (_, _) => OpenSelectedModFolder());
@@ -135,10 +135,10 @@ public sealed class MainForm : Form
         _modList.ColumnClick += (_, e) => SortModsByColumn(e.Column);
         _modList.ItemChecked += (_, e) =>
         {
-            // 勾选/取消勾选立刻写回该 mod.json 的 enabled（以前的写法只在点「部署/部署并启动」时才
-            // 由 ApplyCheckedState 落盘 → 用户勾完直接用 Steam、启动 bat 或游戏内「重新部署并重启」
-            // 启动时，勾选根本没有写进文件，builder 扫描（只收 enabled != false）直接跳过该 mod，
-            // 表现就是"明明启用了却没生效"）。
+            // Checking/unchecking writes the mod.json "enabled" flag immediately (the old code only wrote it when "Deploy / Deploy & Launch" was clicked,
+            // via ApplyCheckedState, so a user who checked a box and then launched straight from Steam, a launch bat, or the in-game "redeploy and restart"
+            // never had the checkbox written to the file, and the builder scan (which only accepts enabled != false) skipped the mod,
+            // which looked like "it says enabled but has no effect").
             if (_busy || _refreshingMods || e.Item.Tag is not ModRow row) return;
             if (row.Enabled == e.Item.Checked) return;
             if (SaveModEnabled(row, e.Item.Checked))
@@ -146,7 +146,7 @@ public sealed class MainForm : Form
                 e.Item.SubItems[4].Text = row.Enabled ? Localizer.T("启用") : Localizer.T("禁用");
                 _status.Text = Localizer.T("启用状态已保存；点【部署】或【部署并启动】后生效");
             }
-            NotifyConfigChanged();   // 配置变更时提示"重启游戏后生效"
+            NotifyConfigChanged();   // Notify "takes effect after a game restart" when the config changes
         };
 
         var btnPanel = new Panel { Dock = DockStyle.Bottom, Height = 66, Padding = new Padding(8), AutoScroll = true, AutoScrollMinSize = new Size(1150, 0) };
@@ -213,19 +213,19 @@ public sealed class MainForm : Form
             if (!File.Exists(Path.Combine(Program.GameRoot, "DELTARUNE.exe")))
                 Log(Localizer.T("[警告] 未检测到 DELTARUNE.exe —— 请把整个 Neutraled 文件夹放到游戏根目录下运行"));
 
-            // ★ 打开管理器就先修一次"存档联接悬空"：玩家删掉 Neutraled/saves/<名>/ 之后联接会指向空气，
-            //   而游戏在**悬空状态下启动**会让 GM 的文件子系统整个失效（连绝对路径写都失败且不报错），
-            //   游戏内自愈那时已经不可能 —— 只能赶在游戏进程起来之前修（见 builder 的 RepairSaveLinks 注释）。
+            // ★ Repair a dangling save link once when the manager opens: after the player deletes Neutraled/saves/<name>/, the link points at nothing,
+            //   and starting the game **while the link dangles** breaks GM's whole file subsystem (even absolute-path writes fail, and silently),
+            //   in-game self-healing is impossible by then — it has to be fixed before the game process starts (see the RepairSaveLinks comment in the builder).
             _ = Task.Run(async () =>
             {
                 try { await Program.RunBuilderAsync("--repair-saves", s => Log("  " + s.TrimEnd())); }
                 catch { }
             });
 
-            // ★ 顺手确认"守候进程"在跑：Kristal 这类外部章节的启动请求（launch-request.json）
-            //   只有守候进程会消费 —— 游戏内没有任何"启动进程"的内置函数，所以守候没跑时
-            //   玩家选中外部章节只会看到提示。幂等：已在跑时 --ensure-watcher 什么都不做，
-            //   一个外部章节都没配置时它也不会起（见 builder 的 WatchAutostart.EnsureWatcherIfNeeded）。
+            // ★ Also confirm the "watcher" is running: launch requests for external chapters such as Kristal (launch-request.json)
+            //   are consumed only by the watcher — the game has no built-in "spawn a process" function, so with no watcher running
+            //   the player only sees a hint when picking an external chapter. Idempotent: --ensure-watcher does nothing when one is already running,
+            //   and it does not start at all when no external chapter is configured (see WatchAutostart.EnsureWatcherIfNeeded in the builder).
             _ = Task.Run(async () =>
             {
                 try { await Program.RunBuilderAsync("--ensure-watcher", s => Log("  " + s.TrimEnd())); }
@@ -234,13 +234,13 @@ public sealed class MainForm : Form
 
             await RefreshModsAsync();
             CheckDeploySessionBanner();
-            RefreshAlerts();   // C4 P1-12：首次运行只建基线，不把历史错误当新告警
+            RefreshAlerts();   // C4 P1-12: the first run only builds a baseline; old errors are not reported as new alerts
         };
     }
 
-    /// <summary>按当前语言刷新所有常驻控件的文案（启动时与切换语言后调用，切换后立即生效）。
-    /// 工具箱/增强选项等对话框是每次打开时新建的（BuildToolboxDialog / ShowEnhanceDialog 在构造期调 T()），
-    /// 天然跟随当前语言，不需要在这里持有它们的控件。</summary>
+    /// <summary>Refresh the texts of all persistent controls for the current language (called at startup and after a language switch; applies immediately).
+    /// Dialogs such as Toolbox and Enhancements are created fresh each time they open (BuildToolboxDialog / ShowEnhanceDialog call T() while constructing),
+    /// so they follow the current language by themselves and their controls need not be held here.</summary>
     private void ApplyLocalizedTexts()
     {
         Text = Localizer.T("Neutraled — DELTARUNE Mod 管理器");
@@ -260,9 +260,9 @@ public sealed class MainForm : Form
         _btnDiag.Text = Localizer.T("诊断");
         _btnInterop.Text = Localizer.T("联动");
         _btnPerm.Text = Localizer.T("权限");
-        _btnKristal.Text = "Kristal";   // 专有名词，中英一致
+        _btnKristal.Text = "Kristal";   // proper noun, the same in both languages
         _status.Text = Localizer.T("就绪");
-        // 列头 0/1（Mod / ID）是中英一致的通用行话，保持硬编码；只刷新有译文的列。
+        // Column headers 0/1 (Mod / ID) are jargon identical in both languages and stay hard-coded; only columns with translations are refreshed.
         if (_modList.Columns.Count >= 5)
         {
             _modList.Columns[2].Text = Localizer.T("作者");
@@ -276,22 +276,22 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>把界面语言同步写进 Neutraled/config.json 的 lang（游戏侧读同一个键）。
-    /// 经 MergeConfig 就地合并：只动 lang，文件里其它键、键序与中文注释照旧保留；失败只记日志，不影响界面。</summary>
+    /// <summary>Write the UI language into Neutraled/config.json's lang (the game side reads the same key).
+    /// Merged in place through MergeConfig: only lang changes; the file's other keys, key order and Chinese comments are kept as they are; a failure is only logged and does not affect the UI.</summary>
     private void SaveConfigLang(string lang)
     {
         try { MergeConfig(Path.Combine(Program.NeutraledRoot, "config.json"), o => o["lang"] = lang); }
         catch (Exception ex) { Log(Localizer.T("[警告] 写入 config.json 失败: {0}", ex.Message)); }
     }
 
-    /// <summary>config.json 的就地合并写盘 —— 语言切换与增强选项共用这一条路径，避免各写一份。
-    /// 文件存在且能解析成对象时直接在现有对象上跑 mutate：只覆盖 mutate 赋过的键，其余键、键序、中文注释
-    /// 原样留在重新写出的文件里；文件不存在时以空对象新建（只含这次要写的键）。
-    /// 序列化沿用本仓库既有写法（WriteIndented 2 空格 + UnsafeRelaxedJsonEscaping：中文原样 UTF-8，
-    /// 不转成 \uXXXX —— 游戏侧 GML 的 json_parse 吃不下转义序列）。</summary>
-    /// <param name="overwriteOnBroken">文件在、但内容不是合法 JSON 时：true = 与旧 ShowEnhanceDialog 一致，
-    /// 丢弃坏内容、只写这次要写的键；false = 与旧 SaveConfigLang 一致，把异常抛给调用方
-    /// （调用方记日志、不写盘，坏文件保持原样）。</param>
+    /// <summary>In-place merged write of config.json — language switching and enhancements share this single path instead of each writing its own copy.
+    /// When the file exists and parses to an object, mutate runs on the existing object: only keys assigned by mutate are overwritten; other keys, key order and Chinese comments
+    /// stay verbatim in the rewritten file; when the file does not exist, a fresh empty object is used (containing only the keys written this time).
+    /// Serialization follows the existing style in this repo (WriteIndented with 2 spaces + UnsafeRelaxedJsonEscaping: Chinese stays plain UTF-8,
+    /// not turned into \uXXXX — GML's json_parse on the game side cannot swallow escape sequences).</summary>
+    /// <param name="overwriteOnBroken">When the file exists but its content is not valid JSON: true = same as the old ShowEnhanceDialog,
+    /// drop the broken content and write only this call's keys; false = same as the old SaveConfigLang, throw the exception to the caller
+    /// (the caller logs it and does not write, leaving the broken file as it is).</param>
     private static void MergeConfig(string path, Action<System.Text.Json.Nodes.JsonObject> mutate, bool overwriteOnBroken = false)
     {
         var obj = new System.Text.Json.Nodes.JsonObject();
@@ -306,11 +306,11 @@ public sealed class MainForm : Form
             catch (Exception) when (overwriteOnBroken) { obj = new System.Text.Json.Nodes.JsonObject(); }
         }
         mutate(obj);
-        // GUI-M03 / 裁决 u：写盘统一走 builder 的 ConfigFile（同一个序列化器 + 无 BOM + 镜像存档区），
-        // 不再自己 File.WriteAllText —— 否则游戏 root 阶段（章节选择器）读到的存档区镜像会一直是旧配置。
-        // 解析仍留在本方法（要支持「坏文件时丢弃 or 抛给调用方」两种既有语义，ConfigFile.Load 不做这种区分）。
+        // GUI-M03 / ruling u: all writes go through the builder's ConfigFile (same serializer + no BOM + mirrored save area),
+        // no more direct File.WriteAllText — otherwise the save-area mirror read during the game's root phase (chapter selector) would keep the old config forever.
+        // Parsing stays in this method (it must support both existing semantics, "drop on a broken file" or "throw to the caller"; ConfigFile.Load makes no such distinction).
         Neutraled.Builder.ConfigFile.Save(Program.GameRoot, obj);
-        // 一致性校验：ConfigFile.Save 的镜像是 best-effort，这里再核一次；不一致就补写一份（同一份文本）。
+        // Consistency check: ConfigFile.Save's mirroring is best-effort, so verify once more here; when they differ, write one extra copy (the same text).
         try
         {
             var mirror = Neutraled.Builder.Paths.SaveMirrorConfigPath();
@@ -326,7 +326,7 @@ public sealed class MainForm : Form
                 }
             }
         }
-        catch { /* 校验失败不影响主流程 */ }
+        catch { /* a failed check does not affect the main flow */ }
     }
 
     private void Log(string s)
@@ -335,8 +335,8 @@ public sealed class MainForm : Form
         _logBox.AppendText(s + Environment.NewLine);
     }
 
-    /// <summary>增量告警（C4 P1-12）：读游戏日志自上次以来新增的 ERROR 行；偏移记在 Neutraled/gui-alerts.json。
-    /// 首次运行没有状态文件 ⇒ 只建基线（静默），所以老错误不会每次启动都弹出来。</summary>
+    /// <summary>Incremental alerts (C4 P1-12): read the ERROR lines added to the game log since last time; the offset is stored in Neutraled/gui-alerts.json.
+    /// The first run has no state file ⇒ it only builds a baseline (silently), so old errors do not pop up on every start.</summary>
     private void RefreshAlerts()
     {
         try
@@ -360,12 +360,12 @@ public sealed class MainForm : Form
         Application.DoEvents();
     }
 
-    /// <summary>刷新 mod 列表（C4 P1-13：数据源 = ntl-gui.exe --mod-list --json，与部署共用同一套叶子
-    /// 扫描规则 ModScanner；GUI 不再自己写第三套扫描，避免"GUI 里看得到、部署却扫不到"）。</summary>
+    /// <summary>Refresh the mod list (C4 P1-13: the data source is ntl-gui.exe --mod-list --json, sharing the same leaf
+    /// scan rules ModScanner as deployment; the GUI no longer writes a third scanner, avoiding "visible in the GUI but not scanned by deploy").</summary>
     private async Task RefreshModsAsync()
     {
-        // 刷新时会把每行 Checked 设成 disk 上的值，ItemChecked 会跟着触发；
-        // 用 _refreshingMods 挡住「刷新→回写」的假变更（否则每次刷新都可能重写一遍 mod.json）。
+        // Refreshing sets each row's Checked to the on-disk value, which also fires ItemChecked;
+        // _refreshingMods blocks the fake "refresh → write-back" change (otherwise every refresh could rewrite mod.json).
         _refreshingMods = true;
         try { await RefreshModsCoreAsync(); }
         finally { _refreshingMods = false; }
@@ -426,10 +426,10 @@ public sealed class MainForm : Form
         return changed;
     }
 
-    /// <summary>单个 mod 的启用状态立即落盘（GUI 勾选/取消勾选时调用）。
-    /// builder 侧 Mods.ScanMods 用的是 ModEntry.Enabled（缺省 true，JSON 的 enabled=false 才关闭），
-    /// 所以勾选必须立刻写回 mod.json，不能拖到「部署」时才写 —— 用户很可能勾完直接用 Steam /
-    /// 启动 bat / 游戏内「重新部署并重启」，那些路径都不会经过 ApplyCheckedState。</summary>
+    /// <summary>Write a single mod's enabled state to disk immediately (called when the GUI checks/unchecks it).
+    /// The builder's Mods.ScanMods uses ModEntry.Enabled (defaults to true; only JSON enabled=false turns it off),
+    /// so a check must be written back to mod.json right away, not deferred to "Deploy" — the user may well check a box and then launch directly from Steam /
+    /// a launch bat / the in-game "redeploy and restart", none of which go through ApplyCheckedState.</summary>
     private bool SaveModEnabled(ModRow row, bool enabled)
     {
         try
@@ -449,11 +449,11 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>增强选项落盘：只写**规范键**（C4 P1-8：auto_skip / auto_chapter / skip_intro / debug_live /
-    /// restore_on_exit + 两个高级键 auto_skip_delay / intro_delay，另加 schema_version=2）。
-    /// 旧键（auto_skip_selector / skip_legend / skip_logo / auto_skip_intro）不再写入 —— 游戏侧
-    /// ntl_config_load 会把规范键展开成旧键，向下兼容读；其它键（lang / base_mod / cache_max_mb…）由
-    /// MergeConfig 原样保住；坏 JSON 时整份覆写（不弹错、不崩）。</summary>
+    /// <summary>Writing enhancements: only **canonical keys** are written (C4 P1-8: auto_skip / auto_chapter / skip_intro / debug_live /
+    /// restore_on_exit plus two advanced keys auto_skip_delay / intro_delay, and schema_version=2).
+    /// Legacy keys (auto_skip_selector / skip_legend / skip_logo / auto_skip_intro) are no longer written — the game side
+    /// ntl_config_load expands the canonical keys into the legacy ones for backward-compatible reads; other keys (lang / base_mod / cache_max_mb…) are
+    /// preserved verbatim by MergeConfig; a broken JSON file is fully overwritten (no error dialog, no crash).</summary>
     private static void SaveEnhanceConfig(string path, bool skipSelector, int autoChapter, bool skipIntro,
         int introDelay, bool debugLive, bool restoreOnExit)
     {
@@ -463,17 +463,17 @@ public sealed class MainForm : Form
             obj["schema_version"] = 2;
             obj["auto_skip"] = skipSelector;
             obj["auto_chapter"] = autoChapter;
-            // UX-05：不再写 GUI 没有界面的键（auto_chapter_id 由游戏侧 ntl_autoskip 读取、外部/时间线章节用；
-            // auto_skip_delay 是高级键）。旧实现每次「保存增强选项」都把玩家手写的值覆盖成 ""/90。
+            // UX-05: no longer write keys the GUI has no UI for (auto_chapter_id is read by the game's ntl_autoskip for external/timeline chapters;
+            // auto_skip_delay is an advanced key). The old implementation overwrote player-written values with ""/90 on every "save enhancements".
             obj["skip_intro"] = skipIntro;
             obj["intro_delay"] = introDelay;
             obj["debug_live"] = debugLive;
-            // C4 P0-3：默认 false —— 以前 GUI 无条件在游戏退出后还原（A3 F09），想留着部署结果的玩家被强制还原。
+            // C4 P0-3: defaults to false — the GUI used to restore unconditionally after the game exits (A3 F09), forcing a restore on players who wanted to keep the deployment.
             obj["restore_on_exit"] = restoreOnExit;
         }, overwriteOnBroken: true);
     }
 
-    /// <summary>读取 config.json 里的 restore_on_exit（缺失/坏文件一律按 false = 不自动还原）。</summary>
+    /// <summary>Read restore_on_exit from config.json (a missing/broken file is always treated as false = no auto-restore).</summary>
     private static bool ReadRestoreOnExit()
     {
         try
@@ -487,7 +487,7 @@ public sealed class MainForm : Form
         catch { return false; }
     }
 
-    /// <summary>增强选项对话框（读写 Neutraled/config.json；全部可选，默认关闭）。</summary>
+    /// <summary>Enhancements dialog (reads and writes Neutraled/config.json; everything is optional and off by default).</summary>
     private void ShowEnhanceDialog()
     {
         var cfgPath = Path.Combine(Program.NeutraledRoot, "config.json");
@@ -503,8 +503,8 @@ public sealed class MainForm : Form
                 var r = doc.RootElement;
                 bool B(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
                 int I(string n) => r.TryGetProperty(n, out var v) && v.TryGetInt32(out var i) ? i : 0;
-                // C4 P1-8：优先读规范键；旧键（auto_skip_selector / skip_legend / skip_logo / auto_skip_intro）只读兜底，
-                // 免得玩家升级前写下的开关看起来被悄悄重置。
+                // C4 P1-8: canonical keys are read first; legacy keys (auto_skip_selector / skip_legend / skip_logo / auto_skip_intro) are read-only fallbacks,
+                // so switches a player wrote before upgrading do not look silently reset.
                 skipSelector = B("auto_skip") || B("auto_skip_selector");
                 skipIntro = B("skip_intro") || B("auto_skip_intro") || B("skip_legend") || B("skip_logo");
                 debugLive = B("debug_live");
@@ -525,8 +525,8 @@ public sealed class MainForm : Form
         var cbSelector = new CheckBox { Text = Localizer.T("跳过章节选择器（直接进入指定章节）"), Left = 16, Top = 16, Width = 410, Checked = skipSelector };
         var lblCh = new Label { Text = Localizer.T("自动进入章节:"), Left = 36, Top = 46, Width = 100 };
         var numCh = new NumericUpDown { Left = 140, Top = 43, Width = 70, Minimum = 0, Maximum = 20, Value = autoChapter };
-        // C4 P1-8：原来「跳过传说」「跳过报幕」两个勾选在游戏侧是同一个开关（skip_intro），合成一个更直白；
-        // 两个旧键仍会被读取（OR），不会因为合并而丢失玩家原来的选择。
+        // C4 P1-8: the former "skip Legend" and "skip logo intro" checkboxes are one switch on the game side (skip_intro), so one clearer checkbox replaces them;
+        // both legacy keys are still read (OR'ed), so merging never loses the player's previous choice.
         var cbIntro = new CheckBox { Text = Localizer.T("跳过章节内开场演出（“传说”+“DELTARUNE”报幕）"), Left = 16, Top = 82, Width = 410, Checked = skipIntro };
         var lblDelay = new Label { Text = Localizer.T("跳过前等待帧数:"), Left = 36, Top = 112, Width = 120 };
         var numDelay = new NumericUpDown { Left = 160, Top = 109, Width = 70, Minimum = 0, Maximum = 600, Value = introDelay };
@@ -545,7 +545,7 @@ public sealed class MainForm : Form
         var btnCancel = new Button { Text = Localizer.T("关闭"), Left = 335, Top = 280, Width = 95, DialogResult = DialogResult.Cancel };
         dlg.Controls.AddRange(new Control[] { cbSelector, lblCh, numCh, cbIntro, lblDelay, numDelay, cbDebug, cbRestore, lblNote, btnSave, btnCancel });
         dlg.AcceptButton = btnSave; dlg.CancelButton = btnCancel;
-        // 行数变少：表单高度跟着收，避免底部留一大片空白
+        // Fewer rows: the form shrinks accordingly so no big empty area is left at the bottom
         dlg.Height = 384;
 
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -560,7 +560,7 @@ public sealed class MainForm : Form
         catch (Exception ex) { MessageBox.Show(ex.Message, "Neutraled"); }
     }
 
-    /// <summary>选中 mod 时显示详情（路径 / 版本 / 包含的资源类型）。</summary>
+    /// <summary>Show details for the selected mod (path / version / included asset types).</summary>
     private void ShowModDetail()
     {
         if (_modList.SelectedItems.Count == 0) { _modDetail.Text = ""; return; }
@@ -570,7 +570,7 @@ public sealed class MainForm : Form
         var sb = new System.Text.StringBuilder();
         var byLabel = Localizer.T("作者 {0}", row.Author);
         sb.AppendLine($"{row.Name}  v{row.Version}   {byLabel}   [{row.Chapter}]");
-        sb.AppendLine($"ID:   {row.Id}");   // ID 是缩写，中英相同
+        sb.AppendLine($"ID:   {row.Id}");   // ID is an abbreviation, the same in both languages
         sb.AppendLine(Localizer.T("路径: {0}", dir));
 
         var parts = new List<string>();
@@ -586,26 +586,26 @@ public sealed class MainForm : Form
         _modDetail.Text = sb.ToString();
     }
 
-    /// <summary>显示所选章节的部署状态。判定交给 builder --deploy-state（**按内容哈希**，
-    /// 不再用文件长度：整包重写后只差几百字节也会被误判成「与原版一致」，见 A3 审计 F08）。
-    /// 连续切换章节时用序号丢弃过期结果，避免慢查询把新章节的标签覆盖掉。</summary>
+    /// <summary>Show the deploy state of the selected chapter. The verdict comes from builder --deploy-state (**by content hash**,
+    /// no longer by file length: a full rewrite differing by a few hundred bytes was misjudged as "identical to vanilla"; see A3 audit F08).
+    /// Rapid chapter switching uses a sequence number to drop stale results, so a slow query cannot overwrite the new chapter's label.</summary>
     private int _deployStateSeq;
 
-    /// <summary>下拉框当前选中的部署目标（下拉框是 DropDownList，理论上恒有值；兜底取 root）。</summary>
+    /// <summary>The deploy target currently selected in the combo box (it is a DropDownList and should always have a value; falls back to root).</summary>
     private string SelectedChapter() => _chapterCombo.SelectedItem?.ToString() ?? "root";
 
-    /// <summary>需要「具体某一章」的功能：下拉选 all 时**不能**静默当成第 4 章（A3 F01），改成提示。
-    /// 只有真正依赖单章上下文的功能才用它（导入/导出/冲突检查/差异层/在线下载）。</summary>
+    /// <summary>For features that need "one specific chapter": with all selected they **must not** silently act as chapter 4 (A3 F01); they show a hint instead.
+    /// Only features that genuinely depend on single-chapter context use it (import / export / conflict check / diff layer / online download).</summary>
     private bool RequireSingleChapter(string chapter, string feature)
     {
-        // C4 P1-12：判定统一在 UiLogic（headless plan 用同一套规则），不静默把 all 当第 4 章。
+        // C4 P1-12: the decision lives in UiLogic (headless plan uses the same rules); all is never silently treated as chapter 4.
         if (UiLogic.ChapterAllowed(chapter, UiLogic.ActionKind.Other).Length > 0) return true;
         MessageBox.Show(Localizer.T("{0}需要选择具体章节（不能选 all）。", feature), "Neutraled");
         return false;
     }
 
-    /// <summary>GUI-L02：选 all 时的聚合部署状态（root + chapter1..5 共 6 个槽位）。
-    /// 数据来自 builder 的 --deploy-state --chapter all --json（与单章同一判定：按内容哈希）。</summary>
+    /// <summary>GUI-L02: aggregated deploy state when all is selected (root + chapter1..5, 6 slots in total).
+    /// The data comes from builder's --deploy-state --chapter all --json (same verdict as a single chapter: by content hash).</summary>
     private async Task UpdateDeployStateAllAsync()
     {
         var seq = ++_deployStateSeq;
@@ -663,11 +663,11 @@ public sealed class MainForm : Form
             var rc = await Program.RunBuilderAsync(
                 "--deploy-state --chapter " + chapter + " --json",
                 l => sb.AppendLine(l));
-            if (seq != _deployStateSeq) return;   // 已切到别的章节，丢弃过期结果
+            if (seq != _deployStateSeq) return;   // Already switched to another chapter, so drop the stale result
 
             if (rc != 0) { _deployState.Text = chapter + ": " + Localizer.T("状态未知"); _deployState.ForeColor = Color.DarkOrange; return; }
 
-            // builder 在 JSON 之前还会打印「游戏根: …」；只取最后一行以 { 开头的 JSON。
+            // builder also prints "game root: ..." before the JSON; take only the last line that starts with {.
             string? json = null;
             foreach (var line in sb.ToString().Split('\n'))
             {
@@ -696,7 +696,7 @@ public sealed class MainForm : Form
             };
             _deployState.Text = chapter + ": " + label;
             _deployState.ForeColor = color;
-            // 悬停看原因：未知/异常状态时最有用（例如「基线未登记」）
+            // Hover to see the reason: most useful for unknown/error states (e.g. "baseline not registered")
             _deployState.Tag = reason;
             var tip = new ToolTip();
             tip.SetToolTip(_deployState, reason);
@@ -707,7 +707,7 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>跑 builder，并把拼好的完整命令行打进日志（便于核对参数确实带上了）。</summary>
+    /// <summary>Run builder and log the fully assembled command line (so you can check the arguments really were passed).</summary>
     private async Task<int> RunBuilderCmdAsync(string args)
     {
         Log("> ntl-gui.exe " + args);
@@ -715,21 +715,21 @@ public sealed class MainForm : Form
     }
 
     /// <summary>
-    /// 部署/启动前的更新检测（只读跑 --update-check）。
-    /// 退出码 2 = 检测到游戏更新 / 新章节 / 整包基底漂移 ⇒ 只提示，由用户在弹窗里决定；
-    /// **绝不自动改本体**：只有用户点「采纳新基线并继续」时才显式跑 --adopt-current --yes。
-    /// 详见 docs/UPDATE.md。
+    /// Update check before deploy/launch (a read-only --update-check run).
+    /// Exit code 2 = a game update / new chapter / whole-game base drift was detected => only warn; the user decides in the dialog;
+    /// **never touch the game itself automatically**: --adopt-current --yes runs explicitly only when the user clicks "adopt the new baseline and continue".
+    /// See docs/UPDATE.md for details.
     /// </summary>
     private async Task<bool> ConfirmUpdatesAsync(string action)
     {
         var report = new System.Text.StringBuilder();
         var rc = await Program.RunBuilderAsync("--update-check", l => { report.AppendLine(l); Log(l); });
 
-        if (rc == 0) return true;   // 没检测到更新：直接放行
+        if (rc == 0) return true;   // No update detected: go straight through
 
         if (rc != 2)
         {
-            // rc == 3（检测本身失败）/ rc == -1（找不到 builder）：交给用户决定是否继续
+            // rc == 3 (the check itself failed) / rc == -1 (builder not found): let the user decide whether to continue
             return MessageBox.Show(this,
                 Localizer.T("更新检测失败（退出码 {0}），详见日志。\n\n仍要继续{1}吗？", rc, action),
                 "Neutraled", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK;
@@ -813,7 +813,7 @@ public sealed class MainForm : Form
         catch (Exception ex) { MessageBox.Show(ex.Message, "Neutraled"); }
     }
 
-    /// <summary>拖放文件/目录 → 导入为 mod。</summary>
+    /// <summary>Drop files/directories -> import as a mod.</summary>
     private async Task ImportPathsAsync(string[] paths)
     {
         var input = paths[0];
@@ -841,8 +841,8 @@ public sealed class MainForm : Form
         if (!RequireSingleChapter(chapter, Localizer.T("该功能"))) return;
         SetBusy(true, Localizer.T("转换中..."));
         Log($"===== {input} -> {modName} =====");
-        // 用 --import-mod（自动识别 6 种包形态：Modding.xml / Deltamod / mod_config.json /
-        // 裸 xdelta / 裸 data.win / Kristal / 原生 mod）—— 以前写死 --import-delta，只能吃单项 xdelta。
+        // Uses --import-mod (auto-detects 6 package shapes: Modding.xml / Deltamod / mod_config.json /
+        // raw xdelta / raw data.win / Kristal / native mod) — it used to hard-code --import-delta, so only a single xdelta item worked.
         var rc = await Program.RunBuilderAsync(
             UiLogic.BuildArgs(UiLogic.ActionKind.ImportMod, chapter, input, modName, author), Log);
         SetBusy(false, rc == 0 ? Localizer.T("转换完成") : Localizer.T("转换失败（详见日志）"));
@@ -851,7 +851,7 @@ public sealed class MainForm : Form
 
     private async Task DeployAsync(bool launch)
     {
-        CancelAutoRestore();   // 重新部署/启动时取消上一次「退出后自动还原」的等待，避免还原刚部署好的产物
+        CancelAutoRestore();   // Cancel the previous "restore after exit" wait on re-deploy/launch, so it cannot restore the product that was just deployed
         var chapter = SelectedChapter();
         if (!await ConfirmUpdatesAsync(launch ? Localizer.T("启动") : Localizer.T("部署"))) return;
         SetBusy(true, launch ? Localizer.T("准备启动（查缓存）...") : Localizer.T("部署中..."));
@@ -862,16 +862,16 @@ public sealed class MainForm : Form
         int rc;
         if (launch)
         {
-            // 走缓存路径：命中则硬链接复用（秒开），未命中则部署 + 存缓存，最后由 Steam 拉起
+            // Takes the cache path: a hit is reused through hard links (opens instantly), a miss deploys + stores the cache, then Steam launches it
             rc = await RunBuilderCmdAsync(DeployOptions.AppendFastDeploy(UiLogic.BuildArgs(UiLogic.ActionKind.Launch, chapter)));
-            // 起后台守候：游戏里进 Kristal 章节 → 游戏写请求并退出 → 守候进程拉起 Kristal
+            // Start the background watcher: enter the Kristal chapter in-game -> the game writes a request and exits -> the watcher launches Kristal
             if (rc == 0) Program.StartExternalWatcher();
             sw.Stop();
             var el = $"{sw.Elapsed.TotalSeconds:F1}s";
             SetBusy(false, rc == 0 ? $"{Localizer.T("已启动游戏（通过 Steam）")} ({el})" : Localizer.T("启动失败 (exit={0})", rc));
             if (rc == 0) WatchAndRestore(chapter);
             if (rc == 0) RefreshAlerts();
-            // 记录当前生效的配置签名，用于"配置已变更"提示
+            // Record the config signature currently in effect, for the "config changed" hint
             _launchedSignature = await QuerySignatureAsync(chapter);
         }
         else
@@ -884,7 +884,7 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>缓存管理对话框：查看/清空部署缓存、设置上限。</summary>
+    /// <summary>Cache manager dialog: view/clear the deploy cache, set the limit.</summary>
     private async Task ShowCacheDialogAsync()
     {
         var dlg = new Form
@@ -928,8 +928,8 @@ public sealed class MainForm : Form
         };
         btnSetMax.Click += async (_, _) =>
         {
-            // GUI-M07 / 裁决 s：只写 config.cache_max_mb，绝不部署、不启动游戏。
-            // 旧实现走 --launch <章节> --cache-max（设完上限继续部署并由 Steam 拉起游戏）。
+            // GUI-M07 / ruling s: only writes config.cache_max_mb, never deploys and never starts the game.
+            // The old implementation went through --launch <chapter> --cache-max (after setting the limit it kept deploying and let Steam start the game).
             if (!int.TryParse((txtMax.Text ?? "").Trim(), out var mb) || mb <= 0 || mb > 1024 * 1024)
             {
                 MessageBox.Show(this, Localizer.T("上限必须是正整数（MB），例如 4096。"), "Neutraled",
@@ -947,7 +947,7 @@ public sealed class MainForm : Form
         dlg.ShowDialog(this);
     }
 
-    /// <summary>当前配置的缓存签名（用于检测"配置已变更"）。</summary>
+    /// <summary>The cache signature of the current config (used to detect "config changed").</summary>
     private string _launchedSignature = "";
 
     private async Task<string> QuerySignatureAsync(string chapter)
@@ -965,7 +965,7 @@ public sealed class MainForm : Form
         catch { return ""; }
     }
 
-    /// <summary>配置变更时提示（在勾选变化时调用）。</summary>
+    /// <summary>Hint when the config changes (called when a checkbox changes).</summary>
     private async void NotifyConfigChanged()
     {
         if (string.IsNullOrEmpty(_launchedSignature)) return;
@@ -975,14 +975,14 @@ public sealed class MainForm : Form
             _status.Text = Localizer.T("配置已变更，重启游戏后生效");
     }
 
-    /// <summary>取消上一次「退出后自动还原」的等待（重新部署/手动还原时调用）。</summary>
+    /// <summary>Cancel the previous "restore after exit" wait (called on re-deploy/manual restore).</summary>
     private void CancelAutoRestore()
     {
         try { _autoRestoreCts?.Cancel(); } catch { }
         _autoRestoreCts = null;
     }
 
-    /// <summary>在 UI 线程上写日志（后台任务里用）。</summary>
+    /// <summary>Write a log line on the UI thread (used from background tasks).</summary>
     private void LogLine(string msg)
     {
         if (InvokeRequired)
@@ -992,10 +992,10 @@ public sealed class MainForm : Form
         else Log(msg);
     }
 
-    /// <summary>退出游戏后按**部署会话**还原（C4 P0-3）。
-    /// 旧实现（A3 F09）：无开关、无条件等候、只还原下拉框那一个章节、all 直接不还原。
-    /// 现在：只有 config.json 的 restore_on_exit=true 才等；游戏退出后跑 --restore-session，
-    /// 会话由 --launch 在启动前写下（root + 本次章节，或 all 的全部章节）；可取消。</summary>
+    /// <summary>Restore by **deploy session** after the game exits (C4 P0-3).
+    /// Old implementation (A3 F09): no switch, waited unconditionally, restored only the chapter in the combo box, and did not restore at all for all.
+    /// Now: it waits only when config.json has restore_on_exit=true; after the game exits it runs --restore-session,
+    /// the session having been written by --launch before starting (root + this chapter, or every chapter for all); cancellable.</summary>
     private void WatchAndRestore(string chapter)
     {
         if (!ReadRestoreOnExit())
@@ -1012,7 +1012,7 @@ public sealed class MainForm : Form
             try
             {
                 await Task.Delay(20000, token);
-                for (int i = 0; i < 3600 && !token.IsCancellationRequested; i++)   // 最多等 3 小时
+                for (int i = 0; i < 3600 && !token.IsCancellationRequested; i++)   // Wait at most 3 hours
                 {
                     if (Process.GetProcessesByName("DELTARUNE").Length == 0) break;
                     await Task.Delay(3000, token);
@@ -1031,7 +1031,7 @@ public sealed class MainForm : Form
         });
     }
 
-    /// <summary>启动时检测上次 --launch 留下的部署会话（说明游戏文件仍是产物、没还原）。</summary>
+    /// <summary>At startup, detect a deploy session left behind by the last --launch (meaning the game files are still the product and were not restored).</summary>
     private void CheckDeploySessionBanner()
     {
         try
@@ -1045,7 +1045,7 @@ public sealed class MainForm : Form
         catch (Exception ex) { Log("[session] " + ex.Message); }
     }
 
-    /// <summary>读部署会话的 Chapters（builder 用 PascalCase 序列化）拼成摘要文本。</summary>
+    /// <summary>Read the deploy session's Chapters (builder serializes with PascalCase) and build the summary text.</summary>
     private static string ReadSessionSummary(string path)
     {
         try
@@ -1071,7 +1071,7 @@ public sealed class MainForm : Form
         var sessionPath = Path.Combine(Program.NeutraledRoot, "deploy-session.json");
         if (File.Exists(sessionPath))
         {
-            // 有部署会话时优先按会话还原（可能包含 root + 本次章节；旧实现只能勉强还原一章还会漏 root）
+            // With a deploy session, restore by session first (it may hold root + this chapter; the old implementation could barely restore one chapter and even missed root)
             var summary = ReadSessionSummary(sessionPath);
             if (MessageBox.Show(Localizer.T("检测到上次部署会话（{0}），要按会话还原这些目标吗？", summary),
                     "Neutraled", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
@@ -1084,8 +1084,8 @@ public sealed class MainForm : Form
         var chapter = SelectedChapter();
         if (chapter == "all")
         {
-            // UX-27：builder 的 --restore-chapter 本来就支持 all（逐槽还原 root + chapter1..5），
-            // 旧 GUI 直接拒绝并让玩家逐章点，纯属没有接线。
+            // UX-27: builder's --restore-chapter always supported all (restoring root + chapter1..5 slot by slot),
+            // the old GUI simply refused it and made the player click chapter by chapter: pure missing wiring.
             if (MessageBox.Show(Localizer.T("把全部目标（root + chapter1..5）恢复到原版？"), "Neutraled",
                     MessageBoxButtons.OKCancel) != DialogResult.OK) return;
             SetBusy(true, Localizer.T("恢复中..."));
@@ -1146,19 +1146,19 @@ public sealed class MainForm : Form
         await RunImportAsync(input, tbName.Text, tbAuthor.Text);
     }
 
-    // ==================== 工具箱 ====================
+    // ==================== Toolbox ====================
     private void ShowToolboxDialog()
     {
         using var dlg = BuildToolboxDialog();
         dlg.ShowDialog(this);
     }
 
-    /// <summary>构造工具箱对话框（不显示）——拆出来是为了能结构自检（--check-toolbox-layout）。</summary>
+    /// <summary>Build the toolbox dialog (without showing it) — split out so its structure can be self-checked (--check-toolbox-layout).</summary>
     internal Form BuildToolboxDialog()
     {
         var dlg = new Form { Text = Localizer.T("工具箱"), Width = 640, Height = 520, StartPosition = FormStartPosition.CenterParent };
-        // 工具箱条目越加越多（v1.1.1 有 13 条 + 加速档说明），按内容撑高会超过 1080p 屏幕高度、底部按钮点不到。
-        // 改成：内容区 AutoScroll（窗口高度封顶到工作区），底部「关闭」常驻。
+        // The toolbox keeps gaining entries (v1.1.1 has 13 plus the speed-tier note); sizing to content would exceed 1080p screen height and the bottom button would be unreachable.
+        // Changed to: AutoScroll content area (window height capped to the work area), with a permanent "Close" at the bottom.
         var body = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = SystemColors.Control };
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = SystemColors.Control };
         var close = new Button { Text = Localizer.T("关闭"), Width = 92, Height = 30, Top = 9, DialogResult = DialogResult.Cancel, Anchor = AnchorStyles.Top | AnchorStyles.Right };
@@ -1171,14 +1171,14 @@ public sealed class MainForm : Form
             var b = new Button { Text = text, Left = 12, Top = y, Width = 600, Height = 40, TextAlign = ContentAlignment.MiddleLeft };
             var h = new Label { Text = hint, Left = 24, Top = y + 42, Width = 580, Height = 16, ForeColor = Color.DimGray };
             body.Controls.Add(b); body.Controls.Add(h);
-            // GUI-M08：说明文案的行数随语言/字体变化（英文常折成两行，16px 会裁掉下半行）。
-            // 用与 --check-toolbox-layout 相同的度量方式撑高，并按实际高度推进 y，避免文字压到下一条按钮上。
+            // GUI-M08: the note's line count varies with language/font (English often wraps to two lines, and 16px clipped the lower one).
+            // Size it with the same measurement as --check-toolbox-layout and advance y by the actual height, so text never overlaps the next button.
             h.Height = Math.Max(16, TextRenderer.MeasureText(h.Text, h.Font,
                 new Size(h.Width, int.MaxValue), TextFormatFlags.WordBreak).Height + 4);
             y += 42 + h.Height + 8;
             return b;
         }
-        // v1.1.0：地图编辑器和 Studio 都并进本 exe 了 —— 这里是最容易找到的入口（用户只需要打开这一个 exe）。
+        // v1.1.0: the map editor and Studio are both merged into this exe — this is the easiest entry point to find (the user only has to open this one exe).
         Add(Localizer.T("地图 / 战斗 / 剧情编辑器"), Localizer.T("直接编辑原版 data：房间、对话、战斗、剧情；保存即生成 ntl mod（不写原版 data）"))
             .Click += (_, _) => LaunchTool("mapedit");
         Add(Localizer.T("Studio 脚本编辑器"), Localizer.T("编辑 Lua / NTL live 脚本，带热重载、日志与部署"))
@@ -1193,17 +1193,17 @@ public sealed class MainForm : Form
             .Click += async (_, _) => await ConflictsCheckAsync(dlg);
         Add(Localizer.T("源码级差异层"), Localizer.T("整包 mod → 可叠加 patch 层（反编译真实改动，绕过索引问题）"))
             .Click += async (_, _) => await LayerFromBaseAsync(dlg);
-        // C4 P1-13：配置档原来只有 CLI / Web 有入口，GUI 里完全找不到（A3 审计「文档说有 GUI 入口」不符）。
-        // 这里给一个**只读**入口：数据与 CLI 同源（--profile-list --json），避免 GUI 自写一套扫描规则。
+        // C4 P1-13: profiles used to have an entry point only in the CLI / Web and none in the GUI at all (the A3 audit's "the docs say there is a GUI entry" did not hold).
+        // This adds a **read-only** entry point: the data comes from the same source as the CLI (--profile-list --json), so the GUI does not grow its own scanner.
         Add(Localizer.T("配置档（只读）"), Localizer.T("看有哪些配置档、各开了几个 mod。只读：套用请用 CLI --profile-use 或 Web 界面"))
             .Click += async (_, _) =>
             {
                 var (rows, err) = await ProfilesDialog.LoadAsync();
                 ProfilesDialog.Show(dlg, rows, err);
             };
-        // ---- 守候进程（Kristal 等"外部章节"的接管者）----
-        //   游戏内没有启动进程的内置函数：选中外部章节时游戏只能写一个 launch-request.json，
-        //   等外部进程去把它拉起来（见 builder/WatchAutostart.cs）。守候没在跑 → 只能给提示。
+        // ---- watcher process (the handler for "external chapters" such as Kristal) ----
+        //   The game has no built-in function to start a process: picking an external chapter only lets the game write a launch-request.json,
+        //   and an external process has to pick it up (see builder/WatchAutostart.cs). With no watcher running, the only thing left is a hint.
         Add(Localizer.T("守候进程：状态 / 立即启动"), Localizer.T("看守候是否在跑、自启装了没有；没在跑就立刻起一个（选中 Kristal 章节需要它）"))
             .Click += async (_, _) =>
             {
@@ -1215,7 +1215,7 @@ public sealed class MainForm : Form
         Add(Localizer.T("守候进程自启：关闭"), Localizer.T("移除计划任务与开机启动项（不会杀掉当前正在跑的守候）"))
             .Click += async (_, _) => await Program.RunBuilderAsync("--watch-autostart off", Log);
 
-        // ---- 部署加速档（可选；代价就写在开关下面，不藏）----
+        // ---- deploy speed tier (optional; the cost is written right under the switch, not hidden) ----
         var cbFast = new CheckBox
         {
             Text = Localizer.T("部署加速档（跳过输入重定向）"),
@@ -1235,7 +1235,7 @@ public sealed class MainForm : Form
             if (_suppressFastToggle) return;
             if (cbFast.Checked && !_fastDeployConfirmed)
             {
-                // UX-31：代价写清楚，首次勾选必须显式确认；取消则不改变设置。
+                // UX-31: state the cost plainly; the first check requires an explicit confirmation; cancelling leaves the setting unchanged.
                 var ok = MessageBox.Show(dlg,
                     Localizer.T("部署加速档会跳过「输入函数重定向」：部署更快，但章节内『控制台输入屏蔽』失效 —— 控制台仍能打开，游戏自身的 keyboard_check_direct 仍会读到按键。\n\n确定开启吗？"),
                     Localizer.T("Neutraled — 确认开启部署加速档"),
@@ -1254,18 +1254,18 @@ public sealed class MainForm : Form
             Log(cbFast.Checked
                 ? Localizer.T("部署加速档：已开启（之后部署会附加 --fast-deploy，控制台输入屏蔽失效）")
                 : Localizer.T("部署加速档：已关闭（之后部署会做完整的输入函数重定向）"));
-            // C4 P1-10：缓存签名已包含 fast 位（builder/Cache.cs 的 SignatureRaw），切换挡位后下一次部署
-            // 自然 miss 并重建 —— 旧版本「自动清空缓存 / 弹窗让你手清」的补丁分支已删除（它会误伤其它章节缓存）。
+            // C4 P1-10: the cache signature already includes the fast bit (SignatureRaw in builder/Cache.cs), so after switching tiers the next deploy
+            // naturally misses and rebuilds — the old "clear the cache automatically / pop up a dialog so you clear it by hand" patch branch is gone (it damaged other chapters' caches).
             Log(Localizer.T("部署加速档：已保存；下一次部署会按新挡位重建（缓存签名包含该开关，无需手动清缓存）"));
         };
         body.Controls.AddRange(new Control[] { cbFast, lblFastCost });
 
-        // 代价说明按实际字体度量高度（中英文行数不同），别让文案被裁掉；关闭按钮和对话框跟着长。
+        // The cost note is sized by the actual font metrics (the line count differs between languages) so the text is never clipped; the Close button and the dialog grow with it.
         lblFastCost.Height = TextRenderer.MeasureText(lblFastCost.Text, lblFastCost.Font,
             new Size(lblFastCost.Width, int.MaxValue), TextFormatFlags.WordBreak).Height + 4;
 
         dlg.CancelButton = close;
-        // 内容自然高度 vs 屏幕可用高度：取小者；装不下就让 body 出滚动条（不再把窗口撑到屏幕外）。
+        // Natural content height vs available screen height: take the smaller one; when it does not fit, let the body scroll (no more pushing the window off-screen).
         int contentBottom = lblFastCost.Bottom + 16;
         int maxClient = Math.Max(360, SystemInformation.WorkingArea.Height - 120);
         int clientH = Math.Min(contentBottom, maxClient) + footer.Height;
@@ -1307,11 +1307,11 @@ public sealed class MainForm : Form
         if (rc == 0) await RefreshModsAsync();
     }
 
-    /// <summary>制作 B 面存档：把某个槽位的真实存档改写成 B 面状态。
+    /// <summary>Make a B-side save: rewrite a slot's real save into the B-side state.
     ///
-    /// 游戏判定只看两个 flag（见 builder/BSide.cs 的注释）：flag[915] &gt; 0 且 flag[916] == 0。
-    /// 所以这里只需要三件事 —— 哪一章、哪个槽位、从哪个阶段开始；既不导入模板，
-    /// 也不改存档里的位置（currentroom / plot），玩家继续从原处玩，剧情已按 B 面分支走。
+    /// The game only looks at two flags (see the comment in builder/BSide.cs): flag[915] &gt; 0 and flag[916] == 0.
+    /// So only three things matter here — which chapter, which slot, and from which stage; no template is imported,
+    /// and the position in the save (currentroom / plot) is left alone, so the player carries on from where they were and the story follows the B-side branch.
     /// </summary>
     private async Task MakeBSideAsync(Form owner)
     {
@@ -1380,7 +1380,7 @@ public sealed class MainForm : Form
         }
         else if (UiLogic.ConflictsIsNew(conflictsPath, ackPath))
         {
-            // 内容哈希变了才算新冲突；ack 之后同样的报告不再重复弹窗
+            // Only a changed content hash counts as a new conflict; after ack the same report never pops up again
             UiLogic.AckConflicts(conflictsPath, ackPath);
             MessageBox.Show(this, Localizer.T("发现冲突：详见日志与 conflicts.json"), "Neutraled");
         }
@@ -1427,8 +1427,8 @@ public sealed class MainForm : Form
             try
             {
                 var rc = await Program.RunBuilderAsync($"--search \"{query}\"", l => lines.Add(l));
-                // --search 的行格式是 "[GB] 序号 | id | 名称 | 作者 | 下载数 | 更新时间"
-                // （历史 GUI 找的是 "id="，该格式早已不存在，于是每条都被跳过 —— 这正是“纯摆设”的原因）。
+                // The --search line format is "[GB] index | id | name | author | downloads | updated"
+                // (the old GUI looked for "id=", a format that disappeared long ago, so every line was skipped — exactly why it was pure decoration).
                 foreach (var l in lines)
                 {
                     var t = l.Trim();
@@ -1446,7 +1446,7 @@ public sealed class MainForm : Form
             catch (Exception ex)
             {
                 status.Text = Localizer.T("搜索失败：{0}", ex.Message);
-                Log("[在线获取] " + ex.Message);
+                Log("[Online] " + ex.Message);
             }
             finally { btnSearch.Enabled = true; btnFetch.Enabled = results.Count > 0; }
         };
@@ -1463,7 +1463,7 @@ public sealed class MainForm : Form
         q.ShowDialog(this);
     }
 
-    /// <summary>检查已安装 mod 的更新（读取 mod.json 里的 gb_id，查 GameBanana Updates）。</summary>
+    /// <summary>Check installed mods for updates (reads gb_id from mod.json and queries GameBanana Updates).</summary>
     private async Task CheckUpdatesAsync()
     {
         SetBusy(true, Localizer.T("检查更新"));
@@ -1512,7 +1512,7 @@ public sealed class MainForm : Form
             }
             SetBusy(false, updateCount > 0 ? Localizer.T("发现 {0} 个更新", updateCount) : Localizer.T("全部为最新"));
             if (checkedCount == 0) Log(Localizer.T("（没有可用于检查更新的 mod：需要 mod.json 里带 gb_id）"));
-            // UX-17：只读检查完不再「没有任何入口」——给一个明确的下一步（打开下载页，绝不自动下载/覆盖）。
+            // UX-17: after a read-only check it no longer dead-ends; it offers a clear next step (open the download page, never download/overwrite automatically).
             if (updates.Count > 0)
             {
                 var preview = string.Join(Environment.NewLine,
@@ -1536,7 +1536,7 @@ public sealed class MainForm : Form
         }
     }
 
-    // ==================== GUI 三件套（D3）====================
+    // ==================== the GUI trio (D3) ====================
 
     protected override void OnShown(EventArgs e)
     {
@@ -1581,7 +1581,7 @@ public sealed class MainForm : Form
             if (exe != null) { RunBuilder(exe, "--install"); Log(Localizer.T("已建立原版存档备份（BASELINE）")); }
         }
         catch (Exception ex) { Log(Localizer.T("首启初始化失败: {0}", ex.Message)); }
-        _ = RefreshModsAsync();   // 首启向导是同步方法：列表刷新放后台，不阻塞对话框关闭
+        _ = RefreshModsAsync();   // The first-run wizard is a synchronous method: the list refresh runs in the background so closing the dialog is not blocked
     }
 
     private bool CheckCrashLastSession(out string info)
@@ -1673,11 +1673,11 @@ public sealed class MainForm : Form
         }
         catch { }
 
-        // GUI-L04：诊断也走通用只读对话框（带 复制全部 / 另存为）。
+        // GUI-L04: diagnostics also use the generic read-only dialog (with Copy all / Save as).
         ShowTextDialog(Localizer.T("Neutraled — 诊断"), sb.ToString());
     }
 
-    // ==================== GUI-I05：mod 列表交互（右键 / 双击 / 排序）====================
+    // ==================== GUI-I05: mod list interactions (right-click / double-click / sorting) ====================
     private int _modSortColumn = -1;
     private bool _modSortAsc = true;
 
@@ -1736,14 +1736,14 @@ public sealed class MainForm : Form
 
     private string? FindBuilderExe()
     {
-        // v1.1.0：builder 并进 ntl-gui.exe 了，"builder 可执行文件"就是当前这个 exe（用命令行参数区分行为）。
+        // v1.1.0: builder is merged into ntl-gui.exe, so "the builder executable" is this very exe (behaviour is chosen by command-line arguments).
         var p = Program.SelfExe;
         return File.Exists(p) ? p : null;
     }
 
-    /// <summary>打开合并进本 exe 的子工具（mapedit = 地图/战斗/剧情编辑器，studio = 脚本编辑器）。
-    /// 起一个自己的子进程（保留各自的窗口/生命周期），而不是进程内直接调 Main（否则主界面会被子工具的
-    /// Application.Run 接管，关掉编辑器就连管理器一起退出）。</summary>
+    /// <summary>Open a sub-tool merged into this exe (mapedit = map/battle/story editor, studio = script editor).
+    /// It starts its own child process (keeping each one's own window/lifetime) instead of calling Main in-process (otherwise the main window would be taken over by the sub-tool's
+    /// Application.Run, and closing the editor would exit the manager too).</summary>
     private void LaunchTool(string sub)
     {
         try
@@ -1760,7 +1760,7 @@ public sealed class MainForm : Form
         catch (Exception ex) { Log(Localizer.T("启动 builder 失败") + ": " + ex.Message); }
     }
 
-    /// <summary>运行 builder 命令（诊断/恢复/安装用）</summary>
+    /// <summary>Run a builder command (for diagnostics/restore/install)</summary>
     private void RunBuilder(string exe, string args)
     {
         try
@@ -1785,9 +1785,9 @@ public sealed class MainForm : Form
         catch (Exception ex) { Log(Localizer.T("执行失败: {0}", ex.Message)); }
     }
 
-    // ==================== 新功能整合 ====================
+    // ==================== new feature integration ====================
 
-    /// <summary>mod 联动关系对话框（谁导出了什么、谁依赖谁）</summary>
+    /// <summary>Mod relationship dialog (who exported what, who depends on whom)</summary>
     private async Task ShowInteropDialogAsync()
     {
         var sb = new System.Text.StringBuilder();
@@ -1815,7 +1815,7 @@ public sealed class MainForm : Form
         ShowTextDialog(Localizer.T("Neutraled — mod 联动"), sb.ToString());
     }
 
-    /// <summary>权限报告对话框</summary>
+    /// <summary>Permission report dialog</summary>
     private void ShowPermissionsDialog()
     {
         var sb = new System.Text.StringBuilder();
@@ -1859,7 +1859,7 @@ public sealed class MainForm : Form
         ShowTextDialog(Localizer.T("Neutraled — mod 权限"), sb.ToString());
     }
 
-    /// <summary>Kristal 验证对话框</summary>
+    /// <summary>Kristal verification dialog</summary>
     private async void ShowKristalDialog()
     {
         var dlg = new FolderBrowserDialog { Description = Localizer.T("选择 Kristal mod 目录（含 *.lua）") };
@@ -1867,15 +1867,15 @@ public sealed class MainForm : Form
 
         Log(Localizer.T("========== Kristal 批量验证 =========="));
         SetBusy(true, Localizer.T("验证 Kristal 工程…"));
-        // UX-12：以前不看退出码就 Log「验证完成」，坏工程/坏路径也显示成功。
+        // UX-12: it used to log "verification complete" without looking at the exit code, so a broken project/bad path also showed success.
         var rc = await Program.RunBuilderAsync("--validate-kristal \"" + dlg.SelectedPath + "\"", Log);
         SetBusy(false, rc == 0 ? Localizer.T("Kristal 验证完成") : Localizer.T("Kristal 验证失败（退出码 {0}）", rc));
         if (rc == 0) Log(Localizer.T("验证完成，报告在 Neutraled/kristal-validation/REPORT.md"));
         else Log(Localizer.T("[错误] Kristal 验证失败（退出码 {0}），详见日志", rc));
     }
 
-    /// <summary>通用只读文本对话框（诊断/联动/权限/mod.json 共用）。
-    /// GUI-L04：加「复制全部 / 另存为」，可选「刷新」（传入 reload 才会出现该按钮）。</summary>
+    /// <summary>Generic read-only text dialog (shared by diagnostics/relationships/permissions/mod.json).
+    /// GUI-L04: adds "Copy all / Save as" and an optional "Refresh" (that button only appears when reload is passed).</summary>
     private void ShowTextDialog(string title, string content, Func<string>? reload = null)
     {
         var form = new Form { Text = title, Width = 860, Height = 640, StartPosition = FormStartPosition.CenterParent };

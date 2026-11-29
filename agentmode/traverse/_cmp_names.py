@@ -8,7 +8,7 @@ for ch in chapters:
     cur = os.path.join(GAME, "chapter%d_windows" % ch, "data.win")
     bak = os.path.join(GAME, "backup", "chapter%d_windows" % ch, "data.win")
     if not (os.path.exists(cur) and os.path.exists(bak)):
-        print("ch%d 缺文件" % ch); continue
+        print("ch%d missing file" % ch); continue
     a = open(cur, "rb").read(); b = open(bak, "rb").read()
     print("ch%d (cur %d B / bak %d B):" % (ch, len(a), len(b)))
     for n in NEEDLES:

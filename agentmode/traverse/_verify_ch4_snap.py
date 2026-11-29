@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""_verify_ch4_snap.py —— 验证「跨章快照污染」修复：chapter 应为 4，之前的 tower_shake 必崩房不再崩。"""
+"""_verify_ch4_snap.py — verify the cross-chapter snapshot contamination fix: chapter should be 4, and the rooms that always crashed on tower_shake no longer crash."""
 from __future__ import annotations
 
 import json

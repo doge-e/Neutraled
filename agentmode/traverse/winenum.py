@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""winenum.py —— 纯 ctypes 枚举进程窗口与子控件文本（Code Error 归因），不依赖 PowerShell。
+"""winenum.py — pure ctypes enumeration of a process's windows and child control text (Code Error attribution), without depending on PowerShell.
 
-用法：
-  python winenum.py [进程名或pid]
-输出 JSON：{alive, pid, windows:[{title, cls, visible, rect, children:[{cls, text}]}]}
+Usage:
+  python winenum.py [process name or pid]
+Output JSON: {alive, pid, windows:[{title, cls, visible, rect, children:[{cls, text}]}]}
 """
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def snapshot(pid: int) -> dict:
 
 def find_pid(name: str = "DELTARUNE"):
     try:
-        from ntl import Ntl  # 复用同一套 pid 探测
+        from ntl import Ntl  # reuse the same pid probing
         return Ntl().game_pid()
     except Exception:
         pass

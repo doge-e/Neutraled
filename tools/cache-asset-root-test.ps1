@@ -1,32 +1,32 @@
 ﻿<#
-回归测试：部署缓存把「api/」「fonts/」目录内容计入部署签名，但指纹的目录定位
-原先写成 Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api")，
-只对开发布局（<Neutraled>\gui\bin\Release\net9.0-windows\）成立。
+Regression test: the deploy cache counts the contents of the "api/" and "fonts/" directories into the deploy signature,
+but the fingerprint used to locate them as Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api"),
+which only holds for the dev layout (<Neutraled>\gui\bin\Release\net9.0-windows\).
 
-发布/安装布局是 <Neutraled>\bin\ntl-gui.exe，上溯 4 级落在 <game 根>\..\api（不存在）
-⇒ 指纹恒为 "noapi" / "nofonts" ⇒ 改 api/*.gml 或字体包后签名不变
-⇒ --launch / --deploy 命中旧缓存、静默跑旧 API（唯一绕法是 --force）。
+The release/install layout is <Neutraled>\bin\ntl-gui.exe, and going up 4 levels lands on <game root>\..\api (nonexistent)
+⇒ the fingerprint is always "noapi" / "nofonts" ⇒ changing api/*.gml or the font pack leaves the signature unchanged
+⇒ --launch / --deploy hit the stale cache and silently run the old API (the only workaround is --force).
 
-修复后的定位判据（Cache.AssetRoot()）：从 AppContext.BaseDirectory 向上至多 8 级，
-找「含 api 子目录、且同一层还有 builder\、fonts\、lang\ 三者之一」的目录。
-所以本脚本构造的模拟发布布局只要满足这两条即可：
-  <tmp>\Neutraled\bin\ntl-gui.dll     ← 复制开发构建产物（bin 与 api 同层）
-  <tmp>\Neutraled\api\...             ← 复制真实 api/（提供 api 子目录）
-  <tmp>\Neutraled\fonts\...           ← 复制真实 fonts/（同层提供 fonts，约 1.3 MB）
+Locating rule after the fix (Cache.AssetRoot()): walk up at most 8 levels from AppContext.BaseDirectory and
+find a directory that "contains an api subdirectory, and also has one of builder\, fonts\, lang\ at the same level".
+So the simulated release layout this script builds only needs to satisfy those two conditions:
+  <tmp>\Neutraled\bin\ntl-gui.dll     ← copy of the dev build artifact (bin and api at the same level)
+  <tmp>\Neutraled\api\...             ← copy of the real api/ (provides the api subdirectory)
+  <tmp>\Neutraled\fonts\...           ← copy of the real fonts/ (provides fonts at the same level, about 1.3 MB)
 
-断言：
-  T1 开发布局 api 指纹有效（16 hex）
-  T2 模拟发布布局 api 指纹可解析（修复前是 noapi）
-  T3 发布布局与开发布局 api 指纹一致
-  T4 改动 api/*.gml 的 mtime 后指纹变化（证明读的是目录内容，不是常量）
-  T5 api 目录缺失时降级 noapi 且正常退出
-  T5g 守卫：T5 的 rename 只作用于临时布局，绝不碰真实仓库 api/
+Assertions:
+  T1 dev layout api fingerprint is valid (16 hex)
+  T2 simulated release layout api fingerprint is parsable (noapi before the fix)
+  T3 release layout and dev layout api fingerprints match
+  T4 after changing the mtime of api/*.gml the fingerprint changes (proving the directory contents are read, not a constant)
+  T5 when the api directory is missing it degrades to noapi and exits normally
+  T5g guard: T5's rename only touches the temp layout and never the real repository api/
 
-用法：
-  pwsh -File tools\cache-asset-root-test.ps1            # 跑完自动清理临时目录
-  pwsh -File tools\cache-asset-root-test.ps1 -Keep      # 保留临时目录便于排查
+Usage:
+  pwsh -File tools\cache-asset-root-test.ps1            # cleans up the temp directory automatically when done
+  pwsh -File tools\cache-asset-root-test.ps1 -Keep      # keeps the temp directory for troubleshooting
   pwsh -File tools\cache-asset-root-test.ps1 -DotnetRoot 'C:\Users\me\.dotnet'
-退出码：0 全部通过；1 有断言失败；2 环境不满足（缺构建产物 / 缺 dotnet / 复制布局失败）。
+Exit codes: 0 all passed; 1 an assertion failed; 2 environment not satisfied (missing build artifacts / missing dotnet / layout copy failed).
 #>
 param(
     [switch]$Keep,
@@ -52,7 +52,7 @@ function Resolve-Dotnet {
 }
 
 function Get-ApiFingerprint([string]$text) {
-    # 兼容中文/英文输出（L() 会按语言切换标签）
+    # Works with Chinese/English output (L() switches labels by language)
     $m = [regex]::Match($text, '(?m)^\s*(?:api 指纹|api fingerprint)\s*:\s*(\S+)')
     if ($m.Success) { return $m.Groups[1].Value }
     $m = [regex]::Match($text, '(?m)^.*\bapi\b[^\r\n:]*:\s*(\S+)\s*$')
@@ -61,7 +61,7 @@ function Get-ApiFingerprint([string]$text) {
 }
 
 function Invoke-CacheCheck([string]$dllPath) {
-    # 原生命令写 stderr 时 Stop 会抛 NativeCommandError，这里局部降级以便拿到退出码
+    # Native commands writing to stderr make Stop throw NativeCommandError; degrade locally here so the exit code can be read
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -109,12 +109,12 @@ $tmpRoot = Join-Path $env:TEMP ('ntl-cache-fp-' + (Get-Date -Format 'yyyyMMdd-HH
 $code = 0
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 try {
-    # --- T1：开发布局基线
+    # --- T1: dev layout baseline
     $dev = Invoke-CacheCheck $devDll
     $devFp = Get-ApiFingerprint $dev.Text
     Assert 'T1 开发布局 api 指纹有效' ($dev.Code -eq 0 -and $devFp -match '^[0-9a-f]{16}$') ("api=" + $devFp)
 
-    # --- 构造模拟发布布局（复制到本次独有的临时目录）
+    # --- Build the simulated release layout (copy into a temp directory unique to this run)
     Write-Host ("临时布局: " + $tmpRoot)
     $ntl = New-PublishLayout $tmpRoot
     $pubDll = Join-Path $ntl 'bin\ntl-gui.dll'
@@ -125,7 +125,7 @@ try {
     Assert 'T2 模拟发布布局 api 指纹可解析（修复前为 noapi）' ($pub.Code -eq 0 -and $pubFp -match '^[0-9a-f]{16}$') ("api=" + $pubFp)
     Assert 'T3 发布布局与开发布局 api 指纹一致' ($pubFp -ne '' -and $pubFp -eq $devFp) ("dev=" + $devFp + " pub=" + $pubFp)
 
-    # --- T4：指纹确实读取 api 目录内容（改一个文件的 mtime，指纹必须变）
+    # --- T4: the fingerprint really reads the api directory contents (change one file's mtime; the fingerprint must change)
     $probe = Get-ChildItem -LiteralPath (Join-Path $ntl 'api') -Recurse -File -Filter '*.gml' | Select-Object -First 1
     if ($probe) {
         $probeOrig = $probe.LastWriteTimeUtc
@@ -143,13 +143,13 @@ try {
         Assert 'T4 改动 api 文件后指纹变化（证明不是常量）' $false '找不到可改的 api/*.gml'
     }
 
-    # --- T5：api 目录缺失时降级为 noapi 且不崩溃（rename 后无论断言如何都要改回）
+    # --- T5: when the api directory is missing, degrade to noapi without crashing (always rename back after the assertion, pass or fail)
     $apiDir = Join-Path $ntl 'api'
     $apiAway = Join-Path $ntl 'api-away'
 
-    # --- T5g 安全守卫：T5 会 rename api 目录，必须先证明目标在本次临时布局内。
-    #     真实仓库 api/ 被 rename 会打断构建与其它测试，所以把判定写成可复用的 scriptblock，
-    #     并对「真实 api」做一次反向断言（必须判为不安全），证明守卫本身有判别力。
+    # --- T5g safety guard: T5 renames the api directory, so first prove the target is inside this run's temp layout.
+    #     renaming the real repository api/ would break builds and other tests, so the check is written as a reusable scriptblock,
+    #     plus one inverted assertion against "the real api" (must be judged unsafe), proving the guard itself discriminates.
     $realApi = Join-Path $repo 'api'
     $tmpFull = [System.IO.Path]::GetFullPath($tmpRoot).TrimEnd([char[]]@('\', '/'))
     $realFull = [System.IO.Path]::GetFullPath($realApi).TrimEnd([char[]]@('\', '/'))

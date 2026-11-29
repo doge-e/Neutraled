@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""汇总 ch2-bside-diff.json：区分「flag[915] 预期差异」与「其他真实差异」。"""
+"""Summarize ch2-bside-diff.json: separate "expected flag[915] differences" from "other real differences"."""
 import json
 
 d = json.load(open("agentmode/traverse/data/ch2-bside-diff.json", encoding="utf-8"))
@@ -26,22 +26,22 @@ for r in rows:
     if isinstance(n, list) and len(n) == 2 and n[0] != n[1]:
         instd.append((r["idx"], r.get("room"), n[0], n[1]))
 print("")
-print("[除 flag[915] 外的 flag 差异] %d 间" % len(other_f))
+print("[flag differences other than flag[915]] %d rooms" % len(other_f))
 for x in other_f:
     print("  ", x)
 print("")
-print("[实例对象清单差异] %d 间" % len(other_o))
+print("[instance object list differences] %d rooms" % len(other_o))
 for x in other_o:
     print("  ", x)
 print("")
-print("[实例总数变化] %d 间" % len(instd))
+print("[instance count changes] %d rooms" % len(instd))
 for x in instd:
     print("   #%s %s %s -> %s" % x)
 print("")
-print("[plot 变化] %d 间" % len(pd))
+print("[plot changes] %d rooms" % len(pd))
 for x in pd:
     print("  ", x)
 print("")
-print("[msg 文本变化] %d 间（msg 可能来自上一房间，见报告 §6 局限）" % len(msgd))
+print("[msg text changes] %d rooms (msg may come from the previous room, see the limitations in report §6)" % len(msgd))
 for x in msgd:
     print("  ", x)

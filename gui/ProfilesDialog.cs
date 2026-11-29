@@ -2,20 +2,20 @@ using System.Text.Json;
 
 namespace Neutraled.Gui;
 
-/// <summary>配置档（只读）弹窗 —— C4 P1-13 补齐的「GUI 只读入口」。
+/// <summary>Profiles (read-only) dialog -- the "GUI read-only entry" completed in C4 P1-13.
 ///
-/// 数据来源是 builder 的 `--profile-list --json`（与 CLI / Web 同源，绝不自己在 GUI 里重写一套扫描规则）。
-/// 为什么只读：套用配置档会批量改写每个 mod.json 的 enabled 与 config.json 的设置，
-/// 那是「一次改很多文件」的动作，放在一个只是「看一眼」的弹窗里很容易误点。
-/// 真要套用请用 CLI（--profile-use）或 Web 界面；这里的职责是让人在 GUI 里也能看到有哪些档、各开了几个 mod。
+/// The data comes from builder's `--profile-list --json` (same source as CLI / Web; never a second scanning rule reimplemented inside the GUI).
+/// Why read-only: applying a profile batch-rewrites the enabled flag of every mod.json and the settings in config.json,
+/// which is a "modify many files at once" action that is easy to trigger by accident in a dialog that only wants to "take a look".
+/// To actually apply one, use the CLI (--profile-use) or the Web UI; this dialog's job is to let people see in the GUI which profiles exist and how many mods each enables.
 /// </summary>
 public static class ProfilesDialog
 {
-    /// <summary>一行配置档（只保留展示需要的字段）。</summary>
+    /// <summary>One profile row (only the fields needed for display are kept).</summary>
     public sealed record Row(string Id, string Name, string Description, string Updated,
         int Enabled, string Chapters, string ModsRoot, bool Active);
 
-    /// <summary>跑一次 --profile-list --json 并解析。返回 (rows, error)；error 非空表示拿不到数据。</summary>
+    /// <summary>Runs --profile-list --json once and parses it. Returns (rows, error); a non-empty error means no data could be read.</summary>
     public static async Task<(Row[] Rows, string Error)> LoadAsync()
     {
         var gameRoot = Path.GetDirectoryName(Program.NeutraledRoot) ?? "";
@@ -30,7 +30,7 @@ public static class ProfilesDialog
         catch (Exception ex) { return (Array.Empty<Row>(), ex.Message); }
 
         var text = string.Join("\n", lines);
-        // 防御：万一将来 builder 又往 stdout 混了抬头/日志，这里截取最外层 JSON 对象再解析。
+        // Defensive: in case builder ever mixes a header/log into stdout again, take the outermost JSON object before parsing.
         int a = text.IndexOf('{'), b = text.LastIndexOf('}');
         if (code != 0 || a < 0 || b <= a)
             return (Array.Empty<Row>(), string.IsNullOrWhiteSpace(text) ? $"exit={code}" : text.Trim());
@@ -58,7 +58,7 @@ public static class ProfilesDialog
         catch (Exception ex) { return (Array.Empty<Row>(), ex.Message); }
     }
 
-    /// <summary>显示只读弹窗（调用方先 LoadAsync）。</summary>
+    /// <summary>Shows the read-only dialog (the caller calls LoadAsync first).</summary>
     public static void Show(IWin32Window owner, Row[] rows, string error)
     {
         using var dlg = new Form

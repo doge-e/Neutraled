@@ -19,4 +19,4 @@ for ch in (1, 2, 3, 4):
     for i, r in sorted(bad)[:12]:
         print("       idx=%s %s ch=%s ok=%s reason=%s" % (i, r.get("name"), r.get("chapter_flag"), r.get("ok"), str(r.get("reason"))[:50]))
     if len(bad) > 12:
-        print("       ... 还有 %d 间" % (len(bad) - 12))
+        print("       ... %d more rooms" % (len(bad) - 12))

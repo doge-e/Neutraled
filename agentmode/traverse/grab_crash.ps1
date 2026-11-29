@@ -1,5 +1,5 @@
-# grab_crash.ps1 —— 抓 DELTARUNE 进程的窗口/对话框文本（Code Error 归因用）
-# 输出：JSON 到 -Out 指定文件（UTF-8），不依赖控制台编码
+# grab_crash.ps1 — grab the window/dialog text of the DELTARUNE process (for Code Error attribution)
+# Output: JSON to the file given by -Out (UTF-8), independent of the console encoding
 param([string]$Out = "crash-window.json", [string]$ProcName = "DELTARUNE")
 
 $ErrorActionPreference = "Stop"

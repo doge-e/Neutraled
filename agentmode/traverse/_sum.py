@@ -17,7 +17,7 @@ for r in fails:
     g[key]+=1
 for k,v in g.most_common():
     print(v, k)
-print("--- crash 原始样例 ---")
+print("--- raw crash samples ---")
 for r in fails[:3]:
     c=r.get("crash") or {}
     print(r.get("idx"), r.get("name"), (c.get("err_text") or "")[:160].replace("\n"," / "))

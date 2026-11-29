@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""_attr_all.py —— ch1 崩溃房间批量归因：逐房间复现、用 WM_GETTEXT 抓准确错误原文、落 JSON。
+"""_attr_all.py — batch attribution of ch1 crashing rooms: reproduce room by room, capture the exact error text via WM_GETTEXT, write JSON.
 
-用法： python _attr_all.py [--chapter 1] [--rooms a,b,c]
-输出： agentmode/traverse/data/ch1-crash-attr.json
+Usage: python _attr_all.py [--chapter 1] [--rooms a,b,c]
+Output: agentmode/traverse/data/ch1-crash-attr.json
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def attr_room(t: Traverser, room: str) -> dict:
         return rec
     dlg = crash_text.error_dialog(pid)
     if not dlg:
-        # 没崩溃：看当前房间
+        # no crash: look at the current room
         try:
             rec["outcome"] = "no_crash"
             rec["now_room"] = str(n.state().get("room") or "")
@@ -74,7 +74,7 @@ def attr_room(t: Traverser, room: str) -> dict:
 
 
 def rooms_from_data(ch, only_missing_text=True):
-    """从 data/ch<N>-normal.jsonl 取崩溃房间（默认只取还没拿到错误原文的）。"""
+    """Take crashing rooms from data/ch<N>-normal.jsonl (by default only those without the raw error text yet)."""
     p = os.path.join(DATA, "ch%d-normal.jsonl" % ch)
     rows = []
     if os.path.exists(p):
@@ -105,10 +105,10 @@ def rooms_from_data(ch, only_missing_text=True):
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--chapter", type=int, default=1)
-    ap.add_argument("--chapters", default="", help="逗号分隔，批量补采")
+    ap.add_argument("--chapters", default="", help="comma-separated, batch supplemental collection")
     ap.add_argument("--rooms", default="")
-    ap.add_argument("--from-data", action="store_true", help="从 jsonl 取崩溃房间")
-    ap.add_argument("--all-text", action="store_true", help="连已有 err_text 的房间也重采")
+    ap.add_argument("--from-data", action="store_true", help="take crashing rooms from the jsonl")
+    ap.add_argument("--all-text", action="store_true", help="re-collect rooms that already have err_text too")
     a = ap.parse_args(argv[1:])
     chs = [int(x) for x in a.chapters.split(",") if x.strip()] or [a.chapter]
     grand = 0
@@ -130,16 +130,16 @@ def main(argv):
         done = {r.get("room") for r in results if r.get("outcome") in ("code_error", "no_crash", "process_died")}
         rooms = [r for r in rooms if r not in done]
         if not rooms:
-            log("ch%d：没有待归因房间" % ch)
+            log("ch%d: no rooms to attribute" % ch)
             continue
-        log("ch%d：待归因 %d 间 -> %s" % (ch, len(rooms), ",".join(rooms[:8])))
+        log("ch%d: %d rooms to attribute -> %s" % (ch, len(rooms), ",".join(rooms[:8])))
         for room in rooms:
             log("=" * 50)
-            log("归因 ch%d / %s" % (ch, room))
+            log("attributing ch%d / %s" % (ch, room))
             t = Traverser(ch, "normal")
             try:
                 if not t.boot_if_needed() or not t.goto_chapter():
-                    log("  准备失败，跳过")
+                    log("  preparation failed, skipping")
                     continue
                 rec = attr_room(t, room)
             except Exception as e:
@@ -152,10 +152,10 @@ def main(argv):
             except Exception:
                 pass
             time.sleep(2.0)
-        log("ch%d 归因完成：%d 条 -> %s" % (ch, len(results), out))
+        log("ch%d attribution done: %d records -> %s" % (ch, len(results), out))
         grand += len(results)
     log("=" * 50)
-    log("全部完成，共 %d 条" % grand)
+    log("all done, %d records in total" % grand)
     return 0
 
 

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""dialog_action.py —— 对 GameMaker "Code Error" 对话框执行动作：copy / ignore / abort / close。
+"""dialog_action.py — perform an action on the GameMaker "Code Error" dialog: copy / ignore / abort / close.
 
-用法： python dialog_action.py ignore    （点 Ignore，让游戏继续跑，可能反复弹窗）
-       python dialog_action.py copy      （点 Copy 并打印剪贴板里的错误原文）
+Usage: python dialog_action.py ignore    (click Ignore, let the game keep running; the dialog may pop up again)
+       python dialog_action.py copy      (click Copy and print the raw error text from the clipboard)
 """
 from __future__ import annotations
 

@@ -6,8 +6,8 @@ using System.Text.Json.Nodes;
 namespace Neutraled.Gui;
 
 /// <summary>
-/// GUI 与 headless 共用的判定逻辑（C4 P1-12）：这里不创建窗口、不碰 WinForms 控件，
-/// 所以 <c>ntl-gui --headless ...</c> 能复用同一套规则做自检（告警偏移 / 冲突 ack / 章节解析 / argv）。
+/// Decision logic shared by the GUI and headless (C4 P1-12): no windows are created here and no WinForms controls are touched,
+/// so <c>ntl-gui --headless ...</c> can reuse the same rules for self-checks (alert offsets / conflict ack / chapter parsing / argv).
 /// </summary>
 public static class UiLogic
 {
@@ -16,11 +16,11 @@ public static class UiLogic
         Deploy, Launch, Restore, ImportMod, Packs, Conflicts, LayerFromBase, Fetch, ReadOnly, Other
     }
 
-    /// <summary>哪些动作允许目标 = all（全部章节）。其余动作必须选具体章节（A3 F01：不允许静默当第 4 章）。</summary>
+    /// <summary>Which actions allow target = all (all chapters). Every other action must pick a specific chapter (A3 F01: must not silently fall back to chapter 4).</summary>
     public static bool AllowsAll(ActionKind action) =>
         action is ActionKind.Deploy or ActionKind.Launch or ActionKind.Restore;
 
-    /// <summary>下拉留空时的默认目标：写命令默认 root（与 builder 一致），只读命令默认 chapter1。</summary>
+    /// <summary>Default target when the dropdown is left empty: write commands default to root (same as builder); read-only commands default to chapter1.</summary>
     public static string DefaultChapter(ActionKind action) =>
         action is ActionKind.Deploy or ActionKind.Launch or ActionKind.Restore ? "root" : "chapter1";
 
@@ -34,7 +34,7 @@ public static class UiLogic
 
     public sealed record Plan(bool Ok, string Chapter, string Args, string? Error);
 
-    /// <summary>把下拉选择 + 动作解析成「章节 + 完整 argv」。all 用在只支持单章的动作上时返回错误（不静默替换）。</summary>
+    /// <summary>Resolves the dropdown selection + action into "chapter + full argv". Using all on an action that only supports a single chapter returns an error (no silent substitution).</summary>
     public static Plan PlanChapter(string? selection, ActionKind action,
         string? input = null, string? name = null, string? author = null,
         string? outPath = null, string? winPath = null)
@@ -62,8 +62,8 @@ public static class UiLogic
         string? input = null, string? name = null, string? author = null,
         string? outPath = null, string? winPath = null) => action switch
     {
-        // UX-04：GUI/headless 的「部署」必须和「部署并启动」走同一条 --launch 链路（缓存 + 部署会话 + 存档联接自愈），
-        // 只差最后不拉起 Steam。旧写法 --deploy --chapter 不写 deploy-session.json，玩家点【恢复原版】时检测不到会话。
+        // UX-04: the GUI/headless "deploy" must take the same --launch path as "deploy and launch" (cache + deploy session + save-junction self-heal);
+        // the only difference is that Steam is not started at the end. The old --deploy --chapter form did not write deploy-session.json, so "Restore Vanilla" could not detect the session.
         ActionKind.Deploy => $"--launch {chapter} --no-start",
         ActionKind.Launch => $"--launch {chapter}",
         ActionKind.Restore => "--restore-session",
@@ -76,7 +76,7 @@ public static class UiLogic
         _ => "",
     };
 
-    /// <summary>退出码 → 用户可见文案（退出码驱动文案，而不是一律「失败」）。0 = 成功返回 null。</summary>
+    /// <summary>Exit code → user-visible message (the message is driven by the exit code, not a blanket "failed"). 0 = success returns null.</summary>
     public static string? MessageForExit(int rc, ActionKind action) => rc switch
     {
         0 => null,
@@ -85,7 +85,7 @@ public static class UiLogic
         _ => Localizer.T("失败（退出码 {0}），详见日志", rc),
     };
 
-    // ==================== 游戏日志告警（增量真值：记偏移，不重复报旧错）====================
+    // ==================== Game-log alerts (incremental truth: remember the offset, never re-report old errors) ====================
 
     public static string AlertsStatePath(string neutraledRoot) =>
         Path.Combine(neutraledRoot, "gui-alerts.json");
@@ -95,8 +95,8 @@ public static class UiLogic
         "DELTARUNE", "Neutraled", "dr-api.log");
 
     /// <summary>
-    /// 返回「自上次调用以来新增的错误行」。首次运行没有状态文件 ⇒ 只记基线、返回空（不把历史错误当新告警）。
-    /// 日志被清空/轮转（当前长度 &lt; 记录的偏移）⇒ 从 0 重新读并当作新增。
+    /// Returns "error lines added since the last call". On first run there is no state file ⇒ only the baseline is recorded and an empty list is returned (historical errors are not new alerts).
+    /// Log cleared/rotated (current length &lt; recorded offset) ⇒ read from 0 again and treat everything as new.
     /// </summary>
     public static List<string> NewAlerts(string logPath, string statePath, int max = 200)
     {
@@ -113,14 +113,14 @@ public static class UiLogic
                 {
                     var savedPath = obj["path"]?.GetValue<string>();
                     var savedLen = obj["length"]?.GetValue<long>() ?? -1;
-                    // 换了日志文件 ⇒ 重新取基线，避免把别的日志当成同一条流
+                    // a different log file ⇒ take a new baseline so another log is not treated as the same stream
                     if (savedPath != null && string.Equals(Path.GetFullPath(savedPath), Path.GetFullPath(logPath), StringComparison.OrdinalIgnoreCase))
                         offset = savedLen;
                 }
             }
             catch { offset = -1; }
 
-            if (offset < 0 || offset > len)   // 首次运行 / 日志被清空：静默建立基线
+            if (offset < 0 || offset > len)   // first run / log cleared: silently establish the baseline
             {
                 WriteAlertsState(statePath, logPath, len);
                 return list;
@@ -158,7 +158,7 @@ public static class UiLogic
         catch { }
     }
 
-    // ==================== 冲突报告 ack（内容哈希：没变就不再弹）====================
+    // ==================== Conflict-report ack (content hash: stop nagging while unchanged) ====================
 
     public static string? ConflictsDigest(string conflictsPath)
     {
@@ -174,7 +174,7 @@ public static class UiLogic
     public static bool ConflictsIsNew(string conflictsPath, string ackPath)
     {
         var digest = ConflictsDigest(conflictsPath);
-        if (digest == null) return true;   // 没报告文件：交给调用方按退出码提示
+        if (digest == null) return true;   // no report file: leave it to the caller to decide by exit code
         try
         {
             var ack = File.Exists(ackPath) ? File.ReadAllText(ackPath).Trim() : "";

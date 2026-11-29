@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""最小验证：当前状态下 warp 是否生效。"""
+"""Minimal check: whether warp works in the current state."""
 import json, time
 from ntl import Ntl
 

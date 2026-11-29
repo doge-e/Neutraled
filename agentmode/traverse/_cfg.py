@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""改两处 config.json 的自动进章/自动跳过开关。
-用法： python _cfg.py --chapter 2 --auto-skip 0
+"""Flip the auto-chapter / auto-skip switches in the two config.json files.
+Usage: python _cfg.py --chapter 2 --auto-skip 0
 """
 import argparse, json, os
 ap = argparse.ArgumentParser()

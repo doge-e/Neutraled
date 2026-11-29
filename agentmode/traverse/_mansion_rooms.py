@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""列出 ch2 的 mansion 房间（weirdroute_manipulator 的 phase==3 定制分支命中面）。"""
+"""List the mansion rooms in ch2 (the hit surface of weirdroute_manipulator's phase==3 custom branch)."""
 import json
 import os
 
@@ -17,7 +17,7 @@ for i, r in sorted(recs.items()):
     n = r.get("name") or ""
     if "mansion" in n or "dining" in n or "acid" in n or "teacup" in n:
         out.append((i, n))
-print("mansion-ish 房间 %d 间：" % len(out))
+print("mansion-ish rooms: %d" % len(out))
 print(",".join(str(i) for i, n in out))
 print("")
 for i, n in out:

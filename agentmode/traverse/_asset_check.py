@@ -1,6 +1,6 @@
-"""对照 ch1 / ch2 的 asset_get_index("room_cc_throneroom")：
-若 ch2 返回 -1 而 ch1 返回有效 room id，就佐证「这些名字在 ch2 里是变量名而非 room 资源」。
-用法：python _asset_check.py [--chapter N] [--no-boot]
+"""Compare asset_get_index("room_cc_throneroom") on ch1 / ch2:
+If ch2 returns -1 while ch1 returns a valid room id, that supports the claim that in ch2 these names are variable names rather than room assets.
+Usage: python _asset_check.py [--chapter N] [--no-boot]
 """
 import argparse
 import sys
@@ -27,7 +27,7 @@ def main():
         st = n.state()
         want = "chapter%d" % a.chapter
         if st.get("scope") != want:
-            print("切章节 -> %d（当前 %s）" % (a.chapter, st.get("scope")))
+            print("switching chapter -> %d (currently %s)" % (a.chapter, st.get("scope")))
             n.cmd("goto %d" % a.chapter, timeout=6.0)
             t0 = time.time()
             while time.time() - t0 < 90:

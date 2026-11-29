@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""删除 ch3 里被跨章快照污染的记录（chapter_flag 既不是 3 也不是 None 的 idx，整组删）。"""
+"""Delete the records in ch3 polluted by a cross-chapter snapshot (any idx whose chapter_flag is neither 3 nor None; the whole group is deleted)."""
 import json, os, shutil, time
 p = "agentmode/traverse/data/ch3-normal.jsonl"
 bak = p + ".pre-chfix-" + time.strftime("%Y%m%d-%H%M%S")
@@ -16,7 +16,7 @@ with open(p, "w", encoding="utf-8") as f:
         f.write(json.dumps(r, ensure_ascii=False) + "\n")
 print("original=%d kept=%d removed=%d bad_idx=%d" % (len(rows), len(keep), len(rows) - len(keep), len(bad_idx)))
 print("backup:", bak)
-# 顺便把两处 config 的 auto_chapter 改成 3
+# also set auto_chapter to 3 in the two config files
 for cp in ("config.json", r"C:\Users\doge_e\AppData\Local\DELTARUNE\Neutraled\config.json"):
     if not os.path.exists(cp):
         print("missing", cp)

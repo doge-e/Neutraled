@@ -1,22 +1,22 @@
 #!/bin/sh
-# Neutraled 跨平台打包入口（Linux / macOS）
+# Neutraled cross-platform packaging entry point (Linux / macOS)
 #
-#   ⚠ 未实机验证：本文件在 Windows 上编写，尚未在 Linux/macOS 上真跑过。
+#   ⚠ Not verified on real machines: written on Windows, has not actually been run on Linux/macOS yet.
 #
-# 真正的打包器是 release-pack/make-release.mjs（零依赖 Node 脚本，Node 18+）；
-# 本文件只是薄封装：定位打包器、给跨平台的默认值、把参数原样转发。
+# The real packager is release-pack/make-release.mjs (a zero-dependency Node script, Node 18+);
+# This file is only a thin wrapper: locate the packager, supply cross-platform defaults, and forward arguments as-is.
 #
-# 用法：
-#   tools/package-unix.sh                    # 默认 linux-x64 / macOS 自动选 rid，出 installer 包
+# Usage:
+#   tools/package-unix.sh                    # defaults to linux-x64 / macOS picks the rid automatically; produces an installer package
 #   tools/package-unix.sh --version 1.0.0
-#   tools/package-unix.sh --layout full      # 内嵌源码的完整包（离线安装用）
+#   tools/package-unix.sh --layout full      # full package with embedded sources (for offline install)
 #   NTL_PACKAGER=/path/to/make-release.mjs tools/package-unix.sh
 #
-# 打包器位置（按顺序查找）：
+# Packager locations (searched in order):
 #   1) $NTL_PACKAGER
-#   2) <repo>/release-pack/make-release.mjs          （把 release-pack 收进仓库时）
+#   2) <repo>/release-pack/make-release.mjs          (when release-pack is vendored into the repository)
 #   3) <repo>/tools/release-pack/make-release.mjs
-#   4) release-pack 不在此克隆里时：设 NTL_PACKAGER 指过去
+#   4) when release-pack is not in this clone: set NTL_PACKAGER to point at it
 set -eu
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -46,7 +46,7 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-# 未指定 --rid 时按本机推断
+# Infer from this machine when --rid is not specified
 RID=""
 case "$(uname -s)" in
   Linux)  case "$(uname -m)" in aarch64|arm64) RID=linux-arm64 ;; *) RID=linux-x64 ;; esac ;;

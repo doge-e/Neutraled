@@ -2,10 +2,10 @@
 
   <PropertyGroup>
     <ApplicationIcon>..\tools\icon.ico</ApplicationIcon>
-    <!-- v1.1.0：整个项目唯一的用户入口（builder / studio / mapedit 都并进来了）。
-         用**控制台子系统**（Exe）而不是 WinExe：脚本里 `& ntl-gui.exe lint 2>&1 | ...` + $LASTEXITCODE
-         需要同步等待与输出捕获，WinExe 会让 PowerShell 不等待、不捕获。
-         GUI 模式在 Main 里自己判断「是否独占控制台」→ 双击/快捷方式启动才隐藏窗口，从 cmd/PS 启动则保留。 -->
+    <!-- v1.1.0: the single user entry point of the whole project (builder / studio / mapedit are all merged in).
+         Uses the **console subsystem** (Exe) rather than WinExe: in scripts `& ntl-gui.exe lint 2>&1 | ...` + $LASTEXITCODE
+         needs synchronous waiting and output capture; WinExe makes PowerShell neither wait nor capture.
+         GUI mode decides in Main whether it "owns the console" → the window is hidden only when started by double-click/shortcut, and kept when started from cmd/PS. -->
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
@@ -19,11 +19,11 @@
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
   </PropertyGroup>
 
-  <!-- GUI-M03 / 裁决 u：config.json 的唯一写入口是 builder 的 ConfigFile（读-改-写 + 无 BOM + 镜像存档区）。
-       GUI 直接引用 builder 工程，避免再复制一份「写游戏根 + 镜像」的规则导致两份文件漂移。 -->
+  <!-- GUI-M03 / ruling u: the only writer of config.json is builder's ConfigFile (read-modify-write + no BOM + mirror the save area).
+       The GUI references the builder project so that the "write game root + mirror" rules are not copied a second time and drift apart. -->
   <ItemGroup>
     <ProjectReference Include="..\builder\Neutraled.Builder.csproj" />
-    <!-- v1.1.0 合并：Studio 与地图/战斗/剧情编辑器也进同一个 exe（它们现在是库，由 Program.Main 分派）。 -->
+    <!-- v1.1.0 merge: Studio and the map/battle/story editors also live in the same exe (they are libraries now, dispatched by Program.Main). -->
     <ProjectReference Include="..\studio\Neutraled.Studio.csproj" />
     <ProjectReference Include="..\mapedit\src\ntl-mapedit\ntl-mapedit.csproj" />
   </ItemGroup>

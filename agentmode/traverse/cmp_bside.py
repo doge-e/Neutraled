@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""cmp_bside.py —— B 面 vs 普通路线逐房间对照（纯离线）。
+"""cmp_bside.py — room-by-room comparison of the B-side vs the normal route (fully offline).
 
-读 data/ch<N>-normal.jsonl 与 data/ch<N>-bside.jsonl，按 idx 对齐，逐房间比较：
-  plot / 非零 flags / 实例对象集合 / 实例数 / msg 文本 / roomW,H
-输出：data/ch<N>-bside-diff.json（结构化）+ 控制台 markdown 摘要。
+Reads data/ch<N>-normal.jsonl and data/ch<N>-bside.jsonl, aligns them by idx and compares each room:
+  plot / non-zero flags / instance object set / instance count / msg text / roomW,H
+Output: data/ch<N>-bside-diff.json (structured) + a markdown summary on the console.
 
-用法：python cmp_bside.py [--chapters 2,3,1,4,5]
+Usage: python cmp_bside.py [--chapters 2,3,1,4,5]
 """
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def main(argv):
         p = os.path.join(DATA, "ch%d-bside-diff.json" % ch)
         with open(p, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
-        out_lines.append("ch%d: 配对 %d 间 / 双方 ok %d / **有差异 %d** -> %s" % (
+        out_lines.append("ch%d: %d paired rooms / both ok %d / **%d with differences** -> %s" % (
             ch, len(both), len(rows), len(mean), os.path.basename(p)))
         for r in mean[:15]:
             bits = []
@@ -122,7 +122,7 @@ def main(argv):
             if r["msg_changed"]:
                 bits.append("msg≠")
             out_lines.append("  - #%s %s: %s" % (r["idx"], r["room"], "; ".join(bits) or "inst_n/wh"))
-    txt = "\n".join(out_lines) if out_lines else "（没有可配对的 B 面数据）"
+    txt = "\n".join(out_lines) if out_lines else "(no pairable B-side data)"
     print(txt)
     with open(os.path.join(DATA, "bside-diff.md"), "w", encoding="utf-8") as f:
         f.write(txt + "\n")

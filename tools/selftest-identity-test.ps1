@@ -1,40 +1,40 @@
 ﻿<#
-自测程序集内容身份回归（任务 11）
+Self-test assembly content identity regression (task 11)
 
-验证 mapedit 自测不再靠文件时间戳判断「程序集是否由当前源码构建」，而是比对
-源码内容清单（manifest-sha256-v1）：构建时把 mapedit/src/ntl-mapedit 下所有
-.cs/.csproj 的 rel|size|sha256 清单编译进 ntl-mapedit.dll，运行时重算并比较。
+Verifies that the mapedit self-test no longer judges "was the assembly built from the current sources?" by file timestamps,
+but compares a source content manifest (manifest-sha256-v1): at build time a rel|size|sha256 manifest of all
+.cs/.csproj files under mapedit/src/ntl-mapedit is compiled into ntl-mapedit.dll, and it is recomputed and compared at runtime.
 
-为什么需要它：任务 09 实测「gui/bin 下躺着一份旧 dll 时，新加的 15 条 dpiplace
-断言一条没跑，进程仍打印 MAPEDIT-TEST PASS 并返回 0」；任务 10 的 mtime 判据
-能被改时间戳绕过（内容没变却拒绝，或内容变了但时间戳被拉新则放行）。
+Why it is needed: task 09 measured that "when a stale dll sits in gui/bin, none of the 15 newly added dpiplace
+assertions ran, yet the process still printed MAPEDIT-TEST PASS and returned 0"; task 10's mtime criterion
+can be bypassed by touching timestamps (refuse although the content is unchanged, or allow although the content changed but the timestamp was refreshed).
 
-覆盖场景（全部在 %TEMP% 的隔离副本上跑；不碰仓库构建产物、不碰 bin\ntl-gui.exe、
-不碰存档 / dr.ini / mods / index）：
-  1) 仓库内正常放行：GUARD ok + content-match + MAPEDIT-TEST PASS
-  2) 隔离 harness 带完整源码副本（内容一致）→ 放行，证明判据是内容而非位置/时间
-  3) 只把源文件 mtime 改成比 dll 新 → 仍放行（content-match；freshness=stale 仅诊断）
-  4) 等长改一个源文件的字节 → 退出码 3 + content-mismatch + changed: 差异
-  5) 内容还原但时间戳变新 → 放行（等价内容不误报）
-  6) 追加一个新 .cs 文件 → 退出码 3 + content-mismatch + added: 差异
-  7) 同一 harness 加 --allow-stale → 退出码 0，日志带 STALE-OVERRIDE
-  8) 删掉 harness 里的源码树 → 退出码 0，identity=no-source-tree（发布版/仓库外不误报）
-  9) --expect-assembly 指向不存在的路径 → 退出码 3
- 10) 旧程序集（-OldAssembly，可选；无 SelfTestIdentity）→ 退出码 3，--allow-stale 也不能绕过
- 11) 任务 10 的程序集（-NoContentAssembly，可选；有 SelfTestIdentity 但无源码清单）→ 退出码 3
+Covered scenarios (all run on an isolated copy in %TEMP%; the repository build artifacts, bin\ntl-gui.exe and
+saves / dr.ini / mods / index are never touched):
+  1) normal pass inside the repository: GUARD ok + content-match + MAPEDIT-TEST PASS
+  2) isolated harness with a complete source copy (content matches) → pass, proving the criterion is content, not location/time
+  3) only make the source file mtime newer than the dll → still pass (content-match; freshness=stale is diagnostic only)
+  4) change one byte of a source file without changing its length → exit code 3 + content-mismatch + changed: diff
+  5) restore the content but with a newer timestamp → pass (equivalent content is not misreported)
+  6) append a new .cs file → exit code 3 + content-mismatch + added: diff
+  7) same harness with --allow-stale → exit code 0, log carries STALE-OVERRIDE
+  8) delete the source tree in the harness → exit code 0, identity=no-source-tree (no false alarm for release builds / outside the repo)
+  9) --expect-assembly points at a nonexistent path → exit code 3
+ 10) old assembly (-OldAssembly, optional; no SelfTestIdentity) → exit code 3, --allow-stale cannot bypass it either
+ 11) task 10 assembly (-NoContentAssembly, optional; has SelfTestIdentity but no source manifest) → exit code 3
 
-用法：
+Usage:
   pwsh -File tools\selftest-identity-test.ps1
   pwsh -File tools\selftest-identity-test.ps1 -DotnetRoot 'C:\Users\me\.dotnet'
   pwsh -File tools\selftest-identity-test.ps1 -OldAssembly 'C:\tmp\old\ntl-mapedit.dll' -NoContentAssembly 'C:\tmp\task10\ntl-mapedit.dll'
 
-生成可选样本：
-  git archive --format=tar -o old.tar <旧提交>   # 127d9b9=无身份校验；fb1aafc=有 marker 无内容清单
+Generating the optional samples:
+  git archive --format=tar -o old.tar <old commit>   # 127d9b9=no identity check; fb1aafc=has marker, no content manifest
   tar -xf old.tar -C <dir>
   $env:NTL_UTMT_DIR='<gameRoot>\UTMT'
   dotnet build <dir>\mapedit\src\ntl-mapedit\ntl-mapedit.csproj -c Release
 
-退出码：0 全部通过；1 有失败；2 环境不满足。
+Exit codes: 0 all passed; 1 something failed; 2 environment not satisfied.
 #>
 param(
     [string]$DotnetRoot = '',
@@ -185,9 +185,9 @@ $r6 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'i
 $ok6 = Check $r6 3 $need6 @('MAPEDIT-TEST PASS')
 Report '新增源文件 → 退出码 3 且指出 added' $ok6 (Why $r6 3 $need6 @('MAPEDIT-TEST PASS'))
 
-# 场景 7/8 故意让「源码清单与程序集不一致」或「没有源码树」，identity 组自带的
-# live 一致性断言（liveIdentity.Hash == 内嵌清单）在这种情况下必然失败，因此这两条只
-# 验证放行策略本身，改跑与环境无关的 pipette 组。
+# Scenarios 7/8 deliberately make "the source manifest does not match the assembly" or "there is no source tree", and the identity group's own
+# live consistency assertion (liveIdentity.Hash == embedded manifest) necessarily fails in that case, so these two only
+# verify the allow policy itself and instead run the environment-independent pipette group.
 $need7 = @('STALE-OVERRIDE', 'identity=content-mismatch', 'MAPEDIT-TEST PASS')
 $r7 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'pipette', '--allow-stale') 'case7-override.log'
 $ok7 = Check $r7 0 $need7 @()
@@ -220,7 +220,7 @@ if ($OldAssembly -and (Test-Path -LiteralPath $OldAssembly)) {
 
 if ($NoContentAssembly -and (Test-Path -LiteralPath $NoContentAssembly)) {
     Copy-Item -LiteralPath $NoContentAssembly -Destination $hDll -Force
-    $need11 = @('GUARD problem', '源码清单', 'MAPEDIT-TEST FAIL')
+    $need11 = @('GUARD problem', '(源码清单|no source manifest)', 'MAPEDIT-TEST FAIL')
     $r11 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'ui-feedback') 'case11-nocontent.log'
     $ok11 = Check $r11 3 $need11 @('MAPEDIT-TEST PASS')
     Report '任务 10 程序集（无内容清单）→ 退出码 3' $ok11 (Why $r11 3 $need11 @('MAPEDIT-TEST PASS'))

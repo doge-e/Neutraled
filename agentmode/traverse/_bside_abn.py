@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""通用 A/B 对照：B 组（phase 3）vs C 组（phase 0），同批房间、干净起步、raw warp。
-用法： python _bside_abn.py --chapter 4
+"""Generic A/B comparison: group B (phase 3) vs group C (phase 0), same batch of rooms, clean start, raw warp.
+Usage: python _bside_abn.py --chapter 4
 """
 import argparse
 import json
@@ -41,7 +41,7 @@ def main():
     for i in idxs:
         b, c = B.get(i), C.get(i)
         if not b or not c or not b.get("ok") or not c.get("ok"):
-            print("  #%-4s %-34s 采集缺失/失败" % (i, (b or c or {}).get("name")))
+            print("  #%-4s %-34s missing sample / failed" % (i, (b or c or {}).get("name")))
             continue
         fa, fc = b.get("flags") or {}, c.get("flags") or {}
         fd = [(k, fa.get(k), fc.get(k)) for k in set(fa) | set(fc)
@@ -71,7 +71,7 @@ def main():
         print("  #%-4s %-34s %s" % (i, b.get("name"), "; ".join(parts) if parts else "—"))
     d = [r for r in rows if r["parts"]]
     print("")
-    print("有差异房间：%d / %d" % (len(d), len(rows)))
+    print("rooms with differences: %d / %d" % (len(d), len(rows)))
     json.dump({"chapter": ch, "n": len(rows), "diff": len(d), "rows": rows},
               open(os.path.join(DATA, "ch%d-bside-ab.json" % ch), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)

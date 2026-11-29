@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""_bside_enter.py —— 找到 ch2 真实 B 面存档的进法。
+"""_bside_enter.py — find how to enter a real ch2 B-side save.
 
-流程：
-  1. 从 root 章节选择器 goto 到目标章
-  2. 等进入存档槽菜单（PLACE_MENU / PLACE_SAVE 之类）
-  3. 依次试「槽 0 / 槽 1 / 槽 2 / 槽 3」：reset 回菜单 -> tap down N 次 -> tap z -> 读 state
-  4. 记录每个槽进入后的 room / flag915 / flag916 / scr_sideb_get_phase() 结果
-输出： logs/bside-enter-ch<N>.json
+Flow:
+  1. goto the target chapter from the root chapter selector
+  2. wait until we are in the save-slot menu (PLACE_MENU / PLACE_SAVE etc.)
+  3. try "slot 0 / slot 1 / slot 2 / slot 3" in turn: reset back to the menu -> tap down N times -> tap z -> read state
+  4. record, for each slot, the resulting room / flag915 / flag916 / scr_sideb_get_phase()
+Output: logs/bside-enter-ch<N>.json
 
-用法： python _bside_enter.py --chapter 2 [--slots 0,1,2,3]
+Usage: python _bside_enter.py --chapter 2 [--slots 0,1,2,3]
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def main(argv):
     n = Ntl()
     if not a.no_boot:
         if n.game_pid() is None:
-            log("启动游戏")
+            log("starting the game")
             n.start_game()
             time.sleep(5)
         n.ensure()
@@ -80,11 +80,11 @@ def main(argv):
         time.sleep(0.5)
 
     s = st(n)
-    log("初始: " + json.dumps(brief(s), ensure_ascii=False))
+    log("initial: " + json.dumps(brief(s), ensure_ascii=False))
 
-    # 从 root 章节选择器切章
+    # Switch chapter from the root chapter selector
     if (s.get("scope") or "") == "root":
-        log("在 root 章节选择器，goto %d" % a.chapter)
+        log("in the root chapter selector, goto %d" % a.chapter)
         n.cmd("goto %d" % a.chapter, timeout=10)
         end = time.time() + 90
         while time.time() < end:
@@ -93,14 +93,14 @@ def main(argv):
             if (s.get("scope") or "") == "chapter%d" % a.chapter:
                 break
             n.heartbeat()
-        log("切章后: " + json.dumps(brief(s), ensure_ascii=False))
+        log("after the chapter switch: " + json.dumps(brief(s), ensure_ascii=False))
 
     out = {"chapter": a.chapter, "initial": brief(st(n)), "slots": []}
     for slot in [int(x) for x in a.slots.split(",") if x.strip()]:
         s = st(n)
-        # 若不在菜单，尝试回菜单：重新 goto 章节
+        # If not in the menu, try to get back: goto the chapter again
         if s.get("room") not in MENUISH:
-            log("当前不在菜单(%s)，重新 goto %d" % (s.get("room"), a.chapter))
+            log("currently not in the menu (%s), goto %d again" % (s.get("room"), a.chapter))
             n.cmd("goto %d" % a.chapter, timeout=10)
             end = time.time() + 60
             while time.time() < end:
@@ -109,7 +109,7 @@ def main(argv):
                 if s.get("room") in MENUISH or (s.get("scope") or "") == "chapter%d" % a.chapter:
                     break
         before = brief(st(n))
-        log("槽 %d: 菜单态 %s" % (slot, json.dumps(before, ensure_ascii=False)))
+        log("slot %d: menu state %s" % (slot, json.dumps(before, ensure_ascii=False)))
         for _ in range(slot):
             n.cmd("input tap down", timeout=5)
             time.sleep(0.6)
@@ -122,14 +122,14 @@ def main(argv):
         act = evalv(n, 'gml.call("scr_sideb_active")')
         rec = {"slot": slot, "before": before, "after": after,
                "phase": phase, "active": act}
-        log("槽 %d: 进入后 %s phase=%s active=%s" % (
+        log("slot %d: after entry %s phase=%s active=%s" % (
             slot, json.dumps(after, ensure_ascii=False), phase, act))
         out["slots"].append(rec)
 
     p = os.path.join(REPO, "agentmode", "traverse", "logs", "bside-enter-ch%d.json" % a.chapter)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     json.dump(out, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    log("写出 " + p)
+    log("written to " + p)
     return 0
 
 

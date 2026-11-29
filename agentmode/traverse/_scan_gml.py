@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""_scan_gml.py —— 在 data.win 的字符串表里找 GML 里出现的变量名/资源名。"""
+"""_scan_gml.py — find, in data.win's string table, the variable/resource names that occur in GML."""
 import sys, re
 
 def scan(path, needles, ctx=60):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""取 room_dw_mansion_east_4f_b 在 phase 0 / phase 3 下的 instances.json 原文并 diff（给 lead 反查 obj_soliddark）。"""
+"""Dump the raw instances.json of room_dw_mansion_east_4f_b under phase 0 / phase 3 and diff them (for the lead to trace back obj_soliddark)."""
 import json
 import os
 import sys
@@ -16,7 +16,7 @@ OUT = "agentmode/traverse/data"
 def main():
     t = Traverser(2, "bside", raw=True)
     if not t.boot_if_needed() or not t.goto_chapter():
-        print("启动/进章失败")
+        print("start / chapter entry failed")
         return
     dump = {}
     for flag in (0, 20):
@@ -24,7 +24,7 @@ def main():
         t.n.cmd("warp PLACE_MENU raw")
         time.sleep(0.5)
         t0 = time.time()
-        # pre_warp 只在 visit() 里生效，手动 warp 必须自己发
+        # pre_warp only takes effect inside visit(); a manual warp must send it itself
         t.n.cmd("setflag 915 %d" % flag)
         t.n.cmd("setflag 916 0")
         time.sleep(0.15)
@@ -41,13 +41,13 @@ def main():
     a = {(x.get("obj"), x.get("x"), x.get("y"), x.get("idx")) for x in (dump[0].get("items") or [])}
     b = {(x.get("obj"), x.get("x"), x.get("y"), x.get("idx")) for x in (dump[20].get("items") or [])}
     print("")
-    print("== 只在 phase0 (915=0) 里有 ==")
+    print("== only present in phase0 (915=0) ==")
     for x in sorted(a - b, key=lambda z: str(z)):
         print("  ", x)
-    print("== 只在 phase3 (915=20) 里有 ==")
+    print("== only present in phase3 (915=20) ==")
     for x in sorted(b - a, key=lambda z: str(z)):
         print("  ", x)
-    # 按对象名计数对比
+    # compare counts by object name
     def cnt(items):
         c = {}
         for x in items:
@@ -55,7 +55,7 @@ def main():
         return c
     ca, cb = cnt(dump[0].get("items") or []), cnt(dump[20].get("items") or [])
     print("")
-    print("== 对象计数差异 ==")
+    print("== object count differences ==")
     for k in sorted(set(ca) | set(cb)):
         if ca.get(k) != cb.get(k):
             print("  %-30s phase0=%s phase3=%s" % (k, ca.get(k), cb.get(k)))

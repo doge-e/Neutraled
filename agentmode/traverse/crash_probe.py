@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""crash_probe.py —— 复现某房间的崩溃并抓现场（窗口标题/子控件文本），不重启、只观察。
+"""crash_probe.py — reproduce a room's crash and capture the scene (window title / child control text), without restarting; observe only.
 
-用法： python crash_probe.py <roomName> [chapter] [--no-boot]
+Usage: python crash_probe.py <roomName> [chapter] [--no-boot]
 """
 from __future__ import annotations
 
@@ -22,17 +22,17 @@ def main(argv):
     t = Traverser(ch, "normal", retry=True)
     if not no_boot:
         if not t.boot_if_needed():
-            log("boot 失败")
+            log("boot failed")
             return 1
         if not t.goto_chapter():
-            log("goto 失败")
+            log("goto failed")
             return 1
     pid = t.n.game_pid()
     try:
         st = t.n.state()
     except Exception as e:
         st = {"err": str(e)[:80]}
-    log("起始 pid=%s room=%s stamp_age=%.1f" % (pid, (st or {}).get("room"), t.n.stamp_age()))
+    log("starting pid=%s room=%s stamp_age=%.1f" % (pid, (st or {}).get("room"), t.n.stamp_age()))
 
     out = t.n.cmd("warp " + room, timeout=8.0)
     log("warp %s -> %s" % (room, json.dumps(out, ensure_ascii=False)[:200]))
