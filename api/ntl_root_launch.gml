@@ -15,7 +15,7 @@ if (ds_map_find_value(_m, "enabled") != 1)
     global.ntl_root_toast = ntl_t("menu.ch_none");
     global.ntl_root_toast_frames = 90;
     ntl_log("root", "[toast] lang=" + string(global.ntl_lang) + " key=menu.ch_none text=" + string(global.ntl_root_toast));
-    ntl_log("root", "该章节无内容（未启用）");
+    ntl_log("root", "This chapter has no content (not enabled)");
     return 0;
 }
 
@@ -44,7 +44,7 @@ if (_kind == "timeline")
 {
     // get_chapter_switch_parameters() must be passed: its "launcher" parameter decides
     // global.launcher -> the audio path becomes working_directory + "../mus/" (omitting it makes asset loading fail)
-    ntl_log("root", "启动平行时间线: " + string(ds_map_find_value(_m, "id")) + " -> /" + _dir);
+    ntl_log("root", "Starting parallel timeline: " + string(ds_map_find_value(_m, "id")) + " -> /" + _dir);
     var _params = "";
     try { _params = get_chapter_switch_parameters(); } catch (e) { _params = " launcher"; }
     // ★ Watchdog on-device state (2026-09-30): see api/ntl_chg_watch.gml
@@ -62,7 +62,7 @@ if (_kind == "timeline")
     //   parameter_string/ntl_is_root to be on disk on the normal path) -- register everything at once when recording the state, so an on-device review need not guess again.
     var _chgps = "";
     // ★ 2026-10-02 on-device proof: parameter_string() crashes the whole process with 0xc0000005 in this run time; the call was removed, do not add it back.
-    _chgps = "<parameter_string 不可用>";
+    _chgps = "<parameter_string unavailable>";
     var _chgmsg = "[chg] dir=" + _dir + " pfx=" + "/" + " full=" + "/" + _dir
             + " kind=timeline order=" + string(_order) + " wd=" + working_directory + " pd=" + program_directory
             + " parameter_string=" + _chgps + " args=" + ("-game data.win" + _params) + " ntl_is_root=" + string(ntl_is_root())
@@ -72,5 +72,5 @@ if (_kind == "timeline")
     return 1;
 }
 
-ntl_log("root", "启动章节 " + string(_order) + "（" + _kind + "）");
+ntl_log("root", "Starting chapter " + string(_order) + " (" + _kind + ")");
 return ntl_goto_chapter(_order);

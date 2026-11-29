@@ -25,13 +25,13 @@ if (!_launchBusy && global.ntl_launch_locked == 1)
 {
     global.ntl_launch_locked = 0;
     global.ntl_launch_locked_n = 0;
-    ntl_log("root", "[root] 选择器输入已解冻（没有启动 / 等待在进行）");
+    ntl_log("root", "[root] Selector input unfrozen (no launch / wait in progress)");
 }
 var _extParked = (variable_global_exists("ntl_ext_running") && global.ntl_ext_running == 1);
 if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1)
 {
     // Probe: confirm the background branch is really executed (used to debug "changed it but no effect")
-    if (!variable_global_exists("ntl_ext_probe")) { global.ntl_ext_probe = 1; ntl_log("ext", "[ext] 探针：后台分支已接管，剩余帧 " + string(global.ntl_ext_wait)); }
+    if (!variable_global_exists("ntl_ext_probe")) { global.ntl_ext_probe = 1; ntl_log("ext", "[ext] probe: background branch took over, frames left " + string(global.ntl_ext_wait)); }
     if (!variable_global_exists("ntl_ext_wait")) global.ntl_ext_wait = 20;
     global.ntl_ext_wait -= 1;
     // ★ Only run when "not yet switched over": this used to check only <= 0, so once it hit zero it was true **every frame** →
@@ -59,7 +59,7 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
                 global.ntl_root_toast = ntl_t("ext.no_runtime");
                 global.ntl_root_toast_frames = 600;
                 ntl_log("root", "[toast] lang=" + string(global.ntl_lang) + " key=ext.no_runtime text=" + string(global.ntl_root_toast));
-                ntl_log("ext", "[错误] 运行时目录 15 秒内仍不可写（自动修复失败），已放弃本次启动");
+                ntl_log("ext", "[Error] Run time directory still not writable within 15 seconds (auto repair failed), abandoning this launch");
             }
         }
         else if (global.ntl_ext_confirmed != 1)
@@ -81,13 +81,13 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
             else if (global.ntl_ext_req_seen == 1)
             {
                 _extSeen = 1;
-                ntl_log("ext", "[ext] 启动请求已被守候进程消费（文件从存在变为不存在）");
+                ntl_log("ext", "[ext] Launch request consumed by the watcher (file went from existing to missing)");
             }
             try { if (file_exists(ntl_rt_path("external-running.txt"))) _extSeen = 1; } catch (e_extr2) { }
             if (_extSeen == 1)
             {
                 global.ntl_ext_confirmed = 1;
-                ntl_log("ext", "[ext] 已确认守候进程接手（请求被消费 / 外部引擎已启动），转入后台等待");
+                ntl_log("ext", "[ext] Watcher confirmed to have taken over (request consumed / external engine started), entering background wait");
             }
             else
             {
@@ -109,7 +109,7 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
                     global.ntl_root_toast = ntl_t("ext.no_watcher");
                     global.ntl_root_toast_frames = 300;
                     ntl_log("root", "[toast] lang=" + string(global.ntl_lang) + " key=ext.no_watcher text=" + string(global.ntl_root_toast));
-                    ntl_log("ext", "[ext] 未检测到守候进程（启动请求无人消费 " + string(_extWaited) + " 帧）：已取消后台等待，保持输入可用");
+                    ntl_log("ext", "[ext] No watcher detected (launch request consumed by nobody for " + string(_extWaited) + " frames): background wait cancelled, input left usable");
                 }
             }
         }
@@ -121,9 +121,9 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
             // ★ User-reported fix (2026-10-03 "after entering an external chapter the chapter selector is not muted"):
             //   this is only the first mute; the real mute is re-asserted every frame in the park idle branch below
             //   (audio_master_gain gets overridden by the game's own volume logic, and failures used to be swallowed by an empty catch).
-            try { audio_master_gain(0); } catch (e_exta1) { ntl_log("ext", "[ext] 进入后台等待时 audio_master_gain(0) 失败: " + string(e_exta1)); }
+            try { audio_master_gain(0); } catch (e_exta1) { ntl_log("ext", "[ext] audio_master_gain(0) failed when entering background wait: " + string(e_exta1)); }
             try { window_set_caption(ntl_t("root.caption")); } catch (e_extk1) { }
-            ntl_log("ext", "[ext] 转入后台等待：外部章节退出后会自动回到这里（不再重启进程）");
+            ntl_log("ext", "[ext] Entering background wait: returns here automatically after the external chapter exits (process no longer restarted)");
             // ---- ★ User-reported fix (2026-10-03): one more safety net when park begins ----
             //   external-running.txt for this engine session has not appeared yet (ntl_ext_park_seen != 1) ⇒
             //   any return marker present at this moment can only be a leftover (see the cleanup in ntl_ext_launch.gml), so delete it.
@@ -134,10 +134,10 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
                     if (file_exists(ntl_rt_path("external-exited.txt")))
                     {
                         file_delete(ntl_rt_path("external-exited.txt"));
-                        ntl_log("ext", "[ext] park 开始前清掉了残留回程标记（否则会立刻误判外部章节已退出）");
+                        ntl_log("ext", "[ext] Cleared a stale return marker before park begins (otherwise the external chapter would be misdetected as exited right away)");
                     }
                 }
-                catch (e_extclr) { ntl_log("ext", "[ext] park 前清理回程标记失败: " + string(e_extclr)); }
+                catch (e_extclr) { ntl_log("ext", "[ext] Failed to clear the return marker before park: " + string(e_extclr)); }
             }
             _extParked = 1;
         }
@@ -163,7 +163,7 @@ if (_extParked)
     }
     try { audio_master_gain(0); } catch (e_extg0)
     {
-        if (global.ntl_ext_mute_warn != 1) { global.ntl_ext_mute_warn = 1; ntl_log("ext", "[ext] audio_master_gain(0) 不可用: " + string(e_extg0)); }
+        if (global.ntl_ext_mute_warn != 1) { global.ntl_ext_mute_warn = 1; ntl_log("ext", "[ext] audio_master_gain(0) unavailable: " + string(e_extg0)); }
     }
     if (global.ntl_ext_stopped != 1)
     {
@@ -174,15 +174,15 @@ if (_extParked)
             {
                 global.ntl_ext_mute_tried = 1;
                 global.ntl_ext_paused = 1;
-                ntl_log("ext", "[ext] park 期间已暂停全部音频（外部章节运行期间静音）");
+                ntl_log("ext", "[ext] All audio paused during park (muted while the external chapter runs)");
             }
         }
         catch (e_extp1)
         {
-            if (global.ntl_ext_mute_warn != 2) { global.ntl_ext_mute_warn = 2; ntl_log("ext", "[ext] audio_pause_all 不可用，改用 audio_stop_all: " + string(e_extp1)); }
+            if (global.ntl_ext_mute_warn != 2) { global.ntl_ext_mute_warn = 2; ntl_log("ext", "[ext] audio_pause_all unavailable, falling back to audio_stop_all: " + string(e_extp1)); }
             try { audio_stop_all(); global.ntl_ext_stopped = 1; } catch (e_extp2)
             {
-                if (global.ntl_ext_mute_warn != 3) { global.ntl_ext_mute_warn = 3; ntl_log("ext", "[ext] audio_stop_all 也不可用，只能靠 audio_master_gain(0): " + string(e_extp2)); }
+                if (global.ntl_ext_mute_warn != 3) { global.ntl_ext_mute_warn = 3; ntl_log("ext", "[ext] audio_stop_all unavailable too, relying on audio_master_gain(0) only: " + string(e_extp2)); }
             }
         }
     }
@@ -215,7 +215,7 @@ if (_extParked)
         //   always log failures instead of swallowing them with an empty catch.
         if (variable_global_exists("ntl_ext_paused") && global.ntl_ext_paused == 1)
         {
-            try { audio_resume_all(); } catch (e_extr3) { ntl_log("ext", "[ext] audio_resume_all 失败: " + string(e_extr3)); }
+            try { audio_resume_all(); } catch (e_extr3) { ntl_log("ext", "[ext] audio_resume_all failed: " + string(e_extr3)); }
             global.ntl_ext_paused = 0;
         }
         else if (variable_global_exists("ntl_ext_stopped") && global.ntl_ext_stopped == 1)
@@ -232,17 +232,17 @@ if (_extParked)
                 {
                     try { audio_sound_gain(_extInst, 0.95, 0); } catch (e_exts4) { }
                     if (variable_global_exists("currentsong")) { global.currentsong[0] = _extStream; global.currentsong[1] = _extInst; }
-                    ntl_log("ext", "[ext] 已重新补起章节选择器 BGM（AUDIO_STORY.ogg）");
+                    ntl_log("ext", "[ext] Chapter selector BGM restarted (AUDIO_STORY.ogg)");
                 }
-                else ntl_log("ext", "[ext][警告] 回到章节选择器后 BGM 重启失败（audio_play_sound 失败）");
+                else ntl_log("ext", "[ext][Warning] BGM restart failed after returning to the chapter selector (audio_play_sound failed)");
             }
-            else ntl_log("ext", "[ext][警告] 回到章节选择器后 BGM 重启失败（打不开 mus/AUDIO_STORY.ogg）");
+            else ntl_log("ext", "[ext][Warning] BGM restart failed after returning to the chapter selector (cannot open mus/AUDIO_STORY.ogg)");
         }
         if (variable_global_exists("ntl_ext_mute_tried")) global.ntl_ext_mute_tried = 0;
         // ★ User-reported fix (2026-10-03): on the way back, clear the stale key edges (GM pauses while the window is hidden,
         //   so a key pressed before hiding stays readable until the window is restored ⇒ it would falsely trigger a chapter launch / a false scroll).
         ntl_key_reset();
-        try { audio_master_gain(1); } catch (e_exta2) { ntl_log("ext", "[ext] audio_master_gain(1) 失败: " + string(e_exta2)); }
+        try { audio_master_gain(1); } catch (e_exta2) { ntl_log("ext", "[ext] audio_master_gain(1) failed: " + string(e_exta2)); }
         try { window_set_caption("DELTARUNE"); } catch (e_extk2) { }
         if (_extEsc == 1)
         {
@@ -252,18 +252,18 @@ if (_extParked)
             global.ntl_root_toast = ntl_t("ext.park_timeout");
             ntl_log("root", "[toast] lang=" + string(global.ntl_lang) + " key=ext.park_timeout text=" + string(global.ntl_root_toast));
             global.ntl_root_toast_frames = 240;
-            ntl_log("ext", "[ext] 用户按 Esc 退出了后台等待 —— 已回到游戏");
+            ntl_log("ext", "[ext] User pressed Esc to leave the background wait -- back in the game");
         }
         else if (_extTimeout == 1)
         {
             global.ntl_root_toast = ntl_t("ext.park_timeout");
             ntl_log("root", "[toast] lang=" + string(global.ntl_lang) + " key=ext.park_timeout text=" + string(global.ntl_root_toast));
             global.ntl_root_toast_frames = 240;
-            ntl_log("ext", "[ext] 后台等待超时（外部引擎没有出现）：已回到游戏");
+            ntl_log("ext", "[ext] Background wait timed out (external engine never appeared): back in the game");
         }
         else
         {
-            ntl_log("ext", "[ext] 外部章节已退出 —— 已回到游戏（0 秒回程）");
+            ntl_log("ext", "[ext] External chapter exited -- back in the game (0-second return)");
         }
     }
     return 0;
@@ -289,7 +289,7 @@ if (variable_global_exists("ntl_sel_bgm_muted") && global.ntl_sel_bgm_muted == 1
         catch (e_selbgm9) { }
         global.ntl_sel_bgm_muted = 0;
         global.ntl_sel_bgm_i = -1;
-        ntl_log("root", "[root] 已离开章节选择器：背景音乐增益还原为 " + string(_sel_bgm_restore));
+        ntl_log("root", "[root] Left the chapter selector: background music gain restored to " + string(_sel_bgm_restore));
     }
 }
 
@@ -332,7 +332,7 @@ if (variable_global_exists("bgm"))
                 if (_sel_g0 <= 0) _sel_g0 = 1;   // Do not mistake a leftover 0 from last time for the "original gain"
                 global.ntl_sel_bgm_gain = _sel_g0;
                 global.ntl_sel_bgm_muted = 1;
-                ntl_log("root", "[root] 章节选择器：背景音乐已静音（global.bgm=" + string(_sel_bgm) + "，原增益 " + string(_sel_g0) + "），选择音效保留");
+                ntl_log("root", "[root] Chapter selector: background music muted (global.bgm=" + string(_sel_bgm) + ", original gain " + string(_sel_g0) + "), selection sfx kept");
             }
             global.ntl_sel_bgm_i = _sel_bgm;
             audio_sound_gain(_sel_bgm, 0, 0);
@@ -342,7 +342,7 @@ if (variable_global_exists("bgm"))
             if (global.ntl_sel_bgm_warn != 1)
             {
                 global.ntl_sel_bgm_warn = 1;
-                ntl_log("root", "[root] 章节选择器静音失败（audio_sound_gain）: " + string(e_selbgm2));
+                ntl_log("root", "[root] Chapter selector mute failed (audio_sound_gain): " + string(e_selbgm2));
             }
         }
     }
@@ -367,9 +367,9 @@ if (_ui_obj >= 0)
         var _ui = instance_find(_ui_obj, _i);
         if (_ui != noone)
         {
-            try { _ui._input_enabled = false; } catch (e) { ntl_log("root", "[ntl] ntl_root_step.gml:20 关闭 _input_enabled 失败: " + string(e)); }
-            try { _ui._enable_select = false; } catch (e) { ntl_log("root", "[ntl] ntl_root_step.gml:21 关闭 _enable_select 失败: " + string(e)); }
-            try { _ui._enable_confirm = false; } catch (e) { ntl_log("root", "[ntl] ntl_root_step.gml:22 关闭 _enable_confirm 失败: " + string(e)); }
+            try { _ui._input_enabled = false; } catch (e) { ntl_log("root", "[ntl] ntl_root_step.gml:20 failed to disable _input_enabled: " + string(e)); }
+            try { _ui._enable_select = false; } catch (e) { ntl_log("root", "[ntl] ntl_root_step.gml:21 failed to disable _enable_select: " + string(e)); }
+            try { _ui._enable_confirm = false; } catch (e) { ntl_log("root", "[ntl] ntl_root_step.gml:22 failed to disable _enable_confirm: " + string(e)); }
         }
     }
 }
@@ -415,8 +415,8 @@ if (!variable_global_exists("ntl_takeover_decl_logged")) global.ntl_takeover_dec
 if (global.ntl_takeover_decl_logged == 0)
 {
     global.ntl_takeover_decl_logged = 1;
-    ntl_log("root", "[root] 官方选择器上确实声明的输入开关：" + string(global.ntl_takeover_decl)
-        + " 个（官方未声明的变量已按 F-5 跳过写入，不再凭空新建）");
+    ntl_log("root", "[root] Input switches actually declared on the vanilla selector: " + string(global.ntl_takeover_decl)
+        + " (variables not declared by vanilla were skipped per F-5, no longer created from nothing)");
 }
 
 for (var _takeI = 0; _takeI < array_length(_takeMine); _takeI += 1)
@@ -426,11 +426,11 @@ for (var _takeI = 0; _takeI < array_length(_takeMine); _takeI += 1)
     var _takeN = instance_number(_takeOid);
     if (_takeN <= 0) continue;
     _takeNow += _takeN;
-    try { instance_deactivate_object(_takeOid); } catch (e_take) { ntl_log("root", "[警告] 停用 " + _takeMine[_takeI] + " 失败: " + string(e_take)); }
+    try { instance_deactivate_object(_takeOid); } catch (e_take) { ntl_log("root", "[Warning] Deactivate " + _takeMine[_takeI] + " failed: " + string(e_take)); }
 }
 if (_takeNow > 0 && (_takeNow != global.ntl_takeover_insts || (global.ntl_frames - global.ntl_takeover_frame) > 60))
 {
-    ntl_log("root", "[root] 已停用 " + string(_takeNow) + " 个官方选择器实例（非破坏性，可用 instance_activate_object 恢复）");
+    ntl_log("root", "[root] Deactivated " + string(_takeNow) + " vanilla selector instances (non-destructive, recoverable with instance_activate_object)");
     global.ntl_takeover_insts = _takeNow;
     global.ntl_takeover_frame = global.ntl_frames;
 }
@@ -457,7 +457,7 @@ if (_choiceObj >= 0)
             if (!variable_global_exists("ntl_choice_read_err"))
             {
                 global.ntl_choice_read_err = 1;
-                ntl_log("root", "[ntl] obj_ui_choice 可输入状态读取失败（只读统计，不影响接管）: " + string(e_chc));
+                ntl_log("root", "[ntl] obj_ui_choice input state read failed (read-only stats, does not affect takeover): " + string(e_chc));
             }
         }
     }
@@ -466,8 +466,8 @@ if (!variable_global_exists("ntl_takeover_choice_n")) global.ntl_takeover_choice
 if (!variable_global_exists("ntl_takeover_choice_in")) global.ntl_takeover_choice_in = -1;
 if (_choiceN != global.ntl_takeover_choice_n || _choiceIn != global.ntl_takeover_choice_in)
 {
-    ntl_log("root", "[root] obj_ui_choice 不触碰（与标题菜单/存档界面共享）：实例 " + string(_choiceN)
-        + " 个，其中可输入 " + string(_choiceIn) + " 个");
+    ntl_log("root", "[root] obj_ui_choice untouched (shared with the title menu / save UI): instances " + string(_choiceN)
+        + ", of which " + string(_choiceIn) + " input-capable");
     global.ntl_takeover_choice_n = _choiceN;
     global.ntl_takeover_choice_in = _choiceIn;
 }
@@ -483,7 +483,7 @@ if (global.ntl_launch_locked == 1)
 {
     if (global.ntl_launch_locked_n == 0)
     {
-        ntl_log("root", "[root] 已选定章节：选择器输入已冻结（回到选择器后自动恢复）");
+        ntl_log("root", "[root] Chapter selected: selector input frozen (restored automatically on return to the selector)");
     }
     global.ntl_launch_locked_n += 1;
     ntl_key_reset();
@@ -573,7 +573,7 @@ if (ntl_key_fire(38, 250000, 90000) == 1)        // Up
             }
             _skippedU += 1;
         }
-        if (_skippedU > 0) ntl_log("root", "[root] 上移跳过了 " + string(_skippedU) + " 个空槽");
+        if (_skippedU > 0) ntl_log("root", "[root] Move up skipped " + string(_skippedU) + " empty slots");
         global.ntl_ch_sel = _sU;
     }
 }
@@ -605,7 +605,7 @@ if (ntl_key_fire(40, 250000, 90000) == 1)        // Down
             }
             _skippedD += 1;
         }
-        if (_skippedD > 0) ntl_log("root", "[root] 下移跳过了 " + string(_skippedD) + " 个空槽");
+        if (_skippedD > 0) ntl_log("root", "[root] Move down skipped " + string(_skippedD) + " empty slots");
         global.ntl_ch_sel = _sD;
     }
 }
@@ -663,14 +663,14 @@ if (ntl_key_fire(27, 0, 0) == 1)        // Esc
             global.ntl_quit_armed = 0;
             // "Quitting the game…" is also converted by the actual frame rate (24 hard-coded frames is only 0.4 seconds at 60 fps, too short to see)
             global.ntl_quit_pending = max(1, round(0.8 * _qfps));
-            ntl_log("root", "[root] 玩家确认退出游戏（Esc 两连）");
+            ntl_log("root", "[root] Player confirmed quitting (double Esc)");
         }
         else
         {
             var _qsecs = 3;                       // the single source of truth for the duration: window, log and hint all derive from it
             global.ntl_quit_armed = 1;
             global.ntl_quit_frames = max(1, round(_qsecs * _qfps));
-            var _qmsg = "[root] 退出确认：" + string(_qsecs) + " 秒内再按一次 Esc 退出游戏（窗口 " + string(global.ntl_quit_frames) + " 帧 @ " + string(_qfps) + " fps）";
+            var _qmsg = "[root] Quit confirmation: " + string(_qsecs) + " seconds left to press Esc again and quit (window " + string(global.ntl_quit_frames) + " frames @ " + string(_qfps) + " fps)";
             ntl_log("root", _qmsg);
         }
     }
@@ -683,7 +683,7 @@ if (global.ntl_quit_armed == 1)
     if (global.ntl_quit_frames <= 0)
     {
         global.ntl_quit_armed = 0;
-        ntl_log("root", "[root] 退出确认已超时（取消）");
+        ntl_log("root", "[root] Quit confirmation timed out (cancelled)");
     }
 }
 if (global.ntl_quit_pending > 0)
@@ -691,7 +691,7 @@ if (global.ntl_quit_pending > 0)
     global.ntl_quit_pending -= 1;
     if (global.ntl_quit_pending <= 0)
     {
-        ntl_log("root", "[root] 退出游戏");
+        ntl_log("root", "[root] Quitting the game");
         game_end();
     }
 }

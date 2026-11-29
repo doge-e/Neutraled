@@ -84,9 +84,9 @@ for (var _i = _startIdx; _i < _endIdx; _i++)
 {
     var _line = string(ds_list_find_value(global.ntl_console_lines, _i));
     // Colour by content
-    if (string_pos("[错误]", _line) > 0 || string_pos("[Error]", _line) > 0 || string_pos("[失败]", _line) > 0 || string_pos("[Failed]", _line) > 0)
+    if (string_pos("[Error]", _line) > 0 || string_pos("[Error]", _line) > 0 || string_pos("[Fail]", _line) > 0 || string_pos("[Failed]", _line) > 0)
         draw_set_color(ntl_theme_c("error"));
-    else if (string_pos("[警告]", _line) > 0 || string_pos("[Warning]", _line) > 0 || string_pos("[注意]", _line) > 0 || string_pos("[Note]", _line) > 0)
+    else if (string_pos("[Warning]", _line) > 0 || string_pos("[Warning]", _line) > 0 || string_pos("[Note]", _line) > 0 || string_pos("[Note]", _line) > 0)
         draw_set_color(ntl_theme_c("warn"));
     else if (string_copy(_line, 1, 1) == ">")
         draw_set_color(ntl_theme_c("highlight"));

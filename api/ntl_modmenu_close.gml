@@ -5,5 +5,5 @@ global.ntl_modmenu_view = "main";
 global.ntl_modmenu_msg = "";
 global.ntl_modmenu_msg_frames = 0;
 global.ntl_modmenu_exit = 0;
-ntl_log("modmenu", "[面板] 已关闭");
+ntl_log("modmenu", "[Panel] closed");
 return 0;

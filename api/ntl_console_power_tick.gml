@@ -15,7 +15,7 @@ if (global.ntl_paused == 1 && global.ntl_step_frames > 0)
     if (global.ntl_step_armed == 0)
     {
         try { instance_activate_all(); global.ntl_step_armed = 1; }
-        catch (e_act) { ntl_log("power", "单帧推进: 激活实例失败 " + string(e_act)); }
+        catch (e_act) { ntl_log("power", "Single-frame step: failed to activate instances " + string(e_act)); }
     }
     else
     {
@@ -23,7 +23,7 @@ if (global.ntl_paused == 1 && global.ntl_step_frames > 0)
         if (global.ntl_step_frames <= 0)
         {
             try { instance_deactivate_all(true); global.ntl_step_armed = 0; }
-            catch (e_deact) { ntl_log("power", "单帧推进: 重新冻结失败 " + string(e_deact)); }
+            catch (e_deact) { ntl_log("power", "Single-frame step: failed to re-freeze " + string(e_deact)); }
         }
     }
 }
@@ -56,7 +56,7 @@ if (variable_global_exists("ntl_script_queue") && array_length(global.ntl_script
                 ntl_console_log(ntl_ts("au.delay_fail", [_it[1], e]));
                 // ★ defect 3 fix: the same error must go to dr-api.log -- an unattended autorun
                 //   (commands after sleep N) failing only into the in-memory console leaves no trace to check.
-                ntl_log("console", "[延时命令失败] " + string(_it[1]) + " → " + string(e));
+                ntl_log("console", "[Delayed command failed] " + string(_it[1]) + " → " + string(e));
             }
         }
         else array_push(_keep2, [_left2, _it[1]]);
@@ -106,7 +106,7 @@ if (variable_global_exists("ntl_freeze") && array_length(global.ntl_freeze) > 0)
             if (global.ntl_freeze_err != _emsg)
             {
                 global.ntl_freeze_err = _emsg;
-                ntl_log("power", "freeze 锁定失败 " + _sc2 + "." + _vr2 + " → " + _emsg);
+                ntl_log("power", "freeze lock failed " + _sc2 + "." + _vr2 + " → " + _emsg);
             }
         }
     }
@@ -122,7 +122,7 @@ if (variable_global_exists("ntl_god") && global.ntl_god == 1)
     catch (e)
     {
         global.ntl_god = 0;
-        ntl_log("power", "god: 每帧拉满 HP 失败，已自动关闭无敌: " + string(e));
+        ntl_log("power", "god: failed to top up HP every frame, god mode turned off automatically: " + string(e));
         try { ntl_console_log(ntl_ts("god.auto_off", [string(e)])); } catch (e2) {}
     }
 }
@@ -138,7 +138,7 @@ if (variable_global_exists("ntl_watch") && array_length(global.ntl_watch) > 0)
         var _obj = string(_w[0]);
         var _var = string(_w[1]);
         var _left = _w[2];
-        var _val = "(无实例)";
+        var _val = "(no instance)";
         var _oi = asset_get_index(_obj);
         if (_oi >= 0)
         {
@@ -146,10 +146,10 @@ if (variable_global_exists("ntl_watch") && array_length(global.ntl_watch) > 0)
             if (_inst != noone)
             {
                 if (variable_instance_exists(_inst, _var)) _val = string(variable_instance_get(_inst, _var));
-                else _val = "(无此变量)";
+                else _val = "(no such variable)";
             }
         }
-        ntl_log("watch", _obj + "." + _var + " = " + _val + "   剩余 " + string(_left) + " 帧");
+        ntl_log("watch", _obj + "." + _var + " = " + _val + "   remaining " + string(_left) + " frames");
         _left -= 1;
         if (_left > 0) array_push(_keep, [_obj, _var, _left]);
     }
@@ -160,7 +160,7 @@ if (variable_global_exists("ntl_watch") && array_length(global.ntl_watch) > 0)
 try { ntl_skip_story("tick"); } catch (e_skip) {
     if (!variable_global_exists("ntl_skip_err_n")) global.ntl_skip_err_n = 0;
     global.ntl_skip_err_n += 1;
-    if (global.ntl_skip_err_n <= 3) ntl_log("skip", "tick 抛异常: " + string(e_skip));
+    if (global.ntl_skip_err_n <= 3) ntl_log("skip", "tick threw: " + string(e_skip));
 }
 
 // automatic story snapshot capture (one per new room, applied by warp): see api/ntl_snap.gml

@@ -35,7 +35,7 @@ if (!variable_global_exists("ntl_focus_last") || global.ntl_focus_last != _f)
 {
     if (variable_global_exists("ntl_focus_last"))
     {
-        ntl_log("focus", "[focus] 窗口前台状态 → " + string(_f) + "（os_is_paused=" + string(_paused) + "）");
+        ntl_log("focus", "[focus] Window focus state → " + string(_f) + " (os_is_paused=" + string(_paused) + ")");
         if (_f == 1) ntl_key_reset();   // back in the foreground: clear the state from the unfocused period, do not treat "the key held back then" as a fresh press
     }
     global.ntl_focus_last = _f;

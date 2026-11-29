@@ -33,13 +33,13 @@ switch (_name)
         {
             ntl_lua_table_set(_waves, ntl_lua_table_count(_waves) + 1, _a0);
         }
-        ntl_log("kristal", "[battle] 加入一波敌人");
+        ntl_log("kristal", "[battle] added one enemy wave");
         return 1;
     }
 
     case "__kr_startEncounter":
     {
-        ntl_log("kristal", "[battle] startEncounter（当前为兼容桩：记录请求，未真正切换战斗场景）");
+        ntl_log("kristal", "[battle] startEncounter (currently a compatibility stub: records the request, does not actually switch the battle scene)");
         if (variable_global_exists("ntl_encounter_log"))
             array_push(global.ntl_encounter_log, _a0);
         else global.ntl_encounter_log = [_a0];
@@ -53,7 +53,7 @@ switch (_name)
         {
             return ntl_lua_call(_a0, []);
         }
-        ntl_log("kristal", "[cutscene] 开始过场");
+        ntl_log("kristal", "[cutscene] starting cutscene");
         return 1;
     }
 

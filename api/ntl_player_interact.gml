@@ -32,12 +32,12 @@ if (_key && !global.ntl_interact_held && array_length(_near) > 0)
     global.ntl_interact_name = ds_map_find_value(_hit, "name");
     global.ntl_interact_group = ds_map_find_value(_hit, "group");
     global.ntl_interact_obj = ds_map_find_value(_hit, "obj");
-    ntl_log("map", "交互触发: " + string(global.ntl_interact_name) +
-            " (组 " + string(global.ntl_interact_group) + ")");
+    ntl_log("map", "Interaction triggered: " + string(global.ntl_interact_name) +
+            " (group " + string(global.ntl_interact_group) + ")");
     // Broadcast to live scripts
     if (variable_global_exists("ntl_live_ready"))
     {
-        try { ntl_live_emit("on_interact", 0); } catch (e) { ntl_log("player", "[ntl] ntl_player_interact.gml:40 ntl_live_emit(on_interact) 失败: " + string(e)); }
+        try { ntl_live_emit("on_interact", 0); } catch (e) { ntl_log("player", "[ntl] ntl_player_interact.gml:40 ntl_live_emit(on_interact) failed: " + string(e)); }
     }
     // Trigger counter (for the demo)
     if (!variable_global_exists("ntl_interact_count")) global.ntl_interact_count = 0;

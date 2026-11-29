@@ -9,14 +9,14 @@ if (ds_map_exists(_cache, _path)) return ds_map_find_value(_cache, _path);
 // ---- .lua files go through the Lua interpreter (returns a marker map, recognised by ntl_live_run_ast) ----
 if (string_length(_path) >= 4 && string_lower(string_copy(_path, string_length(_path) - 3, 4)) == ".lua")
 {
-    ntl_log("lua", "[编译] " + string(_path) + "  (" + string(string_length(_src)) + " 字符)");
+    ntl_log("lua", "[Compile] " + string(_path) + "  (" + string(string_length(_src)) + " chars)");
     var _lc = ntl_lua_compile(_src);
     var _wrap = ds_map_create();
     ds_map_add(_wrap, "_ntllua", 1);
     ds_map_add(_wrap, "ast", ds_map_find_value(_lc, "ast"));
     if (ds_map_find_value(_lc, "ok") != 1)
     {
-        ntl_log("live", "[Lua 语法错误] " + string(_path) + ": " + string(ds_map_find_value(_lc, "err")));
+        ntl_log("live", "[Lua syntax error] " + string(_path) + ": " + string(ds_map_find_value(_lc, "err")));
         ds_map_destroy(_lc);
         return undefined;
     }
@@ -36,7 +36,7 @@ ds_map_destroy(_s);
 
 if (_err != "")
 {
-    ntl_log("live", "[语法错误] " + string(_path) + ": " + string(_err));
+    ntl_log("live", "[Syntax error] " + string(_path) + ": " + string(_err));
     return undefined;
 }
 ds_map_add(_cache, _path, _ast);

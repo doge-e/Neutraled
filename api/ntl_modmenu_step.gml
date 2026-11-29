@@ -19,7 +19,7 @@ if (global.ntl_modmenu_exit > 0)
     global.ntl_modmenu_exit -= 1;
     if (global.ntl_modmenu_exit <= 0)
     {
-        ntl_log("modmenu", "[面板] 退出游戏，交给守候进程重新部署");
+        ntl_log("modmenu", "[Panel] exiting the game, handing off to the watcher process to redeploy");
         game_end();
     }
 }

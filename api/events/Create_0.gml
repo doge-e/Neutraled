@@ -1,4 +1,4 @@
-// obj_ntl_core :: Create —— 控制器状态初始化
+// obj_ntl_core :: Create -- controller state initialisation
 persistent = true;
 
 global.ntl_frames = 0;
@@ -12,30 +12,30 @@ global.ntl_room_last = room;
 global.ntl_fighting_last = 0;
 global.ntl_turn_last = 0;
 
-// 控制台状态（滚动 / 历史 / 补全）
+// Console state (scroll / history / completion)
 if (!variable_global_exists("ntl_console_scroll")) global.ntl_console_scroll = 0;
 if (!variable_global_exists("ntl_console_autoscroll")) global.ntl_console_autoscroll = 1;
 if (!variable_global_exists("ntl_console_history")) global.ntl_console_history = [];
 if (!variable_global_exists("ntl_console_hist_idx")) global.ntl_console_hist_idx = 0;
-try { ntl_console_history_load(); } catch (e) { ntl_log("console", "[ntl] events/Create_0.gml:20 恢复命令历史失败: " + string(e)); }   // 恢复上次的命令历史
+try { ntl_console_history_load(); } catch (e) { ntl_log("console", "[ntl] events/Create_0.gml:20 command history restore failed: " + string(e)); }   // restore the command history from last time
 
-// 配置**必须先于** i18n 加载：控制台界面语言取自 config.json 的 lang。
-// 实测顺序颠倒时日志是「[i18n] 语言: en（配置 en）」在前、「[cfg] 解析字段: … lang=zh」在后
-// → 配置里的 zh 被忽略，控制台永远是英文（章节选择器显示中文是因为它不走 i18n）。
+// Config **must be loaded before** i18n: the console UI language comes from config.json's lang.
+// With the order reversed, the log shows "[i18n] language: en (config en)" first and "[cfg] parsed field: ... lang=zh" after
+// -> the zh in the config is ignored and the console stays English (the chapter selector shows Chinese only because it does not go through i18n).
 try { if (!variable_global_exists("ntl_cfg")) ntl_config_load(); }
-catch (e) { ntl_log("cfg", "[ntl] events/Create_0.gml 预加载配置失败: " + string(e)); }
+catch (e) { ntl_log("cfg", "[ntl] events/Create_0.gml config preload failed: " + string(e)); }
 
-// 中英双语（只覆盖 Neutraled 新增的内容）
+// Chinese/English i18n (only covers content added by Neutraled)
 if (!variable_global_exists("ntl_i18n")) ntl_i18n_init();
 
-// 内置控制台命令（43 条，分 5 类；mod 命令带 modid: 前缀）
+// Built-in console commands (43 of them in 5 groups; mod commands carry a modid: prefix)
 if (!variable_global_exists("ntl_console_cmds")) global.ntl_console_cmds = ds_map_create();
 ntl_console_cmds_builtin();
 
-// 启动脚本（Neutraled/autorun.console，每行一条命令）—— 给玩家/开发者做可复现场景
+// Startup script (Neutraled/autorun.console, one command per line) -- reproducible scenarios for players/developers
 ntl_console_autorun("");
 
-// 控制台启动消息（让玩家打开时不是空的）
+// Console startup messages (so it is not empty when the player opens it)
 ntl_console_log("Neutraled API " + global.ntl_version + "  " + ntl_t("console.empty"));
 ntl_console_log("");
 

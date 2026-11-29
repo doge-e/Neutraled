@@ -32,5 +32,5 @@ if (!is_real(_kindMap) || !ds_exists(_kindMap, ds_type_map)) return 0;
 if (ds_map_exists(_kindMap, _name)) ds_map_replace(_kindMap, _name, _value);
 else ds_map_add(_kindMap, _name, _value);
 
-ntl_log("asset", "[共享] " + _self + " 导出 " + _kind + ":" + _name);
+ntl_log("asset", "[Shared] " + _self + " exported " + _kind + ":" + _name);
 return 1;

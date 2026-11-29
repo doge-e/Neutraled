@@ -41,10 +41,10 @@ for (var _i = 0; _i < array_length(_parts); _i += 1)
         }
         ntl_live_run_ast(_ast, _env2, _path);
     }
-    catch (e) { ntl_log("loop", "[异常已隔离] " + string(e)); }
+    catch (e) { ntl_log("loop", "[Exception isolated] " + string(e)); }
     if (global.ntl_lua_err != "")
     {
-        ntl_log("loop", "[错误] " + global.ntl_lua_err);
+        ntl_log("loop", "[Error] " + global.ntl_lua_err);
         global.ntl_lua_err = "";
     }
 }

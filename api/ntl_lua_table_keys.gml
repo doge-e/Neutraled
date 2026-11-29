@@ -33,5 +33,5 @@ try
         else array_push(_out, _raw);   // fallback (old format)
     }
 }
-catch (e) { ntl_log("lua", "[ntl] ntl_lua_table_keys.gml:36 遍历表键失败: " + string(e)); }
+catch (e) { ntl_log("lua", "[ntl] ntl_lua_table_keys.gml:36 failed to iterate table keys: " + string(e)); }
 return _out;

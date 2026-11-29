@@ -108,8 +108,8 @@ for (var _wi = 0; _wi < array_length(_paths); _wi += 1)
 }
 if (_ok > 0)
 {
-    ntl_log("cfg", "config.json 语言已写回: " + _code + "（" + string(_ok) + " 份）");
+    ntl_log("cfg", "config.json language written back: " + _code + " (" + string(_ok) + " copies)");
     return 1;
 }
-ntl_log("cfg", "config.json 语言写回失败: " + _code);
+ntl_log("cfg", "config.json language write-back failed: " + _code);
 return 0;

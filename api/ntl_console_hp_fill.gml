@@ -36,6 +36,6 @@ try
 }
 catch (e)
 {
-    ntl_log("power", "hp_fill 失败（已忽略，不影响游戏）: " + string(e));
+    ntl_log("power", "hp_fill failed (ignored; does not affect the game): " + string(e));
     return 0;
 }

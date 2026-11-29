@@ -32,17 +32,17 @@ for (var _i = 0; _i < array_length(_cands); _i++)
 }
 if (_txt == "")
 {
-    ntl_log("i18n", "语言包缺失，保持当前语言: " + _rel);
+    ntl_log("i18n", "Language pack missing, keeping the current language: " + _rel);
     return 0;
 }
 
 var _j = undefined;
 try { _j = json_parse(_txt); } catch (e1) { _j = undefined; }
-if (_j == undefined) { ntl_log("i18n", "[错误] 语言包解析失败: " + _rel); return 0; }
+if (_j == undefined) { ntl_log("i18n", "[Error] Language pack parse failed: " + _rel); return 0; }
 
 var _map = undefined;
 try { _map = variable_struct_get(_j, "map"); } catch (e2) { _map = undefined; }
-if (_map == undefined) { ntl_log("i18n", "[错误] 语言包缺 map 字段: " + _rel); return 0; }
+if (_map == undefined) { ntl_log("i18n", "[Error] Language pack is missing the map field: " + _rel); return 0; }
 
 /// Build the new table by **walking the keys of the zh table** (key set stays identical to zh; missing translations stay Chinese).
 var _tbl = ds_map_create();
@@ -66,5 +66,5 @@ for (var _k = 0; _k < _nk; _k++)
     ds_map_add(_tbl, _key, _dst);
 }
 ds_map_add(_L, _code, _tbl);
-ntl_log("i18n", "语言包已加载: " + _code + "（" + string(_hit) + "/" + string(_nk) + " 条命中译文）");
+ntl_log("i18n", "Language pack loaded: " + _code + " (" + string(_hit) + "/" + string(_nk) + " translation hits)");
 return 1;

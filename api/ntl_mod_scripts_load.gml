@@ -16,11 +16,11 @@
 ///      Now all three formats are collected into candidate leaves; for C the chapter comes from mod.json's chapter (absent = applies to all chapters,
 ///      matching the effChapter semantics of builder/Mods.cs:357-359).
 var _root = program_directory + "Neutraled/mods/";
-ntl_log("live", "[mod脚本] 扫描根目录: " + _root);
+ntl_log("live", "[mod scripts] Scanning root: " + _root);
 
 if (!directory_exists(_root))
 {
-    ntl_log("live", "[mod脚本] 目录不存在，跳过");
+    ntl_log("live", "[mod scripts] Directory does not exist, skipped");
     return 0;
 }
 if (!variable_global_exists("ntl_live_mods")) global.ntl_live_mods = ds_list_create();
@@ -32,7 +32,7 @@ if (!variable_global_exists("ntl_live_mods")) global.ntl_live_mods = ds_list_cre
 //     (the bridge function isn't in this product → [live] [error] unknown function: <slug>_hooks), and with auto_chapter=0 nothing at all is loaded.
 //     Verified on 2026-09-26 by audit and real-machine logs.
 var _chap = ntl_product_scope();
-var _chapFrom = (_chap != "") ? "产物 scope.json" : "";
+var _chapFrom = (_chap != "") ? "artifact scope.json" : "";
 if (_chap == "")
 {
     var _wd = string_lower(string(working_directory));
@@ -48,7 +48,7 @@ if (_chap == "")
             _num += _ch;
             _p += 1;
         }
-        if (_num != "") { _chap = "chapter" + _num; _chapFrom = "working_directory 推断"; }
+        if (_num != "") { _chap = "chapter" + _num; _chapFrom = "inferred from working_directory"; }
     }
 }
 if (_chap == "")
@@ -57,11 +57,11 @@ if (_chap == "")
     else if (variable_global_exists("ntl_cfg"))
     {
         var _cfgCh = ds_map_find_value(global.ntl_cfg, "auto_chapter");
-        if (_cfgCh > 0) { _chap = "chapter" + string(_cfgCh); _chapFrom = "config.auto_chapter（兜底）"; }
+        if (_cfgCh > 0) { _chap = "chapter" + string(_cfgCh); _chapFrom = "config.auto_chapter (fallback)"; }
     }
 }
-if (_chapFrom == "") _chapFrom = "无（外部章节 / 未部署产物）";
-ntl_log("live", "[mod脚本] 当前章节: " + _chap + "（来源: " + _chapFrom + "）");
+if (_chapFrom == "") _chapFrom = "none (external chapter / undeployed artifact)";
+ntl_log("live", "[mod scripts] Current chapter: " + _chap + " (source: " + _chapFrom + ")");
 
 // ---- Collect candidate leaves (all three directory formats, aligned with builder/ModScanner.cs:47-84) ----
 //   A. mods/<chapter>/<mod>/
@@ -73,7 +73,7 @@ var _candId = [];
 var _candChap = [];
 
 var _modNames = ntl_dir_list(_root);
-ntl_log("live", "[mod脚本] mods/ 下有 " + string(array_length(_modNames)) + " 个条目");
+ntl_log("live", "[mod scripts] mods/ has " + string(array_length(_modNames)) + " entries");
 
 for (var _mi = 0; _mi < array_length(_modNames); _mi += 1)
 {
@@ -161,7 +161,7 @@ for (var _li = 0; _li < array_length(_candDir); _li += 1)
     if (_dup == 1) { _dupSkipped += 1; continue; }
 
     var _mj = undefined;
-    try { _mj = json_parse(ntl_live_file_read(_mjPath)); } catch (e) { ntl_log("live", "[错误] mod.json 解析失败（跳过）: " + _mjPath + " → " + string(e)); continue; }
+    try { _mj = json_parse(ntl_live_file_read(_mjPath)); } catch (e) { ntl_log("live", "[Error] mod.json parse failed (skipped): " + _mjPath + " → " + string(e)); continue; }
     if (_mj == undefined) continue;
 
     // The chapter for format C comes from mod.json; absent (empty) = applies to all chapters, matching the builder's effChapter semantics.
@@ -205,9 +205,9 @@ for (var _li = 0; _li < array_length(_candDir); _li += 1)
 }
 
 if (_added > 0)
-    ntl_log("live", "[mod脚本] 已加载 " + string(_added) + " 个: " + ntl_string_join_ext(", ", _names));
+    ntl_log("live", "[mod scripts] Loaded " + string(_added) + " entries: " + ntl_string_join_ext(", ", _names));
 else if (_dupSkipped > 0)
-    ntl_log("live", "[mod脚本] " + string(_dupSkipped) + " 个已加载过（重复加载跳过，避免重复注册 hook）");
+    ntl_log("live", "[mod scripts] " + string(_dupSkipped) + " already loaded (duplicate load skipped to avoid registering hooks twice)");
 else
-    ntl_log("live", "[mod脚本] 没有找到可加载的 mod 脚本（检查 mods/<mod>/<author>/" + _chap + "/mod.json 或旧格式 mods/<" + _chap + ">/<mod>/mod.json）");
+    ntl_log("live", "[mod scripts] No loadable mod scripts found (check mods/<mod>/<author>/" + _chap + "/mod.json or legacy format mods/<" + _chap + ">/<mod>/mod.json)");
 return _added;

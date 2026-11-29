@@ -15,7 +15,7 @@ try
     }
     file_find_close();
 }
-catch (e) { ntl_log("i18n", "语言列表枚举失败: " + string(e)); }
+catch (e) { ntl_log("i18n", "Failed to enumerate the language list: " + string(e)); }
 // bubble sort (not relying on array_sort's behaviour on different platforms)
 for (var _i = 0; _i < array_length(_names); _i += 1)
 {

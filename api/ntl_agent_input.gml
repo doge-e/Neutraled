@@ -1,17 +1,17 @@
 /// ntl_agent_input(sub) -- perform virtual key injection: down|up|tap <key>
 /// Returns one human-readable line of result (goes into outbox).
 var _s = string_trim(string(argument[0]));
-if (_s == "") return "[input] 需要子命令：down|up|tap <键>";
+if (_s == "") return "[input] subcommand required: down|up|tap <key>";
 var _args = ntl_live_split_args(_s);
 if (string_lower(string(_args[0])) == "stop")
 {
     if (variable_global_exists("ntl_vk_rep_vk")) global.ntl_vk_rep_vk = -1;
-    return "[input] 已停止自动连按";
+    return "[input] auto-repeat stopped";
 }
-if (array_length(_args) < 2) return "[input] 用法：down|up|tap|repeat <键> [帧数]";
+if (array_length(_args) < 2) return "[input] usage: down|up|tap|repeat <key> [Frames]";
 var _op = string_lower(string(_args[0]));
 var _vk = ntl_agent_vk(_args[1]);
-if (_vk < 0) return "[input] 不认识的键：" + string(_args[1]);
+if (_vk < 0) return "[input] unknown key: " + string(_args[1]);
 
 if (!variable_global_exists("ntl_vk_down")) global.ntl_vk_down = ds_map_create();
 if (!variable_global_exists("ntl_vk_press")) global.ntl_vk_press = ds_map_create();
@@ -30,7 +30,7 @@ if (_op == "down" || _op == "press" || _op == "hold")
     {
         var _hn = max(2, floor(real(string(_args[2]))));
         ds_map_replace(global.ntl_vk_autoup, _k, _f + _hn);
-        return "[input] hold " + string(_args[1]) + " (vk " + _k + ", 按住 " + string(_hn) + " 帧)";
+        return "[input] hold " + string(_args[1]) + " (vk " + _k + ", held for " + string(_hn) + " frames)";
     }
     return "[input] down " + string(_args[1]) + " (vk " + _k + ")";
 }
@@ -52,7 +52,7 @@ if (_op == "advance")
     global.ntl_agent_adv_period = _per;
     global.ntl_agent_adv_next = _f + 2;
     global.ntl_agent_adv_ticks = 0;
-    return "[input] advance " + string(_args[1]) + " x" + string(_n2) + " (周期 " + string(_per) + " 帧)";
+    return "[input] advance " + string(_args[1]) + " x" + string(_n2) + " (period " + string(_per) + " frames)";
 }
 if (_op == "repeat")
 {
@@ -69,7 +69,7 @@ if (_op == "repeat")
     ds_map_replace(global.ntl_vk_down, _k, 1);
     ds_map_replace(global.ntl_vk_press, _k, _f);
     ds_map_replace(global.ntl_vk_autoup, _k, _f + 4);
-    return "[input] repeat " + string(_args[1]) + " (vk " + _k + ", " + string(_n) + " 帧自动连按，周期 " + string(4 + _gap) + " 帧)";
+    return "[input] repeat " + string(_args[1]) + " (vk " + _k + ", " + string(_n) + " frames auto-repeat, period " + string(4 + _gap) + " frames)";
 }
 if (_op == "tap")
 {
@@ -80,6 +80,6 @@ if (_op == "tap")
     ds_map_replace(global.ntl_vk_down, _k, 1);
     ds_map_replace(global.ntl_vk_press, _k, _f);
     ds_map_replace(global.ntl_vk_autoup, _k, _f + _hold);
-    return "[input] tap " + string(_args[1]) + " (vk " + _k + ", 按住 " + string(_hold) + " 帧)";
+    return "[input] tap " + string(_args[1]) + " (vk " + _k + ", held for " + string(_hold) + " frames)";
 }
-return "[input] 不认识的子命令：" + _op + "（可用 down|up|tap）";
+return "[input] unknown subcommand: " + _op + " (available: down|up|tap)";

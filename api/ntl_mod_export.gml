@@ -19,7 +19,7 @@ if (variable_global_exists("ntl_current_mod") && string(global.ntl_current_mod) 
     _self = string(global.ntl_current_mod);
 else if (variable_global_exists("ntl_ctx_module") && string(global.ntl_ctx_module) != "")
     _self = string(global.ntl_ctx_module);
-ntl_log("mod", "[互操作] " + _self + " 导出 " + _name);
+ntl_log("mod", "[Interop] " + _self + " exports " + _name);
 if (!ds_map_exists(global.ntl_mod_reg, _self))
 {
     var _newRec = ds_map_create();

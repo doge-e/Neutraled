@@ -221,13 +221,13 @@ function Get-SectionOf([object[]]$lines) {
     $last = '(none)'
     foreach ($l in $lines) {
         $s = [string]$l
-        if ($s -match '\u5F53\u524D\u7AE0\u8282:\s*([A-Za-z0-9_]+)') { $last = $Matches[1] }
+        if ($s -match 'Current chapter:\s*([A-Za-z0-9_]+)') { $last = $Matches[1] }
     }
     return $last
 }
 
 function Get-ErrorLines([object[]]$lines) {
-    $pat = 'ERROR in action|not set before reading|Code Error|Push :: Execution Error|Unable to find instance|\u9519\u8BEF'
+    $pat = 'ERROR in action|not set before reading|Code Error|Push :: Execution Error|Unable to find instance|\[Error\]'
     return @($lines | Where-Object { ([string]$_) -match $pat })
 }
 

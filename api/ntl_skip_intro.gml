@@ -60,7 +60,7 @@ if (_isMenu)
             }
             if (_playing == 1)
             {
-                ntl_log("skip", "存档界面音频正常：AUDIO_STORY 正在播放");
+                ntl_log("skip", "Save screen audio OK: AUDIO_STORY is playing");
             }
             else
             {
@@ -82,16 +82,16 @@ if (_isMenu)
                             global.currentsong[0] = _stream;
                             global.currentsong[1] = _inst;
                         }
-                        ntl_log("skip", "存档界面无 BGM：已按官方口径补起 AUDIO_STORY.ogg（stream=" + string(_stream) + " inst=" + string(_inst) + "）");
+                        ntl_log("skip", "Save screen has no BGM: restored AUDIO_STORY.ogg the official way (stream=" + string(_stream) + " inst=" + string(_inst) + ")");
                     }
                     else
                     {
-                        ntl_log("skip", "[警告] 存档界面无 BGM，且 AUDIO_STORY 流播放失败");
+                        ntl_log("skip", "[Warning] Save screen has no BGM, and AUDIO_STORY stream playback failed");
                     }
                 }
                 else
                 {
-                    ntl_log("skip", "[警告] 存档界面无 BGM，且打不开 mus/AUDIO_STORY.ogg");
+                    ntl_log("skip", "[Warning] Save screen has no BGM, and cannot open mus/AUDIO_STORY.ogg");
                 }
             }
         }
@@ -144,12 +144,12 @@ if (global.ntl_skip_phase == 0)
         if (variable_global_exists("currentsong"))
         {
             try { audio_stop_sound(global.currentsong[1]); _faded = 1; }
-            catch (e_lgstop) { ntl_log("skip", "[警告] 传说 BGM 停止失败: " + string(e_lgstop)); }
+            catch (e_lgstop) { ntl_log("skip", "[Warning] Failed to stop legend BGM: " + string(e_lgstop)); }
         }
         if (variable_global_exists("flag"))
         {
             try { global.flag[6] = 0; }
-            catch (e_lgflag) { ntl_log("skip", "[警告] flag[6] 复位失败: " + string(e_lgflag)); }
+            catch (e_lgflag) { ntl_log("skip", "[Warning] Failed to reset flag[6]: " + string(e_lgflag)); }
         }
     }
     else
@@ -161,7 +161,7 @@ if (global.ntl_skip_phase == 0)
             if (_po != noone)
             {
                 try { audio_sound_gain(_po.NOISE, 0, 667); _faded = 1; }
-                catch (e_logofade) { ntl_log("skip", "[警告] 报幕音淡出失败: " + string(e_logofade)); }
+                catch (e_logofade) { ntl_log("skip", "[Warning] Failed to fade out the title-card sound: " + string(e_logofade)); }
                 _po.skipped = 1;      // Take over explicitly so the official code does not trigger it a second time
                 _po.skiptimer = 0;
             }
@@ -173,11 +173,11 @@ if (global.ntl_skip_phase == 0)
         global.ntl_skip_log_room = room;
         if (_isLegend)
         {
-            ntl_log("skip", "跳过开场 " + _rn + "：legend.ogg 已当场停止，flag[6] 已复位（音频" + ((_faded == 1) ? "已收" : "未找到对象") + "）");
+            ntl_log("skip", "Skipped intro " + _rn + ": legend.ogg stopped on the spot, flag[6] reset (audio " + ((_faded == 1) ? "muted" : "object not found") + ")");
         }
         else
         {
-            ntl_log("skip", "跳过开场 " + _rn + "：报幕音淡出" + ((_faded == 1) ? "已执行" : "未执行（无对应音频对象）"));
+            ntl_log("skip", "Skipped intro " + _rn + ": title-card sound fade-out " + ((_faded == 1) ? "done" : "not performed (no matching audio object)"));
         }
     }
     global.ntl_skip_phase = 1;
@@ -199,7 +199,7 @@ if (_isLegend)
         if (_tgt < 0 || _tgt == room) _tgt = asset_get_index("PLACE_NAMING_JIKKEN");
         if (_tgt < 0 || _tgt == room)
         {
-            ntl_log("skip", "[警告] 找不到传说之后的目标房间，跳过未完成");
+            ntl_log("skip", "[Warning] Target room after the legend not found; skip did not complete");
             global.ntl_skip_phase = 0;
             global.ntl_skip_frame = 0;
             return 0;
@@ -207,7 +207,7 @@ if (_isLegend)
         global.ntl_skip_frame = 0;
         global.ntl_skip_phase = 0;
         global.ntl_skip_room = -1;
-        ntl_log("skip", "传说已跳过 -> " + string(_tgt));
+        ntl_log("skip", "Legend skipped -> " + string(_tgt));
         room_goto(_tgt);
     }
     return 1;
@@ -220,7 +220,7 @@ if (global.ntl_skip_frame >= round(24 * _fs))
     if (_tgt2 < 0 || _tgt2 == room) { _tgt2 = asset_get_index("PLACE_NAMING_JIKKEN"); }
     if (_tgt2 < 0 || _tgt2 == room)
     {
-        ntl_log("skip", "[警告] 找不到报幕之后的目标房间，跳过未完成");
+        ntl_log("skip", "[Warning] Target room after the title card not found; skip did not complete");
         global.ntl_skip_phase = 0;
         global.ntl_skip_frame = 0;
         return 0;
@@ -228,7 +228,7 @@ if (global.ntl_skip_frame >= round(24 * _fs))
     global.ntl_skip_frame = 0;
     global.ntl_skip_phase = 0;
     global.ntl_skip_room = -1;
-    ntl_log("skip", "报幕已跳过 -> " + string(_tgt2));
+    ntl_log("skip", "Title card skipped -> " + string(_tgt2));
     room_goto(_tgt2);
 }
 return 1;

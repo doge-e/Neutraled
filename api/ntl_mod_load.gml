@@ -6,7 +6,7 @@ if (argument_count > 1) _slot = string(argument[1]);
 if (_mod == "") _mod = "unknown";
 
 var _path = program_directory + "Neutraled/mod-saves/" + _mod + "/" + _slot + ".json";
-if (!file_exists(_path)) { ntl_log("mod", "[存档] 文件不存在: " + _path); return 0; }
+if (!file_exists(_path)) { ntl_log("mod", "[Save] File does not exist: " + _path); return 0; }
 
 if (!variable_global_exists("ntl_mod_data")) global.ntl_mod_data = ds_map_create();
 
@@ -21,12 +21,12 @@ try
     }
     file_text_close(_f);
 }
-catch (e) { ntl_log("mod", "[存档] 读取失败: " + string(e)); return 0; }
+catch (e) { ntl_log("mod", "[Save] Read failed: " + string(e)); return 0; }
 
 if (string_length(_txt) <= 2) return 0;
 
 var _j = undefined;
-try { _j = json_parse(_txt); } catch (e) { ntl_log("mod", "[存档] 解析失败"); return 0; }
+try { _j = json_parse(_txt); } catch (e) { ntl_log("mod", "[Save] Parse failed"); return 0; }
 if (_j == undefined) return 0;
 
 var _keys = variable_struct_get_names(_j);
@@ -37,5 +37,5 @@ for (var _i = 0; _i < array_length(_keys); _i += 1)
     if (ds_map_exists(global.ntl_mod_data, _k)) ds_map_replace(global.ntl_mod_data, _k, _v);
     else ds_map_add(global.ntl_mod_data, _k, _v);
 }
-ntl_log("mod", "[存档] " + _mod + "/" + _slot + " 读取 " + string(array_length(_keys)) + " 项");
+ntl_log("mod", "[Save] " + _mod + "/" + _slot + " read " + string(array_length(_keys)) + " items");
 return array_length(_keys);

@@ -9,13 +9,13 @@ if (_p == noone) { global.ntl_walk_on = 0; return 0; }
 var _dx = global.ntl_walk_x - _p.x;
 var _dy = global.ntl_walk_y - _p.y;
 var _done = "";
-if (abs(_dx) <= 2 && abs(_dy) <= 2) _done = "到达";
-else if (global.ntl_agent_frame >= global.ntl_walk_until) _done = "超时";
+if (abs(_dx) <= 2 && abs(_dy) <= 2) _done = "arrived";
+else if (global.ntl_agent_frame >= global.ntl_walk_until) _done = "timeout";
 else
 {
     if (abs(_p.x - global.ntl_walk_lx) < 0.5 && abs(_p.y - global.ntl_walk_ly) < 0.5) global.ntl_walk_stuck += 1;
     else { global.ntl_walk_stuck = 0; global.ntl_walk_lx = _p.x; global.ntl_walk_ly = _p.y; }
-    if (global.ntl_walk_stuck > 24) _done = "卡住";
+    if (global.ntl_walk_stuck > 24) _done = "stuck";
 }
 if (_done != "")
 {
@@ -31,9 +31,9 @@ if (_done != "")
         for (var _j = 0; _j < 4; _j += 1) ds_map_replace(global.ntl_vk_down, string(_dirs0[_j]), 0);
     }
     ntl_agent_append(ntl_agent_dir() + "outbox.txt",
-        "[walk] " + _done + " 于 (" + string(floor(_p.x)) + ", " + string(floor(_p.y)) + ")"
-        + " 目标 (" + string(global.ntl_walk_x) + ", " + string(global.ntl_walk_y) + ")"
-        + " 用 " + string(global.ntl_agent_frame - global.ntl_walk_start) + " 帧");
+        "[walk] " + _done + " at (" + string(floor(_p.x)) + ", " + string(floor(_p.y)) + ")"
+        + " target (" + string(global.ntl_walk_x) + ", " + string(global.ntl_walk_y) + ")"
+        + " in " + string(global.ntl_agent_frame - global.ntl_walk_start) + " frames");
     return 0;
 }
 

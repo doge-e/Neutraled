@@ -37,7 +37,7 @@ if (variable_global_exists("ntl_chg_pd"))
 if (_chgSame != 1)
 {
     global.ntl_chg_pending = 0;
-    ntl_log("auto", "[chg] 看门狗撤回：working_directory / program_directory 已变化 —— 切换其实生效了");
+    ntl_log("auto", "[chg] watchdog withdrawn: working_directory / program_directory changed - the switch did take effect");
     return 0;
 }
 
@@ -53,11 +53,11 @@ if (variable_global_exists("ntl_chg_order")) _chgOrder = global.ntl_chg_order;
 var _chgKind = "official";
 if (variable_global_exists("ntl_chg_kind")) _chgKind = string(global.ntl_chg_kind);
 
-ntl_log("auto", "[chg] 看门狗第 " + string(_chgTry) + " 级重试：目标=" + _chgDir + " 参数=" + _chgArgs
-        + " 序数=" + string(_chgOrder) + " 类型=" + _chgKind
+ntl_log("auto", "[chg] watchdog retry level " + string(_chgTry) + ": target=" + _chgDir + " args=" + _chgArgs
+        + " ordinal=" + string(_chgOrder) + " kind=" + _chgKind
         + " working_directory=" + working_directory + " program_directory=" + program_directory
-        + " parameter_string=已停用" + " ntl_is_root()=" + string(ntl_is_root())
-        + " 帧=" + string(global.ntl_frames));
+        + " parameter_string=disabled" + " ntl_is_root()=" + string(ntl_is_root())
+        + " frame=" + string(global.ntl_frames));
 
 if (_chgTry == 1)
 {
@@ -65,14 +65,14 @@ if (_chgTry == 1)
     //     so calling launch_game with it switches to a different **official** chapter (worse), hence timelines skip straight to step (2).
     if (_chgKind != "official")
     {
-        ntl_log("auto", "[chg] 目标不是官方章节（类型=" + _chgKind + "），跳过官方入口这一级");
+        ntl_log("auto", "[chg] target is not an official chapter (kind=" + _chgKind + "), skipping the official-entry step");
     }
     else
     {
         var _chgSel = asset_get_index("obj_CHAPTER_SELECT");
         if (_chgSel < 0)
         {
-            ntl_log("auto", "[chg] 本产物没有 obj_CHAPTER_SELECT，跳过官方入口这一级");
+            ntl_log("auto", "[chg] this build has no obj_CHAPTER_SELECT, skipping the official-entry step");
         }
         else
         {
@@ -81,7 +81,7 @@ if (_chgTry == 1)
             var _chgInst = instance_find(_chgSel, 0);
             if (_chgInst == noone)
             {
-                ntl_log("auto", "[chg] 没有可用的官方选择器实例，跳过官方入口这一级");
+                ntl_log("auto", "[chg] no usable official selector instance, skipping the official-entry step");
             }
             else
             {
@@ -89,9 +89,9 @@ if (_chgTry == 1)
                 {
                     _chgInst._target_chapter = _chgOrder;
                     _chgInst.launch_game(_chgOrder);
-                    ntl_log("auto", "[chg] 已改走官方入口 launch_game(" + string(_chgOrder) + ")");
+                    ntl_log("auto", "[chg] switched to the official entry launch_game(" + string(_chgOrder) + ")");
                 }
-                catch (e_chgl) { ntl_log("auto", "[chg] 官方入口调用失败: " + string(e_chgl)); }
+                catch (e_chgl) { ntl_log("auto", "[chg] official entry call failed: " + string(e_chgl)); }
             }
         }
     }
@@ -101,8 +101,8 @@ else if (_chgTry <= 4)
     // (2) Alternate prefixes: stage 2 "/", stage 3 "" (relative to the current directory), stage 4 '/../'
     var _chgPfxs = ["/", "", "/../"];
     var _chgPf = _chgPfxs[_chgTry - 2];
-    ntl_log("auto", "[chg] 换前缀重试 game_change(" + string(_chgPf) + _chgDir + ", " + _chgArgs + ")");
-    try { game_change(_chgPf + _chgDir, _chgArgs); } catch (e_chgg) { ntl_log("auto", "[chg] 换前缀重试异常: " + string(e_chgg)); }
+    ntl_log("auto", "[chg] retrying with a different prefix game_change(" + string(_chgPf) + _chgDir + ", " + _chgArgs + ")");
+    try { game_change(_chgPf + _chgDir, _chgArgs); } catch (e_chgg) { ntl_log("auto", "[chg] prefix retry threw: " + string(e_chgg)); }
 }
 else
 {
@@ -115,9 +115,9 @@ else
     {
         global.ntl_modmenu_msg = ntl_t("root.launch_fail");
         global.ntl_modmenu_msg_frames = 300;
-        ntl_log("modmenu", "[面板提示] lang=" + string(global.ntl_lang) + " key=root.launch_fail text=" + string(global.ntl_modmenu_msg));
+        ntl_log("modmenu", "[Panel hint] lang=" + string(global.ntl_lang) + " key=root.launch_fail text=" + string(global.ntl_modmenu_msg));
     }
-    ntl_log("auto", "[chg] 章节启动失败：官方入口与三种前缀都试过，目标 " + _chgDir + " 仍未生效（已在原地停手）");
+    ntl_log("auto", "[chg] chapter launch failed: the official entry and all three prefixes were tried; target " + _chgDir + " still did not take effect (stopped here)");
 }
 
 return 1;

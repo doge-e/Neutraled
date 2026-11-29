@@ -6,7 +6,7 @@ if (string_length(_sn) <= 0) return 0;
 var _sc = asset_get_index(_sn);
 if (_sc == -1)
 {
-    ntl_log("menu-api", "[接口] 找不到脚本 " + _sn + "（面板项动作）");
+    ntl_log("menu-api", "[API] Script not found " + _sn + " (panel item action)");
     return 0;
 }
 script_execute(_sc);

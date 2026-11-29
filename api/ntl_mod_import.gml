@@ -14,13 +14,13 @@ var _only = (argument_count > 1) ? argument[1] : undefined;
 var _tbl = ntl_mod_require(_modId);
 if (_tbl == undefined)
 {
-    ntl_log("mod", "[导入] 找不到 mod: " + _modId);
+    ntl_log("mod", "[Import] mod not found: " + _modId);
     return 0;
 }
 
 // Enumerate the export names (use table_keys, skip the internal _ntl* keys)
 var _keys = ntl_lua_table_keys(_tbl);
-ntl_log("mod", "[导入诊断] tbl=" + string(_tbl) + " isReal=" + string(is_real(_tbl)) +
+ntl_log("mod", "[Import diagnostics] tbl=" + string(_tbl) + " isReal=" + string(is_real(_tbl)) +
         " keys=" + string(array_length(_keys)) +
         " tblSize=" + string((is_real(_tbl)) ? ds_map_size(_tbl) : -1));
 var _n = 0;
@@ -45,5 +45,5 @@ for (var _i = 0; _i < array_length(_keys); _i += 1)
         ntl_lua_table_set(global.ntl_lua_globals, _k, _v);
     _n += 1;
 }
-ntl_log("mod", "[导入] 从 " + _modId + " 导入了 " + string(_n) + " 个符号");
+ntl_log("mod", "[Import] " + _modId + ": imported " + string(_n) + " symbols");
 return _n;

@@ -143,7 +143,7 @@ public static class UiLogic
 
     public static bool IsErrorLine(string line) =>
         line.Contains("ERROR", StringComparison.Ordinal)
-        || line.Contains("[错误]", StringComparison.Ordinal)
+        || line.Contains("[Error]", StringComparison.Ordinal)
         || line.Contains("Exception", StringComparison.Ordinal);
 
     private static void WriteAlertsState(string statePath, string logPath, long len)

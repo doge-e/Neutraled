@@ -66,13 +66,13 @@ ntl_log("core", "Neutraled API v" + global.ntl_version + " init (room=" + string
 
 // one-shot diagnostic: the read/parse path of Neutraled/mods.json in this build (user report: "shows 0 mods loaded")
 //   it only writes one log line and does not affect logic; it can be removed once the cause is known (1.0.1).
-try { ntl_json_diag(); } catch (e) { ntl_log("jdiag", "[jdiag] 诊断脚本异常（已忽略）"); }
+try { ntl_json_diag(); } catch (e) { ntl_log("jdiag", "[jdiag] diagnostics script threw (ignored)"); }
 
 // ★ fix for the user's main complaint (2026-10-03 "entering the kristal chapter without a save must not prompt, it should auto-repair and continue"):
 //   probe the run time directory at startup: if <gameRoot>\Neutraled\saves\<save area name> is missing (the %LOCALAPPDATA%
 //   save junction is dangling), immediately recreate the target directory by absolute path, then restore saves / config.json / dr-api.log as well.
 //   all of it is silent -- no prompt when the repair fails; the pending retry when an external chapter starts (api/ntl_rt_stash.gml) is the fallback.
-try { ntl_rt_dir(); } catch (e_rt) { ntl_log("rt", "[rt] 运行时目录预探测异常（已忽略）: " + string(e_rt)); }
+try { ntl_rt_dir(); } catch (e_rt) { ntl_log("rt", "[rt] runtime dir pre-probe threw (ignored): " + string(e_rt)); }
 
 // --- create the resident controller ---
 var _core = asset_get_index("obj_ntl_core");
@@ -95,7 +95,7 @@ else
 // ★ F5 wires up ntl_mod_data_load: restores Neutraled/mods-shared.json (the copy written by ntl_mod_data_save).
 //   must run before ntl_run_mods() -- mods need to read the shared data already in on_init.
 try { ntl_mod_data_load(); }
-catch (e) { ntl_log("mod", "[共享数据] 恢复失败: " + string(e)); }
+catch (e) { ntl_log("mod", "[Shared data] Restore failed: " + string(e)); }
 
 // --- run the mod entry points ---
 ntl_run_mods();
@@ -116,12 +116,12 @@ ntl_hook_init();
 // --- performance benchmark (writes the [perf] log, to compare native GML cost against the Lua interpreter) ---
 if (file_exists(program_directory + "Neutraled/perf.flag"))
 {
-    try { ntl_perf_test(); } catch (e) { ntl_log("perf", "基准失败: " + string(e)); }
+    try { ntl_perf_test(); } catch (e) { ntl_log("perf", "Benchmark failed: " + string(e)); }
 }
 
 // --- custom dialogue portraits (before live: an error thrown by live's on_init would take the rest of live_init with it) ---
 try { ntl_face_scan(); }
-catch (e_face) { ntl_log("res", "[头像] 扫描失败: " + string(e_face)); }
+catch (e_face) { ntl_log("res", "[Face] Scan failed: " + string(e_face)); }
 
 // --- run time mods (live directory: editing a file takes effect immediately, no data.win redeploy needed) ---
 ntl_live_init();

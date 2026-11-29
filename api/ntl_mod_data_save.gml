@@ -28,4 +28,4 @@ ntl_ensure_dir(_path);
     global.ntl_mod_data_dirty = 0;
     return 1;
 }
-catch (e) { ntl_log("mod", "[共享数据] 存盘失败: " + string(e)); return 0; }
+catch (e) { ntl_log("mod", "[Shared data] Save failed: " + string(e)); return 0; }

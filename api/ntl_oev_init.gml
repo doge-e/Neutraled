@@ -37,5 +37,5 @@ for (var _i = 0; _i < _n; _i += 1)
     ds_list_add(ds_map_find_value(global.ntl_oev, _key), _rec);
 }
 global.ntl_oev_on = 1;
-ntl_log("oev", "对象事件 Hook 已注册: " + string(ds_map_size(global.ntl_oev)) + " 个事件点");
+ntl_log("oev", "Object event Hook registered: " + string(ds_map_size(global.ntl_oev)) + " event points");
 return 1;

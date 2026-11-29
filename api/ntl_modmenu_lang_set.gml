@@ -12,10 +12,10 @@ if (ntl_lang_set(_code) == 1)
     ntl_config_set_lang(_code);
     global.ntl_modmenu_msg = ntl_ts("menu.lang_now", [_code]);
     global.ntl_modmenu_msg_frames = 120;
-    ntl_log("modmenu", "[面板] 语言已切换为 " + _code + "（共 " + string(array_length(_list)) + " 种可选）");
+    ntl_log("modmenu", "[Panel] Language switched to " + _code + " (" + string(array_length(_list)) + " available)");
     return 1;
 }
 global.ntl_modmenu_msg = ntl_ts("root.lang.fail", [_code]);
 global.ntl_modmenu_msg_frames = 120;
-ntl_log("modmenu", "[面板] 语言 " + _code + " 加载失败");
+ntl_log("modmenu", "[Panel] Language " + _code + " failed to load");
 return 0;

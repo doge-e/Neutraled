@@ -28,23 +28,23 @@ var _nm = ntl_rt_savename();
 if (_nm != "")
 {
     var _tgt = _base + "Neutraled/saves/" + _nm + "/Neutraled/.rw-probe";
-    try { ntl_ensure_dir(_tgt); } catch (e_rt1) { ntl_log("fs", "[rt] 补建存档目录失败: " + string(e_rt1)); }
+    try { ntl_ensure_dir(_tgt); } catch (e_rt1) { ntl_log("fs", "[rt] Failed to create save directory: " + string(e_rt1)); }
     if (ntl_rt_probe("Neutraled/") == 1)
     {
-        ntl_log("rt", "[修复] 存档联接的目标目录不存在（悬空），已自动补建: " + _base + "Neutraled/saves/" + _nm + "/");
+        ntl_log("rt", "[Repair] Save junction target directory is missing (dangling); auto-created: " + _base + "Neutraled/saves/" + _nm + "/");
         return "Neutraled/";
     }
-    ntl_log("rt", "[rt] 补建后仍不可写（联接目标在别处？）: " + _base + "Neutraled/saves/" + _nm + "/");
+    ntl_log("rt", "[rt] Still not writable after creation (junction target elsewhere?): " + _base + "Neutraled/saves/" + _nm + "/");
 }
 else
 {
-    ntl_log("rt", "[rt] 拿不到存档区目录名（game_save_id=" + string(game_save_id) + "），无法补建联接目标");
+    ntl_log("rt", "[rt] Cannot get the save-area directory name (game_save_id=" + string(game_save_id) + "), cannot create the junction target");
 }
 
 // ④ fallback: the install area (the daemon also polls <install area>\Neutraled\launch-request.json)
 if (ntl_rt_probe(_pd + "Neutraled/") == 1)
 {
-    ntl_log("rt", "[rt] 存档区不可写，退回安装区前缀: " + _pd + "Neutraled/");
+    ntl_log("rt", "[rt] Save area not writable, falling back to install-area prefix: " + _pd + "Neutraled/");
     return _pd + "Neutraled/";
 }
 return "";

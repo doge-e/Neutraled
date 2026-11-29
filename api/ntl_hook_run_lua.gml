@@ -11,7 +11,7 @@ global.ntl_lua_err = "";
 var _c = ntl_lua_compile(_src);
 if (ds_map_find_value(_c, "ok") != 1)
 {
-    ntl_log("hook", "[Lua 语法错误] " + _name + ": " + string(ds_map_find_value(_c, "err")));
+    ntl_log("hook", "[Lua syntax error] " + _name + ": " + string(ds_map_find_value(_c, "err")));
     ds_map_destroy(_c);
     return undefined;
 }
@@ -38,7 +38,7 @@ if (ntl_lua_is_fn(_hookFn)) _r = ntl_lua_call(_hookFn, [_targs, _script, _mode])
 
 if (global.ntl_lua_err != "")
 {
-    ntl_log("hook", "[Lua 运行错误] " + _name + ": " + global.ntl_lua_err);
+    ntl_log("hook", "[Lua runtime error] " + _name + ": " + global.ntl_lua_err);
     global.ntl_lua_err = "";
     return undefined;
 }

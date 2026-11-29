@@ -32,5 +32,5 @@ try
         }
     }
 }
-catch (e) { ntl_log("console", "[ntl] ntl_console_mod_dir 查目录失败: " + string(e)); }
+catch (e) { ntl_log("console", "[ntl] ntl_console_mod_dir failed to list directory: " + string(e)); }
 return _res;

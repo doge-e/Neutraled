@@ -30,9 +30,9 @@ while (_i2 <= string_length(_p))
     _acc += _c;
     if (_c == "/" && string_length(_acc) > 3)
     {
-        if (!directory_exists(_acc)) { try { directory_create(_acc); } catch (e) { ntl_log("fs", "[ntl] ntl_ensure_dir.gml:33 directory_create 失败: " + string(_acc) + " / " + string(e)); } }
+        if (!directory_exists(_acc)) { try { directory_create(_acc); } catch (e) { ntl_log("fs", "[ntl] ntl_ensure_dir.gml:33 directory_create failed: " + string(_acc) + " / " + string(e)); } }
     }
     _i2 += 1;
 }
-if (!directory_exists(_p)) { try { directory_create(_p); } catch (e) { ntl_log("fs", "[ntl] ntl_ensure_dir.gml:37 directory_create 失败: " + string(_p) + " / " + string(e)); } }
+if (!directory_exists(_p)) { try { directory_create(_p); } catch (e) { ntl_log("fs", "[ntl] ntl_ensure_dir.gml:37 directory_create failed: " + string(_p) + " / " + string(e)); } }
 return (directory_exists(_p)) ? 1 : 0;

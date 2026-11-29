@@ -4,7 +4,7 @@ if (!variable_global_exists("ntl_lua_globals")) return 0;
 var _g = global.ntl_lua_globals;
 
 var _love = ntl_lua_table_new();
-ntl_log("love", "[init] 开始注册 LOVE 桥接");
+ntl_log("love", "[init] Registering the LOVE bridge");
 
 // ---- love.graphics (mapped to GM's draw_* / surface) ----
 var _gfx = ntl_lua_table_new();
@@ -99,5 +99,5 @@ ntl_lua_table_set(_love, "event", _ev);
 
 ntl_lua_table_set(_g, "love", _love);
 ntl_lua_table_set(_g, "utf8", ntl_lua_table_new());
-ntl_log("love", "[init] LOVE 桥接注册完成");
+ntl_log("love", "[init] LOVE bridge registration complete");
 return 1;

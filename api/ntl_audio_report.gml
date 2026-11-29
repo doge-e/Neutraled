@@ -30,7 +30,7 @@ if (!variable_global_exists("ntl_aud_idx"))
         try { _nmx = string(audio_get_name(_sx)); } catch (e_nmx) { _nmx = "?"; }
         _names += (_nmx + "(" + string(_sx) + ") ");
     }
-    ntl_log("aud", "[aud] 声音索引枚举: " + string(_ln) + " 个（扫描 0..2999）: " + _names);
+    ntl_log("aud", "[aud] Sound index enumeration: " + string(_ln) + " entries (scanned 0..2999): " + _names);
 }
 _list = global.ntl_aud_idx;
 
@@ -56,7 +56,7 @@ if (_master != global.ntl_aud_master)
 if (_park != global.ntl_aud_park)
 {
     global.ntl_aud_park = _park;
-    ntl_log("aud", "[aud] f=" + string(_fr) + " park 标志变化: " + _flags);
+    ntl_log("aud", "[aud] f=" + string(_fr) + " park flag changed: " + _flags);
 }
 
 var _m = global.ntl_aud_live;

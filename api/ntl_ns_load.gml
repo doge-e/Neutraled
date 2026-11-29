@@ -15,7 +15,7 @@ var _path = program_directory + "Neutraled/ns-registry.json";
 if (!file_exists(_path)) _path = program_directory + "Neutraled/api-registry.json";
 if (!file_exists(_path))
 {
-    ntl_log("ns", "API 注册表不存在（命名空间调用不可用）: " + _path);
+    ntl_log("ns", "API registry not found (namespace calls unavailable): " + _path);
     return 0;
 }
 
@@ -29,17 +29,17 @@ while (!file_text_eof(_f))
 }
 file_text_close(_f);
 
-ntl_log("ns", "注册表文本: " + string(string_length(_txt)) + " 字符 / 源 " + _path);
+ntl_log("ns", "registry text: " + string(string_length(_txt)) + " chars / source " + _path);
 
 var _j = undefined;
 try { _j = json_parse(_txt); }
-catch (e) { ntl_log("ns", "[错误] api-registry.json 解析失败"); return 0; }
-if (_j == undefined || !is_struct(_j)) { ntl_log("ns", "[错误] api-registry.json 解析结果异常"); return 0; }
+catch (e) { ntl_log("ns", "[Error] api-registry.json parse failed"); return 0; }
+if (_j == undefined || !is_struct(_j)) { ntl_log("ns", "[Error] api-registry.json parse result is invalid"); return 0; }
 
 var _mods = variable_struct_get(_j, "mods");
 if (_mods == undefined || !is_array(_mods))
 {
-    ntl_log("ns", "[错误] api-registry.json 缺少 mods 数组");
+    ntl_log("ns", "[Error] api-registry.json is missing the mods array");
     return 0;
 }
 
@@ -98,10 +98,10 @@ try
 catch (e3)
 {
     var _m3 = "unknown";
-    try { _m3 = string(e3.message); } catch (e4) { ntl_log("ns", "[ntl] ntl_ns_load.gml:95 读取异常消息失败: " + string(e4)); }
-    ntl_log("ns", "[错误] 命名空间加载异常: " + _m3);
+    try { _m3 = string(e3.message); } catch (e4) { ntl_log("ns", "[ntl] ntl_ns_load.gml:95 failed to read the exception message: " + string(e4)); }
+    ntl_log("ns", "[Error] namespace load exception: " + _m3);
     return 0;
 }
 
-ntl_log("ns", "命名空间已加载: " + string(_n) + " 个 mod / " + string(_fnCount) + " 个导出函数 / " + string(_cCount) + " 个常量");
+ntl_log("ns", "namespace loaded: " + string(_n) + " mods / " + string(_fnCount) + " exported functions / " + string(_cCount) + " constants");
 return _n;

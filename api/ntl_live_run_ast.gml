@@ -14,9 +14,9 @@ if (variable_global_exists("ntl_last_was_lua") && global.ntl_last_was_lua == 1)
     }
     catch (_e)
     {
-        ntl_log("live", "[Lua 解释器异常已隔离] " + string(_e));
+        ntl_log("live", "[Lua interpreter exception isolated] " + string(_e));
     }
-    if (global.ntl_lua_err != "") { ntl_log("live", "[Lua 运行错误] " + global.ntl_lua_err); global.ntl_lua_err = ""; }
+    if (global.ntl_lua_err != "") { ntl_log("live", "[Lua runtime error] " + global.ntl_lua_err); global.ntl_lua_err = ""; }
     return 0;
 }
 var _env = argument[1];
@@ -30,8 +30,8 @@ try { _r = ntl_ex(_ast, _env); }
 catch (e)
 {
     var _msg = "unknown";
-    try { _msg = string(e.message); } catch (e2) { ntl_log("live", "[ntl] ntl_live_run_ast.gml:33 读取异常消息失败: " + string(e2)); }
-    ntl_log("live", "[运行时错误] " + string(_label) + ": " + _msg);
+    try { _msg = string(e.message); } catch (e2) { ntl_log("live", "[ntl] ntl_live_run_ast.gml:33 failed to read exception message: " + string(e2)); }
+    ntl_log("live", "[Runtime error] " + string(_label) + ": " + _msg);
     _r = -1;
 }
 return (_r >= 0);

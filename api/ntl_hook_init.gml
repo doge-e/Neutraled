@@ -18,7 +18,7 @@ if (!is_real(global.ntl_hook_reg_keys) || !ds_exists(global.ntl_hook_reg_keys, d
 var _path = program_directory + "Neutraled/hook-registry.json";
 if (!file_exists(_path))
 {
-    ntl_log("hook", "无 hook 注册表（跳过）");
+    ntl_log("hook", "No hook registry (skipped)");
     return 0;
 }
 
@@ -33,7 +33,7 @@ while (!file_text_eof(_f))
 file_text_close(_f);
 
 var _j = undefined;
-try { _j = json_parse(_txt); } catch (e) { ntl_log("hook", "[错误] 注册表解析失败"); return 0; }
+try { _j = json_parse(_txt); } catch (e) { ntl_log("hook", "[Error] Registry parse failed"); return 0; }
 if (_j == undefined) return 0;
 
 var _items = variable_struct_get(_j, "hooks");
@@ -109,7 +109,7 @@ if (_bhItems != undefined && is_array(_bhItems))
 
 // ---- object event hook ----
 var _oevCnt = 0;
-try { _oevCnt = ntl_oev_init(); } catch (e) { ntl_log("hook", "[ntl] ntl_hook_init.gml:109 ntl_oev_init 失败: " + string(e)); }
+try { _oevCnt = ntl_oev_init(); } catch (e) { ntl_log("hook", "[ntl] ntl_hook_init.gml:109 ntl_oev_init failed: " + string(e)); }
 
 // The covered count only counts the registry's own script slots (same semantics as before the fix); event subscription slots get their own line --
 // they are created by the mod entry script's ntl_hook(), used to be wiped by this function before the fix, and this line is the evidence that they were not wiped.
@@ -119,7 +119,7 @@ for (var _kk = 0; _kk < array_length(_allKeys); _kk += 1)
     if (ds_list_find_index(global.ntl_hook_reg_keys, _allKeys[_kk]) >= 0) _regN += 1;
 var _evN = array_length(_allKeys) - _regN;
 
-ntl_log("hook", "已注册 " + string(_cnt) + " 个 hook（覆盖 " + string(_regN) + " 个脚本）");
-if (_evN > 0) ntl_log("hook", "事件订阅槽: " + string(_evN) + " 个（来自 mod 入口脚本的 ntl_hook()，未被初始化清空）");
-if (_bhCnt > 0) ntl_log("hook", "内置函数 Hook: " + string(_bhCnt) + " 条（" + string(ds_map_size(global.ntl_bh_map)) + " 个函数）");
+ntl_log("hook", "Registered " + string(_cnt) + " hooks (covering " + string(_regN) + " scripts)");
+if (_evN > 0) ntl_log("hook", "Event subscription slots: " + string(_evN) + " (from ntl_hook() in mod entry scripts; not cleared by init)");
+if (_bhCnt > 0) ntl_log("hook", "Built-in function hooks: " + string(_bhCnt) + " (" + string(ds_map_size(global.ntl_bh_map)) + " functions)");
 return _cnt;

@@ -25,7 +25,7 @@ var _c = ntl_lua_compile(_src);
 if (ds_map_find_value(_c, "ok") != 1)
 {
     ds_map_replace(_out, "err", "compile error: " + string(ds_map_find_value(_c, "err")));
-    ntl_log("lua", "[" + _name + "] 编译失败: " + string(ds_map_find_value(_c, "err")));
+    ntl_log("lua", "[" + _name + "] compile failed: " + string(ds_map_find_value(_c, "err")));
     return _out;
 }
 
@@ -35,7 +35,7 @@ var _r = ntl_lua_ev_block(_env, ds_map_find_value(_c, "ast"));
 if (global.ntl_lua_err != "")
 {
     ds_map_replace(_out, "err", global.ntl_lua_err);
-    ntl_log("lua", "[" + _name + "] 运行错误: " + global.ntl_lua_err);
+    ntl_log("lua", "[" + _name + "] run time error: " + global.ntl_lua_err);
     return _out;
 }
 

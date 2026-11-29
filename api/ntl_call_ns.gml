@@ -16,7 +16,7 @@ var _idx = asset_get_index(_script);
 ds_map_replace(_out, "found", 1);
 if (_idx < 0)
 {
-    ntl_log("ns", "[错误] 依赖函数未找到: " + _name + " -> 脚本 " + _script);
+    ntl_log("ns", "[Error] Dependency function not found: " + _name + " -> script " + _script);
     return _out;
 }
 
@@ -30,6 +30,6 @@ switch (_n)
     case 4: ds_map_replace(_out, "value", script_execute(_idx, _args[0], _args[1], _args[2], _args[3])); break;
     case 5: ds_map_replace(_out, "value", script_execute(_idx, _args[0], _args[1], _args[2], _args[3], _args[4])); break;
     case 6: ds_map_replace(_out, "value", script_execute(_idx, _args[0], _args[1], _args[2], _args[3], _args[4], _args[5])); break;
-    default: ntl_log("ns", "[错误] 参数过多: " + _name); break;
+    default: ntl_log("ns", "[Error] Too many arguments: " + _name); break;
 }
 return _out;

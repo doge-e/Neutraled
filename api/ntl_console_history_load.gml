@@ -14,5 +14,5 @@ try
     }
     file_text_close(_f);
 }
-catch (e) { ntl_log("console", "[ntl] ntl_console_history_load.gml:17 读取命令历史失败: " + string(e)); }
+catch (e) { ntl_log("console", "[ntl] ntl_console_history_load.gml:17 Failed to read command history: " + string(e)); }
 return array_length(global.ntl_console_history);

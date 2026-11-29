@@ -25,23 +25,23 @@ if (_sub == "stop")
     global.input_held[1] = 0;
     global.input_held[2] = 0;
     global.input_held[3] = 0;
-    return "[walk] 已停止（停在 " + string(global.ntl_walk_lx) + ", " + string(global.ntl_walk_ly) + "）";
+    return "[walk] Stopped (at " + string(global.ntl_walk_lx) + ", " + string(global.ntl_walk_ly) + ")";
 }
 if (_sub == "status")
 {
-    return "[walk] on=" + string(global.ntl_walk_on) + " 目标=(" + string(global.ntl_walk_x) + ", " + string(global.ntl_walk_y)
-        + ") 上次停在=(" + string(global.ntl_walk_lx) + ", " + string(global.ntl_walk_ly) + ")"
-        + " 剩余帧=" + string(max(0, global.ntl_walk_until - global.ntl_agent_frame))
-        + " 卡住计=" + string(global.ntl_walk_stuck);
+    return "[walk] on=" + string(global.ntl_walk_on) + " target=(" + string(global.ntl_walk_x) + ", " + string(global.ntl_walk_y)
+        + ") last stop=(" + string(global.ntl_walk_lx) + ", " + string(global.ntl_walk_ly) + ")"
+        + " frames left=" + string(max(0, global.ntl_walk_until - global.ntl_agent_frame))
+        + " stuck count=" + string(global.ntl_walk_stuck);
 }
-if (_raw == "") return "[walk] 用法: walk <x> <y> [最多帧数] | walk stop | walk status";
+if (_raw == "") return "[walk] Usage: walk <x> <y> [Max frames] | walk stop | walk status";
 
 var _a = ntl_live_split_args(_raw);
-if (array_length(_a) < 2) return "[walk] 用法: walk <x> <y> [最多帧数]";
+if (array_length(_a) < 2) return "[walk] Usage: walk <x> <y> [Max frames]";
 var _poi = asset_get_index("obj_mainchara");
-if (_poi < 0) return "[walk] 找不到 obj_mainchara";
+if (_poi < 0) return "[walk] obj_mainchara not found";
 var _p = instance_find(_poi, 0);
-if (_p == noone) return "[walk] 玩家实例不存在（当前房间没有 obj_mainchara）";
+if (_p == noone) return "[walk] Player instance does not exist (no obj_mainchara in current room)";
 
 global.ntl_walk_x = real(string(_a[0]));
 global.ntl_walk_y = real(string(_a[1]));
@@ -53,5 +53,5 @@ global.ntl_walk_lx = _p.x;
 global.ntl_walk_ly = _p.y;
 global.ntl_walk_start = global.ntl_agent_frame;
 global.ntl_walk_on = 1;
-return "[walk] 开始 (" + string(floor(_p.x)) + ", " + string(floor(_p.y)) + ") -> ("
-    + string(global.ntl_walk_x) + ", " + string(global.ntl_walk_y) + ")，上限 " + string(_maxf) + " 帧";
+return "[walk] Start (" + string(floor(_p.x)) + ", " + string(floor(_p.y)) + ") -> ("
+    + string(global.ntl_walk_x) + ", " + string(global.ntl_walk_y) + ") max " + string(_maxf) + " frames";

@@ -1,13 +1,13 @@
 /// ntl_map_verify_all() - batch-verify every converted map
 /// Load each map and check: size / collision block count / object layer count, written to the log
-ntl_log("mapverify", "[地图验证] 函数被调用");
+ntl_log("mapverify", "[Map verify] function called");
 if (!variable_global_exists("ntl_maps")) global.ntl_maps = ds_map_create();
 
 var _dir = program_directory + "Neutraled/kristal-maps/";
-ntl_log("mapverify", "[地图验证] 目录=" + _dir + " 存在=" + string(directory_exists(_dir)));
+ntl_log("mapverify", "[Map verify] dir=" + _dir + " exists=" + string(directory_exists(_dir)));
 if (!directory_exists(_dir))
 {
-    ntl_log("mapverify", "[错误] 地图目录不存在: " + _dir);
+    ntl_log("mapverify", "[Error] map directory not found: " + _dir);
     return 0;
 }
 
@@ -22,7 +22,7 @@ while (_f != "" && _f != -1)
 file_find_close();
 
 var _n = array_length(_files);
-ntl_log("mapverify", "[地图验证] 共 " + string(_n) + " 张地图");
+ntl_log("mapverify", "[Map verify] " + string(_n) + " maps");
 
 var _ok = 0;
 var _fail = 0;
@@ -55,7 +55,7 @@ while (_i < _n)
     if (_w <= 0 || _h <= 0 || _w > 20000 || _h > 20000)
     {
         _fail += 1;
-        if (array_length(_bad) < 10) array_push(_bad, _id + "(尺寸异常 " + string(_w) + "x" + string(_h) + ")");
+        if (array_length(_bad) < 10) array_push(_bad, _id + "(bad size " + string(_w) + "x" + string(_h) + ")");
         continue;
     }
 
@@ -64,11 +64,11 @@ while (_i < _n)
     _totalObjs += _gc;
 }
 
-ntl_log("mapverify", "[地图验证] 成功 " + string(_ok) + " / 失败 " + string(_fail) +
-        "  碰撞块合计 " + string(_totalColl) + "  对象组合计 " + string(_totalObjs));
+ntl_log("mapverify", "[Map verify] success " + string(_ok) + " / failed " + string(_fail) +
+        "  total collision blocks " + string(_totalColl) + "  total object layers " + string(_totalObjs));
 if (array_length(_bad) > 0)
 {
     for (var _b = 0; _b < array_length(_bad); _b += 1)
-        ntl_log("mapverify", "  异常: " + _bad[_b]);
+        ntl_log("mapverify", "  anomaly: " + _bad[_b]);
 }
 return _ok;

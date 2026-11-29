@@ -11,11 +11,11 @@ try
 catch (e2) { _m = ""; }
 if (_m == "")
 {
-    try { _m = string(_e); } catch (e3) { _m = "(无法读取的异常)"; }
+    try { _m = string(_e); } catch (e3) { _m = "(unreadable exception)"; }
 }
 _m = string_replace_all(_m, chr(13), " ");
 _m = string_replace_all(_m, chr(10), " ");
 while (string_pos("  ", _m) > 0) _m = string_replace_all(_m, "  ", " ");
 _m = string_trim(_m);
-if (_m == "") _m = "(空异常)";
+if (_m == "") _m = "(empty exception)";
 return _m;

@@ -11,7 +11,7 @@ if (ds_map_exists(global.ntl_hook_src, _key)) return ds_map_find_value(global.nt
 var _path = _modDir + _handler;
 if (!file_exists(_path))
 {
-    ntl_log("hook", "[错误] hook 脚本缺失: " + _path);
+    ntl_log("hook", "[Error] hook script missing: " + _path);
     ds_map_add(global.ntl_hook_src, _key, "");
     return "";
 }

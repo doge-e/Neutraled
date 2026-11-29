@@ -7,7 +7,7 @@ var _path = program_directory + "Neutraled/logs/" + _nm + ".txt";
 // Make sure the directory exists (GM does not create directories automatically and file_text_open_write fails silently)
 ntl_ensure_dir(_path);
 // Make sure the directory exists (GM's file_text_open_write does not create directories)
-try { if (!directory_exists(program_directory + "Neutraled/logs/")) { } } catch (e) { ntl_log("console", "[ntl] ntl_console_save.gml:10 检查日志目录失败: " + string(e)); }
+try { if (!directory_exists(program_directory + "Neutraled/logs/")) { } } catch (e) { ntl_log("console", "[ntl] ntl_console_save.gml:10 Failed to check log directory: " + string(e)); }
 
 var _n = ds_list_size(global.ntl_console_lines);
 var _out = "";

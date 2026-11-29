@@ -24,5 +24,5 @@ for (var _i = 0; _i < array_length(_keys); _i += 1)
     if (ds_map_exists(global.ntl_mod_data, _k)) ds_map_replace(global.ntl_mod_data, _k, _v);
     else ds_map_add(global.ntl_mod_data, _k, _v);
 }
-ntl_log("mod", "[共享数据] 已恢复 " + string(array_length(_keys)) + " 项");
+ntl_log("mod", "[Shared data] restored " + string(array_length(_keys)) + " entries");
 return array_length(_keys);

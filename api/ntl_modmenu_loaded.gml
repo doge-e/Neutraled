@@ -12,13 +12,13 @@ if (!is_undefined(global.ntl_modmenu_loaded_cache)) return global.ntl_modmenu_lo
 
 var _out = [];
 var _p = string(working_directory) + "Neutraled/mods.json";
-global.ntl_modmenu_loaded_diag = "无文件";
+global.ntl_modmenu_loaded_diag = "no file";
 if (file_exists(_p))
 {
     var _txt = ntl_live_file_read(_p);
     var _j = undefined;
     var _etype = "";
-    try { _j = json_parse(_txt); } catch (e) { _etype = " 异常=1"; }
+    try { _j = json_parse(_txt); } catch (e) { _etype = " error=1"; }
     var _kind = "undefined";
     if (is_array(_j)) _kind = "array[" + string(array_length(_j)) + "]";
     else if (is_struct(_j)) _kind = "struct";
@@ -30,7 +30,7 @@ if (file_exists(_p))
         var _m = variable_struct_get(_j, "mods");
         if (is_array(_m)) _out = _m;
     }
-    global.ntl_modmenu_loaded_diag = "字符=" + string(string_length(_txt)) + " 转义=" + string(string_count("\\u", _txt)) + " 解析=" + _kind + " 条目=" + string(array_length(_out)) + _etype;
+    global.ntl_modmenu_loaded_diag = "chars=" + string(string_length(_txt)) + " escapes=" + string(string_count("\\u", _txt)) + " parsed=" + _kind + " entries=" + string(array_length(_out)) + _etype;
 }
 global.ntl_modmenu_loaded_cache = _out;
 return _out;

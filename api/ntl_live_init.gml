@@ -6,7 +6,7 @@ ntl_log("live", "★★★★★ LIVE-INIT-NEW-BUILD ★★★★★");
 if (!variable_global_exists("ntl_live_debug")) global.ntl_live_debug = 0;
 // ---------- Part 0: custom dialogue portraits (runs first, so a later live/emit error cannot stop it) ----------
 try { ntl_face_scan(); }
-catch (e_f) { ntl_log("res", "[头像] 扫描失败: " + string(e_f)); }
+catch (e_f) { ntl_log("res", "[Face] Scan failed: " + string(e_f)); }
 
 
 // ★ F5 wiring for debug_live: config.json's debug_live used to have zero consumers -- it is now wired to global.ntl_live_debug.
@@ -17,7 +17,7 @@ if (variable_global_exists("ntl_cfg") && is_real(global.ntl_cfg) && ds_exists(gl
     if (ds_map_find_value(global.ntl_cfg, "debug_live") == 1)
     {
         global.ntl_live_debug = 1;
-        ntl_log("live", "[live] 配置 debug_live=1 -> 打开 live 脚本调试埋点");
+        ntl_log("live", "[live] debug_live=1 configured -> live script debug hooks enabled");
     }
 }
 
@@ -72,7 +72,7 @@ if (file_exists(_idxPath))
         }
     }
 }
-else ntl_log("live", "live/index.json 不存在（跳过 live mod）");
+else ntl_log("live", "live/index.json not found (skipping live mods)");
 
 // ---------- Part 2: the mods/ directory (the prerequisite for mod interop) ----------
 // ! This used to be a **second mods/ loader**, taking the chapter number from config.auto_chapter (rather than the current process's working_directory),
@@ -83,9 +83,9 @@ else ntl_log("live", "live/index.json 不存在（跳过 live mod）");
 //   ! It must stay inside live_init: hot reload ntl_live_reload() relies on ntl_live_init() rebuilding the whole table to refresh the mods/ scripts.
 var _fromMods = 0;
 try { _fromMods = ntl_mod_scripts_load(); }
-catch (e2) { ntl_log("live", "[错误] ntl_mod_scripts_load 异常: " + string(e2)); }
+catch (e2) { ntl_log("live", "[Error] ntl_mod_scripts_load exception: " + string(e2)); }
 
-ntl_log("live", "live 运行时: " + string(_loaded) + " 个（live/） + " + string(_fromMods) + " 个（mods/）");
+ntl_log("live", "live run time: " + string(_loaded) + " (live/) + " + string(_fromMods) + " (mods/)");
 
 // ---------- Part 3: run on_init ----------
 ntl_live_emit("on_init", 0);

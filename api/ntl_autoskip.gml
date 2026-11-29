@@ -31,7 +31,7 @@ if (string_length(_id) > 0 && global.ntl_ch_loaded == 1)
             var _order = real(ds_map_find_value(_m, "order"));
             if (_kind == "external")
             {
-                ntl_log("auto", "自动启动外部章节: " + _id);
+                ntl_log("auto", "auto-launching external chapter: " + _id);
                 return ntl_ext_launch(_m);
             }
             if (_kind == "timeline")
@@ -39,7 +39,7 @@ if (string_length(_id) > 0 && global.ntl_ch_loaded == 1)
                 var _dir = ds_map_find_value(_m, "dir");
                 var _params2 = "";
                 try { _params2 = get_chapter_switch_parameters(); } catch (e) { _params2 = " launcher"; }
-                ntl_log("auto", "自动进入时间线章节: " + _id);
+                ntl_log("auto", "auto-entering timeline chapter: " + _id);
                 // ★ Watchdog scene (2026-09-30): see api/ntl_chg_watch.gml
                 global.ntl_chg_pending = 1;
                 global.ntl_chg_frame = global.ntl_frames;
@@ -57,7 +57,7 @@ if (string_length(_id) > 0 && global.ntl_ch_loaded == 1)
                 // ★ Verified on a real machine 2026-10-02: parameter_string() crashes the whole process with 0xc0000005 in this run time
       //   (four times in the same bucket in the Windows event log, Application Error id=1000), showing up as "the process disappears after pressing Z to enter a chapter".
       //   The call has been removed completely - do not add it back.
-      _chgps = "<parameter_string 不可用>";
+      _chgps = "<parameter_string unavailable>";
                 var _chgmsg = "[chg] dir=" + _dir + " pfx=" + "/" + " full=" + "/" + _dir
                         + " kind=timeline order=" + string(_order) + " wd=" + working_directory + " pd=" + program_directory
                         + " parameter_string=" + _chgps + " args=" + ("-game data.win" + _params2) + " ntl_is_root=" + string(ntl_is_root())
@@ -66,18 +66,18 @@ if (string_length(_id) > 0 && global.ntl_ch_loaded == 1)
                 game_change("/" + _dir, "-game data.win" + _params2);
                 return 1;
             }
-            ntl_log("auto", "自动进入章节 " + string(_order) + "（id=" + _id + "）");
+            ntl_log("auto", "auto-entering chapter " + string(_order) + " (id=" + _id + ")");
             return ntl_goto_chapter(_order);
         }
     }
-    ntl_log("auto", "[警告] 未找到章节 id: " + _id);
+    ntl_log("auto", "[Warning] chapter id not found: " + _id);
     return 0;
 }
 
 var _ch = ds_map_find_value(global.ntl_cfg, "auto_chapter");
 if (_ch >= 1)
 {
-    ntl_log("auto", "自动进入章节 " + string(_ch));
+    ntl_log("auto", "auto-entering chapter " + string(_ch));
     return ntl_goto_chapter(_ch);
 }
 return 0;

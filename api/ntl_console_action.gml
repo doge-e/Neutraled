@@ -115,7 +115,7 @@ if (_cmd == "screenshot")
         var _frames = max(1, round(_delay * _fps));
         array_push(global.ntl_script_queue, [_frames, "screenshot " + _nm]);
         ntl_console_log(ntl_ts("act.shot_delayed", [string(_delay), _nm]));
-        ntl_log("console", "[延时截图] " + string(_delay) + " 秒后（约 " + string(_frames) + " 帧）→ " + _nm + ".png");
+        ntl_log("console", "[Delayed screenshot] " + string(_delay) + " seconds later (about " + string(_frames) + " frames) → " + _nm + ".png");
         return 0;
     }
     try { screen_save(_nm + ".png"); ntl_console_log(ntl_ts("act.shot_saved", [_nm])); }

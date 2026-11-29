@@ -68,5 +68,5 @@ if (_world != undefined && is_real(_world))
     ntl_lua_index_set(_world, "say", _say);
 }
 
-ntl_log("kristal", "战斗/对话系统已桥接（Game.battle / startEncounter / world:say / startCutscene）");
+ntl_log("kristal", "Battle/dialogue system bridged (Game.battle / startEncounter / world:say / startCutscene)");
 return 1;

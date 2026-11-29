@@ -69,7 +69,7 @@ if (_cmd == "goto" || _cmd == "loadmap" || _cmd == "spawn" || _cmd == "destroy" 
 { ntl_console_action(_cmd, _rest); return 0; }
 // ★ Dry-run switch (rehearsal mode for destructive commands)
 if (_cmd == "dry")       { ntl_console_dry(_rest); return 0; }
-if (_cmd == "reload")    { ntl_console_log(ntl_t("act.reloading")); try { ntl_live_reload(); } catch (e) { ntl_log("console", "[ntl] ntl_console_exec.gml:60 reload 失败: " + string(e)); } return 0; }
+if (_cmd == "reload")    { ntl_console_log(ntl_t("act.reloading")); try { ntl_live_reload(); } catch (e) { ntl_log("console", "[ntl] ntl_console_exec.gml:60 reload failed: " + string(e)); } return 0; }
 if (_cmd == "clear")     { ds_list_clear(global.ntl_console_lines); global.ntl_console_dropped = 0; ntl_console_log(ntl_t("act.cleared")); return 0; }
 if (_cmd == "quit")      { global.ntl_console_open = false; return 0; }
 
@@ -246,6 +246,6 @@ catch (e)
     //   Now it prints only one message line + one "details in the log" hint line; the full stack still goes into dr-api.log.
     ntl_console_log(ntl_ts("msg.cmd_error", [ntl_err_text(e)]));
     ntl_console_log(ntl_t("msg.cmd_error_hint"));
-    ntl_log("console", "[ntl] 命令执行出错（已捕获，游戏继续运行）: " + string(e));
+    ntl_log("console", "[ntl] Command execution error (caught; the game keeps running): " + string(e));
 }
 return 0;

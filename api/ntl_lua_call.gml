@@ -75,7 +75,7 @@ if (is_string(_fn) && string_length(_fn) > 0)
     }
     catch (_he)
     {
-        ntl_log("lua", "[宿主函数异常已隔离] " + _f + ": " + string(_he));
+        ntl_log("lua", "[Host function exception isolated] " + _f + ": " + string(_he));
         return undefined;
     }
 }

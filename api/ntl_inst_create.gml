@@ -8,9 +8,9 @@ var _d = (argument_count > 3) ? real(argument[3]) : 0;
 var _obj = asset_get_index(_name);
 if (_obj < 0 || !object_exists(_obj))
 {
-    ntl_log("inst", "[错误] 对象不存在: " + _name);
+    ntl_log("inst", "[Error] Object does not exist: " + _name);
     return noone;
 }
 var _inst = instance_create_depth(_x, _y, _d, _obj);
-ntl_log("inst", "已创建实例 " + _name + " @(" + string(_x) + "," + string(_y) + ") id=" + string(_inst));
+ntl_log("inst", "Instance created " + _name + " @(" + string(_x) + "," + string(_y) + ") id=" + string(_inst));
 return _inst;

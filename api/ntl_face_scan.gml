@@ -12,14 +12,14 @@ global.ntl_face_on = 0;
 
 if (!file_exists(_idx))
 {
-    ntl_log("res", "[头像] 没有 " + _idx + "（跳过自定义头像）");
+    ntl_log("res", "[Face] Missing " + _idx + " (skipping custom faces)");
     return 0;
 }
 
 var _j = undefined;
 try { _j = json_parse(ntl_face_read(_idx)); } catch (e)
 {
-    ntl_log("res", "[头像] index.json 解析失败: " + string(e));
+    ntl_log("res", "[Face] index.json parse failed: " + string(e));
     return 0;
 }
 if (_j == undefined || !variable_struct_exists(_j, "swaps")) return 0;
@@ -38,13 +38,13 @@ for (var _i = 0; _i < array_length(_list); _i += 1)
     var _spr = asset_get_index(_name);
     if (_spr < 0 || !sprite_exists(_spr))
     {
-        ntl_log("res", "[头像] 本章没有精灵 " + _name + "（跳过 " + _file + "）");
+        ntl_log("res", "[Face] This chapter has no sprite " + _name + " (skipping " + _file + ")");
         continue;
     }
     var _p = _dir + _file;
     if (!file_exists(_p))
     {
-        ntl_log("res", "[头像] 缺图 " + _p);
+        ntl_log("res", "[Face] Missing image " + _p);
         continue;
     }
     var _new = ntl_sprite_from_file(_p);
@@ -55,5 +55,5 @@ for (var _i = 0; _i < array_length(_list); _i += 1)
     _n += 1;
 }
 global.ntl_face_on = (_n > 0) ? 1 : 0;
-ntl_log("res", "[头像] 自定义头像 " + string(_n) + " 张已载入（" + _dir + "）");
+ntl_log("res", "[Face] Loaded " + string(_n) + " custom faces (" + _dir + ")");
 return _n;

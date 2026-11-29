@@ -27,7 +27,7 @@ if (_dir != "")
     //   - symptom: goto 3 inside a chapter only printed "jumping to chapter 3..." while the game did not move at all (though the log did record game_change).
     //   the official scr_chapterswitch on Windows uses exactly "/../chapter" + N + "_windows".
     var _pfx = (ntl_is_root() == 1) ? "/" : "/../";
-    ntl_log("auto", "ntl_goto_chapter -> " + _pfx + _dir + "（搬迁实现：直接 game_change）");
+    ntl_log("auto", "ntl_goto_chapter -> " + _pfx + _dir + " (migration implementation: direct game_change)");
     // ★ Watchdog scene (2026-09-30): when game_change fails it **neither reports an error nor returns** (user testing: the log has
     //   the call, yet the process does not budge), so we first record the scene, and ntl_chg_watch() (api/ntl_chg_watch.gml)
     //   retries in escalating steps after >=90 frames: official entry → change prefix → visible notice.
@@ -45,7 +45,7 @@ if (_dir != "")
     //   parameter_string/ntl_is_root are not written on the normal path) - write them all at once when registering the scene, so a real-machine review needn't guess again.
     var _chgps = "";
     // ★ Verified on a real machine 2026-10-02: parameter_string() crashes the whole process with 0xc0000005 in this run time, so the call was removed - do not add it back.
-    _chgps = "<parameter_string 不可用>";
+    _chgps = "<parameter_string unavailable>";
     var _chgmsg = "[chg] dir=" + _dir + " pfx=" + _pfx + " full=" + _pfx + _dir
             + " kind=official order=" + string(_ch) + " wd=" + working_directory + " pd=" + program_directory
             + " parameter_string=" + _chgps + " args=" + ("-game data.win" + _params) + " ntl_is_root=" + string(ntl_is_root())
@@ -70,7 +70,7 @@ for (var _i = 0; _i < _count; _i += 1)
 }
 if (_inst == noone)
 {
-    ntl_log("auto", "ntl_goto_chapter: 未找到 obj_CHAPTER_SELECT 实例");
+    ntl_log("auto", "ntl_goto_chapter: obj_CHAPTER_SELECT instance not found");
     return 0;
 }
 _inst._target_chapter = _ch;

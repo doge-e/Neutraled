@@ -133,5 +133,5 @@ var _stubNames = ["Vector", "LibTimer", "Ease", "SemVer", "Utils", "HookSystem",
                   "StringUtils", "TableUtils", "ClassUtils", "CollisionUtil", "GitFinder"];
 // Stub only what is genuinely missing (real libraries already required are not overwritten)
 
-ntl_log("kristal", "Kristal 兼容层已注册");
+ntl_log("kristal", "Kristal compatibility layer registered");
 return 1;

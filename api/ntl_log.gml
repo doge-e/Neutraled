@@ -38,7 +38,7 @@ if (_retry == 1)
         if (_wasDown == 1)
         {
             // Recovery itself must leave a trace: otherwise the log between failure and recovery is silently lost and the reader cannot see where the gap is
-            file_text_write_string(_f, "[log] 日志写盘已恢复（此前约 " + string(global.ntl_log_fail_n) + " 次调用未能落盘）");
+            file_text_write_string(_f, "[log] log writing recovered (about " + string(global.ntl_log_fail_n) + " calls previously failed to write)");
             file_text_writeln(_f);
         }
         file_text_close(_f);

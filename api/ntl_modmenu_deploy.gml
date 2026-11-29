@@ -11,14 +11,14 @@ try
     file_text_close(_f);
     _ok = true;
 }
-catch (e) { ntl_log("modmenu", "[面板] 写部署请求失败: " + string(e)); }
+catch (e) { ntl_log("modmenu", "[Panel] Failed to write deploy request: " + string(e)); }
 
 if (_ok)
 {
     global.ntl_modmenu_msg = ntl_t("menu.deploy_req");
     global.ntl_modmenu_msg_frames = 150;
     global.ntl_modmenu_exit = 90;      // 30fps ⇒ game_end() after about 3 seconds
-    ntl_log("modmenu", "[面板] 已写部署请求: " + _p);
+    ntl_log("modmenu", "[Panel] Deploy request written: " + _p);
 }
 else
 {

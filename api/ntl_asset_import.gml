@@ -9,12 +9,12 @@ var _kind = (argument_count > 2) ? string_lower(string(argument[2])) : "";
 
 if (!variable_global_exists("ntl_asset_reg"))
 {
-    ntl_log("asset", "[共享] 资源注册表不存在");
+    ntl_log("asset", "[Shared] Asset registry does not exist");
     return undefined;
 }
 if (!ds_map_exists(global.ntl_asset_reg, _modId))
 {
-    ntl_log("asset", "[共享] 找不到 mod: " + _modId);
+    ntl_log("asset", "[Shared] mod not found: " + _modId);
     return undefined;
 }
 var _mod = ds_map_find_value(global.ntl_asset_reg, _modId);
@@ -38,9 +38,9 @@ for (var _i = 0; _i < array_length(_order); _i += 1)
     if (!is_real(_km2) || !ds_exists(_km2, ds_type_map)) continue;
     if (ds_map_exists(_km2, _name))
     {
-        ntl_log("asset", "[共享] " + _modId + " 的 " + _order[_i] + ":" + _name + " 已取到");
+        ntl_log("asset", "[Shared] " + _modId + "'s " + _order[_i] + ":" + _name + " fetched");
         return ds_map_find_value(_km2, _name);
     }
 }
-ntl_log("asset", "[共享] 找不到资源: " + _modId + "/" + _name);
+ntl_log("asset", "[Shared] asset not found: " + _modId + "/" + _name);
 return undefined;

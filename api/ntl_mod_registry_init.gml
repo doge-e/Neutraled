@@ -11,5 +11,5 @@
 global.ntl_mod_reg = ds_map_create();      // modId -> ds_map (export table: name/author/version/exports/state)
 global.ntl_mod_events = ds_map_create();   // eventName -> ds_list (subscribers)
 global.ntl_shared = ds_map_create();       // shared key-value bus
-ntl_log("mod", "mod 互操作注册表已初始化");
+ntl_log("mod", "mod interop registry initialized");
 return 1;

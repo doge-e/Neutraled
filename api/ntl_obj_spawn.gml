@@ -14,7 +14,7 @@ var _cls = ds_map_find_value(_r, "value");
 ds_map_destroy(_r);
 if (_cls == undefined || !is_real(_cls))
 {
-    ntl_log("obj", "[错误] 类加载失败: " + _path);
+    ntl_log("obj", "[Error] Class load failed: " + _path);
     return undefined;
 }
 
@@ -22,7 +22,7 @@ if (_cls == undefined || !is_real(_cls))
 var _inst = ntl_lua_call(_cls, []);
 if (_inst == undefined)
 {
-    ntl_log("obj", "[错误] 实例化失败: " + _path);
+    ntl_log("obj", "[Error] Instantiation failed: " + _path);
     return undefined;
 }
 
@@ -46,5 +46,5 @@ ntl_lua_index_set(_inst, "y", _y);
 ds_list_add(global.ntl_objects, _o);
 global.ntl_obj_count += 1;
 
-ntl_log("obj", "已实例化: " + _path + " @(" + string(_x) + "," + string(_y) + ") 当前 " + string(global.ntl_obj_count) + " 个");
+ntl_log("obj", "Instantiated: " + _path + " @(" + string(_x) + "," + string(_y) + ") current " + string(global.ntl_obj_count) + " total");
 return _o;

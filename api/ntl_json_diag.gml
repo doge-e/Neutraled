@@ -23,7 +23,7 @@ for (var _i = 0; _i < array_length(_cases); _i += 1)
     var _bad = 0;
     try { _r = json_parse(_s); } catch (e) { _bad = 1; }
     var _k = "undefined";
-    if (_bad == 1) _k = "异常";
+    if (_bad == 1) _k = "exception";
     else if (is_array(_r)) _k = "array[" + string(array_length(_r)) + "]";
     else if (is_struct(_r)) _k = "struct";
     else if (is_string(_r)) _k = "string";
@@ -39,11 +39,11 @@ try { _ldc = ntl_modmenu_loaded_count(); } catch (e) { _ldc = -2; }
 var _ldn = -1;
 try { var _a = ntl_modmenu_loaded(); _ldn = is_array(_a) ? array_length(_a) : -3; } catch (e) { _ldn = -4; }
 var _esc = string_count("\\u", _txt);
-var _dg = variable_global_exists("ntl_modmenu_loaded_diag") ? string(global.ntl_modmenu_loaded_diag) : "<未设置>";
+var _dg = variable_global_exists("ntl_modmenu_loaded_diag") ? string(global.ntl_modmenu_loaded_diag) : "<unset>";
 
-ntl_log("jdiag", "[jdiag] wd=" + string(working_directory) + " 存在=" + string(file_exists(_p)) +
-    " 字符数=" + string(string_length(_txt)) + " 转义=" + string(_esc) +
-    " 计数=" + string(_ldc) + " 清单=" + string(_ldn) + " 头部=" + _hd);
-ntl_log("jdiag", "[jdiag] 原文=" + _dg);
-ntl_log("jdiag", "[jdiag] 对照组:" + _syn);
+ntl_log("jdiag", "[jdiag] wd=" + string(working_directory) + " exists=" + string(file_exists(_p)) +
+    " chars=" + string(string_length(_txt)) + " escapes=" + string(_esc) +
+    " count=" + string(_ldc) + " list=" + string(_ldn) + " head=" + _hd);
+ntl_log("jdiag", "[jdiag] raw=" + _dg);
+ntl_log("jdiag", "[jdiag] control set:" + _syn);
 return 1;

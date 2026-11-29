@@ -52,5 +52,5 @@ for (var _i = 0; _i < 8; _i += 1)
 }
 var _json = "{" + _q + "n" + _q + ":" + string(_cnt) + "," + _q + "enemies" + _q + ":[" + _sb + "]}";
 var _ok = ntl_agent_write(ntl_agent_dir() + "battle.json", _json);
-if (_ok != 1) return "[battleinfo] 写入失败";
-return "[battleinfo] " + string(_cnt) + " 个敌人槽已写入 battle.json";
+if (_ok != 1) return "[battleinfo] write failed";
+return "[battleinfo] " + string(_cnt) + " enemy slots written to battle.json";

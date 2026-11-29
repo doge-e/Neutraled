@@ -19,7 +19,7 @@ try
     if (variable_global_exists("lang_missing_map") && ds_map_exists(global.lang_missing_map, _key))
         ds_map_delete(global.lang_missing_map, _key);
 }
-catch (e) { ntl_log("i18n", "[ntl] ntl_set_lang_string.gml 应用失败: " + string(e)); }
+catch (e) { ntl_log("i18n", "[ntl] ntl_set_lang_string.gml apply failed: " + string(e)); }
 
-ntl_log("i18n", "[覆盖] " + _key + " = " + _txt + "（已写入 lang_map=" + string(_applied) + "）");
+ntl_log("i18n", "[Override] " + _key + " = " + _txt + " (written to lang_map=" + string(_applied) + ")");
 return 1;

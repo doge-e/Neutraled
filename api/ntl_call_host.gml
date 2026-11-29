@@ -199,11 +199,11 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
         var _col = _args[0];
         if (is_string(_col) && string_copy(_col, 1, 7) == "__host:")
             _col = ntl_call_host(string_delete(_col, 1, 7), []);
-        try { draw_set_color(real(_col)); } catch (e) { ntl_log("host", "[ntl] draw_set_color 捕获: " + string(e)); }
+        try { draw_set_color(real(_col)); } catch (e) { ntl_log("host", "[ntl] draw_set_color caught: " + string(e)); }
         return 0;
     }
-    if (_name == "draw_set_alpha") { try { draw_set_alpha(real(_args[0])); } catch (e) { ntl_log("host", "[ntl] ntl_call_host.gml:180 draw_set_alpha 捕获: " + string(e)); } return 0; }
-    if (_name == "draw_set_font") { try { draw_set_font(real(_args[0])); } catch (e) { ntl_log("host", "[ntl] ntl_call_host.gml:181 draw_set_font 捕获: " + string(e)); } return 0; }
+    if (_name == "draw_set_alpha") { try { draw_set_alpha(real(_args[0])); } catch (e) { ntl_log("host", "[ntl] ntl_call_host.gml:180 draw_set_alpha caught: " + string(e)); } return 0; }
+    if (_name == "draw_set_font") { try { draw_set_font(real(_args[0])); } catch (e) { ntl_log("host", "[ntl] ntl_call_host.gml:181 draw_set_font caught: " + string(e)); } return 0; }
     if (_name == "draw_rectangle") { draw_rectangle(real(_args[0]), real(_args[1]), real(_args[2]), real(_args[3]), (_n > 4) ? _args[4] : false); return 0; }
     if (_name == "draw_circle") { draw_circle(real(_args[0]), real(_args[1]), real(_args[2]), (_n > 3) ? _args[3] : false); return 0; }
     if (_name == "draw_line") { draw_line(real(_args[0]), real(_args[1]), real(_args[2]), real(_args[3])); return 0; }
@@ -223,7 +223,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "file_read")
     {
         var _p = string(_args[0]);
-        if (!file_exists(_p)) { ntl_log("live", "[错误] 文件不存在: " + _p); return ""; }
+        if (!file_exists(_p)) { ntl_log("live", "[Error] file not found: " + _p); return ""; }
         var _f = file_text_open_read(_p);
         var _out = "";
         while (!file_text_eof(_f))
@@ -247,7 +247,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     }
     if (_name == "json_parse_safe")
     {
-        try { return json_parse(string(_args[0])); } catch (e) { ntl_log("live", "[错误] JSON 解析失败"); return undefined; }
+        try { return json_parse(string(_args[0])); } catch (e) { ntl_log("live", "[Error] JSON parse failed"); return undefined; }
     }
     if (_name == "len") { if (is_array(_args[0])) return array_length(_args[0]); if (is_string(_args[0])) return string_length(_args[0]); return 0; }
     if (_name == "floor") return floor(real(_args[0]));
@@ -353,7 +353,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
         // ★ Dedicated marker: the caller (eval/exec) can use it to give a friendly "unknown function" hint;
         //   deliberately not routed through ntl_lua_rt_err -- that would change the error semantics of the live/hook/mod paths.
         global.ntl_lua_unknown = _name;
-        ntl_log("live", "[错误] 未知函数: " + _name);
+        ntl_log("live", "[Error] unknown function: " + _name);
         return undefined;
     }
     switch (_n)
@@ -368,7 +368,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
         case 7: return script_execute(_idx, _args[0], _args[1], _args[2], _args[3], _args[4], _args[5], _args[6]);
         case 8: return script_execute(_idx, _args[0], _args[1], _args[2], _args[3], _args[4], _args[5], _args[6], _args[7]);
         default:
-            ntl_log("live", "[错误] 参数过多: " + _name + " (" + string(_n) + ")");
+            ntl_log("live", "[Error] too many arguments: " + _name + " (" + string(_n) + ")");
             // ★ Generic fallback: the name is a real GML script name -> call it directly
 //   This path lets ntl.xxx() in a mod / any ntl_* function be called from Lua,
 //   with no per-function registration in call_host (ntl_perf_time was missed because of exactly this)

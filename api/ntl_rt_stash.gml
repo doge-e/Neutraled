@@ -8,5 +8,5 @@ global.ntl_rt_pending_name = _name;
 global.ntl_rt_retry_frame = global.ntl_frames;
 global.ntl_ext_launching = 1;
 global.ntl_ext_wait = 20;
-ntl_log("ext", "[rt] 运行时目录暂不可写（存档联接可能悬空）—— 启动请求已挂起，自动修复后继续，不打扰玩家");
+ntl_log("ext", "[rt] Run-time directory is temporarily not writable (save junction may be dangling); the launch request is held and will continue after auto-repair, without bothering the player");
 return 1;

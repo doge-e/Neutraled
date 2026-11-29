@@ -10,7 +10,7 @@ var _id = string(argument[0]);
 if (!variable_global_exists("ntl_mod_reg")) ntl_mod_registry_init();
 if (!ds_map_exists(global.ntl_mod_reg, _id))
 {
-    ntl_log("mod", "[互操作] 找不到 mod: " + _id + "（可能未安装或未启用）");
+    ntl_log("mod", "[Interop] mod not found: " + _id + " (may not be installed or enabled)");
     return undefined;
 }
 var _rec = ds_map_find_value(global.ntl_mod_reg, _id);

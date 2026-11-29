@@ -4,7 +4,7 @@ var _args = (argument_count > 1) ? argument[1] : [];
 if (!variable_global_exists("ntl_lua_chunks")) return undefined;
 if (!ds_map_exists(global.ntl_lua_chunks, _name))
 {
-    ntl_log("lua", "[load] 找不到代码块: " + _name);
+    ntl_log("lua", "[load] Chunk not found: " + _name);
     return undefined;
 }
 
@@ -20,7 +20,7 @@ else ntl_lua_env_declare(_env, "...", []);
 
 var _r = undefined;
 try { _r = ntl_lua_ev_block(_env, _body); }
-catch (e) { ntl_log("lua", "[load] 执行异常: " + string(e)); return undefined; }
+catch (e) { ntl_log("lua", "[load] Execution exception: " + string(e)); return undefined; }
 
 if (ntl_lua_is_ctrl(_r))
 {

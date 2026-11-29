@@ -11,13 +11,13 @@ try
 }
 catch (e)
 {
-    ntl_log("cfg", "[警告] 写入失败: " + _path + " -> " + string(e));
+    ntl_log("cfg", "[Warning] Write failed: " + _path + " -> " + string(e));
     return 0;
 }
 var _chk = ntl_config_read_text(_path);
 if (string_length(_chk) <= 0)
 {
-    ntl_log("cfg", "[警告] 写入后回读为空: " + _path);
+    ntl_log("cfg", "[Warning] Read-back empty after write: " + _path);
     return 0;
 }
 return 1;

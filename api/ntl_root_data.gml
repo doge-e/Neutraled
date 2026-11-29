@@ -14,7 +14,7 @@ global.ntl_ch_loaded = 0;
 
 if (!file_exists(_path))
 {
-    ntl_log("root", "章节注册表不存在: " + _path);
+    ntl_log("root", "Chapter registry does not exist: " + _path);
     return 0;
 }
 
@@ -30,7 +30,7 @@ file_text_close(_f);
 
 var _j = undefined;
 try { _j = json_parse(_txt); }
-catch (e) { ntl_log("root", "[错误] chapters.json 解析失败"); return 0; }
+catch (e) { ntl_log("root", "[Error] chapters.json parse failed"); return 0; }
 if (_j == undefined) return 0;
 
 var _arr = _j.chapters;
@@ -57,5 +57,5 @@ for (var _i = 0; _i < _n; _i += 1)
 }
 
 global.ntl_ch_loaded = 1;
-ntl_log("root", "章节注册表已加载: " + string(_n) + " 条，最大章节 " + string(global.ntl_ch_max));
+ntl_log("root", "Chapter registry loaded: " + string(_n) + " entries, max chapter " + string(global.ntl_ch_max));
 return _n;

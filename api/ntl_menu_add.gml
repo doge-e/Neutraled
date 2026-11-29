@@ -37,5 +37,5 @@ ds_map_add(_e, "desc", _desc);
 ds_map_add(_e, "owner", _owner);
 ds_list_add(global.ntl_menu_mods, _e);
 global.ntl_modmenu_rows_cache = undefined;                        // Row contents changed, invalidate the cache
-ntl_log("menu-api", "[接口] 面板项已注册: " + _id + ((string_length(_owner) > 0) ? ("（mod: " + _owner + "）") : ""));
+ntl_log("menu-api", "[API] Panel item registered: " + _id + ((string_length(_owner) > 0) ? ("(mod: " + _owner + ")") : ""));
 return 1;

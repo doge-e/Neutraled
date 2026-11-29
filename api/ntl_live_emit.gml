@@ -10,7 +10,7 @@ global.ntl_ctx_event = _event;   // Error location: the current event name (on_f
     if (_event == "on_init" && !variable_global_exists("ntl_live_sorted"))
     {
         global.ntl_live_sorted = 1;
-        try { ntl_live_sort_by_deps(); } catch (e) { ntl_log("live", "[ntl] ntl_live_emit.gml:13 ntl_live_sort_by_deps 失败: " + string(e)); }
+        try { ntl_live_sort_by_deps(); } catch (e) { ntl_log("live", "[ntl] ntl_live_emit.gml:13 ntl_live_sort_by_deps failed: " + string(e)); }
     }
 
     var _mods = global.ntl_live_mods;
@@ -35,7 +35,7 @@ global.ntl_ctx_event = _event;   // Error location: the current event name (on_f
         if (ds_map_exists(_srcCache, _path)) _src = ds_map_find_value(_srcCache, _path);
         else
         {
-            if (!file_exists(_path)) { ntl_log("live", "[警告] 脚本缺失: " + _path); continue; }
+            if (!file_exists(_path)) { ntl_log("live", "[Warning] script missing: " + _path); continue; }
             _src = ntl_live_file_read(_path);
             ds_map_add(_srcCache, _path, _src);
         }
@@ -69,7 +69,7 @@ global.ntl_ctx_event = _event;   // Error location: the current event name (on_f
             }
             else _ok = ntl_live_run_ast(_ast, _env, _lbl);
             var _dt = current_time - _t0;
-            try { ntl_perf_record(string(ds_map_find_value(_entry, "name")), _dt); } catch (e) { ntl_log("live", "[ntl] ntl_live_emit.gml:72 ntl_perf_record 失败: " + string(e)); }
+            try { ntl_perf_record(string(ds_map_find_value(_entry, "name")), _dt); } catch (e) { ntl_log("live", "[ntl] ntl_live_emit.gml:72 ntl_perf_record failed: " + string(e)); }
         }
         if (_ok) _ran += 1;
         if (_dbg == 1 || !_ok)

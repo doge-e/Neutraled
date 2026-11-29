@@ -25,11 +25,11 @@ if (_txt == "") return 0;
 
 var _j = undefined;
 try { _j = json_parse(_txt); } catch (e) { _j = undefined; }
-if (_j == undefined) { ntl_log("theme", "[错误] console-theme.json 解析失败，用默认配色"); return 0; }
+if (_j == undefined) { ntl_log("theme", "[Error] console-theme.json parse failed, using default colors"); return 0; }
 
 var _bgr = undefined;
 try { _bgr = variable_struct_get(_j, "colors_bgr"); } catch (e1) { _bgr = undefined; }
-if (_bgr == undefined) { ntl_log("theme", "[警告] console-theme.json 缺 colors_bgr，用默认配色"); return 0; }
+if (_bgr == undefined) { ntl_log("theme", "[Warning] console-theme.json is missing colors_bgr, using default colors"); return 0; }
 
 /// Only names it knows are accepted (order matches Themes.ColorKeys)
 var _names = [ "bg", "panel", "fg", "dim", "border", "accent", "highlight", "selection", "ok", "warn", "error" ];
@@ -51,5 +51,5 @@ for (var _k = 0; _k < array_length(_names); _k++)
 var _id = "custom";
 try { if (variable_struct_exists(_j, "id")) _id = string(variable_struct_get(_j, "id")); } catch (e4) { _id = "custom"; }
 global.ntl_theme_id = _id;
-ntl_log("theme", "主题已加载: " + _id + "（" + string(_n) + " 个颜色）");
+ntl_log("theme", "Theme loaded: " + _id + " (" + string(_n) + " colors)");
 return 1;

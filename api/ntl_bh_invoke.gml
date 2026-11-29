@@ -7,11 +7,11 @@ var _orig = (argument_count > 2) ? argument[2] : undefined;
 global.ntl_lua_err = "";
 var _v = undefined;
 try { _v = ntl_hook_run_lua(ds_map_find_value(_rec, "script"), ds_map_find_value(_rec, "handler"), _args, _rec); }
-catch (_e) { ntl_log("bh", "[hook 异常已隔离] " + string(_e)); return [0, undefined]; }
+catch (_e) { ntl_log("bh", "[hook exception isolated] " + string(_e)); return [0, undefined]; }
 
 if (global.ntl_lua_err != "")
 {
-    ntl_log("bh", "[hook 错误] " + string(global.ntl_lua_err));
+    ntl_log("bh", "[hook error] " + string(global.ntl_lua_err));
     global.ntl_lua_err = "";
     return [0, undefined];
 }

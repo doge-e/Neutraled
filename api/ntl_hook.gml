@@ -4,7 +4,7 @@ var _ev = string(argument[0]);
 var _fn = argument[1];
 if (!variable_global_exists("ntl_hooks")) global.ntl_hooks = ds_map_create();
 // ★ Companion to defect 1: the docs (docs/CHAPTER_DEV.md:147) warn that "a bare script name silently returns -1"; this adds a log trace
-if (is_undefined(_fn)) { ntl_log("hook", "[订阅失败] " + _ev + " 的 handler 是 undefined（脚本名没解析到？先用 asset_get_index(\"...\") 再挂）"); return -1; }
+if (is_undefined(_fn)) { ntl_log("hook", "[Subscribe failed] " + _ev + " handler is undefined (script name not resolved? use asset_get_index(\"...\") first, then hook it)"); return -1; }
 
 var _list = ds_map_find_value(global.ntl_hooks, _ev);
 if (is_undefined(_list))
@@ -15,5 +15,5 @@ if (is_undefined(_list))
 ds_list_add(_list, _fn);
 // ★ Companion to defect 1: log the subscription action (happens only on subscribe, not every frame).
 //   so "ntl_hook returned 0 yet nobody ran" is instantly visible in dr-api.log.
-ntl_log("hook", "[订阅] " + _ev + "（第 " + string(ds_list_size(_list)) + " 个订阅者）");
+ntl_log("hook", "[Subscribe] " + _ev + " (subscriber #" + string(ds_list_size(_list)) + ")");
 return ds_list_size(_list) - 1;

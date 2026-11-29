@@ -24,7 +24,7 @@ try
     var _f = file_text_open_write(_req);
     if (_f != -1) { file_text_write_string(_f, _txt); file_text_close(_f); _ok = 1; }
 }
-catch (e_rtr) { ntl_log("ext", "[错误] 补写启动请求失败: " + string(e_rtr)); }
+catch (e_rtr) { ntl_log("ext", "[Error] Failed to rewrite startup request: " + string(e_rtr)); }
 if (_ok != 1 || !file_exists(_req)) return 0;
 
 // rejoin the normal pending flow: the request really did reach disk, the gate side confirms consumption by the daemon via "exists -> gone"
@@ -33,5 +33,5 @@ global.ntl_ext_confirmed = 0;
 global.ntl_ext_park_seen = 0;
 global.ntl_ext_req_seen = 1;
 ntl_rt_stash_clear();
-ntl_log("rt", "[修复] 运行时目录已自动修复，启动请求已补写: " + _req + "（挂起 " + string(_waited) + " 帧后）");
+ntl_log("rt", "[Repair] Runtime directory repaired automatically, startup request rewritten: " + _req + " (pending " + string(_waited) + " frames)");
 return 1;

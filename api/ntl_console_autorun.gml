@@ -52,7 +52,7 @@ while (!file_text_eof(_f))
     catch (e)
     {
         ntl_console_log(ntl_t("au.fail_head") + _ln + " → " + string(e));
-        ntl_log("autorun", "命令失败: " + _ln + " → " + string(e));
+        ntl_log("autorun", "Command failed: " + _ln + " → " + string(e));
         _bad += 1;
     }
 }

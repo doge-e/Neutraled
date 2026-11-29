@@ -36,7 +36,7 @@ for (var _i = 0; _i < _n; _i += 1)
         var _fp = ntl_lua_fastpath(_full);
         if (_fp == undefined)
         {
-            ntl_log("oev", "[警告] 找不到或编译失败: " + _full);
+            ntl_log("oev", "[Warning] Not found or compile failed: " + _full);
             continue;
         }
         var _ast = ds_map_find_value(_fp, "ast");
@@ -65,13 +65,13 @@ for (var _i = 0; _i < _n; _i += 1)
     }
     catch (_e)
     {
-        ntl_log("oev", "[hook 异常已隔离] " + string(_e));
+        ntl_log("oev", "[hook exception isolated] " + string(_e));
         continue;
     }
 
     if (global.ntl_lua_err != "")
     {
-        ntl_log("oev", "[hook 错误] " + string(global.ntl_lua_err));
+        ntl_log("oev", "[hook error] " + string(global.ntl_lua_err));
         global.ntl_lua_err = "";
         continue;
     }

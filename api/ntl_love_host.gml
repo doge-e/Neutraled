@@ -51,7 +51,7 @@ switch (_name)
 
     // ---- audio ----
     case "__love_audio_setVolume":
-        if (ntl_lua_tostring(_a0) != "") { try { audio_master_gain(real(_a0)); } catch (e) { ntl_log("love", "[ntl] ntl_love_host.gml:53 audio_master_gain 失败: " + string(e)); } }
+        if (ntl_lua_tostring(_a0) != "") { try { audio_master_gain(real(_a0)); } catch (e) { ntl_log("love", "[ntl] ntl_love_host.gml:53 audio_master_gain failed: " + string(e)); } }
         return undefined;
 
     // ---- filesystem ----

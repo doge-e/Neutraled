@@ -30,13 +30,13 @@ if (!variable_global_exists("ntl_heart_probe"))
             if (_q != -1 && sprite_exists(_q))
                 _d += _cands[_j] + "=" + string(_q) + "(" + string(sprite_get_width(_q)) + "x" + string(sprite_get_height(_q)) + ") ";
             else
-                _d += _cands[_j] + "=(无) ";
+                _d += _cands[_j] + "=(none) ";
         }
-        var _nm = (_hit != -1) ? sprite_get_name(_hit) : "(无)";
+        var _nm = (_hit != -1) ? sprite_get_name(_hit) : "(none)";
         // Also record this frame's frame rate: room_speed should be 60 while the 60 FPS difference layer (mods/60fps_layer) is active.
-        ntl_log("ui", "[面板] 红心精灵解析: " + _d + "⇒ 选用 index=" + string(_hit) + " name=" + _nm
+        ntl_log("ui", "[Panel] Heart sprite resolution: " + _d + "⇒ chosen index=" + string(_hit) + " name=" + _nm
             + " room_speed=" + string(room_speed) + " fps=" + string(fps) + " fps_real=" + string(fps_real));
     }
-    catch (_e) { ntl_log("ui", "[面板] 红心精灵解析探针异常: " + string(_e)); }
+    catch (_e) { ntl_log("ui", "[Panel] Heart sprite resolution probe exception: " + string(_e)); }
 }
 return _hit;

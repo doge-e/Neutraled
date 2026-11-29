@@ -15,7 +15,7 @@ try
 }
 catch (e)
 {
-    ntl_log("cfg", "[警告] 读取失败: " + _path + " -> " + string(e));
+    ntl_log("cfg", "[Warning] Read failed: " + _path + " -> " + string(e));
     return "";
 }
 return _txt;

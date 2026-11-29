@@ -37,5 +37,5 @@ ds_map_add(_rec, "handler", _handler);
 if (ds_map_exists(global.ntl_console_cmds, _full)) ds_map_replace(global.ntl_console_cmds, _full, _rec);
 else ds_map_add(global.ntl_console_cmds, _full, _rec);
 
-ntl_log("console", "[命令] " + _full + " 已注册（mod " + _mod + "）");
+ntl_log("console", "[Command] " + _full + " registered (mod " + _mod + ")");
 return 1;

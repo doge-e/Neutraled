@@ -9,9 +9,9 @@ var _flag = program_directory + "Neutraled/reload.flag";
 if (!file_exists(_flag)) return 0;
 
 // Delete the flag (to avoid repeated triggering)
-try { file_delete(_flag); } catch (e) { ntl_log("hot", "[ntl] ntl_hotreload_check.gml:12 删除 reload.flag 失败: " + string(e)); }
+try { file_delete(_flag); } catch (e) { ntl_log("hot", "[ntl] ntl_hotreload_check.gml:12 failed to delete reload.flag: " + string(e)); }
 
-ntl_log("hot", "检测到热重载请求 -> 重新加载 live 脚本");
+ntl_log("hot", "Hot reload requested -> reloading live scripts");
 var _n = ntl_live_reload();
-ntl_log("hot", "热重载完成: " + string(_n) + " 个 live mod");
+ntl_log("hot", "Hot reload complete: " + string(_n) + " live mods");
 return 1;

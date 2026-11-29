@@ -18,7 +18,7 @@ try
         array_push(_arr, _rec);
     }
 }
-catch (e_inst) { return "[instances] 遍历异常: " + string(e_inst); }
+catch (e_inst) { return "[instances] Iteration exception: " + string(e_inst); }
 
 var _q = chr(34);
 var _n = array_length(_arr);
@@ -40,5 +40,5 @@ var _json = "{" + _q + "n" + _q + ":" + string(_n);
 _json += "," + _q + "room" + _q + ":" + ntl_agent_esc(room_get_name(room));
 _json += "," + _q + "items" + _q + ":[" + _sb + "]}";
 var _ok = ntl_agent_write(ntl_agent_dir() + "instances.json", _json);
-if (_ok != 1) return "[instances] 写入失败";
-return "[instances] " + string(_n) + " 个实例已写入 instances.json";
+if (_ok != 1) return "[instances] Write failed";
+return "[instances] " + string(_n) + " instances written to instances.json";

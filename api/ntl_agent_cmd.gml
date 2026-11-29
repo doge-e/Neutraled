@@ -10,14 +10,14 @@ if (_line == "state" || _line == "snapshot")
     // otherwise the whole batch of commands in ntl_agent_consume is aborted (visible as no record of this seq at all in the outbox).
     var _ok = 0;
     try { _ok = ntl_agent_write_state(); }
-    catch (e_state) { return "[agent] 状态生成异常: " + string(e_state); }
-    return (_ok == 1) ? "[agent] 状态已写入 state.json" : "[agent] 状态写入失败（目录不可写？）";
+    catch (e_state) { return "[agent] Failed to build status: " + string(e_state); }
+    return (_ok == 1) ? "[agent] Status written to state.json" : "[agent] Failed to write status (directory not writable?)";
 }
 if (_line == "agent off")
 {
     global.ntl_agent_on = 0;
     global.ntl_agent_exclusive = 0;
-    return "[agent] 已关闭（mode.flag 仍存在，下一轮会被重新打开；要彻底关闭请删 mode.flag）";
+    return "[agent] Disabled (mode.flag still exists; it will be reopened next round. Delete mode.flag to disable permanently)";
 }
 if (string_copy(_line, 1, 6) == "input ") return ntl_agent_input(string_delete(_line, 1, 6));
 
@@ -26,7 +26,7 @@ if (string_copy(_line, 1, 6) == "input ") return ntl_agent_input(string_delete(_
 if (string_copy(_line, 1, 4) == "btn ")
 {
     var _ba = ntl_live_split_args(string_delete(_line, 1, 4));
-    if (array_length(_ba) < 2) return "[btn] 用法: btn press|hold|release|tap <index> [frames]（index: button1=4/7, button2=5/8, button3=6/9）";
+    if (array_length(_ba) < 2) return "[btn] Usage: btn press|hold|release|tap <index> [frames] (index: button1=4/7, button2=5/8, button3=6/9)";
     var _bop = string_lower(string(_ba[0]));
     var _bix = real(string(_ba[1]));
     if (array_length(_ba) >= 3) return ntl_agent_btn(_bop, _bix, real(string(_ba[2])));
@@ -39,7 +39,7 @@ if (string_copy(_line, 1, 5) == "probe")
     var _arg = string_trim(string_delete(_line, 1, 5));
     if (_arg == "") _arg = "z";
     var _vk = ntl_agent_vk(_arg);
-    if (_vk < 0) return "[probe] 未知键: " + _arg;
+    if (_vk < 0) return "[probe] Unknown key: " + _arg;
     var _po = "[probe] " + _arg + " vk=" + string(_vk);
     _po += " virt_down=" + string(ntl_agent_vk_down(_vk));
     _po += " virt_press=" + string(ntl_agent_vk_pressed(_vk));
@@ -61,7 +61,7 @@ if (string_copy(_line, 1, 4) == "shot")
     var _sn = string_trim(string_delete(_line, 1, 4));
     if (_sn == "") _sn = "agent-" + string(global.ntl_agent_frame);
     try { ntl_screenshot(_sn); }
-    catch (e_shot) { return "[shot] 截图异常: " + string(e_shot); }
+    catch (e_shot) { return "[shot] Screenshot exception: " + string(e_shot); }
     return "[shot] " + _sn;
 }
 
@@ -76,7 +76,7 @@ if (_line == "skip" || string_copy(_line, 1, 5) == "skip ")
     if (string_lower(_ss) == "off" || _ss == "0")
     {
         ntl_skip_story("stop");
-        return "[skip] 已停止";
+        return "[skip] Stopped";
     }
     var _sm = 1800;
     if (_ss != "")
@@ -85,7 +85,7 @@ if (_line == "skip" || string_copy(_line, 1, 5) == "skip ")
         if (is_real(_sv) && _sv > 0) _sm = min(36000, floor(_sv));
     }
     ntl_skip_story("start", _sm);
-    return "[skip] 开始跳过剧情（最多 " + string(_sm) + " 帧；连续 3 秒无变化自动停；skip off 可手动停）";
+    return "[skip] Start skipping story (max " + string(_sm) + " frames; auto-stops after 3 s without change; skip off stops it manually)";
 }
 
 // fastfwd: push alarm[4] of every current instance's event timer down to 1 frame (state machines such as DEVICE_CONTACT advance on it)
@@ -99,7 +99,7 @@ if (_line == "fastfwd")
             if (alarm[_ai] > 1) { alarm[_ai] = 1; _na += 1; }
         }
     }
-    return "[fastfwd] 已压缩 " + string(_na) + " 个 alarm（全部实例 0..11）";
+    return "[fastfwd] Compressed " + string(_na) + " alarms (all instances 0..11)";
 }
 
 // fastfwd on|off: compress alarms automatically every frame (continuous fast-forward until turned off)
@@ -107,7 +107,7 @@ if (string_copy(_line, 1, 8) == "fastfwd ")
 {
     var _fa = string_lower(string_trim(string_delete(_line, 1, 8)));
     global.ntl_ff_auto = (_fa == "on") ? 1 : 0;
-    return "[fastfwd] 每帧自动压 alarm = " + string(global.ntl_ff_auto);
+    return "[fastfwd] Auto-compressing alarm each frame = " + string(global.ntl_ff_auto);
 }
 
 // walk <x> <y> [max frames]: walk to the target coordinates (one command covers the whole trip; no external per-frame loop)
@@ -127,11 +127,11 @@ if (_line == "rooms") return ntl_agent_rooms();
 if (string_copy(_line, 1, 3) == "tp ")
 {
     var _targs = ntl_live_split_args(string_delete(_line, 1, 3));
-    if (array_length(_targs) < 2) return "[tp] 用法: tp <x> <y>";
+    if (array_length(_targs) < 2) return "[tp] Usage: tp <x> <y>";
     var _poi = asset_get_index("obj_mainchara");
-    if (_poi < 0) return "[tp] 找不到 obj_mainchara";
+    if (_poi < 0) return "[tp] obj_mainchara not found";
     var _pinst2 = instance_find(_poi, 0);
-    if (_pinst2 == noone) return "[tp] 玩家实例不存在（当前房间没有 obj_mainchara）";
+    if (_pinst2 == noone) return "[tp] Player instance does not exist (no obj_mainchara in current room)";
     var _tx = real(_targs[0]);
     var _ty = real(_targs[1]);
     with (_pinst2) { x = _tx; y = _ty; }
@@ -141,7 +141,7 @@ if (string_copy(_line, 1, 3) == "tp ")
 if (!variable_global_exists("ntl_console_lines")) global.ntl_console_lines = ds_list_create();
 var _before = ds_list_size(global.ntl_console_lines);
 try { ntl_console_exec(_line); }
-catch (e_cmd) { return "[agent] 执行异常: " + string(e_cmd); }
+catch (e_cmd) { return "[agent] Execution exception: " + string(e_cmd); }
 var _after = ds_list_size(global.ntl_console_lines);
 var _out = "";
 for (var _i = _before; _i < _after; _i += 1)

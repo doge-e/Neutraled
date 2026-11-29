@@ -26,9 +26,9 @@ if (variable_global_exists("ntl_modmenu_modinfo_cache") && !is_undefined(global.
 global.ntl_modmenu_modinfo_cache = ds_map_create();
 // Row list cache (group headers / loaded marks are in it)
 global.ntl_modmenu_rows_cache = undefined;
-ntl_log("menu", "[menu] 打开 Mod 设置面板（submenu=" + string(global.submenu) +
-    " coord30=" + string(global.submenucoord[30]) + "）");
+ntl_log("menu", "[menu] Opening Mod settings panel (submenu=" + string(global.submenu) +
+    " coord30=" + string(global.submenucoord[30]) + ")");
 var _ld = ntl_modmenu_loaded_count();
-ntl_log("modmenu", "[面板] 已打开（submenu 51，已加载 " + string(_ld >= 0 ? _ld : -1) +
-    " / 已安装 " + string(array_length(global.ntl_modmenu_mods)) + " 个模组）");
+ntl_log("modmenu", "[Panel] Opened (submenu 51, loaded " + string(_ld >= 0 ? _ld : -1) +
+    " / installed " + string(array_length(global.ntl_modmenu_mods)) + " mods)");
 return 1;

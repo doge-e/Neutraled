@@ -72,7 +72,7 @@ if (_cmd == "objs")
     if (_kw != "") ntl_console_log(ntl_ts("st.objs_head_kw", [string(_all), _rest]));
     else ntl_console_log(ntl_ts("st.objs_head", [string(_all)]));
     if (_shown > 0) ntl_console_log(string_delete(_body, string_length(_body), 1));
-    if (_all > _shown) ntl_console_log(ntl_ts("list.more", [string(_all), string(_shown), "objs <关键词>"]));
+    if (_all > _shown) ntl_console_log(ntl_ts("list.more", [string(_all), string(_shown), "objs <keyword>"]));
     return 0;
 }
 
@@ -126,7 +126,7 @@ if (_cmd == "maps")
     else ntl_console_log(ntl_ts("st.maps_kw", [_rest, string(array_length(_hit)), string(_tot)]));
     var _shown = min(_LIMIT, array_length(_hit));
     for (var _j2 = 0; _j2 < _shown; _j2 += 1) ntl_console_log("  " + _hit[_j2]);
-    if (array_length(_hit) > _LIMIT) ntl_console_log(ntl_ts("list.more", [string(array_length(_hit)), string(_shown), "maps <关键词>"]));
+    if (array_length(_hit) > _LIMIT) ntl_console_log(ntl_ts("list.more", [string(array_length(_hit)), string(_shown), "maps <keyword>"]));
     return 0;
 }
 

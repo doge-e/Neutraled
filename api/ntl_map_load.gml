@@ -16,7 +16,7 @@ var _json = _dir + _id + ".map.json";
 
 if (!file_exists(_png) || !file_exists(_json))
 {
-    ntl_log("map", "[错误] 地图不存在: " + _id);
+    ntl_log("map", "[Error] map not found: " + _id);
     ds_map_add(global.ntl_maps, _id, _out);
     return _out;
 }
@@ -24,7 +24,7 @@ if (!file_exists(_png) || !file_exists(_json))
 // read the JSON
 var _txt = ntl_live_file_read(_json);
 var _j = undefined;
-try { _j = json_parse(_txt); } catch (e) { ntl_log("map", "[错误] JSON 解析失败: " + _id); }
+try { _j = json_parse(_txt); } catch (e) { ntl_log("map", "[Error] JSON parse failed: " + _id); }
 if (_j == undefined)
 {
     ds_map_add(global.ntl_maps, _id, _out);
@@ -36,7 +36,7 @@ var _spr = -1;
 try { _spr = sprite_add(_png, 1, false, false, 0, 0); } catch (e) { _spr = -1; }
 if (_spr < 0)
 {
-    ntl_log("map", "[错误] 无法载入地图图: " + _png);
+    ntl_log("map", "[Error] cannot load map sprite: " + _png);
     ds_map_add(global.ntl_maps, _id, _out);
     return _out;
 }
@@ -117,6 +117,6 @@ if (is_struct(_pa))
 }
 ds_map_add(_out, "props", _props);
 
-ntl_log("map", "已加载: " + _id + " (" + string(_w) + "x" + string(_h) + ")");
+ntl_log("map", "loaded: " + _id + " (" + string(_w) + "x" + string(_h) + ")");
 ds_map_add(global.ntl_maps, _id, _out);
 return _out;

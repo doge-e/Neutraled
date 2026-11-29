@@ -1,8 +1,8 @@
-// obj_ntl_core :: Draw GUI —— 最上层绘制
-// 顺序：先游戏界面，再 Neutraled 地图/玩家，最后控制台（永远最上）
-ntl_root_draw();                                    // 章节选择器界面
+// obj_ntl_core :: Draw GUI -- topmost drawing
+// Order: game UI first, then the Neutraled map/player, then the console (always on top)
+ntl_root_draw();                                    // Chapter selector UI
 
-// Neutraled 地图导航演示（有玩家时接管画面）
+// Neutraled map navigation demo (takes over the screen when a player exists)
 if (variable_global_exists("ntl_player") && variable_global_exists("ntl_test_map"))
 {
     var _mp = global.ntl_test_map;
@@ -10,17 +10,17 @@ if (variable_global_exists("ntl_player") && variable_global_exists("ntl_test_map
     var _cy = variable_global_exists("ntl_cam_y") ? global.ntl_cam_y : 0;
     if (ds_map_find_value(_mp, "ok") == 1)
     {
-        // 全屏底色（避免透出下层）
+        // Full-screen backdrop (so nothing below shows through)
         draw_set_alpha(1);
         draw_set_color(c_black);
         draw_rectangle(0, 0, room_width, room_height, false);
-        // 地图
+        // Map
         ntl_map_draw(_mp, _cx, _cy);
-        // Kristal 对象实例
+        // Kristal object instances
         ntl_obj_draw(_cx, _cy);
-        // 玩家
+        // Player
         ntl_player_draw();
-        // 附近的交互对象：画高亮框 + 提示
+        // Nearby interactable objects: draw a highlight box + hint
         if (variable_global_exists("ntl_near_obj") && global.ntl_near_obj != undefined)
         {
             var _no = global.ntl_near_obj;
@@ -38,10 +38,10 @@ if (variable_global_exists("ntl_player") && variable_global_exists("ntl_test_map
         }
         else
         {
-            // 附近的交互对象：画高亮框 + 提示
+            // Nearby interactable objects: draw a highlight box + hint
         }
 
-        // 提示条
+        // Hint bar
         draw_set_color(c_white);
         draw_text(12, 8, "Neutraled  |  " + ntl_t("hud.move") + "  |  " + ntl_t("hud.interact") + "  |  " + ntl_t("hud.console"));
         var _ic = variable_global_exists("ntl_interact_count") ? global.ntl_interact_count : 0;
@@ -53,8 +53,8 @@ if (variable_global_exists("ntl_player") && variable_global_exists("ntl_test_map
 }
 
 ntl_draw_mods();
-try { ntl_loop_emit("draw"); } catch (e) { ntl_log("loop", "[ntl] events/Draw_64.gml:56 ntl_loop_emit(draw) 捕获: " + string(e)); }
+try { ntl_loop_emit("draw"); } catch (e) { ntl_log("loop", "[ntl] events/Draw_64.gml:56 ntl_loop_emit(draw) caught: " + string(e)); }
 ntl_live_emit("on_draw", 0);
-// Mod 设置面板不在 GUI 层画：它是游戏 submenu 51 的一页，由 obj_darkcontroller 的注入代码绘制
-if (global.ntl_console_open) ntl_console_draw();   // 控制台永远最上
+// The mod settings panel is not drawn on the GUI layer: it is a page of the game's submenu 51, drawn by the injected code in obj_darkcontroller
+if (global.ntl_console_open) ntl_console_draw();   // the console is always on top
 return 0;

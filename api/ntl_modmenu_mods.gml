@@ -27,7 +27,7 @@ for (var _r = 0; _r < array_length(_roots); _r += 1)
         }
         file_find_close();
     }
-    catch (e) { ntl_log("modmenu", "[面板] 扫描 mods 目录失败: " + string(e)); }
+    catch (e) { ntl_log("modmenu", "[Panel] Failed to scan mods directory: " + string(e)); }
 }
 
 // bubble sort (does not rely on array_sort's platform behavior, consistent with ntl_lang_list)

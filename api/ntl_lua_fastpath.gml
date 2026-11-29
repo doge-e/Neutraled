@@ -46,7 +46,7 @@ ds_map_add(_entry, "lua", global.ntl_last_was_lua);
 if (ds_map_size(_cache) > 200)
 {
     ds_map_clear(_cache);
-    ntl_log("lua", "[性能] 编译缓存已清空（超过 200 条）");
+    ntl_log("lua", "[Perf] compile cache cleared (over 200 entries)");
 }
 ds_map_add(_cache, _key, _entry);
 global.ntl_lua_cache_miss += 1;

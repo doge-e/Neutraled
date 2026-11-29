@@ -24,12 +24,12 @@ if (!variable_global_exists("ntl_sfx_move"))
     if (_cf < 0 || !audio_exists(_cf)) _cf = 6;
     global.ntl_sfx_move = _mv;
     global.ntl_sfx_confirm = _cf;
-    ntl_log("root", "[sfx] 选择器音效索引: move=" + string(_mv) + " confirm=" + string(_cf));
+    ntl_log("root", "[sfx] selector sfx indices: move=" + string(_mv) + " confirm=" + string(_cf));
 }
 
 var _kind = (argument_count > 0) ? string(argument[0]) : "move";
 var _idx = (_kind == "confirm") ? global.ntl_sfx_confirm : global.ntl_sfx_move;
 if (_idx < 0 || !audio_exists(_idx)) return 0;
 try { audio_play_sound(_idx, 50, 0); }
-catch (e_sfx) { ntl_log("root", "[sfx] 播放失败: " + string(e_sfx)); }
+catch (e_sfx) { ntl_log("root", "[sfx] Playback failed: " + string(e_sfx)); }
 return 1;

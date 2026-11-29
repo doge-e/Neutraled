@@ -29,13 +29,13 @@ if (_isOuter)
     catch (_e)
     {
         global.ntl_lua_depth = 0;
-        ntl_log("lua", "===== Lua 解释器异常已被隔离（游戏继续运行）=====");
-        ntl_log("lua", "  错误: " + string(_e));
+        ntl_log("lua", "===== Lua interpreter exception isolated (game continues) =====");
+        ntl_log("lua", "  error: " + string(_e));
         if (variable_global_exists("ntl_ctx_module"))
-            ntl_log("lua", "  模块: " + string(global.ntl_ctx_module));
+            ntl_log("lua", "  module: " + string(global.ntl_ctx_module));
         if (variable_global_exists("ntl_ctx_event"))
-            ntl_log("lua", "  事件: " + string(global.ntl_ctx_event));
-        ntl_log("lua", "  建议: 在控制台执行 reload 重载脚本，或检查该脚本最近改动");
+            ntl_log("lua", "  event: " + string(global.ntl_ctx_event));
+        ntl_log("lua", "  hint: run reload in the console to reload scripts, or check this script's recent changes");
         global.ntl_lua_err = "";
         return undefined;
     }

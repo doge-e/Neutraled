@@ -17,7 +17,7 @@ var _cwd = string(ds_map_find_value(_m, "cwd"));
 var _name = string(ds_map_find_value(_m, "name"));
 if (_exe == "" || _exe == "undefined")
 {
-    ntl_log("ext", "[错误] 外部章节没有可执行文件路径（exe）");
+    ntl_log("ext", "[Error] External chapter has no executable path (exe)");
     return 0;
 }
 
@@ -46,7 +46,7 @@ var _txt = "{"
 // if still not writable, **do not prompt** and stash the request (ntl_rt_stash), letting the gate section retry every ~20 frames (ntl_rt_retry) --
 // the watcher process also repairs the junction every 5 seconds, so it is usually fixed within a few hundred milliseconds.
 var _pfx = ntl_rt_dir();
-if (_pfx == "") ntl_log("rt", "[rt] 运行时目录不可写：启动请求将挂起并自动重试（不打扰玩家）");
+if (_pfx == "") ntl_log("rt", "[rt] Run time directory is not writable: the launch request will be held and retried automatically (without bothering the player)");
 
 if (_pfx == "") return ntl_rt_stash(_txt, _name);
 
@@ -60,19 +60,19 @@ try
     if (file_exists(_pfx + "external-exited.txt"))
     {
         file_delete(_pfx + "external-exited.txt");
-        ntl_log("ext", "[ext] 已清掉上一局残留的回程标记 external-exited.txt");
+        ntl_log("ext", "[ext] Cleared the leftover return marker from the previous run: external-exited.txt");
     }
 }
-catch (e_ntlclr1) { ntl_log("ext", "[ext] 清理残留回程标记失败: " + string(e_ntlclr1)); }
+catch (e_ntlclr1) { ntl_log("ext", "[ext] Failed to clear the leftover return marker: " + string(e_ntlclr1)); }
 try
 {
     if (file_exists(_pfx + "external-running.txt"))
     {
         file_delete(_pfx + "external-running.txt");
-        ntl_log("ext", "[ext] 已清掉上一局残留的运行标记 external-running.txt");
+        ntl_log("ext", "[ext] Cleared the leftover running marker from the previous run: external-running.txt");
     }
 }
-catch (e_ntlclr2) { ntl_log("ext", "[ext] 清理残留运行标记失败: " + string(e_ntlclr2)); }
+catch (e_ntlclr2) { ntl_log("ext", "[ext] Failed to clear the leftover running marker: " + string(e_ntlclr2)); }
 
 var _req = _pfx + "launch-request.json";
 ntl_ensure_dir(_req);
@@ -82,13 +82,13 @@ try
     var _f = file_text_open_write(_req);
     if (_f != -1) { file_text_write_string(_f, _txt); file_text_close(_f); _ok = 1; }
 }
-catch (e) { ntl_log("ext", "[错误] 写启动请求失败: " + string(e)); }
+catch (e) { ntl_log("ext", "[Error] Failed to write the launch request: " + string(e)); }
 
 // Must read back to confirm -- file_text_open_write does not throw on failure, so checking only _ok would falsely report success
 if (_ok != 1 || !file_exists(_req))
 {
     // The probe passed but writing still fails (permissions / antivirus / disk): likewise **no prompt**, just stash and retry
-    ntl_log("ext", "[rt] 启动请求没有落盘: " + _req + " —— 改为挂起，自动修复后重试");
+    ntl_log("ext", "[rt] Launch request was not written to disk: " + _req + " -- holding it instead and retrying after the automatic repair");
     return ntl_rt_stash(_txt, _name);
 }
 var _fc = -1;
@@ -98,10 +98,10 @@ if (_fc != -1)
     var _back = file_text_read_string(_fc);
     file_text_close(_fc);
     // ⚠ In GML, string + real throws "DoAdd :: Execution Error", so string() must be explicit
-    ntl_log("ext", "  请求内容回读: " + string(string_length(_back)) + " 字符");
+    ntl_log("ext", "  Request content read back: " + string(string_length(_back)) + " chars");
 }
 
-ntl_log("ext", "外部章节「" + _name + "」: 已写出启动请求，退出游戏交给启动器");
+ntl_log("ext", "External chapter " + _name + ": launch request written; exiting the game so the launcher can take over");
 ntl_log("ext", "  " + _exe + " " + _args);
 // ★ park gate site (2026-09-30): record the frame the request was written on; who judges "waited too long" lives in ntl_root_step.gml
 //   when already pending, **do not reset the timer** -- otherwise a few extra Enter presses would mean the "nobody consumed it" check never fires.

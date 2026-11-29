@@ -1,4 +1,4 @@
 // obj_ntl_core :: Begin Step
-// 注意：BeginStep 事件在本项目实测未被调用（绑定后不执行），
-// 所以控制台输入逻辑已全部移到 Step_1.gml 的开头。
-// 此文件保留为空，避免事件引用失效。
+// Note: the BeginStep event is not called in this project (measured: it does not execute after being bound),
+// so all console input logic has been moved to the top of Step_1.gml.
+// This file is kept empty so the event reference does not go stale.

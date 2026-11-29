@@ -12,8 +12,8 @@ if (!variable_global_exists("submenucoord")) return 0;
 // ★ Diagnostics: this row really got drawn => the player is on the settings page (the real-hardware test bot reads its state from this line)
 if (!variable_global_exists("ntl_cfg_page_seen")) {
     global.ntl_cfg_page_seen = 1;
-    ntl_log("menu", "[设置页] 已进入：我们的行已绘制（submenu=30 coord30=" +
-        string(global.submenucoord[30]) + "）");
+    ntl_log("menu", "[Settings page] entered: our row has been drawn (submenu=30 coord30=" +
+        string(global.submenucoord[30]) + ")");
 }
 
 var _x = argument[0];

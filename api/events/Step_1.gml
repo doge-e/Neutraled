@@ -1,36 +1,36 @@
-// ★ Agent 模式（P1）：必须放在**一切输入处理之前** —— 独占时本函数决定这一帧的输入归属；
-//   而且下面的外部章节常驻分支会在 :20 提前 return，agent 通道不能被它跳过。
+// ★ Agent mode (P1): must come **before all input handling** -- when exclusive, this function decides which side owns this frame's input;
+//   and the external-chapter resident branch below returns early at :20, so the agent channel must not be skipped by it.
 try { ntl_agent_tick(); } catch (e_agent) { }
 
-// ★★★ 常驻等待（外部章节正在跑、游戏窗口已隐藏）：**在一切输入处理之前**就返回。
-//   ⚠ 位置很关键：必须放在**控制台/F2/章节选择**等所有输入处理之前 ——
-//     之前放在文件后半段（244 行），按键已经被前面的代码吃掉了，于是"输入漏进选择器"（用户实测）。
-//   回程检测（external-exited.txt）在 ntl_root_step 的常驻分支里，所以必须仍然调用它。
+// ★★★ Resident wait (an external chapter is running and the game window is hidden): return **before all input handling**.
+//   ⚠ The position matters: it must come before all input handling (**console/F2/chapter select**) --
+//     it used to sit in the second half of the file (line 244) and the keys had already been eaten by the code above, so "input leaked into the selector" (measured by the user).
+//   The return detection (external-exited.txt) lives in ntl_root_step's resident branch, so it must still be called.
 var _ntl_extOn = (variable_global_exists("ntl_ext_running") && global.ntl_ext_running == 1);
 if (!_ntl_extOn)
 {
-    // ★ 守候写的"外部引擎正在跑"标记：请求若不是本进程发起的（外部写请求 / 进程重启丢了状态），
-    //   以前这里不屏蔽 → 玩家在 Kristal 里打字会**漏进章节选择**（用户实测，本次也复现了）。
+    // ★ The "external engine is running" flag written by the watcher: if the request did not originate in this process (an external write request / state lost on a restart),
+    //   this used to not be blocked -> typing in Kristal **leaked into the chapter selector** (measured by the user, and reproduced again this time).
     try { if (file_exists(ntl_rt_path("external-running.txt"))) _ntl_extOn = true; } catch (e) { _ntl_extOn = false; }
 }
 if (_ntl_extOn)
 {
-    // 常驻分支要靠 ntl_root_step 检测回程标记；只是"被外部占用"的情况直接屏蔽输入即可
-    // ★ t38（帧缓存所有权）：这一帧**不会**执行下面的字符扫描（本函数在 :20 提前 return），
-    //   而 :19 会调用 ntl_root_step() ⇒ 缓存必须先置空，否则搜索框会消费到
-    //   「外部章节接管之前」那一帧残留的字符（甚至被多帧重复计入）。
+    // The resident branch relies on ntl_root_step to detect the return flag; when it is merely "occupied externally", blocking input is enough
+    // ★ t38 (frame cache ownership): this frame **will not** run the character scan below (this function returns early at :20),
+    //   and :19 calls ntl_root_step() => the cache must be cleared first, otherwise the search box consumes
+    //   characters left over from the frame "before the external chapter took over" (and they can even be counted again across several frames).
     global.ntl_kb_frame_chars = "";
     if (variable_global_exists("ntl_ext_running") && global.ntl_ext_running == 1) ntl_root_step();
     return 0;
 }
 
-// ★ game_change 看门狗（2026-09-30）：切换章节静默失效时按阶梯重试。
-//   必须每帧跑、而且**任何进程**都要跑（root 与章节进程都会 game_change）—— 详见 api/ntl_chg_watch.gml。
-try { ntl_chg_watch(); } catch (e_chgw) { ntl_log("auto", "[chg] ntl_chg_watch 异常: " + string(e_chgw)); }
+// ★ game_change watchdog (2026-09-30): retry in escalating steps when a chapter switch silently fails.
+//   It must run every frame and in **every process** (both root and chapter processes call game_change) -- see api/ntl_chg_watch.gml.
+try { ntl_chg_watch(); } catch (e_chgw) { ntl_log("auto", "[chg] ntl_chg_watch exception: " + string(e_chgw)); }
 
-// obj_ntl_core :: Step —— 每帧：控制台输入 → 事件广播 → 房间轮询
-// ★ 控制台开关：F2（113）
-//    历史教训：BeginStep 事件在本项目实测不被调用；keyboard_check_direct 对真实键盘不可靠。
+// obj_ntl_core :: Step -- every frame: console input -> event broadcast -> room polling
+// ★ Console toggle: F2 (113)
+//    Lesson learned: the BeginStep event is not called in this project (measured); keyboard_check_direct is unreliable for a real keyboard.
 
 if (!variable_global_exists("ntl_console_open")) global.ntl_console_open = false;
 if (!variable_global_exists("ntl_console_input")) global.ntl_console_input = "";
@@ -39,68 +39,68 @@ if (!variable_global_exists("ntl_key_lastlog")) global.ntl_key_lastlog = 0;
 if (!variable_global_exists("ntl_console_openkey_last")) global.ntl_console_openkey_last = 0;
 if (!variable_global_exists("ntl_console_histkey_last")) global.ntl_console_histkey_last = 0;
 
-// ---------- 1) 检测 F2 ----------
-// ⚠ 只用 keyboard_check_direct（硬件状态，清不掉）+ 自己记边沿 ——
-//   pressed/down 读的是 GM 按键状态，DELTARUNE 每帧 keyboard_clear_all 会清掉，表现为"要按好几下才开"
-// ⚠ 必须过 ntl_has_focus()：keyboard_check_direct 是硬件状态，游戏在后台时在别的窗口按 F2
-//   也会被当成"开控制台"（用户实测）。ntl_key_fire 同时自带按下沿（不再依赖会被清掉的 pressed）。
+// ---------- 1) F2 detection ----------
+// ⚠ Use only keyboard_check_direct (hardware state, cannot be cleared) + our own edge tracking --
+//   pressed/down read GM key state, which DELTARUNE clears every frame with keyboard_clear_all; the symptom is "it takes several presses to open"
+// ⚠ It must go through ntl_has_focus(): keyboard_check_direct is hardware state, so pressing F2 in another window while the game is in the background
+//   would also count as "open the console" (measured by the user). ntl_key_fire also tracks the press edge itself (it no longer relies on pressed, which gets cleared).
 var _openKey = (ntl_has_focus() == 1 && ntl_key_fire(113, 0, 0) == 1) ? 113 : 0;
 
-// 诊断：记录检测到的按键（最多每 30 帧一次）
+// Diagnostics: log detected keys (at most once every 30 frames)
 global.ntl_console_tick += 1;
 if (_openKey != 0 && (global.ntl_console_tick - global.ntl_key_lastlog) > 30)
 {
     global.ntl_key_lastlog = global.ntl_console_tick;
-    ntl_log("console", "[按键] F2 被检测到（pressed=" + string(keyboard_check_pressed(113)) +
+    ntl_log("console", "[Key] F2 detected (pressed=" + string(keyboard_check_pressed(113)) +
             " down=" + string(keyboard_check(113)) +
-            " direct=" + string(keyboard_check_direct(113)) + "）");
+            " direct=" + string(keyboard_check_direct(113)) + ")");
 }
 
-// 切换（按下沿触发）
+// Toggle (triggered on the press edge)
 if (_openKey != 0 && global.ntl_console_openkey_last == 0)
 {
     global.ntl_console_open = !global.ntl_console_open;
     global.ntl_console_input = "";
-    ntl_key_reset();   // 切换瞬间已按住的键不算新按下（否则开控制台会立刻滚一行/删一个字）
+    ntl_key_reset();   // Keys already held at the moment of the toggle do not count as a new press (otherwise opening the console immediately scrolls a line / deletes a character)
     keyboard_string = "";
     keyboard_lastchar = "";
-    ntl_log("console", "控制台 " + (global.ntl_console_open ? "已打开" : "已关闭"));
+    ntl_log("console", "Console " + (global.ntl_console_open ? "opened" : "closed"));
 }
 global.ntl_console_openkey_last = _openKey;
 
-// ---------- 1.5) 强力指令的每帧驱动 ----------
-//   god 回血 / 冻结下的单帧推进 / watch 变量跟踪
-//   （bind 的按键检查以前**从没被调用**过 —— 顺手接上，否则 bind 命令是死的）
+// ---------- 1.5) Per-frame driver for power commands ----------
+//   god healing / single-frame stepping while frozen / watch variable tracking
+//   (the bind key check had **never been called** before -- hooking it up here as well, otherwise the bind command is dead)
 if (global.ntl_console_open) ntl_console_binds_check();
-// ★ 2026-09-28 实测事故修复（god 崩机）：power_tick 里有每帧生效的强力效果（god 拉满 HP 等），
-//   它跑在 Step 事件里 —— ntl_console_exec 那层 try/catch 兜不到这里，任何抛错都会让游戏
-//   弹 Code Error 直接死。这里再兜一层：出错只写日志 + 在控制台说一句，游戏继续跑。
+// ★ 2026-09-28 fix for a measured crash (god crashed the game): power_tick contains power effects that apply every frame (god filling HP to max, etc.),
+//   and it runs inside the Step event -- the try/catch in ntl_console_exec cannot catch it here, so any throw makes the game
+//   show a Code Error and die outright. This adds another catch layer: on failure it only writes a log line + says something in the console, and the game keeps running.
 try { ntl_console_power_tick(); }
 catch (e)
 {
-    ntl_log("power", "power_tick 出错（已捕获，游戏继续）: " + string(e));
+    ntl_log("power", "power_tick failed (caught, game continues): " + string(e));
     try { ntl_console_log(ntl_ts("msg.cmd_error", [ntl_err_text(e)])); ntl_console_log(ntl_t("msg.cmd_error_hint")); } catch (e2) {}
 }
 
-// ---------- 2) 控制台打开时：读输入 + 屏蔽游戏 ----------
-var _foc = (global.ntl_console_open == 1) ? ntl_has_focus() : 0;   // 失焦时控制台不读任何键
+// ---------- 2) Console open: read input + block the game ----------
+var _foc = (global.ntl_console_open == 1) ? ntl_has_focus() : 0;   // the console reads no keys while it is unfocused
 if (global.ntl_console_open)
 {
-    // ★ t38（帧缓存所有权）：控制台打开时**选择器不许收到字符** —— 帧缓存显式置空。
-    //   （本帧字符由下面 :266 的 ntl_kb_scan() 消费给控制台自己；ntl_root_step 也会因
-    //    控制台打开而早退，这里是让"所有不经过 :349 常规取字符点 的路径都置空"这条不变量成立。）
+    // ★ t38 (frame cache ownership): while the console is open **the selector must receive no characters** -- clear the frame cache explicitly.
+    //   (this frame's characters are consumed by ntl_kb_scan() at :266 below for the console itself; ntl_root_step also
+    //    returns early because the console is open; this keeps the invariant that "every path that does not go through the usual character fetch point at :349 clears it".)
     global.ntl_kb_frame_chars = "";
-    // ===== 滚动浏览（↑/↓ 逐行、PgUp/PgDn 翻页、Home/End 跳顶底）=====
-    // ⚠ Ctrl/Shift 判定必须用 keyboard_check_direct —— 用 keyboard_check 时被清成 0，
-    //   于是 _ctrl 恒假 → "Ctrl+↑ 调不出历史命令"（用户实测）；Shift 快滚同理失效。
+    // ===== Scroll browsing (↑/↓ line by line, PgUp/PgDn page, Home/End jump to top/bottom) =====
+    // ⚠ The Ctrl/Shift check must use keyboard_check_direct -- keyboard_check gets cleared to 0,
+    //   so _ctrl is always false -> "Ctrl+↑ does not bring up command history" (measured by the user); Shift fast scrolling fails the same way.
     var _ctrl = (_foc == 1) && (keyboard_check_direct(vk_control) || keyboard_check_direct(vk_rcontrol));
     var _sh = (_foc == 1) && (keyboard_check_direct(vk_shift) || keyboard_check_direct(vk_rshift));
-    // Ctrl 按住时 ↑/↓ 是"历史"不是"滚动" —— 否则按 Ctrl+↑ 画面滚动、输入行还是空的（用户实测的"滚动出现了问题"）
+    // While Ctrl is held, ↑/↓ mean "history", not "scroll" -- otherwise Ctrl+↑ scrolls the view and the input line stays empty (the "scrolling broke" the user measured)
     if (!_ctrl)
     {
         if ((_foc == 1) && (keyboard_check_pressed(vk_up) || keyboard_check_direct(vk_up)))
         {
-            if (_sh) global.ntl_console_scroll += 10;      // Shift+↑ 快滚
+            if (_sh) global.ntl_console_scroll += 10;      // Shift+↑ fast scroll
             else global.ntl_console_scroll += 1;
             global.ntl_console_autoscroll = (global.ntl_console_scroll == 0) ? 1 : 0;
         }
@@ -111,9 +111,9 @@ if (global.ntl_console_open)
             if (global.ntl_console_scroll <= 0) { global.ntl_console_scroll = 0; global.ntl_console_autoscroll = 1; }
         }
     }
-    // ★ 2026-09-28 实测修复：翻页/跳顶的行数原来写死 14，但显示行数可以被 style lines 改（5-30）。
-    //   设成 10 行时按 PgUp 一次翻 14 行、Home 也跳不到真正顶部（实测指示器停在 [139/143]）。
-    //   这里统一按当前显示行数走。
+    // ★ 2026-09-28 measured fix: page/jump-to-top used a hard-coded 14 lines, but the displayed line count can be changed by style lines (5-30).
+    //   with 10 lines set, one PgUp scrolled 14 lines and Home could not reach the real top (measured: the indicator stopped at [139/143]).
+    //   This now follows the current displayed line count everywhere.
     var _pg = variable_global_exists("ntl_console_lines_shown") ? global.ntl_console_lines_shown : 14;
     if (ntl_key_fire(vk_pageup, 0, 0) == 1)  { global.ntl_console_scroll += _pg; global.ntl_console_autoscroll = 0; }
     if (ntl_key_fire(vk_pagedown, 0, 0) == 1)
@@ -128,12 +128,12 @@ if (global.ntl_console_open)
         global.ntl_console_autoscroll = 0;
     }
     if (ntl_key_fire(vk_end, 0, 0) == 1) { global.ntl_console_scroll = 0; global.ntl_console_autoscroll = 1; }
-    // 滚轮
-    // ★ 2026-09-28 真机实测修复（两处）：
-    //   ① 方向原来是反的（mouse_wheel_down() - mouse_wheel_up()）—— 往下滚才看更早的行、
-    //      往上滚反而回到最新行；人类习惯是「往上滚 = 看更早的内容」，与 ↑ 键一致，故改成 up - down。
-    //   ② 滚动后没有关掉自动跟随（autoscroll）—— 只要新日志进来就立刻把画面拽回底部，
-    //      等于滚了也白滚；现在一旦离开底部就切手动，回到底部再交还自动。
+    // Mouse wheel
+    // ★ 2026-09-28 real-machine fix (two places):
+    //   ① The direction was inverted (mouse_wheel_down() - mouse_wheel_up()) -- scrolling down showed older lines,
+    //      while scrolling up went back to the newest line; people expect "scroll up = see older content", the same as the ↑ key, so it is now up - down.
+    //   ② Scrolling did not turn off autoscroll -- any new log entry immediately yanked the view back to the bottom,
+    //      so scrolling was pointless; now leaving the bottom switches to manual and returning to the bottom hands it back to auto.
     var _mw = (_foc == 1) ? (mouse_wheel_up() - mouse_wheel_down()) : 0;
     if (_mw != 0)
     {
@@ -142,8 +142,8 @@ if (global.ntl_console_open)
         else global.ntl_console_autoscroll = 0;
     }
 
-    // ===== 命令历史（Ctrl+↑/↓）=====
-    // 边沿自己记（direct + prev）—— keyboard_check_pressed 会被 keyboard_clear_all 清掉，按住又会每帧连跳
+    // ===== Command history (Ctrl+↑/↓) =====
+    // Track the edge ourselves (direct + prev) -- keyboard_check_pressed gets cleared by keyboard_clear_all, and holding the key repeats every frame
     var _upNow = (_foc == 1) && keyboard_check_direct(vk_up);
     var _dnNow = (_foc == 1) && keyboard_check_direct(vk_down);
     if (_ctrl)
@@ -173,7 +173,7 @@ if (global.ntl_console_open)
     }
     global.ntl_console_histkey_last = _upNow ? 1 : (_dnNow ? 2 : 0);
 
-    // ===== Tab 补全 =====（补命令名）
+    // ===== Tab completion ===== (completes command names)
     if (ntl_key_fire(vk_tab, 0, 0) == 1)
     {
         if (!variable_global_exists("ntl_console_tab_idx")) { global.ntl_console_tab_idx = 0; global.ntl_console_tab_key = ""; }
@@ -192,7 +192,7 @@ if (global.ntl_console_open)
                     if (string_pos(_lc, string_lower(_cname)) == 1) array_push(_ms, _cname);
                 }
                 var _mn = array_length(_ms);
-                // 插入排序（不依赖本运行时是否有 array_sort）→ 候选顺序永远一致
+                // Insertion sort (does not depend on whether this run time has array_sort) -> the candidate order is always the same
                 for (var _ai = 1; _ai < _mn; _ai += 1)
                 {
                     var _av = _ms[_ai];
@@ -202,16 +202,16 @@ if (global.ntl_console_open)
                 }
                 if (_mn == 1)
                 {
-                    global.ntl_console_input = _ms[0] + " ";      // 唯一候选：补全 + 空格（可以接着打参数）
+                    global.ntl_console_input = _ms[0] + " ";      // Single candidate: complete it + a space (so arguments can be typed next)
                     global.ntl_console_tab_idx = 0;
                     global.ntl_console_tab_key = "";
                     _done = 1;
                 }
                 else if (_mn > 1)
                 {
-                    // ★ 反人类修复：以前取 ds_map 键序里的第一个匹配 —— 同一前缀多个候选时
-                    //   结果随机（"s" 可能补成 saves 也可能 style），无法预期。
-                    //   现在：先补到公共前缀；已经在公共前缀上就循环切换候选，并把候选列出。
+                    // ★ Anti-usability fix: this used to take the first match in ds_map key order -- with several candidates for one prefix
+                    //   the result was random ("s" could complete to saves or to style) and unpredictable.
+                    //   Now: complete up to the common prefix first; if already at it, cycle through the candidates and list them.
                     var _cp = _ms[0];
                     for (var _mi = 1; _mi < _mn; _mi += 1)
                     {
@@ -248,7 +248,7 @@ if (global.ntl_console_open)
                     _done = 1;
                 }
             }
-            // 不是命令名 → 补文件路径（run 命令用）
+            // Not a command name -> complete a file path (for the run command)
             if (_done == 0 && string_pos("run ", _cur) == 1)
             {
                 var _files = ntl_file_list(program_directory + "Neutraled/scripts/", "*.ntlcmd");
@@ -261,34 +261,34 @@ if (global.ntl_console_open)
         }
         else
         {
-            // 空输入时 Tab 显示提示
+            // Tab on empty input shows a hint
             ntl_console_log(ntl_t("msg.see_help"));
         }
     }
 
-    // ===== 字符输入 =====（放在滚动键之后，避免方向键被当字符）=====
+    // ===== Character input ===== (after the scroll keys, so the arrow keys are not taken as characters) =====
     var _typed = ntl_kb_scan();
     if (string_length(_typed) > 0) global.ntl_console_input += _typed;
 
-    // ===== 功能键 =====（各自独立判断，不用 else-if 链）
-    // 顺序：Enter 最优先（提交），Esc 次之，其余各自独立
+    // ===== Function keys ===== (each checked independently, no else-if chain)
+    // Order: Enter first (submit), then Esc, the rest are independent
     var _hitEnter = (ntl_key_fire(vk_enter, 0, 0) == 1);
-    // ⚠ Esc 必须和 Enter/Up/Down 一样带 keyboard_check_direct 回退：
-    //   注入式按键（测试脚本 keybd_event）与本分支末尾的 keyboard_clear(vk_escape) 会把 pressed 边沿抹掉，
-    //   实测结果就是控制台按 Esc 关不掉（fulltest-game 的 console-root 断言 closed 失败，2026-09-26）。
+    // ⚠ Esc must fall back to keyboard_check_direct like Enter/Up/Down:
+    //   injected keys (test scripts using keybd_event) and the keyboard_clear(vk_escape) at the end of this branch wipe out the pressed edge,
+    //   with the measured result that Esc could not close the console (the fulltest-game console-root assertion for closed failed, 2026-09-26).
     var _hitEsc   = (ntl_key_fire(vk_escape, 0, 0) == 1);
-    // ★ Backspace：自带按下沿 + **按住自动重复**（首 0.4 秒后每 0.06 秒删一个字符）。
-    //   旧实现用 keyboard_check_pressed/keyboard_check —— 前者被 keyboard_clear_all 清掉（"按了不删字"），
-    //   后者按住也不重复（"长按不能连续删除"），两条都是用户实测反馈。
+    // ★ Backspace: its own press edge + **auto-repeat while held** (one character deleted every 0.06s after the first 0.4s).
+    //   The old implementation used keyboard_check_pressed/keyboard_check -- the former got cleared by keyboard_clear_all ("pressed but nothing deleted"),
+    //   the latter did not repeat while held ("holding it cannot delete continuously"); both were reported by the user.
     var _hitBack  = (ntl_key_fire(vk_backspace, 400000, 60000) == 1);
     var _hitF1    = (ntl_key_fire(vk_f1, 0, 0) == 1);
 
-    if (_hitEnter || _hitEsc) global.ntl_console_input2 = global.ntl_console_input;   // 占位，保持结构
+    if (_hitEnter || _hitEsc) global.ntl_console_input2 = global.ntl_console_input;   // placeholder, keeps the structure
 
     if (_hitEnter && string_length(string_trim(global.ntl_console_input)) == 0)
     {
-        // 输入缓冲为空（或只有空格）时按 Enter：**什么都不做** —— 不提交、不清屏、不写日志。
-        // （用户反馈：以前空缓冲也会提交一条空指令进去）
+        // Enter on an empty input buffer (or only spaces): **do nothing** -- do not submit, do not clear the screen, do not write a log line.
+        // (user feedback: the old code submitted an empty command for an empty buffer too)
         _hitEnter = 0;
     }
 
@@ -296,7 +296,7 @@ if (global.ntl_console_open)
     {
         var _cmd = global.ntl_console_input;
         global.ntl_console_input = "";
-        global.ntl_console_scroll = 0;                 // 执行后回到最底
+        global.ntl_console_scroll = 0;                 // back to the bottom after execution
         global.ntl_console_autoscroll = 1;
         if (string_length(_cmd) > 0)
         {
@@ -317,8 +317,8 @@ if (global.ntl_console_open)
         global.ntl_console_open = false;
         global.ntl_console_input = "";
         ntl_console_capture(false);
-        keyboard_clear(vk_escape);   // 别把这次的 Esc 漏给游戏（章节里会开暂停菜单）
-        ntl_log("console", "控制台已关闭 (Esc)");
+        keyboard_clear(vk_escape);   // do not leak this Esc to the game (it opens the pause menu in a chapter)
+        ntl_log("console", "Console closed (Esc)");
     }
     else if (_hitBack)
     {
@@ -330,7 +330,7 @@ if (global.ntl_console_open)
         ntl_console_exec("help");
     }
 
-    // 屏蔽游戏输入
+    // Block game input
     global.kbdBlocked = true;
     keyboard_clear(vk_enter);
     keyboard_clear(vk_escape);
@@ -343,23 +343,23 @@ if (global.ntl_console_open)
 else
 {
     global.kbdBlocked = false;
-    // ★★ t38 修复（搜索框打不出字的根因）：同一帧只做一次**字符**扫描 ——
-    //   旧写法这里只调 ntl_kb_scan(true) 重置，把 A-Z / 0-9 / 小键盘 / 标点的当前硬件
-    //   状态全部写进 global.ntl_kb_prev；随后本函数末尾的 ntl_root_step() 在搜索模式下
-    //   再调 ntl_kb_scan()（修改前的 api/ntl_root_step.gml:274）时 _was 已等于 _now ⇒ 按下沿恒为假，
-    //   搜索框一个字符都收不到（真实键盘与合成按键同样）。
-    //   现在：先扫描、把字符放进帧缓存（由 ntl_root_step 的搜索分支消费），再重置 prev。
-    //   重置调用与其语义保持不变（打开控制台首帧不把已按住的键当成新输入）。
+    // ★★ t38 fix (the root cause of the search box not accepting characters): do the **character** scan only once per frame --
+    //   the old code only called ntl_kb_scan(true) here to reset, writing the current hardware state of A-Z / 0-9 / the numpad / punctuation
+    //   into global.ntl_kb_prev; then ntl_root_step() at the end of this function, in search mode,
+    //   called ntl_kb_scan() again (api/ntl_root_step.gml:274 before the change) with _was already equal to _now => the press edge was always false,
+    //   so the search box received not a single character (the same with a real keyboard and with synthetic keys).
+    //   Now: scan first and put the characters in the frame cache (consumed by ntl_root_step's search branch), then reset prev.
+    //   The reset call and its meaning are unchanged (the first frame with the console open does not treat held keys as new input).
     global.ntl_kb_frame_chars = ntl_kb_scan();
     ntl_kb_scan(true);
 }
 
-// ===== 以下是原有 Step 内容 =====
+// ===== Original Step content follows =====
 global.ntl_frames += 1;
 
-// ===== F5 接线：开场跳过 + live 热重载 =====
-// ★ 开场跳过（config: auto_skip_intro / skip_legend / skip_logo）
-//   未开启时每帧只做 3 次 ds_map 查询，不做任何字符串/磁盘操作
+// ===== F5 wiring: intro skip + live hot reload =====
+// ★ Intro skip (config: auto_skip_intro / skip_legend / skip_logo)
+//   When off, this does 3 ds_map lookups per frame and no string/disk work at all
 if (variable_global_exists("ntl_cfg") && is_real(global.ntl_cfg) && ds_exists(global.ntl_cfg, ds_type_map))
 {
     var _skipOn = 0;
@@ -368,37 +368,37 @@ if (variable_global_exists("ntl_cfg") && is_real(global.ntl_cfg) && ds_exists(gl
     else if (ds_map_find_value(global.ntl_cfg, "skip_logo") == 1) _skipOn = 1;
     if (_skipOn == 1)
     {
-        try { ntl_skip_intro(); } catch (e) { ntl_log("skip", "[错误] ntl_skip_intro 异常: " + string(e)); }
+        try { ntl_skip_intro(); } catch (e) { ntl_log("skip", "[Error] ntl_skip_intro exception: " + string(e)); }
     }
 }
 
-// ★ 热重载：ntl_hotreload_check 内部每 60 帧才做一次 file_exists（不是每帧磁盘 IO）
-try { ntl_hotreload_check(); } catch (e) { ntl_log("hot", "[错误] ntl_hotreload_check 异常: " + string(e)); }
+// ★ Hot reload: ntl_hotreload_check only does a file_exists every 60 frames internally (no disk IO every frame)
+try { ntl_hotreload_check(); } catch (e) { ntl_log("hot", "[Error] ntl_hotreload_check exception: " + string(e)); }
 
-// ★ mod 脚本加载（延迟到第 2 帧，此时所有系统都已就绪）
-//   放在这里而不是 ntl_live_init 里，是因为 Step 事件已验证可用
+// ★ mod script loading (deferred to frame 2, when every system is ready)
+//   It lives here rather than in ntl_live_init because the Step event is verified to work
 if (global.ntl_frames == 2 && !variable_global_exists("ntl_mod_scripts_done"))
 {
     global.ntl_mod_scripts_done = 1;
-    ntl_log("live", "★★★★★ STEP 内加载 mod 脚本 ★★★★★");
+    ntl_log("live", "★★★★★ Loading mod scripts inside STEP ★★★★★");
     try
     {
         var _n3 = ntl_mod_scripts_load();
-        ntl_log("live", "[Step] mod 脚本加载完成: " + string(_n3) + " 个");
-        // ★ 只有本帧**真的**加载了新 mod 时才再广播一次 on_init：
-        //   Create 阶段 ntl_live_init() 已经广播过一遍，无条件再广播会让同一份 on_init 每进程跑两遍
-        //   （真机实测：同一份 Lua on_init 出现两次；在 on_init 里 ntl_hook() 的 mod 还会订阅两次）。
+        ntl_log("live", "[Step] mod scripts loaded: " + string(_n3) + " total");
+        // ★ Broadcast on_init again only when this frame **really** loaded new mods:
+        //   ntl_live_init() already broadcast it once during Create, and an unconditional second broadcast would run the same on_init twice per process
+        //   (real-machine measurement: the same Lua on_init appeared twice, and a mod that calls ntl_hook() in on_init subscribed twice).
         if (_n3 > 0)
         {
             ntl_live_emit("on_init", 0);
-            ntl_log("live", "[Step] on_init 已广播（本帧新加载 " + string(_n3) + " 个 mod）");
+            ntl_log("live", "[Step] on_init broadcast (loaded " + string(_n3) + " new mods this frame)");
         }
-        else ntl_log("live", "[Step] 本帧没有新 mod，跳过 on_init 重复广播");
+        else ntl_log("live", "[Step] no new mods this frame, skipping the duplicate on_init broadcast");
     }
-    catch (e2) { ntl_log("live", "[Step] mod 脚本加载异常: " + string(e2)); }
+    catch (e2) { ntl_log("live", "[Step] mod script loading exception: " + string(e2)); }
 }
 
-// 首帧之后应用文本覆盖（此时语言表已加载完成）
+// Apply text overrides after the first frame (the language table is loaded by then)
 if (!global.ntl_ready && global.ntl_frames > 1)
 {
     global.ntl_ready = true;
@@ -408,7 +408,7 @@ if (!global.ntl_ready && global.ntl_frames > 1)
     ntl_live_emit("on_ready", 0);
 }
 
-// 房间变化
+// Room change
 if (room != global.ntl_room_last)
 {
     var _old = global.ntl_room_last;
@@ -416,16 +416,16 @@ if (room != global.ntl_room_last)
     ntl_emit("on_room_load", [room, _old]);
     ntl_live_emit("on_room_load", room);
 
-    // ★ F5 接线：把 ntl_mod_data_set 改过的共享数据在房间切换时落盘
-    //   消费者 ntl_mod_data_save.gml:3 先查 global.ntl_mod_data_dirty：
-    //   没改过时直接 return 0 —— 这里不产生任何磁盘 IO，也不是每帧调用。
+    // ★ F5 wiring: flush shared data changed through ntl_mod_data_set when the room changes
+    //   The consumer ntl_mod_data_save.gml:3 checks global.ntl_mod_data_dirty first:
+    //   it returns 0 straight away when nothing changed -- so this produces no disk IO and is not called every frame.
     try { ntl_mod_data_save(); }
-    catch (e) { ntl_log("mod", "[共享数据] 自动存盘失败: " + string(e)); }
+    catch (e) { ntl_log("mod", "[Shared data] Auto-save failed: " + string(e)); }
 }
 
-// ★ 持久数据及时落盘：ntl_mod_data_set 只置脏标记，原先只有「切房间」时才调用 ntl_mod_data_save；
-//   玩家不切房间直接退出，persistOnce（跨重启只触发一次）等标记会丢（真机实测：触发后 mods-shared.json 里没有该键）。
-//   脏标记置位后最多等 20 帧再写盘，避免设置面板同步等「每帧 set」路径造成每帧 IO。
+// ★ Flush persistent data promptly: ntl_mod_data_set only sets the dirty flag, and ntl_mod_data_save used to be called only on a room change;
+//   if the player quits without changing rooms, flags such as persistOnce (fires once across restarts) are lost (real-machine measurement: the key was missing from mods-shared.json after it fired).
+//   After the dirty flag is set, wait at most 20 frames before writing, so "set every frame" paths such as settings-panel sync do not cause per-frame IO.
 if (variable_global_exists("ntl_mod_data_dirty") && global.ntl_mod_data_dirty == 1)
 {
     if (!variable_global_exists("ntl_mod_data_save_wait")) global.ntl_mod_data_save_wait = 20;
@@ -434,7 +434,7 @@ if (variable_global_exists("ntl_mod_data_dirty") && global.ntl_mod_data_dirty ==
     {
         global.ntl_mod_data_save_wait = 20;
         try { ntl_mod_data_save(); }
-        catch (e_sd) { ntl_log("mod", "[共享数据] 定时存盘失败: " + string(e_sd)); }
+        catch (e_sd) { ntl_log("mod", "[Shared data] Periodic save failed: " + string(e_sd)); }
     }
 }
 else
@@ -442,48 +442,48 @@ else
     global.ntl_mod_data_save_wait = 20;
 }
 
-// Mod 设置：面板是游戏 submenu 51 的一页（原生二级菜单通道），按键在 obj_darkcontroller
-// 的注入代码里（builder/Injector.cs）。这里只跑计时器与状态同步。
+// Mod settings: the panel is a page of the game's submenu 51 (the native second-level menu channel), and its keys live in obj_darkcontroller's
+// injected code (builder/Injector.cs). Only the timer and state sync run here.
 ntl_modmenu_step();
 
-// 顶层章节界面
-if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1 && !variable_global_exists("ntl_probe_step1")) { global.ntl_probe_step1 = 1; ntl_log("ext", "[ext] Step_1 探针：外部章节请求后 Step_1 仍在运行"); }
-// ★ 只在 root 进程里跑章节选择器的逻辑：章节进程里跑会抢输入、还会让存档界面被我们的界面干扰
+// Top-level chapter UI
+if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1 && !variable_global_exists("ntl_probe_step1")) { global.ntl_probe_step1 = 1; ntl_log("ext", "[ext] Step_1 probe: Step_1 is still running after the external chapter request"); }
+// ★ Run the chapter selector logic only in the root process: in a chapter process it steals input and our UI interferes with the save screen
 if (ntl_is_root() == 1)
 {
-    ntl_autoskip();  // 按配置自动跳过章节选择器（含外部引擎章节）
+    ntl_autoskip();  // Auto-skip the chapter selector per config (including external-engine chapters)
     ntl_root_step();
 
-    // ★ 音频诊断（config: audio_sniff==1 时开启；默认关闭、对正常游戏零开销）
-    //   用途：定位「从外部章节返回后选择音效消失」——见 api/ntl_audio_report.gml
+    // ★ Audio diagnostics (on when config: audio_sniff==1; off by default with zero cost for normal play)
+    //   Purpose: track down "selector sound effects disappear after returning from an external chapter" -- see api/ntl_audio_report.gml
     if (variable_global_exists("ntl_cfg"))
     {
         if (ds_map_find_value(global.ntl_cfg, "audio_sniff") == 1)
         {
-            try { ntl_audio_report(); } catch (e_aud) { ntl_log("aud", "[aud] ntl_audio_report 异常: " + string(e_aud)); }
+            try { ntl_audio_report(); } catch (e_aud) { ntl_log("aud", "[aud] ntl_audio_report exception: " + string(e_aud)); }
         }
     }
 }
 
-// Neutraled 地图导航：玩家移动 + 相机 + 对象交互
+// Neutraled map navigation: player movement + camera + object interaction
 if (variable_global_exists("ntl_player") && variable_global_exists("ntl_test_map"))
 {
-    try { ntl_player_step(global.ntl_test_map); } catch (e) { ntl_log("player", "[ntl] events/Step_1.gml:236 ntl_player_step 捕获: " + string(e)); }
-    try { ntl_player_interact(global.ntl_test_map); } catch (e) { ntl_log("player", "[ntl] events/Step_1.gml:237 ntl_player_interact 捕获: " + string(e)); }
+    try { ntl_player_step(global.ntl_test_map); } catch (e) { ntl_log("player", "[ntl] events/Step_1.gml:236 ntl_player_step caught: " + string(e)); }
+    try { ntl_player_interact(global.ntl_test_map); } catch (e) { ntl_log("player", "[ntl] events/Step_1.gml:237 ntl_player_interact caught: " + string(e)); }
 }
 
-// Kristal 对象实例更新
+// Update Kristal object instances
 if (variable_global_exists("ntl_objects"))
 {
-    try { ntl_obj_step(); } catch (e) { ntl_log("obj", "[ntl] events/Step_1.gml:243 ntl_obj_step 捕获: " + string(e)); }
+    try { ntl_obj_step(); } catch (e) { ntl_log("obj", "[ntl] events/Step_1.gml:243 ntl_obj_step caught: " + string(e)); }
 }
 
-// Kristal mod 每帧回调
+// Kristal mod per-frame callbacks
 ntl_kristal_frame();
 
-// 主循环接管（mod 可完全掌控每一帧）
-try { ntl_loop_emit("step"); } catch (e) { ntl_log("loop", "[ntl] events/Step_1.gml:250 ntl_loop_emit(step) 捕获: " + string(e)); }
+// Main loop takeover (a mod can fully control every frame)
+try { ntl_loop_emit("step"); } catch (e) { ntl_log("loop", "[ntl] events/Step_1.gml:250 ntl_loop_emit(step) caught: " + string(e)); }
 
-// 帧事件广播
+// Frame event broadcast
 ntl_emit("on_frame", [global.ntl_frames]);
 ntl_live_emit("on_frame", global.ntl_frames);

@@ -43,7 +43,7 @@ for (var _i = 0; _i < _n; _i += 1)
                 }
             }
         }
-        catch (e) { ntl_log("live", "[ntl] ntl_live_sort_by_deps.gml:46 解析 mod.json 依赖失败: " + string(e)); }
+        catch (e) { ntl_log("live", "[ntl] ntl_live_sort_by_deps.gml:46 failed to parse mod.json dependencies: " + string(e)); }
     }
     array_push(_deps, _dlist);
 }
@@ -96,5 +96,5 @@ for (var _i = 0; _i < _n; _i += 1)
 ds_list_clear(_mods);
 for (var _i = 0; _i < array_length(_out); _i += 1) ds_list_add(_mods, _out[_i]);
 
-ntl_log("live", "[依赖排序] 加载顺序已按依赖调整（" + string(_n) + " 个 mod）");
+ntl_log("live", "[Dependency order] load order adjusted by dependencies (" + string(_n) + " mods)");
 return _n;

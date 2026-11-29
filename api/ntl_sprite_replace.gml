@@ -6,7 +6,7 @@ var _png = string(argument[1]);
 var _tidx = asset_get_index(_target);
 if (_tidx < 0 || !sprite_exists(_tidx))
 {
-    ntl_log("res", "[错误] 目标精灵不存在: " + _target);
+    ntl_log("res", "[Error] target sprite not found: " + _target);
     return 0;
 }
 var _newIdx = ntl_sprite_from_file(_png);
@@ -23,7 +23,7 @@ try
     // So this uses a "replacement registry": ntl_sprite_resolve lets objects look up the replaced sprite
     if (!variable_global_exists("ntl_sprite_swap")) global.ntl_sprite_swap = ds_map_create();
     ds_map_replace(global.ntl_sprite_swap, string(_tidx), _newIdx);
-    ntl_log("res", "已登记精灵替换 " + _target + " -> " + _png + " (" + string(_w) + "x" + string(_h) + ", " + string(_frames) + " 帧)");
+    ntl_log("res", "registered sprite replacement " + _target + " -> " + _png + " (" + string(_w) + "x" + string(_h) + ", " + string(_frames) + " frames)");
     return _newIdx;
 }
-catch (e) { ntl_log("res", "[错误] " + string(e)); return 0; }
+catch (e) { ntl_log("res", "[Error] " + string(e)); return 0; }

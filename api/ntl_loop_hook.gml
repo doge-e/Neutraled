@@ -7,6 +7,6 @@ var _handler = string(argument[1]);
 
 if (!variable_global_exists("ntl_loop_hooks")) global.ntl_loop_hooks = ds_map_create();
 ds_map_replace(global.ntl_loop_hooks, _phase, _handler);
-if (_handler == "") ntl_log("loop", "已取消 " + _phase + " 接管");
-else ntl_log("loop", "已接管 " + _phase + " -> " + _handler);
+if (_handler == "") ntl_log("loop", "Canceled " + _phase + " takeover");
+else ntl_log("loop", "Took over " + _phase + " -> " + _handler);
 return 1;

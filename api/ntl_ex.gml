@@ -5,7 +5,7 @@ var _env = argument[1];
     global.ntl_live_budget -= 1;
     if (global.ntl_live_budget <= 0)
     {
-        ntl_log("live", "[错误] 脚本执行超出预算（疑似死循环），已中止");
+        ntl_log("live", "[Error] Script execution exceeded budget (possible infinite loop), aborted");
         return -1;   // Abort signal
     }
 
@@ -56,7 +56,7 @@ var _env = argument[1];
             _guard += 1;
             if (_guard > 100000)
             {
-                ntl_log("live", "[错误] while 循环超过 100000 次，已中止");
+                ntl_log("live", "[Error] while loop exceeded 100000 iterations, aborted");
                 return -1;
             }
         }

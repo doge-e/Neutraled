@@ -61,7 +61,7 @@ switch (_name)
         }
         var _id2 = round(real(_key2));
         if (_id2 < 0 || _id2 > 9999) return undefined;
-        try { global.flag[_id2] = _val; } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:64 写 global.flag 失败: " + string(e)); }
+        try { global.flag[_id2] = _val; } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:64 failed to write global.flag: " + string(e)); }
         return undefined;
     }
     case "__kr_add_flag":
@@ -83,18 +83,18 @@ switch (_name)
     {
         var _n = ntl_lua_tostring(_a0);
         var _idx = asset_get_index(_n);
-        if (_idx >= 0) { try { snd_play(_idx, 1, 1); } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:86 snd_play 失败: " + string(e)); } }
+        if (_idx >= 0) { try { snd_play(_idx, 1, 1); } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:86 snd_play failed: " + string(e)); } }
         return undefined;
     }
     case "__kr_play_music":
     {
         var _n2 = ntl_lua_tostring(_a0);
         var _idx2 = asset_get_index(_n2);
-        if (_idx2 >= 0) { try { mus_loop(_idx2); } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:93 mus_loop 失败: " + string(e)); } }
+        if (_idx2 >= 0) { try { mus_loop(_idx2); } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:93 mus_loop failed: " + string(e)); } }
         return undefined;
     }
     case "__kr_stop_music":
-        try { audio_stop_all(); } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:97 audio_stop_all 失败: " + string(e)); }
+        try { audio_stop_all(); } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:97 audio_stop_all failed: " + string(e)); }
         return undefined;
 
     // ---- assets (bridged to GM's asset index) ----

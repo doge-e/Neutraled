@@ -30,6 +30,6 @@ ds_map_add(_info, "png", ds_map_find_value(_mp, "pngPath"));
 ds_map_add(_info, "full", ds_map_find_value(_mp, "sprite"));
 
 ds_map_replace(global.ntl_map_chunks, _id, _info);
-ntl_log("map", "[分块] " + _id + " " + string(_w) + "x" + string(_h) +
-        " → " + string(_cols) + "x" + string(_rows) + " 块 (" + string(_chunk) + "px/块)");
+ntl_log("map", "[Chunked] " + _id + " " + string(_w) + "x" + string(_h) +
+        " → " + string(_cols) + "x" + string(_rows) + " chunks (" + string(_chunk) + "px/chunk)");
 return _mp;

@@ -55,6 +55,6 @@ if (!ds_map_exists(global.ntl_i18n, _l))
     }
 }
 global.ntl_lang = _l;
-ntl_log("i18n", "语言已切换: " + _l);
+ntl_log("i18n", "Language switched: " + _l);
 ntl_console_log("Language: " + _l + "  |  语言: " + _l);   // ntl:i18n-exempt (Chinese and English side by side, deliberately not translated)
 return 1;

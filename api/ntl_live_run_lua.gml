@@ -12,9 +12,9 @@ if (!variable_global_exists("ntl_love_registered"))
 {
     ntl_love_init();      // LOVE2D API bridging
     ntl_kristal_init();   // Kristal engine compatibility layer
-    try { ntl_kristal_world_init(); } catch (e) { ntl_log("live", "[ntl] ntl_live_run_lua.gml:15 ntl_kristal_world_init 失败: " + string(e)); }     // Game.world mapping
-    try { ntl_kristal_battle_init(); } catch (e) { ntl_log("live", "[ntl] ntl_live_run_lua.gml:16 ntl_kristal_battle_init 失败: " + string(e)); }    // Battle/dialogue bridging
-    try { ntl_mod_registry_init(); } catch (e) { ntl_log("live", "[ntl] ntl_live_run_lua.gml:17 ntl_mod_registry_init 失败: " + string(e)); }      // Mod interop registry
+    try { ntl_kristal_world_init(); } catch (e) { ntl_log("live", "[ntl] ntl_live_run_lua.gml:15 ntl_kristal_world_init failed: " + string(e)); }     // Game.world mapping
+    try { ntl_kristal_battle_init(); } catch (e) { ntl_log("live", "[ntl] ntl_live_run_lua.gml:16 ntl_kristal_battle_init failed: " + string(e)); }    // Battle/dialogue bridging
+    try { ntl_mod_registry_init(); } catch (e) { ntl_log("live", "[ntl] ntl_live_run_lua.gml:17 ntl_mod_registry_init failed: " + string(e)); }      // Mod interop registry
     ntl_kristal_class_init();   // Kristal class system + base classes
     global.ntl_love_registered = 1;
 }
@@ -39,7 +39,7 @@ if (variable_global_exists("ntl_lua_mod_dir"))
     ntl_lua_env_declare(global.ntl_lua_env, "__mod_dir", global.ntl_lua_mod_dir);
 
 var _body = ds_map_find_value(_ast, "ast");
-if (!is_array(_body)) { ntl_log("lua", "[run_lua] AST 不是语句数组!"); return false; }
+if (!is_array(_body)) { ntl_log("lua", "[run_lua] AST is not a statement array!"); return false; }
 
 // ★★★ Mod crash isolation: the whole Lua execution is wrapped in try/catch
 //     otherwise any GML-level exception (such as an interpreter internal error) would crash the whole game outright
@@ -49,18 +49,18 @@ try
 }
 catch (_e)
 {
-    ntl_log("lua", "[" + _label + "] **解释器异常已被隔离**（游戏继续运行）");
-    ntl_log("lua", "        错误: " + string(_e));
-    ntl_log("lua", "        上下文: " + (variable_global_exists("ntl_ctx_module") ? string(global.ntl_ctx_module) : "?") +
+    ntl_log("lua", "[" + _label + "] **Interpreter exception isolated** (game continues running)");
+    ntl_log("lua", "        Error: " + string(_e));
+    ntl_log("lua", "        Context: " + (variable_global_exists("ntl_ctx_module") ? string(global.ntl_ctx_module) : "?") +
                     " / " + (variable_global_exists("ntl_ctx_event") ? string(global.ntl_ctx_event) : "?"));
-    ntl_log("lua", "        建议: 检查该脚本最近的修改；可先在控制台执行 reload 重载");
+    ntl_log("lua", "        Suggestion: check recent changes to this script; run reload in the console to reload");
     global.ntl_lua_err = "";
     return false;
 }
 
 if (global.ntl_lua_err != "")
 {
-    ntl_log("lua", "[" + _label + "] 运行错误: " + global.ntl_lua_err);
+    ntl_log("lua", "[" + _label + "] Runtime error: " + global.ntl_lua_err);
     global.ntl_lua_err = "";
     return false;
 }

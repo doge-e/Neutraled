@@ -256,7 +256,7 @@ try {
         $new = @($all | Select-Object -Skip $start)
         # The hidden game legitimately logs while resident (e.g. the one-shot "entered resident
         # wait" line), so line COUNT is not the criterion. Input leaking in is: no key/console lines.
-        $leak = @($new | Where-Object { $_ -match '\[\u6309\u952e\]|\u63a7\u5236\u53f0 \u5df2\u6253\u5f00|\u63a7\u5236\u53f0 \u5df2\u5173\u95ed|\u63a7\u5236\u53f0.*F2' }).Count
+        $leak = @($new | Where-Object { $_ -match '\[Key\]|\u63a7\u5236\u53f0 \u5df2\u6253\u5f00|\u63a7\u5236\u53f0 \u5df2\u5173\u95ed|\u63a7\u5236\u53f0.*F2' }).Count
         @{ ok = ($leak -eq 0); detail = ('new lines ' + $new.Count + ' input-leak lines ' + $leak + ' (expect 0)') }
     }
 

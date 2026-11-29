@@ -12,5 +12,5 @@ for (var _i = _start; _i < _n; _i += 1) _out += string(_h[_i]) + chr(10);
 // Make sure the directory exists (GM does not create directories, and file_text_open_write fails silently)
 ntl_ensure_dir(_path);
 try { var _f = file_text_open_write(_path); file_text_write_string(_f, _out); file_text_close(_f); }
-catch (e) { ntl_log("console", "[ntl] ntl_console_history_save.gml:13 保存命令历史失败: " + string(e)); }
+catch (e) { ntl_log("console", "[ntl] ntl_console_history_save.gml:13 failed to save command history: " + string(e)); }
 return _path;

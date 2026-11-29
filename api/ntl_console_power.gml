@@ -85,7 +85,7 @@ if (_cmd == "snap")
     if (_s1 == "list")
     {
         var _ls = ntl_snap("list");
-        if (_ls == "") _ls = "(空)";
+        if (_ls == "") _ls = "(empty)";
         ntl_console_log(ntl_ts("snap.list", [_ls]));
         return 1;
     }

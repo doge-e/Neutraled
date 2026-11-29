@@ -39,7 +39,7 @@ try
     file_text_close(_f);
     _written = 1;
 }
-catch (e) { ntl_log("mod", "[存档] 写入异常: " + string(e)); }
+catch (e) { ntl_log("mod", "[Save] Write exception: " + string(e)); }
 
-ntl_log("mod", "[存档] " + _mod + "/" + _slot + " 保存 " + string(_cnt) + " 项，" + ((_written == 1) ? "成功" : "失败"));
+ntl_log("mod", "[Save] " + _mod + "/" + _slot + " saved " + string(_cnt) + " items, " + ((_written == 1) ? "success" : "failure"));
 return (_written * 1000) + _cnt;

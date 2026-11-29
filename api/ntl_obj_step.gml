@@ -22,7 +22,7 @@ while (_i < _n)
         ntl_lua_call(_up, [_inst, delta_time / 1000000]);
         if (global.ntl_lua_err != "")
         {
-            ntl_log("obj", "[update 错误] " + string(ds_map_find_value(_o, "class")) + ": " + global.ntl_lua_err);
+            ntl_log("obj", "[update error] " + string(ds_map_find_value(_o, "class")) + ": " + global.ntl_lua_err);
             global.ntl_lua_err = "";
         }
         _updated += 1;

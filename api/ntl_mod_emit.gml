@@ -29,14 +29,14 @@ for (var _i = 0; _i < _n; _i += 1)
     }
     catch (e)
     {
-        ntl_log("mod", "[互操作] 事件 " + _evt + " 的订阅者 " + _who + " 出错（已隔离）: " + string(e));
+        ntl_log("mod", "[Interop] Event " + _evt + " subscriber " + _who + " errored (isolated): " + string(e));
     }
     global.ntl_ctx_module = _oldCtx;
     if (global.ntl_lua_err != "")
     {
-        ntl_log("mod", "[互操作] " + _who + " 处理 " + _evt + " 时报错: " + global.ntl_lua_err);
+        ntl_log("mod", "[Interop] " + _who + " errored while handling " + _evt + ": " + global.ntl_lua_err);
         global.ntl_lua_err = "";
     }
 }
-ntl_log("mod", "[互操作] 事件 " + _evt + " 已通知 " + string(_called) + " 个 mod");
+ntl_log("mod", "[Interop] Event " + _evt + " notified " + string(_called) + " mods");
 return _called;

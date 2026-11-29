@@ -49,7 +49,7 @@ for (var _pi = 0; _pi < array_length(_paths); _pi += 1)
     catch (e)
     {
         // Fallback: retry after stripping comment fields (some editors write escapes or comments)
-        ntl_log("cfg", "[警告] config.json 首次解析失败，尝试容错解析: " + _p);
+        ntl_log("cfg", "[Warning] First parse of config.json failed, trying tolerant parse: " + _p);
         var _clean = "";
         var _len = string_length(_t);
         var _i = 1;
@@ -64,7 +64,7 @@ for (var _pi = 0; _pi < array_length(_paths); _pi += 1)
     }
     if (_one == undefined)
     {
-        ntl_log("cfg", "[错误] config.json 无法解析，跳过这份: " + _p);
+        ntl_log("cfg", "[Error] config.json cannot be parsed, skipping this one: " + _p);
         continue;
     }
     array_push(_js, _one);
@@ -73,7 +73,7 @@ for (var _pi = 0; _pi < array_length(_paths); _pi += 1)
 var _n = array_length(_js);
 if (_n == 0)
 {
-    ntl_log("cfg", "未找到可用的 config.json（使用默认配置），候选路径: " + _pList);
+    ntl_log("cfg", "No usable config.json found (using default config), candidate paths: " + _pList);
     return 0;
 }
 
@@ -139,7 +139,7 @@ for (var _si = 0; _si < _n; _si += 1)
             _diag += _key + "=" + _s + " ";
         }
     }
-    ntl_log("cfg", "解析字段[" + string(_si + 1) + "/" + string(_n) + " " + string(_srcs[_si]) + "]: " + _diag);
+    ntl_log("cfg", "Parsing field [" + string(_si + 1) + "/" + string(_n) + " " + string(_srcs[_si]) + "]: " + _diag);
 }
 
 // ★ C4 P1-8: one-way expansion from canonical keys -> old keys (the old read sites ntl_autoskip / ntl_skip_intro / Step_1 need no changes).
@@ -149,7 +149,7 @@ if (_sawAutoSkip == 1)
     var _rvAuto = ds_map_find_value(global.ntl_cfg, "auto_skip");
     var _bAuto = (_rvAuto == 1 || _rvAuto == true) ? 1 : 0;
     ds_map_replace(global.ntl_cfg, "auto_skip_selector", _bAuto);
-    ntl_log("cfg", "[配置] auto_skip=" + string(_bAuto) + " → 展开到旧键 auto_skip_selector");
+    ntl_log("cfg", "[Config] auto_skip=" + string(_bAuto) + " → expanded to legacy key auto_skip_selector");
 }
 if (_sawSkipIntro == 1)
 {
@@ -158,7 +158,7 @@ if (_sawSkipIntro == 1)
     ds_map_replace(global.ntl_cfg, "auto_skip_intro", _bIntro);
     ds_map_replace(global.ntl_cfg, "skip_legend", _bIntro);
     ds_map_replace(global.ntl_cfg, "skip_logo", _bIntro);
-    ntl_log("cfg", "[配置] skip_intro=" + string(_bIntro) + " → 展开到旧键 auto_skip_intro/skip_legend/skip_logo");
+    ntl_log("cfg", "[Config] skip_intro=" + string(_bIntro) + " → expanded to legacy keys auto_skip_intro/skip_legend/skip_logo");
 }
 
 // Mirror: make the two copies converge (save area missing/different -> overwrite with the game root copy; game root missing -> write the save area copy into it)
@@ -170,11 +170,11 @@ if (_save != _bundle)
     var _sTxt = ntl_config_read_text(_save);
     if (_bTxt == "" && _sTxt != "")
     {
-        if (ntl_config_write_text(_bundle, _sTxt)) ntl_log("cfg", "已把存档区 config.json 补写到游戏根: " + _bundle);
+        if (ntl_config_write_text(_bundle, _sTxt)) ntl_log("cfg", "Back-filled the save-area config.json into the game root: " + _bundle);
     }
     else if (_bTxt != "" && _bTxt != _sTxt)
     {
-        if (ntl_config_write_text(_save, _bTxt)) ntl_log("cfg", "已把游戏根 config.json 镜像到存档区: " + _save);
+        if (ntl_config_write_text(_save, _bTxt)) ntl_log("cfg", "Mirrored the game-root config.json into the save area: " + _save);
     }
 }
 var _srcList = "";
@@ -183,5 +183,5 @@ for (var _li = 0; _li < array_length(_srcs); _li += 1)
     if (_li > 0) _srcList += " | ";
     _srcList += string(_srcs[_li]);
 }
-ntl_log("cfg", "配置来源: " + _srcList + "  game_save_id=" + string(game_save_id) + "  working_dir=" + string(working_directory));
+ntl_log("cfg", "Config source: " + _srcList + "  game_save_id=" + string(game_save_id) + "  working_dir=" + string(working_directory));
 return 1;

@@ -22,7 +22,7 @@ for (var _k0 = 0; _k0 < array_length(_keys); _k0 += 1)
     if (is_real(_r0) && ds_exists(_r0, ds_type_map)) _regAll += 1;
 }
 // ★ usability fix: the total used to appear only on the **last line of the output**, invisible once a long list flooded the console
-ntl_console_log(ntl_ts("msg.cmd_total", [string(_regAll), string(array_length(_cats)), "cmds <分类>"]));
+ntl_console_log(ntl_ts("msg.cmd_total", [string(_regAll), string(array_length(_cats)), "cmds <category>"]));
 
 var _total = 0;
 for (var _c = 0; _c < array_length(_cats); _c += 1)

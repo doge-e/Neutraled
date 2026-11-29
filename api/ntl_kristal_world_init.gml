@@ -63,5 +63,5 @@ ntl_lua_index_set(_worldTbl, "can_open_menu", 1);
 ntl_lua_index_set(_worldTbl, "isDarkWorld", 1);
 ntl_lua_index_set(_worldTbl, "map", ntl_lua_table_new());
 
-ntl_log("kristal", "Game.world 已映射（addChild / removeChild / getCharacter / getSolid）");
+ntl_log("kristal", "Game.world mapped (addChild / removeChild / getCharacter / getSolid)");
 return 1;

@@ -66,7 +66,7 @@ if (_found == "" && _modDir != "")
 
 if (_found == "")
 {
-    ntl_log("lua", "[require] 未找到模块: " + _name);
+    ntl_log("lua", "[require] module not found: " + _name);
     return undefined;
 }
 
@@ -101,13 +101,13 @@ if (ds_map_find_value(_c, "ok") == 1)
 
     if (global.ntl_lua_err != "")
     {
-        ntl_log("lua", "[require] 模块运行错误 " + _found + ": " + global.ntl_lua_err);
+        ntl_log("lua", "[require] module runtime error " + _found + ": " + global.ntl_lua_err);
         global.ntl_lua_err = "";
     }
 }
 else
 {
-    ntl_log("lua", "[require] 模块语法错误 " + _found + ": " + string(ds_map_find_value(_c, "err")));
+    ntl_log("lua", "[require] module syntax error " + _found + ": " + string(ds_map_find_value(_c, "err")));
 }
 ds_map_destroy(_c);
 global.ntl_lua_mod_dir = _prevDir;

@@ -61,7 +61,7 @@ if (_op == "stop")
     // Always release the virtual key when stopping: otherwise this fake "Z is held" state stays in the guard forever
     if (variable_global_exists("ntl_vk_down")) ds_map_replace(global.ntl_vk_down, "90", 0);
     global.ntl_skip_release = 0;
-    if (global.ntl_skip_reason == "") global.ntl_skip_reason = "用户停止";
+    if (global.ntl_skip_reason == "") global.ntl_skip_reason = "stopped by user";
     return 0;
 }
 if (_op == "status") return global.ntl_skip_on;
@@ -86,7 +86,7 @@ if (_f >= global.ntl_skip_until)
 {
     global.ntl_skip_on = 0;
     if (variable_global_exists("ntl_vk_down")) ds_map_replace(global.ntl_vk_down, "90", 0);
-    global.ntl_skip_reason = "达到最大帧数";
+    global.ntl_skip_reason = "reached max frames";
     ntl_console_log(ntl_ts("skip.done_time", [string(global.ntl_skip_presses)]));
     return 0;
 }
@@ -127,7 +127,7 @@ if (_opt == 1)
 {
     global.ntl_skip_on = 0;
     if (variable_global_exists("ntl_vk_down")) ds_map_replace(global.ntl_vk_down, "90", 0);
-    global.ntl_skip_reason = "遇到内嵌选项";
+    global.ntl_skip_reason = "encountered inline choice";
     ntl_console_log(ntl_ts("skip.done_opt", [string(global.ntl_skip_presses)]));
     return 0;
 }
@@ -136,7 +136,7 @@ if (global.ntl_skip_still > 300)
 {
     global.ntl_skip_on = 0;
     if (variable_global_exists("ntl_vk_down")) ds_map_replace(global.ntl_vk_down, "90", 0);
-    global.ntl_skip_reason = "连续 5 秒没有变化";
+    global.ntl_skip_reason = "no change for 5 seconds";
     ntl_console_log(ntl_ts("skip.done_idle", [string(global.ntl_skip_presses)]));
     return 0;
 }

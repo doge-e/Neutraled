@@ -18,5 +18,5 @@ for (var _i = 0; _i < 8000; _i += 1)
 }
 var _json = "{" + _q + "n" + _q + ":" + string(_cnt) + "," + _q + "maxIdx" + _q + ":" + string(_maxIdx) + "," + _q + "items" + _q + ":[" + _sb + "]}";
 var _ok = ntl_agent_write(ntl_agent_dir() + "rooms.json", _json);
-if (_ok != 1) return "[rooms] 写入失败";
-return "[rooms] " + string(_cnt) + " 个房间已写入 rooms.json（最大索引 " + string(_maxIdx) + "）";
+if (_ok != 1) return "[rooms] write failed";
+return "[rooms] " + string(_cnt) + " rooms written to rooms.json (max index " + string(_maxIdx) + ")";
