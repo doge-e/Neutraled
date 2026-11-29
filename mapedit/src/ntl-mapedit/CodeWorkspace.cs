@@ -48,6 +48,25 @@ public sealed class CodeWorkspace : UserControl
     private bool _searching;
     private Process? _exportProc;
 
+    // ---- Vanilla code content verification (task 15) ----
+    // Size + timestamp cannot prove "same content": a rewrite can keep the size and restore the timestamp.
+    // The recorded SHA-1 is the only reliable identity, so it is checked in the background and cached per exact file state.
+    private bool _verifying;
+    private int _verifySeq;
+    private VanillaContentVerdict? _contentVerdict;
+    private string? _autoVerifiedFor;
+
+    /// <summary>Marker object for the informational child rows under the vanilla root (so a refresh can drop exactly those rows).</summary>
+    private static readonly object VanillaNoteTag = new();
+
+    /// <summary>A finished SHA-1 check tied to one exact data.win state (path + size + modification time).</summary>
+    private sealed record VanillaContentVerdict(string DataPath, long Length, long MtimeUtcTicks, VanillaVerifyResult Result)
+    {
+        public bool AppliesTo(string? dataPath, long length, long ticks) =>
+            dataPath != null && Length == length && MtimeUtcTicks == ticks
+            && VanillaSource.SamePath(DataPath, dataPath);
+    }
+
     /// <summary>Status bar text (pane switches, save results, log path, etc.).</summary>
     public event Action<string>? StatusChanged;
 
@@ -201,6 +220,8 @@ public sealed class CodeWorkspace : UserControl
         flow.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 1, 6, 0) });
         Btn("Export vanilla", 68, ExportVanillaCode, "Decompile all code of the current data.win into a read-only text tree (%APPDATA%\\Neutraled\\mapedit\\vanilla\\ch<N>); it runs in the background and does not block the script editor.");
         Btn("Search vanilla", 56, SearchVanillaContent, "Scan all vanilla code for the keyword in the filter box (in the background); results appear in the left tree, double-click to jump to that line.");
+        flow.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 1, 6, 0) });
+        Btn("Verify", 52, () => StartContentVerify(auto: false), "Hash the current data.win (SHA-1) in the background and compare it with the export record: only a hash match proves the vanilla code tree comes from this data.win (size + timestamp alone miss an in-place rewrite). Runs off the GUI thread; one check at a time.");
 
         _fileLabel.Text = "No file open";
         _fileLabel.Dock = DockStyle.Right;
@@ -501,51 +522,26 @@ public sealed class CodeWorkspace : UserControl
     private void AddVanillaRoot()
     {
         TreeNode root;
-        string stateNote = "";
         if (_vanillaDir == null)
         {
-            root = new TreeNode("Vanilla code (read-only) · no data.win open") { ForeColor = Theme.TextDim };
+            root = new TreeNode("Vanilla code (read-only) · no data.win open")
+            {
+                ForeColor = Theme.TextDim,
+                ToolTipText = "Open a data.win to decompile its code and read it",
+            };
         }
         else if (!VanillaDirReady(_vanillaDir))
         {
-            root = new TreeNode("Vanilla code (read-only) · ch" + _chapter + " · not exported") { ForeColor = Theme.TextDim };
-            root.Nodes.Add(new TreeNode("(click \"Export vanilla\" in the toolbar to decompile data.win)") { ForeColor = Theme.TextDim });
+            root = new TreeNode("Vanilla code (read-only) · ch" + _chapter + " · not exported")
+            {
+                ForeColor = Theme.TextDim,
+                ToolTipText = "cache: " + _vanillaDir + "\nnot exported yet: click \"Export vanilla\" in the toolbar",
+            };
+            root.Nodes.Add(new TreeNode("(click \"Export vanilla\" in the toolbar to decompile data.win)") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
         }
         else
         {
-            // Export record vs current data.win. Every deployment rewrites data.win, while the tree still holds the previous export;
-            // without a warning the user would compare vanilla behavior against old code or copy old resource indices — silent errors that are harder to spot than failures.
-            // The test uses "source path + size + modification time"; opening MER does not need to rehash a 68 MB file.
-            var vinfo = VanillaSource.Read(_vanillaDir);
-            var vstate = VanillaSource.Compare(vinfo, _dataPath, out var vwhy);
-
-            var title = "Vanilla code (read-only) · ch" + _chapter;
-            if (vstate == VanillaFreshness.Suspect) title += " · ⚠ changed during export";
-            else if (vstate == VanillaFreshness.Stale) title += " · ⚠ stale";
-            else if (vstate == VanillaFreshness.Unknown) title += " · unverified";
-            root = new TreeNode(title)
-            {
-                ForeColor = vstate == VanillaFreshness.Unknown ? Theme.TextDim
-                          : vstate == VanillaFreshness.Fresh ? Theme.Orange
-                          : Theme.Red,
-            };
-            if (vstate == VanillaFreshness.Suspect)
-            {
-                root.Nodes.Add(new TreeNode("⚠ " + vwhy) { ForeColor = Theme.Red });
-                root.Nodes.Add(new TreeNode("(cannot be used as code for the current data.win; click \"Export vanilla\" in the toolbar to export again)") { ForeColor = Theme.TextDim });
-                stateNote = "⚠ This tree changed while being generated: " + vwhy + "; re-export recommended";
-            }
-            else if (vstate == VanillaFreshness.Stale)
-            {
-                root.Nodes.Add(new TreeNode("⚠ Stale: " + vwhy) { ForeColor = Theme.Red });
-                root.Nodes.Add(new TreeNode("(click \"Export vanilla\" in the toolbar to update; ch2 takes about 40 seconds in practice)") { ForeColor = Theme.TextDim });
-                stateNote = "⚠ The code in this tree is not from the current data.win: " + vwhy;
-            }
-            else if (vstate == VanillaFreshness.Unknown)
-            {
-                root.Nodes.Add(new TreeNode(" (" + vwhy + "; running \"Export vanilla\" again will fill in the source record)") { ForeColor = Theme.TextDim });
-                stateNote = "Unverified: " + vwhy;
-            }
+            root = new TreeNode("Vanilla code (read-only) · ch" + _chapter);
             foreach (var sub in new[] { "objects", "scripts", "rooms", "child", "orphan" })
             {
                 var dir = Path.Combine(_vanillaDir, sub);
@@ -553,14 +549,191 @@ public sealed class CodeWorkspace : UserControl
                 root.Nodes.Add(MakeVanillaDirNode(sub, dir));
             }
             if (root.Nodes.Count == 0)
-                root.Nodes.Add(new TreeNode("(nothing exported yet; click \"Export vanilla\" to run it again)") { ForeColor = Theme.TextDim });
+                root.Nodes.Add(new TreeNode("(nothing exported yet; click \"Export vanilla\" to run it again)") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
+            var (vstate, vinfo) = ApplyVanillaRootState(root);
+            MaybeAutoVerify(vstate, vinfo);
         }
-        root.ToolTipText = _vanillaDir == null
-            ? "Open a data.win to decompile its code and read it"
-            : "Source: " + (_dataPath ?? "?") + "\ncache: " + _vanillaDir + "\nread-only: Ctrl+S does not write to disk and does not modify data.win"
-              + (stateNote.Length > 0 ? "\n" + stateNote : "");
         _tree.Nodes.Insert(0, root);
         _vanillaRoot = root;
+    }
+
+    /// <summary>
+    /// Writes the freshness of the vanilla tree onto its root: title suffix, colour and explanation rows.
+    /// Shared by the initial build and by every refresh after a content check, so the same rules apply everywhere.
+    /// Returns the verdict plus the parsed record, so the caller can decide whether an automatic check is worth starting.
+    /// </summary>
+    private (VanillaFreshness State, VanillaSourceInfo? Info) ApplyVanillaRootState(TreeNode root)
+    {
+        // Drop earlier explanation rows; the directory rows and their expansion state stay untouched.
+        while (root.Nodes.Count > 0 && ReferenceEquals(root.Nodes[0].Tag, VanillaNoteTag)) root.Nodes.RemoveAt(0);
+
+        // Export record vs current data.win. Every deployment rewrites data.win, while the tree still holds the previous export;
+        // without a warning the user would compare vanilla behavior against old code or copy old resource indices — silent errors that are harder to spot than failures.
+        // Step 1 is cheap metadata (path + size + modification time); step 2 is the recorded SHA-1, which only a background check may compute.
+        var vinfo = VanillaSource.Read(_vanillaDir);
+        var vstate = VanillaSource.Compare(vinfo, _dataPath, out var vwhy);
+        // A finished check for exactly this file state promotes "size/time match" to Fresh, or demotes it to Stale.
+        // Suspect / Stale / Unknown keep winning inside ApplyContent, so a hash match can never whitewash them.
+        if (vstate == VanillaFreshness.Unverified && _contentVerdict != null
+            && TryStat(_dataPath, out var lenNow, out var ticksNow)
+            && _contentVerdict.AppliesTo(_dataPath, lenNow, ticksNow))
+            vstate = VanillaSource.ApplyContent(vstate, vwhy, _contentVerdict.Result, out vwhy);
+
+        var title = "Vanilla code (read-only) · ch" + _chapter;
+        if (vstate == VanillaFreshness.Suspect) title += " · ⚠ changed during export";
+        else if (vstate == VanillaFreshness.Stale) title += " · ⚠ stale";
+        else if (vstate == VanillaFreshness.Unverified) title += _verifying ? " · verifying…" : " · content unverified";
+        else if (vstate == VanillaFreshness.Unknown) title += " · unverified";
+        root.Text = title;
+        root.ForeColor = vstate == VanillaFreshness.Unknown || vstate == VanillaFreshness.Unverified ? Theme.TextDim
+                       : vstate == VanillaFreshness.Fresh ? Theme.Orange
+                       : Theme.Red;
+
+        var notes = new List<TreeNode>();
+        string stateNote;
+        switch (vstate)
+        {
+            case VanillaFreshness.Suspect:
+                notes.Add(new TreeNode("⚠ " + vwhy) { ForeColor = Theme.Red, Tag = VanillaNoteTag });
+                notes.Add(new TreeNode("(cannot be used as code for the current data.win; click \"Export vanilla\" in the toolbar to export again)") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
+                stateNote = "⚠ This tree changed while being generated: " + vwhy + "; re-export recommended";
+                break;
+            case VanillaFreshness.Stale:
+                notes.Add(new TreeNode("⚠ Stale: " + vwhy) { ForeColor = Theme.Red, Tag = VanillaNoteTag });
+                notes.Add(new TreeNode("(click \"Export vanilla\" in the toolbar to update; ch2 takes about 40 seconds in practice)") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
+                stateNote = "⚠ The code in this tree is not from the current data.win: " + vwhy;
+                break;
+            case VanillaFreshness.Fresh:
+                notes.Add(new TreeNode("✔ SHA-1 matches the current data.win (" + ShortSha(_contentVerdict?.Result.CurrentSha1) + ")") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
+                stateNote = "Verified: the content hash matches the current data.win";
+                break;
+            case VanillaFreshness.Unverified:
+                notes.Add(new TreeNode("(" + vwhy + ")") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
+                if (!_verifying && vinfo != null && vinfo.HasSha1 && TryStat(_dataPath, out _, out _))
+                    notes.Add(new TreeNode("(click \"Verify\" in the toolbar to hash the current data.win and confirm)") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
+                stateNote = "Not verified: " + vwhy;
+                break;
+            default:
+                notes.Add(new TreeNode("(" + vwhy + ")") { ForeColor = Theme.TextDim, Tag = VanillaNoteTag });
+                stateNote = "Unverified: " + vwhy;
+                break;
+        }
+
+        for (int i = notes.Count - 1; i >= 0; i--) root.Nodes.Insert(0, notes[i]);
+        root.ToolTipText = "Source: " + (_dataPath ?? "?") + "\ncache: " + _vanillaDir
+                           + "\nread-only: Ctrl+S does not write to disk and does not modify data.win"
+                           + (stateNote.Length > 0 ? "\n" + stateNote : "");
+        return (vstate, vinfo);
+    }
+
+    /// <summary>
+    /// Starts one background SHA-1 check per data.win state (path + size + mtime). The tree must not stay "content unverified" forever,
+    /// but the GUI thread must never read a 68-170 MB file, and rebuilding the tree must not rehash the same state again.
+    /// </summary>
+    private void MaybeAutoVerify(VanillaFreshness state, VanillaSourceInfo? info)
+    {
+        if (_verifying || state != VanillaFreshness.Unverified || info == null || !info.HasSha1) return;
+        if (!TryStat(_dataPath, out var len, out var ticks)) return;
+        var key = (_dataPath ?? "") + "|" + len + "|" + ticks;
+        if (string.Equals(_autoVerifiedFor, key, StringComparison.Ordinal)) return;
+        _autoVerifiedFor = key;
+        // Do not start it inside the tree build: the check must not run while ReloadTree holds BeginUpdate.
+        try { BeginInvoke(new Action(() => StartContentVerify(auto: true))); } catch { }
+    }
+
+    /// <summary>
+    /// Hashes the current data.win on a worker thread and updates the vanilla root. One run at a time; a request while a run is
+    /// in progress is ignored instead of queueing more hashes of the same file.
+    /// </summary>
+    private void StartContentVerify(bool auto)
+    {
+        if (_verifying)
+        {
+            if (!auto) StatusChanged?.Invoke("A vanilla code content check is already running…");
+            return;
+        }
+        if (_vanillaDir == null || string.IsNullOrEmpty(_dataPath))
+        {
+            if (!auto) StatusChanged?.Invoke("Open a data.win first, then verify the vanilla code against it");
+            return;
+        }
+        var vinfo = VanillaSource.Read(_vanillaDir);
+        if (vinfo == null)
+        {
+            if (!auto) StatusChanged?.Invoke("No export record to verify against; export the vanilla code first");
+            return;
+        }
+        if (!vinfo.HasSha1)
+        {
+            if (!auto) StatusChanged?.Invoke("The export record has no usable SHA-1 (old export); export the vanilla code again to record it");
+            return;
+        }
+
+        _verifying = true;
+        int seq = ++_verifySeq;
+        var dataPath = _dataPath!;
+        var dir = _vanillaDir;
+        StatusChanged?.Invoke((auto ? "Checking" : "Verifying") + " the vanilla code against " + Path.GetFileName(dataPath) + " (SHA-1, background)…");
+        RefreshVanillaRootState();
+
+        Task.Run(() =>
+        {
+            VanillaVerifyResult res;
+            try { res = VanillaSource.VerifyContent(vinfo, dataPath); }
+            catch (Exception ex) { res = new VanillaVerifyResult(VanillaContentCheck.Failed, "", "Verification failed: " + ex.GetType().Name + ": " + ex.Message, false); }
+            try { BeginInvoke(new Action(() => FinishContentVerify(seq, dataPath, dir, res))); } catch { }
+        });
+    }
+
+    /// <summary>UI-thread completion of a content check; a result that no longer matches the open data.win is dropped.</summary>
+    private void FinishContentVerify(int seq, string dataPath, string dir, VanillaVerifyResult res)
+    {
+        if (seq != _verifySeq) return;
+        _verifying = false;
+        if (!string.Equals(dir, _vanillaDir, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(dataPath, _dataPath, StringComparison.OrdinalIgnoreCase))
+            return;
+        if (TryStat(_dataPath, out var len, out var ticks))
+            _contentVerdict = new VanillaContentVerdict(dataPath, len, ticks, res);
+
+        if (res.Check == VanillaContentCheck.Match)
+            StatusChanged?.Invoke("Vanilla code verified: SHA-1 matches " + Path.GetFileName(dataPath) + " (" + ShortSha(res.CurrentSha1) + ")");
+        else if (res.Check == VanillaContentCheck.Mismatch)
+            StatusChanged?.Invoke("Vanilla code does NOT match the current data.win: " + res.Reason);
+        else
+            StatusChanged?.Invoke("Vanilla code could not be verified: " + res.Reason);
+        RefreshVanillaRootState();
+    }
+
+    /// <summary>Re-evaluates the vanilla root after a check finished: only the state rows change, so expansion state survives.</summary>
+    private void RefreshVanillaRootState()
+    {
+        if (_vanillaRoot == null || _vanillaDir == null) return;
+        try { ApplyVanillaRootState(_vanillaRoot); } catch { }
+    }
+
+    /// <summary>Current size / modification time of a file (false when it cannot be read), used to tie a content verdict to one file state.</summary>
+    private static bool TryStat(string? path, out long length, out long ticks)
+    {
+        length = -1;
+        ticks = -1;
+        if (string.IsNullOrEmpty(path)) return false;
+        try
+        {
+            var f = new FileInfo(path!);
+            if (!f.Exists) return false;
+            length = f.Length;
+            ticks = f.LastWriteTimeUtc.Ticks;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>First 12 hex characters, enough to compare two hashes by eye.</summary>
+    private static string ShortSha(string? sha)
+    {
+        var v = (sha ?? "").Trim();
+        return v.Length <= 12 ? v : v.Substring(0, 12) + "…";
     }
 
     private TreeNode MakeVanillaDirNode(string label, string dir)
@@ -781,6 +954,9 @@ public sealed class CodeWorkspace : UserControl
                     : "Vanilla code export failed (exit " + code + "); see the previous error line in the status bar");
                 if (code == 0)
                 {
+                    // The tree and its summary.txt were rewritten: the previous content verdict and the "already auto-checked" key no longer apply.
+                    _contentVerdict = null;
+                    _autoVerifiedFor = null;
                     try { BeginInvoke(() => { if (_filter.Text.Trim().Length > 0) ApplyFilter(); else ReloadTree(); }); } catch { }
                 }
             };

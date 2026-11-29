@@ -69,31 +69,59 @@ So `dump-code` appends the source identity as a few extra lines to `summary.txt`
 | `source` | Absolute path of the data.win used for the export |
 | `sourceLength` | Byte size of that file |
 | `sourceMtimeUtcTicks` | The file's `LastWriteTimeUtc.Ticks` |
-| `sourceSha1` | SHA1 of that file (for diagnostics; MER does not recompute it when comparing) |
+| `sourceSha1` | SHA1 of that file, uppercase 40 hex - the basis of the content check (see below) |
 | `sourceChangedDuringExport` | Written as `yes` only when the source file changed during the export (a one-line warning is also printed to stderr); a missing field = never changed |
 
-When MER opens the tree it compares "source path + size + modification time" against the current data.win, yielding four states (`VanillaSource.Compare`):
+When MER opens the tree it compares "source path + size + modification time" against the current data.win, then (when the stat matches
+and the record carries a usable SHA-1) runs a content check on a worker thread. The result is five states (`VanillaSource.Compare` +
+`VanillaSource.ApplyContent` - `Compare` alone never returns Fresh):
 
-- **Suspect (changed during export)** — the export record itself says data.win was modified during this export (`sourceChangedDuringExport=yes`),
+- **Suspect (changed during export)** - the export record itself says data.win was modified during this export (`sourceChangedDuringExport=yes`),
   or the field's value cannot be understood (neither `yes/true/1` nor `no/false/0`). The title becomes
-  `Vanilla Code (read-only) · ch2 · ⚠ Changed During Export` (red), and two lines are inserted before the subdirectories: `⚠ <reason>` (red) and
+  `Vanilla code (read-only) · ch2 · ⚠ changed during export` (red), and two lines are inserted before the subdirectories: `⚠ <reason>` (red) and
   "Cannot be used as code for the current data.win; click "Export vanilla" in the toolbar to export again" (gray), and the tooltip ends with "recommend re-exporting".
-  **This state takes precedence over the size/time comparison**: even when both match the current data.win it is not judged Fresh — a half-old, half-new tree misleads more easily than a plainly old one.
+  **This state takes precedence over everything else**: even when size, timestamp and SHA-1 all match, it is not judged Fresh - a half-old,
+  half-new tree misleads more easily than a plainly old one, and a hash cannot prove which half a given file came from.
   The evidence is a second stat at the moment of export: after writing summary, stat once more, and the marker is set only if the size or mtime changed.
-- **Fresh** — the root node stays `Vanilla Code (read-only) · ch2` (orange) with no extra hint.
-- **Stale** — the title becomes `Vanilla Code (read-only) · ch2 · ⚠ Stale` (red), and two lines are inserted ahead of the subdirectories:
-  `⚠ Stale: <reason>` (red) and "Click "Export vanilla" in the toolbar and run it once more to update; measured about 40 seconds on ch2" (gray);
-  the same sentence is also at the end of the root node's tooltip. There are three kinds of reason: the data.win path changed / the size changed from A to B / the modification time changed from T1 to T2.
-- **Unknown** — `· Unverified` is appended to the title (gray), meaning "there is no export record (a tree exported by an older version)", "no data.win is currently open",
-  or "the recorded data.win no longer exists". Clicking "Export vanilla" once supplies the source record.
-  Trees exported before this feature existed naturally fall into this state (`summary.txt` lacks these lines) and are never misjudged as Fresh.
-- An old `summary.txt` **missing** the `sourceChangedDuringExport` field is treated as "never changed" (the normal source comparison still runs);
-  only "a value that cannot be understood" escalates to Suspect — the former is compatibility, the latter is a record that exists but cannot be trusted; the two must not be conflated.
+- **Stale** - the path changed, the size changed from A to B, the modification time changed from T1 to T2, or the content check found a different
+  SHA-1. The title becomes `Vanilla code (read-only) · ch2 · ⚠ stale` (red), and two lines are inserted ahead of the subdirectories:
+  `⚠ Stale: <reason>` (red) and "Click "Export vanilla" in the toolbar to update; ch2 takes about 40 seconds in practice" (gray);
+  the same sentence is also at the end of the root node's tooltip.
+- **Unverified (the record exists but proves nothing yet)** - the title becomes `· content unverified` (gray; `· verifying…` while a check runs).
+  Three ways in: the record has no size/timestamp (trees exported by an older version), there is no usable `sourceSha1` (same thing), or the
+  stat matches but the content check has not run yet / did not decide. The node explains the reason and, when a check is possible, says
+  "Click "Verify" in the toolbar to hash the current data.win and confirm". **A missing SHA-1 is never treated as "probably fine".**
+- **Unknown** - `· unverified` is appended to the title (gray), meaning "there is no export record (a tree exported by an older version)",
+  "no data.win is currently open", or "the recorded data.win no longer exists". Clicking "Export vanilla" once supplies the source record.
+- **Fresh** - only reachable through a hash match: the title stays `Vanilla code (read-only) · ch2` (orange), with a
+  `✔ SHA-1 matches the current data.win (<first 12 hex>)` line and "Verified: the content hash matches the current data.win" in the tooltip.
 
-**Why the hash is not recomputed**: opening MER should not spend another full disk read on a 68 MB data.win; size + modification time are
-enough for the real scenario of "deployment rewrites data.win" (a deployment always changes at least one of the two).
-The cost is that copy methods where "size and modification time are unchanged but the content changed" (`robocopy /COPYALL` and similar timestamp-preserving tools) cannot be detected —
-`sourceSha1` is kept in `summary.txt` precisely for manually cross-checking that case.
+**SHA-1 Content Check**
+
+- **Algorithm / format** - the same one `dump-code` already writes: SHA-1 over the whole file, `Convert.ToHexString` (uppercase, exactly 40 hex
+  characters). `VanillaSource.ComputeSha1` reads in 64 KB blocks with `FileShare.ReadWrite | FileShare.Delete` (so a running game or a backup
+  tool does not turn the check into a spurious failure), `SequentialScan` for the read-ahead hint. `IsValidSha1` accepts only 40 hex characters
+  (case-insensitive); anything else is "no usable hash", not "compare loosely".
+- **Never on the GUI thread** - `StartContentVerify` snapshots path + directory, sets `_verifying`, and hashes inside `Task.Run`; the result comes
+  back through `BeginInvoke` to `FinishContentVerify`. The tree is never touched from the worker. Nothing in `DrawNode` / `BuildTree` reads the
+  data.win.
+- **One run at a time, no repeat cost** - `_verifying` makes a second request a no-op (a manual click says "already running"), and
+  `MaybeAutoVerify` remembers the exact `path|size|mtime` it has already hashed in `_autoVerifiedFor`, so re-expanding nodes / filtering / reopening
+  the pane does not hash the same state again. A re-export clears both (`_contentVerdict`, `_autoVerifiedFor`).
+- **The result is tied to the file state it was computed for** - `_contentVerdict` records `path + size + mtime` and `AppliesTo` refuses to reuse it
+  when the file changed meanwhile; `FinishContentVerify` also drops a result whose `seq` is stale or whose path/directory no longer matches what is open.
+- **The source can change while it is being hashed** - `VerifyContent` stats before and after the hash; if either moved it returns
+  `NotComparable` with "data.win changed while it was being hashed ... verify again" and the tree stays Unverified (never Fresh). A hash of a file
+  that moved mid-read proves nothing, so it is thrown away rather than compared.
+- **Failure is explicit** - I/O errors (exclusive lock, permission) come back as `Failed`, the status bar says so, and `ApplyContent` keeps the
+  tree at Unverified: a failed check can never leave a Fresh behind.
+- **Explicit entry point** - toolbar "Verify" (next to "Search vanilla"), plus one automatic check per unseen `path|size|mtime` when the pane opens
+  and the record has a hash.
+- **Cost (measured, this machine, best of two runs)** - ch1 14.5 MB 26 ms, ch2 68.8 MB 136 ms, ch3 128 MB 224 ms, ch4 134 MB 239 ms,
+  ch5 167 MB 283 ms. This is why the automatic check is allowed, and why it still runs off the UI thread.
+- **What it does not do** - verifying a *different* data.win than the tree came from is refused (`NotComparable`) instead of compared; a tree that
+  changed during its own export is not hashed at all; and the check does not replace the stat comparison - a plain size/mtime mismatch short-circuits
+  to Stale before any hashing happens.
 
 **Read-Only Semantics (Important)**
 
@@ -116,7 +144,7 @@ The cost is that copy methods where "size and modification time are unchanged bu
 
 - The tree indexes only `.gml` (`index.tsv` / `assets.tsv` and the like must be inspected via "Open directory" in Explorer).
 - Export is a full-chapter dump with no per-file increment: after changing data.win you must click "Export vanilla" again to see the new content (it overwrites the same directory).
-  Forgetting to re-export does not fail silently: the tree marks `⚠ Stale` and explains why (see the previous section).
+  Forgetting to re-export does not fail silently: a size/time change marks `stale` instantly, and an in-place rewrite that keeps both (timestamp-preserving copies) is caught by the SHA-1 check on the next open, or by clicking Verify in the toolbar.
 - The ch1 dump does not include `assets.tsv`, so object/script indexes in ch1 vanilla code remain numeric (slightly less readable; consistent with the long-standing issue in `mapedit dump-code`).
 
 ## Relationship to data.win
@@ -131,7 +159,7 @@ and that is a separate confirmation from the data.win save prompt.
 - Files over 200,000 characters are not highlighted (to avoid lag) but remain fully editable.
 - At MER's minimum window width (1080) the toolbar buttons get squeezed; keeping the default width of 1520 is recommended.
 
-## Five Implementation Pitfalls (Read Before Changing This Code)
+## Six Implementation Pitfalls (Read Before Changing This Code)
 
 1. **Highlighting makes the RichTextBox fire `TextChanged`**: the `SelectionColor` / `SelectionFont`
    assignments inside `Highlight()` are treated by the control as content changes. Without suppressing them, opening a file is immediately judged "unsaved changes", and
@@ -146,9 +174,11 @@ and that is a separate confirmation from the data.win save prompt.
    box deleted room instances and made data.win dirty (hit once on a real machine; fortunately it was not saved).
    Both places are fixed now: in the `_codeWorkspace.Visible` branch, if `_codeWorkspace.ContainsFocus` it directly does
    `return base.ProcessCmdKey(...)`, and `editingText` now uses `FocusedLeaf()` to walk down to the real focused control.
-4. **Changing the `summary.txt` format requires changing `VanillaSource.Read`'s tolerance at the same time**: it parses line by line as `key<TAB>value`,
-   and on an unrecognized value / missing field it does `return null`, which means "unverified" — it **does not guess**. New fields may only be appended; existing key names must not be changed
-   (old trees are still on disk; making them unrecognized would knock Fresh back to Unknown, though the only consequence is one extra re-export prompt).
+4. **Changing the `summary.txt` format requires changing `VanillaSource.Read`'s tolerance at the same time**: it parses line by line as `key<TAB>value`.
+   Only a missing `source` returns `null` ("no record"); a missing size/timestamp or a missing/garbled `sourceSha1` returns a record with
+   `HasStat` / `HasSha1` false, which surfaces as **Unverified** — it **does not guess and does not call the tree stale**. New fields may only be appended;
+   existing key names must not be changed (old trees are still on disk; making them unrecognized would knock a verifiable tree back to Unverified,
+   though the only consequence is one extra re-export prompt).
    The tolerance for a single field must be spelled out: a missing `sourceChangedDuringExport` means "never changed" and the normal comparison runs,
    while a value that cannot be understood (neither yes/true/1 nor no/false/0) escalates to Suspect — do not merge the two into one.
 5. **The vanilla code tree is owner-drawn (`OwnerDrawText`), so node colors must go through `CodeWorkspace.TreeTextColor`**:
@@ -158,3 +188,10 @@ and that is a separate confirmation from the data.win save prompt.
    while the UI showed white, making the hint nonexistent (this bug survived until 1.2.1 because reading the code alone would not reveal it).
    Now everything goes through `TreeTextColor(node)`: selection first → explicit red/orange next → otherwise the original look is kept.
    **Any new warning color must be set on the node's `ForeColor`; do not write separate rules in `DrawNode`**; the `codews` selftest group pins this with 3 assertions.
+
+6. **A content check must never run on the UI thread and must never be trusted without its stat**: hashing ch5's 167 MB takes about 280 ms and violates the
+   "opening MER must stay responsive" rule, so the check lives in `Task.Run` and returns through `BeginInvoke`. Two invariants keep results honest:
+   (a) the result is stored with the `path + size + mtime` it was computed for and `AppliesTo` refuses it when the file moved since (otherwise a stale
+   Fresh would survive a re-export); (b) `VerifyContent` stats before and after the hash and throws the result away on any change, and
+   `FinishContentVerify` drops a result whose `seq` was superseded or whose path/directory is no longer open. **Never compare a hash against the
+   record without hashing the current file** — that was the actual bug this was written to fix.

@@ -3843,8 +3843,10 @@ public static class MapeditSelfTest
                           && string.Equals(vsInfo.Sha1, vsSha, StringComparison.OrdinalIgnoreCase)
                           && VanillaSource.SamePath(vsInfo.SourcePath, vsrc),
                         "vanilla: the source identity in summary.txt reads back (path/size/timestamp/hash)");
-                    Check(VanillaSource.Compare(vsInfo, vsrc, out var vsWhyFresh) == VanillaFreshness.Fresh,
-                        "vanilla: size and timestamp unchanged -> Fresh" + (vsWhyFresh.Length > 0 ? " (" + vsWhyFresh + ")" : ""));
+                    // Task 15: a matching size/time is NOT proof any more — only a SHA-1 check may promote the tree to Fresh.
+                    var vsWhyFreshState = VanillaSource.Compare(vsInfo, vsrc, out var vsWhyFresh);
+                    Check(vsWhyFreshState == VanillaFreshness.Unverified && vsWhyFresh.Contains("verified"),
+                        "vanilla: size and timestamp unchanged -> Unverified until the SHA-1 check runs (" + vsWhyFresh + ")");
 
                     File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1-EXTRA");
                     Check(VanillaSource.Compare(vsInfo, vsrc, out var vsWhySize) == VanillaFreshness.Stale && vsWhySize.Contains("size"),
@@ -3865,8 +3867,9 @@ public static class MapeditSelfTest
                         "vanilla: no summary.txt -> no record, judged Unknown (" + vsWhyNone + ")");
 
                     File.WriteAllText(Path.Combine(vdirNoFields, VanillaSource.FileName), VanillaSource.KeySource + "\t" + vsrc + "\n");
-                    Check(VanillaSource.Read(vdirNoFields) == null,
-                        "vanilla: summary.txt missing size/timestamp fields -> treated as no record (no guessing)");
+                    var vsOldInfo = VanillaSource.Read(vdirNoFields);
+                    Check(vsOldInfo != null && !vsOldInfo.HasStat && VanillaSource.Compare(vsOldInfo, vsrc, out _) == VanillaFreshness.Unverified,
+                        "vanilla: an old summary with only the source path is readable but unverifiable -> Unverified (neither Fresh nor Stale)");
 
                     Check(VanillaSource.Compare(vsInfo, null, out var vsWhyNoData) == VanillaFreshness.Unknown && vsWhyNoData.Contains("No data.win"),
                         "vanilla: no data.win open -> Unknown");
@@ -3896,12 +3899,12 @@ public static class MapeditSelfTest
                         "vanilla: source changed during export -> Suspect (not Fresh even when size/time match) and the reason says (" + vcWhyYes + ")");
 
                     File.WriteAllText(vcFile, vcSummary("no"));
-                    Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Fresh,
-                        "vanilla: sourceChangedDuringExport=no -> still compares sources and judges Fresh");
+                    Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Unverified,
+                        "vanilla: sourceChangedDuringExport=no -> compares size/time, still Unverified (needs a hash)");
 
                     File.WriteAllText(vcFile, vcSummary(null));
-                    Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Fresh,
-                        "vanilla: an old summary.txt without that field -> compatible, still Fresh");
+                    Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Unverified,
+                        "vanilla: an old summary.txt without that field -> compatible, still Unverified");
 
                     File.WriteAllText(vcFile, vcSummary("YES"));
                     Check(VanillaSource.Compare(VanillaSource.Read(vdirChanged), vsrc, out _) == VanillaFreshness.Suspect,
@@ -3921,6 +3924,112 @@ public static class MapeditSelfTest
                     var vcNoDataState = VanillaSource.Compare(VanillaSource.Read(vdirChanged), null, out var vcWhyNoData);
                     Check(vcNoDataState == VanillaFreshness.Suspect && vcWhyNoData.Contains("during export"),
                         "vanilla: a tree changed during export does not degrade to unknown even without an open data.win (" + vcWhyNoData + ")");
+
+                    // ---- Content verification by SHA-1 (task 15): size + timestamp cannot see an in-place rewrite ----
+                    // vsrc currently holds "DUMMY-DATA-WIN-1" with the recorded size/time, so every check here starts from a matching stat.
+                    var vvSha = VanillaSource.ComputeSha1(vsrc);
+                    Check(VanillaSource.IsValidSha1(vvSha) && vvSha.Length == VanillaSource.Sha1HexLength
+                          && VanillaSource.IsValidSha1(vvSha.ToLowerInvariant())
+                          && !VanillaSource.IsValidSha1(null) && !VanillaSource.IsValidSha1("")
+                          && !VanillaSource.IsValidSha1(vvSha.Substring(1)) && !VanillaSource.IsValidSha1(new string('G', VanillaSource.Sha1HexLength)),
+                        "vanilla: a SHA-1 is 40 hex characters (case-insensitive); short / non-hex values are rejected");
+
+                    var vvAbc = Path.Combine(Path.GetTempPath(), "ntl-vsrc-abc-" + Guid.NewGuid().ToString("N") + ".bin");
+                    try
+                    {
+                        File.WriteAllText(vvAbc, "abc");
+                        Check(string.Equals(VanillaSource.ComputeSha1(vvAbc), "A9993E364706816ABA3E25717850C26C9CD0D89D", StringComparison.Ordinal),
+                            "vanilla: hashing \"abc\" gives the standard SHA-1 (same algorithm/format as dump-code's sourceSha1)");
+                    }
+                    finally { try { File.Delete(vvAbc); } catch { } }
+
+                    // An old record (only the source path) cannot be content-verified, and must not be called Stale.
+                    var vvOldVerify = VanillaSource.VerifyContent(vsOldInfo, vsrc);
+                    Check(vvOldVerify.Check == VanillaContentCheck.NotComparable && vvOldVerify.Reason.Contains("size / modification time"),
+                        "vanilla: an old record cannot be content-verified (no size/time to tie a hash to), and says why");
+
+                    var vvMatch = VanillaSource.VerifyContent(vsInfo, vsrc);
+                    Check(vvMatch.Check == VanillaContentCheck.Match && string.Equals(vvMatch.CurrentSha1, vsSha, StringComparison.OrdinalIgnoreCase),
+                        "vanilla: hashing the current data.win equals the recorded SHA-1 -> Match");
+
+                    // Same byte length and the timestamp restored: the stat verdict cannot see it, the hash can.
+                    var vvTicks = new FileInfo(vsrc).LastWriteTimeUtc;
+                    File.WriteAllText(vsrc, "DUMMY-DATA-WIN-2");
+                    File.SetLastWriteTimeUtc(vsrc, vvTicks);
+                    var vvStatAfterRewrite = VanillaSource.Compare(vsInfo, vsrc, out _);
+                    var vvDiff = VanillaSource.VerifyContent(vsInfo, vsrc);
+                    Check(vvStatAfterRewrite == VanillaFreshness.Unverified
+                          && vvDiff.Check == VanillaContentCheck.Mismatch && vvDiff.Reason.Contains("SHA-1"),
+                        "vanilla: content changed with the same size and timestamp -> stat still says unverified, SHA-1 says Mismatch");
+                    File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1");
+                    File.SetLastWriteTimeUtc(vsrc, vvTicks);
+
+                    // Only Unverified may be promoted/demoted; Suspect / Stale / failure must keep their verdict.
+                    var vvMatchRes = new VanillaVerifyResult(VanillaContentCheck.Match, vsSha, "", false);
+                    var vvMissRes = new VanillaVerifyResult(VanillaContentCheck.Mismatch, new string('0', VanillaSource.Sha1HexLength), "content differs", false);
+                    var vvNoneRes = new VanillaVerifyResult(VanillaContentCheck.NotComparable, "", "not decidable", false);
+                    var vvFailRes = new VanillaVerifyResult(VanillaContentCheck.Failed, "", "I/O error", false);
+                    var vvPromoted = VanillaSource.ApplyContent(VanillaFreshness.Unverified, "size/time match", vvMatchRes, out _);
+                    var vvDemoted = VanillaSource.ApplyContent(VanillaFreshness.Unverified, "size/time match", vvMissRes, out _);
+                    var vvStays = VanillaSource.ApplyContent(VanillaFreshness.Unverified, "size/time match", vvFailRes, out _);
+                    var vvSuspectWins = VanillaSource.ApplyContent(VanillaFreshness.Suspect, "changed during export", vvMatchRes, out var vvSuspectWhy);
+                    var vvStaleWins = VanillaSource.ApplyContent(VanillaFreshness.Stale, "size changed", vvMatchRes, out _);
+                    var vvNoneStays = VanillaSource.ApplyContent(VanillaFreshness.Unverified, "size/time match", vvNoneRes, out _);
+                    Check(vvPromoted == VanillaFreshness.Fresh && vvDemoted == VanillaFreshness.Stale
+                          && vvStays == VanillaFreshness.Unverified && vvNoneStays == VanillaFreshness.Unverified
+                          && vvSuspectWins == VanillaFreshness.Suspect && vvSuspectWhy.Contains("during export")
+                          && vvStaleWins == VanillaFreshness.Stale,
+                        "vanilla: only Unverified can be promoted by a hash match; Suspect / Stale / failure keep their verdict");
+
+                    // A record without sourceSha1, or with a malformed one, must not be compared loosely.
+                    File.WriteAllText(vcFile, vcSummary(null));
+                    var vvNoSha = VanillaSource.VerifyContent(VanillaSource.Read(vdirChanged), vsrc);
+                    Check(vvNoSha.Check == VanillaContentCheck.NotComparable && vvNoSha.Reason.Contains("SHA-1"),
+                        "vanilla: a record without sourceSha1 cannot be verified and says so (" + vvNoSha.Reason + ")");
+
+                    File.WriteAllText(vcFile, vcSummary(null) + VanillaSource.KeySha1 + "\t" + "ABC123" + "\n");
+                    var vvBadSha = VanillaSource.VerifyContent(VanillaSource.Read(vdirChanged), vsrc);
+                    Check(vvBadSha.Check == VanillaContentCheck.NotComparable && vvBadSha.Reason.Contains("40 hex"),
+                        "vanilla: a SHA-1 that is not 40 hex characters is rejected instead of compared");
+
+                    // A tree that may mix two versions is refused outright: a hash match could not make it trustworthy.
+                    File.WriteAllText(vcFile, vcSummary("yes") + VanillaSource.KeySha1 + "\t" + vsSha + "\n");
+                    var vvSuspectCheck = VanillaSource.VerifyContent(VanillaSource.Read(vdirChanged), vsrc);
+                    Check(vvSuspectCheck.Check == VanillaContentCheck.NotComparable && vvSuspectCheck.Reason.Contains("changed during export"),
+                        "vanilla: a tree that changed during export is not content-verified at all");
+
+                    // The file is modified between "hash computed" and "re-stat": the result must be discarded, never Fresh.
+                    var vvRaceInfo = new VanillaSourceInfo(vsrc, new FileInfo(vsrc).Length, new FileInfo(vsrc).LastWriteTimeUtc.Ticks, vsSha);
+                    var vvRace = VanillaSource.VerifyContent(vvRaceInfo, vsrc, () => File.WriteAllText(vsrc, "DUMMY-DATA-WIN-3"));
+                    Check(vvRace.Check == VanillaContentCheck.NotComparable && vvRace.SourceChangedDuringHash && vvRace.Reason.Contains("changed while"),
+                        "vanilla: data.win modified during hashing -> result discarded and the user is told to retry");
+                    File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1");
+                    File.SetLastWriteTimeUtc(vsrc, vvTicks);
+
+                    Check(VanillaSource.VerifyContent(vsInfo, vsrcOther).Check == VanillaContentCheck.NotComparable,
+                        "vanilla: verifying a different data.win than the tree came from is refused");
+                    Check(VanillaSource.VerifyContent(vsInfo, null).Check == VanillaContentCheck.NotComparable,
+                        "vanilla: no open data.win -> cannot verify");
+                    var vvGoneFile = Path.Combine(Path.GetTempPath(), "ntl-vsrc-verifygone-" + Guid.NewGuid().ToString("N") + ".win");
+                    var vvGoneRes = VanillaSource.VerifyContent(new VanillaSourceInfo(vvGoneFile, 10, 20, vsSha), vvGoneFile);
+                    Check(vvGoneRes.Check == VanillaContentCheck.NotComparable && vvGoneRes.Reason.Contains("no longer exists"),
+                        "vanilla: a data.win that disappeared -> NotComparable (not a silent match)");
+
+                    // A file that cannot be opened (exclusive lock) -> Failed, and the tree must fall back to Unverified.
+                    var vvLocked = Path.Combine(Path.GetTempPath(), "ntl-vsrc-lock-" + Guid.NewGuid().ToString("N") + ".win");
+                    try
+                    {
+                        File.WriteAllText(vvLocked, "LOCKED");
+                        var vvLockFile = new FileInfo(vvLocked);
+                        var vvLockInfo = new VanillaSourceInfo(vvLocked, vvLockFile.Length, vvLockFile.LastWriteTimeUtc.Ticks, VanillaSource.ComputeSha1(vvLocked));
+                        VanillaVerifyResult vvLockedRes;
+                        using (var vvLockStream = new FileStream(vvLocked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                            vvLockedRes = VanillaSource.VerifyContent(vvLockInfo, vvLocked);
+                        var vvLockedState = VanillaSource.ApplyContent(VanillaFreshness.Unverified, "size/time match", vvLockedRes, out _);
+                        Check(vvLockedRes.Check == VanillaContentCheck.Failed && vvLockedState == VanillaFreshness.Unverified,
+                            "vanilla: an unreadable data.win -> Failed, and the tree stays Unverified (no leftover Fresh)");
+                    }
+                    finally { try { File.Delete(vvLocked); } catch { } }
                 }
                 finally
                 {
@@ -4013,7 +4122,7 @@ public static class MapeditSelfTest
         new("roomrefs",        "room reference scan / batch replace / delete / death backup / dead references", 106),
         new("shortcuts",       "single source of truth for key bindings (MenuShortcuts)", 33),
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
-        new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / owner-draw colors", 41),
+        new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / owner-draw colors", 56),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 

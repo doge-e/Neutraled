@@ -1,33 +1,69 @@
 using System.IO;
+using System.Security.Cryptography;
 
 namespace NtlMapEdit;
 
 /// <summary>
-/// "Source identity" of the vanilla code tree: which data.win this decompiled result came from, and how large / how recently modified it was at export time.
+/// "Source identity" of the vanilla code tree: which data.win this decompiled result came from, and how large / how recently modified / what content it had at export time.
 ///
 /// Why this is needed: dump-code's output directory is reused per chapter (%APPDATA%\Neutraled\mapedit\vanilla\ch&lt;N&gt;),
 /// and as long as index.tsv exists it is treated as "already exported". But every deployment rewrites data.win (mod scripts, resource indices all change),
 /// so the tree still holds the previous run's old code with no indication in the UI — comparing vanilla behavior against old code, or copying old indices, silently produces wrong results.
 /// So dump-code writes the source identity into summary.txt; MER compares it when opening the tree, and on mismatch warns clearly and suggests re-exporting.
+///
+/// Since task 15 the record's SHA-1 is used for a real content check: size and modification time alone cannot notice
+/// "the file was rewritten in place with the same size and the timestamp restored", which is exactly what a deployment tool may do.
 /// </summary>
 public sealed record VanillaSourceInfo(string SourcePath, long Length, long MtimeUtcTicks, string? Sha1,
-    string? ChangedDuringExport = null);
+    string? ChangedDuringExport = null)
+{
+    /// <summary>
+    /// Size and modification time were recorded (tree exported by task 13 or later). Exports from before that only wrote "source",
+    /// so both fields are -1 here — that is "unknown", never "the file shrank to -1 and is therefore stale".
+    /// </summary>
+    public bool HasStat => Length >= 0 && MtimeUtcTicks >= 0;
+
+    /// <summary>The record carries a usable SHA-1 (40 hex characters) of the source data.win.</summary>
+    public bool HasSha1 => VanillaSource.IsValidSha1(Sha1);
+}
 
 /// <summary>Freshness of the vanilla code tree relative to the current data.win.</summary>
 public enum VanillaFreshness
 {
-    /// <summary>Same source; size and modification time unchanged.</summary>
+    /// <summary>Size, modification time and SHA-1 all confirm the current data.win. Only reachable after a content check, never from a stat comparison alone.</summary>
     Fresh,
-    /// <summary>Source changed / size changed / modification time changed — the tree's code is not from the current data.win.</summary>
+    /// <summary>Source changed / size changed / modification time changed / the content hash differs — the tree's code is not from the current data.win.</summary>
     Stale,
     /// <summary>
     /// The export record itself says "data.win changed during export", or the marker cannot be read —
-    /// the tree may mix two versions, so even if the current file's size/time match it must not count as Fresh.
+    /// the tree may mix two versions, so even if the current file's size/time/hash match it must not count as Fresh.
     /// </summary>
     Suspect,
-    /// <summary>Cannot read the export record (tree exported by an older version); undecidable.</summary>
+    /// <summary>
+    /// The record exists but cannot confirm anything: an old export without size/time, a record without a usable SHA-1,
+    /// or a tree whose content has not been hashed yet. Shown as "not verified" — never as Fresh, and never as Stale either
+    /// (an unverifiable old tree must not be declared broken).
+    /// </summary>
+    Unverified,
+    /// <summary>No export record at all (no summary.txt, or it has no source line); undecidable.</summary>
     Unknown,
 }
+
+/// <summary>Outcome of hashing the current data.win and comparing it with the record.</summary>
+public enum VanillaContentCheck
+{
+    /// <summary>The current file's SHA-1 equals the one recorded at export time.</summary>
+    Match,
+    /// <summary>Both hashes are known and differ: the tree's code comes from different bytes.</summary>
+    Mismatch,
+    /// <summary>Cannot be decided (no record, no open file, no recorded hash, wrong file, file changed while hashing). Reason says which.</summary>
+    NotComparable,
+    /// <summary>Reading / hashing failed (I/O error). The caller must fall back to "not verified", never to Fresh.</summary>
+    Failed,
+}
+
+/// <summary>Result of one content check. CurrentSha1 is empty unless hashing actually ran.</summary>
+public sealed record VanillaVerifyResult(VanillaContentCheck Check, string CurrentSha1, string Reason, bool SourceChangedDuringHash);
 
 /// <summary>Reads / compares the source identity dump-code wrote into summary.txt (pure logic, no GUI dependency, covered by self-tests).</summary>
 public static class VanillaSource
@@ -42,7 +78,14 @@ public static class VanillaSource
     /// <summary>The source file was modified during export (e.g. a deployment ran at the same time) — the resulting code may not all be from one data.win version.</summary>
     public const string KeyChangedDuringExport = "sourceChangedDuringExport";
 
-    /// <summary>Reads the export record; returns null if summary.txt is missing or key fields are absent (= undecidable).</summary>
+    /// <summary>A SHA-1 rendered as uppercase hex by Convert.ToHexString: exactly 40 hex characters.</summary>
+    public const int Sha1HexLength = 40;
+
+    /// <summary>
+    /// Reads the export record. Returns null only when there is no usable record at all (missing file, no source line, unreadable);
+    /// an old record that has "source" but no size/time is returned with Length/MtimeUtcTicks = -1 so the caller can explain it
+    /// instead of pretending the tree was never exported.
+    /// </summary>
     public static VanillaSourceInfo? Read(string? vanillaDir)
     {
         if (string.IsNullOrWhiteSpace(vanillaDir)) return null;
@@ -61,27 +104,29 @@ public static class VanillaSource
                 var k = line.Substring(0, i);
                 var v = line.Substring(i + 1).Trim();
                 if (k == KeySource) src = v;
-                else if (k == KeyLength) long.TryParse(v, out len);
-                else if (k == KeyMtime) long.TryParse(v, out ticks);
+                else if (k == KeyLength) { if (!long.TryParse(v, out len)) len = -1; }
+                else if (k == KeyMtime) { if (!long.TryParse(v, out ticks)) ticks = -1; }
                 else if (k == KeySha1) sha = string.IsNullOrEmpty(v) ? null : v;
                 else if (k == KeyChangedDuringExport) changed = v;
             }
         }
         catch { return null; }
 
-        if (string.IsNullOrEmpty(src) || len < 0 || ticks < 0) return null;
+        if (string.IsNullOrEmpty(src)) return null;
         return new VanillaSourceInfo(src!, len, ticks, sha, changed);
     }
 
     /// <summary>
-    /// Compares the export record with the current data.win. reason is a one-line Chinese explanation for humans (empty when Fresh).
-    /// The test uses "size + modification time" rather than recomputing a hash: opening MER should not add a full 68 MB read of data.win.
+    /// Compares the export record with the current data.win using only cheap file metadata (path + size + modification time).
+    /// This is the fast verdict used while building the tree: opening MER must not read 68-170 MB of data.win on the GUI thread.
+    /// A stat match is NOT enough for Fresh — it returns Unverified, and only a content check (VerifyContent) can promote it.
+    /// reason is a one-line explanation for humans (empty when Fresh).
     /// </summary>
     public static VanillaFreshness Compare(VanillaSourceInfo? info, string? dataPath, out string reason)
     {
         if (info == null)
         {
-            reason = "No export record (tree exported by an older version); cannot tell whether it matches the current data.win";
+            reason = "No export record (the tree was exported by an older version); cannot tell whether it matches the current data.win";
             return VanillaFreshness.Unknown;
         }
         // When the export record says "source changed during export", it cannot count as Fresh no matter what the current file looks like:
@@ -114,6 +159,14 @@ public static class VanillaSource
             reason = "This tree was exported from " + info.SourcePath + ", but the currently open file is " + dataPath;
             return VanillaFreshness.Stale;
         }
+
+        // Old export: only the source path was recorded. Not enough to compare anything — say so instead of guessing either way.
+        if (!info.HasStat)
+        {
+            reason = "The export record is from an older version (it has only the source path, without size / modification time / content hash), "
+                     + "so it cannot be confirmed against the current data.win; exporting the vanilla code again will record them";
+            return VanillaFreshness.Unverified;
+        }
         if (cur.Length != info.Length)
         {
             reason = "data.win was modified after export: size " + info.Length + " → " + cur.Length;
@@ -125,8 +178,109 @@ public static class VanillaSource
             return VanillaFreshness.Stale;
         }
 
-        reason = "";
-        return VanillaFreshness.Fresh;
+        // Size and time match, but that is not proof: a rewrite can keep the size and restore the timestamp.
+        reason = info.HasSha1
+            ? "Size and modification time match the export record, but the content has not been verified yet (click \"Verify\" to compare SHA-1)"
+            : "Size and modification time match the export record, but the record has no usable SHA-1 (old export), so the content cannot be verified; exporting again will record it";
+        return VanillaFreshness.Unverified;
+    }
+
+    /// <summary>Whether the value is a SHA-1 in the format dump-code writes (Convert.ToHexString: 40 hex characters).</summary>
+    public static bool IsValidSha1(string? raw)
+    {
+        if (raw == null) return false;
+        var v = raw.Trim();
+        if (v.Length != Sha1HexLength) return false;
+        foreach (var c in v)
+            if (!Uri.IsHexDigit(c)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Hashes the file's bytes with SHA-1 (same algorithm and hex format as dump-code's sourceSha1).
+    /// Sharing read access (ReadWrite | Delete) keeps working while the game / a deployment has the file open;
+    /// a file that changes mid-read is caught by the caller's before/after metadata check.
+    /// </summary>
+    public static string ComputeSha1(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA1.HashData(fs));
+    }
+
+    /// <summary>
+    /// Hashes the current data.win and compares it with the record's SHA-1. This is the only path that may yield Fresh.
+    /// Slow (reads the whole file), so callers must run it off the GUI thread and must not call it from paint / expand handlers.
+    /// </summary>
+    public static VanillaVerifyResult VerifyContent(VanillaSourceInfo? info, string? dataPath) =>
+        VerifyContent(info, dataPath, null);
+
+    /// <summary>Test seam: afterHashForTest runs between "hash computed" and "re-stat", so a self-test can prove the change-during-check path.</summary>
+    internal static VanillaVerifyResult VerifyContent(VanillaSourceInfo? info, string? dataPath, Action? afterHashForTest)
+    {
+        if (info == null) return NotComparable("No export record to verify against");
+        // A tree that may mix two versions is never "verified" by a hash match: refuse to hash for it at all, so no caller can promote it to Fresh.
+        if (ParseChangedMarker(info.ChangedDuringExport) != false)
+            return NotComparable("The export record says data.win changed during export; a content match would not prove the tree is from one version");
+        if (string.IsNullOrWhiteSpace(dataPath)) return NotComparable("No data.win is currently open");
+        if (!SamePath(info.SourcePath, dataPath))
+            return NotComparable("This tree was exported from " + info.SourcePath + ", not from " + dataPath + "; verifying a different file proves nothing");
+        if (!info.HasStat)
+            return NotComparable("The export record has no size / modification time (old export), so a hash match could not be tied to the exported bytes; export again");
+        if (!info.HasSha1)
+            return NotComparable("The export record has no usable SHA-1 (old export, or the value is not 40 hex characters); export again to record it");
+
+        FileInfo before;
+        try { before = new FileInfo(dataPath!); } catch (Exception ex) { return Failed("Cannot read the current data.win: " + ex.Message); }
+        if (!before.Exists) return NotComparable("The current data.win no longer exists: " + dataPath);
+
+        long len1 = before.Length, ticks1 = before.LastWriteTimeUtc.Ticks;
+        string current;
+        try { current = ComputeSha1(dataPath!); }
+        catch (Exception ex) { return Failed("Cannot hash data.win: " + ex.GetType().Name + ": " + ex.Message); }
+
+        afterHashForTest?.Invoke();
+
+        FileInfo after;
+        try { after = new FileInfo(dataPath!); } catch (Exception ex) { return Failed("Cannot re-read the current data.win: " + ex.Message); }
+        long len2 = after.Exists ? after.Length : -1, ticks2 = after.Exists ? after.LastWriteTimeUtc.Ticks : -1;
+        if (!after.Exists || len2 != len1 || ticks2 != ticks1)
+            return new VanillaVerifyResult(VanillaContentCheck.NotComparable, current,
+                "data.win changed while it was being hashed (size " + len1 + " → " + len2 + "), so the result was discarded; verify again",
+                true);
+
+        if (string.Equals(current, info.Sha1!.Trim(), StringComparison.OrdinalIgnoreCase))
+            return new VanillaVerifyResult(VanillaContentCheck.Match, current, "", false);
+
+        return new VanillaVerifyResult(VanillaContentCheck.Mismatch, current,
+            "The content differs from the export record: current SHA-1 " + Short(current) + " ≠ recorded " + Short(info.Sha1)
+            + " — the tree holds code from an older data.win (the size and timestamp were kept the same, so only a hash can see it)", false);
+    }
+
+    /// <summary>
+    /// Combines the cheap stat verdict with a content check. Suspect / Stale / Unknown always win: a hash match must never
+    /// turn "changed during export" into Fresh, and an obvious size change does not need a hash to be believed.
+    /// Only Unverified can be promoted (Match → Fresh) or demoted (Mismatch → Stale); everything else stays Unverified with the reason.
+    /// </summary>
+    public static VanillaFreshness ApplyContent(VanillaFreshness stat, string statReason, VanillaVerifyResult? content, out string reason)
+    {
+        if (stat != VanillaFreshness.Unverified || content == null)
+        {
+            reason = statReason;
+            return stat;
+        }
+        switch (content.Check)
+        {
+            case VanillaContentCheck.Match:
+                reason = "";
+                return VanillaFreshness.Fresh;
+            case VanillaContentCheck.Mismatch:
+                reason = content.Reason;
+                return VanillaFreshness.Stale;
+            default:
+                reason = content.Reason;
+                return VanillaFreshness.Unverified;
+        }
     }
 
     /// <summary>
@@ -156,6 +310,19 @@ public static class VanillaSource
     {
         if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
         return string.Equals(Normalize(a!), Normalize(b!), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static VanillaVerifyResult NotComparable(string reason) =>
+        new(VanillaContentCheck.NotComparable, "", reason, false);
+
+    private static VanillaVerifyResult Failed(string reason) =>
+        new(VanillaContentCheck.Failed, "", reason, false);
+
+    /// <summary>First 12 hex characters: enough to tell two hashes apart, short enough for one status line.</summary>
+    private static string Short(string? sha)
+    {
+        var v = (sha ?? "").Trim();
+        return v.Length <= 12 ? v : v.Substring(0, 12) + "…";
     }
 
     private static string Normalize(string p)
