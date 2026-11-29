@@ -5,51 +5,51 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-// 插件契约（PluginPermissions / PluginStates / PluginManifest / INeutraledPlugin / IPluginContext /
-// PluginHooks / IHookDeclaringPlugin / PluginBase）的**唯一来源**是 sdk\Neutraled.PluginSdk\Contract.cs，
-// 由 builder\Neutraled.Builder.csproj 用 <Compile Include ... Link> 链接编译进主程序。
-// 两边程序集同名（ntl-builder）→ 插件 DLL 里的 TypeRef 在运行时被 PluginHost 的 Resolving 钩子
-// 解析回主程序那一份类型，只有一份 INeutraledPlugin。
-// 本文件只保留宿主侧逻辑：扫描 / 启停 / 安装 / 打印。
+// The plugin contracts (PluginPermissions / PluginStates / PluginManifest / INeutraledPlugin / IPluginContext /
+// PluginHooks / IHookDeclaringPlugin / PluginBase) live **only** in sdk\Neutraled.PluginSdk\Contract.cs,
+// which builder\Neutraled.Builder.csproj links and compiles into the main program via <Compile Include ... Link>.
+// Both assemblies share the same name (ntl-builder) → at runtime, TypeRefs inside plugin DLLs are resolved by PluginHost's Resolving hook
+// back to the single copy of the type in the main program, so there is only one INeutraledPlugin.
+// This file keeps only host-side logic: scanning / enable-disable / install / printing.
 
-/// <summary>一次 plugins/* 扫描的结果。</summary>
+/// <summary>The result of one plugins/* scan.</summary>
 public sealed class PluginEntry
 {
     public string Id { get; set; } = "";
     public string Dir { get; set; } = "";
-    /// <summary>见 PluginStates。</summary>
+    /// <summary>See PluginStates.</summary>
     public string State { get; set; } = "";
     public PluginManifest? Manifest { get; set; }
-    /// <summary>人可读的问题清单（不阻断扫描，供 --plugin-list / --plugin-info 打印）。</summary>
+    /// <summary>Human-readable list of problems (does not abort the scan; printed by --plugin-list / --plugin-info).</summary>
     public List<string> Diagnostics { get; set; } = new();
 
-    /// <summary>是否处于启用态（只有 State == enabled 才为真）。</summary>
+    /// <summary>Whether it is in the enabled state (true only when State == enabled).</summary>
     public bool IsEnabled => string.Equals(State, PluginStates.Enabled, StringComparison.Ordinal);
 }
 
-/// <summary>C# DLL 插件系统（SPEC §3.5 的 Plugins 半）。
+/// <summary>C# DLL plugin system (the Plugins half of SPEC §3.5).
 ///
-/// 目录布局：&lt;游戏根&gt;/Neutraled/plugins/&lt;id&gt;/plugin.json（+ 插件自己的 dll 与数据）
-///   · 只认一级子目录；每个目录一份清单；
-///   · 启停状态 = 清单里的 "enabled"（读-改-写，缺省 true）；
-///   · 删除/覆盖只允许发生在 plugins 根内（前缀校验 + id 白名单 + 压缩包路径白名单）。
+/// Directory layout: &lt;game root&gt;/Neutraled/plugins/&lt;id&gt;/plugin.json (+ the plugin's own dll and data)
+///   · Only first-level subdirectories are recognized; one manifest per directory;
+///   · Enable state = the manifest's "enabled" field (read-modify-write, default true);
+///   · Deleting/overwriting is allowed only inside the plugins root (prefix check + id whitelist + archive entry path whitelist).
 ///
-/// 实测教训（这些是踩出来的，不是设计洁癖）：
-///   1) 插件清单里的 id 与目录名不一致 = 目录穿越/克隆的入口（Enable 会去写别人的目录），
-///      所以**写入前**必须两者一致，不一致一律拒绝并说明原因。
-///   2) 压缩包必须逐条校验路径（绝对路径 / .. / 盘符 / 保留名 / 以空格或点结尾），
-///      否则一个 ../.. 就能把文件写到 Neutraled 之外（zip 里这种条目很常见）。
-///   3) 写 plugin.json 一定要**读-改-写**（JsonNode 原样保留未知键），
-///      否则插件作者自己加的配置键会在 enable/disable 时被静默抹掉。</summary>
+/// Lessons learned the hard way (these are scars, not design purism):
+///   1) A manifest id that differs from the directory name is an entry point for directory traversal/cloning (Enable would write into someone else's directory),
+///      so they must match **before any write**; on mismatch everything is rejected with the reason explained.
+///   2) Archive entries must be path-checked one by one (absolute path / .. / drive letter / reserved name / trailing space or dot),
+///      otherwise a single ../.. writes files outside Neutraled (such entries are very common in zips).
+///   3) Writing plugin.json must always be a **read-modify-write** (JsonNode preserves unknown keys as-is),
+///      otherwise config keys added by the plugin author are silently wiped on enable/disable.</summary>
 public static class Plugins
 {
-    /// <summary>插件根目录（Neutraled/plugins）。</summary>
+    /// <summary>Plugin root directory (Neutraled/plugins).</summary>
     public static string Root(string gameRoot) => Paths.PluginsRoot(gameRoot);
 
-    /// <summary>写清单 / 启用状态的统一序列化选项（缩进 + 非 ASCII 不转义，与 config.json 同一口径）。</summary>
+    /// <summary>Shared serialization options for writing manifests / enable state (indented + non-ASCII unescaped, same convention as config.json).</summary>
     private static readonly JsonSerializerOptions ManifestJson = new(Paths.Json) { WriteIndented = true };
 
-    /// <summary>Windows 保留设备名（用作文件/目录名会被系统截断或拒绝）。</summary>
+    /// <summary>Windows reserved device names (used as file/directory names, they are truncated or rejected by the system).</summary>
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "CON", "PRN", "AUX", "NUL",
@@ -57,13 +57,13 @@ public static class Plugins
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
     };
 
-    /// <summary>路径比较口径：Windows 不区分大小写，其它平台区分（借 Platform.IsWindows，不在业务里判 OS）。</summary>
+    /// <summary>Path comparison mode: case-insensitive on Windows, case-sensitive elsewhere (via Platform.IsWindows; business code does not test the OS).</summary>
     private static StringComparison PathCmp =>
         Platform.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    // ---------------------------------------------------------------- 扫描
+    // ---------------------------------------------------------------- Scanning
 
-    /// <summary>扫描 plugins/*（每个一级子目录一份清单）；目录不存在返回空表（不抛、不建目录）。</summary>
+    /// <summary>Scan plugins/* (one manifest per first-level subdirectory); a missing directory yields an empty list (no throw, no directory creation).</summary>
     public static List<PluginEntry> List(string gameRoot)
     {
         var list = new List<PluginEntry>();
@@ -77,7 +77,7 @@ public static class Plugins
             var manifestPath = Path.Combine(dir, "plugin.json");
             if (!File.Exists(manifestPath))
             {
-                // 没有清单：只有放着 DLL 才算「本地插件」登记（纯数据目录不算插件，避免噪音）
+                // No manifest: register as a "local plugin" only if DLLs are present (a pure data directory is not a plugin, to avoid noise)
                 if (Directory.GetFiles(dir, "*.dll", SearchOption.TopDirectoryOnly).Length == 0) continue;
                 list.Add(new PluginEntry
                 {
@@ -93,10 +93,10 @@ public static class Plugins
         return list;
     }
 
-    /// <summary>读一个插件目录的登记项（清单坏了也返回条目，State=broken + Diagnostics 说明原因）。</summary>
+    /// <summary>Read the entry for one plugin directory (a broken manifest still returns an entry with State=broken + Diagnostics explaining why).</summary>
     private static PluginEntry ReadEntry(string pluginsRoot, string dir, string dirName, string manifestPath)
     {
-        // 先按 broken 建项：下面每个致命分支都直接 return，走完全程的必须在 CheckEntry 里改回可加载态。
+        // Build the entry as broken first: every fatal branch below returns immediately, and anything that makes it all the way must be switched back to a loadable state in CheckEntry.
         var e = new PluginEntry { Id = dirName, Dir = dir, State = PluginStates.Broken };
 
         var m = ReadManifest(manifestPath, out var perr);
@@ -107,7 +107,7 @@ public static class Plugins
         }
         e.Manifest = m;
 
-        // 目录名本身必须是合法 id（Install 只会建合法目录；不合法 = 手工改过 → 直接判 broken）
+        // The directory name itself must be a valid id (Install only creates valid directories; invalid = manually edited → mark broken immediately)
         if (!IsSafeId(dirName, out var whyDir))
         {
             e.Diagnostics.Add(L("目录名不合法: {0}", whyDir));
@@ -136,15 +136,15 @@ public static class Plugins
         if (!CheckMinBuilder(m, out var verNote))
         {
             e.Diagnostics.Add(verNote);
-            e.State = PluginStates.Broken;          // 版本不够 = 注定加载失败，直接判坏
+            e.State = PluginStates.Broken;          // Insufficient version = guaranteed load failure; mark broken immediately
             minBroken = true;
         }
 
         CheckPermissions(m, e);
         CheckEntry(m, dir, e, minBroken);
 
-        // 依赖只登记为诊断，真正的判定在 PluginHost.Load —— 那时才知道「实际加载成功的是谁」
-        // （清单存在 ≠ 该插件加载成功；加载顺序还要靠拓扑排序）
+        // Dependencies are only recorded as diagnostics; the real decision happens in PluginHost.Load -- only then is it known "who actually loaded successfully"
+        // (a manifest existing ≠ the plugin loads successfully; load order still relies on topological sorting)
         foreach (var req in m.Requires)
         {
             var dep = (req ?? "").Trim();
@@ -154,13 +154,13 @@ public static class Plugins
             else if (!ReadEnabledFlag(Path.Combine(depDir, "plugin.json"))) e.Diagnostics.Add(L("依赖的插件已禁用: {0}", dep));
         }
 
-        if (e.State == PluginStates.Broken) return e;                       // 已判坏：别被下面覆盖
+        if (e.State == PluginStates.Broken) return e;                       // Already marked broken: do not let the code below overwrite that
         if (!ReadEnabledFlag(manifestPath)) { e.State = PluginStates.Disabled; return e; }
         if (e.State != PluginStates.Installed) e.State = PluginStates.Enabled;
         return e;
     }
 
-    /// <summary>入口程序集检查：路径必须在插件目录内，且文件存在。</summary>
+    /// <summary>Entry assembly check: the path must be inside the plugin directory and the file must exist.</summary>
     private static void CheckEntry(PluginManifest m, string dir, PluginEntry e, bool minBroken)
     {
         if (string.IsNullOrWhiteSpace(m.Entry))
@@ -184,12 +184,12 @@ public static class Plugins
             return;
         }
 
-        // 入口文件在 = 可以加载：把「默认 broken」改回可加载态；启用/禁用由 enabled 字段决定（见 ReadEntry 尾部）。
-        // 只有最低版本不满足（minBroken）才保持 broken —— 那种情况注定加载失败。
+        // Entry file present = loadable: switch the "default broken" back to a loadable state; enabled/disabled is decided by the enabled field (see the end of ReadEntry).
+        // Keep broken only when the minimum version is not satisfied (minBroken) -- that case is guaranteed to fail loading.
         if (!minBroken) e.State = PluginStates.Enabled;
     }
 
-    /// <summary>最低 builder 版本检查（Paths.ApiVersion）。返回 false = 不满足（broken）。</summary>
+    /// <summary>Minimum builder version check (Paths.ApiVersion). Returns false = not satisfied (broken).</summary>
     private static bool CheckMinBuilder(PluginManifest m, out string note)
     {
         note = "";
@@ -201,14 +201,14 @@ public static class Plugins
         return false;
     }
 
-    /// <summary>宽松版本比较：能解析成 Version 就比数值，否则按字符串序（绝不因为格式怪就误判）。</summary>
+    /// <summary>Lenient version comparison: compare numerically when both parse as Version, otherwise compare ordinal strings (never misjudge just because the format is odd).</summary>
     private static int CompareVersion(string a, string b)
     {
         if (Version.TryParse(a, out var va) && Version.TryParse(b, out var vb)) return va.CompareTo(vb);
         return string.CompareOrdinal(a, b);
     }
 
-    /// <summary>未知权限只警告（允许插件自定义命名空间）。</summary>
+    /// <summary>Unknown permissions only produce a warning (plugins may define their own namespaces).</summary>
     private static void CheckPermissions(PluginManifest m, PluginEntry e)
     {
         foreach (var p in m.Permissions)
@@ -220,12 +220,12 @@ public static class Plugins
         }
     }
 
-    // ---------------------------------------------------------------- 启停
+    // ---------------------------------------------------------------- Enable / disable
 
-    /// <summary>启用插件（写 plugin.json 的 enabled=true）。返回 0 成功 / 1 失败 / 2 拒绝（id 非法或与目录不一致）。</summary>
+    /// <summary>Enable a plugin (writes enabled=true to plugin.json). Returns 0 success / 1 failure / 2 rejected (invalid id or id does not match the directory).</summary>
     public static int Enable(string gameRoot, string id) => SetEnabled(gameRoot, id, true);
 
-    /// <summary>禁用插件（写 plugin.json 的 enabled=false）。返回码同 Enable。</summary>
+    /// <summary>Disable a plugin (writes enabled=false to plugin.json). Return codes are the same as Enable.</summary>
     public static int Disable(string gameRoot, string id) => SetEnabled(gameRoot, id, false);
 
     private static int SetEnabled(string gameRoot, string id, bool enabled)
@@ -236,7 +236,7 @@ public static class Plugins
         var manifestPath = Path.Combine(dir, "plugin.json");
         if (!File.Exists(manifestPath)) { Paths.Log(L("[错误] 找不到插件清单: {0}", manifestPath)); return 1; }
 
-        // ★ 写入前校验「清单 id == 目录名」：不一致时这条写操作可能落在别人的目录上（目录穿越/克隆）
+        // ★ Before writing, verify "manifest id == directory name": on mismatch this write could land in someone else's directory (directory traversal/cloning)
         var m = ReadManifest(manifestPath, out var perr);
         if (m == null) { Paths.Log(L("[错误] 插件清单解析失败: {0}", perr)); return 1; }
         var declared = (m.Id ?? "").Trim();
@@ -254,7 +254,7 @@ public static class Plugins
         }
         catch (Exception ex) { Paths.Log(L("[错误] 插件清单解析失败: {0}", ex.Message)); return 1; }
 
-        obj["enabled"] = enabled;   // 读-改-写：插件作者自己的键原样保留
+        obj["enabled"] = enabled;   // Read-modify-write: keys owned by the plugin author are preserved as-is
         try { Paths.SafeWrite(manifestPath, obj.ToJsonString(ManifestJson)); }
         catch (Exception ex) { Paths.Log(L("[错误] 写 plugin.json 失败: {0}", ex.Message)); return 1; }
 
@@ -262,7 +262,7 @@ public static class Plugins
         return 0;
     }
 
-    /// <summary>读清单的 enabled 字段（缺省 true；清单坏/无该键也算 true，与 gui/MainForm.cs 对 mod.json 的口径一致）。</summary>
+    /// <summary>Read the manifest's enabled field (default true; a broken manifest or a missing key also counts as true, matching gui/MainForm.cs's treatment of mod.json).</summary>
     internal static bool ReadEnabledFlag(string manifestPath)
     {
         try
@@ -278,9 +278,9 @@ public static class Plugins
         catch { return true; }
     }
 
-    // ---------------------------------------------------------------- 信息
+    // ---------------------------------------------------------------- Info
 
-    /// <summary>打印一个插件的全部信息。返回 0 找到 / 1 找不到 / 2 拒绝（id 非法）。</summary>
+    /// <summary>Print all information about one plugin. Returns 0 found / 1 not found / 2 rejected (invalid id).</summary>
     public static int Info(string gameRoot, string id)
     {
         var dir = ResolveDir(gameRoot, id, out var err);
@@ -318,10 +318,10 @@ public static class Plugins
 
     private static string Str(string? s) => string.IsNullOrWhiteSpace(s) ? L("（无）") : s.Trim();
 
-    // ---------------------------------------------------------------- 安装 / 删除
+    // ---------------------------------------------------------------- Install / remove
 
-    /// <summary>从目录或压缩包（.ntlplugin / .zip / 7z / rar，走 SharpCompress）安装插件。
-    /// 返回 0 成功 / 1 失败 / 2 已存在需要 --force。</summary>
+    /// <summary>Install a plugin from a directory or archive (.ntlplugin / .zip / 7z / rar, handled by SharpCompress).
+    /// Returns 0 success / 1 failure / 2 already exists and --force is required.</summary>
     public static int Install(string gameRoot, string pathOrZip, bool force = false)
     {
         var root = Root(gameRoot);
@@ -415,8 +415,8 @@ public static class Plugins
         }
     }
 
-    /// <summary>删除插件目录（只允许 plugins 根内的直接子目录）。
-    /// **默认拒绝**：破坏性操作必须先加 --force，未加时只提示怎么强制。</summary>
+    /// <summary>Remove a plugin directory (only direct subdirectories of the plugins root are allowed).
+    /// **Refused by default**: destructive operations require --force; without it, only a hint on how to force is printed.</summary>
     public static bool Remove(string gameRoot, string id, bool force = false)
     {
         var root = Path.GetFullPath(Root(gameRoot));
@@ -435,8 +435,8 @@ public static class Plugins
         return true;
     }
 
-    /// <summary>--plugin-list 的人可读输出（状态词是 ASCII，可直接 grep）。
-    /// 没有插件时只打两行提示（不产生噪音，方便脚本判定）。</summary>
+    /// <summary>Human-readable output for --plugin-list (state words are ASCII, so they can be grepped directly).
+    /// With no plugins, only two hint lines are printed (no noise, making script checks easy).</summary>
     public static void PrintList(string gameRoot)
     {
         var list = List(gameRoot);
@@ -466,10 +466,10 @@ public static class Plugins
         Paths.Log(L("  提示: --plugin-enable <id> / --plugin-disable <id> / --plugin-info <id> / --plugin-remove <id> --force"));
     }
 
-    // ---------------------------------------------------------------- 内部：路径安全
+    // ---------------------------------------------------------------- Internal: path safety
 
-    /// <summary>插件 id 白名单校验：只允许字母/数字/点/下划线/连字符，禁止 . 与 ..、路径分隔符、系统保留名。
-    /// 这是所有「按 id 拼路径」入口的第一道闸（防 ../ 越界）。</summary>
+    /// <summary>Plugin id whitelist check: only letters/digits/dot/underscore/hyphen are allowed; . and .., path separators, and system reserved names are rejected.
+    /// This is the first gate for every "build a path from an id" entry point (prevents ../ escapes).</summary>
     internal static bool IsSafeId(string? id, out string reason)
     {
         reason = "";
@@ -488,7 +488,7 @@ public static class Plugins
         return true;
     }
 
-    /// <summary>把 id 解析成 plugins 根下的绝对目录（校验 id + 前缀，失败时 error 是可直接打印的一行）。</summary>
+    /// <summary>Resolve an id to an absolute directory under the plugins root (validates id + prefix; on failure, error is a line ready to print).</summary>
     internal static string? ResolveDir(string gameRoot, string id, out string error)
     {
         error = "";
@@ -507,7 +507,7 @@ public static class Plugins
         return full;
     }
 
-    /// <summary>candidate 是否严格位于 rootFull 之下（rootFull 自身不算）。</summary>
+    /// <summary>Whether candidate is strictly under rootFull (rootFull itself does not count).</summary>
     internal static bool IsUnder(string rootFull, string candidate)
     {
         var r = rootFull.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
@@ -515,7 +515,7 @@ public static class Plugins
         return candidate.Length > r.Length && candidate.StartsWith(r, PathCmp);
     }
 
-    /// <summary>删除目录，但只允许删 plugins 根之下的路径（root 自身拒绝）。</summary>
+    /// <summary>Delete a directory, but only paths under the plugins root are allowed (the root itself is refused).</summary>
     internal static bool RemoveDirSafe(string target, string root, out string error)
     {
         error = "";
@@ -526,8 +526,8 @@ public static class Plugins
         catch (Exception ex) { error = ex.Message; return false; }
     }
 
-    /// <summary>压缩包条目路径白名单：拒绝绝对路径 / 盘符 / 回溯 / 非法字符 / 保留名 / 以空格或点结尾。
-    /// 实测：zip 里出现 "../" 或 "C:\" 属于常见现象，绝不能直接 Path.Combine 后写盘。</summary>
+    /// <summary>Archive entry path whitelist: reject absolute paths / drive letters / backtracking / invalid characters / reserved names / trailing space or dot.
+    /// Measured: "../" or "C:\" entries are common in zips; never just Path.Combine them and write to disk.</summary>
     internal static bool IsSafeEntry(string rawKey, out string reason)
     {
         reason = "";
@@ -538,7 +538,7 @@ public static class Plugins
 
         foreach (var seg in rawKey.Replace('\\', '/').Split('/'))
         {
-            if (seg.Length == 0 || seg == ".") continue;      // 重复斜杠 / 当前目录：无副作用
+            if (seg.Length == 0 || seg == ".") continue;      // Duplicate slashes / current directory: no side effects
             if (seg == "..") { reason = L("路径回溯 .."); return false; }
             if (seg.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { reason = L("含非法字符"); return false; }
             if (seg.EndsWith(' ') || seg.EndsWith('.')) { reason = L("名字以空格或点结尾（Windows 上会被截断）"); return false; }
@@ -547,8 +547,8 @@ public static class Plugins
         return true;
     }
 
-    /// <summary>解压到 destDir（SharpCompress 统一入口，zip/7z/rar 通吃），逐条校验路径。
-    /// 返回写出的文件数；返回 -1 = 失败（原因已打印）。</summary>
+    /// <summary>Extract to destDir (unified SharpCompress entry point covering zip/7z/rar), validating each entry's path.
+    /// Returns the number of files written; -1 = failure (the reason has been printed).</summary>
     internal static int ExtractSafe(string archivePath, string destDir)
     {
         try
@@ -583,7 +583,7 @@ public static class Plugins
         catch (Exception ex) { Paths.Log(L("[错误] 解压失败: {0}", ex.Message)); return -1; }
     }
 
-    /// <summary>在解压目录里找清单：优先根目录，其次任意深度；多个取最外层的那份（并说明）。</summary>
+    /// <summary>Find the manifest in the extracted directory: prefer the root, then any depth; if several exist, take the shallowest one (and say so).</summary>
     private static string? FindManifest(string dir)
     {
         var direct = Path.Combine(dir, "plugin.json");
@@ -603,7 +603,7 @@ public static class Plugins
         return shallow;
     }
 
-    /// <summary>读清单（失败时 error 是可打印的一句话）。</summary>
+    /// <summary>Read a manifest (on failure, error is a printable one-line message).</summary>
     internal static PluginManifest? ReadManifest(string manifestPath, out string error)
     {
         error = "";
@@ -623,7 +623,7 @@ public static class Plugins
         catch (Exception ex) { error = ex.Message; return null; }
     }
 
-    /// <summary>递归复制目录（插件内容可能带数据文件，一律照搬）。</summary>
+    /// <summary>Recursively copy a directory (plugin content may include data files; copy everything as-is).</summary>
     private static void CopyDir(string src, string dst)
     {
         Directory.CreateDirectory(dst);
@@ -633,7 +633,7 @@ public static class Plugins
             try { File.Copy(f, target, true); }
             catch (IOException)
             {
-                // 同名文件被占用（多为杀软扫描）：退避重试一次再放弃，避免半个插件目录
+                // A same-named file is in use (usually an antivirus scan): back off, retry once, then give up, to avoid a half-copied plugin directory
                 Thread.Sleep(120);
                 File.Copy(f, target, true);
             }

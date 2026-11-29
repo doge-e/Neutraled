@@ -1,5 +1,5 @@
-// 本文件由反编译恢复（原文件被一次误操作截断，见 Chapters.cs.broken）
-// 功能等价；原中文注释丢失。
+// This file was recovered by decompilation (the original was truncated by a mistake, see Chapters.cs.broken)
+// Functionally equivalent; the original Chinese comments were lost.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -21,8 +21,8 @@ public static class Chapters
 
 	public static List<OfficialPatch> LastOfficialPatches = new List<OfficialPatch>();
 
-	/// <summary>读取用户手动注册的外部章节（Neutraled/chapters-external.json）。
-	/// 用 JsonNode 解析：Dictionary&lt;string, object&gt; 走 STJ 会返回 null（踩过，表现为「注册了但章节选择器里没有」）。</summary>
+	/// <summary>Reads the external chapters that the user registered manually (Neutraled/chapters-external.json).
+	/// Parsed with JsonNode: Dictionary&lt;string, object&gt; returns null through STJ (we hit this; it showed up as "registered but missing from chapter selection").</summary>
 	public static List<Dictionary<string, string>> LoadExternalList(string gameRoot)
 	{
 		var list = new List<Dictionary<string, string>>();
@@ -180,8 +180,8 @@ public static class Chapters
 	{
 		LastOfficialPatches = new List<OfficialPatch>();
 		List<ChapterEntry> list = new List<ChapterEntry>();
-		// 槽位上限不再硬编码 7：游戏更新/DLC 可能带来 chapter6/7/8…（磁盘上真实存在即登记），
-		// 新章节默认 Enabled=false（"只登记不注入"），用户在 deploy-state.json 里确认后才打开。
+		// The slot cap is no longer hardcoded to 7: game updates/DLC may bring chapter6/7/8… (whatever really exists on disk gets registered),
+		// new chapters default to Enabled=false ("register only, do not inject") and are switched on only after the user confirms in deploy-state.json.
 		int disc = 0;
 		try { disc = GameUpdate.DiscoveredSlotCount(gameRootForScan); } catch { }
 		int slots = Math.Max(OfficialSlots, disc);
@@ -192,7 +192,7 @@ public static class Chapters
 			bool flag = i <= known;
 			if (isNew && flag)
 			{
-				// 新章节：只有 deploy-state.json 里已确认才注入（确认：--adopt-current --yes）
+				// New chapter: injected only if it is already confirmed in deploy-state.json (confirm with: --adopt-current --yes)
 				try { flag = GameUpdate.IsConfirmed(gameRootForScan, "chapter" + i); } catch { flag = false; }
 			}
 			list.Add(new ChapterEntry
@@ -369,14 +369,14 @@ public static class Chapters
 			e.Note = "based on " + chapterEntry3.Id;
 			Paths.Log(L("  章节引用: {0} -> 基于 {1}（产物独立）", e.Id, chapterEntry3.Id));
 		}
-		// ★ 2026-09-29 修复 timeline:1:kristal_storynarrators_test 悬空条目（没有自带 data 的平行时间线）：
-		//   平行时间线的基底只有两条路：① mod 自带 data（mods/<mod名>/<作者>/data/<章节名>/data.win）
-		//   ② 同名时间线的产物（BaseDir，见上面的 list6 解析）。两者都没有时，部署阶段
-		//   （Program.cs:2557-2567）只会打一行 [错误] 然后 continue —— 产物目录永远不存在，
-		//   注册表里却留下一条 Enabled=false 的「幽灵章节」，章节选择器还要把光标停在它上面
-		//   （按 Enter 毫无反应，玩家只看到灰字 无内容）。与 :205-215「缺章节名就 continue」
-		//   的既有先例一致：这种条目根本不生成。注册表每次部署现算 —— mod 补上 data.win 后
-		//   条目会自动回来，不会永久丢失。
+		// ★ 2026-09-29 fix for the dangling timeline:1:kristal_storynarrators_test entry (a parallel timeline without its own data):
+		//   A parallel timeline's base can only come from two sources: (1) the mod ships its own data (mods/<mod name>/<author>/data/<chapter name>/data.win)
+		//   (2) the output of a timeline with the same name (BaseDir, see the list6 parsing above). With neither, the deployment phase
+		//   (Program.cs:2557-2567) only prints one [error] line and continues — the output directory never exists,
+		//   yet the registry keeps a ghost chapter with Enabled=false, and chapter selection even parks the cursor on it
+		//   (pressing Enter does nothing; the player only sees greyed-out "no content"). Consistent with the existing precedent at :205-215
+		//   ("continue when the chapter name is missing"): such entries are simply not generated. The registry is recomputed on every deploy —
+		//   once the mod supplies data.win the entry comes back automatically, so nothing is lost for good.
 		for (int tlIndex = list.Count - 1; tlIndex >= 0; tlIndex--)
 		{
 			ChapterEntry tlEntry = list[tlIndex];
@@ -428,9 +428,9 @@ public static class Chapters
 			});
 			Paths.Log(L("  [外部章节] {0} → {1}（--add-external 注册）", eName, Path.GetFileName(exePath)));
 		}
-		// 去重：同一个外部 exe 既被 mod.json 的 kristal_external 声明、又通过 --add-external 手动登记时，
-		// 章节选择器会出现两个同名条目（实测 2026-11-08：frostveil 的 timeline:1 + external:...，两个都指向同一个 exe）。
-		// 保留带 Mods 的那份（来自 mod 声明，顺序/名称与 mod 一致），丢掉手动登记的那份。
+		// Deduplication: when the same external exe is both declared by kristal_external in mod.json and registered manually with --add-external,
+		// chapter selection shows two entries with the same name (measured 2026-11-08: frostveil's timeline:1 + external:..., both pointing at the same exe).
+		// Keep the one that carries Mods (it comes from the mod declaration, so order/name match the mod) and drop the manually registered one.
 		static string _extKey(string p) { try { return Path.GetFullPath(p); } catch { return p; } }
 		var keptExternal = new Dictionary<string, ChapterEntry>(StringComparer.OrdinalIgnoreCase);
 		foreach (var ce in list)
@@ -468,7 +468,7 @@ public static class Chapters
 	}
 }
 
-// ---- OfficialPatch（反编译恢复）----
+// ---- OfficialPatch (recovered by decompilation) ----
 public sealed class OfficialPatch
 {
 	public ModEntry Mod { get; set; } = new ModEntry();
@@ -476,7 +476,7 @@ public sealed class OfficialPatch
 	public ChapterDecl Decl { get; set; } = new ChapterDecl();
 }
 
-// ---- ChapterDecl（反编译恢复）----
+// ---- ChapterDecl (recovered by decompilation) ----
 public sealed class ChapterDecl
 {
 	public int Order { get; set; }
@@ -498,7 +498,7 @@ public sealed class ChapterDecl
 	public string? ResolvedBaseId { get; set; }
 }
 
-// ---- ChapterEntry（反编译恢复）----
+// ---- ChapterEntry (recovered by decompilation) ----
 public sealed class ChapterEntry
 {
 	public string Id { get; set; } = "";

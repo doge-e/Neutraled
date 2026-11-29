@@ -10,15 +10,15 @@ namespace Neutraled.Builder;
 public sealed class GlyphDef
 {
     public int Char { get; set; }
-    /// <summary>每字形一个 PNG 时的文件名（相对 fontsDir）。sheet / 预拼页模式下留空。</summary>
+    /// <summary>File name when there is one PNG per glyph (relative to fontsDir). Leave empty in sheet / pre-packed page mode.</summary>
     public string File { get; set; } = "";
-    /// <summary>sheet 模式：字形所在的整页 PNG（相对 fontsDir）。</summary>
+    /// <summary>Sheet mode: the full-page PNG containing the glyph (relative to fontsDir).</summary>
     public string Sheet { get; set; } = "";
     public int SX { get; set; }
     public int SY { get; set; }
     public int SW { get; set; }
     public int SH { get; set; }
-    /// <summary>字形水平步进。**可空**：不写(null) → 默认用字形宽度；显式写 0 → 就是 0。</summary>
+    /// <summary>Glyph horizontal advance. **Nullable**: omitted (null) → defaults to the glyph width; explicit 0 → stays 0.</summary>
     public int? Shift { get; set; }
     public int Offset { get; set; }
 }
@@ -31,18 +31,18 @@ public sealed class FontDef
     public int Ascender { get; set; } = 14;
     public float ScaleX { get; set; } = 1;
     public float ScaleY { get; set; } = 1;
-    /// <summary>★ 预拼页模式：字形已经排好在一张 PNG 里（生成器自己排的），直接拿它当纹理页 ——
-    /// 省掉「逐字形裁剪 + 重新拼页 + PNG 重编码」（实测 28190 字形要 10.6 秒：解码 4.0 + 拼页 1.7 + 重编码 4.9）。
-    /// 为空则走老路径（--export-packs 的每字形文件格式）。</summary>
+    /// <summary>★ Pre-packed page mode: glyphs are already laid out in one PNG (arranged by the generator), so use it directly as the texture page —
+    /// skips "per-glyph cropping + page repacking + PNG re-encoding" (measured: 28190 glyphs take 10.6 s: decode 4.0 + repack 1.7 + re-encode 4.9).
+    /// If empty, fall back to the old path (the per-glyph file format of --export-packs).</summary>
     public string Page { get; set; } = "";
     public List<GlyphDef> Glyphs { get; set; } = new();
 }
 
-/// <summary>字体资源包导入（fonts/*.json）。三种来源：
-///   1) **预拼页**（Page 字段）：整页 PNG 直接当纹理页 —— 最快，中文字体走这条；
-///   2) **sheet 模式**（每字形 Sheet + sx/sy/sw/sh）：重新拼页，兼容手写的包；
-///   3) 每字形一个 PNG（File 字段）：--export-packs 导出的格式。
-/// 纹理页尺寸按实际用量取 2 的幂（老实现固定 4096×4096 = 67MB 显存）。</summary>
+/// <summary>Font pack import (fonts/*.json). Three sources:
+///   1) **Pre-packed page** (Page field): the page PNG is used directly as the texture page — fastest; CJK fonts take this path;
+///   2) **sheet mode** (per-glyph Sheet + sx/sy/sw/sh): repacks the page; compatible with hand-written packs;
+///   3) one PNG per glyph (File field): the format exported by --export-packs.
+/// The texture page size is a power of two based on actual usage (the old implementation fixed 4096×4096 = 67 MB of VRAM).</summary>
 public static class FontImport
 {
     private const int MaxPage = 4096;
@@ -60,7 +60,7 @@ public static class FontImport
             catch (Exception ex) { Paths.Log(L("    [警告] 解析失败 {0}: {1}", Path.GetFileName(jf), ex.Message)); continue; }
             if (def == null || string.IsNullOrEmpty(def.Name) || def.Glyphs.Count == 0) continue;
 
-            // ---------- 1) 预拼页：直接用页图，零图像处理 ----------
+            // ---------- 1) Pre-packed page: use the page image directly, zero image processing ----------
             if (!string.IsNullOrEmpty(def.Page))
             {
                 var pp = Path.Combine(fontsDir, def.Page);
@@ -83,7 +83,7 @@ public static class FontImport
                 continue;
             }
 
-            // ---------- 2/3) 老路径：取字形图 → 排版 → 拼页 ----------
+            // ---------- 2/3) Old path: take glyph images → layout → repack page ----------
             var sources = new List<(GlyphDef g, MagickImage img)>();
             var sheets = new Dictionary<string, MagickImage>(StringComparer.OrdinalIgnoreCase);
             foreach (var g in def.Glyphs)
@@ -134,7 +134,7 @@ public static class FontImport
             for (int i = 0; i < sources.Count; i++)
             {
                 var (g, img) = sources[i];
-                var p = placed[i];   // 必须用循环下标：kept.Count 在有字形被裁掉时会与 sources 错位
+                var p = placed[i];   // Must use the loop index: kept.Count drifts out of sync with sources once glyphs get culled
                 if (p.x + p.w > pageW || p.y + p.h > pageH) { img.Dispose(); continue; }
                 page.Composite(img, p.x, p.y, CompositeOperator.Copy);
                 kept.Add(p);
@@ -152,7 +152,7 @@ public static class FontImport
         return done;
     }
 
-    /// <summary>写入纹理页 + TPI + 字体资源 + 字形表（两条路径共用）。</summary>
+    /// <summary>Write the texture page + TPI + font resources + glyph table (shared by both paths).</summary>
     private static bool UpsertFont(UndertaleData data, FontDef def, byte[] pngBytes, int pageW, int pageH,
                                    List<(GlyphDef g, int x, int y, int w, int h)> placed)
     {
@@ -204,9 +204,9 @@ public static class FontImport
         font.SDFSpread = 0;
         font.AscenderOffset = 0;
 
-        /// 字形表**必须按 Character 升序**写入：GMS2 运行期用一个有序数组二分查找字形，
-        /// 乱序时只需两处「块交界」错位，就会让一整批字符（汉字/假名/西里尔）查不到 ⇒ 界面整片空白，
-        /// 而 ASCII（表头有序段）与谚文（表尾有序段）却正常。合并多张 sheet 的字体包时尤其要注意。
+        /// The glyph table **must be written in ascending Character order**: at runtime GMS2 binary-searches an ordered array of glyphs;
+        /// out of order, two misplaced "block boundaries" are enough to make a whole batch of characters (Han/kana/Cyrillic) unfindable ⇒ the UI goes blank,
+        /// while ASCII (the ordered head segment) and Hangul (the ordered tail segment) still work. Merging packs from multiple sheets needs extra care.
         placed.Sort((a, b) => a.g.Char.CompareTo(b.g.Char));
 
         font.Glyphs.Clear();

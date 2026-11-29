@@ -4,15 +4,15 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>存档保护 —— mod 出问题时不让玩家丢进度。
+/// <summary>Save protection —— do not let players lose progress when a mod misbehaves.
 ///
-/// 设计：
-///   1) **部署前自动快照**：把官方存档目录打包到 Neutraled/save-backups/（保留最近 N 份）
-///   2) **首次安装时留底**：一份"纯净基准"，任何时候都能回到未装 mod 的状态
-///   3) **一键恢复**：--restore-save [--backup &lt;名字&gt;]
-///   4) **不算破坏**：只读存档、只写自己的备份目录，绝不动原存档（除恢复时）
+/// Design:
+///   1) **Automatic snapshot before deploy**: pack the official save directory into Neutraled/save-backups/ (keep the most recent N)
+///   2) **Keep a copy on first install**: a "pristine baseline" that can always return to the unmodded state
+///   3) **One-click restore**: --restore-save [--backup &lt;name&gt;]
+///   4) **Non-destructive**: only reads saves and writes its own backup directory, never touching the original saves (except on restore)
 ///
-/// 存档位置：%LOCALAPPDATA%\DELTARUNE（官方）与 Neutraled/saves/*（平行章节）
+/// Save locations: %LOCALAPPDATA%\DELTARUNE (official) and Neutraled/saves/* (parallel chapters)
 /// </summary>
 public static class SaveGuard
 {
@@ -24,7 +24,7 @@ public static class SaveGuard
     public static string BackupRoot(string gameRoot) =>
         Path.Combine(Paths.NeutraledRoot(gameRoot), "save-backups");
 
-    /// <summary>部署前快照（如果距离上次快照超过 minIntervalHours 小时才做，避免刷屏）</summary>
+    /// <summary>Snapshot before deploy (only when minIntervalHours have passed since the last snapshot, to avoid spam)</summary>
     public static void SnapshotBeforeDeploy(string gameRoot, double minIntervalHours = 0.5)
     {
         try
@@ -38,7 +38,7 @@ public static class SaveGuard
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             var target = Path.Combine(root, stamp + ".zip");
 
-            // 节流：最近一份若在 minIntervalHours 内，跳过
+            // Throttle: skip if the latest one is within minIntervalHours
             var latest = Directory.GetFiles(root, "*.zip")
                                   .OrderByDescending(f => f).FirstOrDefault();
             if (latest != null &&
@@ -53,14 +53,14 @@ public static class SaveGuard
         catch (Exception ex) { Paths.Log(L("  [警告] 存档快照失败: {0}", ex.Message)); }
     }
 
-    /// <summary>首次安装时的"纯净基准"快照（只做一次，永不删除）</summary>
+    /// <summary>"Pristine baseline" snapshot on first install (done once, never deleted)</summary>
     public static void SnapshotBaseline(string gameRoot)
     {
         try
         {
             var root = BackupRoot(gameRoot);
             var baseline = Path.Combine(root, "BASELINE.zip");
-            if (File.Exists(baseline)) return;                 // 已存在不覆盖
+            if (File.Exists(baseline)) return;                 // Do not overwrite if it already exists
 
             var src = OfficialSaveDir();
             if (!Directory.Exists(src)) return;
@@ -83,7 +83,7 @@ public static class SaveGuard
         }
     }
 
-    /// <summary>列出可用备份</summary>
+    /// <summary>List available backups</summary>
     public static void List(string gameRoot)
     {
         var root = BackupRoot(gameRoot);
@@ -98,7 +98,7 @@ public static class SaveGuard
         }
     }
 
-    /// <summary>恢复某个备份到官方存档目录（会先自动备份当前状态）</summary>
+    /// <summary>Restore a backup to the official save directory (automatically backs up the current state first)</summary>
     public static int Restore(string gameRoot, string? name)
     {
         var root = BackupRoot(gameRoot);
@@ -110,7 +110,7 @@ public static class SaveGuard
 
         if (pick == null || !File.Exists(pick)) { Console.WriteLine(L("[错误] 找不到指定的备份")); return 1; }
 
-        // 恢复前先备份当前状态（可反悔）
+        // Back up the current state before restoring (so it can be undone)
         try
         {
             var src = OfficialSaveDir();
@@ -123,19 +123,19 @@ public static class SaveGuard
         }
         catch { }
 
-        // ===== 原子恢复（F3）=====
-        // 步骤：解压到临时目录 → 校验 → 原子替换 → 失败自动回滚
+        // ===== Atomic restore (F3) =====
+        // Steps: extract to a temp directory → verify → atomic replace → automatic rollback on failure
         var official = OfficialSaveDir();
         var stage = Path.Combine(root, ".staging-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         var oldDir = Path.Combine(root, ".old-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
 
         try
         {
-            // 1) 解压到临时目录（此时官方存档完全没动）
+            // 1) Extract to a temp directory (the official saves are untouched at this point)
             Directory.CreateDirectory(stage);
             ZipFile.ExtractToDirectory(pick, stage, true);
 
-            // 2) 校验：解压出来的文件数不能为 0
+            // 2) Verify: the extracted file count must not be 0
             var staged = Directory.GetFiles(stage, "*", SearchOption.AllDirectories);
             if (staged.Length == 0)
             {
@@ -145,10 +145,10 @@ public static class SaveGuard
             }
             Console.WriteLine(L("  校验通过: 备份含 {0} 个文件", staged.Length));
 
-            // 3) 原子替换：官方目录 → oldDir，stage → 官方目录
+            // 3) Atomic replace: official directory → oldDir, stage → official directory
             if (Directory.Exists(official))
             {
-                // 同盘符下 Directory.Move 是原子的
+                // Directory.Move is atomic on the same volume
                 Directory.Move(official, oldDir);
             }
             try
@@ -157,13 +157,13 @@ public static class SaveGuard
             }
             catch
             {
-                // 移动失败 → 立刻回滚
+                // Move failed → roll back immediately
                 if (Directory.Exists(oldDir) && !Directory.Exists(official))
                     Directory.Move(oldDir, official);
                 throw;
             }
 
-            // 4) 成功：清掉旧目录（保留说明）
+            // 4) Success: remove the old directory (keep the readme)
             try { if (Directory.Exists(oldDir)) Directory.Delete(oldDir, true); } catch { }
 
             Console.WriteLine(L("  ✅ 已恢复: {0}（原子替换，无中间状态）", Path.GetFileName(pick)));
@@ -172,7 +172,7 @@ public static class SaveGuard
         }
         catch (Exception ex)
         {
-            // 兜底：确保官方目录存在
+            // Fallback: make sure the official directory exists
             try
             {
                 if (!Directory.Exists(official) && Directory.Exists(oldDir))

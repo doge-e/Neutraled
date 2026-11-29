@@ -2,13 +2,13 @@ using System.Collections.Generic;
 
 namespace Neutraled.Builder;
 
-/// <summary>命令行开关元数据（C4 P1-1）：--help / --help all / --help --audit / --gen-docs 的唯一数据源。
-/// 由 CliCatalog.Known 驱动：每个合法开关必须在这里有一条，否则 --help --audit 报缺、--lint 的红灯。
+/// <summary>CLI switch metadata (C4 P1-1): the single data source for --help / --help all / --help --audit / --gen-docs.
+/// Driven by CliCatalog.Known: every valid switch must have an entry here, otherwise --help --audit reports it missing and --lint turns red.
 ///
-/// 清单来源：CliCatalog.cs 的 Known 集合（生成时实测 205 条；任务书写的 137 条是旧数，以代码为准）。
-/// 生成方式：人工整理 —— 逐条对照 CliCatalog.Known、Program.PrintHelp / 主 switch、CliFeatures 的扫描器后手写。
-/// 维护约定：新增开关必须同时在 CliCatalog.Known 与本文件登记；删除开关也要两边同时删，并跑 --help --audit。
-/// Level: 0=常用 1=高级 2=开发/调试。</summary>
+/// Source of the list: the Known set in CliCatalog.cs (measured 205 entries when generated; the 137 in the task write-up is an old count, so the code wins).
+/// How it was produced: manually — written by hand after checking each entry against CliCatalog.Known, Program.PrintHelp / the main switch, and the CliFeatures scanner.
+/// Maintenance convention: a new switch must be registered in both CliCatalog.Known and this file; a removed switch must be deleted from both, and --help --audit must be run.
+/// Level: 0=common 1=advanced 2=dev/debug.</summary>
 public static class CliCatalogDetails
 {
     public sealed record Entry(string Name, string Group, string Zh, string En, int Level);

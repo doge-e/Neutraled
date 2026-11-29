@@ -3,15 +3,15 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>API 冒烟测试（--smoke）
+/// <summary>API smoke test (--smoke)
 ///
-/// 目标：确保 150+ 个 API 都是"活的" —— 注册了、有实现、能被调用的。
+/// Goal: make sure all 150+ APIs are "alive" — registered, implemented, and callable.
 ///
-/// 检查方式（静态）：
-///   1. 每个 ntl_*.gml 都能被 find 到，且文件名 = 函数名
-///   2. 每个 ntl_lua_fn_host("X") 注册的名字，在 ntl_call_host / ntl_lua_host / 同名 .gml 里能找到实现
-///   3. 每个在 ntl_call_host 里分派的 ntl_yyy，有对应的 ntl_yyy.gml
-///   4. API 分组统计（让作者一眼看出覆盖面）
+/// Checks (static):
+///   1. Every ntl_*.gml can be found and its file name = the function name
+///   2. For every name registered by ntl_lua_fn_host("X"), an implementation can be found in ntl_call_host / ntl_lua_host / a same-named .gml
+///   3. Every ntl_yyy dispatched in ntl_call_host has a corresponding ntl_yyy.gml
+///   4. API group statistics (so authors can see the coverage at a glance)
 /// </summary>
 public static class Smoke
 {
@@ -39,12 +39,12 @@ public static class Smoke
         var luaHost = File.Exists(Path.Combine(api, "ntl_lua_host.gml"))
                         ? File.ReadAllText(Path.Combine(api, "ntl_lua_host.gml")) : "";
 
-        // 收集所有 ntl_ 开头的脚本
+        // Collect every script starting with ntl_
         var scripts = Directory.GetFiles(api, "ntl_*.gml")
                                .Select(Path.GetFileNameWithoutExtension)
                                .ToHashSet();
 
-        // 收集 call_host 里分派的名字
+        // Collect the names dispatched in call_host
         var dispatched = new HashSet<string>();
         foreach (Match m in Regex.Matches(callHost, @"""(ntl_[a-z0-9_]+)"""))
             dispatched.Add(m.Groups[1].Value);
@@ -52,14 +52,14 @@ public static class Smoke
         Console.WriteLine(L("  找到 {0} 个 ntl_* 脚本，call_host 里分派了 {1} 个名字", scripts.Count, dispatched.Count));
         Console.WriteLine();
 
-        // ---- 检查 1: 每个脚本文件存在且非空 ----
+        // ---- Check 1: every script file exists and is non-empty ----
         foreach (var s in scripts.OrderBy(x => x))
         {
             rep.Total++;
             var path = Path.Combine(api, s + ".gml");
             var size = new FileInfo(path).Length;
 
-            // 分组
+            // Group
             var grp = GroupOf(s);
             rep.Groups[grp] = rep.Groups.GetValueOrDefault(grp) + 1;
             if (!rep.GroupExamples.ContainsKey(grp)) rep.GroupExamples[grp] = new List<string>();
@@ -74,17 +74,17 @@ public static class Smoke
             rep.Ok++;
         }
 
-        // ---- 检查 2: call_host 分派的名字是否有对应脚本 ----
+        // ---- Check 2: does every name dispatched by call_host have a corresponding script ----
         foreach (var d in dispatched.OrderBy(x => x))
         {
             if (scripts.Contains(d)) continue;
-            // 允许带 ntl_ 前缀但脚本名叫别的（如 ntl_lua_*）
+            // Allow an ntl_ prefix with a differently named script (such as ntl_lua_*)
             if (d.StartsWith("ntl_lua_")) continue;
             rep.Broken++;
             rep.BrokenList.Add(L("{0}: call_host 里分派了，但没有 {1}.gml", d, d));
         }
 
-        // ---- 输出 ----
+        // ---- Output ----
         Console.WriteLine(L("  API 分组:"));
         foreach (var kv in rep.Groups.OrderByDescending(x => x.Value))
         {

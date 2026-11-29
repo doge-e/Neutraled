@@ -1,17 +1,17 @@
 namespace Neutraled.Builder;
 
-/// <summary>内置函数 Hook —— 让 mod 能拦截 GameMaker 的**任何内置函数**。
+/// <summary>Builtin function hooks — let a mod intercept **any builtin function** of GameMaker.
 ///
-/// 背景：GML 的内置函数（draw_text / keyboard_check / instance_create_depth …）
-///       不像脚本资源那样能被改名包装，所以无法用普通的 hook 机制。
+/// Background: GML builtin functions (draw_text / keyboard_check / instance_create_depth …)
+///       cannot be renamed and wrapped like script resources, so the ordinary hook mechanism does not work on them.
 ///
-/// 方案：**全代码块重定向**
-///   1) 扫描所有代码块的字节码/源码，把 `内置函数名(` 替换成 `ntl_bh_<名字>(`
-///   2) 为每个被 hook 的函数生成一个 GML 包装，它先问 mod 要不要接管，
-///      不接管就调用原内置函数（同参数个数）
-///   3) 之后游戏里所有对它的调用都会经过 mod
+/// Approach: **redirect every code block**
+///   1) Scan all code blocks' bytecode/source and replace `builtin_name(` with `ntl_bh_<name>(`
+///   2) Generate a GML wrapper for each hooked function; it first asks the mod whether to take over,
+///      and if not, calls the original builtin function (with the same argument count)
+///   3) after that every call to it in the game goes through the mod
 ///
-/// mod.json 声明：
+/// mod.json declaration:
 ///   "builtin_hooks": [
 ///     { "func": "draw_text", "mode": "pre", "handler": "hooks/drawtext.lua" }
 ///   ]
@@ -27,7 +27,7 @@ public static class BuiltinHooks
         public string ModDir = "";
     }
 
-    /// <summary>从所有 mod 的 mod.json 收集 builtin_hooks 声明</summary>
+    /// <summary>Collect builtin_hooks declarations from every mod's mod.json</summary>
     public static List<Decl> Collect(List<ModEntry> mods)
     {
         var list = new List<Decl>();
@@ -63,7 +63,7 @@ public static class BuiltinHooks
         return list;
     }
 
-    /// <summary>生成包装脚本（返回要注入的 GML 源码，按脚本名分组）</summary>
+    /// <summary>Generate the wrapper scripts (returns the GML source to inject, grouped by script name)</summary>
     public static Dictionary<string, string> GenerateWrappers(IEnumerable<string> funcNames)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);

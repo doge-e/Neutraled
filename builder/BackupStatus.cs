@@ -3,17 +3,17 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>C4 P1-4：把原来散在六套机制里的「备份 / 还原」收敛成一张能一眼看懂的视图。
+/// <summary>C4 P1-4: consolidates the "backup / restore" facilities previously scattered across six mechanisms into one view that is easy to grasp at a glance.
 ///
-/// 语义四层（名字必须区分「权威基线 / 可重建缓存 / 玩家数据」）：
+/// Four semantic layers (the names must distinguish "authoritative baseline / rebuildable cache / player data"):
 /// <list type="bullet">
-/// <item><b>baseline</b>：官方原版基线（<c>&lt;游戏根&gt;\backup</c> + <c>Neutraled\backup</c> + <c>baseline.json</c>）——权威，只读；</item>
-/// <item><b>snapshot</b>：单个 mod 的版本快照（<c>--snapshot-*</c>）；</item>
-/// <item><b>restorepoint</b>：整游戏恢复点（<c>--restore-*</c>）；</item>
-/// <item><b>save</b>：玩家存档（<c>Neutraled\saves\DELTARUNE</c>）。</item>
+/// <item><b>baseline</b>: the official vanilla baseline (<c>&lt;game root&gt;\backup</c> + <c>Neutraled\backup</c> + <c>baseline.json</c>) — authoritative, read-only;</item>
+/// <item><b>snapshot</b>: a version snapshot of a single mod (<c>--snapshot-*</c>);</item>
+/// <item><b>restorepoint</b>: a whole-game restore point (<c>--restore-*</c>);</item>
+/// <item><b>save</b>: player saves (<c>Neutraled\saves\DELTARUNE</c>).</item>
 /// </list>
-/// 另有 <b>cache</b>（可重建，不是备份）与 <b>legacy</b>（<c>.backup_files</c> 部署期外部文件覆盖，不是备份）。
-/// 本命令只读：只统计目录/账本，不做哈希（哈希校验用 <c>--verify-backup</c>）。</summary>
+/// There are also <b>cache</b> (rebuildable, not a backup) and <b>legacy</b> (the <c>.backup_files</c> deploy-time external-file overrides, not a backup).
+/// This command is read-only: it only tallies directories/ledgers and computes no hashes (use <c>--verify-backup</c> for hash verification).</summary>
 public static class BackupStatus
 {
     sealed class Layer

@@ -2,7 +2,7 @@ using UndertaleModLib.Models;
 
 namespace Neutraled.Builder;
 
-/// <summary>按资源名查找（UTMT 的 IList<T> 无内建 ByName）。</summary>
+/// <summary>Look up by resource name (UTMT's IList<T> has no built-in ByName).</summary>
 public static class Find
 {
     public static UndertaleGameObject? ByName(this IList<UndertaleGameObject> list, string name) =>

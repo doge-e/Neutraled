@@ -6,44 +6,44 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>黑名单条目（Neutraled/blacklist.json 的 entries[] 一项）。</summary>
+/// <summary>A blacklist entry (one item of entries[] in Neutraled/blacklist.json).
 public sealed class Entry
 {
-    /// <summary>匹配方式：id（精确）| name（大小写不敏感子串）| category（大小写不敏感子串）。</summary>
+    /// <summary>Match type: id (exact) | name (case-insensitive substring) | category (case-insensitive substring).</summary>
     [JsonPropertyName("kind")] public string Kind { get; set; } = "id";
 
     [JsonPropertyName("value")] public string Value { get; set; } = "";
 
-    /// <summary>备注（给人看的，不参与匹配）。</summary>
+    /// <summary>Note (for humans; not used in matching).</summary>
     [JsonPropertyName("note")] public string Note { get; set; } = "";
 
-    /// <summary>加入时间 yyyy-MM-dd HH:mm:ss。</summary>
+    /// <summary>Time added, yyyy-MM-dd HH:mm:ss.</summary>
     [JsonPropertyName("added")] public string Added { get; set; } = "";
 }
 
-/// <summary>GameBanana 的黑名单：搜索/浏览/下载入口一律先剔掉被拉黑的条目。
+/// <summary>GameBanana blacklist: the search/browse/download entry points always strip blacklisted entries first.
 ///
-/// 匹配规则：kind=id 与 GbSearchResult.Id 精确比较（数字 id 一一对应，大小写不敏感无意义）；
-/// kind=name 比 Name、kind=category 比 Model，都是**大小写不敏感的子串**。
-/// 存储：Neutraled/blacklist.json = {"entries":[{"kind":"id|name|category","value":"…","note":"","added":"…"}]}。
-/// 读取一律容错：文件坏了就当成空表（只打印一行警告），绝不让一个坏 JSON 挡住整个搜索。
+/// Matching rules: kind=id compares exactly against GbSearchResult.Id (numeric ids map one-to-one, so case-insensitivity is meaningless);
+/// kind=name compares Name and kind=category compares Model, both as **case-insensitive substrings**.
+/// Storage: Neutraled/blacklist.json = {"entries":[{"kind":"id|name|category","value":"…","note":"","added":"…"}]}.
+/// Reads are always fault-tolerant: a corrupt file is treated as an empty list (one warning line is printed), and a bad JSON must never block an entire search.
 /// </summary>
 public static class Blacklist
 {
-    /// <summary>写 blacklist.json 用：缩进 + 非 ASCII 原样（复制 Paths.Json 的编码器，避免两处不一致）。</summary>
+    /// <summary>Used when writing blacklist.json: indented + non-ASCII as-is (copies the encoder from Paths.Json so the two cannot drift apart).</summary>
     private static readonly JsonSerializerOptions JsonWrite = new(Paths.Json) { WriteIndented = true };
 
     private static readonly string[] Kinds = { "id", "name", "category" };
 
     private const string HumanStamp = "yyyy-MM-dd HH:mm:ss";
 
-    /// <summary>条目长度上限（正常条目是 id 或 mod 名，不可能这么长；超了多半是拿错参数了）。</summary>
+    /// <summary>Maximum entry length (a normal entry is an id or a mod name, which cannot be this long; exceeding it usually means the wrong argument was passed).</summary>
     private const int MaxValueLen = 200;
 
-    /// <summary>黑名单文件路径（Neutraled/blacklist.json）。</summary>
+    /// <summary>Blacklist file path (Neutraled/blacklist.json).</summary>
     public static string PathOf(string gameRoot) => Path.Combine(Paths.NeutraledRoot(gameRoot), "blacklist.json");
 
-    /// <summary>这个 mod 是否被拉黑（id 精确；name / category 走大小写不敏感子串）。</summary>
+    /// <summary>Whether this mod is blacklisted (id exact; name / category use case-insensitive substrings).</summary>
     public static bool IsBlocked(string gameRoot, int modId, string? name = null, string? category = null)
     {
         var list = Load(gameRoot);
@@ -68,7 +68,7 @@ public static class Blacklist
         return false;
     }
 
-    /// <summary>加一条（kind: id|name|category）。重复（同 kind 同值）只提示不重复写。</summary>
+    /// <summary>Adds an entry (kind: id|name|category). A duplicate (same kind, same value) is only reported, not written again.</summary>
     public static void Add(string gameRoot, string entry, string kind = "id", string? note = null)
     {
         var k = NormalizeKind(kind);
@@ -96,7 +96,7 @@ public static class Blacklist
         Save(gameRoot, list);
     }
 
-    /// <summary>去掉一条（同 kind 同值）。返回是否真删掉了。</summary>
+    /// <summary>Removes an entry (same kind, same value). Returns whether something was actually deleted.</summary>
     public static bool Remove(string gameRoot, string entry, string kind = "id")
     {
         var k = NormalizeKind(kind);
@@ -120,10 +120,10 @@ public static class Blacklist
         return true;
     }
 
-    /// <summary>列全部条目（文件不存在/损坏 → 空表）。</summary>
+    /// <summary>Lists all entries (missing/corrupt file → empty list).</summary>
     public static List<Entry> List(string gameRoot) => Load(gameRoot);
 
-    /// <summary>就地剔除命中的搜索结果，返回被剔掉的条数（GbBrowse / WebUi 搜索后直接调）。</summary>
+    /// <summary>Removes matching search results in place and returns how many were removed (called right after a search by GbBrowse / WebUi).</summary>
     public static int FilterOut(string gameRoot, List<GbSearchResult> results)
     {
         if (results == null || results.Count == 0) return 0;
@@ -132,7 +132,7 @@ public static class Blacklist
         return results.RemoveAll(r => Hit(list, r));
     }
 
-    /// <summary>--block-list：一行一条，字段名固定，方便 grep 断言。</summary>
+    /// <summary>--block-list: one entry per line with fixed field names, easy to assert on with grep.</summary>
     public static void PrintList(string gameRoot)
     {
         var list = Load(gameRoot);
@@ -147,7 +147,7 @@ public static class Blacklist
             Paths.Log(L("[黑名单] kind={0}  value={1}  note={2}  added={3}", e.Kind, e.Value, e.Note, e.Added));
     }
 
-    // ---------------- 内部实现 ----------------
+    // ---------------- Internals ----------------
 
     private static bool Hit(List<Entry> list, GbSearchResult r)
     {
@@ -171,7 +171,7 @@ public static class Blacklist
         return false;
     }
 
-    /// <summary>读 blacklist.json；文件不存在/损坏都退化成空表（坏文件打印一行警告，绝不抛）。</summary>
+    /// <summary>Reads blacklist.json; a missing or corrupt file degrades to an empty list (a bad file prints one warning line, never throws).</summary>
     private static List<Entry> Load(string gameRoot)
     {
         var list = new List<Entry>();
@@ -227,7 +227,7 @@ public static class Blacklist
         catch { return n.ToString(); }
     }
 
-    /// <summary>kind 归一化：id|name|category（大小写不敏感）；未知返回空串（调用方据此拒绝）。</summary>
+    /// <summary>Normalizes kind: id|name|category (case-insensitive); returns an empty string for unknown values (the caller rejects those).</summary>
     private static string NormalizeKind(string? kind)
     {
         var k = (kind ?? "").Trim().ToLowerInvariant();
@@ -237,15 +237,15 @@ public static class Blacklist
 
     private static bool SameKind(string? a, string b) => NormalizeKind(a) == b;
 
-    /// <summary>同一条目：id 比较大小写敏感，name/category 不敏感。</summary>
+    /// <summary>Same entry: id comparison is case-sensitive, name/category are not.</summary>
     private static bool SameValue(string kind, string a, string b)
         => string.Equals(a, b, kind == "id" ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>子串匹配（大小写不敏感）。haystack 允许为 null（GbSearchResult 的字段可能为空）。</summary>
+    /// <summary>Substring match (case-insensitive). haystack may be null (GbSearchResult fields can be empty).</summary>
     private static bool Contains(string? haystack, string needle)
         => !string.IsNullOrEmpty(haystack) && haystack!.Contains(needle, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>条目值的合法性：非空、不过长、没有控制字符。</summary>
+    /// <summary>Validity of an entry value: non-empty, not too long, no control characters.</summary>
     private static bool SafeValue(string v)
     {
         if (v.Length == 0 || v.Length > MaxValueLen) return false;

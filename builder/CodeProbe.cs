@@ -5,11 +5,11 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 指令级取证工具 —— 打印某个代码对象每条指令的**真实字段类型与解析目标**。
+/// Instruction-level forensic tool — prints the **real field type and resolved target** of every instruction in a code object.
 ///
-/// 用途：判断 RefCopy 在跨文件复制代码对象时，哪些操作数必须做**索引重映射**。
-/// 只看反汇编文本看不出来（ValueInt 里到底装的是"函数索引""内置变量索引"还是"字节码地址"，
-/// 必须看运行时类型 + 解析出来的名字）。
+/// Purpose: decide which operands require **index remapping** when RefCopy copies code objects across files.
+/// The disassembly text alone cannot tell you (whether ValueInt holds a "function index", a "builtin variable index" or a "bytecode address" —
+/// you have to look at the runtime type plus the resolved name).
 /// </summary>
 public static class CodeProbe
 {
@@ -52,9 +52,9 @@ public static class CodeProbe
         return 0;
     }
 
-    /// <summary>微实验：确认 UndertaleInstruction 的 ValueInt / ValueLong / ValueDouble 三个 setter
-    /// 到底哪个真正落盘（它们共享同一段 8 字节存储，赋值顺序/条件会影响结果）。
-    /// 实测背景：跨文件复制 Push 指令时 ValueDouble(0.7) 丢失 → 目标里变成 denormal 垃圾。</summary>
+    /// <summary>Micro-experiment: determine which of the three setters ValueInt / ValueLong / ValueDouble on UndertaleInstruction
+    /// actually persists (they share the same 8-byte storage, so assignment order/conditions change the outcome).
+    /// Measured background: copying a Push instruction across files loses ValueDouble(0.7) → it becomes denormal garbage in the target.</summary>
     public static int SelfTest()
     {
         Console.WriteLine(L("  --- UndertaleInstruction 关键字段的真实类型 ---"));
@@ -137,7 +137,7 @@ public static class CodeProbe
         prop is "ValueInt" or "ValueShort" or "ValueLong" or "ValueDouble" or "TypeInst" or "Kind" or "ReferenceType"
         || typeName.Contains("Reference") || typeName.Contains("ResourceById");
 
-    /// <summary>把引用型字段解析成可读目标（Reference&lt;T&gt;.Target / ResourceById.Resource）。</summary>
+    /// <summary>Resolve reference-typed fields into a readable target (Reference&lt;T&gt;.Target / ResourceById.Resource).</summary>
     private static string ResolveExtra(object? v)
     {
         if (v == null) return "";

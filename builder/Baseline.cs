@@ -6,32 +6,32 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>原版基线（backup）卫生与不变量。
+/// <summary>Original-baseline (backup) hygiene and invariants.
 ///
-/// 背景（2026-10-31 取证）：<游戏根>\backup\chapter2_windows\data.win 曾被**已部署产物**覆盖
-/// （66,949,366 B vs 原版 66,949,110 B），而 deploy-state.json 把污染件指纹当成了原版指纹。
-/// 原因之一是 Program.Deploy 的「[1/5] 备份原版」只判断 backup 是否存在，不校验它到底是不是原版；
-/// 另一处是 GameUpdate.RecordState 无条件相信 backup 的指纹。于是「原版兜底」这条承诺实际失效，
-/// 还原会用被污染的「原版」覆盖 live，等于把 mod 永久固化进基线。
+/// Background (2026-10-31 evidence): <game root>\backup\chapter2_windows\data.win was once overwritten by a **deployed artifact**
+/// (66,949,366 B vs 66,949,110 B for the original), and deploy-state.json treated the polluted file's fingerprint as the original fingerprint.
+/// One cause was that "[1/5] back up the original" in Program.Deploy only checked whether a backup existed, not whether it really was the original;
+/// another was GameUpdate.RecordState trusting the backup fingerprint unconditionally. So the "original as fallback" promise actually failed,
+/// and restoring would overwrite live with the polluted "original", effectively baking the mod into the baseline forever.
 ///
-/// 本类把「原版兜底」变成可验证的不变量：
-///   I1 两处备份（<游戏根>\backup 与 Neutraled\backup）必须哈希一致，二者都是原版。
-///   I2 原版基线一旦登记（Neutraled\baseline.json）就是唯一事实来源，**永不隐式改写**。
-///   I3 backup 只读：部署只写 live（<游戏根>\data.win / chapterN_*_windows\data.win）与 Neutraled\。
-///   I4 首次登记必须有证据：两处一致 / 镜像独存 / 规范独存且不含产物标记 / live 是原版。
-///   I5 校验失败时**中止部署**（不写任何产物），并打印可执行的修复命令。
-///   I6 修复只从「可信来源」复制：ledger 指纹一致的一方、或 live（且 live 不含产物标记）。
-///   I7 时间线/沙箱产物（outDirOverride）不登记 ledger、不写 backup。
-///   I8 --update-check/--adopt-current 是唯一改变原版认定的入口（游戏更新后采纳新原版）。
+/// This class turns "original as fallback" into verifiable invariants:
+///   I1 Both backups (<game root>\backup and Neutraled\backup) must hash-match, and both must be the original.
+///   I2 Once registered (Neutraled\baseline.json) the original baseline is the single source of truth and is **never rewritten implicitly**.
+///   I3 backup is read-only: deployment only writes live (<game root>\data.win / chapterN_*_windows\data.win) and Neutraled\.
+///   I4 First registration requires evidence: the two match / only the mirror exists / only the primary exists and has no artifact markers / live is the original.
+///   I5 On validation failure **abort deployment** (write no artifacts) and print actionable repair commands.
+///   I6 Repair copies only from "trusted sources": the side whose fingerprint matches the ledger, or live (and live has no artifact markers).
+///   I7 Timeline/sandbox artifacts (outDirOverride) are not registered in the ledger and do not write backup.
+///   I8 --update-check/--adopt-current are the only entry points that change the original determination (adopt a new original after a game update).
 ///
-/// 产物标记：注入后的 data.win 明文中含 obj_ntl_core / scr_ntl_init / ntl_product_scope。
-/// 用它区分「原版」与「产物」，避免拿产物当原版（这也是 2026-10-31 污染的形态）。</summary>
+/// Artifact markers: an injected data.win contains obj_ntl_core / scr_ntl_init / ntl_product_scope in plain text.
+/// They distinguish "original" from "artifact" and keep artifacts from being taken as originals (which is exactly the 2026-10-31 contamination pattern).</summary>
 public static class Baseline
 {
     public const string LedgerFileName = "baseline.json";
     public const int LedgerVersion = 1;
 
-    // ==================== 数据模型 ====================
+    // ==================== Data model ====================
 
     public sealed class HistoryEntry
     {
@@ -60,18 +60,18 @@ public static class Baseline
         [JsonPropertyName("slots")] public Dictionary<string, SlotRecord> Slots { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>一个槽位的评估结论。</summary>
+    /// <summary>The assessment verdict for one slot.</summary>
     public enum SlotState
     {
-        Ok,                 // 规范/镜像/ledger 三方一致
-        AutoHeal,           // 有一侧缺失或被改，但另一侧与 ledger 一致 → 可无风险修复
-        EstablishAgreement, // 未登记，但规范与镜像一致
-        EstablishPrimary,   // 未登记，只有规范副本且不含产物标记
-        EstablishMirror,    // 未登记，只有镜像副本且不含产物标记
-        Drift,              // 与 ledger 不一致（无产物标记：可能是游戏更新/外部改写）
-        Polluted,           // 与 ledger 不一致且含产物标记（原版基线被产物覆盖）
-        Missing,            // 两处都没有
-        Unreadable,         // ledger 损坏
+        Ok,                 // primary/mirror/ledger all agree
+        AutoHeal,           // One side is missing or changed but the other matches the ledger -> can be repaired safely
+        EstablishAgreement, // Not registered, but primary and mirror agree
+        EstablishPrimary,   // Not registered, only the primary copy exists and it has no artifact markers
+        EstablishMirror,    // Not registered, only the mirror copy exists and it has no artifact markers
+        Drift,              // Does not match the ledger (no artifact markers: possibly a game update/external rewrite)
+        Polluted,           // Does not match the ledger and has artifact markers (the original baseline was overwritten by an artifact)
+        Missing,            // Missing from both places
+        Unreadable,         // ledger is corrupt
     }
 
     public sealed class SlotReport
@@ -95,7 +95,7 @@ public static class Baseline
                                           or SlotState.EstablishPrimary or SlotState.EstablishMirror;
     }
 
-    /// <summary>一次「文件身份」读取的结果：sha256 + 长度 + 是否含产物标记。</summary>
+    /// <summary>Result of one "file identity" read: sha256 + length + whether artifact markers are present.</summary>
     public readonly struct Identity
     {
         public readonly string Sha256;
@@ -105,18 +105,18 @@ public static class Baseline
         public string Fp => MakeFp(Sha256, Size);
     }
 
-    // ==================== 路径 ====================
+    // ==================== Paths ====================
 
     public static string RelOf(string gameRoot, string chapter) =>
         chapter.Equals("root", StringComparison.OrdinalIgnoreCase)
             ? "data.win"
             : chapter + "_" + Paths.ChapterSuffix(gameRoot) + "/data.win";
 
-    /// <summary>规范位置：<游戏根>\backup\...</summary>
+    /// <summary>Primary location: <game root>\backup\...</summary>
     public static string PrimaryPath(string gameRoot, string chapter) =>
         Path.Combine(gameRoot, "backup", RelOf(gameRoot, chapter).Replace('/', Path.DirectorySeparatorChar));
 
-    /// <summary>镜像位置：Neutraled\backup\...（--install 写的那份；重装 Steam 会清掉规范位置）。</summary>
+    /// <summary>Mirror location: Neutraled\backup\... (the copy --install writes; reinstalling Steam wipes the primary location).</summary>
     public static string MirrorPath(string gameRoot, string chapter) =>
         Path.Combine(Paths.NeutraledRoot(gameRoot), "backup", RelOf(gameRoot, chapter).Replace('/', Path.DirectorySeparatorChar));
 
@@ -128,7 +128,7 @@ public static class Baseline
     public static string MakeFp(string sha256, long size) =>
         string.IsNullOrEmpty(sha256) ? EmptyFp : sha256[..Math.Min(16, sha256.Length)].ToLowerInvariant() + ":" + size;
 
-    // ==================== 身份读取（sha256 + 产物标记，一遍扫描） ====================
+    // ==================== Identity read (sha256 + artifact markers in one pass) ====================
 
     static readonly byte[][] MarkerBytes =
     {
@@ -148,8 +148,8 @@ public static class Baseline
     static readonly Dictionary<string, CachedIdentity> IdentityCache = new(StringComparer.OrdinalIgnoreCase);
     static readonly object IdentityLock = new();
 
-    /// <summary>一次读盘同时得到 sha256、长度与产物标记（大文件不重复读）。
-    /// 失败返回 null（文件被占用/无权限），调用方按「无法验证」处理。</summary>
+    /// <summary>One disk read yields sha256, length and artifact markers together (large files are not read twice).
+    /// Returns null on failure (file locked/no permission); the caller treats it as "cannot verify".</summary>
     public static Identity? Identify(string path, bool useCache = true)
     {
         try
@@ -166,7 +166,7 @@ public static class Baseline
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
             using var sha = SHA256.Create();
             var buf = new byte[1 << 20];
-            var tail = new byte[64];      // 跨块边界的重叠窗口（标记最长 16 字节）
+            var tail = new byte[64];      // Overlap window across block boundaries (markers are at most 16 bytes)
             int tailLen = 0;
             bool markers = false;
             long total = 0;
@@ -176,7 +176,7 @@ public static class Baseline
                 if (!markers)
                 {
                     sha.TransformBlock(buf, 0, n, null, 0);
-                    // 在 tail+buf 上找标记
+                    // Search for markers over tail+buf
                     var window = new byte[tailLen + n];
                     Buffer.BlockCopy(tail, 0, window, 0, tailLen);
                     Buffer.BlockCopy(buf, 0, window, tailLen, n);
@@ -217,12 +217,12 @@ public static class Baseline
         return -1;
     }
 
-    /// <summary>该文件是否是「已注入的产物」（明文含产物标记）。文件不存在返回 false。</summary>
+    /// <summary>Whether the file is an "injected artifact" (contains artifact markers in plain text). Returns false when the file does not exist.</summary>
     public static bool IsProduct(string path) => Identify(path)?.HasMarkers ?? false;
 
     public static string? Sha256Of(string path) => Identify(path)?.Sha256;
 
-    // ==================== ledger 读写 ====================
+    // ==================== ledger read/write ====================
 
     public static Ledger? LoadLedger(string gameRoot, out bool unreadable)
     {
@@ -250,7 +250,7 @@ public static class Baseline
         Paths.SafeWrite(LedgerPath(gameRoot), JsonSerializer.Serialize(ledger, Opts()));
     }
 
-    /// <summary>ledger 里已登记的原版指纹（没有 ledger/条目时返回 null）。给 GameUpdate 做真相来源。</summary>
+    /// <summary>The original fingerprint registered in the ledger (null when there is no ledger/entry). Serves as the truth source for GameUpdate.</summary>
     public static string? TryGetFp(string gameRoot, string chapter)
     {
         var ledger = LoadLedger(gameRoot, out var bad);
@@ -264,7 +264,7 @@ public static class Baseline
         foreach (var c in GameUpdate.DiscoverChapters(gameRoot)) yield return c;
     }
 
-    // ==================== 评估 ====================
+    // ==================== Assessment ====================
 
     public static SlotReport Evaluate(string gameRoot, string chapter)
     {
@@ -312,7 +312,7 @@ public static class Baseline
                 rep.Detail = pid == null ? L("规范副本缺失，可从镜像副本恢复") : L("规范副本与基线不一致（{0}），可从镜像副本恢复", rep.PrimaryFp);
                 return rep;
             }
-            // 两侧都不是已知原版
+            // Neither side is a known original
             bool marker = rep.PrimaryHasMarkers || rep.MirrorHasMarkers;
             rep.State = marker ? SlotState.Polluted : SlotState.Drift;
             rep.Detail = marker
@@ -321,7 +321,7 @@ public static class Baseline
             return rep;
         }
 
-        // 未登记：只能用「证据」建立基线
+        // Not registered: the baseline can only be established from 'evidence'
         if (pid != null && mid != null)
         {
             if (pid.Value.Sha256 == mid.Value.Sha256)
@@ -378,17 +378,17 @@ public static class Baseline
         return rep;
     }
 
-    // ==================== 修复与建立 ====================
+    // ==================== Repair and establishment ====================
 
     static bool CopyFile(string from, string to)
     {
         try
         {
-            // 源与目标同一文件：--from file:<规范路径> 修一侧时，本来就要保留该侧，直接当成功
+            // Source and target are the same file: when --from file:<primary path> repairs one side, that side is meant to be kept anyway, so treat it as success
             if (string.Equals(Path.GetFullPath(from), Path.GetFullPath(to), StringComparison.OrdinalIgnoreCase))
                 return File.Exists(to);
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            Unprotect(to);                        // 备份是只读的（防外部原地重写），复制前先解除
+            Unprotect(to);                        // Backups are read-only (to prevent in-place external rewrite), so clear the attribute before copying
             File.Copy(from, to, true);
             try { File.SetAttributes(to, File.GetAttributes(to) | FileAttributes.ReadOnly); } catch { }
             return true;
@@ -400,8 +400,8 @@ public static class Baseline
         }
     }
 
-    /// <summary>备份只读保护：挡住「编辑器/脚本把原版备份当文档原地重写」这类事故（2026-10-31 的污染形态）。
-    /// 只读不是安全边界（管理员/属性可绕过），但足以让 File.Write / File.Copy(覆盖) 直接失败。</summary>
+    /// <summary>Backup read-only protection: blocks accidents such as "an editor/script rewrites the original backup in place as a document" (the 2026-10-31 contamination pattern).
+    /// Read-only is not a security boundary (admins/attributes can bypass it), but it is enough to make File.Write / File.Copy(overwrite) fail outright.</summary>
     static void Protect(SlotReport rep)
     {
         foreach (var p in new[] { rep.PrimaryPath, rep.MirrorPath })
@@ -429,8 +429,8 @@ public static class Baseline
         catch { }
     }
 
-    /// <summary>备份目录卫生：不应出现编辑器/旧部署留下的旁支文件（.bak / *.ntlbattle.json / *.orig / *.tmp）。
-    /// 这类文件说明「备份曾被当成可写文档」——A2 审计认定的 2026-10-31 污染入口。</summary>
+    /// <summary>Backup directory hygiene: no stray files left by editors/old deployments (.bak / *.ntlbattle.json / *.orig / *.tmp).
+    /// Such files mean "the backup was treated as a writable document" -- the contamination entry the A2 audit identified on 2026-10-31.</summary>
     public static List<string> StrayBackupFiles(string gameRoot)
     {
         var found = new List<string>();
@@ -456,8 +456,8 @@ public static class Baseline
         return found;
     }
 
-    /// <summary>把评估结果落地：补副本、登记 ledger（只在证据充分时）。返回是否健康。
-    /// allowLiveFallback：两处备份都没有时，是否允许用「live 是原版」建立基线（部署路径需要，验证路径不需要）。</summary>
+    /// <summary>Applies the assessment: fills in copies and registers the ledger (only with sufficient evidence). Returns whether it is healthy.
+    /// allowLiveFallback: when neither backup exists, whether "live is the original" may establish the baseline (needed on the deploy path, not on the verify path).</summary>
     static bool Apply(string gameRoot, SlotReport rep, bool allowLiveFallback, string origin)
     {
         var ledger = LoadLedger(gameRoot, out var bad);
@@ -508,7 +508,7 @@ public static class Baseline
                     if (!CopyFile(rep.MirrorPath, rep.PrimaryPath)) return false;
                 if (!rep.MirrorExists || m?.Sha256 != good.Value.Sha256)
                     if (!CopyFile(rep.PrimaryPath, rep.MirrorPath)) return false;
-                // 复制后复查
+                // Re-check after copying
                 var np = Identify(rep.PrimaryPath, useCache: false);
                 var nm = Identify(rep.MirrorPath, useCache: false);
                 if (np == null || nm == null || np.Value.Sha256 != nm.Value.Sha256 || np.Value.Sha256 != good.Value.Sha256)
@@ -568,8 +568,8 @@ public static class Baseline
         }
     }
 
-    /// <summary>部署前调用：保证 backup 是**已验证的原版**，否则中止部署。
-    /// 会把首次登记/补建副本/修正 deploy-state 一次性做完（幂等，可反复调用）。</summary>
+    /// <summary>Called before deployment: ensures backup is a **verified original**, otherwise deployment is aborted.
+    /// First registration / rebuilding copies / fixing deploy-state are all done in one pass (idempotent, safe to call repeatedly).</summary>
     public static bool PrepareForDeploy(string gameRoot, string chapter)
     {
         chapter = string.IsNullOrWhiteSpace(chapter) ? "root" : chapter.Trim();
@@ -598,10 +598,10 @@ public static class Baseline
         return false;
     }
 
-    /// <summary>游戏更新后「采纳 live 为新原版」——唯一会改变原版认定的入口之一（另一个是 --repair-backup）。
-    /// 只允许 live 是**无产物标记的原版**（已部署产物永远不能当原版）；旧两处备份整体归档到
-    /// Neutraled\backup\history\<label>\{game|neutraled}\<rel>，然后两处备份 ← live，重写 ledger，最后复查。
-    /// 调用方：GameUpdate.AdoptCurrent（--adopt-current / 更新检测 --yes）。</summary>
+    /// <summary>After a game update, "adopt live as the new original" -- one of the only entry points that change the original determination (the other is --repair-backup).
+    /// Only allows live to be a **marker-free original** (a deployed artifact can never become the original); both old backups are archived wholesale to
+    /// Neutraled\backup\history\<label>\{game|neutraled}\<rel>, then both backups <- live, the ledger is rewritten, and a final re-check runs.
+    /// Callers: GameUpdate.AdoptCurrent (--adopt-current / update check with --yes).</summary>
     public static bool AdoptLiveAsBaseline(string gameRoot, string chapter, string label)
     {
         chapter = string.IsNullOrWhiteSpace(chapter) ? "root" : chapter.Trim();
@@ -664,7 +664,7 @@ public static class Baseline
         return true;
     }
 
-    /// <summary>采纳前归档旧备份（移动，不删除；同名目标存在则先删目标）。</summary>
+    /// <summary>Archives the old backup before adoption (move, never delete; delete the target first if a same-named one exists).</summary>
     static bool ArchiveBackup(string from, string to, string chapter)
     {
         try
@@ -684,7 +684,7 @@ public static class Baseline
         }
     }
 
-    // ==================== CLI：--verify-backup ====================
+    // ==================== CLI: --verify-backup ====================
 
     public static int VerifyCli(string gameRoot, string chapterArg, bool json = false)
     {
@@ -756,7 +756,7 @@ public static class Baseline
         return 3;
     }
 
-    /// <summary>--verify-backup --json / --baseline verify --json：机器可读结果（与文本输出同源同判）。</summary>
+    /// <summary>--verify-backup --json / --baseline verify --json: machine-readable result (same source and same verdict as the text output).</summary>
     static int VerifyJson(string gameRoot, List<string> slots)
     {
         var rows = new List<object>();
@@ -800,7 +800,7 @@ public static class Baseline
         return bad == 0 ? 0 : 3;
     }
 
-    // ==================== CLI：--repair-backup ====================
+    // ==================== CLI: --repair-backup ====================
 
     public static int RepairCli(string gameRoot, string chapterArg, string from, bool yes)
     {
@@ -816,7 +816,7 @@ public static class Baseline
                 if (rep.State != SlotState.Ok) needFix = true;
                 Console.WriteLine("  " + c + L(": ") + DescribeFix(rep, from));
             }
-            // builder-cli-016：全部健康时以前也 exit 1（还提示「需要 --yes 才会写盘」），脚本会误判有故障。
+            // builder-cli-016: previously it exited 1 even when everything was healthy (and hinted "writes need --yes"), so scripts misjudged failures.
             if (!needFix)
             {
                 Console.WriteLine(L("结果: 全部备份正常，无需修复（不需要 --yes）"));
@@ -861,7 +861,7 @@ public static class Baseline
         var ledger = LoadLedger(gameRoot, out var bad);
         if (bad) return false;
 
-        // 1) 从指定来源恢复（file:<路径> / mirror / live）
+        // 1) Restore from the given source (file:<path> / mirror / live)
         string? srcPath = null;
         if (from.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
@@ -879,7 +879,7 @@ public static class Baseline
         {
             var id = Identify(srcPath);
             if (id == null) return false;
-            // 来源是否可信：对 ledger 已有条目 ⇒ 必须指纹一致；未登记 ⇒ 必须无产物标记
+            // Whether the source is trusted: with an existing ledger entry => the fingerprint must match; not registered => it must have no artifact markers
             if (ledger.Slots.TryGetValue(chapter, out var rec) && rec.Fp.Length > 0)
             {
                 if (id.Value.Sha256 != rec.Sha256)
@@ -893,8 +893,8 @@ public static class Baseline
                 Console.WriteLine(L("  [错误] {0}: 来源 {1} 含产物标记，拒绝登记为原版", chapter, srcPath));
                 return false;
             }
-            // 未登记基线的槽位：--from mirror|live 是「猜测」，两处副本不一致时不能猜——
-            // 猜错就会把被改写的副本登记成原版（等同于事故原型）。只有显式 file:<路径> 才算证据。
+            // For slots without a registered baseline, --from mirror|live is a "guess"; when the two copies disagree we must not guess --
+            // A wrong guess registers a rewritten copy as the original (the accident prototype). Only an explicit file:<path> counts as evidence.
             if (!ledger.Slots.TryGetValue(chapter, out var known) || known.Fp.Length == 0)
             {
                 var isGuess = !from.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
@@ -912,7 +912,7 @@ public static class Baseline
             return true;
         }
 
-        // 2) 没有来源参数：按基线自愈
+        // 2) No source argument: self-heal from the baseline
         if (string.IsNullOrEmpty(from))
         {
             var applied = Apply(gameRoot, rep, allowLiveFallback: false, origin: "repair");

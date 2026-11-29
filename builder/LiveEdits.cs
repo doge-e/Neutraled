@@ -3,21 +3,21 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>live 文件保护（不变量 I5：外部修改不丢）。
+/// <summary>live file protection (invariant I5: external modifications are not lost).
 ///
-/// 部署 / 缓存应用 / --restore-chapter 都会覆盖 <gameRoot>\data.win 与 chapterN_windows\data.win。
-/// 如果当前 live 既不是「上次部署记录的产物指纹」也不是「基线账本里的原版指纹」，说明它在上次部署后
-/// 被外部改过（典型：玩家用地图编辑器直接编辑 live 产物；或手动替换过 data.win）：
-/// 覆盖前先归档到 Neutraled\live-edits\&lt;slot&gt;\&lt;时间戳&gt;-&lt;sha16&gt;.win（+ .json 元数据），
-/// 这样「部署一次就把玩家改动抹掉」不再是静默损失（A3 审计：--launch 命中缓存会隐式写 live）。
+/// Deploy / cache apply / --restore-chapter all overwrite <gameRoot>\data.win and chapterN_windows\data.win.
+/// If the current live is neither "the product fingerprint recorded by the last deploy" nor "the vanilla fingerprint in the baseline ledger", it means it was
+/// externally modified after the last deploy (typical: the player edited the live product directly with a map editor, or manually replaced data.win):
+/// before overwriting, archive it to Neutraled\live-edits\&lt;slot&gt;\&lt;timestamp&gt;-&lt;sha16&gt;.win (+ .json metadata),
+/// so "one deploy wipes the player's changes" is no longer a silent loss (A3 audit: --launch hitting the cache implicitly writes live).
 ///
-/// 归档失败不阻断部署（安全方向：不能因为备份目录写不进去就卡住启动），但会响亮打印。
-/// 同一内容只归档一次（按 sha16 去重），反复 --force 不会堆满磁盘。</summary>
+/// Archiving failure does not block deployment (safe direction: do not stall startup because the backup directory is unwritable), but it prints loudly.
+/// The same content is archived only once (deduplicated by sha16), so repeated --force does not fill the disk.</summary>
 public static class LiveEdits
 {
     public const string DirName = "live-edits";
 
-    /// <summary>覆盖 live 之前调用：live 与记录不一致时归档它。返回是否真的归档了。</summary>
+    /// <summary>Called before overwriting live: archive it when live does not match the record. Returns whether archiving actually happened.</summary>
     public static bool ArchiveIfEdited(string gameRoot, string chapter, string liveWin, string reason)
     {
         try
@@ -31,9 +31,9 @@ public static class LiveEdits
             var rec = st.Slots.FirstOrDefault(x => string.Equals(x.Slot, chapter, StringComparison.OrdinalIgnoreCase));
             var expectedProduct = rec?.ProductFp ?? "";
             var expectedVanilla = Baseline.TryGetFp(gameRoot, chapter) ?? rec?.VanillaFp ?? "";
-            // 没有任何期望值（全新安装第一次部署）：无法判断「谁改的」，不归档。
+            // No expected value at all (first deploy on a fresh install): cannot tell "who changed it", so do not archive.
             if (expectedProduct.Length == 0 && expectedVanilla.Length == 0) return false;
-            // 正常情况：live == 上次部署的产物 / live == 原版基线 ⇒ 覆盖它不会丢失任何东西。
+            // Normal case: live == last deploy's product / live == vanilla baseline ⇒ overwriting loses nothing.
             if (string.Equals(id.Fp, expectedProduct, StringComparison.OrdinalIgnoreCase)) return false;
             if (string.Equals(id.Fp, expectedVanilla, StringComparison.OrdinalIgnoreCase)) return false;
 

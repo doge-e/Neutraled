@@ -2,26 +2,26 @@ using UndertaleModLib.Models;
 
 namespace Neutraled.Builder;
 
-/// <summary>事件类型名 ↔ EventType 的**唯一**映射表 + 代码条目命名约定。
-/// 三处共用（以前各自 switch 过一份，容易分叉）：
-///   1) Injector 2.6 段：按 mod.json 的 objects 声明新建对象并绑定事件代码；
-///   2) LayerFromBase：把「新增对象/新事件」写成 mod.json 的 objects 声明；
-///   3) --probe-object：打印对象的事件绑定用于取证/回归。
-/// 命名约定来自 GameMaker 自己：gml_Object_&lt;对象名&gt;_&lt;事件名&gt;_&lt;子类型&gt;
-/// （对象名可含下划线，所以解析必须**从右往左**切）。</summary>
+/// <summary>The **single** mapping table of event type names ↔ EventType + code entry naming convention.
+/// Shared by three places (previously each had its own switch, prone to divergence):
+///   1) Injector segment 2.6: create objects and bind event code per the objects declarations in mod.json;
+///   2) LayerFromBase: write "new objects/new events" as objects declarations in mod.json;
+///   3) --probe-object: print an object's event bindings for evidence/regression.
+/// The naming convention comes from GameMaker itself: gml_Object_&lt;object name&gt;_&lt;event name&gt;_&lt;subtype&gt;
+/// (object names may contain underscores, so parsing must split **right to left**).</summary>
 public static class ObjectEvents
 {
-    /// <summary>事件名 → EventType。别名（BeginStep/EndStep/DrawGUI）只是同一 EventType 的不同子类型写法。</summary>
+    /// <summary>Event name → EventType. Aliases (BeginStep/EndStep/DrawGUI) are just different subtype spellings of the same EventType.</summary>
     private static readonly (string Name, EventType Type)[] Table =
     {
         ("Create", EventType.Create),
         ("Destroy", EventType.Destroy),
         ("Alarm", EventType.Alarm),
         ("Step", EventType.Step),
-        ("BeginStep", EventType.Step),      // Step 子类型 1
-        ("EndStep", EventType.Step),        // Step 子类型 2
+        ("BeginStep", EventType.Step),      // Step subtype 1
+        ("EndStep", EventType.Step),        // Step subtype 2
         ("Draw", EventType.Draw),
-        ("DrawGUI", EventType.Draw),        // Draw 子类型 64
+        ("DrawGUI", EventType.Draw),        // Draw subtype 64
         ("Collision", EventType.Collision),
         ("Keyboard", EventType.Keyboard),
         ("Mouse", EventType.Mouse),
@@ -34,10 +34,10 @@ public static class ObjectEvents
         ("PreCreate", EventType.PreCreate),
     };
 
-    /// <summary>支持的事件名（用于告警文本）。</summary>
+    /// <summary>Supported event names (for warning text).</summary>
     public static string Supported => string.Join("/", Table.Select(t => t.Name));
 
-    /// <summary>事件名 → EventType（大小写不敏感）。未知名字返回 false（调用方必须响亮告警，不要猜）。</summary>
+    /// <summary>Event name → EventType (case-insensitive). Unknown names return false (callers must warn loudly, do not guess).</summary>
     public static bool TryParse(string? name, out EventType type)
     {
         type = default;
@@ -49,7 +49,7 @@ public static class ObjectEvents
         return false;
     }
 
-    /// <summary>EventType（+ 子类型）→ 事件名：打印/取证用（TryParse 的反向；别名取规范名）。</summary>
+    /// <summary>EventType (+ subtype) → event name: for printing/evidence (reverse of TryParse; aliases resolve to the canonical name).</summary>
     public static string TypeName(EventType type, int subtype)
     {
         if (type == EventType.Step) return subtype == 1 ? "BeginStep" : subtype == 2 ? "EndStep" : "Step";
@@ -58,14 +58,14 @@ public static class ObjectEvents
         return type.ToString();
     }
 
-    /// <summary>代码条目名（GameMaker 约定）。</summary>
+    /// <summary>Code entry name (GameMaker convention).</summary>
     public static string CodeName(string objectName, string typeName, int subtype)
         => "gml_Object_" + objectName + "_" + typeName + "_" + subtype;
 
     /// <summary>
-    /// gml_Object_&lt;对象&gt;_&lt;事件名&gt;_&lt;子类型&gt; → (对象名, 事件名, 子类型)。
-    /// ★ 从右往左切：对象名自己带下划线（obj_dojo_act_projectile），从左切会把对象名切碎。
-    /// 不是对象事件条目（例如 gml_Script_*）或事件名不认识 → false。</summary>
+    /// gml_Object_&lt;object&gt;_&lt;event name&gt;_&lt;subtype&gt; → (object name, event name, subtype).
+    /// ★ Split right to left: object names contain underscores themselves (obj_dojo_act_projectile); splitting from the left shreds the object name.
+    /// Not an object event entry (e.g. gml_Script_*) or unknown event name → false.</summary>
     public static bool TrySplitCodeName(string codeName, out string objectName, out string typeName, out int subtype)
     {
         objectName = ""; typeName = ""; subtype = 0;
@@ -73,11 +73,11 @@ public static class ObjectEvents
         if (string.IsNullOrEmpty(codeName) || !codeName.StartsWith(prefix, StringComparison.Ordinal)) return false;
 
         var rest = codeName.Substring(prefix.Length);
-        int i = rest.LastIndexOf('_');                       // 子类型前的下划线
+        int i = rest.LastIndexOf('_');                       // Underscore before the subtype
         if (i <= 0 || i == rest.Length - 1) return false;
         if (!int.TryParse(rest.Substring(i + 1), out subtype)) return false;
 
-        int j = rest.LastIndexOf('_', i - 1);                // 事件名前面的下划线
+        int j = rest.LastIndexOf('_', i - 1);                // Underscore before the event name
         int typeStart = j < 0 ? 0 : j + 1;
         typeName = rest.Substring(typeStart, i - typeStart);
         objectName = j < 0 ? "" : rest.Substring(0, j);

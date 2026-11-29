@@ -4,19 +4,19 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>命令行帮助（C4 P1-1）：把 130+ 个开关变成「可发现」的。
+/// <summary>Command-line help (C4 P1-1): make 130+ switches "discoverable".
 ///
-/// 背景（A3 审计）：182 个开关里 63 个不在 --help、47 个不在 docs、26 个两个都没有；
-/// 普通用户只能背开关名。现在分三层：
+/// Background (A3 audit): of 182 switches, 63 were not in --help, 47 were not in docs, and 26 were in neither;
+/// ordinary users could only memorize switch names. Now three layers:
 /// <list type="bullet">
-/// <item><c>--help</c>：原有富文本帮助（场景化说明）+ 末尾提示怎么查全量；</item>
-/// <item><c>--help all|advanced|dev</c>：按类别列出全部开关（数据源 = <see cref="CliCatalogDetails"/>）；</item>
-/// <item><c>--help &lt;开关&gt;</c>：单个开关的说明；<c>--help --audit [--json]</c>：目录覆盖审计（missing/extra）。</item>
+/// <item><c>--help</c>: the original rich-text help (scenario-oriented) + a closing hint on how to list everything;</item>
+/// <item><c>--help all|advanced|dev</c>: list all switches by category (data source = <see cref="CliCatalogDetails"/>);</item>
+/// <item><c>--help &lt;switch&gt;</c>: description of a single switch; <c>--help --audit [--json]</c>: catalog coverage audit (missing/extra).</item>
 /// </list>
-/// 另配 <c>--gen-docs [--out 文件] [--check]</c> 从同一份数据生成 docs/CLI_REFERENCE.md（--check 用于 CI 防漂移）。</summary>
+/// Also <c>--gen-docs [--out file] [--check]</c> generates docs/CLI_REFERENCE.md from the same data (--check guards against drift in CI).</summary>
 public static class CliHelp
 {
-    /// <summary>类别（顺序 = help 里的展示顺序）。</summary>
+    /// <summary>Categories (order = display order in help).</summary>
     private static readonly (string Id, string Zh, string En)[] Groups =
     {
         ("start", "入门", "Getting started"),
@@ -55,7 +55,7 @@ public static class CliHelp
         return id;
     }
 
-    /// <summary>类别标签（中英并排）。用于 --gen-docs 生成与界面语言无关的文档。</summary>
+    /// <summary>Category labels (Chinese and English side by side). Used by --gen-docs to produce UI-language-independent docs.</summary>
     private static string GroupBoth(string id)
     {
         foreach (var g in Groups) if (g.Id == id) return g.Zh + " / " + g.En;
@@ -70,11 +70,11 @@ public static class CliHelp
         _ => 0,
     };
 
-    /// <summary>--help 的入口。args 是整个 argv（用于选出 selector / audit / json）。</summary>
+    /// <summary>--help entry point. args is the whole argv (used to pick selector / audit / json).</summary>
     public static int Dispatch(string[] args, Action printRichHelp)
     {
         bool audit = false, json = false;
-        // --help 之外还有几个 token（用于区分「--help all」和「--help --game <路径>」这类带选项的调用）。
+        // Besides --help there are other tokens (to tell calls like "--help all" from "--help --game <path>" apart).
         var others = args.Where(a => a is not ("--help" or "-h" or "--audit" or "--json")).ToList();
         string? afterHelp = null;
         for (int i = 0; i < args.Length; i++)
@@ -89,7 +89,7 @@ public static class CliHelp
             else if (a == "--json") json = true;
         }
 
-        // builder-cli-009：--help --nosuch 以前静默退化成默认帮助并 exit 0；--help --json 则把 --json 静默丢掉。
+        // builder-cli-009: --help --nosuch used to silently degrade to the default help and exit 0; --help --json silently dropped --json.
         if (!audit && afterHelp == "--json")
         {
             Console.Error.WriteLine(L("[提示] --help --json 不支持：请用 --help --audit --json 获取开关目录审计 JSON。"));
@@ -121,12 +121,12 @@ public static class CliHelp
 
         if (selector == "dev")
         {
-            // builder-cli-008：dev 与 all 内容相同（LevelOf dev=2）。保持等价但明确说明，避免用户以为两者有差异。
+            // builder-cli-008: dev and all have identical content (LevelOf dev=2). Keep them equivalent but say so explicitly, so users do not think they differ.
             Console.WriteLine(L("注意：--help dev 与 --help all 等价（都列全部 {0} 个开关）；只看进阶/常用请用 --help advanced。", CliCatalogDetails.All.Length));
         }
         if (selector is "all" or "advanced" or "dev") return PrintGrouped(LevelOf(selector));
 
-        // --help <开关>：允许写 --deploy 或 deploy
+        // --help <switch>: accepts either --deploy or deploy
         var name = selector.StartsWith("--", StringComparison.Ordinal) ? selector : "--" + selector;
         foreach (var e in CliCatalogDetails.All)
         {
@@ -143,7 +143,7 @@ public static class CliHelp
         return 2;
     }
 
-    /// <summary>按类别打印（Level 过滤：0 常用 / 1 进阶 / 2 全部）。</summary>
+    /// <summary>Print by category (Level filter: 0 common / 1 advanced / 2 all).</summary>
     public static int PrintGrouped(int maxLevel)
     {
         Console.WriteLine(L("Neutraled 命令行开关（共 {0} 个；★ = 需要取值）", CliCatalogDetails.All.Length));
@@ -169,7 +169,7 @@ public static class CliHelp
         return 0;
     }
 
-    /// <summary>目录审计：CliCatalog.Known ↔ CliCatalogDetails.All 必须一一对应（--help --audit）。</summary>
+    /// <summary>Catalog audit: CliCatalog.Known ↔ CliCatalogDetails.All must correspond one-to-one (--help --audit).</summary>
     public static int Audit(bool json)
     {
         var known = new HashSet<string>(CliCatalog.KnownNames, StringComparer.Ordinal);
@@ -180,7 +180,7 @@ public static class CliHelp
             .Select(g => g.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
         var badGroup = CliCatalogDetails.All.Where(e => Groups.All(g => g.Id != e.Group))
             .Select(e => e.Name).OrderBy(k => k, StringComparer.Ordinal).ToList();
-        // UX-01：默认 --help（手写富文本）是否覆盖全部开关 —— 以前只覆盖 157/222，用户看不出还缺哪些。
+        // UX-01: does the default --help (hand-written rich text) cover all switches — it used to cover only 157/222, and users could not see what was missing.
         var defaultMissing = Program.MissingHelpSwitches();
         var defaultCovered = CliCatalogDetails.All.Length - defaultMissing.Count;
         var ok = missing.Count == 0 && extra.Count == 0 && duplicate.Count == 0 && badGroup.Count == 0
@@ -224,7 +224,7 @@ public static class CliHelp
         return ok ? 0 : 3;
     }
 
-    /// <summary>--gen-docs：从目录生成 CLI_REFERENCE.md；--check 只比对不写（过期 exit 3）。</summary>
+    /// <summary>--gen-docs: generate CLI_REFERENCE.md from the catalog; --check only compares without writing (exit 3 when stale).</summary>
     public static int GenDocs(string gameRoot, string? outPath, bool check)
     {
         var path = string.IsNullOrEmpty(outPath)
@@ -254,9 +254,9 @@ public static class CliHelp
         return 0;
     }
 
-    /// <summary>生成 CLI_REFERENCE.md 的正文。
-    /// ⚠ 这里**故意不调用 L()/GroupLabel**：文档内容必须与界面语言无关，否则 zh 生成的文档在 en 下跑
-    /// <c>--gen-docs --check</c> 会永远「过期」。所以中英说明并排固定输出。</summary>
+    /// <summary>Generate the body of CLI_REFERENCE.md.
+    /// ⚠ Deliberately **does not call L()/GroupLabel** here: doc content must be independent of UI language, otherwise docs generated under zh
+    /// would always be "stale" when <c>--gen-docs --check</c> runs under en. So Chinese and English descriptions are printed side by side, fixed.</summary>
     private static string BuildMarkdown()
     {
         var sb = new StringBuilder();

@@ -1,21 +1,21 @@
 namespace Neutraled.Builder;
 
-/// <summary>对象事件 Hook —— 让 mod 拦截**任意对象的任意事件**（Create / Step / Draw / Alarm / Other…）。
+/// <summary>Object event hooks — let a mod intercept **any event of any object** (Create / Step / Draw / Alarm / Other…).
 ///
-/// 与函数 Hook 的区别：
-///   函数 Hook 拦的是「脚本函数」，本机制拦的是「对象的事件代码」。
-///   对象事件不是函数，所以不能改名包装 —— 改为**前后插入**：
+/// Difference from function hooks:
+///   function hooks intercept "script functions", whereas this mechanism intercepts "an object's event code".
+///   Object events are not functions, so they cannot be renamed and wrapped — instead code is **inserted before and after**:
 ///
-///     // 事件代码开头插入：
+///     // Inserted at the start of the event code:
 ///     var _ntlOev = ntl_oev_run("obj_xxx", "Step_0", id, "pre");
-///     if (_ntlOev[0] == 1) exit;          // override 模式 → 跳过原事件代码
+///     if (_ntlOev[0] == 1) exit;          // override mode → skip the original event code
 ///
-///     ...（原事件代码）...
+///     ... (original event code) ...
 ///
-///     // 末尾追加：
+///     // Appended at the end:
 ///     ntl_oev_run("obj_xxx", "Step_0", id, "post");
 ///
-/// mod.json 声明：
+/// mod.json declaration:
 ///   "object_hooks": [
 ///     { "object": "obj_kris", "event": "Step_0", "mode": "pre", "handler": "hooks/kris_step.lua" }
 ///   ]

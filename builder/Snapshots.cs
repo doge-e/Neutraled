@@ -8,10 +8,10 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>一份 mod 版本快照的元数据（snapshots/&lt;modId&gt;/&lt;version&gt;/.snapshot.json）。
+/// <summary>Metadata of one mod-version snapshot (snapshots/&lt;modId&gt;/&lt;version&gt;/.snapshot.json).
 ///
-/// 键名严格按 SPEC §3.2 的示例：modId / sourceRef 是驼峰，其余全小写；
-/// api 层（builder/Api.cs）与网页端直接读这些键，改名会让前端读不到值。</summary>
+/// Key names follow the SPEC §3.2 example exactly: modId / sourceRef are camelCase, everything else lowercase;
+/// the api layer (builder/Api.cs) and the web frontend read these keys directly, so renaming them would leave the frontend unable to read the values.</summary>
 public sealed class SnapInfo
 {
     [JsonPropertyName("modId")] public string ModId { get; set; } = "";
@@ -20,69 +20,69 @@ public sealed class SnapInfo
     [JsonPropertyName("author")] public string Author { get; set; } = "";
     [JsonPropertyName("created")] public string Created { get; set; } = "";
 
-    /// <summary>来源：live（当前装着的这份）| dir（导入的目录）| zip（导入的压缩包）| gamebanana。</summary>
+    /// <summary>Origin: live (the copy currently installed) | dir (imported directory) | zip (imported archive) | gamebanana.</summary>
     [JsonPropertyName("source")] public string Source { get; set; } = "live";
 
-    /// <summary>来源引用：导入时的原始路径 / 下载地址；live 快照为空。</summary>
+    /// <summary>Source reference: the original path / download URL at import time; empty for live snapshots.</summary>
     [JsonPropertyName("sourceRef")] public string SourceRef { get; set; } = "";
 
     [JsonPropertyName("files")] public int Files { get; set; }
     [JsonPropertyName("bytes")] public long Bytes { get; set; }
 
-    /// <summary>内容树指纹（TreeHash）：相对路径 + 长度 + 单文件 SHA256 汇总后再哈希。</summary>
+    /// <summary>Content-tree fingerprint (TreeHash): relative path + length + per-file SHA256, aggregated and then hashed.</summary>
     [JsonPropertyName("sha256")] public string Sha256 { get; set; } = "";
 
     [JsonPropertyName("note")] public string Note { get; set; } = "";
 
-    /// <summary>这份快照是怎么来的（SPEC 里的「Action 枚举值」，取值见 SnapActions）。
-    /// 纯记录用：回切时不看 action，只看目录内容。</summary>
+    /// <summary>How this snapshot came to be (the "Action enum value" from the SPEC; see SnapActions for the values).
+    /// Record-keeping only: switching back ignores action and looks only at the directory contents.</summary>
     [JsonPropertyName("action")] public string Action { get; set; } = SnapActions.Create;
 }
 
-/// <summary>SnapInfo.Action 的取值。用字符串常量而不是 enum：
-/// Paths.Json 没装 JsonStringEnumConverter，enum 会落成数字，人看 .snapshot.json 时读不懂。</summary>
+/// <summary>Values of SnapInfo.Action. String constants instead of an enum:
+/// Paths.Json does not register JsonStringEnumConverter, so an enum would come out as a number and a human reading .snapshot.json could not make sense of it.</summary>
 public static class SnapActions
 {
-    /// <summary>手动 --snapshot-create。</summary>
+    /// <summary>Manual --snapshot-create.</summary>
     public const string Create = "create";
 
-    /// <summary>部署前的保底快照（AutoSnapshotAll / 回切前自动存的那份）。</summary>
+    /// <summary>Safety snapshot taken before deploying (the one AutoSnapshotAll / a switch-back stores automatically).</summary>
     public const string Auto = "auto";
 
-    /// <summary>从目录或压缩包导入。</summary>
+    /// <summary>Imported from a directory or an archive.</summary>
     public const string Import = "import";
 
-    /// <summary>回切动作本身（保留位，目前不写这种 action）。</summary>
+    /// <summary>The switch-back action itself (reserved; this action is not written at the moment).</summary>
     public const string Use = "use";
 
-    /// <summary>GameBanana 一键安装时留的档。</summary>
+    /// <summary>Snapshot kept by the GameBanana one-click install.</summary>
     public const string GameBanana = "gamebanana";
 }
 
-/// <summary>每 mod 版本快照：把 mods/&lt;id&gt; 的整个目录复制成 snapshots/&lt;modId&gt;/&lt;version&gt;/，随时原地回切。
+/// <summary>Snapshot per mod version: copies the whole mods/&lt;id&gt; directory to snapshots/&lt;modId&gt;/&lt;version&gt;/ so it can be switched back in place at any time.
 ///
-/// 设计要点（改动前先读）：
-///   · 建立（Create）与回切（Use）**两个方向都真实复制**（File.Copy），绝不硬链接。
-///     实测翻车记录：早期版本建立快照时走 Platform.LinkOrCopy（硬链接省盘），快照与 mods/<id> 共享 inode；
-///     就地改一下 live 的 gml\main.gml（编辑器保存、安装器解包覆盖、本仓大量 File.Copy(...,true) 都是
-///     就地截断写法），快照里的这份内容跟着一起变，--snapshot-use 回切出来的还是被改过的内容。
-///     硬链接会让回切后的 live 文件和快照共享同一块数据，用户之后改一次 mod 文件就把快照也改了 —— 宁可多占盘。
-///     ⚠ 真需要“共享数据”的调用方（缓存之类）请直接用 Platform.TryHardLink，别在快照这里改回去。
-///   · 删除只允许删 snapshots/ 下的路径，动手前一律过 PathGuard.Under + PathGuard.IsSafeName（防 .. 越界）。
-///   · TreeHash 跳过 .snapshot.json 自身（否则写一次元数据指纹就变一次）。
+/// Design notes (read before changing):
+///   · Both directions, create (Create) and switch back (Use), **perform a real copy** (File.Copy), never a hard link.
+///     Field record: an early version created snapshots through Platform.LinkOrCopy (hard links to save disk), so a snapshot shared an inode with mods/<id>;
+///     editing the live gml\main.gml in place (editor saves, installer unpack overwrites, and the many File.Copy(...,true) calls in this repo all
+///     truncate in place) changed the snapshot's copy too, and --snapshot-use restored the modified content.
+///     Hard links make the restored live files share data with the snapshot, so a single later edit to a mod file changes the snapshot too — better to spend the extra disk.
+///     ⚠ Callers that genuinely need "shared data" (caches and the like) should use Platform.TryHardLink directly; do not switch this back.
+///   · Deletion is only allowed for paths under snapshots/; every operation first passes PathGuard.Under + PathGuard.IsSafeName (guards against .. escapes).
+///   · TreeHash skips .snapshot.json itself (otherwise the fingerprint would change every time the metadata is written).
 /// </summary>
 public static class Snapshots
 {
-    /// <summary>元数据文件名（放在每份快照目录内，不进内容指纹、也不参与复制）。</summary>
+    /// <summary>Metadata file name (inside each snapshot directory; not part of the content fingerprint and not copied).</summary>
     private const string MetaName = ".snapshot.json";
 
-    /// <summary>写元数据用（缩进 + 非 ASCII 原样，与 Profiles 的 JsonWrite 保持一致）。</summary>
+    /// <summary>Serializer used for writing metadata (indented + non-ASCII left as-is, consistent with Profiles' JsonWrite).</summary>
     private static readonly JsonSerializerOptions JsonWrite = new JsonSerializerOptions(Paths.Json) { WriteIndented = true };
 
-    /// <summary>快照根目录（Neutraled/snapshots）。</summary>
+    /// <summary>Snapshot root directory (Neutraled/snapshots).</summary>
     public static string Root(string gameRoot) => Paths.SnapshotsRoot(gameRoot);
 
-    /// <summary>某份快照的目录；modId / version 非法时返回空串（调用方必须先判空，绝不能拿它去写盘或删盘）。</summary>
+    /// <summary>Directory of one snapshot; returns an empty string when modId / version are invalid (callers must check for empty first and must never use it to write to or delete from disk).</summary>
     public static string DirOf(string gameRoot, string modId, string version)
         => PathGuard.IsSafeName(modId) && PathGuard.IsSafeName(version)
             ? Path.Combine(Root(gameRoot), modId, version)
@@ -90,10 +90,10 @@ public static class Snapshots
 
     private static string Now() => DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
 
-    /// <summary>空值统一打成 "-"（避免把中文塞进 L 的参数里，见 lint 规则 13）。</summary>
+    /// <summary>Renders empty values uniformly as "-" (keeps Chinese out of L's arguments; see lint rule 13).</summary>
     private static string Dash(string? s) => string.IsNullOrWhiteSpace(s) ? "-" : s!;
 
-    /// <summary>人可读体积（InvariantGlobalization 下也必须显式给 InvariantCulture，免得小数点变逗号）。</summary>
+    /// <summary>Human-readable size (InvariantCulture must still be passed explicitly under InvariantGlobalization, so decimal points do not become commas).</summary>
     private static string HumanSize(long bytes)
     {
         if (bytes < 1024) return bytes.ToString(CultureInfo.InvariantCulture) + " B";
@@ -104,8 +104,8 @@ public static class Snapshots
         return (mb / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " GB";
     }
 
-    /// <summary>版本号的语义序比较：按 . - _ 切段，两边都是数字按数字比（1.10 &gt; 1.9），否则按序号比；
-    /// 前缀完全相同则段数多的算新。数字超过 long 范围时退回字符串比较 —— 版本号不会这么长。</summary>
+    /// <summary>Semantic version comparison: split on . - _, compare numerically when both sides are numbers (1.10 &gt; 1.9), otherwise compare as strings;
+    /// when the prefixes are identical, the one with more segments is newer. Falls back to string comparison when a number exceeds the long range — version numbers are never that long.</summary>
     private static int CompareVersions(string a, string b)
     {
         var xs = a.Split(new[] { '.', '-', '_' }, StringSplitOptions.RemoveEmptyEntries);
@@ -121,8 +121,8 @@ public static class Snapshots
         return xs.Length.CompareTo(ys.Length);
     }
 
-    /// <summary>找某个 mod 在当前 mods/ 里的实际目录。
-    /// 优先走 Mods.ScanMods（mods/名字/作者/章节 与旧格式都能解析），扫描抛异常时退回直拼 mods/&lt;id&gt;。</summary>
+    /// <summary>Finds a mod's actual directory under the current mods/.
+    /// Prefers Mods.ScanMods (parses mods/name/author/chapter as well as the legacy layout); when scanning throws, falls back to concatenating mods/&lt;id&gt; directly.</summary>
     private static string LiveDir(string gameRoot, string modId)
     {
         try
@@ -133,13 +133,13 @@ public static class Snapshots
         }
         catch
         {
-            // 某个 mod 的 mod.json 坏掉会让扫描整体抛异常；此时退回直拼路径，不让一次快照拖垮整条命令
+            // A broken mod.json in any one mod makes the whole scan throw; fall back to the direct path so one snapshot cannot bring down the whole command
         }
         var direct = Path.Combine(Paths.ModsRoot(gameRoot), modId);
         return Directory.Exists(direct) ? direct : "";
     }
 
-    /// <summary>某 mod 当前版本号：mod.json 的 version &gt; 扫描结果的 Version &gt; "1.0.0"。</summary>
+    /// <summary>A mod's current version: version from mod.json &gt; Version from the scan &gt; "1.0.0".</summary>
     private static string LiveVersion(string gameRoot, string modId, string liveDir)
     {
         var v = ModField(liveDir, "version");
@@ -152,12 +152,12 @@ public static class Snapshots
         }
         catch
         {
-            // 同上：扫描失败不影响默认版本号
+            // As above: a failed scan does not affect the default version
         }
         return "1.0.0";
     }
 
-    /// <summary>读 mod.json 里的一个字符串字段；文件缺失/JSON 坏掉/字段是数字都返回 null。</summary>
+    /// <summary>Reads one string field from mod.json; returns null when the file is missing / the JSON is broken / the field is a number.</summary>
     private static string? ModField(string dir, string key)
     {
         var mj = Path.Combine(dir, "mod.json");
@@ -173,7 +173,7 @@ public static class Snapshots
         }
     }
 
-    /// <summary>列目录下的所有文件相对路径（统一 / 分隔，跳过 .snapshot.json）。</summary>
+    /// <summary>Lists the relative paths of all files under a directory (/ separators, skipping .snapshot.json).</summary>
     private static List<string> RelativeFiles(string dir)
     {
         var list = new List<string>();
@@ -192,7 +192,7 @@ public static class Snapshots
         return list;
     }
 
-    /// <summary>统计目录内容（跳过 .snapshot.json 自身）。</summary>
+    /// <summary>Measures the directory contents (skipping .snapshot.json itself).</summary>
     private static (int files, long bytes) Measure(string dir)
     {
         int files = 0;
@@ -203,26 +203,26 @@ public static class Snapshots
             {
                 if (string.Equals(Path.GetFileName(f), MetaName, StringComparison.OrdinalIgnoreCase)) continue;
                 files++;
-                try { bytes += new FileInfo(f).Length; } catch { /* 读不到长度就当 0，不影响文件数 */ }
+                try { bytes += new FileInfo(f).Length; } catch { /* if the length cannot be read, count it as 0; the file count is unaffected */ }
             }
         }
         catch
         {
-            // 目录半路消失：返回已统计到的部分
+            // The directory vanished midway: return what has been measured so far
         }
         return (files, bytes);
     }
 
-    /// <summary>目录创建时间（元数据缺失时的兜底时间戳）。</summary>
+    /// <summary>Directory creation time (the fallback timestamp when metadata is missing).</summary>
     private static string DirTime(string dir)
     {
         try { return Directory.GetCreationTime(dir).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture); }
         catch { return ""; }
     }
 
-    /// <summary>读一份快照的元数据；.snapshot.json 缺失或损坏时按目录实际内容兜底并打印警告 ——
-    /// 只要目录还在就能列出来，不会因为一个坏文件让整个列表消失。</summary>
-    /// <summary>把 mod id 规范化为 snapshots 根下真实目录名（忽略大小写）；没有则原样返回。</summary>
+    /// <summary>Reads one snapshot's metadata; when .snapshot.json is missing or corrupt, falls back to the directory's actual contents and logs a warning —
+    /// as long as the directory still exists it can be listed, so one bad file never makes the whole list disappear.</summary>
+    /// <summary>Normalizes a mod id to the real directory name under the snapshots root (case-insensitive); returns it unchanged when there is none.</summary>
     private static string CanonicalModId(string snapshotsRoot, string modId)
     {
         try
@@ -246,7 +246,7 @@ public static class Snapshots
                 var info = JsonSerializer.Deserialize<SnapInfo>(File.ReadAllText(meta), Paths.Json);
                 if (info != null)
                 {
-                    // builder-cli-018：列表/详情一律用盘上的目录名（大小写权威），不信任 meta 里可能过时的写法
+                    // builder-cli-018: listing/detail always use the directory name on disk (the casing authority), never the possibly stale spelling in the meta file
                     info.ModId = modId;
                     if (string.IsNullOrWhiteSpace(info.Version)) info.Version = version;
                     if (string.IsNullOrWhiteSpace(info.Created)) info.Created = DirTime(dir);
@@ -284,8 +284,8 @@ public static class Snapshots
         };
     }
 
-    /// <summary>列出快照（modId 为空 = 全部）。同一 mod 内按版本语义序新→旧，mod 之间按 id 序。
-    /// 目录不存在返回空表；单个坏档只警告不影响整表。</summary>
+    /// <summary>Lists snapshots (empty modId = all). Within one mod, newest→oldest by semantic version order; between mods, by id order.
+    /// Returns an empty list when the directory does not exist; a single bad entry only logs a warning and does not affect the rest of the list.</summary>
     public static List<SnapInfo> List(string gameRoot, string? modId = null)
     {
         var result = new List<SnapInfo>();
@@ -331,7 +331,7 @@ public static class Snapshots
         return result;
     }
 
-    /// <summary>读一份快照的元数据；不存在 / 名字非法返回 null（同时打印原因）。</summary>
+    /// <summary>Reads one snapshot's metadata; returns null when it does not exist / the name is invalid (and logs the reason).</summary>
     public static SnapInfo? Info(string gameRoot, string modId, string version)
     {
         var dir = DirOf(gameRoot, modId, version);
@@ -343,7 +343,7 @@ public static class Snapshots
         return Directory.Exists(dir) ? ReadOrSynthesize(modId, version, dir) : null;
     }
 
-    /// <summary>该 mod 现有几份快照。</summary>
+    /// <summary>How many snapshots this mod currently has.</summary>
     private static int CountVersions(string gameRoot, string modId)
     {
         var md = Path.Combine(Root(gameRoot), modId);
@@ -351,9 +351,9 @@ public static class Snapshots
         catch { return 0; }
     }
 
-    /// <summary>把 mod 当前目录（live）整体存成一份快照。
-    /// version 缺省 → 读 mod.json 的 version；同版本已存在则自动加后缀 -2 / -3，**绝不覆盖**旧档。
-    /// 非法 modId / 找不到 mod 目录都会抛 InvalidOperationException（CLI 外层会打印并返回 1）。</summary>
+    /// <summary>Stores the mod's current directory (live) as one snapshot.
+    /// version omitted → read version from mod.json; if that version already exists, append -2 / -3 automatically, **never overwriting** an existing snapshot.
+    /// An invalid modId / a missing mod directory throws InvalidOperationException (the CLI outer layer prints it and returns 1).</summary>
     public static SnapInfo Create(string gameRoot, string modId, string? version = null, string source = "live", string? note = null)
     {
         if (!PathGuard.IsSafeName(modId)) throw new InvalidOperationException(L("[快照] 非法 mod id: {0}", modId));
@@ -364,13 +364,13 @@ public static class Snapshots
         return CreateFrom(gameRoot, modId, ver, live, string.IsNullOrWhiteSpace(source) ? "live" : source, "", note, SnapActions.Create);
     }
 
-    /// <summary>把 srcDir 的内容存成 snapshots/&lt;modId&gt;/&lt;version&gt; 并写元数据（Create / Import / AutoSnapshotAll 共用）。</summary>
+    /// <summary>Stores the contents of srcDir as snapshots/&lt;modId&gt;/&lt;version&gt; and writes the metadata (shared by Create / Import / AutoSnapshotAll).</summary>
     private static SnapInfo CreateFrom(string gameRoot, string modId, string version, string srcDir,
         string source, string sourceRef, string? note, string action)
     {
         var root = Root(gameRoot);
-        // builder-cli-018：同一个 mod 的 id 大小写必须统一（盘上是 climod、用户传 CliMod 时元数据会写 CliMod，
-        // --snapshot-list 于是一条 climod、一条 CliMod）。以盘上快照目录名为权威。
+        // builder-cli-018: the id casing for one mod must be uniform (the disk has climod; if the user passes CliMod the metadata records CliMod,
+        // so --snapshot-list would show one climod and one CliMod). The snapshot directory name on disk is authoritative.
         modId = CanonicalModId(root, modId);
         var final = version;
         for (int n = 2; n < 1000 && Directory.Exists(Path.Combine(root, modId, final)); n++)
@@ -405,8 +405,8 @@ public static class Snapshots
         return info;
     }
 
-    /// <summary>把目录内容**真实复制**到目标目录（独立 inode；绝不硬链接，理由见类注释里的实测记录）。
-    /// 返回 (文件数, 字节数)；.snapshot.json 不参与复制（元数据由 WriteMeta 单独写，避免把上一份的带进来）。</summary>
+    /// <summary>**Really copies** the directory contents to the target directory (independent inodes; never hard links — see the field notes in the class comment).
+    /// Returns (file count, byte count); .snapshot.json is not copied (the metadata is written separately by WriteMeta, so the previous one is not carried over).</summary>
     private static (int files, long bytes) CopyTree(string srcDir, string dstDir)
     {
         int files = 0;
@@ -419,9 +419,9 @@ public static class Snapshots
             if (string.Equals(name, MetaName, StringComparison.OrdinalIgnoreCase)) continue;
             var dst = Path.Combine(dstDir, name);
             long len = 0;
-            try { len = new FileInfo(f).Length; } catch { /* 长度拿不到就记 0，文件本身照拷 */ }
+            try { len = new FileInfo(f).Length; } catch { /* record 0 when the length is unavailable; the file itself is still copied */ }
             File.Copy(f, dst, overwrite: true);
-            // 复制后自己确认落地成功：目标缺了就说明没拷成，宁可整体失败，也别留一份“看起来有”的空快照。
+            // Verify the copy landed: a missing target means the copy failed; fail the whole operation rather than leave a snapshot that merely looks complete.
             if (!File.Exists(dst)) throw new IOException(L("[快照] 复制失败: {0}", f));
             files++;
             bytes += len;
@@ -438,7 +438,7 @@ public static class Snapshots
         return (files, bytes);
     }
 
-    /// <summary>写 .snapshot.json（先做前缀校验，绝不写到 snapshots/ 之外）。</summary>
+    /// <summary>Writes .snapshot.json (prefix-checked first; never writes outside snapshots/).</summary>
     private static void WriteMeta(string snapshotsRoot, string dir, SnapInfo info)
     {
         var meta = Path.Combine(dir, MetaName);
@@ -446,8 +446,8 @@ public static class Snapshots
         Paths.SafeWrite(meta, JsonSerializer.Serialize(info, JsonWrite));
     }
 
-    /// <summary>内容指纹：所有文件（跳过 .snapshot.json）按「相对路径 + 长度 + 单文件 SHA256」排序后汇总再哈希。
-    /// 目录不存在返回空串。路径统一用 / 并排序，保证同样的内容在任何机器上算出同一串。</summary>
+    /// <summary>Content fingerprint: all files (skipping .snapshot.json) are reduced to "relative path + length + per-file SHA256", sorted, aggregated and then hashed.
+    /// Returns an empty string when the directory does not exist. Paths are normalized to / and sorted so identical content hashes to the same string on any machine.</summary>
     public static string TreeHash(string dir)
     {
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return "";
@@ -466,7 +466,7 @@ public static class Snapshots
             if (string.Equals(Path.GetFileName(f), MetaName, StringComparison.OrdinalIgnoreCase)) continue;
             var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
             long len = 0;
-            try { len = new FileInfo(f).Length; } catch { /* 长度读不到记 0 */ }
+            try { len = new FileInfo(f).Length; } catch { /* record 0 when the length cannot be read */ }
             string hash;
             try
             {
@@ -475,7 +475,7 @@ public static class Snapshots
             }
             catch (Exception ex)
             {
-                // 单文件读不了（被占用/没权限）不该让整份指纹失败：用异常类型名占位，仍然能区分「这份和别的不一样」
+                // A single unreadable file (locked / no permission) must not fail the whole fingerprint: use the exception type name as a placeholder, which still distinguishes "this copy differs from another"
                 hash = "err:" + ex.GetType().Name;
             }
             lines.Add(rel + "\t" + len.ToString(CultureInfo.InvariantCulture) + "\t" + hash);
@@ -483,12 +483,12 @@ public static class Snapshots
         foreach (var d in Directory.EnumerateDirectories(cur)) CollectHashes(root, d, lines);
     }
 
-    /// <summary>原地回切到某份快照：先把当前内容另存一份 auto-&lt;yyyyMMdd-HHmmss&gt; 快照（force 时跳过），
-    /// 再用存档覆盖 mod 目录 —— 存档里有而当前目录没有的文件会被补上，当前目录多出来的文件会被删掉（否则回切不干净）。
-    /// 返回恢复的文件数；找不到快照 / 名字非法 / 后路存不下时返回 -1。
+    /// <summary>Switches back in place to one snapshot: first save the current contents as an auto-&lt;yyyyMMdd-HHmmss&gt; snapshot (skipped with force),
+    /// then overwrite the mod directory with the archive — files present in the archive but not in the current directory are added, and extra files in the current directory are deleted (otherwise the switch-back is not clean).
+    /// Returns the number of restored files; returns -1 when the snapshot is not found / the name is invalid / the escape snapshot cannot be stored.
     ///
-    /// 为什么这里不用硬链接：硬链接会让回切后的 live 文件与存档共享同一块数据，
-    /// 之后用户改一次 mod 文件就把存档也改了，快照就白存了 —— 宁可多占盘也用 File.Copy。</summary>
+    /// Why no hard links here: hard links would make the restored live files share data with the archive,
+    /// so a single later edit to a mod file would change the archive too and the snapshot would have been pointless — better to spend extra disk and use File.Copy.</summary>
     public static int Use(string gameRoot, string modId, string version, bool force = false)
     {
         var dir = DirOf(gameRoot, modId, version);
@@ -503,8 +503,8 @@ public static class Snapshots
             return -1;
         }
 
-        // 硬链接的副作用：快照文件与 live 文件可能共享同一块数据，安装器/编辑器就地覆盖 live 会把快照一起改掉。
-        // 回切前核对一次内容指纹，发现漂移只警告不中止 —— 紧接着当前内容会另存成 auto 快照，用户仍有后路。
+        // Hard-link side effect: snapshot files and live files may share data, so an installer/editor overwriting live in place changes the snapshot as well.
+        // Verify the content fingerprint once before switching back and only warn (do not abort) when drift is found — the current contents are stored as an auto snapshot right after, so the user still has a way back.
         var info = Info(gameRoot, modId, version);
         if (info != null && !string.IsNullOrWhiteSpace(info.Sha256))
         {
@@ -523,7 +523,7 @@ public static class Snapshots
             return -1;
         }
 
-        // 1) 后路：当前内容先存成 auto 快照；存不下就别动用户目录（宁可失败也不能没有回退点）
+        // 1) Escape hatch: store the current contents as an auto snapshot first; if that fails, leave the user's directory alone (fail rather than proceed without a rollback point)
         if (!force)
         {
             if (Directory.Exists(live))
@@ -546,7 +546,7 @@ public static class Snapshots
             }
         }
 
-        // 2) 覆盖：先补/盖存档里的文件，再删当前多出来的文件
+        // 2) Overwrite: first add/overwrite the archive's files, then delete the extra files in the current directory
         int restored = 0;
         int removed = 0;
         Directory.CreateDirectory(live);
@@ -556,7 +556,7 @@ public static class Snapshots
             var dst = Path.Combine(live, rel.Replace('/', Path.DirectorySeparatorChar));
             var parent = Path.GetDirectoryName(dst);
             if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-            if (File.Exists(dst)) File.Delete(dst);          // 先删再拷：断掉可能存在的硬链接，保证内容就是存档那份
+            if (File.Exists(dst)) File.Delete(dst);          // delete before copying: break any hard link so the content is exactly the archived copy
             File.Copy(src, dst, overwrite: true);
             restored++;
         }
@@ -574,7 +574,7 @@ public static class Snapshots
         return restored;
     }
 
-    /// <summary>清掉目录下已经空了的子目录（只动 dir 之下，dir 自己保留）。</summary>
+    /// <summary>Removes subdirectories under dir that have become empty (only below dir; dir itself is kept).</summary>
     private static void CleanEmptyDirs(string dir)
     {
         try
@@ -583,18 +583,18 @@ public static class Snapshots
             foreach (var d in Directory.EnumerateDirectories(dir, "*", SearchOption.AllDirectories)
                          .OrderByDescending(x => x.Count(c => c == sep)))
             {
-                try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { /* 删不掉就留着，不影响回切结果 */ }
+                try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { /* if it cannot be deleted, leave it; the switch-back result is unaffected */ }
             }
         }
         catch
         {
-            // 枚举失败（目录刚被删掉）直接放弃清理
+            // Enumeration failed (the directory was just deleted): give up on cleanup
         }
     }
 
-    /// <summary>从目录或压缩包（zip/7z/rar，走 SharpCompress）导入一份快照。
-    /// version 缺省 → 包内 mod.json 的 version &gt; 目录名/包名 &gt; 1.0.0。
-    /// 非法 modId / 路径不存在 / 解压失败一律抛 InvalidOperationException（CLI 外层打印并返回 1）。</summary>
+    /// <summary>Imports one snapshot from a directory or an archive (zip/7z/rar, via SharpCompress).
+    /// version omitted → version from the package's mod.json &gt; directory name/archive name &gt; 1.0.0.
+    /// An invalid modId / a nonexistent path / an extraction failure all throw InvalidOperationException (the CLI outer layer prints it and returns 1).</summary>
     public static SnapInfo Import(string gameRoot, string modId, string pathOrZip, string? version = null)
     {
         if (!PathGuard.IsSafeName(modId)) throw new InvalidOperationException(L("[快照] 非法 mod id: {0}", modId));
@@ -609,7 +609,7 @@ public static class Snapshots
         }
         if (!File.Exists(src)) throw new InvalidOperationException(L("[快照] 路径不存在: {0}", pathOrZip));
 
-        // 压缩包：先解到系统临时目录（不是游戏目录，别把半成品留给用户），复制完立刻清掉
+        // Archive: extract to the system temp directory first (not the game directory — do not leave half-finished files for the user), and clean it up right after copying
         var tmp = Path.Combine(Path.GetTempPath(), "ntl-snap-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         try
         {
@@ -624,7 +624,7 @@ public static class Snapshots
         }
         finally
         {
-            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true); } catch { /* 临时目录清不掉留给系统 */ }
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true); } catch { /* if the temp directory cannot be cleaned up, leave it to the system */ }
         }
     }
 
@@ -635,7 +635,7 @@ public static class Snapshots
         return "";
     }
 
-    /// <summary>目录名当版本号（包内没有 mod.json 时的兜底）。</summary>
+    /// <summary>Uses the directory name as the version (fallback when the package has no mod.json).</summary>
     private static string VersionOfDir(string dir)
     {
         var v = ModField(dir, "version");
@@ -644,14 +644,14 @@ public static class Snapshots
         catch { return ""; }
     }
 
-    /// <summary>压缩包文件名当版本号。</summary>
+    /// <summary>Uses the archive file name as the version.</summary>
     private static string VersionOfFile(string file)
     {
         try { return Path.GetFileNameWithoutExtension(file); }
         catch { return ""; }
     }
 
-    /// <summary>压缩包常见的「外面又套一层同名文件夹」：临时目录里只有唯一一个目录且没有文件时一路下沉到真正的内容根。</summary>
+    /// <summary>The common "archive wrapped in another same-named folder": while the temp directory holds exactly one directory and no files, descend to the real content root.</summary>
     private static string SingleRoot(string dir)
     {
         var cur = dir;
@@ -665,8 +665,8 @@ public static class Snapshots
         return cur;
     }
 
-    /// <summary>解压到 destDir（SharpCompress 统一入口，zip/7z/rar 通吃），逐条校验路径防 zip-slip。
-    /// 返回写出的文件数；-1 = 失败（原因已打印）。</summary>
+    /// <summary>Extracts into destDir (the single SharpCompress entry point, handles zip/7z/rar), validating every path against zip-slip.
+    /// Returns the number of files written; -1 = failure (the reason has been logged).</summary>
     private static int ExtractArchive(string destDir, string archivePath)
     {
         try
@@ -706,9 +706,9 @@ public static class Snapshots
         }
     }
 
-    /// <summary>删除一份快照（只删 snapshots/&lt;modId&gt;/&lt;version&gt;，**绝不动 mods/ 里的任何文件**）。
-    /// 默认拒绝删「该 mod 最后一份快照」（那是唯一的回滚依据），要加 --force；
-    /// 非法 modId/version 直接拒绝，动手前过 PathGuard.Under 前缀校验。</summary>
+    /// <summary>Deletes one snapshot (only snapshots/&lt;modId&gt;/&lt;version&gt;; **never touches any file under mods/**).
+    /// By default it refuses to delete "this mod's last snapshot" (the only rollback basis); add --force to do so;
+    /// an invalid modId/version is refused outright, and a PathGuard.Under prefix check runs before acting.</summary>
     public static bool Delete(string gameRoot, string modId, string version, bool force = false)
     {
         var root = Root(gameRoot);
@@ -745,7 +745,7 @@ public static class Snapshots
         }
         Paths.Log(L("[快照] 已删除 {0} @ {1}", modId, version));
 
-        // 该 mod 已无任何快照 → 顺手清掉空的 modId 目录（同样只允许 snapshots/ 之下）
+        // This mod has no snapshots left → also remove the now-empty modId directory (likewise only allowed under snapshots/)
         var md = Path.Combine(root, modId);
         try
         {
@@ -754,13 +754,13 @@ public static class Snapshots
         }
         catch
         {
-            // 空目录删不掉不影响结果
+            // Failing to delete the empty directory does not affect the result
         }
         return true;
     }
 
-    /// <summary>部署前的保底动作：给每个 mod 的当前版本各存一份快照；该版本已有快照就跳过 —— 幂等，可反复调用。
-    /// 返回真正新建的快照数；单个 mod 失败只打印警告，不中断其余 mod。</summary>
+    /// <summary>Safety step before deploying: store a snapshot for each mod's current version; skip when that version already has one — idempotent, safe to call repeatedly.
+    /// Returns the number of snapshots actually created; a single mod's failure only logs a warning and does not interrupt the remaining mods.</summary>
     public static int AutoSnapshotAll(string gameRoot, List<ModEntry> mods)
     {
         if (mods == null || mods.Count == 0) return 0;
@@ -769,7 +769,7 @@ public static class Snapshots
         foreach (var m in mods)
         {
             if (m == null || string.IsNullOrWhiteSpace(m.Id)) continue;
-            if (!seen.Add(m.Id)) continue;                  // 同一 mod 多章节会重复出现，只处理一次
+            if (!seen.Add(m.Id)) continue;                  // a mod with multiple chapters appears repeatedly; handle it only once
             if (!PathGuard.IsSafeName(m.Id))
             {
                 Paths.Log(L("[快照] 跳过非法 mod id: {0}", m.Id));
@@ -805,7 +805,7 @@ public static class Snapshots
         return made;
     }
 
-    /// <summary>列出快照：每行以 [快照] 开头（方便 grep / 成帧断言），mod 过滤为空则列全部。</summary>
+    /// <summary>Lists snapshots: every line starts with the snapshot log tag (convenient for grep / frame assertions); an empty mod filter lists all.</summary>
     public static void PrintList(string gameRoot, string? modId = null)
     {
         var all = List(gameRoot, modId);
@@ -833,7 +833,7 @@ public static class Snapshots
         => Paths.Log(L("[快照] {0} @ {1}  {2}  {3}  {4} 个文件  {5}  {6}",
             s.ModId, s.Version, s.Created, s.Source, s.Files, HumanSize(s.Bytes), Dash(s.Note)));
 
-    /// <summary>显示一份快照的详情（每行都以 [快照] 开头）。</summary>
+    /// <summary>Shows the details of one snapshot (every line starts with the snapshot log tag).</summary>
     public static void PrintShow(string gameRoot, string modId, string version)
     {
         var info = Info(gameRoot, modId, version);

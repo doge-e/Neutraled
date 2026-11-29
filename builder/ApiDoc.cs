@@ -4,14 +4,14 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>API 文档自动生成（--api-doc）
+/// <summary>Automatic API documentation generation (--api-doc)
 ///
-/// 从 api/*.gml 的文件头注释块提取签名和说明，生成 Markdown 参考文档。
-/// 好处：文档与代码同步（手写的文档一定会过期）。
+/// Extracts signatures and descriptions from the header comment blocks of api/*.gml and generates a Markdown reference.
+/// The benefit: docs stay in sync with code (hand-written docs always go stale).
 ///
-/// 识别格式：
-///   /// ntl_foo(a, b) —— 说明
-///   /// 用法：
+/// Recognized format:
+///   /// ntl_foo(a, b) — description
+///   /// Usage:
 ///   ///   ntl_foo(1, 2)
 /// </summary>
 public static class ApiDoc
@@ -41,7 +41,7 @@ public static class ApiDoc
             var lines = File.ReadAllLines(f);
             var a = new Api { Name = name, Lines = lines.Length, Group = GroupOf(name) };
 
-            // 提取头部注释块（连续的 /// 或 // 开头）
+            // Extract the header comment block (consecutive lines starting with /// or //)
             var head = new List<string>();
             foreach (var ln in lines.Take(40))
             {
@@ -54,14 +54,14 @@ public static class ApiDoc
 
             if (head.Count == 0)
             {
-                // 没注释 → 标记为内部 API
+                // No comment → mark it as an internal API
                 a.IsPublic = false;
                 a.Summary = "（无文档）";
             }
             else
             {
                 var first = head[0];
-                // 签名：以函数名开头
+                // Signature: lines starting with the function name
                 if (first.StartsWith(name))
                 {
                     var dashIdx = first.IndexOf('—');
@@ -83,14 +83,14 @@ public static class ApiDoc
                     a.Summary = first;
                 }
                 a.Body = head.Skip(1).ToList();
-                // 公开 API：名字不以 _ 开头，且注释里有说明
+                // Public API: name does not start with _ and the comment has a description
                 a.IsPublic = !name.StartsWith("_") && a.Summary.Length > 0;
             }
 
             apis.Add(a);
         }
 
-        // 生成 Markdown
+        // Generate Markdown
         var sb = new StringBuilder();
         sb.AppendLine("# Neutraled API 参考");
         sb.AppendLine();
@@ -112,7 +112,7 @@ public static class ApiDoc
                 sb.AppendLine();
                 if (a.Body.Count > 0)
                 {
-                    // 保留代码示例（缩进的行）
+                    // Preserve code examples (indented lines)
                     bool inCode = false;
                     foreach (var b in a.Body.Take(20))
                     {
@@ -130,7 +130,7 @@ public static class ApiDoc
             sb.AppendLine();
         }
 
-        // 附录：无文档的 API
+        // Appendix: undocumented APIs
         var undocumented = apis.Where(x => !x.IsPublic).ToList();
         if (undocumented.Count > 0)
         {

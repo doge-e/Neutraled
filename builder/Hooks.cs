@@ -9,16 +9,16 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>函数 hook：让 mod 的 Lua/NTL 脚本能在游戏函数执行前(pre)、执行后(post)、或完全接管(override)。
+/// <summary>Function hooks: let a mod's Lua/NTL scripts run before (pre), after (post), or fully take over (override) a game function.
 ///
-/// mod.json 声明：
+/// mod.json declaration:
 ///   "hooks": [ { "script": "snd_play", "mode": "override", "handler": "hooks/snd.lua" } ]
 ///
-/// 编译期做法（关键：脚本资源 root 里含 function 定义，不能整体替换）：
-///   1. 反编译脚本资源 root（gml_GlobalScript_&lt;name&gt;）
-///   2. 把其中的 "function &lt;name&gt;(" 改名为 "function ntl_orig_&lt;name&gt;("
-///   3. 追加包装函数 "function &lt;name&gt;(...) { hook 分派 + 调用 ntl_orig_&lt;name&gt; }"
-///   4. 整段回写
+/// Compile-time approach (the key point: the script resource root contains the function definition, so it cannot be replaced wholesale):
+///   1. Decompile the script resource root (gml_GlobalScript_&lt;name&gt;)
+///   2. Rename "function &lt;name&gt;(" inside it to "function ntl_orig_&lt;name&gt;("
+///   3. Append the wrapper function "function &lt;name&gt;(...) { hook dispatch + call ntl_orig_&lt;name&gt; }"
+///   4. Write the whole block back
 /// </summary>
 public static class Hooks
 {
@@ -90,7 +90,7 @@ public static class Hooks
         Paths.Log(L("  hook 注册表: {0} 条 -> {1}", hooks.Count, path));
     }
 
-    /// <summary>把被 hook 的函数替换成包装器（原地改写脚本资源）。</summary>
+    /// <summary>Replace hooked functions with wrappers (rewriting the script resources in place).</summary>
     public static int Wrap(UndertaleData data, List<HookDecl> hooks, CodeImportGroup group)
     {
         int wrapped = 0;
@@ -124,7 +124,7 @@ public static class Hooks
                 continue;
             }
 
-            // 1) 目标函数改名
+            // 1) Rename the target function
             var renamed = src.Replace("function " + name + "(", "function " + origName + "(");
             if (renamed == src)
             {
@@ -132,7 +132,7 @@ public static class Hooks
                 continue;
             }
 
-            // 2) 追加包装函数
+            // 2) Append the wrapper function
             var modes = hooks.Where(h => h.Script == name).Select(h => h.Mode).Distinct().ToList();
             var wrapper = BuildWrapperFunction(name, origName, modes);
 
@@ -143,7 +143,7 @@ public static class Hooks
         return wrapped;
     }
 
-    /// <summary>生成包装函数（同名，内部调 ntl_orig_&lt;name&gt;）。</summary>
+    /// <summary>Generate the wrapper function (same name, calling ntl_orig_&lt;name&gt; internally).</summary>
     private static string BuildWrapperFunction(string name, string origName, List<string> modes)
     {
         bool hasOverride = modes.Contains("override");

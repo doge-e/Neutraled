@@ -3,14 +3,14 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>整脚本覆盖（mod 提供完整新版脚本内容）。</summary>
+/// <summary>Whole-script override (the mod supplies the complete new script body).</summary>
 public sealed class ModPatch
 {
     public string Target { get; set; } = "";
     public string File { get; set; } = "";
 }
 
-/// <summary>局部文本替换（反编译后子串替换，再重新编译）。</summary>
+/// <summary>Local text replacement (substring replacement in the decompiled code, then recompile).</summary>
 public sealed class ModFindReplace
 {
     public string Target { get; set; } = "";
@@ -18,52 +18,52 @@ public sealed class ModFindReplace
     public string Replace { get; set; } = "";
 }
 
-/// <summary>mod 新建/补挂的一个游戏对象事件。</summary>
+/// <summary>A game object event that the mod creates or attaches.</summary>
 public sealed class ModObjectEvent
 {
-    /// <summary>事件类型名（Create/Destroy/Alarm/Step/BeginStep/EndStep/Draw/DrawGUI/Other/Collision/Keyboard/Mouse/KeyPress/...）。</summary>
+    /// <summary>Event type name (Create/Destroy/Alarm/Step/BeginStep/EndStep/Draw/DrawGUI/Other/Collision/Keyboard/Mouse/KeyPress/...).</summary>
     public string Type { get; set; } = "";
-    /// <summary>事件子类型（GM 原始编号：Begin Step=1、End Step=2、Draw GUI=64、Pre-Draw=76 等）。</summary>
+    /// <summary>Event subtype (raw GM numbers: Begin Step=1, End Step=2, Draw GUI=64, Pre-Draw=76, etc.).</summary>
     public int Subtype { get; set; }
-    /// <summary>GML 源文件（相对章节目录）。</summary>
+    /// <summary>GML source file (relative to the chapter directory).</summary>
     public string File { get; set; } = "";
 }
 
-/// <summary>mod 新增的游戏对象（含事件）。
-/// ★ 为什么需要它：靠新对象当入口的 mod（如 DOJO）没法只靠「覆盖脚本」表达——
-///   它们的逻辑挂在一个原版根本不存在的对象上，整包部署时是 data.win 里的新条目，
-///   拆成差异层时既不是 patch（没有基线可覆盖）也不是脚本（不是函数）。</summary>
+/// <summary>Game object newly added by the mod (events included).
+/// ★ Why it is needed: mods whose entry point is a new object (e.g. DOJO) cannot be expressed by "script overrides" alone --
+///   their logic hangs off an object that does not exist in vanilla at all; in a full deployment it is a new entry in data.win,
+///   while when split into a diff layer it is neither a patch (no baseline to override) nor a script (not a function).</summary>
 public sealed class ModObject
 {
     public string Name { get; set; } = "";
-    /// <summary>精灵名（按名解析，找不到就响亮警告；缺省不动）。</summary>
+    /// <summary>Sprite name (resolved by name; a loud warning if not found; left unchanged by default).</summary>
     public string? Sprite { get; set; }
-    /// <summary>父对象名。</summary>
+    /// <summary>Parent object name.</summary>
     public string? Parent { get; set; }
-    /// <summary>遮罩精灵名。</summary>
+    /// <summary>Mask sprite name.</summary>
     public string? Mask { get; set; }
     public bool Visible { get; set; } = true;
     public bool Solid { get; set; }
     public bool Persistent { get; set; }
-    /// <summary>深度（缺省 0）。</summary>
+    /// <summary>Depth (default 0).</summary>
     public int? Depth { get; set; }
     public List<ModObjectEvent> Events { get; set; } = new();
 }
 
-/// <summary>一条原版代码条目覆盖：把 data.Code 里同名条目整体换成这里的 GML 源。
-/// ★ 为什么不用 objects 段表达：objects 段是「新建对象 / 补挂事件」，对既有对象要连
-///   sprite/parent/depth/visible 一起声明，容易误伤原版对象；而且它按对象名找，改不了
-///   房间创建代码（gml_RoomCC_*）、脚本（gml_Script_*）这类不属于对象事件的条目。
-///   这里只按 code entry 名定位，命中就整段重编译替换，改动面最小。</summary>
+/// <summary>Override of one vanilla code entry: replaces the whole same-named entry in data.Code with the GML source given here.
+/// ★ Why not express it through the objects section: that section means "create object / attach event", so for an existing object it would have to declare
+///   sprite/parent/depth/visible as well, which easily damages vanilla objects; and it locates entries by object name, so it cannot touch
+///   entries that are not object events, such as room creation code (gml_RoomCC_*) or scripts (gml_Script_*).
+///   Here we locate purely by code-entry name, and on a hit recompile and replace the whole thing -- the smallest possible footprint.</summary>
 public sealed class ModCodeOverride
 {
-    /// <summary>代码条目名（data.Code 的 Name，如 gml_Object_obj_x_Other_10 / gml_Script_foo）。</summary>
+    /// <summary>Code entry name (data.Code's Name, e.g. gml_Object_obj_x_Other_10 / gml_Script_foo).</summary>
     public string Name { get; set; } = "";
-    /// <summary>GML 源文件（相对章节目录）。</summary>
+    /// <summary>GML source file (relative to the chapter directory).</summary>
     public string File { get; set; } = "";
 }
 
-/// <summary>mod 新建房间的视图（只带**启用**的视图；未启用的视图引擎按默认处理）。</summary>
+/// <summary>Views of a room newly created by the mod (only **enabled** views are carried; disabled views follow engine defaults).</summary>
 public sealed class ModRoomView
 {
     public int Index { get; set; }
@@ -79,16 +79,16 @@ public sealed class ModRoomView
     public int SpeedY { get; set; } = -1;
     public uint BorderX { get; set; }
     public uint BorderY { get; set; }
-    /// <summary>跟随对象名（可空）。</summary>
+    /// <summary>Object name to follow (nullable).</summary>
     public string? Object { get; set; }
 }
 
-/// <summary>mod 新增的房间（基本属性 + 启用视图 + 初始图层/实例/瓦片）。
-/// ★ 为什么需要它：房间在指令级 diff 里**根本不出现**（它是 ROOM 段的资源，不是代码条目），
-///   而 dojo 靠 room_goto(147) 进自己新建的房间 —— 只做「对象 + 事件」时房间表里没有第 148 个房间，
-///   真机上入口直接断掉。原先只表达**空房间**（room_dojo 完全靠 obj_dojo 自己 Draw）；
-///   现在 <see cref="Layers"/> 可以带初始内容（地图编辑器「新增房间 + 摆实例/画瓦片」导出），
-///   由部署器在建好房间后按图层规格铺进去（见 RoomPatches.FillRoom）。</summary>
+/// <summary>Room newly added by the mod (basic properties + enabled views + initial layers/instances/tiles).
+/// ★ Why it is needed: rooms do **not appear at all** in an instruction-level diff (they are ROOM-section resources, not code entries),
+///   yet dojo enters its own new room via room_goto(147) -- with "objects + events" only, the room table has no 148th room and the
+///   entry point breaks outright on a real machine. It used to express **empty rooms** only (room_dojo drew everything itself through obj_dojo);
+///   now <see cref="Layers"/> can carry initial content (exported by the map editor via "add room + place instances/draw tiles"),
+///   and the deployer lays it in by layer spec after creating the room (see RoomPatches.FillRoom).</summary>
 public sealed class ModRoom
 {
     public string Name { get; set; } = "";
@@ -96,26 +96,26 @@ public sealed class ModRoom
     public uint Height { get; set; } = 480;
     public uint Speed { get; set; } = 30;
     public bool Persistent { get; set; }
-    /// <summary>RoomEntryFlags 的数值（EnableViews/ShowColor/IsGMS2/IsGMS2_3…）。</summary>
+    /// <summary>Values of RoomEntryFlags (EnableViews/ShowColor/IsGMS2/IsGMS2_3...).</summary>
     public int Flags { get; set; }
     public long BackgroundColor { get; set; }
     public bool DrawBackgroundColor { get; set; } = true;
     public List<ModRoomView> Views { get; set; } = new();
-    /// <summary>新房间的初始图层（含实例 / 原生瓦片 / 旧式瓦片）；空 = 纯空房间。</summary>
+    /// <summary>Initial layers of the new room (with instances / native tiles / legacy tiles); empty = a purely empty room.</summary>
     public List<ModRoomLayer> Layers { get; set; } = new();
 }
 
-/// <summary>mod 对**已有房间**的差分补丁（地图编辑器在「直接编辑原版 data」模式下保存时生成）。
-/// ★ 为什么需要它：房间/实例/瓦片是 ROOM 段资源，patch（整脚本覆盖）、gml/（函数脚本）、
-///   objects（对象事件）三段都表达不了；直接改产物 data.win 又会破坏「mod 只是增量」的语义，
-///   所以把「相对原版基线的改动」变成可部署的补丁，由部署器注入到每个目标产物。
-///   只带**差异**，不整屋复制：改一个坐标就只写一个实例的一个字段。</summary>
+/// <summary>Diff patch that the mod applies to an **existing room** (generated by the map editor when saving in "edit vanilla data directly" mode).
+/// ★ Why it is needed: rooms/instances/tiles are ROOM-section resources; the patch (whole-script override), gml/ (function scripts) and
+///   objects (object events) sections cannot express them; editing the produced data.win directly would break the "mods are increments only" semantics,
+///   so changes against the vanilla baseline become a deployable patch that the deployer injects into every target artifact.
+///   It carries **diffs only**, never whole-room copies: changing one coordinate writes one field of one instance.</summary>
 public sealed class ModRoomPatch
 {
-    /// <summary>目标房间名（原版 data 里已有的房间）。</summary>
+    /// <summary>Target room name (a room that already exists in vanilla data).</summary>
     public string Name { get; set; } = "";
 
-    // ---- 房间头字段（null = 不改） ----
+    // ---- Room header fields (null = leave unchanged) ----
     public uint? Width { get; set; }
     public uint? Height { get; set; }
     public uint? Speed { get; set; }
@@ -124,39 +124,39 @@ public sealed class ModRoomPatch
     public long? BackgroundColor { get; set; }
     public bool? DrawBackgroundColor { get; set; }
 
-    /// <summary>新增实例（无 InstanceId 或冲突时由部署器分配）。</summary>
+    /// <summary>Added instance (the deployer allocates one when InstanceId is missing or conflicting).</summary>
     public List<ModRoomInstance> InstancesAdd { get; set; } = new();
-    /// <summary>修改已有实例：只写非 null 字段；按 InstanceId 定位。</summary>
+    /// <summary>Modify an existing instance: only non-null fields are written; located by InstanceId.</summary>
     public List<ModRoomInstance> InstancesModify { get; set; } = new();
-    /// <summary>删除已有实例：按 InstanceId。</summary>
+    /// <summary>Delete an existing instance: by InstanceId.</summary>
     public List<ModRoomInstanceRef> InstancesRemove { get; set; } = new();
-    /// <summary>原生瓦片逐格写入（0 = 擦除）；按图层名定位，缺省第一层原生瓦片层。</summary>
+    /// <summary>Per-cell writes of native tiles (0 = erase); located by layer name, defaults to the first native tile layer.</summary>
     public List<ModRoomTileSet> TilesSet { get; set; } = new();
 
-    /// <summary>房间改名（旧名 = <see cref="Name"/>，新名 = 这里）。最后应用；重名会被拒绝。</summary>
+    /// <summary>Room rename (old name = <see cref="Name"/>, new name = this). Applied last; duplicate names are rejected.</summary>
     public string? Rename { get; set; }
-    /// <summary>把这间房从房间顺序（GeneralInfo.RoomOrder）里摘除：保留房间资源与编号，
-    /// 静态 room_goto(编号) 仍能进，但 room_goto_next/previous 的门链会跳过它。
-    /// 物理删除原版房间不可行（房间编号 = ROOM 表下标，删中间房间会让其后编号全体 -1，而原版
-    /// bytecode 里的房间常量是裸 int、不会被重写）——所以"删除房间"在产品里一律表达为这个字段。</summary>
+    /// <summary>Remove this room from the room order (GeneralInfo.RoomOrder): the room resource and its index are kept,
+    /// so a static room_goto(index) still enters it, but room_goto_next/previous door chains skip it.
+    /// Physically deleting vanilla rooms is not viable (room index = ROOM table index; deleting a middle room shifts every following index by -1,
+    /// and the room constants in vanilla bytecode are bare ints that never get rewritten) -- so "delete room" is always expressed by this field in the product.</summary>
     public bool? RemoveFromOrder { get; set; }
-    /// <summary>新增图层（可带初始内容：实例 / 原生瓦片 / 旧式瓦片）；同名已存在则跳过并警告。</summary>
+    /// <summary>Add a layer (optionally with initial content: instances / native tiles / legacy tiles); skipped with a warning if the name already exists.</summary>
     public List<ModRoomLayer> LayersAdd { get; set; } = new();
-    /// <summary>删除图层（按名字；会连同层内实例/旧式瓦片一起删；最后一个图层不删）。</summary>
+    /// <summary>Delete a layer (by name; its instances/legacy tiles are deleted with it; the last remaining layer is never deleted).</summary>
     public List<string> LayersRemove { get; set; } = new();
-    /// <summary>整层替换旧式（LegacyTiles）瓦片：先清空该层再按列表重建（旧式瓦片没有逐格网格可差分）。</summary>
+    /// <summary>Replace a whole legacy (LegacyTiles) layer: clear the layer then rebuild it from the list (legacy tiles have no per-cell grid to diff).</summary>
     public List<ModRoomLegacyTiles> LegacyTilesSet { get; set; } = new();
 }
 
-/// <summary>房间实例的字段集合：add 时用 Object/X/Y 等，modify 时只写改动字段。</summary>
+/// <summary>Field set of a room instance: use Object/X/Y etc. when adding, only the changed fields when modifying.</summary>
 public sealed class ModRoomInstance
 {
     public uint InstanceId { get; set; }
-    /// <summary>对象名（add 必填；modify 时可换对象）。</summary>
+    /// <summary>Object name (required for add; may switch the object on modify).</summary>
     public string? Object { get; set; }
     public int? X { get; set; }
     public int? Y { get; set; }
-    /// <summary>所在实例图层名（缺省第一层）。</summary>
+    /// <summary>Name of the instance layer it lives on (defaults to the first layer).</summary>
     public string? Layer { get; set; }
     public float? ScaleX { get; set; }
     public float? ScaleY { get; set; }
@@ -167,20 +167,20 @@ public sealed class ModRoomInstance
     public bool? Nonexistent { get; set; }
 }
 
-/// <summary>按 InstanceId 引用一个已有实例。</summary>
+/// <summary>Reference an existing instance by InstanceId.</summary>
 public sealed class ModRoomInstanceRef
 {
     public uint InstanceId { get; set; }
 }
 
-/// <summary>一组瓦片写入（同一图层）。</summary>
+/// <summary>A group of tile writes (same layer).</summary>
 public sealed class ModRoomTileSet
 {
     public string? Layer { get; set; }
     public List<ModRoomTileCell> Cells { get; set; } = new();
 }
 
-/// <summary>一个瓦片格：Value 低 28 位 tileId、高 4 位 flags（与 UTMT 房间编辑器一致，0=空）。</summary>
+/// <summary>One tile cell: low 28 bits of Value = tileId, high 4 bits = flags (same as the UTMT room editor; 0 = empty).</summary>
 public sealed class ModRoomTileCell
 {
     public int X { get; set; }
@@ -188,30 +188,30 @@ public sealed class ModRoomTileCell
     public uint Value { get; set; }
 }
 
-/// <summary>一个图层规格：新增图层 / 新房间初始图层共用的表达（含可选的初始内容）。
-/// type = instances / tiles / assets；内容按 type 取对应字段。</summary>
+/// <summary>A layer spec: the shared representation for added layers and for the initial layers of a new room (with optional initial content).
+/// type = instances / tiles / assets; content is taken from the field matching type.</summary>
 public sealed class ModRoomLayer
 {
     public string Name { get; set; } = "";
-    /// <summary>instances（实例层）/ tiles（原生瓦片层）/ assets（旧式瓦片层）。</summary>
+    /// <summary>instances (instance layer) / tiles (native tile layer) / assets (legacy tile layer).</summary>
     public string Type { get; set; } = "instances";
     public int Depth { get; set; }
     public bool? Visible { get; set; }
-    /// <summary>tiles 层用的 tileset（background 资源名）；缺省自动挑一个带 Texture 与 GMS2TileWidth/Height 的。</summary>
+    /// <summary>tileset used by a tiles layer (the background resource name); by default one that has a Texture and GMS2TileWidth/Height is picked.</summary>
     public string? Tileset { get; set; }
-    /// <summary>instances 层的初始实例。</summary>
+    /// <summary>Initial instances of an instances layer.</summary>
     public List<ModRoomInstance> Instances { get; set; } = new();
-    /// <summary>tiles 层的初始原生瓦片格（0 = 空）。</summary>
+    /// <summary>Initial native tile cells of a tiles layer (0 = empty).</summary>
     public List<ModRoomTileCell> Tiles { get; set; } = new();
-    /// <summary>assets 层的初始旧式瓦片。</summary>
+    /// <summary>Initial legacy tiles of an assets layer.</summary>
     public List<ModRoomTileDef> LegacyTiles { get; set; } = new();
 }
 
-/// <summary>旧式瓦片（UndertaleRoom.Tile）的可移植字段：图源与几何，不含对象引用。
-/// Sprite / Background 二选一（GMS2 房间一般是 sprite 图块，老格式用 background）。</summary>
+/// <summary>Portable fields of a legacy tile (UndertaleRoom.Tile): image source and geometry, no object references.
+/// Sprite / Background is either-or (GMS2 rooms generally use sprite tiles; the old format uses background).</summary>
 public sealed class ModRoomTileDef
 {
-    /// <summary>原图块 ID（保留以便差分/回灌对齐；冲突或 0 时由部署器另分配）。</summary>
+    /// <summary>Original tile ID (kept for diff/round-trip alignment; the deployer allocates another one on conflict or when 0).</summary>
     public int? InstanceId { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
@@ -226,14 +226,14 @@ public sealed class ModRoomTileDef
     public uint? Color { get; set; }
 }
 
-/// <summary>整层旧式瓦片替换（旧式瓦片没有网格索引，只能按层整体重建）。</summary>
+/// <summary>Whole-layer legacy tile replacement (legacy tiles have no grid index, so the layer can only be rebuilt as a whole).</summary>
 public sealed class ModRoomLegacyTiles
 {
     public string? Layer { get; set; }
     public List<ModRoomTileDef> Tiles { get; set; } = new();
 }
 
-/// <summary>mod.json 的 references 段。</summary>
+/// <summary>The references section of mod.json.</summary>
 public sealed class ModReferences
 {
     public string? Source { get; set; }
@@ -242,52 +242,52 @@ public sealed class ModReferences
     public List<string> Override { get; set; } = new();
 }
 
-/// <summary>外部启动型章节：这个 mod 自带运行时（Kristal 引擎），Neutraled 不加载它的 data.win，
-/// 而是在章节选择里选中它时**退出 DELTARUNE 并拉起那个程序**。
-/// 这样插件、进度、通关全部是 Kristal 原生行为，不需要移植引擎。</summary>
+/// <summary>Externally launched chapter: this mod ships its own runtime (the Kristal engine); Neutraled does not load its data.win but
+/// **exits DELTARUNE and launches that program** when the chapter is selected in the chapter selector.
+/// This way plugins, save data and completion tracking are all native Kristal behaviour and the engine needs no porting.</summary>
 public sealed class ModExternal
 {
-    /// <summary>要启动的可执行文件（通常是 love.exe）。</summary>
+    /// <summary>Executable to launch (usually love.exe).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("exe")] public string Exe { get; set; } = "";
-    /// <summary>命令行参数（通常是 Kristal 引擎目录）。</summary>
+    /// <summary>Command-line arguments (usually the Kristal engine directory).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("args")] public string Args { get; set; } = "";
-    /// <summary>工作目录。</summary>
+    /// <summary>Working directory.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("cwd")] public string Cwd { get; set; } = "";
-    /// <summary>mod 内保留的原项目副本（相对 mod 目录，如 "kristal"）——部署时装进引擎的 mods/。</summary>
+    /// <summary>Copy of the original project kept inside the mod (relative to the mod directory, e.g. "kristal") -- installed into the engine's mods/ on deploy.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("project")] public string Project { get; set; } = "";
-    /// <summary>目标引擎的 mods 目录（绝对路径）。</summary>
+    /// <summary>The mods directory of the target engine (absolute path).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("engine_mods")] public string EngineMods { get; set; } = "";
-    /// <summary>装进引擎后使用的目录名。</summary>
+    /// <summary>Directory name used after being installed into the engine.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("mod_name")] public string ModName { get; set; } = "";
 }
 
-/// <summary>mod 作者自报的「适配程度」—— 声明得越充分，Neutraled 就能走越快的通道。
-/// 全部可选；**缺省一律按最保守（完整）通道处理**。任何一条声明与 mod 实际内容不符时，
-/// Neutraled 会忽略该声明并响亮警告（宁可慢，不可错）。</summary>
+/// <summary>"Adaptation level" self-reported by the mod author -- the more fully it is declared, the faster the path Neutraled can take.
+/// All optional; **by default everything goes through the most conservative (full) path**. If any declaration does not match the mod's actual content,
+/// Neutraled ignores that declaration and warns loudly (better slow than wrong).</summary>
 public sealed class ModAdapt
 {
-    /// <summary>"fast" = 等价于把下面几项全声明为 true（作者自担）；缺省 "safe"。</summary>
+    /// <summary>"fast" = equivalent to declaring all the items below true (the author takes the risk); the default is "safe".</summary>
     [System.Text.Json.Serialization.JsonPropertyName("level")] public string? Level { get; set; }
-    /// <summary>已知章节号（1-5 / 0=root）→ 导入时跳过逐章探测。</summary>
+    /// <summary>Known chapter numbers (1-5 / 0=root) -> skip the per-chapter probe on import.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("chapter")] public int? Chapter { get; set; }
-    /// <summary>只改资源/覆盖文件，不带任何代码 patch → 跳过该 mod 的代码补丁扫描。</summary>
+    /// <summary>Only resources/override files, no code patch at all -> skip the code patch scan for this mod.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("assets_only")] public bool AssetsOnly { get; set; }
-    /// <summary>不声明任何函数 hook → 不参与 hook 收集。</summary>
+    /// <summary>Declares no function hooks -> does not take part in hook collection.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("no_hooks")] public bool NoHooks { get; set; }
-    /// <summary>不依赖「控制台输入屏蔽」→ 当**所有**启用 mod 都这么声明时，可整体跳过输入重定向（这是部署里最贵的一步）。</summary>
+    /// <summary>Does not rely on "console input suppression" -> when **all** enabled mods declare this, input redirection can be skipped entirely (the most expensive step of a deploy).</summary>
     [System.Text.Json.Serialization.JsonPropertyName("no_console_input")] public bool NoConsoleInput { get; set; }
     [System.Text.Json.Serialization.JsonPropertyName("notes")] public string? Notes { get; set; }
 
     public bool IsFastLevel => string.Equals(Level, "fast", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>把 level=fast 展开成逐项布尔。</summary>
+    /// <summary>Expand level=fast into the individual booleans.</summary>
     public void Normalize()
     {
         if (!IsFastLevel) return;
         AssetsOnly = NoHooks = NoConsoleInput = true;
     }
 
-    /// <summary>人类可读的一行摘要（用于部署/冲突报告）。</summary>
+    /// <summary>Human-readable one-line summary (used in deploy/conflict reports).</summary>
     public string Describe()
     {
         var parts = new List<string>();
@@ -299,7 +299,7 @@ public sealed class ModAdapt
     }
 }
 
-/// <summary>一个 mod 章节内容（来自 mod.json）。Dir 指向章节目录。</summary>
+/// <summary>Content of one mod chapter (from mod.json). Dir points at the chapter directory.</summary>
 public sealed class ModEntry
 {
     public string Id { get; set; } = "";
@@ -315,70 +315,70 @@ public sealed class ModEntry
     public List<ModFindReplace> FindReplace { get; set; } = new();
     public List<string> PatchSkip { get; set; } = new();
 
-    /// <summary>新增对象 + 事件（见 ModObject）。层由 --layer-from-base 自动生成。</summary>
+    /// <summary>Added objects + events (see ModObject). Layers are generated automatically by --layer-from-base.</summary>
     public List<ModObject> Objects { get; set; } = new();
 
-    /// <summary>新增房间（见 ModRoom）。层由 --layer-from-base 自动生成；入口型 mod 的 room_goto 靠它落地。</summary>
+    /// <summary>Added rooms (see ModRoom). Layers are generated automatically by --layer-from-base; this is what grounds the room_goto of an entry-point mod.</summary>
     public List<ModRoom> Rooms { get; set; } = new();
 
-    /// <summary>已有房间的差分补丁（见 ModRoomPatch）；地图编辑器保存「原版 data 编辑」时生成。</summary>
+    /// <summary>Diff patch for existing rooms (see ModRoomPatch); generated when the map editor saves an "edit vanilla data" session.</summary>
     public List<ModRoomPatch> RoomPatches { get; set; } = new();
 
-    /// <summary>原版代码条目覆盖（见 ModCodeOverride）：按 code entry 名整体替换，对象本身不动。</summary>
+    /// <summary>Vanilla code entry overrides (see ModCodeOverride): replaced wholesale by code entry name, the object itself is untouched.</summary>
     public List<ModCodeOverride> CodeOverrides { get; set; } = new();
 
     public string? RefSource { get; set; }
     public string? RefAssets { get; set; }
     public ModReferences? References { get; set; }
 
-    /// <summary>作者自报的适配程度（可选）——见 ModAdapt。</summary>
+    /// <summary>Author-reported adaptation level (optional) -- see ModAdapt.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("ntl_adapt")] public ModAdapt? Adapt { get; set; }
 
-    /// <summary>外部启动（Kristal 项目）——见 ModExternal。</summary>
+    /// <summary>External launch (Kristal project) -- see ModExternal.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("kristal_external")] public ModExternal? KristalExternal { get; set; }
 
-    /// <summary>加载顺序约束：在这些 mod（id）之后加载。</summary>
+    /// <summary>Load-order constraint: load after these mods (ids).</summary>
     public List<string> LoadAfter { get; set; } = new();
 
-    /// <summary>加载顺序约束：在这些 mod（id）之前加载。</summary>
+    /// <summary>Load-order constraint: load before these mods (ids).</summary>
     public List<string> LoadBefore { get; set; } = new();
 
-    /// <summary>章节声明原始数据（mod.json 的 chapters 段）。
-    /// 支持两种写法：字符串 "Chapter:4:name" / "~Chapter:4:name"，
-    /// 或结构化 { order, name, timeline, slug, mods }。</summary>
+    /// <summary>Raw chapter declarations (the chapters section of mod.json).
+    /// Two forms are supported: the strings "Chapter:4:name" / "~Chapter:4:name",
+    /// or the structured { order, name, timeline, slug, mods }.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("chapters")]
     public List<System.Text.Json.Nodes.JsonNode>? ChaptersRaw { get; set; }
 
-    /// <summary>hooks 声明：[{ script, mode(pre/post/override), handler }]</summary>
+    /// <summary>hooks declaration: [{ script, mode(pre/post/override), handler }]</summary>
     [System.Text.Json.Serialization.JsonPropertyName("hooks")]
     public List<System.Text.Json.Nodes.JsonNode>? HooksRaw { get; set; }
 
-    /// <summary>该 mod 提供的接口（供依赖者使用），如 { "ns": "mymod", "functions": [...] }。</summary>
+    /// <summary>Interfaces this mod provides (for dependents), e.g. { "ns": "mymod", "functions": [...] }.</summary>
     public ModApi? Api { get; set; }
 
-    /// <summary>依赖的其它 mod（id 列表）。</summary>
+    /// <summary>Other mods it depends on (id list).</summary>
     public List<string> Dependencies { get; set; } = new();
 }
 
-/// <summary>mod 对外提供的接口描述。</summary>
+/// <summary>Description of the interfaces the mod exposes.</summary>
 public sealed class ModApi
 {
-    /// <summary>命名空间（代码中以此前缀引用，如 mymod.doThing(...)）。</summary>
+    /// <summary>Namespace (referenced in code with this prefix, e.g. mymod.doThing(...)).</summary>
     public string Ns { get; set; } = "";
 
-    /// <summary>导出的函数：{ name, params, returns, desc }。</summary>
+    /// <summary>Exported functions: { name, params, returns, desc }.</summary>
     public List<ModApiFunction> Functions { get; set; } = new();
 
-    /// <summary>导出的常量：{ name, value, desc }。</summary>
+    /// <summary>Exported constants: { name, value, desc }.</summary>
     public List<ModApiConstant> Constants { get; set; } = new();
 }
 
 public sealed class ModApiFunction
 {
-    /// <summary>导出名（调用形式 &lt;ns&gt;.&lt;name&gt;(...)）。</summary>
+    /// <summary>Export name (call form &lt;ns&gt;.&lt;name&gt;(...)).</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>实际脚本资源名（默认 &lt;ns&gt;_&lt;name&gt;，也可直接给 gml 文件名）。</summary>
+    /// <summary>Actual script resource name (default &lt;ns&gt;_&lt;name&gt;; a gml file name can also be given directly).</summary>
     public string? Script { get; set; }
 
     public string Params { get; set; } = "";
@@ -394,26 +394,26 @@ public sealed class ModApiConstant
 }
 
 /// <summary>
-/// mod 目录扫描。统一格式：
-///   mods/&lt;mod_name&gt;/&lt;author_name&gt;/&lt;chapterN|root&gt;/mod.json + 资源
-/// 兼容旧格式：mods/&lt;chapterN&gt;/&lt;mod&gt;/ 与 mods/&lt;mod&gt;/
+/// mod directory scan. Canonical layout:
+///   mods/&lt;mod_name&gt;/&lt;author_name&gt;/&lt;chapterN|root&gt;/mod.json + resources
+/// Legacy layouts are also supported: mods/&lt;chapterN&gt;/&lt;mod&gt;/ and mods/&lt;mod&gt;/
 /// </summary>
 public static class Mods
 {
-    /// <summary>--no-cache：禁读扫描缓存（计时用）。</summary>
+    /// <summary>--no-cache: never read the scan cache (for timing).</summary>
     public static bool NoCache = false;
 
-    /// <summary>只读模式：扫描缓存**不落盘**（TimelineRuntime.RunProbe 等只读工具用）。
-    /// 缓存读取/内存记忆化照常，只是不再写 <mods>/../cache/modscan-*.json。</summary>
+    /// <summary>Read-only mode: the scan cache is **not written to disk** (used by read-only tools such as TimelineRuntime.RunProbe).
+    /// Cache reads/in-memory memoization work as usual, it just no longer writes <mods>/../cache/modscan-*.json.</summary>
     public static bool NoCacheWrite = false;
 
     private static readonly Dictionary<string, List<ModEntry>> _scanCache = new();
 
     
-    /// <summary>mods 树的**目录级指纹**：所有目录的 (相对路径, mtime) + 所有 mod.json 的 (大小, mtime)。
-    /// 为什么够用：ScanMods 只产出「有哪些 mod、每个 mod 有哪些文件」这些**清单**，
-    /// 文件内容变了不影响清单；而**增删文件会改父目录的 mtime**（Windows 语义），所以目录指纹能覆盖。
-    /// 代价：只 stat 目录，不枚举文件、不解析 JSON —— 实测把 7.3s 的扫描降到百毫秒级。</summary>
+    /// <summary>**Directory-level fingerprint** of the mods tree: (relative path, mtime) of every directory + (size, mtime) of every mod.json.
+    /// Why that is enough: ScanMods only produces the **manifests** "which mods exist, which files each mod has";
+    /// changed file contents do not affect the manifest, while **adding/removing files changes the parent directory's mtime** (Windows semantics), so the directory fingerprint covers it.
+    /// Cost: only stat directories, no file enumeration and no JSON parsing -- measured, it took the 7.3s scan down to the hundred-millisecond range.</summary>
     private static string ScanToken(string modsRoot)
     {
         var sb = new System.Text.StringBuilder(4096);
@@ -440,7 +440,7 @@ public static class Mods
         return Convert.ToHexString(bytes)[..24];
     }
 
-    /// <summary>扫描结果磁盘缓存（键：参数组合；值：指纹 + 结果）。指纹不一致就重扫。</summary>
+    /// <summary>On-disk cache of scan results (key: argument combination; value: fingerprint + result). Rescan when the fingerprint differs.</summary>
     private sealed class ScanCacheEntry
     {
         public string Token { get; set; } = "";
@@ -479,11 +479,11 @@ public static class Mods
 
 public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool includeDisabled = false, bool allChapters = false)
     {
-        // ★ 记忆化：一次部署里 ScanMods 会被调用 3~4 次（依赖分析/注册表/签名），
-        //   每次都遍历整棵 mods 树并解析所有 mod.json。参数相同 → 结果必然相同，缓存即可。
+        // ★ Memoization: ScanMods is called 3~4 times in one deploy (dependency analysis/registry/signing),
+        //   and each call walks the whole mods tree and parses every mod.json. Same arguments -> same result, so caching is enough.
         var _ck = modsRoot + "|" + chapter + "|" + includeDisabled + "|" + allChapters;
         if (!NoCache) lock (_scanCache) { if (_scanCache.TryGetValue(_ck, out var _hit)) return new List<ModEntry>(_hit); }
-        // ★ 磁盘缓存：目录指纹没变就直接复用上次的扫描结果（实测扫描 7.3s → 百毫秒级）
+        // ★ Disk cache: reuse the previous scan result as long as the directory fingerprint is unchanged (measured: scan 7.3s -> hundred-millisecond range)
         var _token = ScanToken(modsRoot);
         var _cachePath = ScanCachePath(modsRoot, chapter, includeDisabled, allChapters);
         var _cached = NoCache ? null : ScanCacheLoad(_cachePath, _token);
@@ -500,21 +500,21 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
         var unpackRoot = Path.Combine(Path.GetDirectoryName(modsRoot)!, ".unpacked");
         var candidates = new List<(string dir, string chapter, string modName, string author)>();
 
-        // 0) 打包形式的 mod（*.ntlmod，zip 内容）→ 解压到 .unpacked 后参与扫描
+        // 0) Packed mods (*.ntlmod, zip content) -> unpack into .unpacked and let the scan see them
         foreach (var f in Directory.GetFiles(modsRoot, "*.ntlmod", SearchOption.AllDirectories))
         {
             var chFromDir = Path.GetFileName(Path.GetDirectoryName(f)!) ?? "";
             var ch = IsChapterFolder(chFromDir) ? chFromDir : (File.Exists(Path.Combine(Path.GetDirectoryName(f)!, "mod.json")) ? "" : "");
             if (ch == "")
             {
-                // 允许 <chapter>.ntlmod 命名，或包名里带 -chapterN 后缀（--pack 的默认命名）
+                // Accepts the <chapter>.ntlmod naming, or a -chapterN suffix in the package name (the --pack default naming)
                 var baseName = Path.GetFileNameWithoutExtension(f);
                 if (IsChapterFolder(baseName)) ch = baseName;
                 else
                 {
-                    // ⚠ 2026-09-26 修：这里以前写作 chapterd（\d 被写成 d），于是 --pack 的默认名
-                    //   X-chapter4.ntlmod 永远匹配不上 → ch = "" → effChapter 为空 → Mods.cs:357 的
-                    //   「空值不跳过任何章节」把它当成通配符，注入 root + chapter1..5（实为全章节注入）。
+                    // ⚠ 2026-09-26 fix: this used to be written as chapterd (\d became d), so the --pack default name
+                    //   X-chapter4.ntlmod never matched -> ch = "" -> effChapter empty -> Mods.cs:357's
+                    //   "empty value skips no chapter" treated it as a wildcard and injected root + chapter1..5 (actually injecting every chapter).
                     var m = System.Text.RegularExpressions.Regex.Match(baseName,
                         @"(?:^|[_-])(chapter\d|root)(?:$|[_-])",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -532,7 +532,7 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
             catch (Exception ex) { Paths.Log(L("  [警告] 解包失败 {0}: {1}", f, ex.Message)); }
         }
 
-        // 叶子发现规则只有一份：ModScanner.DiscoverLeaves（C4 P1-13，GUI/CLI/部署共用同一判据）。
+        // Leaf discovery rules exist in exactly one place: ModScanner.DiscoverLeaves (C4 P1-13, GUI/CLI/deploy share the same criterion).
         foreach (var leaf in ModScanner.DiscoverLeaves(modsRoot))
             candidates.Add((leaf.Dir, leaf.Chapter, leaf.ModName, leaf.Author));
 
@@ -568,10 +568,10 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
             result.Add(m);
         }
 
-        // 去重：同一 mod（Id + 章节）只保留第一个，重复的跳过并提示
-        // ★ 2026-11-05：从 info 升级成响亮警告 —— 静默丢掉一个 mod 会让「改了却没生效」无从查起
-        //   （实测：--mod-install 曾按显示名建目录，于是 mods\battle.demo\… 与
-        //   mods\Neutraled Battle\… 并存，去重按枚举顺序丢掉了带 roomPatches 的新版）。
+        // Deduplicate: keep only the first occurrence of the same mod (Id + chapter); skip the rest with a notice
+        // ★ 2026-11-05: upgraded from info to a loud warning -- silently dropping a mod makes "changed it but it had no effect" impossible to trace
+        //   (measured: --mod-install once created directories from the display name, so mods\battle.demo\... and
+        //   mods\Neutraled Battle\... coexisted, and depending on enumeration order dedup dropped the newer version that carried roomPatches).
         var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var deduped = new List<ModEntry>();
         foreach (var m in result)
@@ -586,7 +586,7 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
         return deduped;
     }
 
-    /// <summary>解包 .ntlmod（仅当内容变化时重新解压）。</summary>
+    /// <summary>Unpack .ntlmod (only re-extract when the content changed).</summary>
     private static string UnpackIfNeeded(string ntlmodPath, string unpackRoot)
     {
         var name = Path.GetFileNameWithoutExtension(ntlmodPath);
@@ -605,7 +605,7 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
         return target;
     }
 
-    /// <summary>按 load_after / load_before 拓扑排序（稳定；资源型基底最先；检测环）。</summary>
+    /// <summary>Topological sort by load_after / load_before (stable; resource-type bases first; cycles detected).</summary>
     public static List<ModEntry> SortByDependencies(List<ModEntry> mods)
     {
         if (mods.Count <= 1) return mods;
@@ -626,9 +626,9 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
                     edges[m.Id].Add(dep);
         }
 
-        // 资源型基底最先加载（其它 mod 的注入基础）。
-        // 注意：一节只能有一个 data.win 基底（Deploy 取第一个），所以这里**只对第一个** inherit mod 建边；
-        // 若对每个 inherit mod 都建边，4 个基底就会构成完全图 → 拓扑排序必然报"循环依赖"（伪告警）。
+        // Resource-type bases load first (they are what the other mods inject into).
+        // Note: a chapter can only have one data.win base (Deploy takes the first), so we create edges **only for the first** inherit mod;
+        // if an edge were created for every inherit mod, 4 bases would form a complete graph -> topological sort would inevitably report a "circular dependency" (a spurious warning).
         var firstInherit = mods.FirstOrDefault(m => string.Equals(m.RefAssets, "inherit", StringComparison.OrdinalIgnoreCase));
         if (firstInherit != null)
             foreach (var other in mods.Where(x => !ReferenceEquals(x, firstInherit)))
@@ -662,9 +662,9 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
         return order;
     }
 
-    /// <summary>规则唯一实现在 <see cref="ModScanner.IsChapterFolder"/>（章节叶子：root 或 chapterN，N≥1）。</summary>
+    /// <summary>The single implementation of the rule lives in <see cref="ModScanner.IsChapterFolder"/> (a chapter leaf: root or chapterN, N>=1).</summary>
     public static bool IsChapterFolder(string name) => ModScanner.IsChapterFolder(name);
 
-    /// <summary>id 兜底生成用的清洗，唯一实现在 <see cref="ModScanner.Sanitize"/>。</summary>
+    /// <summary>Sanitization used for id fallback generation, single implementation in <see cref="ModScanner.Sanitize"/>.</summary>
     public static string Sanitize(string s) => ModScanner.Sanitize(s);
 }

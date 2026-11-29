@@ -5,40 +5,40 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>部署期「本机字形来源」声明（Neutraled/fonts/ntl_native_sources.json）。
-/// 只声明**码位区间与来源种类**，不含任何位图。</summary>
+/// <summary>Deploy-time "native glyph source" declaration (Neutraled/fonts/ntl_native_sources.json).
+/// It only declares **code point ranges and source kinds**, and contains no bitmaps.</summary>
 public sealed class NativeSourceConfig
 {
     public int Version { get; set; } = 1;
     public string? Note { get; set; }
     public string? License { get; set; }
-    /// <summary>可作为基线字形来源的 mod id（按顺序找 &lt;mods&gt;/&lt;id&gt;[/作者]/&lt;章节|root&gt;/ref/data.win）。</summary>
+    /// <summary>Mod ids that can serve as a baseline glyph source (looked up in order under &lt;mods&gt;/&lt;id&gt;[/author]/&lt;chapter|root&gt;/ref/data.win).</summary>
     public List<string> BaseModIds { get; set; } = new();
     public List<NativeSourceRegion> Regions { get; set; } = new();
 }
 
-/// <summary>一个码位区间组（拉丁 / 汉字……）与其允许的本机来源。</summary>
+/// <summary>A code point range group (Latin / CJK ...) and the native sources allowed for it.</summary>
 public sealed class NativeSourceRegion
 {
     public string Name { get; set; } = "";
     public string? Desc { get; set; }
-    /// <summary>[起, 止] 码位区间（含端点）。</summary>
+    /// <summary>[start, end] code point range (inclusive).</summary>
     public List<int[]> Chars { get; set; } = new();
-    /// <summary>允许的来源种类，按优先级：game=正在打补丁的 data.win；base-mod=基线 mod 的 ref/data.win。</summary>
+    /// <summary>Allowed source kinds, in priority order: game = the data.win currently being patched; base-mod = ref/data.win of a baseline mod.</summary>
     public List<string> Sources { get; set; } = new();
     public string Font { get; set; } = "fnt_main";
-    /// <summary>该区最少要有多少个本机字形才算「这个来源可用」（防止没有汉化时把 96 字形当成可用汉字源）。</summary>
+    /// <summary>Minimum number of native glyphs this range must have for "the source to be usable" (prevents treating 96 glyphs as a usable CJK source when no localization is installed).</summary>
     public int MinGlyphs { get; set; }
 
     public bool InRange(int cp) => Chars.Any(r => r.Length >= 2 && cp >= Math.Min(r[0], r[1]) && cp <= Math.Max(r[0], r[1]));
 }
 
-/// <summary>一个已建好的本机字形源（从 data.win 搬出来的整页 + 字形表）。</summary>
+/// <summary>A native glyph source that has been built (complete pages + glyph table extracted from data.win).</summary>
 internal sealed class NativeTable
 {
     public string Kind = "";
     public string Sheet = "";
-    /// <summary>页图在磁盘上的真实路径（缓存命中时在 cache 目录，不在 srcDir 里 —— 落盘阶段必须按它补复制）。</summary>
+    /// <summary>Real on-disk path of the page image (on a cache hit it lives in the cache directory, not in srcDir — the write-out stage must copy it over using this path).</summary>
     public string SheetPath = "";
     public string From = "";
     public int Count;
@@ -46,29 +46,29 @@ internal sealed class NativeTable
     public Dictionary<int, GlyphDef> Map = new();
 }
 
-/// <summary>★ 部署期「本机字形覆盖」（native override）。
+/// <summary>★ Deploy-time "native glyph override".
 ///
-/// 背景：Neutraled 自绘 UI（章节选择器 / F2 控制台 / toast）用的是自己的字体包
-/// <c>Neutraled/fonts/ntl_font_cjk.json</c>。这个包随发布包分发，必须 **OFL-clean**，
-/// 于是只能装 OFL 的矢量字体（Noto Sans SC）——但它的观感与游戏（8bitoperator JVE
-/// 像素字 + 汉化像素汉字）**完全不同**，用户真机反馈「ntl 的大部分内容都不对，
-/// 疑似又把 8bitoperator JVE 换成微软雅黑了」。
+/// Background: Neutraled's self-drawn UI (chapter selector / F2 console / toast) uses its own font pack
+/// <c>Neutraled/fonts/ntl_font_cjk.json</c>. That pack ships with the release package and must be **OFL-clean**,
+/// so it can only embed an OFL vector font (Noto Sans SC) — but its look is **completely different** from the game's (8bitoperator JVE
+/// pixel font + localized pixel CJK glyphs); users reported on real hardware that "most of ntl's content looks wrong,
+/// it seems 8bitoperator JVE was replaced with Microsoft YaHei again".
 ///
-/// 正解：**部署期**在本机（用户的机器上、不入库、不随包分发）从用户自己的 data.win
-/// 里搬字形覆盖进字体包的副本：
-///   · 拉丁/ASCII → fnt_main 的 8bitoperator JVE（游戏自带位图）
-///   · 汉字/CJK   → 汉化 mod 的像素汉字（已打补丁的 data.win，或 mods/&lt;id&gt;/ref/data.win）
-/// 覆盖结果写到 <c>Neutraled/.tmp/font-native/&lt;章节&gt;/</c>，由注入流程 2.41 导入；
-/// 本机没有的字符继续用包里的 OFL 字形（回退清单见 _report/ofl-fallback-list.txt）。
+/// The right answer: at **deploy time**, on the local machine (on the user's machine, not committed, not shipped with the pack), take glyphs from the user's own data.win
+/// and override them into a copy of the font pack:
+///   · Latin/ASCII → 8bitoperator JVE from fnt_main (bitmaps shipped with the game)
+///   · CJK        → pixel CJK glyphs from the localization mod (the already patched data.win, or mods/&lt;id&gt;/ref/data.win)
+/// The override result is written to <c>Neutraled/.tmp/font-native/&lt;chapter&gt;/</c> and imported by injection flow 2.41;
+/// characters not available locally keep using the OFL glyphs from the pack (see _report/ofl-fallback-list.txt for the fallback list).
 ///
-/// 失败一律**不抛异常**（返回 null → 回退纯 OFL 包），部署绝不因为字体而中断。</summary>
+/// Failures never **throw** (return null → fall back to the pure OFL pack); deployment must never be interrupted because of fonts.</summary>
 public static class FontNative
 {
     public const string ConfigName = "ntl_native_sources.json";
     private const string SrcDirName = "font-native-src";
     private const string OutDirName = "font-native";
 
-    /// <summary>部署流程调用：返回「OFL 包 + 本机字形」的合并目录；没有可用本机字形时返回 null。</summary>
+    /// <summary>Called by the deploy flow: returns the merged directory of "OFL pack + native glyphs"; returns null when no native glyphs are usable.</summary>
     public static string? Prepare(UndertaleData data, string gameRoot, string fontsDir, string chapter)
     {
         try
@@ -82,7 +82,7 @@ public static class FontNative
         }
     }
 
-    /// <summary>--font-native：同一条管线的命令行入口（可重复生成 / 取证用）。</summary>
+    /// <summary>--font-native: command-line entry point for the same pipeline (for regeneration / evidence gathering).</summary>
     public static int RunCli(string gameRoot, string chapter, string? winPath, string? outDir, string? sourceKind)
     {
         var target = string.IsNullOrEmpty(winPath) ? Paths.ChapterDataWin(gameRoot, chapter) : winPath;
@@ -136,7 +136,7 @@ public static class FontNative
             string from;
             if (kind.Equals("game", StringComparison.OrdinalIgnoreCase))
             {
-                // ★ 正在打补丁的 data（内存里就有）：零额外文件解析，且**就是这个用户机器上的字形**
+                // ★ the data currently being patched (already in memory): no extra file parsing, and **exactly the glyphs on this user's machine**
                 from = "(当前 data.win)";
                 CjkFont.FromFont(dir, data, fontName, name);
             }
@@ -147,7 +147,7 @@ public static class FontNative
                 var cacheJson = Path.Combine(cacheDir, name + ".json");
                 if (CanUseCache(cacheJson, win))
                 {
-                    // ★ 缓存命中：基线 mod 已被删除/改名也照样有汉化像素字形
+                    // ★ cache hit: localized pixel glyphs are still available even if the baseline mod was deleted or renamed
                     dir = cacheDir;
                     from = win != null ? win + "（缓存）" : L("(缓存；源 data.win 已不可用)");
                     if (verbose) Paths.Log(L("  [缓存] base-mod 字形: {0}", cacheDir));
@@ -172,14 +172,14 @@ public static class FontNative
             var def = JsonSerializer.Deserialize<FontDef>(File.ReadAllText(Path.Combine(dir, name + ".json")), Paths.Json);
             if (def == null || def.Glyphs.Count == 0) return null;
             var tbl = new NativeTable { Kind = kind, Sheet = string.IsNullOrEmpty(def.Page) ? name + "_page.png" : def.Page, From = from, Count = def.Glyphs.Count, EmSize = def.EmSize };
-            tbl.SheetPath = Path.Combine(dir, tbl.Sheet);   // ★ 缓存命中时 dir=cacheDir，srcDir 里没有这张 png
+            tbl.SheetPath = Path.Combine(dir, tbl.Sheet);   // ★ on a cache hit dir = cacheDir; this png is not in srcDir
             foreach (var gl in def.Glyphs) if (!tbl.Map.ContainsKey(gl.Char)) tbl.Map[gl.Char] = gl;
             tables[kind] = tbl;
             if (verbose) Paths.Log(L("  本机字形源 [{0}]: {1} 字形 EmSize={2} 页 {3}  ← {4}", kind, def.Glyphs.Count, def.EmSize, tbl.Sheet, from));
             return tbl;
         }
 
-        // ---------- 1) 每个区挑一个可用来源 ----------
+        // ---------- 1) pick one usable source per range ----------
         var regionTable = new Dictionary<string, NativeTable?>(StringComparer.Ordinal);
         var picked = new List<string>();
         foreach (var r in cfg.Regions)
@@ -207,7 +207,7 @@ public static class FontNative
         }
         if (picked.Count == 0) return null;
 
-        // ---------- 2) 合并（替换同码位字形 + 补本机独有的字形） ----------
+        // ---------- 2) merge (replace glyphs for the same code points + add native-only glyphs) ----------
         var replaced = new Dictionary<string, int>(StringComparer.Ordinal);
         var added = new Dictionary<string, int>(StringComparer.Ordinal);
         var kept = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -234,7 +234,7 @@ public static class FontNative
             if (t == null) continue;
             foreach (var kv in t.Map)
             {
-                if (!r.InRange(kv.Key)) continue;   // ★ 只补「声明区内的」码位：区间外的本机字形（如 U+200B）不进包
+                if (!r.InRange(kv.Key)) continue;   // ★ only add code points "inside the declared range": native glyphs outside it (such as U+200B) do not enter the pack
                 if (!have.Add(kv.Key)) continue;
                 var ng = kv.Value;
                 packDef.Glyphs.Add(new GlyphDef
@@ -246,11 +246,11 @@ public static class FontNative
                 added[r.Name]++;
             }
         }
-        // 排序必须有：GMS2 运行期对字形数组做二分查找（FontImport.UpsertFont 同样按 Char 升序）
+        // Sorting is mandatory: the GMS2 runtime binary-searches the glyph array (FontImport.UpsertFont likewise requires ascending Char)
         packDef.Glyphs.Sort((a, b) => a.Char.CompareTo(b.Char));
-        packDef.Page = "";   // 本机页 + OFL 页混用 → 走 sheet 模式、按字形逐格裁剪
+        packDef.Page = "";   // native pages + OFL pages are mixed → use sheet mode and crop cell by cell
 
-        // ---------- 3) 落盘（只写 ntl_font_cjk.json + 各页 PNG + 报告子目录） ----------
+        // ---------- 3) write out (only ntl_font_cjk.json + per-page PNGs + report subdirectory) ----------
         File.WriteAllText(Path.Combine(outDir, "ntl_font_cjk.json"),
             JsonSerializer.Serialize(packDef, Paths.Json), new UTF8Encoding(false));
         foreach (var p in Directory.GetFiles(fontsDir, "*.png"))
@@ -260,8 +260,8 @@ public static class FontNative
             var dst = Path.Combine(outDir, Path.GetFileName(p));
             if (!File.Exists(dst)) File.Copy(p, dst, true);
         }
-        // ★ 缓存命中时 base-mod 的页图只在 cache 目录里，srcDir 是空的 —— 必须按 SheetPath 补一份，
-        //   否则 FontImport 找不到 sheet（"if (!File.Exists(sp)) continue;"）会静默丢掉几千个字形。
+        // ★ on a cache hit the base-mod page images exist only in the cache directory and srcDir is empty — they must be copied over using SheetPath,
+        //   otherwise FontImport cannot find the sheet ("if (!File.Exists(sp)) continue;") and silently drops thousands of glyphs.
         foreach (var t in tables.Values)
         {
             if (string.IsNullOrEmpty(t.SheetPath) || !File.Exists(t.SheetPath)) continue;
@@ -319,9 +319,9 @@ public static class FontNative
         return outDir;
     }
 
-    /// <summary>&lt;mods&gt;/&lt;id&gt;[/作者]/&lt;章节|root&gt;/ref/data.win —— 按 id 顺序、章节优先于 root。
-    /// 同时在「已禁用的 mod 根」里找（mods.off / mods-off / mods.disabled …）：用户为了干净基线把
-    /// mods 改名后，汉化字形仍在磁盘上，不该因为目录名被禁用就退化成 OFL 雅黑（实测用户反馈「中文变成雅黑了」）。</summary>
+    /// <summary>&lt;mods&gt;/&lt;id&gt;[/author]/&lt;chapter|root&gt;/ref/data.win — in id order, chapter takes priority over root.
+    /// Also searches the "disabled mod roots" (mods.off / mods-off / mods.disabled ...): when the user renames
+    /// the mods directory to keep a clean baseline, the localized glyphs are still on disk and must not degrade to OFL YaHei just because the directory name is disabled (users reported "Chinese turned into YaHei").</summary>
     private static string? FindBaseModRef(string gameRoot, string scope, List<string> ids)
     {
         foreach (var modsRoot in ResolveModsRoots(gameRoot))
@@ -332,7 +332,7 @@ public static class FontNative
                 if (!Directory.Exists(modDir)) continue;
                 var roots = new List<string> { modDir };
                 var subs = Directory.GetDirectories(modDir);
-                Array.Sort(subs, StringComparer.OrdinalIgnoreCase);   // 固定顺序：目录枚举顺序因文件系统而异，参考包必须可复现
+                Array.Sort(subs, StringComparer.OrdinalIgnoreCase);   // fixed order: directory enumeration order varies by file system, and reference packs must be reproducible
                 roots.AddRange(subs);
                 foreach (var root in roots)
                 {
@@ -348,8 +348,8 @@ public static class FontNative
         return null;
     }
 
-    /// <summary>可作基线字形来源的 mod 根目录，按优先级：&lt;Neutraled&gt;/mods，其次是同级的
-    /// 「已禁用」目录（名字以 mods 开头但不是 mods，如 mods.off / mods-off / mods.disabled）。</summary>
+    /// <summary>Mod root directories that can serve as a baseline glyph source, in priority order: &lt;Neutraled&gt;/mods, then the sibling
+    /// "disabled" directories (names starting with mods but not mods itself, e.g. mods.off / mods-off / mods.disabled).</summary>
     private static List<string> ResolveModsRoots(string gameRoot)
     {
         var roots = new List<string>();
@@ -368,11 +368,11 @@ public static class FontNative
                 roots.Add(d);
             }
         }
-        catch { /* 目录读不到就当没有 */ }
+        catch { /* treat an unreadable directory as absent */ }
         return roots;
     }
 
-    /// <summary>缓存是否可用：缓存 JSON 存在，且（源 data.win 缺失 或 缓存不比源旧）。</summary>
+    /// <summary>Whether the cache is usable: the cache JSON exists and (the source data.win is missing or the cache is not older than the source).</summary>
     private static bool CanUseCache(string cacheJson, string? refWin)
     {
         try
@@ -384,7 +384,7 @@ public static class FontNative
         catch { return false; }
     }
 
-    /// <summary>把刚搬出来的基线字形页镜像进缓存（失败只当没有缓存，不影响本次部署）。</summary>
+    /// <summary>Mirrors the baseline glyph pages just extracted into the cache (a failure just means no cache and does not affect this deployment).</summary>
     private static void SaveCache(string srcDir, string cacheDir)
     {
         try
@@ -393,12 +393,12 @@ public static class FontNative
             foreach (var f in Directory.GetFiles(srcDir))
                 File.Copy(f, Path.Combine(cacheDir, Path.GetFileName(f)), true);
         }
-        catch { /* 缓存写不了就算了 */ }
+        catch { /* skip it if the cache is not writable */ }
     }
 
     private static void ResetDir(string dir)
     {
-        try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { /* 有 worker 并发时忽略 */ }
+        try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { /* ignore when a worker is running concurrently */ }
         Directory.CreateDirectory(dir);
     }
 }

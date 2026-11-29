@@ -7,16 +7,16 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// RefCopy 保真度验证器 —— 用**反编译器当预言机**，而不是靠猜字节码语义。
+/// RefCopy fidelity verifier — uses **the decompiler as an oracle** instead of guessing bytecode semantics.
 ///
-/// 思路：
-///   1) 从源 data.win 反编译若干代码对象 → 文本 A
-///   2) 用 RefCopy 把这些对象**复制进目标 data.win**（两者资源池不同，正是跨文件场景）
-///   3) 在目标 data.win 里再反编译同一批对象 → 文本 B
-///   4) A == B  ⇒ 复制保真（索引重映射正确）
-///      A != B  ⇒ 复制有损，报告第一处差异行
+/// Approach:
+///   1) Decompile a few code objects from the source data.win → text A
+///   2) Use RefCopy to **copy those objects into the target data.win** (their resource pools differ, which is exactly the cross-file scenario)
+///   3) Decompile the same objects again inside the target data.win → text B
+///   4) A == B  ⇒ the copy is faithful (index remapping is correct)
+///      A != B  ⇒ the copy is lossy; report the first differing line
 ///
-/// 这个验证不需要事先知道每个 opcode 的操作数语义 —— 反编译器已经把索引解析成名字了。
+/// This check needs no prior knowledge of each opcode's operand semantics — the decompiler has already resolved indices into names.
 /// </summary>
 public static class RefCopyVerify
 {
@@ -39,7 +39,7 @@ public static class RefCopyVerify
             if (!string.IsNullOrEmpty(n)) dstNames.Add(n);
         }
 
-        // 挑"两边都有"且有指令的对象
+        // Pick objects that exist on both sides and have instructions
         var names = new List<string>();
         foreach (var c in src.Code)
         {
@@ -54,7 +54,7 @@ public static class RefCopyVerify
         if (names.Count == 0) { Console.WriteLine(L("[错误] 没有共同代码对象")); return 1; }
         Console.WriteLine(L("  样本: {0} 个对象（max={1}）", names.Count, max));
 
-        // 1) 源侧反编译
+        // 1) Decompile on the source side
         var gctxSrc = new GlobalDecompileContext(src);
         var before = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var n in names)
@@ -64,12 +64,12 @@ public static class RefCopyVerify
             catch (Exception ex) { Console.WriteLine(L("  [警告] 源反编译失败 {0}: {1}", n, ex.Message)); }
         }
 
-        // 2) 复制进目标
+        // 2) Copy into the target
         Console.WriteLine(L("  执行 RefCopy..."));
         var copied = RefCopy.Copy(dst, src, names.Where(before.ContainsKey), new HashSet<string>(StringComparer.Ordinal), null);
         Console.WriteLine(L("  已复制 {0} 个对象", copied));
 
-        // 3) 目标侧反编译
+        // 3) Decompile on the target side
         var gctxDst = new GlobalDecompileContext(dst);
         int ok = 0, diff = 0, fail = 0, dupTotal = 0, dupFixed = 0;
         var diffs = new List<string>();
@@ -80,7 +80,7 @@ public static class RefCopyVerify
             if (all.Count == 0) { fail++; diffs.Add(n + L(" ← 复制后目标里找不到该对象")); continue; }
             if (all.Count > 1) dupTotal += all.Count - 1;
 
-            // 关键：若复制是"新建同名条目"而不是替换，ByName 会命中旧条目 → 这里对每个同名条目都反编译，取最接近的比
+            // Key point: if the copy creates a new same-named entry instead of replacing the old one, ByName hits the old entry → so decompile every same-named entry here and compare against the closest match
             string after; UndertaleCode? hit = null;
             try
             {
@@ -148,7 +148,7 @@ public static class RefCopyVerify
         return string.Join("\n", lines.Select(l => l.TrimEnd())).Trim();
     }
 
-    /// <summary>逐条指令比字段，定位 RefCopy 到底丢了什么（尤其是 double 常量）。</summary>
+    /// <summary>Compare field by field, instruction by instruction, to pinpoint what RefCopy actually lost (especially double constants).</summary>
     private static string FirstInstrDiff(UndertaleCode a, UndertaleCode b)
     {
         if (a.Instructions.Count != b.Instructions.Count)
@@ -177,7 +177,7 @@ public static class RefCopyVerify
 
     private static string Clip(string s) { s = s.Trim(); return s.Length <= 200 ? s : s[..200] + "..."; }
 
-    /// <summary>统计对象里分支类指令占比（用于判断控制流错误是否来自跳转指令）。</summary>
+    /// <summary>Count the share of branch instructions in an object (to tell whether control-flow errors come from jump instructions).</summary>
     private static string KindHistogram(UndertaleCode c)
     {
         var d = new Dictionary<string, int>();

@@ -2,26 +2,26 @@ using System.Runtime.InteropServices;
 
 namespace Neutraled.Builder;
 
-/// <summary>平台探测与跨平台兼容层（Windows / Linux / macOS 三平台共用）。
-/// 约定：**任何平台差异都必须从这里走**，业务代码不许直接写 OperatingSystem.IsWindows()。
-/// Windows 行为与改造前逐字一致（后缀 windows、硬链接可用），因此三套件基线不受影响。</summary>
+/// <summary>Platform detection and cross-platform compatibility layer (shared by Windows / Linux / macOS).
+/// Convention: **all platform differences must go through here**; business code must not call OperatingSystem.IsWindows() directly.
+/// Windows behavior is identical to before the refactor, character for character (suffix windows, hard links available), so the three-suite baseline is unaffected.</summary>
 public static class Platform
 {
     public static bool IsWindows => OperatingSystem.IsWindows();
     public static bool IsMacOs => OperatingSystem.IsMacOS();
     public static bool IsLinux => OperatingSystem.IsLinux();
 
-    /// <summary>平台短名：windows / macos / linux。</summary>
+    /// <summary>Short platform name: windows / macos / linux.</summary>
     public static string Name => IsWindows ? "windows" : IsMacOs ? "macos" : "linux";
 
     public static string ExeSuffix => IsWindows ? ".exe" : "";
 
     private static readonly Dictionary<string, string> SuffixCache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>章节目录后缀。判定顺序：
-    ///   ① 磁盘上真实存在哪个（chapter1_windows / chapter1_linux / chapter1_unix / chapter1_macos）
-    ///   ② 都没有 → 按当前操作系统推断（Windows=windows，macOS=macos，其它=linux）
-    /// 这样同一份 Neutraled 目录搬到 Linux 的 DELTARUNE 上也能找对目录。</summary>
+    /// <summary>Chapter directory suffix. Decision order:
+    ///   ① which one actually exists on disk (chapter1_windows / chapter1_linux / chapter1_unix / chapter1_macos)
+    ///   ② none exist → infer from the current OS (Windows=windows, macOS=macos, anything else=linux)
+    /// so the same Neutraled directory moved onto a Linux DELTARUNE still finds the right directory.</summary>
     public static string ChapterSuffix(string gameRoot)
     {
         lock (SuffixCache)
@@ -38,11 +38,11 @@ public static class Platform
         }
     }
 
-    /// <summary>章节目录名（root 返回空串，调用方自行回退到游戏根）。</summary>
+    /// <summary>Chapter directory name (root returns an empty string; callers fall back to the game root).</summary>
     public static string ChapterDirName(string gameRoot, string chapter) =>
         chapter.Equals("root", StringComparison.OrdinalIgnoreCase) ? "" : chapter + "_" + ChapterSuffix(gameRoot);
 
-    // ---------------------------------------------------------------- 硬链接
+    // ---------------------------------------------------------------- Hard links
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateHardLinkW(string lpFileName, string lpExistingFileName, IntPtr reserved);
@@ -50,8 +50,8 @@ public static class Platform
     [DllImport("libc", SetLastError = true)]
     private static extern int link(string oldpath, string newpath);
 
-    /// <summary>尝试创建硬链接；任何平台失败都返回 false（调用方必须回退为复制）。
-    /// 语义：linkPath 指向 targetPath。</summary>
+    /// <summary>Try to create a hard link; any platform failure returns false (callers must fall back to copying).
+    /// Semantics: linkPath points to targetPath.</summary>
     public static bool TryHardLink(string linkPath, string targetPath)
     {
         try
@@ -62,7 +62,7 @@ public static class Platform
         catch { return false; }
     }
 
-    /// <summary>硬链接优先、失败自动回退复制（跨平台缓存/产物落地的统一入口）。</summary>
+    /// <summary>Hard link preferred, automatic copy fallback (the single entry point for cross-platform cache/product placement).</summary>
     public static bool LinkOrCopy(string linkPath, string targetPath)
     {
         try
@@ -72,14 +72,14 @@ public static class Platform
             if (File.Exists(linkPath)) return true;
             if (TryHardLink(linkPath, targetPath)) return true;
             File.Copy(targetPath, linkPath, overwrite: true);
-            return false;   // false = 走了复制（无硬链接）
+            return false;   // false = took the copy path (no hard link)
         }
         catch { return false; }
     }
 
-    // ---------------------------------------------------------------- 自检
+    // ---------------------------------------------------------------- Self-check
 
-    /// <summary>平台自检报告（--platform-info）。每行“项目: 值”，供 CI 与用户排障。</summary>
+    /// <summary>Platform self-check report (--platform-info). One "item: value" per line, for CI and user troubleshooting.</summary>
     public static string Describe(string gameRoot)
     {
         var sb = new System.Text.StringBuilder();
@@ -98,9 +98,9 @@ public static class Platform
         return sb.ToString();
     }
 
-    /// <summary>硬链接可用性探测（探测完立刻删掉，不在目录里留垃圾）。
-    /// ⚠ 必须在**同一个卷**里放源与链接：早期版本拿 Path.GetTempPath()（通常在 C:）去链接本体（E:），
-    /// 跨卷必然失败，于是 --platform-info 永远报「Hardlink: no」，与缓存实际行为不符。</summary>
+    /// <summary>Hard-link availability probe (deleted right after probing, leaving no junk behind).
+    /// ⚠ Source and link **must be on the same volume**: early versions used Path.GetTempPath() (usually on C:) to link the installation (E:),
+    /// which always fails across volumes, so --platform-info forever reported "Hardlink: no", inconsistent with actual cache behavior.</summary>
     private static bool HardlinkWorks(string? dir = null)
     {
         var d = dir;
@@ -122,7 +122,7 @@ public static class Platform
         return false;
     }
 
-    /// <summary>PATH 查找可执行文件（跨平台；Windows 会补 .exe）。</summary>
+    /// <summary>PATH lookup for an executable (cross-platform; Windows appends .exe).</summary>
     public static string? Which(string exe)
     {
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";

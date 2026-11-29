@@ -2,16 +2,16 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>lint 规则扩展（第七批，C4 P1-9）—— GUI/Studio 不许再写死章节默认值。
+/// <summary>Lint rule extensions (seventh batch, C4 P1-9) — GUI/Studio must no longer hardcode a default chapter.
 ///
-/// 背景（A3 审计 F01）：GUI 有 9 处 `?? "chapter4"` 兜底，Studio 的「部署」按钮永远部署第 4 章；
-/// 结果是玩家选了 `all` 或什么都没选时，会**静默**降级成第 4 章（看起来像 bug，但没有任何提示）。
-/// C4 P0-2 把 builder 的默认目标改成 root，本规则防止 GUI/Studio 再长出同类写死默认值。
+/// Background (A3 audit F01): the GUI had 9 `?? "chapter4"` fallbacks and Studio's "Deploy" button always deployed chapter 4;
+/// so when the player chose `all` or nothing, it **silently** degraded to chapter 4 (looks like a bug, but nothing was said).
+/// C4 P0-2 changed builder's default target to root; this rule keeps GUI/Studio from growing the same kind of hardcoded default again.
 ///
 /// <list type="number">
-/// <item>规则 19：gui/ 与 studio/ 的 .cs 源码里出现字符串字面量 "chapter4" ⇒ 报错。</item>
+/// <item>Rule 19: a string literal "chapter4" in the .cs sources of gui/ or studio/ ⇒ report an error.</item>
 /// </list>
-/// 例外：章节下拉列表这类「显式枚举」是合法的，在该行行尾加注释标记 `// ntl:chapter4-ok` 放行。</summary>
+/// Exception: explicit enumerations such as a chapter dropdown are legitimate; add the end-of-line comment marker `// ntl:chapter4-ok` to let it pass.</summary>
 public static class LintRules7
 {
     public static void Run(string neutraledRoot, List<Lint.Issue> issues)
@@ -23,7 +23,7 @@ public static class LintRules7
             foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             {
                 var rel = Path.GetRelativePath(neutraledRoot, file).Replace('\\', '/');
-                // 跳过构建产物（obj/bin 里是生成代码，不是产品源码）
+                // Skip build artifacts (obj/bin hold generated code, not product sources)
                 if (rel.Contains("/obj/") || rel.Contains("/bin/")) continue;
                 string[] lines;
                 try { lines = File.ReadAllLines(file); } catch { continue; }

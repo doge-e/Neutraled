@@ -8,18 +8,18 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// C4 P0-3：部署会话（Neutraled\deploy-session.json）。
+/// C4 P0-3: deployment session (Neutraled\deploy-session.json).
 ///
-/// 解决的问题（A3 审计 F09）：GUI 在「部署并启动」成功后**无条件**起一个后台轮询，
-/// 游戏退出 2 秒后自动执行 --restore-chapter &lt;chapter&gt; ——
-///   ① 没有开关，想保留部署结果的玩家被强制还原；
-///   ② 只还原一个章节，--launch 部署的 root 产物留在 live（下次 Steam 启动会跑「已部署的章节选择器」）；
-///   ③ 多开/连点会重复轮询，进程退出后互相抢写。
+/// Problem solved (A3 audit F09): after "deploy and launch" succeeds, the GUI **unconditionally** starts a background poll,
+/// and automatically runs --restore-chapter &lt;chapter&gt; 2 seconds after the game exits ——
+///   ① no switch: players who want to keep the deployed result are forced back;
+///   ② only one chapter is restored, so root output deployed by --launch stays in live (the next Steam launch runs the "deployed chapter selector");
+///   ③ multiple launches / rapid clicks spawn duplicate polls that race to write after the process exits.
 ///
-/// 现在的语义：
-///   --launch 在真正拉起 Steam 之前，把「这次写了哪些目标」记进会话文件；
-///   还原是**显式动作**（默认不自动）：--restore-session 按会话把目标一起还原；
-///   GUI 只有在 config.json 的 restore_on_exit=true 时才在游戏退出后调用 --restore-session。
+/// Current semantics:
+///   before actually launching Steam, --launch records "which targets were written this time" into the session file;
+///   restore is an **explicit action** (not automatic by default): --restore-session restores the targets together per the session;
+///   the GUI calls --restore-session after the game exits only when restore_on_exit=true in config.json.
 /// </summary>
 public static class DeploySession
 {
@@ -30,15 +30,15 @@ public static class DeploySession
         public int Version { get; set; } = 1;
         public string Id { get; set; } = "";
         public string StartedAtUtc { get; set; } = "";
-        /// <summary>--launch 的目标（root / chapterN / all）。</summary>
+        /// <summary>--launch targets (root / chapterN / all).</summary>
         public string Launch { get; set; } = "";
-        /// <summary>这次部署实际写进 live 的目标列表（root + chapterN 或全部 6 个）。</summary>
+        /// <summary>Targets this deployment actually wrote into live (root + chapterN, or all 6).</summary>
         public List<string> Chapters { get; set; } = new();
     }
 
     public static string PathFor(string gameRoot) => Path.Combine(Paths.NeutraledRoot(gameRoot), FileName);
 
-    /// <summary>--launch 部署完成后、拉起游戏之前调用。失败只警告，不阻断启动（会话只是"方便还原"的线索）。</summary>
+    /// <summary>Called after --launch finishes deploying and before launching the game. Failures only warn and do not block startup (the session is just a clue for "convenient restore").</summary>
     public static bool Write(string gameRoot, string launch, IReadOnlyList<string> chapters)
     {
         try
@@ -85,7 +85,7 @@ public static class DeploySession
         catch (Exception ex) { error = ex.Message; return null; }
     }
 
-    /// <summary>游戏正在运行就不许写 live（还原会覆盖 data.win，占用时写一半最糟）。</summary>
+    /// <summary>Do not write live while the game is running (restoring overwrites data.win; a half-finished write while it is in use is the worst case).</summary>
     public static bool GameRunning() => Process.GetProcessesByName("DELTARUNE").Length > 0;
 
     private static void DeleteFile(string gameRoot)
@@ -94,7 +94,7 @@ public static class DeploySession
         catch (Exception ex) { Console.WriteLine(L("[警告] 删除部署会话文件失败: {0}", ex.Message)); }
     }
 
-    /// <summary>--restore-session [--dry-run] [--json]：按会话文件把上次 --launch 写进 live 的目标还原成原版。</summary>
+    /// <summary>--restore-session [--dry-run] [--json]: restore the targets the last --launch wrote into live back to vanilla, per the session file.</summary>
     public static int Cli(string gameRoot, bool dryRun, bool json)
     {
         var session = Load(gameRoot, out var loadError);
@@ -105,8 +105,8 @@ public static class DeploySession
 
         if (session == null)
         {
-            // UX-03：以前无会话也 exit 0（脚本/GUI 无法区分「没有要还原的」和「还原成功」）。
-            // 现在 exit 4 = 没有会话；并给下一步建议。
+            // UX-03: previously exited 0 even without a session (scripts/GUI could not distinguish "nothing to restore" from "restored successfully").
+            // Now exit 4 = no session; and a next-step suggestion is printed.
             var nextStep = L("先运行一次 --launch（会记录本次部署目标），或用 --deploy-state 查看 live 状态");
             if (json)
             {

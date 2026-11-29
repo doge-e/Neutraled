@@ -3,19 +3,19 @@ using System.Text;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 新脚本「剥壳」。
+/// New script "unwrapping".
 ///
-/// 背景（实测）：GML 2.3 的函数库条目源码长这样 ——
+/// Background (measured): a GML 2.3 function-library entry's source looks like this ——
 ///     function dj_path(arg0) { ... }
-/// 把它**原样**当脚本体 QueueReplace 到 gml_Script_dj_path 时，UTMT 的 CodeImportGroup 会把这
-/// 当成「函数定义」，另外新建一个空壳脚本承载函数绑定（产物里实测多出
-/// gml_Script_dj_path_gml_Script_dj_path，0 条指令）。运行期按名字调用 dj_path(...) 于是返回 0
-/// —— 这就是 chapter1 Code Error 的真凶：ini_open(0) 静默失败，紧接着的 ini_read_* 报
+/// QueueReplace it **verbatim** as the script body into gml_Script_dj_path, and UTMT's CodeImportGroup treats this
+/// as a "function definition" and creates an extra empty-shell script to hold the function binding (measured: the output gains
+/// gml_Script_dj_path_gml_Script_dj_path with 0 instructions). A runtime call by name dj_path(...) then returns 0
+/// —— this is the real culprit of the chapter1 Code Error: ini_open(0) fails silently, and the following ini_read_* reports
 /// "Trying to read from undefined INI file"。
 ///
-/// 修法：注入前把函数定义拆开，每个函数一条独立脚本（脚本名 = 函数名），源码 = 脚本体 +
-/// 开头把 argument0..N 接到同名局部变量（GML 脚本体没有具名参数）。裸函数体的脚本（Neutraled
-/// 自己的 api/*.gml、60fps_layer 的 fps_ntl_*）本来就是对的，Split 会原样返回，不受影响。
+/// Fix: split function definitions before injection, one standalone script per function (script name = function name), source = function body +
+/// at the start bind argument0..N to same-named local variables (a GML script body has no named parameters). Scripts with a bare function body (Neutraled's
+/// own api/*.gml, 60fps_layer's fps_ntl_*) were already correct; Split returns them unchanged and they are unaffected.
 /// </summary>
 public static class ScriptUnwrap
 {
@@ -23,15 +23,15 @@ public static class ScriptUnwrap
     {
         public string Name = "";
         public List<(string Name, string? Default)> Params = new();
-        public int Start;          // 'function' 关键字的位置（顶层）
-        public int BodyStart;      // '{' 之后
-        public int BodyEnd;        // 配对的 '}' 位置（不含）
-        public int End;            // 配对的 '}' 之后
+        public int Start;          // Position of the 'function' keyword (top level)
+        public int BodyStart;      // After '{'
+        public int BodyEnd;        // Position of the matching '}' (exclusive)
+        public int End;            // After the matching '}'
         public int NestedFunctions;
     }
 
     /// <summary>
-    /// 把一个 gml 文件拆成若干 (脚本名, 源码)。没有函数定义时原样返回一条。
+    /// Split a gml file into several (script name, source) pairs. Returns one entry unchanged when there are no function definitions.
     /// </summary>
     public static List<(string name, string source)> Split(string baseName, string text, out string note)
     {
@@ -44,7 +44,7 @@ public static class ScriptUnwrap
             return result;
         }
 
-        // 定义之外的顶层代码（一般只剩空行/注释）→ 仍按文件名当一个脚本
+        // Top-level code outside definitions (usually only blank lines/comments) → still one script under the file name
         var glue = new StringBuilder();
         int pos = 0;
         foreach (var d in defs) { glue.Append(text, pos, d.Start - pos); pos = d.End; }
@@ -79,7 +79,7 @@ public static class ScriptUnwrap
         return sb.ToString();
     }
 
-    /// <summary>把字符串/注释替换成空格（长度、换行不变），便于安全地数括号和找关键字。</summary>
+    /// <summary>Replace strings/comments with spaces (same length, same newlines) so brackets can be counted and keywords found safely.</summary>
     public static string Mask(string s)
     {
         var a = s.ToCharArray();

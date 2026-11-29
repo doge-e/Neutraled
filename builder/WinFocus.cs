@@ -6,18 +6,18 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 把窗口强行拉到前台（守候进程是后台进程，直接 SetForegroundWindow **会被 Windows 拒绝**）。
+/// Forcibly pull a window into the foreground (the watcher process runs in the background, so a plain SetForegroundWindow **is rejected by Windows**).
 ///
-/// 实测（用户反馈「窗口聚焦没生效」）：原来的实现只调了一次 SetForegroundWindow，
-/// 而它返回 false 也没人看 —— 于是日志写着「已把焦点交给外部引擎窗口」，焦点其实还在那个
-/// **已被隐藏的 DELTARUNE 窗口**上，玩家在 Kristal 里按 F2 当然没反应。
+/// Measured (user report "window focus does not take effect"): the old implementation called SetForegroundWindow once,
+/// and nobody looked at its false return value - so the log claimed "focus handed to the external engine window" while the focus was really still on that
+/// **already hidden DELTARUNE window**, and pressing F2 in Kristal naturally did nothing.
 ///
-/// 这里用业界通行的组合拳，每步都用 GetForegroundWindow() 复核：
-///   ① AttachThreadInput 把本线程挂到「当前前台线程」和「目标窗口线程」上（绕开前台锁）
+/// This uses the industry-standard combination of moves, re-checking with GetForegroundWindow() after every step:
+///   ① AttachThreadInput to attach this thread to the "current foreground thread" and the "target window thread" (bypassing the foreground lock)
 ///   ② BringWindowToTop + SetForegroundWindow + SetFocus
-///   ③ ALT 键轻敲（让系统把本进程视作刚产生输入）
-///   ④ SwitchToThisWindow 兜底（未公开但一直存在的 API）
-///   ⑤ 置顶再取消置顶 + SetForegroundWindow 兜底
+///   ③ a light ALT tap (so the system considers this process as having just produced input)
+///   ④ SwitchToThisWindow as a fallback (an undocumented but ever-present API)
+///   ⑤ topmost then un-topmost + SetForegroundWindow as a fallback
 /// </summary>
 internal static class WinFocus
 {
@@ -47,19 +47,19 @@ internal static class WinFocus
     private static readonly IntPtr HWND_TOPMOST = new(-1), HWND_NOTOPMOST = new(-2);
     private const byte VK_MENU = 0x12, VK_F2 = 0x71;
 
-    /// <summary>非 Windows：整个类退化为空实现。窗口/前台/按键消息都是 Win32 概念，Linux 与 macOS 上
-    /// 没有等价 API；更关键的是 DllNotFoundException 是**调用期**异常，内层 try 不一定兜得住，
-    /// 所以每个公开入口第一行判一次，直接返回安全默认值（内部私有 helper 只在 Windows 分支被调用）。</summary>
+    /// <summary>Non-Windows: the whole class degrades to a no-op. Windows/foreground/key messages are all Win32 concepts with no
+    /// equivalent API on Linux or macOS; more importantly DllNotFoundException is a **call-time** exception that an inner try may not catch,
+    /// so every public entry point checks once on its first line and returns a safe default (private helpers are only called on the Windows branch).</summary>
     private static bool Off => !Platform.IsWindows;
 
     public static IntPtr Foreground() { if (Off) return IntPtr.Zero; try { return GetForegroundWindow(); } catch { return IntPtr.Zero; } }
 
     public static int ForegroundPid() => PidOf(Foreground());
 
-    /// <summary>持续把目标进程的窗口顶到前台，直到成功或超时。
-    /// ⚠ 必须"持续"：Kristal 加载完成后会**重建窗口**（改标题/图标），
-    ///   早期抢到的那个句柄随即失效 —— 一次性抢焦点必然白抢（实测：抢完前台又变回别的窗口）。
-    /// ⚠ 判定要按 **pid**，不能按句柄：句柄会变，pid 不会。</summary>
+    /// <summary>Keep pushing the target process's window to the foreground until it succeeds or times out.
+    /// ⚠ It must be "continuous": once loading finishes, Kristal **rebuilds its window** (changes title/icon),
+    ///   so a handle captured early goes stale right away - a one-shot focus grab is always wasted (measured: right after grabbing, the foreground reverts to another window).
+    /// ⚠ Decide by **pid**, not by handle: handles change, pids do not.</summary>
     public static bool KeepForeground(int pid, int timeoutMs = 20000)
     {
         if (Off) return false;
@@ -110,7 +110,7 @@ internal static class WinFocus
         return L("hwnd=0x{0:X} pid={1} class={2} 标题=[{3}]", h.ToInt64(), PidOf(h), ClassName(h), Title(h));
     }
 
-    /// <summary>枚举某个进程的顶层窗口。⚠ 不能用 Process.MainWindowHandle：窗口隐藏后它是 0（踩过）。</summary>
+    /// <summary>Enumerate the top-level windows of a process. ⚠ Do not use Process.MainWindowHandle: it is 0 once the window is hidden (been there).</summary>
     public static IntPtr FindWindow(int pid, bool requireVisible)
     {
         if (Off) return IntPtr.Zero;
@@ -121,10 +121,10 @@ internal static class WinFocus
             {
                 GetWindowThreadProcessId(h, out uint p);
                 if ((int)p != pid) return true;
-                if (GetWindowTextW(h, new StringBuilder(4), 4) == 0) { /* 标题长度单独判断 */ }
+                if (GetWindowTextW(h, new StringBuilder(4), 4) == 0) { /* Title length is judged separately */ }
                 var sb = new StringBuilder(256);
                 GetWindowTextW(h, sb, sb.Capacity);
-                if (sb.Length == 0) return true;                       // 无标题的多是隐藏辅助窗口
+                if (sb.Length == 0) return true;                       // Untitled ones are mostly hidden helper windows
                 if (requireVisible && !IsWindowVisible(h)) return true;
                 found = h;
                 return false;
@@ -134,7 +134,7 @@ internal static class WinFocus
         return found;
     }
 
-    /// <summary>等目标进程出现可见顶层窗口。</summary>
+    /// <summary>Wait for the target process to show a visible top-level window.</summary>
     public static IntPtr WaitWindow(Process proc, int timeoutMs)
     {
         if (Off) return IntPtr.Zero;
@@ -164,8 +164,8 @@ internal static class WinFocus
         catch { }
     }
 
-    /// <summary>把 h 拉到前台；返回是否真的成为前台窗口。
-    /// 后台进程抢前台会被 Windows 拦（前台锁），所以这里把几套"组合拳"都试一遍，每步都复核。</summary>
+    /// <summary>Pull h to the foreground; returns whether it really became the foreground window.
+    /// A background process grabbing the foreground is blocked by Windows (foreground lock), so this tries every "combination of moves" and re-checks after each step.</summary>
     public static bool ForceForeground(IntPtr h)
     {
         if (Off || h == IntPtr.Zero) return false;
@@ -181,8 +181,8 @@ internal static class WinFocus
         return false;
     }
 
-    /// <summary>① 挂到前台线程 + 目标线程的输入队列上（绕过前台锁）——最常见有效的一招。
-    /// ⚠ ALT 轻敲必须放在 AttachThreadInput **之后**：这样"最后一个输入事件"才算到我们头上。</summary>
+    /// <summary>① Attach to the input queues of the foreground thread + the target thread (bypassing the foreground lock) - the most commonly effective move.
+    /// ⚠ The light ALT tap must come **after** AttachThreadInput: only then is the "last input event" attributed to us.</summary>
     private static bool TryAttach(IntPtr h)
     {
         try
@@ -212,7 +212,7 @@ internal static class WinFocus
         catch { return false; }
     }
 
-    /// <summary>② 最小化再还原：Windows 对"还原"的窗口通常会直接给前台（很土但很有效）。</summary>
+    /// <summary>② Minimize then restore: Windows usually gives the foreground to a "restored" window directly (crude but effective).</summary>
     private static bool TryMinRestore(IntPtr h)
     {
         try
@@ -229,7 +229,7 @@ internal static class WinFocus
         catch { return false; }
     }
 
-    /// <summary>③ 置顶再取消置顶（至少保证它露在最上面）。</summary>
+    /// <summary>③ Topmost then un-topmost (at least guarantee that it shows on top).</summary>
     private static bool TryTopmost(IntPtr h)
     {
         try
@@ -242,14 +242,14 @@ internal static class WinFocus
         catch { return false; }
     }
 
-    /// <summary>直接给窗口发按键消息（不依赖焦点）—— 自检用，也用于兜底验证。</summary>
+    /// <summary>Post key messages straight to the window (independent of focus) - used by the self-test and as fallback verification.</summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     private const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
 
     private const uint WM_CHAR = 0x0102;
 
-    /// <summary>按「文本输入」通道发字符（WM_CHAR → SDL_TEXTINPUT → love.textinput）。</summary>
+    /// <summary>Post a character through the "text input" channel (WM_CHAR → SDL_TEXTINPUT → love.textinput).</summary>
     public static void PostText(IntPtr h, string s)
     {
         if (Off) return;
@@ -260,7 +260,7 @@ internal static class WinFocus
         }
     }
 
-    /// <summary>按「键盘」通道发字符（WM_KEYDOWN → love.keypressed）—— 模拟中文输入法开着时的情形。</summary>
+    /// <summary>Post a character through the "keyboard" channel (WM_KEYDOWN → love.keypressed) - simulates having a Chinese IME active.</summary>
     public static void PostKeyString(IntPtr h, string s)
     {
         foreach (var ch in s)
@@ -293,7 +293,7 @@ internal static class WinFocus
         return false;
     }
 
-    /// <summary>朝当前前台窗口敲一个键（用扫描码，SDL/LÖVE 才认）。</summary>
+    /// <summary>Send a key to the current foreground window (using scan codes; only those are recognized by SDL/LÖVE).</summary>
     public static void SendKey(byte vk)
     {
         if (Off) return;
@@ -313,9 +313,9 @@ internal static class WinFocus
         try { return h != IntPtr.Zero && IsWindowVisible(h); } catch { return false; }
     }
 
-    // ---------------------------------------------------------------- 自检
+    // ---------------------------------------------------------------- self-test
 
-    /// <summary>--focus-test：拉起一个程序，验证「后台进程把焦点抢过来」这套组合拳真的有效。</summary>
+    /// <summary>--focus-test: launch a program and verify that this "background process steals focus" combination really works.</summary>
     public static int FocusTest(string exe, bool sendF2, bool keep, string? viaChar = null, string? viaKeys = null)
     {
         if (Off) { Console.WriteLine(L("  [错误] 窗口抢焦点只在 Windows 上可用（当前 {0}）", Platform.Name)); return 3; }

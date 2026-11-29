@@ -2,19 +2,19 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>lint 规则扩展（第八批，C4 P1-11 收尾）—— 前端调用 builder 的开关必须真实存在。
+/// <summary>Lint rule extensions (eighth batch, wrapping up C4 P1-11) — the switches a frontend passes to builder must actually exist.
 ///
-/// 背景（A3 审计 F19/R8）：GUI 与 Studio 通过 <c>RunBuilderAsync("--xxx")</c> 拼参数调用 builder。
-/// 以前这类字符串没有任何校验：builder 改了开关名、或前端手滑多打一个字母，都会被参数校验判成
-/// 「未知开关」→ 前端功能静默失效，而 <c>--lint</c> 全绿。C4 P0-4 起 builder 对未知开关 exit 2，
-/// 本规则把这类错误提前到 lint 阶段暴露。
+/// Background (A3 audit F19/R8): GUI and Studio call builder by assembling arguments through <c>RunBuilderAsync("--xxx")</c>.
+/// Previously nothing validated such strings: if builder renamed a switch, or a frontend typo added one letter, argument validation judged it as an
+/// "unknown switch" → the frontend feature silently broke while <c>--lint</c> stayed all green. Since C4 P0-4 builder exits 2 on an unknown switch,
+/// and this rule surfaces such errors at the lint stage instead.
 ///
 /// <list type="number">
-/// <item>规则 20：gui/ 与 studio/ 里 builder 调用行（含 RunBuilder / RunBuilderAsync / Arguments =）中的
-/// "--xxx" 字面量必须在 CliCatalog.Known 中存在，否则报错。</item>
+/// <item>Rule 20: in gui/ and studio/, the builder call lines (including RunBuilder / RunBuilderAsync / Arguments =) must have their
+/// "--xxx" literals present in CliCatalog.Known, otherwise report an error.</item>
 /// </list>
-/// 例外：确属非 builder 参数（例如前端自己的 --headless 之类）且恰好出现在这些行，加行尾标记
-/// <c>// ntl:switch-ok</c> 放行。</summary>
+/// Exception: if an argument really is not a builder switch (e.g. the frontend's own --headless) and happens to appear on such lines, add the end-of-line marker
+/// <c>// ntl:switch-ok</c> to let it pass.</summary>
 public static class LintRules8
 {
     public static void Run(string neutraledRoot, List<Lint.Issue> issues)
@@ -26,7 +26,7 @@ public static class LintRules8
             foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             {
                 var rel = Path.GetRelativePath(neutraledRoot, file).Replace('\\', '/');
-                // 跳过构建产物（obj/bin 里是生成代码，不是产品源码）
+                // Skip build artifacts (obj/bin hold generated code, not product sources)
                 if (rel.Contains("/obj/") || rel.Contains("/bin/")) continue;
                 string[] lines;
                 try { lines = File.ReadAllLines(file); } catch { continue; }
@@ -54,7 +54,7 @@ public static class LintRules8
         }
     }
 
-    /// <summary>从一行源码里抽出 "--xxx" 形式的字符串字面量（保持出现顺序，去重）。</summary>
+    /// <summary>Extract the "--xxx"-shaped string literals from one source line (keeping order of appearance, deduplicated).</summary>
     private static IEnumerable<string> ExtractSwitches(string line)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);

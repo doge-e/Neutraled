@@ -5,18 +5,18 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>旧式 xdelta / 修改版 data.win 的转换：生成 Neutraled mod。
-/// 输出统一格式：mods/&lt;mod_name&gt;/&lt;author&gt;/&lt;chapterN|root&gt;/</summary>
+/// <summary>Conversion of legacy xdelta / modified data.win: produces a Neutraled mod.
+/// Output uses a uniform layout: mods/&lt;mod_name&gt;/&lt;author&gt;/&lt;chapterN|root&gt;/</summary>
 public static class DeltaImport
 {
-    /// <summary>转换入口（文件 / zip / 目录）。</summary>
+    /// <summary>Conversion entry point (file / zip / directory).</summary>
     public static int Import(string gameRoot, string input, string chapter, string modName, string author = "unknown")
     {
         if (Directory.Exists(input)) return ImportDirectory(gameRoot, input, modName, author, chapter);
         return ImportOne(gameRoot, input, chapter, modName, author, Path.GetDirectoryName(input) ?? ".");
     }
 
-    /// <summary>目录批量：识别目录内的 chapterN.xdelta / chapterN_windows/data.win / main.xdelta。</summary>
+    /// <summary>Directory batch: recognize chapterN.xdelta / chapterN_windows/data.win / main.xdelta inside a directory.</summary>
     private static int ImportDirectory(string gameRoot, string dir, string modName, string author, string fallbackChapter)
     {
         var jobs = new List<(string file, string chapter)>();
@@ -48,7 +48,7 @@ public static class DeltaImport
         return fail == 0 ? 0 : 1;
     }
 
-    /// <summary>章节推断：文件名 chapterN / chN / main(→root)，或所在目录 chapterN_windows。</summary>
+    /// <summary>Chapter inference: file name chapterN / chN / main(→root), or the containing directory chapterN_windows.</summary>
     private static string? InferChapter(string fileNameNoExt, string fileDir, string rootDir)
     {
         var m = System.Text.RegularExpressions.Regex.Match(fileNameNoExt,
@@ -151,8 +151,8 @@ public static class DeltaImport
                 Paths.Log(L("  复制修改版 data.win"));
             }
 
-            // builder-cli-013：非 xdelta / 非完整 data.win 的输入以前会把 .NET 异常（含 D:\a\_work 构建路径栈）
-            // 一路抛到 Main 的 catch 打印出来。这里就地捕获并给可操作的中文提示，栈只留在异常消息之外。
+            // builder-cli-013: input that is neither xdelta nor a complete data.win used to let a .NET exception (carrying a D:\a\_work build path stack)
+            // bubble all the way up to Main's catch and get printed. It is now caught in place with an actionable Chinese hint; the stack stays out of the message.
             UndertaleModLib.UndertaleData data;
             try
             {
@@ -166,7 +166,7 @@ public static class DeltaImport
             }
             Paths.Log(L("  产物: 对象={0} 代码={1} 精灵={2} 声音={3}", data.GameObjects.Count, data.Code.Count, data.Sprites.Count, data.Sounds.Count));
 
-            // 收集外部文件（lang / vid / 其它）→ mod/files/
+            // Collect external files (lang / vid / others) → mod/files/
             int fileCount = CollectExternalFiles(sourceRoot, work, chapter, modDir);
             if (fileCount > 0) Paths.Log(L("  外部文件: {0} 个", fileCount));
 
@@ -191,8 +191,8 @@ public static class DeltaImport
         }
     }
 
-    /// <summary>在导入源目录里定位章节子目录：chapterN_windows / _linux / _unix / _macos 任一种存在即可
-    /// （跨平台：别人在 Linux 上导出的 mod 目录不该认不出来）。</summary>
+    /// <summary>Locate the chapter subdirectory inside the import source directory: any of chapterN_windows / _linux / _unix / _macos may exist
+    /// (cross-platform: a mod directory someone exported on Linux should still be recognized).</summary>
     private static string ChapterSubdirFor(string root, string chapter)
     {
         foreach (var s in new[] { "windows", "linux", "unix", "macos" })
@@ -203,7 +203,7 @@ public static class DeltaImport
         return Path.Combine(root, chapter + "_" + Platform.ChapterSuffix(root));
     }
 
-    /// <summary>把源目录里 chapterN_windows/** （root 用顶层）的外部文件复制到 mod/files/。</summary>
+    /// <summary>Copy the external files under chapterN_windows/** in the source directory (the top level for root) into mod/files/.</summary>
     private static int CollectExternalFiles(string sourceRoot, string workRoot, string chapter, string modDir)
     {
         var roots = new List<string>();

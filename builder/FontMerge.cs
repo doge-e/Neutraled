@@ -6,33 +6,33 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>字体补全（"font 字体支持"）：把内置字体包 ntl_font_cjk 的字形补进**游戏自己的字体**。
+/// <summary>Font completion ("font glyph support"): merges glyphs from the built-in font pack ntl_font_cjk into **the game's own fonts**.
 ///
-/// 为什么需要：本地化组只交文本（lang/lang_*.json），不交字体；而原版 fnt_main 只有 96 个 ASCII 字形。
-/// 汉化包把 lang_en.json 换成中文后，中文文本在游戏里**一个字都画不出来**（第一章传说文本整片空白
-/// 的事故就是这么来的）。以往只能靠"整包 data.win 型 mod"顺带带上字体，纯文本 mod 无解。
+/// Why it is needed: the localization team only delivers text (lang/lang_*.json), not fonts; and the vanilla fnt_main has just 96 ASCII glyphs.
+/// After the Chinese localization pack replaces lang_en.json with Chinese, the Chinese text **cannot draw a single character** in game (that is exactly how
+/// the chapter-1 legend text came out completely blank). Previously the only option was a "whole-package data.win" mod carrying the font along; a text-only mod had no solution.
 ///
-/// 做法（页面保持 2048 见方，和原版/汉化包的字体页同规格）：
-///   1) 把旧字形像素的**紧致包围盒**裁出来贴到新页 (0,0)，旧字形坐标整体减去包围盒原点（重定基）；
-///   2) 缺失字形从内置字体包页裁下来，按 EmSize 比例缩放后货架式摆进包围盒后面的空白区；
-///   3) 字形记录追加后**按 Character 升序整表重排**（GMS2 运行期对字形表二分查找，乱序会成片丢字，
-///      见 FontImport.UpsertFont 的注释）。
-/// 教训（2026-09-27 真机）：把 2048x2048 的旧页整页贴在 (0,0)、新字形排到 y>=2048 的 2048x4096
-/// 长页上时，中文**画得出来但取样是错的**（字形来自图集别处）⇒ 字体页不要超过 2048 见方。
-/// 调试开关：NTL_FONTMERGE_MAXSIDE（默认 2048，可设 4096）、NTL_FONTMERGE_SCALED（默认 1）、
-/// NTL_FONTMERGE_FITBOX（默认 1：补进来的字形不许超过目标字体原有字形盒高，见 Complete 里的「限高」注释）。
-/// 行盒开关（1.0.7）：config.json 的 font_linebox_extra（或环境变量 NTL_FONTMERGE_LINEBOX_EXTRA）= 行盒额外像素 N，
-/// **默认 0 = 1.0.6 行为、逐像素一致**；N>0 时把限高上限抬到「原版盒高 + N」，行距随之松 N 像素（见 Complete 里 ceilH 的注释）。
-/// 触发条件是"真的缺"：纯 ASCII 产物的目标字体一个字形都不用补 ⇒ 产物与以前完全一致。
+/// Approach (the page stays 2048 square, the same spec as the vanilla/localization-pack font pages):
+///   1) crop the **tight bounding box** of the old glyph pixels and paste it at (0,0) of the new page, then subtract the box origin from all old glyph coordinates (rebase);
+///   2) crop the missing glyphs from the built-in font pack page, scale them by the EmSize ratio and shelf-pack them into the free area after the bounding box;
+///   3) after appending the glyph records, **re-sort the whole table by ascending Character** (GMS2 binary-searches the glyph table at runtime; out-of-order entries drop whole runs of characters,
+///      see the comment on FontImport.UpsertFont).
+/// Lesson (real machine, 2026-09-27): with the whole 2048x2048 old page pasted at (0,0) and the new glyphs placed on a 2048x4096
+/// tall page at y>=2048, Chinese was **drawn but sampled wrong** (glyphs came from elsewhere in the atlas) => keep font pages at most 2048 square.
+/// Debug switches: NTL_FONTMERGE_MAXSIDE (default 2048, can be set to 4096), NTL_FONTMERGE_SCALED (default 1),
+/// NTL_FONTMERGE_FITBOX (default 1: merged glyphs must not exceed the target font's original glyph box height, see the "height cap" comment in Complete).
+/// Line-box switch (1.0.7): config.json's font_linebox_extra (or the NTL_FONTMERGE_LINEBOX_EXTRA environment variable) = extra line-box pixels N,
+/// **default 0 = 1.0.6 behavior, pixel-identical**; with N>0 the height cap is raised to "original box height + N" and the line spacing loosens by N pixels (see the ceilH comment in Complete).
+/// The trigger is "genuinely missing": a pure-ASCII product needs zero glyphs merged into its target fonts => the output is exactly the same as before.
 /// </summary>
 public static class FontMerge
 {
-    /// <summary>默认要补的目标字体（第一章传说用的是 fnt_legend，正文/菜单用 fnt_main）。</summary>
+    /// <summary>Target fonts to top up by default (chapter 1's legend uses fnt_legend, body text/menus use fnt_main).</summary>
     public static readonly string[] DefaultTargets = { "fnt_main", "fnt_mainbig", "fnt_small", "fnt_legend" };
     private const string PackName = "ntl_font_cjk";
-    private const long MaxPagePixels = 18L * 1024 * 1024;   // 单页像素上限（约 4096x4096 级别），超了就跳过并告警
+    private const long MaxPagePixels = 18L * 1024 * 1024;   // per-page pixel limit (roughly the 4096x4096 level); beyond it the page is skipped with a warning
 
-    /// <summary>部署期入口：取「本产物要画的字符」→ 补进游戏字体。返回补进去的字形数。</summary>
+    /// <summary>Deploy-time entry point: take "the characters this product needs to draw" -> merge them into the game fonts. Returns the number of glyphs merged.</summary>
     public static int Run(UndertaleData data, string gameRoot, string chapter, List<ModEntry> mods)
     {
         try
@@ -59,9 +59,9 @@ public static class FontMerge
         }
     }
 
-    /// <summary>把 needed 里目标字体缺失、内置包又有的字形补进去；返回补进去的字形总数。</summary>
-    /// <param name="lineboxExtra">行盒额外像素（config.json 的 font_linebox_extra / NTL_FONTMERGE_LINEBOX_EXTRA）：
-    /// 0 = 1.0.6 行为；N&gt;0 时字形盒高上限抬到「原版盒高 + N」，行距随之松 N 像素。见下面 ceilH 的注释。</param>
+    /// <summary>Merge the glyphs that are missing from the target font but present in the built-in pack from needed; returns the total number of glyphs merged.</summary>
+    /// <param name="lineboxExtra">Extra line-box pixels (config.json's font_linebox_extra / NTL_FONTMERGE_LINEBOX_EXTRA):
+    /// 0 = 1.0.6 behavior; with N&gt;0 the glyph box height cap is raised to "original box height + N" and the line spacing loosens by N pixels. See the ceilH comment below.</param>
     public static int Complete(UndertaleData data, HashSet<char> needed, IEnumerable<string>? targets = null, int lineboxExtra = 0)
     {
         var pack = data.Fonts.FirstOrDefault(f => f.Name?.Content == PackName);
@@ -99,35 +99,35 @@ public static class FontMerge
             if (ratio < 0.5) ratio = 0.5;
             if (ratio > 2.5) ratio = 2.5;
 
-            // ★ 限高（1.0.6）：补进来的字形**不许比目标字体原有的字形更高**。
-            //   运行期的行距/定位按「字体的最大字形高」算 —— 我们的 ntl_root_draw.gml 用 string_height 推导条高，
-            //   游戏本体 obj_savemenu_Draw_0.gml 也用 (string_height(...) / 4) 定光标；而 string_height 的高度是
-            //   **字体级**的（哪怕字符串全是 ASCII）。内置字体包里几个超高字形（U+23F3 ⏳ 22、U+2714/U+2717/U+2718
-            //   ✔✗✘ 22、U+AD6D/U+C5B4/U+D55C 국어한 19）会把 fnt_main 的行盒从原版 16 撑到 22
-            //   （fnt_mainbig 32->44、fnt_small 7->11）⇒ 真机上就是「行距变大 / 正文压住下一栏 / 光标错位」。
-            //   这里把超高字形按同一比例缩进 boxH（w/Shift/Offset 一起缩，保持外观比例）。
-            //   汉字本体只有 14 高（< 16）⇒ 完全不受影响，中文渲染与 1.0.5 逐像素相同。
-            //   NTL_FONTMERGE_FITBOX=0 关掉（回到 1.0.5 行为）。
+            // ★ Height cap (1.0.6): merged glyphs **must not be taller than the target font's existing glyphs**.
+            //   Runtime line spacing/positioning is computed from "the font's maximum glyph height" - our ntl_root_draw.gml uses string_height to derive bar heights,
+            //   and the game's own obj_savemenu_Draw_0.gml uses (string_height(...) / 4) to place the cursor; and string_height's height is
+            //   **font-level** (even when the string is pure ASCII). A few very tall glyphs in the built-in font pack (U+23F3 ⏳ 22, U+2714/U+2717/U+2718
+            //   ✔✗✘ 22, U+AD6D/U+C5B4/U+D55C 국어한 19) push fnt_main's line box from the original 16 up to 22
+            //   (fnt_mainbig 32->44, fnt_small 7->11) => on a real machine that means "larger line spacing / body text covering the next column / misplaced cursor".
+            //   Here the too-tall glyphs are scaled into boxH by the same ratio (w/Shift/Offset scaled together, keeping the visual proportions).
+            //   Han glyphs themselves are only 14 high (< 16) => completely unaffected; Chinese rendering is pixel-identical to 1.0.5.
+            //   NTL_FONTMERGE_FITBOX=0 turns this off (back to 1.0.5 behavior).
             int boxH = 0;
             foreach (var g0 in font.Glyphs) if (g0.SourceHeight > boxH) boxH = (int)g0.SourceHeight;
             bool fitBox = EnvUInt("NTL_FONTMERGE_FITBOX", 1) != 0;
-            // ★ 行盒 +N px（1.0.7；默认 N=0 = 1.0.6 逐像素一致）：这三个主字体在原版与汉化包里
-            //   LineHeight/Ascender **都是 0**，运行期的行盒 = 字形最大高（fnt_main 16 / mainbig 32 / small 7）。
-            //   所以「行距松 N 像素」的做法就是把限高上限从 boxH 抬到 boxH+N：被压进盒里的高字形
-            //   （⏳✔✗ 等）随之长到 boxH+N ⇒ 盒高确定性地变成 boxH+N，行距跟着松 N。
-            //   为什么不去写 font.LineHeight/Ascender：docs/PIPELINE.md:937 的教训「度量照抄源字体，
-            //   自己编会让字形垂直位置偏移」—— Ascender 没法一起编，只改 LineHeight 会把基线比例搞乱。
+            // ★ Line box +N px (1.0.7; default N=0 = pixel-identical to 1.0.6): in both the vanilla and the localization-pack fonts these three main fonts have
+            //   LineHeight/Ascender **both 0**, so the runtime line box = the maximum glyph height (fnt_main 16 / mainbig 32 / small 7).
+            //   Therefore "loosen the line spacing by N pixels" means raising the height cap from boxH to boxH+N: the tall glyphs that were squeezed into the box
+            //   (⏳✔✗ etc.) grow to boxH+N along with it => the box height becomes boxH+N deterministically and the line spacing loosens by N.
+            //   Why not write font.LineHeight/Ascender: the lesson at docs/PIPELINE.md:937 is "copy the metrics from the source font;
+            //   inventing them yourself shifts glyph vertical positions" - and Ascender cannot be invented alongside it, changing only LineHeight would distort the baseline ratio.
             int lineN = lineboxExtra > 0 ? lineboxExtra : 0;
-            int ceilH = boxH > 0 ? boxH + lineN : 0;   // 0 = 不限高
+            int ceilH = boxH > 0 ? boxH + lineN : 0;   // 0 = no height cap
             int clamped = 0;
 
             using var oldPage = oldImage.GetMagickImage();
             int oldW = (int)oldPage.Width, oldH = (int)oldPage.Height;
             if (oldW <= 0 || oldH <= 0) { Paths.Log(L("    字体补全 {0}: 原纹理页尺寸异常，跳过", name)); continue; }
 
-            // ★ 旧字形像素的紧致包围盒（绝对页坐标）。字形坐标是相对**旧 TPI 子矩形**的，
-            //   把包围盒裁出来贴到新页 (0,0) 后，旧字形只要整体减掉包围盒原点就继续有效
-            //   —— 这一步顺带修掉「换 TPI 时不重定基 ⇒ 旧 ASCII 字形指到错像素」的老 bug。
+            // ★ Tight bounding box of the old glyph pixels (absolute page coordinates). Glyph coordinates are relative to the **old TPI sub-rectangle**,
+            //   so once the box is cropped and pasted at (0,0) of the new page, the old glyphs stay valid as long as the box origin is subtracted from all of them
+            //   - this step also fixes the old bug where "changing the TPI without rebasing => old ASCII glyphs point at the wrong pixels".
             int ox = oldTpi?.SourceX ?? 0, oy = oldTpi?.SourceY ?? 0;
             int bx0 = int.MaxValue, by0 = int.MaxValue, bx1 = -1, by1 = -1;
             foreach (var g0 in font.Glyphs)
@@ -139,7 +139,7 @@ public static class FontMerge
                 if (ax + g0.SourceWidth > bx1) bx1 = ax + g0.SourceWidth;
                 if (ay + g0.SourceHeight > by1) by1 = ay + g0.SourceHeight;
             }
-            if (bx1 < 0)                                    // 没有带像素的字形：退回旧 TPI 子矩形
+            if (bx1 < 0)                                    // no glyph carries pixels: fall back to the old TPI sub-rectangle
             {
                 bx0 = ox; by0 = oy;
                 bx1 = ox + (oldTpi?.SourceWidth ?? (ushort)oldW);
@@ -155,20 +155,20 @@ public static class FontMerge
                 double k = ratio;
                 if (fitBox && ceilH > 0 && g.SourceHeight * ratio > ceilH)
                 {
-                    k = ratio * ceilH / (g.SourceHeight * ratio);   // 缩到盒高（+N），保持外观比例
+                    k = ratio * ceilH / (g.SourceHeight * ratio);   // scale to the box height (+N), keeping the visual proportions
                     clamped++;
                 }
                 int w = Math.Max(1, (int)Math.Round(g.SourceWidth * k));
                 int h = Math.Max(1, (int)Math.Round(g.SourceHeight * k));
-                if (ceilH > 0 && h > ceilH) h = ceilH;             // 取整兜底：绝不越过盒高（+N）
+                if (ceilH > 0 && h > ceilH) h = ceilH;             // integer-rounding guard: never exceed the box height (+N)
                 items.Add((g, w, h, k));
             }
-            items.Sort((a, b) => b.h.CompareTo(a.h));       // 高的排前面，货架更满
+            items.Sort((a, b) => b.h.CompareTo(a.h));       // tallest first, the shelf packs tighter
 
-            // ★ 页几何（2026-09-27 重做）：本作运行期的字体页就是 2048x2048（原版页与汉化包页都是）。
-            //   旧做法「旧页整页贴在 (0,0) + 新字形排在下方的 2048x4096 长页」在真机上取到的是**错像素**
-            //   （中文画得出来，但字形是图集里别的东西）⇒ 现在页面限制在 maxSide（默认 2048）见方：
-            //   旧字形像素裁到 (0,0)，新字形货架式排在其后；装不下才先加宽（宽页实测可用）再加高。
+            // ★ Page geometry (redone 2026-09-27): this game's runtime font pages are exactly 2048x2048 (both the vanilla pages and the localization-pack pages).
+            //   The old approach "paste the whole old page at (0,0) + place new glyphs on a 2048x4096 tall page below" sampled **the wrong pixels** on a real machine
+            //   (Chinese was drawn, but the glyphs were other things from the atlas) => pages are now limited to maxSide (default 2048) square:
+            //   old glyph pixels are cropped to (0,0) and new glyphs are shelf-packed after them; only when they do not fit do we widen first (wide pages verified usable) and then heighten.
             int maxSide = EnvInt("NTL_FONTMERGE_MAXSIDE", 2048);
             if (maxSide < 512) maxSide = 512;
             int pageW = NextPow2(Math.Max(cropW, 1024));
@@ -203,7 +203,7 @@ public static class FontMerge
             using var canvas = new MagickImage(MagickColors.Transparent, (uint)pageW, (uint)pageH) { Format = MagickFormat.Png32 };
             using (var oldCrop = oldPage.CloneArea(bx0, by0, (uint)cropW, (uint)cropH))
                 canvas.Composite(oldCrop, 0, 0, CompositeOperator.Over);
-            foreach (var g in font.Glyphs)                  // 旧字形整体重定基到新页原点
+            foreach (var g in font.Glyphs)                  // rebase all old glyphs to the origin of the new page
             {
                 int nx = ox + g.SourceX - bx0; if (nx < 0) nx = 0;
                 int ny = oy + g.SourceY - by0; if (ny < 0) ny = 0;
@@ -214,7 +214,7 @@ public static class FontMerge
                 using var crop = srcPage.CloneArea(g.SourceX, g.SourceY, g.SourceWidth, g.SourceHeight);
                 if (Math.Abs(k - 1.0) > 0.001)
                 {
-                    crop.FilterType = FilterType.Point;      // 像素字体：点采样，别糊
+                    crop.FilterType = FilterType.Point;      // pixel font: point sampling, do not blur
                     crop.Resize(new MagickGeometry((uint)w, (uint)h) { IgnoreAspectRatio = true });
                 }
                 canvas.Composite(crop, x, y, CompositeOperator.Over);
@@ -260,7 +260,7 @@ public static class FontMerge
                     Offset = (short)Math.Round(g.Offset * k)
                 });
             }
-            // ★ 字形表必须按 Character 升序（GMS2 运行期二分查找）
+            // ★ the glyph table must be sorted by ascending Character (GMS2 binary-searches it at runtime)
             var all = font.Glyphs.ToList();
             all.Sort((a, b) => a.Character.CompareTo(b.Character));
             font.Glyphs.Clear();
@@ -279,7 +279,7 @@ public static class FontMerge
         return totalAdded;
     }
 
-    /// <summary>mod 的 files/ 覆盖里带的语言文件（文件覆盖发生在注入之后，所以这里一并读）。</summary>
+    /// <summary>Language files carried by the mod's files/ overrides (file overrides happen after injection, so they are read here as well).</summary>
     public static HashSet<char> CollectModChars(List<ModEntry> mods)
     {
         var chars = new HashSet<char>();
@@ -295,9 +295,9 @@ public static class FontMerge
         return chars;
     }
 
-    /// <summary>「行盒 +N px」的当前取值（默认 0）：环境变量 NTL_FONTMERGE_LINEBOX_EXTRA 优先
-    /// （接受 0，便于临时关掉），否则读游戏根 config.json 的 font_linebox_extra。上限 64：
-    /// 再大行距就离谱了，而且被压的字形会跟着长、纹理页更吃紧。</summary>
+    /// <summary>Current value of "line box +N px" (default 0): the NTL_FONTMERGE_LINEBOX_EXTRA environment variable wins
+    /// (0 is accepted, so it can be switched off temporarily), otherwise the game root's config.json font_linebox_extra is read. Upper limit 64:
+    /// anything larger makes the line spacing absurd, and the squeezed glyphs grow with it, tightening the texture page further.</summary>
     public static int ResolveLineboxExtra(string? gameRoot)
     {
         var raw = Environment.GetEnvironmentVariable("NTL_FONTMERGE_LINEBOX_EXTRA");
@@ -315,18 +315,18 @@ public static class FontMerge
         return Math.Min(v, 64);
     }
 
-    /// <summary>签名项（见 Cache.SignatureRaw）：把行盒开关带进缓存键 —— 改 N 后必须重新部署，
-    /// 否则 --deploy 会「内容未变」静默跳过、游戏里还是旧行距（1.0.6 在 fast/fonts 上踩过同类坑）。</summary>
+    /// <summary>Signature entry (see Cache.SignatureRaw): the line-box switch goes into the cache key - after changing N you must redeploy,
+    /// otherwise --deploy silently skips it as "content unchanged" and the game keeps the old line spacing (1.0.6 hit the same trap on fast/fonts).</summary>
     public static string LineboxSig(string? gameRoot) => ResolveLineboxExtra(gameRoot).ToString();
 
-    /// <summary>环境变量整数（调试/实验用；给不出正整数就用默认值）。</summary>
+    /// <summary>Environment-variable integer (for debugging/experiments; falls back to the default when no positive integer is given).</summary>
     private static int EnvInt(string name, int def)
     {
         var v = Environment.GetEnvironmentVariable(name);
         return int.TryParse(v, out var n) && n > 0 ? n : def;
     }
 
-    /// <summary>环境变量无符号整数（调试/实验用；给不出就用默认值）。</summary>
+    /// <summary>Environment-variable unsigned integer (for debugging/experiments; falls back to the default when not given).</summary>
     private static uint EnvUInt(string name, uint def)
     {
         var v = Environment.GetEnvironmentVariable(name);

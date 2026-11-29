@@ -3,27 +3,27 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>lint 规则扩展（第五批，2026-09-27）—— 资源不许按裸索引写死。
+/// <summary>Lint rule extensions (fifth batch, 2026-09-27) — resources must not be hardcoded by bare index.
 ///
-/// 新增规则：
-///  17. api/**/*.gml 或 live/**/*.gml 里把**精灵索引用数字字面量**写死
+/// New rules:
+///  17. **Sprite indices hardcoded as numeric literals** in api/**/*.gml or live/**/*.gml
 ///      （draw_sprite(3695, …) / sprite_index = 922 / draw_sprite_ext(3695, …)…）
-///      ⇒ 换章节必炸：精灵索引用的是"这一份 data.win 里的序号"，每个章节各不相同。
+///      ⇒ switching chapters is guaranteed to break: a sprite index is "an ordinal within this particular data.win" and differs per chapter.
 ///
-///      真实事故（2026-09-27，用户报"报错了"）：
-///      api/ntl_modmenu_page_draw.gml 写死 draw_sprite(3695, 0, _heartXPos, …)
-///      （3695 是 **chapter4** 的红心；chapter1 的红心是 922，对照表见 docs/MANAGE.md §11.4）
-///      ⇒ chapter1 里一开 Mod 设置面板就弹 Code Error：
+///      Real incident (2026-09-27, the user reported "it errored"):
+///      api/ntl_modmenu_page_draw.gml hardcoded draw_sprite(3695, 0, _heartXPos, …)
+///      (3695 is the **chapter4** heart; the chapter1 heart is 922, see the mapping table in docs/MANAGE.md §11.4)
+///      ⇒ in chapter1, opening the Mod settings panel immediately raised a Code Error:
 ///
 ///          ERROR in action number 1 / of Draw Event / for object obj_darkcontroller:
 ///          Trying to draw non-existing sprite.
 ///          at gml_Script_ntl_modmenu_page_draw
 ///
-///      修法：asset_get_index("spr_heart") + sprite_exists 守卫 + 画不出来时的兜底
-///      （见 api/ntl_heart_sprite.gml）。同类先例：字体也是按名字取
-///      （api/ntl_font_big.gml，主字体索引随语言变化）。
+///      Fix: asset_get_index("spr_heart") + a sprite_exists guard + a fallback when it cannot be drawn
+///      (see api/ntl_heart_sprite.gml). Similar precedent: fonts are also looked up by name
+///      (api/ntl_font_big.gml, where the main font index varies with the language).
 ///
-/// 例外：文件里出现标记 ntl:raw-asset-ok 时跳过该文件。
+/// Exception: skip the file when it contains the marker ntl:raw-asset-ok.
 /// </summary>
 public static class LintRules5
 {
@@ -33,7 +33,7 @@ public static class LintRules5
     private static readonly Regex LineComment = new(@"//[^\n]*", RegexOptions.Compiled);
     private static readonly Regex StrLit = new("\"(?:[^\"\\\n]|\\.)*\"", RegexOptions.Compiled);
 
-    /// <summary>资源参数位置（第 1 个实参）或资源属性右边必须是资源名，不能是数字。</summary>
+    /// <summary>At a resource-argument position (the 1st argument) or to the right of a resource property there must be a resource name, not a number.</summary>
     private static readonly Regex SpriteFnCall = new(
         @"\b(draw_sprite|draw_sprite_ext|draw_sprite_part|draw_sprite_part_ext|draw_sprite_stretched|draw_sprite_stretched_ext|draw_sprite_tiled|draw_sprite_tiled_ext|draw_sprite_pos|draw_sprite_general|sprite_get_width|sprite_get_height|sprite_get_number|sprite_get_name|sprite_get_xoffset|sprite_get_yoffset|draw_sprite_support)\s*\(\s*(\d+)\b",
         RegexOptions.Compiled);

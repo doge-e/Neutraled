@@ -6,18 +6,18 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>安装器：把 Neutraled 装到玩家的 DELTARUNE 上，并可完整还原。
+/// <summary>Installer: installs Neutraled onto the player's DELTARUNE and can fully restore it.
 ///
-/// 设计原则：
-///   1. **不改动任何原有文件**：只新增 Neutraled/ 目录，部署时把 data.win 的备份放到
-///      Neutraled/backup/（不是原地改）
-///   2. **可完整还原**：--uninstall 把 data.win 恢复成备份版本并删除 Neutraled/ 相关产物
-///   3. **不碰存档**：官方存档在 %LOCALAPPDATA%\DELTARUNE，安装/卸载都不动它
-///   4. **Steam 兼容**：安装后游戏仍由 Steam 启动（计时/云存档正常）
+/// Design principles:
+///   1. **Never modify any existing file**: only add the Neutraled/ directory; at deploy time the data.win backup goes into
+///      Neutraled/backup/ (not an in-place edit)
+///   2. **Fully restorable**: --uninstall restores data.win to the backup version and removes Neutraled/ artifacts
+///   3. **Never touch saves**: official saves live in %LOCALAPPDATA%\DELTARUNE; install/uninstall leave them alone
+///   4. **Steam compatible**: after install the game still launches through Steam (playtime/cloud saves work)
 /// </summary>
 public static class Installer
 {
-    /// <summary>从 Steam 注册表/常见路径自动找 DELTARUNE 安装目录。</summary>
+    /// <summary>Automatically locates the DELTARUNE install directory from the Steam registry / common paths.</summary>
     public static List<string> FindGameDirs()
     {
         var found = new List<string>();
@@ -33,7 +33,7 @@ public static class Installer
             catch { }
         }
 
-        // 1) Steam 库文件夹
+        // 1) Steam library folders
         foreach (var root in new[]
         {
             @"C:\Program Files (x86)\Steam",
@@ -61,7 +61,7 @@ public static class Installer
             catch { }
         }
 
-        // 2) 注册表（Steam App 1671210）
+        // 2) Registry (Steam App 1671210)
         try
         {
             using var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 1671210");
@@ -79,7 +79,7 @@ public static class Installer
         return found;
     }
 
-    /// <summary>--install [--game &lt;目录&gt;] [--src &lt;内容目录&gt;]：把 Neutraled 装到游戏目录。</summary>
+    /// <summary>--install [--game &lt;dir&gt;] [--src &lt;content dir&gt;]: installs Neutraled into the game directory.</summary>
     public static int Install(string? gameRoot, string? srcArg = null)
     {
         Console.WriteLine(L("===== Neutraled 安装器 ====="));
@@ -114,12 +114,12 @@ public static class Installer
         static bool HasApi(string d) =>
             Directory.Exists(Path.Combine(d, "api")) && Directory.Exists(Path.Combine(d, "docs"));
 
-        /// <summary>定位要安装的"源"（含 api/ live/ docs/ 的那个目录）。四种布局都要支持：
-        ///   显式：--src &lt;目录&gt;
-        ///   新发布包：&lt;out&gt;/install/ntl-gui.exe + &lt;out&gt;/src/ ⇒ 取同级的 src/
-        ///   开发：&lt;游戏&gt;/Neutraled/gui/bin/Release/net9.0-windows → 上溯 4 层 = Neutraled/
-        ///   旧发布包：&lt;out&gt;/bin/ntl-gui.exe → 上溯 1~3 层 = &lt;out&gt;
-        /// （曾只认开发布局，导致独立发布包安装时"已复制 0 个目录"）</summary>
+        /// <summary>Locates the "source" to install (the directory containing api/ live/ docs/). All four layouts must be supported:
+        ///   Explicit: --src &lt;dir&gt;
+        ///   New release package: &lt;out&gt;/install/ntl-gui.exe + &lt;out&gt;/src/ ⇒ take the sibling src/
+        ///   Dev: &lt;game&gt;/Neutraled/gui/bin/Release/net9.0-windows → 4 levels up = Neutraled/
+        ///   Old release package: &lt;out&gt;/bin/ntl-gui.exe → 1-3 levels up = &lt;out&gt;
+        /// (Once only the dev layout was recognized, so installing a standalone release package reported "copied 0 directories".)</summary>
         static string ResolveSourceRoot(string selfDir, string? srcOverride)
         {
             if (!string.IsNullOrEmpty(srcOverride))
@@ -144,14 +144,14 @@ public static class Installer
             return dev;
         }
 
-        // 1) 备份原版 data.win（只备份一次）
-        //    C2 起备份**只走 Baseline 单一写者**：两处备份（<游戏根>\backup 与 Neutraled\backup）
-        //    + baseline.json 账本 + 只读保护。旧实现「凭存在性信任 live」会把已部署产物当原版备份
-        //    （A2 审计认定的 2026-10-31 污染形态），这里不再自己 File.Copy。
+        // 1) Back up the original data.win (only once)
+        //    Since C2 the backup has a **single writer, Baseline**: two copies (<game root>\backup and Neutraled\backup)
+        //    + the baseline.json ledger + read-only protection. The old implementation "trusted live by existence" and would back up an already-deployed artifact as the original
+        //    (the contamination pattern identified by the A2 audit on 2026-10-31); this code no longer does its own File.Copy.
         Directory.CreateDirectory(Paths.NeutraledRoot(gameRoot));
         int backed = 0;
-        // 章节数不硬编码 5：游戏更新/DLC 可能带来新章节（chapter6_windows…）。备份是「只增不改」的
-        // 安全网，少备份一个 = 那个章节以后永远还原不回原版（宁可在列表里多写几个不存在的路径）。
+        // The chapter count is not hard-coded to 5: game updates/DLC may add chapters (chapter6_windows…). The backup is an append-only
+        // safety net; missing one = that chapter can never be restored to the original again (better to list a few paths that do not exist).
         int slotMax = 5;
         try { slotMax = Math.Max(slotMax, GameUpdate.DiscoveredSlotCount(gameRoot)); } catch { }
         var backupSlots = new List<string> { "root" };
@@ -163,8 +163,8 @@ public static class Installer
         }
         Console.WriteLine(L("  原版备份: {0} 个槽位已确认（两处备份 + 只读保护，基线账本已同步）", backed));
 
-        // 2) 复制 Neutraled 运行所需内容（api / live / mods / docs / builder / gui）
-        // 保护：开发环境下"源目录 == 目标目录"，此时跳过复制（否则是自己拷自己，会锁文件）
+        // 2) Copy what Neutraled needs at runtime (api / live / mods / docs / builder / gui)
+        // Guard: in the dev environment "source dir == target dir"; skip copying then (otherwise it copies itself and locks files)
         bool samePlace = string.Equals(Path.GetFullPath(srcRoot).TrimEnd('\\'),
                                        Path.GetFullPath(ntlRoot).TrimEnd('\\'),
                                        StringComparison.OrdinalIgnoreCase);
@@ -174,13 +174,13 @@ public static class Installer
         }
         else
         {
-            // tools/ = LÖVE 运行时（Kristal 外部章节要用）；bside/ = B 面存档模板；scripts/ = 辅助脚本
-            // ★ 第十二批新增：lang = 外部语言包（游戏内 lang <code> 要用）、themes = 外部主题、
-            //   plugins = 用户插件、web = 网页界面的静态页（WebUi 会优先读它，缺了就退回内置兜底页）
-            // ★ 第十四批：fonts = 部署时注入的中文字体包（Injector 读 Neutraled/fonts/*.json）、
-            //   templates = --new-chapter 的脚手架模板、kristal = 融合版 Kristal 控制台要注入的 lib.lua、
-            //   kristal-maps = 房间地图（api/ntl_map_load.gml 从 Neutraled/kristal-maps/ 读）、
-            //   sdk = 插件 SDK 契约源码。原来只复制 api/live/mods/docs 等，从发布包安装会缺这几样。
+            // tools/ = LÖVE runtime (needed by external Kristal chapters); bside/ = B-side save templates; scripts/ = helper scripts
+            // ★ Added in batch 12: lang = external language packs (used by in-game lang <code>), themes = external themes,
+            //   plugins = user plugins, web = static pages for the web UI (WebUi reads them first and falls back to the built-in page)
+            // ★ Batch 14: fonts = CJK font packs injected at deploy time (the Injector reads Neutraled/fonts/*.json),
+            //   templates = scaffolding templates for --new-chapter, kristal = lib.lua injected by the merged Kristal console,
+            //   kristal-maps = room maps (api/ntl_map_load.gml reads from Neutraled/kristal-maps/),
+            //   sdk = plugin SDK contract sources. Previously only api/live/mods/docs etc. were copied, so installs from a release package lacked these.
             string[] copyDirs = { "api", "live", "mods", "docs", "tools", "bside", "scripts", "lang", "themes", "plugins", "web", "fonts", "templates", "kristal", "kristal-maps", "sdk", "console-theme.json" };
             int copied = 0;
             var copyErrors = new List<string>();
@@ -188,7 +188,7 @@ public static class Installer
             {
                 var s = Path.Combine(srcRoot, d);
                 var t = Path.Combine(ntlRoot, d);
-                // ★ mods/ 是玩家数据：升级安装只补缺，绝不覆盖同名文件（发布包里的示例 mod 曾覆盖用户的改动）
+                // ★ mods/ is player data: upgrade installs only fill gaps and never overwrite same-named files (the sample mod in the release package once overwrote a user's changes)
                 bool overwrite = !(d == "mods" && Directory.Exists(t));
                 try
                 {
@@ -208,11 +208,11 @@ public static class Installer
                 foreach (var e in copyErrors.Take(8)) Console.WriteLine("    " + e);
                 if (copyErrors.Count > 8) Console.WriteLine(L("    … 其余 {0} 条见日志", copyErrors.Count - 8));
             }
-            // 可执行文件：**两种布局都要认**
-            //   开发布局：gui/bin/Release/net9.0-windows（v1.1.0 起 builder/studio/mapedit 都是库，
-            //            唯一的 apphost 就是 ntl-gui.exe）
-            //   发布包布局：bin/（ntl-gui.exe）
-            // 曾经只认开发布局 → 从发布包安装时"装完找不到 GUI/没有 LÖVE 运行时"。
+            // Executables: **both layouts must be recognized**
+            //   Dev layout: gui/bin/Release/net9.0-windows (since v1.1.0 builder/studio/mapedit are all libraries,
+            //            and the only apphost is ntl-gui.exe)
+            //   Release package layout: bin/ (ntl-gui.exe)
+            // Once only the dev layout was recognized → installing from a release package ended with "no GUI found / no LÖVE runtime".
             bool exeCopied = false;
             foreach (var rel in new[] { "gui/bin/Release/net9.0-windows", "bin" })
             {
@@ -223,8 +223,8 @@ public static class Installer
                     catch (Exception ex) { copyErrors.Add(rel + ": " + ex.Message); }
                 }
             }
-            // 新发布包布局（install/ + src/）里没有 bin/：把安装器自身装进 <游戏>\Neutraled\bin\
-            //   否则"装完游戏目录里没有工具"，用户还得自己找 exe。
+            // The new release package layout (install/ + src/) has no bin/: install the installer itself into the <game>\Neutraled\bin directory
+            //   otherwise "there are no tools in the game directory after install" and users must hunt for the exe themselves.
             if (!exeCopied)
             {
                 var selfExe = Environment.ProcessPath;
@@ -235,7 +235,7 @@ public static class Installer
                     {
                         Directory.CreateDirectory(binDst);
                         File.Copy(selfExe, Path.Combine(binDst, Path.GetFileName(selfExe)), true);
-                        // 单文件发布没内嵌的原生库（Magick）要一起带过去
+                        // Native libraries not embedded in the single-file publish (Magick) must be carried along
                         var selfDir2 = Path.GetDirectoryName(selfExe)!;
                         foreach (var side in new[] { "Magick.Native-Q8-x64.dll", "Magick.Native-Q8-x86.dll", "Magick.Native-Q8-arm64.dll" })
                         {
@@ -251,7 +251,7 @@ public static class Installer
             Console.WriteLine(L("  已复制 {0} 个目录", copied));
         }
 
-        // 3) 写安装标记
+        // 3) Write the install marker
         var marker = Path.Combine(ntlRoot, "installed.json");
         File.WriteAllText(marker, new JsonObject
         {
@@ -261,13 +261,13 @@ public static class Installer
             ["source"] = srcRoot
         }.ToJsonString(new JsonSerializerOptions(Paths.Json) { WriteIndented = true }));
 
-        // 存档基准快照（首次安装留底，任何时候都能回到"未装 mod"的状态）
+        // Save baseline snapshot (taken at first install, so the "no mod installed" state can always be restored)
         SaveGuard.SnapshotBaseline(gameRoot);
 
-        // 4) 桌面 / 开始菜单快捷方式（用户是从桌面打开 GUI 管理器的）
+        // 4) Desktop / Start menu shortcuts (users open the GUI manager from the desktop)
         var guiExe = FindGui(ntlRoot);
-        // ★ 刷新守候启动器：旧机/旧发布包留下的 VBS 会硬编码**别人机器**的 exe 路径，
-        //   登录时 FileExists 失败直接退出 ⇒ 外部章节永远等不到守候。这里用**装好的** GUI 重写。
+        // ★ Refresh the launcher watcher: VBS files left by old machines/release packages hard-code the exe path of **another machine**,
+        //   so FileExists fails at logon and it exits immediately ⇒ external chapters never get their watcher. Rewrite it here with the **installed** GUI.
         if (guiExe != null)
         {
             try
@@ -289,8 +289,8 @@ public static class Installer
             Console.WriteLine(L("  [警告] 找不到 ntl-gui.exe，跳过快捷方式（GUI 需要先构建 gui 项目）"));
         }
 
-        // 外部章节（Kristal 等）需要"守候进程"在跑：游戏内没有启动进程的内置函数，只能靠它消费
-        // launch-request.json。安装时**不**擅自替用户改开机项 / 计划任务，只给两条可复制的命令。
+        // External chapters (Kristal etc.) need a "watcher process" running: the game has no built-in function to start processes, so only it can consume
+        // launch-request.json. Install does **not** modify startup entries / scheduled tasks on the user's behalf, it only prints two copy-paste commands.
         try
         {
             bool hasExternal = false;
@@ -309,7 +309,7 @@ public static class Installer
         if (guiExe != null)
             Console.WriteLine(L("  下一步：双击桌面上的 {0} 选择章节与 mod，然后点「部署并启动」", ShortcutName()));
         else
-            // 发布包（install/ + src/）里没有 GUI：给出等价的命令行/网页界面入口，别让用户去找一个不存在的桌面图标
+            // The release package (install/ + src/) has no GUI: offer the equivalent command-line/web UI entry points instead of sending users after a desktop icon that does not exist
             Console.WriteLine(L("  下一步：本包不含图形界面 —— 运行 {0} 打开网页界面，或运行 {1} 直接部署并启动",
                 "Neutraled\\bin\\ntl-gui.exe --web", "Neutraled\\bin\\ntl-gui.exe --deploy-all"));
         return 0;
@@ -317,12 +317,12 @@ public static class Installer
 
     private static string ShortcutName() => "Neutraled Mod Manager";
 
-    /// <summary>找 GUI 可执行文件：v1.1.0 起它是**唯一**的 apphost（builder/studio/编辑器都是库）。</summary>
+    /// <summary>Finds the GUI executable: since v1.1.0 it is the **only** apphost (builder/studio/editors are all libraries).</summary>
     private static string? FindGui(string ntlRoot)
     {
         foreach (var c in new[]
                  {
-                     Path.Combine(ntlRoot, "bin", "ntl-gui.exe"),      // 安装器 self-install / 独立发布包的布局
+                     Path.Combine(ntlRoot, "bin", "ntl-gui.exe"),      // Layout of the installer self-install / standalone release package
                      Path.Combine(ntlRoot, "gui", "bin", "Release", "net9.0-windows", "ntl-gui.exe"),
                      Path.Combine(ntlRoot, "gui", "ntl-gui.exe"),
                      Path.Combine(ntlRoot, "ntl-gui.exe")
@@ -331,7 +331,7 @@ public static class Installer
         return null;
     }
 
-    /// <summary>用 WScript.Shell 建 .lnk（COM 在 .NET 9 的 Windows 上可用，但走 PowerShell 更省事且够稳）。</summary>
+    /// <summary>Creates .lnk files via WScript.Shell (COM works on Windows with .NET 9, but going through PowerShell is simpler and stable enough).</summary>
     private static void CreateShortcut(string lnkPath, string target, string workDir)
     {
         try
@@ -364,14 +364,14 @@ public static class Installer
             }
             catch (Exception ex)
             {
-                // 以前这里是 catch { }：删失败看不出任何原因（OneDrive 桌面/杀软占用时会静默留下快捷方式）
+                // This used to be catch { }: a failed delete gave no reason (with a OneDrive desktop/AV holding the file, the shortcut silently stayed)
                 Console.WriteLine(L("  [警告] 移除快捷方式失败: {0}（{1}）", lnk, ex.Message));
             }
             if (File.Exists(lnk)) Console.WriteLine(L("  [警告] 快捷方式仍然存在（被占用或正在同步）: {0}", lnk));
         }
     }
 
-    /// <summary>--uninstall [--game &lt;目录&gt;]：还原原版并移除 Neutraled 产物。</summary>
+    /// <summary>--uninstall [--game &lt;dir&gt;]: restores the original and removes Neutraled artifacts.</summary>
     public static int Uninstall(string? gameRoot)
     {
         Console.WriteLine(L("===== Neutraled 卸载/还原 ====="));
@@ -394,9 +394,9 @@ public static class Installer
             return 1;
         }
 
-        // ★ 陈旧备份守卫：如果游戏本体已经更新（活跃文件是新原版、指纹 ≠ 我们的备份），直接还原旧备份
-        //   就等于把游戏**降级回旧版本**（Steam 随后还会再下一遍，甚至存档不兼容）。
-        //   这种时候必须用户显式 --force；顺手提示 --adopt-current（旧备份移进 history/，全留不删）。
+        // ★ Stale-backup guard: if the game itself has been updated (the live file is the new original, fingerprint ≠ our backup), restoring the old backup directly
+        //   would **downgrade the game to the old version** (Steam then downloads it again, and saves may even be incompatible).
+        //   In that case the user must pass --force explicitly; also suggest --adopt-current (old backups move into history/ and are kept, never deleted).
         try
         {
             var rep = GameUpdate.Check(gameRoot);
@@ -420,9 +420,9 @@ public static class Installer
         foreach (var f in Directory.GetFiles(backupDir, "data.win", SearchOption.AllDirectories))
         {
             var rel = Path.GetRelativePath(backupDir, f);
-            // ★ history/ 是**旧备份归档**（采纳新原版时移进去的过期备份），不是「可以贴回游戏根的备份」。
-            //   不跳过就会去还原 <gameRoot>\history\<buildid>\{game|neutraled}\data.win ⇒ 一串「还原失败」警告
-            //   （沙箱 S6 实测），而且语义上等于把几十个过期副本当成待还原目标，必须排除。
+            // ★ history/ is the **archive of old backups** (stale backups moved there when adopting a new original), not "a backup you can paste back into the game root".
+            //   Without skipping it, restore would target <gameRoot>\history\<buildid>\{game|neutraled}\data.win ⇒ a string of "restore failed" warnings
+            //   (observed in sandbox S6), and semantically it treats dozens of stale copies as restore targets, so it must be excluded.
             if (rel.StartsWith(histPrefix, StringComparison.OrdinalIgnoreCase) ||
                 rel.StartsWith(histPrefixAlt, StringComparison.OrdinalIgnoreCase)) continue;
             var dst = Path.Combine(gameRoot, rel);
@@ -436,7 +436,7 @@ public static class Installer
             catch (Exception ex) { Console.WriteLine(L("  [警告] 还原失败 {0}: {1}", rel, ex.Message)); }
         }
 
-        // 删掉部署产物（保留 backup 与 mods，玩家可能想留）
+        // Remove deployed artifacts (keep backup and mods; players may want them)
         foreach (var rel in new[] { "chapters.json", "hook-registry.json", "api-registry.json", "ns-registry.json" })
         {
             var p = Path.Combine(ntlRoot, rel);
@@ -455,7 +455,7 @@ public static class Installer
         return 0;
     }
 
-    /// <summary>递归复制；overwrite=false 时只补缺（用于 mods/ 这类玩家数据）。失败收集到 errors，不再静默吞掉。</summary>
+    /// <summary>Recursive copy; with overwrite=false only fills gaps (for player data such as mods/). Failures are collected into errors instead of being silently swallowed.</summary>
     private static void CopyDir(string src, string dst, bool overwrite, List<string> errors)
     {
         Directory.CreateDirectory(dst);

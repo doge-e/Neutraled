@@ -3,90 +3,90 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>下载队列的一项，与 Neutraled/dl/queue.json 里的字段一一对应（落盘用 camelCase）。
-/// 全部是 get/set 加初始值：队列文件是人可读、可手工编辑的，缺字段必须能宽容反序列化。</summary>
+/// <summary>One entry of the download queue, matching the fields in Neutraled/dl/queue.json one to one (camelCase when persisted).
+/// All are get/set with initial values: the queue file is human-readable and hand-editable, so missing fields must deserialize leniently.</summary>
 public sealed class Item
 {
-    /// <summary>条目 id（gb-modId-fileId-时间戳），也是命令行 --queue-* 要传的 id。</summary>
+    /// <summary>Entry id (gb-modId-fileId-timestamp); also the id passed to the --queue-* command-line options.</summary>
     public string Id { get; set; } = "";
-    /// <summary>GameBanana 的 mod id。</summary>
+    /// <summary>GameBanana mod id.</summary>
     public int ModId { get; set; }
-    /// <summary>mod 名称（展示用，可能为空）。</summary>
+    /// <summary>Mod name (for display, may be empty).</summary>
     public string ModName { get; set; } = "";
-    /// <summary>文件名（不含目录，落盘文件名的最后一段）。</summary>
+    /// <summary>File name (without directory; the last segment of the on-disk file name).</summary>
     public string FileName { get; set; } = "";
-    /// <summary>下载直链；入队时留空也行，Run 会再问一次文件表补上。</summary>
+    /// <summary>Direct download URL; may be left empty when enqueuing, Run will query the file table again and fill it in.</summary>
     public string Url { get; set; } = "";
-    /// <summary>状态机取值见 DownloadQueue.States。</summary>
+    /// <summary>State machine values, see DownloadQueue.States.</summary>
     public string State { get; set; } = DownloadQueue.States.Queued;
-    /// <summary>最后一次失败原因，成功时清空；只会写中文原文，展示时不再走 L()。</summary>
+    /// <summary>Last failure reason, cleared on success; only the raw localized text is stored, display does not go through L() again.</summary>
     public string Error { get; set; } = "";
-    /// <summary>入队时间 yyyy-MM-ddTHH:mm:ss。</summary>
+    /// <summary>Enqueue time, yyyy-MM-ddTHH:mm:ss.</summary>
     public string Added { get; set; } = "";
-    /// <summary>最后一次状态变更时间。</summary>
+    /// <summary>Time of the last state change.</summary>
     public string Updated { get; set; } = "";
-    /// <summary>服务端给的字节数；为 0 表示未知（下载完会按实际体积补上）。</summary>
+    /// <summary>Byte count reported by the server; 0 means unknown (filled in with the actual size after the download).</summary>
     public long Size { get; set; }
-    /// <summary>实际下载到的字节数。</summary>
+    /// <summary>Byte count actually downloaded.</summary>
     public long Got { get; set; }
-    /// <summary>选定的文件 id；为空表示「第一个文件」。</summary>
+    /// <summary>Selected file id; empty means "the first file".</summary>
     public int? FileId { get; set; }
-    /// <summary>本地文件绝对路径（只会在 dl 目录下面）。</summary>
+    /// <summary>Absolute path of the local file (always under the dl directory).</summary>
     public string LocalPath { get; set; } = "";
-    /// <summary>GameBanana 的类型名（Mod / Sound / …），重新解析下载地址时要按它查文件表。</summary>
+    /// <summary>GameBanana type name (Mod / Sound / ...); used to look up the file table when the download URL is resolved again.</summary>
     public string Kind { get; set; } = "Mod";
 }
 
 /// <summary>
-/// 下载队列（feat-gb）：Neutraled/dl/queue.json 一份清单，负责「排队 → 下载 → 交给导入器 → 标记完成」。
+/// Download queue (feat-gb): a single manifest at Neutraled/dl/queue.json handling "enqueue -> download -> hand to the importer -> mark done".
 ///
-/// 设计要点（含实测教训）：
-///   · 队列文件用户可见、可手工编辑，所以读取一律不进异常路径：JSON 坏了、条目 id 非法、modId 非正数都只提示并丢弃，绝不抛。
-///   · 每跑完一项落盘一次（Paths.SafeWrite，带退避重试）；断电、Ctrl+C、断网中断后重跑能接着来 ——
-///     已下载的项按「文件在且体积相符」直接跳过下载，接着装。
-///   · 失败不删条目也不放弃队列：写 error、继续下一项；重新 Run 会重试 failed 项（Run 是显式动作，用户按一次就该尽力推进一步）。
-///   · 只有 dl 目录下的文件才是本模块的领地：删文件前校验绝对路径前缀，越界一律拒绝。
-///   · 下载实现复用 GbBrowse.FetchAsync（curl 优先 + HttpClient 兜底 + 10% 进度），队列里不再养第二套下载逻辑。
+/// Design notes (including lessons learned the hard way):
+///   · The queue file is user-visible and hand-editable, so reading never takes an exception path: broken JSON, invalid entry ids, non-positive modId are only warned about and dropped, never thrown.
+///   · Persist after every finished item (Paths.SafeWrite, with backoff retries); a rerun after power loss, Ctrl+C or a network drop picks up where it left off --
+///     already-downloaded items skip the download by "file exists and size matches" and go straight to install.
+///   · A failure neither deletes the entry nor abandons the queue: write error and continue with the next item; a new Run retries failed items (Run is an explicit action, one press should push things as far as possible).
+///   · Only files under the dl directory belong to this module: verify the absolute path prefix before deleting, refuse anything outside.
+///   · The download implementation reuses GbBrowse.FetchAsync (curl first + HttpClient fallback + 10% progress); no second download stack in the queue.
 /// </summary>
 public static class DownloadQueue
 {
-    /// <summary>状态机取值。写成常量而不是 enum：queue.json 里存的就是这些字符串，手工改成别的也能直接读回来。</summary>
+    /// <summary>State machine values. Constants instead of an enum: queue.json stores exactly these strings, and hand-edited values still read back fine.</summary>
     public static class States
     {
-        /// <summary>已入队，还没开始。</summary>
+        /// <summary>Enqueued, not started yet.</summary>
         public const string Queued = "queued";
-        /// <summary>正在下载。</summary>
+        /// <summary>Downloading.</summary>
         public const string Downloading = "downloading";
-        /// <summary>下载完成，尚未（或不需要）安装。</summary>
+        /// <summary>Download finished, not (or no need to be) installed yet.</summary>
         public const string Downloaded = "downloaded";
-        /// <summary>文件已就绪，等待安装（autoInstall=false 或导入器没注入时停在这里）。</summary>
+        /// <summary>File is ready and waiting for installation (stops here when autoInstall=false or the importer is not injected).</summary>
         public const string Ready = "ready-to-install";
-        /// <summary>已安装完成。</summary>
+        /// <summary>Installed.</summary>
         public const string Installed = "installed";
-        /// <summary>失败，原因在 Error 字段里。</summary>
+        /// <summary>Failed, the reason is in the Error field.</summary>
         public const string Failed = "failed";
-        /// <summary>用户取消，Run 会跳过。</summary>
+        /// <summary>Cancelled by the user, Run skips it.</summary>
         public const string Cancelled = "cancelled";
     }
 
-    /// <summary>落盘用的 JSON 选项：在 Paths.Json 基础上加缩进与 camelCase 键名（人要看要改）。</summary>
+    /// <summary>JSON options for persistence: Paths.Json plus indentation and camelCase key names (humans need to read and edit it).</summary>
     private static readonly JsonSerializerOptions JsonOut = new(Paths.Json)
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    /// <summary>queue.json 的根对象 {"items":[…]}；顺手兼容「根就是数组」的手写文件。</summary>
+    /// <summary>Root object of queue.json {"items":[...]}; also tolerates hand-written files where the root is the array itself.</summary>
     private sealed class QueueFile
     {
         public List<Item> Items { get; set; } = new();
     }
 
-    /// <summary>队列文件路径：游戏根/Neutraled/dl/queue.json。</summary>
+    /// <summary>Queue file path: game root/Neutraled/dl/queue.json.</summary>
     public static string QueuePath(string gameRoot) => Path.Combine(Paths.DownloadsRoot(gameRoot), "queue.json");
 
-    /// <summary>读队列。文件不存在返回空表；JSON 损坏、条目 id 非法/重复、modId 非正数都只提示并丢弃。
-    /// 返回的是新对象表，调用方改完要自己落盘（Save 是私有的，只由 Enqueue/Remove/Run 触发）。</summary>
+    /// <summary>Read the queue. Returns an empty list if the file is missing; broken JSON, invalid/duplicate entry ids and non-positive modId are only warned about and dropped.
+    /// The returned list is new; the caller must persist it after changes (Save is private and only triggered by Enqueue/Remove/Run).</summary>
     public static List<Item> List(string gameRoot)
     {
         var path = QueuePath(gameRoot);
@@ -100,7 +100,7 @@ public static class DownloadQueue
             else
                 items = JsonSerializer.Deserialize<QueueFile>(text, Paths.Json)?.Items;
             if (items == null) return new List<Item>();
-            // 手工编辑过的队列文件 = 不可信输入：id 不许为空、不许带路径分隔符或 ..，也不许重复
+            // A hand-edited queue file is untrusted input: ids must not be empty, must not contain path separators or .., and must not repeat
             var clean = new List<Item>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var it in items)
@@ -135,16 +135,16 @@ public static class DownloadQueue
         }
     }
 
-    /// <summary>落盘队列（Paths.SafeWrite，带退避重试；不用 File.WriteAllText —— 可能同时有别的 ntl-gui 进程在写）。</summary>
+    /// <summary>Persist the queue (Paths.SafeWrite, with backoff retries; not File.WriteAllText -- another ntl-gui process may be writing at the same time).</summary>
     private static void Save(string gameRoot, List<Item> items)
     {
         Directory.CreateDirectory(Paths.DownloadsRoot(gameRoot));
         Paths.SafeWrite(QueuePath(gameRoot), JsonSerializer.Serialize(new QueueFile { Items = items }, JsonOut));
     }
 
-    /// <summary>入队一项。同 modId + 同 fileId 且未安装/未取消的条目会被复用（不重复排队）。
-    /// url 或 size 为空时顺手同步问一次文件表补全；问不到也不报错（离线也能排队，Run 时会再问）。
-    /// 返回入队后的条目；modId 非法时返回 Id 为空串的占位对象（调用方靠 Id.Length 判失败）。</summary>
+    /// <summary>Enqueue one item. An entry with the same modId + same fileId that is neither installed nor cancelled is reused (no duplicate queueing).
+    /// When url or size is empty, query the file table once synchronously to fill it in; failure to do so is not an error (offline queueing works, Run asks again).
+    /// Returns the enqueued entry; returns a placeholder object with an empty Id when modId is invalid (callers detect failure via Id.Length).</summary>
     public static Item Enqueue(string gameRoot, int modId, string modName, int? fileId = null, string? url = null, long size = 0, string kind = "Mod")
     {
         if (modId <= 0)
@@ -182,8 +182,8 @@ public static class DownloadQueue
         return it;
     }
 
-    /// <summary>移除条目；deleteFile=true 时顺手删掉已下载的文件（只允许删 dl 根目录下的路径）。
-    /// 返回 true = 找到并移除，false = 没有这个 id（不算异常，CLI 自己决定返回码）。</summary>
+    /// <summary>Remove an entry; with deleteFile=true also delete the downloaded file (only paths under the dl root are allowed).
+    /// Returns true = found and removed, false = no such id (not an error; the CLI decides its own exit code).</summary>
     public static bool Remove(string gameRoot, string itemId, bool deleteFile = false)
     {
         var items = List(gameRoot);
@@ -204,10 +204,10 @@ public static class DownloadQueue
         return true;
     }
 
-    /// <summary>顺序执行队列，每项完成即落盘，可随时中断再续跑。
-    /// 已安装/已取消的项跳过；failed 的项会重试（Run 是显式动作，按一次就尽力推进一步）。
-    /// autoInstall=false 时只下载，状态停在 ready-to-install，下次 Run 再装。
-    /// 返回失败条数（0 = 全部成功或全跳过）。</summary>
+    /// <summary>Run the queue in order, persisting after each item; it can be interrupted and resumed at any time.
+    /// Installed/cancelled items are skipped; failed items are retried (Run is an explicit action, one press should push things as far as possible).
+    /// With autoInstall=false it only downloads and stops at ready-to-install; the next Run installs.
+    /// Returns the number of failures (0 = all succeeded or all skipped).</summary>
     public static int Run(string gameRoot, bool autoInstall = true, bool deleteAfter = false)
     {
         var items = List(gameRoot);
@@ -248,8 +248,8 @@ public static class DownloadQueue
         return fail;
     }
 
-    /// <summary>跑一项：本地已有文件就跳过下载，否则下载；然后按需安装。
-    /// 返回 0 = 成功（含「只下载不安装」），1 = 失败。</summary>
+    /// <summary>Run one item: skip the download if the file is already local, otherwise download; then install if needed.
+    /// Returns 0 = success (including "download only, no install"), 1 = failure.</summary>
     private static int RunOne(string gameRoot, Item it, bool autoInstall, bool deleteAfter)
     {
         it.Error = "";
@@ -287,7 +287,7 @@ public static class DownloadQueue
                 return 1;
             }
             it.Got = got;
-            if (it.Size <= 0) it.Size = got;   // 服务端没给体积就按实际体积记：下次幂等复用靠它
+            if (it.Size <= 0) it.Size = got;   // if the server did not report a size, record the actual one: idempotent reuse next time relies on it
             it.State = States.Downloaded;
             it.Updated = Now();
             Paths.Log(L("[队列] 下载完成：{0}（{1} KB）", it.Id, got / 1024));
@@ -301,7 +301,7 @@ public static class DownloadQueue
         }
         if (GbBrowse.ImportHook == null)
         {
-            // 文件已经在本地，状态停在 ready-to-install 最诚实：下次注入好导入器再 Run 就直接装，不用重下
+            // the file is already local, and staying at ready-to-install is the most honest state: a later Run with the importer injected installs it directly, no re-download
             it.Error = L("未注入导入器（ImportHook），无法自动安装");
             Paths.Log(L("[队列] 失败：{0} → {1}", it.Id, it.Error));
             return 1;
@@ -322,7 +322,7 @@ public static class DownloadQueue
         return 0;
     }
 
-    /// <summary>打印队列（--queue-list 用）：一行一项、可 grep。状态字段保持 ASCII 原值，方便脚本判断。</summary>
+    /// <summary>Print the queue (for --queue-list): one line per item, greppable. The status field keeps its ASCII raw value so scripts can judge it.</summary>
     public static void PrintList(string gameRoot)
     {
         Paths.Log(L("[队列] 队列文件：{0}", QueuePath(gameRoot)));
@@ -343,7 +343,7 @@ public static class DownloadQueue
         Paths.Log(L("[队列] 共 {0} 项", items.Count));
     }
 
-    /// <summary>本地文件是否已可复用：路径在、是文件、体积对得上（服务端体积为 0 时只要求非空）。</summary>
+    /// <summary>Whether the local file is already reusable: the path exists, it is a file, and the size matches (when the server size is 0 only non-empty is required).</summary>
     private static bool HasLocalFile(Item it)
     {
         if (string.IsNullOrWhiteSpace(it.LocalPath)) return false;
@@ -359,9 +359,9 @@ public static class DownloadQueue
         }
     }
 
-    /// <summary>问一次 GameBanana 文件表，把 Url/FileName/FileId/Size 补全。
-    /// 同步等异步：CLI 是单线程线性流程，为它把整条链改成 async 不划算。
-    /// 返回 true = 拿到了可用下载地址。</summary>
+    /// <summary>Query the GameBanana file table once and fill in Url/FileName/FileId/Size.
+    /// Waiting synchronously on async: the CLI is a single-threaded linear flow, converting the whole chain to async for it is not worth it.
+    /// Returns true = a usable download URL was obtained.</summary>
     private static bool Resolve(Item it)
     {
         try
@@ -388,8 +388,8 @@ public static class DownloadQueue
         }
     }
 
-    /// <summary>只删 dl 根目录下的文件。队列文件可能被手工编辑过，LocalPath 是不可信输入，
-    /// 越界路径一律拒绝（本模块的删除权限只到自己根目录）。</summary>
+    /// <summary>Delete only files under the dl root. The queue file may have been hand-edited, so LocalPath is untrusted input;
+    /// out-of-bounds paths are always refused (this module's delete permission ends at its own root).</summary>
     private static void DeleteLocal(string gameRoot, Item it)
     {
         if (string.IsNullOrWhiteSpace(it.LocalPath)) return;
@@ -423,8 +423,8 @@ public static class DownloadQueue
         }
     }
 
-    /// <summary>生成条目 id：gb-modId-fileId-时间戳，撞了就加 -2/-3 后缀。
-    /// 只含 ASCII 字母数字与短横线：id 会进命令行参数，不能带空格或路径分隔符。</summary>
+    /// <summary>Generate an entry id: gb-modId-fileId-timestamp, with -2/-3 suffixes on collision.
+    /// ASCII letters, digits and hyphens only: the id goes into command-line arguments, so no spaces or path separators.</summary>
     private static string NewId(List<Item> items, int modId, int? fileId)
     {
         var basis = "gb-" + modId + "-" + (fileId ?? 0) + "-" + DateTime.Now.ToString("yyyyMMddHHmmss");
@@ -438,16 +438,16 @@ public static class DownloadQueue
         return id;
     }
 
-    /// <summary>展示用的本地文件名：优先本地路径的最后一段，没有就退回 FileName。</summary>
+    /// <summary>Local file name for display: prefer the last segment of the local path, fall back to FileName.</summary>
     private static string LocalName(Item it)
     {
         var n = string.IsNullOrEmpty(it.LocalPath) ? it.FileName : Path.GetFileName(it.LocalPath);
         return GbBrowse.OneLine(n);
     }
 
-    /// <summary>展示用名字：队列文件可以被手工改成 modName 为 null，取名字一律走这里，避免空引用。</summary>
+    /// <summary>Display name: the queue file may have been hand-edited to a null modName, so always go through here to avoid a null reference.</summary>
     private static string NameOf(Item it) => string.IsNullOrWhiteSpace(it.ModName) ? L("未命名的 mod") : it.ModName;
 
-    /// <summary>时间戳格式：本地时间的 yyyy-MM-ddTHH:mm:ss（人看队列文件时一眼能懂，不引 UTC 时区坑）。</summary>
+    /// <summary>Timestamp format: local time yyyy-MM-ddTHH:mm:ss (obvious at a glance in the queue file, no UTC time-zone pitfalls).</summary>
     private static string Now() => DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
 }

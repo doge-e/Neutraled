@@ -3,17 +3,17 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>缓存优化 —— 硬链接去重（B3）。
+/// <summary>Cache optimization —— hard-link deduplication (B3).
 ///
-/// B3 去重：多份缓存里往往有大量相同文件（比如同一个 data.win 的多份副本）。
-///         用一个「内容哈希 → 主副本」的中央池，其余全部改成硬链接，可省一半以上空间。
+/// B3 dedup: multiple caches usually contain many identical files (e.g. several copies of the same data.win).
+///         Use a central pool of "content hash → primary copy" and turn all the rest into hard links, saving over half the space.
 ///
-/// 产物级「跳过整天部署」由 Cache.cs 的签名缓存负责（api 指纹 + 游戏版本 + 章节 + 启用 mod + 基底指纹），
-/// 所以不再单独缓存「输入函数重定向」的结果（B4 已移除）。
+/// Product-level "skip the whole day's deploy" is handled by the signature cache in Cache.cs (api fingerprint + game version + chapter + enabled mods + base fingerprint),
+/// so input function-redirection results are no longer cached separately (B4 removed).
 /// </summary>
 public static class CacheOpt
 {
-    /// <summary>B3：对缓存目录做硬链接去重，返回节省的字节数</summary>
+    /// <summary>B3: hard-link dedup on the cache directory, returns bytes saved</summary>
     public static long Deduplicate(string cacheRoot)
     {
         if (!Directory.Exists(cacheRoot)) return 0;
@@ -21,47 +21,47 @@ public static class CacheOpt
         var pool = Path.Combine(cacheRoot, ".pool");
         Directory.CreateDirectory(pool);
 
-        var byHash = new Dictionary<string, string>(StringComparer.Ordinal);   // hash -> 主副本路径
+        var byHash = new Dictionary<string, string>(StringComparer.Ordinal);   // hash -> primary copy path
         long saved = 0;
         int linked = 0;
 
         foreach (var f in Directory.GetFiles(cacheRoot, "*", SearchOption.AllDirectories))
         {
-            // 跳过池本身与索引
+            // skip the pool itself and the index
             if (f.StartsWith(pool, StringComparison.OrdinalIgnoreCase)) continue;
             if (f.EndsWith("index.json", StringComparison.OrdinalIgnoreCase)) continue;
 
             FileInfo fi;
             try { fi = new FileInfo(f); } catch { continue; }
-            if (!fi.Exists || fi.Length < 4096) continue;      // 小文件不值得去重
+            if (!fi.Exists || fi.Length < 4096) continue;      // small files are not worth deduplicating
 
             string hash;
             try { hash = HashFile(f); } catch { continue; }
 
             if (byHash.TryGetValue(hash, out var master))
             {
-                // 已是同一份（可能已经是硬链接）→ 跳过
+                // already the same file (possibly already a hard link) → skip
                 try
                 {
                     if (SameFile(f, master)) continue;
                 }
                 catch { }
 
-                // 删除并建立硬链接
+                // delete and create the hard link
                 try
                 {
                     var size = fi.Length;
                     var tmp = f + ".dedup-tmp";
                     File.Move(f, tmp);
                     File.Delete(tmp);
-                    if (Platform.TryHardLink(f, master))   // 跨平台硬链接
+                    if (Platform.TryHardLink(f, master))   // cross-platform hard link
                     {
                         saved += size;
                         linked++;
                     }
                     else
                     {
-                        File.Copy(master, f);   // 硬链接失败则复制回去
+                        File.Copy(master, f);   // hard-link failure → copy back
                     }
                 }
                 catch { }
@@ -76,17 +76,17 @@ public static class CacheOpt
         return saved;
     }
 
-    // B4（重定向结果缓存）已移除（2026-11-05）：TryGetRedirectCache / SaveRedirectCache 从来没有调用点。
-    // 原因：整个产物级缓存（Cache.cs：api 指纹 + 游戏版本 + 章节 + 启用 mod + 基底指纹 → 硬链接复用）
-    // 已经覆盖「mod 集合/版本不变 → 跳过整次部署」，把输入重定向结果单独缓存没有收益；
-    // 而 mod 集合一变，重定向的代码块索引也会随之位移，跨签名复用结果反而不安全。
+    // B4 (redirection-result cache) removed (2026-11-05): TryGetRedirectCache / SaveRedirectCache had no call sites at all.
+    // Reason: the whole product-level cache (Cache.cs: api fingerprint + game version + chapter + enabled mods + base
+    // fingerprint → hard-link reuse) already covers "mod set/version unchanged → skip the entire deploy", so caching input
+    // redirection results separately gains nothing; and when the mod set changes, redirected code-block indexes shift too, so cross-signature reuse is unsafe.
 
-    // ---------- 辅助 ----------
+    // ---------- Helpers ----------
     private static string HashFile(string path)
     {
         using var sha = SHA256.Create();
         using var fs = File.OpenRead(path);
-        // 大文件只哈希头 1MB + 长度（足够区分，且极快）
+        // Large files: hash only the first 1 MB + length (enough to distinguish, and very fast)
         var buf = new byte[Math.Min(1024 * 1024, fs.Length)];
         fs.Read(buf, 0, buf.Length);
         var head = sha.ComputeHash(buf);

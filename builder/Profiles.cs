@@ -5,17 +5,17 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>单段名字（配置档 id / mod id / 快照版本）的安全校验与「路径必须在根目录之下」的前缀校验。
-/// 实测教训：这些名字全都来自命令行参数、mod.json、导入的档文件或 Web 请求 ——
-/// 只要混进一个 ".." 或绝对路径，删除/覆盖就会跑到 Neutraled 目录外面。
-/// 所以全项目只在入口判定一次：非法名字一律拒绝，绝不拼进路径。</summary>
+/// <summary>Safety checks for single-segment names (profile id / mod id / snapshot version) and the prefix check that "the path must be under the root directory".
+/// Lessons from testing: all these names come from command-line arguments, mod.json, imported profile files or Web requests —
+/// one stray ".." or absolute path and delete/overwrite operations escape the Neutraled directory.
+/// So the project validates exactly once at the entry points: illegal names are always rejected and never joined into a path.</summary>
 internal static class PathGuard
 {
-    /// <summary>名字长度上限（正常 id 不会超过 64，留一倍余量）。</summary>
+    /// <summary>Maximum name length (a normal id never exceeds 64; this leaves double the margin).</summary>
     private const int MaxLen = 128;
 
-    /// <summary>是否是安全的单段名字：非空、≤128、不含 ".."、不含路径分隔符/通配符/控制字符，
-    /// 只允许 字母或数字（含中文等非 ASCII 字母）/ _ - . @ +；"." 与 ".." 本身也拒绝。</summary>
+    /// <summary>Whether this is a safe single-segment name: non-empty, ≤128, no "..", no path separators/wildcards/control characters,
+    /// only letters or digits (including non-ASCII letters such as Chinese) / _ - . @ +; "." and ".." themselves are rejected too.</summary>
     public static bool IsSafeName(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return false;
@@ -31,8 +31,8 @@ internal static class PathGuard
         return true;
     }
 
-    /// <summary>candidate 是否位于 root 之下（先归一化再比较；Windows 忽略大小写，Linux/macOS 不忽略）。
-    /// 任何删除/覆盖操作动手之前都必须先过这一关。</summary>
+    /// <summary>Whether candidate lies under root (normalize first, then compare; Windows is case-insensitive, Linux/macOS are not).
+    /// Every delete/overwrite operation must pass this gate before it touches anything.</summary>
     public static bool Under(string? root, string? candidate)
     {
         if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(candidate)) return false;
@@ -47,9 +47,9 @@ internal static class PathGuard
     }
 }
 
-/// <summary>一个配置档（profiles/&lt;id&gt;.json）：一套「哪些 mod 开着 + 一份 config.json 设置」。
-/// 字段名全部小写下划线风格（JsonPropertyName），与 SPEC / GML / Web 端约定一致；
-/// 落盘走 Paths.SafeWrite + Paths.Json 的编码器（非 ASCII 原样 UTF-8，不带 \uXXXX 转义）。</summary>
+/// <summary>A profile (profiles/&lt;id&gt;.json): one "which mods are on + one config.json settings set".
+/// All field names use lower_snake_case (JsonPropertyName), matching the SPEC / GML / Web-side conventions;
+/// writing goes through Paths.SafeWrite + the Paths.Json encoder (non-ASCII kept as raw UTF-8, without \uXXXX escapes).</summary>
 public sealed class Profile
 {
     [JsonPropertyName("id")] public string Id { get; set; } = "";
@@ -64,42 +64,42 @@ public sealed class Profile
     [JsonPropertyName("note")] public string Note { get; set; } = "";
 }
 
-/// <summary>配置档（profiles/&lt;id&gt;.json）读写、切换与导入导出。
-/// 语义要点：
-/// · 启用态的唯一真相是每个 mod 自己的 mods/&lt;...&gt;/mod.json 的 "enabled"（缺失 = 启用），
-///   所以 Apply 是「逐个 mod.json 读-改-写」，只动 enabled 一个键，别的字段一律原样保留；
-/// · config.json 一律走 ConfigFile（读-改-写、保留未知键），且**比较后只写真正变化的键**（幂等）；
-/// · 活动档 id 写在 config.json 的 active_profile，同时镜像一份 profiles/active.json 给外部工具读；
-/// · 删配置档绝不删 mod 文件。</summary>
+/// <summary>Reading, writing, switching, importing and exporting profiles (profiles/&lt;id&gt;.json).
+/// Key semantics:
+/// · The single source of truth for enable state is "enabled" in each mod's own mods/&lt;...&gt;/mod.json (missing = enabled),
+///   so Apply does a "read-modify-write per mod.json", touching only the enabled key and leaving every other field as-is;
+/// · config.json always goes through ConfigFile (read-modify-write, preserving unknown keys), and **only keys that really changed are written** after comparison (idempotent);
+/// · The active profile id is stored in config.json's active_profile, with a mirror copy in profiles/active.json for external tools to read;
+/// · Deleting a profile never deletes mod files.</summary>
 public static class Profiles
 {
-    /// <summary>默认配置档 id。</summary>
+    /// <summary>Default profile id.</summary>
     public const string DefaultId = "default";
 
-    /// <summary>会被配置档记录的 config.json 键（也是打印顺序）。
-    /// 特意**不含** active_profile —— 它是「当前活动档指针」，不属于某个档的内容。
-    /// 档文件里手工加过的未知键只要仍存在于 config.json，CaptureFromLive 也会继续收进来（见 CaptureInto）。</summary>
+    /// <summary>The config.json keys a profile records (also the print order).
+    /// Deliberately **excludes** active_profile — it is the "current active profile pointer" and is not part of any single profile's content.
+    /// Unknown keys added by hand to a profile file keep being collected by CaptureFromLive as long as they still exist in config.json (see CaptureInto).</summary>
     private static readonly List<string> SettingKeys = new()
     {
-        // UX-05 / 裁决 q：配置档只自动捕获「换档必须带走」的设置。
-        //   · mod 启用集合已单列在 Profile.Enabled，这里不再重复；
-        //   · base_mod 必存（换档常常要换整包基底，否则套用后产物基座不对）；
-        //   · lang / theme 属**可选覆盖** —— 旧档里记过就继续保留（CaptureInto 会并入 p.Settings 已有的键），
-        //     新档默认不再自动捕获，避免「套用配置档顺手把玩家界面语言/主题改掉」；
-        //   · cache_max_mb 是机器相关设置（换机器上限不同），不进配置档；
-        //   · auto_skip_selector / skip_legend 是已废弃旧键，规范键 auto_skip / skip_intro 由游戏侧迁移，不在这里捕获。
+        // UX-05 / ruling q: a profile only auto-captures settings that "must travel with a profile switch".
+        //   · The mod enable set is already listed separately in Profile.Enabled, so it is not repeated here;
+        //   · base_mod must be stored (switching profiles often switches the whole-package base, otherwise the applied output sits on the wrong base);
+        //   · lang / theme are **optional overrides** — keep them if an old profile recorded them (CaptureInto merges into keys already in p.Settings),
+        //     but new profiles no longer capture them by default, to avoid "applying a profile also changes the player's UI language/theme";
+        //   · cache_max_mb is a machine-dependent setting (the limit differs across machines), so it does not go into profiles;
+        //   · auto_skip_selector / skip_legend are deprecated old keys; the canonical keys auto_skip / skip_intro are migrated by the game side and are not captured here.
         "base_mod",
     };
 
-    /// <summary>写档文件用：缩进 + 非 ASCII 原样（复制 Paths.Json 的编码器设置，避免两处不一致）。</summary>
+    /// <summary>Used to write profile files: indented + non-ASCII as-is (copies the Paths.Json encoder settings so the two stay consistent).</summary>
     private static readonly JsonSerializerOptions JsonWrite = new(Paths.Json) { WriteIndented = true };
 
-    // ———————————————————————————— 基础路径 ————————————————————————————
+    // ———————————————————————————— Base paths ————————————————————————————
 
-    /// <summary>配置档目录（Neutraled/profiles）。</summary>
+    /// <summary>Profile directory (Neutraled/profiles).</summary>
     public static string Root(string gameRoot) => Paths.ProfilesRoot(gameRoot);
 
-    /// <summary>单个配置档的文件路径；id 非法时返回空串（调用方必须先判空，绝不能拿它去写盘）。</summary>
+    /// <summary>File path of a single profile; returns an empty string for an invalid id (the caller must check for empty and must never write to it).</summary>
     public static string PathOf(string gameRoot, string id)
         => PathGuard.IsSafeName(id) ? Path.Combine(Root(gameRoot), id + ".json") : "";
 
@@ -108,8 +108,8 @@ public static class Profiles
     private static int ChapterRank(string c)
         => string.Equals(c, "root", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
 
-    /// <summary>JSON 值比较（比 ToJsonString 文本）：写入前判断是否真变了。
-    /// 两边都 null 也算相等；嵌套对象若键序不同会判为不等 —— 只会多写一次，不会漏写。</summary>
+    /// <summary>JSON value comparison (compares ToJsonString text): decides before writing whether something really changed.
+    /// Two nulls count as equal; nested objects with a different key order compare as unequal — this only causes an extra write, never a missed one.</summary>
     private static bool JsonEquals(JsonNode? a, JsonNode? b)
         => string.Equals(a?.ToJsonString(Paths.Json), b?.ToJsonString(Paths.Json), StringComparison.Ordinal);
 
@@ -120,8 +120,8 @@ public static class Profiles
         return d;
     }
 
-    /// <summary>反序列化后的兜底：JSON 里显式写 null / 空文件会让引用类型字段变成 null，
-    /// 这里统一补成空集合或空串，后续代码就不必到处判空。</summary>
+    /// <summary>Fallback after deserialization: an explicit null in the JSON / an empty file turns reference-type fields into null,
+    /// so they are uniformly replaced here with an empty collection or empty string, and the code below never has to null-check everywhere.</summary>
     private static void Normalize(Profile p)
     {
         p.Id = p.Id ?? "";
@@ -136,10 +136,10 @@ public static class Profiles
         p.Chapters = p.Chapters ?? new List<string>();
     }
 
-    // ———————————————————————————— 读 ————————————————————————————
+    // ———————————————————————————— Read ————————————————————————————
 
-    /// <summary>列出全部配置档（按 id 升序）。目录不存在或无文件 → 空表；
-    /// 单个档 JSON 损坏只打警告并跳过该档，绝不让整表失败。</summary>
+    /// <summary>List all profiles (ascending by id). Directory missing or no files → empty list;
+    /// a single corrupt profile JSON only logs a warning and skips that profile, never failing the whole listing.</summary>
     public static List<Profile> List(string gameRoot)
     {
         var result = new List<Profile>();
@@ -148,10 +148,10 @@ public static class Profiles
         foreach (var f in Directory.EnumerateFiles(root, "*.json"))
         {
             var stem = Path.GetFileNameWithoutExtension(f);
-            // active.json 是「当前活动档」指针（见 ActiveId），不是配置档本体
+            // active.json is the "current active profile" pointer (see ActiveId), not a profile itself
             if (string.Equals(stem, "active", StringComparison.OrdinalIgnoreCase)) continue;
-            // <id>.export.json 是 --profile-export 的默认落点（CliFeatures.cs:161），同样不是配置档本体，
-            // 不排除掉的话导出一次，列表里就会多出一个同 id 的重复档
+            // <id>.export.json is the default destination of --profile-export (CliFeatures.cs:161) and likewise not a profile itself;
+            // without excluding it, one export would add a duplicate profile with the same id to the list
             if (stem.EndsWith(".export", StringComparison.OrdinalIgnoreCase)) continue;
             var p = LoadFile(f, out var err);
             if (p == null)
@@ -179,7 +179,7 @@ public static class Profiles
         catch (Exception ex) { err = ex.Message; return null; }
     }
 
-    /// <summary>读一个配置档；不存在 / id 非法 / JSON 损坏都返回 null（并打印原因）。</summary>
+    /// <summary>Read one profile; missing / invalid id / corrupt JSON all return null (and log the reason).</summary>
     public static Profile? Load(string gameRoot, string id)
     {
         if (!PathGuard.IsSafeName(id))
@@ -199,12 +199,12 @@ public static class Profiles
         return p;
     }
 
-    /// <summary>当前活动档 id：config.json 的 active_profile &gt; profiles/active.json 的 active &gt; default。
-    /// 回退读 active.json 是为了兼容「外部工具只写这一处」的情况；写的时候以 config.json 为准（单一真相源）。</summary>
+    /// <summary>Current active profile id: config.json's active_profile &gt; profiles/active.json's active &gt; default.
+    /// Falling back to active.json is for compatibility with "an external tool only writes that one place"; writes always go through config.json (single source of truth).</summary>
     public static string ActiveId(string gameRoot)
     {
-        // 指针可能悬空（档被删掉、或被外部工具删掉）：指向不存在的档就**自愈**清空，
-        // 否则后续命令会一直报「找不到配置档 xxx」。
+        // The pointer may dangle (the profile was deleted, or deleted by an external tool): when it points at a missing profile it is **self-healed** by clearing,
+        // otherwise every following command would keep reporting "profile xxx not found".
         var v = ConfigFile.GetString(gameRoot, "active_profile");
         if (!string.IsNullOrWhiteSpace(v))
         {
@@ -227,28 +227,28 @@ public static class Profiles
                 }
             }
         }
-        catch { /* 指针文件坏了就退回 default，不影响启动 */ }
+        catch { /* a broken pointer file just falls back to default; startup is unaffected */ }
         return DefaultId;
     }
 
-    /// <summary>档文件是否存在。刻意不走 Load，避免与 ActiveId 递归。</summary>
+    /// <summary>Whether the profile file exists. Deliberately does not go through Load, to avoid recursion with ActiveId.</summary>
     private static bool ProfileExists(string gameRoot, string id)
         => PathGuard.IsSafeName(id) && File.Exists(PathOf(gameRoot, id));
 
-    /// <summary>清掉悬空的活动档指针（config.json 是权威，active.json 是镜像，两份一起清）。</summary>
+    /// <summary>Clear a dangling active-profile pointer (config.json is authoritative, active.json is the mirror; both are cleared together).</summary>
     private static void ClearActivePointer(string gameRoot, string badId)
     {
         Paths.Log(L("[配置档] 活动档指针 {0} 已失效，已清空", badId));
-        try { ConfigFile.Set(gameRoot, "active_profile", null); } catch { /* 写不进去也不影响运行 */ }
+        try { ConfigFile.Set(gameRoot, "active_profile", null); } catch { /* failing to write does not affect running either */ }
         try
         {
             var f = Path.Combine(Root(gameRoot), "active.json");
             if (File.Exists(f)) File.Delete(f);
         }
-        catch { /* 同上 */ }
+        catch { /* same as above */ }
     }
 
-    /// <summary>取默认档；第一次使用时按当前实际启用态+设置生成（而不是凭空给个空档）。</summary>
+    /// <summary>Get the default profile; on first use it is generated from the current actual enable state + settings (instead of conjuring up an empty profile).</summary>
     public static Profile GetOrCreateDefault(string gameRoot)
     {
         var p = Load(gameRoot, DefaultId);
@@ -260,10 +260,10 @@ public static class Profiles
         return p;
     }
 
-    // ———————————————————————————— 写 ————————————————————————————
+    // ———————————————————————————— Write ————————————————————————————
 
-    /// <summary>保存配置档（自动补 created、刷新 updated、自动建目录）。
-    /// id 非法时拒绝落盘 —— 绝不把文件写到 profiles/ 之外。</summary>
+    /// <summary>Save a profile (fills in created, refreshes updated, creates the directory).
+    /// Refuses to write when the id is invalid — never writes a file outside profiles/.</summary>
     public static void Save(string gameRoot, Profile p)
     {
         if (p == null) return;
@@ -286,9 +286,9 @@ public static class Profiles
         Paths.SafeWrite(path, JsonSerializer.Serialize(p, JsonWrite));
     }
 
-    /// <summary>新建配置档。fromProfile 指定则复制那份档（启用表+设置+章节），
-    /// 否则以**当前实际启用态**为起点（等价于「把现在的状态存成一个档」）。
-    /// id 已存在时不覆盖，打印提示并原样返回已存在的那份。</summary>
+    /// <summary>Create a profile. When fromProfile is given, copy that profile (enable table + settings + chapters);
+    /// otherwise start from the **current actual enable state** (equivalent to "save the current state as a profile").
+    /// If the id already exists it is not overwritten: a hint is printed and the existing profile is returned unchanged.</summary>
     public static Profile Create(string gameRoot, string id, string? name = null, string? fromProfile = null, string? description = null)
     {
         if (!PathGuard.IsSafeName(id))
@@ -326,7 +326,7 @@ public static class Profiles
         return p;
     }
 
-    /// <summary>复制一份配置档为新 id（源不存在或目标已存在 → false，不覆盖）。</summary>
+    /// <summary>Copy a profile to a new id (missing source or existing target → false, no overwrite).</summary>
     public static bool Copy(string gameRoot, string srcId, string dstId, string? newName = null)
     {
         if (!PathGuard.IsSafeName(dstId))
@@ -369,7 +369,7 @@ public static class Profiles
         };
     }
 
-    /// <summary>重命名（改 id = 换文件名）。先写新文件成功后再删旧文件，最后同步活动档指针。</summary>
+    /// <summary>Rename (changing the id = changing the file name). Write the new file first, delete the old one only after success, and finally sync the active-profile pointer.</summary>
     public static bool Rename(string gameRoot, string id, string newId)
     {
         if (!PathGuard.IsSafeName(newId))
@@ -396,7 +396,7 @@ public static class Profiles
 
         var oldPath = PathOf(gameRoot, id);
         p.Id = newId;
-        Save(gameRoot, p);   // 先保住新文件，再删旧的：中途失败也只是多一份档，不丢数据
+        Save(gameRoot, p);   // Secure the new file first, then delete the old one: a mid-way failure only leaves an extra profile, never loses data
         try { if (File.Exists(oldPath) && PathGuard.Under(Root(gameRoot), oldPath)) File.Delete(oldPath); }
         catch (Exception ex) { Paths.Log(L("[配置档] 旧文件删除失败：{0}", ex.Message)); }
 
@@ -405,8 +405,8 @@ public static class Profiles
         return true;
     }
 
-    /// <summary>删除配置档（只删 profiles/&lt;id&gt;.json，**绝不动 mod 文件**）。
-    /// 默认档与当前活动档需要 force —— 否则打印提示并返回 false（CLI 用它给出退出码 2）。</summary>
+    /// <summary>Delete a profile (only profiles/&lt;id&gt;.json; **never touches mod files**).
+    /// The default profile and the currently active profile require force — otherwise a hint is printed and false is returned (the CLI turns that into exit code 2).</summary>
     public static bool Delete(string gameRoot, string id, bool force = false)
     {
         if (!PathGuard.IsSafeName(id))
@@ -457,8 +457,8 @@ public static class Profiles
         return true;
     }
 
-    /// <summary>活动档指针：config.json 的 active_profile（权威）+ profiles/active.json（镜像给外部工具）。
-    /// 两份内容都相同时不写盘（配合 Apply 的幂等要求）。</summary>
+    /// <summary>Active-profile pointer: config.json's active_profile (authoritative) + profiles/active.json (mirror for external tools).
+    /// Nothing is written when both copies already match (to satisfy Apply's idempotency requirement).</summary>
     private static void SetActive(string gameRoot, string id)
     {
         if (!PathGuard.IsSafeName(id)) return;
@@ -477,11 +477,11 @@ public static class Profiles
         catch (Exception ex) { Paths.Log(L("[配置档] active.json 写入失败：{0}", ex.Message)); }
     }
 
-    // ———————————————————————————— 应用 / 回采 ————————————————————————————
+    // ———————————————————————————— Apply / capture ————————————————————————————
 
-    /// <summary>应用配置档：逐个写 mods/&lt;...&gt;/mod.json 的 enabled + config.json 的设置与活动档。
-    /// 返回**实际改动的 mod 数**（按 id 去重）；配置档不存在返回 -1。
-    /// 幂等：值已一致的 mod / 设置键一律不写盘；找不到的 mod id 只警告不中断。</summary>
+    /// <summary>Apply a profile: write each mods/&lt;...&gt;/mod.json's enabled + config.json's settings and active profile.
+    /// Returns the **number of mods actually changed** (deduplicated by id); returns -1 when the profile does not exist.
+    /// Idempotent: mods / setting keys whose values already match are never written; missing mod ids only warn and do not abort.</summary>
     public static int Apply(string gameRoot, string id)
     {
         var p = Load(gameRoot, id);
@@ -504,7 +504,7 @@ public static class Profiles
             if (string.IsNullOrWhiteSpace(m.Id)) continue;
             var on = want.Contains(m.Id);
             if (on) hit.Add(m.Id);
-            if (m.Enabled == on) continue;                       // 已经一致 → 不写盘、不计数
+            if (m.Enabled == on) continue;                       // already consistent → no write, no count
             if (!PathGuard.Under(Paths.ModsRoot(gameRoot), m.Dir))
                 Paths.Log(L("[配置档] 提示：{0} 来自打包目录（{1}），启用态写在那里", m.Id, m.Dir));
             RewriteModEnabled(gameRoot, m, on);
@@ -514,7 +514,7 @@ public static class Profiles
         foreach (var miss in want.Where(x => !hit.Contains(x)).OrderBy(x => x, StringComparer.Ordinal))
             Paths.Log(L("[配置档] 忽略：找不到 mod {0}", miss));
 
-        // config.json：只写真正变化的键（一次性读-改-写，未知键原样保留）
+        // config.json: write only the keys that really changed (one read-modify-write, unknown keys preserved as-is)
         var cfg = ConfigFile.Load(gameRoot);
         var changedKeys = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
         foreach (var kv in p.Settings)
@@ -535,8 +535,8 @@ public static class Profiles
         return changed.Count;
     }
 
-    /// <summary>反向回采：扫描 mods/ 读当前实际启用态 + config.json 当前设置，写回该档。
-    /// 返回该档记录的启用 mod 数；id 非法返回 -1。</summary>
+    /// <summary>Reverse capture: scan mods/ for the current actual enable state + config.json's current settings and write them back into that profile.
+    /// Returns the number of enabled mods recorded in the profile; returns -1 for an invalid id.</summary>
     public static int CaptureFromLive(string gameRoot, string id)
     {
         if (!PathGuard.IsSafeName(id))
@@ -552,8 +552,8 @@ public static class Profiles
         return p.Enabled.Count;
     }
 
-    /// <summary>把「当前实际状态」灌进档对象（不落盘）：启用表、章节表、以及仍未消失的设置键。
-    /// 设置键范围 = 内置清单 ∪ 该档原本记过的键 —— 别的模块以后加的新键，只要档里出现过就继续跟着走。</summary>
+    /// <summary>Pour the "current actual state" into the profile object (without writing): enable table, chapter table, and setting keys that still exist.
+    /// Setting key range = built-in list ∪ keys the profile originally recorded — new keys added by other modules later keep travelling along as long as they appeared in the profile.</summary>
     private static void CaptureInto(string gameRoot, Profile p)
     {
         Normalize(p);
@@ -583,8 +583,8 @@ public static class Profiles
         p.Settings = settings;
     }
 
-    /// <summary>档里记的 mods 根：只接受「Neutraled 目录之下的相对路径」，
-    /// 其它（绝对路径 / 带 .. / 越界）一律忽略并回退到 Paths.ModsRoot。</summary>
+    /// <summary>The mods root recorded in the profile: only "a relative path under the Neutraled directory" is accepted;
+    /// anything else (absolute path / contains .. / out of bounds) is ignored and falls back to Paths.ModsRoot.</summary>
     private static string ResolveModsRoot(string gameRoot, Profile p)
     {
         var def = Paths.ModsRoot(gameRoot);
@@ -607,9 +607,9 @@ public static class Profiles
         return full;
     }
 
-    /// <summary>把某个 mod 的 mod.json 里的 enabled 改成指定值（读-改-写：其它字段一个都不动）。
-    /// 顺带把内存里的 ModEntry.Enabled 也改掉，避免同一次运行里后面再按旧值判断。
-    /// 只允许写 Neutraled 目录之下的文件。</summary>
+    /// <summary>Change enabled in a mod's mod.json to the given value (read-modify-write: not a single other field is touched).
+    /// Also update the in-memory ModEntry.Enabled, so later checks in the same run do not use the old value.
+    /// Only files under the Neutraled directory may be written.</summary>
     internal static void RewriteModEnabled(string gameRoot, ModEntry m, bool enabled)
     {
         if (string.IsNullOrWhiteSpace(m.Dir)) return;
@@ -643,10 +643,10 @@ public static class Profiles
         }
     }
 
-    // ———————————————————————————— 导入 / 导出 ————————————————————————————
+    // ———————————————————————————— Import / export ————————————————————————————
 
-    /// <summary>导出单个档为一段自包含 JSON 文本（带 schema 版本号，便于以后升级格式）。
-    /// 找不到该档返回空串（调用方据此给退出码 2）。</summary>
+    /// <summary>Export a single profile as a self-contained JSON text (with a schema version, so the format can be upgraded later).
+    /// Returns an empty string when the profile is not found (callers turn that into exit code 2).</summary>
     public static string Export(string gameRoot, string id)
     {
         var p = Load(gameRoot, id);
@@ -666,8 +666,8 @@ public static class Profiles
         return doc.ToJsonString(JsonWrite);
     }
 
-    /// <summary>从 Export 的文本导入一个档（也吃裸的档对象）。成功返回 1；
-    /// 内容非法 / id 非法 / 重名且 !overwrite 都返回 0（并打印原因）。</summary>
+    /// <summary>Import a profile from Export's text (a bare profile object is also accepted). Returns 1 on success;
+    /// invalid content / invalid id / duplicate id with !overwrite all return 0 (and log the reason).</summary>
     public static int Import(string gameRoot, string text, bool overwrite = false)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -710,9 +710,9 @@ public static class Profiles
         return 1;
     }
 
-    // ———————————————————————————— 人可读输出 ————————————————————————————
+    // ———————————————————————————— Human-readable output ————————————————————————————
 
-    /// <summary>--profile-list --json 的数据源（GUI 的「配置档（只读）」弹窗读它，保证与 CLI 同源）。</summary>
+    /// <summary>Data source for --profile-list --json (the GUI's read-only profiles dialog reads it, keeping it in sync with the CLI).</summary>
     public static JsonObject BuildListJson(string gameRoot)
     {
         var all = List(gameRoot);
@@ -746,7 +746,7 @@ public static class Profiles
         };
     }
 
-    /// <summary>列出所有配置档（每行以 [配置档] 开头，活动档带 *）。json=true 时只输出一段 JSON（供 GUI/自动化读）。</summary>
+    /// <summary>List all profiles (each line starts with the profile log tag, the active one is marked with *). With json=true only one JSON block is printed (for the GUI/automation to read).</summary>
     public static int PrintList(string gameRoot, bool json = false)
     {
         if (json)
@@ -774,7 +774,7 @@ public static class Profiles
         return 0;
     }
 
-    /// <summary>显示一个配置档的详情（id 省略时显示活动档）。</summary>
+    /// <summary>Show the details of one profile (shows the active profile when id is omitted).</summary>
     public static void PrintShow(string gameRoot, string? id = null)
     {
         var pid = string.IsNullOrWhiteSpace(id) ? ActiveId(gameRoot) : id!.Trim();

@@ -9,16 +9,16 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>**编译自检**：把某个 mod/层目录里的 GML 源，按部署时的**同一套规则**排进 CodeImportGroup 编译一遍，
-/// 逐个文件报告「哪些 .gml 在真编译时过不去」，并把报错行附近的源码打出来。
+/// <summary>**Compile self-check**: compile the GML sources of a mod/layer directory into one CodeImportGroup using the **same layout rules** as deployment,
+/// reporting per file "which .gml files fail a real compile" and printing the source near the reported lines.
 ///
-/// ★ 为什么需要它：--layer-from-base 是「反编译 → 存 .gml → 部署时重新编译」，而反编译器的输出
-///   **不保证**能原样编译回去（实测：dojo 的 gml_Script_dj_form_apply 在部署到 [4/5] 注入时才炸
-///   「Expression floating outside of any statement around line 23」，白等几分钟）。
-///   这条命令只加载 data.win 后逐个文件编译，秒级定位到文件与行。
+/// ★ Why it exists: --layer-from-base is "decompile → save .gml → recompile at deploy time", and the decompiler's
+///   output is **not guaranteed** to compile back verbatim (measured: dojo's gml_Script_dj_form_apply only blew up
+///   during the [4/5] injection step of deployment with "Expression floating outside of any statement around line 23",
+///   wasting several minutes). This command loads data.win, compiles file by file, and pinpoints file and line in seconds.
 ///
-/// 用法: ntl-gui.exe --gml-check &lt;data.win&gt; &lt;mod 章节目录&gt;
-/// 退出码: 0 = 全部通过（或有缺文件） / 1 = 有编译失败（CI 友好）</summary>
+/// Usage: ntl-gui.exe --gml-check &lt;data.win&gt; &lt;mod chapter directory&gt;
+/// Exit code: 0 = all pass (or files are missing) / 1 = some compile failure (CI friendly)</summary>
 public static class GmlCheck
 {
     public static int Run(string dataWin, string modDir, string? mode = null)
@@ -54,7 +54,7 @@ public static class GmlCheck
         Console.WriteLine(L("  待编译: {0} 条（新脚本 {1} / patch {2} / 对象事件 {3}）",
             items.Count, items.Count(x => x.What == "新脚本"), nPatch, nEvt));
 
-        // 第一遍：与部署完全一致（一个 group 全排进去）
+        // First pass: exactly like deployment (lay everything into one group)
         var bad = new List<string>();
         var oneShot = TryOneGroup(data, items, opt, dirs, out var bigError);
         if (oneShot)
@@ -66,7 +66,7 @@ public static class GmlCheck
         Console.WriteLine(L("  [失败] 整批编译不通过，改为逐个文件定位（只报失败项）"));
         Console.WriteLine("         " + string.Join("\n         ", FirstLines(bigError, 4)));
 
-        // 第二遍：重新载入 data.win（第一遍的 Import 可能已经改了内存里的数据），逐个文件编译
+        // Second pass: reload data.win (the first pass's Import may already have modified in-memory data), then compile file by file
         data = LoadData(dataWin);
         var seen = new HashSet<int>();
         int ok = 0, missing = 0;
@@ -95,11 +95,11 @@ public static class GmlCheck
         return 0;
     }
 
-    /// <summary>收集要编译的条目：代码条目名 + 源文件 + 类别（与 Injector 的排布规则一致）。</summary>
+    /// <summary>Collect the entries to compile: code entry name + source file + category (consistent with the Injector's layout rules).</summary>
     private static List<(string CodeName, string Path, string What)> Collect(UndertaleData data, ModEntry meta, string modDir, Opt opt, HashSet<string> used)
     {
         var items = new List<(string, string, string)>();
-        // gml/ → 新脚本：Injector 0) 预扫描 = 文件名优先，与已有脚本撞名时加 ntl_<id>_ 前缀
+        // gml/ → new script: Injector step 0) pre-scan = file name wins; on a name collision with an existing script, prepend the ntl_<id>_ prefix
         var gmlDir = Path.Combine(modDir, "gml");
         if (Directory.Exists(gmlDir))
         {
@@ -160,7 +160,7 @@ public static class GmlCheck
         catch (Exception ex) { error = ex.Message; return false; }
     }
 
-    /// <summary>按模式差异造/取代码条目（部署是「无条件 CreateEmptyEntry + 建脚本资源」）。</summary>
+    /// <summary>Create or fetch code entries per mode differences (deployment is "unconditional CreateEmptyEntry + create script resource").</summary>
     private static UndertaleCode GetOrCreate(UndertaleData data, string codeName, string what, Opt opt)
     {
         var code = opt.Dup
@@ -182,7 +182,7 @@ public static class GmlCheck
         return null;
     }
 
-    /// <summary>模拟部署时的条目语义：asset / dup / global，逗号可组合；deploy = asset+dup。</summary>
+    /// <summary>Emulate deployment's entry semantics: asset / dup / global, combinable with commas; deploy = asset+dup.</summary>
     private sealed class Opt
     {
         public bool Asset, Dup, Global;
@@ -212,7 +212,7 @@ public static class GmlCheck
         }
     }
 
-    /// <summary>模拟部署 2.2/2.3 段：排完队列、编译之前导入精灵/声音资源包（这是复现「资源导入 + 编译」组合问题的关键一步）。</summary>
+    /// <summary>Emulate deployment segments 2.2/2.3: import sprite/sound resource packs after the queue is laid out and before compiling (the key step for reproducing "resource import + compile" combination bugs).</summary>
     private static void ImportResources(UndertaleData data, Opt opt, string[] dirs)
     {
         foreach (var dir in dirs)
@@ -250,7 +250,7 @@ public static class GmlCheck
         return text.Replace("\r", "").Split('\n').Where(x => x.Trim().Length > 0).Take(n).Select(x => x.TrimEnd());
     }
 
-    /// <summary>把报错行附近的源码打出来（带行号），省一次开文件。</summary>
+    /// <summary>Print the source around the error line (with line numbers), saving a file open.</summary>
     private static IEnumerable<string> Around(string src, int line)
     {
         var all = src.Replace("\r", "").Split('\n');

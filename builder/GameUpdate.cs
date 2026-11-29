@@ -7,35 +7,35 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>游戏更新检测与「版本采纳」（--update-check / --adopt-current）。
+/// <summary>Game update detection and "version adoption" (--update-check / --adopt-current).
 ///
-/// 为什么需要：注入链本身不认识游戏版本。基底恒为**首次安装时备份的那份原版**，
-/// Steam 更新之后照旧能注入、照旧能跑，但产物是「新游戏文件 + 旧版本体内容」的混合体
-/// （静默回退游戏版本），而且自检/缓存都测不出来。这里把「游戏是否更新过」变成可判定、
-/// 可报告、可人工采纳的事实。
+/// Why this is needed: the injection chain itself has no notion of the game version. The base is always **the vanilla copy backed up at first install**,
+/// so after a Steam update it still injects and still runs, but the product is a hybrid of "new game files + old-version body content"
+/// (a silent rollback of the game version), and neither self-checks nor the cache can detect it. This code turns "has the game been updated?" into a decidable,
+/// reportable, and manually adoptable fact.
 ///
-/// 判据（按可靠度排序，全部是本地零依赖判定，不需要 UTMT 解码）：
-///  1) **活跃 data.win 是不是我们的产物**：产物里必然有 obj_ntl_core / scr_ntl_init /
-///     ntl_product_scope 三个明文标记（data.win 的字符串表是明文，扫字节即可）。
-///  2) 活跃文件是原版、且与 backup 里的原版**逐字节不同** ⇒ Steam 换过本体（或被人手动替换）。
-///  3) Steam appmanifest 的 buildid / InstalledDepots manifest、DELTARUNE.exe 的尺寸+时间。
-///  4) Neutraled/deploy-state.json 里的上次基线（章节集合、每槽位原版/产物指纹、整包基底 mod 指纹）。
+/// Criteria (ordered by reliability; all are local, dependency-free checks, no UTMT decoding needed):
+///  1) **Is the live data.win our product?** The product always contains the three plaintext markers
+///     obj_ntl_core / scr_ntl_init / ntl_product_scope (data.win's string table is plaintext, so a byte scan suffices).
+///  2) The live file is vanilla and **byte-for-byte different** from the vanilla copy in backup => Steam replaced the game body (or it was replaced manually).
+///  3) The Steam appmanifest's buildid / InstalledDepots manifest, and DELTARUNE.exe's size + timestamp.
+///  4) The previous baseline in Neutraled/deploy-state.json (chapter set, per-slot vanilla/product fingerprints, full-package base mod fingerprint).
 ///
-/// 纪律：**检测只报告，绝不自动改本体**。--deploy/--deploy-all/--launch 命中「需要确认」时
-/// 停止并打印处置步骤，只有用户显式加 --yes（或先手动跑 --adopt-current --yes）才采纳新原版。
-/// 旧备份一律**移动**到 Neutraled/backup/history/&lt;buildid&gt;/ 而不删除。</summary>
+/// Discipline: **detection only reports, and never modifies the game body automatically**. When --deploy/--deploy-all/--launch hit "needs confirmation",
+/// they stop and print the handling steps; the new vanilla is adopted only when the user explicitly passes --yes (or first runs --adopt-current --yes manually).
+/// Old backups are always **moved** to Neutraled/backup/history/&lt;buildid&gt;/ and never deleted.</summary>
 public static class GameUpdate
 {
     public const string StateFileName = "deploy-state.json";
     public const string HistoryDirName = "history";
 
-    /// <summary>产物标记：只在 Neutraled 注入后的 data.win 里出现。
-    /// 选这三个是因为最不可能与别人的 mod 撞名：注入器自建的根对象、引导脚本、内容级自检脚本。</summary>
+    /// <summary>Product markers: present only in data.win after Neutraled injection.
+    /// These three were chosen because they are the least likely to collide with another mod's names: the injector-created root object, the bootstrap script, and the content-level self-check script.</summary>
     static readonly string[] Markers = { "obj_ntl_core", "scr_ntl_init", "ntl_product_scope" };
 
-    // ==================== 数据类型 ====================
+    // ==================== Data types ====================
 
-    /// <summary>Steam 侧元数据（appmanifest_*.acf 里 installdir 与本游戏目录同名的那个）。</summary>
+    /// <summary>Steam-side metadata (the appmanifest_*.acf whose installdir matches this game's directory name).</summary>
     public sealed class SteamInfo
     {
         public bool Found;
@@ -49,7 +49,7 @@ public static class GameUpdate
         public long SizeOnDisk;
     }
 
-    /// <summary>deploy-state.json 里的一个槽位记录。</summary>
+    /// <summary>One slot record in deploy-state.json.</summary>
     public sealed class StateSlot
     {
         [JsonPropertyName("slot")] public string Slot { get; set; } = "";
@@ -59,8 +59,8 @@ public static class GameUpdate
         [JsonPropertyName("seenAt")] public string SeenAt { get; set; } = "";
     }
 
-    /// <summary>Neutraled/deploy-state.json：上次「确认过的游戏版本」的事实记录。
-    /// 首跑只建基线，不误报；这份文件也是「新章节是否已被用户确认」的唯一来源。</summary>
+    /// <summary>Neutraled/deploy-state.json: the factual record of the last "confirmed game version".
+    /// The first run only establishes a baseline and reports nothing false; this file is also the sole source of "have the new chapters been confirmed by the user".</summary>
     public sealed class DeployState
     {
         [JsonPropertyName("version")] public int Version { get; set; } = 1;
@@ -96,11 +96,11 @@ public static class GameUpdate
         public string RecordedVanillaFp = "";
         public string RecordedProductFp = "";
         public bool Confirmed = true;
-        /// <summary>活跃是原版 且 与备份不同 ⇒ Steam 换过本体。</summary>
+        /// <summary>Live is vanilla and differs from the backup => Steam replaced the game body.</summary>
         public bool VanillaChanged;
-        /// <summary>活跃是原版 且 没有备份 ⇒ 需要建立基线（首次安装/备份被删）。</summary>
+        /// <summary>Live is vanilla and there is no backup => a baseline must be established (first install / backup deleted).</summary>
         public bool NeedsBaseline;
-        /// <summary>活跃是产物 且 与记录的产物指纹不同 ⇒ 被重装/改写（缓存命中要据此失效）。</summary>
+        /// <summary>Live is a product and differs from the recorded product fingerprint => reinstalled/rewritten (cache hits must be invalidated accordingly).</summary>
         public bool ProductStale;
 
         public string Describe()
@@ -128,7 +128,7 @@ public static class GameUpdate
         public bool ProductsMissing;
         public bool SteamChanged;
         public bool ExeChanged;
-        /// <summary>当前原版（root）指纹：活跃是原版取活跃，否则取备份（产物是从它部署出来的）。</summary>
+        /// <summary>Current vanilla (root) fingerprint: take the live file if it is vanilla, otherwise the backup (the product was deployed from it).</summary>
         public string CurrentVanillaFp = "";
         public string BaseModId = "";
         public string BaseModFile = "";
@@ -136,13 +136,13 @@ public static class GameUpdate
         public bool BaseModMissing;
         public bool BaseModChanged;
         public bool BaseModDrift;
-        /// <summary>first（无基线）/ update / chapters / ok</summary>
+        /// <summary>first (no baseline) / update / chapters / ok</summary>
         public string Verdict = "ok";
-        /// <summary>有槽位需要「采纳当前原版为新基线」。</summary>
+        /// <summary>Some slot needs "adopt the current vanilla as the new baseline".</summary>
         public bool NeedsAdopt => Slots.Any(s => s.VanillaChanged || s.NeedsBaseline);
     }
 
-    // ==================== 基础工具 ====================
+    // ==================== Basic utilities ====================
 
     public static string StatePath(string gameRoot) => Path.Combine(Paths.NeutraledRoot(gameRoot), StateFileName);
 
@@ -174,7 +174,7 @@ public static class GameUpdate
         catch { return p; }
     }
 
-    /// <summary>文件指纹：sha256 前 16 字节 + 长度（与部署签名的产物指纹同口径）。</summary>
+    /// <summary>File fingerprint: first 16 bytes of sha256 + length (same scheme as the product fingerprint in the deploy signature).</summary>
     public static string FileFp(string path)
     {
         try
@@ -188,7 +188,7 @@ public static class GameUpdate
         catch { return "?"; }
     }
 
-    /// <summary>扫明文标记判定「这份 data.win 是不是 Neutraled 产物」。分块流式读，126 MB 约 50 ms。</summary>
+    /// <summary>Scan the plaintext markers to decide "is this data.win a Neutraled product". Chunked streaming read; about 50 ms for 126 MB.</summary>
     public static bool HasProductMarkers(string path)
     {
         try
@@ -227,15 +227,15 @@ public static class GameUpdate
         {
             var exe = Path.Combine(gameRoot, "DELTARUNE.exe");
             if (!File.Exists(exe)) return "noexe";
-            // ★ 只读文件内容，不读时间戳：Steam 校验/复制会把 mtime 改掉而内容不变，
-            //   旧实现据此误报“游戏更新”，把普通启动挡在 deploy 之前（2026-11-08 新机实测）。
+            // ★ Read only the file content, not the timestamp: Steam verification/copying changes mtime while the content stays the same,
+            //   and the old implementation falsely reported a "game update" because of it, blocking ordinary launches before deploy (measured on a new machine, 2026-11-08).
             return FileFp(exe);
         }
         catch { return "?"; }
     }
 
-    /// <summary>比较记录里的 exe 指纹。兼容旧格式 "长度@mtimeTicks"（只比长度，因为当时没存内容）；
-    /// 新格式是 FileFp（sha256 前 16 hex:长度）。</summary>
+    /// <summary>Compare the recorded exe fingerprint. Compatible with the old format "length@mtimeTicks" (length only, because content was not stored then);
+    /// the new format is FileFp (first 16 hex chars of sha256:length).</summary>
     static bool ExeFpMatches(string recorded, string gameRoot, string current)
     {
         if (string.Equals(recorded, current, StringComparison.Ordinal)) return true;
@@ -246,15 +246,15 @@ public static class GameUpdate
         {
             var fi = new FileInfo(Path.Combine(gameRoot, "DELTARUNE.exe"));
             if (!fi.Exists) return false;
-            // 旧格式无法区分“同长度不同内容”，只按长度判：避免升级到本版后的第一次部署被误阻断。
+            // The old format cannot distinguish "same length, different content", so compare length only: this avoids falsely blocking the first deploy after upgrading to this version.
             return fi.Length == len;
         }
         catch { return false; }
     }
 
-    // ==================== 章节目录发现 ====================
+    // ==================== Chapter directory discovery ====================
 
-    /// <summary>实探游戏根下的章节目录（chapter&lt;n&gt;_&lt;平台后缀&gt; 且带 data.win），按章节号升序返回槽位名。</summary>
+    /// <summary>Probe the chapter directories under the game root (chapter&lt;n&gt;_&lt;platform suffix&gt; containing data.win) and return slot names in ascending chapter order.</summary>
     public static List<string> DiscoverChapters(string gameRoot)
     {
         var found = new List<(int N, string Slot)>();
@@ -275,7 +275,7 @@ public static class GameUpdate
         return found.OrderBy(x => x.N).Select(x => x.Slot).ToList();
     }
 
-    /// <summary>实探到的最大章节号（部署并行分片要用；官方 5 章之外出现新章节时不能再靠硬编码 7）。</summary>
+    /// <summary>Highest chapter number found by probing (needed for parallel deploy sharding; once a new chapter appears beyond the official 5, hard-coding 7 no longer works).</summary>
     public static int DiscoveredSlotCount(string gameRoot)
     {
         int max = 0;
@@ -284,16 +284,16 @@ public static class GameUpdate
         return max;
     }
 
-    // ==================== Steam 元数据 ====================
+    // ==================== Steam metadata ====================
 
     static string AcfVal(string txt, string key)
     {
-        // Steam 的 appmanifest 键名大小写并不统一（实测 lastupdated 全小写，其它是 PascalCase）
+        // Steam appmanifest key casing is not uniform (measured: lastupdated is all lowercase, the others are PascalCase)
         var m = Regex.Match(txt, "\"" + Regex.Escape(key) + "\"\\s+\"([^\"]*)\"", RegexOptions.IgnoreCase);
         return m.Success ? m.Groups[1].Value : "";
     }
 
-    /// <summary>InstalledDepots 块里的 depot:manifest 列表（多 depot 时按 depot 号排序拼起来）。</summary>
+    /// <summary>The depot:manifest list in the InstalledDepots block (with multiple depots, sorted by depot number and joined).</summary>
     static string DepotManifests(string txt)
     {
         var list = new List<string>();
@@ -308,8 +308,8 @@ public static class GameUpdate
         return string.Join("+", list);
     }
 
-    /// <summary>读 Steam appmanifest：扫 library 的 steamapps 目录里所有 acf，取 installdir == 游戏目录名的那个。
-    /// 不写死 appid（1671210）：新章节/新 DLC 可能是**另一个 appid**，靠 installdir 匹配才能发现。</summary>
+    /// <summary>Read the Steam appmanifest: scan every acf in the library's steamapps directory and take the one whose installdir == the game directory name.
+    /// Do not hard-code the appid (1671210): a new chapter/new DLC may use **another appid**, and only matching by installdir can discover it.</summary>
     public static SteamInfo ReadSteam(string gameRoot)
     {
         var info = new SteamInfo();
@@ -319,11 +319,11 @@ public static class GameUpdate
             if (!dir.Exists) return info;
             var want = dir.Name;
             var cands = new List<string>();
-            // 典型布局：<library>/steamapps/common/<installdir> ⇒ steamapps 在上两级
+            // Typical layout: <library>/steamapps/common/<installdir> => steamapps is two levels up
             var common = dir.Parent;
             var steamapps = common?.Parent;
             if (steamapps != null && steamapps.Exists) cands.Add(steamapps.FullName);
-            // 兜底：上溯 5 层找带 appmanifest_*.acf 的目录（非典型/自定义布局）
+            // Fallback: walk up to 5 levels looking for a directory containing appmanifest_*.acf (atypical/custom layouts)
             var up = dir;
             for (int i = 0; i < 5 && up?.Parent != null; i++)
             {
@@ -356,7 +356,7 @@ public static class GameUpdate
         return info;
     }
 
-    // ==================== 状态读写 ====================
+    // ==================== State I/O ====================
 
     static DeployState? _cache;
     static string _cacheKey = "";
@@ -377,7 +377,7 @@ public static class GameUpdate
                 if (parsed != null) st = parsed;
             }
         }
-        catch { /* 坏文件当没有：检测是只读动作，绝不因状态文件损坏而崩 */ }
+        catch { /* Treat a corrupt file as absent: detection is read-only and must never crash on a damaged state file */ }
         _cache = st;
         _cacheKey = key;
         return st;
@@ -399,8 +399,8 @@ public static class GameUpdate
         catch (Exception ex) { Console.WriteLine(L("  [警告] 写 {0} 失败: {1}", StateFileName, ex.Message)); }
     }
 
-    /// <summary>某个槽位是否「已确认」（可以用它部署/注入）。官方 1..5 章恒为已确认，
-    /// 之后的新章节必须由用户跑一次 --adopt-current --yes 才登记，符合「新章节只登记、确认后才执行」。</summary>
+    /// <summary>Whether a slot is "confirmed" (it may be deployed/injected). Official chapters 1..5 are always confirmed;
+    /// any new chapter added later is registered only after the user runs --adopt-current --yes once, matching "new chapters are only registered, and run only after confirmation".</summary>
     public static bool IsConfirmed(string gameRoot, string chapter)
     {
         var m = Regex.Match(chapter ?? "", @"^chapter(\d+)$");
@@ -409,7 +409,7 @@ public static class GameUpdate
         return st.ConfirmedChapters.Contains(chapter ?? "");
     }
 
-    // ==================== 检查 ====================
+    // ==================== Check ====================
 
     public static UpdateReport Check(string gameRoot)
     {
@@ -478,7 +478,7 @@ public static class GameUpdate
                              : (rootSlot.BackupExists ? rootSlot.BackupFp : "");
 
         rep.BaseModId = (ConfigFile.GetString(gameRoot, "base_mod") ?? "").Trim();
-        // none = 显式「不要整包基底」，不是「这个 mod 找不到」
+        // none = an explicit "no full-package base", not "this mod could not be found"
         if (string.Equals(rep.BaseModId, "none", StringComparison.OrdinalIgnoreCase)) rep.BaseModId = "";
         if (rep.BaseModId.Length > 0)
         {
@@ -486,10 +486,10 @@ public static class GameUpdate
             if (rep.BaseModFile.Length > 0 && File.Exists(rep.BaseModFile))
             {
                 rep.BaseModFp = FileFp(rep.BaseModFile);
-                // 「整包 mod 被作者更新过」：指纹与上次记录不同 ⇒ 视为已适配当前游戏版本，漂移解除。
+                // "Full-package mod updated by its author": fingerprint differs from the last record => treat it as adapted to the current game version and clear the drift.
                 rep.BaseModChanged = st.BaseModFp.Length > 0 && !string.Equals(st.BaseModFp, rep.BaseModFp, StringComparison.Ordinal);
-                // 「整包基底漂移」：这个 mod 文件没变，但游戏原版已经换过（buildid/本体变了）
-                // ⇒ 用它当基底部署就等于把游戏本体回退到旧版本内容。
+                // "Full-package base drift": this mod file is unchanged, but the game's vanilla build has changed (buildid/body changed)
+                // => deploying with it as the base amounts to rolling the game body back to old-version content.
                 rep.BaseModDrift = st.BaseModGameFp.Length > 0 && rep.CurrentVanillaFp.Length > 0
                                    && !string.Equals(st.BaseModGameFp, rep.CurrentVanillaFp, StringComparison.Ordinal)
                                    && !rep.BaseModChanged;
@@ -504,7 +504,7 @@ public static class GameUpdate
         return rep;
     }
 
-    /// <summary>首次运行时的「已确认章节」= 官方 1..5 里实际存在的那些（新章节留待用户确认）。</summary>
+    /// <summary>"Confirmed chapters" on first run = those among official 1..5 that actually exist (new chapters await user confirmation).</summary>
     static List<string> DefaultConfirmed(List<string> discovered)
     {
         var list = new List<string>();
@@ -516,7 +516,7 @@ public static class GameUpdate
         return list;
     }
 
-    /// <summary>把 config.json 的 base_mod（Id / 名字 / 父目录名）解析成整包 mod 的 data.win 路径。</summary>
+    /// <summary>Resolve config.json's base_mod (Id / name / parent directory name) to the full-package mod's data.win path.</summary>
     public static string ResolveBaseModFile(string gameRoot, string baseModId)
     {
         if (string.IsNullOrWhiteSpace(baseModId)) return "";
@@ -524,9 +524,9 @@ public static class GameUpdate
         try
         {
             var modsRoot = Path.Combine(Paths.NeutraledRoot(gameRoot), "mods");
-            // 整包 mod 每个目标各有一个叶子（root/chapter1…），各自带不同的 ref/data.win。
-            // 这里必须优先取 root 叶子：deploy-state 的 baseModFp 只记录 root 基底，
-            // 若按扫描顺序取到 chapter1 的 ref，指纹永远对不上，会把“没变”误报成“mod 更新过”。
+            // A full-package mod has one leaf per target (root/chapter1...), each with a different ref/data.win.
+            // The root leaf must be preferred here: deploy-state's baseModFp records only the root base,
+            // and if chapter1's ref were picked in scan order, the fingerprints would never match and an unchanged mod would be falsely reported as "updated".
             var mods = Mods.ScanMods(modsRoot, "root", true, true);
             var matches = mods.Where(m => string.Equals(m.Id, baseModId, StringComparison.OrdinalIgnoreCase)
                                        || string.Equals(m.Name, baseModId, StringComparison.OrdinalIgnoreCase)
@@ -542,7 +542,7 @@ public static class GameUpdate
         catch { return ""; }
     }
 
-    // ==================== 报告 ====================
+    // ==================== Report ====================
 
     public static void Print(UpdateReport r)
     {
@@ -613,10 +613,10 @@ public static class GameUpdate
         }
     }
 
-    // ==================== 基线 / 采纳 ====================
+    // ==================== Baseline / adoption ====================
 
-    /// <summary>建立基线（首跑）：只记录事实 + 把缺备份的原版槽位补一份备份。返回是否有写入。
-    /// C2 起不再自己写 backup：备份的建立/登记/只读保护统一走 Baseline（单一写者，见 PrepareForDeploy）。</summary>
+    /// <summary>Establish the baseline (first run): record facts only + add a backup for vanilla slots that lack one. Returns whether anything was written.
+    /// Since C2 this no longer writes backups itself: backup creation/registration/read-only protection all go through Baseline (single writer, see PrepareForDeploy).</summary>
     public static bool EstablishBaseline(string gameRoot, UpdateReport rep)
     {
         foreach (var s in rep.Slots)
@@ -642,7 +642,7 @@ public static class GameUpdate
         return true;
     }
 
-    /// <summary>把当前活跃的原版采纳为新的基线：旧备份移动进 backup/history/（不删），活跃原版复制成新备份。</summary>
+    /// <summary>Adopt the currently live vanilla as the new baseline: move the old backup into backup/history/ (never delete it), and copy the live vanilla to the new backup.</summary>
     public static int AdoptCurrent(string gameRoot, bool yes, bool force)
     {
         var rep = Check(gameRoot);
@@ -654,7 +654,7 @@ public static class GameUpdate
             return 0;
         }
 
-        // 保护 1：活跃文件不能是我们的产物（那种情况先卸载/还原，别把产物当原版）
+        // Guard 1: the live file must not be our product (in that case uninstall/restore first; never treat a product as vanilla)
         var products = rep.Slots.Where(s => s.Kind == SlotKind.Product && (s.VanillaChanged || s.Confirmed)).ToList();
         var blocking = rep.Slots.Where(s => s.Kind == SlotKind.Product).ToList();
         if (rep.NeedsAdopt && blocking.Count > 0)
@@ -683,7 +683,7 @@ public static class GameUpdate
             if (!s.VanillaChanged && !s.NeedsBaseline) continue;
             try
             {
-                // 单一写者：旧备份归档 / 新备份 / ledger / 只读保护 全在 Baseline 里完成（C2）
+                // Single writer: archiving old backups / the new backup / the ledger / read-only protection all happen inside Baseline (C2)
                 if (!Baseline.AdoptLiveAsBaseline(gameRoot, s.Slot, label)) return 1;
                 if (s.VanillaChanged) archived++;
                 adopted++;
@@ -691,16 +691,16 @@ public static class GameUpdate
             }
             catch (Exception ex) { Console.WriteLine(L("  [错误] 采纳 {0} 失败: {1}", s.Slot, ex.Message)); return 1; }
         }
-        // 清理旧缓存目录：签名口径含游戏版本，采纳后旧条目永远命中不了，留着只占空间
+        // Clean up the old cache directory: the signature scheme includes the game version, so after adoption old entries can never be hit again and would only waste space
         try { Program.CacheClear(gameRoot, quiet: true); } catch { }
-        // --yes 语义 = 用户确认了「当前这套章节集合」（含新出现的章节）
+        // --yes semantics = the user has confirmed "this current chapter set" (including newly appeared chapters)
         RecordState(gameRoot, rep, baseModUsed: true, confirmDiscovered: true);
         Console.WriteLine(L("  ✅ 已采纳 {0} 个槽位的原版为新基线（归档 {1} 份旧备份）", adopted, archived));
         Console.WriteLine(L("     下一步：ntl-gui.exe --deploy-all --force"));
         return 0;
     }
 
-    /// <summary>按报告刷新 deploy-state.json（记录当前 steam/exe/章节/槽位/base 事实）。</summary>
+    /// <summary>Refresh deploy-state.json from the report (record the current steam/exe/chapters/slots/base facts).</summary>
     public static void RecordState(string gameRoot, UpdateReport rep, bool baseModUsed, bool confirmDiscovered = false)
     {
         var st = Load(gameRoot);
@@ -725,8 +725,8 @@ public static class GameUpdate
             if (s.Kind == SlotKind.Product) rec.ProductFp = s.LiveFp;
             else if (s.Kind == SlotKind.Vanilla) { rec.ProductFp = ""; rec.VanillaFp = s.LiveFp; }
             if (s.BackupExists && s.Kind != SlotKind.Vanilla) rec.VanillaFp = s.BackupFp;
-            // 基线账本（Neutraled/baseline.json）是「原版是谁」的唯一事实来源：
-            // 这里宁可相信它，也不相信「backup 目录里当前躺着的那个文件」——后者被产物覆盖过（2026-10-31）。
+            // The baseline ledger (Neutraled/baseline.json) is the sole source of truth for "which file is the vanilla":
+            // prefer it over "whatever file currently sits in the backup directory" -- the latter has been overwritten by a product before (2026-10-31).
             var knownFp = Baseline.TryGetFp(gameRoot, s.Slot);
             if (!string.IsNullOrEmpty(knownFp)) rec.VanillaFp = knownFp;
         }
@@ -741,8 +741,8 @@ public static class GameUpdate
         Save(gameRoot, st);
     }
 
-    /// <summary>把某槽位的原版指纹同步进 deploy-state.json（Baseline 登记/修复/自愈后调用）。
-    /// 只改 VanillaFp，不碰产物指纹与 Steam 事实。</summary>
+    /// <summary>Sync a slot's vanilla fingerprint into deploy-state.json (called after Baseline registration/repair/self-healing).
+    /// Only VanillaFp is changed; product fingerprints and Steam facts are left untouched.</summary>
     public static void SyncVanillaFp(string gameRoot, string chapter, string fp)
     {
         try
@@ -759,7 +759,7 @@ public static class GameUpdate
         catch (Exception ex) { Console.WriteLine(L("  [警告] 同步原版指纹失败: {0}", ex.Message)); }
     }
 
-    /// <summary>某个槽位部署成功后调用：记下产物指纹与当前原版指纹（含整包基底配对，用于漂移判定）。</summary>
+    /// <summary>Called after a slot is deployed successfully: record the product fingerprint and the current vanilla fingerprint (including the full-package base pairing used for drift detection).</summary>
     public static void RecordSlotAfterDeploy(string gameRoot, string chapter, string? baseModId, string? baseModFile)
     {
         try
@@ -774,7 +774,7 @@ public static class GameUpdate
             rec.Rel = RelDataWin(gameRoot, chapter);
             rec.ProductFp = FileFp(live);
             if (bkReal) rec.VanillaFp = FileFp(bk);
-            // 同上：有基线账本就以账本为准，避免把「被产物覆盖的 backup」固化成原版指纹
+            // Same as above: if a baseline ledger exists, trust it, to avoid freezing a "product-overwritten backup" into the vanilla fingerprint
             var knownFp = Baseline.TryGetFp(gameRoot, chapter);
             if (!string.IsNullOrEmpty(knownFp)) rec.VanillaFp = knownFp;
             rec.SeenAt = Now();
@@ -804,7 +804,7 @@ public static class GameUpdate
                 }
                 else if (string.Equals((baseModId ?? "").Trim(), "none", StringComparison.OrdinalIgnoreCase))
                 {
-                    // 显式不用整包基底：清掉配对，避免留下假的漂移判定
+                    // Explicitly no full-package base: clear the pairing so no false drift is reported later
                     st.BaseModId = "";
                     st.BaseModFp = "";
                     st.BaseModGameFp = "";
@@ -816,7 +816,7 @@ public static class GameUpdate
         catch (Exception ex) { Console.WriteLine(L("  [警告] 记录部署状态失败: {0}", ex.Message)); }
     }
 
-    /// <summary>--deploy-all 收尾 / --doctor 用：重新扫描一遍并刷新基线（不采纳、不备份）。</summary>
+    /// <summary>For --deploy-all wrap-up / --doctor: rescan everything and refresh the baseline (no adoption, no backup).</summary>
     public static int Refresh(string gameRoot)
     {
         var rep = Check(gameRoot);
@@ -825,8 +825,8 @@ public static class GameUpdate
         return rep.Verdict == "update" || rep.BaseModDrift ? 2 : 0;
     }
 
-    /// <summary>--update-check：只读检测（不写任何文件）。
-    /// 退出码：0 = 没有检测到更新 / 2 = 需要用户处理（更新、新章节、基底漂移、产物缺失）/ 3 = 检测本身失败。</summary>
+    /// <summary>--update-check: read-only detection (writes no files).
+    /// Exit codes: 0 = no update detected / 2 = user action required (update, new chapters, base drift, missing products) / 3 = the detection itself failed.</summary>
     public static int CheckCli(string gameRoot)
     {
         UpdateReport rep;
@@ -852,10 +852,10 @@ public static class GameUpdate
         return 0;
     }
 
-    /// <summary>部署/启动前置检测。
-    /// 返回 true = 可以继续；false = 需要用户确认（已打印指引，调用方直接返回非 0）。
-    /// 规则：命中「游戏更新」时必须显式 --yes（--yes 会先采纳新原版再继续）；
-    /// 命中「整包基底漂移」时必须 --base-mod none 或 --accept-base-drift（否则部署必然回退游戏版本）。</summary>
+    /// <summary>Pre-deploy/pre-launch gate check.
+    /// Returns true = may continue; false = user confirmation required (guidance has been printed; the caller should return non-zero directly).
+    /// Rules: on "game update" an explicit --yes is required (--yes adopts the new vanilla first, then continues);
+    /// on "full-package base drift" --base-mod none or --accept-base-drift is required (otherwise deploying necessarily rolls the game version back).</summary>
     public static bool Gate(string gameRoot, bool yes, string what)
     {
         UpdateReport rep;
@@ -884,7 +884,7 @@ public static class GameUpdate
         }
 
         Print(rep);
-        // config.json 里写 base_mod=none 与命令行 --base-mod none 等价（后者在 Program 里已展开）
+        // Writing base_mod=none in config.json is equivalent to the command-line --base-mod none (the latter is expanded in Program)
         var cfgBase = "";
         try { cfgBase = (ConfigFile.GetString(gameRoot, "base_mod") ?? "").Trim(); } catch { }
         bool baseNone = Program.BaseModNone || string.Equals(cfgBase, "none", StringComparison.OrdinalIgnoreCase);

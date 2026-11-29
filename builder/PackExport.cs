@@ -8,41 +8,41 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>资源包导出器 —— SpriteImport / SoundImport / FontImport 的逆操作。
-/// 把 data.win 里的精灵/声音/字体导出成 mods/&lt;mod&gt;/&lt;author&gt;/&lt;chapter&gt;/{sprites,sounds,fonts}/ 结构。
+/// <summary>Resource pack exporter - the inverse of SpriteImport / SoundImport / FontImport.
+/// Exports sprites/sounds/fonts from data.win into the mods/&lt;mod&gt;/&lt;author&gt;/&lt;chapter&gt;/{sprites,sounds,fonts}/ structure.
 ///
-/// JSON schema 与三个导入器【共用同一批 DTO 类型】（SpriteDef / SpriteFrameDef / SoundDef /
-/// FontDef / GlyphDef），因此字段名、类型与导入器天然一致（编译期对齐，不会漂移）。
-/// 写入用 Paths.Json 的副本（与读取端同一套选项，附加 WriteIndented）。
+/// The JSON schema **shares the same DTO types** with the three importers (SpriteDef / SpriteFrameDef / SoundDef /
+/// FontDef / GlyphDef), so field names and types match the importers by construction (aligned at compile time, no drift).
+/// Writing uses a copy of Paths.Json (the same options as the reading side, plus WriteIndented).
 ///
-/// 差异导出（baselineWin != null）判据（宁可多导，不漏导）：
-///   精灵：基线无同名 → 导出；宽高/原点/边距/包围盒模式/帧数不同 → 导出；
-///         帧的目标位置与尺寸(Source/Target/Bounding)不同 → 导出；以上全同则再比帧像素
-///         （按纹理页 SourceX/Y/W/H 裁出的 RGBA 区域做 FNV-1a 64 哈希），像素不同 → 导出；
-///         两侧像素都不可得（纹理页解码失败/裁剪越界） → 判定为"有改动" → 导出；
-///         两侧同为结构性无像素（帧无 TexturePageItem / 源尺寸 0） → 视为未变（避免把九宫格类精灵导成 1x1 占位图）；
-///         基底已有同名资源、但源侧帧结构性无纹理 → 跳过并响亮记录（schema 无法表达，硬导会破坏基底）。
-///   声音：基线无同名 → 导出；内嵌音频字节的 (长度, FNV-1a 64) 或 Volume/Pitch/Preload/Type 不同 → 导出。
-///   字体：基线无同名 → 导出；EmSize/LineHeight/Ascender/ScaleX/ScaleY/字形数不同 → 导出；
-///         字形 (char, 相对纹理页的矩形, shift, offset) 或字形像素哈希不同 → 导出。
+/// Diff-export (baselineWin != null) criteria (export too much rather than too little):
+///   sprites: no same-name entry in the baseline -> export; width/height/origin/margin/bbox mode/frame count differ -> export;
+///         frame target position and size (Source/Target/Bounding) differ -> export; if all of the above match, compare frame pixels
+///         (FNV-1a 64 hash of the RGBA region cropped by the texture page SourceX/Y/W/H), different pixels -> export;
+///         pixels unavailable on both sides (texture page decode failure / crop out of bounds) -> treated as "changed" -> export;
+///         both sides structurally pixel-less (frame has no TexturePageItem / source size 0) -> treated as unchanged (avoids exporting nine-slice sprites as 1x1 placeholders);
+///         the base already has a same-name resource but the source-side frame is structurally texture-less -> skip and record loudly (the schema cannot express it, forcing an export would break the base).
+///   sounds: no same-name entry in the baseline -> export; the embedded audio bytes' (length, FNV-1a 64) or Volume/Pitch/Preload/Type differ -> export.
+///   fonts: no same-name entry in the baseline -> export; EmSize/LineHeight/Ascender/ScaleX/ScaleY/glyph count differ -> export;
+///         glyph (char, rectangle relative to the texture page, shift, offset) or glyph pixel hash differs -> export.
 ///
-/// 不导出（不可表达，全部响亮记录）：外部纹理页(TextureExternal)、无内嵌数据的声音、
-/// 非普通类型精灵(Spine/SWF/Vector)、0 帧精灵、0 字形字体、基线独有的资源（导入器不支持删除）。</summary>
+/// Not exported (inexpressible, all recorded loudly): external texture pages (TextureExternal), sounds without embedded data,
+/// non-ordinary sprite types (Spine/SWF/Vector), 0-frame sprites, 0-glyph fonts, resources that only the baseline has (the importer does not support deletion).</summary>
 public static class PackExport
 {
-    /// <summary>写入 JSON 的选项：基于 Paths.Json（与导入器同一套），附加缩进。</summary>
+    /// <summary>Options for writing JSON: based on Paths.Json (the same set as the importer), plus indentation.</summary>
     private static readonly JsonSerializerOptions JsonOut = new(Paths.Json) { WriteIndented = true };
 
-    /// <summary>纹理页解码缓存条数（2048x2048 RGBA 单页约 16MB，限制峰值内存）。</summary>
+    /// <summary>Number of texture-page decode cache entries (a single 2048x2048 RGBA page is ~16MB; caps peak memory).</summary>
     private const int PageCacheLimit = 4;
 
-    /// <summary>每类问题最多打印多少条明细（其余折叠成一行计数，避免刷屏但不是静默）。</summary>
+    /// <summary>How many detail lines to print at most per problem class (the rest are folded into a one-line count: no spam, but not silent).</summary>
     private const int WarnDetailLimit = 20;
 
-    /// <summary>从 sourceWin 导出资源包到 outDir（sprites/ sounds/ fonts/）。
-    /// baselineWin 不为 null 时，只导出"相对基线新增或改动"的资源（差异导出）；
-    /// 为 null 时全量导出。返回导出的资源总数（精灵+声音+字体），
-    /// 硬失败（参数/文件缺失、data.win 读取失败、异常）返回 -1；单个资源的问题只记录日志不改变返回值。</summary>
+    /// <summary>Export a resource pack from sourceWin into outDir (sprites/ sounds/ fonts/).
+    /// When baselineWin is not null, export only the resources that are "new or changed relative to the baseline" (diff export);
+    /// when it is null, export everything. Returns the total number of exported resources (sprites+sounds+fonts);
+    /// hard failures (bad arguments/missing files, data.win read failure, exception) return -1; per-resource problems are only logged and do not change the return value.</summary>
     public static int Export(string sourceWin, string? baselineWin, string outDir,
                              bool sprites = true, bool sounds = true, bool fonts = true)
     {
@@ -87,7 +87,7 @@ public static class PackExport
             ? L("  资源包导出(全量): {0} -> {1}", Path.GetFileName(sourceWin), outDir)
             : L("  资源包导出(差异): {0} - {1} -> {2}", Path.GetFileName(sourceWin), Path.GetFileName(baselineWin), outDir));
 
-        // ---------- 1) 基线指纹（先算完即释放，避免同时驻留两份 data.win） ----------
+        // ---------- 1) baseline fingerprints (computed and released first, so two data.win never sit in memory at once) ----------
         Dictionary<string, SpriteSig>? sprBase = null;
         Dictionary<string, FontSig>? fontBase = null;
         Dictionary<string, SoundSig>? sndBase = null;
@@ -107,7 +107,7 @@ public static class PackExport
                 + $" ({sw.ElapsedMilliseconds} ms)");
         }
 
-        // ---------- 2) 载入源并导出 ----------
+        // ---------- 2) load the source and export ----------
         var data = LoadData(sourceWin);
         Paths.Log(L("  源载入: 精灵={0} 声音={1} 字体={2}", data.Sprites.Count, data.Sounds.Count, data.Fonts.Count)
             + L(" 纹理页={0} ({1} ms)", data.EmbeddedTextures.Count, sw.ElapsedMilliseconds));
@@ -134,7 +134,7 @@ public static class PackExport
     }
 
     // ==================================================================
-    //  精灵
+    //  sprites
     // ==================================================================
 
     private static int ExportSprites(UndertaleData data, Dictionary<string, SpriteSig>? baseline,
@@ -144,7 +144,7 @@ public static class PackExport
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int exported = 0, unchanged = 0, empty = 0, special = 0, badFrames = 0, noTex = 0, warn = 0;
         long scaledFrames = 0, bboxFrames = 0;
-        // 差异模式：先一次性建立源指纹（内部按纹理页分组哈希，避免逐精灵反复解码纹理页）
+        // diff mode: build the source fingerprints in one pass first (hashing is grouped by texture page internally, avoiding repeated page decodes per sprite)
         var sigs = baseline != null ? BuildSpriteIndex(data, cache) : null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -167,7 +167,7 @@ public static class PackExport
                 sigs!.TryGetValue(name, out srcSig);
                 if (seen.Add(name) && srcSig != null && baseline.TryGetValue(name, out var b) && SameSig(srcSig, b))
                 { unchanged++; continue; }
-                // 帧结构性无纹理（九宫格等）且基底已有同名精灵：schema 无法表达，硬导会把基底整帧换成 1x1 -> 跳过并响亮记录
+                // frame structurally texture-less (nine-slice etc.) and the base already has a same-name sprite: the schema cannot express it and forcing an export would replace the base's whole frame with 1x1 -> skip and record loudly
                 if (srcSig != null && baseline.ContainsKey(name) && srcSig.Frames.Exists(f => f.NoTpi))
                 {
                     noTex++;
@@ -233,7 +233,7 @@ public static class PackExport
         return exported;
     }
 
-    /// <summary>精灵指纹（像素部分只登记待哈希的矩形，稍后按纹理页统一哈希）。</summary>
+    /// <summary>Sprite fingerprint (the pixel part only records rectangles to hash, hashed later per texture page).</summary>
     private static SpriteSig BuildSpriteSig(UndertaleSprite spr, List<RectNeed>? needs)
     {
         var sig = new SpriteSig
@@ -288,18 +288,18 @@ public static class PackExport
             var y = b.Frames[i];
             if (x.Sw != y.Sw || x.Sh != y.Sh || x.Tx != y.Tx || x.Ty != y.Ty ||
                 x.Tw != y.Tw || x.Th != y.Th || x.Bw != y.Bw || x.Bh != y.Bh) return false;
-            // 结构性无像素（两侧都缺纹理条目/尺寸为 0）：结构一致即视为未变，
-            // 否则会把九宫格类精灵整帧导成 1x1 占位图，反过来破坏基底资源。
+            // structurally pixel-less (both sides lack a texture entry / size is 0): identical structure counts as unchanged,
+            // otherwise nine-slice sprites would be exported wholesale as 1x1 placeholders and end up breaking the base resources.
             if (x.NoTpi || y.NoTpi) { if (x.NoTpi != y.NoTpi) return false; continue; }
             if (x.Zero || y.Zero) { if (x.Zero != y.Zero) return false; continue; }
-            if (!x.HasPix || !y.HasPix) return false;   // 像素不可比（纹理页解码失败/越界）-> 认定有改动（宁可多导）
+            if (!x.HasPix || !y.HasPix) return false;   // pixels not comparable (texture page decode failure/out of bounds) -> treat as changed (export too much rather than too little)
             if (x.Pix != y.Pix) return false;
         }
         return true;
     }
 
     // ==================================================================
-    //  声音
+    //  sounds
     // ==================================================================
 
     private static int ExportSounds(UndertaleData data, Dictionary<string, SoundSig>? baseline, string dir)
@@ -374,7 +374,7 @@ public static class PackExport
         return map;
     }
 
-    /// <summary>按数据魔数判定容器格式，返回 (扩展名, 写进 JSON 的 type)。无法识别时响亮警告。</summary>
+    /// <summary>Determine the container format from the data magic, returning (extension, type written into JSON). Warns loudly when unrecognized.</summary>
     private static (string ext, string type) AudioFormat(byte[] bytes, string origType, string name, ref int warn)
     {
         string magic = bytes.Length >= 4 ? Encoding.ASCII.GetString(bytes, 0, 4) : "";
@@ -391,7 +391,7 @@ public static class PackExport
     }
 
     // ==================================================================
-    //  字体
+    //  fonts
     // ==================================================================
 
     private static int ExportFonts(UndertaleData data, Dictionary<string, FontSig>? baseline,
@@ -448,7 +448,7 @@ public static class PackExport
             foreach (var g in font.Glyphs)
             {
                 var gname = SafeName("g" + g.Character, usedGlyph) + ".png";
-                var rel = safe + "/" + gname;                       // JSON 内一律用正斜杠
+                var rel = safe + "/" + gname;                       // always use forward slashes inside JSON
                 var full = Path.Combine(glyphDir, gname);
                 int px = tpi.SourceX + g.SourceX;
                 int py = tpi.SourceY + g.SourceY;
@@ -493,7 +493,7 @@ public static class PackExport
             else
             {
                 gs.Zero = g.SourceWidth <= 0 || g.SourceHeight <= 0;
-                // 字形坐标相对字体自己的纹理页条目（已实测：如 fnt_small TPI=(1546,1422,128x64)，字形仅在其内）
+                // glyph coordinates are relative to the font's own texture page item (verified: e.g. fnt_small TPI=(1546,1422,128x64), the glyphs live only inside it)
                 if (needs != null && !gs.Zero && tpi.TexturePage != null)
                     needs.Add(new RectNeed(tpi.TexturePage, tpi.SourceX + g.SourceX, tpi.SourceY + g.SourceY,
                                            g.SourceWidth, g.SourceHeight, gs));
@@ -520,10 +520,10 @@ public static class PackExport
     }
 
     // ==================================================================
-    //  按纹理页分组的像素哈希（每页只解码一次）
+    //  pixel hashing grouped by texture page (each page is decoded only once)
     // ==================================================================
 
-    /// <summary>待哈希矩形：指向指纹里的目标槽位，哈希完成后直接写回。</summary>
+    /// <summary>Rectangle to hash: points at a target slot in the fingerprint; written back directly once hashed.</summary>
     private abstract class PixelSlot
     {
         public abstract void Set(ulong hash);
@@ -554,7 +554,7 @@ public static class PackExport
         { Page = page; X = x; Y = y; W = w; H = h; Slot = new GlyphSlot(s); }
     }
 
-    /// <summary>按纹理页分组做区域哈希：每页解码/取像素一次，显著快于逐资源随机访问。</summary>
+    /// <summary>Region hashing grouped by texture page: each page is decoded/pixel-fetched once, far faster than random access per resource.</summary>
     private static void HashRects(List<RectNeed> needs, PageCache cache)
     {
         if (needs.Count == 0) return;
@@ -594,17 +594,17 @@ public static class PackExport
                 x.Shift != y.Shift || x.Offset != y.Offset) return false;
             if (x.NoTpi || y.NoTpi) { if (x.NoTpi != y.NoTpi) return false; continue; }
             if (x.Zero || y.Zero) { if (x.Zero != y.Zero) return false; continue; }
-            if (!x.HasPix || !y.HasPix) return false;   // 像素不可比 -> 认定有改动（宁可多导）
+            if (!x.HasPix || !y.HasPix) return false;   // pixels not comparable -> treat as changed (export too much rather than too little)
             if (x.Pix != y.Pix) return false;
         }
         return true;
     }
 
     // ==================================================================
-    //  纹理页缓存 / 裁剪 / 哈希
+    //  texture page cache / cropping / hashing
     // ==================================================================
 
-    /// <summary>纹理页按需解码 + LRU 缓存（限制峰值内存），提供裁切与区域哈希。</summary>
+    /// <summary>On-demand texture-page decoding + LRU cache (caps peak memory), providing cropping and region hashing.</summary>
     private sealed class PageCache : IDisposable
     {
         private readonly string _tag;
@@ -666,14 +666,14 @@ public static class PackExport
             while (_order.Count > PageCacheLimit)
             {
                 var old = _order.FirstOrDefault(p => !ReferenceEquals(p, _pinned));
-                if (old == null) break;                     // 只剩被 AcquireRgba 钉住的那页
+                if (old == null) break;                     // only the page pinned by AcquireRgba is left
                 _order.Remove(old);
                 if (_map.Remove(old, out var oe)) Dispose(oe);
             }
             return ne.Failed ? null : ne;
         }
 
-        /// <summary>裁出 [x,y,w,h)；越界/空尺寸/解码失败返回 null（调用方写占位图并响亮记录）。</summary>
+        /// <summary>Crop [x,y,w,h); out-of-bounds/zero size/decode failure return null (the caller writes a placeholder and records it loudly).</summary>
         public IMagickImage<byte>? TryCrop(UndertaleEmbeddedTexture? page, int x, int y, int w, int h, string where)
         {
             var e = Get(page, where);
@@ -699,7 +699,7 @@ public static class PackExport
             }
         }
 
-        /// <summary>整页 RGBA 像素视图（RawImage 不可得时 Ok=false）。</summary>
+        /// <summary>Full-page RGBA pixel view (Ok=false when RawImage is unavailable).</summary>
         public readonly struct Pixels
         {
             public readonly byte[]? Buf;
@@ -708,7 +708,7 @@ public static class PackExport
             public bool Ok => Buf != null;
         }
 
-        /// <summary>取整页 RGBA（解码/取像素一次，驻留到 Release 为止），失败返回 Ok=false。</summary>
+        /// <summary>Fetch the whole page's RGBA (decode/pixel-fetch once, stays resident until Release); returns Ok=false on failure.</summary>
         public Pixels AcquireRgba(UndertaleEmbeddedTexture? page, string where)
         {
             _pinned = page;
@@ -733,7 +733,7 @@ public static class PackExport
             return e.Rgba == null ? default : new Pixels(e.Rgba, e.W, e.H);
         }
 
-        /// <summary>释放 AcquireRgba 钉住的纹理页（立即回收内存）。</summary>
+        /// <summary>Release the texture page pinned by AcquireRgba (reclaim memory immediately).</summary>
         public void Release(UndertaleEmbeddedTexture? page)
         {
             if (page == null) return;
@@ -769,11 +769,11 @@ public static class PackExport
         return h;
     }
 
-    /// <summary>写 1x1 透明 PNG 占位（保证帧号/字形数与源一致，绝不静默丢帧）。</summary>
-    /// <summary>并行写 PNG。PNG 编码是导出的 CPU 大头（实测 1851 精灵/8258 帧要 ~290 秒），
-    /// 而裁剪阶段必须保持**单线程**（共享纹理页缓存不是线程安全的）——
-    /// 所以流程是：顺序裁剪 → 收集待写项 → 在这里一次性并行编码写盘。
-    /// 返回出错信息（调用方拿去计数/记日志，保证并行不影响原有的告警语义）。</summary>
+    /// <summary>Write a 1x1 transparent PNG placeholder (keeps the frame/glyph count identical to the source, never silently drops a frame).</summary>
+    /// <summary>Write PNGs in parallel. PNG encoding is the CPU bulk of an export (measured: 1851 sprites/8258 frames take ~290 seconds),
+    /// while the crop phase must stay **single-threaded** (the shared texture-page cache is not thread-safe) -
+    /// so the flow is: crop sequentially -> collect pending writes -> encode and write to disk in parallel here, in one pass.
+    /// Returns error messages (the caller counts/logs them, so parallelism does not change the existing warning semantics).</summary>
     private static List<string> WritePngsParallel(
         List<(IMagickImage<byte> img, string path, string label)> items)
     {
@@ -781,7 +781,7 @@ public static class PackExport
         System.Threading.Tasks.Parallel.ForEach(items,
             new System.Threading.Tasks.ParallelOptions
             {
-                // NTL_EXPORT_SEQ=1 时退化为串行 —— 用来做"并行 vs 串行"的逐字节对照验证
+                // with NTL_EXPORT_SEQ=1 this degrades to serial - used for byte-for-byte "parallel vs serial" verification
                 MaxDegreeOfParallelism = Environment.GetEnvironmentVariable("NTL_EXPORT_SEQ") == "1"
                     ? 1
                     : Math.Max(2, Environment.ProcessorCount)
@@ -790,9 +790,9 @@ public static class PackExport
             {
                 try
                 {
-                    // ★ 去掉元数据再写：ImageMagick 默认会往 PNG 里塞 tIME / date:create / date:modify，
-                    //   导致**同样的像素每次导出得到不同字节**（实测两次导出 8258 个 PNG 全部不一致，
-                    //   连串行版本也不自洽）。strip 之后输出是确定性的、可复现的，也稍小一点。
+                    // ★ strip metadata before writing: ImageMagick by default stuffs tIME / date:create / date:modify into PNGs,
+                    //   making **the same pixels produce different bytes on every export** (measured: two exports, all 8258 PNGs differ,
+                    //   even the serial version is not self-consistent). After stripping, the output is deterministic, reproducible, and slightly smaller.
                     it.img.Strip();
                     it.img.Write(it.path, MagickFormat.Png32);
                 }
@@ -818,7 +818,7 @@ public static class PackExport
     }
 
     // ==================================================================
-    //  指纹类型 / 文件名安全 / 小工具
+    //  fingerprint types / filename safety / small helpers
     // ==================================================================
 
     private sealed class FrameSig
@@ -826,8 +826,8 @@ public static class PackExport
         public int Sw, Sh, Tx, Ty, Tw, Th, Bw, Bh;
         public ulong Pix;
         public bool HasPix;
-        public bool NoTpi;   // 该帧没有 TexturePageItem（两侧都无像素可导，如九宫格等结构）
-        public bool Zero;    // 源尺寸为 0
+        public bool NoTpi;   // the frame has no TexturePageItem (no pixels to export on either side, e.g. nine-slice structures)
+        public bool Zero;    // source size is 0
     }
 
     private sealed class SpriteSig
@@ -842,8 +842,8 @@ public static class PackExport
         public int Char, X, Y, W, H, Shift, Offset;
         public ulong Pix;
         public bool HasPix;
-        public bool NoTpi;   // 字体无纹理页条目
-        public bool Zero;    // 字形源尺寸为 0
+        public bool NoTpi;   // the font has no texture page entry
+        public bool Zero;    // glyph source size is 0
     }
 
     private sealed class FontSig
@@ -873,7 +873,7 @@ public static class PackExport
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
     };
 
-    /// <summary>资源名 -> 安全文件名（替换非法字符、避开 Windows 保留名、去尾点、限长、去重）。</summary>
+    /// <summary>Resource name -> safe file name (replaces illegal characters, avoids Windows reserved names, strips trailing dots, limits length, de-duplicates).</summary>
     private static string SafeName(string raw, HashSet<string> used)
     {
         var sb = new StringBuilder(raw.Length);

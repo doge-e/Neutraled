@@ -3,10 +3,10 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>生成 Mod 管理器图标（多尺寸 .ico）。
-/// 美术：深蓝底 + 白色像素风 "N" + 品红插件方块（呼应"外部章节"的配色）。
-/// ⚠ Magick.NET 14 没有 Drawables（踩过），所以全部用**矩形合成**画；
-///   每个尺寸都按同一套 32 格设计坐标乘缩放系数重画，保证像素画风清晰。</summary>
+/// <summary>Generate the mod manager icon (multi-size .ico).
+/// Art: deep blue background + white pixel-art "N" + magenta plugin block (echoing the "external chapters" color scheme).
+/// ⚠ Magick.NET 14 has no Drawables (we hit this), so everything is drawn by **compositing rectangles**;
+///   every size is redrawn from the same 32-cell design coordinates times a scale factor, keeping the pixel-art look crisp.</summary>
 public static class IconMaker
 {
     private static readonly int[] Sizes = { 16, 24, 32, 48, 64, 128, 256 };
@@ -44,23 +44,23 @@ public static class IconMaker
     {
         var img = new MagickImage(MagickColors.Transparent, (uint)size, (uint)size);
         double s = size / 32.0;
-        // 底：深蓝 + 蓝灰描边
+        // Background: deep blue + blue-grey border
         Box(img, 1, 1, 30, 30, "#2b3a67", s);
         Box(img, 2, 2, 28, 28, "#12162e", s);
-        // 像素 "N"：左竖 / 右竖 / 7 级斜杠
+        // Pixel "N": left stem / right stem / 7-step diagonal
         const string W = "#f2f5ff";
         Box(img, 8, 7, 3, 18, W, s);
         Box(img, 21, 7, 3, 18, W, s);
         for (int i = 0; i < 7; i++)
             Box(img, 10 + i * 1.85, 7 + i * 2.55, 2.4, 2.8, W, s);
-        // 品红插件方块（右下角）
+        // Magenta plugin block (bottom-right corner)
         Box(img, 23, 23, 9, 9, "#ff2d95", s);
         Box(img, 25, 25, 5, 5, "#12162e", s);
         Box(img, 26.5, 26.5, 2, 2, "#ff2d95", s);
         return img;
     }
 
-    /// <summary>手写 ICO 容器：ICONDIR + ICONDIRENTRY[] + 各尺寸 PNG 数据。</summary>
+    /// <summary>Hand-written ICO container: ICONDIR + ICONDIRENTRY[] + PNG data for each size.</summary>
     private static byte[] PackIco(List<(int size, byte[] data)> pngs)
     {
         using var ms = new MemoryStream();

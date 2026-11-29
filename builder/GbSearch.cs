@@ -4,15 +4,15 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>C4 P1-2：GameBanana 搜索的唯一实现。
+/// <summary>C4 P1-2: the single implementation of GameBanana search.
 ///
-/// 历史上 <c>--search</c>（Program.cs，不过黑名单）与 <c>--gb-search</c>（CliFeatures.cs，
-/// 过黑名单）是两套并行实现，参数与输出都不一样；现在两者都调用这里：
+/// Historically <c>--search</c> (Program.cs, not filtered by the blacklist) and <c>--gb-search</c> (CliFeatures.cs,
+/// filtered by the blacklist) were two parallel implementations with different arguments and output; now both call this:
 /// <list type="bullet">
-/// <item><c>--search</c> —— 正式入口，默认过滤 <see cref="Blacklist"/>；</item>
-/// <item><c>--gb-search</c> —— 旧名别名，打一行 <c>[deprecated]</c> 后走同一实现；</item>
+/// <item><c>--search</c> — the official entry point, filtered by <see cref="Blacklist"/> by default;</item>
+/// <item><c>--gb-search</c> — an alias under the old name; prints one <c>[deprecated]</c> line and then uses the same implementation;</item>
 /// </list>
-/// <c>--dry-run</c> 在发出任何网络请求之前返回，只打印/序列化将要使用的 URL 与参数。</summary>
+/// <c>--dry-run</c> returns before any network request is made, only printing/serializing the URL and parameters that would be used.</summary>
 public sealed class SearchOptions
 {
     public string Query = "";
@@ -20,7 +20,7 @@ public sealed class SearchOptions
     public bool UseBlocklist = true;
     public bool Json;
     public bool DryRun;
-    /// <summary>非空表示是从旧名（--gb-search）进来的，需要打印 deprecated 提示。</summary>
+    /// <summary>Non-null means the call came in through the old name (--gb-search) and a deprecated notice should be printed.</summary>
     public string? Alias;
 }
 
@@ -160,7 +160,7 @@ public static class GbSearch
     }
 }
 
-/// <summary>旧开关改别名的统一提示。JSON 模式走 stderr，避免污染 stdout 的纯 JSON。</summary>
+/// <summary>Uniform notice for a switch renamed to an alias. In JSON mode it goes to stderr so stdout stays pure JSON.</summary>
 internal static class Deprecation
 {
     public static void Print(string oldName, string newName, bool json, string? note = null)

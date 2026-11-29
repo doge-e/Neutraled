@@ -5,37 +5,37 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>Neutraled/config.json 的单一事实源（C4 P1-8）。
+/// <summary>The single source of truth for Neutraled/config.json (C4 P1-8).
 ///
-/// 背景（A3 审计）：config.json 的键分散在 GUI 增强对话框、builder 各模块与 GML 加载器里，
-/// 没有任何一处能回答「这个键是什么类型、谁负责写、默认值多少、是不是已经废弃」。
-/// 于是历史键（skip_legend / skip_logo / auto_skip_intro / auto_skip_selector）一直没人敢删，
-/// GUI 还在写 auto_chapter_id=""、auto_skip_delay=90 这类它自己都不读的键。
+/// Background (A3 audit): the keys of config.json were scattered across the GUI enhancement dialogs, the builder modules and the GML loader,
+/// and no single place could answer "what type is this key, who writes it, what is its default, and has it been deprecated".
+/// As a result, the historical keys (skip_legend / skip_logo / auto_skip_intro / auto_skip_selector) were never safely removable,
+/// and the GUI kept writing keys it did not even read itself, such as auto_chapter_id="" and auto_skip_delay=90.
 ///
-/// 本类只做四件事：
-///   1. 声明**全部**键（类型 / 默认值 / owner / 中英说明 / 是否废弃 / 替代键）；
-///   2. 把废弃键映射成规范键（迁移只读旧键、写规范键；旧键**保留**，让还没重新部署的旧产物继续能读）；
-///   3. 提供 --config-keys / --config-get / --config-set / --config-migrate 的只读/读改写实现；
-///   4. 语言的统一解析顺序（--lang &gt; NTL_LANG &gt; config.json.lang &gt; zh）与 gui_lang.txt 一次性迁移。
+/// This class does only four things:
+///   1. Declare **all** keys (type / default / owner / zh+en description / deprecated flag / replacement key);
+///   2. Map deprecated keys to canonical keys (migration reads the old key and writes the canonical key; the old key is **kept** so old artifacts that have not been redeployed can still be read);
+///   3. Provide the read-only / read-modify-write implementations of --config-keys / --config-get / --config-set / --config-migrate;
+///   4. The unified resolution order for the language (--lang &gt; NTL_LANG &gt; config.json.lang &gt; zh) and the one-shot migration of gui_lang.txt.
 ///
-/// 写入一律经 ConfigFile（读-改-写、未知键与 _comment 保留、无 BOM、镜像存档区）；本类不自己写盘。
-/// 运行时侧见 api/ntl_config_load.gml 的「新键展开成旧键」兼容块。</summary>
+/// All writes go through ConfigFile (read-modify-write, unknown keys and _comment preserved, no BOM, mirrored to the save area); this class never writes to disk itself.
+/// For the runtime side see the "expand new keys into old keys" compatibility block in api/ntl_config_load.gml.</summary>
 public static class ConfigSchema
 {
     public enum Kind { Bool, Int, String }
 
     public const int SchemaVersion = 2;
 
-    /// <summary>一个配置键的元数据。Owner 取值：all / gui / cli / game。</summary>
+    /// <summary>Metadata for one config key. Owner values: all / gui / cli / game.</summary>
     public sealed record Entry(
         string Name, Kind Kind, string Default, string Owner,
         string Zh, string En, bool Deprecated = false, string Replacement = "",
         string NoteZh = "", string NoteEn = "");
 
-    /// <summary>按当前界面语言取键说明（--config-keys 的文本输出；JSON 里 zh/en 两列都给）。</summary>
+    /// <summary>Return the key description in the current UI language (text output of --config-keys; the JSON output includes both the zh and en columns).</summary>
     static string Desc(Entry e) => Lang.IsEn ? e.En : e.Zh;
 
-    /// <summary>规范键在前、废弃键在后（--config-keys 的输出顺序）。</summary>
+    /// <summary>Canonical keys first, deprecated keys after (the output order of --config-keys).</summary>
     public static readonly Entry[] All =
     {
         new("lang", Kind.String, "auto", "all",
@@ -95,7 +95,7 @@ public static class ConfigSchema
             "配置结构版本（--config-migrate 写入）",
             "config schema version (written by --config-migrate)"),
 
-        // ---------- 已废弃：只读兼容，迁移后写规范键；旧键保留是为了还没重新部署的旧产物 ----------
+        // ---------- Deprecated: read-only compatibility; migration writes the canonical key. Old keys are kept for artifacts that have not been redeployed ----------
         new("auto_skip_selector", Kind.Bool, "false", "game",
             "【已废弃】改用 auto_skip", "deprecated: use auto_skip", true, "auto_skip"),
         new("auto_skip_intro", Kind.Bool, "false", "game",
@@ -116,7 +116,7 @@ public static class ConfigSchema
 
     public static bool OwnerValid(string owner) => owner is "all" or "gui" or "cli" or "game";
 
-    // ------------------------------------------------------------------ 值解析
+    // ------------------------------------------------------------------ Value parsing
 
     public static bool ToBool(JsonNode? n)
     {
@@ -143,7 +143,7 @@ public static class ConfigSchema
         _ => JsonValue.Create(e.Default),
     };
 
-    /// <summary>解析一个字符串成该键的 JSON 值（--config-set 用）。失败返回 null 并给出原因。</summary>
+    /// <summary>Parse a string into the JSON value of this key (used by --config-set). Returns null with a reason on failure.</summary>
     public static JsonNode? ParseValue(Entry e, string raw, out string error)
     {
         error = "";
@@ -169,9 +169,9 @@ public static class ConfigSchema
         }
     }
 
-    // ------------------------------------------------------------------ 生效值 / 迁移
+    // ------------------------------------------------------------------ Effective value / migration
 
-    /// <summary>规范键的生效值（文件里有就用文件值，没有用默认值；废弃键按映射兜底）。</summary>
+    /// <summary>Effective value of a canonical key (the value from the file if present, otherwise the default; deprecated keys fall back through the mapping).</summary>
     public static JsonObject Effective(string gameRoot)
     {
         var raw = ConfigFile.Load(gameRoot);
@@ -181,7 +181,7 @@ public static class ConfigSchema
             var v = raw[e.Name];
             eff[e.Name] = v != null ? v.DeepClone() : DefaultNode(e);
         }
-        // 废弃键兜底：文件里没有新键、但有旧键时，按旧值算出生效值（只影响读取，不写盘）。
+        // Deprecated-key fallback: when the file has no new key but does have the old one, derive the effective value from the old value (read-only; nothing is written to disk).
         if (raw["auto_skip"] == null && raw["auto_skip_selector"] != null)
             eff["auto_skip"] = JsonValue.Create(ToBool(raw["auto_skip_selector"]));
         if (raw["skip_intro"] == null)
@@ -192,7 +192,7 @@ public static class ConfigSchema
         return eff;
     }
 
-    /// <summary>一条迁移映射：旧键 → 规范键。ToValue 是**合并后**的目标值（多个旧键合并成一个新键时取 OR）。</summary>
+    /// <summary>One migration mapping: old key to canonical key. ToValue is the **merged** target value (OR-ed together when several old keys merge into one new key).</summary>
     public sealed record Migration(string From, string To, string FromValue, string ToValue, string ReasonZh, string ReasonEn);
 
     public static List<Migration> Plan(string gameRoot) => PlanFrom(ConfigFile.Load(gameRoot));
@@ -290,7 +290,7 @@ public static class ConfigSchema
         return 0;
     }
 
-    /// <summary>规范键的生效值来自哪个旧键（没有则空串）：--config-get 用来说明「默认值」其实是旧键兜底。</summary>
+    /// <summary>Which old key the effective value of the canonical key came from (empty if none): used by --config-get to explain that the "default" is really an old-key fallback.</summary>
     static string LegacySource(JsonObject raw, string name)
     {
         if (raw[name] != null) return "";
@@ -304,14 +304,14 @@ public static class ConfigSchema
         return "";
     }
 
-    /// <summary>--config-get &lt;键&gt; [--json]</summary>
+    /// <summary>--config-get &lt;key&gt; [--json]</summary>
     public static int CliGet(string gameRoot, string? keyArg, bool json)
     {
         var raw = ConfigFile.Load(gameRoot);
         var e = Find(keyArg);
         if (e == null)
         {
-            // 未知键也允许查看（只读）：配置里可能有历史遗留键，粗暴报错会让人以为配置坏了。
+            // Unknown keys may also be viewed (read-only): a config may contain leftover historical keys, and a hard error would make people think the config is broken.
             var loose = raw[keyArg ?? ""];
             if (loose != null)
             {
@@ -377,7 +377,7 @@ public static class ConfigSchema
         return 0;
     }
 
-    /// <summary>--config-set &lt;键=值&gt; [--json]（读-改-写，未知键与 _comment 保留；值不存在则新建）。</summary>
+    /// <summary>--config-set &lt;key=value&gt; [--json] (read-modify-write, unknown keys and _comment preserved; a missing key is created).</summary>
     public static int CliSet(string gameRoot, string? assign, bool json)
     {
         if (string.IsNullOrWhiteSpace(assign) || !assign.Contains('='))
@@ -432,7 +432,7 @@ public static class ConfigSchema
         return 0;
     }
 
-    /// <summary>--config-migrate [--dry-run] [--json]：把废弃键迁移成规范键 + 写 schema_version。</summary>
+    /// <summary>--config-migrate [--dry-run] [--json]: migrate deprecated keys to canonical keys + write schema_version.</summary>
     public static int CliMigrate(string gameRoot, bool dryRun, bool json)
     {
         var raw = ConfigFile.Load(gameRoot);
@@ -489,22 +489,22 @@ public static class ConfigSchema
         return 0;
     }
 
-    // ------------------------------------------------------------------ 语言
+    // ------------------------------------------------------------------ Language
 
     public sealed record LangResolution(string Code, string Source, string Effective,
         string ConfigLang, string ConfigPath, string GuiLangPath, string GuiLangState);
 
-    /// <summary>语言解析顺序：--lang &gt; NTL_LANG &gt; config.json.lang &gt; 默认 zh。
-    /// "auto" 按系统 UI 语言归一到 zh/en（与 Lang.Set 的语义一致）。</summary>
+    /// <summary>Language resolution order: --lang &gt; NTL_LANG &gt; config.json.lang &gt; default zh.
+    /// "auto" normalizes to zh/en based on the system UI language (same semantics as Lang.Set).</summary>
     public static LangResolution ResolveLang(string? gameRoot, string? cliLang, string? envLang = null)
     {
-        // 配置文件里的 lang **总是**读出来（即使被 --lang/NTL_LANG 覆盖）：
-        // --lang-resolve 要能同时回答「生效的是哪来的」和「config.json 里存的是什么」。
+        // The lang in the config file is **always** read back (even when overridden by --lang/NTL_LANG):
+        // --lang-resolve must be able to answer both "where does the effective language come from" and "what is stored in config.json".
         var cfgLang = "";
         if (!string.IsNullOrWhiteSpace(gameRoot))
         {
             try { cfgLang = ToStr(ConfigFile.Load(gameRoot)["lang"]).Trim(); }
-            catch { /* 配置读不了就按默认，绝不影响启动 */ }
+            catch { /* If the config cannot be read, fall back to the defaults; this must never block startup */ }
         }
         string code = "zh", source = "default";
         if (!string.IsNullOrWhiteSpace(cliLang)) { code = cliLang.Trim(); source = "cli"; }
@@ -531,7 +531,7 @@ public static class ConfigSchema
         return new LangResolution(code, source, effective, cfgLang, cfgPath, guiPath, guiState);
     }
 
-    /// <summary>--lang-resolve [--json]：显示语言从哪来（GUI/游戏读同一个键）。</summary>
+    /// <summary>--lang-resolve [--json]: show where the language comes from (the GUI and the game read the same key).</summary>
     public static int CliLangResolve(string gameRoot, string? cliLang, bool json)
     {
         var r = ResolveLang(gameRoot, cliLang);
@@ -566,7 +566,7 @@ public static class ConfigSchema
         return 0;
     }
 
-    /// <summary>--lang-migrate [--dry-run] [--json]：把 gui_lang.txt（旧真源）并进 config.json.lang 并改名归档。</summary>
+    /// <summary>--lang-migrate [--dry-run] [--json]: merge gui_lang.txt (the old source of truth) into config.json.lang and rename it to an archive.</summary>
     public static int CliLangMigrate(string gameRoot, bool dryRun, bool json)
     {
         var legacy = Path.Combine(Paths.NeutraledRoot(gameRoot), "gui_lang.txt");

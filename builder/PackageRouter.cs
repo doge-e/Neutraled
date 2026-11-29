@@ -5,22 +5,22 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>C4 P1-3：包型探测的唯一实现。
+/// <summary>C4 P1-3: the single implementation of package kind probing.
 ///
-/// 输入一个本地文件/目录，输出「包型 + 建议导入器 + 理由」，供
-/// <c>--route-probe</c>（只读）与 <c>--install-id/--install-url</c>（下载后）共用。
+/// Takes a local file/directory and outputs "package kind + suggested importer + reason", shared by
+/// <c>--route-probe</c> (read-only) and <c>--install-id/--install-url</c> (after download).
 ///
-/// 探测规则（文档化在 docs/CLI_REFERENCE.md 与 C4-p12-p13.md）：
+/// Probe rules (documented in docs/CLI_REFERENCE.md and C4-p12-p13.md):
 /// <list type="number">
-/// <item>先看魔数：VCDIFF(<c>D6 C3 C4 00</c>) → xdelta；<c>FORM</c>+<c>GEN8</c> → data.win；</item>
-/// <item>再看 zip/x.ntlmod 内容：mod.lua 或 mod.json 的 engineVer → kristal；
-///       exe+运行库 → external；*.xdelta → xdelta；只有 data.win → datawin；
-///       data.win+其它负载 → gm3p；只有 mod.json → ntlmod；</item>
-/// <item>目录：mod.lua/engineVer → kristal；成品程序 → external；mod.json → ntlmod；
-///       *.xdelta → xdelta；data.win 单独 → datawin、带其它文件 → gm3p；</item>
-/// <item>最后才按扩展名兜底（.xdelta/.win/.ntlmod/.exe/.lua），无法识别的给 unknown 并提示 --as。</item>
+/// <item>Magic numbers first: VCDIFF(<c>D6 C3 C4 00</c>) → xdelta; <c>FORM</c>+<c>GEN8</c> → data.win;</item>
+/// <item>Then the zip/x.ntlmod contents: mod.lua or an engineVer in mod.json → kristal;
+///       exe + runtime libraries → external; *.xdelta → xdelta; data.win only → datawin;
+///       data.win + other payload → gm3p; mod.json only → ntlmod;</item>
+/// <item>Directories: mod.lua/engineVer → kristal; a finished executable → external; mod.json → ntlmod;
+///       *.xdelta → xdelta; data.win alone → datawin, with other files → gm3p;</item>
+/// <item>Only as a last resort fall back to the extension (.xdelta/.win/.ntlmod/.exe/.lua); anything unrecognized gets unknown plus a hint to use --as.</item>
 /// </list>
-/// <c>--as &lt;kind&gt;</c> 可以覆盖探测结果（Forced=true），用于误判时强制走某条导入路径。</summary>
+/// <c>--as &lt;kind&gt;</c> can override the probe result (Forced=true), to force a given import path when the guess is wrong.</summary>
 public static class PackageRouter
 {
     public const string Xdelta = "xdelta";
@@ -78,7 +78,7 @@ public static class PackageRouter
             !string.IsNullOrWhiteSpace(forcedKind), isDir);
     }
 
-    // ---------------- 目录 ----------------
+    // ---------------- directories ----------------
 
     private static (string Kind, string Reason) ProbeDirectory(string dir)
     {
@@ -99,7 +99,7 @@ public static class PackageRouter
         return (Unknown, "unknown");
     }
 
-    // ---------------- 文件 ----------------
+    // ---------------- files ----------------
 
     private static (string Kind, string Reason) ProbeFile(string file)
     {
@@ -265,7 +265,7 @@ public static class PackageRouter
         _ => L("无法识别的包（可用 --as 指定）"),
     };
 
-    // ---------------- 工具 ----------------
+    // ---------------- helpers ----------------
 
     private static string Name(string path) => Path.GetFileName(path);
 

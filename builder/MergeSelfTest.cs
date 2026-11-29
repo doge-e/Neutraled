@@ -3,9 +3,9 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// PatchMerge（行级三方合并）的纯逻辑自检 —— 不碰 data.win，毫秒级，可进 test.ps1。
-/// 覆盖：无重叠 / 两侧改不同位置 / 同行冲突 / 两侧同点插入 / 首行前插入（锚点位移）/
-///       删除 / 两侧同样改动 / 尾部插入 / 超大文件走唯一行锚点分支 / 空输入。
+/// Pure-logic self-test for PatchMerge (line-level three-way merge) —— does not touch data.win, runs in milliseconds, can go into test.ps1.
+/// Covers: no overlap / both sides change different places / same-line conflict / both sides insert at the same point / insert before the first line (anchor shift) /
+///        deletion / identical changes on both sides / tail insert / huge file goes through the unique-line anchor branch / empty input.
 /// </summary>
 public static class MergeSelfTest
 {
@@ -15,84 +15,84 @@ public static class MergeSelfTest
     {
         Console.WriteLine(L("===== PatchMerge 自检（行级三方合并）====="));
 
-        // 1) 两侧都没改：结果 = base
+        // 1) Neither side changed: result = base
         Check("两侧未改", "a\nb\nc", "a\nb\nc", "a\nb\nc", "a\nb\nc", 0);
 
-        // 2) 只有 patch 改：结果 = patch（今天的整体覆盖行为）
+        // 2) Only patch changed: result = patch (today's whole-override behavior)
         Check("只有 patch 改", "a\nb\nc", "a\nb\nc", "a\nB2\nc", "a\nB2\nc", 0);
 
-        // 3) 只有基底改：结果 = 基底（patch 无改动）
+        // 3) Only the base changed: result = base (patch has no changes)
         Check("只有基底改", "a\nb\nc", "a\nB2\nc", "a\nb\nc", "a\nB2\nc", 0);
 
-        // 4) ★ 核心：两侧改不同位置 → 自动合并
+        // 4) ★ Core: both sides change different places → automatic merge
         Check("两侧改不同位置",
             "a\nb\nc\nd\ne",
             "a\nOURS1\nc\nd\ne",
             "a\nb\nc\nTHEIRS1\ne",
             "a\nOURS1\nc\nTHEIRS1\ne", 0);
 
-        // 5) 同一行冲突 → 保守取基底（ours），记 1 处冲突
+        // 5) Same-line conflict → conservatively take the base (ours), record 1 conflict
         Check("同行冲突取基底",
             "a\nb\nc",
             "a\nOURS\nc",
             "a\nTHEIRS\nc",
             "a\nOURS\nc", 1);
 
-        // 6) 两侧在同一位置各插一行（不同内容）→ 冲突，取基底插入
+        // 6) Both sides insert one line at the same point (different content) → conflict, take the base insertion
         Check("同点插入冲突",
             "a\nb",
             "a\nOX\nb",
             "a\nTX\nb",
             "a\nOX\nb", 1);
 
-        // 7) 两侧同点插入相同内容 → 不冲突，只留一份
+        // 7) Both sides insert identical content at the same point → no conflict, keep only one copy
         Check("同点插入相同",
             "a\nb",
             "a\nSAME\nb",
             "a\nSAME\nb",
             "a\nSAME\nb", 0);
 
-        // 8) ★ 首行前插入（对齐锚点位移，旧实现会漏行）
+        // 8) ★ Insert before the first line (anchor shift alignment; the old implementation lost a line)
         Check("首行前插入",
             "a\nb",
             "X\nY\na\nb",
             "Z\na\nb",
             "X\nY\na\nb", 1);
 
-        // 9) 尾部插入（双方）
+        // 9) Tail insert (both sides)
         Check("尾部插入",
             "a\nb",
             "a\nb\nOURLINE",
             "a\nb\nTHEIRLINE",
             "a\nb\nOURLINE", 1);
 
-        // 10) patch 删掉的那一行恰好是基底改过的那一行 → 冲突，保守保留基底的改动
+        // 10) The line deleted by patch happens to be the line the base changed → conflict, conservatively keep the base's change
         Check("删除撞上改动",
             "a\nb\nc\nd",
             "a\nB2\nc\nd",
             "a\nc\nd",
             "a\nB2\nc\nd", 1);
 
-        // 10b) 反之：基底删掉一行、patch 改了那一行 → 冲突，保守保留基底的删除
+        // 10b) Conversely: the base deleted a line and patch changed that line → conflict, conservatively keep the base's deletion
         Check("基底删除撞上 patch 改动",
             "a\nb",
             "a",
             "a\nB",
             "a", 1);
 
-        // 11) patch 把自己改过的行再改（基底也改过同一行）→ 冲突
+        // 11) patch changes a line it already changed (the base changed the same line too) → conflict
         Check("同区块双改",
             "x\na\ny",
             "x\nOURS_A\ny",
             "x\nTHEIRS_A\ny",
             "x\nOURS_A\ny", 1);
 
-        // 12) 空输入
+        // 12) Empty input
         Check("空 base", "", "", "a\nb", "a\nb", 0);
         Check("空 patch（等于删掉整段）", "a\nb", "a\nB2", "", "a\nB2", 1);
         Check("空 ours（基底整段删除，patch 没动）", "a\nb", "", "a\nb", "", 0);
 
-        // 13) 超大文件（>4M 行对）走唯一行锚点分支
+        // 13) Huge file (>4M line pairs) goes through the unique-line anchor branch
         {
             var N = 2200;
             var baseL = new System.Collections.Generic.List<string>();
@@ -111,7 +111,7 @@ public static class MergeSelfTest
             Report("大文件（唯一行锚点分支）", ok, "冲突=" + cf);
         }
 
-        // 14) 两侧各改一行（不增删）→ 两处改动都保留，行数守恒
+        // 14) Each side changes one line (no insert/delete) → both changes are kept, line count preserved
         {
             var (txt, cf, _) = PatchMerge.Merge3("a\nb\nc", "a\nB\nc", "a\nb\nC");
             var lines = PatchMerge.SplitLines(txt);

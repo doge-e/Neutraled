@@ -3,9 +3,9 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>极简 PNG 写出器（RGBA8 / 非隔行 / 每行过滤字节 0）+ 一个够用的像素画布。
-/// 不引入任何图像库：IDAT 用 <see cref="ZLibStream"/> 直接产 zlib 流，四个 chunk 手写并附 CRC32。
-/// 用途：--new-chapter 生成"空白章节"自带的房间底图 —— 让新章节在没有任何美术资源时也能看得见东西。</summary>
+/// <summary>Minimal PNG writer (RGBA8 / non-interlaced / filter byte 0 on every row) + a pixel canvas that is good enough.
+/// No image library is pulled in: IDAT is produced directly as a zlib stream via <see cref="ZLibStream"/>, and the four chunks are written by hand with CRC32.
+/// Purpose: --new-chapter generates the room backdrop that ships with a "blank chapter" — so a new chapter shows something even with no art assets at all.</summary>
 public static class PngWrite
 {
     private static readonly byte[] Signature = { 137, 80, 78, 71, 13, 10, 26, 10 };
@@ -50,7 +50,7 @@ public static class PngWrite
         s.Write(crc, 0, 4);
     }
 
-    /// <summary>写出 PNG。rgba 长度必须 == w*h*4（逐行、逐像素 R,G,B,A）。返回写出的字节数。</summary>
+    /// <summary>Write a PNG. The rgba length must be == w*h*4 (row by row, pixel by pixel R,G,B,A). Returns the number of bytes written.</summary>
     public static long Save(string path, int w, int h, byte[] rgba)
     {
         if (w <= 0 || h <= 0) throw new ArgumentException(L("PNG 尺寸必须为正"));
@@ -58,7 +58,7 @@ public static class PngWrite
         var full = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
 
-        // 原始扫描线：每行 1 字节过滤类型 0 + w*4 字节
+        // Raw scanlines: each row is 1 byte of filter type 0 + w*4 bytes
         var raw = new byte[h * (1 + w * 4)];
         for (int y = 0; y < h; y++)
         {
@@ -89,7 +89,7 @@ public static class PngWrite
         return fs.Length;
     }
 
-    /// <summary>行优先 RGBA 画布（原点是左上角）。</summary>
+    /// <summary>Row-major RGBA canvas (origin at the top-left corner).</summary>
     public sealed class Canvas
     {
         public readonly int W, H;
@@ -110,7 +110,7 @@ public static class PngWrite
                 for (int xx = x; xx < x + w; xx++) Pixel(xx, yy, r, g, b, a);
         }
 
-        /// <summary>矩形描边（线宽 t，向内）。</summary>
+        /// <summary>Rectangle outline (line width t, drawn inward).</summary>
         public void Frame(int x, int y, int w, int h, int r, int g, int b, int t = 2, int a = 255)
         {
             Fill(x, y, w, t, r, g, b, a);

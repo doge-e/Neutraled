@@ -10,22 +10,22 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 源码级差异层 —— 把"整包 data.win 型"mod 变成**可叠加的源码补丁层**。
+/// Source-level diff layer - turns a "whole-package data.win" mod into a **stackable source patch layer**.
 ///
-/// 为什么需要它：整包 mod 之间天然互斥（一章一个 data.win 基底）。想共存就得合并，
-/// 而字节码级合并会死在"资源池索引不可移植"上（Deltamod/GM3P 打包会重建资源池，
-/// 实测字符串 +278 / 函数 +8 / 变量 +252，所有索引型操作数全体位移）。
+/// Why this is needed: whole-package mods are mutually exclusive by nature (one data.win base per chapter). Coexisting means merging,
+/// and bytecode-level merging dies on "resource-pool indexes are not portable" (Deltamod/GM3P packaging rebuilds the resource pool;
+/// measured: strings +278 / functions +8 / variables +252, every index-typed operand shifts).
 ///
-/// 本模块换一条路：**不搬字节码，搬源码**。
-///   1) 指令级差异 → 候选集合（快，但含大量"索引位移"噪声）
-///   2) 反编译候选对象 → **比较反编译文本**。索引位移不会改变反编译文本（索引已被解析成名字），
-///      只有真实语义改动才会 → 噪声自动过滤掉
-///   3) 真实改动的对象 → 导出成 GML 源码 + mod.json 的 patches 段
-///      → 部署时由**目标基底自己重新编译**，索引由目标分配，索引问题彻底消失
+/// This module takes another route: **move source, not bytecode**.
+///   1) instruction-level diff -> candidate set (fast, but full of "index shift" noise)
+///   2) decompile the candidate objects -> **compare the decompiled text**. Index shifts do not change the decompiled text (indexes are already resolved to names),
+///      only real semantic changes do -> the noise filters itself out
+///   3) objects that really changed -> export as GML source + the patches section of mod.json
+///      -> the **target base recompiles it itself** at deploy time, indexes are assigned by the target, and the index problem disappears completely
 ///
-/// 产出：
-///   mods/NAME/AUTHOR/chapterN/mod.json      （patches 列表，不带 references.assets）
-///   mods/NAME/AUTHOR/chapterN/patches/*.gml （每个改动对象一个文件）
+/// Output:
+///   mods/NAME/AUTHOR/chapterN/mod.json      (patches list, no references.assets)
+///   mods/NAME/AUTHOR/chapterN/patches/*.gml (one file per changed object)
 ///   mods/NAME/AUTHOR/chapterN/LAYER_REPORT.txt
 /// </summary>
 public static class LayerFromBase
@@ -56,7 +56,7 @@ public static class LayerFromBase
         var baseData = Injector.Load(baselinePath);
         var modData = Injector.Load(sourceWin);
 
-        // ---------- 1) 指令级差异 → 候选 ----------
+        // ---------- 1) instruction-level diff -> candidates ----------
         var baseByName = new Dictionary<string, UndertaleCode>(StringComparer.Ordinal);
         foreach (var c in baseData.Code)
         {
@@ -70,12 +70,12 @@ public static class LayerFromBase
         {
             var n = c.Name?.Content;
             if (string.IsNullOrEmpty(n)) continue;
-            // ★ 子条目（函数内部的嵌套 struct/闭包/匿名函数）不单独产出：它们的源码由父条目的反编译
-            //   文本一起输出（实测 DOJO：gml_Script____struct___1_... 与 gml_Script_dj_xxx 都是子条目，
-            //   单独反编译时报 "Expected code entry to be root level"）。
+            // ★ Sub-entries (nested struct/closure/anonymous functions inside a function) are not emitted separately: their source comes out with the parent entry's decompiled
+            //   text (measured on DOJO: gml_Script____struct___1_... and gml_Script_dj_xxx are both sub-entries;
+            //   decompiling them on their own reports "Expected code entry to be root level").
             if (c.ParentEntry != null) { childSkipped++; continue; }
             if (!baseByName.TryGetValue(n, out var b)) { candidates.Add((n, c, null)); addedCount++; continue; }
-            // 只差局变表等元数据 → 不是行为改动，不进候选（否则 60fps 会虚报 6000+ 个）
+            // Only the local-variable table and similar metadata differ -> not a behavior change, not a candidate (otherwise 60fps would report 6000+ false positives)
             if (PreWriteRepairs.SameInstructions(b, c)) { metaOnly++; continue; }
             candidates.Add((n, c, b)); changedCount++;
         }
@@ -87,7 +87,7 @@ public static class LayerFromBase
             candidates = candidates.Take(maxObjects).ToList();
         }
 
-        // ---------- 2) 反编译 + 源码文本比对（噪声过滤器）----------
+        // ---------- 2) decompile + source-text comparison (noise filter) ----------
         var gctxBase = new GlobalDecompileContext(baseData);
         var gctxMod = new GlobalDecompileContext(modData);
 
@@ -106,7 +106,7 @@ public static class LayerFromBase
             catch (Exception ex) { failed.Add((nm, Short(ex.Message))); continue; }
             if (string.IsNullOrWhiteSpace(src)) { failed.Add((nm, "反编译结果为空")); continue; }
 
-            if (baseCode == null) { real.Add((nm, src)); continue; }   // 新增对象：本来就是真改动
+            if (baseCode == null) { real.Add((nm, src)); continue; }   // New object: a real change to begin with
 
             string baseSrc;
             try { baseSrc = Decompile(gctxBase, baseCode); }
@@ -125,11 +125,11 @@ public static class LayerFromBase
 
         Console.WriteLine(L("  源码级过滤: 真实改动 {0} / 索引噪声 {1} / 反编译失败 {2}", real.Count, noise, failed.Count));
 
-        // ---------- 2.5) 新增房间 ----------
-        //   ★ 房间在指令级 diff 里**不出现**（ROOM 段的资源，不是代码条目），所以早先 dojo 转换报
-        //     「无法表达 0 个」却仍缺 room_dojo —— 拿代码 diff 根本看不见它。这里显式比较房间名集合。
-        //   基线已有的房间不碰；新增的只表达**空房间**（入口型 mod 的房间就是一块画布，场地全靠
-        //   对象自己的 Draw 画），有实例/图块/层/创建代码/启用背景的房间要完整的房间序列化 ⇒ 报告。
+        // ---------- 2.5) new rooms ----------
+        //   ★ Rooms **do not appear** in the instruction-level diff (they are ROOM-section resources, not code entries), which is why the earlier dojo conversion reported
+        //     "0 cannot be expressed" while still missing room_dojo - a code diff simply cannot see it. Here we compare room-name sets explicitly.
+        //   Rooms that already exist in the baseline are left untouched; new ones are expressed only as **empty rooms** (the room of an entry-type mod is just a canvas; the scenery is all drawn
+        //   by the objects' own Draw). Rooms with instances/tiles/layers/creation code/enabled background need full room serialization => report.
         var roomDecls = new List<Dictionary<string, object?>>();
         var roomRich = new List<string>();
         foreach (var r in modData.Rooms)
@@ -188,7 +188,7 @@ public static class LayerFromBase
             return 0;
         }
 
-        // ---------- 3) 产出 ----------
+        // ---------- 3) output ----------
         var layerName = string.IsNullOrWhiteSpace(name) ? "layer_" + Path.GetFileName(Path.GetDirectoryName(sourceWin) ?? "mod") : name!;
         var layerAuthor = string.IsNullOrWhiteSpace(author) ? "converted" : author!;
         var id = "layer." + DeltaImport.Sanitize(layerName) + "." + DeltaImport.Sanitize(layerAuthor);
@@ -199,24 +199,24 @@ public static class LayerFromBase
 
         var patchDir = Path.Combine(modRoot, "patches");
         var gmlDir = Path.Combine(modRoot, "gml");
-        var objectsDir = Path.Combine(modRoot, "objects");   // 新增对象的事件源码（mod.json 的 objects 段引用它）
+        var objectsDir = Path.Combine(modRoot, "objects");   // event source of new objects (referenced by the objects section of mod.json)
         Directory.CreateDirectory(patchDir);
         Directory.CreateDirectory(gmlDir);
 
-        // 两类产物走**不同机制**（这是实测踩出来的）：
-        //   改动（目标里已存在）→ patches：整脚本覆盖，目标必须存在
-        //   新增（目标里没有）  → gml/：由 Injector 作为**新脚本**导入（gml_Script_<名字>）
-        //                       注意只有 gml_Script_* 能这样表达；gml_Object_* 事件等没有对应机制 → 进报告
+        // The two kinds of artifacts go through **different mechanisms** (this was learned the hard way):
+        //   changed (already exists in the target) -> patches: whole-script overwrite, the target must exist
+        //   new (absent in the target) -> gml/: imported by the Injector as a **new script** (gml_Script_<name>)
+        //                       note that only gml_Script_* can be expressed this way; gml_Object_* events and the like have no such mechanism -> go into the report
         var patches = new List<Dictionary<string, object?>>();
         var newScripts = new List<string>();
-        // 新增对象（含既有对象补挂的新事件）→ mod.json 的 objects 段；键 = 对象名
+        // New objects (including new events attached to existing objects) -> the objects section of mod.json; key = object name
         var objByName = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal);
         var objEventCount = 0;
-        var missingRefs = new List<string>();        // 新对象引用、但基线里没有的资源（精灵/父对象/遮罩）
-        var headDiffs = new List<string>();          // 已存在对象的头部差异（层表达不了，部署时用基底的值）
-        var headChecked = new HashSet<string>(StringComparer.Ordinal);   // 头部只比对一次
+        var missingRefs = new List<string>();        // resources referenced by new objects but missing from the baseline (sprites/parent objects/masks)
+        var headDiffs = new List<string>();          // header differences of existing objects (the layer cannot express them; the base's values are used at deploy time)
+        var headChecked = new HashSet<string>(StringComparer.Ordinal);   // headers are compared only once
         var unexpressible = new List<string>();
-        var conflicts = new List<string>();          // 与 Neutraled 内置补丁撞车 → 写 patch_skip
+        var conflicts = new List<string>();          // collides with a built-in Neutraled patch -> write patch_skip
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (nm, src) in real.OrderBy(x => x.name, StringComparer.Ordinal))
@@ -224,8 +224,8 @@ public static class LayerFromBase
             bool isAdded = !baseByName.ContainsKey(nm);
             if (isAdded)
             {
-                // ★ 两种前缀都算「新脚本」：gml_Script_xxx 与 gml_GlobalScript_xxx（DELTARUNE 的函数库
-                //   多数以后者存储 —— DOJO 的 150 个 dj_* 全是 gml_GlobalScript_*，早期只认前者 ⇒ 全进"无法表达"）。
+                // ★ Both prefixes count as a "new script": gml_Script_xxx and gml_GlobalScript_xxx (DELTARUNE stores most of its function library
+                //   under the latter - all 150 dj_* functions of DOJO are gml_GlobalScript_*; early versions only recognized the former => they all landed in "cannot express").
                 var stripped = StripScriptPrefix(nm);
                 if (stripped != null)
                 {
@@ -236,15 +236,15 @@ public static class LayerFromBase
                     newScripts.Add(nm);
                     continue;
                 }
-                // ★ 新增对象事件（dojo 的 obj_dojo_Create_0 这类）→ mod.json 的 objects 段：
-                //   Injector 2.6 段会在 data.win 里真新建/复用对象，并把这段源码编译成事件代码挂上去。
-                //   判定用「代码条目名 + 对象确实存在于 mod 数据」两道：名字对得上但对象不存在的条目
-                //   （例如新增房间的 Create 代码）不能瞎猜，仍进「无法表达」。
+                // ★ New object events (dojo's obj_dojo_Create_0 and the like) -> the objects section of mod.json:
+                //   the Injector 2.6 section really creates/reuses the object in data.win and attaches this source as compiled event code.
+                //   Two gates decide: "code entry name + the object really exists in the mod data". An entry whose name matches but whose object does not exist
+                //   (for example the Create code of a new room) must not be guessed; it still goes into "cannot express".
                 if (ObjectEvents.TrySplitCodeName(nm, out var ownerName, out var evType, out var evSub)
                     && modData.GameObjects.ByName(ownerName) != null)
                 {
-                    var of = nm + ".gml";    // 代码条目名当文件名：唯一，且能一眼对上 data.win 里的条目
-                    Directory.CreateDirectory(objectsDir);   // 只在真有新增对象时才建目录（避免空目录噪声）
+                    var of = nm + ".gml";    // use the code entry name as the file name: unique, and it lines up with the entry in data.win at a glance
+                    Directory.CreateDirectory(objectsDir);   // create the directory only when there really are new objects (avoids empty-directory noise)
                     File.WriteAllText(Path.Combine(objectsDir, of), src);
                     var decl = GetObjectDecl(objByName, ownerName);
                     ((List<Dictionary<string, object?>>)decl["events"]!).Add(new Dictionary<string, object?>
@@ -255,8 +255,8 @@ public static class LayerFromBase
                     });
                     objEventCount++;
 
-                    // ★ 头部字段只在「对象在基线里不存在」（= 真新建）时才写；已存在对象只补事件，头部保持基底原样
-                    //   （否则会把基线对象的头部按 mod 的值重写，等于偷偷改了一个我们并不拥有的对象）。
+                    // ★ Header fields are written only when "the object does not exist in the baseline" (= genuinely new); existing objects only get events, and their headers stay as the base has them
+                    //   (otherwise the baseline object's header would be rewritten with the mod's values, which silently modifies an object we do not own).
                     var baseObj = baseData.GameObjects.ByName(ownerName);
                     if (baseObj == null)
                     {
@@ -274,8 +274,8 @@ public static class LayerFromBase
                             if (!string.IsNullOrEmpty(paName)) decl["parent"] = paName;
                             if (!string.IsNullOrEmpty(mkName)) decl["mask"] = mkName;
 
-                            // 资源缺口：新对象引用的精灵/父对象/遮罩，基线里没有
-                            // ⇒ 该层必须自带 sprites/ 资源包（--export-packs），否则对象「存在但画不出来」。
+                            // resource gap: sprites/parent objects/masks referenced by the new object are missing from the baseline
+                            // => this layer must ship its own sprites/ pack (--export-packs), otherwise the object "exists but cannot be drawn".
                             if (!string.IsNullOrEmpty(spName) && baseData.Sprites.ByName(spName!) == null)
                                 missingRefs.Add(ownerName + " 的精灵 " + spName);
                             if (!string.IsNullOrEmpty(paName) && baseData.GameObjects.ByName(paName!) == null)
@@ -286,7 +286,7 @@ public static class LayerFromBase
                     }
                     else if (headChecked.Add(ownerName))
                     {
-                        // 已存在对象：层只能补事件，表达不了头部改动 ⇒ 逐字段比对，有差异就报告（不静默丢）
+                        // existing object: the layer can only add events and cannot express header changes => compare field by field and report any difference (never drop it silently)
                         var mo = modData.GameObjects.ByName(ownerName)!;
                         var diffs = new List<string>();
                         if (mo.Visible != baseObj.Visible) diffs.Add($"visible {baseObj.Visible}→{mo.Visible}");
@@ -303,15 +303,15 @@ public static class LayerFromBase
                     }
                     continue;
                 }
-                unexpressible.Add(nm);   // 其它新增条目（序列/别的新资源、以及不属于已知对象的代码条目）：patch 与 gml 都表达不了
+                unexpressible.Add(nm);   // other new entries (sequences/other new resources, and code entries belonging to no known object): neither patch nor gml can express them
                 continue;
             }
 
-            // ★ 与 Neutraled 内置补丁撞车的目标：Neutraled 自己对这几个对象做 find/replace
-            //   （设置菜单「Mod 设置」行/取模/按键分派、存档菜单循环、音频钩子…），整脚本覆盖会把那些
-            //   注入点一起冲掉 —— 实测 60 FPS 层的 obj_darkcontroller_Draw_0 覆盖后，
-            //   设置菜单里「Mod 设置」行与「Return to Title」叠在同一个 y（395 处堆了 4 行）。
-            //   ⇒ 不产出 patch 文件，改写入 mod.json 的 patch_skip（部署时 Injector 会打印 [跳过]）。
+            // ★ targets that collide with built-in Neutraled patches: Neutraled itself does find/replace on these objects
+            //   (the "Mod settings" row in the settings menu / modulo / key dispatch, the save-menu loop, audio hooks...), and a whole-script overwrite would wipe out those
+            //   injection points too - measured: after the 60 FPS layer overwrote obj_darkcontroller_Draw_0,
+            //   the "Mod settings" row and "Return to Title" in the settings menu overlapped on the same y (4 rows stacked at y=395).
+            //   => no patch file is produced; instead the target is written into patch_skip in mod.json (the Injector prints [skipped] at deploy time).
             if (Injector.IsReservedPatchTarget(nm)) { conflicts.Add(nm); continue; }
 
             var pf = SafeFileName(nm) + ".gml";
@@ -335,9 +335,9 @@ public static class LayerFromBase
             ["patches"] = patches
         };
         if (conflicts.Count > 0) modJson["patch_skip"] = conflicts;
-        // 新增对象（含既有对象补挂的新事件）→ Injector 2.6 段据此在 data.win 里真新建对象
+        // New objects (including new events attached to existing objects) -> the Injector 2.6 section creates the object in data.win accordingly
         if (objByName.Count > 0) modJson["objects"] = objByName.Values.ToList();
-        // 新增房间 → Injector 2.7 段建空房间并追加进 RoomOrder（room_goto 的索引就是 RoomOrder 的下标）
+        // New rooms -> the Injector 2.7 section creates empty rooms and appends them to RoomOrder (the room_goto index is the position in RoomOrder)
         if (roomDecls.Count > 0) modJson["rooms"] = roomDecls;
         File.WriteAllText(Path.Combine(modRoot, "mod.json"), JsonSerializer.Serialize(modJson, JsonOpts));
 
@@ -457,7 +457,7 @@ public static class LayerFromBase
         return 0;
     }
 
-    /// <summary>取（或新建）某个对象的 objects 声明骨架。键顺序固定，方便人读报告与 diff。</summary>
+    /// <summary>Get (or create) the objects declaration skeleton of an object. The key order is fixed so reports and diffs stay easy for humans to read.</summary>
     private static Dictionary<string, object?> GetObjectDecl(Dictionary<string, Dictionary<string, object?>> map, string objectName)
     {
         if (map.TryGetValue(objectName, out var d)) return d;
@@ -472,14 +472,14 @@ public static class LayerFromBase
 
     private static string Decompile(GlobalDecompileContext gctx, UndertaleCode code)
     {
-        // ⚠ 第 3 个参数是 IDecompileSettings，不是父条目（写 code.ParentEntry 编译不过 CS1503）。
-        //   子条目（父条目里的嵌套函数/struct 构造器）由**父条目**的反编译文本内联输出，
-        //   单独反编译会抛 "Expected code entry to be root level." —— 所以调用方直接跳过子条目。
+        // ⚠ The third argument is IDecompileSettings, not the parent entry (writing code.ParentEntry does not compile, CS1503).
+        //   Sub-entries (nested functions/struct constructors inside a parent entry) are emitted inline by the **parent entry's** decompiled text,
+        //   and decompiling them on their own throws "Expected code entry to be root level." - so callers skip sub-entries outright.
         var dctx = new Underanalyzer.Decompiler.DecompileContext(gctx, code, null!);
         return dctx.DecompileToString();
     }
 
-    /// <summary>gml_Script_xxx / gml_GlobalScript_xxx → xxx；不是脚本条目则返回 null。</summary>
+    /// <summary>gml_Script_xxx / gml_GlobalScript_xxx -> xxx; returns null when the entry is not a script.</summary>
     private static string? StripScriptPrefix(string nm)
     {
         foreach (var sp in new[] { "gml_GlobalScript_", "gml_Script_" })
@@ -487,7 +487,7 @@ public static class LayerFromBase
         return null;
     }
 
-    /// <summary>归一化反编译文本：索引位移不影响文本（索引已解析成名字），只有真实改动才会不同。</summary>
+    /// <summary>Normalize decompiled text: index shifts do not affect the text (indexes are already resolved to names); only real changes differ.</summary>
     private static string Normalize(string src)
     {
         var lines = src.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
@@ -503,7 +503,7 @@ public static class LayerFromBase
 
     private static string Short(string s) => s.Length <= 120 ? s : s[..120] + "...";
 
-    /// <summary>取两份源码的第一处差异行，便于人工核对"这真的是语义改动吗"。</summary>
+    /// <summary>Get the first differing line of two sources so a human can check "is this really a semantic change?".</summary>
     private static string FirstDiff(string a, string b)
     {
         var la = a.Split('\n'); var lb = b.Split('\n');

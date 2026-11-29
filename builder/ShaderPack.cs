@@ -5,9 +5,9 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>着色器资源包里的一个着色器（shaders/&lt;名字&gt;.json）。
-/// 原始着色器字节（HLSL11 / PSSL / Cg_*）以 base64 存在 JSON 里：着色器没有外部依赖，
-/// 不像精灵要纹理页、声音要内嵌音频，所以「一个 JSON 自包含」就够。</summary>
+/// <summary>One shader inside a shader asset pack (shaders/&lt;name&gt;.json).
+/// The raw shader bytes (HLSL11 / PSSL / Cg_*) are stored in the JSON as base64: a shader has no external dependencies,
+/// unlike sprites that need texture pages or sounds that need embedded audio, so "one self-contained JSON" is enough.</summary>
 public sealed class ShaderDef
 {
     public string Name { get; set; } = "";
@@ -20,7 +20,7 @@ public sealed class ShaderDef
     public string HLSL9_Vertex { get; set; } = "";
     public string[] VertexShaderAttributes { get; set; } = Array.Empty<string>();
 
-    /// <summary>原始字节（base64）。null = 该平台没有数据（IsNull=true）；空串 = 有数据但长度为 0。</summary>
+    /// <summary>Raw bytes (base64). null = no data for this platform (IsNull=true); empty string = data present but zero length.</summary>
     public string? HLSL11_VertexData { get; set; }
     public string? HLSL11_PixelData { get; set; }
     public string? PSSL_VertexData { get; set; }
@@ -31,29 +31,29 @@ public sealed class ShaderDef
     public string? Cg_PS3_PixelData { get; set; }
 }
 
-/// <summary>**着色器资源包**（shaders/*.json）。
+/// <summary>**Shader asset pack** (shaders/*.json).
 ///
-/// ★ 为什么需要它：层（--layer-from-base 抽出来的）只带代码、不带资源。精灵/声音/字体有
-///   --export-packs 这条通道，**着色器原来没有** —— 于是代码里的 asset_get_index("sh_color_filter")
-///   在产物里永远拿不到东西（运行期静默 -1，滤镜整个失效，日志里一个字都没有）。
-///   percentage [color] 的滤镜就是这么静默失效的。
+/// ★ Why it exists: a layer (extracted by --layer-from-base) carries code only, not assets. Sprites/sounds/fonts have
+///   the --export-packs channel, **shaders originally had none** — so asset_get_index("sh_color_filter") in the code
+///   never resolves anything in the output (silently -1 at runtime, the whole filter stops working, and not a single word appears in the log).
+///   That is exactly how the percentage [color] filter failed silently.
 ///
-/// 用法：
-///   1) 把某个 mod 的 data.win 里的着色器导出成资源包（与官方基线比差异）：
-///        ntl-gui.exe --export-shaders &lt;mod 的 ref/data.win&gt; &lt;mod 章节目录&gt; --base &lt;官方基线 data.win&gt;
-///      产物：&lt;mod 章节目录&gt;/shaders/&lt;名字&gt;.json
-///   2) 部署时自动导入（Injector 2.42 段）：同名替换、新名字追加，索引保持在末尾。</summary>
+/// Usage:
+///   1) Export the shaders in some mod's data.win into an asset pack (diffing against the official baseline):
+///        ntl-gui.exe --export-shaders &lt;mod's ref/data.win&gt; &lt;mod chapter directory&gt; --base &lt;official baseline data.win&gt;
+///      Output: &lt;mod chapter directory&gt;/shaders/&lt;name&gt;.json
+///   2) Imported automatically on deploy (Injector section 2.42): same-named ones are replaced, new names appended, indexes kept at the end.</summary>
 public static class ShaderPack
 {
-    /// <summary>导出的资源包目录名（mod 章节目录下）。</summary>
+    /// <summary>Directory name of the exported asset pack (under the mod chapter directory).</summary>
     public const string DirName = "shaders";
 
-    /// <summary>写入 JSON 的选项：与读取端同一套，附加缩进。</summary>
+    /// <summary>Options for writing JSON: the same set as the reading side, plus indentation.</summary>
     private static readonly JsonSerializerOptions JsonOut = new(Paths.Json) { WriteIndented = true };
 
-    // ------------------------------------------------------------------ 导入
+    // ------------------------------------------------------------------ Import
 
-    /// <summary>把 shaders/*.json 导入 data（同名替换，新名字追加）。返回导入的着色器数。</summary>
+    /// <summary>Imports shaders/*.json into data (same-named ones are replaced, new names appended). Returns the number of shaders imported.</summary>
     public static int Import(UndertaleData data, string shaderDir)
     {
         if (!Directory.Exists(shaderDir)) return 0;
@@ -124,10 +124,10 @@ public static class ShaderPack
         return new UndertaleShader.UndertaleRawShaderData { IsNull = false, Data = bytes };
     }
 
-    // ------------------------------------------------------------------ 导出
+    // ------------------------------------------------------------------ Export
 
-    /// <summary>把 src 里的着色器导出成资源包（写进 outDir/shaders/）。
-    /// baseline 不为 null 时只导出「基线没有 / 与基线不同」的着色器；返回导出的个数；失败返回 -1。</summary>
+    /// <summary>Exports the shaders in src as an asset pack (written into outDir/shaders/).
+    /// When baseline is not null, only shaders that are "missing from the baseline / different from the baseline" are exported; returns the exported count; returns -1 on failure.</summary>
     public static int Export(UndertaleData src, UndertaleData? baseline, string outDir)
     {
         try
@@ -198,7 +198,7 @@ public static class ShaderPack
         return Convert.ToBase64String(d.Data);
     }
 
-    /// <summary>两个着色器是否完全一致（Type / 六段源码 / 顶点属性 / 八份原始字节）。</summary>
+    /// <summary>Whether two shaders are exactly identical (Type / six source strings / vertex attributes / eight raw byte blobs).</summary>
     public static bool Same(UndertaleShader a, UndertaleShader b) =>
         JsonSerializer.Serialize(ToDef(a), Paths.Json) == JsonSerializer.Serialize(ToDef(b), Paths.Json);
 

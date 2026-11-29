@@ -3,32 +3,32 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// GameBanana 浏览 / 一键安装（feat-gb）：搜索 → 看文件表 → 下载 → 交给导入器。
-/// HTTP 细节全部复用 GameBanana.cs（SearchAsync / GetFilesAsync / DownloadAsync / DownloadWithCurl），
-/// 本文件不自己建 HttpClient、不解析任何 HTTP 响应。
+/// GameBanana browsing / one-click install (feat-gb): search → inspect the file table → download → hand off to the importer.
+/// All HTTP details are reused from GameBanana.cs (SearchAsync / GetFilesAsync / DownloadAsync / DownloadWithCurl);
+/// this file neither creates its own HttpClient nor parses any HTTP response.
 ///
-/// 实测教训（2026-09，本机 Windows）：
-///   · HttpClient 直连 gamebanana 的 CDN 常在几十 MB 后断流，curl 走系统代理更稳，所以下载顺序固定为
-///     「curl 优先 → DownloadAsync 兜底」；DownloadWithCurl 内部已自带「非 Windows 直接 false」，
-///     这里再用 Platform.IsWindows 挡一次，省掉一次无意义的线程与重试。
-///   · DownloadWithCurl 没有进度回调，只能自己在等待期间轮询目标文件体积来补进度（见 CurlWithProgress），
-///     否则 curl 分支下几百 MB 全程无输出，用户会以为卡死。
-///   · DownloadUrl 的体积字段偶尔为 0；expectedSize 小于等于 0 时一律不做体积校验（GameBanana.DownloadWithCurl
-///     里那种「体积未知就当成功」的判定，在回退分支上要挡掉，否则半截文件会被当成下载完成）。
-///   · 「导入」的实现在 Program.cs，本文件不能引用 Program，所以留一个 Func 插口 ImportHook：
-///     没注入时只提示并返回 2，绝不自作主张解压或搬文件。
-///   · 所有来自参数/API/JSON 的文件名都是不可信输入：一律过 SafeFileName 砍掉目录部分与非法字符，
-///     否则一个 ../ 就能让下载写到 dl 目录外。
+/// Lessons measured on real runs (2026-09, local Windows):
+///   · HttpClient talking directly to gamebanana's CDN often stalls after tens of MB, while curl through the system proxy is more stable, so the download order is fixed to
+///     "curl first → DownloadAsync as fallback"; DownloadWithCurl already returns false directly on non-Windows,
+///     and checking Platform.IsWindows here once more saves a pointless thread and retry.
+///   · DownloadWithCurl has no progress callback, so the only option is to poll the target file's size while waiting (see CurlWithProgress),
+///     otherwise the curl branch stays silent for hundreds of MB and users think it hung.
+///   · DownloadUrl's size field is occasionally 0; when expectedSize is ≤ 0 no size check is performed at all (the
+///     "unknown size counts as success" decision in GameBanana.DownloadWithCurl must be blocked on the fallback branch, or a half file is taken as a completed download).
+///   · "Import" is implemented in Program.cs and this file cannot reference Program, so a Func slot (ImportHook) is left open:
+///     when nothing is injected it only prints a hint and returns 2, never unpacking or moving files on its own.
+///   · Every file name coming from arguments/API/JSON is untrusted input: all go through SafeFileName to strip the directory part and illegal characters,
+///     otherwise a single ../ lets a download write outside the dl directory.
 /// </summary>
 public static class GbBrowse
 {
-    /// <summary>导入器插口：由 Program.cs 启动时注入，指向「把下载好的安装包装进 mods」的实现。
-    /// 参数依次为 (gameRoot, filePath, chapter, force)，返回码 0 = 成功、非 0 = 失败（原样透传给 CLI）。
-    /// 保持可空：没注入时 Install 打印提示并返回 2，而不是让本文件编译期就依赖 Program。</summary>
+    /// <summary>Importer slot: injected by Program.cs at startup, pointing at the implementation that "installs a downloaded package into mods".
+    /// Parameters are (gameRoot, filePath, chapter, force) in that order; return code 0 = success, non-zero = failure (passed through to the CLI as-is).
+    /// Kept nullable: when not injected, Install prints a hint and returns 2 instead of making this file depend on Program at compile time.</summary>
     public static Func<string, string, string?, bool, int>? ImportHook;
 
-    /// <summary>搜索 GameBanana 并打印可 grep 的一行一条列表。
-    /// 返回 0 = 成功（0 条结果也算成功），1 = 网络/解析失败，3 = 参数非法。</summary>
+    /// <summary>Search GameBanana and print a grep-friendly one-line-per-entry list.
+    /// Returns 0 = success (zero results also count as success), 1 = network/parse failure, 3 = invalid argument.</summary>
     public static async Task<int> Search(string gameRoot, string query, int perPage = 15)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -41,7 +41,7 @@ public static class GbBrowse
         {
             Paths.Log(L("[GB] 搜索「{0}」（每页 {1} 条）", query, perPage));
             var results = await GameBanana.SearchAsync(query, perPage);
-            // 黑名单由 Blacklist.cs（feat-bl）负责：命中项就地剔除，返回被滤掉的条数
+            // The blacklist is handled by Blacklist.cs (feat-bl): matching entries are removed in place; returns how many were filtered out
             var blocked = Blacklist.FilterOut(gameRoot, results);
             if (blocked > 0) Paths.Log(L("[GB] 黑名单已过滤 {0} 条", blocked));
             if (results.Count == 0)
@@ -66,8 +66,8 @@ public static class GbBrowse
         }
     }
 
-    /// <summary>列出某个 mod 的文件表（想指定 fileId 装某个文件前先看这个）。
-    /// 返回 0 = 成功，1 = 网络/解析失败，3 = modId 或 type 非法。</summary>
+    /// <summary>List the file table of a mod (look at this first when you want to install a specific file by fileId).
+    /// Returns 0 = success, 1 = network/parse failure, 3 = invalid modId or type.</summary>
     public static async Task<int> Files(string gameRoot, int modId, string type = "Mod")
     {
         if (modId <= 0)
@@ -106,10 +106,10 @@ public static class GbBrowse
         }
     }
 
-    /// <summary>一键安装：取文件表 → 选目标文件（fileId 指定，否则第一个）→ 下载到 Neutraled/dl →
-    /// 调 ImportHook(gameRoot, filePath, chapter, force) 导入。
-    /// 返回 0 = 安装成功，1 = 网络/IO 失败，2 = 没注入 ImportHook（文件已下好但没装），
-    /// 3 = 参数非法或指定文件不存在，其它 = ImportHook 自己的失败码（原样透传）。</summary>
+    /// <summary>One-click install: fetch the file table → pick the target file (by fileId, else the first) → download into Neutraled/dl →
+    /// call ImportHook(gameRoot, filePath, chapter, force) to import.
+    /// Returns 0 = install succeeded, 1 = network/IO failure, 2 = ImportHook not injected (file downloaded but not installed),
+    /// 3 = invalid argument or the specified file does not exist, anything else = ImportHook's own failure code (passed through as-is).</summary>
     public static async Task<int> Install(string gameRoot, int modId, string? type = null, int? fileId = null, string? chapter = null, bool force = false)
     {
         if (modId <= 0)
@@ -184,8 +184,8 @@ public static class GbBrowse
         }
     }
 
-    /// <summary>批量一键安装：逐个跑 Install，一个失败不中断，记录第一条失败码。
-    /// 返回 0 = 全部成功，否则第一条失败的返回码（1/2/3 或 ImportHook 的码）。</summary>
+    /// <summary>Batch one-click install: run Install one by one, a single failure does not abort, and the first failure code is recorded.
+    /// Returns 0 = all succeeded, otherwise the return code of the first failure (1/2/3 or ImportHook's code).</summary>
     public static async Task<int> InstallBatch(string gameRoot, List<int> modIds, string? chapter = null, bool force = false)
     {
         if (modIds == null || modIds.Count == 0)
@@ -211,13 +211,13 @@ public static class GbBrowse
         return fail == 0 ? 0 : (first != 0 ? first : 1);
     }
 
-    /// <summary>下载一个文件到 outPath：curl 优先 + HttpClient 兜底 + 每 10% 一行进度 + 幂等复用。
-    /// 返回实际拿到的字节数，失败返回 -1。DownloadQueue 复用这一份实现，避免队列里再养一套下载逻辑跑偏。</summary>
+    /// <summary>Download a file to outPath: curl first + HttpClient fallback + one progress line per 10% + idempotent reuse.
+    /// Returns the number of bytes actually obtained, -1 on failure. DownloadQueue reuses this single implementation so the queue does not grow a second, diverging download path.</summary>
     internal static async Task<long> FetchAsync(string url, string outPath, long expectedSize)
     {
         var dir = Path.GetDirectoryName(outPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        // 幂等：文件已在且体积相符就直接复用 —— 重跑 --gb-install / --queue-run 不会重复拉几百 MB
+        // Idempotent: if the file already exists with a matching size, reuse it directly — rerunning --gb-install / --queue-run will not re-pull hundreds of MB
         if (expectedSize > 0 && File.Exists(outPath))
         {
             var len = new FileInfo(outPath).Length;
@@ -238,7 +238,7 @@ public static class GbBrowse
                 Paths.Log(L("[下载] 体积不符：期望 {0} KB，实际 {1} KB", expectedSize / 1024, gotCurl / 1024));
                 return -1;
             }
-            // curl 报成功但文件是空的/没落地：与其把 0 字节的包交给导入器，不如当下载失败
+            // curl reported success but the file is empty/absent: better to treat it as a failed download than hand a 0-byte package to the importer
             if (gotCurl <= 0)
             {
                 Paths.Log(L("[下载] 失败：{0}", Path.GetFileName(outPath)));
@@ -247,7 +247,7 @@ public static class GbBrowse
             Paths.Log(L("[下载] 完成：{0}（{1} KB）", Path.GetFileName(outPath), gotCurl / 1024));
             return gotCurl;
         }
-        // curl 不可用（非 Windows 或失败）→ 回退 HttpClient 流式下载
+        // curl unavailable (non-Windows or failed) → fall back to HttpClient streaming download
         try
         {
             var total = expectedSize;
@@ -284,9 +284,9 @@ public static class GbBrowse
         }
     }
 
-    /// <summary>跑 curl 下载，并在等待期间轮询目标文件体积、每跨过一档 10% 打一行进度
-    /// （curl 自己不给进度回调；curl 用 -o 直接写目标文件，所以体积就是进度）。
-    /// 返回 false = curl 不可用或失败，调用方应回退 GameBanana.DownloadAsync。</summary>
+    /// <summary>Run a curl download, polling the target file's size while waiting and printing one progress line per 10% step
+    /// (curl itself provides no progress callback; curl writes straight to the target file with -o, so the size is the progress).
+    /// Returns false = curl unavailable or failed; the caller should fall back to GameBanana.DownloadAsync.</summary>
     private static bool CurlWithProgress(string url, string outPath, long expectedSize)
     {
         try
@@ -308,7 +308,7 @@ public static class GbBrowse
         }
     }
 
-    /// <summary>按目标文件当前体积打进度：只在跨过新的 10% 档位时打一行，避免刷屏。</summary>
+    /// <summary>Print progress from the target file's current size: only one line per newly crossed 10% step, to avoid flooding.</summary>
     private static void DumpProgress(string path, long expectedSize, ref int last)
     {
         if (expectedSize <= 0) return;
@@ -327,8 +327,8 @@ public static class GbBrowse
         Paths.Log(L("[下载] {0}% ({1}/{2} KB)", pct, got / 1024, expectedSize / 1024));
     }
 
-    /// <summary>下载落盘路径：游戏根/Neutraled/dl/modId-fileId-原文件名。
-    /// 文件名一律过 SafeFileName，杜绝 API 或参数里的 ../ 把文件写到 dl 之外。</summary>
+    /// <summary>Download output path: game root/Neutraled/dl/modId-fileId-original file name.
+    /// Every file name goes through SafeFileName, so a ../ from the API or arguments can never write outside dl.</summary>
     internal static string DownloadPathFor(string gameRoot, int modId, int? fileId, string? fileName)
     {
         var dir = Paths.DownloadsRoot(gameRoot);
@@ -339,8 +339,8 @@ public static class GbBrowse
         return Path.Combine(dir, SafeFileName(prefix + name));
     }
 
-    /// <summary>把任意来源的文件名洗成安全文件名：先砍掉目录部分（\ 与 / 都当分隔符），
-    /// 再只保留字母数字与 . _ - ( ) 空格 + ，其余替换为下划线；超长时保留扩展名（导入器要靠它判断包类型）。</summary>
+    /// <summary>Sanitize a file name from any source into a safe one: first strip the directory part (both \ and / count as separators),
+    /// then keep only letters, digits and . _ - ( ) space +, replacing everything else with an underscore; when too long, keep the extension (the importer relies on it to tell the package type).</summary>
     internal static string SafeFileName(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "";
@@ -364,8 +364,8 @@ public static class GbBrowse
         return name;
     }
 
-    /// <summary>GameBanana 的类型名会直接拼进 API 路径（apiv11/类型/modId/ProfilePage），
-    /// 所以只允许纯字母、最长 16 位 —— 顺手挡掉 ../ 与查询串注入。</summary>
+    /// <summary>GameBanana's type name is spliced directly into the API path (apiv11/type/modId/ProfilePage),
+    /// so only pure letters up to 16 characters are allowed — which also blocks ../ and query-string injection.</summary>
     internal static bool IsValidType(string? type)
     {
         if (string.IsNullOrWhiteSpace(type)) return false;
@@ -378,8 +378,8 @@ public static class GbBrowse
         return true;
     }
 
-    /// <summary>把说明字段里的换行压成空格，并把竖线间隔符换成斜杠：
-    /// 输出是「一行一条、以 | 分列」的可 grep 文本，字段内部再出现换行或 | 会把列搞乱。</summary>
+    /// <summary>Flatten newlines in the description field into spaces and replace the vertical-bar separator with a slash:
+    /// the output is grep-friendly "one entry per line, columns separated by |" text, so a newline or | inside a field would scramble the columns.</summary>
     internal static string OneLine(string? s) =>
         string.IsNullOrEmpty(s) ? "" : s.Replace("\r", " ").Replace("\n", " ").Replace(" | ", " / ").Trim();
 }

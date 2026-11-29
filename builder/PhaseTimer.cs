@@ -4,8 +4,8 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 部署分阶段计时（2026-09-27 加）。目的：整章重建 100~170 s，先量出「加载产物 / 基底改动集合 / 注入各段 / 写盘」
-/// 各占多少，再决定优化点。开销可忽略（只读 Stopwatch），--deploy 全程开启，摘要走 Paths.Log。
+/// Per-phase deploy timing (added 2026-09-27). Goal: a full chapter rebuild takes 100–170 s, so first measure how much time "load artifact / baseline change set / inject each section / write to disk"
+/// each take, then decide where to optimize. The overhead is negligible (it only reads a Stopwatch); it is on for the whole --deploy run and the summary goes through Paths.Log.
 /// </summary>
 public static class PhaseTimer
 {
@@ -13,10 +13,10 @@ public static class PhaseTimer
     private static readonly List<(string Label, double Ms)> Marks = new();
     private static long _last;
 
-    /// <summary>开关：默认开。</summary>
+    /// <summary>Switch: on by default.</summary>
     public static bool Enabled = true;
 
-    /// <summary>一章的部署开始时调用（清空上一次的 mark）。</summary>
+    /// <summary>Called when a chapter's deploy starts (clears the previous mark).</summary>
     public static void Reset()
     {
         if (!Enabled) return;
@@ -25,7 +25,7 @@ public static class PhaseTimer
         _last = 0;
     }
 
-    /// <summary>记一段：自上一个 mark（或 Reset）以来的耗时，标签写**刚结束的那一段**。</summary>
+    /// <summary>Record a segment: elapsed time since the previous mark (or Reset), with the label naming **the segment that just ended**.</summary>
     public static void Mark(string label)
     {
         if (!Enabled) return;
@@ -34,7 +34,7 @@ public static class PhaseTimer
         _last = now;
     }
 
-    /// <summary>打印本段汇总：每段秒数 + 占比 + 合计。</summary>
+    /// <summary>Print the summary for this run: seconds per segment + share + total.</summary>
     public static void Summary(string scope)
     {
         if (!Enabled || Marks.Count == 0) return;

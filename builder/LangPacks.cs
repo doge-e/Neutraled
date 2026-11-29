@@ -6,28 +6,28 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>外部语言包：&lt;游戏根&gt;/Neutraled/lang/lang_&lt;code&gt;.json。
-/// 文件格式（与 gui/Localizer.cs 的「中文原文即 key」一致）：
-///   { "code": "ja", "name": "日本語", "map": { "中文原文": "訳文" } }
-/// 语言包只是往 Lang 的附加表里灌一份「中文 key → 译文」，缺键时 L() 自动回退中文 —— 所以
-/// **空译文一律丢弃**：留着空串会让界面显示空白，比不翻译更糟。
-/// 内置语言（zh/en）走编译期的 LangTable_*.cs，不存在 lang_zh.json 也能用。
-/// 输出行一律以 [语言] 开头（人可读、可直接 grep）。
-/// 退出码约定（Use）：0 = 成功，1 = 失败，2 = 参数非法（语言代码不合法）。</summary>
+/// <summary>External language packs: &lt;game root&gt;/Neutraled/lang/lang_&lt;code&gt;.json.
+/// File format (matches the "Chinese source text as key" convention in gui/Localizer.cs):
+///   { "code": "ja", "name": "Japanese", "map": { "<Chinese source>": "<translation>" } }
+/// A language pack only feeds a "Chinese key -> translation" table into Lang's extra tables; when a key is missing, L() falls back to Chinese automatically -- so
+/// **empty translations are always dropped**: keeping an empty string leaves the UI blank, which is worse than not translating.
+/// Built-in languages (zh/en) come from the compile-time LangTable_*.cs; they work even without lang_zh.json.
+/// Every output line starts with [lang] (human-readable and directly greppable).
+/// Exit code convention (Use): 0 = success, 1 = failure, 2 = invalid argument (bad language code).</summary>
 public static class LangPacks
 {
-    /// <summary>内置语言代码（编译期表，代码内定义，永远可用）。</summary>
+    /// <summary>Built-in language codes (compile-time tables defined in code, always available).</summary>
     public static List<string> BuiltIn { get; } = new() { "zh", "en" };
 
-    /// <summary>缩进版 JSON 选项（导出的语言包是给译者看/改的，必须缩进）。</summary>
+    /// <summary>Indented JSON options (exported language packs are for translators to read/edit, so they must be indented).</summary>
     private static readonly JsonSerializerOptions Indented = new(Paths.Json) { WriteIndented = true };
 
-    /// <summary>语言包文件路径。代码不合法时返回空串（**绝不拼接越界路径**）。</summary>
+    /// <summary>Language pack file path. Returns an empty string for an invalid code (**never builds an out-of-bounds path**).</summary>
     public static string FileOf(string gameRoot, string code)
         => IsSafeCode(code) ? Path.Combine(Paths.LangRoot(gameRoot), "lang_" + code.Trim().ToLowerInvariant() + ".json") : "";
 
-    /// <summary>语言代码是否安全：只允许 ASCII 字母/数字/下划线/短横线（BCP-47 的 zh-Hans、pt-BR 也放行），
-    /// 长度 ≤ 24；不接受点号，从根上挡掉 ".." 穿越。</summary>
+    /// <summary>Whether a language code is safe: only ASCII letters/digits/underscore/hyphen are allowed (BCP-47 codes such as zh-Hans and pt-BR are permitted too),
+    /// length <= 24; dots are rejected, which blocks ".." traversal at the root.</summary>
     public static bool IsSafeCode(string code)
     {
         if (string.IsNullOrWhiteSpace(code) || code.Length > 24) return false;
@@ -39,8 +39,8 @@ public static class LangPacks
         return true;
     }
 
-    /// <summary>可选语言：内置 zh/en + lang/lang_*.json 里的全部代码（去重、内置在前、其余按代码排序）。
-    /// 代码以**文件名**为准（lang_ja.json → ja），保证下面 LoadExternal 一定能定址到同一个文件。</summary>
+    /// <summary>Selectable languages: built-in zh/en plus every code found in lang/lang_*.json (deduplicated, built-ins first, the rest sorted by code).
+    /// The code follows the **file name** (lang_ja.json -> ja), so LoadExternal below always resolves to the same file.</summary>
     public static List<string> Available(string gameRoot)
     {
         var list = new List<string>(BuiltIn);
@@ -60,7 +60,7 @@ public static class LangPacks
         return list;
     }
 
-    /// <summary>语言显示名：内置给译名（中文/English），外部优先用包里的 name 字段，没有就用代码。</summary>
+    /// <summary>Language display name: built-ins use their translated name (Chinese/English), external packs prefer their name field and fall back to the code.</summary>
     public static string DisplayName(string gameRoot, string code)
     {
         if (code.Equals("zh", StringComparison.OrdinalIgnoreCase)) return L("中文");
@@ -69,8 +69,8 @@ public static class LangPacks
         return code;
     }
 
-    /// <summary>把 lang_&lt;code&gt;.json 灌进 Lang 的附加表（可重复调用，重复即覆盖）。
-    /// 文件不存在/损坏只打印一行警告，不抛、不影响启动。</summary>
+    /// <summary>Loads lang_&lt;code&gt;.json into Lang's extra tables (safe to call repeatedly; a repeat call overwrites).
+    /// A missing/corrupt file only prints a one-line warning; nothing is thrown and startup is unaffected.</summary>
     public static void LoadExternal(string gameRoot, string code)
     {
         if (!IsSafeCode(code)) { Console.WriteLine(L("[语言] 非法语言代码: {0}", code)); return; }
@@ -86,9 +86,9 @@ public static class LangPacks
         Console.WriteLine(L("[语言] 已加载 {0}（{1} 条译文）", code, map.Count));
     }
 
-    /// <summary>扫描并加载全部外部语言包（启动时在 Lang.Init 之后调用一次）。
-    /// 一个都没有时安静返回：这是每次启动都会走的路径，没装语言包不该刷屏。
-    /// ★ 不要在这里改 Lang.Current：当前语言由 --lang / NTL_LANG / config.json 决定，加载 ≠ 切换。</summary>
+    /// <summary>Scans and loads every external language pack (called once at startup after Lang.Init).
+    /// Returns quietly when there are none: this path runs on every startup, and having no packs installed should not spam the log.
+    /// ★ Do not change Lang.Current here: the current language is decided by --lang / NTL_LANG / config.json; loading != switching.</summary>
     public static void LoadAllExternal(string gameRoot)
     {
         var root = Paths.LangRoot(gameRoot);
@@ -113,7 +113,7 @@ public static class LangPacks
             Console.WriteLine(L("[语言] 已加载 {0} 个外部语言包: {1}（共 {2} 条译文）", loaded.Count, string.Join(", ", loaded), total));
     }
 
-    /// <summary>打印语言清单（--lang-list）：代码 / 显示名 / 内置还是外部 / 是否已加载。</summary>
+    /// <summary>Prints the language list (--lang-list): code / display name / built-in or external / loaded or not.</summary>
     public static void PrintList(string gameRoot)
     {
         var codes = Available(gameRoot);
@@ -129,20 +129,20 @@ public static class LangPacks
         Console.WriteLine(L("  当前语言: {0}（--lang / NTL_LANG / config.json 的 lang 决定）", Lang.Current));
         Console.WriteLine(L("  共 {0} 种语言（内置 {1}，外部 {2}）", codes.Count, codes.Count - external, external));
         Console.WriteLine(L("  外部语言包目录: {0}", Paths.LangRoot(gameRoot)));
-        Coverage(gameRoot);   // 清单后面直接跟覆盖率（一行一语言，便于 grep 汇总）
+        Coverage(gameRoot);   // Follow the list immediately with coverage (one line per language, easy to grep and aggregate)
     }
 
-    /// <summary>覆盖率：对每种可选语言逐行输出「语言 / 总键 / 已译 / 缺失 / 覆盖率%」。
-    /// 传 code 只统计那一种；不传则统计 Available 里的全部语言。
-    /// 返回**未达 100% 的语言数**（0 = 全都补齐；全项目 0 键时按 100% 处理，避免除零）。
-    /// 语言代码非法时打印错误并返回 1 —— CLI 把这个返回值直接当退出码用（0 = 全部语言 100%）。</summary>
+    /// <summary>Coverage: prints "language / total keys / translated / missing / coverage%" per selectable language.
+    /// Passing code limits the count to that language; otherwise every language in Available is covered.
+    /// Returns the **number of languages below 100%** (0 = all complete; with zero keys overall it counts as 100% to avoid division by zero).
+    /// An invalid code prints an error and returns 1 -- the CLI uses this return value directly as the exit code (0 = all languages at 100%).</summary>
     public static int Coverage(string gameRoot, string? code = null)
     {
         var keys = Lang.Keys.ToList();
-        var gml = GmlKeys(gameRoot);          // 游戏内 GML 表的 zh 原文（语言包的 key 就是它）
-        // 外部语言包以「中文原文」为 key ⇒ 纯 ASCII 的条目（Mod / ID / OK …）语言包装不进去，
-        // 把它们算成「缺失」就是永远补不齐的假缺口。外部语言一律按**可翻译子集**（含中文的键）统计；
-        // 内置 zh/en 是编译期表，仍按全集统计。
+        var gml = GmlKeys(gameRoot);          // The zh source text from the in-game GML tables (that is what language-pack keys are)
+        // External packs key on the "Chinese source text" => pure-ASCII entries (Mod / ID / OK ...) cannot be shipped in a pack,
+        // so counting them as "missing" would be a fake gap that never closes. External languages are always measured over the **translatable subset** (keys containing Chinese);
+        // built-in zh/en are compile-time tables and are still measured over the full set.
         var keysX = keys.Where(HasCjk).ToList();
         var gmlX = gml.Where(HasCjk).ToList();
         var codes = new List<string>();
@@ -159,15 +159,15 @@ public static class LangPacks
         var incomplete = 0;
         foreach (var c in codes)
         {
-            EnsureTable(gameRoot, c);   // 磁盘上有包就先灌表（幂等、静默），否则统计的是"没加载过"的空表
+            EnsureTable(gameRoot, c);   // If a pack exists on disk, load it first (idempotent, silent); otherwise we would be measuring an empty "never loaded" table
             var builtin = BuiltIn.Contains(c, StringComparer.OrdinalIgnoreCase);
-            var pool = builtin ? keys : keysX;                  // 外部语言只看可翻译子集
+            var pool = builtin ? keys : keysX;                  // External languages only look at the translatable subset
             var translated = pool.Count(k => Lang.Has(c, k));
             var missing = pool.Count - translated;
             var pct = pool.Count == 0 ? 100.0 : translated * 100.0 / pool.Count;
             Console.WriteLine(L("[语言] {0}  总键 {1}  已译 {2}  缺失 {3}  覆盖率 {4}%", c, pool.Count, translated, missing, pct.ToString("0.0", CultureInfo.InvariantCulture)));
             var bad = missing > 0;
-            // 内置 zh/en 的 GML 侧由 GML 自己的 _zh/_en 表提供，语言包不参与，不在此统计
+            // The GML side of built-in zh/en comes from GML's own _zh/_en tables; language packs do not take part, so it is not counted here
             if (gmlX.Count > 0 && !builtin)
             {
                 var g2 = gmlX.Count(z => Lang.Has(c, z));
@@ -181,7 +181,7 @@ public static class LangPacks
         return incomplete;
     }
 
-    /// <summary>含中日韩文字的判据：语言包能装的 key 只可能是「中文原文」，纯 ASCII 键不算。</summary>
+    /// <summary>CJK test: only "Chinese source text" can be a language-pack key; pure-ASCII keys do not count.</summary>
     private static bool HasCjk(string s)
     {
         foreach (var ch in s)
@@ -190,9 +190,9 @@ public static class LangPacks
         return false;
     }
 
-    /// <summary>游戏内 GML 文案表的中文原文（_zh 值）。语言包以「中文原文」为 key，
-    /// 因此这一集合就是**游戏侧**的待译全集（与 C# 侧的 <see cref="Lang.Keys"/> 是两个域，分开统计才不会互相污染）。
-    /// 只读 api/ 下两张表；目录不存在（例如只装了 exe）时返回空表。</summary>
+    /// <summary>The Chinese source text (_zh values) of the in-game GML text tables. Language packs key on the "Chinese source text",
+    /// so this set is the full to-translate universe on the **game side** (a separate domain from the C# side's <see cref="Lang.Keys"/>; counting them apart keeps the two from polluting each other).
+    /// Only the two tables under api/ are read; a missing directory (e.g. an exe-only install) yields an empty list.</summary>
     public static List<string> GmlKeys(string gameRoot)
     {
         var list = new List<string>();
@@ -208,10 +208,10 @@ public static class LangPacks
                 {
                     if (!line.Contains("ds_map_add(_zh")) continue;
                     int i = line.IndexOf('"');
-                    if (i < 0 || ReadGmlString(line, ref i) == null) continue;   // 键
+                    if (i < 0 || ReadGmlString(line, ref i) == null) continue;   // key
                     i = line.IndexOf('"', i);
                     if (i < 0) continue;
-                    var v = ReadGmlString(line, ref i);                          // 值 = 中文原文
+                    var v = ReadGmlString(line, ref i);                          // value = the Chinese source text
                     if (!string.IsNullOrEmpty(v) && seen.Add(v!)) list.Add(v!);
                 }
             }
@@ -220,8 +220,8 @@ public static class LangPacks
         return list;
     }
 
-    /// <summary>从 <paramref name="i"/> 指向的开引号处读一个 GML 字符串字面量，成功时把 i 移到闭引号之后。
-    /// 只处理 \" \\ \n \t \r 这几种转义（GML 源码里就这几种）。</summary>
+    /// <summary>Reads a GML string literal starting at the opening quote pointed to by <paramref name="i"/> and, on success, moves i past the closing quote.
+    /// Only the \" \\ \n \t \r escapes are handled (those are the ones GML source uses).</summary>
     private static string? ReadGmlString(string s, ref int i)
     {
         if (i >= s.Length || s[i] != '"') return null;
@@ -241,9 +241,9 @@ public static class LangPacks
         return null;
     }
 
-    /// <summary>导出待译模板：{ "code": …, "name": …, "map": { "中文key": "" }, "hint": { "中文key": "英文参考" } }。
-    /// 译者只需填 map 里的值；把填好的文件存成 lang_&lt;code&gt;.json 就生效（空值会被 LoadExternal 丢弃，不会显示空白）。
-    /// 返回导出的键数；失败返回 0。</summary>
+    /// <summary>Exports a translation template: { "code": ..., "name": ..., "map": { "<Chinese key>": "" }, "hint": { "<Chinese key>": "<English reference>" } }.
+    /// Translators only fill in the values in map; saving the filled file as lang_&lt;code&gt;.json makes it take effect (empty values are dropped by LoadExternal, so nothing shows up blank).
+    /// Returns the number of exported keys; 0 on failure.</summary>
     public static int ExportTemplate(string gameRoot, string code, string outPath)
     {
         if (!IsSafeCode(code)) { Console.WriteLine(L("[语言] 非法语言代码: {0}", code)); return 0; }
@@ -255,7 +255,7 @@ public static class LangPacks
         foreach (var k in keys)
         {
             map[k] = "";
-            hint[k] = Lang.Has("en", k) ? Lang.Get("en", k) : "";   // 没有英文参考就留空，绝不把中文塞进 hint 骗译者
+            hint[k] = Lang.Has("en", k) ? Lang.Get("en", k) : "";   // Leave it empty without an English reference; never stuff Chinese into hint to fool the translator
         }
         var name = "";
         if (TryRead(gameRoot, code, out _, out var nm, out _)) name = nm;
@@ -279,8 +279,8 @@ public static class LangPacks
         return keys.Count;
     }
 
-    /// <summary>切换语言：校验代码可用 → 灌表 → Lang.SetCode → 写 config.json 的 lang（下次启动沿用）。
-    /// 返回码：0 成功，1 失败（代码没有对应语言包），2 代码非法。</summary>
+    /// <summary>Switches language: validate the code -> load the table -> Lang.SetCode -> write lang into config.json (reused on the next start).
+    /// Return codes: 0 success, 1 failure (no pack for the code), 2 invalid code.</summary>
     public static int Use(string gameRoot, string code)
     {
         if (!IsSafeCode(code)) { Console.WriteLine(L("[语言] 非法语言代码: {0}", code)); return 2; }
@@ -298,7 +298,7 @@ public static class LangPacks
         return 0;
     }
 
-    /// <summary>lang_ja.json → ja（认不出来返回空串）。</summary>
+    /// <summary>lang_ja.json -> ja (returns an empty string when unrecognized).</summary>
     private static string CodeFromFileName(string file)
     {
         var name = Path.GetFileNameWithoutExtension(file);
@@ -307,7 +307,7 @@ public static class LangPacks
         return name.Substring(prefix.Length);
     }
 
-    /// <summary>磁盘上有包就先灌表（幂等、静默）：覆盖率统计的是"磁盘上的语言包"，不是"本次进程加载过的"。</summary>
+    /// <summary>If a pack exists on disk, load it first (idempotent, silent): coverage measures "language packs on disk", not "packs loaded by this process".</summary>
     private static void EnsureTable(string gameRoot, string code)
     {
         if (BuiltIn.Contains(code, StringComparer.OrdinalIgnoreCase)) return;
@@ -316,8 +316,8 @@ public static class LangPacks
         if (TryRead(gameRoot, code, out var map, out _, out _, quiet: true)) Lang.AddTable(code, map);
     }
 
-    /// <summary>读一个语言包。成功给出「中文 key → 译文」表（已剔除空译文与"值等于 key"的未译占位）。
-    /// 失败时 problem 里是原因；quiet=true 不打印（清单/覆盖率这类查询不该刷警告）。</summary>
+    /// <summary>Reads a language pack. On success returns a "Chinese key -> translation" table (empty translations and untranslated placeholders whose value equals the key are filtered out).
+    /// On failure problem holds the reason; quiet=true suppresses printing (list/coverage queries should not spam warnings).</summary>
     private static bool TryRead(string gameRoot, string code, out Dictionary<string, string> map, out string name, out string problem, bool quiet = false)
     {
         map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -342,10 +342,10 @@ public static class LangPacks
             {
                 if (string.IsNullOrWhiteSpace(kv.Key)) continue;
                 var v = kv.Value is JsonValue jv && jv.TryGetValue<string>(out var sv) ? sv : kv.Value?.ToString() ?? "";
-                if (string.IsNullOrWhiteSpace(v)) continue;   // 空译文丢弃：留着会让界面显示空白
-                // 值 == 中文 key 一律**保留**：日语 / 繁体中文里大量词条本来就与简体同形（警告 / 注意 / 操作 / 位置 / 透明度…），
-            // 这是「明确译成同形」而不是「没翻」；丢掉会让覆盖率报出永远补不齐的假缺口，繁体包更是被错杀。
-            // 真没翻的条目留在包里只会显示中文原文，与回退行为完全一致，无害。
+                if (string.IsNullOrWhiteSpace(v)) continue;   // Drop empty translations: keeping them shows blank text in the UI
+                // A value == the Chinese key is always **kept**: in Japanese / Traditional Chinese many entries are naturally identical in form to Simplified (the words for warning, note, operation, location, transparency, ...),
+            // that is "explicitly translated to the same form", not "untranslated"; dropping them makes coverage report a fake gap that never closes, and wrongly kills Traditional Chinese packs.
+            // Genuinely untranslated entries left in the pack just show the Chinese source text, exactly like the fallback, so they do no harm.
                 map[kv.Key] = v;
             }
             problem = "";
@@ -353,7 +353,7 @@ public static class LangPacks
         }
         catch (Exception ex)
         {
-            problem = ex.Message;   // 含 JSON 语法错误位置，直接给用户看比吞掉强
+            problem = ex.Message;   // Includes the JSON syntax error position; showing it to the user beats swallowing it
             return false;
         }
     }

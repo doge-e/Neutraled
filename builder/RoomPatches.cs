@@ -5,14 +5,14 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 应用 mod.json 的 room_patches 段（见 <see cref="ModRoomPatch"/>）：在「新增房间」(2.7) 之后、
-/// 资源名守卫 (2.8) 之前，把地图编辑器保存的「相对原版基线的房间差分」注入产物。
-/// 设计原则：只改差异、按名字/ID 定位、找不到就响亮警告（不静默吞掉）。
+/// Applies the room_patches section of mod.json (see <see cref="ModRoomPatch"/>): after "add room" (2.7)
+/// and before the resource-name guard (2.8), it injects the "room diff relative to the vanilla baseline" saved by the map editor into the output.
+/// Design principles: change only the diff, locate by name/ID, and warn loudly when something is missing (never swallow it silently).
 ///
-/// 支持的范围：房间头字段 / 实例增删改 / 原生瓦片逐格 / 房间改名 / 图层增删（可带初始内容）/
-/// 旧式（LegacyTiles）瓦片整层替换 / 从房间顺序摘除（删除原版房间的安全表达）。
-/// 新房间的初始内容走 <see cref="FillRoom"/>（mod.json 的 rooms 段
-/// 带 layers），这样「新增房间 + 摆实例 + 画瓦片」也能完全用 mod 表达，不必改产物 data.win。
+/// Supported scope: room header fields / instance add-remove-modify / native tiles cell by cell / room renaming / layer add-remove (optionally with initial content) /
+/// whole-layer replacement of legacy (LegacyTiles) tiles / removal from the room order (the safe way to delete a vanilla room).
+/// Initial content for new rooms goes through <see cref="FillRoom"/> (the rooms section of mod.json
+/// carries layers), so "add a room + place instances + paint tiles" can be expressed entirely in a mod without touching the output data.win.
 /// </summary>
 public static class RoomPatches
 {
@@ -63,7 +63,7 @@ public static class RoomPatches
             Paths.Log(L("  房间差分合计: 声明 {0} 条 / 变更 {1} 处 / 异常 {2}", total, changed, bad));
     }
 
-    /// <summary>给「新增房间」铺初始图层/实例/瓦片（在 2.7 建好房间之后调用）。</summary>
+    /// <summary>Lays down the initial layers/instances/tiles of an "added room" (called after 2.7 has created the room).</summary>
     public static int FillRoom(UndertaleData data, ModEntry m, UndertaleRoom room, ModRoom rd)
     {
         int n = 0;
@@ -80,7 +80,7 @@ public static class RoomPatches
     {
         int n = 0;
 
-        // ---- 房间头字段 ----
+        // ---- Room header fields ----
         if (p.Width.HasValue && room.Width != p.Width.Value) { room.Width = p.Width.Value; n++; }
         if (p.Height.HasValue && room.Height != p.Height.Value) { room.Height = p.Height.Value; n++; }
         if (p.Speed.HasValue && room.Speed != p.Speed.Value) { room.Speed = p.Speed.Value; n++; }
@@ -96,7 +96,7 @@ public static class RoomPatches
             room.DrawBackgroundColor = p.DrawBackgroundColor.Value; n++;
         }
 
-        // ---- 删除图层（先删，再建；同名的「删了又加」也能表达） ----
+        // ---- Remove layers (remove first, then create; a same-named "remove and re-add" is expressible too) ----
         foreach (var ln in p.LayersRemove)
         {
             if (string.IsNullOrWhiteSpace(ln)) continue;
@@ -114,7 +114,7 @@ public static class RoomPatches
             n++;
         }
 
-        // ---- 新增图层（可带实例 / 原生瓦片 / 旧式瓦片初始内容） ----
+        // ---- Add layers (may carry initial instances / native tiles / legacy tiles) ----
         foreach (var spec in p.LayersAdd)
         {
             if (string.IsNullOrWhiteSpace(spec.Name))
@@ -125,7 +125,7 @@ public static class RoomPatches
             if (EnsureLayer(data, m, room, spec, p.Name) != null) n++;
         }
 
-        // ---- 删除实例 ----
+        // ---- Remove instances ----
         foreach (var rf in p.InstancesRemove)
         {
             var inst = FindInstance(room, rf.InstanceId);
@@ -138,7 +138,7 @@ public static class RoomPatches
             n++;
         }
 
-        // ---- 修改实例 ----
+        // ---- Modify instances ----
         foreach (var mi in p.InstancesModify)
         {
             var inst = FindInstance(room, mi.InstanceId);
@@ -150,13 +150,13 @@ public static class RoomPatches
             n += ApplyInstanceFields(data, m, room, inst, mi);
         }
 
-        // ---- 新增实例 ----
+        // ---- Add instances ----
         foreach (var ai in p.InstancesAdd)
         {
             if (AddInstance(data, m, room, ai, p.Name)) n++;
         }
 
-        // ---- 旧式瓦片整层替换 ----
+        // ---- Whole-layer replacement with legacy tiles ----
         foreach (var lt in p.LegacyTilesSet)
         {
             UndertaleRoom.Layer? layer;
@@ -172,7 +172,7 @@ public static class RoomPatches
             n += ReplaceLegacyTiles(data, m, room, layer, lt.Tiles, p.Name);
         }
 
-        // ---- 原生瓦片 ----
+        // ---- Native tiles ----
         foreach (var ts in p.TilesSet)
         {
             UndertaleRoom.Layer? layer = null;
@@ -188,7 +188,7 @@ public static class RoomPatches
             n += WriteTileCells(m, room, layer, ts.Cells, p.Name);
         }
 
-        // ---- 改名（最后做：上面所有操作都按旧名定位） ----
+        // ---- Rename (done last: every operation above locates things by the old name) ----
         if (!string.IsNullOrWhiteSpace(p.Rename) && !string.Equals(p.Rename, p.Name, StringComparison.Ordinal))
         {
             var newName = p.Rename!.Trim();
@@ -208,9 +208,9 @@ public static class RoomPatches
         return n;
     }
 
-    // ------------------------------------------------------------------ 图层
+    // ------------------------------------------------------------------ Layers
 
-    /// <summary>按规格取图层：同名已存在则复用（内容叠加上去）；否则新建（instances/tiles/assets）。</summary>
+    /// <summary>Gets a layer from a spec: reuse an existing same-named layer (content is layered on top of it), otherwise create one (instances/tiles/assets).</summary>
     private static UndertaleRoom.Layer? EnsureLayer(UndertaleData data, ModEntry m, UndertaleRoom room,
         ModRoomLayer spec, string roomName)
     {
@@ -298,7 +298,7 @@ public static class RoomPatches
             room.UpdateBGColorLayer();
         }
 
-        // ---- 初始内容 ----
+        // ---- Initial content ----
         if (spec.Instances.Count > 0)
         {
             if (layer.InstancesData?.Instances == null)
@@ -376,7 +376,7 @@ public static class RoomPatches
         return true;
     }
 
-    /// <summary>挑一个可用的 tileset：显式名字 &gt; 本房间已有原生层 &gt; 任意房间 &gt; data.win 里第一个带图的。</summary>
+    /// <summary>Picks a usable tileset: explicit name &gt; a native layer already in this room &gt; any room &gt; the first one with an image in data.win.</summary>
     private static UndertaleBackground? PickTileset(UndertaleData data, UndertaleRoom room, string? preferred)
     {
         if (!string.IsNullOrWhiteSpace(preferred))
@@ -406,7 +406,7 @@ public static class RoomPatches
         return null;
     }
 
-    // ------------------------------------------------------------------ 实例
+    // ------------------------------------------------------------------ Instances
 
     private static bool AddInstance(UndertaleData data, ModEntry m, UndertaleRoom room,
         ModRoomInstance ai, string roomName, UndertaleRoom.Layer? forcedLayer = null)
@@ -455,7 +455,7 @@ public static class RoomPatches
     {
         int n = 0;
 
-        // 图层迁移：先从旧层移除，再加到目标层（room.GameObjects / 创建顺序列表不动）。
+        // Layer move: remove from the old layer first, then add to the target layer (room.GameObjects / the creation-order list stay untouched).
         if (!string.IsNullOrWhiteSpace(mi.Layer))
         {
             var target = FindInstancesLayer(room, mi.Layer!);
@@ -493,7 +493,7 @@ public static class RoomPatches
         return n;
     }
 
-    // ------------------------------------------------------------ 瓦片写入
+    // ------------------------------------------------------------ Tile writing
 
     private static int WriteTileCells(ModEntry m, UndertaleRoom room, UndertaleRoom.Layer layer,
         IReadOnlyList<ModRoomTileCell> cells, string roomName)
@@ -523,7 +523,7 @@ public static class RoomPatches
         list.Clear();
         if (room.Tiles != null)
             foreach (var t in old) room.Tiles.Remove(t);
-        int n = old.Count;   // 清空也算改动（回到空层）
+        int n = old.Count;   // clearing counts as a change too (back to an empty layer)
         foreach (var td in tiles)
             if (AddLegacyTile(data, m, layer, td, roomName)) n++;
         return n;
@@ -599,7 +599,7 @@ public static class RoomPatches
         }
     }
 
-    // ------------------------------------------------------------------ 查找/枚举
+    // ------------------------------------------------------------------ Lookup/enumeration
 
     private static UndertaleRoom.GameObject? FindInstance(UndertaleRoom room, uint instanceId)
     {

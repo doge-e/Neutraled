@@ -4,21 +4,21 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>lint 规则扩展（第四批，2026-09-27）—— 本地变量必须先声明。
+/// <summary>Lint rule extension (fourth batch, 2026-09-27) —— local variables must be declared first.
 ///
-/// 新增规则：
-///  16. api/**/*.gml 或 live/**/*.gml 里读了 _xxx 形式的**局部变量**，但整个文件里既没有
-///      var _xxx、也不是函数/匿名函数的参数 ⇒ 运行期必炸：
+/// New rule:
+///  16. api/**/*.gml or live/**/*.gml reads a **local variable** of the form _xxx, but the whole file contains neither
+///      var _xxx nor a function/anonymous-function parameter with that name ⇒ it will definitely blow up at runtime:
 ///
 ///          Variable obj_darkcontroller._k(115339, -2147483648) not set before reading it.
 ///          at gml_Script_ntl_cfg_row (line -1)
 ///
-///      真实事故：api/ntl_cfg_row.gml 写了 var _vis = (_k >= _off && _k < _off + 7) ? 1 : 0;
-///      但漏了 var _k = argument[0]; ⇒ 游戏一进 CONFIG 页就弹 Code Error（真机 nat-13 全废）。
-///      注意 _k 曾经被 Lint.GmBuiltins 当成"可裸用的名字"，所以老的规则 2/3 抓不到它 —— 本规则按
-///      "文件内是否声明过"判断，不看白名单。
+///      Real incident: api/ntl_cfg_row.gml wrote var _vis = (_k >= _off && _k < _off + 7) ? 1 : 0;
+///      but omitted var _k = argument[0]; ⇒ entering the CONFIG page popped a Code Error (nat-13 bricked on real hardware).
+///      Note that _k used to be treated as a "bare-usable name" by Lint.GmBuiltins, so old rules 2/3 missed it —— this rule
+///      judges by "is it declared anywhere in the file" and ignores the whitelist.
 ///
-/// 例外：文件里任意位置出现标记 ntl:novar-exempt 时跳过该文件（用于确实要裸用实例变量的场合）。
+/// Exception: skip the file if the marker ntl:novar-exempt appears anywhere in it (for cases that genuinely need bare instance variables).
 /// </summary>
 public static class LintRules4
 {
@@ -50,9 +50,9 @@ public static class LintRules4
                 });
     }
 
-    /// <summary>扫描单个 .gml 文件，返回所有"读了但没声明"的局部变量（名字 + 行号）。
-    /// doctor 的规则 4（变量定义）也复用它 —— 原来 doctor 只盯 _a0/_a1/_a2 三个名字，
-    /// 所以漏掉了真机崩过的 _k（api/ntl_cfg_row.gml）与 _a4（api/ntl_love_host.gml）。</summary>
+    /// <summary>Scan a single .gml file and return all local variables that are "read but not declared" (name + line number).
+    /// doctor's rule 4 (variable definition) reuses it as well —— doctor used to watch only the three names _a0/_a1/_a2,
+    /// so it missed _k (api/ntl_cfg_row.gml) and _a4 (api/ntl_love_host.gml), which crashed on real hardware.</summary>
     public static List<(string name, int line)> ScanFile(string path)
     {
         var result = new List<(string, int)>();
@@ -80,7 +80,7 @@ public static class LintRules4
             {
                 var nm = m.Groups[1].Value;
                 if (nm.Length < 2 || declared.Contains(nm) || reported.Contains(nm)) continue;
-                // 赋值目标（_x = / _x += / _x[0] = …）不是"读取"，GameMaker 会当场创建实例变量
+                // Assignment targets (_x = / _x += / _x[0] = …) are not "reads"; GameMaker creates an instance variable on the spot
                 var after = lines[i].Substring(m.Index + m.Length);
                 if (Regex.IsMatch(after, @"^\s*(\[[^\]]*\]\s*)?(=(?!=)|\+=|-=|\*=|/=|\|=|&=|\^=|%=)")) continue;
                 reported.Add(nm);
@@ -89,9 +89,9 @@ public static class LintRules4
         return result;
     }
 
-    /// <summary>收集一个 GML 文件里所有 var 声明出来的局部变量名。
-    /// ★ 不能用「var + 到分号」的整体正则：lambda 体里的 var 会被外层那个贪婪匹配吞掉，
-    ///   于是 var _desc = … 这种声明被漏掉 ⇒ 误报（第一版就是这么误报了 7 条）。</summary>
+    /// <summary>Collect all local variable names declared with var in a GML file.
+    /// ★ Do not use a whole "var + up to semicolon" regex: a var inside a lambda body gets swallowed by the outer greedy match,
+    ///   so declarations like var _desc = … get missed ⇒ false positives (the first version reported 7 of them).</summary>
     private static void CollectVars(string code, HashSet<string> declared)
     {
         foreach (Match m in Regex.Matches(code, @"\bvar\b"))

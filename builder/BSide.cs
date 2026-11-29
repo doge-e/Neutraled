@@ -2,35 +2,35 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>B 面（b-side / weird route）存档：直接改写存档里的 B 面状态。
+/// <summary>B-side (b-side / weird route) saves: rewrite the B-side state directly in the save file.
 ///
-/// 游戏机制（反编译实证，见 dump/ch2 与 dump/ch5）：
-///   · **B 面是否开启 = global.flag[915] > 0 且 global.flag[916] == 0**（scr_sideb_get_phase）。
-///   · 进度全在 flag[915] 里：1 / 1.5 / 1.75 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 19 / 20（赋值点见 Phases 与
-///     obj_weirdroute_manipulator 等；scr_sideb_active() = phase >= 3，即 flag[915] >= 7）。
-///   · 第一次开启：obj_weirdroute_manipulator.gml:603  `if (flag[915] == 0 && flag[531] == 6) flag[915] = 1;`
-///     —— flag[531] 是 city 入口那场遭遇的完成标记，所以从更早的位置转 B 面时要把它补成 6。
-///   · **B 面不是只靠 915 就够了**：obj_weirdroute_manipulator.gml:706-712 每帧做
-///     `if (915 > 0 && 916 == 0) { if (scr_sideb_checkencounters() >= 1) scr_sideb_fail(); }`，
-///     而 scr_sideb_checkencounters() 遍历 19 个「A 面遭遇战已打」的标记，值 ≠ 0 且 ≠ 6 就计一次失败。
-///     ⇒ 只要存档里有任何一场 A 面遭遇记录，改完 915 进游戏会被**立刻**判成 B 面失败（916 = 1），
-///     表现就是「改了存档但游戏里毫无变化」。所以这 19 个标记必须一起清零（见 EncounterFlags）。
-///   · ch3/ch4/ch5 **只读不写** flag[915]（三章唯一赋值是共用的 obj_room_town_hospital.gml:364 = 19），
-///     所以「ch2 通了 B 面（915 = 20）」是后续章节 B 面对白/敌人/场景的前提。
-///   · 通关 ch5 的 B 面结局才产生 `filech5_*_b` 文件名与 dr.ini 的 [side_b] complete / [G_x_y] SideB
-///     （scr_complete_save_file_b：槽位 +3、filechoice_route = "_b"）。**那是通关产物，不是开关**，
-///     写它不会让游戏认为你在玩 B 面。
+/// Game mechanics (verified by decompilation; see dump/ch2 and dump/ch5):
+///   · **Whether the B-side is enabled = global.flag[915] > 0 and global.flag[916] == 0** (scr_sideb_get_phase).
+///   · Progress lives entirely in flag[915]: 1 / 1.5 / 1.75 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 19 / 20 (assignment points in Phases and
+///     obj_weirdroute_manipulator etc.; scr_sideb_active() = phase >= 3, i.e. flag[915] >= 7).
+///   · First activation: obj_weirdroute_manipulator.gml:603  `if (flag[915] == 0 && flag[531] == 6) flag[915] = 1;`
+///     -- flag[531] is the completion flag of the encounter at the city entrance, so switching to the B-side from an earlier point requires setting it to 6.
+///   · **flag 915 alone is not enough for the B-side**: obj_weirdroute_manipulator.gml:706-712 runs every frame
+///     `if (915 > 0 && 916 == 0) { if (scr_sideb_checkencounters() >= 1) scr_sideb_fail(); }`,
+///     while scr_sideb_checkencounters() walks the 19 flags marking A-side encounters as fought; any value other than 0 or 6 counts as one failure.
+///     ⇒ if the save records any A-side encounter at all, entering the game after editing 915 is **immediately** judged as a B-side failure (916 = 1),
+///     which looks like "the save was edited but nothing changed in the game". So these 19 flags must be cleared together (see EncounterFlags).
+///   · ch3/ch4/ch5 **only read, never write** flag[915] (the only assignment in those three chapters is the shared obj_room_town_hospital.gml:364 = 19),
+///     so "ch2 cleared the B-side (915 = 20)" is the precondition for B-side dialogue/enemies/scenes in later chapters.
+///   · Only clearing ch5's B-side ending produces the `filech5_*_b` file names and dr.ini's [side_b] complete / [G_x_y] SideB
+///     (scr_complete_save_file_b: slot +3, filechoice_route = "_b"). **That is a completion artifact, not a switch**;
+///     writing it does not make the game consider you to be playing the B-side.
 ///
-/// 所以「以 B 面开启存档」= 拿一份该章的真实存档，把 flag[915] / flag[916] 改成目标阶段值
-/// （ch2 的起点还要补 flag[531] = 6）。不复制模板、不改 currentroom、不碰 dr.ini ——
-/// 存档内容与标记就不会再互相矛盾。
+/// So "a save opened in B-side mode" = take a real save of that chapter and change flag[915] / flag[916] to the target phase values
+/// (for the ch2 start point, also set flag[531] = 6). No template copying, no currentroom change, no dr.ini edit --
+/// then the save contents and the flags can no longer contradict each other.
 /// </summary>
 public static class BSide
 {
-    /// <summary>一个 B 面阶段的展示信息：flag[915] 的值 / 该阶段通常所在房间（仅用于提示）/ 说明。</summary>
+    /// <summary>Display info for one B-side phase: the flag[915] value / the room the phase is usually in (for hints only) / description.</summary>
     public sealed record PhaseInfo(double FlagValue, string RoomName, string Title);
 
-    /// <summary>ch2 的 B 面进度表（来自各对象的赋值点，顺序即剧情顺序）。</summary>
+    /// <summary>ch2's B-side progress table (from the assignment points in each object; the order is the story order).</summary>
     public static readonly PhaseInfo[] Phases =
     [
         new(1,    "room_dw_city_intro",         "B 面起点：city 入口，Kris 带 Noelle 走向错路"),
@@ -47,29 +47,29 @@ public static class BSide
         new(20,   "room_hospital_hallway",      "医院走廊（ch2 B 面结局）"),
     ];
 
-    /// <summary>scr_sideb_checkencounters() 检查的 19 个 A 面遭遇标记：值只能是 0 或 6。
+    /// <summary>The 19 A-side encounter flags checked by scr_sideb_checkencounters(): the value may only be 0 or 6.
     ///
-    /// 任何一个既不是 0 也不是 6，游戏就认为「A 面打过了这场遭遇，B 面不成立」，
-    /// 每帧调用一次 scr_sideb_fail() 把 flag[916] 置 1。实测（2026-11-18）：存档里 531=2/532=2/…/559=3，
-    /// 改完 915=20 后进游戏 state 里 916 立刻变 1、phase 变 0、房间实例与 A 面完全一致。
-    /// 清成 0 之后 B 面正常，豪宅入口重新出现 obj_forcefield ×2。</summary>
+    /// If any of them is neither 0 nor 6, the game considers that "this encounter was fought on the A-side, so the B-side does not hold",
+    /// and calls scr_sideb_fail() once per frame, setting flag[916] to 1. Measured (2026-11-18): the save had 531=2/532=2/.../559=3,
+    /// and after changing 915=20, entering the game made 916 in state immediately 1, phase 0, and the room instances identical to the A-side.
+    /// After clearing them to 0 the B-side works normally and the mansion entrance shows obj_forcefield ×2 again.</summary>
     public static readonly int[] EncounterFlags =
     [
         531, 532, 533, 534, 535, 538, 553, 554, 555, 556,
         559, 560, 561, 562, 563, 564, 565, 566, 567,
     ];
 
-    /// <summary>托管存档目录（--link-saves 的 junction 目标）。**注意它不等于游戏实际读取的目录**，
-    /// 没跑过 --link-saves 时它只是一份孤立副本（见 LiveSaveDir）。</summary>
+    /// <summary>Managed save directory (the junction target of --link-saves). **Note it is not the directory the game actually reads**;
+    /// without --link-saves it is only an isolated copy (see LiveSaveDir).</summary>
     public static string SaveDir(string gameRoot) =>
         Path.Combine(Paths.NeutraledRoot(gameRoot), "saves", "DELTARUNE");
 
-    /// <summary>游戏**真正读取**的存档目录。
+    /// <summary>The save directory the game **actually reads**.
     ///
-    /// 设计上玩家存档由 --link-saves 搬进 Neutraled/saves/DELTARUNE，再用 junction 把
-    /// %LOCALAPPDATA%\DELTARUNE 联过去；但链接**不是自动建的**。没建链接时
-    /// SaveDir 里的 filech*/dr.ini 游戏一律看不见（实测：两处 filech2_9 的 mtime 各自独立
-    /// ⇒ 是两份独立副本）。所以 B 面落槽位必须写到本函数返回的目录。</summary>
+    /// By design player saves are moved into Neutraled/saves/DELTARUNE by --link-saves, then a junction links
+    /// %LOCALAPPDATA%\DELTARUNE to it; but that link is **not created automatically**. Without the link,
+    /// the game sees no filech*/dr.ini in SaveDir at all (measured: the mtimes of the two filech2_9 copies are independent
+    /// ⇒ they are two separate copies). So writing a B-side slot must go to the directory this function returns.</summary>
     public static string LiveSaveDir(string gameRoot)
     {
         var managed = SaveDir(gameRoot);
@@ -85,19 +85,19 @@ public static class BSide
                     var resolved = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(local)!, linkTarget));
                     if (string.Equals(resolved.TrimEnd('\\'), Path.GetFullPath(managed).TrimEnd('\\'),
                             StringComparison.OrdinalIgnoreCase))
-                        return managed;   // 已联接：两处是同一份数据
+                        return managed;   // linked: both sides are the same data
                 }
             }
         }
         catch { }
-        return local;   // 未联接：游戏读的是这里
+        return local;   // not linked: this is where the game reads from
     }
 
-    /// <summary>true = 存档目录已通过 --link-saves 联接（写 SaveDir 就能被游戏看到）。</summary>
+    /// <summary>true = the save directory is linked through --link-saves (writing SaveDir is visible to the game).</summary>
     public static bool IsSaveDirLinked(string gameRoot) =>
         string.Equals(LiveSaveDir(gameRoot), SaveDir(gameRoot), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>落槽位前的一行说明：把「写到哪、为什么是这里」讲清楚，否则玩家会以为命令没生效。</summary>
+    /// <summary>One line before writing a slot: make clear "where it is written and why here", otherwise the player thinks the command did nothing.</summary>
     private static void LogSaveDirTarget(string gameRoot, string saveDir)
     {
         if (IsSaveDirLinked(gameRoot))
@@ -107,14 +107,14 @@ public static class BSide
                       + L("（游戏实际读取的位置；Neutraled/saves 未与它建立联接，想让存档受 --link-saves 管理可先跑一次该命令）"));
     }
 
-    /// <summary>存档文件路径：filech&lt;chapter&gt;_&lt;slot&gt;（扩展名都没有，游戏就是这么写的）。</summary>
+    /// <summary>Save file path: filech&lt;chapter&gt;_&lt;slot&gt; (no extension at all; the game writes it that way).</summary>
     public static string SavePath(string saveDir, int chapter, int slot) =>
         Path.Combine(saveDir, "filech" + chapter + "_" + slot);
 
-    /// <summary>dr.ini 段名（= 游戏里的 scr_ini_chapter(ch, slot)）：ch&gt;=2 是 G_&lt;ch&gt;_&lt;slot&gt;，第 1 章是 G&lt;slot&gt;。</summary>
+    /// <summary>dr.ini section name (= scr_ini_chapter(ch, slot) in the game): ch&gt;=2 is G_&lt;ch&gt;_&lt;slot&gt;, chapter 1 is G&lt;slot&gt;.</summary>
     public static string Section(int chapter, int slot) => chapter >= 2 ? $"G_{chapter}_{slot}" : $"G{slot}";
 
-    /// <summary>复现 scr_sideb_get_phase()：0 = 未开启（或已失败），1/2/3/4 = 阶段 4 只有 ch5 收尾会到。</summary>
+    /// <summary>Reproduces scr_sideb_get_phase(): 0 = not enabled (or already failed), 1/2/3/4 = phase 4, only reached at the ch5 finale.</summary>
     public static int PhaseOf(double flag915, double flag916)
     {
         if (flag916 != 0) return 0;
@@ -125,7 +125,7 @@ public static class BSide
         return 0;
     }
 
-    /// <summary>阶段/进度的中文说明（列表与日志用）。</summary>
+    /// <summary>Description of the phase/progress for display (used by listings and logs).</summary>
     public static string PhaseTitle(double flag915, double flag916)
     {
         if (flag916 != 0) return L("已失败/已结束（flag[916] = {0}）", flag916);
@@ -136,15 +136,15 @@ public static class BSide
         return L("phase {0}（{1}）", p, where);
     }
 
-    /// <summary>把一段存档改写成 B 面状态。
+    /// <summary>Rewrite a save into the B-side state.
     ///
-    /// 只改三样东西：flag[915]（目标进度）、flag[916]（清 0，表示进行中）、ch2 的 flag[531]（= 6，
-    /// 那场开启遭遇的完成标记）。currentroom / plot / 时间 / 队伍一律不动 —— 玩家继续从存档原来的位置玩，
-    /// 但剧情已经按 B 面分支走。
+    /// Only three things change: flag[915] (target progress), flag[916] (cleared to 0, meaning in progress), and ch2's flag[531] (= 6,
+    /// the completion flag of that opening encounter). currentroom / plot / time / party are untouched -- the player keeps playing from the save's original position,
+    /// but the story already follows the B-side branch.
     ///
-    /// <paramref name="fromSlot"/> &gt;= 0 时从那个槽位复制一份再改（目标槽位可以不存在）；
-    /// = -1 时就地改写目标槽位。
-    /// 返回 0 成功 / 1 失败。</summary>
+    /// <paramref name="fromSlot"/> &gt;= 0 copies that slot and then modifies it (the target slot may not exist);
+    /// = -1 rewrites the target slot in place.
+    /// Returns 0 on success / 1 on failure.</summary>
     public static int MakeBSide(string gameRoot, int chapter, int slot, int fromSlot, double? flag915, bool allSlots)
     {
         if (chapter < 1 || chapter > 9)
@@ -157,7 +157,7 @@ public static class BSide
         Directory.CreateDirectory(saveDir);
         LogSaveDirTarget(gameRoot, saveDir);
 
-        // 默认值：ch2 = B 面起点（从存档当前位置接续走 B 面），其他章 = 20（ch2 B 面已通）。
+        // Default: ch2 = B-side start point (continue the B-side from the save's current position), other chapters = 20 (ch2 B-side cleared).
         var value = flag915 ?? (chapter == 2 ? 1.0 : 20.0);
         if (value < 0 || value > 100)
         {
@@ -204,7 +204,7 @@ public static class BSide
             var before = sf.GetFlag(915);
             sf.SetFlag(915, value);
             sf.SetFlag(916, 0);
-            // 清掉 A 面遭遇标记：留着任何一条，游戏进关就会把 B 面判失败（scr_sideb_checkencounters）
+            // Clear the A-side encounter flags: leaving any one of them makes the game judge the B-side as failed on entry (scr_sideb_checkencounters)
             var cleared = 0;
             foreach (var ef in EncounterFlags)
                 if (sf.SetFlag(ef, 0)) cleared++;
@@ -219,7 +219,7 @@ public static class BSide
                 continue;
             }
 
-            // 读回校验（写盘后的文件才作数）
+            // Read back and verify (only the file as written counts)
             double check915 = 0, check916 = 1, check531 = 0;
             try
             {
@@ -265,8 +265,8 @@ public static class BSide
         return 0;
     }
 
-    /// <summary>改写存档前先留一份原样备份：filech2_2 → filech2_2.bak-20261118-154501。
-    /// 只保留最近 10 份，避免反复试验把存档目录塞满；备份失败不阻断改写（打印警告）。</summary>
+    /// <summary>Keep an untouched backup before rewriting: filech2_2 → filech2_2.bak-20261118-154501.
+    /// Only the 10 most recent are kept, so repeated experiments do not fill the save directory; a failed backup does not block the rewrite (a warning is printed).</summary>
     private static void BackupBeforeWrite(string path)
     {
         if (!File.Exists(path)) return;
@@ -291,8 +291,8 @@ public static class BSide
             Paths.Log(L("  [警告] 备份原存档失败（{0}），仍继续改写", ex.Message));
         }
     }
-    /// <summary>列出该章每个槽位的 B 面状态（只读）。顺带把 dr.ini 的 SideB 标出来作参考 ——
-    /// 那个标记只在「通关 ch5 的 B 面结局」时被写入，**不代表现在是不是 B 面存档**。</summary>
+    /// <summary>List the B-side status of every slot in the chapter (read-only). dr.ini's SideB is shown for reference --
+    /// that marker is only written when "the ch5 B-side ending is cleared" and **does not mean the save is a B-side save right now**.</summary>
     public static int ListSlots(string gameRoot, int chapter)
     {
         var saveDir = LiveSaveDir(gameRoot);
@@ -334,7 +334,7 @@ public static class BSide
         return 0;
     }
 
-    /// <summary>只读 dr.ini 的一个键（取不到返回 null）。</summary>
+    /// <summary>Read one key of dr.ini (returns null when unavailable).</summary>
     private static string? ReadIniEntry(string iniPath, string section, string key)
     {
         try

@@ -3,19 +3,19 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>自动化测试套件 —— 一条命令验证整条链路。
+/// <summary>Automated test suite —— one command verifies the whole chain.
 ///
-/// 背景：本项目在 F2 控制台上反复试错了一整晚（BeginStep 不生效、漏 global.、
-/// 部署静默失败……），根因就是**没有自动化验证**。
+/// Background: this project spent a whole night of trial and error on the F2 console (BeginStep not firing, missing global.,
+/// silent deploy failures ...), and the root cause was **the lack of automated verification**.
 ///
-/// 检查项（按顺序）：
-///   1) lint 静态检查
-///   2) 关键文件存在性（api / live / docs）
-///   3) 部署能否成功 + 是否真的写盘（时间戳变化）
-///   4) 部署产物完整性（data.win / chapters.json / cache）
-///   5) 启动游戏并检查是否停在预期界面（不崩）
-///   6) 日志无致命错误
-///   7) 存档快照机制可用
+/// Checks (in order):
+///   1) lint static check
+///   2) key file presence (api / live / docs)
+///   3) whether deploy succeeds + actually writes to disk (timestamp changes)
+///   4) deploy product integrity (data.win / chapters.json / cache)
+///   5) launch the game and check it stops on the expected screen (no crash)
+///   6) no fatal errors in the log
+///   7) save snapshot mechanism works
 /// </summary>
 public static class SelfTest
 {
@@ -48,7 +48,7 @@ public static class SelfTest
         }
         catch (Exception ex) { results.Add(new Result { Name = L("静态检查 (lint)"), Ok = false, Detail = ex.Message }); }
 
-        // ---- 2) 关键文件 ----
+        // ---- 2) Key files ----
         var required = new[]
         {
             "api/scr_ntl_init.gml", "api/ntl_call_host.gml", "api/events/Step_1.gml",
@@ -64,7 +64,7 @@ public static class SelfTest
             Detail = missing.Count == 0 ? L("{0} 个文件全部存在", required.Length) : L("缺失: ") + string.Join(", ", missing)
         });
 
-        // ---- 3) 存档快照机制 ----
+        // ---- 3) Save snapshot mechanism ----
         try
         {
             var bakRoot = SaveGuard.BackupRoot(gameRoot);
@@ -79,15 +79,15 @@ public static class SelfTest
         }
         catch (Exception ex) { results.Add(new Result { Name = L("存档快照"), Ok = false, Detail = ex.Message }); }
 
-        // ---- 4) 部署 + 写盘验证 ----
+        // ---- 4) Deploy + disk-write verification ----
         string dataWin = Paths.ChapterDataWin(gameRoot, chapter);
         DateTime before = File.Exists(dataWin) ? File.GetLastWriteTime(dataWin) : DateTime.MinValue;
         bool deployOk = false;
         string deployDetail = "";
         try
         {
-            // 幂等跳过是**特性**：签名一致就不重写 229MB 产物（1.4s vs 55s）。那时时间戳不会变，
-            // 不能当成「被占用的失败」。所以这里捕获部署输出，认出跳过标记。
+            // Idempotent skip is a **feature**: an identical signature does not rewrite the 229 MB product (1.4 s vs 55 s). The timestamp then does not change,
+            // so it must not be treated as an "occupancy failure". Capture the deploy output here and recognize the skip marker.
             var captured = new StringWriter();
             var origOut = Console.Out;
             int rc;
@@ -115,7 +115,7 @@ public static class SelfTest
         catch (Exception ex) { deployDetail = ex.Message; deployOk = false; }
         results.Add(new Result { Name = L("部署 {0}", chapter), Ok = deployOk, Detail = deployDetail });
 
-        // ---- 5) 部署产物 ----
+        // ---- 5) Deploy products ----
         var products = new[] { "chapters.json" }.Select(p => Path.Combine(root, p)).ToList();
         var prodMissing = products.Where(p => !File.Exists(p)).ToList();
         results.Add(new Result
@@ -125,7 +125,7 @@ public static class SelfTest
             Detail = prodMissing.Count == 0 ? L("chapters.json 已生成") : L("缺失: ") + string.Join(", ", prodMissing.Select(Path.GetFileName))
         });
 
-        // ---- 6) 启动 + 日志检查 ----
+        // ---- 6) Launch + log check ----
         if (!skipLaunch)
         {
             string logPath = Path.Combine(
@@ -135,9 +135,9 @@ public static class SelfTest
 
             try
             {
-                // 必须走 Steam 启动（计时/云存档/成就），且不能假设 .url 在某个固定盘符（换机后 E: 不存在）。
+                // Must launch through Steam (timing/cloud saves/achievements), and must not assume the .url is on a fixed drive letter (E: may not exist after a machine change).
                 Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/1671210", UseShellExecute = true });
-                // 等游戏启动并跑一会儿
+                // Wait for the game to launch and run for a while
                 for (int i = 0; i < 50; i++) { Thread.Sleep(1000); if (File.Exists(logPath)) break; }
                 Thread.Sleep(15000);
 
@@ -167,7 +167,7 @@ public static class SelfTest
             results.Add(new Result { Name = L("启动游戏"), Ok = true, Detail = L("（已跳过，--no-launch）") });
         }
 
-        // ---- 7) mod 互操作层 ----
+        // ---- 7) mod interop layer ----
         bool interop = File.Exists(Path.Combine(root, "api", "ntl_mod_require.gml")) &&
                        File.Exists(Path.Combine(root, "api", "ntl_mod_emit.gml")) &&
                        File.Exists(Path.Combine(root, "api", "ntl_shared_set.gml"));
@@ -178,7 +178,7 @@ public static class SelfTest
             Detail = interop ? L("跨 mod 调用/事件/共享状态 已就绪") : L("缺少互操作脚本")
         });
 
-        // ---- 8) 完全支配能力 ----
+        // ---- 8) Full dominance capability ----
         var powers = new (string file, string name)[]
         {
             ("ntl_hook_run.gml", L("函数 Hook")),
@@ -195,7 +195,7 @@ public static class SelfTest
                                               : L("缺失: ") + string.Join(", ", missingPowers)
         });
 
-        // ---- 汇总 ----
+        // ---- Summary ----
         Console.WriteLine();
         int pass = 0;
         foreach (var r in results)

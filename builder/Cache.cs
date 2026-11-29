@@ -7,24 +7,24 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>部署缓存系统
+/// <summary>Deployment cache system
 ///
-/// 目的：部署一次要 30~60 秒（单章节 128 MB 写盘）。把"某组 mod 配置"的部署产物缓存起来，
-/// 下次配置相同时直接硬链接复用，跳过部署。
+/// Purpose: a deployment takes 30~60 s (a single chapter writes 128 MB to disk). Cache the deployment output of "a given mod configuration" so
+/// the next identical configuration can be reused via hard links, skipping the deployment.
 ///
-/// 命中条件（全部相同）：Neutraled 版本 + 游戏版本 + 目标章节 + 启用 mod 集合（含各自版本）
+/// Hit condition (all must match): Neutraled version + game version + target chapters + enabled mod set (with each version)
 ///
-/// 目录结构：
+/// Directory layout:
 ///   Neutraled/cache/
-///     index.json          ← 索引（签名 → 元数据/大小/最后使用/命中次数）
-///     &lt;签名前16位&gt;/
-///         manifest.json   ← 该缓存的元数据
-///         data/&lt;目标名&gt;/data.win
-///         data/&lt;目标名&gt;/products/...  （章节/hook/API 注册表等部署产物）
+///     index.json          ← index (signature → metadata/size/last used/hit count)
+///     &lt;first 16 chars of the signature&gt;/
+///         manifest.json   ← metadata of this cache entry
+///         data/&lt;target name&gt;/data.win
+///         data/&lt;target name&gt;/products/...  (chapter/hook/API registries and other deployment output)
 /// </summary>
 public static class Cache
 {
-    /// <summary>--no-cache：保留位（部署缓存主要服务 --launch）。</summary>
+    /// <summary>--no-cache: reserved placeholder (the deployment cache mainly serves --launch).</summary>
     public static bool NoCache = false;
 
     public const long DefaultMaxBytes = 4L * 1024 * 1024 * 1024;   // 4 GB
@@ -42,20 +42,20 @@ public static class Cache
         public string NtlVersion = "";
     }
 
-    /// <summary>定位 Neutraled 资源根（同时含 api/ 与 fonts/ 的目录）。
+    /// <summary>Locates the Neutraled asset root (the directory that contains both api/ and fonts/).
     ///
-    /// 为什么需要：ApiFingerprint/FontsFingerprint 原先只按开发布局
-    /// Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api") 定位，
-    /// 这隐含要求 exe 位于 &lt;Neutraled&gt;\gui\bin\Release\net9.0-windows\。
-    /// 发布/安装布局是 &lt;Neutraled&gt;\bin\ntl-gui.exe，上溯 4 级会落到
-    /// &lt;gameRoot&gt;\..\api（不存在）⇒ 指纹恒为 "noapi"/"nofonts"
-    /// ⇒ 改 api/*.gml 或字体包后部署签名不变 ⇒ --launch/--deploy 命中旧缓存、
-    /// 静默跑旧 API 脚本（实测：发布版 --cache-check 打印 "api 指纹 : noapi"，
-    /// 开发版对同一份 api/ 打印正常的 16 位哈希）。
+    /// Why this is needed: ApiFingerprint/FontsFingerprint used to locate assets only via the dev layout
+    /// Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "api"),
+    /// which implicitly required the exe to live in &lt;Neutraled&gt;\gui\bin\Release\net9.0-windows\.
+    /// The release/install layout is &lt;Neutraled&gt;\bin\ntl-gui.exe, and climbing 4 levels lands on
+    /// &lt;gameRoot&gt;\..\api (which does not exist) ⇒ the fingerprints were always "noapi"/"nofonts"
+    /// ⇒ after editing api/*.gml or a font pack the deployment signature did not change ⇒ --launch/--deploy hit the old cache and
+    /// silently ran the old API scripts (measured: the release build's --cache-check printed "api fingerprint: noapi",
+    /// while the dev build printed a normal 16-char hash for the same api/).
     ///
-    /// 策略：从 exe 所在目录向上最多 8 级，找「含 api 子目录、且同层还有
-    /// builder/fonts/lang 之一」的目录；找不到返回 null，调用方回退旧行为，
-    /// 保证非常规布局（例如把 exe 单独拷出来跑）不出现新异常。</summary>
+    /// Strategy: climb up to 8 levels from the exe's directory looking for a directory that "contains an api subdirectory and also has one of
+    /// builder/fonts/lang next to it"; return null when none is found and the caller falls back to the old behavior,
+    /// so unusual layouts (e.g. running a copy of the exe somewhere else) do not produce new exceptions.</summary>
     private static string? AssetRoot()
     {
         try
@@ -74,7 +74,7 @@ public static class Cache
         return null;
     }
 
-    /// <summary>api/ 目录内容指纹（文件名 + 大小 + 修改时间）。</summary>
+    /// <summary>Content fingerprint of the api/ directory (file name + size + modification time).</summary>
     public static string ApiFingerprint()
     {
         try
@@ -99,10 +99,10 @@ public static class Cache
         catch { return "err"; }
     }
 
-    /// <summary>fonts/ 目录内容指纹（文件名 + 大小 + 修改时间）。
-    /// 为什么必须有：字体包（ntl_font_cjk.json 与各 sheet PNG）不在 api/ 指纹里，
-    /// 补字形或修字形 Offset 之后 --deploy 会打印「内容未变」直接跳过，
-    /// 游戏里依旧是旧字体（实测踩过：zh-TW 繁体空洞、德语变音基线修好后都被静默跳过）。</summary>
+    /// <summary>Content fingerprint of the fonts/ directory (file name + size + modification time).
+    /// Why it is required: the font packs (ntl_font_cjk.json and the sheet PNGs) are not covered by the api/ fingerprint,
+    /// so after adding glyphs or fixing glyph offsets --deploy printed "content unchanged" and skipped outright,
+    /// leaving the old fonts in game (field-tested: the zh-TW traditional glyph holes and the German umlaut baseline were both silently skipped).</summary>
     public static string FontsFingerprint()
     {
         try
@@ -112,9 +112,9 @@ public static class Cache
                 ? Path.Combine(root, "fonts")
                 : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "fonts"));
             if (!Directory.Exists(dir)) return "nofonts";
-            // ★ 只统计**影响渲染**的文件（*.json 与 *.png）：fonts/ 下的许可文档（OFL-NOTICE.txt、
-            //   ofl/*.txt）与渲染无关，算进指纹会让「改文档」触发一次没必要的全量重建
-            //   （独立复核发现的 medium：加 OFL-NOTICE.txt 已让 root/chapter1/chapter2 必然重建）。
+            // ★ Only count files that **affect rendering** (*.json and *.png): the license documents under fonts/ (OFL-NOTICE.txt,
+            //   ofl/*.txt) are unrelated to rendering, and including them would make "editing the docs" trigger an unnecessary full rebuild
+            //   (a medium found in an independent review: adding OFL-NOTICE.txt already forced root/chapter1/chapter2 to rebuild).
             var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
                                  .Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
                                           || f.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
@@ -132,14 +132,14 @@ public static class Cache
         catch { return "err"; }
     }
 
-    /// <summary>游戏版本指纹。
-    /// ⚠️ 必须用 **backup 里的原版 data.win**：顶层 data.win 会被部署改写，
-    ///    用它会导致每次部署后签名都变，缓存永远不命中。</summary>
+    /// <summary>Game version fingerprint.
+    /// ⚠️ Must use **the original data.win inside backup**: the top-level data.win is rewritten by deployment,
+    ///    and using it would change the signature after every deployment, so the cache would never hit.</summary>
     public static string GameVersion(string gameRoot)
     {
-        // ★ Steam 信号（buildid + depot manifest）也进版本口径：游戏更新后 buildid 变 ⇒ 签名变 ⇒
-        //   缓存自动不命中。历史坑：签名只看 backup 的 data.win，而 Steam 更新只换活跃文件、
-        //   不动我们的 backup ⇒ 旧签名照旧命中 ⇒ 直接硬链接应用旧产物 = 静默回退游戏版本。
+        // ★ The Steam signal (buildid + depot manifest) also feeds into the version: after a game update the buildid changes ⇒ the signature changes ⇒
+        //   the cache stops hitting automatically. Past pitfall: the signature only looked at backup's data.win, while a Steam update replaces only the active files and
+        //   leaves our backup alone ⇒ the old signature kept hitting ⇒ the old output was hard-linked into place = silently rolling back the game version.
         var steam = "";
         try
         {
@@ -163,7 +163,7 @@ public static class Cache
             }
             catch { }
         }
-        // 退化：用游戏主程序版本（也稳定）
+        // Fallback: use the game executable's version (also stable)
         try
         {
             var exe = Path.Combine(gameRoot, "DELTARUNE.exe");
@@ -180,16 +180,16 @@ public static class Cache
     private static string CacheRoot(string gameRoot) => Path.Combine(Paths.NeutraledRoot(gameRoot), "cache");
     private static string IndexPath(string gameRoot) => Path.Combine(CacheRoot(gameRoot), "index.json");
 
-    /// <summary>计算配置签名。</summary>
-    /// <summary>构建器自身的指纹（程序集大小 + 修改时间）：部署/注入逻辑改了 ⇒ 必须重新部署。
+    /// <summary>Computes the configuration signature.</summary>
+    /// <summary>The builder's own fingerprint (assembly size + modification time): once the deployment/injection logic changes ⇒ a redeploy is mandatory.
     ///
-    /// 为什么不用 Environment.ProcessPath 单一路径：开发布局是 dotnet ntl-gui.dll 启动，ProcessPath
-    /// 指向 dotnet 宿主 exe（长度/mtime 固定）⇒ 重建 dll 后签名不变 ⇒ --launch/--deploy 命中旧缓存。
-    /// 也不能只算入口程序集：入口是 ntl-gui.dll（很小、很少变），真正的部署/注入逻辑在
-    /// ntl-builder.dll ⇒ 只算入口时改 builder 源码、重建 ntl-builder.dll 后签名仍不变
-    /// （实测：touch ntl-gui.dll 或 ntl-builder.dll 后 --cache-check 的状态签名都不变）。
-    /// 所以这里同时纳入入口程序集与本程序集；单文件发布时两者的 Location 都为空，回退
-    /// ProcessPath（= 发布 exe 本身，行为与旧版一致）。</summary>
+    /// Why not just Environment.ProcessPath: the dev layout starts via dotnet ntl-gui.dll, and ProcessPath
+    /// points at the dotnet host exe (fixed length/mtime) ⇒ after rebuilding the dll the signature stays the same ⇒ --launch/--deploy hit the old cache.
+    /// Neither can it count only the entry assembly: the entry is ntl-gui.dll (tiny, rarely changes) while the real deployment/injection logic lives in
+    /// ntl-builder.dll ⇒ counting only the entry means the signature still stays the same after editing builder sources and rebuilding ntl-builder.dll
+    /// (measured: touching ntl-gui.dll or ntl-builder.dll left the state signature from --cache-check unchanged).
+    /// So both the entry assembly and this assembly are included here; in a single-file publish both Locations are empty, so it falls back to
+    /// ProcessPath (= the published exe itself, same behavior as before).</summary>
     private static string BuilderFingerprint()
     {
         try
@@ -227,38 +227,38 @@ public static class Cache
     public static string Signature(string gameVersion, string chapter, IEnumerable<ModEntry> mods, string extra = "", string linebox = "")
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(SignatureRaw(gameVersion, chapter, mods, extra, linebox)))).ToLowerInvariant();
 
-    /// <summary>签名原文（未哈希）。只给 NTL_SIG_DEBUG=1 的诊断输出用：
-    /// 出现「签名每轮都变、跳过永不生效」时，把检查时与写回时的原文一比就知道哪个输入项在动。
-    /// 正常路径不要拿它做比较（很长：含每个 mod 目录的完整文件清单）。</summary>
+    /// <summary>Raw signature text (not hashed). Only for diagnostics with NTL_SIG_DEBUG=1:
+    /// when "the signature changes every round and skipping never takes effect", diffing the raw text at check time against the text written back shows which input is moving.
+    /// Do not compare it on the normal path (it is long: it contains the full file list of every mod directory).</summary>
     public static string SignatureRaw(string gameVersion, string chapter, IEnumerable<ModEntry> mods, string extra = "", string linebox = "")
     {
         var sb = new StringBuilder();
         sb.Append("ntl=").Append(Paths.ApiVersion()).Append('|');
-        // api/ 目录内容指纹：改任何 GML 脚本都会让签名变化，避免命中旧缓存
+        // Content fingerprint of the api/ directory: editing any GML script changes the signature, preventing hits on the old cache
         sb.Append("api=").Append(ApiFingerprint()).Append('|');
-        // ★ fonts/ 目录指纹：只改字体包（补繁体字形、修字形 Offset）时 api/ 不变，
-        //   必须靠这一项让缓存失效，否则部署被「内容未变」跳过（实测踩过）。
+        // ★ fonts/ directory fingerprint: when only a font pack changes (adding traditional glyphs, fixing glyph offsets) api/ is unchanged,
+        //   so this term must invalidate the cache; otherwise the deployment is skipped as "content unchanged" (field-tested).
         sb.Append("fonts=").Append(FontsFingerprint()).Append('|');
         sb.Append("game=").Append(gameVersion).Append('|');
         sb.Append("chapter=").Append(chapter).Append('|');
-        // extra：调用方给的额外指纹（例如外部章节清单）—— 它变了就必须重新部署，
-        // 否则会被"内容未变"跳过（踩过：注册外部章节后 deploy 直接跳过了）。
+        // extra: an extra fingerprint supplied by the caller (e.g. an external chapter list) — when it changes a redeploy is mandatory,
+        // otherwise the work is skipped as "content unchanged" (hit before: after registering external chapters, deploy simply skipped).
         if (!string.IsNullOrEmpty(extra)) sb.Append("extra=").Append(extra).Append('|');
-        // ★ 必须纳入部署档位：否则两种档位共用一个缓存键 —— 关掉开关仍会复用旧的加速产物，
-        //   玩家以为已恢复，实际输入屏蔽还是坏的（开发者 1 实测发现）。
+        // ★ The deployment mode must be included: otherwise both modes share one cache key — with the switch turned off the old accelerated output is still reused,
+        //   players think it is restored while input blocking is still broken (found by developer 1 in testing).
         sb.Append("fast=").Append(Injector.FastDeploy ? '1' : '0').Append('|');
-        // ★ 行盒 +N px 也要进签名（config.json 的 font_linebox_extra / 环境变量 NTL_FONTMERGE_LINEBOX_EXTRA，
-        //   取值见 FontMerge.LineboxSig）：只改 N 不改别的输入时，不加这一项 --deploy 会「内容未变」跳过，
-        //   游戏里的行距永远不会变（fast / fonts / basemod 都踩过同一个坑）。
+        // ★ The line-box +N px must also go into the signature (config.json's font_linebox_extra / the NTL_FONTMERGE_LINEBOX_EXTRA environment variable,
+        //   see FontMerge.LineboxSig for the values): when only N changes and no other input, without this term --deploy skips as "content unchanged"
+        //   and the in-game line spacing never changes (fast / fonts / basemod all hit the same pit).
         sb.Append("linebox=").Append(linebox).Append('|');
-        // ★ 也要纳入**构建器自身**的指纹：注入补丁（Injector.cs 里的 FR 查找替换）改了以后
-        //   api/ 与 fonts/ 都没变，缓存会命中旧产物 —— 明明加了新补丁却被"内容未变"直接跳过
-        //   （实测踩过：设置菜单第 6 行绘制 / 第 8 项解夹 等补丁加完，--deploy 直接说内容未变）。
+        // ★ The **builder's own** fingerprint must also be included: once an injected patch (the FR find/replace in Injector.cs) changes,
+        //   neither api/ nor fonts/ changes, so the cache hits the old output — new patches were added yet skipped outright as "content unchanged"
+        //   (field-tested: after adding patches such as the settings menu 6th-row drawing / the 8th item unclamping, --deploy simply said the content was unchanged).
         sb.Append("build=").Append(BuilderFingerprint()).Append('|');
-        // mod 按 id 排序，保证顺序无关
-        // ★ 还要带上**整包基底的内容指纹**（ref/data.win 的大小+时间）：
-        //   汉化这类整包 mod 更新时版本号常常不变，只算 Id@Version 的话缓存会命中旧产物
-        //   —— 实测踩过：换了汉化字体后 --launch 仍复用旧缓存，章节里中文照样空白。
+        // Mods are sorted by id so the order does not matter
+        // ★ The **content fingerprint of a full-package base** must also be included (size+time of ref/data.win):
+        //   full-package mods such as translations often keep the same version number when updated, so counting only Id@Version makes the cache hit the old output
+        //   — field-tested: after swapping the translation fonts --launch still reused the old cache and the Chinese text stayed blank in the chapter.
         foreach (var m in mods.Where(m => m.Enabled).OrderBy(m => m.Id, StringComparer.Ordinal))
         {
             sb.Append(m.Id).Append('@').Append(m.Version);
@@ -272,31 +272,31 @@ public static class Cache
                 }
             }
             catch { }
-            // ★ mod 目录**自身**的文件清单也要进签名：原来只有 id@version + ref/data.win，
-            //   于是改了 gml/*.gml 但不改版本号时，--deploy 会「内容未变」静默跳过，
-            //   游戏一直跑旧脚本（实测踩过 —— task-5）。
+            // ★ The file list of the mod directory **itself** must go into the signature too: previously only id@version + ref/data.win were counted,
+            //   so editing gml/*.gml without bumping the version made --deploy skip silently as "content unchanged",
+            //   and the game kept running the old scripts (field-tested — task-5).
             AppendModDirFingerprint(sb, m);
             sb.Append(';');
         }
-        // 显式指定/配置指定的基底也要进签名（换基底必须让缓存失效）
+        // A base specified explicitly/in config must go into the signature too (switching bases must invalidate the cache)
         sb.Append("basemod=").Append(Program.BaseModId ?? "").Append('|');
         return sb.ToString();
     }
 
-    /// <summary>单个 mod 目录指纹的文件数上限：超过就走降级分支（见 AppendModDirFingerprint）。
-    /// 本机实测最大的启用 mod 目录 337 个文件，正常远低于此值。</summary>
+    /// <summary>File-count limit for one mod directory's fingerprint: above it the degraded branch is used (see AppendModDirFingerprint).
+    /// On this machine the largest enabled mod directory measured 337 files, normally far below this value.</summary>
     private const int MaxFingerprintFilesPerMod = 5000;
 
-    /// <summary>把 mod **目录自身**的文件清单追加进签名（相对路径 + 大小 + 修改时间）。
+    /// <summary>Appends the file list of the mod **directory itself** to the signature (relative path + size + modification time).
     ///
-    /// 为什么必须有：签名原来只有 id@version + ref/data.win，改 gml/*.gml 不改版本号时
-    /// --deploy 会打印「内容未变」直接跳过 → 改动永远不生效（实测踩过）。
-    /// 为什么用「大小 + 修改时间」而不是内容哈希：整包 mod 的 data/data.win 有 13 MB，
-    /// 每次算签名都逐字节哈希太慢；大小+时间戳对「改脚本」这类改动足够灵敏、而且稳定。
-    /// 为什么排除 .backup* / *.bak* / .tmp / bin / obj：部署自己会写备份文件，
-    /// 不排除的话签名每轮都变、幂等跳过永久失效。
-    /// 降级（文件数 &gt; MaxFingerprintFilesPerMod）：只逐条写「相对路径+大小」，
-    /// 另加时间戳总和 —— 仍然覆盖 新增/删除/改大小/改时间，只是不逐条写时间，避免签名串涨到 MB 级。</summary>
+    /// Why it is required: the signature previously had only id@version + ref/data.win, so editing gml/*.gml without bumping the version made
+    /// --deploy print "content unchanged" and skip outright → the change never took effect (field-tested).
+    /// Why "size + modification time" instead of content hashing: a full-package mod's data/data.win is 13 MB,
+    /// and byte-by-byte hashing on every signature computation is too slow; size+timestamp is sensitive enough for changes like "editing a script" and stays stable.
+    /// Why .backup* / *.bak* / .tmp / bin / obj are excluded: deployment writes backup files itself, and
+    /// without the exclusion the signature would change every round and idempotent skipping would break permanently.
+    /// Degraded mode (file count &gt; MaxFingerprintFilesPerMod): only "relative path+size" are written per entry,
+    /// plus the sum of timestamps — it still covers additions/deletions/size changes/mtime changes, just without per-entry times, so the signature string cannot grow to the MB range.</summary>
     private static void AppendModDirFingerprint(StringBuilder sb, ModEntry m)
     {
         var dir = m.Dir;
@@ -306,7 +306,7 @@ public static class Cache
             var list = new List<(string rel, long len, long ticks)>();
             long tickSum = 0;
             CollectModFiles(dir, "", 0, list, ref tickSum);
-            // 必须排序：目录枚举顺序由文件系统决定，不排序会让同一份内容算出不同签名
+            // Sorting is mandatory: directory enumeration order is decided by the file system, and without sorting identical content would produce different signatures
             list.Sort(static (a, b) => string.CompareOrdinal(a.rel, b.rel));
             if (list.Count <= MaxFingerprintFilesPerMod)
             {
@@ -323,13 +323,13 @@ public static class Cache
         }
         catch (Exception ex)
         {
-            // 读不动就记一个**稳定**的错误标记：绝不能带时间戳，否则每轮签名都不同、幂等跳过永久失效
+            // When unreadable, record a **stable** error marker: it must never carry a timestamp, otherwise every round's signature differs and idempotent skipping breaks permanently
             sb.Append("#direrr=").Append(ex.GetType().Name);
         }
     }
 
-    /// <summary>递归收集 mod 目录里的文件（逐目录容错：某个子目录读不动就跳过，
-    /// 不让整份指纹退化成常量；深度上限防 junction 成环）。</summary>
+    /// <summary>Recursively collects the files in a mod directory (per-directory tolerance: an unreadable subdirectory is skipped,
+    /// so the whole fingerprint does not degrade to a constant; a depth limit guards against junction cycles).</summary>
     private static void CollectModFiles(string dir, string relBase, int depth,
         List<(string rel, long len, long ticks)> list, ref long tickSum)
     {
@@ -360,7 +360,7 @@ public static class Cache
         catch { }
     }
 
-    /// <summary>构建/备份副产物：不进签名。</summary>
+    /// <summary>Build/backup by-products: not part of the signature.</summary>
     private static bool IsBuildArtifact(string relPath)
     {
         foreach (var seg in relPath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
@@ -377,7 +377,7 @@ public static class Cache
 
     public static string SigShort(string sig) => sig.Length >= 16 ? sig[..16] : sig;
 
-    /// <summary>读取索引（不存在则返回空表）。</summary>
+    /// <summary>Reads the index (returns an empty table when it does not exist).</summary>
     public static Dictionary<string, Entry> LoadIndex(string gameRoot)
     {
         var dict = new Dictionary<string, Entry>();
@@ -440,13 +440,13 @@ public static class Cache
         }));
     }
 
-    /// <summary>玩家设置的缓存上限（config.json 的 cache_max_mb，默认 4096）。</summary>
+    /// <summary>Cache limit set by the player (config.json's cache_max_mb, default 4096).</summary>
     public static long MaxBytes(string gameRoot)
     {
         try
         {
-            // ★ 走 ConfigFile（统一入口，且重复键会自愈）；裸 JsonNode.Parse 的重复键异常
-            //   会在访问下标时才抛，见 ConfigFile.Load 的注释。
+            // ★ Go through ConfigFile (the single entry point, which also self-heals duplicate keys); a bare JsonNode.Parse throws its duplicate-key exception
+            //   only when the index is accessed, see the comment on ConfigFile.Load.
             var mb = ConfigFile.GetInt(gameRoot, "cache_max_mb");
             if (mb.HasValue && mb.Value > 0) return (long)mb.Value * 1024 * 1024;
         }
@@ -454,17 +454,17 @@ public static class Cache
         return DefaultMaxBytes;
     }
 
-    /// <summary>查缓存：命中返回条目，否则 null。</summary>
+    /// <summary>Looks up the cache: returns the entry on a hit, null otherwise.</summary>
     public static Entry? Lookup(string gameRoot, string sig)
     {
         var idx = LoadIndex(gameRoot);
         if (!idx.TryGetValue(sig, out var e)) return null;
-        // 目录必须真实存在
+        // The directory must really exist
         var dir = Path.Combine(CacheRoot(gameRoot), SigShort(sig));
         if (!Directory.Exists(dir)) return null;
-        // 每个目标都要有 data.win，且**活跃**的 data.win 必须真是我们的产物、长度与缓存副本一致。
-        // 只判「存在」的旧实现会在游戏更新/还原原版后照样硬链接应用旧产物（静默回退 + 字面意义的
-        // 「没部署就开游戏」），实测踩过；这里把存在性升级成内容校验（见 Cache.GameVersion 注释）。
+        // Every target must have a data.win, and the **active** data.win must really be our output, with a length matching the cached copy.
+        // The old implementation that only checked "exists" would still hard-link the old output after a game update / restoring the original build (a silent
+        // rollback plus literally "starting the game without having deployed"), field-tested; here existence is upgraded to a content check (see the Cache.GameVersion comment).
         foreach (var t in e.Targets)
         {
             var cached = Path.Combine(dir, "data", t, "data.win");
@@ -477,7 +477,7 @@ public static class Cache
         return e;
     }
 
-    /// <summary>把当前部署产物收进缓存。</summary>
+    /// <summary>Stores the current deployment output in the cache.</summary>
     public static Entry Store(string gameRoot, string sig, string gameVersion,
                               string chapter, IEnumerable<ModEntry> mods, IEnumerable<string> targets)
     {
@@ -493,14 +493,14 @@ public static class Cache
         entry.Targets = targets.Distinct().ToList();
         entry.Mods = new Dictionary<string, string>();
         foreach (var m in mods.Where(m => m.Enabled))
-            entry.Mods[m.Id] = m.Version;   // 同 id 多章节条目时后者覆盖（避免重复键异常）
+            entry.Mods[m.Id] = m.Version;   // for multiple chapter entries with the same id the later one wins (avoids a duplicate-key exception)
 
         long total = 0;
         foreach (var t in entry.Targets)
         {
             var dst = Path.Combine(dataDir, t);
             Directory.CreateDirectory(dst);
-            // 目标文件（顶层 data.win 或 章节目录/data.win）
+            // Target file (top-level data.win or <chapter dir>/data.win)
             var win = t == "root" ? Paths.RootDataWin(gameRoot) : Paths.ChapterDataWin(gameRoot, t);
             if (File.Exists(win))
             {
@@ -508,7 +508,7 @@ public static class Cache
                 File.Copy(win, target, true);
                 total += new FileInfo(target).Length;
             }
-            // 部署时生成的产物（注册表等）
+            // Output generated by deployment (registries etc.)
             foreach (var prod in new[] { "chapters.json", "hook-registry.json", "api-registry.json", "ns-registry.json" })
             {
                 var src = Path.Combine(Paths.NeutraledRoot(gameRoot), prod);
@@ -531,7 +531,7 @@ public static class Cache
         return entry;
     }
 
-    /// <summary>把缓存产物应用到章节目录（硬链接，0 秒 0 额外空间）。</summary>
+    /// <summary>Applies the cached output to the chapter directories (hard links: 0 seconds, 0 extra space).</summary>
     public static int Apply(string gameRoot, Entry entry)
     {
         var dir = Path.Combine(CacheRoot(gameRoot), SigShort(entry.Sig));
@@ -542,19 +542,19 @@ public static class Cache
             if (!File.Exists(src)) continue;
             var dst = t == "root" ? Paths.RootDataWin(gameRoot) : Paths.ChapterDataWin(gameRoot, t);
             Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-            // C2：缓存应用是隐式写 live（--launch 命中缓存时）——覆盖前先归档被外部改过的 live（不变量 I5）
+            // C2: applying the cache is an implicit write to live (when --launch hits the cache) — archive live modified externally before overwriting (invariant I5)
             if (File.Exists(dst)) LiveEdits.ArchiveIfEdited(gameRoot, t, dst, "cache-apply");
             if (File.Exists(dst)) { try { File.SetAttributes(dst, FileAttributes.Normal); File.Delete(dst); } catch { } }
             try
             {
-                if (Platform.TryHardLink(dst, src)) { n++; continue; }   // 跨平台：Windows CreateHardLinkW / Unix link()
+                if (Platform.TryHardLink(dst, src)) { n++; continue; }   // cross-platform: Windows CreateHardLinkW / Unix link()
             }
             catch { }
-            // 硬链接失败（跨卷等）→ 退回复制
+            // Hard link failed (cross-volume etc.) → fall back to copying
             File.Copy(src, dst, true);
             n++;
         }
-        // 应用部署产物
+        // Apply the deployment output
         foreach (var t in entry.Targets)
         {
             var pd = Path.Combine(dir, "data", t, "products");
@@ -562,7 +562,7 @@ public static class Cache
             foreach (var f in Directory.GetFiles(pd))
                 File.Copy(f, Path.Combine(Paths.NeutraledRoot(gameRoot), Path.GetFileName(f)), true);
         }
-        // 更新命中统计
+        // Update the hit statistics
         var idx = LoadIndex(gameRoot);
         if (idx.TryGetValue(entry.Sig, out var e))
         {
@@ -573,7 +573,7 @@ public static class Cache
         return n;
     }
 
-    /// <summary>LRU 淘汰：超出上限时删除最久未使用的缓存。</summary>
+    /// <summary>LRU eviction: deletes the least recently used cache entries when the limit is exceeded.</summary>
     public static int EnforceLimit(string gameRoot, Dictionary<string, Entry>? idx = null)
     {
         idx ??= LoadIndex(gameRoot);

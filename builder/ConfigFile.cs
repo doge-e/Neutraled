@@ -4,29 +4,29 @@ using System.Text.Json.Nodes;
 
 namespace Neutraled.Builder;
 
-/// <summary>Neutraled/config.json 的统一读写入口（配置档、主题、语言、缓存上限都经此）。
-/// 约定：
-///   · **读-改-写**：绝不丢掉未知键与 _comment（GUI 与 GML 都写这个文件）；
-///   · 落盘 UTF-8 **无 BOM**（GameMaker 的 json_parse 吃 BOM 会失败）；
-///   · 非 ASCII 不转义（Paths.Json 的 UnsafeRelaxedJsonEscaping）；
-///   · 并发安全写（Paths.SafeWrite，6 个章节 worker 并行部署时也安全）。
-///   · 落盘后 best-effort 镜像到存档区 %LOCALAPPDATA%\DELTARUNE\Neutraled\config.json
-///     （root 产物受 GameMaker 沙箱遮蔽，只看得到那份；见 Paths.SaveMirrorConfigPath）。</summary>
+/// <summary>Single read/write entry point for Neutraled/config.json (profile, theme, language and cache limits all go through here).
+/// Conventions:
+///   · **Read-modify-write**: never drop unknown keys or _comment (both the GUI and GML write this file);
+///   · Write UTF-8 **without BOM** (GameMaker's json_parse fails when it sees a BOM);
+///   · Do not escape non-ASCII (Paths.Json uses UnsafeRelaxedJsonEscaping);
+///   · Concurrency-safe write (Paths.SafeWrite; still safe when 6 chapter workers deploy in parallel).
+///   · After writing, best-effort mirror to the save area %LOCALAPPDATA%\DELTARUNE\Neutraled\config.json
+///     (the root artifact is shadowed by the GameMaker sandbox and only sees that copy; see Paths.SaveMirrorConfigPath).</summary>
 public static class ConfigFile
 {
-    /// <summary>上一次 Load 是否遇到「解析不了」的 config.json（跨调用状态，见 Save 的坏文件备份）。
-    /// ★ 为什么需要它（2026-09-29 独立复核发现的 high）：Load 解析失败时返回**空对象**，紧接着
-    ///   Set/SetMany 的写回会把整个文件覆盖成只剩新写入的键（实测 226 B → 20 B 只剩 "lang"），
-    ///   而日志还写着「文件保持原样」。有了这个标记，Save 会在覆盖前先备份成 .bad-<时间戳>。</summary>
+    /// <summary>Whether the last Load hit a config.json it could not parse (cross-call state; see the bad-file backup in Save).
+    /// ★ Why this is needed (high severity found by the 2026-09-29 independent review): when Load fails to parse it returns an **empty object**, and the
+    ///   write-back of the very next Set/SetMany overwrites the whole file with only the newly written keys (measured 226 B → 20 B, leaving just "lang"),
+    ///   while the log still claims the file was left as-is. With this flag, Save backs the file up as .bad-<timestamp> before overwriting.</summary>
     private static bool _loadFailed;
 
-    /// <summary>读取整个 config.json（不存在或损坏时返回空对象，不抛）。
-    /// ★ 2026-09-29 重复键容错：JsonObject 是字典，遇到重复键会抛
-    ///   「An item with the same key has already been added」。历史缺陷（游戏内按 L 切语言时
-    ///   api/ntl_config_set_lang.gml 用「替换后文本没变」当判据，语言码与现值相同时会追加第二个 "lang"）
-    ///   会让这里抛异常，而旧代码 catch 后返回**空对象** ⇒ 玩家所有设置被静默丢弃、
-    ///   且 --plugin-hooks / --lang-coverage / --plugin-list 等命令直接崩在启动。
-    ///   现在改用 JsonDocument（允许重复键）重解析，按「后者覆盖」重建对象，并把清理结果写回磁盘（自愈）。</summary>
+    /// <summary>Read the whole config.json (returns an empty object when missing or corrupt; never throws).
+    /// ★ 2026-09-29 duplicate-key tolerance: JsonObject is a dictionary, so a duplicate key throws
+    ///   "An item with the same key has already been added". A legacy defect (in-game, pressing L to switch language,
+    ///   api/ntl_config_set_lang.gml uses "text unchanged after replacement" as its criterion, so it appends a second "lang" when the language code equals the current value)
+    ///   made this throw, and the old code caught it and returned an **empty object** => every player setting was silently discarded,
+    ///   while commands such as --plugin-hooks / --lang-coverage / --plugin-list crashed at startup.
+    ///   It now re-parses with JsonDocument (which allows duplicate keys), rebuilds the object with "last one wins", and writes the cleaned result back to disk (self-healing).</summary>
     public static JsonObject Load(string gameRoot)
     {
         try
@@ -44,24 +44,24 @@ public static class ConfigFile
             _loadFailed = false;
             if (dup)
             {
-                // 有重复键：把清理后的版本写回（自愈），下次读取就是干净的
+                // Duplicate keys: write the cleaned version back (self-healing) so the next read is clean
                 try { Save(gameRoot, obj); Paths.Log(L("[配置] config.json 里有重复键，已自动清理并写回")); }
-                catch { /* 自愈失败不影响读取 */ }
+                catch { /* A self-healing failure does not affect reading */ }
             }
             return obj;
         }
         catch { return new JsonObject(); }
     }
 
-    /// <summary>把 JSON 文本转成 JsonObject，同时报告同层重复键（按「后者覆盖」取值）。
-    /// ★ 为什么不能只用 JsonNode.Parse + try/catch 兜重复键：**异常不在 Parse 时抛**。
-    ///   JsonObject 内部的字典是**惰性**建立的（JsonObject.InitializeDictionary），重复键的
-    ///   ArgumentException 要等第一次访问属性（`obj["lang"]`）才从 GetItem → InitializeDictionary 里冒出来 ——
-    ///   那时已经跑出 Load 的 try 范围，表现为「命令一启动就崩，而且配置永远修不好」。实测调用栈：
+    /// <summary>Convert JSON text into a JsonObject while reporting same-level duplicate keys ("last one wins").
+    /// ★ Why JsonNode.Parse + try/catch alone cannot absorb duplicate keys: **the exception is not thrown during Parse**.
+    ///   The dictionary inside JsonObject is built **lazily** (JsonObject.InitializeDictionary), so the ArgumentException for a duplicate key
+    ///   only surfaces from GetItem → InitializeDictionary the first time a property is accessed (`obj["lang"]`) -
+    ///   by then execution has left Load's try scope, which shows up as "the command crashes at startup and the config never gets fixed". Measured call stack:
     ///     ThrowDuplicateKey ← OrderedDictionary.Add ← JsonObject.InitializeDictionary
     ///     ← JsonObject.GetItem ← ConfigFile.GetString ← CliFeatures.LangPackRequested
-    ///   所以这里改用 JsonDocument（允许重复键）＋ 自己递归重建，重复键在赋值时自然被覆盖。
-    ///   同时比 JsonNode.Parse 更宽容：容忍尾逗号与 // 注释（手工改配置时常见）。</summary>
+    ///   So this uses JsonDocument (which allows duplicate keys) plus its own recursive rebuild; duplicate keys are naturally overwritten on assignment.
+    ///   It is also more lenient than JsonNode.Parse: it tolerates trailing commas and // comments (common when editing the config by hand).</summary>
     private static JsonObject? ConvertText(string text, out bool dup)
     {
         dup = false;
@@ -78,7 +78,7 @@ public static class ConfigFile
         catch { return null; }
     }
 
-    /// <summary>递归重建 JSON 树：对象/数组自己建（重复键在这里被覆盖并记录），标量交给 JsonNode.Parse。</summary>
+    /// <summary>Recursively rebuild the JSON tree: objects/arrays are built here (duplicate keys are overwritten and recorded at this point), scalars are delegated to JsonNode.Parse.</summary>
     private static JsonNode? ConvertElement(JsonElement el, ref bool dup)
     {
         switch (el.ValueKind)
@@ -105,8 +105,8 @@ public static class ConfigFile
 
     public static void Save(string gameRoot, JsonObject obj)
     {
-        // ★ 坏文件保护：Load 解析失败（_loadFailed）后写回会把整个文件覆盖掉，
-        //   所以覆盖前先备份一份 .bad-<时间戳>。备份失败也不阻断写入（最坏情形 = 旧行为）。
+        // ★ Bad-file protection: after Load failed to parse (_loadFailed), writing back would overwrite the whole file,
+        //   so back it up as .bad-<timestamp> before overwriting. A failed backup does not block the write (worst case = old behavior).
         if (_loadFailed)
         {
             try
@@ -126,9 +126,9 @@ public static class ConfigFile
         var dir = Paths.NeutraledRoot(gameRoot);
         if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
-        // UX-05：任何一次经 ConfigFile 的写盘都顺带把 schema_version 迁移到当前版本。
-        // 旧实现只有 --config-migrate 会写它，于是 GUI 改语言/增强选项后文件里仍是 0（或缺失），
-        // 而 ConfigSchema 的读侧默认按当前版本解释，版本号长期是谎报状态。
+        // UX-05: every disk write that goes through ConfigFile also migrates schema_version to the current version.
+        // The old implementation only wrote it from --config-migrate, so after the GUI changed the language/enhancement options the file still held 0 (or was missing the key),
+        // while ConfigSchema's read side assumes the current version by default - the version number lied for a long time.
         try
         {
             var sv = obj["schema_version"];
@@ -144,8 +144,8 @@ public static class ConfigFile
         });
         Paths.SafeWrite(Paths.ConfigPath(gameRoot), json);
 
-        // ★ 镜像到存档区（沙箱原因见 Paths.SaveMirrorConfigPath）：root 产物（章节选择器）只看得到存档区那份，
-        //   不镜像的话"CLI/GUI 改了语言 → 打开游戏还是旧语言"。同一份文本，best-effort，失败不影响主流程。
+        // ★ Mirror into the save area (sandbox reason in Paths.SaveMirrorConfigPath): the root artifact (chapter selector) only sees that copy,
+        //   and without the mirror "CLI/GUI changed the language → the game still opens with the old language". Same text, best-effort; failure does not affect the main flow.
         try
         {
             var mirror = Paths.SaveMirrorConfigPath();
@@ -156,7 +156,7 @@ public static class ConfigFile
                 Paths.SafeWrite(mirror, json);
             }
         }
-        catch { /* 镜像失败不影响主流程 */ }
+        catch { /* A mirror failure does not affect the main flow */ }
     }
 
     public static string? GetString(string gameRoot, string key)
@@ -182,10 +182,10 @@ public static class ConfigFile
         return int.TryParse(v.ToString(), out var n) ? n : null;
     }
 
-    /// <summary>写一个键（读-改-写）。value 为 null 表示删除该键。</summary>
+    /// <summary>Write one key (read-modify-write). A null value means delete that key.</summary>
     public static void Set(string gameRoot, string key, JsonNode? value) => SetMany(gameRoot, new Dictionary<string, JsonNode?> { [key] = value });
 
-    /// <summary>批量写（一次读写，避免多次落盘的竞态）。</summary>
+    /// <summary>Batch write (a single read/write, avoiding races from repeated disk writes).</summary>
     public static void SetMany(string gameRoot, Dictionary<string, JsonNode?> values)
     {
         var obj = Load(gameRoot);

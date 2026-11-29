@@ -7,7 +7,7 @@ namespace Neutraled.Builder;
 
 public static class Program
 {
-    /// <summary>比较版本号：a &gt; b 返回 1，相等 0，小于 -1（按点分段数字比较，非法段按 0）</summary>
+    /// <summary>Compares version numbers: returns 1 when a &gt; b, 0 when equal, -1 when smaller (numeric comparison per dot-separated segment; invalid segments count as 0)</summary>
     private static int CompareVersion(string? a, string? b)
     {
         var pa = (a ?? "0").Split('.', '-', '+');
@@ -22,15 +22,15 @@ public static class Program
         return 0;
     }
 
-    /// <summary>供 SelfTest 调用的部署入口</summary>
+    /// <summary>Deployment entry point called by SelfTest</summary>
     public static int DeployAllForTest(string gameRoot, string chapter) => DeployAll(gameRoot, chapter);
 
-    /// <summary>上次 Deploy 是否因签名一致走了幂等跳过 —— 语言无关的结构化信号，供 SelfTest 探测（原先是 grep 中文字面量，en 模式下会误判）</summary>
+    /// <summary>Whether the last Deploy took the idempotent skip because the signature matched — a language-independent structured signal for SelfTest to probe (it used to grep a Chinese literal, which misfired in en mode)</summary>
     public static bool LastDeploySkipped;
 
     private static int ModInstallListCli(string gameRoot, bool json)
     {
-        // C4 P1-13：--mod-list --json 的扫描结果与 GUI「mod 列表」、部署扫描共用 ModScanner 判据。
+        // C4 P1-13: the scan result of --mod-list --json shares the ModScanner criteria with the GUI "mod list" and the deployment scan.
         if (json) return ModScanner.CliJson(gameRoot);
         ModInstall.ListInstalled(gameRoot);
         return 0;
@@ -38,14 +38,14 @@ public static class Program
 
     private static int KristalValidateCli(string gameRoot, string src)
     {
-        // builder-cli-005：显式 --game 必须生效（以前用 Paths.DetectGameRoot()，在沙箱里测却写真实游戏根）
+        // builder-cli-005: an explicit --game must take effect (it used to use Paths.DetectGameRoot(), so a test in a sandbox wrote to the real game root)
         KristalValidate.Validate(src, gameRoot);
         return 0;
     }
 
     private static int KristalConvertCli(string gameRoot, string src)
     {
-        // builder-cli-005：同上 —— 输出目录跟随 --game，不再写 DetectGameRoot() 推出来的真机目录
+        // builder-cli-005: same as above — the output directory follows --game and no longer writes to the real-machine directory derived by DetectGameRoot()
         var outDir = Path.Combine(Paths.NeutraledRoot(gameRoot), "kristal-converted");
         KristalConvert.Convert(src, outDir);
         return 0;
@@ -77,19 +77,19 @@ public static class Program
         return 0;
     }
 
-    /// <summary>Web UI 的部署钩子：部署一个章节（与命令行 --deploy --chapter X 完全同路径）。</summary>
+    /// <summary>Deployment hook for the Web UI: deploys one chapter (exactly the same path as the command line --deploy --chapter X).</summary>
     public static int DeployHookForWeb(string gameRoot, string chapter) => DeployAll(gameRoot, chapter);
 
-    /// <summary>插件宿主：部署/导入这类「有插件参与」的流程开始前调一次。
-    /// 没有插件时完全安静（不打印、不建目录），所以不会污染既有套件的输出断言。</summary>
+    /// <summary>Plugin host: called once before a flow that "involves plugins", such as deploy/import.
+    /// Fully quiet when there are no plugins (no printing, no directory creation), so it never pollutes the output assertions of existing suites.</summary>
     public static void PluginBoot(string gameRoot)
     {
         try { if (!PluginHost.IsLoaded) PluginHost.Load(gameRoot); }
         catch (Exception ex) { Paths.Log(L("[插件] 宿主加载失败: {0}", ex.Message)); }
     }
 
-    /// <summary>触发插件钩子，返回非 0 = 插件否决（调用方应当中止并返回该码）。
-    /// 钩子是「协作式」的：插件即进程内程序集，这里只保证「没声明权限的一定被拒」。</summary>
+    /// <summary>Fires the plugin hook; a non-zero return = the plugin vetoes (the caller should abort and return that code).
+    /// The hook is "cooperative": plugins are in-process assemblies, and the only guarantee here is that "anything without a declared permission is rejected".</summary>
     public static int PluginFire(string hook, object? payload = null)
     {
         try
@@ -100,13 +100,13 @@ public static class Program
         catch (Exception ex) { Paths.Log(L("[插件] 钩子 {0} 异常: {1}", hook, ex.Message)); return 0; }
     }
 
-    /// <summary>GameBanana / 下载队列的导入钩子：把一个已下载的压缩包（或目录）当成 mod 导入
-    /// （与 --import-mod 同路径；modNameHint 为空时由包内元数据决定名字）。</summary>
+    /// <summary>Import hook for GameBanana / the download queue: imports an already-downloaded archive (or directory) as a mod
+    /// (same path as --import-mod; when modNameHint is empty the name is decided by the package metadata).</summary>
     public static int ImportModForHook(string gameRoot, string path, string? modNameHint, bool force)
         => ModdingImport.Import(gameRoot, path, modNameHint, null, false, force, null);
 
-    /// <summary>命令行里的 --game 优先于自动检测。<para>发布包（install/ + src/）里的 exe 不在游戏目录内，
-    /// 靠向上找 DELTARUNE.exe 找不到游戏根 ⇒ 所有命令都必须认 --game。</para></summary>
+    /// <summary>--game on the command line takes precedence over auto-detection.<para>The exe in a release package (install/ + src/) is not inside the game directory,
+    /// so searching upwards for DELTARUNE.exe does not find the game root ⇒ every command must honor --game.</para></summary>
     static string EffectiveGameRoot(string[] args)
     {
         for (int k = 0; k + 1 < args.Length; k++)
@@ -115,14 +115,14 @@ public static class Program
         return Paths.DetectGameRoot();
     }
 
-    /// <summary>★ 兜底：有人把 <c>Neutraled</c> 目录当游戏根传进来时，纠正回它的上一级。
-    /// <para>踩过：1.0.3 / 1.0.4 的 <c>--watch-autostart on</c> 生成的 <c>scripts\watch-external.vbs</c> 里
-    /// <c>--game</c> 写成了 Neutraled 目录（源码 WatchAutostart.WatcherVbsBody 已修），于是登录 / 解锁 /
-    /// 每分钟兜底拉起的守候把 Neutraled 当成游戏根：config / lang 读不到（日志回退英文）、
-    /// <c>Neutraled\chapters.json</c> 判定失效、Kristal 中文回退路径错、面板「重新部署」会部署进
-    /// <c>...\Neutraled\Neutraled\</c>，并留下 <c>...\Neutraled\Neutraled\logs\watch-external.log</c> 垃圾目录。</para>
-    /// <para>老 vbs 已经躺在用户机器上、只有再点一次「开启自启」才会被重写，所以这里也认 Neutraled 目录：
-    /// 换上修好的 exe 就自动恢复正常。只在上一级**看起来像游戏根**时才纠正（认错就原样返回）。</para></summary>
+    /// <summary>★ Fallback: when someone passes the <c>Neutraled</c> directory as the game root, correct it back to its parent.
+    /// <para>Battle scar: the <c>scripts\watch-external.vbs</c> generated by <c>--watch-autostart on</c> in 1.0.3 / 1.0.4 had
+    /// <c>--game</c> written as the Neutraled directory (already fixed in the source WatchAutostart.WatcherVbsBody), so the watch process started at logon / unlock /
+    /// by the per-minute fallback treated Neutraled as the game root: config / lang were unreadable (logs fell back to English),
+    /// the <c>Neutraled\chapters.json</c> check failed, the Kristal Chinese fallback path was wrong, and the panel's "redeploy" deployed into
+    /// <c>...\Neutraled\Neutraled\</c>, leaving a garbage directory such as <c>...\Neutraled\Neutraled\logs\watch-external.log</c>.</para>
+    /// <para>Old vbs scripts are already sitting on user machines and are only rewritten when "enable autostart" is clicked again, so we accept the Neutraled directory here too:
+    /// swapping in the fixed exe restores normal behavior automatically. We only correct it when the parent **looks like a game root** (otherwise it is returned unchanged).</para></summary>
     internal static string NormalizeGameRoot(string root)
     {
         try
@@ -141,25 +141,25 @@ public static class Program
 
     public static int Main(string[] args)
     {
-        // 输出统一 UTF-8（GUI / 脚本按 UTF-8 读取，避免中文乱码）
-        // 语言必须在任何输出之前确定：--lang > 环境变量 NTL_LANG > config.json 的 lang > zh
+        // All output is UTF-8 (the GUI / scripts read UTF-8, which avoids mojibake for Chinese text)
+        // The language must be determined before any output: --lang > env var NTL_LANG > lang in config.json > zh
         string? cliLang = null;
         for (int k = 0; k + 1 < args.Length; k++)
             if (args[k] == "--lang") cliLang = args[k + 1];
         Lang.Init(cliLang, EffectiveGameRoot(args));
 
-        // ---- C4/P0-4 解析顺序：--help → 预扫描主命令 → （无主命令才）功能命令 → 主 switch 校验 ----
-        // --help 必须最先处理：否则 `--help --gb-search x` 会被功能扫描抢去跑搜索（A3 F03 同类问题）
-        // C4 P1-1：这里也要走 CliHelp，否则 --help all / --help <开关> / --help --audit 到不了分层逻辑。
+        // ---- C4/P0-4 parse order: --help → pre-scan main command → (feature commands only when there is no main command) → main switch validation ----
+        // --help must be handled first: otherwise `--help --gb-search x` gets grabbed by the feature scan to run a search (same class of bug as A3 F03)
+        // C4 P1-1: this must go through CliHelp too, otherwise --help all / --help <switch> / --help --audit never reach the layered logic.
         if (args.Contains("--help") || args.Contains("-h")) return CliHelp.Dispatch(args, PrintHelp);
 
         var scanFeature = Array.Find(args, CliCatalog.IsFeatureSwitch);
-        // builder-cli-004：--version 也是功能命令的具名选项（--snapshot-create <id> --version 1.0.0），
-        // 有功能开关时它不再算「主命令」，否则会被误判成「功能开关 + 主命令」混用。
+        // builder-cli-004: --version is also a named option of feature commands (--snapshot-create <id> --version 1.0.0),
+        // so with a feature switch present it no longer counts as a "main command"; otherwise it would be misjudged as "feature switch + main command" mixed usage.
         var ignoreVersionForFeature = scanFeature != null;
         var scanCmd = CliCatalog.MainCommandSwitch(args, ignoreVersionForFeature);
         var mainCmds = CliCatalog.MainCommandsDistinct(args, ignoreVersionForFeature);
-        // UX-24：多个主命令以前是 last-wins 静默（--deploy --info 只剩 info）；这里一次说清。
+        // UX-24: multiple main commands used to be silent last-wins (--deploy --info kept only info); spell that out once here.
         if (mainCmds.Count > 1)
         {
             Console.WriteLine(L("[错误] 一次只能运行一个主命令：{0} + {1}（共 {2} 个）；用 --help 查看用法",
@@ -168,21 +168,21 @@ public static class Program
         }
         if (scanCmd != null && scanFeature != null)
         {
-            // 以前 CliFeatures 抢先扫描并直接 return ⇒ `--deploy --gb-search x` 会静默丢掉 --deploy（A3 F03）。
+            // Previously CliFeatures scanned first and returned immediately ⇒ `--deploy --gb-search x` silently dropped --deploy (A3 F03).
             Console.WriteLine(L("[错误] 功能开关不能和主命令混用：{0} + {1}", scanCmd, scanFeature));
             Console.WriteLine(L("       功能命令（--profile-* / --snapshot-* / --gb-* / --queue-* / --plugin-* / --theme-* / --lang-* / --web 等）必须单独运行。"));
             return 2;
         }
 
-        // 新功能统一入口：配置档 / 快照 / 恢复点 / 黑名单 / GameBanana / 下载队列 / 插件 / 主题 / 语言包 / Web UI。
-        // 这些开关带子命令与位置参数，统一由 builder/CliFeatures.cs 解析；命中即执行并直接返回退出码。
-        // ★ 只在「没有主命令」时运行：主命令优先，冲突已在上面报错。
+        // Unified entry point for new features: profiles / snapshots / restore points / blacklist / GameBanana / download queue / plugins / themes / language packs / Web UI.
+        // These switches carry subcommands and positional arguments and are all parsed by builder/CliFeatures.cs; on a hit they execute and return the exit code directly.
+        // ★ Runs only when there is "no main command": main commands take priority, and conflicts were already reported above.
         try
         {
             var feat = scanCmd == null ? CliFeatures.Detect(args) : null;
             if (feat != null)
             {
-                // --game <根> 必须对功能开关同样生效：否则在沙箱/测试里跑 --profile-* 会写到真实游戏根
+                // --game <root> must apply to feature switches as well: otherwise running --profile-* in a sandbox/test writes to the real game root
                 return CliFeatures.Run(EffectiveGameRoot(args), feat, args);
             }
         }
@@ -202,8 +202,8 @@ public static class Program
         try
         {
             string? cmd = null;
-            // P0-2：写命令默认 root（旧行为是全局默认 chapter4，裸 --deploy 会悄悄部署第 4 章）；
-            // 只读命令用 ReadChapter 默认 chapter1；导入基底类用 ImportChapter 保留 chapter4 兼容默认。
+            // P0-2: write commands default to root (the old behavior was a global default of chapter4, so a bare --deploy quietly deployed chapter 4);
+            // read-only commands default to chapter1 via ReadChapter; import/base commands keep chapter4 as a compatibility default via ImportChapter.
             string chapter = "root";
             string? dumpTarget = null;
             string? listFilter = null;
@@ -214,18 +214,18 @@ public static class Program
             string gameRootArg = "";
             string srcArg = "";
             string saveName = "";
-            string backupFrom = "";         // --repair-backup 的可信来源：mirror|live|file:<路径>
+            string backupFrom = "";         // Trusted sources for --repair-backup: mirror|live|file:<path>
             string baselineSub = "";        // --baseline verify|repair|restore|status（C4 P1-4）
-            string configArg = "";          // --config-get <键> / --config-set <键=值>（C4 P1-8）
-            bool jsonOut = false;           // --deploy-state --json：机器可读输出（GUI / 脚本用）
-            bool genDocsCheck = false;      // --gen-docs --check：只比对文档是否过期，不写盘（C4 P1-1）
+            string configArg = "";          // --config-get <key> / --config-set <key=value> (C4 P1-8)
+            bool jsonOut = false;           // --deploy-state --json: machine-readable output (for the GUI / scripts)
+            bool genDocsCheck = false;      // --gen-docs --check: only compares whether the docs are stale, does not write to disk (C4 P1-1)
         bool selfTestNoLaunch = false;
         bool modForce = false;
         bool dryRun = false;
         bool chapterExplicit = false;
-        bool noRoot = false;            // --no-root：显式单章目标只部署该章，不连带 root（P0-2）
-        bool ignoreUnknown = false;        // --ignore-unknown：跳过未知开关校验（脚本透传用）
-        var parseErrors = new List<string>();   // 未知开关 / 缺取值 / 多余参数（循环结束后统一报错，exit 2）
+        bool noRoot = false;            // --no-root: an explicit single-chapter target deploys only that chapter, without root (P0-2)
+        bool ignoreUnknown = false;        // --ignore-unknown: skips unknown-switch validation (for script pass-through)
+        var parseErrors = new List<string>();   // Unknown switches / missing values / extra arguments (all reported uniformly after the loop, exit 2)
         bool diffOverride = false;
         bool diffVerbose = false;
         string? baseArg = null;
@@ -240,34 +240,34 @@ public static class Program
             string? saveTarget = null;
             int bsideSlot = 0;
             bool bsideAllSlots = false;
-            int bsideFromSlot = -1;            // --from-slot：源槽位（-1 = 就地改写目标槽位）
-            double? bsideFlag915 = null;       // --flag915 / --phase：目标 B 面进度（null = 按章节取默认）
+            int bsideFromSlot = -1;            // --from-slot: source slot (-1 = rewrite the target slot in place)
+            double? bsideFlag915 = null;       // --flag915 / --phase: target B-side progress (null = take the per-chapter default)
             bool sendF2 = false;
             bool keepProc = false;
             string? sendText = null;
             string? sendKeys = null;
             string? searchQuery = null;
             string? fetchId = null;
-            string? installUrl = null;      // C4 P1-3：--install-url 的直链
-            string? routeProbe = null;      // C4 P1-3：--route-probe 的本地路径
-            string? asKind = null;          // C4 P1-3：--as 强制包型
+            string? installUrl = null;      // C4 P1-3: direct link for --install-url
+            string? routeProbe = null;      // C4 P1-3: local path for --route-probe
+            string? asKind = null;          // C4 P1-3: package type forced by --as
             int? perPage = null;            // C4 P1-2：--per-page（1..100）
-            int? fileIndex = null;          // C4 P1-3：--file 1-based 序号
+            int? fileIndex = null;          // C4 P1-3: 1-based sequence number for --file
             bool noBlocklist = false;       // C4 P1-2：--no-blocklist
-            bool asDelta = false;           // C4 P1-3：--as-delta 保留旧 delta 行为
+            bool asDelta = false;           // C4 P1-3: --as-delta keeps the old delta behavior
             string? spriteQuery = null;
             string? findPattern = null;
             string? objFilter = null;
             string? roomQuery = null;
             string? packName = null;
             string? chapMode = null;          // --new-chapter: independent|overlay|fork
-            int chapSlot = 0;                 // --new-chapter: --slot N（0=自动）
-            string? chapFork = null;          // --new-chapter: --fork <mod>[:作者[:chapterN]]
+            int chapSlot = 0;                 // --new-chapter: --slot N (0=auto)
+            string? chapFork = null;          // --new-chapter: --fork <mod>[:author[:chapterN]]
             string chapTemplate = "room";     // --new-chapter: --template room|empty
-            string? watchMode = null;         // --watch-autostart: on|off|status（省略 = status，只读）
+            string? watchMode = null;         // --watch-autostart: on|off|status (omitted = status, read-only)
 
-            // ---- 取值完整性预扫描（C4/P0-4）：--chapter 这类开关缺取值时，case 的 `when i+1<len` 守卫会跳过它，
-            // 以前表现为「静默忽略 → 悄悄用默认章节」；统一在这里判为用法错误（exit 2）。
+            // ---- Value-completeness pre-scan (C4/P0-4): when a switch like --chapter is missing its value, the case's `when i+1<len` guard skips it,
+            // which used to look like "silently ignored → quietly used the default chapter"; it is now uniformly judged a usage error here (exit 2).
             for (int i = 0; i < args.Length; i++)
             {
                 if (!args[i].StartsWith("--", StringComparison.Ordinal)) continue;
@@ -286,13 +286,13 @@ public static class Program
                 case "--deploy-all": cmd = "deploy-all"; break;
                 case "--add-external":
                     cmd = "add-external";
-                    importPath = args[++i];                        // exe 路径
+                    importPath = args[++i];                        // exe path
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) extName = args[++i];
                     break;
                 case "--ext-args": extArgs = args[++i]; break;
                 case "--force": ForceDeploy = true; break;
                 case "--force-timelines": ForceTimelines = true; break;
-            case "--no-timelines": NoTimelines = true; break;   // 并行 worker 用：时间线由父进程统一部署
+            case "--no-timelines": NoTimelines = true; break;   // For parallel workers: timelines are deployed centrally by the parent process
                 case "--audit-inputscan": cmd = "audit-inputscan"; importPath = args[++i]; break;
                 case "--no-cache": NoCache = true; Cache.NoCache = true; Mods.NoCache = true; Injector.NoCache = true; break;
                 case "--import-all":
@@ -307,7 +307,7 @@ public static class Program
                     break;
                 case "--font-probe":
                     cmd = "font-probe";
-                    // 位置参数（data.win 路径）可选：省略时用 --chapter 对应章节的 data.win
+                    // The positional argument (data.win path) is optional: when omitted, the data.win of the chapter given by --chapter is used
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) importPath = args[++i];
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) mapOut = args[++i];
                     break;
@@ -317,7 +317,7 @@ public static class Program
                     break;
                 case "--font-native":
                     cmd = "font-native";
-                    // 位置参数（data.win 路径、输出目录）可选：省略时用 --chapter 的 data.win 与 .tmp/font-native
+                    // The positional arguments (data.win path, output directory) are optional: when omitted, the data.win of --chapter and .tmp/font-native are used
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) importPath = args[++i];
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) mapOut = args[++i];
                     break;
@@ -335,7 +335,7 @@ public static class Program
                 case "--selftest": cmd = "selftest"; break;
                 case "--probe-timeline-runtime": cmd = "probe-timeline-runtime"; break;
                 case "--no-launch": selfTestNoLaunch = true; break;
-                case "--no-start": NoStart = true; break;   // C4 P1-6：只部署不启动
+                case "--no-start": NoStart = true; break;   // C4 P1-6: deploy only, do not launch
                 case "--new-mod" when i + 1 < args.Length: cmd = "new-mod"; modName = args[++i]; break;
                 case "--fast-deploy": Injector.FastDeploy = true; break;
                 case "--full-deploy": FullDeployForced = true; break;
@@ -352,7 +352,7 @@ public static class Program
                     case "--name" when i + 1 < args.Length: modName = args[++i]; break;
                     case "--author" when i + 1 < args.Length: author = args[++i]; break;
                     case "--search" when i + 1 < args.Length: cmd = "search"; searchQuery = args[++i]; break;
-                    // C4 P1-3：下载 + 导入的唯一入口（旧名 --fetch / --fetch-mod / --gb-install 是别名）
+                    // C4 P1-3: the single entry point for download + import (the old names --fetch / --fetch-mod / --gb-install are aliases)
                     case "--install-id" when i + 1 < args.Length: cmd = "install-id"; fetchId = args[++i]; break;
                     case "--install-url" when i + 1 < args.Length: cmd = "install-url"; installUrl = args[++i]; break;
                     case "--route-probe" when i + 1 < args.Length: cmd = "route-probe"; routeProbe = args[++i]; break;
@@ -365,7 +365,7 @@ public static class Program
                             else parseErrors.Add(L("[错误] --per-page 需要整数: {0}", raw));
                         }
                         break;
-                    // C4 P1-3：--file 统一为 1-based 文件序号（旧 --gb-install 的“文件 id”语义见 C4-p12-p13.md）
+                    // C4 P1-3: --file is uniformly a 1-based file index (see C4-p12-p13.md for the old --gb-install "file id" semantics)
                     case "--file" when i + 1 < args.Length:
                         {
                             var raw = args[++i];
@@ -377,22 +377,22 @@ public static class Program
                     case "--fetch" when i + 1 < args.Length: cmd = "fetch"; fetchId = args[++i]; break;
                     case "--sprite" when i + 1 < args.Length: cmd = "sprite"; spriteQuery = args[++i]; break;
                     case "--listsprites" when i + 1 < args.Length: cmd = "listsprites"; spriteQuery = args[++i]; break;
-                    // 目标既可位置参数（--restore-chapter chapter2，历史写法）也可用 --chapter（--restore-chapter --chapter chapter2，C4 收敛写法）
+                    // The target can be a positional argument (--restore-chapter chapter2, the historical form) or --chapter (--restore-chapter --chapter chapter2, the C4 consolidated form)
                     case "--restore-chapter":
                         cmd = "restore";
                         if (i + 1 < args.Length && !args[i + 1].StartsWith("-")) { chapter = args[++i]; chapterExplicit = true; }
                         break;
-                    // C4 P0-3：按上次 --launch 写下的部署会话还原（不带参数；--dry-run / --json 通用开关即可）
+                    // C4 P0-3: restore according to the deployment session recorded by the last --launch (no arguments; the usual --dry-run / --json switches suffice)
                     case "--restore-session": cmd = "restore-session"; break;
-                    // ---- 原版备份卫生（baseline）----
+                    // ---- Original-backup hygiene (baseline) ----
                     case "--verify-backup": cmd = "verify-backup"; break;
                     case "--repair-backup": cmd = "repair-backup"; break;
-                    // C4 P1-4：备份语义收敛 —— --baseline verify|repair|restore|status（旧名保留为别名）
+                    // C4 P1-4: consolidated backup semantics — --baseline verify|repair|restore|status (the old names remain as aliases)
                     case "--baseline" when i + 1 < args.Length: cmd = "baseline"; baselineSub = args[++i]; break;
                     case "--backup-status": cmd = "backup-status"; break;
                     case "--deploy-state": cmd = "deploy-state"; break;
-                case "--frontend-matrix": cmd = "frontend-matrix"; break;   // C4 P1-11   // 只读：live 是原版还是已部署
-                    // C4 P1-8 / P1-5：配置键目录（单一事实源）与语言唯一真源
+                case "--frontend-matrix": cmd = "frontend-matrix"; break;   // C4 P1-11   // read-only: whether live is the original or already deployed
+                    // C4 P1-8 / P1-5: config key catalog (single source of truth) and the single source of truth for language
                     case "--config-keys": cmd = "config-keys"; break;
                     case "--config-get" when i + 1 < args.Length: cmd = "config-get"; configArg = args[++i]; break;
                     case "--config-set" when i + 1 < args.Length: cmd = "config-set"; configArg = args[++i]; break;
@@ -400,7 +400,7 @@ public static class Program
                     case "--lang-resolve": cmd = "lang-resolve"; break;
                     case "--lang-migrate": cmd = "lang-migrate"; break;
                     case "--json": jsonOut = true; break;
-                    case "--gen-docs": cmd = "gen-docs"; break;   // C4 P1-1：从开关目录生成 docs/CLI_REFERENCE.md
+                    case "--gen-docs": cmd = "gen-docs"; break;   // C4 P1-1: generate docs/CLI_REFERENCE.md from the switch catalog
                     case "--check": genDocsCheck = true; break;
                     case "--from" when i + 1 < args.Length: backupFrom = args[++i]; break;
                     case "--version": cmd = "version"; break;
@@ -412,7 +412,7 @@ public static class Program
                     case "--flag915" when i + 1 < args.Length:
                         if (double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f915)) bsideFlag915 = f915;
                         break;
-                    case "--phase" when i + 1 < args.Length:   // 与 --flag915 同义：值就是 flag[915] 的进度
+                    case "--phase" when i + 1 < args.Length:   // Synonym of --flag915: the value is the progress of flag[915]
                         if (double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fph)) bsideFlag915 = fph;
                         break;
                     case "--bside-list": cmd = "bside-list"; break;
@@ -468,9 +468,9 @@ public static class Program
                 case "--base" when i + 1 < args.Length: baseArg = args[++i]; break;
                 case "--base-mod" when i + 1 < args.Length:
                     BaseModId = args[++i];
-                    // --base-mod none：显式要求「不要整包 mod 的 data.win，用原版备份」。
-                    // 它同时是「整包基底漂移」（游戏更新了但该 mod 没更新）时的强制通道，
-                    // 所以要单独记标志：Deploy 里的 inheritAll 兜底会把 none 顶掉。
+                    // --base-mod none: explicitly asks for "do not use the data.win of a full-package mod, use the original backup".
+                    // It is also the forced channel for "full-package base drift" (the game was updated but the mod was not),
+                    // so it needs its own flag: the inheritAll fallback in Deploy would override none.
                     BaseModNone = string.Equals(BaseModId.Trim(), "none", StringComparison.OrdinalIgnoreCase);
                     break;
                 case "--update-check": cmd = "update-check"; break;
@@ -480,7 +480,7 @@ public static class Program
                 case "--accept-base-drift": AcceptBaseDrift = true; break;
                 case "--fetch-mod" when i + 1 < args.Length: cmd = "fetch-mod"; fetchId = args[++i]; break;
                 case "--model" when i + 1 < args.Length: gbModel = args[++i]; break;
-                // builder-cli-017：--gb-type 以前不在主 switch 白名单里 → --install-id 123 --gb-type Mod 被当未知开关拒绝
+                // builder-cli-017: --gb-type used to be missing from the main switch whitelist → --install-id 123 --gb-type Mod was rejected as an unknown switch
                 case "--gb-type" when i + 1 < args.Length: gbModel = args[++i]; break;
                 case "--mod-list": cmd = "mod-list"; break;
                 case "--mod-force": modForce = true; break;
@@ -503,13 +503,13 @@ public static class Program
                     cmd = "cache-applied";
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) { chapter = args[++i]; chapterExplicit = true; }
                     break;
-                // C4 P1-6：--launch 的章节改成可选位置值（裸 --launch = root；Studio 走 --launch --no-start）
+                // C4 P1-6: the chapter of --launch became an optional positional value (a bare --launch = root; Studio uses --launch --no-start)
                 case "--launch":
                     cmd = "launch";
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("-")) { chapter = args[++i]; chapterExplicit = true; }
                     break;
                 case "--cache-max" when i + 1 < args.Length: cacheMaxMb = args[++i]; break;
-                // GUI-M07 / B3：只写 config.json 的 cache_max_mb，不部署、不启动（GUI 设置项的专用入口）
+                // GUI-M07 / B3: only writes cache_max_mb into config.json, no deployment, no launch (dedicated entry point for GUI settings)
                 case "--cache-max-set" when i + 1 < args.Length: cmd = "cache-max-set"; cacheMaxMb = args[++i]; break;
                 case "--map-out" when i + 1 < args.Length: mapOut = args[++i]; break;
                     case "--make-bside": cmd = "make-bside"; break;
@@ -518,7 +518,7 @@ public static class Program
                     case "--dumpall" when i + 1 < args.Length: cmd = "dumpall"; importPath = args[++i]; break;
                     case "--no-save-rename": DisableSaveRename = true; break;
                     case "--link-saves" when i + 1 < args.Length: cmd = "link-saves"; saveTarget = args[++i]; break;
-                    case "--repair-saves": cmd = "repair-saves"; break;   // ★ 只做"存档联接悬空"自愈（不部署、不启动游戏）
+                    case "--repair-saves": cmd = "repair-saves"; break;   // ★ Only heals "dangling save junction" (no deployment, no game launch)
                     case "--room" when i + 1 < args.Length: cmd = "room"; roomQuery = args[++i]; break;
                     case "--pack" when i + 1 < args.Length: cmd = "pack"; packName = args[++i]; break;
                     case "--import-kristal" when i + 1 < args.Length: cmd = "import-kristal"; importPath = args[++i]; break;
@@ -527,20 +527,20 @@ public static class Program
                     case "--no-timeline": timeline = false; break;
                     case "--chapter" when i + 1 < args.Length: chapter = args[++i]; chapterExplicit = true; break;
                     case "--no-root": noRoot = true; break;
-                    // ---- 新章节脚手架（--new-chapter）----
+                    // ---- New-chapter scaffolding (--new-chapter) ----
                     case "--new-chapter" when i + 1 < args.Length: cmd = "new-chapter"; modName = args[++i]; break;
                     case "--mode" when i + 1 < args.Length: chapMode = args[++i]; break;
                     case "--fork" when i + 1 < args.Length: cmd = "new-chapter"; chapFork = args[++i]; break;
                     case "--template" when i + 1 < args.Length: chapTemplate = args[++i]; break;
-                    // C4 P1-1：--help 分三层 —— 富文本（默认）/ --help all|advanced|dev（按类别列全量）/ --help <开关>；--help --audit 做目录审计
+                    // C4 P1-1: --help has three layers — rich text (default) / --help all|advanced|dev (full list by category) / --help <switch>; --help --audit does a catalog audit
                     case "--help" or "-h": return CliHelp.Dispatch(args, PrintHelp);
                     case "--ignore-unknown": ignoreUnknown = true; break;
                     default:
-                        // ★ 以前 switch 没有 default：写错的开关被**静默忽略**（--chapterr 之类 ⇒ 按默认章节部署，A3 F02）。
-                        // 这里只收集，循环结束后统一报错（≤5 行 + 拼写建议），退出码 2。
+                        // ★ The switch used to have no default: a mistyped switch was **silently ignored** (something like --chapterr ⇒ deployed the default chapter, A3 F02).
+                        // Here they are only collected and reported uniformly after the loop (≤5 lines + spelling suggestions), exit code 2.
                         if (args[i].StartsWith("--", StringComparison.Ordinal))
                         {
-                            // 缺取值的情形已由上面的预扫描记录；这里只处理「未知开关」。
+                            // Missing-value cases were already recorded by the pre-scan above; this part only handles "unknown switches".
                             if (!(CliCatalog.IsKnown(args[i]) && CliCatalog.RequiresValueOf(args[i])))
                             {
                                 var sug = CliCatalog.Suggest(args[i]);
@@ -566,9 +566,9 @@ public static class Program
                 return 2;
             }
 
-            // P0-2：--chapter 取值合法性（缺值已由 P0-4 预扫描覆盖）：非法值 exit 2，不再静默落到错误路径。
-            // 先接受数字简写：--chapter 2 / ch2 / chapter_2 → chapter2（用户和脚本都常这么写，
-            // 以前会被判「无效章节: 2」而整条命令拒掉）。
+            // P0-2: --chapter value validity (missing values are already covered by the P0-4 pre-scan): an invalid value exits 2 instead of silently falling into the wrong path.
+            // Accept the numeric shorthand first: --chapter 2 / ch2 / chapter_2 → chapter2 (users and scripts both write it this way,
+            // it used to be judged "invalid chapter: 2" and the whole command was rejected).
             if (chapterExplicit && !IsChapterTarget(chapter))
             {
                 var shorthand = NormalizeChapterShorthand(chapter);
@@ -581,17 +581,17 @@ public static class Program
             }
 
             var gameRoot = EffectiveGameRoot(args);
-            // builder-cli-011：显式 --game 指向不存在的目录时，以前只读命令也会静默 exit0（空数据 / 全 missing）。
+            // builder-cli-011: when an explicit --game pointed at a nonexistent directory, read-only commands used to silently exit 0 (empty data / everything missing).
             if (!string.IsNullOrWhiteSpace(gameRootArg) && !Directory.Exists(gameRootArg))
             {
                 Console.WriteLine(L("[错误] --game 指定的游戏目录不存在: {0}", gameRootArg));
                 Console.WriteLine(L("       请确认路径（应包含 DELTARUNE.exe 或 data.win）。"));
                 return 2;
             }
-            // builder-cli-012：--json 只对一部分命令生效；其余命令以前静默忽略，现在明确提示（stderr，不污染 stdout）。
+            // builder-cli-012: --json only takes effect on some commands; the rest silently ignored it before, now they say so explicitly (stderr, keeps stdout clean).
             if (jsonOut && !JsonCapable(cmd))
                 Console.Error.WriteLine(L("[提示] --json 对 {0} 不生效，已忽略；用 --help 查看支持 --json 的命令。", cmd ?? L("（无主命令）")));
-            // 纯 JSON 命令：stdout 不能混进「游戏根」这类人读行（GUI / 外部脚本直接 JsonDocument.Parse）。
+            // Pure JSON commands: stdout must not mix in human-readable lines such as "game root" (the GUI / external scripts call JsonDocument.Parse directly).
             if (!(jsonOut && PureJson(cmd)))
                 Console.WriteLine(L("游戏根: {0}", gameRoot));
 
@@ -619,7 +619,7 @@ public static class Program
                 "deploy-all" => RunParallelDeploy(gameRoot),
                 "add-external" => AddExternalChapter(gameRoot, importPath!, extName, extArgs),
                 "import-all" => RunParallelImport(gameRoot, importPath!),
-                // 位置参数省略时默认分析当前章节的 data.win（与 --info/--doctor 一致）
+                // When the positional argument is omitted, analyze the data.win of the current chapter by default (consistent with --info/--doctor)
                 "font-probe" => FontProbe.Run(string.IsNullOrEmpty(importPath) ? Paths.ChapterDataWin(gameRoot, ReadChapter(chapter, chapterExplicit)) : importPath, string.IsNullOrEmpty(mapOut) ? Path.Combine(Paths.NeutraledRoot(gameRoot), ".tmp", "fontprobe") : mapOut),
                 "make-cjk-font" => MakeCjkFontCli(gameRoot, importPath),
                 "font-native" => FontNative.RunCli(gameRoot, ReadChapter(chapter, chapterExplicit), importPath, mapOut, FontSource),
@@ -629,7 +629,7 @@ public static class Program
                     "probe-timeline-runtime" => TimelineRuntime.RunProbe(gameRoot, ReadChapter(chapter, chapterExplicit)),
                 "api-doc" => ApiDoc.Generate(gameRoot),
                 "new-mod" => Scaffold.Create(gameRoot, modName, author, ReadChapter(chapter, chapterExplicit)),
-                // 参数里的 --chapter 默认值是 root（P0-2）；new-chapter 的基底默认第一章（只有显式 --chapter 才改）
+                // The default value of --chapter in the arguments is root (P0-2); new-chapter's base defaults to chapter1 (only an explicit --chapter changes it)
                 "new-chapter" => ChapterScaffold.Create(gameRoot, modName, author,
                     chapMode ?? (chapFork != null ? "fork" : "independent"),
                     chapterExplicit ? chapter : "chapter1",
@@ -658,7 +658,7 @@ public static class Program
                 "watch-external" => WatchExternal(gameRoot),
                 "ensure-watcher" => WatchAutostart.EnsureRunningCli(gameRoot),
                 "watch-autostart" => WatchAutostart.Cli(gameRoot, watchMode),
-                // UX-24 别名（--send-keys/--send-text 映射到 focus-test）缺少 exe 时不再让空路径异常冒到顶层 catch 打印栈
+                // UX-24 aliases (--send-keys/--send-text map to focus-test) no longer let an empty-path exception bubble up to the top-level catch and print a stack when exe is missing
                 "focus-test" => string.IsNullOrEmpty(importPath)
                     ? FocusTestUsage()
                     : WinFocus.FocusTest(importPath!, sendF2 || sendText != null || sendKeys != null, keepProc, sendText, sendKeys),
@@ -726,12 +726,12 @@ public static class Program
                 "restore-session" => DeploySession.Cli(gameRoot, dryRun, jsonOut),
                 "verify-backup" => Baseline.VerifyCli(gameRoot, chapterExplicit ? chapter : "all", jsonOut),
                 "repair-backup" => Baseline.RepairCli(gameRoot, chapterExplicit ? chapter : "all", backupFrom, Yes),
-                // C4 P1-4：备份语义收敛入口（--verify-backup / --repair-backup / --restore-chapter 仍是别名）
+                // C4 P1-4: consolidated backup-semantics entry point (--verify-backup / --repair-backup / --restore-chapter are still aliases)
                 "backup-status" => BackupStatus.Cli(gameRoot, jsonOut),
                 "baseline" => BaselineSub(gameRoot, baselineSub, chapter, chapterExplicit, backupFrom, dryRun, jsonOut),
                 "deploy-state" => DeployState.Cli(gameRoot, chapterExplicit ? chapter : "all", jsonOut),
             "frontend-matrix" => FrontendMatrix.Cli(gameRoot, jsonOut),
-                // C4 P1-8 / P1-5：配置与语言的单一事实源
+                // C4 P1-8 / P1-5: single source of truth for configuration and language
                 "config-keys" => ConfigSchema.CliKeys(gameRoot, jsonOut),
                 "config-get" => ConfigSchema.CliGet(gameRoot, configArg, jsonOut),
                 "config-set" => ConfigSchema.CliSet(gameRoot, configArg, jsonOut),
@@ -741,7 +741,7 @@ public static class Program
                 "gen-docs" => CliHelp.GenDocs(gameRoot, packsOut, genDocsCheck),
                 "sprite" => SpriteInfo(gameRoot, ReadChapter(chapter, chapterExplicit), spriteQuery!),
                 "listsprites" => ListSprites(gameRoot, ReadChapter(chapter, chapterExplicit), spriteQuery!),
-                // C4 P1-3：旧名是别名 —— 打 [deprecated] 后走同一实现（--fetch-mod 保留“取最大文件”的行为）
+                // C4 P1-3: the old names are aliases — marked [deprecated] but routed to the same implementation (--fetch-mod keeps the "pick the largest file" behavior)
                 "fetch" => InstallFlow.Run(gameRoot, new InstallOptions
                 {
                     FromUrl = false,
@@ -788,25 +788,25 @@ public static class Program
         }
     }
 
-    // ---- C4 P0-2：默认目标合理化（2026-10-31）--------------------------------
-    // 旧行为：全局 --chapter 默认 chapter4 —— 裸 --deploy 会悄悄部署第 4 章，只读命令也默认第 4 章。
-    // 现在分三类，且写命令/只读命令的目标会在首行打印「目标: …」：
-    //   写命令（deploy/restore）未指定 --chapter → root；显式 --chapter chapterN → root + chapterN
-    //     （与 --launch 的「先 root 再章节」对齐；--no-root 只部署该章）；
-    //   只读命令（info/verify/dump/list/...）未指定 --chapter → chapter1；
-    //   导入/基底类（import-delta/fetch/pack/...）保留 chapter4 作为**显式兼容默认**（不再是全局默认）。
+    // ---- C4 P0-2: rationalizing the default targets (2026-10-31)--------------------------------
+    // Old behavior: the global --chapter defaulted to chapter4 — a bare --deploy quietly deployed chapter 4, and read-only commands also defaulted to chapter 4.
+    // Now there are three categories, and write/read-only command targets are printed on the first line as "target: …":
+    //   write commands (deploy/restore) without --chapter → root; explicit --chapter chapterN → root + chapterN
+    //     (aligned with --launch's "root first, then chapter"; --no-root deploys only that chapter);
+    //   read-only commands (info/verify/dump/list/...) without --chapter → chapter1;
+    //   import/base commands (import-delta/fetch/pack/...) keep chapter4 as an **explicit compatibility default** (no longer a global default).
     private const string ImportBaseChapter = "chapter4";
 
-    /// <summary>只读命令的目标章节：没显式给 --chapter 时默认 chapter1（P0-2）。</summary>
+    /// <summary>Target chapter for read-only commands: chapter1 when --chapter is not given explicitly (P0-2).</summary>
     private static string ReadChapter(string chapter, bool explicitChapter) => explicitChapter ? chapter : "chapter1";
 
-    /// <summary>导入/基底类命令的兼容默认章节：没显式给时仍是 chapter4（与旧行为一致，但不再是全局默认）。</summary>
+    /// <summary>Compatibility default chapter for import/base commands: still chapter4 when not given explicitly (same as the old behavior, but no longer a global default).</summary>
     private static string ImportChapter(string chapter, bool explicitChapter) => explicitChapter ? chapter : ImportBaseChapter;
 
-    /// <summary>--deploy 的目标解析（P0-2）：默认 root；显式单章 = root + 该章；--no-root 只部署该章。</summary>
-    /// <summary>合法目标：root / all / chapter1..chapterN（P0-2 校验用）。</summary>
-    /// <summary>--chapter 的数字简写归一化：`2` / `ch2` / `chapter_2` / `chapter-2` → `chapter2`。
-    /// 认不出返回 null（由调用方按非法值处理）。只做形态归一，合法性仍由 IsChapterTarget 判定。</summary>
+    /// <summary>Target resolution for --deploy (P0-2): defaults to root; an explicit single chapter = root + that chapter; --no-root deploys only that chapter.</summary>
+    /// <summary>Valid targets: root / all / chapter1..chapterN (used by P0-2 validation).</summary>
+    /// <summary>Normalizes the numeric shorthand of --chapter: `2` / `ch2` / `chapter_2` / `chapter-2` → `chapter2`.
+    /// Returns null when unrecognized (the caller treats it as an invalid value). It only normalizes the shape; validity is still decided by IsChapterTarget.</summary>
     private static string? NormalizeChapterShorthand(string chapter)
     {
         if (string.IsNullOrWhiteSpace(chapter)) return null;
@@ -821,9 +821,9 @@ public static class Program
 
     private static bool IsChapterTarget(string chapter)
     {
-        // UX-02 / builder-cli-006：以前接受 chapter1..chapter9 任意数字 ⇒ --deploy --chapter chapter9
-        // 会先完整部署 root、再报「找不到 chapter9_windows\data.win」exit 1（半途写盘）。
-        // 合法目标收敛为「root / all / 磁盘上真实存在的官方章（AllChapters）」。
+        // UX-02 / builder-cli-006: any number in chapter1..chapter9 used to be accepted ⇒ --deploy --chapter chapter9
+        // would first fully deploy root and then fail with "cannot find chapter9_windows\data.win" exit 1 (half-written to disk).
+        // Valid targets narrowed to "root / all / official chapters that really exist on disk (AllChapters)".
         if (chapter.Equals("root", StringComparison.OrdinalIgnoreCase)) return true;
         if (chapter.Equals("all", StringComparison.OrdinalIgnoreCase)) return true;
         return AllChapters.Contains(chapter, StringComparer.OrdinalIgnoreCase);
@@ -852,18 +852,18 @@ public static class Program
         return DeployAll(gameRoot, chapter);
     }
 
-    /// <summary>builder-cli-012：支持 --json 的主命令（会输出机器可读段）。不在这里的命令加 --json 时明确提示忽略。</summary>
+    /// <summary>builder-cli-012: main commands that support --json (they emit a machine-readable section). Commands not listed here say so explicitly when --json is passed.</summary>
     private static bool JsonCapable(string? cmd) => cmd is
         "mod-list" or "search" or "route-probe" or "install-id" or "install-url" or "fetch" or "fetch-mod"
         or "deploy-state" or "verify-backup" or "backup-status" or "baseline" or "frontend-matrix"
         or "config-keys" or "config-get" or "config-set" or "config-migrate" or "lang-resolve" or "lang-migrate"
         or "restore" or "restore-session";
 
-    /// <summary>stdout 必须是纯 JSON（不能混「游戏根」这类人读行）的命令。</summary>
+    /// <summary>Commands whose stdout must be pure JSON (no human-readable lines such as "game root").</summary>
     private static bool PureJson(string? cmd) => cmd is
         "mod-list" or "search" or "route-probe" or "install-id" or "install-url" or "fetch" or "fetch-mod" or "restore" or "restore-session";
 
-    /// <summary>--focus-test 缺 exe 时的用法提示（--send-keys/--send-text 是它的选项，必须同时给 exe）。</summary>
+    /// <summary>Usage hint when --focus-test has no exe (--send-keys/--send-text are its options, and the exe must be given along with them).</summary>
     private static int FocusTestUsage()
     {
         Console.WriteLine(L("[错误] --focus-test 需要 exe 路径（--send-keys / --send-text / --send-f2 / --keep 是它的选项）"));
@@ -873,8 +873,8 @@ public static class Program
 
     private static int Unknown(string[] args)
     {
-        // 计划（C4 P0-4）：未知命令/缺命令不再打 125 行 help，最多 5 行 + 最常用命令提示。
-        if (args.Length == 0) { PrintHelp(); return 0; }   // 裸跑 = 看帮助，退出码 0
+        // Plan (C4 P0-4): unknown/missing commands no longer print 125 lines of help, at most 5 lines + a hint for the most common commands.
+        if (args.Length == 0) { PrintHelp(); return 0; }   // Bare run = show help, exit code 0
         Console.WriteLine(L("[错误] 未指定命令或命令不完整。"));
         Console.WriteLine(L("       最常用: --deploy / --deploy-all / --launch / --verify / --doctor / --verify-backup / --deploy-state"));
         Console.WriteLine(L("       用 --help 查看全部命令；或用 --help all 查看全部开关。"));
@@ -1056,7 +1056,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
     }
 
-    /// <summary>UX-01：手写帮助正文尚未覆盖的开关名（PrintHelp 用它生成「其余开关」索引）。</summary>
+    /// <summary>UX-01: switch names not yet covered by the hand-written help body (PrintHelp uses this to build the "remaining switches" index).</summary>
     private static List<string> BaseMissingHelpSwitches(List<string> lines)
     {
         var text = string.Join("\n", lines);
@@ -1065,8 +1065,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             .OrderBy(n => n, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>UX-01：渲染后的默认 --help（正文 + 自动补的「其余开关」索引）仍未覆盖的开关。
-    /// 正常情况下应为空 —— --help --audit 用它证明「默认帮助没有漏开关」。</summary>
+    /// <summary>UX-01: switches still uncovered by the rendered default --help (body + the automatically added "remaining switches" index).
+    /// Normally this should be empty — --help --audit uses it to prove "the default help misses no switch".</summary>
     internal static List<string> MissingHelpSwitches(List<string>? lines = null)
     {
         lines ??= HelpLines();
@@ -1098,19 +1098,19 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             ? "gml_Object_obj_init_pc_Create_0"
             : "gml_Object_obj_initializer2_Create_0";
 
-    /// <summary>守候"外部引擎章节"的启动请求。
-    /// 为什么需要它：实测这个 GameMaker 运行时**没有任何启动进程的内置函数**
-    /// （execute_program / execute_shell / os_start_process / url_open 都不存在），
-    /// 所以游戏自己拉不起 Kristal。协议改成：游戏在章节选择里选中外部章节时
-    /// 写 Neutraled\launch-request.json 然后退出；本进程看到请求就把 ke 拉起来。
-    /// 用户在 GUI 里点「部署并启动」时会在后台起一个本命令；关掉窗口即停止守候。</summary>
-    /// <summary>确保 Kristal 引擎有中文字形回退。
+    /// <summary>Watches for the launch request of an "external engine chapter".
+    /// Why it is needed: measurements show this GameMaker runtime has **no built-in function to start a process**
+    /// (execute_program / execute_shell / os_start_process / url_open all do not exist),
+    /// so the game cannot start Kristal by itself. The protocol is: when the player picks an external chapter in the chapter selector, the game
+    /// writes Neutraled\launch-request.json and then exits; when this process sees the request it starts the engine.
+    /// When the user clicks "deploy and launch" in the GUI, this command is started in the background; closing the window stops the watch.</summary>
+    /// <summary>Ensures the Kristal engine has a Chinese glyph fallback.
     ///
-    /// 背景：Kristal 的 assets/fonts/main.json 里字体回退链只到**日文像素字体 ja_main**，
-    /// 简体中文项目（如 Frostveil）里 ja_main 缺失的字会整片画不出来，表现为
-    /// "菜单中文散乱 / 字号不一致"（实测）。这里补一层中文字体回退：
-    ///   main → ja_main(像素) → ntl_cjk(黑体，只在缺字时用)
-    /// 回退字号取主字体的 1/2 —— 像素字体的"名义字号"约为视觉高度的两倍，直接用同号会明显偏大。</summary>
+    /// Background: the font fallback chain in Kristal's assets/fonts/main.json only reaches **the Japanese pixel font ja_main**;
+    /// in Simplified Chinese projects (such as Frostveil) glyphs missing from ja_main are not drawn at all, which shows up as
+    /// "scattered Chinese in menus / inconsistent font sizes" (measured). This adds one more layer of Chinese font fallback:
+    ///   main → ja_main (pixel) → ntl_cjk (Heiti, used only for missing glyphs)
+    /// The fallback size is half of the main font — the "nominal size" of a pixel font is roughly twice its visual height, so using the same size is visibly too large.</summary>
     static void EnsureKristalCjkFallback(string kristalRoot)
     {
         try
@@ -1125,7 +1125,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 {
                     var src = Path.Combine(windir, "Fonts", cand);
                     if (!File.Exists(src)) continue;
-                    if (cand.EndsWith(".ttc", StringComparison.OrdinalIgnoreCase)) continue;  // LÖVE 不吃 TTC
+                    if (cand.EndsWith(".ttc", StringComparison.OrdinalIgnoreCase)) continue;  // LÖVE does not accept TTC
                     File.Copy(src, ttf, true);
                     Console.WriteLine(L("  [kristal] 已放入中文字体 {0} → assets/fonts/ntl_cjk.ttf", cand));
                     break;
@@ -1175,8 +1175,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
     private static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
     private delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
 
-    /// <summary>隐藏窗口期间，游戏可能弹出 Code Error 这类模态对话框（类名 #32770）。
-    /// 必须把它们显示出来 —— 否则玩家看不到错误，只知道"游戏卡住了"（实测踩过）。</summary>
+    /// <summary>While the window is hidden, the game may pop up modal dialogs such as Code Error (window class #32770).
+    /// They must be made visible — otherwise players cannot see the error and only know "the game is stuck" (measured).</summary>
     private static void ShowHiddenGameDialogs()
     {
         try
@@ -1191,9 +1191,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 if (!pids.Contains(pid)) return true;
                 var cls = new System.Text.StringBuilder(64);
                 GetClassNameW(h, cls, 64);
-                if (cls.ToString() == "#32770")            // 标准对话框
+                if (cls.ToString() == "#32770")            // Standard dialog
                 {
-                    ShowWindow(h, 5);                      // SW_SHOW：让报错看得见
+                    ShowWindow(h, 5);                      // SW_SHOW: make the error visible
                     SetForegroundWindow(h);
                     Console.WriteLine(L("  ⚠ 检测到游戏弹出的对话框（Code Error）—— 已显示出来，请查看"));
                 }
@@ -1203,9 +1203,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch { }
     }
 
-    /// <summary>DELTARUNE 主窗口句柄。
-    /// ⚠ 不能用 Process.MainWindowHandle：**窗口被隐藏后它返回 0**（实测），
-    ///   于是"恢复显示"永远找不到窗口 → 游戏永久隐藏。改用枚举窗口 + 类名 YYGameMakerYY。</summary>
+    /// <summary>DELTARUNE main window handle.
+    /// ⚠ Do not use Process.MainWindowHandle: **it returns 0 once the window is hidden** (measured),
+    ///   so "restore the window" can never find it → the game stays hidden forever. We enumerate windows and match class name YYGameMakerYY instead.</summary>
     private static IntPtr GameWindow()
     {
         IntPtr found = IntPtr.Zero;
@@ -1225,7 +1225,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 if (c == "YYGameMakerYY" || c == "#32770")
                 {
                     found = h;
-                    return false;                  // 找到主窗口就停
+                    return false;                  // Stop once the main window is found
                 }
                 return true;
             }, IntPtr.Zero);
@@ -1234,18 +1234,18 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return found;
     }
 
-    /// <summary>把焦点交给刚拉起的外部引擎窗口。
-    /// ⚠ 隐藏 DELTARUNE 窗口**不会**转移焦点 —— 焦点还在游戏上，于是按键（含 F2）都送进那个隐藏窗口，
-    ///   玩家在 Kristal 里按 F2 毫无反应（用户实测）。所以拉起后要主动聚焦它。</summary>
-    /// <summary>把焦点交给刚拉起的外部引擎窗口。
-    /// ⚠ 两个坑都踩过（用户实测反馈）：
-    ///   ① 隐藏 DELTARUNE 窗口**不会**转移焦点 —— 焦点还在游戏上，按键（含 F2）全进了那个隐藏窗口；
-    ///   ② 后台进程**直接 SetForegroundWindow 会被 Windows 静默拒绝**（返回 false 没人看），
-    ///      于是日志写着"已把焦点交给外部引擎窗口"，其实前台还在游戏上 → F2 自然没反应。
-    ///   现在走 WinFocus 的组合拳，并且**每步都用 GetForegroundWindow 复核**，失败就如实报告。</summary>
+    /// <summary>Gives focus to the external-engine window that was just started.
+    /// ⚠ Hiding the DELTARUNE window does **not** move focus — focus stays on the game, so keystrokes (including F2) all go into that hidden window,
+    ///   and pressing F2 in Kristal does nothing (user-tested). So we must actively focus it after launching.</summary>
+    /// <summary>Gives focus to the external-engine window that was just started.
+    /// ⚠ Both pitfalls were hit before (user feedback from real runs):
+    ///   ① Hiding the DELTARUNE window does **not** move focus — focus stays on the game and keys (including F2) all go into the hidden window;
+    ///   ② **Windows silently refuses a direct SetForegroundWindow from a background process** (it returns false and nobody checks),
+    ///      so the log says "focus handed to the external engine window" while the foreground is still the game → F2 naturally does nothing.
+    ///   It now uses the WinFocus combo and **re-verifies every step with GetForegroundWindow**, reporting failures honestly.</summary>
     private static void FocusExternalWindow(System.Diagnostics.Process proc)
     {
-        // 放到后台线程里做：要持续抢 15 秒左右（引擎加载完会重建窗口），不能卡住守候主循环。
+        // Done on a background thread: it has to keep grabbing focus for about 15 seconds (the engine recreates its window after loading) and must not block the watch main loop.
         var pid = proc.Id;
         var th = new System.Threading.Thread(() =>
         {
@@ -1270,14 +1270,14 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         th.Start();
     }
 
-    /// <summary>进入外部章节时藏起游戏窗口（任务栏一起消失），退出后恢复并置前。</summary>
+    /// <summary>Hides the game window when entering an external chapter (the taskbar entry disappears too), and restores and raises it on exit.</summary>
     private static void SetGameWindowVisible(bool visible)
     {
         try
         {
             var h = GameWindow();
             if (h == IntPtr.Zero) return;
-            if (visible) { ShowWindow(h, 5); ShowWindow(h, 9); WinFocus.ForceForeground(h); }  // SW_SHOW + SW_RESTORE + 真置前
+            if (visible) { ShowWindow(h, 5); ShowWindow(h, 9); WinFocus.ForceForeground(h); }  // SW_SHOW + SW_RESTORE + real raise
             else { ShowWindow(h, 0); }                                                     // SW_HIDE
         }
         catch { }
@@ -1288,12 +1288,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-    /// <summary>守候进程必须**静默**：隐藏控制台窗口 + 日志改写到文件（用户要求无窗口、无弹窗）。</summary>
+    /// <summary>The watch process must be **silent**: hide the console window + redirect logs to a file (users asked for no window, no popups).</summary>
     private static void GoSilent(string gameRoot)
     {
         try
         {
-            if (Platform.IsWindows)                    // GetConsoleWindow 是 kernel32 专有：非 Windows 上不该调用
+            if (Platform.IsWindows)                    // GetConsoleWindow is specific to kernel32: must not be called on non-Windows
             {
                 var h = GetConsoleWindow();
                 if (h != IntPtr.Zero) ShowWindow(h, 0);   // SW_HIDE
@@ -1311,7 +1311,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch { }
     }
 
-    /// <summary>默认的外部章节 exe（清单里的第一个；冰封帷幕就是它）。</summary>
+    /// <summary>Default external-chapter exe (the first one in the manifest; Frostveil is it).</summary>
     private static string? ExternalExeDefault(string gameRoot)
     {
         try
@@ -1323,7 +1323,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return null;
     }
 
-    /// <summary>控制台用的中文字体：优先 Neutraled 自带，其次 Kristal 工程里的，最后系统黑体。</summary>
+    /// <summary>Chinese font for the console: prefer the one bundled with Neutraled, then the one in the Kristal project, and finally the system Heiti.</summary>
     private static string? FindCjkFont(string gameRoot)
     {
         var cands = new List<string>
@@ -1335,10 +1335,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return cands.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>--kristal-console [exe]：给**没有源码的融合版 Kristal 成品**（冰封帷幕这类）装上 Neutraled 控制台。
-    /// 为什么必须改 exe：融合包的 mods/ 打包在 exe 内部，磁盘上的 mods/ 目录根本不会被扫描
-    /// （实测把 mod 放进 exe 同级的 mods/ 与 LOVE 存档目录，mod.lua 都不执行）。
-    /// 做法是往它内嵌的 zip 里**追加**一个库（mods/&lt;激活mod&gt;/libraries/ntlconsole/），原条目一个不动。</summary>
+    /// <summary>--kristal-console [exe]: installs the Neutraled console into a **fused Kristal build without source code** (such as Frostveil).
+    /// Why the exe must be patched: the fused package's mods/ is packed inside the exe, and the mods/ directory on disk is never scanned at all
+    /// (measured: dropping a mod into the mods/ next to the exe and into the LÖVE save directory still does not execute mod.lua).
+    /// The approach is to **append** a library to its embedded zip (mods/&lt;active mod&gt;/libraries/ntlconsole/), leaving every original entry untouched.</summary>
     private static int KristalConsoleCli(string gameRoot, string? exeArg)
     {
         var exe = exeArg ?? ExternalExeDefault(gameRoot);
@@ -1351,13 +1351,13 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return FuseZip.InjectConsole(exe, libDir, FindCjkFont(gameRoot));
     }
 
-    /// <summary>--kristal-ensure [exe]：只在"缺控制台/控制台过期"时注入（守候启动前调用的就是它）。</summary>
+    /// <summary>--kristal-ensure [exe]: injects only when the console is "missing/stale" (this is what runs before the watch starts).</summary>
     private static int KristalEnsureCli(string gameRoot, string? exeArg)
     {
         var exe = exeArg ?? ExternalExeDefault(gameRoot);
         if (string.IsNullOrEmpty(exe)) { Console.WriteLine(L("  [错误] 没指定 exe")); return 1; }
         var libDir = Path.Combine(Paths.NeutraledRoot(gameRoot), "kristal", "ntlconsole");
-        // builder-cli-014：以前对非融合 exe 静默 exit 0（和 --kristal-console 的明确报错不一致）→ 对齐为 exit 1 + 原因
+        // builder-cli-014: it used to silently exit 0 for a non-fused exe (inconsistent with --kristal-console's explicit error) → now exit 1 + reason
         var rc = FuseZip.EnsureConsole(exe, libDir, FindCjkFont(gameRoot));
         if (rc == 0) return 0;
         if (rc == 2)
@@ -1369,9 +1369,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 1;
     }
 
-    /// <summary>已部署的 chapters.json 里所有外部章节的 exe 名（不含扩展名）——
-    /// 恢复逻辑用它判断"外部引擎还在不在跑"。
-    /// ⚠ 别用 chapters-external.json：那是**手动注册**的清单，本机根本没有（实测为空 → 恢复静默失效）。</summary>
+    /// <summary>Exe names (without extension) of all external chapters in the deployed chapters.json —
+    /// the restore logic uses it to tell "is the external engine still running".
+    /// ⚠ Do not use chapters-external.json: that is the **manually registered** manifest and does not exist on this machine at all (measured empty → restore silently fails).</summary>
     private static List<string> ExternalExeNames(string gameRoot)
     {
         var list = new List<string>();
@@ -1395,12 +1395,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>游戏读得到的存档区目录（GM 会把相对路径重定向到这里）。</summary>
+    /// <summary>Save-area directory the game can read (GM redirects relative paths here).</summary>
     private static string SaveAreaNtl() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DELTARUNE", "Neutraled");
 
-    /// <summary>"外部引擎正在跑"标记：游戏每帧检查它来屏蔽自己的输入
-    /// （否则玩家在 Kristal 里打字会漏进章节选择 —— 本次实测复现过）。</summary>
+    /// <summary>"External engine is running" marker: the game checks it every frame to suppress its own input
+    /// (otherwise typing in Kristal leaks into the chapter selector — reproduced in this test run).</summary>
     private static void SetExternalRunning(bool running)
     {
         try
@@ -1414,7 +1414,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch (Exception ex) { Console.WriteLine(L("  [警告] 外部运行标记写入失败: ") + ex.Message); }
     }
 
-    /// <summary>把「外部引擎已退出」告诉常驻中的 DELTARUNE（写标记文件，它每帧检测 → 0 秒回程）。</summary>
+    /// <summary>Tells the resident DELTARUNE that "the external engine has exited" (writes the marker file; it detects that every frame → 0-second return).</summary>
     private static void NotifyResidentExit()
     {
         try
@@ -1427,16 +1427,16 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch (Exception ex) { Console.WriteLine(L("  [警告] 写回程标记失败: ") + ex.Message); }
     }
 
-    /// <summary>★ 守候重启/上次会话残留时的自救：如果启动时发现 **DELTARUNE 窗口是隐藏的**，
-    /// 说明有一局外部章节正在跑而没人负责收尾（改 builder 要重启守候 → 实测踩过）——
-    /// 于是接管监视外部引擎进程，等它退出后恢复窗口 + 写回程标记。
-    /// 不做这件事的后果：游戏永远停在隐藏状态，玩家以为卡死了。</summary>
+    /// <summary>★ Self-rescue when the watch restarts / a previous session was left behind: if at startup **the DELTARUNE window is hidden**,
+    /// an external chapter session is running with nobody to clean up (changing the builder requires restarting the watch → measured) —
+    /// so take over monitoring the external engine process, and restore the window + write the return marker when it exits.
+    /// Without this, the game stays hidden forever and players think it froze.</summary>
     private static void RecoverHiddenGame(string gameRoot)
     {
         try
         {
             if (System.Diagnostics.Process.GetProcessesByName("DELTARUNE").Length == 0) return;
-            var h = GameWindow();                                   // 隐藏时 MainWindowHandle = 0 → 必须枚举
+            var h = GameWindow();                                   // Hidden ⇒ MainWindowHandle = 0 → must enumerate
             if (h == IntPtr.Zero || WinFocus.IsVisible(h)) return;
 
             var names = ExternalExeNames(gameRoot);
@@ -1451,7 +1451,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             {
                 try
                 {
-                    System.Threading.Thread.Sleep(3000);            // 先给主循环机会处理"刚按下的启动请求"
+                    System.Threading.Thread.Sleep(3000);            // Give the main loop a chance to handle "the launch request just pressed" first
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     while (sw.Elapsed < TimeSpan.FromHours(3))
                     {
@@ -1475,9 +1475,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
     static int WatchExternal(string gameRoot)
     {
-        // ★ 单实例：守候现在有四个入口会拉起它（开机自启 / 解锁与每分钟兜底 / GUI / 启动游戏前），
-        //   重复启动必须无害 —— 两个守候会同时抢同一个 launch-request.json（一个读到、另一个读到空）。
-        //   必须在 GoSilent 之前判断：输掉的那个进程不该隐藏窗口、也不该往日志里灌东西。
+        // ★ Single instance: the watch now has four entry points that start it (autostart at logon / unlock + per-minute fallback / GUI / before launching the game),
+        //   so a duplicate start must be harmless — two watches would grab the same launch-request.json at the same time (one reads it, the other reads nothing).
+        //   This must be decided before GoSilent: the losing process must not hide its window or write anything into the log.
         using var single = WatchAutostart.TryAcquireWatcherMutex();
         if (single == null)
         {
@@ -1486,20 +1486,20 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         GoSilent(gameRoot);
         EnsureKristalCjkFallback(Path.Combine(gameRoot, "Kristal-main"));
-        RepairSaveLinks(gameRoot);      // ★ 存档联接悬空 → 运行时目录不可写（用户主诉「无存档进不了 Kristal」）
+        RepairSaveLinks(gameRoot);      // ★ Dangling save junction → runtime directory not writable (user report: "cannot enter Kristal without saves")
         RecoverHiddenGame(gameRoot);
-        // ★ 坑：GameMaker 的 file_text_open_write 会把路径**重定向进存档区**
-        //   （实测写 "E:\...\Neutraled\launch-request.json" 实际落在
-        //    %LOCALAPPDATA%\DELTARUNE\Neutraled\launch-request.json），所以两处都要找。
+        // ★ Pitfall: GameMaker's file_text_open_write **redirects the path into the save area**
+        //   (measured: writing "E:\...\Neutraled\launch-request.json" actually lands in
+        //    %LOCALAPPDATA%\DELTARUNE\Neutraled\launch-request.json), so we must look in both places.
         var reqs = new List<string>
         {
             Path.Combine(Paths.NeutraledRoot(gameRoot), "launch-request.json"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                          "DELTARUNE", "Neutraled", "launch-request.json")
         };
-        // ⚠ 以前这里会把**遗留请求**直接删掉 —— 于是"游戏先写了请求、守候才起来"的情况永远丢失（实测踩过）。
-        //   改成什么都不做：主循环的 reqs.FirstOrDefault(File.Exists) 会正常处理它。
-        // 守候重启：若确实没有外部引擎在跑，清掉过期的"外部运行"标记（否则游戏会一直被屏蔽输入）
+        // ⚠ This used to delete a **leftover request** outright — so the case "the game wrote the request first, the watch started later" was lost forever (measured).
+        //   Changed to doing nothing: the main loop's reqs.FirstOrDefault(File.Exists) handles it normally.
+        // Watch restart: if no external engine is really running, clear the stale "external running" marker (otherwise the game stays input-suppressed forever)
         try
         {
             bool anyExt = false;
@@ -1515,25 +1515,25 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
         var deadline = DateTime.Now.AddHours(12);
         bool sawGame = false;
-        int healTick = 0;                               // ★ 每 12 次轮询（≈5 秒）检查一次存档联接是否悬空
-        System.Diagnostics.Process? extProc = null;      // 正在运行的���部引擎（Kristal）
+        int healTick = 0;                               // ★ Every 12 polls (≈5 seconds) check whether the save junction is dangling
+        System.Diagnostics.Process? extProc = null;      // The currently running external engine (Kristal)
         while (DateTime.Now < deadline)
         {
-            System.Threading.Thread.Sleep(400);   // 轮询间隔（原 1500ms：退出检测白等）
+            System.Threading.Thread.Sleep(400);   // Poll interval (was 1500ms: wasted waiting on exit detection)
 
-            if (++healTick >= 12) { healTick = 0; RepairSaveLinks(gameRoot); }   // ★ 守候期间持续自愈（玩家删存档/删目录后 5 秒内恢复）
+            if (++healTick >= 12) { healTick = 0; RepairSaveLinks(gameRoot); }   // ★ Continuous self-healing during the watch (restored within 5 seconds after the player deletes saves/directories)
             var req = reqs.FirstOrDefault(File.Exists);
             if (req != null)
             {
-                System.Threading.Thread.Sleep(300);   // 等请求文件落盘（原 800ms）            // 等游戏把文件写完
+                System.Threading.Thread.Sleep(300);   // Wait for the request file to land on disk (was 800ms)            // wait for the game to finish writing it
                 string txt;
                 try { txt = File.ReadAllText(req); } catch { continue; }
                 try { File.Delete(req); } catch { }
                 try
                 {
                     var o = JsonNode.Parse(txt) as JsonObject;
-                    // ★ 面板里的「重新部署并重启」：游戏只能写请求文件（本运行时没有任何启动进程的内置函数），
-                    //   守候进程在这里消费它 —— 先等游戏进程退出（data.win 被占用时部署会失败），再跑一次 --deploy-all。
+                    // ★ "Redeploy and restart" in the panel: the game can only write a request file (this runtime has no built-in function to start a process),
+                    //   and the watch process consumes it here — first wait for the game process to exit (deploying fails while data.win is locked), then run --deploy-all once.
                     var action = o?["action"]?.GetValue<string>() ?? "";
                     if (action == "deploy")
                     {
@@ -1570,7 +1570,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                     var name = o?["name"]?.GetValue<string>() ?? "";
                     if (exe.Length == 0) { Console.WriteLine(L("  [警告] 启动请求缺少 exe")); continue; }
                     Console.WriteLine(L("  ▶ 外部章节「{0}」→ 启动 {1} {2}", name, exe, args));
-                    // 启动前顺手确保控制台是最新的（此刻 exe 没在运行，不会被占用）
+                    // Before launching, also make sure the console is up to date (the exe is not running right now, so it is not locked)
                     FuseZip.EnsureConsole(exe, Path.Combine(Paths.NeutraledRoot(gameRoot), "kristal", "ntlconsole"), FindCjkFont(gameRoot));
                     extProc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
                     {
@@ -1580,23 +1580,23 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                     });
                     Console.WriteLine(L("  ✅ 已启动（Kristal 用的是它自己的存档目录）"));
                     Console.WriteLine(L("     玩完关掉外部引擎后，会自动把 DELTARUNE 拉回章节选择"));
-                    SetExternalRunning(true);           // ① 告诉游戏"外部引擎在跑"→ 它屏蔽自己的输入
-                    SetGameWindowVisible(false);        // ② 先把游戏窗口藏起来（任务栏也一起消失）—— 前台空出来更容易抢
-                    if (extProc != null) FocusExternalWindow(extProc);   // ③ 再把焦点交给外部引擎（否则 F2 等按键都进了隐藏的游戏）
+                    SetExternalRunning(true);           // ① Tell the game "the external engine is running" → it suppresses its own input
+                    SetGameWindowVisible(false);        // ② Hide the game window first (the taskbar entry disappears too) — an empty foreground is easier to grab
+                    if (extProc != null) FocusExternalWindow(extProc);   // ③ Then hand focus to the external engine (otherwise keys such as F2 all go into the hidden game)
                 }
                 catch (Exception ex) { Console.WriteLine(L("  [警告] 启动外部引擎失败: {0}", ex.Message)); }
                 continue;
             }
 
-            // ★ 外部引擎（Kristal）运行期间：安静等待，别把"游戏已退出"当成收工条件
+            // ★ While the external engine (Kristal) runs: wait quietly and do not treat "the game has exited" as a completion condition
             if (extProc != null)
             {
                 if (!extProc.HasExited) { ShowHiddenGameDialogs(); System.Threading.Thread.Sleep(500); continue; }
                 Console.WriteLine(L("  ◀ 外部引擎已退出"));
                 SetExternalRunning(false);
-                SetGameWindowVisible(true);             // 恢复窗口并置前
-                // ★ 优先走"常驻回程"：DELTARUNE 没退出的话，只要写个标记文件，
-                //   它每帧检测到就会把控制权还回来（0 秒）—— 省掉 Steam 重新拉起 + GameMaker 引擎初始化 ≈33 秒。
+                SetGameWindowVisible(true);             // Restore the window and raise it
+                // ★ Prefer the "resident return": if DELTARUNE has not exited, just writing a marker file
+                //   makes it hand control back as soon as it detects it each frame (0 seconds) — saving a Steam relaunch + GameMaker engine init of ≈33 seconds.
                 var drAlive = System.Diagnostics.Process.GetProcessesByName("DELTARUNE").Length > 0;
                 if (drAlive) NotifyResidentExit();
                 else
@@ -1610,8 +1610,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                     catch (Exception ex) { Console.WriteLine(L("  [警告] 拉回游戏失败: {0}（手动开一下即可）", ex.Message)); }
                 }
                 extProc = null;
-                sawGame = true;                                  // 常驻模式下游戏一直在跑，别重复打印"已启动"
-                System.Threading.Thread.Sleep(400);   // 外部引擎退出 → 立刻回 DELTARUNE（原 3000ms）
+                sawGame = true;                                  // In resident mode the game keeps running; do not print "launched" again
+                System.Threading.Thread.Sleep(400);   // External engine exited → return to DELTARUNE immediately (was 3000ms)
                 continue;
             }
 
@@ -1619,11 +1619,11 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             if (g.Length > 0) { if (!sawGame) { sawGame = true; Console.WriteLine(L("  ▶ 游戏已启动，守候中...")); } }
             else if (sawGame)
             {
-                System.Threading.Thread.Sleep(2500);            // 给请求文件一点落盘时间
+                System.Threading.Thread.Sleep(2500);            // Give the request file a moment to land on disk
                 if (reqs.Any(File.Exists)) continue;
-                // ⚠ 不要自杀！守候是**常驻服务**（开机自启 + 桌面启动器都会用它）：
-                //   常驻模式下游戏本来就可能"看起来退出"（切换章节会换进程），
-                //   一旦退出就没人监听后续的外部章节请求了（实测：秒回成功一次后守候就没了）。
+                // ⚠ Do not kill yourself! The watch is a **resident service** (logon autostart + the desktop launcher both use it):
+                //   in resident mode the game may legitimately "appear to exit" (switching chapters replaces the process),
+                //   and once it exits nobody listens for later external-chapter requests (measured: after one successful instant return the watch was gone).
                 Console.WriteLine(L("  ◀ 游戏暂时不在运行 —— 继续守候（等它回来）"));
                 sawGame = false;
                 continue;
@@ -1632,17 +1632,17 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>把"外部引擎章节"（Kristal 项目）装进它自己引擎的 mods/ 目录。
-    /// 项目本体在导入时被完整保留在 mod 的 kristal/ 子目录里 —— 自包含、可随 mod 搬走。
-    /// 这样章节选择里选中它时，Neutraled 只是"退出游戏 + 拉起那个引擎"，插件/进度全原生。</summary>
-    /// <summary>处理 mod 作者自报的适配程度（mod.json 的 ntl_adapt）。
+    /// <summary>Installs an "external engine chapter" (a Kristal project) into its own engine's mods/ directory.
+    /// The project itself is fully preserved under the mod's kristal/ subdirectory at import time — self-contained and movable with the mod.
+    /// So when it is selected in the chapter selector, Neutraled just "exits the game + starts that engine", with plugins/progress fully native.</summary>
+    /// <summary>Handles the compatibility level a mod author declares (ntl_adapt in mod.json).
     ///
-    /// 设计原则：**宁可慢，不可错**。
-    ///   1) level=fast 展开成逐项布尔；
-    ///   2) 逐条**校验声明与实际内容是否相符**，不符就忽略该条并响亮警告；
-    ///   3) 只有**所有**启用的 mod 都声明「快速档下功能正常」时，才整体切到快速档
-    ///      （跳过部署里最贵的"输入函数重定向"，chapter5 约 20 秒）；
-    ///   4) 打印适配报告，让玩家和作者都看得到到底加速了什么、代价是什么。</summary>
+    /// Design principle: **better slow than wrong**.
+    ///   1) level=fast expands into per-item booleans;
+    ///   2) **verify item by item that the declaration matches the actual content**; mismatching items are ignored with a loud warning;
+    ///   3) only when **all** enabled mods declare "works in fast mode" does the whole run switch to fast mode
+    ///      (skipping the most expensive part of deployment, "input function redirection", about 20 seconds for chapter5);
+    ///   4) print a compatibility report so players and authors both see what was sped up and at what cost.</summary>
     private static void ApplyAdaptations(List<ModEntry> mods)
     {
         var enabled = mods.Where(m => m.Enabled).ToList();
@@ -1656,7 +1656,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             declared++;
             a.Normalize();
 
-            // ---- 校验：声明必须与实际内容相符 ----
+            // ---- Validation: declarations must match the actual content ----
             if (a.AssetsOnly && (m.Patches.Count > 0 || m.FindReplace.Count > 0))
             {
                 Console.WriteLine(L("  [适配] {0}: 声明『仅资源』但实际带了 {1} 个 patch / ", m.Name, m.Patches.Count) +
@@ -1700,7 +1700,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
     }
 
-    /// <summary>把 "chapter5" 这类章节名转成数字（root=0，无法识别返回 -1）。</summary>
+    /// <summary>Converts a chapter name such as "chapter5" to a number (root=0, -1 when unrecognized).</summary>
     private static int ChapterNumber(string? chapter)
     {
         if (string.IsNullOrEmpty(chapter)) return -1;
@@ -1709,21 +1709,21 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return int.TryParse(digits, out var n) ? n : -1;
     }
 
-    /// <summary>文件指纹（大小 + 修改时间）—— 用于按内容缓存"只取决于文件内容"的计算结果。</summary>
+    /// <summary>File fingerprint (size + modification time) — used to cache computed results that depend only on file content.</summary>
     private static string FileFp(string path)
     {
         try { var fi = new FileInfo(path); return fi.Length + "@" + fi.LastWriteTimeUtc.Ticks; }
         catch { return "?"; }
     }
 
-    /// <summary>包指纹：大小 + 修改时间（包变了才重新导入）。</summary>
+    /// <summary>Package fingerprint: size + modification time (re-import only when the package changed).</summary>
     private static string? Fingerprint(string file)
     {
         try { var fi = new FileInfo(file); return fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; }
         catch { return null; }
     }
 
-    /// <summary>已成功导入过的包清单（--import-all 幂等用）。</summary>
+    /// <summary>List of packages already imported successfully (for --import-all idempotence).</summary>
     private static Dictionary<string, string> LoadImportManifest(string path)
     {
         try
@@ -1735,7 +1735,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch { return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); }
     }
 
-    /// <summary>外部章节清单的指纹（进部署签名用）。</summary>
+    /// <summary>Fingerprint of the external chapter manifest (used in the deployment signature).</summary>
     private static string ExternalSig(string gameRoot)
     {
         try
@@ -1748,9 +1748,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
     }
 
     /// <summary>
-    /// 缓存/启动路径的 mod 列表：与部署一样解析「多整包共存」，把本章差异层加进来。
-    /// launch 的扫描用 allChapters=true（缓存键同时覆盖 root 与章节产物），因此只对
-    /// 「本章/无章节」的 mod 做解析，避免把其它章节的整包也转成层；其余章节的条目原样保留。
+    /// Mod list for the cache/launch path: resolves "multiple full packages coexisting" like deployment, adding this chapter's diff layers.
+    /// The launch scan uses allChapters=true (the cache key covers both root and chapter products), so it only resolves
+    /// mods for "this chapter/no chapter", avoiding converting other chapters' full packages into layers; entries of other chapters are kept as-is.
     /// </summary>
     private static List<ModEntry> ResolveCoexistForCache(string gameRoot, string chapter, List<ModEntry> mods)
     {
@@ -1771,10 +1771,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch { return mods; }
     }
 
-    /// <summary>--add-external &lt;exe&gt; [名字] [--ext-args ...]：把任意可执行文件注册成
-    /// **外部章节**（章节选择器里能选、选中后退出 DELTARUNE 并拉起它）。
-    /// 用途：像「冰封帷幕」这种**打包好的成品**（fused LÖVE exe，没有工程源码）也能作为章节玩。
-    /// 原理与 Kristal 章节一致：写 Neutraled/launch-request.json + game_end()，由守候进程拉起。</summary>
+    /// <summary>--add-external &lt;exe&gt; [name] [--ext-args ...]: registers an arbitrary executable as
+    /// an **external chapter** (selectable in the chapter selector; on selection DELTARUNE exits and it is started).
+    /// Use case: a **pre-built package** like "Frostveil" (a fused LÖVE exe without project source) can also be played as a chapter.
+    /// The principle is the same as Kristal chapters: write Neutraled/launch-request.json + game_end(), and the watch process starts it.</summary>
     private static int AddExternalChapter(string gameRoot, string exe, string name, string args)
     {
         var full = Path.GetFullPath(exe);
@@ -1804,11 +1804,11 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>并行度：默认 min(4, 核数/2)（每个 worker 是一个独立进程，互不共享静态状态）。</summary>
-    /// <summary>默认并行度。**分阶段不同**（都实测过）：
-    ///   部署：章节互相独立、以 229MB 级 I/O 为主 → 6 路最好（4 路 64s → 6 路 55-57s）；
-    ///   转换：压缩包解压 + data.win 解析混合，抢 IO 严重 → 6 路反而更慢（50s → 94s），4 路最优。
-    /// 用户可用 --jobs 覆盖。</summary>
+    /// <summary>Parallelism: defaults to min(4, cores/2) (each worker is a separate process and shares no static state).</summary>
+    /// <summary>Default parallelism. **It differs per phase** (all measured):
+    ///   deploy: chapters are independent and dominated by 229MB-class I/O → 6 lanes are best (4 lanes 64s → 6 lanes 55-57s);
+    ///   convert: archive extraction + data.win parsing mixed, heavy IO contention → 6 lanes are actually slower (50s → 94s), 4 lanes is optimal.
+    /// Users can override it with --jobs.</summary>
     private static int JobsOrDefault(bool forImport = false)
     {
         if (Jobs > 0) return Jobs;
@@ -1816,40 +1816,40 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return forImport ? Math.Max(2, Math.Min(4, cap)) : Math.Max(2, Math.Min(6, cap));
     }
 
-    /// <summary>--deploy-all [--jobs N]：并行部署 root + 所有已存在的章节。
-    /// 各章节产物是不同文件、互不依赖 → 并行是安全的；每个 worker 起独立进程，
-    /// 避免共享 Injector/ScanMods 等静态状态。</summary>
+    /// <summary>--deploy-all [--jobs N]: deploys root + all existing chapters in parallel.
+    /// Chapter products are different files and mutually independent → parallel execution is safe; each worker starts its own process,
+    /// avoiding shared static state such as Injector/ScanMods.</summary>
     private static int RunParallelDeploy(string gameRoot)
     {
-        // -1) 存档联接自愈：用户为了"无存档"删掉 Neutraled/saves/<名>/ 会让联接悬空，
-        //     运行时目录整个不可写（连 dr-api.log 都没有）→ 外部章节点了没反应。先补建目标目录。
+        // -1) Save-junction self-healing: when the user deletes Neutraled/saves/<name>/ to get "no saves", the junction dangles,
+        //     and the whole runtime directory becomes unwritable (not even dr-api.log) → clicking an external chapter does nothing. Recreate the target directory first.
         RepairSaveLinks(gameRoot);
 
-        // 0) 更新检测（并行开始之前只做一次）：检测到游戏更新/整包基底漂移时只提示并停止，
-        //    除非用户显式 --yes（--yes 会先 --adopt-current 采纳当前原版，再继续）。
+        // 0) Update detection (done once before parallelism starts): on game updates / full-package base drift it only warns and stops,
+        //    unless the user explicitly passes --yes (--yes runs --adopt-current first to adopt the current originals, then continues).
         if (!NoUpdateCheck && !GameUpdate.Gate(gameRoot, Yes, "deploy-all")) return 2;
 
-        // 槽位不再硬编码 1..7：游戏更新可能带来 chapter6/7/8…（含 DLC），
-        // 一律以「磁盘上真实存在 chapterN_<suffix>/data.win」为准动态发现。
+        // Slots are no longer hard-coded to 1..7: game updates may bring chapter6/7/8… (including DLC),
+        // so chapters are discovered dynamically from "chapterN_<suffix>/data.win really existing on disk".
         var discovered = GameUpdate.DiscoverChapters(gameRoot);
         var chapters = new List<string> { "root" };
         foreach (var ch in discovered) if (!chapters.Contains(ch)) chapters.Add(ch);
-        // 未确认的新章节（游戏更新后才出现的）默认**只登记不注入**：确认方式 --adopt-current --yes
+        // Unconfirmed new chapters (ones that appeared after a game update) are by default **registered but not injected**: confirm them with --adopt-current --yes
         var unconfirmed = chapters.Where(c => c != "root" && !GameUpdate.IsConfirmed(gameRoot, c)).ToList();
         if (unconfirmed.Count > 0)
         {
             chapters = chapters.Where(c => !unconfirmed.Contains(c)).ToList();
             Console.WriteLine(L("  [更新检测] 跳过未确认的新章节: {0}（确认后才注入：--adopt-current --yes）", string.Join(", ", unconfirmed)));
         }
-        // 按产物体积**降序**启动：并行时关键路径 = 最大那一章，先开它才不会拖尾
+        // Start in **descending** product size: in parallel the critical path is the largest chapter, so starting it first avoids a long tail
         chapters = chapters.OrderByDescending(c =>
         {
             try { var f = Paths.ChapterDataWin(gameRoot, c); return File.Exists(f) ? new FileInfo(f).Length : 0; }
             catch { return 0L; }
         }).ToList();
-        // 0.5) 原版基线（backup）先由父进程逐章校验/登记一次，再并行起 worker：
-        //      worker 会各自调用 PrepareForDeploy，若父进程没先做，多个进程会同时写 baseline.json /
-        //      同时补 backup 副本，互相踩（这类竞态的表现就是「5/6 章成功」）。父进程做完后 worker 只会读到 Ok。
+        // 0.5) The original baseline (backup) is verified/registered chapter by chapter by the parent process first, then workers start in parallel:
+        //      workers each call PrepareForDeploy; if the parent did not do it first, several processes would write baseline.json /
+        //      fill in backup copies at the same time and clobber each other (this race shows up as "5/6 chapters succeeded"). Once the parent is done, workers only read Ok.
         var baselineBad = new List<string>();
         foreach (var c in chapters) if (!Baseline.PrepareForDeploy(gameRoot, c)) baselineBad.Add(c);
         if (baselineBad.Count > 0)
@@ -1861,25 +1861,25 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
         var forceArg = ForceDeploy ? " --force" : "";
         if (ForceTimelines) forceArg += " --force-timelines";
-        // ⚠ --base-mod 必须转发给 worker：否则 `--deploy-all --base-mod X` 看起来生效了、其实每个 worker
-            //   都按默认顺序挑基底（本机 6 个整包 mod，汉化包就永远选不上 → 章节里中文全是空白，实测踩过）
+        // ⚠ --base-mod must be forwarded to the workers: otherwise `--deploy-all --base-mod X` looks like it worked, but every worker
+            //   picks the base in the default order (this machine has 6 full-package mods, so the translated pack is never picked → all Chinese in the chapters renders blank; measured).
             var baseArg = string.IsNullOrEmpty(BaseModId) ? "" : " --base-mod " + BaseModId;
-            // 子进程不再各自检测/采纳（父进程已判定过），否则并行写 backup 会互相打架
+            // Child processes no longer detect/adopt on their own (the parent already decided), otherwise parallel writes to backup would fight each other
             const string updArg = " --no-update-check";
-            // ⚠⚠ --game 也必须转发给 worker：worker 不带 --game 会**自己自动探测游戏目录**，
-            //   于是 `--deploy-all --game <别的目录>` 的每个 worker 都去改**真机游戏**（实测踩过：
-            //   沙箱里跑 --deploy-all，真机 root/chapter1/chapter2 的 data.win 被重写、mtime 与沙箱
-            //   每项用时一一对应）。凡是要用 --game 做隔离/多开，就绝不能漏这一项。
+            // ⚠⚠ --game must also be forwarded to the workers: a worker without --game **auto-detects the game directory itself**,
+            //   so every worker of `--deploy-all --game <another dir>` rewrites the **real game** (measured:
+            //   running --deploy-all in a sandbox rewrote data.win of root/chapter1/chapter2 on the real machine, with mtimes matching
+            //   each item's elapsed time one-to-one). Whenever --game is used for isolation / multiple instances, this item must never be missed.
             var gameArg = " --game \"" + gameRoot + "\"";
-            // ⚠ worker 一律 --no-timelines：时间线只有 3 个产物目录，6 个 worker 各跑一遍 = 6 路并发抢同一个
-            //   data.win、互相覆盖各自的 .ntl-deploy-*.sig（实测是 --deploy-all 慢与时间线反复重建的主因之一）
-            // ⚠ worker 必须带 --no-root：P0-2 起「--deploy --chapter X」= root + X，
-            //   而 6 个 worker 同时部署 root 会抢同一个临时文件 data.win.ntl-tmp（实测 5/6 章失败）。
-            //   root 自己也是列表里的一员，不需要别人替它部署。
+            // ⚠ Workers always get --no-timelines: there are only 3 timeline product directories, so 6 workers each running once = 6 concurrent races for the same
+            //   data.win, overwriting each other's .ntl-deploy-*.sig (measured as one of the main causes of --deploy-all being slow and timelines rebuilding over and over)
+            // ⚠ Workers must pass --no-root: since P0-2, "--deploy --chapter X" = root + X,
+            //   and 6 workers deploying root simultaneously fight over the same temp file data.win.ntl-tmp (measured 5/6 chapters failing).
+            //   root is itself a member of the list and does not need anyone else to deploy it.
             var rc = RunParallel(chapters.Select(c => "--deploy --chapter " + c + " --no-root" + forceArg + baseArg + updArg + gameArg + " --no-timelines").ToList(),
                            chapters, L("部署"), JobsOrDefault());
 
-            // 平行时间线统一由父进程部署一次（串行；worker 已用 --no-timelines 跳过）
+            // Parallel timelines are deployed once by the parent process (serially; workers already skipped them with --no-timelines)
             try
             {
                 var tlModsRoot = Path.Combine(Paths.NeutraledRoot(gameRoot), "mods");
@@ -1888,30 +1888,30 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 LastRegistry = Chapters.BuildRegistry(LastAllMods, tlChapter, gameRoot);
                 Console.WriteLine(L("===== 平行时间线（由父进程统一部署，worker 已跳过） ====="));
                 var tlBlocked = DeployTimelines(gameRoot, tlChapter);
-                // ★ 守卫拦下 ≥1 条时间线 ⇒ 整个 --deploy-all 退出码非零
-                //   （t31 复核 F1：过去返回值被丢弃，拦下了也照样 exit 0）
+                // ★ The guard rejects ≥1 timeline ⇒ the whole --deploy-all exits non-zero
+                //   (t31 re-review F1: the return value used to be discarded, so it still exited 0 even when something was rejected)
                 if (tlBlocked > 0) rc = 1;
             }
             catch (Exception ex) { Console.WriteLine(L("[警告] 时间线部署失败: {0}", ex.Message)); }
             return rc;
     }
 
-    /// <summary>--import-all &lt;目录&gt; [--jobs N]：并行转换目录下所有包。</summary>
+    /// <summary>--import-all &lt;directory&gt; [--jobs N]: converts every package in the directory in parallel.</summary>
     private static int RunParallelImport(string gameRoot, string dir)
     {
-        // builder-cli-002：相对路径曾经原样传给 worker，而 worker 的 cwd 是 builder exe 目录
-        // ⇒ `--import-all fixtures\\x` 父进程列得出文件、两个 worker 都「找不到包」（0/2）。这里统一转绝对路径。
+        // builder-cli-002: a relative path used to be passed to the workers as-is, while a worker's cwd is the builder exe directory
+        // ⇒ `--import-all fixtures\x` lets the parent list the files while both workers "cannot find the package" (0/2). The path is now always made absolute.
         var fullDir = Path.GetFullPath(dir);
         if (!Directory.Exists(fullDir)) { Console.WriteLine(L("找不到目录: ") + dir); return 1; }
         var exts = new[] { ".zip", ".7z", ".rar", ".tar", ".gz", ".xdelta", ".win", ".ntlmod" };
         var all = Directory.GetFiles(fullDir)
             .Where(f => exts.Contains(Path.GetExtension(f).ToLowerInvariant()))
-            .OrderBy(f => new FileInfo(f).Length)      // 小的先跑，长尾更短
+            .OrderBy(f => new FileInfo(f).Length)      // Run the small ones first: shorter long tail
             .ToList();
         if (all.Count == 0) { Console.WriteLine(L("目录里没有可导入的包: ") + dir); return 1; }
 
-        // builder-cli-015：插件型 Kristal 包（只有 mod.lua）不能独立导入。以前报的是
-        // <游戏根>\\Neutraled\\.tmp\\modimp-<guid> 的内部路径、也没有「该挂到宿主工程」的提示。
+        // builder-cli-015: a plugin-type Kristal package (mod.lua only) cannot be imported on its own. It used to report the
+        // internal path <game root>\Neutraled\.tmp\modimp-<guid> and gave no hint that it "should be attached to a host project".
         int pluginOnly = 0;
         var accepted = new List<string>();
         foreach (var f in all)
@@ -1940,12 +1940,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         if (files.Count == 0)
         {
             Console.WriteLine(L("全部包都未变化，无需转换 ✓"));
-            return pluginOnly > 0 ? 1 : 0;   // 插件型包没被导入过，不能因此报「全绿」
+            return pluginOnly > 0 ? 1 : 0;   // The plugin-type package was never imported, so do not report "all green" because of it
         }
         var codes = new System.Collections.Concurrent.ConcurrentBag<(string label, int code)>();
         var rc = RunParallel(files.Select(f => "--import-mod \"" + f + "\" --game \"" + gameRoot + "\"").ToList(),
                              files, L("转换"), JobsOrDefault(), codes);
-        // builder-cli-003：只有 worker exit 0 的包才进清单（以前无条件写 → 下次「未变化」跳过，失败被永久假绿）
+        // builder-cli-003: only packages whose worker exited 0 go into the list (it used to be written unconditionally → the next run skipped them as "unchanged", keeping failures permanently green)
         var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (label, code) in codes)
         {
@@ -1967,8 +1967,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return rc;
     }
 
-    /// <summary>builder-cli-015：zip/ntlmod 里只有 mod.lua、没有任何可独立导入的入口（mod.json / modding.xml / data.win）
-    /// ⇒ 插件型 Kristal mod，不能单独转换成独立章节/游戏 mod。</summary>
+    /// <summary>builder-cli-015: the zip/ntlmod contains only mod.lua and no independently importable entry (mod.json / modding.xml / data.win)
+    /// ⇒ a plugin-type Kristal mod; it cannot be converted into a standalone chapter/game mod on its own.</summary>
     private static bool IsPluginOnlyKristalPackage(string file)
     {
         try
@@ -1984,7 +1984,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch { return false; }
     }
 
-    /// <summary>把一组命令放进若干子进程并行跑，打印每项用时与总用时。</summary>
+    /// <summary>Runs a group of commands in several child processes in parallel, printing the elapsed time of each item and the total.</summary>
     private static int RunParallel(List<string> argList, List<string> labels, string phase, int jobs,
         System.Collections.Concurrent.ConcurrentBag<(string label, int code)>? codeSink = null)
     {
@@ -2018,8 +2018,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                     if (pr.ExitCode != 0)
                     {
                         Console.WriteLine(L("  [失败] {0}（exit={1}）", labels[idx], pr.ExitCode) + (se.Length > 0 ? " " + se.Split('\n')[0] : ""));
-                        // ⚠ 子进程 stdout 原本被直接丢弃 → 并行部署失败时只剩一行「[失败] chapter1」，
-                        //   看不到真正原因（实测踩过：只能手动单跑该章复现）。失败时补打尾部 12 行 + stderr。
+                        // ⚠ The child process's stdout used to be discarded → a failed parallel deploy left only one line "[failed] chapter1",
+                        //   hiding the real cause (measured: the only way to reproduce was to run that chapter alone). On failure, the last 12 lines + stderr are printed.
                         var tail = so.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
                         foreach (var ln in tail.Skip(Math.Max(0, tail.Length - 12)))
                             Console.WriteLine("      | " + ln);
@@ -2044,7 +2044,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return bad == 0 ? 0 : 1;
     }
 
-    /// <summary>--extract &lt;压缩包&gt; &lt;目标目录&gt;：解压任意格式（zip/7z/rar/tar/gz）。</summary>
+    /// <summary>--extract &lt;archive&gt; &lt;target dir&gt;: extracts any format (zip/7z/rar/tar/gz).</summary>
     private static int ExtractCli(string archive, string outDir)
     {
         if (!File.Exists(archive)) { Console.WriteLine(L("找不到压缩包: ") + archive); return 1; }
@@ -2060,7 +2060,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>--make-cjk-font：生成中文字体包（默认输出 Neutraled/fonts，部署时自动导入）。</summary>
+    /// <summary>--make-cjk-font: generates a Chinese font package (written to Neutraled/fonts by default, imported automatically during deployment).</summary>
     private static int MakeCjkFontCli(string gameRoot, string? outDir)
     {
         var root = Paths.NeutraledRoot(gameRoot);
@@ -2138,8 +2138,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         {
             var rel = Path.GetRelativePath(src, f);
             var o = Path.Combine(dst, rel);
-            // 增量化：大小 + 修改时间都相同就认为没变，跳过复制。
-            // （外部章节的项目文件在每次部署都会被搬一遍，350+ 个文件里有 99% 是没变的）
+            // Incremental: same size + same modification time counts as unchanged, so the copy is skipped.
+            // (An external chapter's project files are copied on every deployment, and 99% of the 350+ files are unchanged)
             try
             {
                 var fi = new FileInfo(f);
@@ -2155,7 +2155,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         if (skipped > 0) Console.WriteLine(L("    外部章节增量复制: 更新 {0} / 未变跳过 {1}", copied, skipped));
     }
 
-    /// <summary>只查冲突不部署（CI / GUI 友好）：退出码 0=无冲突，2=有 Error 级冲突。</summary>
+    /// <summary>Only reports conflicts without deploying (CI / GUI friendly): exit code 0 = no conflicts, 2 = at least one Error-level conflict.</summary>
     private static int ConflictsCli(string gameRoot, string chapter)
     {
         var mods = Mods.ScanMods(Paths.ModsRoot(gameRoot), chapter);
@@ -2170,10 +2170,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return report.ErrorCount > 0 ? 2 : 0;
     }
 
-    /// <summary>--export-shaders &lt;data.win&gt; &lt;mod 章节目录&gt; [--base &lt;基线&gt;]
-    /// 把着色器导出成资源包（写进 &lt;mod 章节目录&gt;/shaders/&lt;名字&gt;.json）。
-    /// ★ 着色器是唯一「既没有资源包通道、又不能只靠代码」的资源：缺了它，滤镜类 mod 静默失效
-    ///   （asset_get_index 返回 -1，日志一个字都没有）。percentage [color] 就是这么失效的。</summary>
+    /// <summary>--export-shaders &lt;data.win&gt; &lt;mod chapter dir&gt; [--base &lt;baseline&gt;]
+    /// Exports shaders as a resource pack (written to &lt;mod chapter dir&gt;/shaders/&lt;name&gt;.json).
+    /// ★ Shaders are the only resource with "neither a resource-pack channel nor code alone": without them, filter-style mods fail silently
+    ///   (asset_get_index returns -1 and the log says not a word). That is exactly how percentage [color] failed.</summary>
     private static int ExportShaders(string win, string outDir, string? baseWin)
     {
         if (!File.Exists(win)) { Console.WriteLine(L("  [错误] 找不到 {0}", win)); return 1; }
@@ -2187,13 +2187,13 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             baseline != null ? baseWin! : L("（无 → 全量导出）")));
         var src = Injector.Load(win);
         var n = ShaderPack.Export(src, baseline, outDir);
-        // 返回值是"导出个数"，**不能**当退出码（几十个会被截成 1，脚本误判失败）
+        // The return value is "number exported" and must **not** be used as an exit code (dozens of items get truncated to 1 and scripts misread it as failure)
         if (n < 0) { Console.WriteLine(L("  [错误] 导出失败")); return 1; }
         Console.WriteLine(L("  导出着色器: {0} 个", n));
         return 0;
     }
 
-    /// <summary>导出资源包（精灵/声音/字体）到 mod 目录，供叠加到任意基底。</summary>
+    /// <summary>Exports resource packs (sprites/sounds/fonts) into the mod directory, to be overlaid on any base.</summary>
     private static int ExportPacks(string gameRoot, string win, string chapter, bool chapterExplicit,
         string? name, string? author, string? outDir, string? baseWin)
     {
@@ -2209,7 +2209,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         Console.WriteLine(L("===== 资源包导出 =====\n  章节: {0}\n  输出: {1}", ch, dir));
         Console.WriteLine(L("  基线: ") + (File.Exists(baseline) ? baseline + L("（差异导出）") : L("（无 → 全量导出）")));
         var exported = PackExport.Export(win, File.Exists(baseline) ? baseline : null, dir, true, true, true);
-        // 返回值是"导出资源数"，**不能**当进程退出码用（2001 会被截成 1，脚本会误判失败）
+        // The return value is "number of exported resources" and must **not** be used as a process exit code (2001 gets truncated to 1 and scripts misread it as failure)
         if (exported < 0) { Console.WriteLine(L("  [错误] 导出失败")); return 1; }
         Console.WriteLine(L("  导出资源总数: {0}", exported));
         return 0;
@@ -2217,11 +2217,11 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
     private static readonly string[] AllChapters = { "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "root" };
 
-    /// <summary>最近一次主部署扫描到的全部 mod / 生成的注册表（供时间线部署使用）。</summary>
-    /// <summary>诊断开关：设为 true 时不改存档名（用于对比测试）。</summary>
+    /// <summary>All mods scanned / the registry generated by the most recent main deployment (used by timeline deployment).</summary>
+    /// <summary>Diagnostic switch: when true, the save name is not changed (for comparison testing).</summary>
     public static bool DisableSaveRename = false;
 
-    /// <summary>--base-mod &lt;id&gt;：一章只能有一个整包 data.win 基底，用它显式指定哪个 mod 当基底。</summary>
+    /// <summary>--base-mod &lt;id&gt;: a chapter can have only one full-package data.win base; this picks which mod is the base.</summary>
     public static string? BaseModId = null;
 
     private static List<ModEntry> LastAllMods = new();
@@ -2229,14 +2229,14 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
     private static int DeployAll(string gameRoot, string chapter)
     {
-        // ★ 部署前先修"存档联接悬空"：悬空时游戏运行时目录整个不可写（连 dr-api.log 都没有），
-        //   症状看起来像 mod 坏了。只补建**空目录**，不动任何现有存档。
+        // ★ Before deploying, repair the "dangling save junction": while it dangles the game runtime directory is entirely unwritable (not even dr-api.log),
+        //   so the symptom looks like a broken mod. Only **empty directories** are recreated; no existing save is touched.
         RepairSaveLinks(gameRoot);
 
-        // ★ 装/更新完就顺手确认"守候进程"在跑：外部章节（Kristal 等）在游戏内**没有**启动进程的
-        //   内置函数（url_open / os_start_process 在这个运行时里一个都不存在），只能由守候进程去
-        //   消费 launch-request.json。部署完它就在跑 → 玩家之后直接用 Steam 启动游戏也能进外部章节。
-        //   没有任何外部章节（配了 exe 的）时它什么都不做，也不会白起一个常驻进程。
+        // ★ After installing/updating, also confirm the "watch process" is running: external chapters (Kristal etc.) have **no** built-in function
+        //   to start a process from inside the game (url_open / os_start_process do not exist at all in this runtime), so only the watch process can
+        //   consume launch-request.json. Once deployment is done it is already running → players can later launch the game directly from Steam and still enter external chapters.
+        //   When there are no external chapters (with an exe configured) it does nothing and does not waste a resident process.
         WatchAutostart.EnsureWatcherIfNeeded(gameRoot);
 
         if (!chapter.Equals("all", StringComparison.OrdinalIgnoreCase))
@@ -2257,18 +2257,18 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
     {
         var win = Paths.ChapterDataWin(gameRoot, chapter);
 
-        // 还原前先确认「要拿来还原的那份」是原版：用被产物污染过的备份做还原 = 把 mod 固化成基线。
+        // Before restoring, confirm that the copy used for the restore is the original: restoring from a backup polluted by products = freezing the mod into the baseline.
         var brep = Baseline.Evaluate(gameRoot, chapter);
         string backup;
         switch (brep.State)
         {
             case Baseline.SlotState.Ok:
             case Baseline.SlotState.EstablishAgreement:
-                // 未登记基线，但两处副本一致（Evaluate 已保证内容相同）
+                // The baseline is not registered, but the two copies agree (Evaluate already guarantees identical content)
                 backup = brep.PrimaryExists ? brep.PrimaryPath : brep.MirrorPath;
                 break;
             case Baseline.SlotState.AutoHeal:
-                // 与账本一致的那一侧才是可信的
+                // Only the side that agrees with the ledger is trustworthy
                 backup = brep.PrimaryFp == brep.ExpectedFp ? brep.PrimaryPath : brep.MirrorPath;
                 break;
             default:
@@ -2278,8 +2278,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         if (!File.Exists(backup)) { Console.WriteLine(L("[错误] 缺少原版备份: {0}", backup)); return 1; }
 
-        // ★ 判等必须比**内容哈希**：旧实现只比文件长度，于是「长度同为 N 的已修改文件」永远被判成
-        //   「与原版一致（跳过）」，同尺寸改动永远还原不掉（A3 审计 F08 / P0）。
+        // ★ Equality must compare **content hashes**: the old implementation compared only file lengths, so "a modified file of the same length N" was always judged
+        //   "identical to the original (skip)" and same-size changes could never be restored (A3 audit F08 / P0).
         bool same = false;
         if (File.Exists(win))
         {
@@ -2287,7 +2287,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             var b = Baseline.Sha256Of(backup);
             same = a != null && b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
-        // C4 P1-4：--dry-run 只预演（与 --restore-session --dry-run 同语义），不碰任何文件
+        // C4 P1-4: --dry-run only simulates (same semantics as --restore-session --dry-run) and touches no file
         if (dryRun)
         {
             Console.WriteLine(same
@@ -2304,17 +2304,17 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
         if (!same)
         {
-            // C2：还原会覆盖 live，被外部改过的 live 先归档（不变量 I5）
+            // C2: a restore overwrites live, so a live modified externally is archived first (invariant I5)
             LiveEdits.ArchiveIfEdited(gameRoot, chapter, win, "restore");
             File.Copy(backup, win, true);
-            // 备份是只读的，File.Copy 会把只读属性带到 live ⇒ 还原后的游戏文件变成只读，
-            // 编辑器/下次部署都要先清属性。还原的 live 必须可写。
+            // The backup is read-only, and File.Copy carries the read-only attribute over to live ⇒ restored game files become read-only,
+            // so editors / the next deployment must clear the attribute first. The restored live must be writable.
             try { File.SetAttributes(win, FileAttributes.Normal); } catch { }
             Console.WriteLine(L("已恢复原版 data.win <- {0}", backup));
         }
         else Console.WriteLine(L("data.win 与原版一致（内容哈希相同，跳过）"));
 
-        // 还原被覆盖的外部文件
+        // Restore the external files that were overwritten
         var filesBackupRoot = Path.Combine(Paths.NeutraledRoot(gameRoot), ".backup_files", chapter);
         int restored = 0;
         if (Directory.Exists(filesBackupRoot))
@@ -2325,10 +2325,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 var rel = Path.GetRelativePath(filesBackupRoot, f);
                 var target = Path.Combine(chapterDir, rel);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                // ★ 并行部署的竞态：root 与各章节 worker 会同时写同一份 files/ 覆盖
-                //   （实测 chapter2_windows/lang/lang_en.json 被另一个 worker 占用：
+                // ★ Race in parallel deployment: root and the per-chapter workers write the same files/ overlay at the same time
+                //   (measured: chapter2_windows/lang/lang_en.json was held by another worker:
                 //    "The process cannot access the file ... because it is being used by another process"，
-                //    导致 root 整体部署失败 5/6）→ 目标被占用时退避重试，策略与 Paths.SafeWrite 一致。
+                //    this made the whole root deployment fail, 5/6) → retry with backoff when the target is busy, using the same strategy as Paths.SafeWrite.
                 for (var _try = 0; ; _try++)
                 {
                     try { File.Copy(f, target, true); break; }
@@ -2344,11 +2344,11 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         var scope = Path.Combine(Paths.ChapterDir(gameRoot, chapter), "Neutraled", "scope.json");
         if (File.Exists(scope)) { File.Delete(scope); Console.WriteLine(L("已删除产物作用域清单 scope.json")); }
 
-        // ★ 还原还要清掉部署签名（.ntl-deploy-<chapter>.sig）：它记录的是「上次写进去的产物指纹」。
-        //   以前还原只删 mods.json/scope.json，签名一直残留 ⇒ 磁盘上留着一份「说这里已部署」的账，
-        //   与 RestoreChapter 打印的「已回到未部署状态」自相矛盾；--deploy-state 虽用内容指纹兜底不会误报，
-        //   但任何按 .sig 是否存在判断部署状态的脚本/人都会被误导。实测 2026-11-11：6 章全部还原成原版后
-        //   6 个 .sig 仍在（chapter1 记录 17041676 字节的旧产物，live 只有 13072876）。
+        // ★ Restore must also clear the deployment signature (.ntl-deploy-<chapter>.sig): it records "the fingerprint of the products last written".
+        //   Restoring used to delete only mods.json/scope.json, leaving the signature behind ⇒ a ledger entry claiming "deployed here" stayed on disk,
+        //   contradicting what RestoreChapter prints, "back to the undeployed state"; --deploy-state falls back to content fingerprints and does not misreport,
+        //   but any script or person deciding deployment state from the presence of a .sig is misled. Measured 2026-11-11: after all 6 chapters were restored to the originals,
+        //   all 6 .sig files were still there (chapter1 recorded an old product of 17041676 bytes while live was only 13072876).
         var sigFile = Path.Combine(Path.GetDirectoryName(win) ?? ".", ".ntl-deploy-" + chapter + ".sig");
         if (File.Exists(sigFile))
         {
@@ -2360,8 +2360,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>--restore-chapter / --restore-session 的目标分发：单章走 RestoreChapter，all 逐槽还原（C4 P0-3）。
-    /// UX-25：json=true 时 stdout 只输出一个 JSON 对象（逐步文本全部抑制），供 GUI 直接 JsonDocument.Parse。</summary>
+    /// <summary>Target dispatch for --restore-chapter / --restore-session: a single chapter goes to RestoreChapter, all restores slot by slot (C4 P0-3).
+    /// UX-25: with json=true, stdout emits only one JSON object (all step-by-step text is suppressed), for the GUI to JsonDocument.Parse directly.</summary>
     internal static int RestoreTarget(string gameRoot, string chapter, bool dryRun = false, bool json = false)
     {
         if (json)
@@ -2407,8 +2407,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return rc;
     }
 
-    /// <summary>C4 P1-4：--baseline verify|repair|restore|status 的统一入口。
-    /// 旧开关（--verify-backup / --repair-backup / --restore-chapter）保留为别名，行为完全一致。</summary>
+    /// <summary>C4 P1-4: the unified entry point for --baseline verify|repair|restore|status.
+    /// The old switches (--verify-backup / --repair-backup / --restore-chapter) are kept as aliases with identical behavior.</summary>
     private static int BaselineSub(string gameRoot, string sub, string chapter, bool chapterExplicit, string from, bool dryRun, bool json)
     {
         var target = chapterExplicit ? chapter : "all";
@@ -2429,7 +2429,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
     }
 
-    /// <summary>部署会话里允许出现的目标：root / all / chapter1..chapter9。other → 跳过（不拿脏数据去写盘）。</summary>
+    /// <summary>Targets allowed in a deployment session: root / all / chapter1..chapter9. other → skipped (dirty data is never written to disk).</summary>
     internal static bool IsValidSessionTarget(string chapter)
     {
         if (chapter.Equals("root", StringComparison.OrdinalIgnoreCase)) return true;
@@ -2449,8 +2449,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>统一列表过滤（builder-cli-010）："*" = 全部；含 * 的模式按通配（前后缀/中缀）；否则忽略大小写子串。
-    /// 以前 --list/--listsprites 只认子串（--list * 静默为空），--listobjs/--listrooms 特判 "*" —— 两套语义。</summary>
+    /// <summary>Unified list filtering (builder-cli-010): "*" = everything; a pattern containing * is matched as a wildcard (prefix/suffix/infix); otherwise a case-insensitive substring.
+    /// Previously --list/--listsprites only accepted substrings (--list * was silently empty), while --listobjs/--listrooms special-cased "*" — two different semantics.</summary>
     private static bool MatchFilter(string name, string filter)
     {
         if (filter == "*") return true;
@@ -2503,7 +2503,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>把 mod 目录打包成可分发文件（.ntlmod = zip）。</summary>
+    /// <summary>Packs a mod directory into a distributable file (.ntlmod = zip).</summary>
     private static int Pack(string gameRoot, string modName, string? author, string chapter, string? outPath)
     {
         var modsRoot = Paths.ModsRoot(gameRoot);
@@ -2546,22 +2546,22 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>确定性短哈希（跨进程/跨机器一致）。</summary>
+    /// <summary>Deterministic short hash (identical across processes/machines).</summary>
     private static string StableHash(string s)
     {
         using var md5 = System.Security.Cryptography.MD5.Create();
         var bytes = md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s ?? ""));
-        return Convert.ToHexString(bytes, 0, 4).ToLowerInvariant();   // 8 个十六进制字符
+        return Convert.ToHexString(bytes, 0, 4).ToLowerInvariant();   // 8 hex characters
     }
 
-    /// <summary>把 "chapter4" / "4" 解析成章节号。</summary>
+    /// <summary>Parses "chapter4" / "4" into a chapter number.</summary>
     private static int ChapterNum(string chapter)
     {
         var digits = new string(chapter.Where(char.IsDigit).ToArray());
         return int.TryParse(digits, out var n) ? n : 4;
     }
 
-    /// <summary>输出 GeneralInfo 全部字段（用于确认存档路径的决定因素）。</summary>
+    /// <summary>Prints every GeneralInfo field (to confirm what determines the save path).</summary>
     private static int GameInfo(string gameRoot, string chapter)
     {
         var data = Injector.Load(Paths.ChapterDataWin(gameRoot, chapter));
@@ -2577,7 +2577,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>列出房间表（索引与名字）。filter 为 "*" 时列全部。</summary>
+    /// <summary>Lists the room table (index and name). filter "*" lists everything.</summary>
     private static int ListRooms(string gameRoot, string chapter, string filter)
     {
         var data = Injector.Load(Paths.ChapterDataWin(gameRoot, chapter));
@@ -2593,7 +2593,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>列出对象表（索引 = instance_create 里用的编号）。filter 为 "*" 时列全部。</summary>
+    /// <summary>Lists the object table (the index is the number used in instance_create). filter "*" lists everything.</summary>
     private static int ListObjects(string gameRoot, string chapter, string filter)
     {
         var data = Injector.Load(Paths.ChapterDataWin(gameRoot, chapter));
@@ -2609,7 +2609,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>搜索引用了某函数名或字符串常量的代码对象（指令级，快速）。</summary>
+    /// <summary>Searches code objects that reference a function name or string constant (instruction level, fast).</summary>
     private static int FindRefs(string gameRoot, string chapter, string pattern)
     {
         var data = Injector.Load(Paths.ChapterDataWin(gameRoot, chapter));
@@ -2640,7 +2640,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         var apiDir = Path.Combine(ntl, "api");
         int scripts = Directory.Exists(apiDir) ? Directory.GetFiles(apiDir, "*.gml").Length : 0;
 
-        // Neutraled 自身版本（发布包里没有游戏目录时也能打印）
+        // Neutraled's own version (also printable when the release package has no game directory)
         Console.WriteLine($"Neutraled {Paths.ProductVersion()}" + L("  （API {0}）", Paths.ApiVersion()) + (scripts > 0 ? L("  （{0} 个 api 脚本）", scripts) : ""));
         if (!File.Exists(Path.Combine(gameRoot, "DELTARUNE.exe")))
         {
@@ -2678,12 +2678,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>部署一个章节。
-    /// outDirOverride：输出目录（平行时间线章节用；默认写回原章节目录）。
-    /// modsOverride：只用指定的 mod 子集（默认按章节扫描）。
-    /// runtimeChapterOverride：**运行时文件**（lang/、audiogroup1.dat、options.ini…）的来源章节。
-    ///   平行时间线的产物 data.win 血统可能与 mod.json 声明的章节不同（例：第 1 章血统的产物声明成 chapter4），
-    ///   照抄声明章节会把不匹配的 lang/ 复制过去 → 启动第一屏 Code Error（见 TimelineRuntime）。</summary>
+    /// <summary>Deploys one chapter.
+    /// outDirOverride: output directory (used by parallel-timeline chapters; defaults to writing back into the original chapter directory).
+    /// modsOverride: use only the given subset of mods (defaults to scanning by chapter).
+    /// runtimeChapterOverride: the chapter the **runtime files** (lang/, audiogroup1.dat, options.ini…) are taken from.
+    ///   A timeline product's data.win lineage may differ from the chapter declared in mod.json (e.g. a chapter-1 lineage product declared as chapter4),
+    ///   and copying the declared chapter blindly would bring over a mismatched lang/ → Code Error on the first screen at launch (see TimelineRuntime).</summary>
     private static int Deploy(string gameRoot, string chapter, string? outDirOverride = null,
         List<ModEntry>? modsOverride = null, string? baseWinOverride = null, string? saveNameOverride = null,
         string? runtimeChapterOverride = null)
@@ -2691,7 +2691,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         LastDeploySkipped = false;
         PluginBoot(gameRoot);
         var deployVeto = PluginFire(PluginHooks.BeforeDeploy, new { chapter });
-        if (deployVeto != 0) return deployVeto;                       // 插件否决部署：原样返回它的码
+        if (deployVeto != 0) return deployVeto;                       // A plugin vetoes deployment: return its code as-is
         var srcWin = Paths.ChapterDataWin(gameRoot, chapter);
         var backup = Paths.BackupDataWin(gameRoot, chapter);
         var neutraled = Paths.NeutraledRoot(gameRoot);
@@ -2705,19 +2705,19 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             win = Path.Combine(outDirOverride, "data.win");
             Console.WriteLine(L("[输出] 平行时间线产物 -> {0}", win));
 
-            // 复制源章节目录的运行时文件（音频组 / 外部音频 / options.ini 等）
-            // 否则新章节目录缺少这些文件会导致游戏启动即黑屏
-            // ★ 运行时文件按**血统章节**取，而不是 mod.json 声明的章节（见 TimelineRuntime）
+            // Copy the runtime files of the source chapter directory (audio groups / external audio / options.ini etc.)
+            // otherwise the new chapter directory misses these files and the game shows a black screen right at launch
+            // ★ Runtime files are taken from the **lineage chapter**, not from the chapter declared in mod.json (see TimelineRuntime)
             var srcDir = Paths.ChapterDir(gameRoot, runtimeChapterOverride ?? chapter);
             int copied = 0;
             foreach (var f in Directory.GetFiles(srcDir))
             {
                 var name = Path.GetFileName(f);
                 if (name.Equals("data.win", StringComparison.OrdinalIgnoreCase)) continue;
-                // ★ builder 自己的账本文件（.ntl-deploy-<章节>.sig 等）**不是运行时文件**，绝不能跟着复制：
-                //   它的名字只按源章节命名（例：时间线用 chapter4 当基底 → 源目录里的 .ntl-deploy-chapter4.sig），
-                //   复制过来会**覆盖时间线自己的签名**，于是时间线每轮都拿"源章节的签名"和自己的比 → 永远判定内容已变、
-                //   永远重建（实测：chapter1 单章 --force 58.8s，其中 3 个时间线 31.4s 全是白干；--deploy-all 同样翻倍）。
+                // ★ The builder's own ledger files (.ntl-deploy-<chapter>.sig etc.) are **not runtime files** and must never be copied along:
+                //   their name is based only on the source chapter (e.g. a timeline using chapter4 as the base → .ntl-deploy-chapter4.sig in the source directory),
+                //   copying it over would **overwrite the timeline's own signature**, so every round the timeline compares "the source chapter's signature" with its own → it always thinks the content changed
+                //   and always rebuilds (measured: a single-chapter --force on chapter1 takes 58.8s, of which the 3 timelines' 31.4s is all wasted effort; --deploy-all doubles it the same way).
                 if (name.StartsWith(".ntl-", StringComparison.Ordinal)) continue;
                 try { File.Copy(f, Path.Combine(outDirOverride, name), true); copied++; } catch { }
             }
@@ -2727,7 +2727,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 if (dn.Equals("Neutraled", StringComparison.OrdinalIgnoreCase)) continue;
                 foreach (var f in Directory.GetFiles(d, "*", SearchOption.AllDirectories))
                 {
-                    if (Path.GetFileName(f).StartsWith(".ntl-", StringComparison.Ordinal)) continue;   // 账本文件，同上
+                    if (Path.GetFileName(f).StartsWith(".ntl-", StringComparison.Ordinal)) continue;   // Ledger files, same as above
                     var rel = Path.GetRelativePath(srcDir, f);
                     var dst = Path.Combine(outDirOverride, rel);
                     try
@@ -2746,20 +2746,20 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         if (!File.Exists(srcWin)) { Console.WriteLine(L("找不到 {0}", srcWin)); return 1; }
 
         PhaseTimer.Reset();
-        // 0) 更新检测（写盘之前）：检测到游戏更新 / 整包基底漂移时**只提示**，除非用户显式 --yes。
-        //    只有最外层部署做这件事：worker 由父进程转发 --no-update-check，否则并行进程会抢 backup。
+        // 0) Update detection (before writing to disk): on a game update / full-package base drift it **only warns**, unless the user explicitly passes --yes.
+        //    Only the outermost deployment does this: workers get --no-update-check forwarded by the parent, otherwise parallel processes would fight over backup.
         if (!NoUpdateCheck && outDirOverride == null && !UpdateGateDone)
         {
             UpdateGateDone = true;
             if (!GameUpdate.Gate(gameRoot, Yes, "deploy")) return 2;
         }
 
-        // 1) 原版基线（backup）：只读、只允许是「已验证的原版」。
-        //    ★ 旧实现只判断 File.Exists(backup)：不存在就把 srcWin 复制过去。
-        //      可 srcWin 很可能已经是部署产物 → 等于**凭空造一份脏备份**；更糟的是 backup 同时是
-        //      本函数的运行基底（Injector.Load(basePath)）与 --restore-chapter 的来源，一旦被污染，
-        //      之后所有读写都会把 mod 当成原版固化下来（2026-10-31 的 backup\chapter2 事故形态）。
-        //    现在：先做 Baseline 校验/登记，失败就直接中止（不写任何产物）。
+        // 1) Original baseline (backup): read-only and allowed to be only the "verified original".
+        //    ★ The old implementation only checked File.Exists(backup): if it did not exist, srcWin was copied over.
+        //      But srcWin may already be a deployment product → in effect **fabricating a dirty backup out of thin air**; worse, backup is also
+        //      the runtime base of this function (Injector.Load(basePath)) and the source of --restore-chapter, so once it is polluted
+        //      every later read/write freezes the mod in as the original (the shape of the 2026-10-31 backup\chapter2 incident).
+        //    Now: run the Baseline check/registration first and abort immediately on failure (no product is written at all).
         if (outDirOverride == null)
         {
             if (!Baseline.PrepareForDeploy(gameRoot, chapter)) return 3;
@@ -2767,7 +2767,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         else
         {
-            // 时间线/沙箱产物：绝不写 backup、也不登记基线（不变量 I7），但必须读到可信的原版基底
+            // Timeline/sandbox products: never write backup and never register a baseline (invariant I7), but they must read a trustworthy original base
             var brep = Baseline.Evaluate(gameRoot, chapter);
             if (!brep.IsHealthy && brep.State != Baseline.SlotState.EstablishAgreement)
             {
@@ -2778,12 +2778,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             Console.WriteLine(L("[1/5] 原版基线（只读复用，不写 backup）"));
         }
 
-        // 1.5) 「内容没变就跳过」的判断挪到 2.1.5)（章节注册表之后）—— 见那一段的说明。
+        // 1.5) The "skip when content is unchanged" test moved to 2.1.5) (after the chapter registry) — see the note there.
 
-        // 本产物的输入签名（检查与写回必须调用同一个函数，否则会永远「重做」）。
-        // baseWinOverride（自带 data / 被引用章节产物）也是输入：它的指纹变了就必须重建。
-        // ★ effectiveMods：多整包共存解析后的部署列表（含自动加入的差异层）。签名与缓存必须看到
-        //   同一份列表，否则 --launch 会按「没有层」的签名命中旧缓存，层永远不生效。
+        // The input signature of this product (the check and the write-back must call the same function, otherwise it would "redo" forever).
+        // baseWinOverride (self-contained data / referenced chapter product) is also an input: when its fingerprint changes the product must be rebuilt.
+        // ★ effectiveMods: the deployment list after resolving multiple coexisting full packages (including automatically added diff layers). The signature and the cache must see
+        //   the same list, otherwise --launch hits an old cache entry matching the "no layers" signature and the layers never take effect.
         List<ModEntry>? effectiveMods = null;
         string DeploySignature(bool raw = false)
         {
@@ -2794,20 +2794,20 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 var bi = new FileInfo(baseWinOverride);
                 extra += "|base=" + bi.FullName + ":" + bi.Length + "@" + bi.LastWriteTimeUtc.Ticks;
             }
-            var linebox = FontMerge.LineboxSig(gameRoot);   // 行盒开关也是输入（见 FontMerge.ResolveLineboxExtra）
+            var linebox = FontMerge.LineboxSig(gameRoot);   // The line-box switch is an input too (see FontMerge.ResolveLineboxExtra)
             return raw ? Cache.SignatureRaw(Paths.ApiVersion(), chapter, sigMods, extra, linebox)
                        : Cache.Signature(Paths.ApiVersion(), chapter, sigMods, extra, linebox);
         }
 
-        // 2) 扫描 mods（先扫描以便选择基底）
+        // 2) Scan mods (scan first so the base can be chosen)
         var mods = modsOverride ?? Mods.ScanMods(modsRoot, chapter);
         if (mods == null) mods = new List<ModEntry>();
-        ApplyAdaptations(mods);   // mod 作者自报的适配程度 → 选择转换/部署通道
+        ApplyAdaptations(mods);   // The compatibility level the mod author declares → chooses the conversion/deployment channel
 
-        // 依赖自动启用（B 依赖 A 时，A 自动跟着启用）
+        // Dependencies are enabled automatically (when B depends on A, A is enabled along with it)
         try
         {
-            var allMods = Mods.ScanMods(modsRoot, chapter, false, true);   // 含未启用的
+            var allMods = Mods.ScanMods(modsRoot, chapter, false, true);   // Including disabled ones
             var autoRes = AutoEnable.Resolve(allMods, mods);
             AutoEnable.PrintReport(autoRes);
             if (autoRes.Added.Count > 0)
@@ -2815,11 +2815,11 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 依赖分析失败: {0}", ex.Message)); }
 
-        // 2.0) 多整包 data.win 共存：本章只能有一个整包基底，其余整包过去被静默忽略。
-        //      解析成功后，额外整包被替换成等价的差异层（Enabled=true）加入 mods，
-        //      于是下面的签名/基底选择/冲突检查/注入全链路都按「主基底 + 层」工作。
-        //      ★ 时间线产物（outDirOverride != null）和显式引用基底（baseWinOverride）不解析：
-        //        它们的 mod 子集/基底是父部署算好的，重复加层会让同一层应用两次。
+        // 2.0) Multiple full-package data.win coexisting: this chapter can have only one full-package base; the others used to be silently ignored.
+        //      After resolution succeeds, the extra full packages are replaced with equivalent diff layers (Enabled=true) and added to mods,
+        //      so the whole chain below (signature / base selection / conflict check / injection) works on "main base + layers".
+        //      ★ Timeline products (outDirOverride != null) and explicitly referenced bases (baseWinOverride) are not resolved:
+        //        their mod subset/base was already computed by the parent deployment, and adding layers again would apply the same layer twice.
         if (outDirOverride == null && modsOverride == null &&
             (string.IsNullOrEmpty(baseWinOverride) || !File.Exists(baseWinOverride)))
         {
@@ -2832,7 +2832,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             catch (Exception ex) { Console.WriteLine(L("[共存] [警告] 解析失败: {0}", ex.Message)); }
         }
 
-        // 2.1) 章节注册表（仅主部署时生成，避免时间线部署递归）
+        // 2.1) Chapter registry (generated only during the main deployment, to avoid recursion in timeline deployments)
         if (outDirOverride == null)
         {
             try
@@ -2842,27 +2842,27 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 var registry = Chapters.BuildRegistry(allMods, chapter, gameRoot);
                 LastRegistry = registry;
                 Chapters.WriteRegistry(gameRoot, registry);
-                InstallExternalChapters(allMods);   // Kristal 等项目：装进它自己引擎的 mods/
+                InstallExternalChapters(allMods);   // Kristal and similar projects: install into their own engine's mods/
             }
             catch (Exception ex) { Console.WriteLine(L("[警告] 章节注册表生成失败: {0}", ex.Message)); }
         }
-        // 2.1.5) 没变就跳过：把"本次会产出什么"的签名和上次写完时记下的签名对比。
-        //        ★ 放在 2.1) 之后是必须的：跳过路径也要给平行时间线逐个过签名，而 DeployTimelines
-        //          依赖 2.1) 赋值的 LastAllMods / LastRegistry（1.5 那个位置它们是空的，跳过就再也查不到时间线）。
-        //        （--deploy 以前每次都完整重做一遍 229MB 的注入+写盘；内容没变时纯属白干。
-        //          部署缓存只服务 --launch，这里补上 --deploy 自己的幂等判断。）
-        //        ★ 平行时间线子产物（outDirOverride != null）过去被 --force 连带强制重建：
-        //          每章 1 个主产物 + 3 个时间线 = 同一份注入工作做 4 遍，实测占 wall 的一半
-        //          （chapter1：主 18.6s + 时间线 3×~10.5s ≈ 50s / wall 60s）。现在时间线也走内容签名，
-        //          要连它们一起重建就显式加 --force-timelines。
-        //        ⚠ 时间线的签名必须用「它自己的 mod 子集 + 基底 data 指纹」：沿用 srcChapter 的
-        //          全量扫描会出现「时间线的 mod 变了、签名却没变」→ 产物永久过期。
+        // 2.1.5) Skip when unchanged: compare the signature of "what this run will produce" with the signature recorded when it was last written.
+        //        ★ It must come after 2.1): the skip path must also walk each parallel timeline's signature, and DeployTimelines
+        //          relies on LastAllMods / LastRegistry assigned in 2.1) (at the 1.5 position they are empty, and after skipping the timelines can never be found again).
+        //        (--deploy used to redo the full 229MB injection + write on every run; when the content had not changed that was pure waste.
+        //          The deployment cache only served --launch; this adds --deploy's own idempotence check.)
+        //        ★ Parallel timeline sub-products (outDirOverride != null) used to be forcibly rebuilt along with --force:
+        //          1 main product + 3 timelines per chapter = the same injection work done 4 times, measured at half the wall time
+        //          (chapter1: main 18.6s + timelines 3×~10.5s ≈ 50s / wall 60s). Now timelines also use content signatures,
+        //          and rebuilding them too requires an explicit --force-timelines.
+        //        ⚠ A timeline's signature must use "its own mod subset + base data fingerprint": reusing srcChapter's
+        //          full scan would produce "the timeline's mods changed but the signature did not" → the product stays out of date forever.
         var sigFile = Path.Combine(Path.GetDirectoryName(win) ?? ".", ".ntl-deploy-" + chapter + ".sig");
-        // 产物内容指纹（SHA-256 前 16 字节 + 字节数）：输入签名只描述"用什么料"，描述不了"碗里现在是什么"。
-        //   输入没变、产物却被换掉（--restore-chapter 还原、手工覆盖、外部补丁、别的工具重写）时，
-        //   光比输入签名会得出"内容未变"并静默跳过 —— 实测踩过：还原 chapter3/4/5 后再 --deploy-all，
-        //   6 项各约 2.1s 全部跳过，章节其实是原版 data.win，游戏里既没有面板也没有字体补全。
-        //   用内容哈希而不是 (长度, 写入时间)：NTFS 的目录项时间戳是惰性刷新的，刚写完读可能拿到旧值。
+        // Product content fingerprint (first 16 bytes of SHA-256 + byte count): the input signature describes only "what went in", not "what is in the bowl now".
+        //   When the input is unchanged but the product was swapped out (--restore-chapter, a manual overwrite, an external patch, a rewrite by another tool),
+        //   comparing input signatures alone concludes "content unchanged" and silently skips — measured: after restoring chapter3/4/5 and then running --deploy-all,
+        //   all 6 items skipped in about 2.1s each while the chapters were actually original data.win files, so the game had neither the panel nor the completed fonts.
+        //   Content hashes are used instead of (length, write time): NTFS directory-entry timestamps refresh lazily, so a read right after a write may return the old value.
         string OutFp()
         {
             try
@@ -2882,7 +2882,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             try
             {
                 var sig = DeploySignature();
-                // .sig 两行：第 1 行输入签名，第 2 行产物内容指纹（旧版只有 1 行 ⇒ 产物状态未知，重建一次）
+                // .sig has two lines: line 1 is the input signature, line 2 the product content fingerprint (old versions had only 1 line ⇒ product state unknown, rebuild once)
                 var sigText = File.Exists(sigFile) ? File.ReadAllText(sigFile).Trim() : "";
                 var sigLines = sigText.Split('\n');
                 var recSig = sigLines.Length > 0 ? sigLines[0].Trim() : "";
@@ -2891,8 +2891,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 var curOut = OutFp();
                 var outSame = recOut.Length > 0 && recOut == curOut;
                 var sigSame = inputSame && outSame;
-                // 产物齐全性也要参与幂等判断：新增产物时部署签名不会变（签名只由 api 版本/mods/
-                // 外部签名决定），于是「新产物当前不存在」会让跳过永久生效、产物永远不生成。
+                // Product completeness must also take part in the idempotence check: adding a product does not change the deployment signature (it is derived only from the api version / mods /
+                // the external signature), so "the new product does not exist right now" would make the skip permanent and the product never generated.
                 var missing = isTimelineProduct ? MissingTimelineProduct(outDirOverride!) : MissingProducts(gameRoot, chapter);
                 var sigLabel = isTimelineProduct ? win : chapter;
                 if (!sigSame && SigDebug)
@@ -2905,11 +2905,11 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 {
                     Console.WriteLine(L("[跳过] {0} 内容未变（签名 {1}）—— 产物已是这个内容，无需重新部署", sigLabel, Cache.SigShort(sig)));
                     LastDeploySkipped = true;
-                    // ★ 主产物跳过时，平行时间线仍要各自过一遍签名：否则「章节 mod 没动、时间线 mod 动了」
-                    //   会被这次提前 return 连带跳过，时间线产物永远停在旧内容。
+                    // ★ When the main product is skipped, each parallel timeline must still pass its own signature check: otherwise "the chapter's mods did not change but the timeline's mods did"
+                    //   would be skipped along with this early return, and timeline products would stay at the old content forever.
                     if (outDirOverride == null && !NoTimelines)
                     {
-                        // ★ 守卫拦下 ≥1 条 ⇒ 退出码非零（t31 复核 F1）
+                        // ★ The guard rejects ≥1 ⇒ exit code non-zero (t31 re-review F1)
                         if (DeployTimelines(gameRoot, chapter) > 0) return 1;
                     }
                     return 0;
@@ -2922,9 +2922,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             catch (Exception ex) { if (SigDebug) Console.WriteLine(L("[签名调试] 异常: {0}", ex.Message)); }
         }
 
-        // 2.1.2) 运行期目录：GM 的 file_text_* 对相对路径的解析根在**存档区**，
-        //   而它**不会自动建目录**（目录不存在时写日志/写请求都静默失败，
-        //   实测表现为"游戏跑得好好的却一个字都不写"）。这里由 C# 先把目录建好。
+        // 2.1.2) Runtime directory: the root GM resolves relative paths for file_text_* against is the **save area**,
+        //   and it **does not create directories automatically** (when the directory is missing, both log and request writes fail silently,
+        //   measured as "the game runs fine but not a single byte is written"). C# creates the directory here up front.
         try
         {
             var saveArea = Path.Combine(
@@ -2933,7 +2933,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch (Exception ex) { Console.WriteLine(L("[警告] 创建运行期目录失败: {0}", ex.Message)); }
 
-        // 2.15) 依赖校验（dependencies 声明的 mod 是否存在 / 是否启用）
+        // 2.15) Dependency validation (whether the mods declared in dependencies exist / are enabled)
         try
         {
             var allForDep = Mods.ScanMods(modsRoot, chapter, includeDisabled: true, allChapters: true);
@@ -2944,10 +2944,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 {
                     if (string.IsNullOrWhiteSpace(rawDep)) continue;
 
-                    // 支持三种写法：
-                    //   "other.mod"                   仅要求存在
-                    //   "other.mod >= 1.0.0"          要求最低版本
-                    //   "other.mod == 1.2.3"          要求精确版本
+                    // Three forms are supported:
+                    //   "other.mod"                    existence only
+                    //   "other.mod >= 1.0.0"          minimum version
+                    //   "other.mod == 1.2.3"          exact version
                     var dep = rawDep.Trim();
                     string? op = null, want = null;
                     foreach (var o in new[] { ">=", "<=", "==", ">", "<" })
@@ -2976,7 +2976,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                         continue;
                     }
 
-                    // 版本校验
+                    // Version check
                     if (op != null && want != null)
                     {
                         var cmp = CompareVersion(target.Version, want);
@@ -2999,14 +2999,14 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch { }
 
-        // 2.2) 依赖排序（load_after / load_before / 资源型基底优先）
+        // 2.2) Dependency ordering (load_after / load_before / resource-type bases first)
         mods = Mods.SortByDependencies(mods);
 
         PhaseTimer.Mark("1/5 备份 + 扫描/排序 mods");
-        // 2.5) 基底选择：外部指定 > mod 的 inherit 声明 > 原版备份
+        // 2.5) Base selection: external override > the mod's inherit declaration > original backup
         var basePath = backup;
-        // 本次真正用到的整包基底（null = 用原版备份）：部署成功后写进 deploy-state.json，
-        // 供下一轮判断「整包 mod 与游戏版本是否配得对」（漂移检测）。
+        // The full-package base actually used by this run (null = use the original backup): written into deploy-state.json after a successful deployment,
+        // so the next run can tell whether the full-package mod matches the game version (drift detection).
         string? baseModUsedId = null;
         string? baseModUsedFile = null;
         if (!string.IsNullOrEmpty(baseWinOverride) && File.Exists(baseWinOverride))
@@ -3016,28 +3016,28 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         else
         {
-            // ★ 顺序必须**确定**（按 id 排序）：否则"取第一个整包 mod"会随扫描顺序漂移，
-            //   而缓存签名算不出这种漂移 → 命中错的产物（本机 6 个整包 mod，汉化包就永远轮不到）。
+            // ★ The order must be **deterministic** (sorted by id): otherwise "take the first full-package mod" drifts with the scan order,
+            //   and the cache signature cannot capture that drift → the wrong product is hit (this machine has 6 full-package mods, so the translated pack never gets a turn).
             var inheritAll = mods.Where(m =>
                 string.Equals(m.RefAssets, "inherit", StringComparison.OrdinalIgnoreCase) &&
                 !string.IsNullOrEmpty(m.RefSource) &&
                 File.Exists(Path.Combine(m.Dir, m.RefSource)))
                 .OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
 
-            // ★ --base-mod 没给时读 Neutraled/config.json 的 base_mod：
-            //   这样"启动 Neutraled.bat"（内部走 --launch，不带参数）也能用对基底。
+            // ★ When --base-mod is not given, read base_mod from Neutraled/config.json:
+            //   so that "launch Neutraled.bat" (which runs --launch without arguments) also uses the right base.
             string? effectiveBase = BaseModId;
             if (string.IsNullOrEmpty(effectiveBase))
             {
-                // ★ 走 ConfigFile：裸 JsonNode.Parse 在「config.json 有重复键」时不会立刻抛，
-                //   而是在访问 co["base_mod"] 时才从 JsonObject.InitializeDictionary 抛（同样会被这里吃掉，
-                //   但换用统一入口还能顺带触发重复键自愈）。
+                // ★ Go through ConfigFile: a bare JsonNode.Parse does not throw right away when config.json has duplicate keys,
+                //   it throws from JsonObject.InitializeDictionary only when co["base_mod"] is accessed (which would be swallowed here too,
+                //   but using the unified entry point also triggers the duplicate-key self-healing along the way).
                 var bm = ConfigFile.GetString(gameRoot, "base_mod");
                 if (!string.IsNullOrEmpty(bm)) { effectiveBase = bm; Console.WriteLine(L("[2/5] 基底取自 config.json base_mod: {0}", bm)); }
             }
 
-            // --base-mod none（或 config base_mod=none）：显式不用整包基底。
-            // ★ 必须在这里短路：下面那句 inheritMod ??= inheritAll.FirstOrDefault() 会把 none 顶掉。
+            // --base-mod none (or config base_mod=none): explicitly do not use a full-package base.
+            // ★ Must short-circuit here: the inheritMod ??= inheritAll.FirstOrDefault() below would override none.
             bool wantNone = BaseModNone ||
                 (!string.IsNullOrEmpty(effectiveBase) && string.Equals(effectiveBase!.Trim(), "none", StringComparison.OrdinalIgnoreCase));
 
@@ -3066,8 +3066,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 Console.WriteLine(L("[2/5] [警告] {0} 个 mod 提供整包 data.win，本章只能用 1 个基底：", inheritAll.Count));
                 foreach (var m in inheritAll)
                 {
-                    // 状态标记先取出来：_check-wrap.mjs 的词法器会把整个 $"..." 当成一个 token，
-                    // 洞里的内层调用会被误判成「首参不是字符串字面量」→ 提到洞外。
+                    // Pull the status marker out first: the lexer of _check-wrap.mjs treats the whole $"..." as one token,
+                    // and an inner call inside the hole would be misjudged as "the first argument is not a string literal" → move it out of the hole.
                     var mark = ReferenceEquals(m, inheritMod) ? L("✔ 生效") : L("✘ 被忽略");
                     Console.WriteLine($"        {mark}  {m.Id}");
                 }
@@ -3088,13 +3088,13 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         var data = Injector.Load(basePath);
         PhaseTimer.Mark("2/5 选基底 + 加载基底 data.win");
 
-        // 独立存档：GM 的 game_save_id = %LOCALAPPDATA%\<GeneralInfo.FileName>\
-        // 平行时间线/引用章改掉文件名即可获得独立存档目录，互不污染
+        // Separate saves: GM's game_save_id = %LOCALAPPDATA%\<GeneralInfo.FileName>\
+        // parallel timelines / referenced chapters only need to change the file name to get their own save directory, without polluting each other
         if (!string.IsNullOrEmpty(saveNameOverride) && !DisableSaveRename)
         {
             var oldName = data.GeneralInfo.FileName?.Content ?? "(none)";
-            // GM 的 game_save_id 由多个字段共同决定，实测 FileName 单独改无效
-            // → 同时改 FileName / Name（两者都指向 %LOCALAPPDATA%\<值>\）
+            // GM's game_save_id is determined by several fields combined; changing FileName alone does not work (measured)
+            // → change FileName / Name together (both point to %LOCALAPPDATA%\<value>\)
             var sNew = new UndertaleModLib.Models.UndertaleString(saveNameOverride!);
             data.Strings.Add(sNew);
             data.GeneralInfo.FileName = sNew;
@@ -3109,7 +3109,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         Console.WriteLine(L("[3/5] mods: {0} 个（含基底 mod）", mods.Count));
         foreach (var m in mods) Console.WriteLine($"   - {m.Id} ({m.Name}) v{m.Version}");
 
-        // 3.05) mod 权限分析（让玩家知道装了什么风险的东西）
+        // 3.05) mod permission analysis (so players know what risky things they installed)
         try
         {
             var perms = Permissions.Analyze(mods);
@@ -3118,10 +3118,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 权限分析失败: {0}", ex.Message)); }
 
-        // 3.1) 存档保护：部署前快照（mod 出问题时玩家能回到之前的状态）
+        // 3.1) Save protection: snapshot before deployment (so players can go back to the previous state if a mod breaks)
         SaveGuard.SnapshotBeforeDeploy(gameRoot);
 
-        // 3.2) mod 冲突分析（友好报告 + GUI 可读的 JSON）
+        // 3.2) mod conflict analysis (friendly report + GUI-readable JSON)
         try
         {
             var conflictReport = Conflicts.Analyze(mods);
@@ -3130,13 +3130,13 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 冲突分析失败: {0}", ex.Message)); }
 
-        // 3.5) 若使用非原版基底：计算"基底相对原版的改动集合"（供冲突裁决）
+        // 3.5) With a non-original base: compute "the set of changes the base makes relative to the original" (used for conflict arbitration)
         HashSet<string>? baseModified = null;
         if (!string.Equals(basePath, backup, StringComparison.OrdinalIgnoreCase))
         {
             Console.WriteLine(L("[3.5/5] 计算基底改动集合（冲突裁决用）..."));
-            // ★ 结果只取决于「基底文件 + 官方备份文件」这两份内容 → 按它们的指纹缓存。
-            //   以前每次都重新 Load 一遍官方备份（chapter5 那是 200MB+，实测 2.9s）。
+            // ★ The result depends only on the two contents "base file + official backup file" → cached by their fingerprints.
+            //   It used to reload the official backup every time (200MB+ for chapter5, measured 2.9s).
             var diffKey = FileFp(basePath) + "|" + FileFp(backup);
             var diffCache = Path.Combine(Paths.NeutraledRoot(gameRoot), "cache",
                 "basediff-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
@@ -3163,12 +3163,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
 
         PhaseTimer.Mark("3.5/5 计算基底改动集合");
-        // 4) 注入
+        // 4) Injection
         Console.WriteLine(L("[4/5] 注入核心..."));
         Injector.InjectCore(data, apiDir, mods, BootCodeName(chapter), baseModified, gameRoot, chapter);
 
         PhaseTimer.Mark("注入核心收尾（3-7 段）");
-        // 4.4b) 应用 mod 的 files/（外部文件覆盖，如 lang json / vid）
+        // 4.4b) Apply the mod's files/ (external file overrides such as lang json / vid)
         var filesBackupRoot = Path.Combine(neutraled, ".backup_files", chapter);
         int fileOverrides = 0;
         var chapterDir = outDirOverride ?? Paths.ChapterDir(gameRoot, chapter);
@@ -3197,7 +3197,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         if (fileOverrides > 0) Console.WriteLine(L("  外部文件覆盖: {0} 个（已备份到 .backup_files/{1}）", fileOverrides, chapter));
 
         PhaseTimer.Mark("4.4b 应用 mod 的 files/");
-        // 4.5) 写盘前修复（三道必修）
+        // 4.5) Pre-write repairs (three mandatory ones)
         Console.WriteLine(L("[4.5/5] 写盘前修复..."));
         PreWriteRepairs.DedupeCodeLocals(data);
         PreWriteRepairs.RebuildDeadFunctionReferences(data);
@@ -3205,33 +3205,33 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             PreWriteRepairs.RepairMissingChildFunctions(data, Injector.LastRefSources);
 
         PhaseTimer.Mark("4.5/5 写盘前修复");
-        // 5) 写盘
+        // 5) Write to disk
         Console.WriteLine(L("[5/5] 写入 data.win..."));
-        // C2：live 在上次部署后被外部改过（地图编辑器直接编辑 live 产物等）就先归档，再覆盖（不变量 I5）
+        // C2: if live was modified externally after the last deployment (e.g. the map editor edited the live product directly), archive it first, then overwrite (invariant I5)
         if (outDirOverride == null) LiveEdits.ArchiveIfEdited(gameRoot, chapter, win, "deploy");
         Injector.Save(data, win);
 
-        // 运行时清单（供 GUI 显示）
+        // Runtime manifest (for the GUI to display)
         var listPath = Path.Combine(chapterDir, "Neutraled", "mods.json");
         Directory.CreateDirectory(Path.GetDirectoryName(listPath)!);
-        // ★ 2026-10-02（用户反馈「显示 0 mod 加载」）真根因：这里以前用的是**默认编码器**——
-        //   「冰封帷幕」「汉化组」等 mod 名含中文，C# 默认编码器会写成 \u51B0\u5C01… 转义，
-        //   而 GameMaker 的 json_parse **吃不下 \uXXXX**（老坑 15，chapters.json 已实测过）⇒
-        //   整个清单解析失败，api/ntl_modmenu_loaded.gml 拿到空数组 ⇒ 面板恒显示「已加载 0」。
-        //   修法：与 chapters.json / api-registry.json 一致，用 Paths.Json（UnsafeRelaxedJsonEscaping，
-        //   非 ASCII 原样 UTF-8 落盘）+ Paths.SafeWrite（并发安全）。
-        //   形态同时改成对象 { version, mods: [...] }，与同目录 scope.json 同族；读取端两种形态都认。
+        // ★ 2026-10-02 (user report "shows 0 mods loaded") real root cause: this used to use the **default encoder** —
+        //   mod names such as "Frostveil" and "the Chinese translation group" contain Chinese, and the C# default encoder writes them as \u51B0\u5C01… escapes,
+        //   while GameMaker's json_parse **cannot handle \uXXXX** (old pitfall 15, already measured with chapters.json) ⇒
+        //   the whole manifest fails to parse, api/ntl_modmenu_loaded.gml gets an empty array ⇒ the panel always shows "0 loaded".
+        //   Fix: like chapters.json / api-registry.json, use Paths.Json (UnsafeRelaxedJsonEscaping,
+        //   non-ASCII written as raw UTF-8) + Paths.SafeWrite (concurrency-safe).
+        //   The shape also changed to the object { version, mods: [...] }, the same family as scope.json in the same directory; readers accept both shapes.
         var json = System.Text.Json.JsonSerializer.Serialize(
             new { version = 1, mods = mods.Select(m => new { m.Id, m.Name, m.Version }).ToArray() },
             new System.Text.Json.JsonSerializerOptions(Paths.Json) { WriteIndented = true });
         Paths.SafeWrite(listPath, json);
 
-        // 产物作用域清单：运行期 api/ntl_product_scope.gml 读 <working_directory>Neutraled/scope.json
-        //   拿本产物的目标名，用于 mod 脚本作用域（ntl_mod_scripts_load）与 root/章节判定（ntl_is_root）。
-        //   ⚠ 这里写的 chapter 就是本产物的目标：root / chapterN / 独立章（时间线传的 srcChapter）。
-        //   以前运行期只能靠 working_directory 里猜 + config.auto_chapter 兜底，时间线产物恒猜错。
+        // Product scope manifest: at runtime api/ntl_product_scope.gml reads <working_directory>Neutraled/scope.json
+        //   to get this product's target name, used for mod script scoping (ntl_mod_scripts_load) and root/chapter decisions (ntl_is_root).
+        //   ⚠ The chapter written here is the target of this product: root / chapterN / standalone chapter (the srcChapter passed by a timeline).
+        //   Previously the runtime could only guess from working_directory with a config.auto_chapter fallback, so timeline products always guessed wrong.
         var scopePath = Path.Combine(Path.GetDirectoryName(listPath)!, "scope.json");
-        //   ⚠ 同样必须用 Paths.Json：target 可能是独立章名/时间线名，将来含非 ASCII 就会踩 \uXXXX 坑。
+        //   ⚠ It must also use Paths.Json: target may be a standalone chapter name / timeline name, and a non-ASCII name in the future would hit the \uXXXX pitfall.
         Paths.SafeWrite(scopePath, System.Text.Json.JsonSerializer.Serialize(
             new { version = 1, target = chapter },
             new System.Text.Json.JsonSerializerOptions(Paths.Json) { WriteIndented = true }));
@@ -3246,15 +3246,15 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch { }
 
-        // 更新检测：把本次部署的事实（产物指纹 / 原版指纹 / 整包基底配对）记进 deploy-state.json。
-        // 只记真实产物（时间线/测试产物走 outDirOverride，不算槽位）。
+        // Update detection: record the facts of this deployment (product fingerprints / original fingerprints / full-package base pairing) into deploy-state.json.
+        // Only real products are recorded (timeline/test products go through outDirOverride and do not count as a slot).
         if (outDirOverride == null)
             GameUpdate.RecordSlotAfterDeploy(gameRoot, chapter, baseModUsedId, baseModUsedFile);
 
-        // 5.5) API 注册表（IDE 自动补全 / 依赖解析 / 运行时命名空间调用）
-        // 顶层 data.win 资源很少（443 函数），完整版要用章节产物生成才是完整集合；
-        // 但「运行时精简注册表」只含 mods 段、与章节 data 无关，root 部署也必须写，
-        // 否则全新仓库先部署 root 时 ntl_ns_load 无文件可读、部署后自检 (e) 会失败。
+        // 5.5) API registry (IDE auto-completion / dependency resolution / runtime namespace calls)
+        // The top-level data.win has few resources (443 functions); a complete set can only be generated from chapter products;
+        // but the "runtime slim registry" contains only the mods section and has nothing to do with chapter data, so root deployment must write it too,
+        // otherwise ntl_ns_load has no file to read when a fresh repo deploys root first, and post-deploy self-check (e) fails.
         if (outDirOverride == null)
         {
             var allMods = LastAllMods.Count > 0 ? LastAllMods : mods;
@@ -3264,15 +3264,15 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
             if (!isRoot)
             {
-                // hook 注册表（运行时 ntl_hook_init 读取）
+                // hook registry (read at runtime by ntl_hook_init)
                 try { Hooks.WriteRegistry(gameRoot, Hooks.Collect(allMods)); }
                 catch (Exception ex) { Console.WriteLine(L("[警告] hook 注册表生成失败: {0}", ex.Message)); }
             }
         }
 
-        // ---- 部署后自检：把"静默失败"变成"响亮报错" ----
-        // 小产物（< 50MB，root/chapter1 这类）自动跑，只要 0.1~0.2 秒；
-        // 大产物要重新打开 229MB 的 data.win（约 8~9 秒），所以默认只在 --self-check 时跑。
+        // ---- Post-deploy self-check: turn "silent failures" into "loud errors" ----
+        // Small products (< 50MB, like root/chapter1) run automatically and take only 0.1~0.2 seconds;
+        // large products require reopening the 229MB data.win (about 8~9 seconds), so by default they run only with --self-check.
         try
         {
             long prodSize = File.Exists(win) ? new FileInfo(win).Length : 0;
@@ -3291,21 +3291,21 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 部署后自检异常（不影响部署）: {0}", ex.Message)); }
 
-        // 6) 平行时间线章节：为每个 ~Chapter:N 声明生成独立产物目录
-        //   ★ 返回值 = 被语言档守卫拦下的条数（t31 复核 F1）：过去丢弃它 ⇒ 拦下了也 exit 0。
-        //     先记下、等清理与插件回调做完再决定退出码，避免「被拦下就不清理」。
+        // 6) Parallel timeline chapters: generate a separate product directory for each ~Chapter:N declaration
+        //   ★ Return value = the number rejected by the language-profile guard (t31 re-review F1): it used to be discarded ⇒ exit 0 even when something was rejected.
+        //     Record it first and decide the exit code after cleanup and plugin callbacks, so that "rejected" does not skip cleanup.
         var tlGuardBlocked = 0;
         if (outDirOverride == null && !NoTimelines) tlGuardBlocked = DeployTimelines(gameRoot, chapter);
 
-        // 部署后顺手清理 builder 自己产生的临时文件
+        // After deployment, clean up the temporary files the builder itself produced
         Cleanup.Run(gameRoot);
         PluginFire(PluginHooks.AfterDeploy, new { chapter });
         return tlGuardBlocked > 0 ? 1 : 0;
     }
 
-    /// <summary>部署时应当生成的产物清单；返回第一个缺失项（都齐则 null）。
-    /// 为什么要检查：部署签名只由 api 版本 / mods / 外部签名决定，新增产物不会改变它，
-    /// 因此「新产物当前不存在」会让幂等跳过永久生效、产物永远不生成。</summary>
+    /// <summary>The list of products that should exist after deployment; returns the first missing one (null when all are there).
+    /// Why check: the deployment signature is determined only by the api version / mods / external signature, and adding products does not change it,
+    /// so "the new product does not exist right now" would make the idempotent skip permanent and the product never generated.</summary>
     private static string? MissingProducts(string gameRoot, string chapter)
     {
         var expected = new List<string> { "chapters.json", "ns-registry.json" };
@@ -3319,14 +3319,14 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         {
             var full = Path.Combine(root, p);
             if (!File.Exists(full)) return p + L("（不存在）");
-            // 0 字节等同于缺失（写盘中断会留下空文件）
+            // 0 bytes counts as missing (an interrupted write leaves an empty file behind)
             if (new FileInfo(full).Length == 0) return p + L("（0 字节）");
         }
         return null;
     }
 
-    /// <summary>时间线子产物自己的必备文件（chapters.json / api-registry.json 那套是主部署写的，与它无关）。
-    /// 用途同 MissingProducts：签名一致但产物被删掉时，必须重做而不是永久跳过。</summary>
+    /// <summary>The timeline sub-product's own required files (the chapters.json / api-registry.json set is written by the main deployment and is unrelated to it).
+    /// Same purpose as MissingProducts: when the signature matches but the product was deleted, it must be redone instead of skipped forever.</summary>
     private static string? MissingTimelineProduct(string outDir)
     {
         foreach (var p in new[] { "data.win", Path.Combine("Neutraled", "mods.json"), Path.Combine("Neutraled", "scope.json") })
@@ -3338,10 +3338,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return null;
     }
 
-    /// <summary>部署所有平行时间线章节（每个 ~Chapter:N:name 一个独立目录）。</summary>
+    /// <summary>Deploys all parallel timeline chapters (one separate directory per ~Chapter:N:name).</summary>
     private static int DeployTimelines(string gameRoot, string currentChapter)
     {
-        // 两类都要部署：纯时间线 + 基于时间线的引用章（后者基底用前者产物，故排后面）
+        // Both kinds must be deployed: pure timelines + reference chapters based on timelines (the latter use the former's product as base, so they come later)
         var timelines = LastRegistry
             .Where(e => e.Kind == "timeline" || !string.IsNullOrEmpty(e.BaseDir))
             .OrderBy(e => string.IsNullOrEmpty(e.BaseDir) ? 0 : 1)
@@ -3350,7 +3350,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
         Console.WriteLine(L("===== 平行时间线 / 引用章: {0} 个 =====", timelines.Count));
 
-        // 章节目录的上一级需要有 mus/（游戏的 launcher 分支按 working_directory + "../mus/" 找音频）
+        // The parent of the chapter directory needs a mus/ (the game's launcher branch looks for audio at working_directory + "../mus/")
         var chaptersRoot = Path.Combine(Paths.NeutraledRoot(gameRoot), "chapters");
         Directory.CreateDirectory(chaptersRoot);
         var musLink = Path.Combine(chaptersRoot, "mus");
@@ -3369,8 +3369,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             }
             catch (Exception ex) { Console.WriteLine(L("  [警告] 音频目录处理失败: {0}", ex.Message)); }
         }
-        int ok = 0;                     // 成功部署的产物数（沿用原语义：既有日志行逐字不变）
-        int blocked = 0;                // ★ 被语言档守卫拦下的产物数 —— 它就是返回值（调用方据此判退出码）
+        int ok = 0;                     // Number of products deployed successfully (keeping the original semantics: existing log lines stay byte-identical)
+        int blocked = 0;                // ★ Number of products rejected by the language-profile guard — this is the return value (the caller uses it to decide the exit code)
         foreach (var e in timelines)
         {
             var modsFor = LastAllMods
@@ -3382,7 +3382,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 continue;
             }
 
-            // 基底章节：优先用声明者自身的章节（如 mod 属于 chapter4）；否则用序号对应的官方章节
+            // Base chapter: prefer the declarer's own chapter (e.g. a mod belongs to chapter4); otherwise the official chapter matching the index
             var owner = modsFor.FirstOrDefault(m => !string.IsNullOrEmpty(m.Chapter) &&
                                                      !m.Chapter!.Equals("root", StringComparison.OrdinalIgnoreCase));
             var baseOrder = e.Order <= Chapters.OfficialCount ? e.Order : Chapters.OfficialCount;
@@ -3394,9 +3394,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 continue;
             }
 
-            // 平行时间线的 data 来源（按语义，绝不用官方章节当基底）：
-            //   1) 引用其它章节（Chapter:N:name 的产物）
-            //   2) mod 自带 data：mods/<mod名>/<作者>/data/<章节名>/data.win
+            // The data source of a parallel timeline (by design, never use the official chapter as the base):
+            //   1) reference another chapter (the product of Chapter:N:name)
+            //   2) data bundled with the mod: mods/<mod name>/<author>/data/<chapter name>/data.win
             string? baseWinOverride = null;
             if (!string.IsNullOrEmpty(e.BaseDir))
             {
@@ -3420,17 +3420,17 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 continue;
             }
 
-            // ★ 运行时文件来源 = data.win 的**血统章节**，不是 mod.json 声明的章节。
-            //   实测（2026-09-30 真机 Code Error）：ntl_timeline_8_…_lab / ntl_timeline_4_…_forest 的产物 data.win 是
-            //   第 1 章血统（obj_initializer2 的 Create 用 scr_84_get_lang_string("obj_initializer2_slash_Create_0_gml_2_0")），
-            //   而 mod.json 声明 chapter4 → 复制过去的 lang_en.json 里没有那个键 → 启动第一屏 Code Error。
+            // ★ The runtime-file source = the data.win's **lineage chapter**, not the chapter declared in mod.json.
+            //   Measured (2026-09-30, Code Error on a real machine): the product data.win of ntl_timeline_8_…_lab / ntl_timeline_4_…_forest is
+            //   chapter-1 lineage (obj_initializer2's Create uses scr_84_get_lang_string("obj_initializer2_slash_Create_0_gml_2_0")),
+            //   while mod.json declares chapter4 → the copied lang_en.json has no such key → Code Error on the first screen at launch.
             var runtimeChapter = TimelineRuntime.ResolveRuntimeChapter(gameRoot, baseWinOverride!, srcChapter, out _, out _);
             var cov = TimelineRuntime.CheckCoverage(gameRoot, baseWinOverride!, runtimeChapter);
             if (!cov.Ok)
             {
                 TimelineRuntime.PrintGuardFailure(e.Id, e.Name, baseWinOverride!, runtimeChapter, cov);
-                blocked++;     // ★ 被守卫拦下 ⇒ 记数（t31 复核 F1）
-                continue;      // ★ 中止该产物部署（不计入 ok）
+                blocked++;     // ★ Rejected by the guard ⇒ count it (t31 re-review F1)
+                continue;      // ★ Abort this product's deployment (not counted as ok)
             }
 
             var outDir = Path.Combine(gameRoot, e.Dir.Replace('/', Path.DirectorySeparatorChar));
@@ -3441,15 +3441,15 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             Console.WriteLine(L("--- {0}  「{1}」 <- {2}（运行时文件取自 {3}）+ {4} 个 mod ---", e.Id, e.Name, baseLabel, runtimeLabel, modsFor.Count));
             try
             {
-                // 独立存档名：保持简短（过长的名字可能导致游戏启动异常）
-                // 注意：必须用**确定性**哈希 —— string.GetHashCode() 在每个进程都不同，
-                // 会导致每次部署生成新的存档目录，玩家的进度"消失"
+                // Standalone save name: keep it short (an over-long name may make the game fail to start)
+                // Note: a **deterministic** hash is required — string.GetHashCode() differs per process,
+                // which would create a new save directory on every deployment and make the player's progress "disappear"
                 var saveName = $"DRTL{e.Order}_{StableHash(e.Id)}";
 
                 if (Deploy(gameRoot, srcChapter, outDir, modsFor, baseWinOverride, saveName, runtimeChapter) == 0)
                 {
                     ok++;
-                    // 把存档实际落到游戏目录（C 盘空间紧张 + 便于随游戏一起备份）
+                    // Place the saves physically inside the game directory (C: is short on space + easier to back up together with the game)
                     LinkSaveFolder(gameRoot, saveName);
                 }
             }
@@ -3459,23 +3459,23 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         if (blocked > 0)
             Console.WriteLine(L("  [错误] {0} 条产物被语言档守卫拦下 —— 本次部署不能算成功（退出码非零）", blocked));
 
-        // 产物已生成 → 重新生成注册表（Enabled 判定基于产物存在性）
+        // The product now exists → regenerate the registry (the Enabled decision is based on product existence)
         try
         {
             var registry = Chapters.BuildRegistry(LastAllMods, currentChapter, gameRoot);
             Chapters.WriteRegistry(gameRoot, registry);
         }
         catch { }
-        return blocked;   // ★ 返回值 = 被守卫拦下的条数（0 = 全部通过），调用方据此判退出码
+        return blocked;   // ★ Return value = the number rejected by the guard (0 = all passed); the caller uses it to decide the exit code
     }
 
-    /// <summary>★ 修复"悬空的存档联接"（2026-10-03 用户主诉「无存档下无法进入 kristal 章节」）：
-    ///   %LOCALAPPDATA%\DELTARUNE（以及 DRTL* 平行章节）是指向 &lt;游戏根&gt;/Neutraled/saves/&lt;名&gt;/ 的目录联接。
-    ///   玩家为了造"无存档"把 saves 下的目标目录删掉之后，联接就指向空气，
-    ///   而 Windows **无法透过悬空联接创建文件**（实测 New-Item 报 Could not find a part of the path）——
-    ///   于是游戏运行时目录 %LOCALAPPDATA%\DELTARUNE\Neutraled 整个不可写：dr-api.log 都不会生成，
-    ///   启动请求/运行标记也写不出去 ⇒ 外部章节点了没反应（用户看到的就是"进不去 Kristal 章节"）。
-    ///   这里只补建**缺失的目标目录**（空目录 = 没存档，正是玩家想要的状态），不动任何现有文件。</summary>
+    /// <summary>★ Repairs a "dangling save junction" (user report on 2026-10-03: "cannot enter the kristal chapter without saves"):
+    ///   %LOCALAPPDATA%\DELTARUNE (and DRTL* parallel chapters) is a directory junction pointing to &lt;game root&gt;/Neutraled/saves/&lt;name&gt;/.
+    ///   After the player deletes the target directory under saves to create a "no saves" state, the junction points at nothing,
+    ///   and Windows **cannot create files through a dangling junction** (measured: New-Item reports Could not find a part of the path) —
+    ///   so the game runtime directory %LOCALAPPDATA%\DELTARUNE\Neutraled is entirely unwritable: not even dr-api.log is generated,
+    ///   and launch requests / run markers cannot be written either ⇒ clicking an external chapter does nothing (what the user sees as "cannot enter the Kristal chapter").
+    ///   Only **missing target directories** are recreated here (an empty directory = no saves, exactly the state the player wants); no existing file is touched.</summary>
     private static int RepairSaveLinks(string gameRoot, bool verbose = false)
     {
         int healed = 0;
@@ -3488,12 +3488,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 try
                 {
                     var target = JunctionTarget(dir);
-                    if (target.Length == 0) continue;              // 不是联接（真目录）→ 不动
-                    if (Directory.Exists(target)) continue;        // 联接正常 → 不动
+                    if (target.Length == 0) continue;              // Not a junction (a real directory) → leave it alone
+                    if (Directory.Exists(target)) continue;        // The junction is healthy → leave it alone
                     Directory.CreateDirectory(target);
                     healed++;
                     Console.WriteLine(L("  [修复] 存档联接的目标目录缺失（联接悬空），已补建: {0} -> {1}", dir, target));
-                    // 非官方存档名要带一份配置（与 LinkSaveFolder 口径一致：缺 ini 会让菜单渲染异常）
+                    // Non-official save names get a copy of the config (same convention as LinkSaveFolder: a missing ini makes menu rendering fail)
                     if (!Path.GetFileName(dir).Equals("DELTARUNE", StringComparison.OrdinalIgnoreCase) &&
                         Directory.Exists(officialTarget))
                     {
@@ -3518,12 +3518,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return healed;
     }
 
-    /// <summary>--repair-saves：只做"存档联接悬空"自愈，不部署、不启动游戏。
-    ///   给 GUI 启动时、开机自启/守候进程在**拉起游戏之前**调用。
-    ///   为什么必须在启动之前：GM 在进程启动时解析存档沙箱根（%LOCALAPPDATA%\&lt;名&gt; → Neutraled/saves/&lt;名&gt;），
-    ///   那一刻目标目录若不存在，整个文件子系统全线失效 —— 相对写、绝对写、directory_create 全部失败且**不抛异常**
-    ///   （2026-10-03 实测：删掉目标后启动，目标没被自愈、dr-api.log 在沙箱与安装区都不生成、
-    ///   绝对路径探针文件也未被重写）。所以游戏内自愈在这一场景下是死代码，只能在这里提前修。</summary>
+    /// <summary>--repair-saves: only performs the "dangling save junction" self-healing; no deployment and no game launch.
+    ///   For the GUI to call at startup and for logon autostart / the watch process to call **before starting the game**.
+    ///   Why it must happen before launch: GM resolves the save sandbox root (%LOCALAPPDATA%\&lt;name&gt; → Neutraled/saves/&lt;name&gt;) at process start,
+    ///   and if the target directory does not exist at that moment the whole file subsystem fails — relative writes, absolute writes and directory_create all fail **without throwing**
+    ///   (measured 2026-10-03: after deleting the target and launching, the target was not repaired, dr-api.log was created in neither the sandbox nor the install area,
+    ///   and the absolute-path probe file was not rewritten either). So in-game self-healing is dead code in this scenario; it can only be fixed here, in advance.</summary>
     private static int RepairSaveLinksCli(string gameRoot)
     {
         Console.WriteLine(L("===== 存档联接自愈 ====="));
@@ -3535,9 +3535,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>取目录联接（junction）的目标路径；不是联接或读不到时返回空串。
-    ///   用 DirectoryInfo.LinkTarget（.NET 6+）—— 目标不存在时它**仍然**返回目标字符串，
-    ///   这正是判断"悬空"所必需的（Directory.Exists 对悬空联接只返回 false，看不出原因）。</summary>
+    /// <summary>Gets the target path of a directory junction; returns an empty string when it is not a junction or cannot be read.
+    ///   Uses DirectoryInfo.LinkTarget (.NET 6+) — it **still** returns the target string when the target does not exist,
+    ///   which is exactly what detecting "dangling" needs (Directory.Exists only returns false for a dangling junction, without revealing the cause).</summary>
     private static string JunctionTarget(string path)
     {
         try
@@ -3551,9 +3551,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch { return ""; }
     }
 
-    /// <summary>把章节的存档目录做成目录联接（junction）：
-    ///   游戏看到的 %LOCALAPPDATA%\&lt;saveName&gt;\ → 实际存储在 &lt;游戏根&gt;/Neutraled/saves/&lt;saveName&gt;/
-    /// 这样存档数据留在游戏目录（E 盘），且可随游戏一起备份。</summary>
+    /// <summary>Makes the chapter's save directory a directory junction:
+    ///   %LOCALAPPDATA%\&lt;saveName&gt;\ as seen by the game → actually stored in &lt;game root&gt;/Neutraled/saves/&lt;saveName&gt;/
+    /// This keeps save data inside the game directory (drive E:) and lets it be backed up together with the game.</summary>
     private static void LinkSaveFolder(string gameRoot, string saveName)
     {
         try
@@ -3561,8 +3561,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             var realDir = Path.Combine(Paths.NeutraledRoot(gameRoot), "saves", saveName);
             Directory.CreateDirectory(realDir);
 
-            // 新章节的存档目录需要游戏的配置文件（dr.ini / config_*.ini / difficulty.ini），
-            // 否则游戏的菜单/存档界面会渲染异常（黑屏只有红心）
+            // A new chapter's save directory needs the game's config files (dr.ini / config_*.ini / difficulty.ini),
+            // otherwise the game's menu / save screens render incorrectly (black screen with only the red heart)
             if (!saveName.Equals("DELTARUNE", StringComparison.OrdinalIgnoreCase))
             {
                 var officialDir = Path.Combine(Paths.NeutraledRoot(gameRoot), "saves", "DELTARUNE");
@@ -3572,8 +3572,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                     foreach (var f in Directory.GetFiles(officialDir))
                     {
                         var fn = Path.GetFileName(f);
-                        // 配置 + 存档都要（缺存档会让游戏走"新游戏"流程并卡住）
-                        // 只复制配置：平行章节按"新游戏"启动，不该继承官方存档
+                        // Both config and saves are needed (a missing save makes the game go through the "new game" flow and hang)
+                        // Copy only the config: parallel chapters start as a "new game" and should not inherit official saves
                         var keep = fn.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) ||
                                    fn.EndsWith(".vdf", StringComparison.OrdinalIgnoreCase);
                         if (!keep) continue;
@@ -3595,7 +3595,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                     Console.WriteLine(L("  存档联接已存在: {0} -> {1}", localDir, realDir));
                     return;
                 }
-                // 真实目录：把内容搬过去再替换成联接
+                // A real directory: move the content over and then replace it with a junction
                 foreach (var f in Directory.GetFiles(localDir))
                 {
                     var dst = Path.Combine(realDir, Path.GetFileName(f));
@@ -3622,9 +3622,9 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         catch (Exception ex) { Console.WriteLine(L("[警告] 存档目录处理失败: {0}", ex.Message)); }
     }
 
-    /// <summary>把存档目录搬到游戏目录（用 junction 联接，数据不丢、可逆）。
-    ///   official = 只处理 %LOCALAPPDATA%\DELTARUNE
-    ///   all      = 处理所有 DELTARUNE* 存档目录</summary>
+    /// <summary>Moves the save directory into the game directory (via a junction: no data loss, reversible).
+    ///   official = process only %LOCALAPPDATA%\DELTARUNE
+    ///   all      = process every DELTARUNE* save directory</summary>
     private static int LinkSaves(string gameRoot, string which)
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -3649,7 +3649,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>导出全部代码条目为文本（便于用 ripgrep/grep 做全局搜索）。</summary>
+    /// <summary>Exports all code entries as text (so they can be searched globally with ripgrep/grep).</summary>
     private static int DumpAll(string gameRoot, string chapter, string outDir)
     {
         var data = Injector.Load(Paths.ChapterDataWin(gameRoot, chapter));
@@ -3674,8 +3674,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>--import-kristal-map &lt;地图 .tmx 或目录&gt; [--map-id 名字] [--map-out 输出目录]
-    /// 把 Kristal/Tiled 地图转换成「整图 PNG + 地图数据 JSON」。</summary>
+    /// <summary>--import-kristal-map &lt;map .tmx or directory&gt; [--map-id name] [--map-out output dir]
+    /// Converts a Kristal/Tiled map into "a full PNG image + map data JSON".</summary>
     static int ImportKristalMap(string gameRoot, string path, string mapId, string mapOut)
     {
         try
@@ -3726,8 +3726,8 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
     }
 
-    /// <summary>--cache-check [chapter]：**只报告**当前状态与缓存的关系（不应用、不启动游戏）。
-    /// 用来回答"这次启动会不会直接命中缓存"。</summary>
+    /// <summary>--cache-check [chapter]: **only reports** how the current state relates to the cache (applies nothing, launches no game).
+    /// Used to answer "will this launch hit the cache directly".</summary>
     static int CacheCheck(string gameRoot, string chapter)
     {
         chapter = string.IsNullOrEmpty(chapter) ? "root" : chapter;
@@ -3750,7 +3750,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>--cache-list 列出缓存。</summary>
+    /// <summary>--cache-list lists the cache.</summary>
     static int CacheList(string gameRoot)
     {
         var idx = Cache.LoadIndex(gameRoot);
@@ -3770,7 +3770,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>--cache-clear 清空缓存。</summary>
+    /// <summary>--cache-clear clears the cache.</summary>
     internal static int CacheClear(string gameRoot, bool quiet = false)
     {
         var idx = Cache.LoadIndex(gameRoot);
@@ -3785,7 +3785,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>--cache-applied 报告当前配置是否已有缓存（GUI 用）。</summary>
+    /// <summary>--cache-applied reports whether the current config already has a cache (for the GUI).</summary>
     static int CacheApplied(string gameRoot, string chapter)
     {
         var mods = ResolveCoexistForCache(gameRoot, chapter,
@@ -3804,72 +3804,72 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>玩家显式要求走完整部署档（即使所有 mod 都声明兼容快速档）。</summary>
+    /// <summary>The player explicitly asks for the full deployment profile (even when every mod declares fast-mode compatibility).</summary>
     static bool FullDeployForced = false;
 
-    /// <summary>部署写盘后跑一次结构化自检（--self-check 强制；小产物自动跑）。</summary>
-    /// <summary>--no-update-check：跳过部署/启动前的游戏更新检测（并行 worker 用）。</summary>
+    /// <summary>Runs a structured self-check once after the deployment writes to disk (forced by --self-check; small products run automatically).</summary>
+    /// <summary>--no-update-check: skips the game update check before deployment/launch (used by parallel workers).</summary>
     static bool NoUpdateCheck = false;
-    /// <summary>--yes：检测到游戏更新时允许「先采纳当前原版为新基线，再继续」（不加则只提示并停止）。</summary>
+    /// <summary>--yes: when a game update is detected, allows "adopt the current originals as the new baseline first, then continue" (without it, only warn and stop).</summary>
     public static bool Yes = false;
 
-    /// <summary>C4 P1-6：--no-start —— 走完整的部署/缓存/会话/自愈路径，但不拉起 Steam。
-    ///   Studio/GUI/自动化统一用 --launch [--no-start]，不再各写一份裸 steam://。</summary>
+    /// <summary>C4 P1-6: --no-start — runs the full deployment/cache/session/self-heal path but does not start Steam.
+    ///   Studio/GUI/automation uniformly use --launch [--no-start] instead of each writing its own raw steam://.</summary>
     public static bool NoStart = false;
-    /// <summary>--base-mod none（或 config base_mod=none）：强制不用整包 mod 当基底。</summary>
+    /// <summary>--base-mod none (or config base_mod=none): forcibly do not use a full-package mod as the base.</summary>
     public static bool BaseModNone = false;
-    /// <summary>--accept-base-drift：明知整包基底与当前游戏版本不匹配仍继续（确认过差异才用）。</summary>
+    /// <summary>--accept-base-drift: continue even though the full-package base is known not to match the current game version (use only after confirming the difference).</summary>
     public static bool AcceptBaseDrift = false;
-    /// <summary>最外层部署只做一次更新检测（worker 由父进程转发 --no-update-check）。</summary>
+    /// <summary>Only the outermost deployment performs the update check once (workers get --no-update-check forwarded by the parent).</summary>
     static bool UpdateGateDone = false;
 
     static bool SelfCheckOn = false;
 
-    /// <summary>--force：即使签名一致也重新部署。（Installer 的陈旧备份守卫也要读它 ⇒ public）</summary>
+    /// <summary>--force: redeploy even when the signature matches. (The Installer's stale-backup guard reads it too ⇒ public)</summary>
     public static bool ForceDeploy = false;
 
-    /// <summary>--force-timelines：连平行时间线子产物也强制重建。
-    /// 默认时间线跟随内容签名（自己的 mod 子集 + 基底 data 指纹），内容没变就跳过。
-    /// 例：--deploy-all --force 只重建 6 个主产物，18 个时间线产物按需重建。</summary>
+    /// <summary>--force-timelines: force rebuilding of the parallel timeline sub-products as well.
+    /// By default timelines follow the content signature (their own mod subset + base data fingerprint) and are skipped when the content is unchanged.
+    /// Example: --deploy-all --force rebuilds only the 6 main products; the 18 timeline products are rebuilt on demand.</summary>
     static bool ForceTimelines = false;
 
-    /// <summary>--no-timelines：本进程不部署平行时间线（只给 --deploy-all 的 worker 用）。
-    /// 时间线产物是"每章 1 个主产物 + 3 个时间线"，6 个 worker 各跑一遍 = 6 路并发抢同一个
-    /// 产物目录（同时重写 data.win、互相覆盖 .ntl-deploy-*.sig），既慢又可能写坏 —— 交给父进程做一次。</summary>
+    /// <summary>--no-timelines: this process does not deploy parallel timelines (only for --deploy-all workers).
+    /// Timeline products are "1 main product + 3 timelines per chapter", so 6 workers each running once = 6 concurrent races for the same
+    /// product directories (rewriting data.win at the same time, overwriting each other's .ntl-deploy-*.sig), which is slow and may corrupt them — let the parent process do it once.</summary>
     static bool NoTimelines = false;
 
-    /// <summary>NTL_SIG_DEBUG=1：打印部署签名原文（检查时 / 写回时各一次）。
-    /// 用来定位「签名每轮都变 ⇒ 内容没变也重建」是哪个输入项在动（把两行原文一比即可）。</summary>
+    /// <summary>NTL_SIG_DEBUG=1: prints the raw deployment signature (once when checking, once when writing back).
+    /// Used to locate which input item keeps moving in "the signature changes every round ⇒ rebuild even though the content is unchanged" (just compare the two raw lines).</summary>
     static readonly bool SigDebug = Environment.GetEnvironmentVariable("NTL_SIG_DEBUG") == "1";
 
-    /// <summary>--no-cache：**只禁读缓存**（扫描缓存 / 输入扫描缓存 / 基底改动缓存 / 转换幂等清单 / 部署幂等签名）。
-    /// 用于"真实冷启动"计时：并行跑多个章节时，先跑的章节写下的缓存不会被后面的章节读到。
-    /// 不在用户显式破坏的前提下，缓存仍会正常写入。</summary>
+    /// <summary>--no-cache: **disables reading the cache only** (scan cache / input scan cache / base-change cache / conversion idempotence list / deployment idempotence signature).
+    /// Used for "true cold start" timing: when several chapters run in parallel, caches written by the ones that ran first are not read by the later ones.
+    /// Unless the user explicitly breaks it, the cache is still written normally.</summary>
     static bool NoCache = false;
 
-    /// <summary>--add-external 用：外部章节显示名与启动参数。</summary>
+    /// <summary>For --add-external: the external chapter's display name and launch arguments.</summary>
     static string extName = "";
     static string extArgs = "";
 
-    /// <summary>并行度（--deploy-all / --import-all 用；默认 min(4, 核数/2)）。</summary>
+    /// <summary>Parallelism (used by --deploy-all / --import-all; defaults to min(4, cores/2)).</summary>
     static int Jobs = 0;
 
-    /// <summary>--make-cjk-font：从系统 TTF 生成中文字体资源包。</summary>
+    /// <summary>--make-cjk-font: generates a Chinese font resource pack from a system TTF.</summary>
     static bool MakeCjkFont = false;
     static string CjkTtf = "";
     static int CjkSize = 12;
     static string CjkCharset = "cjk";
-    /// <summary>--chars：配合 --charset list 用的显式字表（只渲这几个字），补空白格用。</summary>
+    /// <summary>--chars: an explicit character list used together with --charset list (only these characters are rendered), for filling blank glyphs.</summary>
     static string CjkChars = "";
     static string CjkName = "ntl_font_cjk";
     static string CjkFromWin = "";
     static string CjkSourceFont = "fnt_main";
-    /// <summary>--font-native 的强制来源种类（game / base-mod；不给则按 fonts/ntl_native_sources.json 的优先级）。</summary>
+    /// <summary>Forced source type for --font-native (game / base-mod; when absent, the priority in fonts/ntl_native_sources.json applies).</summary>
     static string? FontSource = null;
 
-    /// <summary>--cache-max-set &lt;MB&gt;（GUI-M07）：只把上限写进 config.json 的 cache_max_mb。
-    /// 刻意**不做**部署/缓存应用/启动 Steam —— GUI 的设置项不该有副作用；
-    /// 旧组合 --launch --cache-max MB 保留兼容（那条路径仍会顺带部署+启动）。</summary>
+    /// <summary>--cache-max-set &lt;MB&gt; (GUI-M07): only writes the limit into cache_max_mb in config.json.
+    /// It deliberately does **not** deploy / apply the cache / start Steam — GUI settings should have no side effects;
+    /// the old combination --launch --cache-max MB is kept for compatibility (that path still deploys + launches along the way).</summary>
     static int CacheMaxSetCli(string gameRoot, string raw)
     {
         var text = (raw ?? "").Trim();
@@ -3886,28 +3886,28 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return 0;
     }
 
-    /// <summary>--launch &lt;chapter&gt;：查缓存→命中则硬链接应用（秒开）→ 否则部署→ 存缓存 → 由 Steam 拉起游戏。</summary>
+    /// <summary>--launch &lt;chapter&gt;: check the cache → on hit, apply via hard links (instant start) → otherwise deploy → store the cache → let Steam start the game.</summary>
     static int LaunchWithCache(string gameRoot, string chapter, string cacheMaxMb)
     {
-        // 玩家设置的缓存上限写回 config.json
+        // Write the cache limit set by the player back to config.json
         if (!string.IsNullOrEmpty(cacheMaxMb) && long.TryParse(cacheMaxMb, out var mb) && mb > 0)
         {
-            // ★ 2026-09-29：这里以前是**裸 JsonNode.Parse** —— config.json 里一旦有重复键就抛
-            //   「An item with the same key has already been added」（整条 --launch 路径崩）。
-            //   统一走 ConfigFile（重复键自愈 + 无 BOM + 镜像到存档区）。
+            // ★ 2026-09-29: this used to be a **bare JsonNode.Parse** — as soon as config.json had a duplicate key it threw
+            //   "An item with the same key has already been added" (the whole --launch path crashed).
+            //   Everything goes through ConfigFile now (duplicate-key self-healing + no BOM + mirroring to the save area).
             ConfigFile.Set(gameRoot, "cache_max_mb", JsonValue.Create(mb));
             Console.WriteLine(L("缓存上限已设为 {0} MB", mb));
         }
 
-        // 0) 更新检测：缓存命中也可能是「游戏更新了、本体被换回原版」的情况，
-        //    直接硬链接会把游戏静默回退到旧版本 ⇒ 先检测，需要确认就停下并提示。
+        // 0) Update detection: even a cache hit may be the case "the game was updated and the body was reverted to the original",
+        //    and hard-linking directly would silently roll the game back to an old version ⇒ check first, and stop with a notice when confirmation is needed.
         if (!NoUpdateCheck && !GameUpdate.Gate(gameRoot, Yes, "launch")) return 2;
 
-        // ★ --launch all：目标名 "all" 不是章节目录名（没有 all_windows\data.win）。
-        //   以前这里直接 Deploy(gameRoot, "all") ⇒ 打印「找不到 ...\all_windows\data.win」+
-        //   「[错误] 部署 all 失败」（GUI 章节下拉选「all」再点【部署并启动】必然踩到）。
-        //   正确语义 = 全量部署 6 个产物（含章节选择器），然后照常由 Steam 启动。
-        //   这条路径不走部署缓存：全量产物没有共享缓存键，而逐章部署自己会按签名跳过，已经够快。
+        // ★ --launch all: the target name "all" is not a chapter directory name (there is no all_windows\data.win).
+        //   It used to call Deploy(gameRoot, "all") directly ⇒ printing "cannot find ...\all_windows\data.win" +
+        //   "[error] failed to deploy all" (picking "all" in the GUI chapter dropdown and then clicking [deploy and launch] always hit this).
+        //   The correct semantics = deploy all 6 products (including the chapter selector), then let Steam start it as usual.
+        //   This path does not use the deployment cache: the full set of products has no shared cache key, and per-chapter deployment already skips by signature, which is fast enough.
         List<string> sessionTargets;
         if (chapter.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
@@ -3948,36 +3948,36 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             }
         }
 
-        // C4 P0-3：把这次写进 live 的目标记进部署会话（Neutraled\deploy-session.json）。
-        // 旧行为是 GUI 自己无条件轮询进程、退出后 --restore-chapter <chapter>（无开关 + 只还原一章），
-        // 现在只有显式 --restore-session（或 GUI 里开 restore_on_exit）才还原，且按会话目标一起还原。
+        // C4 P0-3: record the target written into live this time in the deployment session (Neutraled\deploy-session.json).
+        // The old behavior was for the GUI to poll the process unconditionally and then run --restore-chapter <chapter> after exit (no switch + only one chapter restored);
+        // now only an explicit --restore-session (or restore_on_exit enabled in the GUI) restores, and it restores all session targets together.
         DeploySession.Write(gameRoot, chapter, sessionTargets);
 
-        // ★ 启动游戏之前**必须**确认存档联接不悬空：GM 在进程启动那一刻解析存档沙箱根，
-        //   目标目录若不存在，整个文件子系统全线失效（dr-api.log 都写不出来，游戏内自愈也不可能 ——
-        //   2026-10-03 实测）。这里补建的是**空目录**，不会动任何现有存档。
+        // ★ Before launching the game, **must** confirm the save junction is not dangling: GM resolves the save sandbox root at the moment the process starts,
+        //   and if the target directory does not exist the whole file subsystem fails (not even dr-api.log can be written, and in-game self-healing is impossible either —
+        //   measured 2026-10-03). What is recreated here is an **empty directory**; no existing save is touched.
         RepairSaveLinks(gameRoot);
 
-        // ★ 外部章节（Kristal 等）靠守候进程接管：游戏内没有任何"启动进程"的内置函数，
-        //   守候没在跑时玩家选中外部章节只会看到提示。启动游戏前顺手把它拉起来（幂等）。
+        // ★ External chapters (Kristal etc.) rely on the watch process taking over: there is no built-in "start a process" function inside the game,
+        //   so when the watch is not running the player only sees a notice after picking an external chapter. Start it (idempotently) before launching the game.
         WatchAutostart.EnsureWatcherIfNeeded(gameRoot);
 
-        // C4 P1-6：--no-start 与 NTL_LAUNCH_DRYRUN 同一条分路 —— 部署/缓存/会话/自愈全跑，只差最后拉起 Steam。
+        // C4 P1-6: --no-start and NTL_LAUNCH_DRYRUN share the same fork — deployment/cache/session/self-heal all run, only the final Steam launch is skipped.
         if (NoStart)
         {
             Console.WriteLine(L("  [no-start] --no-start → 已部署完成，不拉起 Steam"));
             return 0;
         }
 
-        // NTL_LAUNCH_DRYRUN=1：只跑 部署/缓存/自愈 路径，不真的拉起 Steam。
-        // 给自动化测试用（验证 --launch 的目标展开/参数，而不会在测试机上弹出游戏窗口）。
+        // NTL_LAUNCH_DRYRUN=1: run only the deployment/cache/self-heal path without actually starting Steam.
+        // For automated tests (verify --launch's target expansion/arguments without popping up a game window on the test machine).
         if (Environment.GetEnvironmentVariable("NTL_LAUNCH_DRYRUN") == "1")
         {
             Console.WriteLine(L("  [dryrun] NTL_LAUNCH_DRYRUN=1 → 跳过 Steam 启动"));
             return 0;
         }
 
-        // 交给 Steam 拉起（保证计时 / 云存档 / 成就）
+        // Let Steam start it (for timing / cloud saves / achievements)
         Console.WriteLine(L("  启动游戏（通过 Steam）..."));
         try
         {
@@ -4009,7 +4009,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         Console.WriteLine(L("  scr_ntl_init 脚本: {0}", (initScript ? "OK" : L("缺失"))));
         Console.WriteLine(L("  引导 {0}: {1}", bootName, (boot == null ? L("缺失") : (bootHasInit ? L("含 scr_ntl_init OK") : L("未含引导")))));
 
-        // 原版备份（backup）卫生：产物再正确，只要「原版兜底」被污染，还原/回滚就会把 mod 固化下来。
+        // Original backup hygiene: however correct the products are, once the "original fallback" is polluted, restore/rollback will freeze the mod in.
         int backupFail = 0;
         try
         {
@@ -4034,7 +4034,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         catch (Exception bex) { Console.WriteLine(L("  原版备份检查异常: ") + bex.Message); backupFail = 1; }
 
-        // 内容级：文本 × 字体字形覆盖（复用已加载的 data，不额外 Load）
+        // Content level: text × font glyph coverage (reusing the already loaded data, no extra Load)
         int contentFail = 0;
         try
         {

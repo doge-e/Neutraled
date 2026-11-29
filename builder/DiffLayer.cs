@@ -8,16 +8,16 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 差异层提取器 —— 把"整包 data.win 型"传统 mod 转换成**可叠加的 ntl mod**。
+/// Diff layer extractor —— turn a "whole-pack data.win" traditional mod into a **stackable ntl mod**.
 ///
-/// 背景：整包 data.win 的 mod 之间天然互斥（每章只能有一个基底）。
-/// 但只要把"该 mod 相对官方基线改动的那些代码对象"抽出来，写成
-/// references.codes 层，它就能叠加在**任意**基底上（官方 / 汉化 / 另一个 mod），
-/// 于是多个功能上不冲突的传统 mod 就能同时运行。
+/// Background: whole-pack data.win mods are naturally mutually exclusive (one base per chapter).
+/// But if you extract the "code objects this mod changes relative to the official baseline" and write them
+/// as a references.codes layer, it can stack on **any** base (official / translated / another mod),
+/// so multiple functionally non-conflicting traditional mods can run at the same time.
 ///
-///   ntl-gui.exe --extract-diff <mod 的 ref/data.win> --chapter chapter5 --name BossRush --author PrimeStrat
+///   ntl-gui.exe --extract-diff <mod's ref/data.win> --chapter chapter5 --name BossRush --author PrimeStrat
 ///
-/// 产出：mods/NAME/AUTHOR/chapterN/{mod.json(references.codes), ref/data.win}
+/// Output: mods/NAME/AUTHOR/chapterN/{mod.json(references.codes), ref/data.win}
 /// </summary>
 public static class DiffLayer
 {
@@ -32,7 +32,7 @@ public static class DiffLayer
     {
         Console.WriteLine(L("===== 差异层提取（整包 mod → 可叠加层） ====="));
 
-        // 1) 定位修改版 data.win
+        // 1) Locate the modified data.win
         string modified;
         if (Directory.Exists(input))
         {
@@ -45,7 +45,7 @@ public static class DiffLayer
         else { Console.WriteLine(L("[错误] 找不到: ") + input); return 1; }
         Console.WriteLine(L("  修改版: ") + modified);
 
-        // 2) 章节
+        // 2) Chapter
         chapter ??= InferChapterFromPath(modified);
         if (chapter == null)
         {
@@ -54,7 +54,7 @@ public static class DiffLayer
         }
         chapter = chapter.ToLowerInvariant();
 
-        // 3) 基线
+        // 3) Baseline
         var baselinePath = baseOverride ?? Paths.BackupDataWin(gameRoot, chapter);
         if (!File.Exists(baselinePath))
         {
@@ -67,7 +67,7 @@ public static class DiffLayer
         var baseData = Injector.Load(baselinePath);
         var modData = Injector.Load(modified);
 
-        // 4) 字节码差异（完整字段比对 —— 比 DiffCodeObjects 更严，漏一个改动层就是坏的）
+        // 4) Bytecode diff (full field comparison —— stricter than DiffCodeObjects; missing one change makes the layer broken)
         var changed = new List<string>();
         var added = new List<string>();
         var diffSamples = new List<string>();
@@ -93,7 +93,7 @@ public static class DiffLayer
         }
         var removed = baseByName.Keys.Where(n => !modNames.Contains(n)).ToList();
 
-        // 5) 资源层差异（差异层只覆盖字节码，资源差异必须显式告知）
+        // 5) Resource-layer diff (a diff layer only overrides bytecode; resource differences must be reported explicitly)
         var resLines = new List<string>();
         bool resDiff = false;
         void Cmp(string label, int bc, int mc, IEnumerable<string?> bn, IEnumerable<string?> mn)
@@ -120,10 +120,10 @@ public static class DiffLayer
         Console.WriteLine(L("    改动 {0}  新增 {1}  删除 {2}", changed.Count, added.Count, removed.Count));
         Console.WriteLine(L("  池: 字符串 {0}→{1}  函数 {2}→{3}  变量 {4}→{5}  对象 {6}→{7}", baseData.Strings.Count, modData.Strings.Count, baseData.Functions.Count, modData.Functions.Count, baseData.Variables.Count, modData.Variables.Count, baseData.GameObjects.Count, modData.GameObjects.Count));
 
-        // ---- 安全闸：资源池被重建过 → 字节码里的"索引型操作数"不可移植，层一定是坏的 ----
-        // 实测：Deltamod / GM3P 打包的 mod 会整体重序列化 data.win，字符串/函数/变量池大小都会变，
-        // 于是 push.bltn / call / B 这类指令里的资源索引全体位移。把这种代码对象复制进别的基底，
-        // 索引会指向错误的资源 —— 功能静默错乱，比不合并更糟。所以这里**拒绝生成**。
+        // ---- Safety gate: resource pools were rebuilt → "index-typed operands" in bytecode are not portable; the layer is definitely broken ----
+        // Measured: mods packed by Deltamod / GM3P reserialize data.win as a whole, changing string/function/variable pool sizes,
+        // so resource indexes inside instructions like push.bltn / call / B all shift. Copying such code objects into another base
+        // makes the indexes point at the wrong resources —— silent functional corruption, worse than not merging. So **refuse to generate** here.
         bool poolsDiffer = baseData.Strings.Count != modData.Strings.Count
                         || baseData.Functions.Count != modData.Functions.Count
                         || baseData.Variables.Count != modData.Variables.Count
@@ -182,7 +182,7 @@ public static class DiffLayer
             return 1;
         }
 
-        // 6) 名称 / 作者
+        // 6) Name / author
         var layerName = string.IsNullOrWhiteSpace(name) ? "layer_" + Path.GetFileName(Path.GetDirectoryName(modified) ?? "mod") : name!;
         var layerAuthor = string.IsNullOrWhiteSpace(author) ? "converted" : author!;
         var id = "layer." + DeltaImport.Sanitize(layerName) + "." + DeltaImport.Sanitize(layerAuthor);

@@ -1,20 +1,20 @@
 using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
-/// <summary>依赖自动启用 —— B 依赖 A 时，A 自动跟着启用。
+/// <summary>Automatic dependency enabling — when B depends on A, A is enabled along with it.
 ///
-/// 背景：玩家启用了 Frostveil，但它依赖 FrostveilCore，玩家忘了启用核心 mod
-///       → 部署后一堆"找不到 mod"的报错。
+/// Background: a player enabled Frostveil, which depends on FrostveilCore, but forgot to enable the core mod
+///       → after deploying, a pile of "mod not found" errors.
 ///
-/// 方案：部署前分析依赖图，把被依赖的 mod 自动加入启用列表（并提示玩家）。
+/// Solution: analyze the dependency graph before deploying and automatically add the depended-on mods to the enabled list (notifying the player).
 /// </summary>
 public static class AutoEnable
 {
     public sealed class Result
     {
-        public List<string> Added = new();          // 被自动启用的
-        public List<string> Missing = new();        // 依赖了但根本没装的
-        public List<string> Cycles = new();         // 循环依赖
+        public List<string> Added = new();          // ones that were auto-enabled
+        public List<string> Missing = new();        // depended on but not installed at all
+        public List<string> Cycles = new();         // circular dependencies
     }
 
     public static Result Resolve(List<ModEntry> allMods, List<ModEntry> enabled)
@@ -26,7 +26,7 @@ public static class AutoEnable
 
         var enabledIds = new HashSet<string>(enabled.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
 
-        // 迭代直到不再新增（处理多层依赖）
+        // Iterate until nothing new is added (handles multi-level dependencies)
         bool changed = true;
         int guard = 0;
         while (changed && guard < 20)
@@ -38,14 +38,14 @@ public static class AutoEnable
             {
                 foreach (var dep in m.Dependencies)
                 {
-                    // 解析 "id >= 1.0.0" 形式
+                    // Parse the "id >= 1.0.0" form
                     var depId = dep.Split(' ')[0].Trim();
                     if (depId.Length == 0) continue;
                     if (enabledIds.Contains(depId)) continue;
 
                     if (byId.TryGetValue(depId, out var target))
                     {
-                        // 自动启用
+                        // Auto-enable
                         enabled.Add(target);
                         enabledIds.Add(depId);
                         res.Added.Add(L("{0}（被 {1} 依赖）", target.Name, m.Name));

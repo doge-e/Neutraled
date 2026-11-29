@@ -3,16 +3,16 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>只读查询：某个槽位的 live data.win 现在是「原版」还是「已部署」。
+/// <summary>Read-only query: whether a slot's live data.win is currently "vanilla" or "deployed".
 ///
-/// 背景（A3 审计 F08）：GUI 与 --restore-chapter 以前用「文件长度相等」判断是否已部署，
-/// 整个 chapter2 被整包重写后长度只差 256 B 也能被判成「与原版一致」。这里改为按内容判定：
-///   · 基线账本（Neutraled/baseline.json）里的原版指纹 = 权威；
-///   · 账本未登记时退到「两处备份副本一致且不含产物标记」这个证据；
-///   · 产物标记（obj_ntl_core / scr_ntl_init / ntl_product_scope）作为「已部署」的旁证。
+/// Background (A3 audit F08): the GUI and --restore-chapter used to decide deployed-ness by "file lengths are equal",
+/// so even after the whole of chapter2 was rewritten as a whole pack with a length difference of only 256 B it could be judged "identical to vanilla". Deciding by content now:
+///   · the vanilla fingerprint in the baseline ledger (Neutraled/baseline.json) = authoritative;
+///   · when the ledger has no entry, fall back to the evidence "both backup copies agree and contain no product marker";
+///   · product markers (obj_ntl_core / scr_ntl_init / ntl_product_scope) serve as corroboration of "deployed".
 ///
-/// 状态取值：baseline（与原版一致） / deployed（已部署） / missing（live 不存在） / unknown（无法判定）。
-/// 复用于 CLI（--deploy-state）与 GUI 部署状态标签；不写任何文件。</summary>
+/// Status values: baseline (identical to vanilla) / deployed (deployed) / missing (live absent) / unknown (cannot determine).
+/// Reused by the CLI (--deploy-state) and the GUI deploy state label; writes no files.</summary>
 public static class DeployState
 {
     public const string StateBaseline = "baseline";
@@ -36,7 +36,7 @@ public static class DeployState
         public string WinMtimeUtc = "";
     }
 
-    /// <summary>判定单个槽位；任何异常都收敛成 unknown（只读查询不能把 GUI/脚本打崩）。</summary>
+    /// <summary>Judge a single slot; any exception collapses to unknown (a read-only query must not crash the GUI/scripts).</summary>
     public static SlotState Evaluate(string gameRoot, string chapter)
     {
         var rep = new SlotState { Slot = chapter };
@@ -62,7 +62,7 @@ public static class DeployState
             rep.WinHasMarkers = id.HasMarkers;
             rep.WinMtimeUtc = File.GetLastWriteTimeUtc(win).ToString("o");
 
-            // 基线指纹：优先账本；账本没登记时，两处备份都能当「原版」证据。
+            // Baseline fingerprint: prefer the ledger; when the ledger has no entry, both backups can serve as "vanilla" evidence.
             var baseFp = brep.ExpectedFp;
             if (baseFp.Length == 0 && brep.PrimaryExists && !brep.PrimaryHasMarkers) baseFp = brep.PrimaryFp;
             if (baseFp.Length == 0 && brep.MirrorExists && !brep.MirrorHasMarkers) baseFp = brep.MirrorFp;
@@ -82,14 +82,14 @@ public static class DeployState
                     rep.Reason = L("与原版基线不同，且含部署产物标记");
                     return rep;
                 }
-                // 不含产物标记但与基线不同：不是原版（部署会覆盖它，C2 会先归档），
-                // 状态仍算「已部署」（语义 = live 不是原版），原因写清楚便于排查。
+                // No product marker but different from baseline: not vanilla (deploy will overwrite it; C2 archives it first),
+                // the state still counts as "deployed" (semantics = live is not vanilla); the reason is written clearly for troubleshooting.
                 rep.State = StateDeployed;
                 rep.Reason = L("与原版基线不同，但不含部署产物标记（可能被外部工具直接改写）");
                 return rep;
             }
 
-            // 没有可信基线：产物标记是唯一证据。
+            // No trustworthy baseline: the product marker is the only evidence.
             if (id.HasMarkers)
             {
                 rep.State = StateDeployed;

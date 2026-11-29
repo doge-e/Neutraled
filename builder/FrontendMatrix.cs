@@ -3,20 +3,20 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>C4 P1-11：四前端（CLI / GUI / Studio / Web）能力矩阵的单一事实源。
-/// 目的不是"再写一份功能列表"，而是让三件事可校验：
-///   1) --frontend-matrix --json 给出机器可读矩阵（Web 的 /api/capabilities 返回同一份 JSON）；
-///   2) 能力为 false 的入口应在 UI 里隐藏/禁用，而不是摆一个假按钮（A3 F19/R8）；
-///   3) README/docs 的"哪个前端能做什么"段落由这张表生成，避免文档漂移。
-/// 约定：新增前端能力时先改这里，再改前端；--help --audit / lint 会抓开关目录漂移。
-/// 注意：矩阵必须诚实反映**当前实现**（例如 Studio 还没有章节选择就写 false），
-/// 不然测试与文档都会骗人。哪天实现了就把对应位改 true 并同步前端。</summary>
+/// <summary>C4 P1-11: single source of truth for the capability matrix of the four frontends (CLI / GUI / Studio / Web).
+/// The point is not "yet another feature list" but making three things verifiable:
+///   1) --frontend-matrix --json emits a machine-readable matrix (Web's /api/capabilities returns the same JSON);
+///   2) entries whose capability is false should be hidden/disabled in the UI rather than shown as a fake button (A3 F19/R8);
+///   3) the "which frontend can do what" sections of README/docs are generated from this table, preventing doc drift.
+/// Convention: when adding a frontend capability, change this first and then the frontend; --help --audit / lint catch drift in the switch catalogue.
+/// Note: the matrix must honestly reflect **the current implementation** (e.g. write false while Studio still has no chapter selection),
+/// otherwise both tests and docs lie. When it gets implemented, flip the corresponding bit to true and update the frontend accordingly.</summary>
 public static class FrontendMatrix
 {
-    /// <summary>一个能力项（key 稳定，zh/en 只用于人读的表格与文档）。</summary>
+    /// <summary>One capability entry (the key is stable; zh/en are only for human-readable tables and docs).</summary>
     public sealed record Capability(string Key, string Zh, string En, string NoteZh = "", string NoteEn = "");
 
-    /// <summary>一个前端。</summary>
+    /// <summary>One frontend.</summary>
     public sealed record Frontend(string Id, string Zh, string En, Dictionary<string, bool> Support);
 
     public static readonly Capability[] Capabilities =
@@ -57,7 +57,7 @@ public static class FrontendMatrix
 
     private static Frontend[] BuildFrontends()
     {
-        // CLI 是基准：所有能力都在 CLI 有入口（GUI/Studio/Web 是它的子集）。
+        // CLI is the baseline: every capability has an entry point in the CLI (GUI/Studio/Web are subsets of it).
         var cli = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var c in Capabilities) cli[c.Key] = true;
         var gui = new Dictionary<string, bool>(StringComparer.Ordinal)
@@ -87,7 +87,7 @@ public static class FrontendMatrix
         };
     }
 
-    /// <summary>机器可读矩阵。**不含时间戳**（方便 --gen-docs --check 与 /api/capabilities 逐字段比对）。</summary>
+    /// <summary>Machine-readable matrix. **Contains no timestamp** (so --gen-docs --check and /api/capabilities can compare field by field).</summary>
     public static JsonObject BuildJson()
     {
         var caps = new JsonArray();

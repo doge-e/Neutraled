@@ -6,33 +6,33 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>--new-chapter：从零生成一个**可运行**的自定义章节（模板 + 脚手架）。
+/// <summary>--new-chapter: generates a **runnable** custom chapter from scratch (template + scaffold).
 ///
-/// 改这个文件之前先读这几条（都是踩过的坑）：
-///   1. Mods.ScanMods 只认三种摆放，最通用的是 mods/&lt;mod&gt;/&lt;作者&gt;/&lt;chapter*&gt;/，
-///      叶子目录名**必须以 "chapter" 开头且长度 &gt; 7**（Mods.IsChapterFolder），否则整个 mod 被静默忽略。
-///   2. mod.json 必须 "enabled": true，否则扫描（includeDisabled=false）直接跳过。
-///   3. 自定义章节要在 chapters.json 里成为一条**时间线条目**：mod.json 里写
-///      {"timeline":true,"order":N,"name":"显示名","slug":"ascii-slug"}。
-///      它必须自带基底 data.win（Chapters.cs:244 找 &lt;mod&gt;/../data/&lt;显示名&gt;/data.win，回退 data/data.win），
-///      否则 DeployTimelines 报「平行时间线缺少自带 data」。本命令统一写 data/data.win（与显示名无关）。
-///   4. 产物目录名必须含 "chapter"（api/ntl_is_root.gml:6 靠它判断"自己不在 root"），
-///      所以 mod id 固定 ntl.chapter.&lt;slug&gt; → 产物目录 ntl_timeline_N_ntl_chapter_* 天然满足。
-///   5. 给 GML 读的 JSON 一律用 UnsafeRelaxedJsonEscaping —— GameMaker 的 json_parse 吃不下 \uXXXX 转义。
-///   6. 地图只能从 program_directory + "Neutraled/kristal-maps/" 读（api/ntl_map_load.gml:13），
-///      所以走 mod 的 files/ 通道（Deploy 把叶子目录下 files/ 整棵树覆盖进章节目录，Program.cs:2030），
-///      同时也写一份到游戏根的 Neutraled/kristal-maps/ 做双保险。
+/// Read these before changing this file (all of them are pitfalls we already hit):
+///   1. Mods.ScanMods accepts only three layouts; the most general is mods/&lt;mod&gt;/&lt;author&gt;/&lt;chapter*&gt;/,
+///      and the leaf directory name **must start with "chapter" and be longer than 7** (Mods.IsChapterFolder); otherwise the whole mod is silently ignored.
+///   2. mod.json must have "enabled": true; otherwise the scan (includeDisabled=false) skips it entirely.
+///   3. A custom chapter must become a **timeline entry** in chapters.json: write the following in mod.json
+///      {"timeline":true,"order":N,"name":"display name","slug":"ascii-slug"}.
+///      It must bring its own base data.win (Chapters.cs:244 looks for &lt;mod&gt;/../data/&lt;display name&gt;/data.win, falling back to data/data.win),
+///      otherwise DeployTimelines reports "parallel timeline is missing its own data". This command always writes data/data.win (independent of the display name).
+///   4. The artifact directory name must contain "chapter" (api/ntl_is_root.gml:6 relies on it to decide "we are not in root"),
+///      so the mod id is fixed to ntl.chapter.&lt;slug&gt; → the artifact directory ntl_timeline_N_ntl_chapter_* satisfies it naturally.
+///   5. JSON meant for GML must always use UnsafeRelaxedJsonEscaping — GameMaker's json_parse cannot handle \uXXXX escapes.
+///   6. Maps can only be read from program_directory + "Neutraled/kristal-maps/" (api/ntl_map_load.gml:13),
+///      so go through the mod's files/ channel (Deploy copies the whole files/ tree under the leaf directory into the chapter directory, Program.cs:2030),
+///      and also write a copy to the game root's Neutraled/kristal-maps/ as a double safeguard.
 /// </summary>
 public static class ChapterScaffold
 {
     private const int Tile = 40;
     private const int RoomCols = 16;
     private const int RoomRows = 12;
-    private const int RoomW = RoomCols * Tile;   // 640 —— 正好一屏（room_width），整图 1:1 画出来不用滚动
+    private const int RoomW = RoomCols * Tile;   // 640 — exactly one screen (room_width); drawing the whole image 1:1 needs no scrolling
     private const int RoomH = RoomRows * Tile;   // 480
-    private const int ExitTop = 160;             // 右墙缺口上沿
-    private const int ExitBottom = 280;          // 右墙缺口下沿
-    private const int ExitX = 602;               // 玩家 x 到这个值就算"走出房间"（玩家宽 20，clamp 上限 620）
+    private const int ExitTop = 160;             // Top edge of the gap in the right wall
+    private const int ExitBottom = 280;          // Bottom edge of the gap in the right wall
+    private const int ExitX = 602;               // The player counts as "out of the room" once x reaches this value (player is 20 wide, clamp max is 620)
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -40,15 +40,15 @@ public static class ChapterScaffold
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    /// <summary>生成一个自定义章节。返回 0 成功 / 1 失败。
-    /// baseChapterArg 用 Program.cs 里那个 chapter 字符串（"chapter1"…"chapter5"）。</summary>
+    /// <summary>Generates a custom chapter. Returns 0 on success / 1 on failure.
+    /// baseChapterArg uses the chapter string from Program.cs ("chapter1"…"chapter5").</summary>
     public static int Create(string gameRoot, string? rawName, string? rawAuthor, string mode, string baseChapterArg,
                              int slot, string? forkSpec, string template, bool force)
     {
         var ntlRoot = Paths.NeutraledRoot(gameRoot);
         var modsRoot = Paths.ModsRoot(gameRoot);
 
-        // ---------- 1) 参数校验（失败就说清楚怎么改，不要只说"参数错误"）----------
+        // ---------- 1) Argument validation (on failure, say exactly what to change; do not just say "invalid argument")----------
         if (string.IsNullOrWhiteSpace(rawName))
         {
             Paths.Log(L("  [错误] --new-chapter 需要一个章节名字，例如："));
@@ -75,7 +75,7 @@ public static class ChapterScaffold
         var baseNum = ChapterNumFrom(baseChapterArg);
         var baseName = "chapter" + baseNum;
 
-        // ---------- 2) fork 源解析 ----------
+        // ---------- 2) Fork source resolution ----------
         ModEntry? src = null;
         var leaf = baseName;
         if (mode == "fork")
@@ -93,7 +93,7 @@ public static class ChapterScaffold
             Paths.Log(L("  [fork] 源章节：{0}（id={1}，chapter={2}）", Path.GetRelativePath(gameRoot, src.Dir), src.Id, src.Chapter));
         }
 
-        // 叶子目录名必须能被 Mods.IsChapterFolder 认出来，否则 mod 会被静默跳过
+        // The leaf directory name must be recognized by Mods.IsChapterFolder; otherwise the mod is silently skipped
         if (!IsChapterFolderName(leaf))
         {
             Paths.Log(L("  [错误] mod 的叶子目录名必须是 \"root\" 或以 \"chapter\" 开头且长度 > 7，当前是 \"{0}\"", leaf));
@@ -107,10 +107,10 @@ public static class ChapterScaffold
         var mapId = "ntl_" + slug + "_room";
         var theSlot = slot > 0 ? slot : SuggestSlot(modsRoot, Path.Combine(modsRoot, name));
 
-        var modDir = Path.Combine(modsRoot, name, author);   // mods/<名字>/<作者>
-        var leafDir = Path.Combine(modDir, leaf);            // mods/<名字>/<作者>/chapterN
+        var modDir = Path.Combine(modsRoot, name, author);   // mods/<name>/<author>
+        var leafDir = Path.Combine(modDir, leaf);            // mods/<name>/<author>/chapterN
 
-        // ---------- 3) 模板目录 ----------
+        // ---------- 3) Template directory ----------
         var tplDir = Path.Combine(ntlRoot, "templates", "chapter-" + template);
         if (mode != "fork" && !Directory.Exists(tplDir))
         {
@@ -125,7 +125,7 @@ public static class ChapterScaffold
             return 1;
         }
 
-        // ---------- 4) 建目录 ----------
+        // ---------- 4) Create directories ----------
         if (Directory.Exists(leafDir))
         {
             if (!force)
@@ -140,12 +140,12 @@ public static class ChapterScaffold
         Directory.CreateDirectory(leafDir);
         Paths.Log(L("  [目录] {0}", Path.GetRelativePath(gameRoot, leafDir)));
 
-        // ---------- 5) 写文件 ----------
+        // ---------- 5) Write files ----------
         var wrote = new List<string>();
         if (mode == "fork")
         {
             CopyTree(src!.Dir, leafDir);
-            // fork 的源 mod 自带基底数据在 mod 级目录（mods/<mod>/<作者>/data/），一并搬过来
+            // For a fork, the source mod's own base data lives in the mod-level directory (mods/<mod>/<author>/data/); move it over as well
             var srcModDir = ParentOf(ParentOf(src.Dir));
             var srcData = Path.Combine(srcModDir, "data");
             if (Directory.Exists(srcData))
@@ -180,9 +180,9 @@ public static class ChapterScaffold
             foreach (var f in Directory.GetFiles(tplDir, "*.tmpl", SearchOption.AllDirectories).OrderBy(x => x))
             {
                 var rel = Path.GetRelativePath(tplDir, f);
-                // 文件名里也能写占位符：模板 gml/{{PREFIX}}_frame.gml.tmpl -> gml/ch_xxx_frame.gml
-                // （脚本名 = 文件名，GML 里 ntl_hook("on_frame", <PREFIX>_frame) 必须与它对上；
-                //   用通用文件名 frame.gml 会和游戏自带脚本重名，被 Injector 改名后钩子就断了）
+                // Placeholders can appear in file names too: template gml/{{PREFIX}}_frame.gml.tmpl -> gml/ch_xxx_frame.gml
+                // (script name = file name; ntl_hook("on_frame", <PREFIX>_frame) in GML must match it;
+                //   a generic file name like frame.gml collides with a built-in game script, and once the Injector renames it the hook breaks)
                 var outRel = rel.Substring(0, rel.Length - ".tmpl".Length);
                 foreach (var kv in vars) outRel = outRel.Replace("{{" + kv.Key + "}}", kv.Value);
                 var dst = Path.Combine(leafDir, outRel);
@@ -192,13 +192,13 @@ public static class ChapterScaffold
                 if (left.Success)
                     Paths.Log(L("  [警告] 模板 {0} 里还有没替换的占位符 {1}（模板比脚手架新？）", rel, left.Value));
                 Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                File.WriteAllText(dst, text, new UTF8Encoding(false));   // 不带 BOM：与其它 mod 的 gml 一致
+                File.WriteAllText(dst, text, new UTF8Encoding(false));   // No BOM: consistent with other mods' gml
                 wrote.Add(dst);
                 Paths.Log(L("  [写] {0}", Path.GetRelativePath(gameRoot, dst)));
             }
         }
 
-        // ---------- 6) 时间线章节的基底 data.win（覆盖层模式不需要）----------
+        // ---------- 6) Base data.win for timeline chapters (not needed in overlay mode) ----------
         if (mode != "overlay")
         {
             var dataDir = Path.Combine(modDir, "data");
@@ -210,7 +210,7 @@ public static class ChapterScaffold
             else
             {
                 Directory.CreateDirectory(dataDir);
-                // fork 自带 data/<旧名字>/data.win 时先摊平到 data/data.win
+                // When the fork has its own data/<old name>/data.win, flatten it to data/data.win first
                 var own = Directory.GetFiles(dataDir, "data.win", SearchOption.AllDirectories).FirstOrDefault();
                 var origin = "";
                 if (own != null) { File.Copy(own, dataWin, true); origin = "fork 自带"; }
@@ -238,9 +238,9 @@ public static class ChapterScaffold
             }
         }
 
-        // ---------- 7) 房间地图（PNG + map.json）----------
-        // fork 是「整份复制」：源章节自己的地图/资源已经在它的 files/ 里被一起复制过来了，
-        // 脚手架再塞一张用不上的房间图只会让人以为 fork 出来的章节用的是这张图。
+        // ---------- 7) Room map (PNG + map.json) ----------
+        // A fork is a "full copy": the source chapter's own maps/resources already come along inside its files/,
+        // so stuffing in an unused room image would only make people think the forked chapter uses that image.
         if (template == "room" && mode != "overlay" && mode != "fork")
         {
             var mapDirs = new List<string> { Path.Combine(leafDir, "files", "Neutraled", "kristal-maps") };
@@ -259,7 +259,7 @@ public static class ChapterScaffold
             }
         }
 
-        // ---------- 8) 下一步 ----------
+        // ---------- 8) Next steps ----------
         Paths.Log("");
         Paths.Log(L("===== 章节已生成 ====="));
         Paths.Log(L("  章节名   : {0}   （章节选择器里显示的就是它）", name));
@@ -286,7 +286,7 @@ public static class ChapterScaffold
         return 0;
     }
 
-    /// <summary>--new-chapter help：列出可用模板与可 fork 的现成章节（不用翻源码）。</summary>
+    /// <summary>--new-chapter help: lists the available templates and the existing chapters that can be forked (no need to read the source).</summary>
     private static int PrintScaffoldHelp(string gameRoot)
     {
         var ntlRoot = Paths.NeutraledRoot(gameRoot);
@@ -309,7 +309,7 @@ public static class ChapterScaffold
         return 0;
     }
 
-    // ================= 参数处理 =================
+    // ================= Argument handling =================
 
     private static string? BadFileNameChar(string s)
     {
@@ -320,7 +320,7 @@ public static class ChapterScaffold
         return null;
     }
 
-    /// <summary>"chapter3" → 3；没有数字就算 1（基底只可能取自官方 1..7 章）。</summary>
+    /// <summary>"chapter3" → 3; without a number assume 1 (the base can only come from official chapters 1..7).</summary>
     private static int ChapterNumFrom(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return 1;
@@ -333,8 +333,8 @@ public static class ChapterScaffold
         leaf.Equals("root", StringComparison.OrdinalIgnoreCase) ||
         (leaf.StartsWith("chapter", StringComparison.OrdinalIgnoreCase) && leaf.Length > 7);
 
-    /// <summary>把任意名字压成 ASCII 短名（只留 a-z0-9 与 -），用于 mod id / 脚本前缀 / 地图文件名 / 产物目录名。
-    /// 纯中文名会压成空 → 用名字的稳定哈希兜底（必须**确定性**：产物目录名进了存档目录名，变了玩家存档就"消失"）。</summary>
+    /// <summary>Squeezes any name into a short ASCII name (keeping only a-z0-9 and -), used for the mod id / script prefix / map file name / artifact directory name.
+    /// A purely Chinese name squeezes to empty → fall back to a stable hash of the name (it **must be deterministic**: the artifact directory name goes into the save directory name, so changing it makes player saves "disappear").</summary>
     private static string Slugify(string name)
     {
         var sb = new StringBuilder();
@@ -356,21 +356,21 @@ public static class ChapterScaffold
 
     private static string JsonStr(string s) => JsonSerializer.Serialize(s, JsonOpts);
 
-    /// <summary>mod.json 里 chapters 数组的元素文本。
-    /// 独立章节用**对象形式**：可同时给中文显示名（name）和 ASCII 路径名（slug，决定产物目录）；
-    /// 覆盖层用字符串形式 Chapter:N（无 ~ 无名字 → 只叠加官方第 N 章，不产生章节条目）。</summary>
+    /// <summary>Text of an element of the chapters array in mod.json.
+    /// Independent chapters use the **object form**: they supply both a Chinese display name (name) and an ASCII path name (slug, which determines the artifact directory);
+    /// an overlay uses the string form Chapter:N (no ~, no name → only overlays official chapter N and produces no chapter entry).</summary>
     private static string ChapterDeclText(string mode, int baseNum, int slot, string name, string slug) =>
         mode == "overlay"
             ? JsonStr("Chapter:" + baseNum)
             : "{\"timeline\": true, \"order\": " + slot + ", \"name\": " + JsonStr(name) + ", \"slug\": " + JsonStr(slug) + "}";
 
-    /// <summary>main.gml 最顶上的"防误注入"守卫。
+    /// <summary>The "anti-wrong-injection" guard at the very top of main.gml.
     ///
-    /// 为什么需要：独立章节 mod 的叶子目录名必须是 chapterN（否则 DeployTimelines 里
-    /// Program.cs:2223 的"基底章节可用"检查会直接跳过整个章节），而 Mods.ScanMods 又用这个
-    /// 目录名判断"这个 mod 属于哪一章" → 于是 --deploy --chapter chapterN / --deploy-all 时，
-    /// 本 mod 的入口脚本会被注入到**官方第 N 章**里。官方的第四章不该变成我们的测试房间。
-    /// 所以入口脚本第一件事就是确认自己跑在**本 mod 自己的产物目录**里（目录名含 ntl_timeline_）。</summary>
+    /// Why it is needed: an independent chapter mod's leaf directory name must be chapterN (otherwise the
+    /// "base chapter usable" check at Program.cs:2223 skips the whole chapter), and Mods.ScanMods also uses that
+    /// directory name to decide "which chapter this mod belongs to" → so with --deploy --chapter chapterN / --deploy-all,
+    /// this mod's entry script gets injected into **official chapter N**. Official chapter 4 should not become our test room.
+    /// So the first thing the entry script does is confirm it runs in **this mod's own artifact directory** (the directory name contains ntl_timeline_).</summary>
     private static string BuildGuard(string mode, string name, string leaf)
     {
         if (mode == "overlay")
@@ -387,7 +387,7 @@ public static class ChapterScaffold
              + "}";
     }
 
-    /// <summary>main.gml 里 {{BOOT}} 那一段。占位符在这里就替换完（避免依赖字典替换顺序）。</summary>
+    /// <summary>The {{BOOT}} section of main.gml. Placeholders are all substituted here (to avoid depending on dictionary replacement order).</summary>
     private static string BuildBoot(string mode, string name, string mapId, string prefix)
     {
         if (mode == "overlay")
@@ -400,8 +400,8 @@ public static class ChapterScaffold
              + "else ntl_log(\"chapter\", \"[" + name + "] [警告] 房间载入失败：" + mapId + " —— 检查 Neutraled/kristal-maps/" + mapId + ".png 与 .map.json 是否都部署了\");";
     }
 
-    /// <summary>当前最大的章节 order + 1（至少 6）—— 默认把新章节排在最后，用户不用自己想 slot。
-    /// excludeDir：本次要生成的 mod 目录（重新生成时要忽略它自己的旧声明，否则每跑一次 order 就 +1）。</summary>
+    /// <summary>Current maximum chapter order + 1 (at least 6) — new chapters go last by default, so the user does not have to think about a slot.
+    /// excludeDir: the mod directory being generated this time (when regenerating, its own old declaration must be ignored, otherwise order increments on every run).</summary>
     private static int SuggestSlot(string modsRoot, string? excludeDir = null)
     {
         var max = 5;
@@ -454,7 +454,7 @@ public static class ChapterScaffold
         }
     }
 
-    /// <summary>--fork 的规格：&lt;mod目录名|mod id|name&gt;[:作者[:chapterN]]，任一段可省。</summary>
+    /// <summary>--fork spec: &lt;mod directory name|mod id|name&gt;[:author[:chapterN]]; any segment may be omitted.</summary>
     private static ModEntry? ResolveFork(string modsRoot, string spec)
     {
         var parts = spec.Split(':');
@@ -499,7 +499,7 @@ public static class ChapterScaffold
         }
     }
 
-    /// <summary>fork 后把 mod.json 改成"新章节"：换 id/name/author、强制 enabled、chapters 换成新时间线条目。</summary>
+    /// <summary>After forking, rewrites mod.json into a "new chapter": changes id/name/author, forces enabled, and replaces chapters with the new timeline entry.</summary>
     private static void RewriteForkModJson(string gameRoot, string mjPath, string name, string author, string modId,
                                            int slot, string slug, ModEntry src)
     {
@@ -533,9 +533,9 @@ public static class ChapterScaffold
         Paths.Log(L("  [写] ") + Path.GetRelativePath(gameRoot, mjPath));
     }
 
-    // ================= 房间底图 =================
+    // ================= Room background =================
 
-    /// <summary>画一张 640x480 的房间底图（几何必须与 MapJson 里的 collision / 对象坐标一致）。</summary>
+    /// <summary>Draws a 640x480 room background (the geometry must match the collision / object coordinates in MapJson).</summary>
     private static void DrawRoom(PngWrite.Canvas cv)
     {
         for (var ty = 0; ty < RoomRows; ty++)
@@ -558,23 +558,23 @@ public static class ChapterScaffold
         Wall(600, 0, 40, ExitTop);
         Wall(600, ExitBottom, 40, RoomH - ExitBottom);
 
-        // 出口：金色门槛 + 向右箭头（collision 里这段是空的，真的能走出去）
+        // Exit: golden threshold + right arrow (this segment is empty in collision, so you really can walk out)
         cv.Fill(600, ExitTop, 40, ExitBottom - ExitTop, 92, 74, 24);
         cv.Frame(600, ExitTop, 40, ExitBottom - ExitTop, 236, 196, 72, 3);
         ArrowRight(cv, 606, 220, 11);
         ArrowRight(cv, 622, 220, 11);
 
-        // 告示牌（对应地图对象 Sign —— 游戏里靠近会显示 [E] Sign）
+        // Signpost (corresponds to the map object Sign — approaching it in game shows [E] Sign)
         cv.Fill(300, 180, 40, 40, 226, 220, 196);
         cv.Frame(300, 180, 40, 40, 120, 100, 60, 3);
         cv.Fill(316, 190, 8, 14, 96, 76, 44);
         cv.Fill(316, 210, 8, 6, 96, 76, 44);
 
-        // 出生点标记（对应 markers 里的 Spawn）
+        // Spawn point marker (corresponds to Spawn in markers)
         cv.Frame(100, 100, 20, 20, 120, 220, 140, 2);
         cv.Fill(108, 108, 4, 4, 120, 220, 140);
 
-        // 地面上的指示箭头
+        // Direction arrow on the ground
         cv.Fill(276, 236, 44, 8, 132, 136, 160);
         ArrowRight(cv, 324, 240, 10);
     }
@@ -590,9 +590,9 @@ public static class ChapterScaffold
         ["x"] = x, ["y"] = y, ["w"] = w, ["h"] = h
     };
 
-    /// <summary>地图 JSON。键名必须与 api/ntl_map_load.gml 完全一致
-    /// （width/height/tileWidth/tileHeight/collision/objectGroups/properties 一个都不能少，
-    ///  否则 json_parse 之后 variable_struct_get 直接报错）。</summary>
+    /// <summary>Map JSON. Key names must match api/ntl_map_load.gml exactly
+    /// (none of width/height/tileWidth/tileHeight/collision/objectGroups/properties may be omitted,
+    ///  otherwise variable_struct_get errors out right after json_parse).</summary>
     private static string MapJson(string mapId, string name)
     {
         JsonObject Obj(int x, int y, int w, int h, string nm, string type) => new()

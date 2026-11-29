@@ -29,9 +29,9 @@ public sealed class SpriteDef
     public List<SpriteFrameDef> Frames { get; set; } = new();
 }
 
-/// <summary>精灵资源包导入（sprites/*.json + PNG）。
-/// 规则：已有精灵只替换帧纹理，不碰 CollisionMasks/SepMasks（避免碰撞失效）；
-/// 新精灵创建完整资源（含全实心包围盒掩码）。</summary>
+/// <summary>Sprite asset pack import (sprites/*.json + PNG).
+/// Rule: for an existing sprite only the frame textures are replaced, CollisionMasks/SepMasks are left alone (so collision keeps working);
+/// a new sprite gets a complete asset (including an all-solid bounding-box mask).</summary>
 public static class SpriteImport
 {
     private const int PageSize = 2048;
@@ -53,7 +53,7 @@ public static class SpriteImport
         }
         if (defs.Count == 0) { Paths.Log(L("    [跳过] 无有效定义")); return 0; }
 
-        // 1) 收集所有帧图，统一拼进一张新纹理页
+        // 1) Collect every frame image and pack them all into one new texture page
         var placed = new List<(SpriteDef def, SpriteFrameDef frame, int pageIndex, int srcX, int srcY, MagickImage img, string file)>();
         int pageIndex = 0, curX = 0, curY = 0, rowH = 0;
         var pages = new List<MagickImage> { new MagickImage(MagickColors.Transparent, PageSize, PageSize) };
@@ -76,9 +76,9 @@ public static class SpriteImport
                     pages.Add(new MagickImage(MagickColors.Transparent, PageSize, PageSize) { Format = MagickFormat.Png32 });
                     pageIndex++; curX = 0; curY = 0; rowH = 0;
                 }
-                // 用 Copy(src) 而不是 Over：Over 会把 alpha=0 处的隐藏 RGB 归一化、并做 alpha 舍入，
-                // 导致"导出→导入"往返后逐像素比对出现差异（实测 572 个精灵有差，全在不可见像素）。
-                // 帧之间不重叠（每帧留 1px 间隙），所以 Copy 语义完全安全，且能逐字节保真。
+                // Use Copy(src) instead of Over: Over normalizes the hidden RGB at alpha=0 and rounds alpha,
+                // which makes a pixel-by-pixel comparison differ after an "export→import" round trip (measured: 572 sprites differ, all in invisible pixels).
+                // Frames do not overlap (each keeps a 1px gap), so Copy semantics are entirely safe and byte-exact.
                 pages[pageIndex].Composite(img, curX, curY, CompositeOperator.Copy);
                 placed.Add((def, fr, pageIndex, curX, curY, img, fr.File));
                 curX += w + 1;
@@ -86,7 +86,7 @@ public static class SpriteImport
             }
         }
 
-        // 2) 写入纹理页（EmbeddedTexture）
+        // 2) Write the texture pages (EmbeddedTexture)
         var pageItems = new List<UndertaleEmbeddedTexture>();
         foreach (var pg in pages)
         {
@@ -108,7 +108,7 @@ public static class SpriteImport
             pageItems.Add(tex);
         }
 
-        // 3) 为每帧建 TexturePageItem 并写入精灵
+        // 3) Create a TexturePageItem per frame and write it into the sprite
         foreach (var (def, fr, pi, sx, sy, img, file) in placed)
         {
             int w = (int)img.Width, h = (int)img.Height;
@@ -134,7 +134,7 @@ public static class SpriteImport
 
             if (spr == null)
             {
-                // 第 0 帧：创建完整精灵资源（后续帧走下面统一的"追加"分支）
+                // Frame 0: create the complete sprite asset (later frames go through the shared "append" branch below)
                 spr = new UndertaleSprite
                 {
                     Name = data.Strings.MakeString(def.Name),
@@ -156,9 +156,9 @@ public static class SpriteImport
                 newCount++;
             }
 
-            // 帧落位：已有帧→替换；正好下一帧→追加；越界→跳过
-            // ⚠ 这里曾经是"新精灵只建第 0 帧，第 1..N 帧掉进 skipped 被静默丢弃" ——
-            //    实测 1851 个新精灵里有 999 个多帧精灵只剩第 0 帧（详见 docs/PIPELINE.md 的往返验证）。
+            // Frame placement: existing frame → replace; exactly the next frame → append; out of range → skip
+            // ⚠ This used to be "a new sprite only got frame 0, frames 1..N fell into skipped and were silently dropped" —
+            //    measured: of 1851 new sprites, 999 multi-frame sprites were left with only frame 0 (see the round-trip verification in docs/PIPELINE.md).
             if (frameIdx < spr.Textures.Count)
             {
                 spr.Textures[frameIdx].Texture = tpi;

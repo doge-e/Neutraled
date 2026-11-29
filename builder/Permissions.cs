@@ -3,26 +3,26 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>mod 权限模型 —— 让玩家知道自己装了什么风险的东西。
+/// <summary>Mod permission model — lets players know what kind of risky thing they installed.
 ///
-/// 背景：mod 现在能删任意文件、改任意变量、读写网络。玩家装 mod 等于交出完全控制权。
+/// Background: a mod can now delete arbitrary files, modify arbitrary variables, and read/write the network. Installing a mod means handing over full control.
 ///
-/// 方案：
-///   1) mod.json 用 "permissions" 声明它需要的能力
-///   2) 部署时统计并在 GUI/日志里展示
-///   3) 未声明的敏感权限 → 警告（不阻止，但让玩家知道）
-///   4) 危险权限（filesystem-write / network / process）→ 显著标记
+/// Plan:
+///   1) mod.json declares the capabilities it needs under "permissions"
+///   2) Tally them at deploy time and show them in the GUI/log
+///   3) Undeclared sensitive permissions → warn (do not block, but let the player know)
+///   4) Dangerous permissions (filesystem-write / network / process) → flag prominently
 ///
-/// 权限清单：
-///   filesystem-read    读游戏文件
-///   filesystem-write   写文件（危险：可改存档）
-///   instance-modify    改任意实例变量
-///   instance-create    创建/销毁实例
-///   code-replace       替换原始代码（raw/）
-///   builtin-hook       拦截内置函数
-///   object-hook        拦截对象事件
-///   process           启动外部进程（极危险）
-///   network           网络访问（极危险）
+/// Permission list:
+///   filesystem-read    read game files
+///   filesystem-write   write files (dangerous: can alter saves)
+///   instance-modify    modify arbitrary instance variables
+///   instance-create    create/destroy instances
+///   code-replace       replace original code (raw/)
+///   builtin-hook       intercept builtin functions
+///   object-hook        intercept object events
+///   process           launch external processes (extremely dangerous)
+///   network           network access (extremely dangerous)
 /// </summary>
 public static class Permissions
 {
@@ -46,11 +46,11 @@ public static class Permissions
         public string ModId = "";
         public string ModName = "";
         public List<string> Declared = new();
-        public List<string> Implied = new();      // 从 mod 内容推断出来的
-        public List<string> Undeclared = new();   // 用了但没声明
+        public List<string> Implied = new();      // Inferred from the mod contents
+        public List<string> Undeclared = new();   // used but not declared
     }
 
-    /// <summary>分析所有 mod 的权限</summary>
+    /// <summary>Analyze the permissions of every mod</summary>
     public static List<ModPerm> Analyze(List<ModEntry> mods)
     {
         var result = new List<ModPerm>();
@@ -59,7 +59,7 @@ public static class Permissions
         {
             var mp = new ModPerm { ModId = m.Id, ModName = m.Name };
 
-            // 1) 读 mod.json 的 permissions
+            // 1) Read the permissions from mod.json
             var json = Path.Combine(m.Dir, "mod.json");
             if (File.Exists(json))
             {
@@ -74,25 +74,25 @@ public static class Permissions
                 catch { }
             }
 
-            // 2) 从 mod 的实际内容推断用到的权限
+            // 2) Infer the permissions actually used from the mod contents
             void Imply(string p)
             {
                 if (!mp.Implied.Contains(p)) mp.Implied.Add(p);
             }
 
-            // 有 raw/ 目录 → code-replace
+            // raw/ directory present → code-replace
             if (Directory.Exists(Path.Combine(m.Dir, "raw")) &&
                 Directory.GetFiles(Path.Combine(m.Dir, "raw"), "*.gml").Length > 0)
                 Imply("code-replace");
 
-            // 有 gml/ 或 patches/ → 也是改代码
+            // gml/ or patches/ present → also modifies code
             if ((Directory.Exists(Path.Combine(m.Dir, "gml")) &&
                  Directory.GetFiles(Path.Combine(m.Dir, "gml"), "*.gml").Length > 0) ||
                 (Directory.Exists(Path.Combine(m.Dir, "patches")) &&
                  Directory.GetFiles(Path.Combine(m.Dir, "patches"), "*").Length > 0))
                 Imply("code-replace");
 
-            // mod.json 里有 builtin_hooks → builtin-hook
+            // builtin_hooks in mod.json → builtin-hook
             if (File.Exists(json))
             {
                 try
@@ -104,7 +104,7 @@ public static class Permissions
                 catch { }
             }
 
-            // 扫描 Lua 脚本里的敏感调用
+            // Scan Lua scripts for sensitive calls
             foreach (var lua in Directory.GetFiles(m.Dir, "*.lua", SearchOption.AllDirectories))
             {
                 try
@@ -130,7 +130,7 @@ public static class Permissions
                 catch { }
             }
 
-            // 3) 找出"用了但没声明"的
+            // 3) Find the ones that are used but not declared
             foreach (var p in mp.Implied)
                 if (!mp.Declared.Contains(p)) mp.Undeclared.Add(p);
 
@@ -174,7 +174,7 @@ public static class Permissions
         }
     }
 
-    /// <summary>写出 JSON 供 GUI 显示</summary>
+    /// <summary>Write JSON for the GUI to display</summary>
     public static void WriteJson(List<ModPerm> perms, string path)
     {
         var arr = new System.Text.Json.Nodes.JsonArray();

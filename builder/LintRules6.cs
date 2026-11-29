@@ -2,16 +2,16 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>lint 规则扩展（第六批，C4 P1-1）—— 命令行目录防回归。
+/// <summary>Lint rule extensions (sixth batch, C4 P1-1) — guarding the CLI catalogue against regressions.
 ///
-/// 背景（A3 审计）：1.0.7 有 182 个开关，其中 63 个不在 --help、47 个不在 docs、26 个两边都无；
-/// 根因是「合法开关」和「开关说明」各写各的。C4 把两者分别收敛到
-/// <see cref="CliCatalog.KnownNames"/>（合法）与 <see cref="CliCatalogDetails.All"/>（说明），
-/// 本规则保证两份不漂移：
+/// Background (A3 audit): 1.0.7 had 182 switches, of which 63 were missing from --help, 47 from docs, and 26 from both;
+/// the root cause was that "valid switches" and "switch descriptions" were maintained separately. C4 consolidated them into
+/// <see cref="CliCatalog.KnownNames"/> (valid) and <see cref="CliCatalogDetails.All"/> (descriptions),
+/// and this rule keeps the two from drifting:
 /// <list type="number">
-/// <item>规则 18a：Known 里的开关必须有目录条目（否则 --help all 看不到它）；</item>
-/// <item>规则 18b：目录条目必须对应 Known 开关（否则用户按它输入会被判「未知开关」）；</item>
-/// <item>规则 18c：同名目录条目只能有一条。</item>
+/// <item>Rule 18a: every switch in Known must have a catalogue entry (otherwise --help all cannot show it);</item>
+/// <item>Rule 18b: every catalogue entry must correspond to a Known switch (otherwise typing it is judged an "unknown switch");</item>
+/// <item>Rule 18c: there may be only one catalogue entry per name.</item>
 /// </list></summary>
 public static class LintRules6
 {

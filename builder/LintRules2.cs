@@ -3,15 +3,15 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>lint 规则扩展（第二批）—— 全部来自 2026-09-21 实际踩的坑。
+/// <summary>Lint rule extensions (second batch) -- all of them from real pitfalls hit on 2026-09-21.
 ///
-/// 新增规则：
-///   7. json_encode 传非 real（GM 只接受 real，传字符串直接报错）
-///   8. ds_map_add / ds_map_replace 的键传了非字符串（会静默失败）
-///   9. file_text_open_write 前没有 directory_create / directory_exists
-///  10. argument[i] 访问没有 argument_count 守卫
-///  11. 字符串里出现未转义的双引号（NTL/GML 解析陷阱）
-///  12. global.x 在同一脚本里既读又写但顺序颠倒
+/// New rules:
+///    7. json_encode is passed a non-real value (GM only accepts real; passing a string errors out immediately)
+///    8. ds_map_add / ds_map_replace is given a non-string key (fails silently)
+///    9. file_text_open_write is called without directory_create / directory_exists first
+///   10. argument[i] is accessed without an argument_count guard
+///   11. An unescaped double quote appears inside a string (an NTL/GML parsing trap)
+///   12. global.x is both read and written in the same script but in the wrong order
 /// </summary>
 public static class LintRules2
 {
@@ -26,7 +26,7 @@ public static class LintRules2
             var src = string.Join("\n", lines);
             var fn = Path.GetFileName(f);
 
-            // ---------- 规则 7：json_encode 传非 real ----------
+            // ---------- Rule 7: json_encode is passed a non-real value ----------
             for (int i = 0; i < lines.Length; i++)
             {
                 var t = lines[i];
@@ -35,7 +35,7 @@ public static class LintRules2
                 if (m.Success)
                 {
                     var arg = m.Groups[1].Value.Trim();
-                    // 明显是字符串的字面量 / 变量名（含 string_ / 双引号 / _s / _key / _name）
+                    // An obvious string literal / variable name (contains string_, a double quote, _s, _key or _name)
                     bool looksString =
                         arg.StartsWith("\"") ||
                         arg.Contains("string_") ||
@@ -51,7 +51,7 @@ public static class LintRules2
                 }
             }
 
-            // ---------- 规则 8：ds_map_add 的键是变量但没转 string ----------
+            // ---------- Rule 8: the key of ds_map_add is a variable not converted to string ----------
             for (int i = 0; i < lines.Length; i++)
             {
                 var t = lines[i];
@@ -60,7 +60,7 @@ public static class LintRules2
                 if (m.Success)
                 {
                     var key = m.Groups[3].Value.Trim();
-                    // 键是裸变量（不是字符串、不是 string(...)、不是数字）
+                    // The key is a bare variable (not a string, not string(...), not a number)
                     if (Regex.IsMatch(key, @"^[a-zA-Z_][\w]*$") &&
                         !key.StartsWith("string") && !key.StartsWith("_"))
                     {
@@ -74,11 +74,11 @@ public static class LintRules2
                 }
             }
 
-            // ---------- 规则 9：写文件前没建目录 ----------
+            // ---------- Rule 9: no directory created before writing a file ----------
             for (int i = 0; i < lines.Length; i++)
             {
                 if (!lines[i].Contains("file_text_open_write")) continue;
-                // 往前看 25 行，有没有 directory_create / directory_exists
+                // Look back 25 lines for directory_create / directory_exists
                 bool hasDir = false;
                 for (int j = Math.Max(0, i - 25); j < i; j++)
                 {
@@ -96,24 +96,24 @@ public static class LintRules2
                 }
             }
 
-            // ---------- 规则 10：argument[i] 没守卫 ----------
+            // ---------- Rule 10: argument[i] without a guard ----------
             for (int i = 0; i < lines.Length; i++)
             {
                 var t = lines[i];
                 if (t.TrimStart().StartsWith("//")) continue;
-                // ★ 只对第 4 个及以后的参数警告（前 3 个通常是必需参数，误报率高）
+                // ★ Warn only about the 4th argument and later (the first three are usually required arguments, so the false-positive rate is high)
                 var m = Regex.Match(t, @"argument\[([3-9]|[1-9][0-9]+)\]");
                 if (!m.Success) continue;
-                // 前 15 行里有没有 argument_count 检查
+                // Is there an argument_count check within the previous 15 lines?
                 bool guarded = false;
                 for (int j = Math.Max(0, i - 15); j <= i; j++)
                 {
                     if (lines[j].Contains("argument_count") || lines[j].Contains("_n >") || lines[j].Contains("_na >"))
                     { guarded = true; break; }
                 }
-                // ★ 实测：这类"越界"绝大多数是必需的参数（调用方一定会传），
-                //   报出来只会刷屏。只有真的可能少传时才值得提示 —— 这里跳过。
-                //   （运行时已有参数守卫的兜底方案见 ntl_call_host 的通用分派）
+                // ★ Measured: almost all of these "out-of-range" cases are required arguments (the caller always passes them),
+                // and reporting them would only spam the log. It is worth a hint only when the argument really may be omitted -- so skip here.
+                // (For a runtime fallback that already guards arguments, see the generic dispatch in ntl_call_host)
                 if (false && !guarded)
                 {
                     issues.Add(new Lint.Issue
@@ -125,13 +125,13 @@ public static class LintRules2
                 }
             }
 
-            // ---------- 规则 11：字符串里疑似未转义引号 ----------
+            // ---------- Rule 11: a possibly unescaped quote inside a string ----------
             for (int i = 0; i < lines.Length; i++)
             {
                 var t = lines[i];
                 if (t.TrimStart().StartsWith("//")) continue;
                 int quotes = t.Count(c => c == '"');
-                // 引号数必须是偶数（否则字符串没闭合）
+                // The quote count must be even (otherwise the string is not closed)
                 if (quotes % 2 != 0 && !t.Contains("\\\""))
                 {
                     issues.Add(new Lint.Issue
@@ -144,13 +144,13 @@ public static class LintRules2
             }
         }
 
-        // ---------- 规则 12：global 读写顺序 ----------
-        // 先收集"全项目写过的 global"（跨文件初始化很常见，本文件看不到）
+        // ---------- Rule 12: global read/write order ----------
+        // First collect "globals written anywhere in the project" (cross-file initialization is common; not visible from this file)
         var allGlobalsWritten = new HashSet<string>();
         foreach (var gf in Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories))
         {
             var gsrc = File.ReadAllText(gf);
-            // 有 variable_global_exists 守卫的也算"被处理过"
+            // Ones guarded by variable_global_exists also count as "handled"
             foreach (Match m in Regex.Matches(gsrc, @"global\.([a-zA-Z_][\w]*)\s*(\+|-|\*|/)?="))
                 allGlobalsWritten.Add(m.Groups[1].Value);
             foreach (Match m in Regex.Matches(gsrc, @"variable_global_exists\s*\(\s*""([a-zA-Z_][\w]*)""\s*\)"))
@@ -163,7 +163,7 @@ public static class LintRules2
             var fn = Path.GetFileName(f);
             if (fn.StartsWith("ntl_lua_") || f.Contains("events")) continue;
 
-            // 收集本文件的赋值位置（★ 含复合赋值 += -= *= /=）
+            // Collect assignment sites in this file (★ including compound assignments += -= *= /=)
             var firstWrite = new Dictionary<string, int>();
             for (int i = 0; i < lines.Length; i++)
             {
@@ -174,7 +174,7 @@ public static class LintRules2
                 }
             }
 
-            // 找第一次读（不在同一行赋值，且没有守卫）
+            // Find the first read (not assigned on the same line, and not guarded)
             for (int i = 0; i < lines.Length; i++)
             {
                 var cur = lines[i];
@@ -184,10 +184,10 @@ public static class LintRules2
                 {
                     var k = m.Groups[1].Value;
 
-                    // 本行是赋值 → 跳过
+                    // This line is an assignment -> skip
                     if (cur.Contains($"global.{k} =") || cur.Contains($"global.{k}=")) continue;
 
-                    // ★ 守卫可能在**本行或前面 3 行**（if (!variable_global_exists(x)) ... 的常见写法）
+                    // ★ The guard may be on **this line or the 3 lines before it** (the usual form of if (!variable_global_exists(x)) ...)
                     bool guarded = false;
                     for (int j = Math.Max(0, i - 3); j <= i; j++)
                     {
@@ -197,8 +197,8 @@ public static class LintRules2
                     }
                     if (guarded) continue;
 
-                    // 该 global 是否在本文件里被写过
-                    // ★ 跨文件误报率高：如果这个 global 在项目任何地方被写过，就不报
+                    // Whether this global is written in this file
+                    // ★ Cross-file false positives are common: if this global is written anywhere in the project, do not report it
                     if (allGlobalsWritten.Contains(k)) continue;
                     if (firstWrite.TryGetValue(k, out var w) && w > i)
                     {
@@ -209,13 +209,13 @@ public static class LintRules2
                             IsError = false
                         });
                     }
-                    break;   // 每行只报一次
+                    break;   // Report only once per line
                 }
             }
         }
-            // ---------- 规则 13：ds_map_exists 缺 ds_exists 守卫 ----------
-        // 背景：ds_map_exists 对无效句柄会抛 "Data structure with index does not exist"，
-        //       不是返回 false。os.clock 就因为这个崩过一次。
+            // ---------- Rule 13: ds_map_exists without a ds_exists guard ----------
+            // Background: ds_map_exists throws "Data structure with index does not exist" for an invalid handle instead of
+            // returning false. os.clock crashed once because of this.
         foreach (var f in Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories))
         {
             var lines = File.ReadAllLines(f);
@@ -227,7 +227,7 @@ public static class LintRules2
                 if (!m.Success) continue;
                 var handle = m.Groups[2].Value;
 
-                // 本行或前 10 行里有 ds_exists / is_real / == undefined 守卫？
+                // Is there a ds_exists / is_real / == undefined guard on this line or within the previous 10 lines?
                 bool guarded = false;
                 for (int j = Math.Max(0, i - 10); j <= i; j++)
                 {
@@ -238,9 +238,9 @@ public static class LintRules2
                 }
                 if (guarded) continue;
 
-                // ★ 只查高危模式（实测 402 处里绝大多数是安全的）：
-                //   a) 句柄直接来自 argument[0]（外部传入，可能失效）
-                //   b) 句柄来自 ds_map_find_value(...)（嵌套取值，可能拿到已销毁的）
+                // ★ Check only high-risk patterns (the vast majority of the 402 occurrences measured are safe):
+                // a) the handle comes directly from argument[0] (passed in from outside, may be invalid)
+                // b) the handle comes from ds_map_find_value(...) (nested lookup, may yield an already destroyed one)
                 bool risky = false;
                 for (int j = Math.Max(0, i - 3); j <= i; j++)
                 {

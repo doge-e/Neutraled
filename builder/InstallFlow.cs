@@ -4,7 +4,7 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>C4 P1-3 的选项。字段名与 CLI 开关一一对应。</summary>
+/// <summary>Options for C4 P1-3. Field names map one-to-one to CLI switches.</summary>
 public sealed class InstallOptions
 {
     public bool FromUrl;
@@ -20,21 +20,21 @@ public sealed class InstallOptions
     public bool Force;
     public string? ModName;
     public string? Author;
-    /// <summary>非空表示从旧名（--fetch / --fetch-mod / --gb-install）进来。</summary>
+    /// <summary>Non-null means the call came in through an old name (--fetch / --fetch-mod / --gb-install).</summary>
     public string? Alias;
     public bool PickLargest;
 }
 
-/// <summary>C4 P1-3：下载 + 导入的唯一入口。
+/// <summary>C4 P1-3: the single entry point for download + import.
 ///
-/// 三条旧下载链（<c>--fetch</c>、<c>--fetch-mod</c>、<c>--gb-install</c>）与两个新入口
-/// （<c>--install-id</c>、<c>--install-url</c>）都走这里，流程固定为
-/// <b>探测 → 下载 → 探测包型 → 分派导入器</b>：
+/// The three old download paths (<c>--fetch</c>, <c>--fetch-mod</c>, <c>--gb-install</c>) and the two new entry points
+/// (<c>--install-id</c>, <c>--install-url</c>) all go through here, with the flow fixed as
+/// <b>probe → download → probe package kind → dispatch importer</b>:
 /// <list type="bullet">
-/// <item>xdelta / data.win → <see cref="DeltaImport"/>（xdelta / 裸数据文件）；</item>
-/// <item>ntlmod / kristal / gm3p / external / 未识别 → <see cref="ModdingImport"/>（内部再细分）；</item>
+/// <item>xdelta / data.win → <see cref="DeltaImport"/> (xdelta / bare data file);</item>
+/// <item>ntlmod / kristal / gm3p / external / unrecognized → <see cref="ModdingImport"/> (subdivided inside);</item>
 /// </list>
-/// <c>--dry-run</c> 在下载前返回：只打印计划，不发任何网络请求。</summary>
+/// <c>--dry-run</c> returns before downloading: it only prints the plan and issues no network requests.</summary>
 public static class InstallFlow
 {
     public const string PreferredId = "--install-id";
@@ -72,7 +72,7 @@ public static class InstallFlow
                         : Execute(gameRoot, o, id, url, forced, chapter);
     }
 
-    // ---------------- dry-run（零网络） ----------------
+    // ---------------- dry-run (zero network) ----------------
 
     private static int DryRun(string gameRoot, InstallOptions o, int id, string? url, string? forced, string chapter)
     {
@@ -144,7 +144,7 @@ public static class InstallFlow
         return 0;
     }
 
-    // ---------------- 真跑 ----------------
+    // ---------------- actual run ----------------
 
     private static int Execute(string gameRoot, InstallOptions o, int id, string? url, string? forced, string chapter)
     {
@@ -266,7 +266,7 @@ public static class InstallFlow
         }
     }
 
-    // ---------------- 工具 ----------------
+    // ---------------- helpers ----------------
 
     private static int Fail(InstallOptions o, string zh, params object?[] args)
     {
@@ -295,8 +295,8 @@ public static class InstallFlow
         return safe.Length == 0 ? "download.bin" : safe;
     }
 
-    /// <summary>下载站给的直链经常没有扩展名或扩展名与内容不符，而两个导入器都会先看扩展名。
-    /// 探测出包型后，若扩展名不被导入器接受，就原地改名（同目录、同卷，零拷贝）。</summary>
+    /// <summary>Direct links handed out by download sites often lack an extension or have one that does not match the content, and both importers look at the extension first.
+    /// Once the package kind is probed, if the importer rejects the extension, rename in place (same directory, same volume, zero copy).</summary>
     private static string EnsureImportableExtension(string path, string kind)
     {
         var ext = Path.GetExtension(path).ToLowerInvariant();

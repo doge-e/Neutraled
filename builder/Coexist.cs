@@ -6,24 +6,24 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 多整包 data.win 共存：一个章节只能选一个「整包基底」（<c>references.assets=inherit</c>），
-/// 其余整包 mod 的 data.win 内容过去会被静默忽略，玩家看到的就是「只有汉化能用」。
+/// Coexistence of multiple full-package data.win files: a chapter can select only one "full-package base" (<c>references.assets=inherit</c>),
+/// and the data.win contents of the other full-package mods used to be silently ignored, so all the player saw was "only the localization works".
 ///
-/// 这里把其余整包 mod 自动替换成等价的**源码级差异层**（<c>--layer-from-base</c> 的产物）：
-///   * 层不声明 <c>references.assets</c>，所以不抢基底位；
-///   * 层按现有注入顺序叠加到主基底上，脚本/资源/files 覆盖照常生效；
-///   * 找不到可表达的层时保留整包 mod 并响亮警告（内容仍无法进入产物，避免假装成功）。
+/// Here the remaining full-package mods are automatically replaced with equivalent **source-level diff layers** (products of <c>--layer-from-base</c>):
+///   * a layer does not declare <c>references.assets</c>, so it does not take over the base slot;
+///   * layers are stacked on top of the main base in the existing injection order, and script/asset/files overrides keep working as usual;
+///   * when no expressible layer can be found, the full-package mod is kept and a loud warning is emitted (its content still cannot enter the output, so this does not fake success).
 ///
-/// ★ 必须在 DeploySignature / 缓存签名之前调用：层是 Enabled=true 的普通 mod，
-///   签名里的 mod 目录指纹会覆盖层内容；否则 --launch 会命中「没有层」的旧缓存。
-/// ★ Resolve 返回**克隆**后的列表：Mods.ScanMods 命中内存缓存时返回的是共享 ModEntry 对象，
-///   原地清 RefAssets 会污染后续扫描（GUI 连续部署多个章节时尤其明显）。
+/// ★ Must be called before DeploySignature / the cache signature: a layer is an ordinary mod with Enabled=true,
+///   so the mod-directory fingerprint in the signature covers the layer contents; otherwise --launch hits the stale cache from "no layers".
+/// ★ Resolve returns a **cloned** list: when Mods.ScanMods hits the in-memory cache it returns shared ModEntry objects,
+///   and clearing RefAssets in place would pollute later scans (especially noticeable when the GUI deploys several chapters in a row).
 /// </summary>
 public static class Coexist
 {
     public sealed class Resolution
     {
-        /// <summary>解析后的部署列表（无额外整包时就是传入的原列表）。</summary>
+        /// <summary>The resolved deploy list (the original list passed in when there are no extra full packages).</summary>
         public List<ModEntry> Mods { get; set; } = new();
         public List<ModEntry> Layers { get; } = new();
         public List<ModEntry> Converted { get; } = new();
@@ -37,17 +37,17 @@ public static class Coexist
         !string.IsNullOrWhiteSpace(m.RefSource) &&
         File.Exists(Path.Combine(m.Dir, m.RefSource!));
 
-    /// <summary>差异层判定：id 以 layer. 开头，或目录里有 LAYER_REPORT.txt（--extract-diff 的产物）。</summary>
+    /// <summary>Difference-layer detection: the id starts with layer., or the directory contains LAYER_REPORT.txt (an output of --extract-diff).</summary>
     public static bool IsLayer(ModEntry m) =>
         m.Id.StartsWith("layer.", StringComparison.OrdinalIgnoreCase) ||
         File.Exists(Path.Combine(m.Dir, "LAYER_REPORT.txt"));
 
     /// <summary>
-    /// 解析本章的额外整包 mod：能匹配到层的转成层并加入部署列表，其余保留并报告。
-    /// <paramref name="mods"/> 不会被修改；结果见 <see cref="Resolution.Mods"/>。
+    /// Resolve the extra full-package mods of this chapter: those that can be matched to a layer are converted into layers and added to the deploy list, the rest are kept and reported.
+    /// <paramref name="mods"/> is not modified; see <see cref="Resolution.Mods"/> for the result.
     /// </summary>
-    /// <param name="baseModId">--base-mod 显式指定（可为 null，此时读取 config.json 的 base_mod）。</param>
-    /// <param name="baseModNone">--base-mod none / config base_mod=none：显式不用整包基底，直接跳过。</param>
+    /// <param name="baseModId">Explicitly set by --base-mod (may be null, in which case base_mod from config.json is read).</param>
+    /// <param name="baseModNone">--base-mod none / config base_mod=none: explicitly use no full-package base and skip entirely.</param>
     public static Resolution Resolve(string gameRoot, string chapter, List<ModEntry> mods,
         string? baseModId, bool baseModNone = false)
     {
@@ -88,7 +88,7 @@ public static class Coexist
         var extra = inheritAll.Where(m => !ReferenceEquals(m, primary)).ToList();
         if (extra.Count == 0) return res;
 
-        // 先克隆整张列表：下面要改 RefAssets/RefSource，绝不能碰 ScanMods 的共享对象。
+        // Clone the whole list first: RefAssets/RefSource are modified below, and the shared objects from ScanMods must never be touched.
         var effective = mods.Select(Clone).ToList();
         var primaryClone = effective.FirstOrDefault(m =>
             string.Equals(m.Dir, primary.Dir, StringComparison.OrdinalIgnoreCase)) ?? primary;
@@ -121,7 +121,7 @@ public static class Coexist
         {
             var expected = Path.GetFullPath(Path.Combine(whole.Dir, whole.RefSource!));
             var src = LayerSourceOf(whole.Dir);
-            // LAYER_REPORT 写在层目录里，而整包的报告就是它自己；优先用整包目录里的报告。
+            // LAYER_REPORT is written into the layer directory, while for a full-package mod the report is the mod itself; prefer the report in the full-package directory.
             var matched = allLayers.Where(l => SourceMatches(LayerSource(l.Dir), expected, src)).ToList();
             if (matched.Count == 0)
             {
@@ -138,7 +138,7 @@ public static class Coexist
                 var key = layer.Id + "|" + Normalize(layer.Dir);
                 if (!present.Add(key)) continue;
                 var clone = Clone(layer);
-                clone.Enabled = true;   // 层默认禁用；加入部署必须启用，否则 Cache.Signature 不计入
+                clone.Enabled = true;   // Layers are disabled by default; joining the deploy list requires enabling them, otherwise Cache.Signature ignores them
                 effective.Add(clone);
                 added++;
                 if (addedDirs.Add(Normalize(layer.Dir))) res.Layers.Add(clone);
@@ -159,7 +159,7 @@ public static class Coexist
         return res;
     }
 
-    /// <summary>缓存签名附加项：本章所有层的目录 + LAYER_REPORT 指纹（层内容变了就要重部署）。</summary>
+    /// <summary>Extra cache-signature entries: the directories of all layers in this chapter + the LAYER_REPORT fingerprints (changed layer content requires redeployment).</summary>
     public static string SignatureExtra(string gameRoot, string chapter)
     {
         try
@@ -184,7 +184,7 @@ public static class Coexist
         catch { return ""; }
     }
 
-    /// <summary>从层的 LAYER_REPORT.txt 读出它来源的整包 ref/data.win 路径。</summary>
+    /// <summary>Read the ref/data.win path of the full package a layer came from, out of the layer's LAYER_REPORT.txt.</summary>
     public static string LayerSource(string layerDir)
     {
         try
@@ -203,7 +203,7 @@ public static class Coexist
         return "";
     }
 
-    /// <summary>整包目录里也可能有 LAYER_REPORT（--extract-diff 写回原 mod 目录时），优先用它自己那份。</summary>
+    /// <summary>A full-package directory may also contain a LAYER_REPORT (when --extract-diff writes back into the original mod directory); prefer its own copy.</summary>
     private static string LayerSourceOf(string dir) => LayerSource(dir);
 
     private static ModEntry Clone(ModEntry m)
@@ -212,13 +212,13 @@ public static class Coexist
         {
             var json = JsonSerializer.Serialize(m, Paths.Json);
             var copy = JsonSerializer.Deserialize<ModEntry>(json, Paths.Json)!;
-            copy.Dir = m.Dir;      // Dir 不是配置项，必须原样保留（它指向磁盘上的章节目录）
+            copy.Dir = m.Dir;      // Dir is not a config item and must be preserved as-is (it points to the chapter directory on disk)
             copy.Enabled = m.Enabled;
             return copy;
         }
         catch
         {
-            // 极端情况（含不可序列化节点）退回浅拷贝字段，至少保证流程不崩。
+            // Extreme case (contains a non-serializable node): fall back to a shallow copy of the fields so the flow at least does not crash.
             return new ModEntry
             {
                 Id = m.Id, Name = m.Name, Author = m.Author, Version = m.Version,
@@ -255,8 +255,8 @@ public static class Coexist
             }
             catch { }
         }
-        // 报告里的路径通常是「相对 Neutraled 根」或旧机器的绝对路径；
-        // 先按相对路径解析，再用尾部 mods/... 片段做一次保守匹配（只认 5 段以上相同的尾巴）。
+        // Paths in the report are usually "relative to the Neutraled root" or absolute paths from another machine;
+        // resolve them as relative paths first, then do one conservative match on the trailing mods/... segment (only accept tails with 5+ matching segments).
         foreach (var candidate in new[]
                  {
                      src,

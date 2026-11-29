@@ -5,22 +5,22 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>一键安装 / 更新 mod（F6）—— 打通玩家侧的最后一公里。
+/// <summary>One-click mod install / update (F6) - closing the last mile on the player side.
 ///
-/// 三类输入：
-///   1) **.ntlmod 文件**（Neutraled 自己的打包格式，就是 zip）
-///   2) **zip 文件**（常见 mod 压缩包）
-///   3) **目录**（解压好的 mod）
+/// Three kinds of input:
+///   1) **.ntlmod files** (Neutraled's own package format, i.e. a zip)
+///   2) **zip files** (the usual mod archive)
+///   3) **a directory** (an already-extracted mod)
 ///
-/// 安装流程：
-///   1) 识别 mod 根目录（含 mod.json 的那一层）
-///   2) 读取 id / name / author / version
-///   3) 检查是否已安装 → 已装则为"更新"，备份旧版本
-///   4) 复制到 mods/<name>/<author>/<chapter>/
-///   5) 写入 install.json（记录来源、时间、版本）供更新检查
+/// Install flow:
+///   1) Identify the mod root directory (the level that contains mod.json)
+///   2) Read id / name / author / version
+///   3) Check whether it is already installed -> if so treat it as an "update" and back up the old version
+///   4) Copy to mods/<name>/<author>/<chapter>/
+///   5) Write install.json (recording the source, time and version) for update checks
 ///
-/// 更新检查：
-///   --mod-updates   对比本地 install.json 与远端清单
+/// Update check:
+///   --mod-updates   compare the local install.json against the remote manifest
 /// </summary>
 public static class ModInstall
 {
@@ -30,12 +30,12 @@ public static class ModInstall
         public string Name = "";
         public string Author = "";
         public string Version = "";
-        public string Source = "";      // 来源 URL 或文件路径
+        public string Source = "";      // Source URL or file path
         public string InstalledAt = "";
         public string Dir = "";
     }
 
-    /// <summary>安装/更新一个 mod 包</summary>
+    /// <summary>Install or update one mod package</summary>
     public static int Install(string gameRoot, string packagePath, bool force = false)
     {
         var ntlRoot = Paths.NeutraledRoot(gameRoot);
@@ -46,7 +46,7 @@ public static class ModInstall
 
         string stageDir;
 
-        // ---------- 1) 解压到临时目录 ----------
+        // ---------- 1) Extract to a temporary directory ----------
         try
         {
             stageDir = Path.Combine(Path.GetTempPath(), "ntl-install-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -54,7 +54,7 @@ public static class ModInstall
 
             if (Directory.Exists(packagePath))
             {
-                // 已经是目录 → 直接复制
+                // Already a directory -> copy it directly
                 CopyDir(packagePath, stageDir);
             }
             else if (File.Exists(packagePath))
@@ -67,7 +67,7 @@ public static class ModInstall
 
         try
         {
-            // ---------- 2) 找 mod.json ----------
+            // ---------- 2) Locate mod.json ----------
             var modJson = FindFile(stageDir, "mod.json");
             if (modJson == null)
             {
@@ -77,9 +77,9 @@ public static class ModInstall
             var modRoot = Path.GetDirectoryName(modJson)!;
             Console.WriteLine(L("  mod 根目录: {0}", Path.GetRelativePath(stageDir, modRoot)));
 
-            // ---------- 3) 读元数据 ----------
+            // ---------- 3) Read the metadata ----------
             string id = Path.GetFileName(modRoot), name = id, author = "unknown", version = "1.0.0";
-            string chapterHint = "";   // mod.json 的 chapter 字段（叶子名提示），见下面的目标目录推导
+            string chapterHint = "";   // The chapter field of mod.json (a hint for the leaf name); see the target-directory derivation below
             try
             {
                 var doc = JsonDocument.Parse(File.ReadAllText(modJson),
@@ -98,21 +98,21 @@ public static class ModInstall
 
             Console.WriteLine(L("  名称: {0}  作者: {1}  版本: {2}  id: {3}", name, author, version, id));
 
-            // ---------- 4) 目标目录 ----------
-            // ★ 2026-11-05 修（B6）：目录名必须用 **mod id**，不能用显示名 name。
-            //   约定是 mods/<id>/<作者>/<叶子>/mod.json（手装、--import-mod、MER 生成的 mod 全都如此），
-            //   用显示名会造出 mods/<显示名>/... 与已有的 mods/<id>/... 并存 → 同一个 id 被扫描两次
-            //   （--mod-list 出两行、Mods.cs:493-500 去重按枚举顺序丢其中一个），部署结果取决于目录名
-            //   排序而不是版本，实测把「带 roomPatches 的新版」丢掉、产物悄悄回退到旧版（walk-through：
-            //   先装到 mods\Neutraled Battle\... 后，产物宽度从 328 退回 320）。
+            // ---------- 4) Target directory ----------
+            // ★ Fixed 2026-11-05 (B6): the directory name must use the **mod id**, not the display name.
+            // The convention is mods/<id>/<author>/<leaf>/mod.json (manual installs, --import-mod and MER-generated mods all follow it).
+            // Using the display name creates mods/<display name>/... alongside the existing mods/<id>/... -> the same id is scanned twice
+            // (--mod-list emits two rows, and the deduplication at Mods.cs:493-500 drops one of them in enumeration order), so the deployed result depends on directory-name
+            // ordering rather than on version; in practice this dropped the "new version with roomPatches" and the output silently regressed to the old one (walk-through:
+            // after first installing into mods\Neutraled Battle\..., the output width regressed from 328 to 320).
             var dirKey = string.IsNullOrWhiteSpace(id) ? name : id;
             var safeName = Sanitize(dirKey);
             var safeAuthor = Sanitize(author);
-            // ★ 2026-09-26 修（B2）：以前直接写进 mods/<name>/<author>/（**没有叶子层**），而扫描器
-            //   Mods.cs:300-329 只认 mods/<mod>/<author>/<叶子>/mod.json（Mods.cs:454-456：叶子必须是
-            //   root 或 chapterN）→ 装完的 mod 零候选、零警告，静默不进任何产物（docs/PIPELINE.md 指定的
-            //   原生入口等于无效）。叶子来源依次为：包文件名提示（--pack 默认名 <mod>-chapterN.ntlmod，
-            //   正则与 Mods.cs:287 同一份口径）→ mod.json 的 chapter 字段 → 兜底 root + 响亮警告。
+            // ★ Fixed 2026-09-26 (B2): the code used to write straight into mods/<name>/<author>/ (**with no leaf level**), while the scanner
+            // Mods.cs:300-329 only recognizes mods/<mod>/<author>/<leaf>/mod.json (Mods.cs:454-456: the leaf must be
+            // root or chapterN) -> an installed mod had zero candidates and zero warnings and silently entered no output (the native entry point
+            // documented in docs/PIPELINE.md was effectively a no-op). The leaf comes from, in order: the package file-name hint (--pack defaults to <mod>-chapterN.ntlmod,
+            // with the same regex as Mods.cs:287) -> the chapter field of mod.json -> fall back to root with a loud warning.
             var leaf = "";
             var pkgBase = Path.GetFileNameWithoutExtension(packagePath);
             var mLeaf = System.Text.RegularExpressions.Regex.Match(pkgBase,
@@ -133,12 +133,12 @@ public static class ModInstall
             }
             Console.WriteLine(L("  部署目标（叶子）: {0}", leaf));
 
-            // 检测已安装（按 id）
+            // Detect whether it is already installed (by id)
             var existing = FindInstalled(ntlRoot).FirstOrDefault(x => x.Id == id);
 
-            // ★ 2026-11-05：更新已有 mod 时**装回它原来的位置**，不要按 id/名字另造一个目录。
-            //   否则手装（作者自定目录名）的 mod 被 --mod-install 更新一次就会变成两份，
-            //   再被 Mods.cs:493-505 的去重按枚举顺序丢一份 → 用户看到的是「更新没生效」。
+            // ★ 2026-11-05: when updating an existing mod, **install it back into its original location**; do not create another directory from the id/name.
+            // Otherwise a manually installed mod (with an author-chosen directory name) becomes two copies after one --mod-install update,
+            // and the deduplication at Mods.cs:493-505 drops one of them in enumeration order -> the user sees "the update had no effect".
             string targetRoot;
             if (existing != null && !string.IsNullOrEmpty(existing.Dir))
             {
@@ -156,7 +156,7 @@ public static class ModInstall
             if (existing != null && !force)
             {
                 Console.WriteLine(L("  已安装（版本 {0}）→ 将更新到 {1}", existing.Version, version));
-                // 备份旧版本
+                // Back up the old version
                 try
                 {
                     var bakDir = Path.Combine(ntlRoot, ".mod-backup", safeName + "-" + existing.Version);
@@ -170,12 +170,12 @@ public static class ModInstall
                 catch (Exception ex) { Console.WriteLine(L("  [警告] 备份失败: {0}", ex.Message)); }
             }
 
-            // ---------- 5) 复制 ----------
+            // ---------- 5) Copy ----------
             Directory.CreateDirectory(targetRoot);
             CopyDir(modRoot, targetRoot);
             Console.WriteLine(L("  已安装到: {0}", targetRoot));
 
-            // ---------- 6) 写安装记录 ----------
+            // ---------- 6) Write the install record ----------
             var rec = new JsonObject
             {
                 ["id"] = id,
@@ -200,7 +200,7 @@ public static class ModInstall
         }
     }
 
-    /// <summary>列出已安装的 mod（带版本信息）</summary>
+    /// <summary>List the installed mods (with version information)</summary>
     public static List<Installed> FindInstalled(string ntlRoot)
     {
         var list = new List<Installed>();
@@ -227,7 +227,7 @@ public static class ModInstall
             catch { }
         }
 
-        // 也扫描没有 install.json 的 mod（手动放进去的）
+        // Also scan mods that have no install.json (installed by hand)
         foreach (var mj in Directory.GetFiles(modsRoot, "mod.json", SearchOption.AllDirectories))
         {
             var dir = Path.GetDirectoryName(mj)!;
@@ -254,11 +254,11 @@ public static class ModInstall
 
     public static void ListInstalled(string gameRoot)
     {
-        // C4 P1-13：「已安装的 mod」必须和**部署扫描**是同一份结果。
-        // 旧实现递归找所有 mod.json（Directory.GetFiles(..., AllDirectories)），会把
-        // mods/kanacole/unknown/chapter1/kristal/mod.json 这种嵌套子目录也算一个 mod（72 个），
-        // 而部署扫描只认叶子规则（root / chapterN，71 个）—— 同一台机器两个数字对不上，
-        // 用户会以为「列表里有的 mod 没被部署」。现在统一走 ModScanner（规则唯一实现在那里）。
+        // C4 P1-13: "installed mods" must be the **same result** as the deploy scan.
+        // The old implementation recursively found every mod.json (Directory.GetFiles(..., AllDirectories)) and counted
+        // nested subdirectories such as mods/kanacole/unknown/chapter1/kristal/mod.json as separate mods (72), while the
+        // deploy scan only accepted the leaf rule (root / chapterN, 71) -- two numbers that disagreed on the same machine,
+        // and users thought "a mod shown in the list was not deployed". It now goes through ModScanner (the single implementation of the rule).
         var modsRoot = Path.Combine(Paths.NeutraledRoot(gameRoot), "mods");
         var list = ModScanner.ReadAll(modsRoot);
         Console.WriteLine(L("===== 已安装的 mod（与部署扫描同源）====="));
@@ -272,7 +272,7 @@ public static class ModInstall
         Console.WriteLine(L("  共 {0} 个（启用 {1} 个）", list.Count, list.Count(x => x.Enabled)));
     }
 
-    // ---------- 辅助 ----------
+    // ---------- Helpers ----------
     private static string Sanitize(string s)
     {
         var bad = Path.GetInvalidFileNameChars();

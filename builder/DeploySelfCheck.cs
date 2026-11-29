@@ -9,58 +9,58 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>部署后自检（安全适配）：部署写盘后**重新打开产物 data.win** 做结构化校验，
-/// 把「部署报成功、游戏里功能却静默失效」变成「响亮报错」。
+/// <summary>Post-deploy self-check (safety-adapted): after the deploy is written, **reopen the produced data.win** and run structural validation,
+/// turning "deploy reports success but the feature silently does nothing in-game" into a "loud error".
 ///
-/// 检查项：
-///   (a) 产物 data.win 能被 UTMT 重新打开（Injector.Load 真实解析一遍）；
-///   (b) 引导注入存在：bootCodeName 对应代码条目的反编译文本里含 `scr_ntl_init();`；
-///   (c) 控制器 obj_ntl_core 的 Create / Step / Draw 事件都绑定了**非空**代码；
-///   (d) API 脚本数量：gml_Script_ntl_ 开头的代码对象 ≥ 200（少了说明注入被截断）；
-///   (e) Neutraled/chapters.json 与 api-registry.json 能被严格 JSON 解析
-///       （GML 侧 json_parse 读的就是这两个文件，解析不了章节选择器会直接失效）；
-///   (f) 内容级：语言文本 × 字体字形覆盖（抓「文本全是中文、字体只有 ASCII」⇒ 游戏里一个字都画不出）；
-///   (g) 界面增强真的落在产物里：反编译 gml_Object_obj_darkcontroller_Draw_0 / _Step_0，要求出现
+/// Checks:
+///   (a) The produced data.win can be reopened by UTMT (a real Injector.Load parse);
+///   (b) Boot injection is present: the decompiled text of the code entry named by bootCodeName contains `scr_ntl_init();`;
+///   (c) The Create / Step / Draw events of controller obj_ntl_core are all bound to **non-empty** code;
+///   (d) API script count: code objects starting with gml_Script_ntl_ ≥ 200 (fewer means the injection was truncated);
+///   (e) Neutraled/chapters.json and api-registry.json parse as strict JSON
+///       (these are exactly the files GML's json_parse reads; if they fail to parse, the chapter selector breaks outright);
+///   (f) Content level: language text × font glyph coverage (catches "all text is Chinese, font is ASCII-only" ⇒ not a single glyph can be drawn in-game);
+///   (g) UI enhancements really made it into the product: decompile gml_Object_obj_darkcontroller_Draw_0 / _Step_0 and require the presence of
 ///       ntl_settings_row_draw / ntl_cfg_scroll( / ntl_cfg_row( / ntl_cfg_scrollbar_draw /
 ///       ntl_modmenu_page_draw / ntl_settings_row_press / ntl_modmenu_page_step。
-///       **为什么必须反编译**：`增强: {label}` 是 FR 入队后无条件打印的，只看部署日志会被
-///       「search 一条都没命中」骗过去（实测 chapter1 的 Draw_0 与 chapter4 不是同一份代码）。
-///   (h) 产物侧 JSON 无 \uXXXX 转义：GML 的 json_parse 吃不下 \uXXXX（CLAUDE.md 硬坑 15，
-///       2026-09-25 在 chapters.json 上实测：一个中文就让整个注册表解析失败）。
-///       **为什么必须扫产物目录**：builder 之前用「默认 JsonSerializerOptions」写 mods.json，
-///       中文 mod 名被写成 \uXXXX ⇒ GML 解析异常 ⇒ Mod 设置面板恒显示「已加载 0」，
-///       而部署本身完全成功、日志一片绿。CLI 侧产物目录 = 产物 data.win 同级的 Neutraled\。
+///       **Why decompiling is mandatory**: the enhancement label line (`Enhanced: {label}`) is printed unconditionally once the FR is queued, so judging only by the deploy log gets you
+///       fooled by "not a single search hit" (measured: chapter1's Draw_0 is not the same code as chapter4's).
+///   (h) Product-side JSON has no \uXXXX escapes: GML's json_parse cannot handle \uXXXX (CLAUDE.md hard pitfall 15,
+///       measured on 2026-09-25 with chapters.json: a single Chinese character makes the whole registry fail to parse).
+///       **Why the product directory must be scanned**: the builder used to write mods.json with "default JsonSerializerOptions",
+///       so Chinese mod names were written as \uXXXX ⇒ GML parse error ⇒ the Mod settings panel always showed "Loaded 0",
+///       even though the deploy itself fully succeeded and the log was all green. On the CLI side the product directory = Neutraled\ next to the produced data.win.
 ///
-/// 返回 0 = 全部通过；1 = 发现严重问题（含自检本身抛异常、Load 失败）。
-/// **不吞异常**：任何一步抛异常都转成该项「失败」并打印异常类型与消息。
+/// Returns 0 = everything passed; 1 = serious problems found (including the self-check itself throwing or Load failing).
+/// **No swallowed exceptions**: any step that throws is turned into a "fail" for that item, printing the exception type and message.
 ///
-/// 性能：只 Load 一次产物、GlobalDecompileContext 只建一次并复用。
-/// 实测 chapter5（229MB 产物）：Load ≈ 8 秒（冷启动 ≈ 24 秒），是绝对大头；
-/// 其余检查（反编译引导 + 事件遍历 + 代码计数 + JSON）合计 &lt; 1 秒。
+/// Performance: the product is loaded only once, and GlobalDecompileContext is built once and reused.
+/// Measured on chapter5 (229MB product): Load ≈ 8 s (cold start ≈ 24 s) and dominates everything else;
+/// all remaining checks (boot decompile + event walk + code count + JSON) total &lt; 1 s.
 /// </summary>
 public static class DeploySelfCheck
 {
-    /// <summary>API 脚本数量下限（gml_Script_ntl_ 开头的代码对象）。</summary>
+    /// <summary>Lower bound on the API script count (code objects starting with gml_Script_ntl_).</summary>
     public const int MinApiScripts = 200;
 
-    /// <summary>控制器对象名。</summary>
+    /// <summary>Controller object name.</summary>
     public const string CoreObjectName = "obj_ntl_core";
 
-    /// <summary>引导脚本名（反编译文本里必须出现对它的调用）。</summary>
+    /// <summary>Boot script name (a call to it must appear in the decompiled text).</summary>
     public const string BootInitScript = "scr_ntl_init";
 
-    /// <summary>部署后自检。gameRoot 为游戏根；chapter 为章节名（root/chapter5…），
-    /// 也可直接给「平行时间线产物目录」或 data.win 路径；bootCodeName 为空时按章节取默认引导条目。
-    /// winOverride 非空时直接校验该文件（★ t34 F-2：outDirOverride 产物部署时 gameRoot/chapter
-    /// 推出的是游戏目录里的 data.win，会校验错文件）。
-    /// 返回 0 = 全部通过；1 = 发现严重问题。</summary>
+    /// <summary>Post-deploy self-check. gameRoot is the game root; chapter is the chapter name (root/chapter5…),
+    /// or directly a "parallel-timeline product directory" or a data.win path; when bootCodeName is empty the default boot entry is chosen by chapter.
+    /// When winOverride is non-empty that file is validated directly (★ t34 F-2: when deploying an outDirOverride product, gameRoot/chapter
+    /// resolves to the data.win in the game directory — the wrong file).
+    /// Returns 0 = everything passed; 1 = serious problems found.</summary>
     public static int Run(string gameRoot, string chapter, string bootCodeName, string? winOverride = null)
     {
         var total = Stopwatch.StartNew();
         long loadMs = 0;
         int fails = 0;
 
-        // 每项统一格式：通过/失败 + 关键数字/名字
+        // Uniform format per item: pass/fail + key numbers/names
         void Check(string id, string title, bool ok, string detail)
         {
             if (!ok) fails++;
@@ -78,7 +78,7 @@ public static class DeploySelfCheck
             Console.WriteLine(L("  产物: ") + win);
             Console.WriteLine(L("  引导目标: ") + bootCodeName);
 
-            // ---------- (e) 注册表 JSON（GML json_parse 读的就是这两个文件；与产物无关，任何分支都要跑） ----------
+            // ---------- (e) Registry JSON (these are exactly the files GML json_parse reads; independent of the product, so every branch must run it) ----------
             void CheckRegistryJson()
             {
                 var neutraledRoot = Paths.NeutraledRoot(gameRoot);
@@ -102,9 +102,9 @@ public static class DeploySelfCheck
                 Check("(e)", L("注册表 JSON 可解析（严格模式）"), jsonOk, string.Join(L("；"), jsonReport));
             }
 
-            // ---------- (h) 产物侧 JSON 无 \uXXXX 转义（与产物无关，任何分支都要跑） ----------
-            // 抓「部署全绿、GML 侧 json_parse 静默失败」：GML 的 json_parse 吃不下 \uXXXX，
-            // 一个中文 mod 名就让整个 mods.json 解析失败，面板恒显示「已加载 0」。
+            // ---------- (h) Product-side JSON has no \uXXXX escapes (independent of the product, so every branch must run it) ----------
+            // Catches "deploy all green but GML-side json_parse fails silently": GML's json_parse cannot handle \uXXXX,
+            // one Chinese mod name makes the whole mods.json fail to parse and the panel forever shows "Loaded 0".
             void CheckProductJsonEscapes()
             {
                 var dir = Path.Combine(Path.GetDirectoryName(win)!, "Neutraled");
@@ -134,9 +134,9 @@ public static class DeploySelfCheck
                         : string.Join(L("；"), hits) + L(" —— GML 侧 json_parse 会失败（中文名被转义写出了）"));
             }
 
-            // ---------- (i) 原版备份（backup）卫生（与产物无关，任何分支都要跑） ----------
-            // 抓「产物全绿、但原版兜底已被产物覆盖」：那会让 --restore-chapter 与下一轮部署把 mod 固化进基线
-            // （2026-10-31 实测事故：backup\chapter2_windows\data.win 被部署产物覆盖）。
+            // ---------- (i) Original backup (backup) hygiene (independent of the product, so every branch must run it) ----------
+            // Catches "product all green but the original fallback has been overwritten by the product": that makes --restore-chapter and the next deploy bake the mod into the baseline
+            // (measured incident on 2026-10-31: backup\chapter2_windows\data.win was overwritten by a deployed product).
             void CheckBaseline()
             {
                 try
@@ -175,7 +175,7 @@ public static class DeploySelfCheck
             var fi = new FileInfo(win);
             Console.WriteLine(L("  体积: ") + Mb(fi.Length) + L(" MB   修改时间: ") + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
 
-            // ---------- (a) 用 UTMT 重新打开产物 ----------
+            // ---------- (a) Reopen the product with UTMT ----------
             var swLoad = Stopwatch.StartNew();
             UndertaleData? data = null;
             string loadErr = "";
@@ -190,7 +190,7 @@ public static class DeploySelfCheck
 
             if (!opened)
             {
-                // 打不开产物时 b/c/d 全部按失败报（不静默跳过、不算通过）
+                // If the product cannot be opened, b/c/d are all reported as failures (no silent skips, no passes)
                 Check("(b)", L("引导注入（反编译文本含 ") + BootInitScript + L("();）"), false, L("未执行：产物无法打开"));
                 Check("(c)", L("控制器 Create/Step/Draw 事件绑定"), false, L("未执行：产物无法打开"));
                 Check("(d)", L("API 脚本数量（gml_Script_ntl_* ≥ ") + MinApiScripts + L("）"), false, L("未执行：产物无法打开"));
@@ -199,7 +199,7 @@ public static class DeploySelfCheck
             {
                 var d = data!;
 
-                // 反编译一次、全局上下文复用（229MB 产物上新建一次 ≈ 0.3~0.5 秒）
+                // Decompile once and reuse the global context (building one on a 229MB product ≈ 0.3–0.5 s)
                 GlobalDecompileContext? gctxShared = null;
                 string Decompiled(string codeName, out string err)
                 {
@@ -212,7 +212,7 @@ public static class DeploySelfCheck
                     catch (Exception ex) { err = Describe(ex); return ""; }
                 }
 
-                // ---------- (b) 引导注入 ----------
+                // ---------- (b) Boot injection ----------
                 var bootCode = d.Code.ByName(bootCodeName);
                 int bootInstr = bootCode?.Instructions?.Count ?? -1;
                 string decompiled = "";
@@ -233,7 +233,7 @@ public static class DeploySelfCheck
                         + (callFound ? L("命中") : L("未命中")) + L("；Functions 引用数 ") + (initFn == null ? 0 : initFn.Occurrences);
                 Check("(b)", L("引导注入（反编译文本含 ") + BootInitScript + L("();）"), bootOk, bootDetail);
 
-                // ---------- (c) 控制器事件绑定 ----------
+                // ---------- (c) Controller event binding ----------
                 var core = d.GameObjects.ByName(CoreObjectName);
                 if (core == null)
                 {
@@ -256,21 +256,21 @@ public static class DeploySelfCheck
                     Check("(c)", L("控制器 Create/Step/Draw 事件绑定"), coreOk, coreDetail);
                 }
 
-                // ---------- (d) API 脚本数量 ----------
+                // ---------- (d) API script count ----------
                 var apiNames = new List<string>();
                 foreach (var c in d.Code)
                 {
                     var n = c.Name?.Content;
                     if (n != null && n.StartsWith("gml_Script_ntl_", StringComparison.Ordinal)) apiNames.Add(n);
                 }
-                // ---------- (f) 内容级：语言文本 × 字体字形覆盖 ----------
-                // 抓「部署全绿、游戏里却一个字都画不出来」这类 bug（实测：汉化文本 + 只有 ASCII 的 fnt_main）。
+                // ---------- (f) Content level: language text × font glyph coverage ----------
+                // Catches bugs like "deploy all green yet not a single glyph can be drawn in-game" (measured: Chinese-localized text + an ASCII-only fnt_main).
                 try
                 {
                     var crep = ContentCheck.CheckTarget(gameRoot, chapter, d, verbose: false, winOverride: win,
                     rootUiOnly: string.Equals(chapter, "root", StringComparison.OrdinalIgnoreCase));
-                    // 与 ContentCheck 的口径对齐：只有「失败」才拦部署；「警告」= 主字体不足，
-                    // 但游戏正文真正会用的某个字体（fnt_main / fnt_ja_* …）覆盖得住，产物仍可用。
+                    // Aligned with ContentCheck's semantics: only "fail" blocks the deploy; "warn" = the main font is insufficient,
+                    // but some font the game text actually uses (fnt_main / fnt_ja_* …) covers it, so the product is still usable.
                     bool cwarn = crep.Verdict == "警告";
                     bool cok = crep.Verdict == "通过" || crep.Verdict == "跳过" || cwarn;
                     Check("(f)", L("内容级：文本 × 字体字形覆盖"), cok,
@@ -282,11 +282,11 @@ public static class DeploySelfCheck
                     Check("(f)", L("内容级：文本 × 字体字形覆盖"), false, L("检查抛异常 —— ") + Describe(cex));
                 }
 
-                // ---------- (g) 界面增强是否真的写进产物 ----------
-                // 抓「FR 没命中却静默通过」：`增强: {label}` 在 Injector 里是入队后无条件打印的，
-                // 只有把产物反编译出来才知道补丁到底在不在。
-                // 实测踩过：chapter1 的 obj_darkcontroller_Draw_0 用 scr_84_get_lang_string(...) / 红心 sprite 922，
-                // 与 chapter4 的 stringsetloc(...) / sprite 3695 不是同一份代码，老的长 search 一条都没命中。
+                // ---------- (g) Whether the UI enhancements really got written into the product ----------
+                // Catches "FR missed yet it passes silently": in Injector, the enhancement label line (`Enhanced: {label}`) is printed unconditionally after queueing,
+                // so only decompiling the product tells you whether the patch is really there.
+                // Measured for real: chapter1's obj_darkcontroller_Draw_0 uses scr_84_get_lang_string(...) / heart sprite 922,
+                // which is not the same code as chapter4's stringsetloc(...) / sprite 3695, so the old long search had zero hits.
                 try
                 {
                     var marks = new (string Code, string Needle, string What)[]
@@ -360,14 +360,14 @@ public static class DeploySelfCheck
         return fails == 0 ? 0 : 1;
     }
 
-    /// <summary>默认引导条目（与 Program.BootCodeName 一致；bootCodeName 传空时的兜底）。</summary>
+    /// <summary>Default boot entry (matches Program.BootCodeName; the fallback when bootCodeName is empty).</summary>
     private static string DefaultBootCodeName(string chapter) =>
         chapter.Equals("root", StringComparison.OrdinalIgnoreCase)
             ? "gml_Object_obj_init_pc_Create_0"
             : "gml_Object_obj_initializer2_Create_0";
 
-    /// <summary>产物路径：章节名 → &lt;游戏根&gt;/&lt;chapter&gt;_windows/data.win；
-    /// 直接给目录或 data.win 路径（平行时间线产物）时按路径解析。</summary>
+    /// <summary>Product path: chapter name → &lt;game root&gt;/&lt;chapter&gt;_windows/data.win;
+    /// when a directory or data.win path is given directly (parallel-timeline product), it is resolved as a path.</summary>
     private static string ResolveProductDataWin(string gameRoot, string chapter)
     {
         if (chapter.IndexOf('\\') >= 0 || chapter.IndexOf('/') >= 0 || Path.IsPathRooted(chapter))
@@ -378,8 +378,8 @@ public static class DeploySelfCheck
         return Paths.ChapterDataWin(gameRoot, chapter);
     }
 
-    /// <summary>取某类事件（Create/Step/Draw…）在控制器对象上的绑定情况。
-    /// obj.Events 是「按 EventType 分组」的外层表，外层下标 = (int)EventType。</summary>
+    /// <summary>Get the binding status of one event type (Create/Step/Draw…) on the controller object.
+    /// obj.Events is the outer table "grouped by EventType", with the outer index = (int)EventType.</summary>
     private static List<(uint Sub, bool Bound, string Code, int Instr)> BoundEvents(UndertaleGameObject obj, EventType type)
     {
         var res = new List<(uint, bool, string, int)>();

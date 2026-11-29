@@ -1,7 +1,7 @@
 using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
-/// <summary>mod 脚手架 —— 一条命令生成可运行的 mod 骨架。</summary>
+/// <summary>Mod scaffolding — one command generates a runnable mod skeleton.</summary>
 public static class Scaffold
 {
     public static int Create(string gameRoot, string modName, string author, string chapter)

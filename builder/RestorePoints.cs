@@ -11,35 +11,35 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>恢复点里的一个数据文件（某个章节的 data.win）。
-/// Path 是**相对恢复点目录**的路径（形如 data/root/data.win，一律用 / 分隔）：
-/// Apply / Export 拼绝对路径之前先过 PathGuard.Under，绝不直接相信 manifest 里的字符串。</summary>
+/// <summary>A data file inside a restore point (the data.win of one chapter).
+/// Path is relative to the **restore point directory** (of the form data/root/data.win, always /-separated):
+/// Apply / Export run it through PathGuard.Under before building absolute paths, and never trust the strings stored in the manifest.</summary>
 public sealed class PointFile
 {
-    /// <summary>章节名：root 或 chapterN。</summary>
+    /// <summary>Chapter name: root or chapterN.</summary>
     [JsonPropertyName("chapter")] public string Chapter { get; set; } = "";
 
-    /// <summary>相对恢复点目录的路径（/ 分隔）。</summary>
+    /// <summary>Path relative to the restore point directory (/ separated).</summary>
     [JsonPropertyName("path")] public string Path { get; set; } = "";
 
-    /// <summary>建立时内容的 SHA256（大写十六进制）；空串表示没算。</summary>
+    /// <summary>SHA256 of the content at creation time (uppercase hex); an empty string means it was not computed.</summary>
     [JsonPropertyName("sha256")] public string Sha256 { get; set; } = "";
 
     [JsonPropertyName("bytes")] public long Bytes { get; set; }
 
-    /// <summary>true = 走的是硬链接（0 字节成本），false = 退化成复制。</summary>
+    /// <summary>true = stored as a hard link (zero-byte cost), false = fell back to a real copy.</summary>
     [JsonPropertyName("linked")] public bool Linked { get; set; }
 }
 
-/// <summary>一个整游戏恢复点（Neutraled/restore/点id/manifest.json）。
-/// 字段一律用属性：Paths.Json 没有开 IncludeFields，公有**字段**会被序列化成空对象（Cache.Entry 那种写法在这里不能用）。</summary>
+/// <summary>A whole-game restore point (Neutraled/restore/point-id/manifest.json).
+/// Everything here uses properties: Paths.Json does not enable IncludeFields, so public **fields** would serialize as an empty object (the Cache.Entry style cannot be used here).</summary>
 public sealed class Point
 {
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("created")] public string Created { get; set; } = "";
 
-    /// <summary>live = 启用表取自当前实际状态；profile = 取自某个配置档。</summary>
+    /// <summary>live = the enabled set is taken from the current actual state; profile = it is taken from a profile.</summary>
     [JsonPropertyName("from")] public string From { get; set; } = "live";
 
     [JsonPropertyName("profileId")] public string ProfileId { get; set; } = "";
@@ -47,57 +47,57 @@ public sealed class Point
     [JsonPropertyName("mods")] public List<string> Mods { get; set; } = new();
     [JsonPropertyName("bytes")] public long Bytes { get; set; }
 
-    /// <summary>是否含可回切的数据副本（WebUi 用它决定恢复按钮是否可点，见 SPEC 3.7）。</summary>
+    /// <summary>Whether the point holds data copies that can be rolled back (WebUi uses it to decide whether the restore button is clickable, see SPEC 3.7).</summary>
     [JsonPropertyName("hasData")] public bool HasData { get; set; }
 
     [JsonPropertyName("gameVersion")] public string GameVersion { get; set; } = "";
 
-    /// <summary>manifest 结构版本（将来字段变动时用来兼容旧恢复点）。</summary>
+    /// <summary>Manifest schema version (used to stay compatible with old restore points when fields change later).</summary>
     [JsonPropertyName("schema")] public int Schema { get; set; } = 1;
 
     [JsonPropertyName("files")] public List<PointFile> Files { get; set; } = new();
 
-    /// <summary>建立时的 config.json 快照（整份原样保存，回切时整份写回）。</summary>
+    /// <summary>Snapshot of config.json at creation time (saved verbatim as a whole, written back as a whole on rollback).</summary>
     [JsonPropertyName("config")] public JsonObject? Config { get; set; }
 }
 
-/// <summary>整游戏恢复点：把「各章节 data.win + config.json + 启用中的 mod 列表」存成一份可回切的快照。
+/// <summary>A whole-game restore point: stores "each chapter's data.win + config.json + the list of enabled mods" as a snapshot that can be rolled back to.
 ///
-/// 实测教训（选型依据，别改成想当然的写法）：
-/// · Injector.Save 是「写临时文件再 File.Move 改名」，换的是 inode —— 部署本身不会动旧副本。
-/// · 但全仓有一批 File.Copy(..., true) 是**就地截断**的写法（Cache.cs:365、Program.cs:1480 等），
-///   它们改的是 inode 指向的那份数据。早期版本因此用**硬链接**存副本（省盘），实测翻车：
-///   建立恢复点后就地改花 chapter1_windows\data.win，恢复点里的副本跟着一起变（同一 inode），
-///   再 --restore-apply 只能“恢复”出改花后的内容 —— 恢复点没救回任何东西（详见 CopyData 注释）。
-///   所以现在：**建立时真实复制**（独立 inode），回切时用「临时文件 + 同目录原子改名」真实复制。
-/// · manifest 里给每个文件存 SHA256，Apply 之前校验，不一致就响亮警告
-///   （说不出所以然的“恢复成功”比报错更糟）—— 这条留给旧版本建出来的、仍是硬链接的恢复点。
+/// Lessons from testing (the basis for these choices; do not replace them with what looks obvious):
+/// · Injector.Save is "write a temp file, then File.Move to rename", which swaps the inode — deployment itself does not touch old copies.
+/// · But the repo has a batch of File.Copy(..., true) calls written as **in-place truncation** (Cache.cs:365, Program.cs:1480, etc.),
+///   and they rewrite the data the inode points at. Early versions therefore stored copies as **hard links** (to save disk), which failed in testing:
+///   after a restore point was created, corrupting chapter1_windows\data.win in place changed the copy inside the point as well (same inode),
+///   so --restore-apply could only "restore" the corrupted content — the restore point rescued nothing (see the CopyData comment).
+///   So now: **a real copy at creation time** (its own inode), and rollback also makes a real copy via "temp file + atomic rename in the same directory".
+/// · The manifest stores a SHA256 for every file, verified before Apply, with a loud warning on mismatch
+///   (a "restore succeeded" nobody can explain is worse than an error) — this covers restore points created by old versions that are still hard links.
 /// </summary>
 public static class RestorePoints
 {
     private const int SchemaVersion = 1;
 
-    /// <summary>数据文件都放这个子目录下（manifest 里的 files[].path 以它开头）。</summary>
+    /// <summary>All data files live under this subdirectory (files[].path in the manifest starts with it).</summary>
     private const string DataDir = "data";
 
-    /// <summary>章节顺序：游戏根的 data.win 记为 root，其余按 chapter1..chapter5 探测（不存在就跳过）。</summary>
+    /// <summary>Chapter order: the game root's data.win is recorded as root, the rest are probed as chapter1..chapter5 (missing ones are skipped).</summary>
     private static readonly string[] ChapterNames = { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5" };
 
-    /// <summary>写 manifest.json 用：缩进 + 非 ASCII 原样（复制 Paths.Json 的编码器，避免两处不一致）。</summary>
+    /// <summary>Used to write manifest.json: indented + non-ASCII as-is (copies the Paths.Json encoder so the two stay consistent).</summary>
     private static readonly JsonSerializerOptions JsonWrite = new(Paths.Json) { WriteIndented = true };
 
     private const string IdStamp = "yyyyMMdd-HHmmss";
     private const string HumanStamp = "yyyy-MM-dd HH:mm:ss";
 
-    /// <summary>恢复点根目录（Neutraled/restore）。</summary>
+    /// <summary>Restore point root directory (Neutraled/restore).</summary>
     public static string Root(string gameRoot) => Paths.RestoreRoot(gameRoot);
 
-    /// <summary>某个恢复点的目录；id 由调用方先过 PathGuard.IsSafeName。</summary>
+    /// <summary>Directory of one restore point; the caller runs id through PathGuard.IsSafeName first.</summary>
     private static string DirOf(string gameRoot, string id) => Path.Combine(Root(gameRoot), id);
 
     private static string Now() => DateTime.Now.ToString(HumanStamp, CultureInfo.InvariantCulture);
 
-    /// <summary>新 id：rp-yyyyMMdd-HHmmss；同一秒内重复创建就加 -2/-3…（绝不覆盖已有恢复点）。</summary>
+    /// <summary>New id: rp-yyyyMMdd-HHmmss; repeated creation within the same second appends -2/-3… (never overwrites an existing restore point).</summary>
     private static string NewId(string restoreDir)
     {
         var stamp = DateTime.Now.ToString(IdStamp, CultureInfo.InvariantCulture);
@@ -106,7 +106,7 @@ public static class RestorePoints
         return id;
     }
 
-    /// <summary>列恢复点（新到旧）。目录名不像恢复点 id 的直接跳过（restore/ 里还可能有导入用的临时目录）。</summary>
+    /// <summary>List restore points (newest first). Directories whose name is not a restore point id are skipped (restore/ may also hold temp directories used for imports).</summary>
     public static List<Point> List(string gameRoot)
     {
         var list = new List<Point>();
@@ -128,8 +128,8 @@ public static class RestorePoints
         return list;
     }
 
-    /// <summary>建立一个恢复点：manifest.json + 各章节 data.win（硬链接优先）+ config.json 快照 + 当前启用 mod 列表。
-    /// withBackup=false 时只写 manifest（可重放配置，但没有数据可回切）。</summary>
+    /// <summary>Create a restore point: manifest.json + each chapter's data.win (hard link preferred) + config.json snapshot + the currently enabled mod list.
+    /// With withBackup=false only the manifest is written (the config can be replayed, but there is no data to roll back).</summary>
     public static Point Create(string gameRoot, string? name = null, string from = "live", string? profileId = null, bool withBackup = true)
     {
         var restoreDir = Root(gameRoot);
@@ -171,8 +171,8 @@ public static class RestorePoints
         return p;
     }
 
-    /// <summary>回切：校验游戏未运行 → 覆盖各章节 data.win + 写回 config.json + 还原 mod 启用态。
-    /// 返回**改动的文件数**；特殊返回码：1 = 参数非法，2 = 恢复点不存在或没有数据副本，3 = 游戏正在运行。</summary>
+    /// <summary>Roll back: verify the game is not running → overwrite each chapter's data.win + write config.json back + restore mod enable states.
+    /// Returns the **number of files changed**; special return codes: 1 = invalid arguments, 2 = restore point missing or has no data copies, 3 = the game is running.</summary>
     public static int Apply(string gameRoot, string pointId, bool force = false)
     {
         if (!PathGuard.IsSafeName(pointId))
@@ -201,7 +201,7 @@ public static class RestorePoints
             return 2;
         }
 
-        // 除非 force：先把「现在」存成一个 auto-<时间戳> 恢复点，回切之后还来得及退回。
+        // Unless force: first store "now" as an auto-<timestamp> restore point, so there is still a way back after rolling back.
         if (!force)
         {
             var auto = Create(gameRoot, "auto-" + DateTime.Now.ToString(IdStamp, CultureInfo.InvariantCulture));
@@ -226,10 +226,10 @@ public static class RestorePoints
             VerifyCopy(src, f);
             try
             {
-                // 「临时文件 + 同目录原子改名」覆盖目标：
-                // · 绝不硬链接 —— 回切时硬链接等于把游戏文件和恢复点重新绑在一起，用户下次就地改
-                //   data.win 又会污染恢复点（早期版本就是这么翻车的，见 CopyData 注释）。
-                // · 先写临时文件再改名，避免「先删后建」中途失败时把游戏文件弄丢。
+                // Overwrite the target with "temp file + atomic rename in the same directory":
+                // · Never a hard link — on rollback a hard link would tie the game file and the restore point together again, and the next in-place write
+                //   to data.win would pollute the restore point again (this is how early versions failed, see the CopyData comment).
+                // · Write the temp file first and rename afterwards, so a mid-way failure of "delete then recreate" cannot lose the game file.
                 var tmp = dst + ".ntl-apply";
                 if (File.Exists(tmp)) TryDelete(tmp);
                 File.Copy(src, tmp, overwrite: true);
@@ -250,8 +250,8 @@ public static class RestorePoints
         return changed;
     }
 
-    /// <summary>把一个恢复点导出成单个 .ntlrestore（zip，用 SharpCompress），内含 manifest.json 与 data/。
-    /// 失败返回空串。</summary>
+    /// <summary>Export one restore point as a single .ntlrestore (zip, via SharpCompress) containing manifest.json and data/.
+    /// Returns an empty string on failure.</summary>
     public static string Export(string gameRoot, string pointId, string zipPath)
     {
         if (!PathGuard.IsSafeName(pointId))
@@ -272,7 +272,7 @@ public static class RestorePoints
         }
         var p = ReadManifest(dir, pointId);
         if (p == null) return "";
-        // 手抄/解压出来的恢复点可能没有 manifest.json：导出包必须自带清单（导入端只认它），缺了就补写一份。
+        // A restore point copied or extracted by hand may lack manifest.json: the export package must carry its own manifest (the import side only trusts that), so write one if it is missing.
         var manifest = System.IO.Path.Combine(dir, "manifest.json");
         if (!File.Exists(manifest)) WriteManifest(dir, p);
         if (!File.Exists(manifest))
@@ -281,7 +281,7 @@ public static class RestorePoints
             return "";
         }
 
-        // 硬链接副本与游戏里的 data.win 共享 inode：打包时先冻结成独立副本，否则可能压进“正在被改写”的内容。
+        // Hard-link copies share an inode with the game's data.win: freeze them into independent copies before packing, otherwise the archive may capture content "being rewritten".
         Paths.Log(L("[恢复点] 冻结副本（硬链接可能被就地改写）→ 打包含 manifest.json"));
         var frozen = new List<string>();
         try
@@ -301,7 +301,7 @@ public static class RestorePoints
                 w.Write("manifest.json", new FileInfo(manifest));
                 foreach (var frz in frozen)
                 {
-                    // 条目名 = 相对恢复点目录的路径（/ 分隔），导入时按同样规则还原。
+                    // Entry name = path relative to the restore point directory (/ separated); import restores it by the same rule.
                     var rel = RelPath(dir, frz[..^".ntl-export".Length]);
                     w.Write(rel, new FileInfo(frz));
                 }
@@ -321,8 +321,8 @@ public static class RestorePoints
         }
     }
 
-    /// <summary>导入一个 .ntlrestore：先解到临时目录校验 manifest，再整体落进 restore/。失败返回空 Point
-    /// （不能返回 null：CliFeatures 与 WebUi 会直接取 p.Id）。</summary>
+    /// <summary>Import a .ntlrestore: extract to a temp directory first to validate the manifest, then move the whole thing into restore/. Returns an empty Point on failure
+    /// (it must not return null: CliFeatures and WebUi read p.Id directly).</summary>
     public static Point Import(string gameRoot, string zipPath, bool overwrite = false)
     {
         if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
@@ -373,7 +373,7 @@ public static class RestorePoints
                 return ReadManifest(dest, p.Id) ?? new Point();
             }
 
-            // 覆盖也要能退回：先把旧点挪到 .old-*（以 . 开头，List 不会把它当恢复点）。
+            // Overwriting must still be reversible: first move the old point to .old-* (starting with a dot, so List does not treat it as a restore point).
             string? old = null;
             if (Directory.Exists(dest))
             {
@@ -389,7 +389,7 @@ public static class RestorePoints
             }
             if (old != null) TryDeleteDir(old);
 
-            // 按磁盘实际内容刷新 hasData/files/chapters 再落盘：压缩包里的清单可能与实际不符。
+            // Refresh hasData/files/chapters from the actual disk content before writing: the manifest inside the archive may not match reality.
             RefreshData(dest, p, warn: false);
             WriteManifest(dest, p);
             Paths.Log(L("[恢复点] 解包 {0} 个文件 → {1}", n, dest));
@@ -411,8 +411,8 @@ public static class RestorePoints
         }
     }
 
-    /// <summary>删除一个恢复点（只删 restore/ 下这一个目录；id 不合法或不在 restore/ 下都拒绝）。
-    /// force：删不掉时清掉只读属性再试一次（不加 force 也能删，force 只是更狠一点）。</summary>
+    /// <summary>Delete a restore point (only this one directory under restore/; an invalid id or one outside restore/ is rejected).
+    /// force: when deletion fails, clear the read-only attribute and retry (deletion works without force too; force is just more aggressive).</summary>
     public static bool Delete(string gameRoot, string pointId, bool force = false)
     {
         if (!PathGuard.IsSafeName(pointId))
@@ -443,7 +443,7 @@ public static class RestorePoints
         return true;
     }
 
-    /// <summary>--restore-list：人可读 + 可 grep（一行一个点，字段名固定）。</summary>
+    /// <summary>--restore-list: human-readable + grep-able (one point per line, fixed field names).</summary>
     public static void PrintList(string gameRoot)
     {
         var pts = List(gameRoot);
@@ -459,19 +459,19 @@ public static class RestorePoints
                 string.Join(",", p.Chapters), p.Mods.Count, p.Bytes));
     }
 
-    // ---------------- 内部实现 ----------------
+    // ---------------- Internal implementation ----------------
 
-    /// <summary>把各章节 data.win 存进恢复点：**真实复制**（独立 inode），绝不用硬链接。
+    /// <summary>Store each chapter's data.win into the restore point: a **real copy** (its own inode), never a hard link.
     ///
-    /// 为什么不走「硬链接 0 字节成本」那条路（实测复现，别改回去）：
-    /// · 硬链接副本与游戏里的 data.win 共享同一份数据，而全仓有一批 File.Copy(..., true) 是就地截断写法
-    ///   （Cache.cs:365、Program.cs:1480 等），任何外部就地写都会把副本一起改掉。
-    /// · 实测（假游戏根 rp-20260926-122834）：建立恢复点后就地改花 chapter1_windows\data.win
-    ///   （4096B/2D69F59F… → 4096B/D349A508…）→ 恢复点里的副本同步变成 D349A508…（同一 inode，
-    ///   fsutil hardlink list 三条路径共享），manifest 记的 SHA256 立刻成为陈旧值；
-    ///   随后 --restore-apply 只打印「SHA256 校验失败」警告却照样按“成功”退出（exit 0），
-    ///   游戏文件仍是改花后的内容。
-    /// 代价是盘：本游戏 6 个 data.win 合计约 530 MB，建立一次恢复点就多占这些空间 —— 认了。
+    /// Why not take the "hard link at zero-byte cost" route (reproduced in testing; do not switch back):
+    /// · A hard-link copy shares the same data as the game's data.win, and the repo has a batch of File.Copy(..., true) written as in-place truncation
+    ///   (Cache.cs:365, Program.cs:1480, etc.), so any external in-place write changes the copy as well.
+    /// · Reproduced (fake game root rp-20260926-122834): after the restore point was created, corrupting chapter1_windows\data.win in place
+    ///   (4096B/2D69F59F… → 4096B/D349A508…) turned the copy inside the restore point into D349A508… as well (same inode;
+    ///   fsutil hardlink list reports all three paths sharing it), so the SHA256 recorded in the manifest became stale at once;
+    ///   a subsequent --restore-apply only printed an "SHA256 verification failed" warning yet still exited as "success" (exit 0),
+    ///   and the game files remained the corrupted content.
+    /// The cost is disk: this game's 6 data.win files total about 530 MB, so each restore point occupies that much more — accepted.
     /// </summary>
     private static void CopyData(string gameRoot, string dir, Point p)
     {
@@ -497,7 +497,7 @@ public static class RestorePoints
                     Path = DataDir + "/" + chapter + "/data.win",
                     Sha256 = Sha256Of(dst),
                     Bytes = len,
-                    // 字段保留（manifest schema 不变、旧恢复点仍能读），但真实复制后永远是 false。
+                    // The field is kept (the manifest schema is unchanged and old restore points still load), but after real copies it is always false.
                     Linked = false,
                 });
                 p.Bytes += len;
@@ -505,7 +505,7 @@ public static class RestorePoints
             }
             catch (Exception ex)
             {
-                // 半截文件不能留在恢复点里冒充副本（RefreshData 只认 manifest，但它会污染导出与人工检查）。
+                // A half-written file must not stay in the restore point pretending to be a copy (RefreshData only trusts the manifest, but it would pollute exports and manual inspection).
                 try
                 {
                     if (File.Exists(dst))
@@ -521,7 +521,7 @@ public static class RestorePoints
         }
     }
 
-    /// <summary>存一份 config.json 快照（读失败/为空只提示，不挡建立恢复点）。</summary>
+    /// <summary>Store a config.json snapshot (a failed or empty read only logs a hint; it does not block creating the restore point).</summary>
     private static void SnapshotConfig(string gameRoot, Point p)
     {
         try
@@ -533,7 +533,7 @@ public static class RestorePoints
         catch (Exception ex) { Paths.Log(L("[恢复点] [警告] 读取 config.json 失败：{0}", ex.Message)); }
     }
 
-    /// <summary>当前启用中的 mod id 列表；--from profile 时以该档记录的启用表为准（回切能整体还原那套搭配）。</summary>
+    /// <summary>List of currently enabled mod ids; with --from profile the enable table recorded in that profile is authoritative (so a rollback restores that whole combination).</summary>
     private static List<string> EnabledModIds(string gameRoot, string from, string profileId)
     {
         var ids = new List<string>();
@@ -556,7 +556,7 @@ public static class RestorePoints
         return ids;
     }
 
-    /// <summary>探测存在的章节（游戏根的 data.win 记为 root）。</summary>
+    /// <summary>Detect the chapters that exist (the game root's data.win is recorded as root).</summary>
     private static List<string> DetectChapters(string gameRoot)
     {
         var list = new List<string>();
@@ -568,7 +568,7 @@ public static class RestorePoints
         return list;
     }
 
-    /// <summary>章节名（白名单内）→ 该章节 data.win 的绝对路径；未知章节返回空串。</summary>
+    /// <summary>Chapter name (inside the whitelist) → absolute path of that chapter's data.win; unknown chapters return an empty string.</summary>
     private static string DataWinOf(string gameRoot, string chapter)
     {
         if (string.IsNullOrEmpty(chapter)) return "";
@@ -576,9 +576,9 @@ public static class RestorePoints
         return Paths.ChapterDataWin(gameRoot, chapter);
     }
 
-    /// <summary>校验副本内容是否还是建立时的样子；不一致只警告（照样恢复，但用户得知道）。
-    /// 为什么还要查：副本现在是真实复制，但①旧版本建出来的恢复点可能仍是硬链接，②副本文件本身也可能
-    /// 被外部工具就地改写过；有这一条，用户至少能在“恢复成功”之前看到不对劲。</summary>
+    /// <summary>Check whether the copy content still matches what it was at creation time; a mismatch only warns (the restore still proceeds, but the user must know).
+    /// Why check at all: copies are real copies now, but (1) restore points created by old versions may still be hard links, and (2) a copy file itself may
+    /// have been rewritten in place by an external tool; with this check the user at least sees something is off before a "restore succeeded".</summary>
     private static void VerifyCopy(string src, PointFile f)
     {
         if (f.Sha256.Length == 0) return;
@@ -587,7 +587,7 @@ public static class RestorePoints
         Paths.Log(L("[恢复点] [警告] 副本与建立时不一致（SHA256 校验失败）：{0}", f.Path));
     }
 
-    /// <summary>按磁盘实际内容刷新 files/chapters/bytes/hasData（导入、手抄、被外部删掉文件的情况都会用到）。</summary>
+    /// <summary>Refresh files/chapters/bytes/hasData from the actual disk content (used for imports, hand-copied points, and files deleted externally).</summary>
     private static void RefreshData(string dir, Point p, bool warn)
     {
         var present = new List<PointFile>();
@@ -610,7 +610,7 @@ public static class RestorePoints
         p.Chapters = present.Select(f => f.Chapter).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>写回 config.json 快照：改动了返回 1，没写返回 0。</summary>
+    /// <summary>Write the config.json snapshot back: returns 1 if it changed, 0 if nothing was written.</summary>
     private static int RestoreConfig(string gameRoot, Point p)
     {
         if (p.Config == null || p.Config.Count == 0)
@@ -620,7 +620,7 @@ public static class RestorePoints
         }
         try
         {
-            // 现状与快照等价就不写盘：重复 Apply 不该改动文件数、不该刷 mtime（幂等）
+            // Skip the write when the current state equals the snapshot: repeated Apply must not change the file count or bump mtime (idempotent)
             if (SameConfig(ConfigFile.Load(gameRoot), p.Config)) return 0;
             ConfigFile.Save(gameRoot, p.Config);
             Paths.Log(L("[恢复点] 已写回 config.json 快照"));
@@ -629,8 +629,8 @@ public static class RestorePoints
         catch (Exception ex) { Paths.Log(L("[恢复点] [警告] 写 config.json 失败：{0}", ex.Message)); return 0; }
     }
 
-    /// <summary>现状 config.json 与快照是否等价（键集合相同、每个键的 JSON 值逐字相同）。
-    /// 等价就不写盘 —— 否则重复 Apply 会把 config.json 的 mtime 刷一遍、还谎报改了 1 个文件。</summary>
+    /// <summary>Whether the current config.json is equivalent to the snapshot (same key set, and the same JSON value for every key).
+    /// If equivalent, do not write — otherwise repeated Apply would bump config.json's mtime and falsely report one changed file.</summary>
     private static bool SameConfig(JsonObject cur, JsonObject want)
     {
         if (cur.Count != want.Count) return false;
@@ -642,8 +642,8 @@ public static class RestorePoints
         return true;
     }
 
-    /// <summary>还原 mod 启用态：恢复点里记的启用集合为准，缺失的 mod 只警告（不清也不建）。
-    /// 改动 mod.json 的文件数就是返回值。</summary>
+    /// <summary>Restore the mod enable states: the enabled set recorded in the restore point wins; missing mods only warn (they are neither cleared nor created).
+    /// The return value is the number of mod.json files changed.</summary>
     private static int RestoreMods(string gameRoot, Point p)
     {
         var wanted = new HashSet<string>(p.Mods, StringComparer.OrdinalIgnoreCase);
@@ -664,8 +664,8 @@ public static class RestorePoints
         return n;
     }
 
-    /// <summary>改 mods 下某个 mod.json 的 enabled（启用态的唯一真相，见 gui/MainForm.cs:322）。
-    /// 只动 ModsRoot 下面的文件，写入前过前缀校验。</summary>
+    /// <summary>Set enabled in one mod.json under mods (the single source of truth for enable state, see gui/MainForm.cs:322).
+    /// Only files under ModsRoot are touched, and every write is guarded by a prefix check.</summary>
     private static bool SetModEnabled(string gameRoot, ModEntry m, bool on)
     {
         if (string.IsNullOrWhiteSpace(m.Dir)) return false;
@@ -698,7 +698,7 @@ public static class RestorePoints
         catch (Exception ex) { Paths.Log(L("[恢复点] [警告] 写 mod.json 失败 {0}：{1}", mj, ex.Message)); return false; }
     }
 
-    /// <summary>写 manifest.json（写失败只警告：目录里没清单还能靠 List 的兜底路径列出来）。</summary>
+    /// <summary>Write manifest.json (a write failure only warns: without a manifest the directory can still be listed through List's fallback path).</summary>
     private static void WriteManifest(string dir, Point p)
     {
         try
@@ -709,8 +709,8 @@ public static class RestorePoints
         catch (Exception ex) { Paths.Log(L("[恢复点] [警告] 写 manifest.json 失败：{0}", ex.Message)); }
     }
 
-    /// <summary>读 manifest.json；损坏或缺失时退化成「按目录内容」的点（目录里扫到的 data.win 也算数据），
-    /// 这样手抄/解压出来的备份不会从列表里消失。</summary>
+    /// <summary>Read manifest.json; when it is corrupt or missing, degrade to a point "built from the directory content" (data.win files found in the directory still count as data),
+    /// so hand-copied or extracted backups do not disappear from the list.</summary>
     private static Point? ReadManifest(string dir, string id)
     {
         var mf = System.IO.Path.Combine(dir, "manifest.json");
@@ -755,8 +755,8 @@ public static class RestorePoints
         return fb;
     }
 
-    /// <summary>解压全部条目到 destDir，返回文件数。条目路径越界（zip-slip）抛 InvalidDataException。
-    /// 注意：既有 ModdingImport.ExtractAny 没有做这个校验，这里必须自己做。</summary>
+    /// <summary>Extract every entry into destDir and return the file count. An out-of-bounds entry path (zip-slip) throws InvalidDataException.
+    /// Note: the existing ModdingImport.ExtractAny does not perform this check, so it must be done here.</summary>
     private static int Extract(string zipPath, string destDir)
     {
         var n = 0;
@@ -779,21 +779,21 @@ public static class RestorePoints
         return n;
     }
 
-    /// <summary>游戏版本指纹：直接复用 Cache.GameVersion（它读 backup 里的原版 data.win，
-    /// 不会因为部署改写顶层 data.win 而变化）。</summary>
+    /// <summary>Game version fingerprint: reuse Cache.GameVersion directly (it reads the original data.win in backup,
+    /// so it does not change when deployment rewrites the top-level data.win).</summary>
     private static string GameVersionOf(string gameRoot)
     {
         try { return Cache.GameVersion(gameRoot); } catch { return "unknown"; }
     }
 
-    /// <summary>DELTARUNE 是否正在运行（跨平台；游戏在跑时覆盖 data.win 会被系统拒绝，或让游戏读到半个文件）。</summary>
+    /// <summary>Whether DELTARUNE is running (cross-platform; overwriting data.win while the game runs is refused by the system, or the game reads a half-written file).</summary>
     private static bool GameRunning()
     {
         try { return System.Diagnostics.Process.GetProcessesByName("DELTARUNE").Length > 0; }
         catch { return false; }
     }
 
-    /// <summary>文件 SHA256（大写十六进制）；读不了返回空串（调用方按「校验不了」处理）。</summary>
+    /// <summary>SHA256 of a file (uppercase hex); returns an empty string when unreadable (callers treat that as "cannot verify").</summary>
     private static string Sha256Of(string path)
     {
         try
@@ -804,13 +804,13 @@ public static class RestorePoints
         catch { return ""; }
     }
 
-    /// <summary>相对路径 → 本地分隔符。</summary>
+    /// <summary>Relative path → local separator.</summary>
     private static string Local(string rel) => rel.Replace('/', System.IO.Path.DirectorySeparatorChar);
 
-    /// <summary>绝对路径 → 相对 baseDir 的 / 分隔路径。</summary>
+    /// <summary>Absolute path → /-separated path relative to baseDir.</summary>
     private static string RelPath(string baseDir, string abs) => System.IO.Path.GetRelativePath(baseDir, abs).Replace('\\', '/');
 
-    /// <summary>清掉只读属性（Windows 上被标只读的副本会让 Directory.Delete 抛 UnauthorizedAccessException）。</summary>
+    /// <summary>Clear the read-only attribute (on Windows, a copy marked read-only makes Directory.Delete throw UnauthorizedAccessException).</summary>
     private static void ClearReadOnly(string dir)
     {
         try

@@ -4,16 +4,16 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>静态检查 —— 把反复踩到的坑自动化检测出来。
+/// <summary>Static checks — automates detection of the pitfalls we keep stepping into.
 ///
-/// 本项目实际踩过的坑（每个都浪费了大量调试时间）：
-///   1. **脚本文件名 ≠ 函数名** → 跨脚本调用被编译成变量访问 → 静默失败（踩了 3 次！）
-///   2. **漏 global. 前缀** → 写成实例变量、下一行读 global → "not set before reading it"
-///   3. **global.X 被读但从未被任何地方初始化** → 运行时报错
-///   4. **ds_map 函数传非 real 句柄** → Code Error
-///   5. **空数组取 [0]** → Execution Error
-///   6. **字符串里含 `===`** → NTL tokenizer 出错
-///   7. **NTL 用了 for / var / continue** → 语法错误
+/// Pitfalls this project has actually hit (each one wasted a lot of debugging time):
+///   1. **Script file name ≠ function name** → cross-script calls compile into variable access → silent failure (hit 3 times!)
+///   2. **Missing global. prefix** → written as an instance variable, then read from global on the next line → "not set before reading it"
+///   3. **global.X is read but never initialized anywhere** → runtime error
+///   4. **Non-real handle passed to a ds_map function** → Code Error
+///   5. **Indexing [0] on an empty array** → Execution Error
+///   6. **\`===\` inside a string** → NTL tokenizer error
+///   7. **for / var / continue used in NTL** → syntax error
 /// </summary>
 public static class Lint
 {
@@ -35,19 +35,19 @@ public static class Lint
         var liveDir = Path.Combine(neutraledRoot, "live");
         var modsDir = Path.Combine(neutraledRoot, "mods");
 
-        // ---------- 规则 1：api/*.gml 文件名必须等于函数名 ----------
+        // ---------- Rule 1: api/*.gml file name must equal the function name ----------
         if (Directory.Exists(apiDir))
         {
             foreach (var f in Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories))
             {
                 var baseName = Path.GetFileNameWithoutExtension(f);
-                if (baseName.StartsWith("_")) continue;                   // 下划线开头是内部文件
-                if (f.Contains(Path.Combine("api", "events"))) continue;  // events/ 是事件代码，不用函数名
+                if (baseName.StartsWith("_")) continue;                   // a leading underscore marks an internal file
+                if (f.Contains(Path.Combine("api", "events"))) continue;  // events/ holds event code, no function-name rule
 
                 var firstLines = File.ReadAllLines(f).Take(12).ToArray();
                 var m = firstLines.Select(l => Regex.Match(l, @"^///?\s*([A-Za-z_][A-Za-z0-9_]*)\s*\("))
                                   .FirstOrDefault(x => x.Success);
-                if (m == null) continue;   // 没有函数注释，跳过
+                if (m == null) continue;   // no function doc comment, skip
                 var fn = m.Groups[1].Value;
                 if (fn != baseName)
                 {
@@ -62,7 +62,7 @@ public static class Lint
             }
         }
 
-        // ---------- 规则 2/3：漏 global. 前缀 + 未初始化的 global ----------
+        // ---------- Rules 2/3: missing global. prefix + uninitialized global ----------
         var gmlFiles = new List<string>();
         if (Directory.Exists(apiDir)) gmlFiles.AddRange(Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories));
         if (Directory.Exists(liveDir)) gmlFiles.AddRange(Directory.GetFiles(liveDir, "*.gml", SearchOption.AllDirectories));
@@ -78,7 +78,7 @@ public static class Lint
                 var line = lines[i];
                 var code = StripComment(line);
 
-                // 收集初始化：global.X = / variable_global_set("X") / !variable_global_exists("X")
+                // Collect initializations: global.X = / variable_global_set("X") / !variable_global_exists("X")
                 foreach (Match m in Regex.Matches(code, @"global\.([A-Za-z_][A-Za-z0-9_]*)\s*="))
                     initialized.Add(m.Groups[1].Value);
                 foreach (Match m in Regex.Matches(code, @"variable_global_exists\s*\(\s*""([A-Za-z_][A-Za-z0-9_]*)""\s*\)"))
@@ -86,21 +86,21 @@ public static class Lint
                 foreach (Match m in Regex.Matches(code, @"variable_global_set\s*\(\s*""([A-Za-z_][A-Za-z0-9_]*)"""))
                     initialized.Add(m.Groups[1].Value);
 
-                // 收集读取（try{} 包裹的算安全，跳过）
+                // Collect reads (those wrapped in try{} count as safe and are skipped)
                 var inTry = code.Contains("try") && code.Contains("catch");
                 foreach (Match m in Regex.Matches(code, @"global\.([A-Za-z_][A-Za-z0-9_]*)"))
                 {
-                    if (inTry) continue;   // try/catch 保护过的读取不算问题
+                    if (inTry) continue;   // a read protected by try/catch is not a problem
                     readOnlyCheck.Add((f, i + 1, m.Groups[1].Value));
                 }
 
-                // 规则 2：裸变量赋值（疑似漏 global.）
-                // 形如 "    ntl_xxx = 0;"（行首缩进 + 标识符 = 值，且不是 var 声明）
+                // Rule 2: bare variable assignment (probably a missing global.)
+                // Of the form "    ntl_xxx = 0;" (leading indentation + identifier = value, and not a var declaration)
                 var bare = Regex.Match(code, @"^\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[^=]");
                 if (bare.Success && !GmBuiltins.Contains(bare.Groups[1].Value))
                 {
                     var nm = bare.Groups[1].Value;
-                    // 排除明显的局部变量（已在同文件用 var 声明的）
+                    // Exclude obvious locals (already declared with var in the same file)
                     var isLocal = Regex.IsMatch(string.Join("\n", lines), $@"\bvar\s+{Regex.Escape(nm)}\b");
                     if (!isLocal && !code.TrimStart().StartsWith("//"))
                     {
@@ -116,7 +116,7 @@ public static class Lint
             }
         }
 
-        // 规则 3：读了但从没初始化过的 global
+        // Rule 3: globals that are read but never initialized
         foreach (var (file, line, name) in readOnlyCheck)
         {
             if (name == "ntl_" || name.Length < 3) continue;
@@ -131,7 +131,7 @@ public static class Lint
             }
         }
 
-        // ---------- 规则 4：ds_map 函数传非 real ----------
+        // ---------- Rule 4: non-real values passed to ds_map functions ----------
         foreach (var f in gmlFiles)
         {
             var lines = File.ReadAllLines(f);
@@ -150,7 +150,7 @@ public static class Lint
             }
         }
 
-        // ---------- 规则 5：live/*.ntl 的语法雷区 ----------
+        // ---------- Rule 5: syntax landmines in live/*.ntl ----------
         if (Directory.Exists(liveDir))
         {
             foreach (var f in Directory.GetFiles(liveDir, "*.ntl", SearchOption.AllDirectories))
@@ -174,7 +174,7 @@ public static class Lint
             }
         }
 
-        // ---------- 规则 6：mod.json 必需字段 ----------
+        // ---------- Rule 6: required mod.json fields ----------
         if (Directory.Exists(modsDir))
         {
             foreach (var mj in Directory.GetFiles(modsDir, "mod.json", SearchOption.AllDirectories))
@@ -194,31 +194,31 @@ public static class Lint
             }
         }
 
-                // ---------- 第二批规则（LintRules2）----------
+                // ---------- Second batch of rules (LintRules2) ----------
         LintRules2.Run(neutraledRoot, issues);
 
-        // ---------- 第三批规则（LintRules3：文案防回归）----------
+        // ---------- Third batch of rules (LintRules3: anti-regression for user-facing text) ----------
         LintRules3.Run(neutraledRoot, issues);
 
-        // ---------- 第四批规则（LintRules4：本地变量必须先声明）----------
+        // ---------- Fourth batch of rules (LintRules4: local variables must be declared first) ----------
         LintRules4.Run(neutraledRoot, issues);
 
-        // ---------- 第五批规则（LintRules5：资源索引不许写死）----------
+        // ---------- Fifth batch of rules (LintRules5: resource indexes must not be hardcoded) ----------
         LintRules5.Run(neutraledRoot, issues);
 
-        // ---------- 第六批规则（LintRules6：命令行目录不许和 --help 漂移，C4 P1-1）----------
+        // ---------- Sixth batch of rules (LintRules6: the CLI directory must not drift from --help, C4 P1-1) ----------
         LintRules6.Run(issues);
 
-        // ---------- 第七批规则（LintRules7：GUI/Studio 不许写死章节默认值，C4 P1-9）----------
+        // ---------- Seventh batch of rules (LintRules7: GUI/Studio must not hardcode chapter defaults, C4 P1-9) ----------
         LintRules7.Run(neutraledRoot, issues);
 
-        // ---------- 第八批规则（LintRules8：前端调 builder 的开关必须存在，C4 P1-11）----------
+        // ---------- Eighth batch of rules (LintRules8: switches the front end passes to the builder must exist, C4 P1-11) ----------
         LintRules8.Run(neutraledRoot, issues);
 
 return issues;
     }
 
-    /// <summary>GML 内置变量（可裸赋值，不是"漏 global."）</summary>
+    /// <summary>GML built-in variables (safe to assign bare; these are not "missing global.")</summary>
     private static readonly HashSet<string> GmBuiltins = new(StringComparer.Ordinal)
     {
         "keyboard_string", "keyboard_lastchar", "keyboard_lastkey", "keyboard_key",
@@ -246,7 +246,7 @@ return issues;
         return i >= 0 ? line.Substring(0, i) : line;
     }
 
-    /// <summary>命令行入口：返回退出码（0 = 无错误）</summary>
+    /// <summary>CLI entry point: returns the exit code (0 = no errors)</summary>
     public static int RunCli(string neutraledRoot)
     {
         Console.WriteLine(L("===== Neutraled 静态检查 (lint) ====="));

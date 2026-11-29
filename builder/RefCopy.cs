@@ -5,13 +5,13 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 字节码级代码对象复制（references.codes）。
-/// 从 mod 的 ref/data.win 复制指定代码对象到目标基底，含：
-///   - 函数重映射（按名查目标 Functions，缺失则创建）
-///   - 变量重映射（按 InstanceType + Name 双键）
-///   - 字符串重映射（按内容查目标字符串池）
-///   - child entries（挂到父代码 + Code 表相邻）
-///   - 对象索引重映射（TypeInst / PushI 立即数）
+/// Bytecode-level copying of code objects (references.codes).
+/// Copies the specified code objects from a mod's ref/data.win into the target base, including:
+///   - function remapping (looks up the target Functions by name, creating missing ones)
+///   - variable remapping (keyed by both InstanceType + Name)
+///   - string remapping (looked up by content in the target string pool)
+///   - child entries (attached to the parent code and kept adjacent in the Code list)
+///   - object index remapping (TypeInst / PushI immediates)
 /// </summary>
 public static class RefCopy
 {
@@ -36,9 +36,9 @@ public static class RefCopy
             var srcCode = src.Code.FirstOrDefault(c => c.Name?.Content == name);
             if (srcCode == null) { Paths.Log(L("    [警告] 源缺少代码对象: {0}", name)); skipped++; continue; }
 
-            // 关键：**必须复用同名条目**，不能 CreateEmptyEntry 新建。
-            // 实测（--verify-refcopy 20 样本）：新建会产生同名重复条目，而部署/游戏按 Code.ByName()
-            // 取的是**第一个**（也就是没被改的旧条目）→ references.codes 的改动静默失效。
+            // Important: **the existing entry with the same name must be reused**; never create a new one with CreateEmptyEntry.
+            // Measured (--verify-refcopy, 20 samples): creating one leaves a duplicate entry with the same name, and deployment/the game look up Code.ByName()
+            // which returns the **first** one (the old, unmodified entry) → changes to references.codes silently have no effect.
             var dstCode = dst.Code.FirstOrDefault(c => c.Name?.Content == name);
             if (dstCode == null) dstCode = UndertaleCode.CreateEmptyEntry(dst, name);
             var reused = dstCode.Instructions.Count > 0;
@@ -51,7 +51,7 @@ public static class RefCopy
             foreach (var ins in srcCode.Instructions)
                 dstCode.Instructions.Add(CopyInstruction(ins, dst, src, strPool, varMap, fnMap));
 
-            // 复制子条目（挂到目标代码之后，保持 Code 表相邻）
+            // Copy the child entries (attached right after the target code so they stay adjacent in the Code list)
             if (srcCode.ChildEntries?.Count > 0)
             {
                 int parentIdx = dst.Code.IndexOf(dstCode);
@@ -70,7 +70,7 @@ public static class RefCopy
                     foreach (var ins in child.Instructions)
                         dstChild.Instructions.Add(CopyInstruction(ins, dst, src, strPool, varMap, fnMap));
 
-                    // 移动到父之后（UTMT 读回按 Code 表 index 相邻关联 child）
+                    // Move it right after the parent (UTMT associates children by adjacent index in the Code list when reading back)
                     dst.Code.Remove(dstChild);
                     parentIdx = dst.Code.IndexOf(dstCode);
                     if (parentIdx >= 0) dst.Code.Insert(parentIdx + 1, dstChild);
@@ -91,12 +91,12 @@ public static class RefCopy
         Dictionary<string, UndertaleString> strPool, Dictionary<(int, string), UndertaleVariable> varMap,
         Dictionary<string, UndertaleFunction> fnMap)
     {
-        // ⚠ 赋值顺序决定生死（实测结论，见 --probe-selftest）：
-        //    ValueInt / ValueLong / ValueDouble 共享同一段 8 字节存储；
-        //    而 **ReferenceType 的 setter 会重写这段存储**（把值重新按类型编码）。
-        //    所以：所有"元数据字段"必须先设，**值字段最后设**，否则 double 常量会被打坏
-        //    （0.7 → 8.49E-315 这类 denormal 垃圾）。
-        //    这曾经让 references.codes 跨文件复制的数字字面量全体损坏。
+        // ⚠ Assignment order is life-or-death (measured conclusion, see --probe-selftest):
+        //    ValueInt / ValueLong / ValueDouble share the same 8 bytes of storage;
+        //    and **the ReferenceType setter rewrites that storage** (re-encodes the value according to the type).
+        //    Therefore: all "metadata fields" must be set first and the **value field last**, otherwise double constants get corrupted
+        //    (denormal garbage like 0.7 → 8.49E-315).
+        //    This once corrupted every numeric literal that references.codes copied across files.
         var ni = new UndertaleInstruction
         {
             Kind = src.Kind,
@@ -104,24 +104,24 @@ public static class RefCopy
             Type1 = src.Type1,
             Type2 = src.Type2,
             TypeInst = src.TypeInst,
-            ReferenceType = src.ReferenceType,   // ← 必须在值字段之前
-            // 跳转链编码字段必须**原样照抄**（实测：归零会让 60/60 全部反编译失败）。
-            // 它们编码的是源文件里的跳转链，跨文件复制时正是残余 7% 控制流失败的原因；
-            // 这类对象请改用 --layer-from-base（源码级重编译，不受编码影响）。
+            ReferenceType = src.ReferenceType,   // ← must come before the value fields
+            // The jump-chain encoding fields must be **copied verbatim** (measured: zeroing them makes all 60/60 fail to decompile).
+            // They encode the jump chain from the source file and are exactly why the remaining 7% of control flow still fails when copies cross files;
+            // for such objects use --layer-from-base instead (source-level recompilation, unaffected by the encoding).
             JumpOffset = src.JumpOffset,
             ArgumentsCount = src.ArgumentsCount,
             Extra = src.Extra,
             SwapExtra = src.SwapExtra,
             ExtendedKind = src.ExtendedKind,
             IntArgument = src.IntArgument,
-            // ---- 值字段：最后设，顺序 Short → Int → Long → Double ----
+            // ---- Value fields: set last, in order Short → Int → Long → Double ----
             ValueShort = src.ValueShort,
             ValueInt = src.ValueInt,
             ValueLong = src.ValueLong,
             ValueDouble = src.ValueDouble
         };
 
-        // 函数引用
+        // Function reference
         if (src.ValueFunction != null)
         {
             var fname = src.ValueFunction.Name?.Content;
@@ -143,7 +143,7 @@ public static class RefCopy
             }
         }
 
-        // 变量引用（InstanceType + Name 双键）
+        // Variable reference (keyed by InstanceType + Name)
         if (src.ValueVariable != null)
         {
             var vname = src.ValueVariable.Name?.Content;
@@ -173,7 +173,7 @@ public static class RefCopy
             }
         }
 
-        // 字符串引用
+        // String reference
         if (src.ValueString?.Resource != null)
         {
             var content = src.ValueString.Resource.Content;
@@ -191,7 +191,7 @@ public static class RefCopy
         return ni;
     }
 
-    /// <summary>给 occ=0 但被引用的函数补齐 Occurrences/FirstAddress（UTMT 写盘与游戏加载需要）。</summary>
+    /// <summary>Fills in Occurrences/FirstAddress for referenced functions that have occ=0 (needed by UTMT when writing and by the game when loading).</summary>
     public static void RepairFunctions(UndertaleData data)
     {
         int fixedCount = 0;
@@ -201,7 +201,7 @@ public static class RefCopy
             if (string.IsNullOrEmpty(name)) continue;
             if (fn.Occurrences > 0 && fn.FirstAddress != null) continue;
 
-            // 找引用该函数的代码对象
+            // Find the code objects that reference this function
             foreach (var code in data.Code)
             {
                 bool found = false;

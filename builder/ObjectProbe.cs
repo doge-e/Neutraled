@@ -7,12 +7,12 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// --probe-object &lt;data.win&gt; &lt;对象名|*&gt;
-/// 打印对象头部字段 + 事件表（事件名/子类型/代码条目/指令数），用于取证与回归：
-///   · 转换前：看整包 mod 的 data.win 里到底有哪些新增对象/事件（LayerFromBase 的依据）；
-///   · 部署后：看产物里对象是不是真建出来了、事件是不是真绑上了代码（空代码 = 真机 Code Error 的典型成因）。
-/// 传 * 列出资源表计数 + 全部对象名与事件数；传 rooms 列出房间表（校验 room_goto 索引没被改动）。
-/// 返回 0 = 一切正常；1 = 找不到对象；2 = 找到但有事件空/未绑定代码。
+/// --probe-object &lt;data.win&gt; &lt;object name|*&gt;
+/// Prints the object header fields + the event table (event name/subtype/code entry/instruction count), for forensics and regression:
+///   · Before conversion: see which new objects/events actually exist in a full-package mod's data.win (the basis for LayerFromBase);
+///   · After deployment: check whether the objects were really created in the output and whether events are really bound to code (empty code = the typical cause of Code Error on real hardware).
+/// Pass * to list resource table counts + every object name with its event count; pass rooms to list the room table (to verify room_goto indices were not changed).
+/// Returns 0 = all good; 1 = object not found; 2 = found but some event is empty/unbound to code.
 /// </summary>
 public static class ObjectProbe
 {
@@ -86,7 +86,7 @@ public static class ObjectProbe
 
         if (objectName == "rooms")
         {
-            // 房间顺序 = room_goto(n) 里的 n：层改不了房间，所以基底与 mod 两边的房间表必须逐项一致
+            // Room order = the n in room_goto(n): a layer cannot change rooms, so the room tables of the base and of the mod must match item by item
             Console.WriteLine(L("RoomOrder: {0} 条  类型 {1}", data.GeneralInfo.RoomOrder.Count, data.GeneralInfo.RoomOrder.GetType().FullName));
             foreach (var e in data.GeneralInfo.RoomOrder.Skip(Math.Max(0, data.GeneralInfo.RoomOrder.Count - 3)))
                 Console.WriteLine("  末位 " + (e.Resource?.Name?.Content ?? "?"));

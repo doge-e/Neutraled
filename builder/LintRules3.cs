@@ -4,15 +4,15 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>lint 规则扩展（第三批，2026-09-26 第十一批 i18n）—— 文案防回归。
+/// <summary>Lint rule extensions (third batch, i18n batch 11 on 2026-09-26) — guarding against string regressions.
 ///
-/// 新增规则：
-///  13. 用户可见的控制台输出里硬编码 CJK 字面量（应改用 ntl_t("键") / ntl_ts("键", [...])）
-///  14. ntl_t/ntl_ts/ntl_tf("键") 引用的键在文案表里不存在（运行时只会显示键名本身）
-///  15. 文案表 zh / en 键集不对称、值为空、或占位符 {n} 不一致
+/// New rules:
+///  13. Hardcoded CJK literals in user-visible console output (use ntl_t("key") / ntl_ts("key", [...]) instead)
+///  14. A key referenced by ntl_t/ntl_ts/ntl_tf("key") is missing from the string table (at runtime only the key name itself is shown)
+///  15. The zh / en key sets of the string table are asymmetric, a value is empty, or the {n} placeholders do not match
 ///
-/// 例外：语句所在行含标记 ntl:i18n-exempt 时跳过（用于故意中英并排的语句）。
-/// 有意保持中文的部分（ntl_log 开发日志、注入产物、生成文档）本规则不覆盖。
+/// Exception: skip when the line holding the statement contains the marker ntl:i18n-exempt (for statements that intentionally place Chinese and English side by side).
+/// Parts intentionally kept in Chinese (ntl_log dev logs, injected artifacts, generated docs) are not covered by this rule.
 /// </summary>
 public static class LintRules3
 {
@@ -35,7 +35,7 @@ public static class LintRules3
         var apiDir = Path.Combine(neutraledRoot, "api");
         if (files.Count == 0) return;
 
-        // ---------- 规则 14/15：先解析文案表，供规则 13/14 判定用 ----------
+        // ---------- Rules 14/15: parse the string table first so rules 13/14 can use it ----------
         var zh = new Dictionary<string, string>(StringComparer.Ordinal);
         var en = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var tf in TableFiles)
@@ -48,7 +48,7 @@ public static class LintRules3
                 var lang = m.Groups[1].Value;
                 var k = Unescape(m.Groups[2].Value);
                 var v = Unescape(m.Groups[3].Value);
-                if (lang == "zh") zh[k] = v; else en[k] = v;   // 同名键后写覆盖，与运行时 ds_map_add 语义一致
+                if (lang == "zh") zh[k] = v; else en[k] = v;   // A later write under the same key wins, matching the runtime ds_map_add semantics
             }
         }
 
@@ -81,8 +81,8 @@ public static class LintRules3
             }
         }
 
-        // ---------- 规则 13：控制台输出里的硬编码中文 ----------
-        // ---------- 规则 14：引用不存在的键 ----------
+        // ---------- Rule 13: hardcoded Chinese in console output ----------
+        // ---------- Rule 14: references to missing keys ----------
         foreach (var f in files)
         {
             var raw = File.ReadAllText(f);
@@ -176,7 +176,7 @@ public static class LintRules3
         }
     }
 
-    /// <summary>把注释（// 到行尾、/* */ 区间）与字符串字面量换成等长空白，保持下标/行号一一对应。</summary>
+    /// <summary>Replace comments (// to end of line, /* */ spans) and string literals with equal-length blanks, keeping indices/line numbers in one-to-one correspondence.</summary>
     private static string MaskNonCode(string src)
     {
         var a = src.ToCharArray();
@@ -218,7 +218,7 @@ public static class LintRules3
         return line;
     }
 
-    /// <summary>第 line（0 基）行的起始下标；越界返回 0。</summary>
+    /// <summary>Start index of line (0-based) `line`; out of range returns 0.</summary>
     private static int LineStart(string src, int line)
     {
         int at = 0;
@@ -231,7 +231,7 @@ public static class LintRules3
         return at;
     }
 
-    /// <summary>index 所在行的整行原文（不含换行）。</summary>
+    /// <summary>The full original line containing `index` (without the newline).</summary>
     private static string LineText(string src, int index)
     {
         int s = index, e = index;

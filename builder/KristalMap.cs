@@ -7,15 +7,15 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>Kristal / Tiled 地图转换器（最小闭环）
+/// <summary>Kristal / Tiled map converter (minimal end-to-end loop)
 ///
-/// 输入：Tiled 地图（.tmx 或 Tiled 导出的 .lua）+ 其 .tsx tileset + PNG 素材
-/// 输出：
-///   1. 一张烘好的整图 PNG（所有图块按正确顺序合成）→ Neutraled 精灵包
-///   2. 一份地图数据 JSON（尺寸 / 碰撞矩形 / 对象 / 出生点 / 音乐）→ 运行时读取
+/// Input: a Tiled map (.tmx or the .lua Tiled exports) + its .tsx tileset + PNG assets
+/// Output:
+///   1. One baked full-image PNG (all tiles composited in the correct order) → Neutraled sprite pack
+///   2. A map data JSON (size / collision rects / objects / spawn point / music) → read at runtime
 ///
-/// 为什么烘成整图：GM 的 room 是二进制格式、tileset 结构复杂；
-/// 烘图 + 运行时 GML 对象承载碰撞，是可靠且可移植的做法。
+/// Why bake into one image: GM rooms are a binary format and the tileset structure is complex;
+/// baking the image and letting runtime GML objects carry collision is the reliable and portable approach.
 /// </summary>
 public static class KristalMap
 {
@@ -32,7 +32,7 @@ public static class KristalMap
         public List<ObjGroup> ObjectGroups = new();
     }
 
-    /// <summary>解析 .tmx（XML）地图。</summary>
+    /// <summary>Parse a .tmx (XML) map.</summary>
     public static TiledMap ParseTmx(string path)
     {
         var doc = XDocument.Load(path);
@@ -46,7 +46,7 @@ public static class KristalMap
         };
         var baseDir = Path.GetDirectoryName(path)!;
 
-        // 地图属性
+        // Map properties
         foreach (var p in root.Elements("properties").Elements("property"))
             map.Properties[Attr(p, "name")] = Attr(p, "value");
 
@@ -61,7 +61,7 @@ public static class KristalMap
             }
         }
 
-        // 图块层
+        // Tile layers
         foreach (var layer in root.Elements("layer"))
         {
             var tl = new TileLayer
@@ -81,7 +81,7 @@ public static class KristalMap
             map.TileLayers.Add(tl);
         }
 
-        // 对象层
+        // Object layers
         foreach (var og in root.Elements("objectgroup"))
         {
             var g = new ObjGroup { Name = Attr(og, "name") };
@@ -107,8 +107,8 @@ public static class KristalMap
 
     private static TilesetRef ParseTsx(string tsxPath, int firstGid)
     {
-        // 容错：mod 引用的 tileset 可能已不存在（作者删过资源）。
-        // 此时不要整体失败，返回空引用让该 tileset 的图块留空即可。
+        // Tolerance: a tileset referenced by the mod may no longer exist (the author deleted the asset).
+        // Do not fail as a whole then; return a null reference and leave that tileset's tiles empty.
         if (!File.Exists(tsxPath))
         {
             Paths.Log(L("    [警告] tileset 缺失: {0}（该部分图块将留空）", Path.GetFileName(tsxPath)));
@@ -148,7 +148,7 @@ public static class KristalMap
     private static float F(XElement e, string name, float def) =>
         float.TryParse(Attr(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : def;
 
-    /// <summary>把地图烘成整图（Magick.NET）。返回生成的 PNG 路径。</summary>
+    /// <summary>Bake the map into one image (Magick.NET). Returns the path of the generated PNG.</summary>
     public static string Bake(TiledMap map, string outPngPath)
     {
         int w = map.Width * map.TileWidth;
@@ -157,7 +157,7 @@ public static class KristalMap
         if (w > 16384) w = 16384;
         if (h > 16384) h = 16384;
 
-        // 载入 tileset 位图
+        // Load the tileset bitmaps
         var images = new Dictionary<string, MagickImage>();
         foreach (var ts in map.Tilesets)
         {
@@ -206,7 +206,7 @@ public static class KristalMap
         return outPngPath;
     }
 
-    /// <summary>导出地图数据 JSON（碰撞 / 对象 / 出生点 / 音乐）。</summary>
+    /// <summary>Export the map data JSON (collision / objects / spawn point / music).</summary>
     public static string ExportData(TiledMap map, string imageName, int imgW, int imgH, string outJsonPath)
     {
         var root = new JsonObject
@@ -250,7 +250,7 @@ public static class KristalMap
         }
         root["objectGroups"] = groups;
 
-        // 碰撞矩形（collision 对象层）
+        // Collision rects (the collision object layer)
         var coll = new JsonArray();
         foreach (var g in map.ObjectGroups)
         {
@@ -269,7 +269,7 @@ public static class KristalMap
         return outJsonPath;
     }
 
-    /// <summary>高层入口：转换一张地图 → (PNG, JSON)。返回 (pngPath, jsonPath)。</summary>
+    /// <summary>High-level entry: convert one map → (PNG, JSON). Returns (pngPath, jsonPath).</summary>
     public static (string png, string json, TiledMap map) Convert(string tmxOrLuaPath, string outDir, string mapId)
     {
         var map = ParseTmx(tmxOrLuaPath);

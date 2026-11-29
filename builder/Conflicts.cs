@@ -1,14 +1,14 @@
 using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
-/// <summary>mod 冲突分析与友好报告。
+/// <summary>Mod conflict analysis and friendly reporting.
 ///
-/// 目标：让玩家和新手开发者**看得懂**冲突，而不是从日志里猜。
+/// Goal: let players and novice developers **understand** conflicts instead of guessing from logs.
 ///
-/// 三类情况：
-///   ✅ 可共存 —— 两个 mod 用 Lua hook 改同一函数（NTL 的核心优势）
-///   ⚠️ 覆盖   —— 都声明了 override（后者胜出）
-///   ❌ 冲突   —— 都用传统 patch 改同一函数（后者覆盖前者，前者的修改丢失）
+/// Three cases:
+///   ✅ Can coexist —— two mods change the same function via Lua hooks (NTL's core advantage)
+///   ⚠️ Override   —— both declare override (the latter wins)
+///   ❌ Conflict   —— both use traditional patches on the same function (the latter overrides the former, the former's changes are lost)
 /// </summary>
 public static class Conflicts
 {
@@ -17,7 +17,7 @@ public static class Conflicts
     public sealed class Finding
     {
         public Level Level;
-        public string Target = "";        // 函数/对象名
+        public string Target = "";        // Function/object name
         public string Detail = "";
         public List<string> Mods = new();
     }
@@ -34,7 +34,7 @@ public static class Conflicts
     {
         var report = new Report();
 
-        // ---------- 1) 收集 hook 声明（按目标函数分组）----------
+        // ---------- 1) Collect hook declarations (grouped by target function) ----------
         var hookByTarget = new Dictionary<string, List<(string mod, string mode)>>(StringComparer.Ordinal);
         List<Hooks.HookDecl> decls;
         try { decls = Hooks.Collect(mods); } catch { decls = new List<Hooks.HookDecl>(); }
@@ -70,7 +70,7 @@ public static class Conflicts
             report.Findings.Add(f);
         }
 
-        // ---------- 1.5) 整包基底互斥：一章只能有一个 data.win 基底 ----------
+        // ---------- 1.5) Whole-pack base mutual exclusion: a chapter can have only one data.win base ----------
         var inheritMods = mods.Where(m => string.Equals(m.RefAssets, "inherit", StringComparison.OrdinalIgnoreCase)
                                        && !string.IsNullOrEmpty(m.RefSource)).ToList();
         if (inheritMods.Count > 1)
@@ -87,8 +87,8 @@ public static class Conflicts
             });
         }
 
-        // ---------- 2) 收集 references（传统 patch 路径）----------
-        // 同一对象被多个 mod 引用复制 = 潜在冲突
+        // ---------- 2) Collect references (traditional patch paths) ----------
+        // The same object copied by reference from multiple mods = potential conflict
         var refByTarget = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var m in mods)
         {
@@ -128,15 +128,15 @@ public static class Conflicts
             report.Findings.Add(f);
         }
 
-        // ---------- 3) patches（整脚本覆盖）冲突 —— 这条以前是**静默**的 ----------
-        // Injector 对每个 mod 直接 QueueReplace(target)，后加载者覆盖先加载者，没有任何提示。
-        // 源码级差异层（--layer-from-base）产出的正是 patches，所以这条检查对共存至关重要。
+        // ---------- 3) patches (whole-script override) conflicts —— this one used to be **silent** ----------
+        // Injector calls QueueReplace(target) directly for every mod; later loaders override earlier ones with no notice at all.
+        // The source-level diff layer (--layer-from-base) produces exactly patches, so this check is essential for coexistence.
         var patchByTarget = new Dictionary<string, List<ModEntry>>(StringComparer.Ordinal);
         foreach (var m in mods)
             foreach (var p in m.Patches)
             {
                 if (string.IsNullOrWhiteSpace(p.Target)) continue;
-                if (m.PatchSkip.Contains(p.Target)) continue;      // 显式跳过的不算冲突
+                if (m.PatchSkip.Contains(p.Target)) continue;      // Explicitly skipped ones do not count as conflicts
                 if (!patchByTarget.TryGetValue(p.Target, out var l)) patchByTarget[p.Target] = l = new List<ModEntry>();
                 l.Add(m);
             }
@@ -145,8 +145,8 @@ public static class Conflicts
         {
             if (list.Count < 2) continue;
             var names = list.Select(x => x.Name).Distinct().ToList();
-            // 多整包共存：整包被转成差异层后，层之间的 patch 重叠由部署期「三方合并」处理，
-            // 不能再报成「只有最后一个生效」的致命冲突（那会让玩家以为层被跳过了）。
+            // Multiple whole packs coexisting: after whole packs are turned into diff layers, patch overlaps between layers are
+            // handled by the deploy-time "three-way merge" and must not be reported as the fatal "only the last one takes effect" conflict (that would make players think the layer was skipped).
             bool allLayers = list.All(Coexist.IsLayer);
             if (allLayers)
             {
@@ -174,7 +174,7 @@ public static class Conflicts
             });
         }
 
-        // ---------- 4) patch 与 hook 打在同一目标上（顺序敏感）----------
+        // ---------- 4) patch and hook hitting the same target (order-sensitive) ----------
         foreach (var (target, list) in patchByTarget)
         {
             if (!hookByTarget.TryGetValue(target, out var hooked) || hooked.Count == 0) continue;
@@ -209,7 +209,7 @@ public static class Conflicts
             Paths.Log(L("\n  [共存] {0}\n          {1}", f.Target, f.Detail));
     }
 
-    /// <summary>把报告写成 JSON 供 GUI 读取</summary>
+    /// <summary>Write the report as JSON for the GUI to read</summary>
     public static void WriteJson(Report r, string path)
     {
         var obj = new System.Text.Json.Nodes.JsonObject

@@ -1,7 +1,7 @@
 using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
-/// <summary>mod 模板库 + IDE 支持（D4 / D5）</summary>
+/// <summary>Mod template library + IDE support (D4 / D5)</summary>
 public static class Templates
 {
     public sealed record Template(string Id, string Name, string Desc);

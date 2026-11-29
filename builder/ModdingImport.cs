@@ -10,29 +10,29 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 传统 mod 包导入器（Modding.xml / Deltamod / DeltaPatcher 生态）
-/// —— 把"必须改原版文件"的传统 mod 自动转换成 Neutraled 的 mod 格式，
-/// 从而做到不碰原版、多 mod 平等共存。
+/// Legacy mod package importer (Modding.xml / Deltamod / DeltaPatcher ecosystem)
+/// — automatically converts legacy mods that "must modify vanilla files" into Neutraled's mod format,
+/// so the vanilla files are never touched and multiple mods coexist as equals.
 ///
-/// 支持的包形态（自动识别）：
-///   1) modding.xml 包（权威映射，含"多个根元素"的野格式）
-///   2) Deltamod 包：meta.toml / meta.json + patches|files
-///   3) mod_config.json 包（chapter_N/xxx.xdelta 映射）
-///   4) 裸 xdelta：文件名或父目录带章节提示，或**自动逐章探测**
-///   5) 裸 data.win：按文件大小与各官方基线比对猜章节
-///   6) 原生 Neutraled / Kristal mod（含 mod.json）→ 转交 ModInstall
+/// Supported package shapes (auto-detected):
+///   1) modding.xml package (authoritative mapping, including wild formats with "multiple root elements")
+///   2) Deltamod package: meta.toml / meta.json + patches|files
+///   3) mod_config.json package (chapter_N/xxx.xdelta mapping)
+///   4) bare xdelta: chapter hint in the file name or parent directory, or **auto-probe chapter by chapter**
+///   5) bare data.win: guess the chapter by file size compared against each official baseline
+///   6) native Neutraled / Kristal mod (with mod.json) → handed over to ModInstall
 ///
-/// 产出统一格式（与 Mods.ScanMods / Injector / Program 的基底选择约定一致）：
+/// Output uses a unified format (consistent with the baseline selection conventions of Mods.ScanMods / Injector / Program):
 ///   mods/NAME/AUTHOR/chapterN|root/mod.json
-///   mods/NAME/AUTHOR/chapterN|root/ref/data.win   ← references.source（整体替换 data.win）
-///   mods/NAME/AUTHOR/chapterN|root/files/**       ← override 资源
+///   mods/NAME/AUTHOR/chapterN|root/ref/data.win   ← references.source (whole data.win replacement)
+///   mods/NAME/AUTHOR/chapterN|root/files/**       ← override resources
 ///
-/// 版本预检：meta.toml / meta.json 的 neededFiles 校验和会与游戏目录里的官方备份（backup/）比对，
-/// 不一致时明确报"补丁基于其它游戏版本"，而不是让 xdelta 抛一句看不懂的错。
+/// Version precheck: the neededFiles checksums in meta.toml / meta.json are compared against the official backups (backup/) in the game directory;
+/// on mismatch it explicitly reports "the patch is based on a different game version" instead of letting xdelta throw an incomprehensible error.
 /// </summary>
 public static class ModdingImport
 {
-    /// <summary>通用解压（zip 之外用 SharpCompress：7z / rar / tar / gz …）。返回写出的文件数。</summary>
+        /// <summary>Generic extraction (uses SharpCompress beyond zip: 7z / rar / tar / gz ...). Returns the number of files written.</summary>
     internal static int ExtractAny(string archivePath, string destDir)
     {
         int n = 0;
@@ -66,9 +66,9 @@ public static class ModdingImport
     private sealed class ChapterPlan
     {
         public string Chapter = "";
-        public bool Unsure;                 // 章节未知，需要探测
+        public bool Unsure;                 // chapter unknown, needs probing
         public string? Xdelta;
-        public string? CopyFrom;            // 裸 data.win（整包替换）
+        public string? CopyFrom;            // bare data.win (whole-package replacement)
         public string? ExpectedSha;
         public string ExpectedFile = "";
         public string? Baseline;
@@ -86,9 +86,9 @@ public static class ModdingImport
     private static readonly string[] AllChapters = { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5" };
     private static readonly Dictionary<string, string> ShaCache = new(StringComparer.OrdinalIgnoreCase);
 
-    // ------------------------------------------------------------------ 入口
+        // ------------------------------------------------------------------ entry
 
-    /// <summary>判断是不是"成品程序"包：有 .exe + love/SDL 运行库，但没有 mod.json / mod.lua / modding.xml / data.win。</summary>
+        /// <summary>Determines whether this is a "finished program" package: has .exe + love/SDL runtime libraries, but no mod.json / mod.lua / modding.xml / data.win.</summary>
     internal static bool LooksLikeStandaloneBuild(string dir, out string exePath)
     {
         exePath = "";
@@ -100,11 +100,11 @@ public static class ModdingImport
             if (Directory.GetFiles(dir, "data.win", SearchOption.AllDirectories).Length > 0) return false;
             var exes = Directory.GetFiles(dir, "*.exe", SearchOption.AllDirectories);
             if (exes.Length == 0) return false;
-            // 判定运行库：LÖVE 或 GameMaker / SDL 系的伴生 DLL
+                        // runtime libraries: companion DLLs from LÖVE or the GameMaker / SDL family
             bool hasRuntime = new[] { "love.dll", "SDL2.dll", "OpenAL32.dll", "lua51.dll", "msvcp120.dll" }
                 .Any(d => Directory.GetFiles(dir, d, SearchOption.AllDirectories).Length > 0);
             if (!hasRuntime) return false;
-            // 优先 *_final.exe，其次体积最大的
+                        // prefer *_final.exe, then the largest one
             exePath = exes.OrderByDescending(f => f.EndsWith("_final.exe", StringComparison.OrdinalIgnoreCase))
                           .ThenByDescending(f => new FileInfo(f).Length)
                           .First();
@@ -113,16 +113,16 @@ public static class ModdingImport
         catch { return false; }
     }
 
-    /// <summary>把成品程序注册成外部引擎章节：在 mods/&lt;slug&gt;/external/&lt;名字&gt;/ 下写 mod.json。</summary>
+        /// <summary>Registers a finished program as an external engine chapter: writes mod.json under mods/&lt;slug&gt;/external/&lt;name&gt;/.</summary>
     internal static int RegisterExternalMod(string gameRoot, string pkgDir, string exePath, string? modName, string? author)
     {
         var exe = Path.GetFullPath(exePath);
         var disp = string.IsNullOrWhiteSpace(modName) ? Path.GetFileNameWithoutExtension(exe) : modName!;
-        // slug 必须是 ASCII（路径要跨工具/编码安全）；显示名仍然保留中文
+                // the slug must be ASCII (paths must be safe across tools/encodings); the display name still keeps Chinese
         var slug = new string(disp.Where(ch => (ch < 128) && (char.IsLetterOrDigit(ch) || ch == '_' || ch == '-')).ToArray()).ToLowerInvariant();
         if (slug.Length == 0) slug = "external" + Math.Abs(exe.GetHashCode()).ToString("x8");
-        // ⚠ 目录名必须是 chapter* 形式：Mods.ScanMods 只把 IsChapterFolder(名字以 chapter 开头且长度>7) 的目录当 mod，
-        //   否则整个 mod 会被静默跳过（踩过：目录叫 Frostveil → 章节选择器里怎么都不出现）。
+                // ⚠ the directory name must be of the form chapter*: Mods.ScanMods only treats directories where IsChapterFolder(name starts with chapter and length > 7) as mods,
+                //   otherwise the whole mod is silently skipped (bitten before: a directory named Frostveil never showed up in the chapter selector).
         var chapName = "chapter1";
         var root = Path.Combine(Paths.NeutraledRoot(gameRoot), "mods", slug, "external", chapName);
         Directory.CreateDirectory(root);
@@ -133,7 +133,7 @@ public static class ModdingImport
             ["author"] = string.IsNullOrWhiteSpace(author) ? "external" : author,
             ["version"] = "1.0.0",
             ["enabled"] = true,
-            // 章节显示名用中文（不含空格，避免声明语法被空格拆开）；外部章节不依赖目录名匹配
+                        // the chapter display name is in Chinese (no spaces, so the declaration syntax is not split by spaces); external chapters do not depend on directory name matching
             ["chapters"] = new[] { "~Chapter:1:" + disp },
             ["dependencies"] = Array.Empty<string>(),
             ["api"] = new Dictionary<string, object?> { ["ns"] = slug, ["functions"] = Array.Empty<string>(), ["constants"] = Array.Empty<string>() },
@@ -158,7 +158,7 @@ public static class ModdingImport
         return 0;
     }
 
-    /// <summary>带插件钩子的导入入口：before_import 非 0 直接中止，结束后触发 after_import。</summary>
+        /// <summary>Import entry with plugin hooks: a non-zero before_import aborts immediately, and after_import is triggered at the end.</summary>
     public static int Import(string gameRoot, string input, string? modName, string? author,
         bool dryRun = false, bool force = false, string? forceChapter = null)
     {
@@ -192,7 +192,7 @@ public static class ModdingImport
                 catch (Exception ex) { Console.WriteLine(L("[错误] 解压失败: ") + ex.Message); return 1; }
                 pkgDir = FindPackageRoot(temp);
             }
-            // 7z / rar 等：GameBanana 与国内补丁包很常用（实测两个包都是 .7z）
+                        // 7z / rar etc.: very common for GameBanana and Chinese-community patch packs (both test packs were .7z)
             else if (ext is ".7z" or ".rar" or ".tar" or ".gz" or ".tgz" or ".bz2")
             {
                 temp = Path.Combine(TempDir(gameRoot), "modimp-" + Guid.NewGuid().ToString("N")[..8]);
@@ -216,8 +216,8 @@ public static class ModdingImport
 
         try
         {
-            // ★ 成品程序（fused LÖVE / 打包好的游戏）：**不能**当 mod 转换，但用户想"转换"它 →
-            //   照样在 mods/ 里建条目（外部引擎章节：选中后退出游戏并拉起它），并报告转换成功。
+                        // ★ finished program (fused LÖVE / packaged game): **must not** be converted as a mod, but the user wants to "convert" it →
+                        //   still create an entry under mods/ (external engine chapter: selecting it quits the game and launches it), and report the conversion as successful.
             if (LooksLikeStandaloneBuild(pkgDir, out var fusedExe))
             {
                 Console.WriteLine(L("  → 检测到成品程序（自带 exe + love/SDL 运行库，没有工程源码）"));
@@ -226,7 +226,7 @@ public static class ModdingImport
                 return RegisterExternalMod(gameRoot, pkgDir, fusedExe, modName, author);
             }
 
-            // Kristal 生态（项目 / 插件型 mod）→ 交给 Kristal 转换器
+                        // Kristal ecosystem (project / plugin-type mod) → hand over to the Kristal converter
             if (LooksLikeKristal(pkgDir))
             {
                 Console.WriteLine(L("  → 检测到 Kristal 结构（mod.lua / engineVer / scripts+assets）：转交 --import-kristal"));
@@ -234,7 +234,7 @@ public static class ModdingImport
                 return KristalImport.Import(gameRoot, pkgDir, modName, author, true);
             }
 
-            // 原生 Neutraled mod（含 mod.json）→ 交给安装器
+                        // native Neutraled mod (with mod.json) → hand over to the installer
             if (Directory.GetFiles(pkgDir, "mod.json", SearchOption.AllDirectories).Length > 0)
             {
                 Console.WriteLine(L("  → 检测到 mod.json：原生 Neutraled mod，转交 --mod-install"));
@@ -253,7 +253,7 @@ public static class ModdingImport
             else if (File.Exists(cfgPath)) { format = "mod_config.json"; ReadModConfigJson(pkgDir, cfgPath, plans); }
             else { format = L("扫描推断"); ReadHeuristic(gameRoot, pkgDir, plans); }
 
-            // 纯声明（无内容）时再退回扫描
+                        // pure declaration (no content): fall back to scanning
             if (plans.Count == 0 || plans.Values.All(p => p.Xdelta == null && p.CopyFrom == null && p.Overrides.Count == 0))
             {
                 plans.Clear();
@@ -269,7 +269,7 @@ public static class ModdingImport
 
             MatchNeeded(plans, meta);
 
-            // --chapter 只在"章节确实未知"时生效
+                        // --chapter only takes effect when "the chapter is genuinely unknown"
             var unsure = plans.Values.Where(p => p.Unsure).ToList();
             if (forceChapter != null && unsure.Count == 1 && plans.Count == 1)
             {
@@ -303,7 +303,7 @@ public static class ModdingImport
             {
                 Console.WriteLine("--- " + (plan.Unsure ? L("自动探测章节") : plan.Chapter) + " ---");
 
-                // 1) 章节未知 → 逐章探测
+                                // 1) chapter unknown → probe chapter by chapter
                 if (plan.Unsure)
                 {
                     if (plan.Xdelta == null)
@@ -335,7 +335,7 @@ public static class ModdingImport
 
                 var modDir = Path.Combine(modRoot, plan.Chapter);
 
-                // 2) data.win：xdelta 优先，其次裸文件复制
+                                // 2) data.win: xdelta first, then bare file copy
                 if (plan.Xdelta != null)
                 {
                     if (xdelta == null) plan.Error = "no-xdelta3";
@@ -361,7 +361,7 @@ public static class ModdingImport
                     }
                 }
 
-                // 3) override 资源
+                                // 3) override resources
                 foreach (var (from, rel) in plan.Overrides)
                 {
                     if (dryRun) { overridesTotal++; continue; }
@@ -404,10 +404,10 @@ public static class ModdingImport
         }
     }
 
-    /// <summary>单个 xdelta / data.win 文件（无包结构）。</summary>
+        /// <summary>A single xdelta / data.win file (no package structure).</summary>
     private static int ImportSingle(string gameRoot, string file, string? forceChapter, string? modName, string? author, bool dryRun)
     {
-        // 复用包逻辑：造一个临时"包目录"，把文件放进去
+                // reuse the package logic: build a temporary "package directory" and put the file in it
         var tmp = Path.Combine(TempDir(gameRoot), "single-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(tmp);
         try
@@ -419,7 +419,7 @@ public static class ModdingImport
         finally { try { Directory.Delete(tmp, true); } catch { } }
     }
 
-    // ------------------------------------------------------------ 包形态识别
+        // ------------------------------------------------------------ package shape detection
 
     private static string FindPackageRoot(string dir)
     {
@@ -431,9 +431,9 @@ public static class ModdingImport
         return dir;
     }
 
-    /// <summary>是否 Kristal 生态（≠ Neutraled mod）：
-    /// ① 有 mod.lua；② mod.json 里带 Kristal 项目字段 engineVer / chapter+map；③ 只有 scripts/+assets/ 的插件型 mod。
-    /// 判错方向的代价不对称：把 Kristal 项目当 Neutraled mod 安装 = 装了个永远不会生效的壳，必须避免。</summary>
+        /// <summary>Whether this is the Kristal ecosystem (≠ a Neutraled mod):
+        /// ① has mod.lua; ② mod.json contains the Kristal project fields engineVer / chapter+map; ③ a plugin-type mod with only scripts/+assets/.
+        /// The cost of judging wrong is asymmetric: installing a Kristal project as a Neutraled mod = installing a shell that never takes effect, which must be avoided.</summary>
     private static bool LooksLikeKristal(string dir)
     {
         if (Directory.GetFiles(dir, "mod.lua", SearchOption.AllDirectories).Length > 0) return true;
@@ -482,10 +482,10 @@ public static class ModdingImport
         return t.TrimStart('/');
     }
 
-    // --------------------------------------------------------- modding.xml 读取
+        // --------------------------------------------------------- modding.xml reading
 
-    /// <summary>真实世界的 modding.xml 常常**有多个根元素**（一堆 patch 平铺，无外层包裹），
-    /// XDocument.Load 会直接报 "multiple root elements" → 先去掉 XML 声明，失败再套一层合成根。</summary>
+        /// <summary>Real-world modding.xml often has **multiple root elements** (a pile of patches at the top level with no outer wrapper);
+        /// XDocument.Load then reports "multiple root elements" outright → strip the XML declaration first, and on failure wrap it in a synthetic root.</summary>
     private static XDocument LoadLooseXml(string path)
     {
         var text = File.ReadAllText(path);
@@ -529,7 +529,7 @@ public static class ModdingImport
         if (skipped > 0) Console.WriteLine(L("  （{0} 条未处理）", skipped));
     }
 
-    // ---------------------------------------------------- mod_config.json 读取
+        // ---------------------------------------------------- mod_config.json reading
 
     private static void ReadModConfigJson(string pkgDir, string cfgPath, Dictionary<string, ChapterPlan> plans)
     {
@@ -555,11 +555,11 @@ public static class ModdingImport
         catch (Exception ex) { Console.WriteLine(L("[警告] mod_config.json 解析失败: ") + ex.Message); }
     }
 
-    // ------------------------------------------------------------ 启发式（无清单）
+        // ------------------------------------------------------------ heuristics (no manifest)
 
     private static void ReadHeuristic(string gameRoot, string pkgDir, Dictionary<string, ChapterPlan> plans)
     {
-        // 1) xdelta：文件名 → 父目录 → 未知（探测）
+                // 1) xdelta: file name → parent directory → unknown (probe)
         foreach (var f in Directory.GetFiles(pkgDir, "*.xdelta", SearchOption.AllDirectories))
         {
             var ch = InferChapter(Path.GetFileNameWithoutExtension(f))
@@ -568,7 +568,7 @@ public static class ModdingImport
             Plan(plans, ch).Xdelta ??= f;
         }
 
-        // 2) 裸 data.win（整包替换）
+                // 2) bare data.win (whole-package replacement)
         foreach (var f in Directory.GetFiles(pkgDir, "data.win", SearchOption.AllDirectories))
         {
             var ch = InferChapterFromDir(Path.GetDirectoryName(f)!, pkgDir);
@@ -591,7 +591,7 @@ public static class ModdingImport
             }
         }
 
-        // 3) files/** 覆盖（无 modding.xml 时，按包内 xdelta 覆盖的章节各放一份）
+                // 3) files/** override (when there is no modding.xml, one copy per chapter overridden by the xdelta in the package)
         var filesDir = Path.Combine(pkgDir, "files");
         if (Directory.Exists(filesDir))
         {
@@ -603,7 +603,7 @@ public static class ModdingImport
         }
     }
 
-    /// <summary>裸 data.win 没有清单时，用"与官方各章基线的体积接近度"猜章节（并打印全部候选）。</summary>
+        /// <summary>When a bare data.win has no manifest, guess the chapter by "how close its size is to each official chapter baseline" (and print all candidates).</summary>
     private static string? GuessChapterBySize(string gameRoot, string dataWin)
     {
         long size;
@@ -643,7 +643,7 @@ public static class ModdingImport
         return null;
     }
 
-    /// <summary>父目录提示：chapter_1 / chapter-1 / ch1 / chapter1_windows / deltarune_4。</summary>
+        /// <summary>Parent directory hints: chapter_1 / chapter-1 / ch1 / chapter1_windows / deltarune_4.</summary>
     private static string? InferChapterFromDir(string dir, string pkgRoot)
     {
         var cur = new DirectoryInfo(Path.GetFullPath(dir));
@@ -668,7 +668,7 @@ public static class ModdingImport
         return p;
     }
 
-    // ---------------------------------------------------------------- 元数据
+        // ---------------------------------------------------------------- metadata
 
     private static Meta LoadMeta(string pkgDir)
     {
@@ -710,7 +710,7 @@ public static class ModdingImport
                : "")
             : "";
 
-    // ---------------------------------------------------------------- 校验和预检
+        // ---------------------------------------------------------------- checksum precheck
 
     private static void MatchNeeded(Dictionary<string, ChapterPlan> plans, Meta meta)
     {
@@ -766,7 +766,7 @@ public static class ModdingImport
         return dir.Length > 0 ? dir + "/" + Path.GetFileName(p) : p;
     }
 
-    // ------------------------------------------------------------------ 执行
+        // ------------------------------------------------------------------ execution
 
     private static bool ApplyXdelta(string xdeltaExe, string baseline, string patch, string outWin, bool quiet = false)
     {
@@ -961,7 +961,7 @@ public static class ModdingImport
         return m.Success ? m.Groups[1].Value : Unquote(v);
     }
 
-    // ------------------------------------------------------------------ 工具
+        // ------------------------------------------------------------------ utilities
 
     private static ChapterPlan Plan(Dictionary<string, ChapterPlan> plans, string chapter)
     {
@@ -987,8 +987,8 @@ public static class ModdingImport
         }
     }
 
-    /// <summary>工作区内的临时目录：不用 %TEMP%（本机子进程创建被拒，且不想污染 C 盘），
-    /// 与目标同卷 → 探测产物可以秒级 rename。</summary>
+        /// <summary>Temporary directory inside the workspace: do not use %TEMP% (subprocess creation is denied on this machine, and the C: drive should not be polluted);
+        /// same volume as the target → probe artifacts can be renamed in seconds.</summary>
     private static string TempDir(string gameRoot)
     {
         var d = Path.Combine(Paths.NeutraledRoot(gameRoot), ".tmp");

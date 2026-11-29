@@ -6,38 +6,38 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>Kristal 宿主合并导入 —— 把"插件型 Kristal mod"（只有 scripts/ + assets/、没有 mod.json）
-/// 合并进宿主项目后**整体**转换。
+/// <summary>Kristal host-merge import - takes "plugin-type Kristal mods" (only scripts/ + assets/, no mod.json)
+/// and converts them **as a whole** after merging them into a host project.
 ///
-/// 为什么需要它：Kristal 的插件挂在 &lt;项目&gt;\mods\&lt;插件名&gt;\ 下由引擎加载，插件本身没有 mod.json
-/// （章节/地图/队伍全由宿主项目决定），因此直接丢给 KristalImport 必然报「缺少 mod.json」。
-/// 缺的不是转换能力，是宿主。
+/// Why this is needed: Kristal plugins live under &lt;project&gt;\mods\&lt;plugin name&gt;\ and are loaded by the engine; a plugin itself has no mod.json
+/// (chapter/map/party are all decided by the host project), so handing it straight to KristalImport inevitably reports "missing mod.json".
+/// What is missing is not conversion capability but the host.
 ///
-/// 流程：
-///   1) 宿主项目整树复制到 Neutraled\.tmp\kristal-merge-&lt;随机&gt;\（不污染用户目录；
-///      本机 %TEMP% 对子进程可能被拒，所以临时区必须落在 NTL 同卷的 .tmp 下）
-///   2) 每个插件解析出真正的插件根（自动下钻），复制到 &lt;暂存&gt;\mods\&lt;插件名&gt;\
-///      —— 插件名优先取插件 mod.json 的 id，其次 name，最后取目录名
-///   3) 插件的 assets\{sprites,sounds} 额外"上提"到宿主 assets\ 下再合并
-///      （KristalImport 只扫描项目根的 assets\，不上提的话插件资源根本进不了转换产物）
-///   4) 调 KristalImport.Import(gameRoot, 暂存, overrideName, overrideAuthor, timeline: true)
-///   5) 打印逐插件合并清单 + 冲突清单，并把清单写进产物的 KRISTAL-MERGE.txt
+/// Flow:
+///   1) Copy the whole host project tree to Neutraled\.tmp\kristal-merge-&lt;random&gt;\ (does not pollute the user's directory;
+///      on this machine %TEMP% may be denied to child processes, so the staging area must live under .tmp on the same volume as NTL)
+///   2) Resolve the real plugin root for each plugin (auto-descend) and copy it to &lt;staging&gt;\mods\&lt;plugin name&gt;\
+///      - the plugin name prefers the plugin's mod.json id, then name, and finally the directory name
+///   3) Also "lift" the plugin's assets\{sprites,sounds} up under the host's assets\ before merging
+///      (KristalImport only scans assets\ at the project root; without lifting, plugin assets never make it into the converted output)
+///   4) Call KristalImport.Import(gameRoot, staging, overrideName, overrideAuthor, timeline: true)
+///   5) Print the per-plugin merge list + conflict list and write the list to KRISTAL-MERGE.txt in the output
 ///
-/// 同名文件冲突一律**响亮报告**（保留先到者、丢弃后到者并列出双方归属），绝不静默覆盖。
+/// Same-name file conflicts are always **reported loudly** (keep the first arrival, drop the later one and list both owners); never overwrite silently.
 /// </summary>
 public static class KristalMerge
 {
-    /// <summary>自动下钻的最大层数（插件常被包在"下载目录/版本号目录"里）。</summary>
+    /// <summary>Maximum depth for auto-descend (plugins are often wrapped in a "download dir/version dir").</summary>
     private const int MaxDescendDepth = 3;
 
     private static readonly string[] SkipDirs = { ".git", ".vs", ".idea", "__MACOSX" };
     private static readonly string[] SkipFiles = { ".DS_Store", "Thumbs.db", "desktop.ini" };
     private static readonly string[] LiftSubs = { "sprites", "sounds" };
 
-    /// <summary>单个插件的合并计划与结果（用于报告）。</summary>
+    /// <summary>Merge plan and result for a single plugin (used for reporting).</summary>
     private sealed class PluginPlan
     {
-        public string Name = "";           // 显示名（mod.json id/name 或目录名）
+        public string Name = "";           // Display name (mod.json id/name, or the directory name)
         public bool Renamed;
         public bool HasModJson;
         public bool HasModLua;
@@ -50,9 +50,9 @@ public static class KristalMerge
         public readonly List<string> LuaFiles = new();
     }
 
-    /// <summary>把若干插件 mod 合并进宿主项目后整体转换。
-    /// pluginDirs 里每一项可以是插件根目录，也可以是它的父目录（自动下钻找含 scripts/ 或 assets/ 的那层）。
-    /// 返回 0 成功 / 非 0 失败。</summary>
+    /// <summary>Merge several plugin mods into the host project and convert them as a whole.
+    /// Each entry in pluginDirs can be a plugin root directory or its parent (auto-descend finds the level that contains scripts/ or assets/).
+    /// Returns 0 on success / non-zero on failure.</summary>
     public static int Import(string gameRoot, string projectDir, IEnumerable<string> pluginDirs,
                              string? overrideName = null, string? overrideAuthor = null)
     {
@@ -79,7 +79,7 @@ public static class KristalMerge
             return 1;
         }
 
-        // 宿主必须是"项目"：mod.json 是 Kristal 区分项目/插件的唯一权威标记
+        // The host must be a "project": mod.json is Kristal's only authoritative marker separating projects from plugins
         var hostModJson = Path.Combine(projectDir, "mod.json");
         if (!File.Exists(hostModJson))
         {
@@ -115,9 +115,9 @@ public static class KristalMerge
         var mergedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var skippedPlugins = new List<string>();
         bool ok = false;
-        bool keepStage = false;   // 只有"转换已开始但失败"才值得保留现场
+        bool keepStage = false;   // Only "conversion started but failed" is worth preserving on disk for debugging
 
-        // 跳过时记录，结尾统一响亮汇总 —— 免得"少合并了一个插件"被埋在日志里
+        // Record skips and summarize them loudly at the end - so that "one plugin was not merged" does not get buried in the log
         void SkipPlugin(string requested, string reason)
         {
             Paths.Log("    " + reason);
@@ -126,7 +126,7 @@ public static class KristalMerge
 
         try
         {
-            // ── 1) 暂存：复制宿主项目（绝不直接改用户的目录） ──
+            // ── 1) Staging: copy the host project (never modify the user's directory directly) ──
             Paths.Log(L("  Kristal 宿主合并: {0}  v{1}  基底章节 {2}", hostName, Field(hostRoot, "version").TrimStart('v', 'V'), hostChapter));
             Paths.Log(L("    宿主: {0}", projectDir));
             Paths.Log(L("    暂存: {0}", stage));
@@ -139,7 +139,7 @@ public static class KristalMerge
             report.AppendLine($"  文件数={hostFiles}");
             report.AppendLine($"  暂存目录={stage}");
 
-            // ── 2) 逐个插件：解析根 → 定名 → 复制 → 上提资源 ──
+            // ── 2) Per plugin: resolve root → assign name → copy → lift assets ──
             report.AppendLine();
             report.AppendLine("===== 插件合并清单 =====");
             var stageMods = Path.Combine(stage, "mods");
@@ -205,7 +205,7 @@ public static class KristalMerge
                 plan.HasModJson = File.Exists(Path.Combine(resolved, "mod.json"));
                 plan.HasModLua = File.Exists(Path.Combine(resolved, "mod.lua"));
 
-                // 插件名: mod.json id > name > 目录名
+                // Plugin name: mod.json id > name > directory name
                 string dispName = "";
                 if (plan.HasModJson)
                 {
@@ -236,7 +236,7 @@ public static class KristalMerge
                 var owner = L("插件 {0}", dispName);
                 CopyTree(resolved, dst, owner, rel => Classify(plan, rel), owned, conflicts);
 
-                // 资源上提: 插件 assets{sprites,sounds} → 宿主 assets（否则 KristalImport 扫不到）
+                // Asset lifting: plugin assets{sprites,sounds} → host assets (otherwise KristalImport cannot see them)
                 foreach (var sub in LiftSubs)
                 {
                     var srcSub = Path.Combine(resolved, "assets", sub);
@@ -287,10 +287,10 @@ public static class KristalMerge
                 foreach (var s in skippedPlugins) report.AppendLine("  " + s);
             }
 
-            // ── 3) 整体转换（timeline: true → ~Chapter:N:name） ──
+            // ── 3) Whole-project conversion (timeline: true → ~Chapter:N:name) ──
             Paths.Log("");
             Paths.Log(L("  合并完成: {0} 个插件 → 交给 KristalImport 整体转换", plans.Count));
-            keepStage = true;   // 从这里起失败要保留现场供排查
+            keepStage = true;   // From here on, a failure must keep the staging area for investigation
             int rc = KristalImport.Import(gameRoot, stage, overrideName, overrideAuthor, true);
             if (rc != 0)
             {
@@ -300,7 +300,7 @@ public static class KristalMerge
             ok = true;
             keepStage = false;
 
-            // ── 4) 报告 ──
+            // ── 4) Report ──
             var outName = overrideName ?? hostName;
             var outAuthor = overrideAuthor ?? hostAuthor;
             var outDir = Path.Combine(Paths.ModsRoot(gameRoot), Mods.Sanitize(outName),
@@ -360,7 +360,7 @@ public static class KristalMerge
         }
         finally
         {
-            // 只有"转换已开始但失败"才保留现场；输入校验类失败没有排查价值，直接清掉不留垃圾
+            // Only "conversion started but failed" keeps the staging area; validation-class failures are not worth investigating, so clean up and leave no garbage
             if (ok || !keepStage)
             {
                 try { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
@@ -369,14 +369,14 @@ public static class KristalMerge
         }
     }
 
-    // ────────────────────────── 内部工具 ──────────────────────────
+    // ────────────────────────── internal helpers ──────────────────────────
 
-    /// <summary>插件根判定：含 scripts/ 或 assets/ 即认为是插件/项目根。</summary>
+    /// <summary>Plugin-root test: a directory containing scripts/ or assets/ counts as a plugin/project root.</summary>
     private static bool HasKristalContent(string dir) =>
         Directory.Exists(Path.Combine(dir, "scripts")) || Directory.Exists(Path.Combine(dir, "assets"));
 
-    /// <summary>把"下载目录 / 版本号目录"下钻到真正的插件根。
-    /// 命中唯一候选即返回 true；多候选或找不到返回 false（candidates 用于给出可执行提示）。</summary>
+    /// <summary>Descend through "download dir / version dir" to the real plugin root.
+    /// Returns true on a single unique candidate; returns false when there are several or none (candidates is used to produce actionable hints).</summary>
     private static bool TryResolvePluginRoot(string dir, out string root, out List<string> candidates)
     {
         root = dir;
@@ -404,7 +404,7 @@ public static class KristalMerge
         catch { return Array.Empty<string>(); }
     }
 
-    /// <summary>递归复制；同名文件**不覆盖**，改为记录冲突（保留先到者）。</summary>
+    /// <summary>Recursive copy; same-name files are **not overwritten** but recorded as conflicts (keep the first arrival).</summary>
     private static void CopyTree(string srcRoot, string dstRoot, string owner, Action<string> onFile,
                                  Dictionary<string, string> owned, List<string> conflicts)
     {
@@ -439,7 +439,7 @@ public static class KristalMerge
         }
     }
 
-    /// <summary>按插件树里的相对路径归类计数（scripts/ vs assets/ vs 其它）。</summary>
+    /// <summary>Classify and count by relative path inside the plugin tree (scripts/ vs assets/ vs other).</summary>
     private static void Classify(PluginPlan p, string rel)
     {
         var slash = rel.IndexOf('/');
@@ -453,7 +453,7 @@ public static class KristalMerge
         else p.OtherFiles++;
     }
 
-    /// <summary>读 Kristal 风格 JSON（含 // 与 /* */ 注释、尾随逗号、未加引号的 {占位符}）。</summary>
+    /// <summary>Read Kristal-style JSON (with // and /* */ comments, trailing commas, and unquoted {placeholders}).</summary>
     private static JsonNode? TryParseKristalJson(string path, out string error)
     {
         error = "";
@@ -467,7 +467,7 @@ public static class KristalMerge
             { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             return JsonNode.Parse(doc.RootElement.GetRawText());
         }
-        catch { /* 落到下面的宽容解析 */ }
+        catch { /* Fall back to the lenient parsing below */ }
 
         try
         {
@@ -477,7 +477,7 @@ public static class KristalMerge
         catch (Exception ex) { error = ex.Message; return null; }
     }
 
-    /// <summary>剥注释 → 占位符 {xxx} → 去尾随逗号。</summary>
+    /// <summary>Strip comments → placeholders {xxx} → trailing commas.</summary>
     private static string SanitizeKristalJson(string text)
     {
         var sb = new StringBuilder(text.Length);
@@ -511,7 +511,7 @@ public static class KristalMerge
         var v = root?[key];
         if (v == null) return "";
         var s = v.ToString().Trim().Trim('"');
-        if (s.StartsWith("{") && s.EndsWith("}")) return "";   // Kristal 模板占位符
+        if (s.StartsWith("{") && s.EndsWith("}")) return "";   // Kristal template placeholder
         return s.Trim();
     }
 

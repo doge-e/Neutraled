@@ -3,12 +3,12 @@ using System.Text.Json.Nodes;
 
 namespace Neutraled.Builder;
 
-/// <summary>builder 多语言输出（中/英为编译期表，其余语言为运行期外部语言包）。
-/// 语言来源优先级：命令行 --lang &lt;code&gt; &gt; 环境变量 NTL_LANG &gt; &lt;游戏根&gt;/Neutraled/config.json 的 lang &gt; 默认 zh。
-/// 设计同 gui/Localizer.cs：**以中文原文为 key** 查译文表，未命中就原样返回中文（缺译文不会崩，只是这一句没翻译）。
-/// 覆盖范围：**控制台输出**（Console.Write*/Console.Error.*/Paths.Log）与抛出的异常消息；
-/// 日志文件、生成的文档/报告、落盘的 JSON/文本一律保持中文。
-/// 外部语言包（lang/lang_&lt;code&gt;.json）由 LangPacks 通过 AddTable 注入，键缺失时自动回退中文。</summary>
+/// <summary>builder multilingual output (Chinese/English come from compile-time tables, other languages from runtime external language packs).
+/// Language source precedence: command line --lang &lt;code&gt; &gt; environment variable NTL_LANG &gt; lang in &lt;game root&gt;/Neutraled/config.json &gt; default zh.
+/// Design matches gui/Localizer.cs: translation tables are looked up **by the original Chinese text as key**; on a miss the Chinese is returned as-is (a missing translation never crashes anything, that one line is just not translated).
+/// Coverage: **console output** (Console.Write*/Console.Error.*/Paths.Log) and thrown exception messages;
+/// log files, generated docs/reports, and JSON/text written to disk always stay Chinese.
+/// External language packs (lang/lang_&lt;code&gt;.json) are injected by LangPacks via AddTable; missing keys fall back to Chinese automatically.</summary>
 public static class Lang
 {
     public static string Current { get; private set; } = "zh";
@@ -16,7 +16,7 @@ public static class Lang
 
     private static readonly Dictionary<string, string> En = new(StringComparer.Ordinal);
 
-    /// <summary>附加语言表：code → (中文 key → 译文)</summary>
+    /// <summary>Extra language tables: code → (Chinese key → translation)</summary>
     private static readonly Dictionary<string, Dictionary<string, string>> Extra = new(StringComparer.OrdinalIgnoreCase);
 
     static Lang()
@@ -26,21 +26,21 @@ public static class Lang
         LangTable_Mods.Fill(En);
         LangTable_Tools.Fill(En);
         LangTable_Extra.Fill(En);
-        LangTable_Features.Fill(En);   // 第十二批：G3M 对等功能（配置档/快照/恢复点/黑名单/GameBanana/队列/插件/主题/语言包/网页界面）
-        LangTable_Baseline.Fill(En);   // C1：原版备份卫生 / baseline 账本 / --verify-backup / --repair-backup
-        LangTable_C2.Fill(En);         // C2：部署只写 live / live 修改归档 / 单一备份写者
-        LangTable_C4.Fill(En);         // C4 P0-1：--deploy-state 按内容哈希判定 live 原版/已部署
-        LangTable_Cli.Fill(En);        // C4 P1-1：--help 分层 / --help --audit / --gen-docs / lint 规则 18
-        LangTable_Config.Fill(En);     // C4 P1-8 / P1-5：config.json 配置键目录 / 语言唯一真源 / --config-* / --lang-resolve
-        LangTable_P12P13.Fill(En);     // C4 P1-2 / P1-3：统一搜索 / 统一下载+导入 / 包探测
+        LangTable_Features.Fill(En);   // Batch 12: G3M feature parity (profiles/snapshots/restore points/blacklist/GameBanana/queue/plugins/themes/language packs/web UI)
+        LangTable_Baseline.Fill(En);   // C1: vanilla backup hygiene / baseline ledger / --verify-backup / --repair-backup
+        LangTable_C2.Fill(En);         // C2: deploy writes only to live / archive of live edits / single backup writer
+        LangTable_C4.Fill(En);         // C4 P0-1: --deploy-state decides live vanilla/deployed by content hash
+        LangTable_Cli.Fill(En);        // C4 P1-1: --help layers / --help --audit / --gen-docs / lint rule 18
+        LangTable_Config.Fill(En);     // C4 P1-8 / P1-5: config.json key catalog / single source of truth for language / --config-* / --lang-resolve
+        LangTable_P12P13.Fill(En);     // C4 P1-2 / P1-3: unified search / unified download+import / package probing
     }
 
-    /// <summary>英文表命中数（--lang-diag 用）。</summary>
+    /// <summary>Number of entries in the English table (used by --lang-diag).</summary>
     public static int EnCount => En.Count;
 
-    /// <summary>内置表里的全部中文 key（覆盖率 / 模板导出用）。
-    /// **只含编译期表**：外部语言包是「中文 key → 译文」的补充，若把它们并进来，
-    /// 待译全集就会随「装了哪种语言包」浮动（未装包的语言覆盖率虚低），统计结果不可复现。</summary>
+    /// <summary>All Chinese keys in the built-in tables (for coverage / template export).
+    /// **Compile-time tables only**: external language packs only supplement "Chinese key → translation"; folding them in would
+    /// make the set of pending translations depend on which packs are installed (languages without a pack would show artificially low coverage), and statistics would not be reproducible.</summary>
     public static IEnumerable<string> Keys => En.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
 
     public static void Set(string? code)
@@ -50,14 +50,14 @@ public static class Lang
             Current = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase) ? "zh" : "en";
             return;
         }
-        // 任意语言代码都接受：没有对应表时 L() 逐条回退中文（不崩、不静默丢内容）
+        // Any language code is accepted: without a matching table, L() falls back to Chinese per entry (no crash, no silently dropped content)
         Current = code.Trim().ToLowerInvariant();
     }
 
-    /// <summary>切换当前语言（LangPacks / --lang-use 用）。</summary>
+    /// <summary>Switch the current language (used by LangPacks / --lang-use).</summary>
     public static void SetCode(string code) => Set(code);
 
-    /// <summary>注册/覆盖一份附加语言表（LangPacks.LoadExternal 调用）。</summary>
+    /// <summary>Register/override an extra language table (called by LangPacks.LoadExternal).</summary>
     public static void AddTable(string code, IDictionary<string, string> map)
     {
         if (string.IsNullOrWhiteSpace(code)) return;
@@ -69,7 +69,7 @@ public static class Lang
         lock (Extra) return Extra.ContainsKey(code);
     }
 
-    /// <summary>某语言是否有该 key（zh 恒 true，en 查编译期表，其它查附加表）。</summary>
+    /// <summary>Whether a language has the key (zh is always true, en queries the compile-time table, others query extra tables).</summary>
     public static bool Has(string code, string key)
     {
         if (string.Equals(code, "zh", StringComparison.OrdinalIgnoreCase)) return true;
@@ -77,7 +77,7 @@ public static class Lang
         lock (Extra) return Extra.TryGetValue(code, out var t) && t.ContainsKey(key);
     }
 
-    /// <summary>取某语言的译文；没有则返回中文原文（key 本身）。</summary>
+    /// <summary>Get the translation for a language; returns the original Chinese (the key itself) when absent.</summary>
     public static string Get(string code, string key)
     {
         if (string.Equals(code, "en", StringComparison.OrdinalIgnoreCase)) return En.TryGetValue(key, out var v) ? v : key;
@@ -85,18 +85,18 @@ public static class Lang
         lock (Extra) return Extra.TryGetValue(code, out var t) && t.TryGetValue(key, out var v2) ? v2 : key;
     }
 
-    /// <summary>命令行 --lang 优先；否则 NTL_LANG；否则 config.json 的 lang；都没有则 zh。
-    /// 解析逻辑收敛到 ConfigSchema.ResolveLang（--lang-resolve 与 GUI 共用同一套顺序）。</summary>
+    /// <summary>Command-line --lang wins; then NTL_LANG; then lang in config.json; otherwise zh.
+    /// Resolution logic is centralized in ConfigSchema.ResolveLang (--lang-resolve and the GUI share the same order).</summary>
     public static void Init(string? cliLang, string? gameRoot)
     {
         try
         {
             Set(ConfigSchema.ResolveLang(gameRoot, cliLang).Code);
         }
-        catch { /* 配置读不了就保持 zh，绝不影响部署 */ }
+        catch { /* if the config cannot be read, stay on zh; this must never affect deployment */ }
     }
 
-    /// <summary>查表并格式化。模板里的 {0}/{1}/{{/}} 走 string.Format 语义，与原来的 $"..." 一致。</summary>
+    /// <summary>Look up and format. {0}/{1}/{{/}} in templates follow string.Format semantics, same as the previous $"..." implementation.</summary>
     public static string L(string zh, params object?[] args)
     {
         var s = zh;

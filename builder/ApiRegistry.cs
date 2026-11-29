@@ -5,16 +5,16 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>生成 API 注册表：原版函数/资源 + 各 mod 导出的接口。
-/// 供 IDE 自动补全、依赖解析与 mod 命名空间调用使用。
+/// <summary>Build the API registry: vanilla functions/resources + interfaces exported by each mod.
+/// Used by IDE autocomplete, dependency resolution, and mod namespace calls.
 ///
-/// 产出两份：
-///   api-registry.json —— 完整版（含原版 711 函数 / 1577 对象 / 5888 精灵），供控制台 `api` 命令搜索；
-///   ns-registry.json  —— 运行时精简版（只含 mods 段），供开机时的 ntl_ns_load 读取。
-/// 两份的意义见 Write 内的注释：GameMaker 的字符串 += 是 O(n^2)。</summary>
+/// Two outputs:
+///   api-registry.json —— full version (includes 711 vanilla functions / 1577 objects / 5888 sprites), searched by the console `api` command;
+///   ns-registry.json  —— slim runtime version (mods section only), read by ntl_ns_load at boot.
+/// Why both exist: see the comment inside Write — GameMaker's string += is O(n^2).</summary>
 public static class ApiRegistry
 {
-    /// <param name="data">非空 = 连原版资源一起写完整版；null = 只写运行时精简版（顶层 data.win 资源不全，不配当完整版）。</param>
+    /// <param name="data">Non-null = also write the full version with vanilla resources; null = write only the slim runtime version (top-level data.win resources are incomplete, so it does not qualify as the full version).</param>
     public static void Write(string gameRoot, UndertaleData? data, List<ModEntry> mods)
     {
         var dir = Paths.NeutraledRoot(gameRoot);
@@ -28,7 +28,7 @@ public static class ApiRegistry
             {
                 var n = f.Name?.Content;
                 if (string.IsNullOrEmpty(n)) continue;
-                // 过滤编译器内部符号与匿名子条目
+                // Filter out compiler-internal symbols and anonymous sub-entries
                 if (n.StartsWith("@@") || n.StartsWith("gml_") || n.Contains("_gml_")) continue;
                 if (n.StartsWith("anon_")) continue;
                 functions.Add(n);
@@ -74,7 +74,7 @@ public static class ApiRegistry
                     }),
                 constants = (m.Api?.Constants ?? new List<ModApiConstant>())
                     .Select(c => new { c.Name, c.Value, c.Desc }),
-                // 该 mod 提供的脚本资源（每个 gml 文件一个）
+                // Script resources provided by this mod (one per gml file)
                 scripts = Directory.Exists(Path.Combine(m.Dir, "gml"))
                     ? Directory.GetFiles(Path.Combine(m.Dir, "gml"), "*.gml")
                         .Select(f => Path.GetFileNameWithoutExtension(f)).OrderBy(x => x).ToArray()
@@ -82,13 +82,13 @@ public static class ApiRegistry
             }).ToList()
         };
 
-        // builder-cli-001：以前只有 data != null（章节产物）才写 api-registry.json，
-        // 而 DeploySelfCheck 无条件要求它存在 ⇒ 全新安装（Installer 不拷注册表）第一次部署 root
-        // 会在写盘后自检 (e) 失败并中止，chapter1 也不再继续。root 的 original 段可以是空数组
-        // （顶层 data.win 资源本就不全；运行时只需要 mods 段），但文件必须存在且严格可解析。
-        // * 单行紧凑写出：完整版有 ~1 MB / 2 万行，而运行时（控制台 `api` 命令）用
-        //   file_text_open_read + 逐行 `_txt += ...` 读取；GameMaker 的字符串 += 
-        //   每次都复制整个累积串（O(n^2)）-> 实测在真机上卡 19.6 秒。单行化后只读 1 行。
+        // builder-cli-001: previously api-registry.json was written only when data != null (chapter output), but
+        // DeploySelfCheck unconditionally requires it to exist ⇒ on a fresh install (the Installer does not copy the registry)
+        // the first root deploy failed self-check (e) after writing and aborted, so chapter1 never continued. The root
+        // original section may be an empty array (top-level data.win resources are incomplete anyway; the runtime only
+        // needs the mods section), but the file must exist and parse strictly.
+        // * Written as one compact line: the full version is ~1 MB / 20k lines, while the runtime (console `api` command) reads it via
+        //   file_text_open_read + per-line `_txt += ...`; string += copies the whole accumulated string each time (O(n^2)) -> 19.6 s stall measured on real hardware, and single-line output reads only 1 line.
         Paths.SafeWrite(path, JsonSerializer.Serialize(registry, new JsonSerializerOptions
         {
             WriteIndented = false,
@@ -99,9 +99,9 @@ public static class ApiRegistry
         Paths.Log(L("  API 注册表: 函数 {0} / 对象 {1} / ", functions.Count, registry.original.objects.Length) +
                   $"mod {registry.mods.Count} -> {path} ({kb} KB)");
 
-        // * 运行时精简注册表：开机初始化（ntl_ns_load）只需要 mods 段，
-        //   不需要 original 段的原版清单。这份文件小到即使逐行拼接也只要毫秒级，
-        //   彻底避开 O(n^2)，同时也让「先部署 root」的全新仓库有文件可读。
+        // * Slim runtime registry: boot initialization (ntl_ns_load) only needs the mods section, not the vanilla
+        //   listing in the original section. The file is so small that even line-by-line concatenation takes only
+        //   milliseconds, fully avoiding O(n^2), and it also gives a fresh repository that deploys root first a readable file.
         var nsPath = Path.Combine(dir, "ns-registry.json");
         Paths.SafeWrite(nsPath, JsonSerializer.Serialize(new
         {

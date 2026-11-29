@@ -5,7 +5,7 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>列出 data.win 里的字体与度量，并导出纹理页样张（分析原版字体风格用）。</summary>
+/// <summary>List the fonts and metrics in data.win and export texture-page samples (for analyzing the original font style).</summary>
 public static class FontProbe
 {
     public static int Run(string winPath, string outDir)
@@ -25,7 +25,7 @@ public static class FontProbe
             var g0 = f.Glyphs.FirstOrDefault(g => g.Character == 'A') ?? f.Glyphs.FirstOrDefault();
             if (g0 != null)
                 Console.WriteLine(L("      样例 '{0}': {1}x{2} @({3},{4}) Shift={5} Offset={6}", (char)g0.Character, g0.SourceWidth, g0.SourceHeight, g0.SourceX, g0.SourceY, g0.Shift, g0.Offset));
-            // 纹理页几何（诊断用）：Glyph 矩形最终是按这一页解释的，Scaled 决定运行期是否按 2 倍读
+            // Texture page geometry (diagnostic): Glyph rects are ultimately interpreted against this page, and Scaled decides whether the runtime reads them at 2x
             var tpi0 = f.Texture;
             var tex0 = tpi0?.TexturePage;
             if (tpi0 != null)
@@ -50,18 +50,18 @@ public static class FontProbe
             }
             catch (Exception ex) { Console.WriteLine(L("  样张失败 {0}: {1}", f.Name?.Content, ex.Message)); }
         }
-        // 导出各字体的字符表（供覆盖率分析）
+        // Export each font's character table (for coverage analysis)
         foreach (var f in data.Fonts)
         {
             var name = Sanitize(f.Name?.Content ?? "x");
             var codes = f.Glyphs.Select(g => (int)g.Character).OrderBy(x => x).ToList();
             File.WriteAllText(Path.Combine(outDir, "chars_" + name + ".txt"), string.Join(",", codes));
         }
-        // diag: 关键字形记录 + 字形表自检（临时诊断，只读）
+        // diag: key glyph records + glyph table self-check (temporary diagnostic, read-only)
         foreach (var f in data.Fonts)
         {
             var nm = f.Name?.Content ?? "?";
-            // diag2: 遍历全部字体，找出谁有 Latin-1 / 西里尔
+            // diag2: walk every font and find which ones have Latin-1 / Cyrillic
             int inversions = 0; ushort prevCh = 0;
             var dupChars = new List<int>();
             var seenCh = new HashSet<int>();
@@ -82,11 +82,11 @@ public static class FontProbe
                 Console.WriteLine($"        U+{cp:X4} -> {gl.SourceWidth}x{gl.SourceHeight} @({gl.SourceX},{gl.SourceY}) Shift={gl.Shift} Offset={gl.Offset}");
             }
         }
-        // 字形矩形表（供「探针导出页 + 逐格墨迹」外部校验：验证部署后的字体里真的画得出来）
+        // Glyph rect table (for the external "probe-exported page + per-cell ink" check: verify the font after deployment can really draw them)
         foreach (var f in data.Fonts)
         {
             var gname = Sanitize(f.Name?.Content ?? "x");
-            // sh/of = Shift/Offset：部署期的本机字形覆盖要按 Shift 排版，探针必须把它们带出来
+            // sh/of = Shift/Offset: the deploy-time local glyph override lays out by Shift, so the probe must carry them out
             var rows = f.Glyphs.Select(g => "{\"c\":" + (int)g.Character + ",\"x\":" + g.SourceX + ",\"y\":" + g.SourceY +
                 ",\"w\":" + g.SourceWidth + ",\"h\":" + g.SourceHeight + ",\"sh\":" + g.Shift + ",\"of\":" + g.Offset + "}");
             File.WriteAllText(Path.Combine(outDir, "glyphs_" + gname + ".json"), "[" + string.Join(",", rows) + "]");

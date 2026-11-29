@@ -7,36 +7,36 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>零依赖本地网页界面（System.Net.HttpListener，Windows / Linux / macOS 通用）。
-/// 设计口径：
-///   · **只绑回环**：http://127.0.0.1:&lt;port&gt;/（被 URL ACL 拒绝时退到 localhost），被占用则端口 +1 重试；
-///     每个请求再校验一次来源，非本机一律 403 —— 网页端没有登录态，绝不能暴露到局域网；
-///   · **零业务逻辑**：配置档 / 快照 / 恢复点 / 下载队列 / 插件 / 主题 / 语言全部转调对应模块的公开 API，
-///     与 CLI 走同一条代码路径（不会出现「网页改了但 CLI 不认」的分叉）；部署走 Captain 注入的 DeployHook；
-///   · **不崩**：所有路由包在 try/catch 里，异常一律 500 + {"error":"…"}；静态资源缺失也不影响接口；
-///   · 请求体上限 1 MB（本地面板没有大请求，设上限只为防误连/恶意占用内存）。
-/// 实测教训（沿用仓库既有约定）：
-///   · 打开浏览器走各平台自己的命令（cmd /c start / open / xdg-open），**失败静默** ——
-///     打不开浏览器不算启动失败，URL 已经打在控制台上了；
-///   · 破坏性操作（快照回切 / 恢复点恢复 / 部署 / 队列执行）由前端二次确认，服务端只做参数校验与转发；
-///   · 来自 JSON / 查询串的 id（modId、version、配置档 id、恢复点 id、chapter）一律先过 SafeToken，
-///     拒绝 .. 与路径分隔符，避免任何形式的路径越界。</summary>
+/// <summary>Zero-dependency local web UI (System.Net.HttpListener, works on Windows / Linux / macOS).
+/// Design rules:
+///   · **Bind loopback only**: http://127.0.0.1:&lt;port&gt;/ (fall back to localhost when rejected by URL ACL); if the port is taken, retry with port +1;
+///     every request also re-checks its origin and rejects non-local ones with 403 -- the web UI has no login state and must never be exposed to the LAN;
+///   · **Zero business logic**: profiles / snapshots / restore points / download queue / plugins / themes / languages all delegate to the corresponding module's public API,
+///     sharing one code path with the CLI (no fork where "the web UI changed it but the CLI does not recognize it"); deployment goes through the DeployHook injected by Captain;
+///   · **Never crash**: every route is wrapped in try/catch and any exception becomes 500 + {"error":"..."}; missing static assets do not affect the API;
+///   · Request body capped at 1 MB (the local panel has no large requests; the cap only guards against stray connections or malicious memory use).
+/// Lessons learned in practice (following existing repo conventions):
+///   · Opening the browser uses each platform's own command (cmd /c start / open / xdg-open), **failing silently** --
+///     an unopenable browser is not a startup failure; the URL has already been printed to the console;
+///   · Destructive operations (snapshot rollback / restore-point restore / deploy / queue run) are double-confirmed in the frontend; the server only validates and forwards parameters;
+///   · Every id coming from JSON / the query string (modId, version, profile id, restore-point id, chapter) goes through SafeToken first,
+///     rejecting .. and path separators to prevent path traversal of any kind.</summary>
 public static class WebUi
 {
-    /// <summary>部署回调 (gameRoot, chapter) -&gt; exitCode；由 Program.cs 注入（--web 时指向既有部署流程）。
-    /// 未注入时 /api/deploy 返回 501，其余接口照常可用。</summary>
+    /// <summary>Deploy callback (gameRoot, chapter) -&gt; exitCode; injected by Program.cs (points to the existing deploy flow with --web).
+    /// When not injected, /api/deploy returns 501 and all other endpoints remain usable.</summary>
     public static Func<string, string, int>? DeployHook { get; set; }
 
-    /// <summary>服务是否在跑（Stop / POST /api/shutdown 之后变 false）。</summary>
+    /// <summary>Whether the service is running (false after Stop / POST /api/shutdown).</summary>
     public static bool IsRunning { get; private set; }
 
-    /// <summary>实际绑定的端口（端口冲突会自动 +1，Start 的返回值以此为准）。</summary>
+    /// <summary>The actually bound port (port conflicts automatically increment by 1; Start's result follows this).</summary>
     public static int Port { get; private set; }
 
     private const int DefaultPort = 7931;
     private const int MaxBody = 1024 * 1024;   // 1 MB
-    private const int MaxPortTries = 6;        // 首次 + 最多 5 次递增重试
-    private const int IdleDefaultMs = 120_000; // --auto-stop 的空闲上限：这么久没有请求就自己退出
+    private const int MaxPortTries = 6;        // First attempt + up to 5 incremental retries
+    private const int IdleDefaultMs = 120_000; // Idle limit for --auto-stop: exit on its own after this long without a request
 
     private static readonly object Gate = new();
     private static readonly object ConsoleGate = new();
@@ -48,9 +48,9 @@ public static class WebUi
     private static string _lastBindError = "";
     private static int _requestedPort = DefaultPort;
     private static volatile bool _stopping;
-    private static long _lastActivity;         // 最近一次收到请求的时刻（TickCount64），空闲看门狗用它判断"还有人在用吗"
+    private static long _lastActivity;         // Time of the most recent request (TickCount64); the idle watchdog uses it to decide "is anyone still using this"
 
-    /// <summary>已注册的全部 API 路由（PrintStatus 逐条打印，便于 grep 断言）。</summary>
+    /// <summary>All registered API routes (PrintStatus prints them one per line so they can be asserted with grep).</summary>
     private static readonly string[] ApiRoutes =
     {
         "GET /api/status", "GET /api/chapters", "GET /api/mods", "POST /api/mods/toggle",
@@ -65,14 +65,14 @@ public static class WebUi
         "POST /api/deploy", "GET /api/capabilities", "POST /api/shutdown"
     };
 
-    // ================================================================= 生命周期
+    // ================================================================= Lifecycle
 
-    /// <summary>启动本地网页界面。
-    /// 返回码：0 = 正常结束（含 POST /api/shutdown 与 Ctrl+C）；1 = 端口绑定失败（{port}..{port+5} 全占用或无权限）；
-    ///         2 = 游戏根无效（目录不存在）；3 = 已在运行（重复调用）。
-    /// autoStop=true 时：照常对外服务，但空闲超过 NTL_WEB_IDLE_MS（默认 120 秒）没有请求就自己停 ——
-    /// 这样 CLI 的 --web --auto-stop 既真的能用（不是"启动即返回"然后进程随 Main 一起没），也不会永久挂着；
-    /// false 时阻塞到 Ctrl+C 或 /api/shutdown。</summary>
+    /// <summary>Start the local web UI.
+    /// Return codes: 0 = normal exit (including POST /api/shutdown and Ctrl+C); 1 = port binding failed ({port}..{port+5} all taken or no permission);
+    ///         2 = invalid game root (directory does not exist); 3 = already running (repeated call).
+    /// With autoStop=true: serves normally, but stops itself after NTL_WEB_IDLE_MS (120 seconds by default) without requests --
+    /// so the CLI's --web --auto-stop is actually usable (not "start and return" with the process dying along with Main) and does not hang forever;
+    /// with false it blocks until Ctrl+C or /api/shutdown.</summary>
     public static int Start(string gameRoot, int port = DefaultPort, bool openBrowser = true, bool autoStop = false)
     {
         if (string.IsNullOrWhiteSpace(gameRoot) || !Directory.Exists(gameRoot))
@@ -102,7 +102,7 @@ public static class WebUi
             {
                 int tryPort = port + i;
                 if (tryPort <= 0 || tryPort > 65535) break;
-                // 每个端口先试 127.0.0.1（真正的只绑本机）；被 URL ACL 拒绝时退到 localhost（http.sys 对 localhost 更宽松）
+                // For each port, try 127.0.0.1 first (truly local-only); fall back to localhost when rejected by URL ACL (http.sys is more permissive with localhost)
                 foreach (var host in new[] { "127.0.0.1", "localhost" })
                 {
                     var cand = new HttpListener();
@@ -117,7 +117,7 @@ public static class WebUi
                     catch (Exception ex)
                     {
                         _lastBindError = ex.Message;
-                        try { cand.Close(); } catch { /* 已经废掉的候选，忽略关闭异常 */ }
+                        try { cand.Close(); } catch { /* Candidate is already discarded; ignore close errors */ }
                     }
                 }
             }
@@ -140,7 +140,7 @@ public static class WebUi
         Paths.Log("[Web] " + L("静态目录: {0}", _webRoot.Length > 0 ? _webRoot : L("(未找到 web/，改用内置页面)")));
         if (openBrowser) OpenBrowser(url);
 
-        // 线程始终是后台线程：真正的"守着进程"由下面的等待完成，线程本身不该把进程钉住。
+        // The thread is always a background thread: the actual "keeping the process alive" is done by the wait below; the thread itself must not pin the process.
         var accept = new Thread(AcceptLoop) { IsBackground = true, Name = "ntl-web-accept" };
         accept.Start();
 
@@ -148,8 +148,8 @@ public static class WebUi
         Console.CancelKeyPress += onCancel;
         try
         {
-            if (autoStop) WaitIdle(IdleMs());   // 自停模式：有请求就一直服务，空闲够久就退出
-            else StopEvent.Wait();              // 常驻模式：等到 Ctrl+C 或 POST /api/shutdown
+            if (autoStop) WaitIdle(IdleMs());   // Auto-stop mode: keep serving while requests arrive, exit once idle long enough
+            else StopEvent.Wait();              // Resident mode: wait for Ctrl+C or POST /api/shutdown
         }
         finally { Console.CancelKeyPress -= onCancel; }
 
@@ -158,7 +158,7 @@ public static class WebUi
         return 0;
     }
 
-    /// <summary>空闲上限（毫秒）：默认 2 分钟，环境变量 NTL_WEB_IDLE_MS 可覆盖（自动化验证用）。</summary>
+    /// <summary>Idle limit in milliseconds: 2 minutes by default, overridable via the NTL_WEB_IDLE_MS environment variable (for automated verification).</summary>
     private static int IdleMs()
     {
         var raw = Environment.GetEnvironmentVariable("NTL_WEB_IDLE_MS");
@@ -166,7 +166,7 @@ public static class WebUi
         return IdleDefaultMs;
     }
 
-    /// <summary>autoStop 的等待循环：每 200ms 看一次"最后活动时间"，空闲到点就自己停。</summary>
+    /// <summary>The autoStop wait loop: check "last activity time" every 200 ms and stop once the idle limit is reached.</summary>
     private static void WaitIdle(int idleMs)
     {
         Touch();
@@ -178,10 +178,10 @@ public static class WebUi
         }
     }
 
-    /// <summary>记一次活动（任何请求都算），供空闲看门狗使用。</summary>
+    /// <summary>Record one activity (any request counts) for the idle watchdog.</summary>
     private static void Touch() => Interlocked.Exchange(ref _lastActivity, Environment.TickCount64);
 
-    /// <summary>停止服务。返回 0 = 已停止；1 = 本来就没在运行。</summary>
+    /// <summary>Stop the service. Returns 0 = stopped; 1 = it was not running.</summary>
     public static int Stop()
     {
         lock (Gate)
@@ -192,13 +192,13 @@ public static class WebUi
             IsRunning = false;
             var l = _listener;
             _listener = null;
-            try { l?.Stop(); } catch { /* 停止中的异常一律忽略 */ }
+            try { l?.Stop(); } catch { /* Ignore all exceptions during shutdown */ }
             try { l?.Close(); } catch { }
             return 0;
         }
     }
 
-    /// <summary>--web-status 的人可读输出（状态 / 地址 / 游戏根 / 静态目录 / 路由清单）。</summary>
+    /// <summary>Human-readable output for --web-status (status / address / game root / static directory / route list).</summary>
     public static void PrintStatus()
     {
         Paths.Log("[Web] " + L("状态: {0}", IsRunning ? L("运行中") : L("未运行")));
@@ -219,7 +219,7 @@ public static class WebUi
 
     private static string Url() => "http://127.0.0.1:" + (IsRunning ? Port : _requestedPort) + "/";
 
-    // ================================================================= 接受循环
+    // ================================================================= Accept loop
 
     private static void AcceptLoop()
     {
@@ -229,7 +229,7 @@ public static class WebUi
         {
             HttpListenerContext ctx;
             try { ctx = l.GetContext(); }
-            catch { break; }   // Stop/Close 会让 GetContext 抛异常，这就是退出信号
+            catch { break; }   // Stop/Close makes GetContext throw; that is the exit signal
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try { HandleAsync(ctx).GetAwaiter().GetResult(); }
@@ -238,25 +238,25 @@ public static class WebUi
         }
     }
 
-    // ================================================================= 路由
+    // ================================================================= Routing
 
     private static async Task HandleAsync(HttpListenerContext ctx)
     {
         var req = ctx.Request;
         var path = req.Url?.AbsolutePath ?? "/";
         var method = (req.HttpMethod ?? "GET").ToUpperInvariant();
-        Touch();   // 空闲看门狗：任何请求都算"有人在用"
-        // HEAD 复用 GET 的路由，只是不写正文：HttpListener 对 HEAD 写正文会抛异常并把连接重置（RST）
+        Touch();   // Idle watchdog: any request counts as "someone is using it"
+        // HEAD reuses the GET route but writes no body: writing a body for HEAD in HttpListener throws and resets the connection (RST)
         if (method == "HEAD") method = "GET";
 
-        // 只允许本机：前缀本身已是回环地址，这里再挡一次（双保险，防止未来有人把前缀放宽）
+        // Local only: the prefix is already a loopback address; check once more here (belt and braces, in case someone relaxes the prefix later)
         if (!req.IsLocal || !IsLoopback(req.RemoteEndPoint))
         {
             Fail(ctx, 403, L("只允许本机访问"));
             return;
         }
 
-        // 静态文件（web/index.html、app.js、style.css 以及其它随包资源）
+        // Static files (web/index.html, app.js, style.css and other bundled assets)
         if (method == "GET" && !path.StartsWith("/api/", StringComparison.Ordinal))
         {
             if (path == "/" || path.Equals("/index.html", StringComparison.OrdinalIgnoreCase)) { ServeIndex(ctx); return; }
@@ -268,7 +268,7 @@ public static class WebUi
 
         try
         {
-            // POST 体必须在写响应前读完（HttpListener 对未读完的请求会重置连接）
+            // The POST body must be fully read before writing the response (HttpListener resets the connection for partially read requests)
             JsonObject body = method == "POST" ? ReadBody(req) : new JsonObject();
 
             switch (method + " " + path)
@@ -279,7 +279,7 @@ public static class WebUi
                     return;
 
                 case "GET /api/capabilities":
-                    // C4 P1-11：与 CLI --frontend-matrix --json 同源（同一份 BuildJson），便于逐字段比对。
+                    // C4 P1-11: same source as CLI --frontend-matrix --json (the same BuildJson), making field-by-field comparison easy.
                     Json(ctx, 200, FrontendMatrix.BuildJson());
                     return;
 
@@ -294,7 +294,7 @@ public static class WebUi
                         ["gameRoot"] = _gameRoot,
                         ["platform"] = Platform.Name,
                         ["chapterSuffix"] = Platform.ChapterSuffix(_gameRoot),
-                        // 口径与 GET /api/mods 一致：按 mod Id 聚合（多章节 mod 只算一个），叶子条目另给 leafMods。
+                        // Same convention as GET /api/mods: aggregate by mod Id (a multi-chapter mod counts once); leaf entries are exposed separately as leafMods.
                         ["mods"] = groups.Count,
                         ["leafMods"] = leaves.Count,
                         ["enabled"] = groups.Count(g => g.Leaves.All(x => x.Enabled)),
@@ -359,7 +359,7 @@ public static class WebUi
                     if (Pick(body, "enabled", "Enabled") == null) throw new WebBadRequest(L("缺少 enabled 参数"));
                     bool want = Flag(body, "enabled", "Enabled");
 
-                    // WEB-08：按 mod Id 聚合，启停必须覆盖同 Id 的全部叶子（多章节 mod 不能只改第一个）。
+                    // WEB-08: aggregate by mod Id; enable/disable must cover every leaf with the same Id (a multi-chapter mod must not change only the first).
                     var hits = ScanAll().Where(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase)).ToList();
                     if (hits.Count == 0) { Fail(ctx, 404, L("找不到 mod: {0}", id)); return; }
 
@@ -675,7 +675,7 @@ public static class WebUi
                     var code = Str(body, "code");
                     if (!SafeToken(code)) throw new WebBadRequest(L("语言代码非法: {0}", code));
                     ConfigFile.Set(_gameRoot, "lang", code);
-                    LangPacks.LoadExternal(_gameRoot, code);   // 外部语言包先灌表再切，避免切完立刻取不到译文
+                    LangPacks.LoadExternal(_gameRoot, code);   // Load external language packs into the table before switching, so translations are not missing right after the switch
                     Lang.SetCode(code);
                     Json(ctx, 200, new JsonObject { ["ok"] = true, ["code"] = code });
                     return;
@@ -686,7 +686,7 @@ public static class WebUi
                     var code = (req.QueryString["code"] ?? "").Trim();
                     if (code.Length == 0) code = CurrentLang();
                     if (!SafeToken(code)) throw new WebBadRequest(L("语言代码非法: {0}", code));
-                    // WEB-10：查询语言必须是真实可用语言（内置 zh/en + lang/lang_*.json），否则给可用列表。
+                    // WEB-10: the query language must be a real available language (built-in zh/en + lang/lang_*.json); otherwise return the available list.
                     var available = LangPacks.Available(_gameRoot);
                     if (!available.Any(x => string.Equals(x, code, StringComparison.OrdinalIgnoreCase)))
                     {
@@ -703,8 +703,8 @@ public static class WebUi
                     }
                     int result;
                     var report = CaptureConsole(() => LangPacks.Coverage(_gameRoot, code), out result);
-                    // WEB-11：Coverage 的报告头是 LangPacks 的固定文案（当前界面语言/zh 基准）；
-                    // 这里在 Web 层补上本次查询 code 与基准语言说明，不改 CLI 的输出契约。
+                    // WEB-11: Coverage's report header is a fixed string from LangPacks (current UI language / zh baseline);
+                    // here the web layer adds the queried code and the baseline-language note without changing the CLI output contract.
                     var reportText = CoverageReportForCode(report.Trim(), code);
                     Json(ctx, 200, new JsonObject
                     {
@@ -750,9 +750,9 @@ public static class WebUi
         }
     }
 
-    // ================================================================= 静态文件
+    // ================================================================= Static files
 
-    /// <summary>找 web 目录：① &lt;exe目录&gt;/web（发布包的独立布局）② &lt;Neutraled&gt;/web（仓库布局）。</summary>
+    /// <summary>Locate the web directory: (1) &lt;exe dir&gt;/web (standalone layout of the release package) (2) &lt;Neutraled&gt;/web (repo layout).</summary>
     private static string LocateWebRoot(string gameRoot)
     {
         foreach (var cand in new[]
@@ -762,7 +762,7 @@ public static class WebUi
                  })
         {
             try { if (File.Exists(Path.Combine(cand, "index.html"))) return Path.GetFullPath(cand); }
-            catch { /* 路径非法就继续找下一个 */ }
+            catch { /* If the path is invalid, continue with the next candidate */ }
         }
         return "";
     }
@@ -773,7 +773,7 @@ public static class WebUi
         WriteText(ctx, 200, "text/html; charset=utf-8", FallbackPage());
     }
 
-    /// <summary>静态资源缺失时的兜底页面（服务本身照常可用，只是没有面板）。</summary>
+    /// <summary>Fallback page for missing static assets (the service itself remains usable, just without the panel).</summary>
     private static string FallbackPage()
     {
         var sb = new StringBuilder();
@@ -795,7 +795,7 @@ public static class WebUi
         string full;
         try { full = Path.GetFullPath(Path.Combine(_webRoot, rel.Replace('/', Path.DirectorySeparatorChar))); }
         catch { return false; }
-        // 前缀校验：解析后的绝对路径必须仍在 web/ 目录内，绝不越界读文件
+        // Prefix check: the resolved absolute path must still be inside the web/ directory; never read outside it
         if (!full.StartsWith(_webRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return false;
         if (!File.Exists(full)) return false;
         try
@@ -803,7 +803,7 @@ public static class WebUi
             var bytes = File.ReadAllBytes(full);
             ctx.Response.StatusCode = 200;
             ctx.Response.ContentType = MimeOf(full);
-            ctx.Response.Headers["Cache-Control"] = "no-store";   // 开发期改 app.js 刷新即生效
+            ctx.Response.Headers["Cache-Control"] = "no-store";   // During development, editing app.js takes effect on refresh
             ctx.Response.ContentLength64 = bytes.Length;
             if (!HeadOnly(ctx)) ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
             ctx.Response.Close();
@@ -836,9 +836,9 @@ public static class WebUi
         }
     }
 
-    // ================================================================= 浏览器
+    // ================================================================= Browser
 
-    /// <summary>用各平台自己的方式打开默认浏览器；失败静默（打不开浏览器不能算启动失败）。</summary>
+    /// <summary>Open the default browser the platform's own way; fail silently (an unopenable browser is not a startup failure).</summary>
     private static void OpenBrowser(string url)
     {
         try
@@ -849,7 +849,7 @@ public static class WebUi
                 psi.FileName = "cmd";
                 psi.ArgumentList.Add("/c");
                 psi.ArgumentList.Add("start");
-                psi.ArgumentList.Add("");    // start 的第一个参数是窗口标题，留空
+                psi.ArgumentList.Add("");    // start's first argument is the window title; leave it empty
                 psi.ArgumentList.Add(url);
             }
             else if (Platform.IsMacOs)
@@ -864,10 +864,10 @@ public static class WebUi
             }
             Process.Start(psi);
         }
-        catch { /* 静默：控制台已经打印 URL，用户可手动打开 */ }
+        catch { /* Silent: the URL has already been printed to the console and the user can open it manually */ }
     }
 
-    // ================================================================= 小工具
+    // ================================================================= Helpers
 
     private sealed class WebBadRequest : Exception
     {
@@ -880,7 +880,7 @@ public static class WebUi
         catch { return false; }
     }
 
-    /// <summary>路径 / 标识安全校验：拒绝空、过长、.. 与路径分隔符（所有来自 JSON 与查询串的参数都要过这关）。</summary>
+    /// <summary>Path / identifier safety check: rejects empty, overly long, .. and path separators (every parameter from JSON and the query string must pass this).</summary>
     private static bool SafeToken(string s)
     {
         if (string.IsNullOrWhiteSpace(s) || s.Length > 96) return false;
@@ -898,7 +898,7 @@ public static class WebUi
     private static List<ModEntry> ScanAll() =>
         Mods.ScanMods(Paths.ModsRoot(_gameRoot), "root", includeDisabled: true, allChapters: true);
 
-    /// <summary>网页的部署目标（与 builder 的 AllChapters 对齐；all 由 DeployAll 串行展开）。</summary>
+    /// <summary>Deploy targets for the web UI (aligned with builder's AllChapters; "all" is expanded serially by DeployAll).</summary>
     private static readonly string[] DeployTargets = { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "all" };
 
     private sealed class ModGroup
@@ -907,7 +907,7 @@ public static class WebUi
         public List<ModEntry> Leaves = new();
     }
 
-    /// <summary>按 mod Id 聚合叶子（WEB-01）：/api/status、/api/mods、toggle 共用同一口径。</summary>
+    /// <summary>Aggregate leaves by mod Id (WEB-01): /api/status, /api/mods and toggle share the same convention.</summary>
     private static List<ModGroup> GroupMods(IEnumerable<ModEntry> leaves) =>
         leaves.Where(m => !string.IsNullOrWhiteSpace(m.Id))
             .GroupBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
@@ -924,7 +924,7 @@ public static class WebUi
         return 50;
     }
 
-    /// <summary>GET /api/chapters：官方可部署目标 + 用户注册的外部章节（外部章节不可当部署目标，deployable=false）。</summary>
+    /// <summary>GET /api/chapters: official deployable targets + user-registered external chapters (external chapters cannot be deploy targets, deployable=false).</summary>
     private static JsonArray BuildChapterArray()
     {
         var arr = new JsonArray();
@@ -957,11 +957,11 @@ public static class WebUi
                 });
             }
         }
-        catch { /* 外部章节清单坏了不影响官方章表 */ }
+        catch { /* A broken external chapter list does not affect the official chapter table */ }
         return arr;
     }
 
-    /// <summary>favicon：优先发 tools/icon.ico，缺失时回 204（WEB-07：浏览器不再报 404）。</summary>
+    /// <summary>favicon: serve tools/icon.ico when available, otherwise return 204 (WEB-07: the browser no longer reports 404).</summary>
     private static void ServeFavicon(HttpListenerContext ctx)
     {
         try
@@ -985,7 +985,7 @@ public static class WebUi
         catch { try { ctx.Response.Abort(); } catch { } }
     }
 
-    /// <summary>读 POST 体（上限 1 MB）；超限/非 JSON 对象一律 WebBadRequest（→ 400）。</summary>
+    /// <summary>Read the POST body (1 MB limit); oversize / non-JSON-object bodies always raise WebBadRequest (→ 400).</summary>
     private static JsonObject ReadBody(HttpListenerRequest req)
     {
         if (!req.HasEntityBody) return new JsonObject();
@@ -1020,7 +1020,7 @@ public static class WebUi
         ctx.Response.Close();
     }
 
-    /// <summary>HEAD 请求：只发头，不发正文。</summary>
+    /// <summary>HEAD request: send headers only, no body.</summary>
     private static bool HeadOnly(HttpListenerContext ctx)
         => string.Equals(ctx.Request.HttpMethod, "HEAD", StringComparison.OrdinalIgnoreCase);
 
@@ -1030,20 +1030,20 @@ public static class WebUi
         catch { try { ctx.Response.Abort(); } catch { } }
     }
 
-    /// <summary>给 Web 覆盖率报告补上「本次查询语言」与「基准语言 zh」。</summary>
+    /// <summary>Add "queried language" and "baseline language zh" to the web coverage report.</summary>
     private static string CoverageReportForCode(string report, string code)
     {
         if (string.IsNullOrEmpty(report)) return report;
         var text = report
             .Replace("===== 语言覆盖率 =====", "===== 语言覆盖率（查询语言 " + code + "；基准语言 zh）=====")
             .Replace("（api/ 的 zh 表）", "（游戏内基准语言 zh）");
-        // 「词条总数: N（当前语言 xx）」只反映界面语言，容易和 ?code= 混淆 → 明确写成查询语言 + 基准语言。
+        // "Total entries: N (current language xx)" reflects only the UI language and is easily confused with ?code= → spell it out as queried language + baseline language.
         text = System.Text.RegularExpressions.Regex.Replace(text,
             "（当前语言 [^）]*）", "（查询语言 " + code + "；基准语言 zh）");
         return text;
     }
 
-    /// <summary>把 DTO 转成 JsonObject（用仓库统一的序列化选项，非 ASCII 不转义）。</summary>
+    /// <summary>Convert a DTO to a JsonObject (using the repo's shared serializer options; non-ASCII is not escaped).</summary>
     private static JsonObject Obj(object? dto)
     {
         if (dto == null) return new JsonObject();
@@ -1051,9 +1051,9 @@ public static class WebUi
         catch { return new JsonObject(); }
     }
 
-    /// <summary>按名字取值（先精确后忽略大小写）。
-    /// 为什么容忍两种命名：并行实现的 DTO 可能叫 Id 也可能叫 id —— 序列化后的键名不完全可控，
-    /// 这里统一兼容，网页端永远拿到 SPEC §3.7 规定的小写键。</summary>
+    /// <summary>Look up a value by name (exact match first, then case-insensitive).
+    /// Why both naming styles are tolerated: a DTO implemented in parallel may use Id or id -- the serialized key names are not fully controllable,
+    /// so both are accepted here and the web UI always gets the lowercase keys defined by SPEC §3.7.</summary>
     private static JsonNode? Pick(JsonObject o, params string[] names)
     {
         foreach (var n in names)
@@ -1071,7 +1071,7 @@ public static class WebUi
     {
         var n = Pick(o, names);
         if (n == null) return 0;
-        try { return n.GetValue<long>(); } catch { /* 可能是字符串，下面再试一次 */ }
+        try { return n.GetValue<long>(); } catch { /* It may be a string; try again below */ }
         return long.TryParse(n.ToString(), out var v) ? v : 0;
     }
 
@@ -1079,13 +1079,13 @@ public static class WebUi
     {
         var n = Pick(o, names);
         if (n == null) return false;
-        try { return n.GetValue<bool>(); } catch { /* 字符串形式兜底 */ }
+        try { return n.GetValue<bool>(); } catch { /* Fall back to the string form */ }
         var s = n.ToString();
         return s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1";
     }
 
-    /// <summary>临时接管 Console 输出，捕获「打印式」模块的返回值（LangPacks.Coverage 的契约就是打印）。
-    /// Console.SetOut 是进程级全局状态 —— 必须加锁且 try/finally 还原，否则别的线程输出会丢。</summary>
+    /// <summary>Temporarily take over Console output to capture the return value of "print-style" modules (LangPacks.Coverage's contract is to print).
+    /// Console.SetOut is process-wide global state -- it must be locked and restored in try/finally, or other threads' output will be lost.</summary>
     private static string CaptureConsole(Func<int> action, out int result)
     {
         lock (ConsoleGate)

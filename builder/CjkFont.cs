@@ -6,15 +6,15 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>中文字体生成器：从系统 TTF 生成 Neutraled 可用的 GameMaker 字体资源包。
+/// <summary>Chinese font generator: builds a GameMaker font resource package usable by Neutraled from a system TTF.
 ///
-/// 为什么要它：DELTARUNE 自带字体只有 ASCII，Neutraled 控制台/UI 里的中文画不出来（空白/方块）。
-/// 产物与 FontImport 的 schema 一致（fonts/&lt;name&gt;.json + sheet PNG），用 **sheet 模式**
-/// （一张大图里按 sx/sy/sw/sh 取字形），避免两万个碎 PNG。
+/// Why it is needed: the fonts shipped with DELTARUNE are ASCII only, so CJK text in the Neutraled console/UI cannot be drawn (blank/boxes).
+/// The output matches the FontImport schema (fonts/&lt;name&gt;.json + sheet PNG) and uses **sheet mode**
+/// (glyphs sliced by sx/sy/sw/sh out of one large image), avoiding twenty thousand separate PNGs.
 ///
-/// ★ 性能要点：**绝不能一个字一次 label: 渲染** —— ImageMagick 每次都会重读整个字体文件
-///   （simhei.ttf 9.5MB），实测 2000 字跑 7 分钟还没完。汉字/全角在字体里步进一致，
-///   所以按 **每行 64 字批量渲染再切格**；只有 ASCII/Latin 才逐字渲染（95 个，便宜）。</summary>
+/// ★ Performance note: **never invoke label: once per character** -- ImageMagick rereads the whole font file every time
+///   (simhei.ttf is 9.5MB), and measured, 2000 characters took 7 minutes and still had not finished. CJK/full-width characters advance identically in a font,
+///   so render them in batches of **64 characters per row and then slice the cells**; only ASCII/Latin is rendered per character (95 of them, cheap).</summary>
 public static class CjkFont
 {
     private const int SheetW = 4096;
@@ -23,10 +23,10 @@ public static class CjkFont
 
     public static List<int> Charset(string kind, string? scanRoot, string? charList = null)
     {
-        // ★ list 模式：只出 --chars 里点名的那几个字。
-        //   用途：字体包里有些字是**空白格**（汉化字库缺字 / 系统字体没有这个字），界面上就是一片空白。
-        //   按需用系统字体补渲这几个字（例：--chars "한국어⚠✓" --font C:/Windows/Fonts/segoeui.ttf），
-        //   再由构建机上的 merge-fonts.mjs（未随包）以 replace 方式顶掉空白格。
+        // ★ list mode: emit only the characters named in --chars.
+        //   Use: some cells in the font package are **blank** (missing from the localized font / absent in the system font), and appear as empty space in the UI.
+        //   Re-render just those characters from a system font on demand (e.g. --chars "한국어⚠✓" --font C:/Windows/Fonts/segoeui.ttf),
+        //   and merge-fonts.mjs on the build machine (not shipped) replaces the blank cells.
         if (kind == "list")
         {
             var only = new SortedSet<int>();
@@ -41,35 +41,35 @@ public static class CjkFont
         for (int c = 0x2000; c <= 0x206F; c++) set.Add(c);
         for (int c = 0x3000; c <= 0x303F; c++) set.Add(c);
         for (int c = 0xFF00; c <= 0xFFEF; c++) set.Add(c);
-        // ---- 多语言界面要用的「非中文脚本」字形 ----
-        // ★ 加这一批的直接原因：界面语言切到 ru 后游戏内控制台**整片空白** ——
-        //   语言包生效了（文本真是俄语），但字体包里一个西里尔字形都没有，draw_text 画不出东西。
-        //   同一原因也影响 日语（假名/汉字缺口）、法语（œ Œ）、符号行（← → ↑ ↓ ■ ⚠）。
-        for (int c = 0x100; c <= 0x24F; c++) set.Add(c);    // 拉丁扩展 A/B（œ Œ š ž ł đ ď）
-        for (int c = 0x370; c <= 0x3FF; c++) set.Add(c);    // 希腊字母
-        for (int c = 0x400; c <= 0x52F; c++) set.Add(c);    // 西里尔字母 + 补充（俄语/乌克兰语）
-        for (int c = 0x2190; c <= 0x21FF; c++) set.Add(c);  // 箭头 ← → ↑ ↓
-        for (int c = 0x2500; c <= 0x257F; c++) set.Add(c);  // 制表符 ─ │ ┌ ┐
-        for (int c = 0x25A0; c <= 0x25FF; c++) set.Add(c);  // 几何图形 ■ □ ● ◆ ▶
-        for (int c = 0x2600; c <= 0x26FF; c++) set.Add(c);  // 杂项符号 ⚠ ★
-        for (int c = 0x3040; c <= 0x30FF; c++) set.Add(c);  // 平假名 / 片假名（日语界面）
-        if (kind == "hangul")                                // 谚文（韩语界面）—— 中文字体没有，得用 malgun.ttf 单独生成
+        // ---- Glyphs for "non-Chinese scripts" needed by the multilingual UI ----
+        // ★ The immediate reason for this batch: after switching the UI language to ru the in-game console went **entirely blank** --
+        //   the language pack worked (the text really was Russian), but the font package had not a single Cyrillic glyph, so draw_text drew nothing.
+        //   The same cause also affects Japanese (kana/kanji gaps), French (œ Œ) and the symbol row (← → ↑ ↓ ■ ⚠).
+        for (int c = 0x100; c <= 0x24F; c++) set.Add(c);    // Latin Extended A/B (œ Œ š ž ł đ ď)
+        for (int c = 0x370; c <= 0x3FF; c++) set.Add(c);    // Greek letters
+        for (int c = 0x400; c <= 0x52F; c++) set.Add(c);    // Cyrillic + supplement (Russian/Ukrainian)
+        for (int c = 0x2190; c <= 0x21FF; c++) set.Add(c);  // Arrows ← → ↑ ↓
+        for (int c = 0x2500; c <= 0x257F; c++) set.Add(c);  // Box drawing ─ │ ┌ ┐
+        for (int c = 0x25A0; c <= 0x25FF; c++) set.Add(c);  // Geometric shapes ■ □ ● ◆ ▶
+        for (int c = 0x2600; c <= 0x26FF; c++) set.Add(c);  // Miscellaneous symbols ⚠ ★
+        for (int c = 0x3040; c <= 0x30FF; c++) set.Add(c);  // Hiragana / Katakana (Japanese UI)
+        if (kind == "hangul")                                // Hangul (Korean UI) -- absent from CJK fonts, must be generated separately from malgun.ttf
         {
             for (int c = 0x1100; c <= 0x11FF; c++) set.Add(c);
             for (int c = 0x3130; c <= 0x318F; c++) set.Add(c);
-            for (int c = 0xAC00; c <= 0xD7A3; c++) set.Add(c);  // 谚文音节 11172 字
+            for (int c = 0xAC00; c <= 0xD7A3; c++) set.Add(c);  // Hangul syllables, 11172 characters
             return set.ToList();
         }
-        // ---- "extra"：只出「现有字体包里还没有的字」 ----
-        // ★ 用途：从汉化 mod 搬来的字体是**简体**字库（3580 字形），繁体中文字（節/擇/內/關/結/換/遊/戲…）
-        //   一个都没有 ⇒ 切到 zh-TW 后整片空洞（实测截图）。这里算出缺口集合，用系统 TTF
-        //   单独渲一张补充 sheet，再由构建机上的 merge-fonts.mjs（未随包）追加进主包（**不覆盖**已有字形）。
+        // ---- "extra": emit only the characters **not yet present in the existing font package** ----
+        // ★ Use: a font moved over from a localization mod is a **Simplified** Chinese set (3580 glyphs), and Traditional Chinese characters are
+        //   entirely absent => the screen is full of holes after switching to zh-TW (measured in a screenshot). Here we compute the gap set and render
+        //   a supplementary sheet from a system TTF, then merge-fonts.mjs on the build machine (not shipped) appends it to the main package (**without overwriting** existing glyphs).
         if (kind == "extra")
         {
-            // ★ 先把"本工程实际用到的字"和"CJK 基本区"并进来，再减掉主包已有的 —— 否则集合是空的
-            //   （上半段的 ScanUsed / CJK 两个 range 分别只在 kind=="used" / kind!="used" 时加入，
-            //    实测写成只取自 set 时输出「共 0 个字符」而失败）。
-            //   只取基本区（0x4E00-0x9FFF）：msyh 对扩展 A 覆盖不全，渲染缺字会得到空框。
+            // ★ First merge "the characters actually used by this project" and "the CJK basic block", then subtract what the main package already has -- otherwise the set is empty
+            //   (above, the ScanUsed / CJK ranges are only added when kind=="used" / kind!="used" respectively;
+            //    measured, taking them only from set produced "0 characters in total" and failed).
+            //   Only the basic block (0x4E00-0x9FFF) is taken: msyh does not fully cover Extended A, and missing glyphs render as empty boxes.
             if (!string.IsNullOrEmpty(scanRoot))
                 foreach (var ch in ScanUsed(scanRoot)) set.Add(ch);
             for (int c = 0x4E00; c <= 0x9FFF; c++) set.Add(c);
@@ -86,12 +86,12 @@ public static class CjkFont
             set.RemoveWhere(c => have.Contains(c));
             return set.ToList();
         }
-        // ---- "latin"：只出「拉丁字母 + 常用标点」，用于拿游戏自带字体（8bitoperator JVE）重渲 ----
-        // ★ 原因：我们补充的拉丁字形原来是系统 TTF（雅黑）渲的，和基底汉字库里从原版 fnt_main
-        //   搬来的 ASCII（6x13 像素风）**风格不一致** —— 同一个词里 'd','r','c','k' 是游戏风，
-        //   'ü' 却是雅黑体，肉眼能看出来（用户提示：游戏用的是 8-Bit Operator JVE）。
-        //   这里只取 8bit 确实有的范围（ASCII + Latin-1 + 拉丁扩展 + 常用标点 + €），
-        //   西里尔/希腊/箭头/制表/假名/CJK 都留给 scripts 包，避免空字形顶掉好字形。
+        // ---- "latin": emit only "Latin letters + common punctuation", for re-rendering with the game's own font (8bitoperator JVE) ----
+        // ★ Reason: the Latin glyphs we added used to be rendered from a system TTF (YaHei), which is **stylistically inconsistent** with the ASCII
+        //   (6x13 pixel style) taken from the vanilla fnt_main in the base CJK font -- in the same word 'd','r','c','k' look game-style while
+        //   'ü' is YaHei, visible to the eye (user report: the game uses 8-Bit Operator JVE).
+        //   Here we take only the ranges 8bit actually has (ASCII + Latin-1 + Latin Extended + common punctuation + €),
+        //   leaving Cyrillic/Greek/arrows/box drawing/kana/CJK to the scripts package, so blank glyphs never overwrite good ones.
         if (kind == "latin")
         {
             var lat = new SortedSet<int>();
@@ -101,11 +101,11 @@ public static class CjkFont
             lat.Add(0x20AC);                                  // €
             return lat.ToList();
         }
-        if (kind == "scripts") return set.ToList();             // 只出「非中文脚本」那一批，用于追加进已有中文字体包
+        if (kind == "scripts") return set.ToList();             // Emit only the "non-Chinese scripts" batch, for appending to an existing CJK font package
         if (kind != "used")
         {
-            for (int c = 0x4E00; c <= 0x9FFF; c++) set.Add(c);   // CJK 基本区 20902 字
-            for (int c = 0x3400; c <= 0x4DBF; c++) set.Add(c);   // CJK 扩展 A 6592 字
+            for (int c = 0x4E00; c <= 0x9FFF; c++) set.Add(c);   // CJK basic block, 20902 characters
+            for (int c = 0x3400; c <= 0x4DBF; c++) set.Add(c);   // CJK Extended A, 6592 characters
         }
         return set.ToList();
     }
@@ -116,8 +116,8 @@ public static class CjkFont
         var files = new List<string>();
         try
         {
-            // ★ 必须包含 lang/：外部语言包里的字（尤其简体之外的字形）如果不在字形集里，
-            //   切到那门语言后整片字会画不出来 —— 实测 zh-TW 的 節/擇/內/容/關/結/換/遊/戲 全是空洞。
+            // ★ lang/ must be included: if characters from an external language pack (especially non-Simplified glyphs) are not in the glyph set,
+            //   the whole screen text cannot be drawn after switching to that language -- measured, zh-TW cells were all holes.
             foreach (var sub in new[] { "api", "docs", "lang", "themes", "templates", "plugins", "web", "sdk", "scripts", "live" })
             {
                 var d = Path.Combine(root, sub);
@@ -134,18 +134,18 @@ public static class CjkFont
             foreach (var ch in text)
             {
                 if (ch < 0x80) continue;
-                // ★ 跳过 UTF-16 代理对（U+D800-U+DFFF）：遍历 string 得到的是 char（UTF-16 码元），
-                //   星平面字符（emoji 等，docs/lang 里确实有）会各贡献一个孤立代理码元，
-                //   送进 ImageMagick 的 label 会直接抛
+                // ★ Skip UTF-16 surrogate pairs (U+D800-U+DFFF): iterating a string yields char (UTF-16 code units), so
+                //   astral-plane characters (emoji etc., which do occur in docs/lang) each contribute an isolated surrogate code unit,
+                //   and feeding that to an ImageMagick label throws
                 //   "A valid UTF32 value is between 0x000000 and 0x10ffff ... (Parameter 'utf32')"
-                //   ⇒ 整个字体生成失败。字体集只收 BMP，代理码元一律跳过。
+                //   => the whole font generation fails. The glyph set only takes BMP; surrogate code units are always skipped.
                 if (ch >= 0xD800 && ch <= 0xDFFF) continue;
                 if (seen.Add(ch)) yield return ch;
             }
         }
     }
 
-    /// <summary>渲染一批字符，返回切好的小图（步进一致）。</summary>
+    /// <summary>Render a batch of characters and return the sliced thumbnails (identical advance).</summary>
     private static List<(int ch, MagickImage img, int shift, int w, int h)> RenderBatch(
         List<int> cps, MagickReadSettings rs, bool uniform, int sizePt, List<int> dropped)
     {
@@ -156,8 +156,8 @@ public static class CjkFont
             int spaceW = Math.Max(3, sizePt / 2 + 1);
             foreach (var cp in cps)
             {
-                // ★ 空格必须给固定宽度：label:" " 渲染出来是 0 宽，会导致
-                //   英文单词全部粘在一起（实测 "NeutraledConsole[F2close]"）。
+                // ★ Spaces must be given a fixed width: label:" " renders 0 wide, which makes
+                //   English words all stick together (measured: "NeutraledConsole[F2close]").
                 if (cp == 0x20 || cp == 0xA0 || cp == 0x3000)
                 {
                     var blank = new MagickImage(MagickColors.Transparent, (uint)spaceW, (uint)Math.Max(1, sizePt));
@@ -169,8 +169,8 @@ public static class CjkFont
                 {
                     var im = new MagickImage("label:" + LabelLiteral(char.ConvertFromUtf32(cp)), rs);
                     if (im.Width == 0 || im.Height == 0) { im.Dispose(); continue; }
-                    // ★ 墨迹门禁：字体里没有这个字时 ImageMagick 给的是一张全透明图；
-                    //   留下它 = 界面上一个空白（而"已覆盖"还会把它算进去）。
+                    // ★ Ink gate: when the font has no such character, ImageMagick gives back a fully transparent image;
+                    //   keeping it = a blank in the UI (and "covered" would still count it).
                     var _rgba = PageRgba(im);
                     if (_rgba != null && !HasInkIn(_rgba, (int)im.Width, 0, 0, (int)im.Width, (int)im.Height))
                     { im.Dispose(); dropped.Add(cp); continue; }
@@ -180,13 +180,13 @@ public static class CjkFont
             }
             return outp;
         }
-        // ★★ 全宽组也必须**逐字渲染**：早期版本把一批 64 个字拼成一行 label: 再按
-        //   step = round(行宽 / 字数) 均匀切片。只要批里有一个字形的前进宽度不等于平均值
-        //   （全角标点、源字体缺字被渲成空白的字），该批**后续所有格子的切片边界就整体漂移**：
-        //   实测主包 14/20 个抽样字的格子里装的是别的字（U+FF08（ 的格子装的是 U+FF09）），
-        //   而同一批里步进恰好等于 size 的汉字看起来正常 —— 于是"标点错位、汉字没事"。
-        //   逐字渲染后每个字形自带精确矩形，格位不再依赖任何平均值。
-        //   前进宽度仍统一取 size（全角字在游戏里按 size 步进排版，汉字格宽不能用墨迹宽度）。
+        // ★★ The full-width group must also be rendered **per character**: early versions concatenated a batch of 64 characters into one label: line and then sliced it
+        //   evenly by step = round(row width / character count). As soon as one glyph's advance differs from the average in a batch
+        //   (full-width punctuation, characters rendered blank because the source font lacks them), **the slice boundaries of every following cell in that batch drift**:
+        //   measured, 14 of 20 sampled cells in the main package held a different character (the cell for U+FF08 ( held U+FF09),
+        //   while CJK characters in the same batch, whose advance happened to equal size, looked fine -- hence "punctuation misplaced, CJK fine".
+        //   Rendering per character gives each glyph its own exact rectangle, so cell placement no longer depends on any average.
+        //   The advance is still uniformly size (full-width characters advance by size in the game; CJK cell width must not use the ink width).
         foreach (var cp in cps)
         {
             if (cp == 0x20 || cp == 0xA0 || cp == 0x3000)
@@ -226,7 +226,7 @@ public static class CjkFont
             FillColor = MagickColors.White
         };
 
-        // 全宽组（汉字/标点/全角，步进一致）与窄组（ASCII/Latin，逐字渲染）
+        // Full-width group (CJK/punctuation/full-width, identical advance) and narrow group (ASCII/Latin, rendered per character)
         var wide = chars.Where(c => c >= 0x2E80).ToList();
         var narrow = chars.Where(c => c < 0x2E80).ToList();
         Paths.Log(L("  渲染: 全宽 {0} 个（每批 {1}），窄体 {2} 个", wide.Count, Batch, narrow.Count));
@@ -248,23 +248,23 @@ public static class CjkFont
         int lineH = items.Max(x => x.h) + 2;
         int descentPad = Math.Max(1, (int)Math.Round(size * 0.2));
 
-        // ★ 垂直对齐（2026-10-02 真机取证，别再把这段踩回去）：GameMaker 把文字画在「行顶 + 裁剪块内墨迹行」
-        //   上（模型 M1：块的顶线是全字体共享的，SourceHeight 与 Offset 都不产生垂直位移），所以**墨迹在块内的
-        //   行号**就是屏幕上的位置。游戏自带 fnt_main（8bitoperator JVE）的拉丁字形墨迹底在第 12 行；而
-        //   ImageMagick 的 label: 渲染把 Ark 等 TTF 的基线放得更靠上（实测墨迹底第 9 行）⇒ 屏幕上整体高 3 px，
-        //   用户看到的就是「修复的字向上偏移」（用户反馈：带声调字母 ä ü ß é ñ ç 比同行 ASCII 高 3 px）。
-        //   ⇒ 生成/换字体包后必须复核：非降部字形（A a H Ä ä ß é ñ 中）墨迹底 = 12，降部字形（g y p ç j）= 14。
-        //   复核与修复脚本：tools/font-align-fix.py（--apply 把整包墨迹整体下移到目标行，SH 只增不减）。
-        //   产物级复核命令：ntl-gui.exe --font-probe <章节 data.win> <输出目录>
+        // ★ Vertical alignment (on-device evidence from 2026-10-02, do not walk back into this again): GameMaker draws text on "top of the line + ink row inside the trimmed block"
+        //   (model M1: a block's top line is shared by the whole font; neither SourceHeight nor Offset produces vertical displacement), so **the ink's row number inside the
+        //   block** is exactly the position on screen. The Latin ink bottom of the game's own fnt_main (8bitoperator JVE) is on row 12; while
+        //   ImageMagick's label: rendering places the baseline of TTFs such as Ark higher up (measured ink bottom on row 9) => everything sits 3 px too high on screen,
+        //   which the user sees as "the fixed characters are shifted up" (user report: accented letters ä ü ß é ñ ç are 3 px higher than ASCII on the same line).
+        //   => After generating/replacing a font package you must re-check: non-descender glyphs (A a H Ä ä ß é ñ) have ink bottom = 12, descender glyphs (g y p ç j) = 14.
+        //   Check/fix script: tools/font-align-fix.py (--apply shifts the whole package's ink down to the target row, SH only grows, never shrinks).
+        //   Artifact-level check command: ntl-gui.exe --font-probe <chapter data.win> <output directory>
 
-        // 货架式排版
+        // Shelf-style layout
         var plan = new List<List<(int ch, MagickImage img, int x, int y, int shift, int w, int h)>>();
         var cur = new List<(int ch, MagickImage img, int x, int y, int shift, int w, int h)>();
         int cx = 0, cy = 0;
         foreach (var (ch, img, shift, w, h) in items)
         {
-            // ★ 排版步进 = max(声明前进宽度, 墨迹宽度) + 1：全角字的墨迹可能比 size 宽 1px，
-            //   若按 shift 摆放会让相邻格子重叠、右边缘的字形被后一格盖掉（Copy 合成）。
+            // ★ Layout step = max(declared advance, ink width) + 1: a full-width glyph's ink can be 1px wider than size,
+            //   and placing by shift would make adjacent cells overlap and the right-edge glyph get covered by the next cell (Copy composition).
             int adv = Math.Max(shift, w) + 1;
             if (cx + adv > SheetW) { cx = 0; cy += lineH + 2; }
             if (cy + lineH > MaxSheetH) { plan.Add(cur); cur = new(); cx = 0; cy = 0; }
@@ -310,7 +310,7 @@ public static class CjkFont
         {
             Name = fontName, EmSize = size, LineHeight = lineH,
             Ascender = (int)Math.Round(size * 0.88), ScaleX = 1, ScaleY = 1, Glyphs = glyphDefs,
-            // 单页时走「预拼页」：整张 sheet 直接当纹理页，省掉导入端的裁剪/拼页/重编码
+            // With a single page, use "pre-paged": the whole sheet becomes the texture page directly, saving the import side's trimming/paging/re-encoding
             Page = sheetFiles.Count == 1 ? sheetFiles[0] : ""
         };
         File.WriteAllText(Path.Combine(outDir, fontName + ".json"),
@@ -320,19 +320,19 @@ public static class CjkFont
     }
 
 
-    /// <summary>★ 从已有的 data.win 里**搬一个字体**（含字形位图）做成 Neutraled 字体包。
+    /// <summary>★ Move a **font** (glyph bitmaps included) out of an existing data.win into a Neutraled font package.
     ///
-    /// 用途：中文字形应当与原版同风格 —— 汉化 mod（mods/hanhua）把游戏字体替换成了
-    /// 「原版像素风 + 3500+ 常用汉字」的版本（实测 fnt_main 96 → 3580 字形，AA=0、12px、度量一致）。
-    /// 直接搬它的字形，比用系统黑体现渲染**风格对得多**。
+    /// Use: CJK glyphs should match the vanilla style -- the localization mod (mods/hanhua) replaced the game font with
+    /// a "vanilla pixel style + 3500+ common CJK characters" version (measured fnt_main 96 -> 3580 glyphs, AA=0, 12px, metrics unchanged).
+    /// Borrowing its glyphs directly is **far more style-consistent** than re-rendering with a system sans-serif font.
     ///
-    /// 产物同样走「预拼页」格式（一张 PNG + 每字形坐标），导入端 30ms 搞定。</summary>
+    /// The output also uses the "pre-paged" format (one PNG + per-glyph coordinates), which the import side handles in 30ms.</summary>
     public static (int glyphs, int sheets) FromDataWin(string outDir, string winPath, string sourceFont, string packName)
         => FromFont(outDir, Injector.Load(winPath), sourceFont, packName);
 
-    /// <summary>同上，但源数据**已经在内存里**。
-    /// 部署期（FontNative）直接搬「正在打补丁的那份 data」的字形：省一次全量解析
-    /// （章节 data.win 最大 160MB），而且搬到的正是这台机器上的字形。</summary>
+    /// <summary>Same as above, but the source data is **already in memory**.
+    /// Deploy time (FontNative) borrows the glyphs of "the data currently being patched": saves a full parse
+    /// (chapter data.win can be up to 160MB), and what it borrows is exactly the glyphs on this machine.</summary>
     public static (int glyphs, int sheets) FromFont(string outDir, UndertaleData data, string sourceFont, string packName)
     {
         Directory.CreateDirectory(outDir);
@@ -345,23 +345,23 @@ public static class CjkFont
         var gm = font.Texture?.TexturePage?.TextureData?.Image;
         if (gm == null) throw new Exception(L("字体 {0} 没有可用的纹理页", font.Name?.Content));
 
-        // ★ TPI 原点：字形坐标（SourceX/Y）是**相对本字体 TPI 子矩形**的，而下面导出的是**整张纹理页**，
-        //   所以取像素必须加上 TPI 的 SourceX/SourceY。
-        //   证据（2026-10-03 0-mod 启动截图：章节选择器拉丁字形全糊、中文正常）：
-        //   原版根 data.win 的 fnt_main 只是 2048x2048 共享纹理页里的一个 128x128 子矩形
-        //   （TPI src=(1806,1162)），字形 'A' 的相对坐标是 (2,36)。忽略 TPI 原点就搬成了页上
-        //   (2,36) 那块别的字形碎片（像素比对完全一致），真正的 'A' 在 (1806+2, 1162+36)。
-        //   运行期 GMS2 取样 = TPI.Source + 字形 Source（builder/FontMerge.cs:102,107 与
-        //   builder/PackExport.cs:453,498 都是这个约定，原版字体也正因此才能画对）。
-        //   注：TPI 原点为 (0,0) 时本式恒等 —— 汉化基线那种「整页就是该字体自己的页」的情况一直是对的。
+        // ★ TPI origin: glyph coordinates (SourceX/Y) are **relative to this font's own TPI sub-rectangle**, while what is exported below is the **whole texture page**,
+        //   so pixel reads must add the TPI's SourceX/SourceY.
+        //   Evidence (0-mod startup screenshot from 2026-10-03: Latin glyphs in the chapter selector all blurry, CJK fine):
+        //   fnt_main of the vanilla root data.win is just a 128x128 sub-rectangle of a shared 2048x2048 texture page
+        //   (TPI src=(1806,1162)), and glyph 'A' has relative coordinates (2,36). Ignoring the TPI origin copies the wrong
+        //   fragment of another glyph at (2,36) on the page (pixel comparison matches exactly); the real 'A' is at (1806+2, 1162+36).
+        //   Runtime GMS2 sampling = TPI.Source + glyph Source (builder/FontMerge.cs:102,107 and
+        //   builder/PackExport.cs:453,498 all follow this convention, which is also why vanilla fonts draw correctly).
+        //   Note: with a TPI origin of (0,0) this formula is the identity -- the localization baseline case "the whole page is the font's own page" was always correct.
         int ox = 0, oy = 0;
         if (font.Texture != null) { ox = font.Texture.SourceX; oy = font.Texture.SourceY; }
 
         Paths.Log(L("  源字体: {0}  EmSize={1} AA={2} 字形={3}", font.Name?.Content, font.EmSize, font.AntiAliasing, font.Glyphs.Count));
 
-        // ★ 原样搬运：直接把源纹理页导出成 PNG 当我们的页，字形坐标**一个都不改**。
-        //   早期版本把字形重排到新 sheet，结果出现"间距不对 + 引号状杂点"（空格字形指向 0,0，
-        //   而 0,0 正好落在一个汉字格上）。重排没有任何好处，只会引入坐标 bug。
+        // ★ Copy verbatim: export the source texture page directly as PNG and use it as our page, **without changing a single glyph coordinate**.
+        //   Early versions rearranged the glyphs onto a new sheet, which produced "wrong spacing + quote-like specks" (the space glyph pointed at 0,0,
+        //   which happened to land on a CJK character cell). Rearranging brings no benefit and only introduces coordinate bugs.
         using var srcImg = gm.GetMagickImage();
         int srcW = (int)srcImg.Width, srcH = (int)srcImg.Height;
         if (srcW > SheetW || srcH > MaxSheetH)
@@ -370,8 +370,8 @@ public static class CjkFont
         srcImg.Write(Path.Combine(outDir, sheetName), MagickFormat.Png32);
         Paths.Log(L("  源纹理页已原样导出: {0} {1}x{2}（字形坐标不改）", sheetName, srcW, srcH));
 
-        // ★ 墨迹门禁：源字体里**格子是空的**（汉化字库缺字）时必须跳过。
-        //   搬过去只会让上层以为"这个字有了"，画面上却是空白（实测 ja 页 1414/1938 是空白格）。
+        // ★ Ink gate: when the source font's cell is **empty** (missing from the localized font) it must be skipped.
+        //   Copying it over only makes the layer above believe "this character exists" while the screen shows blank (measured: 1414/1938 cells blank on the ja page).
         var pageRgba = PageRgba(srcImg);
         var glyphs = new List<GlyphDef>();
         var seen = new HashSet<int>();
@@ -382,7 +382,7 @@ public static class CjkFont
             int ch = g.Character;
             if (!seen.Add(ch)) continue;
             int w = g.SourceWidth, h = g.SourceHeight;
-            // 页内**绝对**坐标 = TPI 原点 + 字形相对坐标（见上方 ★ TPI 原点 说明）
+            // **Absolute** coordinate inside the page = TPI origin + glyph relative coordinate (see the ★ TPI origin explanation above)
             int sx = ox + g.SourceX, sy = oy + g.SourceY;
             if (w <= 0 || h <= 0 || sx + w > srcW || sy + h > srcH) { skipped++; continue; }
             if (pageRgba != null && !HasInkIn(pageRgba, srcW, sx, sy, w, h))
@@ -399,7 +399,7 @@ public static class CjkFont
             });
         }
         if (glyphs.Count == 0) throw new Exception(L("一个字形都没搬过来"));
-        // 源字体常缺空格／空格过窄（实测 shift=3，画面上像没空格）→ 合成一个透明的 + 加宽
+        // Source fonts often lack the space or have a very narrow one (measured shift=3, looks like no space on screen) -> synthesize a transparent one + widen
         int _half = Math.Max(3, (int)font.EmSize / 2 + 1);
         var _byCh = new Dictionary<int, int>();
         for (int i = 0; i < glyphs.Count; i++) _byCh[glyphs[i].Char] = i;
@@ -421,7 +421,7 @@ public static class CjkFont
             }
             else
             {
-                // 指向页面右下角一块空白（源页一般没占满）
+                // Point at a blank area in the bottom-right corner of the page (source pages are generally not full)
                 glyphs.Add(new GlyphDef
                 {
                     Char = sc, File = "", Sheet = sheetName,
@@ -434,8 +434,8 @@ public static class CjkFont
         {
             Name = packName,
             EmSize = font.EmSize,
-            // ★ 度量必须**逐字照搬源字体**（源里是 0 就写 0）：
-            //   曾经填了"看起来合理"的 9/18，结果字形垂直位置与原版不一致，画面出现行间抖动。
+            // ★ Metrics must be **copied verbatim from the source font** (write 0 when the source has 0):
+            //   we once filled in "plausible-looking" 9/18 and the glyphs ended up vertically misaligned with vanilla, causing line jitter on screen.
             LineHeight = (int)font.LineHeight,
             Ascender = (int)font.Ascender,
             ScaleX = font.ScaleX == 0 ? 1 : font.ScaleX,
@@ -453,7 +453,7 @@ public static class CjkFont
 
     private static int NextPow2(int v) { int p = 1; while (p < v) p <<= 1; return p; }
 
-    /// <summary>整页取 RGBA 原始字节；位深不是 8 位时返回 null（= 放弃检测：宁可不判，也不误杀真字形）。</summary>
+    /// <summary>Raw RGBA bytes of the whole page; returns null when the bit depth is not 8 (i.e. give up detection: better not to judge than to kill real glyphs).</summary>
     private static byte[]? PageRgba(MagickImage img)
     {
         try
@@ -465,7 +465,7 @@ public static class CjkFont
         catch { return null; }
     }
 
-    /// <summary>矩形里有没有「不透明且不是纯黑」的像素 —— 这就是"字体里真画得出这个字"的判据。</summary>
+    /// <summary>Whether the rectangle has any "opaque and not pure black" pixel -- this is the criterion for "this character really draws in the font".</summary>
     private static bool HasInkIn(byte[] rgba, int pageW, int x0, int y0, int w, int h)
     {
         int pw = Math.Max(1, pageW);
@@ -483,11 +483,11 @@ public static class CjkFont
         return false;
     }
 
-    /// <summary>ImageMagick 的 label:/caption: 会把文本当「文件名转义」再解释一遍：
-    /// 单个反斜杠被吃掉（TranslateText 把它当转义起始）⇒ 渲染结果是全透明图，
-    /// 于是「反斜杠」这个 ASCII 字形永远进不了字体包
-    /// （实测：--chars "\\" 报「没有渲染出任何字形」，而同样的字在 5666 字整表里被静默跳过）。
-    /// 这里按 IM 的规则把反斜杠写成双写，让渲染的是字面字符。</summary>
+    /// <summary>ImageMagick's label:/caption: interprets the text once more as a "file name escape":
+    /// a single backslash gets eaten (TranslateText treats it as the start of an escape) => the render is a fully transparent image,
+    /// so the ASCII glyph for "backslash" can never enter the font package
+    /// (measured: --chars "\\" reports "no glyphs were rendered", while the same character is silently skipped in the full 5666-character table).
+    /// Here the backslash is doubled per IM rules so that the literal character is rendered.</summary>
     internal static string LabelLiteral(string s) => s.Replace("\\", "\\\\");
 
     private static string SampleChars(List<int> cps)

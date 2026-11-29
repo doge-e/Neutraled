@@ -3,14 +3,14 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>Kristal Lua 批量验证（C3）
+/// <summary>Kristal Lua batch validation (C3)
 ///
-/// 之前单个脚本直接跑会崩游戏，所以改成**分层验证**：
-///   第 1 层：静态扫描（不执行）—— 检查能否被 NTL 的 Lua 词法/语法接受
-///   第 2 层：API 覆盖率 —— 统计用了哪些 NTL 没实现的 API
-///   第 3 层：风险分级 —— 标出最可能出问题的脚本（按未实现 API 数量排序）
+/// Running a single script directly used to crash the game, so this was changed to **layered validation**:
+///   Layer 1: static scan (no execution) — check whether NTL's Lua lexer/parser accepts it
+///   Layer 2: API coverage — tally which APIs the script uses that NTL has not implemented
+///   Layer 3: risk grading — flag the scripts most likely to break (ordered by the number of unimplemented APIs)
 ///
-/// 用法：ntl-gui.exe --validate-kristal <Kristal mod 目录>
+/// Usage: ntl-gui.exe --validate-kristal <Kristal mod directory>
 /// </summary>
 public static class KristalValidate
 {
@@ -19,13 +19,13 @@ public static class KristalValidate
         public int Files = 0;
         public int SyntaxOk = 0;
         public int SyntaxFail = 0;
-        public Dictionary<string, int> ApiUsage = new();     // API 名 -> 使用次数
-        public Dictionary<string, int> Unsupported = new();  // 未实现的 API
+        public Dictionary<string, int> ApiUsage = new();     // API name -> use count
+        public Dictionary<string, int> Unsupported = new();  // unimplemented APIs
         public List<(string file, int risk, string reason)> Risky = new();
         public List<string> SyntaxErrors = new();
     }
 
-    // NTL 已实现的 API 前缀（出现在这里 = 支持）
+    // API prefixes NTL already implements (appearing here = supported)
     private static readonly string[] SupportedPrefixes =
     {
         "love.graphics", "love.timer", "love.filesystem", "love.keyboard", "love.mouse", "love.audio",
@@ -37,7 +37,7 @@ public static class KristalValidate
         "table.", "string.", "math.", "os.time", "os.date", "os.clock",
     };
 
-    // 明确未实现的
+    // explicitly unimplemented
     private static readonly string[] KnownUnsupported =
     {
         "love.window.", "love.event.", "love.thread.", "love.system.", "love.touch.",
@@ -67,7 +67,7 @@ public static class KristalValidate
             string src;
             try { src = File.ReadAllText(f); } catch { continue; }
 
-            // ---- 第 1 层：基础语法检查（括号配对、关键字拼写）----
+            // ---- Layer 1: basic syntax check (bracket matching, keyword spelling) ----
             if (BasicSyntaxCheck(src, out var err))
                 rep.SyntaxOk++;
             else
@@ -76,7 +76,7 @@ public static class KristalValidate
                 if (rep.SyntaxErrors.Count < 30) rep.SyntaxErrors.Add($"{rel}: {err}");
             }
 
-            // ---- 第 2 层：API 使用统计 ----
+            // ---- Layer 2: API usage tally ----
             int unsupportedHere = 0;
             var reasons = new List<string>();
 
@@ -91,7 +91,7 @@ public static class KristalValidate
                 }
             }
 
-            // 统计常见 Kristal API 使用
+            // Tally usage of common Kristal APIs
             foreach (var api in new[] { "Game.world", "Game.battle", "Registry.", "Assets.", "Kristal.",
                                         "love.graphics.", "love.audio.", "Class(", "Stage(", "Textbox" })
             {
@@ -99,12 +99,12 @@ public static class KristalValidate
                 if (cnt > 0) rep.ApiUsage[api] = rep.ApiUsage.GetValueOrDefault(api) + cnt;
             }
 
-            // ---- 第 3 层：风险分级 ----
+            // ---- Layer 3: risk grading ----
             int risk = unsupportedHere * 10;
             if (src.Contains("Stage(")) risk += 3;
             if (src.Contains("Textbox")) risk += 3;
             if (src.Contains("love.graphics.newImage") || src.Contains("love.graphics.newFont")) risk += 5;
-            if (src.Length > 20000) risk += 2;      // 超大文件更容易踩到未实现的语法
+            if (src.Length > 20000) risk += 2;      // Huge files are more likely to hit unimplemented syntax
 
             if (risk > 0)
                 rep.Risky.Add((rel, risk, string.Join(", ", reasons.Take(3))));
@@ -112,7 +112,7 @@ public static class KristalValidate
 
         rep.Risky.Sort((a, b) => b.risk.CompareTo(a.risk));
 
-        // ---- 输出报告 ----
+        // ---- Report output ----
         Console.WriteLine(L("  语法检查通过: {0}/{1}", rep.SyntaxOk, rep.Files));
         if (rep.SyntaxFail > 0)
         {
@@ -143,7 +143,7 @@ public static class KristalValidate
                 Console.WriteLine($"    [{risk,4}] {file}{(reason.Length > 0 ? "  <- " + reason : "")}");
         }
 
-        // 写报告文件
+        // Write the report file
         var sb = new StringBuilder();
         sb.AppendLine("# Kristal 批量验证报告");
         sb.AppendLine();
@@ -161,7 +161,7 @@ public static class KristalValidate
 
         try
         {
-            // builder-cli-005：显式 --game 必须生效（以前忽略它、写 DetectGameRoot() 推出来的目录）
+            // builder-cli-005: an explicit --game must take effect (it used to be ignored and the directory inferred by DetectGameRoot() was written instead)
             var outDir = Path.Combine(Paths.NeutraledRoot(gameRoot ?? Paths.DetectGameRoot()), "kristal-validation");
             Directory.CreateDirectory(outDir);
             File.WriteAllText(Path.Combine(outDir, "REPORT.md"), sb.ToString());
@@ -202,16 +202,16 @@ public static class KristalValidate
                 continue;
             }
 
-            // 注释开始
+            // Comment starts
             if (c == '-' && n == '-')
             {
                 inComment = true;
                 i++;
                 continue;
             }
-            // 长字符串 [[ ]]
+            // Long string [[ ]]
             if (c == '[' && n == '[') { inLongStr = true; i++; continue; }
-            // 字符串开始
+            // String starts
             if (c == '"' || c == '\'') { inStr = true; strDelim = c; continue; }
 
             if (c == '(') paren++;

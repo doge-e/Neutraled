@@ -6,19 +6,19 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>C# DLL 插件宿主（SPEC §3.5 的 PluginHost 半）。
+/// <summary>C# DLL plugin host (the PluginHost half of SPEC §3.5).
 ///
-/// 隔离模型：每个插件一份 **可卸载** 的 AssemblyLoadContext（isCollectible: true）+ AssemblyDependencyResolver。
-/// 单插件加载/初始化/钩子抛异常 → 只把它自己记成失败，主程序与其它插件照常往下走
-/// （插件是最不可控的第三方代码，这里绝不能让它把 builder 带崩）。
+/// Isolation model: one **unloadable** AssemblyLoadContext per plugin (isCollectible: true) + AssemblyDependencyResolver.
+/// If a single plugin's load / init / hook throws → only that plugin is recorded as failed; the main program and other plugins keep going
+/// (plugins are the least controllable third-party code; they must never be allowed to crash the builder).
 ///
-/// 三个实测教训，写在这里免得后来人再踩：
-///   1) **宿主程序集必须解析回主程序那一份**。插件目录里常见「顺手拷一份 ntl-gui.exe」，
-///      如果让解析器按目录解析，INeutraledPlugin 会出现**两份类型** → 强转静默失败（报「没有实现接口的类型」）。
-///      所以 Resolving 里对宿主程序集名直接短路返回 typeof(PluginHost).Assembly。
-///   2) **SetResult 每次调用前必须清空**。插件的 Reason 是「上一次调用写下的」这种串台，
-///      在 return 非 0 时会把上一条原因当成这次的原因打印出去，排查时极易误判。
-///   3) 钩子异常 ≠ 否决：异常记日志后**继续**下一个插件（否决只能由 return 非 0 表达）。</summary>
+/// Three measured lessons, written here so later maintainers do not hit them again:
+///   1) **Host assemblies must resolve back to the main program's copy.** Plugin directories often contain "a handy copy of ntl-gui.exe",
+///      and if the resolver resolved by directory, INeutraledPlugin would exist as **two types** → the cast fails silently (reporting "no type implementing the interface").
+///      So in Resolving, host assembly names short-circuit straight to typeof(PluginHost).Assembly.
+///   2) **SetResult must be cleared before every call.** A plugin's Reason being "whatever the previous call wrote" is a cross-talk bug
+///      that prints the previous reason as this call's reason when return is non-zero, leading to misdiagnosis during troubleshooting.
+///   3) A hook exception ≠ a veto: after logging the exception, **continue** to the next plugin (a veto can only be expressed by a non-zero return).</summary>
 public static class PluginHost
 {
     private sealed class Active
@@ -35,25 +35,25 @@ public static class PluginHost
     private static readonly object _gate = new();
     private static bool _loaded;
 
-    /// <summary>钩子调用日志上限（长跑不涨内存；只留最近这些条）。</summary>
+    /// <summary>Cap on hook call log entries (long runs do not grow memory; only the most recent entries are kept).</summary>
     private const int HookLogLimit = 1000;
 
-    /// <summary>宿主是否已加载完成（Load 跑过且没被 Unload）。**注意**：没有插件时也是 true —— 它描述的是宿主的意愿，不是插件数量。</summary>
+    /// <summary>Whether the host has finished loading (Load ran and Unload has not). **Note**: it is also true with no plugins — it describes the host's intent, not the plugin count.</summary>
     public static bool IsLoaded { get { lock (_gate) return _loaded; } }
 
-    /// <summary>调试用钩子日志（--plugin-hooks 打印）。返回**快照**，调用方遍历时不会被钩子线程改到。</summary>
+    /// <summary>Hook log for debugging (printed by --plugin-hooks). Returns a **snapshot**, so the caller's iteration cannot be mutated by hook threads.</summary>
     public static List<string> HookLog { get { lock (_gate) return new List<string>(_hookLog); } }
 
-    // ---------------------------------------------------------------- 加载 / 卸载
+    // ---------------------------------------------------------------- Load / unload
 
-    /// <summary>加载全部启用插件。返回 0 = 全部就绪（含「一个插件都没有」）/ 1 = 有插件没加载成功。</summary>
+    /// <summary>Loads all enabled plugins. Returns 0 = all ready (including "there are no plugins") / 1 = some plugin failed to load.</summary>
     public static int Load(string gameRoot)
     {
         Unload();
-        lock (_gate) _hookLog.Clear();   // 钩子日志按「本次加载」重置：--plugin-hooks 打印的就是这一次加载登记/触发的记录
+        lock (_gate) _hookLog.Clear();   // The hook log resets per "this load": what --plugin-hooks prints is exactly the record registered/triggered during this load
 
         var entries = Plugins.List(gameRoot);
-        if (entries.Count == 0) { lock (_gate) _loaded = true; return 0; }   // 没有插件：安静返回，不打任何噪音
+        if (entries.Count == 0) { lock (_gate) _loaded = true; return 0; }   // No plugins: return quietly without any noise
 
         Paths.Log(L("===== 插件加载 ====="));
         var order = OrderByDeps(entries);
@@ -76,7 +76,7 @@ public static class PluginHost
                         failed++;
                         Paths.Log(L("  [跳过] {0}: 缺少入口程序集", e.Id));
                     }
-                    continue;   // disabled / local-only：用户自己的选择与手工目录，安静跳过
+                    continue;   // disabled / local-only: the user's own choice and a manual directory; skip quietly
                 }
 
                 var missing = (e.Manifest?.Requires ?? new List<string>())
@@ -112,7 +112,7 @@ public static class PluginHost
         return failed == 0 ? 0 : 1;
     }
 
-    /// <summary>卸载全部插件（逐个 OnShutdown → 卸载可卸载上下文）。可重复调用。</summary>
+    /// <summary>Unloads all plugins (OnShutdown one by one → unload the collectible contexts). Safe to call repeatedly.</summary>
     public static void Unload()
     {
         List<Active> snapshot;
@@ -124,7 +124,7 @@ public static class PluginHost
             _loaded = false;
         }
 
-        // 逆序关闭：后加载的插件可能依赖先加载的
+        // Shut down in reverse order: later-loaded plugins may depend on earlier-loaded ones
         for (var i = snapshot.Count - 1; i >= 0; i--)
         {
             var a = snapshot[i];
@@ -137,7 +137,7 @@ public static class PluginHost
         }
     }
 
-    /// <summary>加载单个插件（调用方必须已持有 _gate）。失败时 why 是一整行可直接打印的消息。</summary>
+    /// <summary>Loads a single plugin (the caller must already hold _gate). On failure, why is a complete line that can be printed directly.</summary>
     private static bool TryLoadOne(string gameRoot, PluginEntry e, out string why)
     {
         why = "";
@@ -162,7 +162,7 @@ public static class PluginHost
             var hostName = hostAsm.GetName().Name;
             alc.Resolving += (ctx, name) =>
             {
-                // ★ 教训 1：宿主程序集一律复用主程序那一份，否则接口类型出现两份 → 强转失败
+                // ★ Lesson 1: always reuse the main program's copy of host assemblies; otherwise the interface type exists twice → the cast fails
                 if (string.Equals(name.Name, hostName, StringComparison.OrdinalIgnoreCase)) return hostAsm;
                 var p = resolver?.ResolveAssemblyToPath(name);
                 return p != null && File.Exists(p) ? ctx.LoadFromAssemblyPath(p) : null;
@@ -221,7 +221,7 @@ public static class PluginHost
         catch (Exception ex) { Paths.Log(L("[插件 {0}] 卸载上下文失败: {1}", id, ex.Message)); }
     }
 
-    /// <summary>找入口类型：清单给了 type 就精确取（且必须实现接口），否则取第一个非抽象实现。</summary>
+    /// <summary>Finds the entry type: if the manifest gives a type, take exactly that (and it must implement the interface); otherwise take the first non-abstract implementation.</summary>
     private static Type? FindPluginType(Assembly asm, string? typeName)
     {
         if (!string.IsNullOrWhiteSpace(typeName))
@@ -237,21 +237,21 @@ public static class PluginHost
         return null;
     }
 
-    /// <summary>依赖拓扑排序（Kahn 变体的 DFS 实现）；有环只警告，环内按目录顺序加载。</summary>
+    /// <summary>Dependency topological sort (a DFS implementation of a Kahn variant); cycles only produce a warning, and plugins inside a cycle load in directory order.</summary>
     private static List<PluginEntry> OrderByDeps(List<PluginEntry> entries)
     {
         var byId = new Dictionary<string, PluginEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in entries) byId[e.Id] = e;
 
         var result = new List<PluginEntry>();
-        var state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // 1=正在排 2=已排出
+        var state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // 1 = being sorted, 2 = already emitted
         var cyclic = new List<string>();
 
         void Visit(PluginEntry e)
         {
             if (state.TryGetValue(e.Id, out var s))
             {
-                if (s == 1) cyclic.Add(e.Id);   // 回到自己/祖先 = 有环
+                if (s == 1) cyclic.Add(e.Id);   // Reaching itself / an ancestor = cycle
                 return;
             }
             state[e.Id] = 1;
@@ -269,14 +269,14 @@ public static class PluginHost
         return result;
     }
 
-    // ---------------------------------------------------------------- 钩子
+    // ---------------------------------------------------------------- Hooks
 
-    /// <summary>触发钩子：按依赖/目录顺序调用；任一插件返回非 0 → 立刻中止并返回该值（原因由它 SetResult 写下）。
-    /// 未知钩子、没有插件、宿主未加载 → 安静返回 0。</summary>
+    /// <summary>Fires a hook: calls in dependency / directory order; if any plugin returns non-zero → stop immediately and return that value (the reason was written by its SetResult).
+    /// Unknown hook, no plugins, host not loaded → return 0 quietly.</summary>
     public static int Fire(string hook, string? payloadJson = null)
     {
         if (string.IsNullOrWhiteSpace(hook)) return 0;
-        if (!PluginHooks.IsKnown(hook)) return 0;      // 未知钩子不报错
+        if (!PluginHooks.IsKnown(hook)) return 0;      // An unknown hook is not an error
 
         lock (_gate)
         {
@@ -284,14 +284,14 @@ public static class PluginHost
             foreach (var a in _active)
             {
                 a.Ctx.Data = payloadJson;
-                a.Ctx.ClearResult();                       // ★ 教训 2：清空上一次的原因，避免串台
+                a.Ctx.ClearResult();                       // ★ Lesson 2: clear the previous reason to avoid cross-talk
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 int rc;
                 try { rc = a.Instance.OnHook(hook, a.Ctx); }
                 catch (Exception ex)
                 {
                     sw.Stop();
-                    // ★ 教训 3：异常 ≠ 否决 → 记录后继续（否决只能由 return 非 0 表达）
+                    // ★ Lesson 3: exception ≠ veto → log and continue (a veto can only be expressed by a non-zero return)
                     Paths.Log(L("[插件 {0}] 钩子异常: {1}", a.Id, ex.Message));
                     HookRow(hook, "ERR", a.Id, sw.ElapsedMilliseconds, ex.Message);
                     continue;
@@ -309,7 +309,7 @@ public static class PluginHost
         }
     }
 
-    /// <summary>钩子日志一行（制表符分隔的**数据**，不进 i18n 表：--plugin-hooks 的机器判据靠它）。</summary>
+    /// <summary>One line of the hook log (**tab-separated data**, not put into i18n tables: the machine check of --plugin-hooks relies on it).</summary>
     private static void HookRow(string hook, string rc, string id, long ms, string? note)
     {
         if (_hookLog.Count >= HookLogLimit) _hookLog.RemoveRange(0, _hookLog.Count - HookLogLimit + 1);
@@ -318,11 +318,11 @@ public static class PluginHost
             : $"{hook}\t{rc}\t{id}\t{ms}ms\t{note}");
     }
 
-    /// <summary>登记插件**声明**的钩子（每个插件一行；列格式与 HookRow 不同，机器判据不会混淆）：
-    ///   register TAB &lt;插件 id&gt; TAB &lt;钩子名,逗号分隔&gt;
-    /// 为什么需要它：HookLog 原本只有 Fire 才写，于是「插件加载成功」与「钩子清单为空」在
-    /// --plugin-hooks 的输出里分不开（没有任何操作触发时永远是 0 行）。派生 PluginBase（或自己实现
-    /// IHookDeclaringPlugin）的插件在这里留下自己的钩子清单；未声明的钩子依旧会被送进 OnHook。</summary>
+    /// <summary>Registers the hooks a plugin **declares** (one line per plugin; the column format differs from HookRow, so machine checks cannot confuse them):
+    ///   register TAB &lt;plugin id&gt; TAB &lt;hook names, comma-separated&gt;
+    /// Why it is needed: HookLog originally wrote only on Fire, so "plugin loaded successfully" and "the hook list is empty" were
+    /// indistinguishable in the --plugin-hooks output (it was always 0 lines when no action triggered a hook). Plugins deriving from PluginBase (or implementing
+    /// IHookDeclaringPlugin themselves) leave their hook list here; undeclared hooks are still passed to OnHook.</summary>
     private static void RegisterHooks(string id, INeutraledPlugin inst)
     {
         if (inst is not IHookDeclaringPlugin dp) return;
@@ -338,7 +338,7 @@ public static class PluginHost
         _hookLog.Add("register\t" + id + "\t" + string.Join(",", hooks));
     }
 
-    /// <summary>把插件计数打印出来（供 --plugin-load 之后的自检输出用；没有插件时安静）。</summary>
+    /// <summary>Prints the plugin counts (for the self-check output after --plugin-load; quiet when there are no plugins).</summary>
     public static void PrintStatus()
     {
         if (!IsLoaded) { Paths.Log(L("插件宿主尚未加载")); return; }
@@ -348,8 +348,8 @@ public static class PluginHost
     }
 }
 
-/// <summary>IPluginContext 的宿主实现。敏感能力（配置读写）在**调用点**做权限真检查：
-/// 未声明 → 打印 [插件 &lt;id&gt;] 缺少权限 &lt;perm&gt;，已拒绝，然后拒绝服务（读取返回 null，写入不落盘）。</summary>
+/// <summary>Host implementation of IPluginContext. Sensitive capabilities (config read/write) are really permission-checked **at the call site**:
+/// not declared → prints [plugin &lt;id&gt;] missing permission &lt;perm&gt;, denied, then refuses the service (reads return null, writes do not hit disk).</summary>
 internal sealed class PluginContext : IPluginContext
 {
     private readonly string _gameRoot;
@@ -371,22 +371,22 @@ internal sealed class PluginContext : IPluginContext
     public IReadOnlyList<string> Permissions => Manifest.Permissions;
     public string Language => Lang.Current;
 
-    /// <summary>当前钩子负载（JSON 文本）。OnInit/OnShutdown 期间为 null。</summary>
+    /// <summary>Current hook payload (JSON text). Null during OnInit/OnShutdown.</summary>
     public string? Data { get; internal set; }
 
-    /// <summary>插件最后一次 SetResult 写下的原因（Fire 在它否决时打印）。</summary>
+    /// <summary>The reason the plugin last wrote via SetResult (Fire prints it when the plugin vetoes).</summary>
     public string ResultText { get; private set; } = "";
 
     public void SetResult(string json) => ResultText = json ?? "";
 
-    /// <summary>每次钩子调用前清空（避免上一轮的原因串台）。</summary>
+    /// <summary>Cleared before every hook call (so the previous round's reason does not carry over).</summary>
     internal void ClearResult() => ResultText = "";
 
     public void Log(string message) => Paths.Log(L("[插件 {0}]", Id) + " " + (message ?? ""));
 
     public void Warn(string message) => Paths.Log(L("[插件 {0}] [警告] {1}", Id, message ?? ""));
 
-    /// <summary>权限自查（插件在 OnInit 里也该先查一遍）。支持 "*" 表示全权；大小写不敏感。</summary>
+    /// <summary>Permission self-check (plugins should also check it first in OnInit). "*" means full rights; comparison is case-insensitive.</summary>
     public bool HasPermission(string perm)
     {
         if (string.IsNullOrWhiteSpace(perm)) return true;
@@ -401,7 +401,7 @@ internal sealed class PluginContext : IPluginContext
         return false;
     }
 
-    /// <summary>读配置：需要 files.read（声明了 files.write 也放行 —— 写能覆盖读）。未声明 → 拒绝并打印。</summary>
+    /// <summary>Reads config: requires files.read (files.write also passes — write implies read). Not declared → deny and print.</summary>
     public string? ReadConfig(string key)
     {
         if (string.IsNullOrWhiteSpace(key)) return null;
@@ -414,7 +414,7 @@ internal sealed class PluginContext : IPluginContext
         catch (Exception ex) { Warn(L("读配置失败: {0}", ex.Message)); return null; }
     }
 
-    /// <summary>写配置：需要 files.write。未声明 → 拒绝并打印（value=null 表示删键）。</summary>
+    /// <summary>Writes config: requires files.write. Not declared → deny and print (value=null means delete the key).</summary>
     public void WriteConfig(string key, string? value)
     {
         if (string.IsNullOrWhiteSpace(key)) return;

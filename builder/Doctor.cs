@@ -5,21 +5,21 @@ using static Neutraled.Builder.Lang;
 
 namespace Neutraled.Builder;
 
-/// <summary>Neutraled 自检工具（--doctor）
+/// <summary>Neutraled self-check tool (--doctor)
 ///
-/// 存在的理由：Neutraled 的故障模式主要是「静默失效」—— 不报错、不崩溃，
-/// 但功能就是不工作。2026-09-21 一天踩了 12 个 bug，其中 9 个是这类，
-/// 平均每个要花 20+ 轮排查。这个工具把那些排查压缩到 10 秒。
+/// Why it exists: Neutraled's failure mode is mostly "silent breakage" -- no error, no crash,
+/// but the feature simply does not work. On 2026-09-21 twelve bugs were hit in one day, nine of them this kind,
+/// each taking 20+ rounds to chase down on average. This tool compresses that work to 10 seconds.
 ///
-/// 检查项：
-///   1. 宿主函数完整性（注册了 __x 但 ntl_lua_host 里没有分支）
-///   2. 脚本编译完整性（文件名 = 函数名；是否都进了 data.win）
-///   3. 不可达代码（return 之后还有代码）
-///   4. 未定义变量（老式脚本里用了没声明的 _x）
-///   5. 部署目标一致性（root 与 chapterN 的时间戳差异）
-///   6. mod 加载验证（脚本能否被发现）
-///   7. 空 catch 块（异常被静默吞掉）
-///   8. 原版备份（backup）卫生（基线账本 / 规范+镜像是否被产物污染）
+/// Checks:
+///   1. Host function completeness (__x registered but no branch in ntl_lua_host)
+///   2. Script compilation completeness (file name = function name; are they all inside data.win)
+///   3. Unreachable code (code after return)
+///   4. Undefined variables (old-style scripts using an undeclared _x)
+///   5. Deployment target consistency (timestamp difference between root and chapterN)
+///   6. mod loading verification (can the scripts be discovered)
+///   7. Empty catch blocks (exceptions silently swallowed)
+///   8. Vanilla backup (backup) hygiene (baseline ledger / canonical+mirror polluted by artifacts)
 /// </summary>
 public static class Doctor
 {
@@ -49,9 +49,9 @@ public static class Doctor
         var ntl = Paths.NeutraledRoot(gameRoot);
         var api = Path.Combine(ntl, "api");
 
-        // 没有 api/ 时不要崩栈（--game 指到空目录/半装环境时医生该报错，不该抛异常）。
-        // 2026-09-29 实测：api/ 不存在时 Doctor.CheckScripts 会在 Directory.GetFiles 抛
-        // DirectoryNotFoundException 并打印调用栈、exit 1。脚本类检查各自跳过，配置/部署检查照跑。
+        // Do not blow up the stack when there is no api/ (with --game pointed at an empty dir or a half-installed setup the doctor should report an error, not throw).
+        // Measured 2026-09-29: with api/ absent, Doctor.CheckScripts throws DirectoryNotFoundException
+        // from Directory.GetFiles, prints a call stack and exits 1. Script checks are skipped individually; config/deploy checks still run.
         if (!Directory.Exists(api))
             rep.Add("error", L("安装"), L("找不到 api/ 目录: {0}", api),
                     L("--doctor 应在已安装 Neutraled 的游戏根里运行；缺少 api/ 时脚本类检查会跳过。"));
@@ -59,52 +59,52 @@ public static class Doctor
         Console.WriteLine(L("===== Neutraled 自检 (doctor) ====="));
         Console.WriteLine();
 
-        // ---------- 1. 宿主函数完整性 ----------
+        // ---------- 1. Host function completeness ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[1/9] 宿主函数完整性..."));
         CheckHostFunctions(api, rep);
 
-        // ---------- 2. 脚本编译完整性 ----------
+        // ---------- 2. Script compilation completeness ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[2/9] 脚本完整性..."));
         CheckScripts(api, rep);
 
-        // ---------- 3. 不可达代码 ----------
+        // ---------- 3. Unreachable code ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[3/9] 不可达代码..."));
         CheckUnreachable(api, rep);
 
-        // ---------- 4. 未定义变量 ----------
+        // ---------- 4. Undefined variables ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[4/9] 变量定义..."));
         CheckVariables(api, rep);
 
-        // ---------- 5. 部署目标一致性 ----------
+        // ---------- 5. Deployment target consistency ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[5/9] 部署目标一致性..."));
         CheckDeployTargets(gameRoot, rep);
 
-        // ---------- 6. config.json 完整性 ----------
+        // ---------- 6. config.json completeness ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[6/9] config.json 完整性..."));
         CheckConfigJson(gameRoot, rep);
 
-        // ---------- 7. mod 加载验证 ----------
+        // ---------- 7. mod loading verification ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[7/9] mod 加载..."));
         CheckMods(ntl, rep);
 
-        // ---------- 7. 空 catch ----------
+        // ---------- 7. Empty catch ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[8/9] 异常处理..."));
         CheckEmptyCatch(api, rep);
 
-        // ---------- 9. 原版备份（backup）卫生 ----------
+        // ---------- 9. Vanilla backup (backup) hygiene ----------
         rep.ChecksRun++;
         Console.WriteLine(L("[9/9] 原版备份卫生..."));
         CheckBackupBaseline(gameRoot, rep);
 
-        // ---------- 报告 ----------
+        // ---------- Report ----------
         Console.WriteLine();
         Console.WriteLine(L("===== 结果 ====="));
         if (rep.Issues.Count == 0)
@@ -132,10 +132,10 @@ public static class Doctor
         return rep;
     }
 
-    // ============ 1. 宿主函数完整性 ============
+    // ============ 1. Host function completeness ============
     private static void CheckHostFunctions(string apiDir, Report rep)
     {
-        if (!Directory.Exists(apiDir)) return;   // 没有 api/ 由 Run 统一报一次错，这里静默跳过
+        if (!Directory.Exists(apiDir)) return;   // no api/: Run reports it once, skip silently here
         var hostFile = Path.Combine(apiDir, "ntl_call_host.gml");
         var luaHostFile = Path.Combine(apiDir, "ntl_lua_host.gml");
         if (!File.Exists(hostFile)) { rep.Add("error", L("宿主"), L("找不到 ntl_call_host.gml")); return; }
@@ -143,7 +143,7 @@ public static class Doctor
         var callHost = File.ReadAllText(hostFile);
         var luaHost = File.Exists(luaHostFile) ? File.ReadAllText(luaHostFile) : "";
 
-        // 1) 收集所有 ntl_lua_fn_host("__x") 注册的名字
+        // 1) Collect every name registered by ntl_lua_fn_host("__x")
         var registered = new HashSet<string>();
         foreach (var f in Directory.GetFiles(apiDir, "*.gml"))
         {
@@ -152,11 +152,11 @@ public static class Doctor
                 registered.Add(m.Groups[1].Value);
         }
 
-        // 2) 收集 ntl_lua_host 里实现的分支（__xxx 字面量 + 前缀判断）
+        // 2) Collect the branches implemented in ntl_lua_host (__xxx literals + prefix checks)
         var implemented = new HashSet<string>();
         foreach (Match m in Regex.Matches(luaHost, @"""(__[a-z0-9_]+)"""))
             implemented.Add(m.Groups[1].Value);
-        // 前缀式实现（string_copy(_name, 1, N) == "__pfx_"）
+        // Prefix-style implementation (string_copy(_name, 1, N) == "__pfx_")
         var prefixes = new List<string>();
         foreach (Match m in Regex.Matches(luaHost, @"==\s*""(__[a-z0-9]+_)"""))
             prefixes.Add(m.Groups[1].Value);
@@ -167,10 +167,10 @@ public static class Doctor
             if (implemented.Contains(name)) continue;
             if (prefixes.Any(p => name.StartsWith(p))) continue;
             if (callHost.Contains(name)) continue;
-            // ★ 真函数名（如 ntl_screenshot）：ntl_lua_host 有通用兜底用 asset_get_index 找脚本
+            // ★ Real function names (e.g. ntl_screenshot): ntl_lua_host has a generic fallback that uses asset_get_index to find the script
             var scriptFile = Path.Combine(apiDir, name + ".gml");
             if (File.Exists(scriptFile)) continue;
-            if (name.StartsWith("__co_")) continue;   // coroutine 在 ntl_call_host 里分派
+            if (name.StartsWith("__co_")) continue;   // coroutines are dispatched in ntl_call_host
             if (name.StartsWith("__loaded_")) continue;
             missing.Add(name);
         }
@@ -187,10 +187,10 @@ public static class Doctor
         }
     }
 
-    // ============ 2. 脚本完整性 ============
+    // ============ 2. Script completeness ============
     private static void CheckScripts(string apiDir, Report rep)
     {
-        if (!Directory.Exists(apiDir)) return;   // 没有 api/ 由 Run 统一报一次错，这里静默跳过
+        if (!Directory.Exists(apiDir)) return;   // no api/: Run reports it once, skip silently here
         var files = Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories);
         int mismatch = 0;
         var examples = new List<string>();
@@ -198,14 +198,14 @@ public static class Doctor
         foreach (var f in files)
         {
             var baseName = Path.GetFileNameWithoutExtension(f);
-            // events/ 目录里的不是"函数脚本"
+            // files under events/ are not "function scripts"
             if (f.Contains($"{Path.DirectorySeparatorChar}events{Path.DirectorySeparatorChar}")) continue;
 
-            // ★ 真问题检测：脚本里应该**定义**同名函数（或它是事件/引导脚本）
+            // ★ Real problem detection: the script should **define** a function with the same name (or it is an event/bootstrap script)
             var src = File.ReadAllText(f);
-            // 引导脚本（scr_ntl_init 之类由 builder prepend 到事件里）不算
+            // Bootstrap scripts (like scr_ntl_init, prepended to events by the builder) do not count
             if (baseName.StartsWith("scr_")) continue;
-            // 老式脚本必须出现 "function <name>" 或注释里提到（宽松）
+            // Old-style scripts must contain "function <name>" or mention it in a comment (lenient)
             bool mentions = src.Contains(baseName);
             if (!mentions)
             {
@@ -221,15 +221,15 @@ public static class Doctor
             rep.Add("info", L("脚本"), L("✅ {0} 个脚本文件名规范", files.Length));
     }
 
-    // ============ 3. 不可达代码 ============
+    // ============ 3. Unreachable code ============
     private static void CheckUnreachable(string apiDir, Report rep)
     {
-        if (!Directory.Exists(apiDir)) return;   // 没有 api/ 由 Run 统一报一次错，这里静默跳过
+        if (!Directory.Exists(apiDir)) return;   // no api/: Run reports it once, skip silently here
         var hits = new List<string>();
         foreach (var f in Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories))
         {
             var name = Path.GetFileName(f);
-            // 只看"老式脚本"（顶层 return 会终止整个脚本）
+            // Only look at "old-style scripts" (a top-level return terminates the whole script)
             var lines = File.ReadAllLines(f);
             int depth = 0;
             for (int i = 0; i < lines.Length; i++)
@@ -237,9 +237,9 @@ public static class Doctor
                 var t = lines[i].Trim();
                 if (t.StartsWith("//")) continue;
 
-                // ★ 只有 depth == 0 且 return 在行首才算（缩进的 return 在 if/for 里）
+                // ★ Only depth == 0 and return at the start of a line counts (indented return sits inside if/for)
                 bool isTopReturn = depth == 0
-                                    && Regex.IsMatch(lines[i], @"^return\b")   // 必须是行首（无缩进）
+                                    && Regex.IsMatch(lines[i], @"^return\b")   // must be at the start of the line (no indentation)
                                     && !Regex.IsMatch(lines[i], @"^\s+");
                 if (isTopReturn)
                 {
@@ -266,19 +266,19 @@ public static class Doctor
             rep.Add("info", L("不可达"), L("✅ 没有发现 return 后代码"));
     }
 
-    // ============ 4. 变量定义 ============
+    // ============ 4. Variable definitions ============
     private static void CheckVariables(string apiDir, Report rep)
     {
-        if (!Directory.Exists(apiDir)) return;   // 没有 api/ 由 Run 统一报一次错，这里静默跳过
+        if (!Directory.Exists(apiDir)) return;   // no api/: Run reports it once, skip silently here
         var hits = new List<string>();
         foreach (var f in Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories))
         {
             var name = Path.GetFileName(f);
             var src = File.ReadAllText(f);
 
-            // 未声明的局部变量（2026-09-27 起交给 lint 规则 16 的同一套扫描）：
-            //   _k 漏了 var _k = argument[0] → 真机一进 CONFIG 页就 Code Error；
-            //   _a4 漏了 var _a4 = … → 任何 mod 调 __love_gfx_rectangle 都会炸。
+            // Undeclared local variables (since 2026-09-27 the same scan as lint rule 16):
+            //   _k missing var _k = argument[0] -> a Code Error as soon as the real game enters the CONFIG page;
+            //   _a4 missing var _a4 = ... -> any mod calling __love_gfx_rectangle blows up.
             foreach (var (nm, line) in LintRules4.ScanFile(f))
                 hits.Add(L("{0}:{1} 用了未声明的 {2}", name, line, nm));
         }
@@ -290,7 +290,7 @@ public static class Doctor
             rep.Add("info", L("变量"), L("✅ 未发现明显的未定义变量"));
     }
 
-    // ============ 5. 部署目标一致性 ============
+    // ============ 5. Deployment target consistency ============
     private static void CheckDeployTargets(string gameRoot, Report rep)
     {
         var rootWin = Path.Combine(gameRoot, "data.win");
@@ -310,7 +310,7 @@ public static class Doctor
             if (!File.Exists(p)) continue;
             var t = File.GetLastWriteTime(p);
             var days = Math.Abs((rootTime - t).TotalHours);
-            if (days > 48)   // 超过 2 天才提示
+            if (days > 48)   // only warn past 2 days
                 stale.Add(L("{0}（差 {1:F0} 小时）", ch, days));
         }
 
@@ -321,21 +321,21 @@ public static class Doctor
             rep.Add("info", L("部署"), L("✅ root 与章节部署时间接近"));
     }
 
-    // ============ 6. config.json 完整性 ============
-    /// <summary>重复键检测：JsonObject 是字典，重复键会让**所有**读配置的命令在启动时抛
-    /// 「An item with the same key has already been added」（实测 --plugin-hooks / --lang-coverage /
-    /// --plugin-list 全崩；--lint / --version 不读配置所以看着正常）。
-    /// 成因见 api/ntl_config_set_lang.gml：旧判据「替换后文本没变 = 没有 lang 字段」，
-    /// 当要写的语言码与现值相同时会追加第二个 "lang"。ConfigFile.Load 现在会自动清理并写回，
-    /// 这里只做「有没有发生过」的体检（出现即 warn，提示成因与自愈行为）。</summary>
+    // ============ 6. config.json completeness ============
+    /// <summary>Duplicate key detection: JsonObject is a dictionary, so duplicate keys make **every** command that reads config throw at startup:
+    /// "An item with the same key has already been added" (measured: --plugin-hooks / --lang-coverage /
+    /// --plugin-list all crash; --lint / --version do not read config, so they look fine).
+    /// Cause: see api/ntl_config_set_lang.gml: the old test was "text unchanged after replacement = no lang field",
+    /// and when the language code to write equals the current value it appends a second "lang". ConfigFile.Load now cleans this up and writes it back;
+    /// here we only check whether it ever happened (warn on occurrence, pointing at the cause and the self-heal).</summary>
     private static void CheckConfigJson(string gameRoot, Report rep)
     {
         var p = Paths.ConfigPath(gameRoot);
         if (!File.Exists(p)) { rep.Add("info", L("配置"), L("没有 config.json（全部用默认值）")); return; }
         try
         {
-            // 口径必须与 ConfigFile.ConvertText 一致（容忍尾逗号与 // 注释），
-            // 否则手工整理的合法配置会被 --doctor 判成硬错（exit 1）——独立复核发现的 high。
+            // Criterion must match ConfigFile.ConvertText (tolerate trailing commas and // comments),
+            // otherwise a hand-maintained but legal config is judged a hard error by --doctor (exit 1) -- high severity found by independent review.
             using var doc = JsonDocument.Parse(File.ReadAllText(p), new JsonDocumentOptions
             {
                 AllowTrailingCommas = true,
@@ -352,7 +352,7 @@ public static class Doctor
         catch (Exception ex) { rep.Add("error", L("配置"), L("config.json 解析失败: ") + ex.Message); }
     }
 
-    /// <summary>递归找同层重复键（JsonDocument 允许重复键，所以能读出来体检）。</summary>
+    /// <summary>Recursively find duplicate keys at the same level (JsonDocument allows duplicate keys, so they can be read for inspection).</summary>
     private static void FindDupKeys(JsonElement el, List<string> dups, string path)
     {
         if (el.ValueKind == JsonValueKind.Object)
@@ -371,7 +371,7 @@ public static class Doctor
         }
     }
 
-    // ============ 6. mod 加载 ============
+    // ============ 6. mod loading ============
     private static void CheckMods(string ntlRoot, Report rep)
     {
         var modsRoot = Path.Combine(ntlRoot, "mods");
@@ -393,7 +393,7 @@ public static class Doctor
             if (!txt.Contains("\"scripts\"")) continue;
             withScripts++;
 
-            // 简易检查：scripts 里提到的 .lua 文件是否存在
+            // Simple check: whether the .lua files mentioned in scripts exist
             foreach (Match m in Regex.Matches(txt, @"""[^""]*\.lua"""))
             {
                 var rel = m.Value.Trim('"').Replace("\\\\", "\\");
@@ -412,10 +412,10 @@ public static class Doctor
             rep.Add("info", "mod", L("✅ {0} 个 mod，{1} 个有脚本，文件都存在", jsonFiles.Length, withScripts));
     }
 
-    // ============ 7. 空 catch ============
-    // ============ 9. 原版备份（backup）卫生 ============
-    // 不变量：两处备份（<游戏根>\backup、Neutraled\backup）都必须是「已登记/可验证的原版」；
-    // 它们被产物覆盖过一次（2026-10-31 backup\chapter2_windows），而那会让还原与下一轮部署把 mod 固化成原版。
+    // ============ 7. Empty catch ============
+    // ============ 9. Vanilla backup (backup) hygiene ============
+    // Invariant: both backup locations (<game root>\backup, Neutraled\backup) must be "registered/verifiable vanilla copies";
+    // they were once overwritten by artifacts (2026-10-31 backup\chapter2_windows), which makes restore and the next deployment freeze the mod in as vanilla.
     private static void CheckBackupBaseline(string gameRoot, Report rep)
     {
         try
@@ -426,7 +426,7 @@ public static class Doctor
                 switch (bv.State)
                 {
                     case Baseline.SlotState.Ok:
-                        break;   // 唯一健康状态
+                        break;   // the only healthy state
                     case Baseline.SlotState.EstablishAgreement:
                     case Baseline.SlotState.EstablishPrimary:
                     case Baseline.SlotState.EstablishMirror:
@@ -448,14 +448,14 @@ public static class Doctor
                 }
             }
 
-            // 备份目录卫生：旁支文件 = 备份曾被当成可写文档的痕迹（A2 审计：2026-10-31 chapter2 污染入口）
+            // Backup directory hygiene: stray files = traces that the backup was once treated as a writable document (A2 audit: 2026-10-31 chapter2 pollution entry point)
             var stray = Baseline.StrayBackupFiles(gameRoot);
             if (stray.Count > 0)
                 rep.Add("warn", L("原版备份"),
                         L("备份目录里有 {0} 个非原版旁支文件（编辑器/旧部署残留）", stray.Count),
                         L("移走或删掉这些文件；若某槽位内容已被改，用 --repair-backup --from file:<原版 data.win> --yes 修。示例: {0}", string.Join(" | ", stray.Take(3))));
 
-            // 只读保护：挡住编辑器/脚本把原版备份当文档原地重写
+            // Read-only protection: stops editors/scripts from rewriting the vanilla backup in place as a document
             int unprotected = 0;
             foreach (var chapter in Baseline.SlotsOf(gameRoot))
             {
@@ -470,7 +470,7 @@ public static class Doctor
                         L("{0} 个备份文件尚未设只读保护（下次 --deploy 或 --repair-backup 会自动加）", unprotected),
                         L("只读能让「把 backup 当文档保存」直接失败（2026-10-31 污染形态）"));
 
-            // 兼容旧安装：没有 baseline.json 但两处备份都在 → 只提示，不报错
+            // Backward compatibility with old installs: no baseline.json but both backups present -> only hint, no error
             if (!File.Exists(Baseline.LedgerPath(gameRoot)))
                 rep.Add("info", L("原版备份"),
                         L("还没有基线账本（Neutraled/baseline.json）；下次 --deploy 会按「两处备份一致」自动登记"),
@@ -484,14 +484,14 @@ public static class Doctor
 
     private static void CheckEmptyCatch(string apiDir, Report rep)
     {
-        if (!Directory.Exists(apiDir)) return;   // 没有 api/ 由 Run 统一报一次错，这里静默跳过
+        if (!Directory.Exists(apiDir)) return;   // no api/: Run reports it once, skip silently here
         int empty = 0;
         var examples = new List<string>();
 
         foreach (var f in Directory.GetFiles(apiDir, "*.gml", SearchOption.AllDirectories))
         {
             var src = File.ReadAllText(f);
-            // 匹配 catch (e) { } 或 catch (e) { } 之间只有空白
+            // Matches "catch (e) { }" (only whitespace between catch (e) and the braces)
             foreach (Match m in Regex.Matches(src, @"catch\s*\([^)]*\)\s*\{\s*\}"))
             {
                 empty++;

@@ -3,67 +3,67 @@ using System.Text;
 
 namespace Neutraled.Builder;
 
-/// <summary>DELTARUNE 存档文件（filech&lt;chapter&gt;_&lt;slot&gt;）的读写。
+/// <summary>Reading and writing DELTARUNE save files (filech&lt;chapter&gt;_&lt;slot&gt;).
 ///
-/// 格式来自反编译实证（scr_saveprocess / scr_load，ch2–ch5 共用同一套；ch1 是另一种 10318 行的旧格式）：
-///   · 纯文本，每行一个字段，行序与 scr_saveprocess 完全一致；数字行末尾带一个空格（GM 的 write_real 习惯），
-///     字符串行（第 1 行角色名）不带尾随空格。
-///   · 字段布局：1 角色名 / 6 othername / 3 char / gold,xp,lv,inv,invc,darkzone / 5×62（角色能力与物品）/
+/// The format comes from empirical decompilation evidence (scr_saveprocess / scr_load; ch2–ch5 share the same layout, ch1 uses a different old 10318-line format):
+///   · Plain text, one field per line, line order identical to scr_saveprocess; numeric lines end with one space (GM's write_real habit),
+///     while string lines (line 1, the character name) have no trailing space.
+///   · Field layout: 1 character name / 6 othername / 3 char / gold,xp,lv,inv,invc,darkzone / 5×62 (character abilities and items) /
 ///     3（boltspeed,grazeamt,grazesize）/ 13×2（item,keyitem）/ 48×2（weapon,armor）/ 72（pocketitem）/
-///     13（tension…ladef）/ 8×2（litem,phone）/ **2500 行 global.flag[0..2499]** / plot / currentroom / time。
-///   · ⇒ flag[0] 在 0-based 行号 552（1-based 553）；共 3055 行。
-///   · currentroom 编码 = chapter*10000 + roomIndex（scr_load 里只有 &lt;10000 才补章号）。
+///     13 (tension…ladef) / 8×2 (litem,phone) / **2500 lines of global.flag[0..2499]** / plot / currentroom / time.
+///   · ⇒ flag[0] is at 0-based line 552 (1-based 553); 3055 lines in total.
+///   · currentroom encoding = chapter*10000 + roomIndex (in scr_load the chapter number is only added when &lt;10000).
 ///
-/// 写入策略：**只改目标行的数字部分，保留原行的尾随空白**，其余行原样不动 ——
-/// 这样即使不同版本字段数有差异，也不会破坏玩家存档里我们看不懂的部分。
+/// Write strategy: **change only the numeric part of the target line, keeping that line's original trailing whitespace**, and leave every other line untouched —
+/// this way, even if field counts differ between versions, we never corrupt parts of the player's save that we do not understand.
 /// </summary>
 public sealed class SaveFile
 {
-    /// <summary>flag[0] 的 0-based 行号（= 上面前 16 + 5*62 + 3 + 26 + 96 + 72 + 13 + 16）。</summary>
+    /// <summary>0-based line number of flag[0] (= the first 16 lines above + 5*62 + 3 + 26 + 96 + 72 + 13 + 16).</summary>
     public const int FlagBase = 552;
 
-    /// <summary>存档里的 flag 数量（scr_saveprocess 固定写 2500 行）。</summary>
+    /// <summary>Number of flags in a save (scr_saveprocess always writes 2500 lines).</summary>
     public const int FlagCount = 2500;
 
-    /// <summary>flag 表之后的跟随行：plot / currentroom / time。</summary>
+    /// <summary>Lines that follow the flag table: plot / currentroom / time.</summary>
     public const int TrailerCount = 3;
 
-    /// <summary>ch2–ch5 存档应有的总行数。</summary>
+    /// <summary>Total line count expected for a ch2–ch5 save.</summary>
     public const int ExpectedLines = FlagBase + FlagCount + TrailerCount;
 
-    /// <summary>原始行（不含行尾 CRLF）。</summary>
+    /// <summary>The raw lines (without trailing CRLF).</summary>
     public readonly List<string> Lines;
 
-    /// <summary>源文件路径（为空表示内存里构造的）。</summary>
+    /// <summary>Source file path (empty means it was constructed in memory).</summary>
     public string SourcePath = "";
 
     public SaveFile(List<string> lines) => Lines = lines;
 
-    /// <summary>行数是否够放 flag 表（够才能安全改写 B 面标记）。</summary>
+    /// <summary>Whether there are enough lines for the flag table (only then can B-side flags be rewritten safely).</summary>
     public bool HasFlags => Lines.Count >= FlagBase + FlagCount;
 
-    /// <summary>这个存档看起来是不是 ch2–ch5 的格式（ch1 是 10318 行的另一套）。</summary>
+    /// <summary>Whether this save looks like the ch2–ch5 format (ch1 uses a different, 10318-line layout).</summary>
     public bool LooksModern => Lines.Count == ExpectedLines;
 
     public static SaveFile Load(string path)
     {
         var text = File.ReadAllText(path, Encoding.UTF8);
         var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').ToList();
-        // 文件末尾的换行会产生一个空串元素：留着会让写回多一行空行，先去掉。
+        // A trailing newline at end of file produces one empty string element: keeping it would add a blank line on write-back, so drop it first.
         if (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
         return new SaveFile(lines) { SourcePath = Path.GetFullPath(path) };
     }
 
     public void Save(string path)
     {
-        // 实测（原版 filech2_0 / filech2_2 的尾部字节）：行间是 CRLF，但**最后一行末尾没有换行**
-        // —— 写成 "`r`n" 结尾会多 2 字节，游戏虽然不会读到它，但没必要和原版不一样。
+        // Measured (trailing bytes of vanilla filech2_0 / filech2_2): lines are separated by CRLF, but **the last line has no trailing newline**
+        // — ending with "`r`n" would add 2 bytes; the game would not read them, but there is no reason to differ from vanilla.
         File.WriteAllText(path, string.Join("\r\n", Lines), new UTF8Encoding(false));
     }
 
     public SaveFile Clone() => new(new List<string>(Lines)) { SourcePath = SourcePath };
 
-    /// <summary>读一个数字行。行不存在/解析失败返回 0（与游戏 file_text_read_real 的宽松行为接近）。</summary>
+    /// <summary>Reads a numeric line. Returns 0 if the line is missing or fails to parse (close to the lenient behavior of the game's file_text_read_real).</summary>
     public double GetNumber(int index)
     {
         if (index < 0 || index >= Lines.Count) return 0;
@@ -71,7 +71,7 @@ public sealed class SaveFile
         return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
     }
 
-    /// <summary>写一个数字行：换掉数字部分，尾随空白沿用原行（原本没有尾随空白就补一个空格，与游戏写出的格式一致）。</summary>
+    /// <summary>Writes a numeric line: replaces the numeric part and keeps the original trailing whitespace (adds one space if there was none, matching the format the game writes).</summary>
     public void SetNumber(int index, double value)
     {
         if (index < 0 || index >= Lines.Count) return;
@@ -85,10 +85,10 @@ public sealed class SaveFile
         Lines[index] = num + trailing;
     }
 
-    /// <summary>读 global.flag[<paramref name="flagIndex"/>]。</summary>
+    /// <summary>Reads global.flag[<paramref name="flagIndex"/>].</summary>
     public double GetFlag(int flagIndex) => GetNumber(FlagBase + flagIndex);
 
-    /// <summary>写 global.flag[<paramref name="flagIndex"/>]；flag 区不存在或越界返回 false。</summary>
+    /// <summary>Writes global.flag[<paramref name="flagIndex"/>]; returns false if the flag area is missing or the index is out of range.</summary>
     public bool SetFlag(int flagIndex, double value)
     {
         if (flagIndex < 0 || flagIndex >= FlagCount || !HasFlags) return false;
@@ -96,7 +96,7 @@ public sealed class SaveFile
         return true;
     }
 
-    /// <summary>flag 区起始行之后紧跟 plot。</summary>
+    /// <summary>plot immediately follows the first line of the flag area.</summary>
     public double Plot
     {
         get => GetNumber(FlagBase + FlagCount);
@@ -116,7 +116,7 @@ public sealed class SaveFile
         set => SetNumber(FlagBase + FlagCount + 2, value);
     }
 
-    /// <summary>存档第 1 行 = 角色名（dr.ini 的 Name 与它同值）。</summary>
+    /// <summary>Save line 1 = character name (the Name in dr.ini has the same value).</summary>
     public string PlayerName
     {
         get => Lines.Count > 0 ? Lines[0] : "";

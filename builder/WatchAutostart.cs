@@ -6,23 +6,23 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 守候进程（--watch-external）的生命周期：单实例判据 / 立刻拉起 / 开机自启（登录·解锁·每分钟兜底）。
+/// Lifecycle of the watcher process (--watch-external): single-instance check / on-demand launch / autostart at boot (logon · unlock · per-minute fallback).
 ///
-/// 为什么必须存在：游戏内**没有**任何"启动进程 / 打开 URL"的内置函数（本机 data.win 函数表里
-/// url_open / os_start_process / execute_program / execute_shell 全部不存在，2026-10-03 字节级取证），
-/// 所以玩家在选择器里选中 Kristal 这类外部章节时，只能靠**已经在跑**的守候进程读到
-/// launch-request.json 去拉起外部引擎；守候没跑就只会看到游戏内提示「未检测到启动器」。
-/// 于是：① 启动游戏前确保守候在跑；② 登录/解锁/每分钟兜底，保证它被误杀后能自己回来。
+/// Why this must exist: there is **no** built-in function in the game to "start a process / open a URL" (in this machine's data.win function table
+/// url_open / os_start_process / execute_program / execute_shell all do not exist, byte-level evidence from 2026-10-03),
+/// so when the player selects an external chapter such as Kristal in the selector, only the **already running** watcher process can
+/// read launch-request.json and launch the external engine; if the watcher is not running, the player only sees the in-game hint "no launcher detected".
+/// Therefore: ① make sure the watcher is running before starting the game; ② logon/unlock/per-minute fallback, so it can come back by itself if killed by accident.
 /// </summary>
 public static class WatchAutostart
 {
-    /// <summary>跨进程单实例判据；Local\ = 每个登录会话一份（守候是纯用户态进程，不需要跨会话）。</summary>
+        /// <summary>Cross-process single-instance check; Local\ = one per logon session (the watcher is a pure user-mode process and does not need to span sessions).</summary>
     public const string MutexName = @"Local\NeutraledWatchExternal";
 
     private const string TaskName = "NeutraledWatcher";
     private const string StartupName = "Neutraled Watch.vbs";
 
-    /// <summary>守候进程是否已在运行。守候被强杀时互斥体对象自动消失 ⇒ 这里会返回 false（可据此重启）。</summary>
+        /// <summary>Whether the watcher process is already running. When the watcher is force-killed the mutex object disappears automatically ⇒ this returns false (can be used to restart it).</summary>
     public static bool IsWatcherAlive()
     {
         try
@@ -33,7 +33,7 @@ public static class WatchAutostart
         catch { return false; }
     }
 
-    /// <summary>守候进程**自己**调用：拿到就独占；已有守候在跑则返回 null（本次启动应当直接退出）。</summary>
+        /// <summary>Called by the watcher process **itself**: takes exclusive ownership on success; returns null if a watcher is already running (this start should just exit).</summary>
     public static Mutex? TryAcquireWatcherMutex()
     {
         try
@@ -53,7 +53,7 @@ public static class WatchAutostart
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                      "Microsoft", "Windows", "Start Menu", "Programs", "Startup", StartupName);
 
-    /// <summary>--ensure-watcher：守候没在跑就立刻起一个；已在跑 = no-op（幂等，可安全地被 GUI/部署/启动反复调用）。</summary>
+        /// <summary>--ensure-watcher: start a watcher immediately if none is running; already running = no-op (idempotent, safe to call repeatedly from the GUI / deploy / launcher).</summary>
     public static int EnsureRunningCli(string gameRoot)
     {
         if (IsWatcherAlive())
@@ -65,12 +65,12 @@ public static class WatchAutostart
         return StartWatcher(gameRoot) ? 0 : 1;
     }
 
-    /// <summary>立刻起一个守候进程（无窗口、脱离控制台）。返回 true = 3 秒内确认到单实例互斥体。</summary>
+        /// <summary>Starts a watcher process immediately (windowless, detached from the console). Returns true = single-instance mutex confirmed within 3 seconds.</summary>
     public static bool StartWatcher(string gameRoot, bool quiet = false)
     {
         try
         {
-            // v1.1.0：守候进程 = ntl-gui.exe（builder 已并进 GUI）。Paths.SelfExe 会处理 dotnet 跑库的场景。
+                        // v1.1.0: the watcher process = ntl-gui.exe (the builder has been merged into the GUI). Paths.SelfExe handles the case of running the library via dotnet.
             var self = Paths.SelfExe;
             if (string.IsNullOrEmpty(self) || !File.Exists(self))
             {
@@ -82,8 +82,8 @@ public static class WatchAutostart
             var args = "--watch-external --game \"" + gameRoot + "\"";
             if (!SpawnDetached(self, args, root))
             {
-                // 兜底（非 Windows / CreateProcess 失败）：普通启动。注意子进程会**继承**我们的
-                // stdout/stderr 句柄，所以调用方要是靠管道读到 EOF 判断结束，就会被拖住 —— 只在这条路上出现。
+                                // fallback (non-Windows / CreateProcess failure): normal start. Note that the child process **inherits** our
+                                // stdout/stderr handles, so a caller that relies on reading the pipe to EOF to detect completion would be blocked — this only happens on this path.
                 var psi = new System.Diagnostics.ProcessStartInfo(self)
                 {
                     Arguments = args, WorkingDirectory = root, UseShellExecute = false,
@@ -108,7 +108,7 @@ public static class WatchAutostart
         }
     }
 
-    /// <summary>--watch-autostart [on|off|status]；默认 status（只读，不乱改用户系统）。</summary>
+        /// <summary>--watch-autostart [on|off|status]; defaults to status (read-only, does not modify the user's system).</summary>
     public static int Cli(string gameRoot, string? mode)
     {
         var m = (mode ?? "").Trim().ToLowerInvariant();
@@ -214,8 +214,8 @@ public static class WatchAutostart
         return (scriptOk && (taskOk || startupOk)) ? 0 : 1;
     }
 
-    /// <summary>把守候启动器（以及已存在的开机项）重写成指向 <paramref name="guiExe"/>。
-    /// 安装器用：它自己不是将来要跑守候的那个 exe，不能让 Paths.SelfExe 冒充。</summary>
+        /// <summary>Rewrites the watcher launcher (and any existing autostart entry) to point at <paramref name="guiExe"/>.
+        /// For the installer: it is not the exe that will run the watcher in the future, so Paths.SelfExe must not be used as a stand-in.</summary>
     public static bool RefreshScripts(string gameRoot, string? guiExe = null)
     {
         var self = string.IsNullOrWhiteSpace(guiExe) ? Paths.SelfExe : guiExe!;
@@ -251,7 +251,7 @@ public static class WatchAutostart
         return 0;
     }
 
-    /// <summary>有**启用中的外部章节**且守候没在跑 → 拉起来。启动游戏前调用；失败不阻断启动。</summary>
+        /// <summary>If there is an **enabled external chapter** and the watcher is not running → launch it. Called before starting the game; failure does not block startup.</summary>
     public static void EnsureWatcherIfNeeded(string gameRoot)
     {
         try
@@ -260,24 +260,24 @@ public static class WatchAutostart
             bool hasExternal = false;
             foreach (var e in Chapters.LoadExternalList(gameRoot))
                 if (e.TryGetValue("exe", out var v) && v is string s && s.Length > 0) { hasExternal = true; break; }
-            if (!hasExternal) return;      // 没装外部章节就别白跑一个常驻进程
+            if (!hasExternal) return;                  // no external chapter installed, so don't run a resident process for nothing
             Console.WriteLine(L("  外部章节需要守候进程 → 正在启动..."));
             StartWatcher(gameRoot);
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 守候进程自检失败: {0}", ex.Message)); }
     }
 
-    // ───────────────────────── 脚本与计划任务内容 ─────────────────────────
+        // ───────────────────────── script and scheduled task contents ─────────────────────────
 
     private static string WatcherVbsBody(string gameRoot) => WatcherVbsBody(gameRoot, Paths.SelfExe);
 
     private static string WatcherVbsBody(string gameRoot, string self)
     {
-        // v1.1.0：唯一 exe = ntl-gui.exe。脚本自定位到 <游戏根>\Neutraled\scripts\，
-        // 由 here/root/game 反推，避免把安装盘符写死（旧版曾在 E: 与 C: 之间来回改）。
-        // ★ --game 必须是**游戏根**，不是 Neutraled 目录：这里曾经把 root 传下去（1.0.3 / 1.0.4 出厂件
-        //   就带这个毛病），于是「登录 / 解锁 / 每分钟兜底」拉起的守候全程把 Neutraled 当游戏根。
-        //   自定位后 game 一定是 root 的父目录，天然满足；root 仍作为守候的工作目录。
+                // v1.1.0: the single exe = ntl-gui.exe. The script self-locates to <game root>\Neutraled\scripts\
+                // and derives it from here/root/game, avoiding a hard-coded install drive letter (older versions used to flip back and forth between E: and C:).
+                // ★ --game must be the **game root**, not the Neutraled directory: root used to be passed down here (the 1.0.3 / 1.0.4 release builds
+                //   had this bug), so the watcher launched by "logon / unlock / per-minute fallback" treated Neutraled as the game root the whole time.
+                //   After self-location, game is always root's parent directory, which satisfies this naturally; root is still used as the watcher's working directory.
         var sb = new StringBuilder();
         sb.Append("' Neutraled 守候进程启动器（由 ntl-gui.exe --watch-autostart on 生成，可随时重新生成）\r\n");
         sb.Append("' 作用：无窗口、无弹窗地启动 --watch-external。选中 Kristal 等外部章节时，只有它在跑才能接管。\r\n");
@@ -285,8 +285,8 @@ public static class WatchAutostart
         sb.Append("Dim fso, sh, here, root, game, ntl\r\n");
         sb.Append("Set fso = CreateObject(\"Scripting.FileSystemObject\")\r\n");
         sb.Append("Set sh  = CreateObject(\"WScript.Shell\")\r\n");
-        // 自定位：脚本永远在 <游戏根>\Neutraled\scripts\ 下，不写死安装盘符/路径。
-        // 这样同一份 .vbs 可以直接进仓库与发布包，换机 / 换安装目录都不需要重写。
+                // self-location: the script always lives under <game root>\Neutraled\scripts\, with no hard-coded install drive/path.
+                // This way the same .vbs can go straight into the repo and the release package, and no rewrite is needed when changing machines / install directories.
         sb.Append("here = fso.GetParentFolderName(WScript.ScriptFullName)\r\n");
         sb.Append("root = fso.GetParentFolderName(here)\r\n");
         sb.Append("game = fso.GetParentFolderName(root)\r\n");
@@ -313,7 +313,7 @@ public static class WatchAutostart
         return sb.ToString();
     }
 
-    /// <summary>写 .vbs：纯 ASCII 用无 BOM（WSH 最稳），含非 ASCII（例如中文用户名路径）改 UTF-16LE + BOM。</summary>
+        /// <summary>Writes the .vbs: plain ASCII uses no BOM (most reliable for WSH); if it contains non-ASCII (e.g. a Chinese user name in the path), switch to UTF-16LE + BOM.</summary>
     private static void WriteScript(string path, string body)
     {
         bool ascii = true;
@@ -359,14 +359,14 @@ public static class WatchAutostart
         return sb.ToString();
     }
 
-    // ───────────────────── 脱离式启动（不继承句柄） ─────────────────────
+        // ───────────────────── detached launch (no handle inheritance) ─────────────────────
     //
-    // ★ 踩过的坑：用 Process.Start 起守候时，子进程会继承父进程的 stdout/stderr 句柄。
-    //   守候是常驻进程（默认活 12 小时），于是**父进程的调用方**永远等不到 EOF：
-    //   实测在 PowerShell 里 `& ntl-gui.exe --ensure-watcher ... *> log` 直接卡死整条流水线
-    //   （GUI 的 RunBuilderAsync 读 stdout 到 EOF、部署脚本重定向输出，都会同样中招）。
-    //   这里用 DETACHED_PROCESS + bInheritHandles=false 起进程：不继承任何句柄、没有控制台，
-    //   子进程的标准句柄无效 ⇒ .NET 退化成丢弃写入（守候本来就在 GoSilent 里把输出改到日志文件）。
+        // ★ Pitfall encountered: when starting the watcher with Process.Start, the child process inherits the parent's stdout/stderr handles.
+        //   The watcher is a resident process (alive for 12 hours by default), so **the parent's caller** never sees EOF:
+        //   tested in PowerShell, `& ntl-gui.exe --ensure-watcher ... *> log` froze the whole pipeline,
+        //   (the GUI's RunBuilderAsync reading stdout to EOF, and deploy scripts redirecting output, would hit the same problem).
+        //   Start the process with DETACHED_PROCESS + bInheritHandles=false: it inherits no handles and has no console,
+        //   so the child's standard handles are invalid ⇒ .NET degrades to discarding writes (the watcher already redirects output to a log file in GoSilent).
     private const uint DETACHED_PROCESS = 0x00000008;
     private const uint CREATE_NEW_PROCESS_GROUP = 0x00000200;
 
@@ -396,7 +396,7 @@ public static class WatchAutostart
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 
-    /// <summary>完全脱离地启动子进程（无控制台、不继承句柄）。成功返回 true。</summary>
+        /// <summary>Starts a child process fully detached (no console, no handle inheritance). Returns true on success.</summary>
     private static bool SpawnDetached(string exe, string args, string workDir)
     {
         if (!Platform.IsWindows) return false;
@@ -414,7 +414,7 @@ public static class WatchAutostart
         catch { return false; }
     }
 
-    /// <summary>跑 schtasks 并抓输出（找不到命令时返回 -1 + 说明）。</summary>
+        /// <summary>Runs schtasks and captures the output (returns -1 + explanation when the command is not found).</summary>
     private static (int rc, string output) RunSchtasks(string args)
     {
         try

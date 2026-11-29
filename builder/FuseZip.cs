@@ -5,18 +5,18 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 往「融合版 LÖVE exe」（LÖVE fused build：PE 前缀 + 尾部内嵌 zip）里**追加**文件。
+/// **Appends** files into a "fused LÖVE exe" (LÖVE fused build: PE prefix + zip embedded at the tail).
 ///
-/// 用途：像「冰封帷幕」这种没有工程源码的成品 exe，mods/ 是**打包在 exe 内部**的，
-///       磁盘上的 mods/ 目录根本不会被扫描（实测：放 mods/ntlprobe 进去毫无反应）
-///       → 想给它加东西只能改它内嵌的那份 zip。
+/// Purpose: for a finished exe that has no project sources, such as "Icebound Veil", mods/ is **packed inside the exe**,
+///       and the mods/ directory on disk is never scanned at all (tested: dropping mods/ntlprobe in had no effect)
+///       → the only way to add anything to it is to modify the zip embedded inside it.
 ///
-/// 做法（纯追加，不改任何旧条目）：
-///   [PE 前缀][旧 zip 数据区][旧中央目录]  →  [PE 前缀][旧 zip 数据区][新条目][旧中央目录][新中央目录][EOCD]
-///   旧条目的本地偏移不变（数据区没动过），所以完全兼容；中央目录本来就是允许不紧贴数据区的。
+/// Approach (pure append; no existing entry is modified):
+///   [PE prefix][old zip data][old central directory]  →  [PE prefix][old zip data][new entries][old central directory][new central directory][EOCD]
+///   Local offsets of the old entries stay unchanged (the data region is untouched), so this is fully compatible; a central directory is allowed not to sit right next to the data in the first place.
 ///
-/// ⚠ 反复注入要用「原始 exe」做输入（本类会自动使用同目录的 .orig 备份），
-///   否则同名条目会在 zip 里出现两次，行为取决于读取器（PhysFS 取第一个）→ 更新不生效。
+/// ⚠ Repeated injection must use the "original exe" as input (this class automatically uses the .orig backup next to it),
+///   otherwise entries with the same name appear twice in the zip and the behavior depends on the reader (PhysFS takes the first) → the update does not take effect.
 /// </summary>
 internal static class FuseZip
 {
@@ -77,11 +77,11 @@ internal static class FuseZip
         return ms.ToArray();
     }
 
-    // ---------------------------------------------------------------- 读
+        // ---------------------------------------------------------------- read
 
     private sealed record CdEntry(string Name, uint Crc, uint CSize, uint USize, uint LocalOff, ushort Method, ushort Flags, int RecStart, int RecLen);
 
-    /// <summary>定位 zip 在 exe 里的起始偏移，并返回中央目录原始字节 + 条目表。</summary>
+        /// <summary>Locates the start offset of the zip inside the exe and returns the raw central directory bytes + the entry table.</summary>
     private static (long Base, uint CdOff, byte[] Cd, List<CdEntry> Entries, ushort CommentLen, byte[]? Comment) ReadIndex(Stream fs, long len)
     {
         int tailLen = (int)Math.Min(1 << 20, len);
@@ -164,9 +164,9 @@ internal static class FuseZip
         throw new InvalidOperationException(L("压缩方式不支持: ") + e.Method);
     }
 
-    // ---------------------------------------------------------------- 写
+        // ---------------------------------------------------------------- write
 
-    /// <summary>把若干文件追加进 exe 内嵌 zip，输出到 dst（src 与 dst 可以是同一个文件，会先读进临时缓冲）。</summary>
+        /// <summary>Appends the given files to the zip embedded in the exe and writes the result to dst (src and dst may be the same file; it is read into a temporary buffer first).</summary>
     public static void AddEntries(string src, string dst, IReadOnlyList<Entry> adds, ISet<string>? replace = null)
     {
         string tmp = dst + ".ntlnew";
@@ -174,12 +174,12 @@ internal static class FuseZip
         {
             long len = fs.Length;
             var (baseOff, oldCdOff, oldCd, entries, cmtLen, comment) = ReadIndex(fs, len);
-            long dataEnd = baseOff + oldCdOff;   // 旧数据区末尾（旧中央目录 offset 都是相对 zip 起始的，可直接复用）
+            long dataEnd = baseOff + oldCdOff;   // end of the old data region (old central directory offsets are relative to the zip start, so they can be reused directly)
 
             using var o = File.Create(tmp);
             var buf = new byte[4 << 20];
             fs.Position = 0;
-            CopyRange(fs, o, dataEnd, buf);                  // PE 前缀 + 旧数据区（原样）
+            CopyRange(fs, o, dataEnd, buf);                  // PE prefix + old data region (as-is)
 
             long newLocalStart = oldCdOff;
             long newLocalSize = 0;
@@ -218,13 +218,13 @@ internal static class FuseZip
                     W16((ushort)nameBytes.Length); W16(0); W16(0); W16(0); W16(0);
                     W32(0); W32((uint)lho);
                     ce.Write(nameBytes);
-                    newCd.Write(ce.GetBuffer(), 0, (int)ce.Length);   // ⚠ 不能用 ce.CopyTo：它从「当前位置」复制，而位置已经在末尾 → 复制 0 字节（踩过）
+                    newCd.Write(ce.GetBuffer(), 0, (int)ce.Length);   // ⚠ do not use ce.CopyTo: it copies from the "current position", which is already at the end → copies 0 bytes (bitten before)
                 }
                 newLocalSize += 30 + nameBytes.Length + compressed.Length;
             }
 
-            // 旧中央目录：逐条原样照抄，但**被替换的条目不再列出**（同名条目只能有一个，
-            // 否则取哪一个取决于读取器实现 —— PhysFS 取先出现的那个，更新就不会生效）。
+            // Old central directory: copied verbatim entry by entry, but **entries that were replaced are no longer listed** (there can only be one entry per name,
+            // otherwise which one is taken depends on the reader implementation — PhysFS takes the one that appears first, so the update would not take effect).
             int kept = 0; long keptCdSize = 0;
             foreach (var en in entries)
             {
@@ -233,7 +233,7 @@ internal static class FuseZip
                 kept++; keptCdSize += en.RecLen;
             }
             newCd.Position = 0;
-            newCd.CopyTo(o);                                 // 新中央目录
+            newCd.CopyTo(o);                                 // new central directory
 
             int total = kept + adds.Count;
             using (var ec = new MemoryStream())
@@ -257,20 +257,20 @@ internal static class FuseZip
         }
         finally
         {
-            // ⚠ 目标被占用时会抛异常；不清理就会留下一个 105MB 的 .ntlnew 垃圾（实测踩过）
+            // ⚠ Throws when the target is in use; without cleanup it leaves a 105MB .ntlnew junk file behind (bitten in testing)
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
         }
     }
 
-    // ---------------------------------------------------------------- 注入控制台
+        // ---------------------------------------------------------------- console injection
 
-    /// <summary>给融合版 Kristal exe 注入 Neutraled 控制台（纯追加；自动用 .orig 原版做输入）。</summary>
+        /// <summary>Injects the Neutraled console into a fused Kristal exe (pure append; automatically uses the original .orig as input).</summary>
     public static int InjectConsole(string exePath, string libDir, string? fontPath)
     {
         exePath = Path.GetFullPath(exePath);
         if (!File.Exists(exePath)) { Console.WriteLine(L("  [错误] 找不到 {0}", exePath)); return 1; }
         string orig = exePath + ".orig";
-        string src = File.Exists(orig) ? orig : exePath;      // 永远从原始 exe 出发 → 可反复注入
+        string src = File.Exists(orig) ? orig : exePath;      // always start from the original exe → repeated injection is possible
         if (!File.Exists(orig))
         {
             Console.WriteLine(L("  备份原版 → {0}", Path.GetFileName(orig)));
@@ -285,7 +285,7 @@ internal static class FuseZip
 
         var modJsonNames = names.Where(n => n.StartsWith("mods/") && n.EndsWith("/mod.json")).ToList();
         if (modJsonNames.Count == 0) { Console.WriteLine(L("  [错误] 这个 exe 里没有 mods/*/mod.json —— 不是 Kristal 融合包？")); return 1; }
-        var modDir = modJsonNames.OrderBy(n => n.Length).First();      // 路径最短 = 最外层 mod
+        var modDir = modJsonNames.OrderBy(n => n.Length).First();      // shortest path = outermost mod
         modDir = modDir[..modDir.LastIndexOf('/')];
         Console.WriteLine(L("  激活 mod 目录: {0}", modDir));
 
@@ -295,14 +295,14 @@ internal static class FuseZip
         string libJson = Path.Combine(libDir, "lib.json");
         if (!File.Exists(libLua)) { Console.WriteLine(L("  [错误] 缺少 {0}", libLua)); return 1; }
 
-        // ① 控制台本体 → src/ntlconsole.lua
+        // ① console itself → src/ntlconsole.lua
         var luaBytes = ConsoleLuaBytes(libLua);
         adds.Add(new Entry("src/ntlconsole.lua", luaBytes));
         Console.WriteLine(L("  + src/ntlconsole.lua  ({0} 字节)", luaBytes.Length));
 
-        // ② **开机就加载**：在 main.lua 末尾追加一行 require。
-        //    ⚠ 只放进 libraries/ 是不够的：Kristal 只有在「玩家真正进入那个 mod」时才执行 lib.lua，
-        //      主菜单里按 F2 会毫无反应（实测）。所以要在 main.lua 这个**启动路径**上挂钩。
+        // ② **load at startup**: append a require line at the end of main.lua.
+        //    ⚠ Putting it into libraries/ alone is not enough: Kristal only executes lib.lua when "the player actually enters that mod",
+        //      so pressing F2 in the main menu does nothing (tested). The hook must therefore be on the **startup path**, main.lua.
         var mainRaw = ReadEntry(src, "main.lua");
         if (mainRaw == null) { Console.WriteLine(L("  [错误] 包里没有 main.lua，无法挂启动钩子")); return 1; }
         string mainTxt = Encoding.UTF8.GetString(mainRaw);
@@ -310,8 +310,8 @@ internal static class FuseZip
             Console.WriteLine(L("  = main.lua 已挂过钩子（沿用）"));
         else
         {
-            // 钩子优先加载 **exe 同目录的 ntl-console.lua**：这样以后改控制台只要覆盖那个文件，
-            // 不用再动 exe（exe 在游戏运行时是锁住的，改一次就得让玩家先退出 —— 实测踩过）。
+            // The hook prefers to load **ntl-console.lua next to the exe**: that way future console changes only need to overwrite that file,
+            // with no need to touch the exe again (the exe is locked while the game runs, so changing it once means the player must quit first — bitten in testing).
             var hook = string.Join("\n", new[]
             {
                 "",
@@ -348,7 +348,7 @@ internal static class FuseZip
             Console.WriteLine(L("  ~ main.lua 末尾挂启动钩子（{0} → {1} 字节）", mainRaw.Length, Encoding.UTF8.GetByteCount(mainTxt)));
         }
 
-        // ③ 同时把控制台源码写到 exe 同目录（钩子优先读它 → 以后改控制台不用再动 exe）
+        // ③ Also write the console source next to the exe (the hook reads it first → future console changes need no exe changes)
         try
         {
             var extPath = Path.Combine(Path.GetDirectoryName(exePath) ?? ".", "ntl-console.lua");
@@ -357,7 +357,7 @@ internal static class FuseZip
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 写外部 ntl-console.lua 失败: ") + ex.Message); }
 
-        // ③ 冗余保险：同时作为 mod 库挂一份（挂过了就自动跳过，见 __NTL_CONSOLE_HOOKED）
+        // ③ Redundant safety: also mount it as a mod library (skipped automatically if already mounted, see __NTL_CONSOLE_HOOKED)
         adds.Add(new Entry($"{modDir}/libraries/ntlconsole/lib.lua", luaBytes));
         adds.Add(new Entry($"{modDir}/libraries/ntlconsole/lib.json",
             File.Exists(libJson) ? File.ReadAllBytes(libJson) : Encoding.UTF8.GetBytes("{\n    \"id\": \"ntlconsole\"\n}\n")));
@@ -391,14 +391,14 @@ internal static class FuseZip
         return 0;
     }
 
-    /// <summary>守候在**拉起外部引擎之前**调用：确保融合版 Kristal exe 里装着最新控制台。
-    /// 为什么放在这里：此刻 exe 一定没在运行 → 文件不会被占用
-    /// （游戏运行时 exe 是锁住的，注入会失败 —— 实测踩过，所以"注入必须赶在启动前"）。
-    /// 顺带刷新 exe 同目录的 ntl-console.lua（热更新入口，钩子优先读它，以后改控制台不必再动 exe）。</summary>
+        /// <summary>Called **before launching the external engine**: ensures the fused Kristal exe carries the latest console.
+        /// Why here: the exe is guaranteed not to be running at this moment → the file is not locked
+        /// (the exe is locked while the game runs, and injection would fail — bitten in testing, hence "injection must happen before launch").
+        /// Also refreshes ntl-console.lua next to the exe (the hot-update entry point; the hook prefers it, so future console changes need no exe changes).</summary>
     public static int EnsureConsole(string exe, string libDir, string? fontPath)
     {
-        // builder-cli-014：返回码 0=已最新/注入成功，1=不是融合包（没有可注入的控制台），2=缺少控制台库。
-        // 以前是 void + 静默 return ⇒ --kristal-ensure 对非融合 exe 也 exit 0，与 --kristal-console 的明确报错不一致。
+        // builder-cli-014: return code 0 = already up to date / injection succeeded, 1 = not a fused package (no console to inject), 2 = console library missing.
+        // Previously it was void + a silent return ⇒ --kristal-ensure also exited 0 for a non-fused exe, inconsistent with the explicit error of --kristal-console.
         try
         {
             if (!File.Exists(exe)) return 1;
@@ -407,9 +407,9 @@ internal static class FuseZip
             var want = ConsoleLuaBytes(libLua);
 
             List<string> names;
-            try { names = ListNames(exe); } catch { return 1; }              // 不是融合包 → 交给调用方报错
+            try { names = ListNames(exe); } catch { return 1; }              // not a fused package → let the caller report the error
             if (!names.Contains("main.lua")) return 1;
-            if (!names.Any(n => n.StartsWith("mods/") && n.EndsWith("/mod.json"))) return 1;   // 不是 Kristal 融合包
+            if (!names.Any(n => n.StartsWith("mods/") && n.EndsWith("/mod.json"))) return 1;   // not a Kristal fused package
 
             var have = ReadEntry(exe, "src/ntlconsole.lua");
             var mainRaw = ReadEntry(exe, "main.lua");
@@ -434,10 +434,10 @@ internal static class FuseZip
         catch (Exception ex) { Console.WriteLine(L("  [控制台] 跳过: ") + ex.Message); return 1; }
     }
 
-    /// <summary>读控制台源码 lib.lua，并把文案占位符 @@NTL_LANG@@ 换成当前语言（zh / en）。
-    /// 为什么烧进脚本：控制台跑在游戏内的 Lua 环境里，够不到 builder 的 Lang 表，
-    /// 而注入发生在「知道 config.json 语言」的时刻（Lang.Init 已在 Main 最前面跑过）。
-    /// 源码里没有占位符时按原始字节返回（老版脚本照样能注入）。</summary>
+        /// <summary>Reads the console source lib.lua and replaces the text placeholder @@NTL_LANG@@ with the current language (zh / en).
+        /// Why bake it into the script: the console runs in the in-game Lua environment and cannot reach the builder's Lang table,
+        /// and injection happens at the moment when "the config.json language is known" (Lang.Init has already run at the very start of Main).
+        /// If the source has no placeholder, it is returned as raw bytes (older scripts can still be injected).</summary>
     static byte[] ConsoleLuaBytes(string libLuaPath)
     {
         var bytes = File.ReadAllBytes(libLuaPath);
@@ -448,7 +448,7 @@ internal static class FuseZip
         return new UTF8Encoding(false).GetBytes(text);
     }
 
-    /// <summary>从 .orig 还原（撤销注入）。</summary>
+        /// <summary>Restore from .orig (undo the injection).</summary>
     public static int Restore(string exePath)
     {
         exePath = Path.GetFullPath(exePath);

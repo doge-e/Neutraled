@@ -7,32 +7,32 @@ using static Neutraled.Builder.Lang;
 namespace Neutraled.Builder;
 
 /// <summary>
-/// 行级三方合并（diff3）—— 把「整脚本覆盖 patch」合并到「已被基底改过的对象」上。
+/// Line-level three-way merge (diff3) — merges a "whole-script override patch" onto "an object already changed by the base".
 ///
-/// 为什么需要它：
-///   patch 是**整脚本覆盖**（内容 = 官方基线 + 该 mod 的改动）。当基底不是原版时
-///   （例如把整包 mod「DOJO」当基底），覆盖会把基底对这个对象的改动一起冲掉。
-///   实测（DOJO 当基底 + 60 FPS 层）：ch1 真改动重叠 10 个、ch2 15、ch3 18、ch4 16、ch5 18、root 1
-///   —— obj_battlecontroller_Step_0 / obj_heart_Step_0 / scr_gamestart 这类核心对象两边都改过，
-///   直接覆盖轻则掉帧适配、重则 DOJO 战斗逻辑失效。
+/// Why this is needed:
+///   A patch is a **whole-script override** (content = official baseline + that mod's changes). When the base is not the original version
+///   (e.g. using the full-package mod "DOJO" as the base), the override also wipes out the base's changes to this object.
+///   Measured (DOJO as base + 60 FPS layer): real change overlaps ch1 10, ch2 15, ch3 18, ch4 16, ch5 18, root 1
+///   — core objects such as obj_battlecontroller_Step_0 / obj_heart_Step_0 / scr_gamestart were changed on both sides,
+///   so a direct override at best loses the frame-rate adaptation, at worst breaks DOJO's battle logic.
 ///
-/// 做法：base = 官方基线源码，ours = 当前基底源码，theirs = patch 源码
-///   两边改不同位置 → 自动合到一起
-///   同一位置冲突    → 保守取 ours（基底），记入冲突报告（宁可少一个帧率微调，
-///                     也不能把基底（DOJO）的改动冲掉）
+/// Approach: base = official baseline source, ours = current base source, theirs = patch source
+///   both sides changed different positions → merged together automatically
+///   same-position conflict → conservatively take ours (the base) and record it in the conflict report (better to lose one frame-rate tweak
+///                     than to wipe out the base's (DOJO's) changes)
 /// </summary>
 public static class PatchMerge
 {
-    /// <summary>行级三方合并。返回合并文本 + 冲突块数 + 改动块数。</summary>
+    /// <summary>Line-level three-way merge. Returns the merged text + conflict count + hunk count.</summary>
     ///
-    /// 算法（先各自求改动块，再按基线坐标聚类；不是「走一格看一格」）：
-    ///   1. 基线↔ours、基线↔theirs 各求一遍改动块 hunk（一段基线行 + 替换它的那段源码行）
-    ///   2. 两边的 hunk 按基线坐标聚类：**共享基线行**的进同一组；同一点的**纯插入**也进同一组
-    ///   3. 一组只有一边动过 → 用那边的替换文本；两边都动过 → 冲突：保守取 ours（基底）并计数，
-    ///      两边改成一模一样的内容则不算冲突
-    ///   4. 组与组之间的基线行三边一致，原样输出
-    /// 这样「相邻但不相交」的两处改动（基底改第 3 行、patch 改第 4 行）各自落地，
-    /// 只有真正改到同一片基线行时才判冲突。
+    /// Algorithm (compute each side's hunks first, then cluster by base coordinates; not a "step-by-step walk"):
+    ///   1. Compute change hunks for baseline↔ours and baseline↔theirs separately (a span of baseline lines + the source lines replacing it)
+    ///   2. Cluster both sides' hunks by base coordinates: hunks **sharing baseline lines** go into the same group; a **pure insertion** at the same point joins it too
+    ///   3. Group touched by one side only → use that side's replacement text; touched by both → conflict: conservatively take ours (the base) and count it;
+    ///      if both sides changed it to exactly the same content, it is not a conflict
+    ///   4. Baseline lines between groups are identical on all three sides and are emitted as-is
+    /// This way "adjacent but non-overlapping" changes (base edits line 3, patch edits line 4) both land,
+    /// and a conflict is declared only when the very same span of baseline lines is modified.
     public static (string text, int conflicts, int hunks) Merge3(string baseText, string oursText, string theirsText)
     {
         var b = SplitLines(baseText);
@@ -55,8 +55,8 @@ public static class PatchMerge
                 {
                     var os = Slice(o, gr.OStart, gr.OEnd);
                     var ts = Slice(t, gr.TStart, gr.TEnd);
-                    if (SameSeq(os, ts)) Append(sb, os);        // 两边改成一样的东西 → 不算冲突
-                    else { conflicts++; Append(sb, os); }       // 真冲突：保守取基底
+                    if (SameSeq(os, ts)) Append(sb, os);        // both sides changed it to the same thing → not a conflict
+                    else { conflicts++; Append(sb, os); }       // real conflict: conservatively take the base
                 }
                 else if (gr.HasO) Append(sb, Slice(o, gr.OStart, gr.OEnd));
                 else Append(sb, Slice(t, gr.TStart, gr.TEnd));
@@ -71,7 +71,7 @@ public static class PatchMerge
 
     private struct Hunk { public int B0, B1, S0, S1; }
 
-    /// <summary>基线↔某一边的两路 diff：返回改动块（基线区间 [B0,B1) + 替换它的源码行区间 [S0,S1)）。</summary>
+    /// <summary>Two-way baseline↔one-side diff: returns change hunks (base range [B0,B1) + the source line range replacing it [S0,S1)).</summary>
     private static System.Collections.Generic.List<Hunk> Hunks(string[] b, string[] s, int[] map)
     {
         var list = new System.Collections.Generic.List<Hunk>();
@@ -90,7 +90,7 @@ public static class PatchMerge
 
     private struct Group { public int Lo, Hi; public bool HasO, HasT; public int OStart, OEnd, TStart, TEnd; }
 
-    /// <summary>共享基线行（或同点纯插入）的改动块并成一组；组内两边都动过就是冲突。</summary>
+    /// <summary>Hunks sharing baseline lines (or pure insertions at the same point) are combined into one group; if both sides touched a group, it is a conflict.</summary>
     private static System.Collections.Generic.List<Group> GroupHunks(
         System.Collections.Generic.List<Hunk> ho, System.Collections.Generic.List<Hunk> ht)
     {
@@ -102,7 +102,7 @@ public static class PatchMerge
             if (po >= ho.Count) seedO = false;
             else if (pt >= ht.Count) seedO = true;
             else if (ho[po].B0 != ht[pt].B0) seedO = ho[po].B0 < ht[pt].B0;
-            else seedO = (ho[po].B1 - ho[po].B0) >= (ht[pt].B1 - ht[pt].B0);   // 同起点先吃长块，纯插入不吞改动
+            else seedO = (ho[po].B1 - ho[po].B0) >= (ht[pt].B1 - ht[pt].B0);   // at the same start consume the longer hunk first, so a pure insertion does not swallow a change
 
             int lo, hi;
             bool hasO = false, hasT = false;
@@ -154,17 +154,17 @@ public static class PatchMerge
                 TEnd = hasT ? tHi + (hi - tHiBase) : 0,
             });
         }
-        // 同一基线下标上的纯插入要排在改动之前，否则插入的行会落到被改块之后
+        // A pure insertion at the same base index must sort before changes, otherwise the inserted lines land after the changed block
         groups.Sort((x, y) => x.Lo != y.Lo ? x.Lo.CompareTo(y.Lo) : x.Hi.CompareTo(y.Hi));
         return groups;
     }
 
-    /// <summary>改动块 h 是否与已聚的基线区间 [lo,hi) 重叠（共享基线行，或同点纯插入）。</summary>
+    /// <summary>Whether hunk h overlaps the accumulated base range [lo,hi) (shared baseline lines, or a pure insertion at the same point).</summary>
     private static bool Overlaps(int lo, int hi, Hunk h)
     {
-        if (lo == hi) return h.B0 == h.B1 && h.B0 == lo;   // 组是纯插入：只有同点纯插入算重叠
-        if (h.B0 == h.B1) return h.B0 > lo && h.B0 < hi;   // 对方是纯插入：插在组内部才算
-        return h.B0 < hi;                                  // 共享基线行
+        if (lo == hi) return h.B0 == h.B1 && h.B0 == lo;   // the group is a pure insertion: only a pure insertion at the same point overlaps
+        if (h.B0 == h.B1) return h.B0 > lo && h.B0 < hi;   // h is a pure insertion: only counts if it lands inside the group
+        return h.B0 < hi;                                  // shared baseline lines
     }
 
 
@@ -192,11 +192,11 @@ public static class PatchMerge
     {
         var lines = s.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         if (lines.Length > 0 && lines[^1].Length == 0)
-            lines = lines[..^1];   // 结尾换行不算一行
+            lines = lines[..^1];   // a trailing newline does not count as a line
         return lines;
     }
 
-    /// <summary>把 a 的每一行对齐到 b 的下标（无匹配 = -1）。</summary>
+    /// <summary>Align each line of a to its index in b (no match = -1).</summary>
     public static int[] Align(string[] a, string[] b)
     {
         var map = new int[a.Length];
@@ -226,7 +226,7 @@ public static class PatchMerge
         outp.AddRange(suffix);
     }
 
-    /// <summary>小规模：标准 LCS 动态规划（区域先剪掉公共前后缀，实际规模很小）。</summary>
+    /// <summary>Small scale: standard LCS dynamic programming (common prefix/suffix is trimmed first, so the real size is tiny).</summary>
     private static void DpAlign(string[] a, int alo, int ahi, string[] b, int blo, int bhi,
         System.Collections.Generic.List<(int a, int b)> outp)
     {
@@ -247,7 +247,7 @@ public static class PatchMerge
         }
     }
 
-    /// <summary>大规模：唯一行锚点（patience）+ 递归（区域通常很快变小）。</summary>
+    /// <summary>Large scale: unique-line anchors (patience) + recursion (regions usually shrink quickly).</summary>
     private static void UniqueAnchorAlign(string[] a, int alo, int ahi, string[] b, int blo, int bhi,
         System.Collections.Generic.List<(int a, int b)> outp)
     {
@@ -262,7 +262,7 @@ public static class PatchMerge
         for (int i = alo; i < ahi; i++)
             if (ca[a[i]] == 1 && posB.TryGetValue(a[i], out var j) && j >= blo && j < bhi) cand.Add((i, j));
 
-        // 按 a 递增的 b 序列取 LIS（保证锚点互不交叉）
+        // Take the LIS of the b sequence in increasing a order (so anchors never cross)
         var tails = new System.Collections.Generic.List<int>();
         var prev = new int[cand.Count];
         var idxOfTail = new System.Collections.Generic.List<int>();
@@ -296,8 +296,8 @@ public static class PatchMerge
 }
 
 /// <summary>
-/// 部署期的「基底 + patch」合并器：基底不是原版时，patch 目标若与基底改动重叠就做三方合并。
-/// 官方基线源码从 backup/<chapter>_windows/data.win 反编译（只在真的需要时加载一次）。
+/// Deploy-time "base + patch" merger: when the base is not the original, a three-way merge is done if a patch target overlaps the base's changes.
+/// The official baseline source is decompiled from backup/<chapter>_windows/data.win (loaded only once, when actually needed).
 /// </summary>
 public sealed class BasePatchMerger
 {
@@ -306,11 +306,11 @@ public sealed class BasePatchMerger
     private readonly GlobalDecompileContext _gCur;
     private readonly GlobalDecompileContext _gVan;
     private readonly System.Collections.Generic.HashSet<string> _baseModified;
-    //   ★ 链式合并（2026-09-27 修）：patch 是 QueueReplace **排队**写入的，队列里的文本在 data.Code 里还看不到
-    //     —— 于是第二个层来合并时，看到的 ours 仍是「第一个层之前」的旧文本 ⇒ 合并结果里没有前一个层的改动，
-    //     最后写入队列的那个层把前面的全部吃掉（实例：chapter1 的 DEVICE_MENU_Step_0 被 60fps+dojo+pct 争用，
-    //     产物里只剩 pct 的版本，dojo 的 dj_open() 菜单入口消失）。
-    //     这里自己记一份「该目标当前会写成什么」，后续层以此作为 ours 链下去。
+    //   ★ Chained merging (fixed 2026-09-27): patches are written **queued** via QueueReplace, so the queued text is not yet visible in data.Code
+    //     — so when the second layer merges, the ours it sees is still the old text from "before the first layer" ⇒ the merge result lacks the previous layer's changes,
+    //     and the layer queued last swallows all the earlier ones (example: chapter1's DEVICE_MENU_Step_0 contended by 60fps+dojo+pct;
+    //     only pct's version remained in the product, and dojo's dj_open() menu entry disappeared).
+    //     So we keep our own record of "what this target will currently be written as", and later layers chain from it as ours.
     private readonly System.Collections.Generic.Dictionary<string, string> _pending = new(System.StringComparer.Ordinal);
     private readonly System.Collections.Generic.Dictionary<string, string> _curCache = new(System.StringComparer.Ordinal);
     private readonly System.Collections.Generic.Dictionary<string, string> _vanCache = new(System.StringComparer.Ordinal);
@@ -327,10 +327,10 @@ public sealed class BasePatchMerger
         _gVan = new GlobalDecompileContext(van);
     }
 
-    /// <summary>基底非原版时创建；任何一步失败都返回 null（退回今天的整体覆盖行为）。
-    /// ★ extraTargets：Neutraled 自己注入过代码的对象（ReservedPatchTargets）也要合并 —— 层整脚本覆盖
-    ///   会把内置注入点冲掉（bossrush 的 obj_darkcontroller_Draw_0 / _Step_0 就是实例），而这类目标
-    ///   不属于「基底改动过」的集合，所以单独传进来。</summary>
+    /// <summary>Created only when the base is not the original; any failing step returns null (falling back to today's whole-override behavior).
+    /// ★ extraTargets: objects into which Neutraled itself injected code (ReservedPatchTargets) must be merged too — a layer's whole-script override
+    ///   would wipe out the built-in injection points (bossrush's obj_darkcontroller_Draw_0 / _Step_0 is an example), and such targets
+    ///   are not part of the "changed by the base" set, so they are passed in separately.</summary>
     public static BasePatchMerger? TryCreate(UndertaleData cur, string gameRoot, string chapter,
         System.Collections.Generic.HashSet<string>? baseModified,
         System.Collections.Generic.IEnumerable<string>? extraTargets = null)
@@ -353,7 +353,7 @@ public sealed class BasePatchMerger
         }
     }
 
-    /// <summary>返回真正要写入的源码（不能合并时原样返回 patch）。</summary>
+    /// <summary>Returns the source that should actually be written (returns patch unchanged when a merge is impossible).</summary>
     public string Merge(string target, string patchText)
     {
         if (!_baseModified.Contains(target)) return patchText;
@@ -361,7 +361,7 @@ public sealed class BasePatchMerger
         if (van == null) return patchText;
         try
         {
-            // ours：优先用「前一个层排队写入的文本」，否则用产物里的当前文本。
+            // ours: prefer "the text queued by the previous layer", otherwise use the current text in the product.
             string oursText;
             if (_pending.TryGetValue(target, out var prevText))
             {
@@ -371,7 +371,7 @@ public sealed class BasePatchMerger
             {
                 var cur = _cur.Code.ByName(target);
                 if (cur == null) return patchText;
-                if (PreWriteRepairs.SameInstructions(van, cur))                    // 只是索引位移 → 原样覆盖
+                if (PreWriteRepairs.SameInstructions(van, cur))                    // index shift only → override as-is
                 {
                     _pending[target] = patchText;
                     return patchText;
@@ -382,7 +382,7 @@ public sealed class BasePatchMerger
             string vanSrc;
             if (_vanCache.TryGetValue(target, out var cachedVan)) vanSrc = cachedVan;
             else { vanSrc = Decompile(_gVan, van); _vanCache[target] = vanSrc; }
-            if (Norm(oursText) == Norm(vanSrc))                                 // 文本一致 → 无真实改动
+            if (Norm(oursText) == Norm(vanSrc))                                 // identical text → no real change
             {
                 _pending[target] = patchText;
                 return patchText;
