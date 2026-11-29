@@ -1,79 +1,79 @@
-# 管理与扩展：配置档 / 快照 / 恢复点（MANAGE）
+# Management & extension: profiles / snapshots / restore points (MANAGE)
 
-> **本篇包含**（按顺序）：
-> - [管理与扩展（MANAGE）](#管理与扩展manage) — 管理与扩展总览（速查）
-> - [配置档（PROFILES）](#配置档profiles) — 配置档：切换启用集合与游戏设置
-> - [快照（SNAPSHOTS）](#快照snapshots) — 单 mod 版本快照
-> - [恢复点（RESTORE）与黑名单（BLACKLIST）](#恢复点restore与黑名单blacklist) — 整游戏恢复点与黑名单
+> **This part contains** (in order):
+> - [Management & extensions (MANAGE)](#management--extensions-manage) — management and extension overview (quick reference)
+> - [Profiles (PROFILES)](#profiles-profiles) — profiles: switching the enabled set and the game settings
+> - [Snapshots (SNAPSHOTS)](#snapshots-snapshots) — single-mod version snapshots
+> - [Restore points (RESTORE) and blacklist (BLACKLIST)](#restore-points-restore-and-blacklist-blacklist) — whole-game restore points and the blacklist
 
-## 管理与扩展（MANAGE）
+## Management & extensions (MANAGE)
 
-本文覆盖 Neutraled 的管理类功能：**配置档 / 快照 / 恢复点 / 黑名单 / GameBanana 下载 / 插件 / 主题 / 语言包 / 网页界面 / 跨平台**。
-它们全部走同一个 CLI 进程（`ntl-gui.exe`），不依赖图形界面，因此可以在服务器、CI、macOS/Linux 上原样运行。
+This document covers Neutraled's management features: **profiles / snapshots / restore points / blacklist / GameBanana downloads / plugins / themes / language packs / web UI / cross-platform**.
+They all run through the same CLI process (`ntl-gui.exe`) and do not depend on a graphical interface, so they work unchanged on servers, in CI, and on macOS/Linux.
 
-> 约定：所有命令都可以加 `--lang en` 切换输出语言（或写进 `config.json` 的 `lang`）。
-> 主开关后面、下一个 `--` 之前的记号是**位置参数**；可选参数一律是具名开关（`--name`、`--out`、`--force` …）。
-> 退出码：`0` 成功、`1` 失败、`2` 用法/参数错误、`3` 被拒绝（例如游戏正在运行）。
+> Convention: every command accepts `--lang en` to switch the output language (or set `lang` in `config.json`).
+> Tokens after the main switch and before the next `--` are **positional arguments**; optional arguments are always named switches (`--name`, `--out`, `--force` …).
+> Exit codes: `0` success, `1` failure, `2` usage/argument error, `3` refused (for example the game is running).
 
 ---
 
-### 1. 数据布局
+### 1. Data layout
 
-| 路径 | 内容 |
+| Path | Content |
 | --- | --- |
-| `Neutraled/profiles/<id>.json` | 一个配置档：启用集合 + 一次性写的游戏设置 |
-| `Neutraled/profiles/active.json` | 当前活动档指针的**镜像**（权威值在 `config.json` 的 `active_profile`；本文件供外部工具读取，两者不一致时以 `config.json` 为准） |
-| `Neutraled/snapshots/<modId>/<version>/…` | 某个 mod 的版本快照（**真实复制**，独立 inode —— 绝不硬链接，否则就地改 live 会连备份一起改）+ `.snapshot.json` 元数据 |
-| `Neutraled/restore/<pointId>/manifest.json` | 整游戏恢复点：各章节 data.win 的清单 + 数据副本 |
-| `Neutraled/blacklist.json` | 黑名单（按 id / 名称 / 类别屏蔽搜索结果） |
-| `Neutraled/dl/queue.json` + 同目录文件 | 下载队列与已下载的压缩包 |
-| `Neutraled/plugins/<目录>/plugin.json` | 插件清单 + 入口 DLL |
-| `Neutraled/themes/<id>.json` | 外部主题（内置 dark/light/high-contrast/classic-deltarune） |
-| `Neutraled/console-theme.json` | **游戏内**控制台正在用的配色（由 `--theme-use` 写出，GML 侧启动时读） |
-| `Neutraled/lang/lang_<code>.json` | 外部语言包 |
+| `Neutraled/profiles/<id>.json` | One profile: the enabled set + the game settings written on apply |
+| `Neutraled/profiles/active.json` | A **mirror** of the current active-profile pointer (the authoritative value is `active_profile` in `config.json`; this file is for external tools to read, and when the two disagree `config.json` wins) |
+| `Neutraled/snapshots/<modId>/<version>/…` | The version snapshot of one mod (**a real copy** with its own inode — never a hard link, otherwise editing live in place would edit the backup too) + `.snapshot.json` metadata |
+| `Neutraled/restore/<pointId>/manifest.json` | A whole-game restore point: the manifest of each chapter's data.win + the data copies |
+| `Neutraled/blacklist.json` | The blacklist (hides search results by id / name / category) |
+| `Neutraled/dl/queue.json` + files in the same directory | The download queue and the downloaded archives |
+| `Neutraled/plugins/<dir>/plugin.json` | Plugin manifest + entry DLL |
+| `Neutraled/themes/<id>.json` | External themes (built in: dark/light/high-contrast/classic-deltarune) |
+| `Neutraled/console-theme.json` | The palette the **in-game** console is currently using (written by `--theme-use`, read by the GML side at startup) |
+| `Neutraled/lang/lang_<code>.json` | External language pack |
 
 ---
 
-### 2. 配置档 profile
+### 2. Profile
 
-一个配置档 = 「哪些 mod 启用」+「换档时要带走的设置」（新档默认只自动捕获 `base_mod`；旧档里记过的设置继续套用）。应用配置档 = 直接改各 `mods/<id>/mod.json` 的 `enabled` 字段（与 GUI 的勾选框改的是同一处）。
+One profile = "which mods are enabled" + "the settings carried over when switching" (a new profile only auto-captures `base_mod` by default; settings recorded in older profiles keep being applied). Applying a profile = directly rewriting the `enabled` field of each `mods/<id>/mod.json` (the same place the GUI checkboxes change).
 
 ```powershell
-ntl-gui.exe --profile-new 剧情 --name "只看剧情" --from default   # 以现有档为底
-ntl-gui.exe --profile-list                                        # 列出全部档 + 当前生效档
-ntl-gui.exe --profile-list --json                                 # 同一份清单的机器可读结构（GUI 只读入口读它）
-ntl-gui.exe --profile-show 剧情                                   # 看某个档的启用集合
-ntl-gui.exe --profile-use 剧情                                    # 应用（改 mod.json 的 enabled）
-ntl-gui.exe --profile-copy 剧情 剧情-测试 --name "剧情（实验）"
-ntl-gui.exe --profile-rename 剧情 story
-ntl-gui.exe --profile-delete 剧情-测试 [--force]
-ntl-gui.exe --profile-export 剧情 [--out out.json]
+ntl-gui.exe --profile-new story --name "Story only" --from default   # use an existing profile as the base
+ntl-gui.exe --profile-list                                           # list all profiles + the currently effective one
+ntl-gui.exe --profile-list --json                                    # the same list as a machine-readable structure (the GUI's read-only entry point reads it)
+ntl-gui.exe --profile-show story                                     # show one profile's enabled set
+ntl-gui.exe --profile-use story                                      # apply it (rewrites enabled in mod.json)
+ntl-gui.exe --profile-copy story story-test --name "Story (experimental)"
+ntl-gui.exe --profile-rename story story2
+ntl-gui.exe --profile-delete story-test [--force]
+ntl-gui.exe --profile-export story [--out out.json]
 ntl-gui.exe --profile-import out.json [--force]
 ```
 
-`--profile-use` 输出「改动 N 个 mod」；同 id 已存在时 `--profile-new` **不覆盖**并返回退出码 2（用 `--profile-copy` 或换 id）；`--profile-delete` 删活动档需要 `--force`，否则返回 2。
+`--profile-use` prints "changed N mods"; when the same id already exists `--profile-new` **does not overwrite** and returns exit code 2 (use `--profile-copy` or pick another id); `--profile-delete` on the active profile needs `--force`, otherwise it returns 2.
 
-### 3. 每 mod 版本快照 snapshot
+### 3. Per-mod version snapshot
 
-给单个 mod 的目录做时间点副本：`--snapshot-create` 记下 **版本 + 备注 + 目录树哈希**，之后可以原地切回。
+Make a point-in-time copy of a single mod's directory: `--snapshot-create` records **version + note + directory-tree hash**, and you can switch back in place afterwards.
 
 ```powershell
-ntl-gui.exe --snapshot-create konami --version 1.2.0 --note "加入双人模式"
+ntl-gui.exe --snapshot-create konami --version 1.2.0 --note "add two-player mode"
 ntl-gui.exe --snapshot-list konami
-ntl-gui.exe --snapshot-use konami 1.2.0 [--force]     # 切回（当前内容先自动存一份保底快照）
+ntl-gui.exe --snapshot-use konami 1.2.0 [--force]     # switch back (the current content is first saved as a safety snapshot)
 ntl-gui.exe --snapshot-import konami D:\konami-1.1.zip --version 1.1.0
 ntl-gui.exe --snapshot-delete konami 1.1.0 [--force]
-ntl-gui.exe --snapshot-auto                             # 给**全部已装 mod** 各建一份保底快照
+ntl-gui.exe --snapshot-auto                           # create one safety snapshot for **every installed mod**
 ```
 
-> ⚠ **磁盘**：`--snapshot-auto` 会为每个 mod 建快照。实测本机 67 个 mod（含大量测试 mod）占用约 **2.7 GB**。生产机器上按需使用；同一卷内用硬链接时几乎不占空间，跨卷会退化成复制。
+> ⚠ **Disk**: `--snapshot-auto` creates a snapshot for every mod. Measured on this machine with 67 mods (including many test mods) it takes about **2.7 GB**. Use it on demand on production machines; with hard links inside one volume it takes almost no space, and across volumes it degrades to a copy.
 
-### 4. 整游戏恢复点 restore
+### 4. Whole-game restore point
 
-把「整个游戏当前的 mod 状态」存成一个点：逐章 data.win 的哈希 + 元数据 + 数据副本。
+Store "the whole game's current mod state" as one point: the per-chapter data.win hashes + metadata + data copies.
 
 ```powershell
-ntl-gui.exe --restore-create [--name "通关前"] [--from live|profile] [--no-backup]
+ntl-gui.exe --restore-create [--name "before the final boss"] [--from live|profile] [--no-backup]
 ntl-gui.exe --restore-list
 ntl-gui.exe --restore-apply rp-20260926-120641 [--force]
 ntl-gui.exe --restore-export rp-20260926-120641 D:\backup\before-boss.ntlrestore
@@ -81,53 +81,53 @@ ntl-gui.exe --restore-import D:\backup\before-boss.ntlrestore [--force]
 ntl-gui.exe --restore-delete rp-20260926-120641 [--force]
 ```
 
-* `--restore-apply` 在 **DELTARUNE 正在运行**时拒绝执行（返回 3），并会先自动写一个 `auto-<时间戳>` 回退点，避免误操作不可逆。
-* `--no-backup` 只存清单与哈希（快、省空间），代价是无法用这份点还原内容。
-* 有数据副本的恢复点体积 ≈ 各章 data.win 之和（实测 6 个文件约 **509 MB**）。
+* `--restore-apply` refuses to run while **DELTARUNE is running** (returns 3), and it first writes an `auto-<timestamp>` rollback point automatically so a mistake cannot become irreversible.
+* `--no-backup` stores only the manifest and the hashes (fast, saves space); the price is that this point cannot restore content.
+* A restore point with data copies is roughly the sum of every chapter's data.win (measured: 6 files, about **509 MB**).
 
-### 5. 黑名单 blacklist
+### 5. Blacklist
 
-在 `--search`（旧名 `--gb-search`）的结果里屏蔽不想要的条目（按 GameBanana id、名称子串或类别）。
+Hide unwanted entries in the results of `--search` (formerly `--gb-search`) by GameBanana id, name substring or category.
 
 ```powershell
-ntl-gui.exe --block-add 123456 --kind id --note "换皮包"
+ntl-gui.exe --block-add 123456 --kind id --note "reskin pack"
 ntl-gui.exe --block-add "NFT" --kind name
 ntl-gui.exe --block-list
 ntl-gui.exe --block-remove 123456 --kind id
 ```
 
-### 6. GameBanana 浏览与下载队列
+### 6. GameBanana browsing and the download queue
 
 ```powershell
 ntl-gui.exe --search "pizza tower" [--per-page 30] [--no-blocklist] [--dry-run] [--json]
 ntl-gui.exe --gb-files 123456 [--gb-type Mod]
-ntl-gui.exe --install-id 123456 [--file 1] [--as xdelta|datawin|ntlmod|kristal|gm3p|external] [--dry-run] [--json]   # 下载 + 自动探测包型 + 导入（--file 是 1-based 序号）
-ntl-gui.exe --install-url https://... [--as KIND] [--dry-run]   # 直链下载并导入
-ntl-gui.exe --route-probe <路径|目录> [--json]                # 只读探测包型（不下载/不导入）
-ntl-gui.exe --queue-add 123456 --name "某 mod" [--file 1] [--url 直链] [--size 字节]
+ntl-gui.exe --install-id 123456 [--file 1] [--as xdelta|datawin|ntlmod|kristal|gm3p|external] [--dry-run] [--json]   # download + auto-detect the package kind + import (--file is a 1-based index)
+ntl-gui.exe --install-url https://... [--as KIND] [--dry-run]   # download from a direct link and import
+ntl-gui.exe --route-probe <path|dir> [--json]                # read-only package-kind probe (no download/import)
+ntl-gui.exe --queue-add 123456 --name "some mod" [--file 1] [--url direct-link] [--size bytes]
 ntl-gui.exe --queue-list
 ntl-gui.exe --queue-run [--no-install] [--delete-after]
-ntl-gui.exe --queue-remove <条目id> [--delete-file]
+ntl-gui.exe --queue-remove <entry id> [--delete-file]
 ```
 
-* 下载优先用系统 `curl`（支持断点续传、4 次重试）；非 Windows 平台或没有 curl 时回退到内置 HTTP 客户端。
-* 队列状态机：`queued → downloading → downloaded → ready-to-install → installed`（失败 / 取消有独立状态）。
-* `--install-id` / `--install-url`（以及旧名 `--fetch` / `--fetch-mod` / `--gb-install`）会调用与 `--import-mod` 相同的导入器（含 Kristal 转换），因此 **导入结果与手动导入完全一致**；包型由 `PackageRouter` 自动探测，也可用 `--as` 强制。
-* `--queue-run` 默认下载完就安装；`--no-install` 只下载（状态停在 `ready-to-install`）。
+* Downloads prefer the system `curl` (resumable, 4 retries); on non-Windows platforms or without curl it falls back to the built-in HTTP client.
+* Queue state machine: `queued → downloading → downloaded → ready-to-install → installed` (failure / cancel have their own states).
+* `--install-id` / `--install-url` (and the old names `--fetch` / `--fetch-mod` / `--gb-install`) call the same importer as `--import-mod` (Kristal conversion included), so **the import result is identical to a manual import**; the package kind is auto-detected by `PackageRouter` and can also be forced with `--as`.
+* `--queue-run` installs right after downloading by default; `--no-install` only downloads (the state stays at `ready-to-install`).
 
-### 7. 插件与钩子
+### 7. Plugins and hooks
 
-插件是 .NET 类库（`.dll`），宿主用 `AssemblyLoadContext`（可卸载）加载；清单与 DLL 放在 `Neutraled/plugins/<目录>/`。
+A plugin is a .NET class library (`.dll`) loaded by the host through an `AssemblyLoadContext` (unloadable); the manifest and the DLL live in `Neutraled/plugins/<dir>/`.
 
 #### 7.1 plugin.json
 
 ```json
 {
   "id": "sample-hello",
-  "name": "示例插件",
+  "name": "Sample plugin",
   "version": "1.0.0",
   "author": "you",
-  "description": "最小的 Neutraled 插件",
+  "description": "The smallest Neutraled plugin",
   "entry": "SampleHello.dll",
   "type": "SampleHello.HelloPlugin",
   "permissions": ["mods.read"],
@@ -137,16 +137,16 @@ ntl-gui.exe --queue-remove <条目id> [--delete-file]
 }
 ```
 
-| 字段 | 说明 |
+| Field | Description |
 | --- | --- |
-| `id` | 唯一标识；**必须与插件目录名逐字符相同**（不一致会被判为清单损坏并拒绝加载/写盘，防目录穿越） |
-| `entry` | 入口 DLL 文件名（相对插件目录） |
+| `id` | Unique identifier; **must match the plugin directory name character for character** (a mismatch is treated as a corrupt manifest and refuses to load/write, guarding against directory traversal) |
+| `entry` | Entry DLL file name (relative to the plugin directory) |
 | `permissions` | `files.read` / `files.write` / `mods.read` / `mods.write` / `proc.run` / `net.http` / `game.data` |
-| `requires` | 依赖的其它插件 id（决定加载与钩子调用顺序） |
-| `conflicts` | 与之互斥的插件 id |
-| `min_builder` | 需要的最低 builder 版本 |
+| `requires` | ids of the other plugins it depends on (decides load and hook-call order) |
+| `conflicts` | ids of the plugins it is mutually exclusive with |
+| `min_builder` | Minimum builder version required |
 
-#### 7.2 接口
+#### 7.2 Interfaces
 
 ```csharp
 public interface INeutraledPlugin
@@ -154,7 +154,7 @@ public interface INeutraledPlugin
     string Id { get; }
     void OnInit(IPluginContext ctx);
     void OnShutdown(IPluginContext ctx);
-    int OnHook(string hook, IPluginContext ctx);   // 非 0 = 否决/中止该操作
+    int OnHook(string hook, IPluginContext ctx);   // non-zero = veto/abort this operation
 }
 
 public interface IPluginContext
@@ -164,51 +164,51 @@ public interface IPluginContext
     string PluginDir { get; }
     IReadOnlyList<string> Permissions { get; }
     string Language { get; }
-    string? Data { get; }            // 钩子负载（JSON 文本）；OnInit/OnShutdown 为 null
+    string? Data { get; }            // hook payload (JSON text); null during OnInit/OnShutdown
     void SetResult(string json);
     void Log(string message);
     void Warn(string message);
     bool HasPermission(string perm);
-    string? ReadConfig(string key);   // 需要 files.read
-    void WriteConfig(string key, string? value);  // 需要 files.write
+    string? ReadConfig(string key);   // requires files.read
+    void WriteConfig(string key, string? value);  // requires files.write
 }
 ```
 
-钩子名（稳定标识，不参与 i18n）：`before_deploy`、`after_deploy`、`before_import`、`after_import`、`on_command`、`before_exit`。
-`before_deploy` / `before_import` 返回非 0 会**中止**该次部署/导入并把 `SetResult` 的内容告诉用户；`after_*` 的返回值不影响流程。
+Hook names (stable identifiers, not localized): `before_deploy`, `after_deploy`, `before_import`, `after_import`, `on_command`, `before_exit`.
+A non-zero return from `before_deploy` / `before_import` **aborts** that deploy/import and shows the user the content of `SetResult`; the return value of `after_*` does not affect the flow.
 
-#### 7.3 命令
+#### 7.3 Commands
 
 ```powershell
 ntl-gui.exe --plugin-list
 ntl-gui.exe --plugin-info sample-hello
 ntl-gui.exe --plugin-enable sample-hello
 ntl-gui.exe --plugin-disable sample-hello
-ntl-gui.exe --plugin-install <目录或 .ntlplugin 包> [--force]
+ntl-gui.exe --plugin-install <directory or .ntlplugin package> [--force]
 ntl-gui.exe --plugin-remove sample-hello [--force]
-ntl-gui.exe --plugin-hooks         # 加载全部插件并打印钩子调用记录（hook/rc/id/耗时）
+ntl-gui.exe --plugin-hooks         # load every plugin and print the hook-call log (hook/rc/id/elapsed)
 ```
 
-权限是**协作式**的：未声明的 `ReadConfig`/`WriteConfig` 一定被拒并写日志，插件也不能借此访问任意文件路径——但它不是安全沙箱，别装来路不明的 DLL。
+Permissions are **cooperative**: an undeclared `ReadConfig`/`WriteConfig` is always refused and logged, and a plugin cannot use them to reach arbitrary file paths — but this is not a security sandbox, so do not install DLLs of unknown origin.
 
-仓库自带一个最小示例：`Neutraled/plugins/sample-hello/`（清单 + 源码）。
+The repository ships a minimal example: `Neutraled/plugins/sample-hello/` (manifest + source).
 
-### 8. 主题
+### 8. Themes
 
-内置四个：`dark`（默认，与改造前像素级一致）、`light`、`high-contrast`、`classic-deltarune`。
+Four are built in: `dark` (default, pixel-identical to before the overhaul), `light`, `high-contrast`, `classic-deltarune`.
 
 ```powershell
 ntl-gui.exe --theme-list
-ntl-gui.exe --theme-use light        # 同时写出 Neutraled/console-theme.json（游戏内控制台下次启动生效）
-ntl-gui.exe --theme-show light       # 打印主题 JSON（可导出为文件）
+ntl-gui.exe --theme-use light        # also writes Neutraled/console-theme.json (the in-game console picks it up on its next start)
+ntl-gui.exe --theme-show light       # prints the theme JSON (can be redirected to a file)
 ntl-gui.exe --theme-import my.json [--force]
 ```
 
-外部主题（`Neutraled/themes/<id>.json`）：
+An external theme (`Neutraled/themes/<id>.json`):
 
 ```json
 {
-  "schema": 1, "id": "mine", "name": "我的配色",
+  "schema": 1, "id": "mine", "name": "my palette",
   "colors":     { "bg": "#101014", "panel": "#181820", "fg": "#e8e8f0", "dim": "#7a7a88",
                   "border": "#3a3a4a", "accent": "#ffd75f", "highlight": "#c8c8d8",
                   "selection": "#ff9f43", "ok": "#7bd88f", "warn": "#ff9f43", "error": "#ff5f5f" },
@@ -216,45 +216,45 @@ ntl-gui.exe --theme-import my.json [--force]
 }
 ```
 
-11 个颜色键固定为 `bg panel fg dim border accent highlight selection ok warn error`。游戏侧 `ntl_theme_c(name)` 优先用 `colors_bgr`（GameMaker 颜色是 BGR 整数，C# 侧顺手算好，游戏不必解析十六进制）；缺键自动回退内置默认，读不到文件时配色与改造前完全一致。
+The 11 color keys are fixed: `bg panel fg dim border accent highlight selection ok warn error`. On the game side `ntl_theme_c(name)` prefers `colors_bgr` (GameMaker colors are BGR integers, computed on the C# side so the game need not parse hexadecimal); a missing key falls back to the built-in default automatically, and when the file cannot be read the palette is exactly as before the overhaul.
 
-### 9. 语言包
+### 9. Language packs
 
-界面语言 = 内置 `zh` / `en`（编译期表）+ 外部语言包 `Neutraled/lang/lang_<code>.json`。
-随项目提供 6 种：内置 `zh`、`en`，外部包 `de`、`es`、`fr`、`ja`（`Neutraled/lang/lang_<code>.json`）。
-早期还随包 `ko` / `ru` / `zh-TW`，因这三种语言的正文没有可用的游戏风格字形（谚文/西里尔/繁体汉字）已于 2026-09-26 移除，见 [THEMES-LANGS.md](THEMES-LANGS.md) §1 的说明。
+The UI language = built-in `zh` / `en` (compile-time tables) + external language packs `Neutraled/lang/lang_<code>.json`.
+Six are shipped with the project: built-in `zh`, `en`, and the external packs `de`, `es`, `fr`, `ja` (`Neutraled/lang/lang_<code>.json`).
+Earlier versions also shipped `ko` / `ru` / `zh-TW`; those three were removed on 2026-09-26 because their scripts have no usable game-style glyphs (Hangul / Cyrillic / Traditional Chinese), see §1 of [THEMES-LANGS.md](THEMES-LANGS.md).
 
 ```json
 { "code": "ja", "name": "日本語", "map": { "部署": "デプロイ", "配置档": "プロファイル" } }
 ```
 
-* key = **中文原文**（与 C# 的 `L("中文", …)` 一致）。**空译文与「译文 == 中文」的占位一律丢弃**，于是缺键时自动回退中文，绝不会显示空白。
-* 游戏内（GML 控制台/HUD）由 `api/ntl_lang_pack.gml` 在启动时读取同一个文件，把「符号键 → 中文」的 zh 表与语言包合成新表，因此 `ntl_t`/`ntl_ts`/`ntl_tf` 一行不改就能说任意语言。
+* key = **the Chinese source text** (identical to the first string argument of the `L(...)` calls in C#). **Empty translations and placeholders whose translation == the Chinese are dropped**, so a missing key falls back to Chinese automatically and a blank is never displayed.
+* In game (GML console/HUD) `api/ntl_lang_pack.gml` reads the same file at startup, merging the zh "symbol key → Chinese" table with the language pack into a new table, so `ntl_t`/`ntl_ts`/`ntl_tf` can speak any language without changing a single line.
 
 ```powershell
-ntl-gui.exe --lang-list                  # 可用语言 + 当前语言
-ntl-gui.exe --lang-use ja                # 切换并存进 config.json（游戏内下次启动生效）
-ntl-gui.exe --lang-coverage [ja]         # 覆盖率：C# 侧 与 游戏内 两个域分开统计；退出码 0 = 全部 100%
-ntl-gui.exe --lang-template ru --out ru.json   # 导出待译模板（含英文参考）
+ntl-gui.exe --lang-list                  # available languages + the current language
+ntl-gui.exe --lang-use ja                # switch and store it in config.json (the in-game side picks it up on its next start)
+ntl-gui.exe --lang-coverage [ja]         # coverage: the C# side and the in-game side are counted separately; exit code 0 = everything at 100%
+ntl-gui.exe --lang-template ru --out ru.json   # export a template to translate (with an English reference)
 ```
 
-新增一种语言的流程：`--lang-template <code>` 导出 → 填 `map` → 存成 `Neutraled/lang/lang_<code>.json` → `--lang-coverage <code>` 看还缺哪些。
+Adding a language: `--lang-template <code>` to export → fill in `map` → save as `Neutraled/lang/lang_<code>.json` → `--lang-coverage <code>` to see what is still missing.
 
-### 10. 网页界面（跨平台前端）
+### 10. Web UI (cross-platform frontend)
 
 ```powershell
 ntl-gui.exe --web [--port 7931] [--no-open] [--auto-stop]
 ```
 
-* 只绑 `127.0.0.1`，端口被占用时自动 +1 重试（最多 6 次）；零 CDN 依赖，静态页随包分发（`web/`）。
-* 面板：状态 / mod 列表与开关 / 配置档 / 快照 / 恢复点 / GameBanana 搜索与安装 / 下载队列 / 插件 / 主题 / 语言 / 部署。
-* 接口（JSON）：`GET /api/status|mods|profiles|snapshots|restore|queue|plugins|themes|lang`、`GET /api/gb/search`、`GET /api/lang/coverage`、`POST /api/mods/toggle|profile/use|profile/save|snapshot/use|restore/apply|gb/install|queue/run|theme/use|lang/use|deploy|shutdown`。
-* `POST /api/deploy` 需要宿主注入部署钩子（CLI 已注入）；单独嵌入 `WebUi` 时未注入会返回 501。
+* Binds `127.0.0.1` only; when the port is taken it retries with +1 (up to 6 times); zero CDN dependencies, the static pages ship with the package (`web/`).
+* Panels: status / mod list and toggles / profiles / snapshots / restore points / GameBanana search and install / download queue / plugins / themes / language / deploy.
+* API (JSON): `GET /api/status|mods|profiles|snapshots|restore|queue|plugins|themes|lang`, `GET /api/gb/search`, `GET /api/lang/coverage`, `POST /api/mods/toggle|profile/use|profile/save|snapshot/use|restore/apply|gb/install|queue/run|theme/use|lang/use|deploy|shutdown`.
+* `POST /api/deploy` needs the host to inject a deploy hook (the CLI does); when `WebUi` is embedded on its own without one it returns 501.
 
-### 11. 游戏内 Mod 设置面板（CONFIG 菜单第 6 行）
+### 11. In-game Mod Settings panel (row 6 of the CONFIG menu)
 
-游戏自己的 **CONFIG（设置）菜单里会多出一行** `Mod 设置`，插在 `Auto-Run` 与 `Return to Title` 之间，
-样式与官方项完全一致（同一套缩进、白字、选中红心）：
+The game's own **CONFIG (settings) menu gains one extra row**, `Mod Settings`, inserted between `Auto-Run` and `Return to Title`,
+with styling completely identical to the official entries (the same indent, white text, selected heart):
 
 ```
 Master Volume   60%
@@ -262,132 +262,132 @@ Controls
 Simplify VFX    OFF
 Fullscreen      OFF
 Auto-Run        ON
-Mod 设置        3 个模组       ← 光标移到这里按 Z / Enter
-Return to Title                ← 原版第 6 行，顺移到第 7 行
-Back                           ← 原版第 7 行，顺移到第 8 行
+Mod Settings    3 mods         ← move the cursor here and press Z / Enter
+Return to Title                ← the original row 6, shifted down to row 7
+Back                           ← the original row 7, shifted down to row 8
 ```
 
-> 为什么不加在最后一行：加在 `Back` 后面会**画在菜单框外面**，看着像外挂上去的一块（早期版本就是这样）。
-> 现在插在官方行中间，行高、缩进、字色、红心全部沿用官方那一套（`set.row` / `set.value` 两个 i18n 键）。
+> Why not append it as the last row: appended after `Back` it would be **drawn outside the menu box**, looking like a patch bolted on (early versions did exactly that).
+> Now it is inserted between the official rows, and row height, indent, text color and the heart all reuse the official set (the two i18n keys `set.row` / `set.value`).
 >
-> 右列数字是**本产物实际加载**的 mod 数（部署时写进产物目录的 `Neutraled/mods.json`），不是磁盘上装了多个：
-> 原版基底产物显示 `0 个模组`，面板第二行的说明行会同时给出「磁盘上已安装 N 个」。
+> The number in the right column is the mod count **actually loaded by this artifact** (written into `Neutraled/mods.json` in the artifact directory at deploy time), not how many are installed on disk:
+> a vanilla-based artifact shows `0 mods`, and the description row (the panel's second row) also reports "N installed on disk".
 >
-> **菜单框保持原版高度**（`langopt([90, 410, 420], [85, 412, 422])`，与官方一字不差）。
-> 多出来的第 8 行靠**滚动**容纳：光标走到第 7 项时整栏上移一行，右侧出现细滚动条，
-> 原来的 `Back` 就回到视野里（见 §11.4）。早期版本是把整个框加高 36 px，那样窗口会跟着变高，已经废弃。
+> **The menu box keeps the original height** (`langopt([90, 410, 420], [85, 412, 422])`, exactly as the official code).
+> The extra row 8 is accommodated by **scrolling**: when the cursor reaches item 7 the whole column shifts up by one row and a thin scrollbar appears on the right,
+> so the original `Back` comes back into view (see §11.4). Early versions made the whole box 36 px taller, which also made the window taller; that has been abandoned.
 
-打开后**不是自绘面板**，而是游戏自己的二级菜单（原生 submenu 通道，id = 51）：
-黑框与星角边框由游戏本身画，行高 35、选中红心 sprite（**按名字解析** `spr_heart`：chapter4=`3695` / chapter1=`922`，
-见 §11.4 教训 5）、底部说明行都与官方二级菜单一致；
-字体也换成官方菜单用的 `mainbig`（不再切小一号的内置 CJK 字体，见 §11.4）。
+Once opened it is **not a self-drawn panel** but the game's own second-level menu (native submenu channel, id = 51):
+the black box and star-corner border are drawn by the game itself, row height 35, the selected-heart sprite (**resolved by name** `spr_heart`: chapter4=`3695` / chapter1=`922`,
+see §11.4 lesson 5) and the bottom description row all match the official submenu;
+the font is switched to the `mainbig` the official menu uses as well (no longer to the smaller built-in CJK font, see §11.4).
 
-| 行 | 做什么 |
+| Row | What it does |
 | --- | --- |
-| 章节选择 | 列出已注册章节（官方 / 补丁 / 时间线 / 外部）与启用状态 |
-| 已加载模组 | 本产物实际加载的 mod 数（读产物目录里的 `Neutraled/mods.json`；磁盘上装了多个在说明行里给出，只读） |
-| 界面语言 | `←`/`→` 直接快切；`Z` 进语言列表，`*` 标记当前语言，立即生效 |
-| 重新部署并重启 | 写 `Neutraled/launch-request.json` 后退出游戏，交给守候进程重新部署 |
-| （mod 注册项） | 装了的 mod 可以在这里加自己的开关，见 [docs/MODMENU-API.md](MODMENU-API.md) |
-| 关闭面板 | 回到设置菜单（按 `X` 同效） |
+| Chapter select | Lists the registered chapters (official / patched / timeline / external) and their enabled state |
+| Loaded mods | The mod count this artifact actually loads (reads `Neutraled/mods.json` in the artifact directory; how many are installed on disk is given in the description row, read-only) |
+| UI language | `←`/`→` switch instantly; `Z` opens the language list, `*` marks the current language, effective immediately |
+| Redeploy and restart | Writes `Neutraled/launch-request.json` then quits the game, leaving the redeploy to the watcher process |
+| (mod-registered entries) | Installed mods can add their own toggles here, see [docs/MODMENU-API.md](MODMENU-API.md) |
+| Close panel | Returns to the settings menu (pressing `X` does the same) |
 
-键位与官方菜单一致：`↑` `↓` 选择（循环；超过 5 行自动滚动，右侧细滚动条提示）、`Z` / `Enter` 确认、`X` 返回；
-底部说明行随光标显示「这一行是干什么的」——它同时也是消息行（例如「已请求重新部署…」）。
+The keys match the official menu: `↑` `↓` to select (looping; more than 5 rows scrolls automatically, with a thin scrollbar hint on the right), `Z` / `Enter` to confirm, `X` to go back;
+the bottom description row shows "what this row does" as the cursor moves — it doubles as the message row (for example "redeploy requested…").
 
-* **依赖部署补丁**：这一行是部署时往 `data.win` 里打的补丁，部署日志里应能看到：
-  `增强: 设置菜单竖直循环(上, 8 项)`、`增强: 设置菜单竖直循环(下, 8 项)`、
-  `增强: 设置菜单第 8 项(解夹-判断)`、`增强: 设置菜单第 8 项(解夹-赋值)`、
-  `增强: 设置菜单行下移(Return to Title)`、`增强: 设置菜单行下移(Back)`、
-  `增强: 设置菜单第 6 行绘制(Mod 设置)+红心跟随滚动+滚动条`、`增强: Mod 设置面板绘制(submenu 51)`、
-  `增强: 设置菜单第 6/7/8 行按键接管`、`增强: 设置菜单第 6 行按键(改由 Neutraled 分派)`、
-  `增强: 设置菜单第 7 行按键(改由 Neutraled 分派)`、`增强: Mod 设置面板输入(submenu 51)`、
-  `增强: 设置菜单滚动偏移(_ntl_cfg_off)`、`增强: 设置菜单滚动(第 1..5 行 …)`（共 11 条，把官方 8 行整体上移）。
-  所以**每个要用的章节都得单独部署一次**（`--deploy --chapter chapter4`；`--deploy-all` 会一次做完 root + 各章）。
-  > `增强: {标签}` 只是「补丁已入队」的回执，**不代表 search 命中**（见 §11.4 的教训）；
-  > 真正把关的是部署自检 (g)「界面增强标记」。
-* **「重新部署并重启」需要守候进程**：和 `--watch-external` 是同一套（见 [PIPELINE.md](PIPELINE.md) 与
-  [WEBUI.md](WEBUI.md)），也就是桌面程序里点「部署并启动」之后留在后台的那个进程；
-  没有它时这一行会提示「需要 Neutraled 守候进程在运行」，其它行照常可用。
-* **语言**：面板文案和其它界面共用 `Neutraled/lang/lang_*.json` 的 `menu.*` 键（六种语言随包分发）。
-* 实现文件：`api/ntl_settings_row_draw.gml`（设置页那一行的绘制，注入 `obj_darkcontroller` 的 Draw）、
-  `api/ntl_settings_row_press.gml`（那一行的按键分派，注入同对象的 Step）、
-  `api/ntl_modmenu_open.gml` / `api/ntl_modmenu_close.gml`（进/出面板 = 切 `global.submenu` 与光标槽位）、
-  `api/ntl_modmenu_page_draw.gml` / `api/ntl_modmenu_page_step.gml`（面板页的绘制与输入）、
-  `api/ntl_modmenu_row.gml` / `api/ntl_modmenu_count.gml` / `api/ntl_modmenu_slot.gml`（行数据 / 行数 / 光标槽位）、
-  `api/ntl_modmenu_step.gml`（消息与退出倒计时）、`api/ntl_modmenu_deploy.gml`（部署请求）。
-* **参考实现（历史）**：整包 mod `mods/deltarune_60_fps`（BadArtAdventure）的「MOD SETTINGS」页走的就是这条路
-  （它占 `global.submenu == 50`，我们用 51）：行布局、红心、说明行都取自它（它把框加高来塞加行，我们改成滚动，见 §11.4）——
-  官方更新后照着它核对即可。
-  > ⚠ **现在这个页面已经进不去了**（2026-09-27）：60fps 被转成源码级差异层后，它的菜单对象
-  > `gml_Object_obj_darkcontroller_Draw_0/_Step_0` 与我们的注入点撞车，被写进层的 `patch_skip`
-  > （见 [PIPELINE.md](PIPELINE.md) 路线 2 的「层不许覆盖 Neutraled 自己补丁的对象」）——
-  > 所以它只作为**布局参考**留在源码树里（`mods/deltarune_60_fps/badartadventure/<章>/ref/data.win`
-  > 与 `mods/60fps_layer/badartadventure/<章>/LAYER_REPORT.txt`），不再是运行时可看到的界面。
-* 已知限制：输入用的是游戏自己的按键 API（`up_p()` / `down_p()` / `button1_p()` / `button2_p()`），
-  所以和官方菜单一样只认键盘，不再需要额外的「窗口在前台」判断。
+* **Requires the deploy patch**: this row is a patch applied to `data.win` at deploy time, and the deploy log should show:
+  `enhance: settings menu vertical wrap (up, 8 entries)`, `enhance: settings menu vertical wrap (down, 8 entries)`,
+  `enhance: settings menu item 8 (unfold-check)`, `enhance: settings menu item 8 (unfold-assign)`,
+  `enhance: settings menu row shift down (Return to Title)`, `enhance: settings menu row shift down (Back)`,
+  `enhance: settings menu row 6 draw (Mod Settings) + heart follows the scroll + scrollbar`, `enhance: Mod Settings panel draw (submenu 51)`,
+  `enhance: settings menu rows 6/7/8 key takeover`, `enhance: settings menu row 6 keys (dispatched by Neutraled)`,
+  `enhance: settings menu row 7 keys (dispatched by Neutraled)`, `enhance: Mod Settings panel input (submenu 51)`,
+  `enhance: settings menu scroll offset (_ntl_cfg_off)`, `enhance: settings menu scroll (rows 1..5 …)` (11 entries in total, shifting all 8 official rows up).
+  So **every chapter you want to use must be deployed separately** (`--deploy --chapter chapter4`; `--deploy-all` does root + every chapter in one go).
+  > `enhance: {tag}` is only the receipt that the patch was queued, **it does not mean search matched** (see the lessons in §11.4);
+  > the real gate is deploy self-check (g) "UI enhancement markers".
+* **"Redeploy and restart" needs the watcher process**: the same mechanism as `--watch-external` (see [PIPELINE.md](PIPELINE.md) and
+  [WEBUI.md](WEBUI.md)), i.e. the process the desktop app leaves in the background after you click "deploy and launch";
+  without it this row shows "the Neutraled watcher process must be running", and the other rows keep working as usual.
+* **Language**: the panel copy shares the `menu.*` keys of `Neutraled/lang/lang_*.json` with the rest of the UI (six languages ship with the package).
+* Implementation files: `api/ntl_settings_row_draw.gml` (drawing that row on the settings page, injected into `obj_darkcontroller`'s Draw),
+  `api/ntl_settings_row_press.gml` (key dispatch for that row, injected into the same object's Step),
+  `api/ntl_modmenu_open.gml` / `api/ntl_modmenu_close.gml` (entering/leaving the panel = switching `global.submenu` and the cursor slot),
+  `api/ntl_modmenu_page_draw.gml` / `api/ntl_modmenu_page_step.gml` (drawing and input of the panel page),
+  `api/ntl_modmenu_row.gml` / `api/ntl_modmenu_count.gml` / `api/ntl_modmenu_slot.gml` (row data / row count / cursor slot),
+  `api/ntl_modmenu_step.gml` (messages and the exit countdown), `api/ntl_modmenu_deploy.gml` (deploy request).
+* **Reference implementation (historical)**: the "MOD SETTINGS" page of the whole-package mod `mods/deltarune_60_fps` (BadArtAdventure) followed exactly this path
+  (it occupies `global.submenu == 50`, we use 51): row layout, heart and description row all come from it (it made the box taller to fit extra rows, we switched to scrolling, see §11.4) —
+  after an official update, compare against it.
+  > ⚠ **That page can no longer be opened** (2026-09-27): after 60fps was converted into a source-level diff layer, its menu object
+  > `gml_Object_obj_darkcontroller_Draw_0/_Step_0` collides with our injection point and was written into the layer's `patch_skip`
+  > (see route 2 in [PIPELINE.md](PIPELINE.md), "a layer must not override objects that Neutraled patches itself") —
+  > so it stays in the source tree only as a **layout reference** (`mods/deltarune_60_fps/badartadventure/<chapter>/ref/data.win`
+  > and `mods/60fps_layer/badartadventure/<chapter>/LAYER_REPORT.txt`), no longer a UI you can see at runtime.
+* Known limitation: input uses the game's own key API (`up_p()` / `down_p()` / `button1_p()` / `button2_p()`),
+  so like the official menu it only accepts the keyboard and needs no extra "window in the foreground" check.
 
-### 11.1 面板里的语言切换与 mod 开发者接口
+### 11.1 Language switching in the panel and the mod developer API
 
-- **语言**：面板主列表的「界面语言」一行，`←`/`→` 直接快切（切换后立即生效，无需重开游戏）；
-  按 `Z` 进入语言列表，用母语名字（中文 / English / 日本語 / Deutsch / Español / Français）列出全部可选语言，
-  `↑↓` 选、`Z` 确定（`*` 标记当前语言）、`X` 返回。选择会写回 `Neutraled/config.json` 的 `lang`。
-- **mod 开发者接口**：任何 mod 都可以往这个面板里加自己的项（标签 / 数值 / 动作脚本，支持多语言文案），
-  见 [docs/MODMENU-API.md](MODMENU-API.md)。
+- **Language**: the "UI language" row of the panel's main list, `←`/`→` switch instantly (effective right away, no game restart needed);
+  press `Z` to enter the language list, which lists every available language by its native name (Chinese / English / 日本語 / Deutsch / Español / Français),
+  `↑↓` to select, `Z` to confirm (`*` marks the current language), `X` to go back. The choice is written back to `lang` in `Neutraled/config.json`.
+- **Mod developer API**: any mod can add its own entries to this panel (label / value / action script, with multilingual copy),
+  see [docs/MODMENU-API.md](MODMENU-API.md).
 
-### 11.2 字体补全（内建多语言字体支持）
+### 11.2 Font completion (built-in multilingual font support)
 
-中文/日文/俄文这类文本能不能画出来，取决于**当前字体的字形表**里有没有这些字：
-原版 `fnt_main` 只有 96 个 ASCII 字形，一旦某章的 `lang\lang_*.json` 换成中文，
-整段传说文本会一个字都画不出来（屏幕上只剩打字指示器的三个点）——这是本项目第一起事故。
+Whether text such as Chinese/Japanese/Russian can be drawn depends on whether **the current font's glyph table** contains those characters:
+the vanilla `fnt_main` has only 96 ASCII glyphs, so once a chapter's `lang\lang_*.json` is switched to Chinese,
+the whole legend text draws not a single character (only the three dots of the typewriter indicator remain on screen) — this was the project's first accident.
 
-所以**部署时自动补字**（不需要 mod 作者做任何事）：
+So **glyphs are added automatically at deploy time** (mod authors need to do nothing):
 
-* 需要的字符集来自**这个产物真正会用到的文本**（`builder/ContentCheck.cs` 的 `AddNeutraledUiChars`，与部署自检共用）：
-  1. 同目录 `lang\lang_*.json` 的**全部字符串值**（章节文本；root 取 `api/ntl_i18n_init.gml` 与 `chapters.json`）；
-  2. `api/**/*.gml` 里的**界面文案字符串字面量**（Neutraled 自己的面板/提示）；
-  3. **`mods/**/gml/*.gml` 里的字符串字面量**（mod 作者写给「Mod 设置」面板的标签/说明也会被这两个字体画出来；
-     只扫 `gml/`，**不扫 `patches/`** —— 反编译代码里的字面量多是游戏内部标记，算进去只会拉低覆盖率判定）；
-  4. 所有已启用 mod 的 `files/lang_*.json`；5. `lang/lang_*.json`（4 份）；6. `chapters.json` 的章节名。
-  ⇒ **别在运行时拼文案**（`"速度 " + string(n)` 这种扫不到，画出来是空洞），字面量写在 `gml/` 里。
-* 目标字体是 `fnt_main` / `fnt_mainbig` / `fnt_small` / `fnt_legend`（游戏四种正文/说明字体）。
-* 缺的字从内置字体包 `fonts/ntl_font_cjk.json`（**4974 字形 / 4 张位图页** `ntl_font_cjk_o1..o4.png`；2026-09-30 全量重渲；字形全部由 **OFL 1.1 开源字体**（Noto Sans SC/JP/KR/Symbols 2/Emoji）离屏渲染，来源与许可见 `fonts/OFL-NOTICE.txt`）里裁出来补：
-  各个 sheet 整页贴到新页 (0,0)（旧字形坐标全部保持有效；本包是 `Page=""` 的**多 sheet 模式**，导入端会重新拼页），新字形按 `目标 EmSize / 包 EmSize` 等比缩放后货架式摆在下方的空白带，
-  字形表按 `Character` 升序重排（GMS2 运行期是二分查找，乱序会成片丢字）。
-* 只补**真的缺**的：纯英文产物一个字形都不补，产物大小不受影响。
-* 部署日志里能看到：
+* The needed character set comes from **the text this artifact will really use** (`AddNeutraledUiChars` in `builder/ContentCheck.cs`, shared with the deploy self-check):
+  1. **every string value** of the same directory's `lang\lang_*.json` (chapter text; for root it takes `api/ntl_i18n_init.gml` and `chapters.json`);
+  2. the **UI copy string literals** in `api/**/*.gml` (Neutraled's own panels/hints);
+  3. **string literals in `mods/**/gml/*.gml`** (the labels/descriptions mod authors write for the "Mod Settings" panel are drawn with these two fonts as well;
+     only `gml/` is scanned, **`patches/` is not** — literals in decompiled code are mostly game-internal markers, and counting them only drags the coverage verdict down);
+  4. `files/lang_*.json` of every enabled mod; 5. `lang/lang_*.json` (4 files); 6. the chapter names in `chapters.json`.
+  ⇒ **Do not assemble copy at runtime** (`"speed " + string(n)` cannot be scanned and draws as hollows); write the literals in `gml/`.
+* The target fonts are `fnt_main` / `fnt_mainbig` / `fnt_small` / `fnt_legend` (the game's four body/description fonts).
+* Missing characters are cut from the built-in font pack `fonts/ntl_font_cjk.json` (**4974 glyphs / 4 bitmap pages** `ntl_font_cjk_o1..o4.png`; fully re-rendered on 2026-09-30; every glyph is rendered offscreen from **OFL 1.1 open-source fonts** (Noto Sans SC/JP/KR/Symbols 2/Emoji), sources and licenses in `fonts/OFL-NOTICE.txt`):
+  each sheet is pasted whole onto a new page at (0,0) (all old glyph coordinates stay valid; this pack is **multi-sheet mode** with `Page=""`, and the importer reassembles the pages), and the new glyphs are scaled by `target EmSize / pack EmSize` and laid out shelf-style in the blank band below,
+  with the glyph table re-sorted ascending by `Character` (GMS2 does a binary search at runtime; out of order it drops whole runs of characters).
+* Only **what is really missing** is added: an English-only artifact gets not a single glyph and its size is unaffected.
+* The deploy log shows:
 
   ```
-  字体补全: 文本来源 lang_en.json 的全部字符串值 + api/**.gml 界面文案 + mods/**/gml/*.gml mod 文案（2738 个字符）
-  字体补全 fnt_main: +2795 字形（96 -> 2891；页 2048x2048 -> 2048x4096，缩放 1x）
-  字体补全 fnt_mainbig: +2795 字形（96 -> 2891；页 2048x2048 -> 2048x4096，缩放 2x）
+  Font completion: text sources all string values of lang_en.json + api/**.gml UI copy + mods/**/gml/*.gml mod copy (2738 characters)
+  Font completion fnt_main: +2795 glyphs (96 -> 2891; page 2048x2048 -> 2048x4096, scale 1x)
+  Font completion fnt_mainbig: +2795 glyphs (96 -> 2891; page 2048x2048 -> 2048x4096, scale 2x)
   ```
 
   ```powershell
-  ntl-gui.exe --font-probe chapter4_windows\data.win   # 复核字形数与字形表自检（逆序对应为 0）
+  ntl-gui.exe --font-probe chapter4_windows\data.win   # re-check the glyph count and the glyph-table self-check (reverse-order matches = 0)
   ```
 
-* **分工**：Neutraled 只负责**字体/字形层面的支持**（能显示、不缺字、不缺标点）；
-  具体文本的**翻译**由人工本地化组维护，随包分发的 `lang\lang_*.json` 只是参考译法
-  （见 [THEMES-LANGS.md](THEMES-LANGS.md) 与 `--lang-coverage`）。
-* **许可**：内置字体包的字形由 **OFL 1.1** 开源字体（Noto Sans SC / JP / KR / Symbols 2 / Emoji，以及非中文字形用的 Ark Pixel 12px）离屏渲染；随包分发 `fonts/OFL-NOTICE.txt`（逐张页的来源/版本/SHA-256/版权行）与 `fonts/ofl/` 下的 6 份 OFL 全文。
-* 实现：`builder/FontMerge.cs`（补字）、`builder/ContentCheck.cs`（算出需要哪些字符，与部署自检共用一份口径）、
-  `builder/FontImport.cs`（写字体页与字形表）、`builder/CjkFont.cs`（生成内置包 `--make-cjk-font`）。
-### 11.3 字距（CJK 排字步进）
+* **Division of labor**: Neutraled only handles **font/glyph-level support** (able to display, no missing characters, no missing punctuation);
+  the actual **translation** of specific text is maintained by the human localization team, and the `lang\lang_*.json` shipped with the package is only a reference translation
+  (see [THEMES-LANGS.md](THEMES-LANGS.md) and `--lang-coverage`).
+* **License**: the glyphs in the built-in font pack are rendered offscreen from **OFL 1.1** open-source fonts (Noto Sans SC / JP / KR / Symbols 2 / Emoji, plus Ark Pixel 12px for non-Chinese glyphs); the package ships `fonts/OFL-NOTICE.txt` (the source/version/SHA-256/copyright line of every page) and the 6 full OFL texts under `fonts/ofl/`.
+* Implementation: `builder/FontMerge.cs` (adds glyphs), `builder/ContentCheck.cs` (works out which characters are needed, sharing one definition with the deploy self-check),
+  `builder/FontImport.cs` (writes the font pages and the glyph table), `builder/CjkFont.cs` (generates the built-in pack, `--make-cjk-font`).
+### 11.3 Kerning (CJK typesetting advance)
 
-补上字形只是「画得出来」；画得**对不对**还取决于游戏排字时每个字前进多少像素。
+Adding glyphs only makes text "drawable"; whether it draws **correctly** also depends on how many pixels the game advances per character when setting type.
 
-原版 `obj_writer` 的 Draw 事件里，非 ASCII 字符一律按固定格子推进：
+In the vanilla `obj_writer` Draw event, non-ASCII characters always advance by a fixed cell:
 
 ```gml
 if (ord(mychar) > 505 || ord(mychar) == 183) { wx += ((hspace * 7) div 4); }   // 8 * 7 / 4 = 14
 else { wx += hspace; }                                                          // hspace = 8
 ```
 
-这套数值是按原版 8-bit 字体（ASCII 约 6 px 宽）定的：小字 `fnt_main` 的汉字只有 11 px 宽，
-14 px 的格子刚好放得下；**大字 `fnt_mainbig` 的汉字有 22 px 宽**，14 px 的格子会吃掉 8 px，
-于是整行汉字互相重叠、糊成一片（第一章传说「高高立于王国的中心。」肉眼不可读）。
+Those numbers were chosen for the vanilla 8-bit font (ASCII about 6 px wide): the Chinese glyphs of the small `fnt_main` are only 11 px wide,
+and a 14 px cell just fits; **the Chinese glyphs of the big `fnt_mainbig` are 22 px wide**, so a 14 px cell eats 8 px,
+and a whole line of Chinese overlaps and smears together (chapter 1's legend "standing tall at the center of the kingdom." is unreadable to the eye).
 
-所以部署时顺带改成「按当前字体下该字符的实际宽度推进」：
+So at deploy time it is changed to "advance by the actual width of that character in the current font":
 
 ```gml
 wx += hspace;
@@ -398,90 +398,90 @@ if (global.lang != "ja" && ord(mychar) > 255)
 }
 ```
 
-* 取「原固定格子」与「实际字宽 + 2 px 间隙」的**较大者** ⇒ 纯英文/日文产物的排版**一个像素都不变**，
-  只有汉字/西里尔这类宽字形才会被撑开。
-* `textscale` 兜底为 1（电话等小字号场景它是 0.5）。
-* 只改 `global.lang != "ja"` 的分支：日文模式原版自己按日文字体调过，不动它。
-* 补丁点在 `builder/Injector.cs` 的 2.8 节（`obj_writer_Draw_0`），日志里显示为
-  `增强: 文本字距(CJK 按实际字宽推进)`。
+* Taking the **larger** of "the original fixed cell" and "actual glyph width + 2 px gap" ⇒ the layout of English/Japanese artifacts **does not change by a single pixel**,
+  and only wide glyphs such as Chinese/Cyrillic get widened.
+* `textscale` defaults to 1 (it is 0.5 in small-font contexts such as the phone).
+* Only the `global.lang != "ja"` branch is changed: in Japanese mode the vanilla game already tuned it for the Japanese font, and that is left alone.
+* The patch point is §2.8 of `builder/Injector.cs` (`obj_writer_Draw_0`), and the log shows it as
+  `enhance: text kerning (CJK advances by actual glyph width)`.
 
-**验收方法**（改完必须看真机，不能只看产物里有没有代码）：
+**Acceptance method** (after changing it you must look at the real game, not just whether the code is in the artifact):
 
 ```powershell
-ntl-gui.exe --deploy --chapter chapter1 --game <游戏根> --no-launch --force
+ntl-gui.exe --deploy --chapter chapter1 --game <game root> --no-launch --force
 ntl-gui.exe --dump gml_Object_obj_writer_Draw_0 --chapter chapter1 | Out-File -Encoding utf8 dump.txt
 ```
 
-dump 里要能看到 `if (hspace < _ntlw)`；然后真机截图 + 像素测量字距（开发期脚本（不随包）：按 y 带找墨迹、算自相关峰值 lag）。修复前后对照：墨迹宽 312 px → 600 px，步进 lag 12 px → 64 px（屏幕像素）。
+The dump must contain `if (hspace < _ntlw)`; then screenshot the real game + measure kerning in pixels (a development-time script, not shipped: find the ink by y bands, compute the autocorrelation peak lag). Before/after: ink width 312 px → 600 px, advance lag 12 px → 64 px (screen pixels).
 
-### 11.4 字号与滚动条（不伸缩窗口）
+### 11.4 Font size and the scrollbar (without resizing the window)
 
-早期版本为了让「Mod 设置」这一行有地方放，把整个 CONFIG 菜单框**加高 36 px**
-（`langopt([90, 446, 456], [85, 448, 458])`）。坏处是弹出来的窗口比官方高一块，和周围界面不合群。
-现在**菜单框保持原版尺寸**，多出来的行改用滚动容纳；同时把这一行与面板的字号换成官方菜单字号。
+Early versions made the whole CONFIG menu box **36 px taller** just to have room for the "Mod Settings" row
+(`langopt([90, 446, 456], [85, 448, 458])`). The downside was a popup window taller than the official one, out of step with the surrounding UI.
+Now **the menu box keeps the vanilla size** and the extra row is accommodated by scrolling; at the same time the font size of this row and of the panel is switched to the official menu font size.
 
-**字号**：官方暂停菜单的行是 `draw_set_font(7)` 画的，按 `scr_84_init_localization` 的英文映射
-`mainbig = 7` ⇒ 就是游戏自己的 `fnt_mainbig`（EmSize 24）。
-旧实现遇到中文会切到内置的 `ntl_font_cjk`（EmSize 12），所以看着比官方小一半。
-现在统一走游戏字体：
+**Font size**: the official pause-menu rows are drawn with `draw_set_font(7)`, which by `scr_84_init_localization`'s English mapping
+`mainbig = 7` ⇒ is the game's own `fnt_mainbig` (EmSize 24).
+The old implementation switched to the built-in `ntl_font_cjk` (EmSize 12) for Chinese, so it looked half the official size.
+Now the game font is used throughout:
 
-* `api/ntl_font_big.gml` → `asset_get_index("fnt_mainbig")`（失败再回退 `global.font_map[? "mainbig"]`，都不行返回 -1）
-* `api/ntl_font_main.gml` → `fnt_main`（面板底部说明行用它）
-* 前提是这些字体已经被**补过 CJK 字形**（见 §11.2）——所以字符集里必须包含 **Neutraled 自己的界面文案**
-  （`api/**/*.gml` 的字符串字面量 + **`mods/**/gml/*.gml` 的 mod 文案** + `lang/lang_*.json` + `chapters.json` 的章节名），
-  否则换成官方字体后，面板上的「已加载模组」「章节选择」反而会变成空格。
-  `builder/ContentCheck.cs` 的 `AddNeutraledUiChars()` 就是干这个的，章节分支与 root 分支各调一次。
+* `api/ntl_font_big.gml` → `asset_get_index("fnt_mainbig")` (falling back to `global.font_map[? "mainbig"]` on failure, returning -1 if neither works)
+* `api/ntl_font_main.gml` → `fnt_main` (the panel's bottom description row uses it)
+* The precondition is that these fonts have already had **CJK glyphs added** (see §11.2) — so the character set must include **Neutraled's own UI copy**
+  (the string literals of `api/**/*.gml` + **the mod copy of `mods/**/gml/*.gml`** + `lang/lang_*.json` + the chapter names of `chapters.json`),
+  otherwise after switching to the official font the panel's "Loaded mods" and "Chapter select" would turn into blanks instead.
+  `AddNeutraledUiChars()` in `builder/ContentCheck.cs` does exactly this, called once in the chapter branch and once in the root branch.
 
-**滚动**（三个 api 文件 + Injector 注入的偏移量）：
+**Scrolling** (three api files + the offset injected by the Injector):
 
-| 文件 | 作用 |
+| File | Role |
 | --- | --- |
-| `api/ntl_cfg_scroll.gml` | `clamp(global.submenucoord[30] - 6, 0, 1)` ⇒ 光标在第 8 项时才滚动一行 |
-| `api/ntl_cfg_row.gml` | 行号不在 `off .. off+6` 窗口内就 `draw_set_alpha(0)`，避免框外「鬼影行」 |
-| `api/ntl_cfg_scrollbar_draw.gml` | 框内右侧细滚动条（轨道 `xx+572`、`yy+150..yy+384`，滑块高 7/8 轨道） |
+| `api/ntl_cfg_scroll.gml` | `clamp(global.submenucoord[30] - 6, 0, 1)` ⇒ scrolls by one row only when the cursor is on item 8 |
+| `api/ntl_cfg_row.gml` | `draw_set_alpha(0)` when the row number is outside the `off .. off+6` window, avoiding "ghost rows" outside the box |
+| `api/ntl_cfg_scrollbar_draw.gml` | the thin scrollbar on the right inside the box (track `xx+572`, `yy+150..yy+384`, thumb 7/8 of the track) |
 
-注入侧在 `var _xPos = …` 那句后面插一行 `var _ntl_cfg_off = ntl_cfg_scroll() * 35;`，
-然后把官方 8 行（含各自的数值列）的 y 全部改成 `(yy + <原值>) - _ntl_cfg_off`，红心改成
-`yy + 160 + ((global.submenucoord[30] - ntl_cfg_scroll()) * 35)`。滚动条跟着「Mod 设置」行的绘制一起画
-（同一条 replace 的尾部追加 `draw_set_alpha(1); ntl_cfg_scrollbar_draw(xx, yy);`）。
+On the injection side, one line `var _ntl_cfg_off = ntl_cfg_scroll() * 35;` is inserted after the `var _xPos = …` statement,
+then the y of all 8 official rows (including their value columns) becomes `(yy + <original value>) - _ntl_cfg_off`, and the heart becomes
+`yy + 160 + ((global.submenucoord[30] - ntl_cfg_scroll()) * 35)`. The scrollbar is drawn together with the "Mod Settings" row
+(appending `draw_set_alpha(1); ntl_cfg_scrollbar_draw(xx, yy);` to the tail of the same replace).
 
-**产物里被改到的代码不是同一份**（这是踩过的最大一个坑）：
+**The code touched in the artifacts is not the same code** (this is the biggest pitfall we hit):
 
 | | chapter4 | chapter1 |
 | --- | --- | --- |
-| 行文本 | `stringsetloc("Return to Title", "…_95_0")` | `scr_84_get_lang_string("…_95_0")` |
-| 红心 sprite | `3695` | `922` |
-| 框高写法 | `var lang_off = langopt([90, 410, 420], [85, 412, 422])` | 内联 `draw_rectangle(xx+60, yy+90, xx+580, yy+410)` |
+| row text | `stringsetloc("Return to Title", "…_95_0")` | `scr_84_get_lang_string("…_95_0")` |
+| heart sprite | `3695` | `922` |
+| box height expression | `var lang_off = langopt([90, 410, 420], [85, 412, 422])` | inline `draw_rectangle(xx+60, yy+90, xx+580, yy+410)` |
 
-⇒ 注入补丁的 `search` 必须只用**两个变体共有**的短锚点（例如 `draw_text(_xPos, yy + 325,`），
-不要带 `stringsetloc` / sprite 号 / `lang_off` 这类变体特征。
+⇒ The `search` of an injected patch must use only short anchors **shared by both variants** (for example `draw_text(_xPos, yy + 325,`),
+never variant-specific features such as `stringsetloc` / sprite numbers / `lang_off`.
 
-⇒ 这张表里的**数字一个都不能被 `api/**` 的绘制代码直接引用**：`api` 是同一份、要塞进 6 个章节产物的，
-写死 `3695` 就等于写死 chapter4（真机事故见下面教训 5）。红心一律走 `ntl_heart_sprite()`（按名字解析）。
+⇒ **None of the numbers in this table may be referenced directly by the drawing code in `api/**`**: `api` is one and the same and must be packed into 6 chapter artifacts,
+so hardcoding `3695` equals hardcoding chapter4 (see lesson 5 below for the real-game accident). The heart always goes through `ntl_heart_sprite()` (resolved by name).
 
-**五条必须记住的教训**：
+**Five lessons you must remember**:
 
-1. `增强: {标签}` 是「补丁已入队」的回执，**跟 search 有没有命中无关**（`builder/Injector.cs` 里
-   `QueueFindReplace` 之后无条件 `Paths.Log("增强: …")`）。日志全绿、产物里却一个字都没改，是真实发生过的事。
-   所以部署自检有 (g)「界面增强标记」：反编译产物的 `obj_darkcontroller` Draw/Step，
-   断言 `ntl_settings_row_draw` / `ntl_cfg_scroll(` / `ntl_cfg_row(` / `ntl_cfg_scrollbar_draw` /
-   `ntl_modmenu_page_draw` / `ntl_settings_row_press` / `ntl_modmenu_page_step` 七个标记都在，缺一个就判失败。
-2. **不要让一条 FR 的 `search` 指向前一条 FR 插入出来的文本**：实测这种跨 FR 依赖会静默不命中
-   （同一个代码条目内、同一批 `QueueFindReplace` 里也不保证看得到彼此的插入结果）。
-   需要追加的东西，直接写进**同一条 replace** 的尾部。
-3. **api 里的局部变量必须先 `var` 声明**：`ntl_cfg_row.gml` 写了 `var _vis = (_k >= _off && …)`
-   却漏掉 `var _k = argument[0];`，真机一进 CONFIG 页就弹
+1. `enhance: {tag}` is the receipt that a patch was queued, **unrelated to whether search matched** (`builder/Injector.cs` logs
+   `enhance: …` unconditionally after `QueueFindReplace`). A log that is all green while not a single character in the artifact was changed has really happened.
+   That is why deploy self-check (g) "UI enhancement markers" exists: on the decompiled artifact's `obj_darkcontroller` Draw/Step,
+   it asserts that all seven markers `ntl_settings_row_draw` / `ntl_cfg_scroll(` / `ntl_cfg_row(` / `ntl_cfg_scrollbar_draw` /
+   `ntl_modmenu_page_draw` / `ntl_settings_row_press` / `ntl_modmenu_page_step` are present, and fails if one is missing.
+2. **Never let one FR's `search` point at text inserted by an earlier FR**: measured, such cross-FR dependencies silently fail to match
+   (even inside the same code entry, in the same batch of `QueueFindReplace`, the insertions are not guaranteed to see each other).
+   Anything that needs appending goes directly into the tail of **the same replace**.
+3. **Local variables in api must be declared with `var` first**: `ntl_cfg_row.gml` wrote `var _vis = (_k >= _off && …)`
+   but omitted `var _k = argument[0];`, and entering the CONFIG page in the real game immediately threw
    `Variable obj_darkcontroller._k(115339, -2147483648) not set before reading it.`
-   （GML 不报编译错，lint 规则 16「局部变量未声明」+ doctor 规则 4 现在共用同一套扫描，能提前抓住；
-   顺带抓到 `ntl_love_host.gml` 用了没声明的 `_a4`）。
-   注意别用「出现过赋值就算定义」的粗判 —— `with (obj) { _x = 1; }` 这种裸实例变量赋值是合法的。
-4. **`draw_set_alpha` 会被最后画的那一行留在 0**：行可见性靠 `draw_set_alpha(0/1)` 实现，
-   而面板绘制在行之后 ⇒ 光标不在滚动位置时，最后画的第 8 行把 alpha 留成 0，
-   打开面板会**整片透明**。修法是面板那条 FR 的 replace 前面加无条件的 `draw_set_alpha(1);`，
-   分支里再置一次（`draw_set_alpha(1); if (global.submenu == 51) { draw_set_alpha(1); ntl_modmenu_page_draw(xx, yy); } …`）。
-5. **资源索引不许写死**：精灵（字体、音效同理）的**索引只是那一份 `data.win` 里的序号，换章节就变** ——
-   同一张 `spr_heart`，chapter4 是 `3695`、**chapter1 是 `922`**。`api/ntl_modmenu_page_draw.gml` 早期直接写了
-   `draw_sprite(3695, 0, _heartXPos, _yy + 160 + ((_coord - _scroll) * 35));`，于是 **chapter1** 里一开 Mod 设置面板就弹：
+   (GML reports no compile error; lint rule 16 "local variable not declared" + doctor rule 4 now share one scan and catch it in advance;
+   it also caught `ntl_love_host.gml` using an undeclared `_a4`).
+   Note: do not use the crude test "it is assigned somewhere, so it is defined" — a bare instance-variable assignment like `with (obj) { _x = 1; }` is legal.
+4. **`draw_set_alpha` is left at 0 by the last row drawn**: row visibility is implemented with `draw_set_alpha(0/1)`,
+   and the panel is drawn after the rows ⇒ when the cursor is not at a scrolling position, the last-drawn row 8 leaves alpha at 0,
+   and opening the panel shows **a completely transparent area**. The fix is to add an unconditional `draw_set_alpha(1);` in front of the panel FR's replace,
+   and set it once more inside the branch (`draw_set_alpha(1); if (global.submenu == 51) { draw_set_alpha(1); ntl_modmenu_page_draw(xx, yy); } …`).
+5. **Resource indices must not be hardcoded**: the **index of a sprite (likewise fonts and sounds) is only its ordinal in that one `data.win`, and changes with the chapter** —
+   the same `spr_heart` is `3695` in chapter4 and **`922` in chapter1**. `api/ntl_modmenu_page_draw.gml` early on wrote
+   `draw_sprite(3695, 0, _heartXPos, _yy + 160 + ((_coord - _scroll) * 35));` directly, so **in chapter1** opening the Mod Settings panel immediately threw:
 
    ```
    ERROR in action number 1 / of Draw Event / for object obj_darkcontroller:
@@ -489,147 +489,147 @@ dump 里要能看到 `if (hspace < _ntlw)`；然后真机截图 + 像素测量�
    at gml_Script_ntl_modmenu_page_draw
    ```
 
-   修法是按**名字**取：`api/ntl_heart_sprite.gml` 里 `asset_get_index("spr_heart")` + `sprite_exists()` 守卫，
-   取不到就兜底 `draw_rectangle` 画个 16×16 红块（不能只是跳过，否则光标看不见）；运行期留一行诊断，
-   真机 chapter1 实测输出 `[ui] [面板] 红心精灵解析: spr_heart=922(16x16) spr_heartsmall=924(9x9) … ⇒ 选用 index=922 name=spr_heart`。
-   同类先例是字体（`api/ntl_font_big.gml` 用 `asset_get_index("fnt_mainbig")`）。lint 规则 17「资源索引写死」
-   现在会扫 `api/**` + `live/**` 里的裸索引（`draw_sprite(3695, …)` / `sprite_index = 922`）；
-   确实要按索引写时，在文件里加标记 `ntl:raw-asset-ok`。
+   The fix is to look it up **by name**: `api/ntl_heart_sprite.gml` uses `asset_get_index("spr_heart")` + a `sprite_exists()` guard,
+   and falls back to drawing a 16×16 red block with `draw_rectangle` when it cannot be resolved (it must not simply skip, or the cursor would be invisible); one diagnostic line is left at runtime,
+   and on the real chapter1 it prints `[ui] [panel] heart sprite resolved: spr_heart=922(16x16) spr_heartsmall=924(9x9) … ⇒ using index=922 name=spr_heart`.
+   The precedent for the same kind of thing is fonts (`api/ntl_font_big.gml` uses `asset_get_index("fnt_mainbig")`). Lint rule 17 "hardcoded resource index"
+   now scans bare indices in `api/**` + `live/**` (`draw_sprite(3695, …)` / `sprite_index = 922`);
+   when an index really is intended, add the marker `ntl:raw-asset-ok` to the file.
 
-**验收**：
+**Acceptance**:
 
 ```powershell
-ntl-gui.exe --deploy --chapter chapter1 --game <游戏根> --no-launch --force
-# 日志里要有：[通过] (g) 界面增强：设置菜单/面板补丁落在产物里 —— 7 项标记全部命中
-ntl-gui.exe --deploy-all --game <游戏根> --no-launch --force     # 6/6 成功
+ntl-gui.exe --deploy --chapter chapter1 --game <game root> --no-launch --force
+# the log must contain: [PASS] (g) UI enhancement: settings menu/panel patches landed in the artifact — all 7 markers hit
+ntl-gui.exe --deploy-all --game <game root> --no-launch --force     # 6/6 succeed
 ntl-gui.exe --dump gml_Object_obj_darkcontroller_Draw_0 --chapter chapter1 | Out-File -Encoding utf8 dump.txt
 ```
 
-dump 里应看到 `ntl_cfg_row(`（每行一个）、`_ntl_cfg_off`、`ntl_cfg_scrollbar_draw`、`ntl_modmenu_page_draw`；
-然后真机看：字号与官方一致、框高与原版一致、光标推到第 8 项时整栏上移且 `Back` 进入视野。
+The dump should show `ntl_cfg_row(` (one per row), `_ntl_cfg_off`, `ntl_cfg_scrollbar_draw`, `ntl_modmenu_page_draw`;
+then check in the real game: the font size matches the official one, the box height matches the vanilla one, and when the cursor is pushed to item 8 the whole column shifts up and `Back` comes into view.
 
-### 12. 跨平台
+### 12. Cross-platform
 
-builder / 编辑器 / Studio 的代码目标框架是 `net9.0`（`-windows` 只用于 GUI 外壳），Windows / macOS / Linux 同一套代码：
+The target framework of the builder / editor / Studio code is `net9.0` (`-windows` only for the GUI shell); Windows / macOS / Linux share one code base:
 
-| 平台差异 | 处理 |
+| Platform difference | Handling |
 | --- | --- |
-| 章节目录后缀 | `Platform.ChapterSuffix()` 先探测 `chapter1_windows\_linux\_unix\_macos`，都没有再按 OS 推断 |
-| 硬链接（缓存加速 / 快照） | Windows `CreateHardLinkW`、Unix `link()`；跨卷或文件系统不支持时**自动回退复制** |
-| 窗口抢焦点（截图/自动化用） | 仅 Windows 实现，其它平台整体退化为空操作（`--focus-test` 会明确提示） |
-| 下载 | 有 `curl` 走断点续传，否则内置 HTTP |
-| 自包含发布 | `release-pack/make-release.mjs`（跨平台打包器，Windows 用 `make-release.ps1`、macOS/Linux 用 `tools/package-unix.sh` 调用；产物 = 只有安装器的 zip）；旧的 `tools/package.ps1` 仍在但会**先删后建**整个发布目录，不推荐 |
+| Chapter directory suffix | `Platform.ChapterSuffix()` first probes `chapter1_windows\_linux\_unix\_macos`, and only infers from the OS when none of them exists |
+| Hard links (cache acceleration / snapshots) | Windows `CreateHardLinkW`, Unix `link()`; across volumes or on filesystems that do not support them it **falls back to copying automatically** |
+| Window focus stealing (for screenshots/automation) | Implemented on Windows only; on other platforms it degrades to a no-op (`--focus-test` says so explicitly) |
+| Downloads | `curl` when available for resumable downloads, otherwise the built-in HTTP client |
+| Self-contained release | `release-pack/make-release.mjs` (the cross-platform packager, called by `make-release.ps1` on Windows and `tools/package-unix.sh` on macOS/Linux; the artifact = a zip containing only the installer); the old `tools/package.ps1` still exists but **deletes and then recreates** the whole release directory, not recommended |
 
-自检命令：
+Self-check commands:
 
 ```bash
-ntl-gui.exe --platform-info      # OS / Arch / Runtime / 章节目录后缀 / 可写性 / 硬链接 / curl 路径
+ntl-gui.exe --platform-info      # OS / Arch / Runtime / chapter directory suffix / writability / hard links / curl path
 dotnet publish builder/Neutraled.Builder.csproj -c Release -r linux-x64   --self-contained true -o dist/linux
 dotnet publish builder/Neutraled.Builder.csproj -c Release -r osx-arm64   --self-contained true -o dist/macos
 ```
 
-> UTMT 依赖库（`UndertaleModLib.dll` 等）默认从 `<游戏根>/UTMT/` 读，也可用环境变量 `NTL_UTMT_DIR` 指到别处。
+> The UTMT dependency libraries (`UndertaleModLib.dll` etc.) are read from `<game root>/UTMT/` by default, and the `NTL_UTMT_DIR` environment variable can point elsewhere.
 
-### 13. 磁盘占用与安全速查
+### 13. Disk usage and safety quick reference
 
-| 操作 | 实测体积 | 建议 |
+| Operation | Measured size | Advice |
 | --- | --- | --- |
-| `--snapshot-auto`（67 个 mod） | ≈ 2.7 GB | 只在需要时跑；同卷硬链接时不占空间 |
-| `--restore-create`（6 个 data.win） | ≈ 509 MB | 大改之前存一个；日常用 `--no-backup` |
-| `--restore-apply` | 需游戏关闭 | 会自动先存 `auto-<时间戳>` 回退点 |
-| `--profile-use` | 只改 mod.json | 幂等，可反复执行 |
-| `--snapshot-use` / `--restore-apply` | 覆盖现状 | 都要 `--force` 才覆盖非空目录；不确定就先 `--snapshot-auto` |
+| `--snapshot-auto` (67 mods) | ≈ 2.7 GB | run only when needed; with hard links inside one volume it takes no space |
+| `--restore-create` (6 data.win) | ≈ 509 MB | save one before big changes; use `--no-backup` day to day |
+| `--restore-apply` | needs the game closed | automatically saves an `auto-<timestamp>` rollback point first |
+| `--profile-use` | only rewrites mod.json | idempotent, can be run repeatedly |
+| `--snapshot-use` / `--restore-apply` | overwrites the current state | both need `--force` to overwrite a non-empty directory; if unsure, `--snapshot-auto` first |
 
 ---
 
-## 配置档（PROFILES）
+## Profiles (PROFILES)
 
-> **一句话**：把「哪些 mod 开着 + 换档要带走的设置（新档默认 `base_mod`）」存成一个有名字的**配置档**，之后一条命令就能在几套组合之间来回切 —— 切换只改每个 mod 自己 `mod.json` 里的 `enabled`，**不复制、不移动、不删除任何 mod 文件**。
+> **In one line**: store "which mods are on + the settings to carry over when switching (a new profile defaults to `base_mod`)" as a named **profile**, and afterwards one command switches back and forth between several combinations — switching only changes the `enabled` field in each mod's own `mod.json`, and **copies, moves and deletes no mod file**.
 
-功能概览见 [MANAGE.md](MANAGE.md) §2；本文是配置档的细节文档与实测记录。所有命令都走同一个 `ntl-gui.exe`。
+For a feature overview see [MANAGE.md](MANAGE.md) §2; this document is the detailed profiles documentation with measured records. Every command goes through the same `ntl-gui.exe`.
 
-> **关于下面的输出**：本文每个代码块都是**真跑出来的**（把 exe 放进一个沙箱游戏根，路径形如 `<演示用游戏根>`，只有演示 mod），这样测试不会动真实仓库。
-> 在你机器上第一行会是你的真实游戏根，其余格式完全一致。所有 `[配置档]` 行都写在 **stdout**，只有用法错误写 stderr。
-
----
-
-### 目的
-
-一个 mod 组合调好之后，下次想换玩法往往要手点十几个勾选框。配置档把这件事变成**一次快照 + 一条命令**：
-
-* 存档 = 一份 `profiles/<id>.json`（启用集合 + 设置 + 涉及章节；新档的 `settings` 默认只有 `base_mod`，旧档原有键保留）；
-* 切换 = 逐个改写 `mods/…/mod.json` 的 `enabled`，再把这档记的设置写进 `config.json`；
-* 因此 mod 目录、mod 内容、data.win 全都不动 —— 切档是**几毫秒级的元数据操作**，不会重新部署。
-
-实测：切一次配置档（2 个 mod 改状态 + 2 项设置）不到 0.3 秒；**同一档连切两次，第二次输出「改动 0 个 mod，0 项设置」**（幂等，不写盘）。
+> **About the output below**: every code block in this document was **really produced** (the exe was put into a sandbox game root whose path looks like `<demo game root>`, with only demo mods), so the test never touches the real repository.
+> On your machine the first line will be your real game root, and everything else is exactly the same. All `[profiles]` lines go to **stdout**; only usage errors go to stderr.
 
 ---
 
-### 快速上手
+### Purpose
+
+Once a mod combination is tuned, switching to a different way of playing next time often means clicking a dozen checkboxes by hand. Profiles turn that into **one snapshot + one command**:
+
+* saving = one `profiles/<id>.json` (enabled set + settings + chapters involved; a new profile's `settings` only has `base_mod` by default, while keys already in an old profile are kept);
+* switching = rewriting the `enabled` of each `mods/…/mod.json` one by one, then writing the settings recorded in this profile into `config.json`;
+* so mod directories, mod content and data.win are all untouched — switching is **a metadata operation on the order of milliseconds** and does not redeploy.
+
+Measured: one profile switch (2 mods changing state + 2 settings) takes under 0.3 s; **switching to the same profile twice in a row prints "changed 0 mods, 0 settings" the second time** (idempotent, nothing written).
+
+---
+
+### Quick start
 
 ```bash
-# 1) 把「现在的状态」存成一个档（不写 --from 时，以当前实际启用态为起点）
-ntl-gui.exe --profile-new mycombo --name "我的组合"
+# 1) save "the current state" as a profile (without --from, the current actual enabled state is the starting point)
+ntl-gui.exe --profile-new mycombo --name "My combo"
 
-# 2) 看有哪些档、当前活动档是哪个（活动档前面有 *）
+# 2) see which profiles exist and which one is active (the active profile has a * in front)
 ntl-gui.exe --profile-list
 
-# 3) 切换：改各 mod.json 的 enabled + 写这档记录的设置
+# 3) switch: rewrite each mod.json's enabled + write the settings this profile recorded
 ntl-gui.exe --profile-use mycombo
 ```
 
 ---
 
-### 目录与文件
+### Directory and files
 
 ```
-<游戏根>/Neutraled/
+<game root>/Neutraled/
   profiles/
-    <id>.json            ← 配置档本体（一个档一个文件）
-    active.json          ← {"active":"<id>"}：活动档指针的镜像（给外部工具读）
-    <id>.export.json     ← --profile-export 的默认落点（不是配置档本体，列表里不会多出一档）
-  config.json            ← 全局配置：active_profile / lang / theme / base_mod / auto_chapter …
-  （同一份配置还有存档区镜像：%LOCALAPPDATA%\DELTARUNE\Neutraled\config.json，见下面「config.json 的两份副本」）
-  mods/<mod>/<作者>/<目标>/mod.json   ← 启用态的真相就在这里的 "enabled"
+    <id>.json            ← the profile itself (one file per profile)
+    active.json          ← {"active":"<id>"}: a mirror of the active-profile pointer (for external tools to read)
+    <id>.export.json     ← the default target of --profile-export (not the profile itself, adds no profile to the list)
+  config.json            ← global config: active_profile / lang / theme / base_mod / auto_chapter …
+  (the same config also has a save-area mirror: %LOCALAPPDATA%\DELTARUNE\Neutraled\config.json, see "The two copies of config.json" below)
+  mods/<mod>/<author>/<target>/mod.json   ← the truth about the enabled state lives in "enabled" here
 ```
 
-| 文件 | 作用 |
+| File | Role |
 | --- | --- |
-| `profiles/<id>.json` | 一个配置档：启用集合 + 设置 + 章节 |
-| `profiles/active.json` | 活动档指针的**镜像**；`config.json` 里的 `active_profile` 才是权威（见「活动档指针」） |
-| `config.json` | 档里记的设置会被写到这里；未知键与 `_comment` 原样保留（另有一份存档区镜像，见下） |
-| `mods/…/mod.json` | 每个 mod 的 `enabled` 字段；**缺这个字段 = 启用** |
+| `profiles/<id>.json` | One profile: enabled set + settings + chapters |
+| `profiles/active.json` | A **mirror** of the active-profile pointer; `active_profile` in `config.json` is the authoritative one (see "The active-profile pointer") |
+| `config.json` | The settings recorded in a profile are written here; unknown keys and `_comment` are kept as they are (there is also a save-area mirror, see below) |
+| `mods/…/mod.json` | The `enabled` field of each mod; **missing field = enabled** |
 
-### config.json 的两份副本（GameMaker 文件沙箱）
+### The two copies of config.json (GameMaker file sandbox)
 
-root 产物（游戏自带启动器 `data.win`，也就是**章节选择器**那一段）带 GameMaker 的**文件沙箱**：
+The root artifact (the game's own launcher `data.win`, i.e. the **chapter selector** part) carries GameMaker's **file sandbox**:
 
-* **写** `program_directory` 开头的 bundle 路径 → 实际落到**存档区** `<game_save_id>Neutraled/config.json`；
-* **读** bundle 路径时，只要存档区存在**同名文件**就被它遮蔽（**逐文件**遮蔽：同一次启动读 `Neutraled/mods/` 仍是真实 bundle，因为存档区没有 `mods` 目录）。
+* **Writing** a bundle path starting with `program_directory` → actually lands in the **save area** `<game_save_id>Neutraled/config.json`;
+* When **reading** a bundle path, if the save area has a file **of the same name** it shadows it (**per file**: the same launch still reads the real bundle for `Neutraled/mods/`, because the save area has no `mods` directory).
 
-章节产物（`chapterN_windows/data.win`）没有这层沙箱，直接用游戏根那份 ⇒ **同一份配置在两个阶段会读到两套内容**。
-实测（2026-09-27 探针，日志 `[PROBE] A/B/C`）：root 阶段 `program_directory` 明明是游戏根，读 `Neutraled/config.json` 却拿到存档区那份；
-而选择器读到 `lang=en`、章节内读到 `lang=zh`，跳过开关只在一边生效。
+Chapter artifacts (`chapterN_windows/data.win`) have no such sandbox and use the one in the game root directly ⇒ **the same config is read differently in the two phases**.
+Measured (2026-09-27 probe, log `[PROBE] A/B/C`): in the root phase `program_directory` is clearly the game root, yet reading `Neutraled/config.json` gets the save-area copy;
+and the selector reads `lang=en` while inside a chapter it reads `lang=zh`, so the skip toggle only takes effect on one side.
 
-现在两边都会自动收敛：
+Now both sides converge automatically:
 
-| 谁 | 做什么 |
+| Who | What it does |
 | --- | --- |
-| `api/ntl_config_paths.gml` + `api/ntl_config_load.gml` | **两处都读**（游戏根那份优先覆盖），读完把游戏根那份**镜像**回存档区 |
-| `api/ntl_config_set_lang.gml` | 面板里切语言时**两处都写** |
-| `builder/ConfigFile.cs`（CLI/GUI） | 每次 `Save` 都 best-effort 镜像到存档区（`Paths.SaveMirrorConfigPath`） |
+| `api/ntl_config_paths.gml` + `api/ntl_config_load.gml` | **reads both** (the game-root copy overrides), then **mirrors** the game-root copy back into the save area |
+| `api/ntl_config_set_lang.gml` | **writes both** when the language is switched in the panel |
+| `builder/ConfigFile.cs` (CLI/GUI) | best-effort mirror to the save area on every `Save` (`Paths.SaveMirrorConfigPath`) |
 
-⇒ 手改**哪一份**都行，下一次启动就会同步；日志里看 `[cfg] 配置来源: …`、`解析字段[1/2 <路径>]`、`已把游戏根 config.json 镜像到存档区: …`。
+⇒ You may edit **either** copy by hand and the next start synchronizes them; in the log look for `[cfg] config source: …`, `parsed field[1/2 <path>]`, `mirrored game-root config.json to the save area: …`.
 
-### 配置档 JSON 字段
+### Profile JSON fields
 
-一个档不长这样（实测导出的 `docsdemo.json`）：
+A profile looks like this (the measured `docsdemo.json` export):
 
 ```json
 {
   "id": "docsdemo",
-  "name": "文档演示档",
-  "description": "MANAGE.md 示例：把当前启用态存成一个档",
+  "name": "Docs demo profile",
+  "description": "MANAGE.md example: save the current enabled state as a profile",
   "created": "2026-09-26T12:32:00",
   "updated": "2026-09-26T12:32:33",
   "enabled": [
@@ -650,223 +650,223 @@ root 产物（游戏自带启动器 `data.win`，也就是**章节选择器**那
 }
 ```
 
-> 示例里的 `settings` 含 `lang` / `theme` / `auto_chapter`，这是**旧档**；新档默认只自动写入 `base_mod`（见下表与下文）。
+> The `settings` in the example contains `lang` / `theme` / `auto_chapter`; that is an **old profile**; a new profile by default only writes `base_mod` automatically (see the table below and further on).
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `id` | 档 id（= 文件名去掉 `.json`）；只能含字母/数字（含中文）/ `_ - . @ +`，长度 ≤128，不能含 `..` 或路径分隔符 |
-| `name` / `description` / `note` | 显示名 / 说明 / 备注（纯展示，不参与行为） |
-| `created` / `updated` | 本地时间 `yyyy-MM-ddTHH:mm:ss`；保存时自动刷新 `updated` |
-| `enabled` | 启用 mod 的 id 列表（**不在此列表里的 mod 会被禁用**） |
-| `settings` | 应用时要写进 `config.json` 的键值；**新建档默认只自动捕获 `base_mod`**，档里原本记过的键（如旧档的 `lang`/`theme`/`auto_chapter`）继续保留 |
-| `chapters` | 由启用 mod 的章节推导（`root` 排最前），只作展示与恢复点参考 |
-| `mods_root` | mods 根，默认 `mods`；只接受 `Neutraled` 之下的相对路径 |
+| `id` | Profile id (= file name without `.json`); may only contain letters/digits (Chinese included) / `_ - . @ +`, at most 128 characters, and must not contain `..` or a path separator |
+| `name` / `description` / `note` | Display name / description / note (display only, does not take part in behavior) |
+| `created` / `updated` | Local time `yyyy-MM-ddTHH:mm:ss`; `updated` is refreshed automatically on save |
+| `enabled` | List of enabled mod ids (**mods not in this list are disabled**) |
+| `settings` | Key-values to write into `config.json` on apply; **a new profile by default only auto-captures `base_mod`**, while keys the profile already recorded (such as an old profile's `lang`/`theme`/`auto_chapter`) are kept |
+| `chapters` | Derived from the chapters of the enabled mods (`root` first), used only for display and restore-point reference |
+| `mods_root` | The mods root, `mods` by default; only relative paths under `Neutraled` are accepted |
 
-内置自动采集的设置键（`Profiles.cs:82-92`，按写入顺序）：只有 `base_mod`。
-* `lang` / `theme` 是**可选覆盖**：档里原本记过就继续保留，新档不再自动捕获（避免切档顺手改掉界面语言/主题）；
-* `cache_max_mb` 是机器相关设置，不进配置档；
-* `auto_skip_selector` / `skip_legend` 等旧键已废弃，由 `ConfigSchema` 映射到 `auto_skip` / `skip_intro`，不再采集；
-**特意不含 `active_profile`** —— 它是「当前用哪个档」的指针，不属于任何一个档的内容。
+Built-in automatically collected setting keys (`Profiles.cs:82-92`, in write order): only `base_mod`.
+* `lang` / `theme` are **optional overrides**: kept if the profile already recorded them, no longer auto-captured for new profiles (so switching a profile does not incidentally change the UI language/theme);
+* `cache_max_mb` is a machine-specific setting and is not part of a profile;
+* old keys such as `auto_skip_selector` / `skip_legend` are deprecated, mapped by `ConfigSchema` to `auto_skip` / `skip_intro`, and no longer collected;
+**Deliberately excludes `active_profile`** — it is the pointer to "which profile is in use" and belongs to no profile's content.
 
 ---
 
-### 命令一览
+### Command overview
 
-| 命令 | 作用 | 实测退出码 |
+| Command | Effect | Measured exit code |
 | --- | --- | --- |
-| `--profile-list` | 列出全部档 + 活动档（`*` 标记） | 0 |
-| `--profile-show [id]` | 看某个档的详情；省略 id = 看活动档 | 0（找不到也是 0） |
-| `--profile-new <id> [--name 显示名] [--from 已有档id] [--desc 说明]` | 新建；`--from` = 以某档为底，否则按当前实际状态生成 | **恒 0**（非法 id / 重名也是 0） |
-| `--profile-use <id>` | 应用（改 `enabled` + 写设置 + 设为活动档） | 0；档不存在 **2** |
-| `--profile-copy <源id> <目标id> [--name 显示名]` | 复制一份 | 0；源不存在/目标已存在 **1** |
-| `--profile-rename <旧id> <新id>` | 改名（= 换文件名；活动档会被同步） | 0；失败 **1** |
-| `--profile-delete <id> [--force]` | 删除档文件（**不动 mod 文件**；活动档/默认档需 `--force`） | 0；被拒/不存在 **1** |
-| `--profile-export <id> [--out 文件]` | 导出为自包含 JSON | 0；找不到该档 **2** |
-| `--profile-import <文件> [--force]` | 导入（重名要 `--force`） | 0；重名未加 `--force` / 内容非法 **2** |
+| `--profile-list` | list all profiles + the active one (`*` marker) | 0 |
+| `--profile-show [id]` | show one profile's details; omitting the id = the active profile | 0 (also 0 when not found) |
+| `--profile-new <id> [--name display-name] [--from existing-profile-id] [--desc description]` | create; `--from` = base on a profile, otherwise generate from the current actual state | **always 0** (invalid id / duplicate name also 0) |
+| `--profile-use <id>` | apply (rewrite `enabled` + write settings + make it active) | 0; profile missing **2** |
+| `--profile-copy <source id> <target id> [--name display-name]` | copy | 0; source missing/target exists **1** |
+| `--profile-rename <old id> <new id>` | rename (= change the file name; an active profile is updated too) | 0; failure **1** |
+| `--profile-delete <id> [--force]` | delete the profile file (**mod files untouched**; the active/default profile needs `--force`) | 0; refused/missing **1** |
+| `--profile-export <id> [--out file]` | export as self-contained JSON | 0; profile not found **2** |
+| `--profile-import <file> [--force]` | import (a duplicate name needs `--force`) | 0; duplicate name without `--force` / invalid content **2** |
 
-**位置参数必须写在选项前面**（解析器遇到下一个 `--` 就停止收集位置参数）：`--profile-use 剧情 --force` ✅，`--profile-use --force 剧情` ❌。
+**Positional arguments must be written before the options** (the parser stops collecting positional arguments at the next `--`): `--profile-use story --force` ✅, `--profile-use --force story` ❌.
 
 ---
 
-### 实测输出
+### Measured output
 
-> 下列输出产生于 2026-09-26（旧版采集 8 个设置键）。2026-11 起新建档默认只采集 `base_mod`；旧档里原本记过的 `lang` / `theme` / `auto_chapter` 等键仍会照旧套用 —— 所以「设置」行的条数可能因档而异。
+> The output below was produced on 2026-09-26 (the old version collected 8 setting keys). Since 2026-11 a new profile only collects `base_mod` by default; keys such as `lang` / `theme` / `auto_chapter` already recorded in an old profile are still applied as before — so the number of entries on the "settings" line can differ per profile.
 
-#### 1. 列出：`--profile-list`
+#### 1. Listing: `--profile-list`
 
 ```bash
 ntl-gui.exe --profile-list
 ```
 
 ```
-游戏根: <演示用游戏根>
-[配置档] 配置档目录：<演示用游戏根>\Neutraled\profiles
-[配置档]   docsdemo  文档演示档  启用 2 个 mod  更新 2026-09-26T12:32:33
-[配置档] * ghostdemo  手写导入的档  启用 2 个 mod  更新 2026-09-26T12:32:34
-[配置档] 共 2 个配置档（活动：ghostdemo）
+Game root: <demo game root>
+[profiles] Profile directory: <demo game root>\Neutraled\profiles
+[profiles]   docsdemo  Docs demo profile  enabled 2 mods  updated 2026-09-26T12:32:33
+[profiles] * ghostdemo  Hand-written imported profile  enabled 2 mods  updated 2026-09-26T12:32:34
+[profiles] 2 profiles in total (active: ghostdemo)
 ```
 
-一行一档，列 = `标记  id  显示名  启用 N 个 mod  更新时间`；`*` = 当前活动档。目录里一个档都没有时：
+One line per profile, columns = `marker  id  display name  N mods enabled  update time`; `*` = the currently active profile. When the directory has no profile at all:
 
 ```
-[配置档] 还没有配置档（用 --profile-new <id> 新建）
+[profiles] no profiles yet (create one with --profile-new <id>)
 ```
 
-> 旧版本（≤2026-10）这里曾误写成一个不存在的开关名；当前源码与示例输出都已是 `--profile-new`（`builder/Profiles.cs:756`）。
+> Older versions (≤2026-10) mistakenly wrote a non-existent switch name here; both the current source and the sample output now say `--profile-new` (`builder/Profiles.cs:756`).
 
-#### 2. 看详情：`--profile-show [id]`
+#### 2. Showing details: `--profile-show [id]`
 
 ```bash
 ntl-gui.exe --profile-show
 ```
 
 ```
-游戏根: <演示用游戏根>
-[配置档] id: ghostdemo
-[配置档] 名称: 手写导入的档
-[配置档] 说明: 演示导入 + 找不到 mod 的提示
-[配置档] 创建: 2026-09-26T12:32:34  更新: 2026-09-26T12:32:34
-[配置档] 章节: chapter1
-[配置档] mods 根: mods
-[配置档] 启用 mod：2 个
-[配置档]   - demoa.docs
-[配置档]   - nosuch.mod
-[配置档] 设置：2 项
-[配置档]   - debug_live = 1
-[配置档]   - lang = "zh"
+Game root: <demo game root>
+[profiles] id: ghostdemo
+[profiles] name: Hand-written imported profile
+[profiles] description: demo import + hint for a missing mod
+[profiles] created: 2026-09-26T12:32:34  updated: 2026-09-26T12:32:34
+[profiles] chapters: chapter1
+[profiles] mods root: mods
+[profiles] enabled mods: 2
+[profiles]   - demoa.docs
+[profiles]   - nosuch.mod
+[profiles] settings: 2
+[profiles]   - debug_live = 1
+[profiles]   - lang = "zh"
 ```
 
-设置项按**键名**排序，值直接是 `config.json` 里的原始 JSON 片段（字符串带引号）。
-省略 id 时显示**活动档**；活动档指针指向一个不存在的档时，这里会打印 `找不到配置档 vanished` 而**退出码仍是 0**。
+Setting entries are sorted by **key name**, and the value is the raw JSON fragment from `config.json` (strings quoted).
+Omitting the id shows the **active profile**; when the active-profile pointer points at a profile that does not exist, this prints `profile not found: vanished` while **the exit code is still 0**.
 
-#### 3. 新建：`--profile-new`
+#### 3. Creating: `--profile-new`
 
 ```bash
-ntl-gui.exe --profile-new docsdemo --name "文档演示档" --desc "MANAGE.md 示例：把当前启用态存成一个档"
+ntl-gui.exe --profile-new docsdemo --name "Docs demo profile" --desc "MANAGE.md example: save the current enabled state as a profile"
 ```
 
 ```
-[配置档] 已创建 docsdemo（启用 2 个 mod）
-[配置档] 已创建 docsdemo
+[profiles] created docsdemo (2 mods enabled)
+[profiles] created docsdemo
 ```
 
-两行：第一行来自模块，第二行来自 CLI 包装。`--from` 指定来源档（复制它的启用集合与设置）；来源档找不到时会**降级**成按当前实际状态生成：
+Two lines: the first comes from the module, the second from the CLI wrapper. `--from` names the source profile (its enabled set and settings are copied); when the source profile is not found it **degrades** to generating from the current actual state:
 
 ```
-[配置档] 找不到来源档 nosuch，改为按当前实际状态生成
+[profiles] source profile nosuch not found, building from the current actual state instead
 ```
 
-id 已存在时不覆盖，但仍会打印「已创建」且退出码 0：
+When the id already exists it does not overwrite, yet still prints "created" with exit code 0:
 
 ```bash
 ntl-gui.exe --profile-new docsdemo
 ```
 
 ```
-[配置档] 已存在同名档，未覆盖：docsdemo
-[配置档] 已创建 docsdemo
+[profiles] a profile with the same name already exists, not overwritten: docsdemo
+[profiles] created docsdemo
 ```
 
-> `--desc` 实测有效，但**用法行里没列它**：`用法: --profile-new <id> [--name 显示名] [--from 已有档id]`（这一行写在 **stderr**）。
-> `--profile-new` 无参数时：stdout 只有 `游戏根: …`，stderr 是上面那行用法，退出码 **2**。
+> `--desc` works in practice but **is not listed in the usage line**: `usage: --profile-new <id> [--name display-name] [--from existing-profile-id]` (that line is written to **stderr**).
+> `--profile-new` with no arguments: stdout only has `Game root: …`, stderr is the usage line above, exit code **2**.
 
-#### 4. 复制与改名：`--profile-copy` / `--profile-rename`
+#### 4. Copying and renaming: `--profile-copy` / `--profile-rename`
 
 ```bash
-ntl-gui.exe --profile-copy docsdemo dcopy --name "复制出来的档"
+ntl-gui.exe --profile-copy docsdemo dcopy --name "the copied profile"
 ntl-gui.exe --profile-rename dcopy drenamed
 ```
 
 ```
-[配置档] 已复制 docsdemo → dcopy
-[配置档] 已重命名 dcopy → drenamed
+[profiles] copied docsdemo → dcopy
+[profiles] renamed dcopy → drenamed
 ```
 
-目标已存在时不覆盖（退出码 **1**）：
+When the target already exists it does not overwrite (exit code **1**):
 
 ```
-[配置档] 目标已存在，未覆盖：docsdemo
+[profiles] target already exists, not overwritten: docsdemo
 ```
 
-改名 = 换文件名。实现是**先写新文件成功、再删旧文件**，中途失败最多多出一份档，不会丢数据；若改的正是活动档，指针会一起切到新 id。
+Renaming = changing the file name. The implementation is **write the new file successfully first, then delete the old one**, so a failure halfway leaves at most one extra profile and never loses data; if the profile being renamed is the active one, the pointer switches to the new id along with it.
 
-#### 5. 应用（切换）：`--profile-use`
+#### 5. Applying (switching): `--profile-use`
 
 ```bash
 ntl-gui.exe --profile-use docsdemo
 ```
 
 ```
-[配置档] demoa.docs: 启用
-[配置档] demod.docs: 禁用
-[配置档] 已写入 2 项设置
-[配置档] 已应用 docsdemo：改动 2 个 mod，2 项设置
-[配置档] 已应用 docsdemo（改动 2 个 mod）
+[profiles] demoa.docs: enabled
+[profiles] demod.docs: disabled
+[profiles] wrote 2 settings
+[profiles] applied docsdemo: changed 2 mods, 2 settings
+[profiles] applied docsdemo (changed 2 mods)
 ```
 
-* 每条 `启用 / 禁用` 都是一次 `mod.json` 的读-改-写，**只动 `enabled` 一个键**，其它字段（含未知字段）原样保留。
-* **没被这档列出的 mod 会被禁用**（上面 `demod.docs` 就是这样被关掉的）。
-* 档里有、但 `mods/` 里扫不到的 id 只警告，不中断：
+* Every `enabled / disabled` line is one read-modify-write of `mod.json`, **touching only the `enabled` key**, with every other field (including unknown ones) kept as it is.
+* **Mods not listed by this profile are disabled** (that is how `demod.docs` got turned off above).
+* Ids that are in the profile but cannot be found under `mods/` only produce a warning and do not abort:
 
 ```
-[配置档] 忽略：找不到 mod nosuch.mod
-[配置档] 已应用 ghostdemo：改动 1 个 mod，1 项设置
+[profiles] ignored: mod nosuch.mod not found
+[profiles] applied ghostdemo: changed 1 mod, 1 setting
 ```
 
-* **幂等**：紧接着再应用同一个档：
+* **Idempotent**: applying the same profile again right afterwards:
 
 ```bash
 ntl-gui.exe --profile-use docsdemo
 ```
 
 ```
-[配置档] 已应用 docsdemo：改动 0 个 mod，0 项设置
+[profiles] applied docsdemo: changed 0 mods, 0 settings
 ```
 
-值已经一致的 mod 与设置键**一律不写盘**（连 `config.json` 的时间戳都不变），所以反复执行安全、也适合写进启动脚本。
-档不存在时打印 `[配置档] 找不到配置档 nosuch`，退出码 **2**。
+Mods and setting keys whose values already agree are **never written to disk** (not even the timestamp of `config.json` changes), so repeated runs are safe and it is also a good fit for startup scripts.
+When the profile does not exist it prints `[profiles] profile nosuch not found` and the exit code is **2**.
 
-#### 6. 删除：`--profile-delete`
+#### 6. Delete: `--profile-delete`
 
 ```bash
-ntl-gui.exe --profile-delete docsalt          # 普通档，直接删
-ntl-gui.exe --profile-delete docsdemo         # 当前活动档 → 拒绝
-ntl-gui.exe --profile-delete docsdemo --force # 加 --force
+ntl-gui.exe --profile-delete docsalt          # normal profile, delete directly
+ntl-gui.exe --profile-delete docsdemo         # current active profile → refused
+ntl-gui.exe --profile-delete docsdemo --force # add --force
 ```
 
 ```
-[配置档] 已删除配置档 docsalt（mod 文件未动）
-[配置档] docsdemo 是当前活动档，删除需 --force
-[配置档] 已经没有配置档了，活动档指针已清空
-[配置档] 已删除配置档 docsdemo（mod 文件未动）
+[profiles] deleted profile docsalt (mod files untouched)
+[profiles] docsdemo is the active profile; use --force to delete
+[profiles] no profiles left; active pointer cleared
+[profiles] deleted profile docsdemo (mod files untouched)
 ```
 
-* 只删 `profiles/<id>.json`，**绝不删 mod 文件**（日志里也会写明）。
-* 两类档需要 `--force`：`default`（`[配置档] default 是默认档，删除需 --force`）与**当前活动档**。
-* 删掉的若是活动档：还有别的档就自动切到列表里第一个（`[配置档] 活动档已切到 <id>`）；一个都不剩就把指针清空。
-* 被拒绝或档不存在时退出码是 **1**（不是 2 —— 与 export/import 的约定不一致，见「已知限制」）。
+* Only `profiles/<id>.json` is deleted; **mod files are never deleted** (the log states this as well).
+* Two kinds of profiles require `--force`: `default` (`[profiles] default is the default profile; use --force to delete`) and the **currently active profile**.
+* If the deleted profile was the active one: if others remain it switches automatically to the first in the list (`[profiles] active profile switched to <id>`); if none are left the pointer is cleared.
+* When refused or when the profile does not exist the exit code is **1** (not 2 — inconsistent with the export/import convention, see "Known limitations").
 
-#### 7. 导出与导入：`--profile-export` / `--profile-import`
+#### 7. Export and import: `--profile-export` / `--profile-import`
 
 ```bash
 ntl-gui.exe --profile-export docsdemo
 ```
 
 ```
-[配置档] 已导出 docsdemo → <演示用游戏根>\Neutraled\profiles\docsdemo.export.json
+[profiles] exported docsdemo → <demo game root>\Neutraled\profiles\docsdemo.export.json
 ```
 
-不写 `--out` 时落在 `profiles/<id>.export.json`；`--out` 可以是任意路径：
+Without `--out` it lands in `profiles/<id>.export.json`; `--out` may be any path:
 
 ```bash
-ntl-gui.exe --profile-export docsdemo --out "<演示目录>\docsdemo-backup.json"
+ntl-gui.exe --profile-export docsdemo --out "<demo dir>\docsdemo-backup.json"
 ```
 
 ```
-[配置档] 已导出 docsdemo → <演示目录>\docsdemo-backup.json
+[profiles] exported docsdemo → <demo dir>\docsdemo-backup.json
 ```
 
-导出文件是**自包含**的（带 schema 版本，便于以后升级格式）：
+The export file is **self-contained** (it carries a schema version, so the format can be upgraded later):
 
 ```json
 {
@@ -874,54 +874,54 @@ ntl-gui.exe --profile-export docsdemo --out "<演示目录>\docsdemo-backup.json
   "kind": "neutraled.profile",
   "api": "1.0.0",
   "exported": "2026-09-26T12:32:05",
-  "profile": { "id": "docsdemo", "name": "文档演示档", "enabled": [ "demoa.docs", "demob.docs" ], "settings": { "lang": "zh" } }
+  "profile": { "id": "docsdemo", "name": "Docs Demo Profile", "enabled": [ "demoa.docs", "demob.docs" ], "settings": { "lang": "zh" } }
 }
 ```
 
-导入：
+Import:
 
 ```bash
 ntl-gui.exe --profile-import "<…>\docsdemo.export.json"
 ```
 
 ```
-[配置档] 已导入 docsdemo（启用 2 个 mod）
-[配置档] 已导入 1 条
+[profiles] imported docsdemo (enabled 2 mods)
+[profiles] imported 1 entry
 ```
 
-* 吃**带 `profile` 封装的导出文件**，也吃**裸的档对象**（手写一个 `.json` 直接导入即可）。
-* 同名档已存在时拒绝并退出 **2**：`[配置档] docsdemo 已存在（加 --force 覆盖）`；加 `--force` 覆盖成功。
-* 内容非法时：`[配置档] 导入失败：…` / `[配置档] 导入失败：内容里没有配置档`，退出码 2。
+* It accepts **an export file wrapped in `profile`**, and also **a bare profile object** (hand-write a `.json` and import it directly).
+* If a profile with the same name already exists it refuses and exits **2**: `[profiles] docsdemo already exists (add --force to overwrite)`; with `--force` the overwrite succeeds.
+* On invalid content: `[profiles] import failed: …` / `[profiles] import failed: no profile in content`, exit code 2.
 
 ---
 
-### 关键设计
+### Key design
 
-#### 启用态的真相只有一处
+#### The enabled state has exactly one source of truth
 
-配置档**不保存**「我改过哪些 mod.json」，而是把启用态视为 `mods/…/mod.json` 里 `enabled` 的当前值（**缺字段 = 启用**，`Mods.cs:94`）。因此：
+A profile **does not store** "which mod.json files I changed"; instead it treats the enabled state as the current value of `enabled` inside `mods/…/mod.json` (**missing field = enabled**, `Mods.cs:94`). Therefore:
 
-* GUI 的勾选框、配置档切换、手工改 `mod.json` 改的都是同一处，不会互相覆盖成两份事实；
-* `--profile-new` 不带 `--from` 时采集的是**当前实际启用态**（等价于「把现在的状态存成一个档」），不是凭空一个空档。
+* The GUI checkboxes, profile switching and hand edits to `mod.json` all change the same place, and never overwrite each other into two copies of the truth;
+* `--profile-new` without `--from` captures the **currently effective enabled state** (equivalent to "save the present state as a profile"), not an empty profile invented from nothing.
 
-> ⚠ **mod id 会变成小写**：`mods/DemoA/docs/chapter1/` 这个 mod 的 id 是 `demoa.docs`（由 `name` + 作者目录名生成后规范化）。
-> 档里的 `enabled` 列表写的就是这个运行时 id，手写档时要照抄小写形式。
+> ⚠ **Mod ids become lowercase**: the mod in `mods/DemoA/docs/chapter1/` has the id `demoa.docs` (generated from `name` + the author directory name, then normalized).
+> The `enabled` list in a profile records exactly this runtime id, so copy the lowercase form when hand-writing a profile.
 
-#### 活动档指针（两处，一主一镜像）
+#### The active-profile pointer (two places, one authoritative and one mirror)
 
-| 位置 | 角色 |
+| Location | Role |
 | --- | --- |
-| `config.json: active_profile` | **权威**。`--profile-use` 会写它 |
-| `profiles/active.json` | **镜像**（`{"active":"<id>"}`），给外部工具/脚本读 |
+| `config.json: active_profile` | **Authoritative**. `--profile-use` writes it |
+| `profiles/active.json` | **Mirror** (`{"active":"<id>"}`), for external tools/scripts to read |
 
-读取顺序是 `config.json: active_profile` → `profiles/active.json: active` → `default`。所以：
+The read order is `config.json: active_profile` → `profiles/active.json: active` → `default`. Therefore:
 
-* 外部工具只写 `active.json` 也能生效（实测：把 `config.json` 里的 `active_profile` 键删掉后，`--profile-list` 依然报告 `活动：ghostdemo`，`--profile-show` 也直接显示它，并打上 `*`）；
-* 反过来，`config.json` 里的指针**可能悬空**（指向已删除的档）—— 实测这时 `--profile-list` 照常列出全部档、只报告 `活动：vanished`，`--profile-show` 打印 `找不到配置档 vanished`，**都不会崩**。
+* An external tool that only writes `active.json` still takes effect (measured: after deleting the `active_profile` key from `config.json`, `--profile-list` still reports `active: ghostdemo` and `--profile-show` shows it directly, marked with `*`);
+* Conversely, the pointer in `config.json` **may dangle** (point at a deleted profile) — measured, `--profile-list` still lists every profile and only reports `active: vanished`, while `--profile-show` prints `profile vanished not found`, and **neither crashes**.
 
-#### 消息语言跟着 `config.json` 的 `lang` 走
+#### The message language follows `lang` in `config.json`
 
-`--profile-use` 会把档里的 `settings.lang` 写进 `config.json`，而 CLI 的消息语言又读 `config.json`（`--lang` 可临时覆盖）—— 所以**切换一个 `lang=en` 的档之后，后续命令的输出会变成英文**。实测连续两条命令：
+`--profile-use` writes the profile's `settings.lang` into `config.json`, and the CLI message language in turn reads `config.json` (`--lang` can override it temporarily) — so **after switching to a profile with `lang=en`, the output of subsequent commands becomes English**. Measured, two commands in a row:
 
 ```
 [Profiles] demoa.docs: enabled
@@ -930,119 +930,119 @@ ntl-gui.exe --profile-import "<…>\docsdemo.export.json"
 [Profiles] Applied docsdemo: 2 mods changed, 2 settings changed
 [Profile] Applied docsdemo (2 mods changed)
 
-[配置档] 已应用 docsdemo：改动 0 个 mod，0 项设置
+[profiles] 已应用 docsdemo：改动 0 个 mod，0 项设置
 ```
 
-（第一段的英文不是缺翻译：那时 `config.json` 的 `lang` 是 `en`；同一档写回 `lang: "zh"` 之后的第二条命令就是中文。
-注意**你自己起的档名、mod 名不会跟着变** —— 那是数据，不是界面文案。）
+(The English in the first block is not a missing translation: at that point `lang` in `config.json` was `en`; the second command, run after the same profile wrote `lang: "zh"` back, is Chinese.
+Note that **profile names and mod names you chose yourself do not change with it** — that is data, not UI copy.)
 
-#### 名字与路径的安全校验
+#### Safety validation of names and paths
 
-`id` 来自命令行、`mod.json`、导入文件或 Web 请求，所以统一在入口判定一次（`Profiles.cs:12-48 PathGuard`）：
+The `id` comes from the command line, `mod.json`, an import file or a Web request, so it is checked once at the entry point (`Profiles.cs:12-48 PathGuard`):
 
-* `IsSafeName`：非空、≤128 字符、不等于 `.`/`..`、不含 `..`、不含路径分隔符与通配符，只允许字母/数字（含中文等非 ASCII 字母）与 `_ - . @ +`；
-* `Under`：归一化后做前缀比较（Windows 忽略大小写）—— **任何删除/覆盖动手前都要过这一关**，所以 `../evil` 这类 id 既进不了文件名，也删不到 `profiles/` 之外。
+* `IsSafeName`: non-empty, ≤128 characters, not equal to `.`/`..`, contains no `..`, contains no path separators or wildcards, and only allows letters/digits (including non-ASCII letters such as Chinese) plus `_ - . @ +`;
+* `Under`: prefix comparison after normalization (case-insensitive on Windows) — **every delete/overwrite has to pass this gate before anything is touched**, so ids such as `../evil` can neither get into a file name nor delete anything outside `profiles/`.
 
-实测：`--profile-new "名字带空格"` 能创建（中文 id 合法）；`--profile-new ../evil` 与 `--profile-new bad/id2` 被拒绝。
-
----
-
-### 已知限制
-
-1. **`--profile-new` 恒返回 0**。id 非法（`../evil`）或同名已存在时，模块只打一行 `非法 id：…` / `已存在同名档，未覆盖：…`，CLI 仍然追加 `[配置档] 已创建 ../evil` 并退出 0 —— 脚本**不能靠退出码判断新建是否真的发生**，要自己查 `profiles/<id>.json` 是否存在。
-2. **`--profile-delete` 被拒时退出 1，而 `--profile-export`/`--profile-import` 的参数/重名问题退出 2**，同一族命令的退出码语义不统一（`0` 成功、`1` 失败、`2` 用法/参数问题、`3` 被拒绝 是 MANAGE.md 的约定）。
-3. **`--desc` 有效但不在用法行里**；用法行只列 `--name` 与 `--from`。
-4. **档里找不到的 mod 只会被忽略**（一行 `[配置档] 忽略：找不到 mod <id>`）。这种档看起来「应用成功」，实际少改了几个 mod —— 手工编辑档、或 mod 被删掉之后容易踩到。
-5. **配置档不记录 mod 的版本与内容**：它只管「开/关」。要能还原到某个版本，用快照（[MANAGE.md](MANAGE.md)）；要整游戏回退用恢复点（[MANAGE.md](MANAGE.md)）。
-6. **采集的设置键是白名单**：新建档只会自动捕获 `base_mod`；档里原本记过的键会被保留并继续跟随；其它模块以后新加的键，除非该档曾经记过，否则不会自动采集（规范键表见 `builder/ConfigSchema.cs`）。
-7. **游戏内控制台没有配置档命令**。控制台里的 `profile` 是**性能统计**（FPS / 缓存命中 / Hook 数 / 对象数，`api/ntl_console_profile.gml`、`ntl_i18n_init.gml:118`）—— 与本文的配置档**同名但无关**。切档目前只有 CLI 与 GUI/Web 两个入口。
-8. **未验证的部分**：GUI / Web / 插件侧的配置档入口（只测了 CLI）；游戏**正在运行时**切档（会改 `mod.json`，下一次部署才生效，未实测并发场景）；macOS/Linux 上的行为（本机 Windows 10 实测，路径校验与大小写规则在源码里按平台分支）。
-9. **`profiles/active.json` 的语义与 [MANAGE.md](MANAGE.md) §1 的描述有出入**：那里写它「仅记录，不改行为」，实测它在 `config.json` 的 `active_profile` 缺失/为空时**会被当成活动档**（回退读取，见「活动档指针」）。
+Measured: `--profile-new "café au lait"` succeeds (a non-ASCII id is legal); `--profile-new ../evil` and `--profile-new bad/id2` are rejected.
 
 ---
 
-### 相关文件
+### Known limitations
 
-| 位置 | 说明 |
+1. **`--profile-new` always returns 0**. When the id is illegal (`../evil`) or a profile with the same name already exists, the module only prints one line `invalid id: …` / `same-name profile already exists, not overwritten: …`, while the CLI still appends `[profiles] created ../evil` and exits 0 — scripts **cannot use the exit code to tell whether creation really happened**; check for yourself whether `profiles/<id>.json` exists.
+2. **`--profile-delete` exits 1 when refused, whereas argument/duplicate-name problems in `--profile-export`/`--profile-import` exit 2**, so the exit-code semantics within the same command family are inconsistent (`0` success, `1` failure, `2` usage/argument problem, `3` refused is the MANAGE.md convention).
+3. **`--desc` works but is not in the usage line**; the usage line only lists `--name` and `--from`.
+4. **A mod listed in a profile but not found is simply ignored** (one line `[profiles] ignored: mod <id> not found`). Such a profile looks like it "applied successfully" while actually leaving a few mods unchanged — easy to run into after hand-editing a profile or deleting a mod.
+5. **Profiles do not record mod versions or contents**: they only handle on/off. To return to a specific version use snapshots ([MANAGE.md](MANAGE.md)); for a whole-game rollback use a restore point ([MANAGE.md](MANAGE.md)).
+6. **The captured setting keys are a whitelist**: creating a profile only auto-captures `base_mod`; keys the profile already recorded are kept and keep being tracked; keys other modules add later are not auto-captured unless that profile once recorded them (see `builder/ConfigSchema.cs` for the canonical key table).
+7. **The in-game console has no profile command**. `profile` in the console is a **performance readout** (FPS / cache hits / hook count / object count, `api/ntl_console_profile.gml`, `ntl_i18n_init.gml:118`) — it **shares the name but has nothing to do** with the profiles in this document. Switching profiles currently has only two entry points: CLI and GUI/Web.
+8. **Not verified**: the profile entry points on the GUI / Web / plugin side (only the CLI was tested); switching profiles **while the game is running** (it edits `mod.json`, effective only on the next deploy; concurrent scenarios were not measured); behaviour on macOS/Linux (measured on Windows 10 locally; path validation and case rules branch by platform in the source).
+9. **The semantics of `profiles/active.json` differ from the description in [MANAGE.md](MANAGE.md) §1**: that text says it "only records, does not change behaviour", but measured it **is treated as the active profile** when `active_profile` in `config.json` is missing/empty (fallback read, see "The active-profile pointer").
+
+---
+
+### Related files
+
+| Location | Description |
 | --- | --- |
-| `builder/Profiles.cs` | 配置档读写 / 应用 / 导入导出（本文的实现） |
-| `builder/CliFeatures.cs` | `--profile-*` 的接线、位置参数解析与退出码 |
-| `builder/ConfigFile.cs` | `config.json` 的读-改-写（保留未知键，UTF-8 无 BOM）+ 镜像到存档区 |
-| `builder/Paths.cs` | 游戏根探测与 `Neutraled/*` 各目录常量 |
-| `docs/MANAGE.md` §2 | 配置档概览（速查） |
-| `docs/MANAGE.md` §3 / §4 | 单 mod 版本快照 / 整游戏恢复点 |
+| `builder/Profiles.cs` | profile read/write / apply / import-export (the implementation behind this document) |
+| `builder/CliFeatures.cs` | wiring of `--profile-*`, positional argument parsing and exit codes |
+| `builder/ConfigFile.cs` | read-modify-write of `config.json` (unknown keys preserved, UTF-8 without BOM) + mirroring into the save area |
+| `builder/Paths.cs` | game root detection and the `Neutraled/*` directory constants |
+| `docs/MANAGE.md` §2 | profiles overview (quick reference) |
+| `docs/MANAGE.md` §3 / §4 | per-mod version snapshots / whole-game restore points |
 
 ---
 
-## 快照（SNAPSHOTS）
+## Snapshots (SNAPSHOTS)
 
-> **一句话**：把**某一个 mod 的整个目录**按版本存一份**真实副本**（`snapshots/<modId>/<版本>/`），之后一条命令就能把这个 mod 原地切回那一版 —— 用来在升级/试验之后退回来。
+> **In one sentence**: store a **real copy** of **one mod's entire directory** per version (`snapshots/<modId>/<version>/`), after which a single command can switch that mod back to that version in place — for stepping back after an upgrade/experiment.
 
-配置档管「开哪些 mod」（见 [MANAGE.md](MANAGE.md)），整游戏回退用恢复点（见 [MANAGE.md](MANAGE.md)）；本文只管**单个 mod 的版本**。
-功能概览见 [MANAGE.md](MANAGE.md) §3。
+Profiles cover "which mods are on" (see [MANAGE.md](MANAGE.md)); whole-game rollback uses restore points (see [MANAGE.md](MANAGE.md)); this document only covers **a single mod's versions**.
+For a feature overview see [MANAGE.md](MANAGE.md) §3.
 
-> **关于下面的输出**：本文每个代码块都是**真跑出来的**（exe 指向一个临时搭的沙箱游戏根 `…\<演示用游戏根>`，里面有 4 个演示 mod），避免动真实仓库。
-> 在你机器上第一行是你的真实游戏根，其余格式一致。`[快照]` 行都在 **stdout**；失败原因写 **stderr** 并带 `[错误] ` 前缀。
-
----
-
-### 目的
-
-mod 升到新版之后想退回去，常见做法是「重装旧包」或「从备份里翻」——前者要知道下载地址，后者容易拷错目录。快照把这件事变成：
-
-* **存**：`--snapshot-create <modId>` —— 把 `mods/` 里这个 mod 的目录整份复制进 `Neutraled\snapshots\<modId>\<版本>\`；
-* **回**：`--snapshot-use <modId> <版本>` —— 用那份副本**原地覆盖**回来，多余文件一并清掉，**回切之前还会自动把现状另存一份**（后路）。
-* **保底**：`--snapshot-auto` —— 给每个 mod 的当前版本各存一份（已存在则跳过），可以放心反复跑、适合放进部署流程。
-
-实测：4 个文件的 mod 存一份不到 0.2 秒；回切 4 个文件 + 清理 1 个多余文件同样不到 0.2 秒。
+> **About the output below**: every code block in this document is **real output from an actual run** (the exe pointed at a temporarily built sandbox game root `…\<demo game root>` with 4 demo mods inside), so the real repository was never touched.
+> On your machine the first line is your real game root; the rest of the format is identical. `[snapshot]` lines all go to **stdout**; failure reasons go to **stderr** with a `[error] ` prefix.
 
 ---
 
-### 快速上手
+### Purpose
+
+After a mod is upgraded to a new version, going back is often done by "reinstalling the old package" or "digging through a backup" — the former requires knowing the download URL, the latter easily copies the wrong directory. Snapshots turn this into:
+
+* **Save**: `--snapshot-create <modId>` — copy this mod's whole directory from `mods/` into `Neutraled\snapshots\<modId>\<version>\`;
+* **Restore**: `--snapshot-use <modId> <version>` — **overwrite in place** with that copy, removing extra files as well, and **before switching back it automatically saves the current state as well** (a way back).
+* **Safety net**: `--snapshot-auto` — save one snapshot of each mod's current version (skip if it already exists); safe to run repeatedly and suitable for a deploy pipeline.
+
+Measured: snapshotting a 4-file mod takes under 0.2 seconds; switching back 4 files plus cleaning 1 extra file likewise takes under 0.2 seconds.
+
+---
+
+### Quick start
 
 ```bash
-# 存一份（版本号缺省 = 读这个 mod 的 mod.json 的 version）
-ntl-gui.exe --snapshot-create demoa.docs --note "升级 2.0 之前"
+# Save one (version defaults to the version in this mod's mod.json)
+ntl-gui.exe --snapshot-create demoa.docs --note "before upgrading to 2.0"
 
-# 看这个 mod 有哪些版本
+# See which versions this mod has
 ntl-gui.exe --snapshot-list demoa.docs
 
-# 切回去（先把当前内容另存成 auto-<时间戳>，再覆盖）
+# Switch back (first save the current content as auto-<timestamp>, then overwrite)
 ntl-gui.exe --snapshot-use demoa.docs 1.0.0
 
-# 给所有 mod 的当前版本存保底快照（幂等）
+# Save a safety-net snapshot of every mod's current version (idempotent)
 ntl-gui.exe --snapshot-auto
 ```
 
 ---
 
-### 目录与文件
+### Directories and files
 
 ```
-<游戏根>/Neutraled/
+<game root>/Neutraled/
   snapshots/
-    demoa.docs/                       ← 一个 mod 一个目录（用 mod id 命名）
-      1.0.0/                          ← 一个版本一份完整副本
-        .snapshot.json                ← 元数据（不参与内容指纹，也不被复制）
-        mod.json                      ← 以下是这个 mod 目录的原样副本
+    demoa.docs/                       ← one directory per mod (named by mod id)
+      1.0.0/                          ← one complete copy per version
+        .snapshot.json                ← metadata (not part of the content fingerprint, and not copied)
+        mod.json                      ← everything below is a verbatim copy of this mod's directory
         gml/main.gml
         data/notes.txt
         scripts/a.lua
-      auto-20260926-123615/           ← 回切前自动留下的后路
-  mods/DemoA/docs/chapter1/           ← live：真正生效的那份
+      auto-20260926-123615/           ← the way back saved automatically before switching back
+  mods/DemoA/docs/chapter1/           ← live: the copy that actually takes effect
 ```
 
-> 快照按 **mod id**（不是目录名）归类。id 由 `mods/<name>/<作者>/<目标>/` 推导并规范化成小写（`DemoA` + `docs` → `demoa.docs`），比对时**忽略大小写**，所以 `--snapshot-create DemoA.docs` 与 `demoa.docs` 等价。
+> Snapshots are grouped by **mod id** (not by directory name). The id is derived from `mods/<name>/<author>/<target>/` and normalized to lowercase (`DemoA` + `docs` → `demoa.docs`); comparison **ignores case**, so `--snapshot-create DemoA.docs` and `demoa.docs` are equivalent.
 
-### .snapshot.json 字段
+### .snapshot.json fields
 
-每份快照目录里都有一份元数据（实测内容）：
+Every snapshot directory contains one metadata file (actual content):
 
 ```json
 {
   "modId": "demoa.docs",
   "version": "1.0.0",
-  "name": "演示 Mod A",
+  "name": "Demo Mod A",
   "author": "docs",
   "created": "2026-09-26T12:36:18",
   "source": "live",
@@ -1055,113 +1055,113 @@ ntl-gui.exe --snapshot-auto
 }
 ```
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `modId` / `version` | 归属 mod 与版本号（= 目录名） |
-| `name` / `author` | 取自被快照目录里的 `mod.json`；没有就退回 modId / 空 |
-| `created` | 建立时间 `yyyy-MM-ddTHH:mm:ss`（元数据缺失时用目录创建时间兜底） |
-| `source` | 来源：`live`（当前装着的）\| `dir`（导入的目录）\| `zip`（导入的压缩包）\| `gamebanana` |
-| `sourceRef` | 导入时的原始路径 / 下载地址；`live` 为空 |
-| `files` / `bytes` | 内容文件数与字节数（**不含** `.snapshot.json` 自己） |
-| `sha256` | **内容树指纹**（见「内容指纹」） |
-| `note` | `--note` 写进来的备注 |
-| `action` | 这份快照怎么来的：`create`（手动）\| `auto`（保底）\| `import`（导入）\| `use`（回切前自动存的那份）\| `gamebanana`。**纯记录**，回切时不看它 |
+| `modId` / `version` | owning mod and version number (= directory name) |
+| `name` / `author` | taken from the `mod.json` inside the snapshotted directory; falls back to modId / empty if absent |
+| `created` | creation time `yyyy-MM-ddTHH:mm:ss` (falls back to the directory creation time when the metadata is missing) |
+| `source` | origin: `live` (the one currently installed) \| `dir` (imported directory) \| `zip` (imported archive) \| `gamebanana` |
+| `sourceRef` | original path / download URL at import time; empty for `live` |
+| `files` / `bytes` | number of content files and bytes (**excluding** `.snapshot.json` itself) |
+| `sha256` | **content tree fingerprint** (see "Content fingerprint") |
+| `note` | the note written by `--note` |
+| `action` | how this snapshot came to be: `create` (manual) \| `auto` (safety net) \| `import` (imported) \| `use` (the one saved automatically before switching back) \| `gamebanana`. **Record only**; restore does not look at it |
 
-> 键名是**驼峰混小写**（`modId` / `sourceRef` 驼峰，其余全小写）—— 这是 api 层与网页端直接读的键名，改名会让前端读不到值。
+> The key names are **camelCase mixed with lowercase** (`modId` / `sourceRef` are camelCase, the rest all lowercase) — these are the key names the api layer and the web frontend read directly, and renaming them would leave the frontend unable to read the values.
 
 ---
 
-### 命令一览
+### Command overview
 
-| 命令 | 作用 | 实测退出码 |
+| Command | Effect | Measured exit code |
 | --- | --- | --- |
-| `--snapshot-list [modId]` | 列全部快照；给 modId 就只列这个 mod | 0（没有也是 0） |
-| `--snapshot-create <modId> [--version 版本] [--note 备注]` | 把当前 **live** 目录存成一份快照 | 0；非法 id / 找不到 mod / 非法版本号 **1**（消息在 stderr） |
-| `--snapshot-use <modId> <版本> [--force]` | 原地回切（`--force` = 不先存 auto 后路） | 0；快照不存在 **2**；名字非法/越界 **1** |
-| `--snapshot-import <modId> <目录或zip> [--version 版本]` | 从目录或压缩包导入一份快照 | 0；路径不存在 / 解压失败 **1** |
-| `--snapshot-delete <modId> <版本> [--force]` | 删除一份快照（**不动 mods/**） | 0；只剩最后一份且没 `--force` **1** |
-| `--snapshot-auto` | 给所有 mod（含禁用、含全部章节）的当前版本存保底快照；已有同版本则跳过 | 0 |
+| `--snapshot-list [modId]` | list all snapshots; with modId, only that mod's | 0 (0 even when there are none) |
+| `--snapshot-create <modId> [--version <version>] [--note <note>]` | save the current **live** directory as a snapshot | 0; illegal id / mod not found / illegal version **1** (message on stderr) |
+| `--snapshot-use <modId> <version> [--force]` | switch back in place (`--force` = do not save the auto way back first) | 0; snapshot missing **2**; illegal name / out of bounds **1** |
+| `--snapshot-import <modId> <directory-or-zip> [--version <version>]` | import a snapshot from a directory or an archive | 0; path missing / extraction failed **1** |
+| `--snapshot-delete <modId> <version> [--force]` | delete a snapshot (**mods/ untouched**) | 0; the last remaining one without `--force` **1** |
+| `--snapshot-auto` | save a safety-net snapshot of every mod's current version (including disabled ones and all chapters); skip when the same version already exists | 0 |
 
-**位置参数必须写在选项之前**：解析器从主开关往后收集位置参数，**遇到第一个以 `--` 开头的参数就停**。实测把选项写在前面：
+**Positional arguments must come before options**: the parser collects positional arguments from the main switch onwards and **stops at the first argument starting with `--`**. Measured, with the option placed first:
 
 ```bash
 ntl-gui.exe --snapshot-create --version 9.9.9 demoa.docs
 ```
 
 ```
-[stdout] 游戏根: <演示用游戏根>
-[stderr] 用法: --snapshot-create <modId> [--version 版本] [--note 备注]
-[退出码] 2
+[stdout] Game root: <demo game root>
+[stderr] Usage: --snapshot-create <modId> [--version <version>] [--note <note>]
+[exit code] 2
 ```
 
-写对是 `--snapshot-create demoa.docs --version 9.9.9`。选项本身**可以**放在位置参数之后（`--snapshot-use demoa.docs 1.0.0 --force` ✅），因为具名选项是从整个 argv 里找的。
+The correct form is `--snapshot-create demoa.docs --version 9.9.9`. The options themselves **may** follow the positional arguments (`--snapshot-use demoa.docs 1.0.0 --force` ✅), because named options are looked up across the whole argv.
 
 ---
 
-### 实测输出
+### Measured output
 
-#### 1. 列出：`--snapshot-list`
+#### 1. List: `--snapshot-list`
 
-一份都没有时：
+When there is not a single one:
 
 ```bash
 ntl-gui.exe --snapshot-list
 ```
 
 ```
-游戏根: <演示用游戏根>
-[快照] 还没有快照
+Game root: <demo game root>
+[snapshot] no snapshots yet
 ```
 
-有条目时（第一行是汇总，之后一行一份）：
+When there are entries (the first line is a summary, then one line per snapshot):
 
 ```
-[快照] 共 3 个 mod，4 份快照
-[快照] demoa.docs @ auto-20260926-123615  2026-09-26T12:36:15  live  4 个文件  288 B  回切 demoa.docs @ 1.0.0 前的自动快照
-[快照] demoa.docs @ 1.0.0  2026-09-26T12:36:18  live  4 个文件  262 B  -
-[快照] democ.docs @ 0.9.0  2026-09-26T12:36:18  live  1 个文件  90 B  -
-[快照] demod.docs @ 3.0.0  2026-09-26T12:36:18  live  1 个文件  95 B  -
+[snapshot] 3 mods, 4 snapshots
+[snapshot] demoa.docs @ auto-20260926-123615  2026-09-26T12:36:15  live  4 files  288 B  automatic snapshot before switching back to demoa.docs @ 1.0.0
+[snapshot] demoa.docs @ 1.0.0  2026-09-26T12:36:18  live  4 files  262 B  -
+[snapshot] democ.docs @ 0.9.0  2026-09-26T12:36:18  live  1 file  90 B  -
+[snapshot] demod.docs @ 3.0.0  2026-09-26T12:36:18  live  1 file  95 B  -
 ```
 
-一行 = `modId @ 版本  时间  来源  N 个文件  体积  备注`（备注为空打 `-`）。
-排序：mod id 升序 → 同一 mod 内**版本新→旧**（语义序，见「版本号怎么比」）→ 同版本按时间新→旧。
-只列某个 mod：`--snapshot-list demoa.docs`（有快照时**不打汇总行**，直接列条目；没有快照时打 `[快照] mod demob.docs 还没有快照`）。
+One line = `modId @ version  time  source  N files  size  note` (an empty note prints `-`).
+Sort order: mod id ascending → within one mod **versions newest→oldest** (semantic order, see "How versions are compared") → same version by time newest→oldest.
+List only one mod: `--snapshot-list demoa.docs` (when it has snapshots it does **not print the summary line**, just the entries; when it has none it prints `[snapshot] mod demob.docs has no snapshots`).
 
-#### 2. 存一份：`--snapshot-create`
+#### 2. Save one: `--snapshot-create`
 
 ```bash
 ntl-gui.exe --snapshot-create demoa.docs
 ```
 
 ```
-[快照] 已保存 demoa.docs @ 1.0.0: 4 个文件, 262 B
-[快照] 已创建 demoa.docs @ 1.0.0
+[snapshot] saved demoa.docs @ 1.0.0: 4 files, 262 B
+[snapshot] created demoa.docs @ 1.0.0
 ```
 
-版本号缺省 = 读这个 mod `mod.json` 的 `version`（读不到就用扫描结果，再兜底 `1.0.0`）。**同版本已存在时绝不覆盖**，而是自动加后缀：
-
-```bash
-ntl-gui.exe --snapshot-create demoa.docs           # 再来一次
-```
-
-```
-[快照] demoa.docs @ 1.0.0 已存在，改存为 1.0.0-2
-[快照] 已保存 demoa.docs @ 1.0.0-2: 4 个文件, 262 B
-[快照] 已创建 demoa.docs @ 1.0.0-2
-```
-
-带版本号与备注：
+The version defaults to the `version` of this mod's `mod.json` (if unreadable it uses the scan result, and finally falls back to `1.0.0`). **An existing same version is never overwritten**; a suffix is appended instead:
 
 ```bash
-ntl-gui.exe --snapshot-create demoa.docs --version 2.0.0 --note "第二个版本"
+ntl-gui.exe --snapshot-create demoa.docs           # run it again
 ```
 
 ```
-[快照] 已保存 demoa.docs @ 2.0.0: 4 个文件, 262 B
-[快照] 已创建 demoa.docs @ 2.0.0
+[snapshot] demoa.docs @ 1.0.0 already exists, saved as 1.0.0-2
+[snapshot] saved demoa.docs @ 1.0.0-2: 4 files, 262 B
+[snapshot] created demoa.docs @ 1.0.0-2
 ```
 
-出错时**消息在 stderr**（stdout 只有 `游戏根:` 一行），退出码 1：
+With an explicit version and note:
+
+```bash
+ntl-gui.exe --snapshot-create demoa.docs --version 2.0.0 --note "second version"
+```
+
+```
+[snapshot] saved demoa.docs @ 2.0.0: 4 files, 262 B
+[snapshot] created demoa.docs @ 2.0.0
+```
+
+On errors the **message goes to stderr** (stdout only has the `Game root:` line) and the exit code is 1:
 
 ```bash
 ntl-gui.exe --snapshot-create ../evil
@@ -1170,32 +1170,32 @@ ntl-gui.exe --snapshot-create demoa.docs --version bad/ver
 ```
 
 ```
-[错误] [快照] 非法 mod id: ../evil
-[错误] [快照] 找不到 mod 目录: nosuchmod
-[错误] [快照] 非法快照版本: bad/ver
+[error] [snapshot] invalid mod id: ../evil
+[error] [snapshot] mod directory not found: nosuchmod
+[error] [snapshot] invalid snapshot version: bad/ver
 ```
 
-（`../evil` 与 `bad/ver` 都是名字安全检查挡下来的：不允许 `..`、路径分隔符；只允许字母/数字（含中文）与 `_ - . @ +`。）
+(`../evil` and `bad/ver` are both stopped by the name safety check: `..` and path separators are not allowed; only letters/digits (including Chinese) plus `_ - . @ +` are.)
 
-#### 3. 回切：`--snapshot-use`
+#### 3. Switch back: `--snapshot-use`
 
-先手工把 live 改乱（改一个文件、删一个文件、加一个 `extra.tmp`），再回切：
+First scramble the live directory by hand (change one file, delete one file, add an `extra.tmp`), then switch back:
 
 ```bash
 ntl-gui.exe --snapshot-use demoa.docs 1.0.0
 ```
 
 ```
-[快照] 已保存 demoa.docs @ auto-20260926-123615: 4 个文件, 288 B
-[快照] 已回切 demoa.docs @ 1.0.0: 恢复 4 个文件, 清理 1 个多余文件
-[快照] 已切回 demoa.docs @ 1.0.0（4 个文件）
+[snapshot] saved demoa.docs @ auto-20260926-123615: 4 files, 288 B
+[snapshot] switched back to demoa.docs @ 1.0.0: restored 4 files, removed 1 extra file
+[snapshot] switched back to demoa.docs @ 1.0.0(4 files)
 ```
 
-* 第一行是**后路**：回切前先把现状整份存成 `auto-<yyyyMMdd-HHmmss>`（`--force` 可跳过）。
-* 第二行是回切本身：`恢复 N 个文件`、`清理 M 个多余文件`（live 里有、快照里没有的文件会被删掉，否则回切不干净），随后清掉空目录。
-* 第三行来自 CLI 包装。
+* The first line is the **way back**: before switching back, the current state is saved in full as `auto-<yyyyMMdd-HHmmss>` (`--force` skips it).
+* The second line is the switch-back itself: `restored N files`, `removed M extra files` (files present in live but absent from the snapshot are deleted, otherwise the restore would not be clean), then empty directories are removed.
+* The third line comes from the CLI wrapper.
 
-回切后目录实测回到快照内容（`main.gml` 恢复成原文、`notes.txt` 回来、`extra.tmp` 消失）：
+After switching back the directory is measured to match the snapshot content (`main.gml` back to its original text, `notes.txt` back, `extra.tmp` gone):
 
 ```
 mod.json  137 B
@@ -1203,100 +1203,100 @@ data\notes.txt  19 B
 gml\main.gml  68 B
 scripts\a.lua  38 B
 
-// 演示 mod A 的主脚本
+// demo mod A's main script
 function demo_a_step() {
   return 1;
 }
 ```
 
-快照不存在时（退出码 **2**）：
+When the snapshot does not exist (exit code **2**):
 
 ```
-[快照] 找不到快照: demoa.docs @ 9.9.9
+[snapshot] snapshot not found: demoa.docs @ 9.9.9
 ```
 
-> **指纹漂移警告**：如果快照目录里的内容被就地改动过（编辑器保存、安装器原地覆盖、手改），回切前会核对内容指纹并提示 —— **只警告不中止**，因为紧接着就会把现状另存成 auto 快照，用户仍有后路。实测（往快照里的 `gml\main.gml` 追加一行后再回切）：
+> **Fingerprint drift warning**: if the content inside a snapshot directory has been changed in place (editor save, installer overwriting in place, hand edit), the content fingerprint is verified before switching back and a warning is printed — **it only warns, it does not abort**, because the current state is saved as an auto snapshot immediately afterwards, so the user still has a way back. Measured (appending a line to `gml\main.gml` inside the snapshot and then switching back):
 
 ```bash
 ntl-gui.exe --snapshot-use demoa.docs 1.0.0 --force
 ```
 
 ```
-[快照] 警告：demoa.docs @ 1.0.0 的内容与建立时不一致（可能被就地修改过），回切结果未必可靠
-[快照] 已回切 demoa.docs @ 1.0.0: 恢复 4 个文件, 清理 0 个多余文件
-[快照] 已切回 demoa.docs @ 1.0.0（4 个文件）
+[snapshot] warning: the content of demoa.docs @ 1.0.0 differs from creation time (possibly modified in place); the switch back may not be reliable
+[snapshot] switched back to demoa.docs @ 1.0.0: restored 4 files, removed 0 extra files
+[snapshot] switched back to demoa.docs @ 1.0.0(4 files)
 ```
 
-（`--force` = 跳过 auto 后路，所以这次没有第一行 auto 快照；这也是那条「后路还在」说法的例外——用了 `--force` 就没有后路。）
+(`--force` = skip the auto way back, so this time there is no auto snapshot as the first line; this is also the exception to the "the way back is still there" statement — with `--force` there is no way back.)
 
-#### 4. 导入：`--snapshot-import`
+#### 4. Import: `--snapshot-import`
 
-从**目录**导入（来源 = `dir`，版本缺省读目录里 `mod.json` 的 `version`）：
+Importing from a **directory** (source = `dir`; the version defaults to `version` in the directory's `mod.json`):
 
 ```bash
-ntl-gui.exe --snapshot-import demoa.docs "<演示目录>\snapimport"
+ntl-gui.exe --snapshot-import demoa.docs "<demo dir>\snapimport"
 ```
 
 ```
-[快照] 已保存 demoa.docs @ 1.5.0: 2 个文件, 151 B
-[快照] 已导入 demoa.docs @ 1.5.0
+[snapshot] saved demoa.docs @ 1.5.0: 2 files, 151 B
+[snapshot] imported demoa.docs @ 1.5.0
 ```
 
-从**压缩包**导入（zip / 7z / rar，走 SharpCompress；来源 = `zip`）：
+Importing from an **archive** (zip / 7z / rar, via SharpCompress; source = `zip`):
 
 ```bash
-ntl-gui.exe --snapshot-import demoa.docs "<演示目录>\DemoA-1.6.0.zip"
+ntl-gui.exe --snapshot-import demoa.docs "<demo dir>\DemoA-1.6.0.zip"
 ```
 
 ```
-[快照] 已保存 demoa.docs @ DemoA-1.6.0: 2 个文件, 151 B
-[快照] 已导入 demoa.docs @ DemoA-1.6.0
+[snapshot] saved demoa.docs @ DemoA-1.6.0: 2 files, 151 B
+[snapshot] imported demoa.docs @ DemoA-1.6.0
 ```
 
-上面这个包**故意没写 `version`**，于是版本号按兜底顺序取到了**压缩包文件名** `DemoA-1.6.0`。完整兜底顺序：
+The archive above **deliberately has no `version`**, so the version fell through the fallback order to the **archive file name** `DemoA-1.6.0`. The full fallback order:
 
-| 输入 | 版本号顺序 |
+| Input | Version order |
 | --- | --- |
-| 目录 | 目录里 `mod.json` 的 `version` → 目录名 |
-| 压缩包 | 解出来的 `mod.json` 的 `version` → 压缩包文件名（去扩展名） → `1.0.0` |
+| directory | `version` in the directory's `mod.json` → directory name |
+| archive | `version` in the extracted `mod.json` → archive file name (without extension) → `1.0.0` |
 
-压缩包会先解到系统临时目录（`%TEMP%\ntl-snap-<8 位随机>`，不落在游戏目录里），复制完立刻删掉；包里如果套着一层「同名文件夹」，会自动下沉到真正的内容根（实测的包就是 `DemoA-1.6.0/…` 这种结构）。
-包内路径一律做越界校验，命中就打 `[快照] 压缩包内含越界路径，已拒绝: {key}` 并整体失败（防 zip-slip）；含 `:` 的路径同样拒绝。实测（故意造了一个带 `../evil.txt` 的 zip）：
+An archive is first extracted into the system temp directory (`%TEMP%\ntl-snap-<8 random characters>`, not inside the game directory) and deleted right after copying; if the archive wraps everything in a same-named folder, it automatically descends to the real content root (the measured archive had exactly the structure `DemoA-1.6.0/…`).
+Every path inside the archive is checked for escapes; a hit prints `[snapshot] archive contains an out-of-bounds path, rejected: {key}` and the whole import fails (zip-slip protection); paths containing `:` are rejected as well. Measured (a zip containing `../evil.txt` was built on purpose):
 
 ```bash
 ntl-gui.exe --snapshot-import demoa.docs "…\evil.zip"
 ```
 
 ```
-[stdout] 游戏根: <演示用游戏根>
-[stdout] [快照] 压缩包内含越界路径，已拒绝: ../evil.txt
-[stderr] [错误] [快照] 解压失败: <演示目录>\evil.zip
-[退出码] 1
+[stdout] Game root: <demo game root>
+[stdout] [snapshot] archive contains an out-of-bounds path, rejected: ../evil.txt
+[stderr] [error] [snapshot] extraction failed: <demo dir>\evil.zip
+[exit code] 1
 ```
 
-注意这条的**前一行在 stdout**（拒绝原因由工具直接打印）、后一行在 **stderr**（异常统一加 `[错误]` 前缀）。
+Note that here the **first of the two lines goes to stdout** (the rejection reason is printed directly by the tool) and the line after it goes to **stderr** (exceptions uniformly get an `[error]` prefix).
 
-导入后的列表（`source` 列能看出每份快照的来源）：
+The list after importing (the `source` column shows where each snapshot came from):
 
 ```
-[快照] demoa.docs @ DemoA-1.6.0  2026-09-26T12:35:43  zip  2 个文件  151 B  -
-[快照] demoa.docs @ 2.0.0  2026-09-26T12:35:38  live  4 个文件  262 B  第二个版本
-[快照] demoa.docs @ 1.5.0  2026-09-26T12:35:42  dir  2 个文件  151 B  -
-[快照] demoa.docs @ 1.0.0-2  2026-09-26T12:35:37  live  4 个文件  262 B  -
-[快照] demoa.docs @ 1.0.0  2026-09-26T12:35:36  live  4 个文件  262 B  -
+[snapshot] demoa.docs @ DemoA-1.6.0  2026-09-26T12:35:43  zip  2 files  151 B  -
+[snapshot] demoa.docs @ 2.0.0  2026-09-26T12:35:38  live  4 files  262 B  second version
+[snapshot] demoa.docs @ 1.5.0  2026-09-26T12:35:42  dir  2 files  151 B  -
+[snapshot] demoa.docs @ 1.0.0-2  2026-09-26T12:35:37  live  4 files  262 B  -
+[snapshot] demoa.docs @ 1.0.0  2026-09-26T12:35:36  live  4 files  262 B  -
 ```
 
-#### 5. 删除：`--snapshot-delete`
+#### 5. Delete: `--snapshot-delete`
 
 ```bash
 ntl-gui.exe --snapshot-delete demoa.docs 2.0.0
 ```
 
 ```
-[快照] 已删除 demoa.docs @ 2.0.0
+[snapshot] deleted demoa.docs @ 2.0.0
 ```
 
-**只剩最后一份**时会拦一下（退出码 1）：
+**When only the last one remains** it blocks (exit code 1):
 
 ```bash
 ntl-gui.exe --snapshot-delete demob.docs 2.1.0
@@ -1304,196 +1304,196 @@ ntl-gui.exe --snapshot-delete demob.docs 2.1.0 --force
 ```
 
 ```
-[快照] demob.docs @ 2.1.0 是该 mod 最后一份快照，加 --force 才会删除
-[快照] 已删除 demob.docs @ 2.1.0
+[snapshot] demob.docs @ 2.1.0 is the last snapshot of this mod; add --force to delete
+[snapshot] deleted demob.docs @ 2.1.0
 ```
 
-只删 `snapshots/<modId>/<版本>/`，**绝不动 mods/ 里的文件**；删完该 mod 一份快照都不剩时，顺手把空的 `snapshots/<modId>/` 目录也清掉（所以再次 list 会变成 `mod demob.docs 还没有快照`）。
+Only `snapshots/<modId>/<version>/` is deleted; **files under mods/ are never touched**; once no snapshot is left for that mod, the now-empty `snapshots/<modId>/` directory is cleaned up as well (so listing again shows `mod demob.docs has no snapshots`).
 
-#### 6. 保底：`--snapshot-auto`
+#### 6. Safety net: `--snapshot-auto`
 
 ```bash
 ntl-gui.exe --snapshot-auto
 ```
 
 ```
-[快照] 已保存 demoa.docs @ 1.0.0: 4 个文件, 262 B
-[快照] 已保存 demob.docs @ 2.1.0: 2 个文件, 111 B
-[快照] 已保存 democ.docs @ 0.9.0: 1 个文件, 90 B
-[快照] 已保存 demod.docs @ 3.0.0: 1 个文件, 95 B
-[快照] 已为 4 个 mod 建立保底快照
+[snapshot] saved demoa.docs @ 1.0.0: 4 files, 262 B
+[snapshot] saved demob.docs @ 2.1.0: 2 files, 111 B
+[snapshot] saved democ.docs @ 0.9.0: 1 file, 90 B
+[snapshot] saved demod.docs @ 3.0.0: 1 file, 95 B
+[snapshot] baseline snapshots created for 4 mods
 ```
 
-注意 `democ.docs` 在配置档里是**禁用**状态，照样会被快照（扫描时含禁用、含全部章节）。**幂等** —— 紧接着再跑一次：
+Note that `democ.docs` is **disabled** in the profile and is still snapshotted (the scan includes disabled mods and all chapters). **Idempotent** — run it once more right away:
 
 ```
-[快照] demoa.docs @ 1.0.0 已存在，跳过
-[快照] demob.docs @ 2.1.0 已存在，跳过
-[快照] democ.docs @ 0.9.0 已存在，跳过
-[快照] demod.docs @ 3.0.0 已存在，跳过
-[快照] 已为 0 个 mod 建立保底快照
+[snapshot] demoa.docs @ 1.0.0 already exists, skipped
+[snapshot] demob.docs @ 2.1.0 already exists, skipped
+[snapshot] democ.docs @ 0.9.0 already exists, skipped
+[snapshot] demod.docs @ 3.0.0 already exists, skipped
+[snapshot] baseline snapshots created for 0 mods
 ```
 
-所以可以放心放进部署脚本（比如 `--deploy-all` 之前跑一遍）。
+So it can safely go into a deploy script (for example, run it once before `--deploy-all`).
 
 ---
 
-### 关键设计
+### Key design
 
-#### 真实复制，绝不硬链接（重要）
+#### Real copies, never hard links (important)
 
-快照的建立与回切**两个方向都用 `File.Copy`**，不省这块磁盘。原因是踩过一次：
+Both creating a snapshot and switching back **use `File.Copy` in both directions**; we deliberately do not save that disk space. The reason is one mistake that was made once:
 
-> 早期版本建立快照时走 `Platform.LinkOrCopy`（硬链接省盘），快照与 `mods/<id>` 共享同一份数据（同一个 inode）。
-> 于是「就地改一下 live 的 `gml\main.gml`」（编辑器保存、安装器解包覆盖、仓库里大量 `File.Copy(..., true)` 都是就地截断写法）
-> **把快照里的那份也一起改了**，`--snapshot-use` 回切出来的还是被改过的内容 —— 快照等于白存。
+> An early version created snapshots through `Platform.LinkOrCopy` (hard links to save disk), so the snapshot and `mods/<id>` shared one and the same data (the same inode).
+> So "changing the live `gml\main.gml` in place" (editor saves, installers unpacking over files, the many `File.Copy(..., true)` calls in the repo are all truncate-in-place writes)
+> **changed the copy inside the snapshot as well**, and `--snapshot-use` restored the already-modified content — the snapshot was stored for nothing.
 
-实测证据（`fsutil hardlink list`，只列出自己 = 没有别的硬链接）：
+Measured evidence (`fsutil hardlink list`; listing only itself = no other hard links):
 
 ```
 # live
-<演示用游戏根>\Neutraled\mods\DemoA\docs\chapter1\gml\main.gml
+<demo game root>\Neutraled\mods\DemoA\docs\chapter1\gml\main.gml
 
-# 快照里的同名文件
-<演示用游戏根>\Neutraled\snapshots\demoa.docs\1.0.0\gml\main.gml
+# the same-named file inside the snapshot
+<demo game root>\Neutraled\snapshots\demoa.docs\1.0.0\gml\main.gml
 ```
 
-回切覆盖时也是「**先删目标文件再复制**」（`File.Delete` 后 `File.Copy`），目的同样是**断掉可能存在的硬链接**，保证 live 拿到的是一份独立数据。
-需要硬链接的场景（部署缓存之类）直接用 `Platform.TryHardLink`，别改回快照这边。
+Overwriting during a switch-back is likewise "**delete the target file first, then copy**" (`File.Delete` followed by `File.Copy`), again in order to **break any hard link that might exist** and guarantee that live receives an independent copy.
+Scenarios that need hard links (deploy caches and the like) should use `Platform.TryHardLink` directly; do not change the snapshot side back.
 
-#### 内容指纹（`sha256`）
+#### Content fingerprint (`sha256`)
 
-`TreeHash`：把目录里每个文件（**跳过 `.snapshot.json` 自己**）算成一行 `相对路径\t长度\t单文件SHA256`，按行序数排序、`\n` 拼接后再整体 SHA256 → 小写十六进制。
+`TreeHash`: every file in the directory (**skipping `.snapshot.json` itself**) is turned into one line `relative path\tlength\tper-file SHA256`, the lines are sorted by ordinal, joined with `\n` and then hashed as a whole with SHA256 → lowercase hexadecimal.
 
-* 路径统一 `/` 并排序 ⇒ **同样的内容在任何机器上算出同一串**；
-* 单文件读不了（被占用/没权限）不导致整份失败，那一行用 `err:<异常类型名>` 占位，仍能区分「这份和别的不一样」；
-* 指纹用于**回切前的漂移检查**（见上）；元数据里 `files <= 0` 时，列表会现场统计目录内容兜底。
+* Paths are normalized to `/` and sorted ⇒ **identical content yields the same string on any machine**;
+* A file that cannot be read (locked / no permission) does not fail the whole thing; that line is filled with `err:<exception type name>`, which still distinguishes "this one differs from the others";
+* The fingerprint is used for the **drift check before switching back** (see above); when `files <= 0` in the metadata, the listing counts the directory content on the spot as a fallback.
 
-#### 回切是「补/盖 + 删多余 + 清空目录」
+#### Switching back is "fill/overwrite + delete extras + clean empty directories"
 
-对快照里的每个文件：建目录 → 目标存在就先删 → `File.Copy`；然后遍历 live，**把快照里没有的文件删掉**；最后自底向上删空目录（只动这个 mod 目录之下）。
-于是回切结果 = 快照内容的精确副本，既不会留下旧版的残留文件，也不会留下空目录。
-删除失败（文件被占用）只打 `[快照] 删除失败: {路径}（{原因}）` 并继续，返回值是**实际恢复的文件数**。
+For every file in the snapshot: create the directory → if the target exists, delete it first → `File.Copy`; then walk live and **delete the files the snapshot does not have**; finally delete empty directories bottom-up (only below this mod's directory).
+The result of a switch-back is therefore an exact copy of the snapshot content: no leftover files from the old version and no empty directories either.
+A failed delete (file locked) only prints `[snapshot] delete failed: {path} ({reason})` and continues; the return value is the **number of files actually restored**.
 
-#### 版本号怎么比
+#### How versions are compared
 
-按 `. - _` 切段逐段比较：两边都是数字就按数字比（`1.10 > 1.9`），否则按序数字符串比（忽略大小写）；前缀完全相同则**段数多的算新**。
-数字超出 64 位范围时退回字符串比较。这个规则决定列表里的排序，也决定「哪个版本更新」。
+Split at `. - _` and compare segment by segment: if both sides are numeric, compare numerically (`1.10 > 1.9`), otherwise compare ordinal strings (case-insensitive); if the prefix is completely identical, **the one with more segments counts as newer**.
+When a number exceeds the 64-bit range it falls back to string comparison. This rule determines the ordering in the listing and also "which version is newer".
 
-#### 内置的安全校验
+#### Built-in safety validation
 
-| 位置 | 校验 |
+| Location | Check |
 | --- | --- |
-| `modId` / 版本号 | `PathGuard.IsSafeName`：非空、≤128 字符、不等于 `.`/`..`、不含 `..`、不含路径分隔符/通配符/控制字符 |
-| 写/删目标 | `PathGuard.Under`：归一化后必须位于 `snapshots/`（写、删）或 `mods/`（回切）之下 |
-| 解压条目 | 逐条做越界校验（zip-slip）+ 拒绝含 `:` 的路径 |
-| 索引/版本冲突 | 同版本已存在 → 自动 `-2` / `-3` …（`-999` 全占满才报 `版本号已被占满，无法分配`），**永不覆盖** |
+| `modId` / version | `PathGuard.IsSafeName`: non-empty, ≤128 characters, not equal to `.`/`..`, contains no `..`, contains no path separators/wildcards/control characters |
+| write/delete target | `PathGuard.Under`: after normalization it must be located under `snapshots/` (write, delete) or `mods/` (switch back) |
+| archive entries | per-entry escape validation (zip-slip) + reject paths containing `:` |
+| index/version conflict | same version already exists → automatically `-2` / `-3` … (only when all `-999` are taken does it report `all version numbers are taken; cannot allocate`), **never overwrites** |
 
-#### 元数据坏了也能用
+#### It still works when the metadata is broken
 
-`.snapshot.json` 缺失或损坏时，列表**不会整份消失**：改用目录实际内容现算，并打印一行警告。实测（把一份元数据写坏、把另一份删掉之后再列）：
+When `.snapshot.json` is missing or corrupt the listing **does not disappear entirely**: it recomputes from the actual directory content and prints one warning line. Measured (corrupting one metadata file, deleting another, then listing):
 
 ```bash
 ntl-gui.exe --snapshot-list
 ```
 
 ```
-游戏根: <演示用游戏根>
-[快照] 元数据损坏，按目录内容兜底: …\snapshots\democ.docs\0.9.0\.snapshot.json（Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. Path: $.version | LineNumber: 0 | BytePositionInLine: 36.）
-[快照] 缺少元数据文件，按目录内容兜底: …\snapshots\demod.docs\3.0.0
-[快照] 共 3 个 mod，4 份快照
-[快照] demoa.docs @ auto-20260926-123615  2026-09-26T12:36:15  live  4 个文件  288 B  回切 demoa.docs @ 1.0.0 前的自动快照
-[快照] demoa.docs @ 1.0.0  2026-09-26T12:36:18  live  4 个文件  262 B  -
-[快照] democ.docs @ 0.9.0  2026-09-26T12:36:18  live  1 个文件  90 B  -
-[快照] demod.docs @ 3.0.0  2026-09-26T12:36:18  live  1 个文件  95 B  -
+Game root: <demo game root>
+[snapshot] metadata corrupt, falling back to directory contents: …\snapshots\democ.docs\0.9.0\.snapshot.json (Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. Path: $.version | LineNumber: 0 | BytePositionInLine: 36.)
+[snapshot] metadata file missing, falling back to directory contents: …\snapshots\demod.docs\3.0.0
+[snapshot] 3 mods, 4 snapshots
+[snapshot] demoa.docs @ auto-20260926-123615  2026-09-26T12:36:15  live  4 files  288 B  automatic snapshot before switching back to demoa.docs @ 1.0.0
+[snapshot] demoa.docs @ 1.0.0  2026-09-26T12:36:18  live  4 files  262 B  -
+[snapshot] democ.docs @ 0.9.0  2026-09-26T12:36:18  live  1 file  90 B  -
+[snapshot] demod.docs @ 3.0.0  2026-09-26T12:36:18  live  1 file  95 B  -
 ```
 
-两条警告之后条目照常列出（`democ.docs` 与 `demod.docs` 都在），退出码仍是 0。
+After the two warnings the entries are listed as usual (`democ.docs` and `demod.docs` are both there), and the exit code is still 0.
 
-兜底出来的条目 `source` 记成 `live`、`action` 记成 `create`、时间取目录创建时间 —— 只要能列出来，就能照常回切。
-
----
-
-### 已知限制
-
-1. **没有 `--snapshot-show`**。`Snapshots.PrintShow`（逐行打印 mod/版本/名称/作者/时间/来源/文件/指纹/备注/路径）在 CLI 里**没有接线**，所以 `sha256` 只能自己去读 `snapshots/<modId>/<版本>/.snapshot.json`，或者等它接上。
-2. **快照是整目录真实复制，占盘是 1:1**。同一个 mod 存 N 个版本就是 N 份完整数据（**不用硬链接**是有意为之，理由见上）。
-   [MANAGE.md](MANAGE.md) §3 提到的「67 个 mod 约 2.7 GB」是它当时的实测；本机沙箱里 4 个 mod / 4 份快照只有几百字节。
-   大 mod（真实 mod 动辄几十 MB）存多份前先想一下磁盘。
-3. **大目录复制慢且不显示进度**：`--snapshot-create` 只有开始/结束两行输出，几万文件的 mod 会静默跑一段时间。
-4. **非数字版本号排序会显得怪**：版本号按「切段 + 两边都是数字才按数字比」排序，所以 `DemoA-1.6.0` 会排在 `2.0.0` **前面**（首段 `DemoA` 按字符串 > `2`）。想让排序符合直觉，版本号就用纯数字点分（`1.0.0` / `2.0.0`）。
-5. **`--snapshot-use` 不检查游戏是否在运行**（恢复点 `--restore-apply` 才检查）。游戏跑着时回切 mod 目录，正在运行的进程可能仍持有已删除的文件句柄；回切只影响**下一次部署**的输入，不会热改当前进程。
-6. **回切只认 mods 目录**：目标目录必须落在 `Neutraled\mods\` 之下（`[快照] 拒绝操作 mods 之外的目录`），所以打包目录（`.ntlmod` 解包出来的位置）里的 mod 无法用快照回切。
-7. **失败消息在 stderr 且退出码不统一**：`create` / `import` / 名字非法是 **1**（stderr 带 `[错误] ` 前缀），而 `--snapshot-use` 找不到快照是 **2**（stdout 一行 `找不到快照: …`）。脚本要同时看退出码和 stderr。
-8. **`--snapshot-auto` 只认扫描到的 mod 列表**：扫描器跳过的目录（不是 `root`/`chapterN` 叶子、`mod.json` 坏掉等）不会进快照，也不会被提示。
-   另外它按「mod id 去重」——同一个 mod 的多个章节目录只会存一份（快照的是该 mod 的**一个**目录，多章节 mod 的其它章节不在这份快照里）。
-9. **未验证的部分**：Web / 插件侧的快照入口（只测了 CLI；GUI 没有快照入口——C4 P1-13 定案快照属于 CLI/自动化能力，GUI 只保留只读的配置档列表）；7z/rar 压缩包导入（实测只用了 zip，代码走同一个 SharpCompress 入口）；正在运行的游戏进程并发读写 mod 目录；macOS/Linux（本机 Windows 10 实测，路径比较在源码里按平台分支）。
+A fallback entry records `source` as `live`, `action` as `create`, and takes the time from the directory creation time — as long as it can be listed, it can be switched back to as usual.
 
 ---
 
-### 相关文件
+### Known limitations
 
-| 位置 | 说明 |
+1. **No `--snapshot-show`**. `Snapshots.PrintShow` (prints mod/version/name/author/time/source/files/fingerprint/note/path line by line) is **not wired** into the CLI, so for `sha256` you can only read `snapshots/<modId>/<version>/.snapshot.json` yourself, or wait until it is wired up.
+2. **A snapshot is a real whole-directory copy, so it takes 1:1 disk space**. Storing N versions of the same mod means N complete copies of the data (**not using hard links** is deliberate; for the reason see above).
+   [MANAGE.md](MANAGE.md) §3's “67 mods, about 2.7 GB” was its measurement at the time; in the local sandbox 4 mods / 4 snapshots came to only a few hundred bytes.
+   Before keeping multiple copies of a big mod (real mods are routinely tens of MB), think about disk space first.
+3. **Copying big directories is slow and shows no progress**: `--snapshot-create` prints only two lines, start and end, so a mod with tens of thousands of files runs silently for a while.
+4. **Sorting non-numeric version numbers looks odd**: versions sort by “split into segments, compare numerically only when both sides are numbers”, so `DemoA-1.6.0` sorts **before** `2.0.0` (the first segment `DemoA` compares as a string > `2`). For intuitive ordering, use pure dotted numeric versions (`1.0.0` / `2.0.0`).
+5. **`--snapshot-use` does not check whether the game is running** (only the restore point `--restore-apply` checks). Switching the mod directory back while the game is running: the running process may still hold handles to files that were deleted; switching back only affects the input of the **next deployment**, it does not hot-change the current process.
+6. **Switching back only recognizes the mods directory**: the target directory must be under `Neutraled\mods\` (`[snapshot] refusing to operate on a directory outside mods`), so a mod inside a packaged directory (where a `.ntlmod` unpacks) cannot be switched back with snapshots.
+7. **Failure messages go to stderr and exit codes are inconsistent**: `create` / `import` / an illegal name are **1** (stderr with a `[error] ` prefix), while `--snapshot-use` not finding a snapshot is **2** (one stdout line `snapshot not found: …`). Scripts have to look at both the exit code and stderr.
+8. **`--snapshot-auto` only recognizes the scanned mod list**: directories the scanner skips (not a `root`/`chapterN` leaf, a broken `mod.json`, etc.) never enter the snapshot, and no warning is shown either.
+   Also, it deduplicates by “mod id” — multiple chapter directories of the same mod are stored only once (the snapshot is **one** directory of that mod; the other chapters of a multi-chapter mod are not in this snapshot).
+9. **Unverified parts**: the snapshot entry points on the Web / plugin side (only the CLI was tested; the GUI has no snapshot entry — C4 P1-13 settled that snapshots are a CLI/automation capability and the GUI keeps only a read-only profile list); 7z/rar archive import (measured runs used only zip; the code goes through the same SharpCompress entry); concurrent read/write of the mod directory by a running game process; macOS/Linux (measured on Windows 10 locally; path comparison branches by platform in the source).
+
+---
+
+### Related files
+
+| Location | Description |
 | --- | --- |
-| `builder/Snapshots.cs` | 快照的建立 / 回切 / 导入 / 删除 / 指纹（本文的实现） |
-| `builder/CliFeatures.cs` | `--snapshot-*` 接线、位置参数解析与退出码 |
-| `builder/Platform.cs` | `LinkOrCopy` / `TryHardLink`（快照**故意不用**硬链接） |
-| `builder/Mods.cs` | mod 扫描（决定 `--snapshot-auto` 覆盖哪些 mod、版本号从哪来） |
-| `docs/MANAGE.md` §3 | 快照概览（速查） |
-| `docs/MANAGE.md` §2 / §4 | 配置档 / 整游戏恢复点 |
+| `builder/Snapshots.cs` | Creating / switching back / importing / deleting / fingerprinting snapshots (the implementation behind this document) |
+| `builder/CliFeatures.cs` | `--snapshot-*` wiring, positional argument parsing, and exit codes |
+| `builder/Platform.cs` | `LinkOrCopy` / `TryHardLink` (snapshots **deliberately do not** use hard links) |
+| `builder/Mods.cs` | mod scanning (decides which mods `--snapshot-auto` covers and where version numbers come from) |
+| `docs/MANAGE.md` §3 | Snapshot overview (quick reference) |
+| `docs/MANAGE.md` §2 / §4 | Profiles / whole-game restore points |
 
 ---
 
-## 恢复点（RESTORE）与黑名单（BLACKLIST）
+## Restore points (RESTORE) and blacklist (BLACKLIST)
 
-> **一句话**：**恢复点**把「各章节 `data.win` + `config.json` + 那一刻启用的 mod 列表」整份存下来，一条命令就能把整个游戏退回那个时间点；**黑名单**是另一件事 —— 它只在浏览 GameBanana 时把你不想要的条目过滤掉。
+> **In one sentence**: a **restore point** stores “each chapter's `data.win` + `config.json` + the list of mods enabled at that moment” as a whole, and a single command rolls the entire game back to that point in time; the **blacklist** is a different matter — it only filters out the entries you do not want while browsing GameBanana.
 
-概览见 [MANAGE.md](MANAGE.md) §4–§5；单 mod 的版本回退见 [MANAGE.md](MANAGE.md)；「哪些 mod 开着」的组合切换见 [MANAGE.md](MANAGE.md)。
+For an overview see [MANAGE.md](MANAGE.md) §4–§5; for rolling a single mod back to an old version see [MANAGE.md](MANAGE.md); for switching combinations of “which mods are on” see [MANAGE.md](MANAGE.md).
 
-> **关于下面的输出**：本文的命令与输出都是**真跑出来的**，用的是沙箱假游戏根 `<演示用游戏根>`（里面有 4 个演示 mod、1 份配置档，以及 3 个占位 `data.win`：root 4096 B / chapter1 5120 B / chapter2 6144 B —— 只为验证复制、打包与校验链路，真实游戏里它们是数百 MB 的产物）。
-> 在你机器上第一行会是你的真实游戏根，其余格式一致。
-> **一处例外**：`--restore-apply` **没有真跑过**（它会改写游戏文件，出于安全未在演示环境执行），它的行为只按源码描述并明确标注 —— 见「7. 回切」小节。
+> **About the output below**: the commands and output in this document were **really run**, using the sandbox fake game root `<demo game root>` (it holds 4 demo mods, 1 profile, and 3 placeholder `data.win` files: root 4096 B / chapter1 5120 B / chapter2 6144 B — only to verify the copy, packaging, and verification chain; in the real game these are products of hundreds of MB).
+> On your machine the first line will be your real game root; the rest of the format is identical.
+> **One exception**: `--restore-apply` **has never actually been run** (it rewrites game files and was not executed in the demo environment for safety); its behavior is described from the source code alone and is explicitly marked — see the “7. Switch back” subsection.
 
 ---
 
-### 目的：什么时候需要它
+### Purpose: when you need it
 
-* 装了一个整包 mod（汉化 / DOJO / 60fps 这类会换掉 `data.win` 的包），玩过一轮后想回到「什么都没装」的状态；
-* 手改过 `data.win`、试过别人的产物，出了问题又说不清改了什么；
-* 想记住「通关前那一刻」的游戏状态，以后还能回到同一套配置。
+* You installed an all-in-one mod package (a localization / DOJO / 60fps package that replaces `data.win`), and after one playthrough you want to get back to the “nothing installed” state;
+* You hand-edited `data.win` or tried someone else's build, something broke, and you cannot say what was changed;
+* You want to remember the game state of “the moment before clearing the game”, so you can return to the same configuration later.
 
-恢复点回答的是「**整个游戏**怎么回去」；如果只是想把某一个 mod 退回旧版本，用 [MANAGE.md](MANAGE.md) 更快也更省盘。
+A restore point answers “how does the **whole game** go back”; if you only want to roll one mod back to an old version, [MANAGE.md](MANAGE.md) is faster and saves disk space.
 
-### 恢复点里有什么
+### What a restore point contains
 
 ```
-<游戏根>/Neutraled/restore/
+<game root>/Neutraled/restore/
   rp-20260926-123841/
-    manifest.json          ← 清单：章节、mod 列表、config.json 快照、每个文件的 SHA256
-    data/root/data.win     ← 游戏根那一份
-    data/chapter1/data.win ← 各章节那一份
+    manifest.json          ← manifest: chapters, mod list, config.json snapshot, SHA256 of every file
+    data/root/data.win     ← the copy at the game root
+    data/chapter1/data.win ← the copy per chapter
     data/chapter2/data.win
 ```
 
-实测（沙箱里建了带数据的点之后的目录）：
+Measured (the directory after creating a point with data in the sandbox):
 
 ```
 rp-20260926-123841\manifest.json  1164
 rp-20260926-123841\data\root\data.win  4096
 rp-20260926-123841\data\chapter1\data.win  5120
 rp-20260926-123841\data\chapter2\data.win  6144
-rp-20260926-123843\manifest.json  515          ← --no-backup：只有清单，没有 data/
+rp-20260926-123843\manifest.json  515          ← --no-backup: manifest only, no data/
 ```
 
-`manifest.json` 字段（真实内容见下）：`id / name / created / from / profileId / chapters[] / mods[] / bytes / hasData / gameVersion / schema / files[] / config{}`；
-每个 `files[]` 项是 `chapter / path / sha256 / bytes / linked`（`linked` 是早期硬链接方案的遗留字段，现在恒为 `false`，见「关键设计」）。
+`manifest.json` fields (real content below): `id / name / created / from / profileId / chapters[] / mods[] / bytes / hasData / gameVersion / schema / files[] / config{}`;
+each `files[]` item is `chapter / path / sha256 / bytes / linked` (`linked` is a leftover field from the early hard-link scheme; it is now always `false`, see “Key design”).
 
-一次真实建立产出的 `manifest.json`（`config` 段就是当时 `config.json` 的原样快照）：
+A `manifest.json` produced by one real creation (the `config` section is a verbatim snapshot of `config.json` at that moment):
 
 ```json
 {
   "id": "rp-20260926-123841",
-  "name": "演示恢复点",
+  "name": "Demo Restore Point",
   "created": "2026-09-26 12:38:42",
   "from": "live",
   "profileId": "",
@@ -1509,7 +1509,7 @@ rp-20260926-123843\manifest.json  515          ← --no-backup：只有清单，
     { "chapter": "chapter2", "path": "data/chapter2/data.win", "sha256": "FD9243E1BA57263ED469C3BDBD7ADE6EC5254E7ED924A9F5737FA44749933CC0", "bytes": 6144, "linked": false }
   ],
   "config": {
-    "_comment": "沙箱演示用的最小配置",
+    "_comment": "minimal config for the sandbox demo",
     "lang": "zh",
     "theme": "dark",
     "auto_chapter": 4,
@@ -1518,133 +1518,133 @@ rp-20260926-123843\manifest.json  515          ← --no-backup：只有清单，
 }
 ```
 
-> `gameVersion` 直接复用启动缓存的游戏版本指纹（读 `backup` 里的**原版** `data.win`，不会因为部署改写顶层 `data.win` 而变化）。沙箱里没有 `backup`，所以上面是兜底值；真实安装里它是一串哈希。
+> `gameVersion` reuses the game version fingerprint cached at startup (it reads the **original** `data.win` in `backup`, so it never changes when a deployment rewrites the top-level `data.win`). The sandbox has no `backup`, so the value above is a fallback; in a real installation it is a hash string.
 
-### 快速上手
+### Quick start
 
 ```bash
-# 1) 现在建一个恢复点（默认连各章节 data.win 一起真实复制，会占盘）
-ntl-gui.exe --restore-create --name "装汉化前"
+# 1) Create a restore point now (by default each chapter's data.win is really copied too, which uses disk space)
+ntl-gui.exe --restore-create --name "before installing the Chinese patch"
 
-# 2) 看有哪些点
+# 2) See which points there are
 ntl-gui.exe --restore-list
 
-# 3) 玩坏之后回退（先关掉游戏；不加 --force 时会自动把「现在」也存成一个点）
+# 3) Roll back after breaking something (close the game first; without --force it automatically saves "now" as a point as well)
 ntl-gui.exe --restore-apply rp-20260926-123841
 ```
 
-### 命令一览
+### Command overview
 
-| 命令 | 作用 | 实测退出码 |
+| Command | Function | Measured exit code |
 | --- | --- | --- |
-| `--restore-list` | 列出全部恢复点（新→旧） | 0 |
-| `--restore-create [--name 名称] [--from live\|profile] [--profile 档id] [--no-backup]` | 建立恢复点；**没有位置参数** | 0 |
-| `--restore-apply <id> [--force]` | 回切（游戏在跑时拒绝） | **未实测**；源码契约：0 成功 / 1 id 非法 / 2 点不存在或没有数据副本 / 3 游戏正在运行 |
-| `--restore-export <id> <输出.ntlrestore>` | 导出成单个 zip 包 | 0（**失败也是 0**，见「已知限制」1） |
-| `--restore-import <文件.ntlrestore> [--force]` | 导入包 | 0；找不到包 / 包非法 **1** |
-| `--restore-delete <id> [--force]` | 删除一个恢复点（`--force` = 删不掉时先清只读属性再删） | 0；找不到 **1** |
+| `--restore-list` | List all restore points (new→old) | 0 |
+| `--restore-create [--name name] [--from live\|profile] [--profile profileId] [--no-backup]` | Create a restore point; **no positional arguments** | 0 |
+| `--restore-apply <id> [--force]` | Switch back (refused while the game is running) | **Not measured**; source contract: 0 success / 1 invalid id / 2 point does not exist or has no data copy / 3 the game is running |
+| `--restore-export <id> <output.ntlrestore>` | Export to a single zip package | 0 (**also 0 on failure**, see “Known limitations” 1) |
+| `--restore-import <file.ntlrestore> [--force]` | Import a package | 0; package not found / invalid package **1** |
+| `--restore-delete <id> [--force]` | Delete a restore point (`--force` = if deletion fails, clear the read-only attributes first and retry) | 0; not found **1** |
 
-**位置参数必须写在选项之前**：`--restore-apply rp-1 --force` ✅；`--restore-create` 没有位置参数，`--name` / `--from` / `--profile` / `--no-backup` 都是具名选项，顺序随意。
+**Positional arguments must come before options**: `--restore-apply rp-1 --force` ✅; `--restore-create` has no positional arguments — `--name` / `--from` / `--profile` / `--no-backup` are all named options and may come in any order.
 
 ---
 
-### 实测输出
+### Measured output
 
-#### 1. 列出：`--restore-list`
+#### 1. Listing: `--restore-list`
 
 ```bash
 ntl-gui.exe --restore-list
 ```
 
-一个点都没有时：
+When there is not a single point:
 
 ```
-游戏根: <演示用游戏根>
-[恢复点] 目录：<演示用游戏根>\Neutraled\restore
-[恢复点] 没有恢复点
+Game root: <demo game root>
+[restore] directory: <demo game root>\Neutraled\restore
+[restore] no restore points
 ```
 
-有几个点时（排序是 `created` 新→旧；一行一个点、字段名固定，方便 grep）：
+With a few points (sorted by `created`, new→old; one point per line, fixed field names, easy to grep):
 
 ```
-游戏根: <演示用游戏根>
-[恢复点] 目录：<演示用游戏根>\Neutraled\restore
-[恢复点] rp-20260926-123843  name=只存清单  created=2026-09-26 12:38:43  from=live  hasData=false  chapters=root,chapter1,chapter2  mods=1  bytes=0
-[恢复点] rp-20260926-123841  name=演示恢复点  created=2026-09-26 12:38:42  from=live  hasData=true  chapters=root,chapter1,chapter2  mods=1  bytes=15360
+Game root: <demo game root>
+[restore] directory: <demo game root>\Neutraled\restore
+[restore] rp-20260926-123843  name=manifest only  created=2026-09-26 12:38:43  from=live  hasData=false  chapters=root,chapter1,chapter2  mods=1  bytes=0
+[restore] rp-20260926-123841  name=Demo Restore Point  created=2026-09-26 12:38:42  from=live  hasData=true  chapters=root,chapter1,chapter2  mods=1  bytes=15360
 ```
 
-`mods` 是**个数**（不是列表）；`hasData=false` 就是「建立时用了 `--no-backup`，没有数据可回切」。
+`mods` is a **count** (not a list); `hasData=false` means “the point was created with `--no-backup`, so there is no data to switch back to”.
 
-#### 2. 建立：`--restore-create`
+#### 2. Create: `--restore-create`
 
 ```bash
-ntl-gui.exe --restore-create --name "演示恢复点"
+ntl-gui.exe --restore-create --name "Demo Restore Point"
 ```
 
 ```
-游戏根: <演示用游戏根>
-[恢复点]   root → 复制
-[恢复点]   chapter1 → 复制
-[恢复点]   chapter2 → 复制
-[恢复点] 已建立数据副本：3 个章节，15360 字节
-[恢复点] 已创建 rp-20260926-123841（演示恢复点）
+Game root: <demo game root>
+[restore]   root → copy
+[restore]   chapter1 → copy
+[restore]   chapter2 → copy
+[restore] data copies created: 3 chapters, 15360 bytes
+[restore] created rp-20260926-123841(Demo Restore Point)
 ```
 
-id 自动生成 `rp-yyyyMMdd-HHmmss`（同一秒内重复建立会加 `-2` / `-3`，**绝不覆盖**已有的点）；不写 `--name` 时名称 = id。
+The id is generated as `rp-yyyyMMdd-HHmmss` (creating repeatedly within the same second appends `-2` / `-3`, **never overwriting** an existing point); without `--name` the name equals the id.
 
-只存清单（知道当时的配置、但没有数据可回切）：
+Manifest only (you know the configuration of that moment, but there is no data to switch back to):
 
 ```bash
-ntl-gui.exe --restore-create --no-backup --name "只存清单"
+ntl-gui.exe --restore-create --no-backup --name "manifest only"
 ```
 
 ```
-游戏根: <演示用游戏根>
-  [扫描] mods 清单命中磁盘缓存（4 个）
-[恢复点] 只写了清单（没有备份数据），回切时无法还原 data.win
-[恢复点] 已创建 rp-20260926-123843（只存清单）
+Game root: <demo game root>
+  [scan] mods manifest hit the disk cache (4)
+[restore] manifest only (no data backed up); data.win cannot be restored on switch back
+[restore] created rp-20260926-123843(manifest only)
 ```
 
-#### 3. 记一套配置档的启用表：`--from profile --profile <档id>`
+#### 3. Recording a profile's enabled set: `--from profile --profile <profile id>`
 
 ```bash
-ntl-gui.exe --restore-create --from profile --profile docsdemo --name "按配置档记录"
+ntl-gui.exe --restore-create --from profile --profile docsdemo --name "recorded from profile"
 ```
 
 ```
-游戏根: <演示用游戏根>
-[恢复点]   root → 复制
-[恢复点]   chapter1 → 复制
-[恢复点]   chapter2 → 复制
-[恢复点] 已建立数据副本：3 个章节，15360 字节
-[恢复点] 已创建 rp-20260926-123949（按配置档记录）
+Game root: <demo game root>
+[restore]   root → copy
+[restore]   chapter1 → copy
+[restore]   chapter2 → copy
+[restore] data copies created: 3 chapters, 15360 bytes
+[restore] created rp-20260926-123949(recorded from profile)
 ```
 
-四种写法的 `from` / `profileId` / `mods` 实测对比：
+Measured comparison of `from` / `profileId` / `mods` across the four invocation forms:
 
-| 命令 | `from` | `profileId` | `mods` |
+| Command | `from` | `profileId` | `mods` |
 | --- | --- | --- | --- |
-| `--restore-create`（默认） | `live` | `(空)` | `[demoa.docs]` ← 当前实际启用态 |
-| `--restore-create --from profile --profile docsdemo` | `profile` | `docsdemo` | `[demoa.docs, demob.docs]` ← **该档记录的启用表** |
-| `--restore-create --from profile`（不写 --profile） | `profile` | `(空)` | `[demoa.docs]` ← 没有档 id，退化成当前实际态 |
-| `--restore-create --profile ../evil` | `live` | `(空)` | `[demoa.docs]` ← 非法 id 被拒绝（`[恢复点] 拒绝：非法配置档 id ../evil`），不影响建立 |
+| `--restore-create` (default) | `live` | `(empty)` | `[demoa.docs]` ← the currently effective enabled state |
+| `--restore-create --from profile --profile docsdemo` | `profile` | `docsdemo` | `[demoa.docs, demob.docs]` ← **the enabled set recorded by that profile** |
+| `--restore-create --from profile` (without `--profile`) | `profile` | `(empty)` | `[demoa.docs]` ← no profile id, so it degrades to the current effective state |
+| `--restore-create --profile ../evil` | `live` | `(empty)` | `[demoa.docs]` ← the illegal id is rejected (`[restore] refused: invalid profile id ../evil`); creation is unaffected |
 
-`from` 只认 `profile`（大小写不敏感），其它值一律当 `live`。
+`from` only recognizes `profile` (case-insensitive); every other value is treated as `live`.
 
-#### 4. 导出与导入：`--restore-export` / `--restore-import`
+#### 4. Export and import: `--restore-export` / `--restore-import`
 
 ```bash
 ntl-gui.exe --restore-export rp-20260926-123841 "E:\backup\before-boss.ntlrestore"
 ```
 
 ```
-游戏根: <演示用游戏根>
-[恢复点] 冻结副本（硬链接可能被就地改写）→ 打包含 manifest.json
-[恢复点] 打包 4 个文件 → <演示目录>\demo.ntlrestore
-[恢复点] 已导出 → <演示目录>\demo.ntlrestore
+Game root: <demo game root>
+[restore] freezing copies (hard links may be rewritten in place) → packing with manifest.json
+[restore] packed 4 files → <demo dir>\demo.ntlrestore
+[restore] exported → <demo dir>\demo.ntlrestore
 ```
 
-`.ntlrestore` 就是一个 zip（Deflate），条目名 = 相对恢复点目录的路径：
+A `.ntlrestore` is just a zip (Deflate); an entry name = the path relative to the restore point directory:
 
 ```
 manifest.json  1164  560
@@ -1653,40 +1653,40 @@ data/chapter1/data.win  5120  21
 data/chapter2/data.win  6144  22
 ```
 
-（沙箱里 3 个 `data.win` 是零填充，所以压缩后只有 20 字节；真实 `data.win` 压缩收益有限，含 6 章的包仍是数百 MB 级。）
+(In the sandbox the 3 `data.win` files are zero-filled, so they compress down to only 20 bytes; real `data.win` files gain little from compression, and a package with 6 chapters is still in the hundreds-of-MB range.)
 
-导入：
+Importing:
 
 ```bash
 ntl-gui.exe --restore-import "E:\backup\before-boss.ntlrestore"
 ```
 
-同名点已存在时**不覆盖**：
+If a point with the same name already exists it does **not** overwrite:
 
 ```
-游戏根: <演示用游戏根>
-[恢复点] 已存在同名恢复点 rp-20260926-123841，用 --force 覆盖
-[恢复点] 已导入 rp-20260926-123841
+Game root: <demo game root>
+[restore] a restore point with the same name already exists: rp-20260926-123841; use --force to overwrite
+[restore] imported rp-20260926-123841
 ```
 
-加 `--force` 覆盖（旧点先被挪到 `.rp-…old-<时间戳>` 暂存，成功后才删）：
+With `--force` it overwrites (the old point is first moved aside to `.rp-…old-<timestamp>` as staging, and deleted only after the overwrite succeeds):
 
 ```
-游戏根: <演示用游戏根>
-[恢复点] 已覆盖恢复点 rp-20260926-123841
-[恢复点] 解包 4 个文件 → <演示用游戏根>\Neutraled\restore\rp-20260926-123841
-[恢复点] 已导入 rp-20260926-123841
+Game root: <demo game root>
+[restore] overwrote restore point rp-20260926-123841
+[restore] unpacked 4 files → <demo game root>\Neutraled\restore\rp-20260926-123841
+[restore] imported rp-20260926-123841
 ```
 
-包不存在：
+Package does not exist:
 
 ```
-[恢复点] 找不到恢复包 <演示目录>\nosuch.ntlrestore   （退出码 1）
+[restore] restore archive not found: <demo dir>\nosuch.ntlrestore   (exit code 1)
 ```
 
-导入时会先解到 `restore/.import-<进程号>` 临时目录校验 `manifest.json`，再整体挪进 `restore/<id>/`；条目路径越界（zip-slip）会打 `[恢复点] 拒绝：压缩包条目路径越界 <条目>` 并整体失败。
+On import it first extracts to the temporary directory `restore/.import-<pid>`, validates `manifest.json`, and then moves the whole thing into `restore/<id>/`; an entry path that escapes (zip-slip) prints `[restore] refused: archive entry path escapes <entry>` and the whole import fails.
 
-#### 5. 删除：`--restore-delete`
+#### 5. Delete: `--restore-delete`
 
 ```bash
 ntl-gui.exe --restore-delete rp-20260926-123843
@@ -1694,82 +1694,82 @@ ntl-gui.exe --restore-delete nosuchpoint
 ```
 
 ```
-[恢复点] 已删除 rp-20260926-123843            （退出码 0）
-[恢复点] 找不到恢复点 nosuchpoint               （退出码 1）
+[restore] deleted rp-20260926-123843            (exit code 0)
+[restore] restore point nosuchpoint not found               (exit code 1)
 ```
 
-删除只作用于 `Neutraled/restore/` 下那一个目录。
+Deletion only affects that one directory under `Neutraled/restore/`.
 
-#### 6. 手抄 / 解压出来的恢复点：没有 `manifest.json` 也能用
+#### 6. Hand-copied / hand-extracted restore points: usable without `manifest.json`
 
-从别人那里拷来的、或手动解包的目录，只要里面有 `data.win`，列表里就能看到它（兜底：章节名取 `data.win` 所在目录名，时间取目录修改时间）：
+A directory copied from someone else, or unpacked by hand, shows up in the list as long as it contains a `data.win` (fallbacks: the chapter name is the name of the directory holding `data.win`, and the time is the directory's modification time):
 
 ```
-游戏根: <演示用游戏根>
-[恢复点] [警告] manifest.json 损坏（brokenrp）：Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. Path: $.files[0] | LineNumber: 0 | BytePositionInLine: 30.
-[恢复点] 目录：<演示用游戏根>\Neutraled\restore
-[恢复点] brokenrp  name=brokenrp  created=2026-09-26 12:39:09  from=  hasData=false  chapters=  mods=0  bytes=0
-[恢复点] handmade  name=handmade  created=2026-09-26 12:39:09  from=  hasData=true  chapters=root  mods=0  bytes=4096
-[恢复点] rp-20260926-123843  name=只存清单  created=2026-09-26 12:38:43  from=live  hasData=false  chapters=root,chapter1,chapter2  mods=1  bytes=0
-[恢复点] rp-20260926-123841  name=演示恢复点  created=2026-09-26 12:38:42  from=live  hasData=true  chapters=root,chapter1,chapter2  mods=1  bytes=15360
+Game root: <demo game root>
+[restore] [warning] manifest.json corrupt (brokenrp): Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. Path: $.files[0] | LineNumber: 0 | BytePositionInLine: 30.
+[restore] directory: <demo game root>\Neutraled\restore
+[restore] brokenrp  name=brokenrp  created=2026-09-26 12:39:09  from=  hasData=false  chapters=  mods=0  bytes=0
+[restore] handmade  name=handmade  created=2026-09-26 12:39:09  from=  hasData=true  chapters=root  mods=0  bytes=4096
+[restore] rp-20260926-123843  name=manifest only  created=2026-09-26 12:38:43  from=live  hasData=false  chapters=root,chapter1,chapter2  mods=1  bytes=0
+[restore] rp-20260926-123841  name=Demo Restore Point  created=2026-09-26 12:38:42  from=live  hasData=true  chapters=root,chapter1,chapter2  mods=1  bytes=15360
 ```
 
-* `brokenrp` = `manifest.json` 损坏（演示用的损坏样本）→ 一行警告 + 兜底（`from=` 空、`chapters=` 空）；
-* `handmade` = 只有 `data\root\data.win`、完全没有 `manifest.json` → 兜底后 `hasData=true`、`chapters=root`；
-* 这两种情况**都不会从列表里消失**，`--restore-export` 也会替它们补写一份 `manifest.json`（注意：这会往你的目录里写文件）。
+* `brokenrp` = a corrupt `manifest.json` (a deliberately broken sample for the demo) → one warning line + fallbacks (`from=` empty, `chapters=` empty);
+* `handmade` = only `data\root\data.win`, with no `manifest.json` at all → after the fallbacks `hasData=true`, `chapters=root`;
+* Neither case **disappears from the list**, and `--restore-export` also writes a replacement `manifest.json` for them (note: this writes a file into your directory).
 
-#### 7. 回切：`--restore-apply`（⚠ 未实测）
+#### 7. Switch back: `--restore-apply` (⚠ not measured)
 
-`--restore-apply` **没有真跑过**（它会改写游戏文件，出于安全未在演示环境执行），所以这里没有可粘贴的真实输出。以下是源码契约（`RestorePoints.cs:176-251`、`CliFeatures.cs:229-238`），真机验收待补：
+`--restore-apply` **has never actually been run** (it rewrites game files and was not executed in the demo environment for safety), so there is no real output to paste here. The following is the source contract (`RestorePoints.cs:176-251`, `CliFeatures.cs:229-238`), and real-machine acceptance is still pending:
 
-1. id 非法 → `[恢复点] 拒绝：非法恢复点 id …`，退出码 **1**；
-2. `DELTARUNE` 进程在跑 → `[恢复点] 拒绝：游戏正在运行（DELTARUNE），请先关闭游戏再恢复`，退出码 **3**；
-3. 点不存在 / 没有数据副本 → `[恢复点] 找不到恢复点 …` 或 `… 没有数据副本（建立时用了 --no-backup），无法恢复`，退出码 **2**；
-4. 不加 `--force` 时先自动存一个 `auto-<时间戳>` 恢复点：`[恢复点] 恢复前已自动备份当前状态 → <id>`；
-5. 逐个文件回切（每个章节一行 `[恢复点]   chapter1 → 复制`），做法是**先写临时文件 `<目标>.ntl-apply` 再同目录原子改名**，绝不硬链接；
-6. 写回 `config.json` 快照（`[恢复点] 已写回 config.json 快照`，没有快照则 `… 没有配置快照，跳过 config.json`）；
-7. 还原 mod 启用态（`[恢复点] <modId>: 启用` / `…: 禁用`，找不到的 mod 只打 `忽略：找不到 mod <id>`）；
-8. 收尾 `[恢复点] 已应用 <id>（改动 N 个文件）` + CLI 行 `[恢复点] 已恢复 <id>（N 个文件）`，退出码 0。
+1. Illegal id → `[restore] refused: invalid restore point id …`, exit code **1**;
+2. The `DELTARUNE` process is running → `[restore] refused: the game is running (DELTARUNE); close the game before restoring`, exit code **3**;
+3. The point does not exist / has no data copy → `[restore] restore point not found …` or `… has no data copy (created with --no-backup); cannot restore`, exit code **2**;
+4. Without `--force` it first automatically saves an `auto-<timestamp>` restore point: `[restore] automatically backed up the current state before restoring → <id>`;
+5. File-by-file switch back (one line per chapter: `[restore]   chapter1 → copy`), done by **writing a temporary file `<target>.ntl-apply` first and then renaming it atomically in the same directory** — never a hard link;
+6. Write back the `config.json` snapshot (`[restore] wrote back the config.json snapshot`; with no snapshot, `… no config snapshot; skipping config.json`);
+7. Restore the mod enabled state (`[restore] <modId>: enabled` / `…: disabled`; a mod that is not found only prints `ignored: mod <id> not found`);
+8. Wrap up with `[restore] applied <id> (N files changed)` + the CLI line `[restore] restored <id> (N files)`, exit code 0.
 
-> 注意第 8 步的 `N` 不只是 `data.win` 的个数：**它把写回的 `config.json` 与被改动的每个 `mod.json` 都算进去**（源码里 `changed` 依次累加）。
+> Note that `N` in step 8 is not just the number of `data.win` files: **it includes the written-back `config.json` and every `mod.json` that was changed** (in the source, `changed` is accumulated one item at a time).
 
 ---
 
-### 黑名单（真开关是 `--block-*`，不是 `--blacklist-*`）
+### Blacklist (the real switches are `--block-*`, not `--blacklist-*`)
 
-黑名单**与恢复点无关**：它只在 GameBanana 的搜索/浏览/下载入口过滤条目（`Blacklist.FilterOut` / `IsBlocked`）。它**不会**禁用、隐藏或删除你本地已经装好的 mod。
+The blacklist **has nothing to do with restore points**: it only filters entries at GameBanana's search/browse/download entry points (`Blacklist.FilterOut` / `IsBlocked`). It **does not** disable, hide, or delete mods you have already installed locally.
 
 ```bash
-ntl-gui.exe --block-add 12345 --kind id --note "不想再看到这个"
+ntl-gui.exe --block-add 12345 --kind id --note "don't show this again"
 ntl-gui.exe --block-add "Boss Rush" --kind name
 ntl-gui.exe --block-list
 ntl-gui.exe --block-remove 12345
 ```
 
-实测：
+Measured:
 
 ```
-游戏根: <演示用游戏根>
-[黑名单] 文件：<演示用游戏根>\Neutraled\blacklist.json
-[黑名单] 没有条目                                                        ← 空表
+Game root: <demo game root>
+[blacklist] file: <demo game root>\Neutraled\blacklist.json
+[blacklist] no entries                                                        ← empty table
 
-[黑名单] 已加入 12345
-[黑名单] 已加入 Boss Rush
-[黑名单] 已存在 12345                                                     ← 重复加入：不写第二遍
-[黑名单] 已加入 12345                                                     ← CLI 仍然报「已加入」（退出码 0）
-[黑名单] 未知 kind：bogus（可用 id/name/category）                        ← kind 写错
-[黑名单] 已加入 x                                                        ← CLI 仍然报「已加入」（退出码 0），**实际什么都没写**
+[blacklist] added 12345
+[blacklist] added Boss Rush
+[blacklist] already exists 12345                                                     ← duplicate add: not written a second time
+[blacklist] added 12345                                                     ← the CLI still reports "added" (exit code 0)
+[blacklist] unknown kind: bogus (available: id/name/category)                        ← wrong kind
+[blacklist] added x                                                        ← the CLI still reports "added" (exit code 0), but **nothing was actually written**
 
-[黑名单] 共 2 条                                                         ← 上面那条 bogus 没进去
-[黑名单] kind=id  value=12345  note=不想再看到这个  added=2026-09-26 12:39:18
-[黑名单] kind=name  value=Boss Rush  note=名字里带这个就别显示  added=2026-09-26 12:39:19
+[blacklist] 2 entries                                                         ← the bogus entry above did not go in
+[blacklist] kind=id  value=12345  note=don't show this again  added=2026-09-26 12:39:18
+[blacklist] kind=name  value=Boss Rush  note=hide anything with this in the name  added=2026-09-26 12:39:19
 
-[黑名单] 已移除 12345                                                    （退出码 0）
-[黑名单] 没找到 nosuchvalue                                              （退出码 1）
-[黑名单] 未知 kind：bogus（可用 id/name/category）                        （退出码 1）
+[blacklist] removed 12345                                                    (exit code 0)
+[blacklist] not found: nosuchvalue                                              (exit code 1)
+[blacklist] unknown kind: bogus (available: id/name/category)                        (exit code 1)
 ```
 
-落盘的文件（`Neutraled/blacklist.json`）：
+The file written to disk (`Neutraled/blacklist.json`):
 
 ```json
 {
@@ -1777,83 +1777,83 @@ ntl-gui.exe --block-remove 12345
     {
       "kind": "name",
       "value": "Boss Rush",
-      "note": "名字里带这个就别显示",
+      "note": "hide anything with this in the name",
       "added": "2026-09-26 12:39:19"
     }
   ]
 }
 ```
 
-| kind | 比较对象 | 规则 |
+| kind | Compared against | Rule |
 | --- | --- | --- |
-| `id` | GameBanana 条目的数字 id | **精确**比较（大小写敏感） |
-| `name` | 条目名 | **大小写不敏感的子串** |
-| `category` | 条目分类（Model） | **大小写不敏感的子串** |
+| `id` | the numeric id of a GameBanana entry | **exact** comparison (case-sensitive) |
+| `name` | entry name | **case-insensitive substring** |
+| `category` | entry category (Model) | **case-insensitive substring** |
 
-* `--kind` 省略时默认 `id`；
-* 条目值不能为空、不能超过 200 字符、不能含控制字符（否则 `[黑名单] 拒绝：非法条目 …`）；
-* 文件不存在或坏掉都当空表（`[黑名单] 文件损坏，已忽略：…`），绝不会挡住搜索。
-
----
-
-### 关键设计
-
-#### 数据副本是**真实复制**，不是硬链接（踩过坑）
-
-早期版本为了省盘，用硬链接（`Platform.LinkOrCopy`）存各章节 `data.win`。实测翻车，已改回真实复制（`RestorePoints.cs:64-75`、`:464-475` 的注释记录了完整经过）：
-
-* 硬链接副本与游戏里的 `data.win` **共享同一份数据**，而仓库里有一批 `File.Copy(..., true)` 是**就地截断**写法 —— 任何外部就地写都会把恢复点里的副本一起改掉；
-* 复现：建立恢复点后就地改花 `chapter1_windows\data.win`（4096 B `2D69F59F…` → `D349A508…`）→ 恢复点里的副本同步变成 `D349A508…`（`fsutil hardlink list` 显示三条路径共享同一 inode），manifest 里记的 SHA256 立刻成为陈旧值；随后回切只打一行 SHA256 警告却仍按「成功」退出，游戏文件还是改花的；
-* 代价是盘：本机 6 个 `data.win` 合计约 **530 MB**，每建一个带数据的恢复点就多占这么多。只想「记配置、不占盘」就用 `--no-backup`（但这种点无法回切）。
-
-**回切**同样不用硬链接，而是「临时文件 + 同目录原子改名」覆盖：既不会把游戏文件和恢复点重新绑在一起，也不会在「先删后建」中途失败时把游戏文件弄丢。
-
-#### 三道防线
-
-1. **路径守卫**（`PathGuard`）：恢复点 id、manifest 里的 `files[].path`、压缩包条目名全部先归一化再做前缀校验（必须在 `restore/` 或该点目录之下），`..` 与绝对路径直接拒绝；
-2. **游戏运行检查**：回切前查 `DELTARUNE` 进程，在跑就拒绝（退出码 3）—— 否则会覆盖正在被读的文件；
-3. **SHA256 校验**：回切前逐个比对副本与建立时的哈希，不一致打 `[恢复点] [警告] 副本与建立时不一致（SHA256 校验失败）：<相对路径>` —— 只警告、不中止（旧版本建出来的点可能仍是硬链接，用户至少能在「恢复成功」之前看到不对劲）。
-
-#### 章节白名单是硬编码的
-
-探测顺序固定为 `root` + `chapter1`…`chapter5`（`RestorePoints.cs:84`）。这个游戏目前正好六份 `data.win`，所以够用；但将来若出现 `chapter6`，它不会被备份也不会被还原（见「已知限制」4）。
+* When `--kind` is omitted it defaults to `id`;
+* An entry value must not be empty, must not exceed 200 characters, and must not contain control characters (otherwise `[blacklist] refused: invalid entry …`);
+* A missing or corrupt file is treated as an empty table (`[blacklist] file corrupt, ignored: …`), and it never blocks searching.
 
 ---
 
-### 已知限制
+### Key design
 
-1. **`--restore-export` 失败也返回 0**，并且会打印一行路径为空的 `[恢复点] 已导出 → `。实测（点不存在）：
+#### The data copy is a **real copy**, not a hard link (a lesson learned the hard way)
+
+Early versions used hard links (`Platform.LinkOrCopy`) to store each chapter's `data.win` in order to save disk space. That failed in measured runs, so it was reverted to real copies (the comments in `RestorePoints.cs:64-75` and `:464-475` record the whole story):
+
+* A hard-link copy **shares the same data** with the `data.win` in the game, and a number of `File.Copy(..., true)` calls in the repository are **in-place truncating** writes — any external in-place write also changes the copy inside the restore point;
+* Reproduction: after creating a restore point, corrupt `chapter1_windows\data.win` in place (4096 B `2D69F59F…` → `D349A508…`) → the copy inside the restore point turns into `D349A508…` as well (`fsutil hardlink list` shows three paths sharing the same inode), and the SHA256 recorded in the manifest immediately becomes stale; the subsequent switch back prints only one SHA256 warning yet still exits as "success", with the game file still corrupted;
+* The cost is disk: the 6 `data.win` files on this machine total about **530 MB**, and every restore point with data takes that much again. If you only want to "record the configuration without using disk", use `--no-backup` (but such a point cannot be switched back to).
+
+**Switching back** likewise uses no hard links, but overwrites via "temporary file + atomic rename in the same directory": it neither binds the game files and the restore point together again, nor loses the game files when a "delete first, create later" approach fails halfway.
+
+#### Three lines of defense
+
+1. **Path guard** (`PathGuard`): the restore point id, `files[].path` in the manifest, and archive entry names are all normalized first and then prefix-checked (they must be under `restore/` or under that point's directory); `..` and absolute paths are rejected outright;
+2. **Game-running check**: before switching back it looks for the `DELTARUNE` process and refuses if one is running (exit code 3) — otherwise it would overwrite files that are currently being read;
+3. **SHA256 verification**: before switching back it compares each copy's hash with the one from creation time; a mismatch prints `[restore] [warning] the copy differs from creation time (SHA256 mismatch): <relative path>` — a warning only, no abort (points created by older versions may still be hard links, so at least the user can see something is off before "restore succeeded").
+
+#### The chapter whitelist is hardcoded
+
+The probe order is fixed to `root` + `chapter1`…`chapter5` (`RestorePoints.cs:84`). This game currently has exactly six `data.win` files, so that suffices; but if a `chapter6` ever appears it will be neither backed up nor restored (see "Known limitations" 4).
+
+---
+
+### Known limitations
+
+1. **`--restore-export` also returns 0 on failure**, and it prints a line `[restore] exported → ` with an empty path. Measured (the point does not exist):
 
    ```
-   [恢复点] 找不到恢复点 nosuchpoint
-   [恢复点] 已导出 → 
-   （退出码 0）
+   [restore] restore point nosuchpoint not found
+   [restore] exported → 
+   (exit code 0)
    ```
 
-   脚本不能靠退出码判断导出是否成功，要自己检查目标文件是否存在。
-2. **`--restore-import` 遇到同名点且没给 `--force`** 时，只打 `已存在同名恢复点 … 用 --force 覆盖`，但 CLI 仍然追加 `[恢复点] 已导入 <id>` 并退出 **0** —— 实际上**什么都没导入**（返回的是磁盘上已有的那份）。要判断是否真导入，看有没有 `已覆盖` / `解包` 行。
-3. **`--restore-apply` 未真跑**（见「7. 回切」），是本文唯一没有真实输出支撑的命令；退出码 1/2/3 与 auto 后路均来自源码，真机验收待补。
-4. **章节白名单只到 `chapter5`**（`RestorePoints.cs:84`）。
-5. **建点很占盘**：真实复制 6 个 `data.win` ≈ 530 MB/点（`--no-backup` 可建「只有清单」的点，但那种点不能回切）。
-6. **恢复点不含 mod 文件本身**，也不含 `profiles/*.json`：只有 `config.json` 快照 + 启用 id 列表。mod 被删掉之后，回切只能打一行 `忽略：找不到 mod <id>`。
-7. **副本被就地改动只会警告**：SHA256 不一致时照样按现有内容恢复 —— 「恢复成功」不等于「内容与建立时一致」，要看清那行 `[警告]`。
-8. **手抄目录会被写入**：`--restore-export` 会替没有 `manifest.json` 的恢复点补写一份（写进该点目录）；`--restore-import` 也会按磁盘实际内容重写导入点的 `manifest.json`。
-9. **黑名单不拦已装的 mod**，只在 GameBanana 搜索/浏览/下载入口过滤；`--blacklist-*` 这个开关**不存在**（真开关是 `--block-list` / `--block-add` / `--block-remove`）。
-10. **黑名单的 `name` / `category` 是子串匹配**，容易误伤：`--block-add Rush --kind name` 会把任何名字里含 `Rush` 的条目一起挡掉。
-11. **`--block-add` 恒退出 0**：kind 写错或值非法时只打一行警告，CLI 仍报 `[黑名单] 已加入 <值>`（实际没写）；重复加入同理（`已存在 …` + `已加入 …`）。
-12. **未验证的部分**：Web 的恢复点入口（GUI 没有恢复点入口——C4 P1-13 定案恢复点属于 CLI/自动化能力）；退出码 3（游戏正在运行）的真机复现；游戏运行中的并发行为；macOS/Linux（本机 Windows 10 实测）。
+   Scripts cannot rely on the exit code to tell whether the export succeeded; check yourself that the target file exists.
+2. **When `--restore-import` hits an existing point of the same name and `--force` was not given**, it only prints `a restore point with the same name already exists … use --force to overwrite`, but the CLI still appends `[restore] imported <id>` and exits **0** — in fact **nothing was imported** (what comes back is the copy already on disk). To tell whether an import really happened, look for the `overwrote` / `unpacked` lines.
+3. **`--restore-apply` has not really been run** (see "7. Switch back"); it is the only command in this document without real output behind it. Exit codes 1/2/3 and the auto fallback all come from the source, and real-machine acceptance is still pending.
+4. **The chapter whitelist only goes up to `chapter5`** (`RestorePoints.cs:84`).
+5. **Creating points uses a lot of disk**: a real copy of 6 `data.win` files ≈ 530 MB per point (`--no-backup` can create a "manifest only" point, but such a point cannot be switched back to).
+6. **A restore point does not contain the mod files themselves**, nor `profiles/*.json`: only the `config.json` snapshot + the list of enabled ids. Once a mod has been deleted, switching back can only print one line `ignored: mod <id> not found`.
+7. **An in-place change of a copy only produces a warning**: when the SHA256 differs it still restores from the existing content — "restored successfully" does not mean "identical to creation time"; read that `[warning]` line carefully.
+8. **Hand-copied directories get written to**: `--restore-export` writes a replacement `manifest.json` for restore points that lack one (into that point's directory); `--restore-import` likewise rewrites the imported point's `manifest.json` from what is actually on disk.
+9. **The blacklist does not block installed mods**, it only filters at GameBanana's search/browse/download entry points; the `--blacklist-*` switch **does not exist** (the real switches are `--block-list` / `--block-add` / `--block-remove`).
+10. **The blacklist's `name` / `category` are substring matches**, so collateral hits are easy: `--block-add Rush --kind name` blocks every entry whose name contains `Rush`.
+11. **`--block-add` always exits 0**: when the kind is wrong or the value is illegal it only prints one warning line, and the CLI still reports `[blacklist] added <value>` (nothing was actually written); a duplicate add behaves the same (`already exists …` + `added …`).
+12. **Unverified parts**: the Web restore point entry points (the GUI has no restore point entry — C4 P1-13 settled that restore points are a CLI/automation capability); a real-machine reproduction of exit code 3 (game running); concurrent behavior while the game is running; macOS/Linux (measured on Windows 10 locally).
 
 ---
 
-### 相关文件
+### Related files
 
-| 位置 | 说明 |
+| Location | Description |
 | --- | --- |
-| `builder/RestorePoints.cs` | 恢复点的建立 / 回切 / 导出 / 导入 / 删除（本文的实现） |
-| `builder/Blacklist.cs` | 黑名单条目与 GameBanana 过滤 |
-| `builder/CliFeatures.cs` | `--restore-*` / `--block-*` 的接线、位置参数解析与退出码 |
-| `builder/Paths.cs` | 游戏根探测、`Neutraled/restore` 与各章节 `data.win` 路径 |
-| `builder/ConfigFile.cs` | `config.json` 的读-改-写（恢复点快照写回也走它） |
-| `builder/Cache.cs` | `GameVersion`（恢复点里 `gameVersion` 的来源） |
-| `docs/MANAGE.md` §4–§5 | 恢复点与黑名单概览（速查） |
-| `docs/MANAGE.md` §3 / §2 | 单 mod 版本快照 / 配置档 |
+| `builder/RestorePoints.cs` | Creating / switching back / exporting / importing / deleting restore points (the implementation behind this document) |
+| `builder/Blacklist.cs` | Blacklist entries and GameBanana filtering |
+| `builder/CliFeatures.cs` | wiring of `--restore-*` / `--block-*`, positional argument parsing, and exit codes |
+| `builder/Paths.cs` | game root detection, `Neutraled/restore` and each chapter's `data.win` paths |
+| `builder/ConfigFile.cs` | read-modify-write of `config.json` (restore point snapshot write-back goes through it too) |
+| `builder/Cache.cs` | `GameVersion` (the source of `gameVersion` in a restore point) |
+| `docs/MANAGE.md` §4–§5 | restore points and blacklist overview (quick reference) |
+| `docs/MANAGE.md` §3 / §2 | per-mod version snapshots / profiles |

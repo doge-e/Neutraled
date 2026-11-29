@@ -111,12 +111,12 @@ Key measured values:
 ## 7. Local commit record and final workspace state
 
 ```
-6f2ddce fix(cache): 部署签名的 api/fonts/build 指纹在发布布局与开发布局下失效
+6f2ddce fix(cache): deployment-signature api/fonts/build fingerprints diverge between release and dev layouts
         builder/Cache.cs                |  75 ++++++++++++--
         tools/cache-asset-root-test.ps1 | 131 +++++++++++++++++++++
         tools/cache-build-fp-test.ps1   | 119 +++++++++++++++++
         3 files changed, 325 insertions(+), 8 deletions(-)
-1374204 fix(tools): 发布替换失败时自动恢复原正式目录…（任务 03，未推送）
+1374204 fix(tools): automatically restore the original official directory when the release swap fails… (task 03, not pushed)
 ```
 
 Final workspace: `?? index/entities.json` (pre-existing, read-only, not committed).

@@ -90,8 +90,8 @@ ntl-gui.exe --no-update-check                  # skip the pre-check (used intern
 
 ```text
 $ ntl-gui.exe --update-check
-  ⛔ 结论：检测到游戏更新（原版数据 / Steam 元数据 / 可执行文件有变化）
-  退出码 2 = 需要处理
+  ⛔ Conclusion: game update detected (vanilla data / Steam metadata / executable changed)
+  exit code 2 = action required
 
 $ ntl-gui.exe --adopt-current --yes        # adopt the new original (old backups go to backup/history/<buildid>/)
 $ ntl-gui.exe --deploy-all --force         # re-inject

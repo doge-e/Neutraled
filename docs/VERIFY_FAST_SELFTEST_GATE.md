@@ -67,18 +67,18 @@ At the same time, although `selftest-identity-test.ps1` itself prints `SELFTEST-
 ### 3.3 Output and exit codes
 
 ```text
-SELFTEST-GATE 组数=21 断言=955（各组下限合计 755）PASS 行=955 FAIL 行=0
+SELFTEST-GATE groups=21 assertions=955 (group lower bounds total 755) PASS lines=955 FAIL lines=0
   group=file-safety        checks=36 min=28
-  …（21 行）
-SELFTEST-GATE log=<full.log 路径>
+  … (21 lines)
+SELFTEST-GATE log=<full.log path>
 SELFTEST-GATE PASS
 ```
 
 On failure the tail is:
 
 ```text
-SELFTEST-GATE FAIL（N 项证据不足）
-  - <逐条诊断>
+SELFTEST-GATE FAIL (N items with insufficient evidence)
+  - <per-item diagnosis>
 ```
 
 Exit codes: `0` evidence complete and passing; `1` evidence missing/incomplete or a failure present; `2` environment not satisfied (missing exe or data.win).
@@ -149,11 +149,11 @@ Previously the four items shared one process output (which was not even written 
 ### 5.2 Measured results
 
 ```text
-===== 自测证据门禁回归（工作目录 %TEMP%\ntl-selftest-gate-test-<pid>） =====
---- A. 真实全量：门禁必须 PASS，保护边界不变 ---
-  真实全量用时 22.9 s，exit=0
---- B. replay 场景：门禁必须 fail-closed ---
---- C. verify-fast 接线：结论行不足必须整体失败 ---
+===== Selftest evidence gate regression (working dir %TEMP%\ntl-selftest-gate-test-<pid>) =====
+--- A. Real full run: the gate must PASS, protection boundary unchanged ---
+  Real full run took 22.9 s, exit=0
+--- B. replay scenarios: the gate must be fail-closed ---
+--- C. verify-fast wiring: a missing conclusion line must fail the whole run ---
 SELFTEST-GATE-TEST: 38/38 PASS
 ```
 
@@ -180,16 +180,16 @@ Evidence directory: `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\verify-gate\f
 `verify-fast` final-state output (excerpt):
 
 ```text
-SELFTEST-GATE 组数=21 断言=955（各组下限合计 755）PASS 行=955 FAIL 行=0
+SELFTEST-GATE groups=21 assertions=955 (group lower bounds total 755) PASS lines=955 FAIL lines=0
   group=file-safety        checks=36 min=28
   …
   group=identity           checks=34 min=27
 SELFTEST-GATE PASS
 verify-fast exit=0 elapsed_s=38.5
-[PASS] 自测证据门禁（fail-closed）  exit=0  log=…\final\vf-final\05-selftest-gate.log
-结果: 5/5 PASS
-日志目录: …\final\vf-final
-（未部署、未启动游戏、未修改 bin/ 与正式发布目录）
+[PASS] Selftest evidence gate (fail-closed)  exit=0  log=…\final\vf-final\05-selftest-gate.log
+Result: 5/5 PASS
+Log directory: …\final\vf-final
+(not deployed, game not started, bin/ and the official release directory untouched)
 ```
 
 ## 7. Unresolved risks

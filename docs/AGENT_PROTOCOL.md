@@ -117,7 +117,7 @@ python agentctl.py watch 10
   "party": [{"id": 0, "hp": 90, "maxhp": 90}],
   "charSlots": [0, 1, 2], "items": [{"slot": 0, "id": 1}],
   "weapons": [1, 2], "armors": [5],
-  "msg": ["* KRIS！/", "..."], "choice": ["是", "否"],
+  "msg": ["* KRIS!/", "..."], "choice": ["Yes", "No"],
   "flagLen": 9999, "flags": [0, 0, 1, ...],
   "chapter": 1, "darkzone": 0, "plot": 0, "name": "KRIS",
   "monsters": [1, 1, 0]

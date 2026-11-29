@@ -36,11 +36,11 @@ You can also run the released exe directly (on Windows the `.exe` suffix is opti
 Real output (measured, working directory = game root):
 
 ```
-游戏根: E:\steam\steamapps\common\DELTARUNE
-[语言] 已加载 7 个外部语言包: de, es, fr, ja, ko, ru, zh-tw（共 15715 条译文）
-[Web] 网页界面已启动: http://127.0.0.1:7933/
-[Web] 游戏根: E:\steam\steamapps\common\DELTARUNE
-[Web] 静态目录: E:\steam\steamapps\common\DELTARUNE\Neutraled\web
+Game root: E:\steam\steamapps\common\DELTARUNE
+[lang] loaded 7 external language packs: de, es, fr, ja, ko, ru, zh-tw (15715 translations in total)
+[Web] web interface started: http://127.0.0.1:7933/
+[Web] game root: E:\steam\steamapps\common\DELTARUNE
+[Web] static directory: E:\steam\steamapps\common\DELTARUNE\Neutraled\web
 ```
 
 | Argument | Default | Notes |
@@ -65,21 +65,21 @@ LocalAddress LocalPort  State
 127.0.0.1         7933 Listen
 ```
 
-Only the loopback address, never `0.0.0.0`, so other machines on the LAN cannot connect. Every request additionally verifies its origin (`req.IsLocal` and the peer address must be a loopback address); anything not local gets a 403 `{"error":"只允许本机访问"}`.
+Only the loopback address, never `0.0.0.0`, so other machines on the LAN cannot connect. Every request additionally verifies its origin (`req.IsLocal` and the peer address must be a loopback address); anything not local gets a 403 `{"error":"local access only"}`.
 
 ### 2.2 Port Taken → Automatically +1 (Measured)
 
 Start one service with `--port 7933` and then a second one on the same port:
 
 ```
-[Web] 端口 7933 被占用，已改用 7934
-[Web] 网页界面已启动: http://127.0.0.1:7934/
+[Web] port 7933 is taken, switched to 7934
+[Web] web interface started: http://127.0.0.1:7934/
 ```
 
 When all six ports `port`..`port+5` are taken (reproduced by holding 7933..7938 with six TcpListeners):
 
 ```
-[Web] 无法绑定端口 7933-7938: 另一个程序正在使用此文件，进程无法访问。
+[Web] cannot bind ports 7933-7938: the process cannot access the file because it is being used by another process.
 ```
 
 The process exit code is 1.
@@ -94,11 +94,11 @@ ntl-gui.exe --web --no-open --port 7933 --auto-stop
 ```
 
 ```
-[Web] 网页界面已启动: http://127.0.0.1:7933/
-[Web] 游戏根: E:\steam\steamapps\common\DELTARUNE
-[Web] 静态目录: E:\steam\steamapps\common\DELTARUNE\Neutraled\web
-[Web] 空闲 1 秒无请求，网页界面自动关闭
-[Web] 网页界面已停止
+[Web] web interface started: http://127.0.0.1:7933/
+[Web] game root: E:\steam\steamapps\common\DELTARUNE
+[Web] static directory: E:\steam\steamapps\common\DELTARUNE\Neutraled\web
+[Web] idle for 1 second with no requests, shutting the web interface down automatically
+[Web] web interface stopped
 ```
 
 The measured total was about 3.3 seconds (including startup) with exit code 0; without `NTL_WEB_IDLE_MS` the default 120 seconds applies.
@@ -116,9 +116,9 @@ Measured: a normal `--auto-stop` exit → `EXITCODE=0`; all six ports taken → 
 
 ### 2.5 How to Shut It Down
 
-The three ways have the same effect (each prints `[Web] 网页界面已停止` and releases the port):
+The three ways have the same effect (each prints `[Web] web interface stopped` and releases the port):
 
-1. The "Close service" button in the page footer → `POST /api/shutdown`, measured to return `{"ok":true,"message":"正在关闭"}`;
+1. The "Close service" button in the page footer → `POST /api/shutdown`, measured to return `{"ok":true,"message":"shutting down"}`;
 2. Ctrl+C in the console running the service;
 3. For a service started with `--auto-stop`, it exits by itself when idle.
 
@@ -180,7 +180,7 @@ The dropdown switches between "(all mods)" and a single mod; the table columns a
 
 ### 4.5 Restore Points
 
-The table columns are id / name / created / source / profile / size / data (`含数据` or `仅清单`) / actions. "Restore" asks for confirmation: `Restore restore point "<id>"?` / `This will overwrite dist/ and the game data files.`; for a restore point without a data backup the second sentence becomes `This restore point has no data backup; only the manifest will be restored.`
+The table columns are id / name / created / source / profile / size / data (`with data` or `manifest only`) / actions. "Restore" asks for confirmation: `Restore restore point "<id>"?` / `This will overwrite dist/ and the game data files.`; for a restore point without a data backup the second sentence becomes `This restore point has no data backup; only the manifest will be restored.`
 
 > Restore points touch `dist/` and the game data files; make sure the game is closed before doing it (the same caveat as the command-line `--restore-apply`, see MANAGE.md §13).
 
@@ -188,7 +188,7 @@ The table columns are id / name / created / source / profile / size / data (`含
 
 A search box (Enter works) → "Search"; the "Install into chapter" dropdown defaults to the current chapter. The results table has the columns id / name / author / downloads / description (truncated to 160 characters) / "Install"; clicking install asks: `Install "<name>" into <chapter>?` / `The installation downloads over the network and writes into the mods/ directory.`
 
-The queue area shows each item's id / mod / file / state / progress / error (states containing fail, error or 失败 are marked red) plus two buttons:
+The queue area shows each item's id / mod / file / state / progress / error (states containing fail or error are marked red) plus two buttons:
 
 - "Run queue (download and install)" → `POST /api/queue/run {autoInstall:true}`;
 - "Run queue (download only)" → `{autoInstall:false}`.
@@ -269,7 +269,7 @@ The endpoints all live under `/api/` and JSON is always UTF-8; `GET` returns an 
 `GET /api/lang/coverage`
 
 ```
-{"ok":true,"code":"zh","result":0,"report":"===== 语言覆盖率 =====\r\n  词条总数: 2704（当前语言 zh）\r\n  游戏内词条: 545 条（api/ 的 zh 表）\r\n[语言] zh  总键 2704  已译 2704  缺失 0  覆盖率 100.0%"}
+{"ok":true,"code":"zh","result":0,"report":"===== Language coverage =====\r\n  total entries: 2704 (current language zh)\r\n  in-game entries: 545 (the zh table in api/)\r\n[lang] zh  total 2704  translated 2704  missing 0  coverage 100.0%"}
 ```
 
 > `/api/lang/coverage`'s `result` says whether the capture succeeded (0 = success), and is **not** the coverage exit code; the coverage itself is in the `report` text and in `--lang-coverage` (currently 4 external languages are below 100%, so the CLI exits 1). Current measurements: 2704 entries in total, 545 in-game, zh/en 100%, de/es/fr/ja **69.2%** (in-game **82.3%**).
@@ -283,23 +283,23 @@ The endpoints all live under `/api/` and JSON is always UTF-8; `GET` returns an 
 `GET /api/themes` (first theme shown)
 
 ```
-{"ok":true,"active":"dark","themes":[{"id":"dark","name":"深色（默认）","author":"Neutraled","description":"Neutraled 默认深色配色（黑底蓝调，久看不累）","builtIn":true,"colors":{"bg":"#101014","panel":"#16161e","fg":"#e6e6e6","dim":"#8a8a96","border":"#2a2a38","accent":"#4fc3f7","highlight":"#ffd54f","selection":"#2f5fd0","ok":"#7ee081","warn":"#ffb74d","error":"#ff6b6b"},"fontFamily":"","fontSize":0}]}
+{"ok":true,"active":"dark","themes":[{"id":"dark","name":"Dark (default)","author":"Neutraled","description":"Neutraled's default dark palette (black background, blue tones, easy on the eyes over long sessions)","builtIn":true,"colors":{"bg":"#101014","panel":"#16161e","fg":"#e6e6e6","dim":"#8a8a96","border":"#2a2a38","accent":"#4fc3f7","highlight":"#ffd54f","selection":"#2f5fd0","ok":"#7ee081","warn":"#ffb74d","error":"#ff6b6b"},"fontFamily":"","fontSize":0}]}
 ```
 
 ### 5.4 Error Shapes (Measured)
 
 | Situation | Status code | Body |
 | --- | --- | --- |
-| Unknown API route | 404 | `{"error":"未知路由: GET /api/nope"}` |
-| Static file does not exist | 404 | `{"error":"找不到资源: /nope.txt"}` |
-| Search missing `q` | 400 | `{"error":"缺少查询词 q"}` |
-| id contains `..` or a separator | 400 | `{"error":"mod id 非法: ../evil"}`, `{"error":"mod id 非法: ../etc"}` |
-| Required field missing | 400 | `{"error":"缺少 enabled 参数"}`, `{"error":"配置档 id 非法: "}` |
-| Request body over 1 MB | 400 | `{"error":"请求体超过 1 MB 上限"}` (source behavior, not measured) |
-| Request body is not JSON | 400 | `{"error":"请求体不是合法 JSON: 'b' is an invalid start of a property name. Expected a '\"'. LineNumber: 0 \| BytePositionInLine: 1."}` |
-| Non-local access | 403 | `{"error":"只允许本机访问"}` (source behavior; this machine binds loopback only, so it could not be reproduced here) |
-| Deployment hook not injected | 501 | `{"error":"部署钩子未注入：请由主程序设置 WebUi.DeployHook"}` (source behavior; the CLI injects it, so it does not occur under the command line) |
-| Unhandled exception | 500 | `{"error":"处理 <路径> 失败: <异常消息>"}` |
+| Unknown API route | 404 | `{"error":"unknown route: GET /api/nope"}` |
+| Static file does not exist | 404 | `{"error":"resource not found: /nope.txt"}` |
+| Search missing `q` | 400 | `{"error":"missing query term q"}` |
+| id contains `..` or a separator | 400 | `{"error":"invalid mod id: ../evil"}`, `{"error":"invalid mod id: ../etc"}` |
+| Required field missing | 400 | `{"error":"missing enabled parameter"}`, `{"error":"invalid profile id: "}` |
+| Request body over 1 MB | 400 | `{"error":"request body exceeds the 1 MB limit"}` (source behavior, not measured) |
+| Request body is not JSON | 400 | `{"error":"request body is not valid JSON: 'b' is an invalid start of a property name. Expected a '\"'. LineNumber: 0 \| BytePositionInLine: 1."}` |
+| Non-local access | 403 | `{"error":"local access only"}` (source behavior; this machine binds loopback only, so it could not be reproduced here) |
+| Deployment hook not injected | 501 | `{"error":"deployment hook not injected: set WebUi.DeployHook from the main program"}` (source behavior; the CLI injects it, so it does not occur under the command line) |
+| Unhandled exception | 500 | `{"error":"failed to handle <path>: <exception message>"}` |
 
 ## 6. Static Assets
 

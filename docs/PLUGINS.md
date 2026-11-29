@@ -42,10 +42,10 @@ The bundled sample manifest (`Neutraled/plugins/sample-hello/plugin.json`, verba
 ```json
 {
   "id": "sample-hello",
-  "name": "示例插件（中文名）",
+  "name": "Sample Plugin (demo)",
   "version": "1.0.0",
   "author": "Neutraled",
-  "description": "最小可用插件：启动/关闭时写日志，在部署前统计启用 mod 数，导入后写一行日志。",
+  "description": "Minimal working plugin: writes a log line on startup/shutdown, counts enabled mods before deployment, and writes one line after import.",
   "entry": "SampleHello.dll",
   "type": "SampleHello.HelloPlugin",
   "permissions": [
@@ -313,7 +313,7 @@ $ ntl-gui.exe --lang zh --plugin-list
 Game root: E:\steam\steamapps\common\DELTARUNE
 [lang] loaded 7 external language packs: de, es, fr, ja, ko, ru, zh-tw (15715 translations in total)
 ===== Plugins =====
-  broken     sample-hello             1.0.0      示例插件（中文名）                Neutraled
+  broken     sample-hello             1.0.0      Sample Plugin (demo)     Neutraled
 
   1 plugin in total (enabled 0 / disabled 0 / broken 1)
   hint: --plugin-enable <id> / --plugin-disable <id> / --plugin-info <id> / --plugin-remove <id> --force
@@ -328,10 +328,10 @@ $ ntl-gui.exe --lang zh --plugin-info sample-hello
 ===== Plugin: sample-hello =====
   State: broken
   Directory: E:\steam\steamapps\common\DELTARUNE\Neutraled\plugins\sample-hello
-  Name: 示例插件（中文名）
+  Name: Sample Plugin (demo)
   Version: 1.0.0
   Author: Neutraled
-  Description: 最小可用插件：启动/关闭时写日志，在部署前统计启用 mod 数，导入后写一行日志。
+  Description: Minimal working plugin: writes a log line on startup/shutdown, counts enabled mods before deployment, and writes one line after import.
   Entry: SampleHello.dll
   Type: SampleHello.HelloPlugin
   Permissions: mods.read

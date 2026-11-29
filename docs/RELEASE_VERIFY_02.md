@@ -18,9 +18,9 @@ This is one commit away from the baseline `5f2fe7c` recorded in the audit report
 
 Commit history (at the start of the task):
 
-    ffd23e1 docs(audit): 任务 01 现状审计报告（T1-T7 核实 / H1-H3 风险 / D1-D6 待决策 / 任务 A-C 建议）
-    5f2fe7c docs(handoff): 同步推送结果与发布包状态，重排后续待办优先级
-    17e7f24 docs(handoff): 新增面向 AI 协作的项目交接报告
+    ffd23e1 docs(audit): task 01 status audit report (T1-T7 checked / H1-H3 risks / D1-D6 open decisions / task A-C recommendations)
+    5f2fe7c docs(handoff): sync push results and release-package status, reorder follow-up priorities
+    17e7f24 docs(handoff): add project handoff report for AI collaboration
 
 ## 2. List of modified files
 
@@ -56,13 +56,13 @@ Afterwards the candidate-package directory contains: `Neutraled-1.2.1` (the vali
 - When `-Version` is not passed the script prints: `version : 1.2.1   [project file (gui\Neutraled.Gui.csproj, all four projects agree)]`
 - Passing `-Version 1.1.0` explicitly: `[package] -Version 1.1.0 does not match the declared project version 1.2.1 (packaging refused, no file changed)`, exit 1.
 - `sdk\Neutraled.PluginSdk\*.csproj` being `1.0.1` (a different product line) and `builder`'s `AssemblyVersion` (`1.0.1.0`, a historical exception) **do not participate** in the validation; this is expected.
-- The candidate package's `README.txt` version line is `Neutraled 1.2.1 —— …`.
+- The candidate package's `README.txt` version line is `Neutraled 1.2.1 — …`.
 
 **Version query actually run against the candidate exe** (`install\ntl-gui.exe --version`, exit 0):
 
-    游戏根: <候选 install 目录>
-    Neutraled 1.2.1  （API 1.1.1）
-      未检测到游戏目录：可用 --game "<游戏目录>" 指定后再查看游戏版本
+    Game root: <candidate install directory>
+    Neutraled 1.2.1  (API 1.1.1)
+      no game directory detected: use --game "<game directory>" to specify one, then check the game version
 
 The packaging script also runs the same query automatically and asserts it with the **whole-line regex** `^\s*Neutraled\s+1\.2\.1(\s|$)`; it prints `[verify] --version OK: Neutraled 1.2.1  (API 1.1.1)`; a mismatch fails the whole package (preventing a false pass caused by a version number appearing in the path).
 

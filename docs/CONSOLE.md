@@ -37,19 +37,19 @@
 2. **Case-insensitive** (since 2026-09-28): `Mods` and `HELP` are automatically corrected to lowercase and executed, with one hint line echoed back:
    ```
    > Mods
-   命令名不区分大小写：Mods → mods
-   已加载 12 个 mod / 已安装目录 30 个
+command names are case-insensitive: Mods → mods
+12 mods loaded / 30 installed on disk
    ```
    (Applies to built-in commands only; mod commands carry a `modid:cmd` prefix, whose case is decided by the mod and is not corrected.)
 3. **Alias expansion**: aliases registered with `alias` are expanded before dispatch; `;` separates several commands.
 4. **Unrecognized input** yields 4 hint lines + **a closest-command suggestion**, and is **not implicitly evaluated** (the only evaluation entry points are `eval` / `exec`):
    ```
    > profle
-   [未知命令] profle
-     · 输入 help 看命令列表
-     · mod 命令要带前缀，例如 mymod:cmd
-     · 想算一个表达式请用: eval profle
-     · 你是不是想输入 profile？
+[unknown command] profle
+  · type help to see the command list
+  · mod commands carry a prefix, for example mymod:cmd
+  · to evaluate an expression use: eval profle
+  · did you mean profile?
    ```
 5. **Delayed execution**: `sleep <frames> <command>` queues the following command in the delay queue (driven every frame by `api/ntl_console_power_tick.gml:19-41`) without blocking the game.
 6. **Destructive commands require a second confirmation** (since 2026-09-28):
@@ -169,14 +169,14 @@ Commands registered by a mod with `ntl_console_register_mod(...)`; the player mu
 
 ```
 > mods
-已加载 12 个 mod / 已安装目录 30 个
+12 mods loaded / 30 installed on disk
   1. Deltarune 60 FPS  [converted.deltarune_60_fps.badartadventure]  v2.0.0
   2. 60fps_layer  [layer.60fps_layer.badartadventure]  v1.0.0
   3. DOJO  [converted.dojo.xanzo1]  v0.1.0
   ...
-运行时脚本层（live）: 1
+runtime script layers (live): 1
   [live/] xxx
-单个 mod 详情: modinfo <名字或 Id 片段>
+single mod details: modinfo <name or Id fragment>
 ```
 
 - When the manifest has more than 30 entries only the first 30 are shown, with the hint `…… N more not shown (filter with mods <keyword>)`.
@@ -189,34 +189,34 @@ Commands registered by a mod with `ntl_console_register_mod(...)`; the player mu
 
 ```
 > flags
-global.flag[0..19] / 共 1024 条
+global.flag[0..19] / 1024 in total
 flag[0] = 0
 ...
-  继续看：flags 20 20
+  continue with: flags 20 20
 ```
 
 **`cmds` (reports the total up front)**:
 
 ```
 > cmds
-共 64 条命令 / 6 个分类（看某类：cmds <分类>）
+64 commands in total / 6 categories (see one category: cmds <category>)
 
-== 信息类 (14) ==
-  api   api <关键词>
-      搜索游戏资源（脚本/对象/精灵/声音）
+== Info (14) ==
+  api   api <keyword>
+      search game resources (scripts/objects/sprites/sounds)
 ...
-共 64 条命令
-提示: help <命令> 看详细用法；mod 命令带前缀如 mymod:cmd
+64 commands in total
+hint: help <command> for detailed usage; mod commands carry a prefix such as mymod:cmd
 ```
 
 **`destroy` / `crash` (second confirmation)**:
 
 ```
 > destroy obj_darkcontroller
-这会销毁 6 个 obj_darkcontroller 实例（不可撤销）。确认请再输入：destroy obj_darkcontroller yes
+this destroys 6 obj_darkcontroller instances (cannot be undone). To confirm, type again: destroy obj_darkcontroller yes
 
 > crash
-crash 会故意让游戏崩溃（测试崩溃隔离用）。确认请再输入：crash yes（或 crash 1|2|3）
+crash deliberately crashes the game (to test crash isolation). To confirm, type again: crash yes (or crash 1|2|3)
 ```
 
 ---
@@ -227,12 +227,12 @@ crash 会故意让游戏崩溃（测试崩溃隔离用）。确认请再输入�
 
 ```
 # lines starting with # or // are comments
-log ===== 自动化开始 =====
+log ===== automation start =====
 version
 profile
 goto 4
 sleep 60 screenshot after_load
-exec ntl_console_log("来自脚本")
+exec ntl_console_log("from a script")
 ```
 
 #### Path Resolution Order
@@ -294,10 +294,10 @@ save ingame
 
 ```lua
 ntl_console_register_mod(
-    "heal",                              -- command name
-    "恢复全队满血",                       -- description
+    "heal",                               -- command name
+    "restore the whole party to full HP", -- description
     "console/heal.lua",                   -- handler script (relative to the mod directory)
-    "mymod:heal [角色]"                   -- usage hint
+    "mymod:heal [character]"              -- usage hint
 )
 ```
 
@@ -307,7 +307,7 @@ Players can then type `mymod:heal` / `mymod:heal susie`, and use `help mymod:hea
 
 ```lua
 -- arg is the text after the command name (a string); args is the split argument table
-ntl_console_log("正在恢复...")
+ntl_console_log("restoring...")
 
 local target = "kris"
 if arg ~= nil and arg ~= "" then target = arg end
@@ -341,18 +341,18 @@ ntl_console_exec("profile")            -- execute one console command
 ntl_console_exec("goto 4")
 ntl_console_exec("spawn obj_kris 100 200")
 ntl_console_run("demo")                -- execute a command script file
-ntl_console_log("我的 mod 在做事情")     -- write a line to the console (the player sees it with F2)
+ntl_console_log("my mod is doing things")  -- write a line to the console (the player sees it with F2)
 ```
 
 Typical usage (an automated self-check):
 
 ```lua
 function run_selftest()
-    ntl_console_log("===== 自检开始 =====")
+    ntl_console_log("===== self-test start =====")
     ntl_console_exec("room")
     ntl_console_exec("profile")
     ntl_console_exec("screenshot selftest")
-    ntl_console_log("===== 自检结束 =====")
+    ntl_console_log("===== self-test end =====")
 end
 ```
 
@@ -416,9 +416,9 @@ Press F2 to open the console
 ### dry — the Dry-Run (Rehearsal) Switch for Destructive Commands
 
 ```
-dry on      打开干跑：破坏性命令只报告会发生什么，不改动游戏
-dry off     关闭干跑，命令恢复真实执行
-dry         查看当前状态
+dry on      turns dry-run on: destructive commands only report what would happen, the game is not modified
+dry off     turns dry-run off; commands execute for real again
+dry         shows the current state
 ```
 
 Commands affected once it is on: `goto` / `loadmap` / `warp` / `spawn` / `destroy` / `setvar` / `setflag`.

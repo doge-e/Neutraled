@@ -116,14 +116,14 @@ Open PowerShell and paste:
 
 ```powershell
 cd E:\steam\steamapps\common\DELTARUNE\Neutraled
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-mod 我的第一个Mod --author 你的名字
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-mod MyFirstMod --author YourName
 ```
 
 If you see this, it worked:
 
 ```
-===== mod 骨架已生成 =====
-  目录: ...\Neutraled\mods\我的第一个Mod\你的名字\chapter4
+===== mod skeleton generated =====
+  Directory: ...\Neutraled\mods\MyFirstMod\YourName\chapter4
 ```
 
 > **Tip**: a Chinese name is fine. The author folder name doubles as your signature.
@@ -132,7 +132,7 @@ If you see this, it worked:
 
 ### Step 2: Look at What Was Generated (3 minutes)
 
-Go into `Neutraled\mods\我的第一个Mod\你的名字\chapter4\` and you will see:
+Go into `Neutraled\mods\MyFirstMod\YourName\chapter4\` and you will see:
 
 ```
 mod.json          the description file (already filled in)
@@ -145,9 +145,9 @@ README.md         documentation
 Open `main.lua` with **Notepad** or **VS Code**:
 
 ```lua
-print("[我的第一个Mod] 你好，Neutraled！")
-print("  Kristal 兼容层: " .. type(Kristal))
-print("  我的 mod 正在运行！")
+print("[MyFirstMod] Hello, Neutraled!")
+print("  Kristal compat layer: " .. type(Kristal))
+print("  My mod is running!")
 ```
 
 **`print` simply "writes one log line"** — this is your main debugging tool.
@@ -159,7 +159,7 @@ print("  我的 mod 正在运行！")
 Change the last line of `main.lua` to:
 
 ```lua
-print("  这是我的第一行改动！")
+print("  This is my first change!")
 ```
 
 **Save the file**, then **close the game** (important!), then run:
@@ -172,14 +172,14 @@ cd E:\steam\steamapps\common\DELTARUNE\Neutraled
 Once the game has started, open the log to see the result:
 
 ```powershell
-Get-Content "$env:LOCALAPPDATA\DELTARUNE\Neutraled\dr-api.log" | Select-String "我的第一个Mod"
+Get-Content "$env:LOCALAPPDATA\DELTARUNE\Neutraled\dr-api.log" | Select-String "MyFirstMod"
 ```
 
 You should see:
 
 ```
-[lua] [我的第一个Mod] 你好，Neutraled！
-[lua]   这是我的第一行改动！      ← your change took effect
+[lua] [MyFirstMod] Hello, Neutraled!
+[lua]   This is my first change!      ← your change took effect
 ```
 
 🎉 **Congratulations, your first mod is running!**
@@ -200,7 +200,7 @@ Create a new file `on_draw.lua` in the mod directory:
 ```lua
 -- runs on every frame's draw pass (draws onto the game screen)
 draw_set_color(c_red)          -- set the color (red)
-draw_text(20, 20, "我的 mod 在画画！")   -- write text at position (20,20)
+draw_text(20, 20, "My mod is drawing!")   -- write text at position (20,20)
 draw_set_color(c_white)        -- restore white
 ```
 
@@ -224,7 +224,7 @@ Get-Process DELTARUNE -EA 0 | Stop-Process -Force
 .\bin\ntl-gui.exe --launch root
 ```
 
-In the game, **the red text "我的 mod 在画画！" appears in the top-left corner** 🎨
+In the game, **the red text "My mod is drawing!" appears in the top-left corner** 🎨
 
 ---
 
@@ -236,7 +236,7 @@ Now something more powerful: **print a log line whenever the game plays a sound 
 
 ```lua
 -- args[1] is the sound resource ID
-print("[我的mod] 游戏正在播放音效: " .. tostring(args[1]))
+print("[MyMod] playing sound: " .. tostring(args[1]))
 return nil    -- nil = do not intercept, keep running the original function
 ```
 
@@ -255,8 +255,8 @@ Change `"hooks": []` to:
 The log will repeatedly show:
 
 ```
-[lua] [我的mod] 游戏正在播放音效: 419
-[lua] [我的mod] 游戏正在播放音效: 420
+[lua] [MyMod] playing sound: 419
+[lua] [MyMod] playing sound: 420
 ```
 
 #### The Three Hook Modes
@@ -309,9 +309,9 @@ This is deliberate — killing the game automatically would lose unsaved progres
 The log gives a **Chinese explanation + a suggested fix**, for example:
 
 ```
-[lua] [main.lua] 调用了不存在的函数
+[lua] [main.lua] called a function that does not exist
         Lua:  attempt to call a nil value (global 'myfunc')
-        建议: 检查函数名拼写；或用 pcall 包住调用
+        Suggestion: check the function name spelling; or wrap the call in pcall
 ```
 
 #### ❓ The game crashed
@@ -351,17 +351,17 @@ It checks for common mistakes in file names, variables, syntax, and so on.
 
 ```lua
 -- logging
-print("文字")
+print("text")
 
 -- drawing (inside the on_draw event)
 draw_set_color(c_red)              -- colors: c_red c_blue c_green c_white c_black ...
-draw_text(x, y, "文字")
+draw_text(x, y, "text")
 draw_rectangle(x1, y1, x2, y2, false)
 draw_circle(x, y, r, false)
 
 -- save flags
-Kristal.getFlag("名字")            -- read
-Kristal.setFlag("名字", 1)         -- write
+Kristal.getFlag("name")            -- read
+Kristal.setFlag("name", 1)         -- write
 
 -- sound
 Kristal.playSound("snd_xxx")
@@ -370,7 +370,7 @@ Kristal.playSound("snd_xxx")
 local mylib = require("lib.mylib")
 
 -- conditionals and loops
-if x > 10 then print("大") end
+if x > 10 then print("big") end
 for i = 1, 10 do print(i) end
 while x < 100 do x = x + 1 end
 ```

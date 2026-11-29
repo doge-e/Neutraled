@@ -66,17 +66,17 @@ Existing chapters available to fork (write <mod directory name>[:author[:chapter
 ## Step 2: Generate a Chapter with One Command (2 minutes)
 
 ```powershell
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "我的房间" --author 你的名字
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "My Room" --author YourName
 ```
 
 Once you see this, it worked:
 
 ```
 ===== Chapter generated =====
-  Chapter name : 我的房间   (this is what the chapter selector shows)
+  Chapter name : My Room   (this is what the chapter selector shows)
   Order number : 9     (its position in the chapter selector; edit order in mod.json to change it)
-  Mod dir      : Neutraled\mods\我的房间\你的名字\chapter1
-  Base data    : Neutraled\mods\我的房间\你的名字\data\data.win ← official chapter1
+  Mod dir      : Neutraled\mods\My Room\YourName\chapter1
+  Base data    : Neutraled\mods\My Room\YourName\data\data.win ← official chapter1
   Room map     : Neutraled/kristal-maps/ntl_<alphanumeric string>_room.png + .map.json
   Log          : %LOCALAPPDATA%\DRTL<order number>_<short code>\Neutraled\dr-api.log   ← chapter process (= this mod's save directory)
                  %LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log   ← chapter selector/root phase
@@ -202,7 +202,7 @@ Once you see these lines, it worked:
 
 ```
 ===== Parallel timelines / referenced chapters: 1 =====
---- timeline:9:ntl_chapter_<slug>:<slug> "我的房间" <- bundled data (runtime files taken from chapter1) + 1 mod ---
+--- timeline:9:ntl_chapter_<slug>:<slug> "My Room" <- bundled data (runtime files taken from chapter1) + 1 mod ---
   Runtime files copied: 43
   [saves] Independent save name: DELTARUNE -> DRTL9_xxxxxxxx (FileName + Name)
   Save directory junction: %LOCALAPPDATA%\DRTL9_xxxxxxxx -> ...\Neutraled\saves\DRTL9_xxxxxxxx
@@ -275,13 +275,13 @@ edit gml/ch_<slug>_draw.gml to change this HUD    log %LOCALAPPDATA%\DRTL*\Neutr
 Open `gml\ch_<slug>_draw.gml` in Notepad and find this line (around line 26):
 
 ```gml
-draw_text(24, 346, "我的房间 · Neutraled 自定义章节");
+draw_text(24, 346, "My Room · Neutraled custom chapter");
 ```
 
 Change the text inside the quotes to whatever you want, for example:
 
 ```gml
-draw_text(24, 346, "这是我做的第一章 —— 你好，世界！");
+draw_text(24, 346, "This is my first chapter — hello, world!");
 ```
 
 **Save**, close the game, run the deploy command from step 4 again, and re-enter the chapter → the text is now yours.
@@ -311,8 +311,8 @@ Stand at the exit and press **E** (or `Z`) → the hint becomes `★ Done: left 
 The log should contain these two lines:
 
 ```
-[chapter] [我的房间] player left the room @(610,220)
-[chapter] [我的房间] ★ done: left the room and interacted at the exit (ntl_<slug>_room)
+[chapter] [My Room] player left the room @(610,220)
+[chapter] [My Room] ★ done: left the room and interacted at the exit (ntl_<slug>_room)
 ```
 
 ---
@@ -322,7 +322,7 @@ The log should contain these two lines:
 ### A. Use an **official chapter** as the base
 
 ```powershell
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "我的第二章" --chapter chapter2 --slot 10
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "My Second Chapter" --chapter chapter2 --slot 10
 ```
 
 Only the base data changed (`--chapter chapter2`); the gameplay, room, and scripts are exactly the same.
@@ -338,7 +338,7 @@ First see what can be forked:
 Then (the `--fork` flag switches to fork mode automatically):
 
 ```powershell
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "我的分支" --fork AutoTest:Neutraled:chapter1
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "My Fork" --fork AutoTest:Neutraled:chapter1
 ```
 
 It copies that chapter's `mod.json / gml / sprites / sounds / data` wholesale, changes the id / name / author,
@@ -347,7 +347,7 @@ and keeps its own `data.win` (so the forked chapter has **the same content as th
 ### C. Overlay onto **official chapter N** (no new chapter entry)
 
 ```powershell
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "我的补丁" --mode overlay --chapter chapter3
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "My Patch" --mode overlay --chapter chapter3
 ```
 
 `overlay` mode does not create a new chapter; instead it makes the scripts **take effect inside official chapter 3** (`.\ntl-gui.exe --deploy --chapter chapter3 --force`).
@@ -389,7 +389,7 @@ gci "$env:LOCALAPPDATA\DRTL*\Neutraled\dr-api.log" | sort LastWriteTime -Desc | 
 cd E:\steam\steamapps\common\DELTARUNE\Neutraled
 
 # 1. generate (do this only once)
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "我的房间" --author 你的名字
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-chapter "My Room" --author YourName
 
 # 2. after changing gml/ or the map: deploy (run with the game closed)
 .\gui\bin\Release\net9.0-windows\ntl-gui.exe --deploy --chapter root --force
@@ -409,7 +409,7 @@ Start-Process 'E:\DELTARUNE.url'
      and the runtime looks up `mods/<mod>/<author>/<target>/mod.json` by the same target name (the artifact scope is written to `Neutraled/scope.json` in the artifact directory);
    * the `chapters` declaration in `mod.json` is written as a **timeline entry**:
      ```json
-     { "timeline": true, "order": 9, "name": "我的房间", "slug": "c3a8e36c4" }
+     { "timeline": true, "order": 9, "name": "My Room", "slug": "c3a8e36c4" }
      ```
      It tells Neutraled "this is a parallel chapter with its own saves and its own data.win".
 2. It copies a set of **official vanilla data** to `<mod>\data\data.win`.

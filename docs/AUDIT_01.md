@@ -162,8 +162,8 @@ directory comparison: byte size and mtime of release\Neutraled-{1.2.0,1.2.1}\ins
 | Item | Result |
 | --- | --- |
 | Release build | **exit 0**; 0 errors / 57 warnings / 14.74 s (incremental) |
-| MER self-test | **854 PASS / 0 FAIL**; last line `MAPEDIT-TEST PASS`; `TEST_EXIT=0`; 926 output lines; **SKIP=1** (`roomref14 ch4: 数据里没有 room_dw_church_darkbell，数字索引解析回房间的断言未执行`) |
-| CLI catalog audit | **Passed**: `bin\ntl-gui.exe --help --audit` → `CliCatalog.Known: 224 个 / CliCatalogDetails: 224 条 / --help 默认视图覆盖 224/224 / 结果: 目录完整 ✓`, exit 0 |
+| MER self-test | **854 PASS / 0 FAIL**; last line `MAPEDIT-TEST PASS`; `TEST_EXIT=0`; 926 output lines; **SKIP=1** (`roomref14 ch4: room_dw_church_darkbell is missing from the data; the assertion that resolves a numeric index back to a room did not run`) |
+| CLI catalog audit | **Passed**: `bin\ntl-gui.exe --help --audit` → `CliCatalog.Known: 224 / CliCatalogDetails: 224 / --help default view covers 224/224 / result: catalog complete ✓`, exit 0 |
 | Release package | **Not re-packaged** (artifacts left untouched per the constraints); only a directory comparison was done |
 
 ### 7.3 Evidence Files

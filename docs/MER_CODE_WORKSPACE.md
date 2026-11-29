@@ -110,7 +110,7 @@ The cost is that copy methods where "size and modification time are unchanged bu
 - **Full-text search**: "Search vanilla" in the toolbar scans the whole chapter's `.gml` line by line with the keyword from the filter box (capped at 800 hits),
   and the results are listed in the tree as `relative-path:line-number` (hover to see that line's text); **double-click jumps to that line** (selects the whole line and scrolls it into place).
 - The tree **loads on demand**: only directory names are listed, and disk reads happen when a directory is expanded; three thousand files do not slow down opening.
-- Decompiled `.gml` files start with a `// 资源索引已按 data.win 解析为名字` comment; resources that cannot be resolved keep their numeric index.
+- Decompiled `.gml` files start with a `// resource indexes resolved to names via data.win` comment; resources that cannot be resolved keep their numeric index.
 
 **Known Limitations**
 

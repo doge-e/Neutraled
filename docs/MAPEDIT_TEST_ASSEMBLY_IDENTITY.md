@@ -55,7 +55,7 @@ if (rest.Length > 0 && rest[0].Equals('mapedit-test', StringComparison.OrdinalIg
 1. **Coverage**: `typeof(NtlMapEdit.Program).Assembly.GetType('NtlMapEdit.SelfTestIdentity', false) == null` → this is an old build or a replaced copy; refuse.
 2. **Path**: `asm.Location` must equal `Path.Combine(AppContext.BaseDirectory, 'ntl-mapedit.dll')` (OrdinalIgnoreCase) → prevents "the new one is in the expected directory but something else was actually loaded".
 
-On refusal it prints `GUARD problem: …` + `MAPEDIT-TEST FAIL: 拒绝运行自测（加载的 ntl-mapedit.dll 与当前源码不一致）` + a fix, returns `3`, and **never** prints `MAPEDIT-TEST PASS`.
+On refusal it prints `GUARD problem: …` + `MAPEDIT-TEST FAIL: refusing to run the self-test (the loaded ntl-mapedit.dll does not match the current source)` + a fix, returns `3`, and **never** prints `MAPEDIT-TEST PASS`.
 
 ### 3.2 Identity and freshness on the mapedit side (`mapedit/src/ntl-mapedit/SelfTestIdentity.cs`, 203 lines)
 
@@ -69,9 +69,9 @@ On refusal it prints `GUARD problem: …` + `MAPEDIT-TEST FAIL: 拒绝运行自�
 
 | Condition | Behaviour | Exit code |
 | --- | --- | --- |
-| `--expect-assembly` does not match the actual path | prints `MAPEDIT-TEST FAIL: --expect-assembly 不一致…` | 3 |
-| `freshness=stale` without `--allow-stale` | prints `MAPEDIT-TEST FAIL: 加载的 ntl-mapedit.dll 比源码旧，拒绝运行（否则会输出假 PASS）` + a fix | 3 |
-| `freshness=stale` with `--allow-stale` | prints `STALE-OVERRIDE 已用 --allow-stale 强制执行：结果可能缺少源码里的新断言，不能当作通过证据。` | continue (0/1) |
+| `--expect-assembly` does not match the actual path | prints `MAPEDIT-TEST FAIL: --expect-assembly mismatch…` | 3 |
+| `freshness=stale` without `--allow-stale` | prints `MAPEDIT-TEST FAIL: the loaded ntl-mapedit.dll is older than the source, refusing to run (otherwise it would print a false PASS)` + a fix | 3 |
+| `freshness=stale` with `--allow-stale` | prints `STALE-OVERRIDE forced with --allow-stale: the result may lack new assertions from the source and cannot be used as passing evidence.` | continue (0/1) |
 | `fresh` / `no-source-tree` / `no-assembly-file` | continue | 0/1 |
 
 Exit code semantics are unified as: **0 all passed / 1 assertion failures / 2 argument or environment error / 3 identity or freshness not satisfied (run refused)**.
@@ -108,11 +108,11 @@ Line endings and encoding: `.cs` is always LF + UTF-8 without BOM, `.ps1` keeps 
 | Scenario | Command summary | Exit code | Key output | Log |
 | --- | --- | --- | --- | --- |
 | Normal, inside the repository | `--filter identity` | 0 | `GUARD ok`, `freshness=fresh`, `MAPEDIT-TEST PASS` | `run1-identity.log` |
-| **Old DLL (task 09 situation)** | isolated harness + 1,489,920 B old DLL, `--filter ui-feedback` | **3** | `GUARD problem: 加载的 ntl-mapedit.dll 里没有 NtlMapEdit.SelfTestIdentity…`, **no PASS** | `harness-old-dll.log` |
+| **Old DLL (task 09 situation)** | isolated harness + 1,489,920 B old DLL, `--filter ui-feedback` | **3** | `GUARD problem: the loaded ntl-mapedit.dll has no NtlMapEdit.SelfTestIdentity…`, **no PASS** | `harness-old-dll.log` |
 | New DLL outside the repository | isolated harness, no source tree | 0 | `SOURCE root=none`, `freshness=no-source-tree`, PASS | `harness-new-dll.log` |
-| Source newer than the DLL | source mtime inside the harness set to DLL + 5 min | **3** | `IDENTITY freshness=stale … 源码新 300 s` + run refused | `harness-stale.log` |
-| `--allow-stale` | same, with the switch added | 0 | `STALE-OVERRIDE … 不能当作通过证据` | `harness-stale-override.log` |
-| `--expect-assembly` mismatch | points at a non-existent path | **3** | `--expect-assembly 不一致` | `expect-wrong.log` |
+| Source newer than the DLL | source mtime inside the harness set to DLL + 5 min | **3** | `IDENTITY freshness=stale … source newer by 300 s` + run refused | `harness-stale.log` |
+| `--allow-stale` | same, with the switch added | 0 | `STALE-OVERRIDE … cannot be used as passing evidence` | `harness-stale-override.log` |
+| `--expect-assembly` mismatch | points at a non-existent path | **3** | `--expect-assembly mismatch` | `expect-wrong.log` |
 | `--filter ui-feedback` | inside the repository | 0 | 96 PASS, 15 `dpiplace:` | `filter-ui-feedback.log` |
 | `--filter roomrefs` | inside the repository | 0 | 133 PASS, 0 `dpiplace:` | `filter-roomrefs.log` |
 | Full run | `--print-contract` | 0 | **939 PASS / 0 FAIL**, `CONTRACT-ACTUAL identity=18` | `full3-with-contract.log` |

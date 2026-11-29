@@ -32,7 +32,7 @@ Call it from the mod's own scripts. Scripts live in **`mods/<mod name>/<author>/
 Write top-level statements directly inside the entry file (old-style script; no need to wrap them in a function):
 
 ```gml
-ntl_menu_add("mymod.speed", "速度倍率", "2x", "mymod_toggle_speed", "按键切换游戏速度倍率");
+ntl_menu_add("mymod.speed", "Speed multiplier", "2x", "mymod_toggle_speed", "Toggle the game speed multiplier with a key");
 ```
 
 - Argument 1: the **unique id** (a repeat call = an override, so hot-reload never produces two rows)
@@ -111,7 +111,7 @@ Two lessons:
 
 1. **Refresh the value yourself**: `ntl_menu_set_value` only changes the text; Neutraled will not read your state for you ⇒ read, write, then refresh in the action script.
 2. **Text must reach the font's character set**: at deploy time font completion scans string literals in `mods/**/gml/*.gml` (see [MANAGE.md §11.2](MANAGE.md)),
-   so Chinese labels/descriptions render; conversely **do not build text at runtime** (e.g. `"速度" + string(n)`), because the completion scan cannot see it and it renders as empty boxes.
+   so Chinese labels/descriptions render; conversely **do not build text at runtime** (e.g. `"Speed " + string(n)`), because the completion scan cannot see it and it renders as empty boxes.
 
 ## 6. Troubleshooting
 

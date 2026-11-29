@@ -21,7 +21,7 @@ The swap section (lines 197–206 of the 226-line version before the change) was
 if (Test-Path -LiteralPath $rel) {
     $backup = $rel + '.bak-' + $stamp
     Move-Item -LiteralPath $rel -Destination $backup
-    Write-Host ('  [swap] 旧产物已保留为: ' + $backup)
+    Write-Host ('  [swap] previous artifact kept as: ' + $backup)
 }
 Move-Item -LiteralPath $stage -Destination $rel
 $ok = $true

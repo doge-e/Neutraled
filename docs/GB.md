@@ -19,17 +19,17 @@ The GameBanana-related features in the builder are four switch families plus one
 
 On GameBanana **DELTARUNE's game id is 6755** (written in the source as `GameBanana.DeltaruneGameId = 6755`), and every search carries `_idGameRow=6755`, so results from other games cannot show up. Note that Kristal is **a separate game entry (id 16251)** and is not under 6755; see [PIPELINE.md](PIPELINE.md).
 
-Every command-line example in this page was really run (2026-09-26, this machine: Windows 10.0.19045 + .NET 9.0.20), and the output is pasted verbatim. `$exe` in the commands refers to:
+Every command-line example in this page was really run (2026-09-26, this machine: Windows 10.0.19045 + .NET 9.0.20), and the output is pasted verbatim (Chinese output from the original capture is rendered in English below). `$exe` in the commands refers to:
 
 ```powershell
 $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-windows\ntl-gui.exe"
 ```
 
-**Every GameBanana / queue / theme / language command first prints a two-line common prefix**, which is not repeated below. When these outputs were captured, `lang` in `Neutraled/config.json` was `zh`, so the prefix is in Chinese; this field also decides the builder's own printing language (setting it to `ru` turns even the builder's output into Russian; see [THEMES-LANGS.md](THEMES-LANGS.md)):
+**Every GameBanana / queue / theme / language command first prints a two-line common prefix**, which is not repeated below. When these outputs were captured, `lang` in `Neutraled/config.json` was `zh`, so the original capture is in Chinese (rendered in English below); this field also decides the builder's own printing language (setting it to `ru` turns even the builder's output into Russian; see [THEMES-LANGS.md](THEMES-LANGS.md)):
 
 ```text
-游戏根: E:\steam\steamapps\common\DELTARUNE
-[语言] 已加载 7 个外部语言包: de, es, fr, ja, ko, ru, zh-tw（共 15715 条译文）
+Game root: E:\steam\steamapps\common\DELTARUNE
+[lang] loaded 7 external language packs: de, es, fr, ja, ko, ru, zh-tw (15715 translations in total)
 ```
 
 ## 1. Search: `--search`
@@ -40,14 +40,14 @@ $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-win
 ```
 
 ```text
-[GB] 搜索「kris」（每页 15 条）
-[GB] 序号 | id | 名称 | 作者 | 下载量 | 更新时间
+[GB] search "kris" (per page 15 entries)
+[GB] # | id | name | author | downloads | updated
 [GB] 1 | 705025 | Kris over Kris THE Rory Jr. demo | Pavliggg | 0 | 
 [GB] 2 | 452441 | NES Mario Over Kris Mod | TopTextBottomText | 0 | 
 [GB] 3 | 601887 | Deltarune Chara Mod | des413 | 0 | 
 …
 [GB] 13 | 250818 | Frisk | DazzlingNikki | 0 | 
-[GB] 共 13 条结果
+[GB] 13 results in total
 ```
 
 - The new entry point `--search` consumes only **one** token immediately after it; quote multi-word queries: `--search "kris over kris"`. The old name `--gb-search` still joins several trailing tokens into one keyword (historical behavior).
@@ -63,8 +63,8 @@ $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-win
 ```
 
 ```text
-[GB] mod 705025（类型 Mod）共 2 个文件
-[GB] 序号 | 文件 id | 文件名 | 体积 | 说明
+[GB] mod 705025 (type Mod), 2 files in total
+[GB] # | file id | file name | size | notes
 [GB] 1 | 1786099 | krisoverkrisc1.zip | 519 KB | THE ultimate
 [GB] 2 | 1815820 | rorydemo.zip | 810 KB | demo with no Kris
 ```
@@ -74,11 +74,11 @@ $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-win
 ```powershell
 & $exe --gb-files 705025 --gb-type Wip
 # → exit code 1
-# [GB] 取文件表失败: Response status code does not indicate success: 404 (Not Found).
+# [GB] failed to fetch the file table: Response status code does not indicate success: 404 (Not Found).
 
 & $exe --gb-files 705025 --gb-type NoSuchType
 # → exit code 1
-# [GB] 取文件表失败: 'W' is an invalid start of a value. LineNumber: 1 | BytePositionInLine: 0.
+# [GB] failed to fetch the file table: 'W' is an invalid start of a value. LineNumber: 1 | BytePositionInLine: 0.
 ```
 
 The second line looks baffling, but what actually happened is that the API returned **non-JSON text** for the unknown type and the parser reported that sentence. Type names allow letters only and are at most 16 characters long (see §3).
@@ -99,21 +99,21 @@ Historical error paths (outputs from the old-name era; the commands still work, 
 ```powershell
 & $exe --gb-install 705025 --file 999999
 # → exit code 3
-# [GB] 一键安装：mod 705025（类型 Mod）
-# [GB] mod 705025 的文件表里没有文件 id 999999
-# [GB] 可选的文件 id：1786099, 1815820
+# [GB] one-click install: mod 705025 (type Mod)
+# [GB] the file table of mod 705025 has no file id 999999
+# [GB] available file ids: 1786099, 1815820
 
 & $exe --gb-install 705025 --file 0
 # → exit code 3
-# [GB] 文件 id 非法：0
+# [GB] invalid file id: 0
 
 & $exe --gb-install 705025 --gb-type ../etc
 # → exit code 3
-# [GB] 类型名非法：../etc（只允许字母，最长 16 位）
+# [GB] invalid type name: ../etc (letters only, at most 16 characters)
 
 & $exe --gb-install 999999999
 # → exit code 1
-# [GB] 安装失败: Response status code does not indicate success: 404 (Not Found).
+# [GB] install failed: Response status code does not indicate success: 404 (Not Found).
 ```
 
 A real download (this one was really run; the network download completed):
@@ -123,16 +123,16 @@ A real download (this one was really run; the network download completed):
 ```
 
 ```text
-[GB] 一键安装：mod 705025（类型 Mod）
-[GB] 选中文件：krisoverkrisc1.zip（id 1786099，519 KB）
-[下载] 开始下载：705025-1786099-krisoverkrisc1.zip
-[下载] 17% (92/519 KB)
-[下载] 79% (412/519 KB)
-    curl 第 1 次: 519 KB / 519 KB
-[下载] 100% (519/519 KB)
-[下载] 完成：705025-1786099-krisoverkrisc1.zip（519 KB）
-[GB] 未注入导入器（ImportHook），文件已下载但未安装：E:\steam\steamapps\common\DELTARUNE\Neutraled\dl\705025-1786099-krisoverkrisc1.zip
-[GB] 请让 Program.cs 启动时给 GbBrowse.ImportHook 赋值，或手工导入上面的文件
+[GB] one-click install: mod 705025 (type Mod)
+[GB] selected file: krisoverkrisc1.zip (id 1786099, 519 KB)
+[download] starting download: 705025-1786099-krisoverkrisc1.zip
+[download] 17% (92/519 KB)
+[download] 79% (412/519 KB)
+    curl attempt 1: 519 KB / 519 KB
+[download] 100% (519/519 KB)
+[download] done: 705025-1786099-krisoverkrisc1.zip (519 KB)
+[GB] no importer injected (ImportHook); the file was downloaded but not installed: E:\steam\steamapps\common\DELTARUNE\Neutraled\dl\705025-1786099-krisoverkrisc1.zip
+[GB] assign GbBrowse.ImportHook in Program.cs at startup, or import the file above by hand
 ```
 
 **The command line imports automatically (since 2026-10)**: `--install-id` / `--install-url` and the old names `--fetch` / `--fetch-mod` / `--gb-install` all go through the same `builder/InstallFlow.cs` (probe → download → import) and no longer stop at "downloaded but not installed". The "importer not injected" excerpt above is historical output from an old version, kept for comparison.
@@ -166,26 +166,26 @@ There are three `kind` values, each matching differently:
 
 ```powershell
 & $exe --block-add 999001 --kind id --note docs smoke test
-# [黑名单] 已加入 999001
+# [blacklist] added 999001
 
 & $exe --block-list
-# [黑名单] 文件：E:\steam\steamapps\common\DELTARUNE\Neutraled\blacklist.json
-# [黑名单] 共 1 条
-# [黑名单] kind=id  value=999001  note=docs smoke test  added=2026-09-26 12:32:56
+# [blacklist] file: E:\steam\steamapps\common\DELTARUNE\Neutraled\blacklist.json
+# [blacklist] 1 entry in total
+# [blacklist] kind=id  value=999001  note=docs smoke test  added=2026-09-26 12:32:56
 ```
 
 **Measured filtering effect**: after adding `Kris over Kris` to the blacklist by name and searching the same term again, 13 entries become 12 and one extra filtering-count line appears:
 
 ```text
-[GB] 黑名单已过滤 1 条
+[GB] blacklist filtered out 1 entry
 [GB] 2 | 452441 | NES Mario Over Kris Mod | TopTextBottomText | 0 | 
 ```
 
 Then blacklist the whole `Mod` type and the same search goes empty:
 
 ```text
-[GB] 黑名单已过滤 13 条
-[GB] 没有搜索结果
+[GB] blacklist filtered out 13 entries
+[GB] no search results
 ```
 
 **Removal must use the same kind**, otherwise nothing is removed (measured):
@@ -193,15 +193,15 @@ Then blacklist the whole `Mod` type and the same search goes empty:
 ```powershell
 & $exe --block-remove "Kris over Kris"
 # → exit code 1
-# [黑名单] 没找到 Kris over Kris
+# [blacklist] Kris over Kris not found
 
 & $exe --block-remove "Kris over Kris" --kind name
 # → exit code 0
-# [黑名单] 已移除 Kris over Kris
+# [blacklist] removed Kris over Kris
 
 & $exe --block-remove Mod --kind bogus
 # → exit code 1
-# [黑名单] 未知 kind：bogus（可用 id/name/category）
+# [blacklist] unknown kind: bogus (available: id/name/category)
 ```
 
 Two pitfalls measured in practice:
@@ -216,14 +216,14 @@ The queue lets you **line things up first and download them all at once later**,
 
 ```powershell
 & $exe --queue-add 705025 --name "Kris over Kris" --file 1786099
-# [队列] 已入队：gb-705025-1786099-20260926123621（mod 705025，Kris over Kris）
-# [队列] 已入队 gb-705025-1786099-20260926123621
+# [queue] enqueued: gb-705025-1786099-20260926123621 (mod 705025, Kris over Kris)
+# [queue] enqueued gb-705025-1786099-20260926123621
 
 & $exe --queue-list
-# [队列] 队列文件：E:\steam\steamapps\common\DELTARUNE\Neutraled\dl\queue.json
-# [队列] 序号 | id | mod | 名称 | 状态 | 文件 | 体积 | 已下载 | 说明
-# [队列] 1 | gb-705025-1786099-20260926123621 | 705025 | Kris over Kris | queued | krisoverkrisc1.zip | 519 KB | 0 KB | 
-# [队列] 共 1 项
+# [queue] queue file: E:\steam\steamapps\common\DELTARUNE\Neutraled\dl\queue.json
+# [queue] # | id | mod | name | state | file | size | downloaded | notes
+# [queue] 1 | gb-705025-1786099-20260926123621 | 705025 | Kris over Kris | queued | krisoverkrisc1.zip | 519 KB | 0 KB | 
+# [queue] 1 item in total
 ```
 
 - The entry id has the form `gb-<modId>-<fileId or 0>-<yyyyMMddHHmmss>`; when `--file` is not given, the fileId part is `0`.
@@ -236,12 +236,12 @@ The queue lets you **line things up first and download them all at once later**,
 ```powershell
 & $exe --queue-run
 # → exit code 1
-# [队列] 开始执行：1 项
-# [队列] 处理 gb-705025-1786099-20260926123621：mod 705025（Kris over Kris）
-# [队列] 开始下载：gb-705025-1786099-20260926123621 → 705025-1786099-krisoverkrisc1.zip
-# [队列] 下载完成：gb-705025-1786099-20260926123621（519 KB）
-# [队列] 失败：gb-705025-1786099-20260926123621 → 未注入导入器（ImportHook），无法自动安装
-# [队列] 执行结束：成功 0 / 失败 1 / 跳过 0
+# [queue] run started: 1 item
+# [queue] processing gb-705025-1786099-20260926123621: mod 705025 (Kris over Kris)
+# [queue] starting download: gb-705025-1786099-20260926123621 → 705025-1786099-krisoverkrisc1.zip
+# [queue] download done: gb-705025-1786099-20260926123621 (519 KB)
+# [queue] failed: gb-705025-1786099-20260926123621 → no importer injected (ImportHook), cannot install automatically
+# [queue] run finished: 0 succeeded / 1 failed / 0 skipped
 ```
 
 `--queue-run`'s return code is **1 whenever the number of failures is > 0**, so scripts can branch on the exit code directly. Download only, do not install (the recommended command-line usage):
@@ -249,9 +249,9 @@ The queue lets you **line things up first and download them all at once later**,
 ```powershell
 & $exe --queue-run --no-install
 # → exit code 0
-# [队列] 跳过下载（本地已有文件）：gb-705025-1786099-20260926123621
-# [队列] 已就绪，等待安装（未开启自动安装）：gb-705025-1786099-20260926123621
-# [队列] 执行结束：成功 1 / 失败 0 / 跳过 0
+# [queue] skipping download (file already present locally): gb-705025-1786099-20260926123621
+# [queue] ready, waiting to be installed (automatic install off): gb-705025-1786099-20260926123621
+# [queue] run finished: 1 succeeded / 0 failed / 0 skipped
 ```
 
 - An empty queue just prints "[queue] the queue is empty" and returns 0 (it does not create the `dl` directory).
@@ -289,7 +289,7 @@ A broken queue file does not crash the program: broken JSON prints "[queue] the 
 There is only one download implementation (the queue deliberately reuses the one the search uses instead of keeping a second copy), and the order is fixed:
 
 1. **The file already exists with a matching size → skip directly** (idempotent):
-   `[下载] 已存在且体积相符，跳过下载：705025-1786099-krisoverkrisc1.zip（519 KB）`
+   `[download] already exists with a matching size, skipping download: 705025-1786099-krisoverkrisc1.zip (519 KB)`
 2. **On Windows, the system curl is tried first** (on this machine `C:\WINDOWS\system32\curl.exe`, visible via `--platform-info`). The arguments are
    `curl.exe -s -L -m 900 -C - -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -e "https://gamebanana.com/" -o <file> <url>`,
    where **`-C -` is exactly the resume**, with at most 4 retries and a 1.5 second wait between attempts.
@@ -298,11 +298,11 @@ There is only one download implementation (the queue deliberately reuses the one
 **Resume measured**: truncate a downloaded 532001-byte file to 200000 bytes and run the same command again:
 
 ```text
-[下载] 开始下载：705025-1786099-krisoverkrisc1.zip
-[下载] 37% (195/519 KB)
-[下载] 55% (287/519 KB)
-[下载] 100% (519/519 KB)
-[下载] 完成：705025-1786099-krisoverkrisc1.zip（519 KB）
+[download] starting download: 705025-1786099-krisoverkrisc1.zip
+[download] 37% (195/519 KB)
+[download] 55% (287/519 KB)
+[download] 100% (519/519 KB)
+[download] done: 705025-1786099-krisoverkrisc1.zip (519 KB)
 ```
 
 The size returns to 532001 bytes with only the missing part fetched — curl resume really does work.

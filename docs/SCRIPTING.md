@@ -16,14 +16,14 @@
 ### Measured Evidence (running in game)
 
 ```
-[InteropB] ========== 联动验收 ==========
-[InteropB] [1/6] 取导出表        OK
-[InteropB] [2/6] 调用函数        add(20,22)=42
-[InteropB] [3/6] 带参调用        greet=你好，世界
-[InteropB] [4/6] 读常量          VERSION=1.2.0
-[InteropB] [5/6] 共享总线        =100
-[InteropB] [6/6] 事件监听        OK version=1.2.0
-[InteropB] ========== 验收结束 ==========
+[InteropB] ========== interop acceptance ==========
+[InteropB] [1/6] fetch exports       OK
+[InteropB] [2/6] call function       add(20,22)=42
+[InteropB] [3/6] call with args      greet=Hello, world
+[InteropB] [4/6] read constant       VERSION=1.2.0
+[InteropB] [5/6] shared bus          =100
+[InteropB] [6/6] event listener      OK version=1.2.0
+[InteropB] ========== acceptance done ==========
 ```
 
 **Two independent mods, calling each other's functions, reading constants and listening to events.**
@@ -89,11 +89,11 @@ But `ntl_lua_fn_new` used a bare `ds_map_create()` and never registered it.
 **Solution**: analyze the dependency graph at deploy time and automatically enable the mods that are depended on.
 
 ```
-依赖自动启用: 2 个
-  + FrostveilCore（被 Frostveil 依赖）
-  + SharedLib（被 FrostveilCore 依赖）
-缺失依赖: 1 个
-  ! MyMod 依赖 not.installed（未安装）
+Auto-enabled dependencies: 2
+  + FrostveilCore (required by Frostveil)
+  + SharedLib (required by FrostveilCore)
+Missing dependencies: 1
+  ! MyMod requires not.installed (not installed)
 ```
 
 Supports multi-level dependency iteration + cycle detection.
@@ -106,9 +106,9 @@ Supports multi-level dependency iteration + cycle detection.
 **Now**: automatic chained execution (pre → original function → post).
 
 ```
-  [多 mod] snd_play  <-- Frostveil(pre) + MyMod(post)
-共 5 个 hook，其中 1 个函数被多个 mod 修改
-（已自动链式执行，无需手动裁决）
+  [multi-mod] snd_play  <-- Frostveil(pre) + MyMod(post)
+5 hooks in total, 1 function modified by multiple mods
+(chained automatically, no manual arbitration needed)
 ```
 
 ---
@@ -174,7 +174,7 @@ Neutraled/live/MyLuaMod/
 ```json
 {
   "name": "MyLuaMod",
-  "author": "你的名字",
+  "author": "YourName",
   "version": "1.0.0",
   "scripts": {
     "on_init": "main.lua",
@@ -187,7 +187,7 @@ Neutraled/live/MyLuaMod/
 ```lua
 print("Hello from Lua!")
 local t = {1, 2, 3, name = "Neutraled"}
-print("表长度 = " .. #t .. "，名字 = " .. t.name)
+print("table length = " .. #t .. ", name = " .. t.name)
 ```
 
 Finally, add the mod name to `Neutraled/live/index.json`:
@@ -284,7 +284,7 @@ Use Lua to **intercept, extend, or fully take over any GML function in the game*
 `hooks/snd.lua`
 ```lua
 -- args is the argument table (starting at args[1]); a1/a2/... also work; script_name / hook_mode / argc are also available
-print("播放音效: " .. tostring(args[1]))
+print("playing sound: " .. tostring(args[1]))
 return nil    -- let it through and continue with the original implementation
 ```
 
@@ -452,7 +452,7 @@ hp = hp + 10;              // assignment (+= -= *= /= supported)
 name = "Kris";
 flag = (hp > 100) && (name == "Kris");
 
-if (hp >= 100) { log("满血"); } else { log("受伤"); }
+if (hp >= 100) { log("full HP"); } else { log("hurt"); }
 
 i = 0;
 while (i < 3) { log("i=" + string(i)); i = i + 1; }
@@ -521,10 +521,10 @@ Supports 0–8 arguments; a failed resolution records `[error] unknown function:
 
 **room.ntl**
 ```javascript
-log("进入房间 " + string(arg));
+log("entered room " + string(arg));
 if (arg == 76) {
     n = arr_len(inst_all("obj_ntl_core"));
-    log("控制器实例数 = " + string(n));
+    log("controller instance count = " + string(n));
     snd_play(1, 1, 1);
 }
 ```

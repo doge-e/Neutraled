@@ -72,26 +72,26 @@ Full deployment verification still goes through `tools/verify-all.ps1` (which la
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify-fast.ps1
-[PASS] 语法检查  exit=0  8 个 .ps1
+[PASS] syntax check  exit=0  8 .ps1 files
 ```
 
 ### 5.2 The two cache regressions (after the rewrite)
 
 ```
-===== 缓存 build 指纹回归测试（临时副本布局） =====
-PASS  S1 临时布局状态签名可读  sig=62dca1fa3ac48b79
-PASS  S2 改 ntl-gui.dll mtime 后签名变化（修复前不变）  base=62dca1fa3ac48b79 touched=f8e9fc445e5376e6
-PASS  S2b 改 ntl-builder.dll mtime 后签名变化（修复前不变）  base=62dca1fa3ac48b79 touched=cd5f1fb8eb455af7
-PASS  S3 恢复 mtime 后签名回到基线  restored=62dca1fa3ac48b79 base=62dca1fa3ac48b79
-耗时: 2476 ms   结果: 全部通过   （exit 0）
+===== cache build fingerprint regression test (temporary copy layout) =====
+PASS  S1 the state signature of the temporary layout is readable  sig=62dca1fa3ac48b79
+PASS  S2 changing ntl-gui.dll's mtime changes the signature (unchanged before the fix)  base=62dca1fa3ac48b79 touched=f8e9fc445e5376e6
+PASS  S2b changing ntl-builder.dll's mtime changes the signature (unchanged before the fix)  base=62dca1fa3ac48b79 touched=cd5f1fb8eb455af7
+PASS  S3 after restoring the mtime the signature is back to the baseline  restored=62dca1fa3ac48b79 base=62dca1fa3ac48b79
+elapsed: 2476 ms   result: all passed   (exit 0)
 
-===== 部署缓存资产指纹回归测试 =====
-PASS  T1 开发布局 api 指纹有效  api=685abc4d36f9cdfc
-PASS  T2 模拟发布布局 api 指纹可解析（修复前为 noapi）  api=685abc4d36f9cdfc
-PASS  T3 发布布局与开发布局 api 指纹一致  dev=685abc4d36f9cdfc pub=685abc4d36f9cdfc
-PASS  T4 改动 api 文件后指纹变化（证明不是常量）  before=685abc4d36f9cdfc after=7b4c738a723fc2ea
-PASS  T5 api 目录缺失时降级为 noapi 且正常退出  api=noapi
-耗时: 2360 ms   结果: 全部通过   （exit 0）
+===== deployment cache asset fingerprint regression test =====
+PASS  T1 the dev layout's api fingerprint is valid  api=685abc4d36f9cdfc
+PASS  T2 the simulated publish layout's api fingerprint is resolvable (noapi before the fix)  api=685abc4d36f9cdfc
+PASS  T3 the publish layout's api fingerprint matches the dev layout  dev=685abc4d36f9cdfc pub=685abc4d36f9cdfc
+PASS  T4 the fingerprint changes after modifying an api file (proving it is not a constant)  before=685abc4d36f9cdfc after=7b4c738a723fc2ea
+PASS  T5 when the api directory is missing it degrades to noapi and exits normally  api=noapi
+elapsed: 2360 ms   result: all passed   (exit 0)
 ```
 
 `verify-fast.ps1` summary: `Result: 3/3 PASS` (exit 0), `(not deployed, game not launched, bin/ and the official release directory unmodified)`.
@@ -102,8 +102,8 @@ Running the same simulated release layout with the **pre-fix** single-file build
 
 ```
 old exe: 64123791 B   exit=0
-游戏根: C:\Users\doge_e\AppData\Local\Temp\ntl-oldprobe-...\Neutraled
-api 指纹    : noapi          ← 修复前恒为 noapi，正是 T2 断言的失败条件
+Game root: C:\Users\doge_e\AppData\Local\Temp\ntl-oldprobe-...\Neutraled
+api fingerprint: noapi          ← before the fix it was always noapi, exactly T2's failure condition
 ```
 
 The pre-fix failing output of `S2/S2b` (`base=686d78bbf434742d touched=686d78bbf434742d`) was measured and preserved when `6f2ddce` was committed; the rewrite only changed the object under test (repository outputs → tmp copy), not the assertion definitions.
@@ -119,12 +119,12 @@ The pre-fix failing output of `S2/S2b` (`base=686d78bbf434742d touched=686d78bbf
 Temporarily renaming the repository's `api/` so that `New-PublishLayout`'s `Copy-Item` must fail:
 
 ```
-FAIL  T1 开发布局 api 指纹有效  api=noapi
-[错误] Cannot find path '...\Neutraled\api' because it does not exist.
-exit=2（期望 2）
-临时目录: 无新增残留 ✓
-api 恢复检查: True  文件数=414
-恢复后 dev 指纹: api 指纹 = 685abc4d36f9cdfc，状态签名 = 4d3287733839446a
+FAIL  T1 the dev layout's api fingerprint is valid  api=noapi
+[error] Cannot find path '...\Neutraled\api' because it does not exist.
+exit=2 (expected 2)
+tmp directory: no new leftovers ✓
+api restore check: True  file count=414
+dev fingerprint after restore: api fingerprint = 685abc4d36f9cdfc, state signature = 4d3287733839446a
 ```
 
 ### 5.6 Protected baseline (identical before and after the task)
@@ -140,7 +140,7 @@ api 恢复检查: True  文件数=414
 ## 6. Uncovered risks and known limitations
 
 1. **Cost**: each `cache-build-fp-test` copies about 190 MB into `%TEMP%` (about 1 s on this machine; potentially slower on an HDD or with antivirus). Use `-Keep` to keep the tmp directory for diagnosis; a normal exit deletes it automatically.
-2. **Dependency on textual output**: both scripts read values from `--cache-check`'s label text (`状态签名`/`state signature`, `api 指纹`/`api fingerprint`). If those labels change, the tests FAIL (rather than silently passing), which is the safe direction, but the regexes must be updated in step.
+2. **Dependency on textual output**: both scripts read values from `--cache-check`'s label text (`state signature`, `api fingerprint`). If those labels change, the tests FAIL (rather than silently passing), which is the safe direction, but the regexes must be updated in step.
 3. **Coupling to the fingerprint definition**: S2/S2b/T4 assume "the current fingerprint = size+mtime". If the fingerprint is later changed to a content hash (N2/M2 in `docs/AUDIT_01.md`), these three assertions will break or need rewriting — this is a deliberate guard rail: changing the definition must change the tests too.
 4. **What was not really fault-injected**: a full disk, a target directory without write permission, and a `Remove-Item` failure during cleanup. The code paths are implemented with `try/catch/finally` + warnings, but only one injection was performed ("source directory missing" via renaming `api/`).
 5. **The syntax check in `verify-fast.ps1`** parses with the current host parser (pwsh 7), while CI/actual runs mostly use `powershell.exe` 5.1; the scripts are all written in 5.1-compatible syntax, but any parsing difference between the two would not be caught by this entry point.

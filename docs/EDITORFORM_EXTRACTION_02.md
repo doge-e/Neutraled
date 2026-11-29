@@ -51,9 +51,9 @@ They sit in the `ui-feedback` group (group range `mapedit/src/ntl-mapedit/Mapedi
 
 ### 2.2 The three callers of `MakeTileThumb` (all with different ownership, they cannot be unified)
 
-1. `EditorForm.cs:1524` `Thumb = MakeTileThumb(tile)` —— owned by the tile-list row's `TileRow.` and released with the row.
-2. `EditorForm.cs:1637` `current = MakeTileThumb(tile)` —— the current brush preview, handed to `BrushBar.SetCurrent` (**which takes over ownership**).
-3. Cache —— the value returned by `BrushThumb` is owned by `_brushThumbs`; controls only borrow it.
+1. `EditorForm.cs:1524` `Thumb = MakeTileThumb(tile)` — owned by the tile-list row's `TileRow.` and released with the row.
+2. `EditorForm.cs:1637` `current = MakeTileThumb(tile)` — the current brush preview, handed to `BrushBar.SetCurrent` (**which takes over ownership**).
+3. Cache — the value returned by `BrushThumb` is owned by `_brushThumbs`; controls only borrow it.
 
 ### 2.3 The `BrushBar` ownership contract (why "Clear first, then refresh" is order-safe)
 
@@ -127,7 +127,7 @@ Baseline: `c778d77` full run 854 PASS / 0 FAIL / 1 SKIP; `ui-feedback` = 29 PASS
 | `tools/verify-fast.ps1` | 3/3 PASS | **3/3 PASS / exit 0** | Consistent |
 | Assertions deleted | — | **0** (`git diff --numstat`: `MapeditSelfTest.cs +100 / −0`) | Not weakened |
 
-- The only SKIP is still `  SKIP roomref14 ch4: 数据里没有 room_dw_church_darkbell…` (the ch4 `data.win` lacks that room; it skips stably and is unrelated to this change).
+- The only SKIP is still `  SKIP roomref14 ch4: room_dw_church_darkbell is missing from the data…` (the ch4 `data.win` lacks that room; it skips stably and is unrelated to this change).
 - Full log: `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\extraction-02\full-selftest.log`; `verify-fast` output: `…\extraction-02\verify-fast.txt`; fixture workdir: `…\extraction-02-work\`.
 - Command: `$env:DOTNET_ROOT='C:\Users\doge_e\.dotnet'`, `C:\Users\doge_e\.dotnet\dotnet.exe gui\bin\Release\net9.0-windows\ntl-gui.dll mapedit mapedit-test <game root>\chapter1_windows\data.win <workDir> [--filter <group>]`.
 
@@ -141,13 +141,13 @@ Baseline: `c778d77` full run 854 PASS / 0 FAIL / 1 SKIP; `ui-feedback` = 29 PASS
 
 **Remaining risks** (all acceptable):
 1. A render failure caches `null` ⇒ the same brush is not retried within the file's lifetime (same as the old behaviour; `Clear` resets it when the file changes).
-2. `BrushBar.SetRecent` borrows bitmaps: if someone later releases a cached bitmap separately after `SetRecent` without refreshing the control, it dangles —— currently the only release point is `DisposeBrushThumbs`, and the order is "clear the cache first, then the controls", an order enforced by both comments and tests.
+2. `BrushBar.SetRecent` borrows bitmaps: if someone later releases a cached bitmap separately after `SetRecent` without refreshing the control, it dangles — currently the only release point is `DisposeBrushThumbs`, and the order is "clear the cache first, then the controls", an order enforced by both comments and tests.
 3. `capacity = 64` is an empirical value (the history holds only 8); even lowering it causes no correctness problem, only more repaints.
 
 **Is it worth continuing**: yes, but **do not reach further into `EditorForm`'s core editing logic (Selection/undo/command dispatch)**. Remaining low-risk candidates:
 - Candidate A (recommended): the object thumbnail cache `_thumbs` + `ThumbFor` (the two `Clear` sites at `EditorForm.cs:1923` and `7060`), isomorphic to this change.
 - Candidate B: the window-position clamping in `OpenFeedbackLog` (`1162-1175`) → a pure function, the safest but low payoff.
-- Not recommended for now: moving `MakeTileThumb` as well —— its three callers have different ownership, and moving it would mean passing more context.
+- Not recommended for now: moving `MakeTileThumb` as well — its three callers have different ownership, and moving it would mean passing more context.
 
 ## 6. Final Git state and local commit information
 
