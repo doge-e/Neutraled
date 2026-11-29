@@ -1,38 +1,38 @@
 #!/usr/bin/env python3
 """
-agentctl.py —— Neutraled Agent 通道的客户端（游戏侧协议的另一半）
+agentctl.py -- Neutraled Agent channel client (the other half of the game-side protocol)
 
-设计目标：让「另一个 AI / 脚本」在不看截图、不接键盘鼠标的前提下驱动 DELTARUNE：
-读结构化状态、发指令、注入按键、暂停步进。
+Design goal: let another AI / script drive DELTARUNE without looking at screenshots or touching the keyboard/mouse:
+read structured state, send commands, inject key presses, pause and step.
 
-协议（全部是文件，Neutraled/agent/ 下）：
-    mode.flag        存在 = 游戏进入 Agent 模式（默认独占：真实键全部吞掉）
-    heartbeat.txt    客户端每 <30s 改写一次（内容任意变化）；游戏 30s 未变则自动解除独占
-    inbox.txt        "#<seq>" + 每行一条命令；seq 必须单调递增
-    outbox.ndjson    每行 {"seq","i","cmd","out"}；out 是命令的控制台输出（可能多行）
-    state.json       游戏每 1s 覆写一次的状态快照（单行 JSON）
-    event.log        游戏侧事件（on/off/f12/心跳超时/consume 记录）
+Protocol (all plain files, under Neutraled/agent/):
+    mode.flag        present = the game enters Agent mode (exclusive by default: all real keys are swallowed)
+    heartbeat.txt    rewritten by the client every <30s (any content change counts); if unchanged for 30s the game drops exclusivity
+    inbox.txt        "#<seq>" + one command per line; seq must be strictly increasing
+    outbox.ndjson    one {"seq","i","cmd","out"} per line; out is the command console output (may span lines)
+    state.json       state snapshot rewritten by the game every 1s (single-line JSON)
+    event.log        game-side events (on/off/f12/heartbeat timeout/consume records)
 
-★ 两个 agent 目录（重要）：GameMaker 的**文件沙箱**只影响写，不影响读。
-    · chapter scope（进了某一章）：写落在**游戏根**/Neutraled/agent/
-    · root scope（章节选择器）：写落在 %LOCALAPPDATA%/DELTARUNE/Neutraled/agent/
-  所以本客户端**双目录都写、读最新的一份**：切 scope 也不会失联。
+★ Two agent directories (important): GameMaker's **file sandbox** only affects writes, not reads.
+    · chapter scope (inside a chapter): writes land in **the game root**/Neutraled/agent/
+    · root scope (chapter selector): writes land in %LOCALAPPDATA%/DELTARUNE/Neutraled/agent/
+  So this client **writes both directories and reads whichever is newest**: a scope switch never loses the connection.
 
-用法：
+Usage:
     from agentctl import Agent
-    a = Agent()                  # 自动定位游戏根（可用环境变量 DELTARUNE_DIR 覆盖）
-    a.ensure()                   # 建 mode.flag（进入 Agent 模式）
+    a = Agent()                  # locates the game root automatically (override with the DELTARUNE_DIR env var)
+    a.ensure()                   # create mode.flag (enter Agent mode)
     print(a.state()["room"])
     print(a.send("warp room_krisroom"))
     print(a.send("input", "tap", "z"))
-    a.release()                  # 删 mode.flag（彻底退出）
+    a.release()                  # delete mode.flag (leave entirely)
 
-命令行：
+Command line:
     python agentctl.py state
     python agentctl.py send "warp room_krisroom"
-    python agentctl.py watch 10          # 每 0.5s 打印一次房间/帧号
-    python agentctl.py frozen 2.5        # state.json 2.5s 没更新 = frozen（Code Error/卡死）
-    python agentctl.py restart 2 1       # 杀进程重启 -> 过章节选择 -> 选槽 1 -> 进游戏
+    python agentctl.py watch 10          # print room/frame every 0.5s
+    python agentctl.py frozen 2.5        # state.json not updated for 2.5s = frozen (Code Error / hang)
+    python agentctl.py restart 2 1       # kill and relaunch -> pass chapter select -> pick slot 1 -> enter the game
 """
 from __future__ import annotations
 
@@ -90,14 +90,14 @@ class Agent:
 
     # ---------- Files ----------
     def _p(self, name: str) -> str:
-        """主目录里的路径（兼容旧脚本；读写请用 _write/_read）。"""
+        """Path inside the primary directory (kept for old scripts; use _write/_read for I/O)."""
         return os.path.join(self.dir, name)
 
     def _all_paths(self, name: str) -> list[str]:
         return [os.path.join(d, name) for d in self.dirs]
 
     def _write(self, name: str, text: str) -> None:
-        """两处都写：哪个 scope 生效，另一边就当备份。"""
+        """Write to both places: whichever scope is active, the other one acts as a backup."""
         for p in self._all_paths(name):
             try:
                 os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -158,10 +158,10 @@ class Agent:
                 except json.JSONDecodeError:
                     pass
             time.sleep(0.15)
-        raise RuntimeError(f"state.json 不可解析（{self._all_paths('state.json')}）")
+        raise RuntimeError(f"state.json is not parsable ({self._all_paths('state.json')})")
 
     def wait_frame(self, inc: int = 5, timeout: float | None = None) -> dict:
-        """等到帧号至少前进 inc（确认游戏还在跑）。"""
+        """Wait until the frame counter advances by at least inc (confirms the game is still running)."""
         timeout = timeout or self.timeout
         start = self.state()["frame"]
         deadline = time.time() + timeout
@@ -170,11 +170,11 @@ class Agent:
             st = self.state()
             if st["frame"] >= start + inc:
                 return st
-        raise TimeoutError("游戏帧号没有前进（游戏卡死？）")
+        raise TimeoutError("game frame counter did not advance (is the game stuck?)")
 
     # ---------- Commands ----------
     def send(self, *cmds: str, timeout: float | None = None) -> list[dict]:
-        """发一批命令，返回这一批的 outbox 记录（可能为空 = 游戏暂停/未响应）。"""
+        """Send a batch of commands and return that batch outbox records (may be empty = game paused / not responding)."""
         timeout = timeout or self.timeout
         self._seq += 1
         seq = self._seq
@@ -232,7 +232,7 @@ class Agent:
     # state.json is no longer refreshed, but the old content is still in the file — reading state() alone yields a stale snapshot,
     # which is misread as "the game is still alive". So liveness must be judged by state.json's mtime, not its content.
     def state_mtime(self) -> float:
-        """state.json 最近一次写入的 unix 时间（0 = 两个目录里都没有）。"""
+        """Unix time of the most recent state.json write (0 = present in neither directory)."""
         best = 0.0
         for p in self._all_paths("state.json"):
             try:
@@ -243,12 +243,12 @@ class Agent:
 
     # ---------- Live instance details ----------
     def instances(self, timeout: float = 12.0, settle: float = 3.0) -> dict:
-        """房间里每个实例的明细：{n, room, items: [{obj, x, y, idx, depth, img}]}。
+        """Per-instance details for the room: {n, room, items: [{obj, x, y, idx, depth, img}]}.
 
-        ★ 坑（实测 2026-11-18）：instances.json 是 commands 侧异步写盘的，
-        send("instances") 返回后**立刻读常常还是上一份文件**——读到 13 秒前的位置，
-        于是把「角色在走」误判成「角色不动」。这里记 mtime 前后对比，等文件真的
-        刷新才返回；超时返当前内容并置 stale=True。
+        ★ Pitfall (measured 2026-11-18): instances.json is written asynchronously by the commands side,
+        so reading **right after send("instances") returns often still yields the previous file** -- the position from 13s ago,
+        which misreads "the character is walking" as "the character is not moving". This compares the mtime before and after, and only returns once the file
+        has really been refreshed; on timeout it returns the current content with stale=True.
         """
         def mtime() -> float:
             best: float = 0.0
@@ -283,20 +283,20 @@ class Agent:
         return data
 
     def player(self) -> dict | None:
-        """当前 obj_mainchara 实例（x/y/depth/img），不在房间里返回 None。"""
+        """The current obj_mainchara instance (x/y/depth/img), or None when it is not in the room."""
         for it in self.instances().get("items", []):
             if it.get("obj") == "obj_mainchara":
                 return it
         return None
 
     def is_frozen(self, seconds: float = 2.5) -> bool:
-        """state.json 超过 seconds 秒没更新 = 游戏停了（Code Error / 卡死 / 未启动）。"""
+        """state.json not updated for more than seconds = the game has stopped (Code Error / hang / not started)."""
         mt = self.state_mtime()
         return mt <= 0 or (time.time() - mt) > seconds
 
     def wait_room(self, name: str | None = None, timeout: float = 60.0,
                   poll: float = 0.4) -> dict:
-        """等到 room 变成 name（name=None = 等任意非 PLACE_* 的游戏内房间）。"""
+        """Wait until room becomes name (name=None = wait for any in-game room that is not PLACE_*)."""
         deadline = time.time() + timeout
         last: dict = {}
         while time.time() < deadline:
@@ -317,7 +317,7 @@ class Agent:
         return last
 
     def _eval_last(self, gml: str, timeout: float = 10.0) -> str:
-        """执行 eval 并返回末行（成功时形如 '= 值'，失败时是命令回显）。"""
+        """Run eval and return the last line (on success it looks like '= value'; on failure it is the command echo)."""
         try:
             res = self.send("eval " + gml, timeout=timeout)
         except RuntimeError:
@@ -327,18 +327,18 @@ class Agent:
         return lines[-1] if lines else ""
 
     def has_writer(self) -> bool:
-        """房间里是否还有 obj_writer（有 = 对白还没推完）。"""
+        """Whether the room still has an obj_writer (present = the dialogue has not been advanced to the end)."""
         return self._eval_last('gml.inst_first("obj_writer")') != "= -4"
 
     def wait_control(self, timeout: float = 45.0) -> dict:
-        """等角色真正拿到操作权：反复推 Z，直到 obj_writer 消失。
+        """Wait until the player really has control: tap Z repeatedly until obj_writer disappears.
 
-        为什么需要：warp / snap restore 只还原剧情量（plot / flags / 队伍），
-        不还原剧情控制器进度与对白队列 —— 跳进去常常停在对白框上，此时任何
-        方向输入都被吞掉，walk 会误报「卡住」（2026-11-18 实测：warp 到
-        room_krisroom 后按 45 次 Z 都不动，对白一推完立刻恢复）。
+        Why this is needed: warp / snap restore only restore the story quantities (plot / flags / party),
+        not the story-controller progress or the dialogue queue -- jumping in often stops on a dialogue box, where any
+        direction input is swallowed and walk wrongly reports "stuck" (measured 2026-11-18: after warping to
+        room_krisroom, 45 Z presses did nothing; it recovered immediately once the dialogue was advanced to the end).
 
-        返回 {"writer": 还有对白框, "pushed": 推了几轮, "player": {...}|None}。
+        Returns {"writer": dialogue box still present, "pushed": how many rounds were pushed, "player": {...}|None}.
         """
         deadline = time.time() + timeout
         pushed = 0
@@ -355,10 +355,10 @@ class Agent:
 
     def relaunch(self, chapter: int = 2, slot: int = 0, timeout: float = 240.0,
                  restart: bool = True) -> dict:
-        """（可选先杀进程）重启游戏，并自动过「章节选择 -> 存档槽」进游戏。
+        """Relaunch the game (optionally killing it first) and automatically pass "chapter select -> save slot" to enter the game.
 
-        返回最后一次读到的 state；`state["room"]` 不是 PLACE_* 就算成功。
-        依赖 mode.flag 仍在（Agent 模式开机即接管），所以不会打断人工操作太久。
+        Returns the last state that was read; success means `state["room"]` is not PLACE_*.
+        Relies on mode.flag still being there (Agent mode takes over as soon as the game starts), so manual play is not interrupted for long.
         """
         import subprocess
 
@@ -449,7 +449,7 @@ def main(argv: list[str]) -> int:
             a.heartbeat()
             time.sleep(0.5)
         return 0
-    print(f"未知命令: {cmd}")
+    print(f"unknown command: {cmd}")
     return 1
 
 

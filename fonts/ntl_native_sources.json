@@ -1,14 +1,14 @@
 {
   "Version": 1,
-  "Note": "部署期字形来源声明：只声明码位区间与来源种类（game=正在打补丁的那份 data.win；base-mod=基线 mod 的 ref/data.win），不含任何位图；发布包不包含游戏字体位图或汉化字库位图。",
-  "License": "见同目录 OFL-NOTICE.txt 的「部署期本机字形覆盖（Native override）」一节。",
+  "Note": "Deploy-time glyph source declaration: declares only code point ranges and source kinds (game = the data.win currently being patched; base-mod = ref/data.win of the baseline mod), and contains no bitmaps; the release package contains no game font bitmaps or hanhua font bitmaps.",
+  "License": "See the \"Deploy-time local glyph override (Native override)\" section of OFL-NOTICE.txt in the same directory.",
   "BaseModIds": [
     "hanhua"
   ],
   "Regions": [
     {
       "Name": "latin",
-      "Desc": "ASCII 0x20-0x7E + Latin-1/扩展 A-B + 常用引号/省略号/欧元/箭头（游戏 fnt_main 的 8bitoperator JVE 有全部字形）",
+      "Desc": "ASCII 0x20-0x7E + Latin-1/Ext A-B + common quotes/ellipsis/euro/arrows (the game's fnt_main / 8bitoperator JVE has every glyph)",
       "Chars": [
         [
           32,
@@ -43,7 +43,7 @@
     },
     {
       "Name": "cjk",
-      "Desc": "中日韩标点/汉字/全角区（本机汉化包 mods/hanhua 的像素汉字；本机没有的用包里的 OFL Noto 字形）",
+      "Desc": "CJK punctuation / CJK ideographs / full-width range (pixel CJK glyphs from the local hanhua pack mods/hanhua; code points missing locally use the bundled OFL Noto glyphs)",
       "Chars": [
         [
           11904,

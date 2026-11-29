@@ -40,11 +40,11 @@ function Get-DirFingerprint([string]$path) {
 # ---- 0) Version: read from the project file by default; an explicit value must match the project declaration ----
 function ReadProjVersion([string]$rel) {
     $p = Join-Path $N $rel
-    if (-not (Test-Path -LiteralPath $p)) { Fail ('找不到项目文件: ' + $p) }
+    if (-not (Test-Path -LiteralPath $p)) { Fail ('project file not found: ' + $p) }
     $raw = [System.IO.File]::ReadAllText($p)
     # Take only the product version <Version>, not AssemblyVersion/FileVersion (the latter two may intentionally differ)
     $m = [regex]::Match($raw, '<Version>\s*([0-9][^<]*?)\s*</Version>')
-    if (-not $m.Success) { Fail ('项目文件里没有 <Version>: ' + $p) }
+    if (-not $m.Success) { Fail ('no <Version> in project file: ' + $p) }
     return $m.Groups[1].Value.Trim()
 }
 $versionFiles = @(
@@ -59,17 +59,17 @@ $projVersion = $declared[$versionFiles[0]]
 $mismatch = @()
 foreach ($k in $versionFiles) { if ($declared[$k] -ne $projVersion) { $mismatch += ($k + ' = ' + $declared[$k]) } }
 if ($mismatch.Count -gt 0) {
-    Fail ('四个项目的 <Version> 不一致（拒绝打包，未改动任何文件）: gui = ' + $projVersion + '；' + ($mismatch -join '；'))
+    Fail ('the four projects declare different <Version> values (refusing to package, no file was touched): gui = ' + $projVersion + '; ' + ($mismatch -join '; '))
 }
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = $projVersion
-    $verSource = '项目文件（' + $versionFiles[0] + '，四个项目一致）'
+    $verSource = 'project files (' + $versionFiles[0] + ', all four projects agree)'
 }
 elseif ($Version -ne $projVersion) {
-    Fail ('-Version ' + $Version + ' 与项目声明版本 ' + $projVersion + ' 不一致（拒绝打包，未改动任何文件）')
+    Fail ('-Version ' + $Version + ' does not match the version declared by the projects ' + $projVersion + ' (refusing to package, no file was touched)')
 }
 else {
-    $verSource = '显式参数（与项目文件一致）'
+    $verSource = 'explicit argument (matches the project files)'
 }
 
 $dotnet = 'C:\Program Files\dotnet\dotnet.exe'
@@ -95,17 +95,17 @@ if ([string]::IsNullOrEmpty($Out)) {
 # ---- 1) Output path validation (before any write/delete) ----
 $Out = [System.IO.Path]::GetFullPath($Out)
 $leaf = 'Neutraled-' + $Version
-if ($leaf -notmatch '^Neutraled-[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9\.]+)?$') { Fail ('版本号不合法: ' + $Version) }
+if ($leaf -notmatch '^Neutraled-[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9\.]+)?$') { Fail ('invalid version number: ' + $Version) }
 $rel = [System.IO.Path]::GetFullPath((Join-Path $Out $leaf))
 if (-not ($rel.StartsWith($Out + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))) {
-    Fail ('输出目录越界: ' + $rel)
+    Fail ('output directory escapes the output root: ' + $rel)
 }
 $repoFull = [System.IO.Path]::GetFullPath($N)
 if ($rel.StartsWith($repoFull + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $rel -eq $repoFull) {
-    Fail ('拒绝把发布包写进仓库目录: ' + $rel)
+    Fail ('refusing to write the release into the repository directory: ' + $rel)
 }
 $rootOfRel = [System.IO.Path]::GetPathRoot($rel)
-if ($null -ne $rootOfRel -and $rel.Length -le ($rootOfRel.Length + 1)) { Fail ('拒绝把发布包写到盘根: ' + $rel) }
+if ($null -ne $rootOfRel -and $rel.Length -le ($rootOfRel.Length + 1)) { Fail ('refusing to write the release to a drive root: ' + $rel) }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
@@ -131,7 +131,7 @@ try {
         $trimArgs = @()
         if ($Flavor -eq 'trim') {
             $trimArgs = @('-p:PublishTrimmed=true', '-p:TrimMode=partial')
-            Write-Warning 'Flavor=trim：System.Text.Json 反射会被裁掉（mod.json 解析失败），仅供实验，勿用于发布！'
+            Write-Warning 'Flavor=trim: System.Text.Json reflection gets trimmed away (mod.json parsing fails); experimental only, do not ship!'
         }
         Write-Host '  publishing ntl-gui (self-contained single file, merges builder/editor/studio) ...'
         & $dotnet publish (Join-Path $N 'gui\Neutraled.Gui.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true @trimArgs -o $installDir -v q --nologo
@@ -181,23 +181,23 @@ try {
 
     # ---- 4) Self-check: the installer requires api/ and docs/ inside src/ ----
     foreach ($need in @('api', 'docs')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $srcDir $need))) { Fail ('src/' + $need + ' 缺失，安装器找不到源目录') }
+        if (-not (Test-Path -LiteralPath (Join-Path $srcDir $need))) { Fail ('src/' + $need + ' is missing, the installer cannot find the source directory') }
     }
 
     # ---- 5) Version self-check: actually run the candidate package and confirm the reported version ----
     if (-not $NoVerify) {
         $verOut = ''
         try { $verOut = (& $exe --version 2>&1 | Out-String) } catch { $verOut = '' }
-        if ([string]::IsNullOrWhiteSpace($verOut)) { Fail ('候选包版本自检失败：' + $exe + ' --version 无输出') }
+        if ([string]::IsNullOrWhiteSpace($verOut)) { Fail ('candidate package version self-check failed: ' + $exe + ' --version produced no output') }
         # Must match the whole line "starts with Neutraled + version number": the staging path also contains 1.2.1, so a whole-text match is not enough
         $verPat = '^\s*Neutraled\s+' + [regex]::Escape($Version) + '(\s|$)'
         $verLine = ($verOut -split "\r?\n" | Where-Object { $_ -match $verPat } | Select-Object -First 1)
         if ([string]::IsNullOrWhiteSpace($verLine)) {
-            Fail ('候选包版本自检失败：--version 输出里没有 "Neutraled ' + $Version + '" 行；实际输出: ' + $verOut.Trim())
+            Fail ('candidate package version self-check failed: no "Neutraled ' + $Version + '" line in the --version output; actual output: ' + $verOut.Trim())
         }
         Write-Host ('  [verify] --version OK: ' + $verLine.Trim())
     }
-    else { Write-Warning 'NoVerify：跳过候选包 --version 自检' }
+    else { Write-Warning 'NoVerify: skipping the candidate package --version self-check' }
 
     # ---- 6) README.txt in the release root (written into staging and swapped in with the directory) ----
     $tplPath = Join-Path $PSScriptRoot 'release-readme.txt'
@@ -219,28 +219,28 @@ try {
             if (Test-Path -LiteralPath $backup) { $backup = $backup + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
             Move-Item -LiteralPath $rel -Destination $backup -ErrorAction Stop
             $relMoved = -not (Test-Path -LiteralPath $rel)
-            if (-not $relMoved) { Fail ('旧产物移动后正式目录仍然存在，中止替换（未改动旧目录）: ' + $rel) }
-            Write-Host ('  [swap] 旧产物已保留为: ' + $backup)
+            if (-not $relMoved) { Fail ('the release directory still exists after moving the old artifact away, aborting the swap (the old directory was not touched): ' + $rel) }
+            Write-Host ('  [swap] old artifact kept as: ' + $backup)
         }
-        if ($FailAt -eq 'swap' -or $FailAt -eq 'restore') { throw '(测试注入) 模拟 staging 移入正式目录失败' }
+        if ($FailAt -eq 'swap' -or $FailAt -eq 'restore') { throw '(fault injection) simulating a staging move-in failure' }
         Move-Item -LiteralPath $stage -Destination $rel -ErrorAction Stop
     }
     catch {
         $swapErr = $_.Exception.Message
         if (-not $relMoved) {
             # The old directory was not moved away; the live artifact is still in place, so no rollback is needed
-            Fail ('替换中止，正式目录未受影响: ' + $rel + '；原因: ' + $swapErr)
+            Fail ('swap aborted, the release directory was not affected: ' + $rel + '; reason: ' + $swapErr)
         }
         # The old directory was moved away: try moving the backup back into place
         $restoreErr = ''
         $restored = $false
         try {
-            if ($FailAt -eq 'restore') { throw '(测试注入) 模拟恢复失败' }
-            if (Test-Path -LiteralPath $rel) { throw ('恢复目标已存在，拒绝覆盖: ' + $rel) }
+            if ($FailAt -eq 'restore') { throw '(fault injection) simulating a restore failure' }
+            if (Test-Path -LiteralPath $rel) { throw ('restore target already exists, refusing to overwrite: ' + $rel) }
             Move-Item -LiteralPath $backup -Destination $rel -ErrorAction Stop
             $newPrint = Get-DirFingerprint $rel
             if ($newPrint.Files -ne $oldPrint.Files -or $newPrint.ExeLen -ne $oldPrint.ExeLen) {
-                throw ('已移回但内容校验不一致: 期望 ' + $oldPrint.Files + ' 文件 / exe ' + $oldPrint.ExeLen + ' B，实际 ' + $newPrint.Files + ' 文件 / exe ' + $newPrint.ExeLen + ' B')
+                throw ('moved back but the content check does not match: expected ' + $oldPrint.Files + ' files / exe ' + $oldPrint.ExeLen + ' B, actual ' + $newPrint.Files + ' files / exe ' + $newPrint.ExeLen + ' B')
             }
             $restored = $true
         }
@@ -248,15 +248,15 @@ try {
             $restoreErr = $_.Exception.Message
         }
         if ($restored) {
-            Fail ('替换失败，已恢复原正式目录（文件数与安装器大小校验一致）: ' + $rel + '；原因: ' + $swapErr)
+            Fail ('Swap failed, original release directory restored (file count and installer size verified): ' + $rel + '; reason: ' + $swapErr)
         }
         # Restore failed: keep staging and the backup, print their paths and states, and leave it to manual handling
         $protectStage = $true
-        $relState = '不存在'
-        if (Test-Path -LiteralPath $rel) { $relState = '存在（可能不完整，未覆盖）' }
-        $bakState = '不存在'
-        if (Test-Path -LiteralPath $backup) { $bakState = '存在（保留，可用于人工恢复）' }
-        Fail ('替换失败且自动恢复失败，需人工处理（未删除任何内容）: 正式目录=' + $rel + '（' + $relState + '）；备份=' + $backup + '（' + $bakState + '）；staging=' + $stage + '（保留）；替换失败原因: ' + $swapErr + '；恢复失败原因: ' + $restoreErr)
+        $relState = 'missing'
+        if (Test-Path -LiteralPath $rel) { $relState = 'exists (possibly incomplete, not overwritten)' }
+        $bakState = 'missing'
+        if (Test-Path -LiteralPath $backup) { $bakState = 'exists (kept, usable for manual recovery)' }
+        Fail ('Swap failed and automatic restore failed, manual action required (nothing was deleted): release=' + $rel + ' (' + $relState + '); backup=' + $backup + ' (' + $bakState + '); staging=' + $stage + ' (kept); swap failure reason: ' + $swapErr + '; restore failure reason: ' + $restoreErr)
     }
     $ok = $true
     # Keep only the most recent .bak and clean up older ones (these are backups this script created itself)
@@ -265,11 +265,11 @@ try {
 catch {
     $m = $_.Exception.Message
     if ($m.StartsWith('[package]')) { throw }   # Fail already carries a prefix, so rethrow as-is
-    Fail ('打包失败（正式产物未改动）: ' + $m)
+    Fail ('packaging failed (the live artifact was not touched): ' + $m)
 }
 finally {
     if (-not $ok -and (Test-Path -LiteralPath $stage)) {
-        if ($KeepStage -or $protectStage) { Write-Warning ('保留失败临时目录供排查: ' + $stage) }
+        if ($KeepStage -or $protectStage) { Write-Warning ('keeping the failed staging directory for troubleshooting: ' + $stage) }
         else { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }

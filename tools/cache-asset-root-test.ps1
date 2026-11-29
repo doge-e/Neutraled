@@ -90,15 +90,15 @@ function Assert([string]$name, [bool]$ok, [string]$detail) {
     else { Write-Host ("FAIL  " + $name + "  " + $detail); $script:fail++ }
 }
 
-Write-Host "===== 部署缓存资产指纹回归测试 ====="
+Write-Host "===== Deploy cache asset fingerprint regression test ====="
 if (-not (Test-Path -LiteralPath $devDll)) {
-    Write-Host "缺少开发构建产物: $devDll"
-    Write-Host "先运行: dotnet build gui\Neutraled.Gui.csproj -c Release"
+    Write-Host "missing dev build artifact: $devDll"
+    Write-Host "run first: dotnet build gui\Neutraled.Gui.csproj -c Release"
     exit 2
 }
 $script:dotnet = Resolve-Dotnet
 if (-not $script:dotnet) {
-    Write-Host '找不到 dotnet.exe（用 -DotnetRoot 指定）'
+    Write-Host 'dotnet.exe not found (pass -DotnetRoot to point at it)'
     exit 2
 }
 $env:DOTNET_ROOT = Split-Path -Parent $script:dotnet
@@ -112,18 +112,18 @@ try {
     # --- T1: dev layout baseline
     $dev = Invoke-CacheCheck $devDll
     $devFp = Get-ApiFingerprint $dev.Text
-    Assert 'T1 开发布局 api 指纹有效' ($dev.Code -eq 0 -and $devFp -match '^[0-9a-f]{16}$') ("api=" + $devFp)
+    Assert 'T1 dev layout api fingerprint is valid' ($dev.Code -eq 0 -and $devFp -match '^[0-9a-f]{16}$') ("api=" + $devFp)
 
     # --- Build the simulated release layout (copy into a temp directory unique to this run)
-    Write-Host ("临时布局: " + $tmpRoot)
+    Write-Host ("temp layout: " + $tmpRoot)
     $ntl = New-PublishLayout $tmpRoot
     $pubDll = Join-Path $ntl 'bin\ntl-gui.dll'
-    if (-not (Test-Path -LiteralPath $pubDll)) { throw ('临时布局缺少 ' + $pubDll) }
+    if (-not (Test-Path -LiteralPath $pubDll)) { throw ('temp layout is missing ' + $pubDll) }
 
     $pub = Invoke-CacheCheck $pubDll
     $pubFp = Get-ApiFingerprint $pub.Text
-    Assert 'T2 模拟发布布局 api 指纹可解析（修复前为 noapi）' ($pub.Code -eq 0 -and $pubFp -match '^[0-9a-f]{16}$') ("api=" + $pubFp)
-    Assert 'T3 发布布局与开发布局 api 指纹一致' ($pubFp -ne '' -and $pubFp -eq $devFp) ("dev=" + $devFp + " pub=" + $pubFp)
+    Assert 'T2 simulated release layout api fingerprint is parsable (noapi before the fix)' ($pub.Code -eq 0 -and $pubFp -match '^[0-9a-f]{16}$') ("api=" + $pubFp)
+    Assert 'T3 release layout and dev layout api fingerprints match' ($pubFp -ne '' -and $pubFp -eq $devFp) ("dev=" + $devFp + " pub=" + $pubFp)
 
     # --- T4: the fingerprint really reads the api directory contents (change one file's mtime; the fingerprint must change)
     $probe = Get-ChildItem -LiteralPath (Join-Path $ntl 'api') -Recurse -File -Filter '*.gml' | Select-Object -First 1
@@ -137,10 +137,10 @@ try {
         finally {
             if (Test-Path -LiteralPath $probe.FullName) { (Get-Item -LiteralPath $probe.FullName).LastWriteTimeUtc = $probeOrig }
         }
-        Assert 'T4 改动 api 文件后指纹变化（证明不是常量）' ($pubFp2 -match '^[0-9a-f]{16}$' -and $pubFp2 -ne $pubFp) ("before=" + $pubFp + " after=" + $pubFp2)
+        Assert 'T4 fingerprint changes after touching an api file (proves it is not a constant)' ($pubFp2 -match '^[0-9a-f]{16}$' -and $pubFp2 -ne $pubFp) ("before=" + $pubFp + " after=" + $pubFp2)
     }
     else {
-        Assert 'T4 改动 api 文件后指纹变化（证明不是常量）' $false '找不到可改的 api/*.gml'
+        Assert 'T4 fingerprint changes after touching an api file (proves it is not a constant)' $false 'no api/*.gml available to touch'
     }
 
     # --- T5: when the api directory is missing, degrade to noapi without crashing (always rename back after the assertion, pass or fail)
@@ -160,37 +160,37 @@ try {
         if ($c.Equals($realFull, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
         return $c.StartsWith($tmpFull + '\', [System.StringComparison]::OrdinalIgnoreCase)
     }
-    Assert 'T5g-1 T5 rename 目标位于临时布局内（不碰真实仓库 api）' (& $isSafeT5Target $apiDir) ("target=" + $apiFull)
-    Assert 'T5g-2 守卫对真实仓库 api 判为不安全（有判别力）' (-not (& $isSafeT5Target $realApi)) ("real=" + $realFull)
+    Assert 'T5g-1 T5 rename target is inside the temp layout (never touches the real repo api)' (& $isSafeT5Target $apiDir) ("target=" + $apiFull)
+    Assert 'T5g-2 the guard judges the real repo api unsafe (has discriminating power)' (-not (& $isSafeT5Target $realApi)) ("real=" + $realFull)
     if (-not (& $isSafeT5Target $apiDir)) {
-        throw ('拒绝在非临时布局内执行 T5 rename: ' + $apiFull)
+        throw ('refusing to run the T5 rename outside the temp layout: ' + $apiFull)
     }
     try {
         Rename-Item -LiteralPath $apiDir -NewName 'api-away'
         $pub3 = Invoke-CacheCheck $pubDll
         $pubFp3 = Get-ApiFingerprint $pub3.Text
-        Assert 'T5 api 目录缺失时降级为 noapi 且正常退出' ($pub3.Code -eq 0 -and $pubFp3 -eq 'noapi') ("api=" + $pubFp3)
+        Assert 'T5 missing api directory degrades to noapi and exits normally' ($pub3.Code -eq 0 -and $pubFp3 -eq 'noapi') ("api=" + $pubFp3)
     }
     finally {
         if (Test-Path -LiteralPath $apiAway) { Rename-Item -LiteralPath $apiAway -NewName 'api' }
     }
 }
 catch {
-    Write-Host ("[错误] " + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("[ERROR] " + $_.Exception.Message) -ForegroundColor Red
     $code = 2
 }
 finally {
     $sw.Stop()
-    Write-Host ("耗时: " + [int]$sw.Elapsed.TotalMilliseconds + " ms")
-    if ($Keep) { Write-Host ("临时布局保留: " + $tmpRoot) }
+    Write-Host ("elapsed: " + [int]$sw.Elapsed.TotalMilliseconds + " ms")
+    if ($Keep) { Write-Host ("temp layout kept: " + $tmpRoot) }
     elseif (Test-Path -LiteralPath $tmpRoot) {
         try { Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction Stop }
-        catch { Write-Host ("[警告] 临时目录清理失败，请手动删除: " + $tmpRoot + "  " + $_.Exception.Message) -ForegroundColor Yellow }
+        catch { Write-Host ("[warn] failed to clean up the temp directory, delete it manually: " + $tmpRoot + "  " + $_.Exception.Message) -ForegroundColor Yellow }
     }
 }
 
 if ($code -ne 0) { exit $code }
 Write-Host ''
-if ($script:fail -eq 0) { Write-Host '结果: 全部通过'; exit 0 }
-Write-Host ("结果: " + $script:fail + " 项失败")
+if ($script:fail -eq 0) { Write-Host 'result: all passed'; exit 0 }
+Write-Host ("result: " + $script:fail + " check(s) failed")
 exit 1

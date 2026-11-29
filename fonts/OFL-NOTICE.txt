@@ -1,212 +1,214 @@
 
-Neutraled 字体包 —— 来源与许可声明（OFL NOTICE）
+Neutraled font pack -- origin and license notice (OFL NOTICE)
 ================================================================
 
-生成日期 : 2026-09-29（首版）／ **2026-09-30 全量重渲**／ **2026-09-30 t26 增补第七节「部署期本机字形覆盖」**（全角标点错位修复后重渲：6 页 → 4 页，见第二节末「版本沿革」）／ **2026-10-02 增补第八节「非中文字形改用 Ark Pixel 12px」**（新增 1 张位图页，见第八节）
-适用目录 : <游戏根>\Neutraled\fonts\
-随包文件 : ntl_font_cjk.json（字形表）
-           ntl_font_cjk_o1..o4.png（字形位图页，2026-09-30 重渲后为 4 张）
-           ntl_font_cjk_ark12.png（2026-10-02 新增：953 个非中文字形的 Ark Pixel 像素位图，见第八节）
-           ntl_native_sources.json（部署期字形来源声明：只有码位区间与来源种类，**不含任何位图**，见第七节）
-           本目录的 README.txt（逐文件来源/许可速查表）
-           ofl\OFL-notosans{sc,jp,kr}.txt / ofl\OFL-notosanssymbols2.txt / ofl\OFL-notoemoji.txt / ofl\OFL-arkpixel.txt（许可全文）
-写入依据 : 实读 Neutraled/fonts/ 下的 JSON 与 PNG、构建机上的渲染产物与 TTF 元数据
-           （尺寸/字节/SHA-256/版权行都是实测值；上游路径来自 Google Fonts 仓库 ofl/ 目录清单，2026-09-29 通过代理实测可访问；2026-09-30 重渲的「页 → 来源 pass → 字节」见 <构建机>/rerender-ofl-report.json）
-术语     : 下文 `<构建机>` = 出包机器上的一次性重渲工作目录（未随仓库分发）；`<构建机>/…` 只用于说明
-           产物怎么来的，发布包内不含该目录。
+Generation date : 2026-09-29 (first version) / **full re-render on 2026-09-30** / **2026-09-30 t26 added section 7 "deploy-time local glyph override"** (re-rendered after the full-width punctuation misalignment fix: 6 pages -> 4 pages, see "Version history" at the end of section 2) / **2026-10-02 added section 8 "non-CJK glyphs switched to Ark Pixel 12px"** (1 new bitmap page, see section 8)
+Applies to      : <game root>\Neutraled\fonts\
+Bundled files   : ntl_font_cjk.json (glyph table)
+                  ntl_font_cjk_o1..o4.png (glyph bitmap pages; 4 pages after the 2026-09-30 re-render)
+                  ntl_font_cjk_ark12.png (added 2026-10-02: Ark Pixel pixel bitmaps for 953 non-CJK glyphs, see section 8)
+                  ntl_native_sources.json (deploy-time glyph source declaration: only code point ranges and source kinds, **no bitmaps at all**, see section 7)
+                  README.txt in this directory (per-file origin/license quick reference)
+                  ofl\OFL-notosans{sc,jp,kr}.txt / ofl\OFL-notosanssymbols2.txt / ofl\OFL-notoemoji.txt / ofl\OFL-arkpixel.txt (full license texts)
+Basis           : read directly from the JSON and PNG files under Neutraled/fonts/, plus the render artifacts and TTF metadata on the build machine
+                  (sizes/bytes/SHA-256/copyright lines are all measured values; upstream paths come from the ofl/ directory listing of the Google Fonts repository, verified reachable through a proxy on 2026-09-29; for the 2026-09-30 re-render the "page -> source pass -> bytes" mapping is in <build machine>/rerender-ofl-report.json)
+Terminology     : below, `<build machine>` = a one-off re-render working directory on the packaging machine (not distributed with the repository); `<build machine>/...` only explains
+                  how the artifacts were produced; the release package does not contain that directory.
 
 
-一、一句话
+1. In one sentence
 ----------------------------------------------------------------
-Neutraled 自带字体包里的全部字形，都是用 **SIL Open Font License 1.1（OFL-1.1）** 授权的
-开源字体（Google Noto 家族）**离屏渲染**出来的位图。
+All glyphs in the font pack bundled with Neutraled are bitmaps produced by **offscreen rendering** of
+open-source fonts licensed under the **SIL Open Font License 1.1 (OFL-1.1)** (the Google Noto family).
 
-我们不重新分发字体文件本身（包内没有任何 .ttf / .otf / .ttc），只分发**位图页 + 字形坐标表**；
-每张位图页对应的源字体、版本、上游文件与版权行见第二节；OFL 全文随包放在 fonts\ofl\ 下（第三节）；
-OFL 要求的版权与许可随附、保留字体名、不得单独售卖等条款，我们的做法见第四节。
+We do not redistribute the font files themselves (the pack contains no .ttf / .otf / .ttc), only the **bitmap pages + glyph coordinate table**;
+the source font, version, upstream file and copyright line of each bitmap page are in section 2; the full OFL text ships in fonts\ofl\ (section 3);
+how we satisfy the OFL requirements (copyright and license accompany the font, reserved font names, no separate sale, etc.) is in section 4.
 
 
-二、逐张位图页的来源（实测）
+2. Origin of each bitmap page (measured)
 ----------------------------------------------------------------
-成品字形表 ntl_font_cjk.json：EmSize=12、LineHeight=18、Ascender=11、Page=""（多 sheet 模式）、
-共 **4974** 个字形 / **4** 张位图页（2026-09-30 重渲版；上一版为 6 页 / 4936 字形，见本节末「版本沿革」）。
+Final glyph table ntl_font_cjk.json: EmSize=12, LineHeight=18, Ascender=11, Page="" (multi-sheet mode),
+**4974** glyphs / **4** bitmap pages in total (2026-09-30 re-render; the previous version was 6 pages / 4936 glyphs, see "Version history" at the end of this section).
 
-┌─ ntl_font_cjk_o1.png ｜ 4096x512 ｜ 639526 B ｜ 4689 字形（主表）
-│  源字体   : Noto Sans SC
-│  本地 TTF : NotoSansSC-VF.ttf（17773244 B，取自 C:\Windows\Fonts\）
-│             sha256 = 763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a
-│  上游文件 : https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf
-│  字体版本 : Version 2.04;241114210130;non-release
-│  版权行   : Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
-│  渲染命令 : ntl-gui.exe --make-cjk-font <输出目录> --ttf NotoSansSC-VF.ttf --charset list --chars <字符表> --font-name ntl_rr_sc
-│  产物溯源 : <构建机>/rerender-1-sc/ntl_rr_sc_sheet0.png（与随包 PNG **字节完全相同**）
-│  说明     : 拉丁/希腊/西里尔扩展、标点、汉字与全角符号等主表字形
+┌─ ntl_font_cjk_o1.png | 4096x512 | 639526 B | 4689 glyphs (main sheet)
+│  source font   : Noto Sans SC
+│  local TTF     : NotoSansSC-VF.ttf (17773244 B, taken from C:\Windows\Fonts\)
+│                  sha256 = 763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a
+│  upstream file : https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf
+│  font version  : Version 2.04;241114210130;non-release
+│  copyright line: Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+│  render cmd    : ntl-gui.exe --make-cjk-font <output dir> --ttf NotoSansSC-VF.ttf --charset list --chars <charset> --font-name ntl_rr_sc
+│  artifact      : <build machine>/rerender-1-sc/ntl_rr_sc_sheet0.png (**byte-identical** to the bundled PNG)
+│  notes         : main-sheet glyphs such as Latin/Greek/Cyrillic extensions, punctuation, CJK and full-width symbols
 │
-├─ ntl_font_cjk_o2.png ｜ 64x32 ｜ 704 B ｜ 3 字形
-│  源字体   : Noto Sans KR
-│  本地 TTF : NotoSansKR.ttf（10414588 B，<构建机>/fonts-open/）
-│             sha256 = 194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252
-│  上游文件 : https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf
-│  字体版本 : Version 2.004-H2;hotconv 1.0.118;makeotfexe 2.5.65603
-│  版权行   : (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
-│  产物溯源 : <构建机>/rerender-4-kr/ntl_rr_kr_sheet0.png（字节完全相同）
-│  3 个字   : 어 한 ️ （U+C5B4, U+D55C, U+FE0F —— 用于语言名「한국어」）
+├─ ntl_font_cjk_o2.png | 64x32 | 704 B | 3 glyphs
+│  source font   : Noto Sans KR
+│  local TTF     : NotoSansKR.ttf (10414588 B, <build machine>/fonts-open/)
+│                  sha256 = 194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252
+│  upstream file : https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf
+│  font version  : Version 2.004-H2;hotconv 1.0.118;makeotfexe 2.5.65603
+│  copyright line: (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+│  artifact      : <build machine>/rerender-4-kr/ntl_rr_kr_sheet0.png (byte-identical)
+│  3 glyphs      : 어 한 ️ (U+C5B4, U+D55C, U+FE0F -- used for the language name "한국어")
 │
-├─ ntl_font_cjk_o3.png ｜ 4096x32 ｜ 21729 B ｜ 232 字形
-│  源字体   : Noto Sans Symbols 2
-│  本地 TTF : NotoSansSymbols2-Regular.ttf（1233128 B，<构建机>/fonts-open/）
-│             sha256 = 7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21
-│  上游文件 : https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf
-│  字体版本 : Version 2.008; ttfautohint (v1.8.4.7-5d5b)
-│  版权行   : Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
-│  产物溯源 : <构建机>/rerender-5-sym/ntl_rr_sym_sheet0.png（字节完全相同）
-│  内容     : 拉丁扩展-A/B、希腊、西里尔、箭头、方框绘制、几何图形与杂项符号
+├─ ntl_font_cjk_o3.png | 4096x32 | 21729 B | 232 glyphs
+│  source font   : Noto Sans Symbols 2
+│  local TTF     : NotoSansSymbols2-Regular.ttf (1233128 B, <build machine>/fonts-open/)
+│                  sha256 = 7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21
+│  upstream file : https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf
+│  font version  : Version 2.008; ttfautohint (v1.8.4.7-5d5b)
+│  copyright line: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
+│  artifact      : <build machine>/rerender-5-sym/ntl_rr_sym_sheet0.png (byte-identical)
+│  contents      : Latin Ext-A/B, Greek, Cyrillic, arrows, box drawing, geometric shapes and miscellaneous symbols
 │
-└─ ntl_font_cjk_o4.png ｜ 1024x32 ｜ 11040 B ｜ 50 字形
-   源字体   : Noto Emoji
-   本地 TTF : NotoEmoji-VF.ttf（1982596 B，<构建机>/fonts-open/）
-              sha256 = de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551
-   上游文件 : https://raw.githubusercontent.com/google/fonts/main/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
-   字体版本 : Version 3.002
-   版权行   : Copyright 2013 Google LLC
-   产物溯源 : <构建机>/rerender-6-emo/ntl_rr_emo_sheet0.png（字节完全相同）
-   内容     : 本次重渲新增的 48 个 emoji 区符号（↩ ↪ ♈ … ⛽ ⛺）+ ℹ ✅ ❌ 等原有图标，共 50 个字形
+└─ ntl_font_cjk_o4.png | 1024x32 | 11040 B | 50 glyphs
+   source font   : Noto Emoji
+   local TTF     : NotoEmoji-VF.ttf (1982596 B, <build machine>/fonts-open/)
+                   sha256 = de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551
+   upstream file : https://raw.githubusercontent.com/google/fonts/main/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
+   font version  : Version 3.002
+   copyright line: Copyright 2013 Google LLC
+   artifact      : <build machine>/rerender-6-emo/ntl_rr_emo_sheet0.png (byte-identical)
+   contents      : the 48 emoji-block symbols added by this re-render (↩ ↪ ♈ … ⛽ ⛺) plus pre-existing icons such as ℹ ✅ ❌, 50 glyphs in total
 
-未产出位图页的字体：
-  · Noto Sans JP（NotoSansJP.ttf，9589900 B，sha256 c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f，Version 2.004-H2）
-    —— 2026-09-30 重渲时，轮到它时剩余字符已经**一个都渲染不出来**（前面的 Noto Sans SC 主表已覆盖），
-    因此这次它没有产出位图页。它仍是「用到的字体」之一（见第一节与第三节）。
+Fonts that produced no bitmap page:
+  · Noto Sans JP (NotoSansJP.ttf, 9589900 B, sha256 c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f, Version 2.004-H2)
+    -- when its turn came during the 2026-09-30 re-render, **not a single character was left to render** (the earlier Noto Sans SC main sheet had already covered them),
+    so it produced no bitmap page this time. It is still one of "the fonts used" (see sections 1 and 3).
 
-（本地 TTF 文件名与上游文件名不同：上游是可变字体 NotoSansSC[wght].ttf 之类，本地存成 -VF 后缀；
- 上表的 SHA-256 是**本地文件**的实测值，上游文件请以 Google Fonts 仓库为准。）
+(Local TTF file names differ from the upstream file names: upstream is a variable font such as NotoSansSC[wght].ttf, stored locally with a -VF suffix;
+ the SHA-256 values in the table above were measured on the **local files**; for upstream files refer to the Google Fonts repository.)
 
-### 版本沿革（为什么从 6 页变 4 页）
+### Version history (why 6 pages became 4)
 
-- 2026-09-29 首版 OFL 包：**4936 字形 / 6 页**（o1 SC 4679、o2 SC 补字 19、o3 JP 0、o4 KR 3、o5 Symbols 2 232、o6 Emoji 3）。
-- 真机发现**全角标点整体错位一码位**（`（`显示成`）`、`，`显示成`－`），仅出现在用内置字体包的两个面（F2 控制台、根章节选择器）；
-  根因是平均切片。修 `builder/CjkFont.cs`（全宽组逐字渲染 + 统一步进 + `adv = max(shift, w) + 1`）后用修好的 builder **全量重渲**。
-- 重渲口径：字符表 5666 个候选 → 按 SC → SC 补 → JP → KR → Symbols 2 → Emoji 顺序逐字体渲染（每轮只剩「前面没覆盖的字」）→ 合并去重 → **4974 字形 / 4 页**。
-- 与旧包相比：**新增 48 个字形**（emoji 区符号 U+21A9 ↪ ↪ ♈…⛽，以及 U+3000 全角空格）；**丢弃 10 个 Unicode 未分配码位**
-  （U+3040 / U+3097 / U+FF00 / U+FFA0 / U+FFC8 / U+FFD0 / U+FFD8 / U+FFDD / U+FFDE / U+FFE7）——
-  它们在源字体里本来就是空白格，旧包把空白格当字形留着；丢弃属正确清理。
-- 机器可读的记录：`<构建机>/rerender-ofl-report.json`（页 → 来源 pass → 字节 + 未覆盖字符）；渲染日志 `<构建机>/rerender-ofl.log`。
-- 旧版的 7 张专有页（`_page`、`_ja_sheet0`、`_latin_sheet0`、`_scripts_sheet0`、`_sym_sheet0`、`_wave_sheet0`、`_ko_sheet0`）在本目录中已不存在。
+- 2026-09-29 first OFL pack: **4936 glyphs / 6 pages** (o1 SC 4679, o2 SC supplement 19, o3 JP 0, o4 KR 3, o5 Symbols 2 232, o6 Emoji 3).
+- On real hardware we found **full-width punctuation shifted by one whole code point** (U+FF08 displayed as U+FF09, U+FF0C displayed as U+FF0D), only on the two surfaces that use the built-in font pack (F2 console, root chapter selector);
+  the root cause was average slicing. After fixing `builder/CjkFont.cs` (per-glyph rendering of full-width groups + unified advance + `adv = max(shift, w) + 1`) we **fully re-rendered** with the fixed builder.
+- Re-render policy: 5666 candidate characters -> rendered font by font in the order SC -> SC supplement -> JP -> KR -> Symbols 2 -> Emoji (each round keeps only the characters "not covered yet") -> merged and de-duplicated -> **4974 glyphs / 4 pages**.
+- Compared with the old pack: **48 glyphs added** (emoji-block symbols U+21A9 ↩ ↩ ♈...⛽, plus U+3000 full-width space); **10 unassigned Unicode code points dropped**
+  (U+3040 / U+3097 / U+FF00 / U+FFA0 / U+FFC8 / U+FFD0 / U+FFD8 / U+FFDD / U+FFDE / U+FFE7) --
+  they were blank cells in the source fonts, and the old pack kept blank cells as glyphs; dropping them is correct cleanup.
+- Machine-readable record: `<build machine>/rerender-ofl-report.json` (page -> source pass -> bytes + uncovered characters); render log `<build machine>/rerender-ofl.log`.
+- The 7 proprietary pages of the old version (`_page`, `_ja_sheet0`, `_latin_sheet0`, `_scripts_sheet0`, `_sym_sheet0`, `_wave_sheet0`, `_ko_sheet0`) no longer exist in this directory.
 
 
-三、随包分发的许可全文（Neutraled\fonts\ofl\）
+3. License texts distributed with the package (Neutraled\fonts\ofl\)
 ----------------------------------------------------------------
-| 文件                        | 字节   | 对应字体            | 版权行（首行） |
-|-----------------------------|--------|---------------------|----------------|
-| OFL-notosanssc.txt          | 4388 B | Noto Sans SC        | Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. |
-| OFL-notosansjp.txt          | 4388 B | Noto Sans JP        | 同上 |
-| OFL-notosanskr.txt          | 4388 B | Noto Sans KR        | 同上 |
-| OFL-notosanssymbols2.txt    | 4383 B | Noto Sans Symbols 2 | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols) |
-| OFL-notoemoji.txt           | 4330 B | Noto Emoji          | Copyright 2013 Google LLC |
+| File                      | Bytes  | Font                | Copyright line (first line) |
+|---------------------------|--------|---------------------|-----------------------------|
+| OFL-notosanssc.txt        | 4388 B | Noto Sans SC        | Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. |
+| OFL-notosansjp.txt        | 4388 B | Noto Sans JP        | same as above |
+| OFL-notosanskr.txt        | 4388 B | Noto Sans KR        | same as above |
+| OFL-notosanssymbols2.txt  | 4383 B | Noto Sans Symbols 2 | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols) |
+| OFL-notoemoji.txt         | 4330 B | Noto Emoji          | Copyright 2013 Google LLC |
 
-每份都是**完整的 OFL 1.1 全文**（94 行，含标题 "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007"、
-"PERMISSION & CONDITIONS"、"DISCLAIMER" 三段），随包分发；上游地址：
-https://raw.githubusercontent.com/google/fonts/main/ofl/<家族目录>/OFL.txt
-（notosanssc / notosansjp / notosanskr / notosanssymbols2 / notoemoji）
+Each one is the **complete OFL 1.1 text** (94 lines, containing the three parts "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007",
+"PERMISSION & CONDITIONS" and "DISCLAIMER"), shipped with the package; upstream address:
+https://raw.githubusercontent.com/google/fonts/main/ofl/<family-dir>/OFL.txt
+(notosanssc / notosansjp / notosanskr / notosanssymbols2 / notoemoji)
 
 
-四、我们的合规做法
+4. Our compliance practice
 ----------------------------------------------------------------
-1. **不重新分发字体文件**：包内没有 .ttf / .otf / .ttc，只有渲染后的位图页与坐标表。
-2. **保留版权与许可**：本 NOTICE 与第三节的 6 份 OFL 全文随包分发（OFL 1.1 要求版权声明与许可随字体或其衍生品传递）。
-3. **不使用保留字体名**：OFL 的 "Reserved Font Name" 条款要求改名；Neutraled 既不把字体叫 "Source"/"Noto"，
-   也不把字体包当成字体产品对外发布 —— 游戏内资源名是 「ntl_font_cjk」，文件名叫 「ntl_font_cjk_o1..o4.png」。
-4. **不单独售卖**：这些位图不单独售卖，只作为 Neutraled（免费 mod 管理器）的一部分随包。
-5. **可追溯**：第二节给了本地 TTF 的 SHA-256 与上游路径，任何人可按第五节重新生成并比对。
-6. **字体名不用于背书**：Neutraled 与 Google / Adobe / Noto 项目**没有**隶属或背书关系。
+1. **We do not redistribute font files**: the pack contains no .ttf / .otf / .ttc, only rendered bitmap pages and the coordinate table.
+2. **Copyright and license are retained**: this NOTICE and the 6 full OFL texts from section 3 ship with the package (OFL 1.1 requires the copyright notice and license to travel with the font or its derivatives).
+3. **Reserved font names are not used**: the OFL "Reserved Font Name" clause requires renaming; Neutraled neither calls the font "Source"/"Noto"
+   nor ships the font pack as a font product -- the in-game resource name is "ntl_font_cjk" and the file names are "ntl_font_cjk_o1..o4.png".
+4. **No separate sale**: these bitmaps are not sold separately; they are only part of Neutraled (a free mod manager).
+5. **Traceable**: section 2 gives the SHA-256 of the local TTFs and the upstream paths, so anyone can regenerate them per section 5 and compare.
+6. **Font names are not used for endorsement**: Neutraled has **no** affiliation with or endorsement by Google / Adobe / the Noto project.
 
 
-五、重新生成（可复现流程）
+5. Regeneration (reproducible procedure)
 ----------------------------------------------------------------
-前提：.NET 9（从源码构建）或发布包自带的 install\ntl-gui.exe；字符表来自"产物真正会用到的文本"
-（与部署期内容自检同一口径，见 docs/MANAGE.md 的字体补全一节）。
+Prerequisites: .NET 9 (building from source) or install\ntl-gui.exe shipped with the release package; the charset comes from "the text the artifact will actually use"
+(same basis as the deploy-time content self-check, see the font completion section of docs/MANAGE.md).
 
-  # 2) 逐字体渲染位图页（示例：Noto Sans SC；其它字体同理换 --ttf 与包名）
-  ntl-gui.exe --make-cjk-font <输出目录> --ttf <NotoSansSC-VF.ttf> --charset list --chars <字符表文件> --font-name ntl_font_cjk
+  # 2) render bitmap pages font by font (example: Noto Sans SC; for other fonts swap --ttf and the pack name the same way)
+  ntl-gui.exe --make-cjk-font <output dir> --ttf <NotoSansSC-VF.ttf> --charset list --chars <charset file> --font-name ntl_font_cjk
 
-  #    → 输出 <包名>.json + <包名>_sheetN.png（这次每个包都只有一张 sheet0）
-  #    渲染期有**墨迹门禁**：全透明（画不出来）的字形会被丢弃，不会进包
+  #    -> outputs <pack name>.json + <pack name>_sheetN.png (this time every pack has only one sheet0)
+  #    rendering applies an **ink gate**: fully transparent (nothing drawn) glyphs are dropped and never enter the pack
 
-  # 3) 合并：把各包的字形记录并入 Neutraled\fonts\ntl_font_cjk.json
-  #    - Page 置空 → 多 sheet 模式；每张 sheet 拷到 fonts\ 下并改名 ntl_font_cjk_oN.png
-  #    - 合并语义：后并入的包可顶替前面包生成的字形，**已有的汉字/ASCII 基底字形永不覆盖**（只增不改）
-  #    - 注意：合并用的是一次性脚本（未随包保留）；可直接参考骨架
-  #      <构建机>/rerender-ofl.mjs（2026-09-30 全量重渲：pass 顺序 SC → SC 补 → JP → KR → Symbols 2 → Emoji，含墨迹门禁与合并去重）、
-  #      merge-supp.mjs（补字合并）与 merge-fonts.mjs（多包合并，旧管线）
+  # 3) merge: merge the glyph records of each pack into Neutraled\fonts\ntl_font_cjk.json
+  #    - set Page to empty -> multi-sheet mode; copy each sheet into fonts\ and rename it ntl_font_cjk_oN.png
+  #    - merge semantics: later packs may override glyphs produced by earlier packs, but **existing CJK/ASCII base glyphs are never overwritten** (add only)
+  #    - note: the merge used a one-off script (not kept in the package); you can refer to the skeleton
+  #      <build machine>/rerender-ofl.mjs (2026-09-30 full re-render: pass order SC -> SC supplement -> JP -> KR -> Symbols 2 -> Emoji, with the ink gate and merge de-duplication),
+  #      merge-supp.mjs (supplement merge) and merge-fonts.mjs (multi-pack merge, old pipeline)
 
-  # 4) 复核
-  node <构建机>/font-audit.mjs        # 缺字 / 空白格门禁（退出码 1 = 有缺口）
-  ntl-gui.exe --font-probe chapter4_windows\data.win   # 字形数与字形表自检（逆序对应应为 0）
+  # 4) verify
+  node <build machine>/font-audit.mjs        # missing-glyph / blank-cell gate (exit code 1 = gaps found)
+  ntl-gui.exe --font-probe chapter4_windows\data.win   # glyph count and glyph table self-check (reverse mapping should be 0)
 
 
-六、注意事项与已知局限
+6. Caveats and known limitations
 ----------------------------------------------------------------
-* 位图页是按**实际用到的字符集**渲染的，不是字体的全字库；**没有渲染到的字符在游戏里仍会空白**
-  （不是方框、不是报错）—— 见 release-docs/KNOWN-LIMITATIONS.md 的 L11 / L25。
-  2026-09-30 重渲口径：字符表 5666 个候选里有 **692 个**在 5 款字体中全部渲染不出（多为西里尔/希腊扩展、控制图形等极少用到的码位），
-  它们不进包（墨迹门禁丢弃），在游戏里仍是空白；**丢弃 10 个 Unicode 未分配码位**的说明见第二节「版本沿革」。
-* 上游是可变字体（wght 轴），本包按 **EmSize=12** 静态渲染，与游戏像素风格对齐；放大时不做重采样。
-* Noto Sans JP **没有产出位图页**（轮到它时已无待补字符），见第二节「未产出位图页的字体」。
-* 换字体/加语言时**不要**只改 JSON：位图页与坐标表必须成套生成，否则会出现空格或错位。
-* 本文件只覆盖**字体包**的许可。Neutraled 项目自身（代码、脚本、文档）采用 MIT 许可（2026-09-29 起；见仓库根 LICENSE 与 Neutraled/NOTICE），
-  见 release-docs/KNOWN-LIMITATIONS.md 的「许可合规」一节。
+* Bitmap pages are rendered for the **charset actually used**, not the font's full repertoire; **characters that were never rendered are still blank in the game**
+  (not boxes, no error) -- see L11 / L25 in release-docs/KNOWN-LIMITATIONS.md.
+  For the 2026-09-30 re-render: of the 5666 candidate characters, **692** could not be rendered by any of the 5 fonts (mostly rarely used code points such as Cyrillic/Greek extensions and control pictures),
+  and they are not in the pack (dropped by the ink gate), so they remain blank in the game; for the note on **dropping 10 unassigned Unicode code points** see "Version history" in section 2.
+* Upstream is a variable font (wght axis); this pack is statically rendered at **EmSize=12** to align with the game's pixel style; no resampling when upscaling.
+* Noto Sans JP **produced no bitmap page** (no characters left to supplement when its turn came), see "Fonts that produced no bitmap page" in section 2.
+* When changing fonts or adding languages, do **not** change only the JSON: the bitmap pages and the coordinate table must be generated as a set, otherwise you get blank cells or misalignment.
+* This file covers only the licensing of the **font pack**. The Neutraled project itself (code, scripts, docs) uses the MIT license (since 2026-09-29; see LICENSE at the repository root and Neutraled/NOTICE),
+  see the "License compliance" section of release-docs/KNOWN-LIMITATIONS.md.
 
-七、部署期本机字形覆盖（Native override）
+
+7. Deploy-time local glyph override (Native override)
 ----------------------------------------------------------------
-背景：Neutraled 自绘 UI（章节选择器、F2 控制台、toast）原先直接用游戏字体；2026-09-29 起字体包全量改为
-OFL Noto 位图后，UI 文字观感与游戏明显不同（用户真机反馈「疑似又被换成微软雅黑」）。因此引入
-**部署期本机字形覆盖**：随包仍是纯 OFL，注入时在本机用游戏自己的字形覆盖对应码位。
+Background: the Neutraled-drawn UI (chapter selector, F2 console, toast) originally used the game font directly; after 2026-09-29, when the font pack switched entirely to
+OFL Noto bitmaps, the UI text looked clearly different from the game (users reported on real hardware "looks like it was replaced with Microsoft YaHei again"). So we introduced
+**deploy-time local glyph override**: the shipped pack is still pure OFL; at injection time the game's own glyphs override the corresponding code points on the local machine.
 
-* **随包仍是纯 OFL**：仓库/发布包的 fonts\ 里只有第二节那 4 张 OFL 位图页与坐标表，
-  **没有任何游戏字体位图或汉化字库位图**。本机覆盖只发生在**用户自己的机器上、部署（注入）时**，
-  产物写在 <Neutraled>\.tmp\font-native\，**不回写 fonts\，也不进发布包**。
-* **声明式、可审计**：规则在随包的 fonts\ntl_native_sources.json（只声明码位区间与来源种类）：
-  * latin 区（0x20-0x7E、Latin-1/扩展 A-B、常用引号/省略号/欧元/箭头）……来源 game → base-mod；
-  * cjk 区（2E80-9FFF、F900-FAFF、FE30-FE4F、FF00-FFEF）……来源 game → base-mod，MinGlyphs=500
-    （目标里汉字不足 500 个就判定该来源不可用，整区退回 OFL）。
-  * 来源 **game** = 正在注入的那份 data.win（就是这台机器上游戏真正会用的字体：本机 fnt_main 的
-    ASCII 是 8bitoperator JVE，汉字来自本机已装的汉化包）；
-  * 来源 **base-mod** = 已安装基线汉化包的 ref\data.win（Neutraled\mods\<mod>\[<作者>]\<章节|root>\ref\data.win），
-    只在 game 缺字时使用。
-* **缺字自动回退**：本机没有覆盖到的码位继续用 OFL 位图（默认行为即 2026-09-30 全量重渲版）。
-  每次部署写出 <Neutraled>\.tmp\font-native\<scope>\_report\merge-report.json 与 ofl-fallback-list.txt
-  （哪些字换了本机字形、哪些字仍用 OFL、哪些字两边都没有）。任何一步失败都只记警告并**自动退回纯 OFL 包**，不会让部署失败。
-* **许可证说明**：本机覆盖取用的位图来自由**用户自己安装/拥有**的游戏与汉化包（8bitoperator JVE 属
-  DELTARUNE / Toby Fox；汉字位图属用户所装汉化包的作者）。Neutraled **不重新分发**这些位图，
-  只在用户本机做与游戏同源的本地渲染，因此**不改变发布包的 OFL-clean 结论**。
-  用户未安装汉化包时，汉字区自动回落到 OFL Noto（第二、三节），行为与旧版一致。
-* **复核方式（逐像素断言）**：node <构建机>/_t26/verify-csharp.mjs
-  —— 新包 ASCII 0x20-0x7E / CJK 与游戏 fnt_main 逐像素一致；同时反证仓库 fonts\ 里没有任何本机页、
-  没有字体二进制、OFL 字形与游戏不同源。完整报告：release-docs/FONT-PIXEL-REPORT.md。
+* **The shipped pack is still pure OFL**: fonts\ in the repository/release package contains only the 4 OFL bitmap pages and the coordinate table from section 2,
+  **no game font bitmaps or hanhua font bitmaps at all**. Local override happens only **on the user's own machine, at deploy (injection) time**;
+  the output is written to <Neutraled>\.tmp\font-native\, **never written back to fonts\ and never included in the release package**.
+* **Declarative and auditable**: the rules live in the shipped fonts\ntl_native_sources.json (it declares only code point ranges and source kinds):
+  * latin region (0x20-0x7E, Latin-1/Ext A-B, common quotes/ellipsis/euro/arrows) ... sources game -> base-mod;
+  * cjk region (2E80-9FFF, F900-FAFF, FE30-FE4F, FF00-FFEF) ... sources game -> base-mod, MinGlyphs=500
+    (if the target has fewer than 500 CJK glyphs the source is considered unusable and the whole region falls back to OFL).
+  * source **game** = the data.win currently being injected (the font this machine's game actually uses: the local fnt_main's
+    ASCII is 8bitoperator JVE, CJK comes from the hanhua pack installed on this machine);
+  * source **base-mod** = ref\data.win of an installed baseline hanhua pack (Neutraled\mods\<mod>\[<author>]\<chapter|root>\ref\data.win),
+    used only when game lacks glyphs.
+* **Automatic fallback for missing glyphs**: code points not overridden locally keep using the OFL bitmap (the default behaviour is the 2026-09-30 full re-render).
+  Every deployment writes <Neutraled>\.tmp\font-native\<scope>\_report\merge-report.json and ofl-fallback-list.txt
+  (which glyphs switched to local glyphs, which still use OFL, which are missing from both sides). Any failure only logs a warning and **automatically falls back to the pure OFL pack**; deployment never fails.
+* **License note**: the bitmaps used for local override come from the game and hanhua pack that **the user installed/owns** (8bitoperator JVE belongs to
+  DELTARUNE / Toby Fox; CJK bitmaps belong to the author of the hanhua pack the user installed). Neutraled **does not redistribute** these bitmaps;
+  it only does local rendering on the user's machine from the same source as the game, so it **does not change the OFL-clean conclusion for the release package**.
+  If the user has no hanhua pack installed, the CJK region automatically falls back to OFL Noto (sections 2 and 3), same behaviour as earlier versions.
+* **Verification (per-pixel assertions)**: node <build machine>/_t26/verify-csharp.mjs
+  -- the new pack's ASCII 0x20-0x7E / CJK is pixel-identical to the game's fnt_main; it also proves that fonts\ in the repository contains no local pages,
+  no font binaries, and that OFL glyphs do not come from the game. Full report: release-docs/FONT-PIXEL-REPORT.md.
 
-八、2026-10-02 增补：非中文字形改用 Ark Pixel 12px 像素字体（OFL-1.1）
+
+8. 2026-10-02 addition: non-CJK glyphs now use the Ark Pixel 12px pixel font (OFL-1.1)
 ----------------------------------------------------------------
-背景 : 用户报「那种看起来像带声调的字母（ä ü ß é ñ）还是微软雅黑」—— 这些码位不在游戏本机字体
-       （8bitoperator JVE / 汉化像素汉字）里，部署期回退到本包的 Noto 位图，而 Noto 是平滑矢量字，
-       混在像素风界面里像系统默认字体。
-做法 : 把本包**非中文码位**（U+0000–U+2E7F：ASCII、拉丁-1、拉丁扩展 A/B、希腊、西里尔、标点、
-       箭头、数学与杂项符号）里 Ark Pixel 能提供的 **953** 个字形，替换为 Ark Pixel 12px 的像素位图；
-       汉字段（U+2E80 以上，含汉字/假名/全角）**一个都没动**，仍是原来的 Noto 位图。
-       只替换、不新增码位 ⇒ 字形总数仍为 4974。
-新增页: ntl_font_cjk_ark12.png ｜ 4096x2048 ｜ 691283 B
-       sha256 = 6510497af61177eaa6a134215f1985499b741397f8eae4aa9218e4f196f24c84
-       承载 953 个字形（ASCII 95 / 拉丁-1 95 / 拉丁扩展 186 / 希腊 66 / 西里尔 85 / 标点与符号 426）
-源字体: Ark Pixel Font（12px monospaced，简体中文子集）
-       本地 TTF : ark12-zh_hans.ttf（5018300 B，sha256 = ed53fdd6443d10941b432ea373a82b0e3bdbd5c9a881d934190ecadd1589ee37）
-       上游     : https://github.com/TakWolf/ark-pixel-font（发布包 ark-pixel-12px-monospaced-ttf.zip）
-       版权行   : Copyright (c) 2021, TakWolf (https://takwolf.com).
-       许可     : SIL Open Font License 1.1 —— 全文随包放 ofl\OFL-arkpixel.txt
-渲染命令: ntl-gui.exe --game <游戏根> --make-cjk-font <输出目录> --ttf ark12-zh_hans.ttf --font-name ntl_ark12 --size 12
-          （默认大 UI 字集共渲出 21453 个字形，本次只取上述非中文码位里的 953 个）
-合并脚本: <构建机>/_t40/（一次性手工合并；新旧包与对比图留在该目录可复现）
-合规说明: Ark Pixel 为 OFL-1.1 授权，允许再分发与嵌入；我们同样**只分发位图页**，不分发 .ttf；
-          未改字体名、随包附许可全文、不单独售卖 —— 与第三、四节口径一致。
-备注     : 部署期的本机字形覆盖逻辑不变（第七节）：游戏 / 汉化包能提供的字形仍会顶掉本包位图；
-           本节新增的 Ark 页只影响「本机字体也缺」的拉丁字母与符号。
+Background : users reported "the letters that look like they have diacritics (ä ü ß é ñ) are still Microsoft YaHei" -- these code points are not in the game's local font
+             (8bitoperator JVE / hanhua pixel CJK), so at deploy time they fell back to this pack's Noto bitmaps, and Noto is a smooth vector font,
+             which looks like the system default font amid the pixel-art UI.
+Approach   : for the **non-CJK code points** of this pack (U+0000-U+2E7F: ASCII, Latin-1, Latin Ext A/B, Greek, Cyrillic, punctuation,
+             arrows, math and miscellaneous symbols), the **953** glyphs that Ark Pixel can provide were replaced with Ark Pixel 12px pixel bitmaps;
+             the CJK range (U+2E80 and above, including CJK/kana/full-width) was **not touched at all**, still the original Noto bitmaps.
+             Replacement only, no new code points => the total glyph count is still 4974.
+New page   : ntl_font_cjk_ark12.png | 4096x2048 | 691283 B
+             sha256 = 6510497af61177eaa6a134215f1985499b741397f8eae4aa9218e4f196f24c84
+             carries 953 glyphs (ASCII 95 / Latin-1 95 / Latin Ext 186 / Greek 66 / Cyrillic 85 / punctuation and symbols 426)
+Source font: Ark Pixel Font (12px monospaced, Simplified Chinese subset)
+             local TTF : ark12-zh_hans.ttf (5018300 B, sha256 = ed53fdd6443d10941b432ea373a82b0e3bdbd5c9a881d934190ecadd1589ee37)
+             upstream  : https://github.com/TakWolf/ark-pixel-font (release package ark-pixel-12px-monospaced-ttf.zip)
+             copyright : Copyright (c) 2021, TakWolf (https://takwolf.com).
+             license   : SIL Open Font License 1.1 -- full text shipped in ofl\OFL-arkpixel.txt
+Render cmd : ntl-gui.exe --game <game root> --make-cjk-font <output dir> --ttf ark12-zh_hans.ttf --font-name ntl_ark12 --size 12
+             (the default large-UI charset rendered 21453 glyphs in total; this time only the 953 glyphs in the non-CJK code points above were taken)
+Merge script: <build machine>/_t40/ (one-off manual merge; old/new packs and comparison images are kept there for reproduction)
+Compliance : Ark Pixel is licensed under OFL-1.1, which allows redistribution and embedding; we likewise **distribute only bitmap pages**, not .ttf;
+             font names unchanged, full license text included, not sold separately -- consistent with sections 3 and 4.
+Notes      : the deploy-time local glyph override logic is unchanged (section 7): glyphs the game / hanhua pack can provide still override this pack's bitmaps;
+             the Ark page added in this section only affects Latin letters and symbols that "the local font also lacks".
 ---
 
-—— 完 ——
+-- The end --

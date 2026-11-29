@@ -25,7 +25,7 @@ ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
 PKG=""
 if [ -n "${NTL_PACKAGER:-}" ]; then
   if [ ! -f "$NTL_PACKAGER" ]; then
-    echo "NTL_PACKAGER 指向的文件不存在：$NTL_PACKAGER" >&2
+    echo "NTL_PACKAGER points at a file that does not exist: $NTL_PACKAGER" >&2
     exit 1
   fi
   PKG="$NTL_PACKAGER"
@@ -35,14 +35,14 @@ else
   done
 fi
 if [ -z "$PKG" ]; then
-  echo "找不到 make-release.mjs。请把它所在目录告诉本脚本：" >&2
+  echo "cannot find make-release.mjs. Tell this script where it lives:" >&2
   echo "  NTL_PACKAGER=/path/to/release-pack/make-release.mjs $0 \"$@\"" >&2
-  echo "（release-pack/ 目前不在仓库里；要么把它收进 <repo>/release-pack/，要么用上面的环境变量）" >&2
+  echo "(release-pack/ is not in the repository at the moment; either vendor it into <repo>/release-pack/ or use the env var above)" >&2
   exit 1
 fi
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "找不到 node（打包器是零依赖 Node 脚本，装 Node 18+ 即可）" >&2
+  echo "cannot find node (the packager is a zero-dependency Node script, just install Node 18+)" >&2
   exit 1
 fi
 
@@ -59,8 +59,8 @@ ARGS=""
 if [ -n "$RID" ] && ! has_arg --rid "$@"; then ARGS="$ARGS --rid $RID"; fi
 if ! has_arg --out "$@" && [ -n "${NTL_OUT:-}" ]; then ARGS="$ARGS --out $NTL_OUT"; fi
 
-echo "打包器 : $PKG"
-echo "仓库   : $ROOT"
+echo "packager: $PKG"
+echo "repo    : $ROOT"
 [ -n "$RID" ] && echo "RID    : $RID"
 
 # shellcheck disable=SC2086

@@ -1,7 +1,7 @@
-// 初始化脚本
-log("HelloLive 初始化完成（运行时脚本，无需部署）");
+// Initialization script
+log("HelloLive initialization complete (runtime script, no deploy needed)");
 count = 0;
 test_value = 10 * 5 + 2;
 name = "NTL";
-log("计算 10*5+2 = " + string(test_value));
-log("字符串拼接: " + name + "-Live");
+log("computed 10*5+2 = " + string(test_value));
+log("string concat: " + name + "-Live");

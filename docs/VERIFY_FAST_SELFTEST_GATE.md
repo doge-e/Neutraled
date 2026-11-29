@@ -37,8 +37,8 @@ At the same time, although `selftest-identity-test.ps1` itself prints `SELFTEST-
 | HEAD | `8a735ba` (task 11 content-identity commit) |
 | Branch / remote | `main` / `origin/main`; 15 ahead before the change, not pushed, no tag |
 | Working tree | Only `tools/verify-fast.ps1` modified (+60/−14), plus 3 new untracked files (2 scripts + 1 doc); the user's untracked files `docs/REVIEW_BUNDLE_CACHE_FP.md` and `index/entities.json` were untouched |
-| Selftest groups | `--list-groups` declares **21 groups**; the `Groups` table in `MapeditSelfTest.cs` gives each group's MinChecks (755 in total) |
-| Full baseline | 955 PASS / 0 FAIL / 0 SKIP / 21 groups, about 21–23 s |
+| Selftest groups | `--list-groups` declares **21 groups**; the `Groups` table in `MapeditSelfTest.cs` gives each group's MinChecks (755 in total when this gate was introduced; **776** now) |
+| Full baseline | 955 PASS / 0 FAIL / 0 SKIP / 21 groups, about 21–23 s at the time (the baseline has since grown to **976 PASS**, about 22–28 s) |
 | Old verify-fast | 4 items (5 with `-IncludePackage`), about 18 s |
 
 ## 3. Gate design (`tools/selftest-gate.ps1`, 250 lines)
@@ -67,7 +67,7 @@ At the same time, although `selftest-identity-test.ps1` itself prints `SELFTEST-
 ### 3.3 Output and exit codes
 
 ```text
-SELFTEST-GATE groups=21 assertions=955 (group lower bounds total 755) PASS lines=955 FAIL lines=0
+SELFTEST-GATE groups=21 checks=976 (sum of group minimums 776) PASS lines=976 FAIL lines=0
   group=file-safety        checks=36 min=28
   … (21 lines)
 SELFTEST-GATE log=<full.log path>
@@ -77,13 +77,13 @@ SELFTEST-GATE PASS
 On failure the tail is:
 
 ```text
-SELFTEST-GATE FAIL (N items with insufficient evidence)
+SELFTEST-GATE FAIL (N evidence problems)
   - <per-item diagnosis>
 ```
 
 Exit codes: `0` evidence complete and passing; `1` evidence missing/incomplete or a failure present; `2` environment not satisfied (missing exe or data.win).
 
-### 3.4 Why 955 is not hard-coded
+### 3.4 Why the pass count is not hard-coded
 
 Integrity is judged by **group-contract self-consistency**:
 
@@ -117,7 +117,7 @@ The production path must really run once; `-ReplayLog <full.log> -ReplayGroups <
 `Invoke-ChildScript` gains two parameters:
 
 - `-logName`: tee the child script's stdout+stderr with `Tee-Object` into `$LogDir\NN-*.log` while still printing to the console as usual;
-- `-require`: an array of regexes that must all match the log text, otherwise the item is judged failed (**even when the subprocess exits 0**), with the diagnosis written as `child script exit=0, but evidence insufficient: unmatched conclusion line /…/`.
+- `-require`: an array of regexes that must all match the log text, otherwise the item is judged failed (**even when the subprocess exits 0**), with the diagnosis written as `child script exit=0 but evidence insufficient: missing conclusion line matching /…/`.
 
 Log file names carry the step number (`02-cache-asset-root.log` … `06-package-swap-rollback.log`), so they do not overwrite each other.
 
@@ -153,7 +153,7 @@ Previously the four items shared one process output (which was not even written 
 --- A. Real full run: the gate must PASS, protection boundary unchanged ---
   Real full run took 22.9 s, exit=0
 --- B. replay scenarios: the gate must be fail-closed ---
---- C. verify-fast wiring: a missing conclusion line must fail the whole run ---
+--- C. verify-fast wiring: an insufficient conclusion line must fail the whole run ---
 SELFTEST-GATE-TEST: 38/38 PASS
 ```
 
@@ -162,7 +162,9 @@ The protection-boundary snapshot (group A) covers the `file*` saves and `*.ini` 
 
 ## 6. Verification results (measured in this task)
 
-Evidence directory: `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\verify-gate\final\${bt}
+Evidence directory (task 12): `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\verify-gate\final`
+
+> The numbers below are the task 12 measurements, kept as history. The selftest baseline has since grown from 955 to **976 PASS** and the sum of group minimums from 755 to **776**; the group count, the gate behaviour and the timings are unchanged.
 
 | Item | Command | Result |
 |---|---|---|
@@ -177,19 +179,19 @@ Evidence directory: `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\verify-gate\f
 | Fast verification | `tools\verify-fast.ps1` | **5/5 PASS**, exit=0, **38.5 s**, log directory `…\final\vf-final` |
 | **pwsh 7 dual host** | `pwsh -File tools\selftest-identity-test.ps1` | **Not verified** —— this machine has no `pwsh` (absent from PATH, `C:\Program Files\PowerShell\7`, and `WindowsApps`; only Windows PowerShell 5.1.26100.9818). The pwsh 7 half of task 12's "pwsh 7 + 5.1 dual host" cannot be verified in this environment. |
 
-`verify-fast` final-state output (excerpt):
+`verify-fast` final-state output, current wording (the task 12 run printed the same shape with 955 assertions; the summary line and the last three lines have been reworded since):
 
 ```text
-SELFTEST-GATE groups=21 assertions=955 (group lower bounds total 755) PASS lines=955 FAIL lines=0
+SELFTEST-GATE groups=21 checks=976 (sum of group minimums 776) PASS lines=976 FAIL lines=0
   group=file-safety        checks=36 min=28
   …
   group=identity           checks=34 min=27
 SELFTEST-GATE PASS
 verify-fast exit=0 elapsed_s=38.5
-[PASS] Selftest evidence gate (fail-closed)  exit=0  log=…\final\vf-final\05-selftest-gate.log
-Result: 5/5 PASS
-Log directory: …\final\vf-final
-(not deployed, game not started, bin/ and the official release directory untouched)
+[PASS] selftest evidence gate  exit=0  log=…\final\vf-final\05-selftest-gate.log
+result: 5/5 PASS
+log dir: …\final\vf-final
+(no deploy, no game launch, bin/ and release output untouched)
 ```
 
 ## 7. Unresolved risks

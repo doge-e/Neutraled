@@ -1,4 +1,4 @@
-﻿-- Neutraled 演示
+﻿-- Neutraled demo
 print("=== Neutraled ===")
 local ok = pcall(function() return require("mods.chapter5wr_windows.mod") end)
 print("Kristal mod: " .. tostring(ok))
@@ -8,11 +8,11 @@ if Mod then
     pcall(function() Mod:init() end)
     pcall(function() Mod:postInit() end)
 end
--- ⚠ 不要在这里自动加载演示地图：它会盖掉**章节选择器**（root 房间也被它接管），
+-- WARNING: do not auto-load the demo map here: it would shadow the **chapter selector** (it takes over the root room too),
 
---   玩家会看不到章节列表。需要看地图运行时的效果时，在控制台手动执行：
+--   and the player would never see the chapter list. To try the map at runtime, run this manually in the console:
 
 --       ntl_player_test("before_palace")
 
--- （已实测：自动调用会导致"游戏跑起来是黑屏 + 一个小人"而不是章节选择）
-print("=== 就绪 ===")
+-- (verified: auto-calling it makes the game start to a black screen with a single character instead of the chapter selector)
+print("=== ready ===")

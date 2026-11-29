@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""把 Ark 字形在裁剪块内的墨迹整体下移，使其基线与游戏自带 fnt_main（8bitoperator JVE）一致。
+"""Shift the ink of the Ark glyphs down inside their crop blocks so their baseline matches the game own fnt_main (8bitoperator JVE).
 
-背景（2026-10-02 取证）：部署期 FontNative 会把本机 data.win 的 fnt_main 字形覆盖进字体包副本
-（latin 区 0x20-0x7E + 0xA0-0x17F），凡是游戏字体里有的码位都用游戏字形；游戏字体没有的
-（ä ü ß ç é ñ ā … 等 Latin-1/Ext-A 带声调字）保留我们 Ark 渲染的字形 —— 而 Ark 字形
-当年由 ImageMagick label: 渲染，墨迹底在裁剪块第 9 行，游戏自己的拉丁字形墨迹底在第 12 行
-（M1：屏幕行 = 行顶 + 块内墨迹行）⇒ 屏幕上高 3 px，这就是用户说的「修复的字向上偏移」。
+Background (evidence gathered 2026-10-02): during deployment FontNative overwrites the fnt_main glyphs of the local data.win into the font pack copy
+(latin range 0x20-0x7E + 0xA0-0x17F): every code point the game font has uses the game glyph; those the game font lacks
+(ä ü ß ç é ñ ā … and other accented Latin-1/Ext-A characters) keep the glyphs we rendered with Ark -- and the Ark glyphs
+were rendered back then by ImageMagick label:, with the ink bottom on row 9 of the crop block, while the game own latin glyphs put the ink bottom on row 12
+(M1: screen row = row top + ink row inside the block) => 3 px too high on screen, which is what the user called "the fixed characters are shifted up".
 
-做法：整块下移 N 行（N 由本机字形与包内字形的墨迹底中位数差实测得出，默认 3），
-裁剪块高度只增不减（M1 证明 SH 不产生垂直位移，安全）。
+Approach: shift the whole block down by N rows (N is measured from the median ink-bottom difference between the local glyphs and the pack glyphs, default 3),
+and the crop block height only ever grows (M1 proves SH causes no vertical displacement, so this is safe).
 """
 import json, os, shutil, statistics, sys, collections
 from PIL import Image
@@ -32,7 +32,7 @@ pk = json.load(open(PACK, encoding="utf-8"))
 gl = [g for g in pk["Glyphs"] if g["Sheet"] == ARK]
 sheet = Image.open(os.path.join(FONTS, ARK)).convert("RGBA")
 al = sheet.split()[3]
-print("Ark 字形 %d 个，页 %s" % (len(gl), sheet.size))
+print("Ark glyphs: %d, sheet %s" % (len(gl), sheet.size))
 
 old = {}
 hist_old = collections.Counter()
@@ -40,7 +40,7 @@ for g in gl:
     bb = ink(al, g["SX"], g["SY"], g["SW"], g["SH"])
     old[g["Char"]] = bb
     if bb: hist_old[bb[3] - 1] += 1
-print("旧墨迹底直方图（行号:字形数）:", dict(sorted(hist_old.items())))
+print("Old ink-bottom histogram (row:glyph count):", dict(sorted(hist_old.items())))
 
 # ---- Native (game-provided) glyph ink bottom ----
 nat = {}
@@ -54,28 +54,28 @@ if os.path.exists(NAT_JSON) and os.path.exists(NAT_PNG):
     deltas = collections.Counter()
     for cp in shared:
         deltas[(nat[cp][3] - 1) - (old[cp][3] - 1)] += 1
-    print("本机字形 %d 个，与本包共有 %d 个；需要的下移量直方图:" % (len(nat), len(shared)))
+    print("Local glyphs: %d, shared with this pack: %d; required shift histogram:" % (len(nat), len(shared)))
     for k, v in sorted(deltas.items()):
-        print("   下移 %+d 行: %d 个" % (k, v))
+        print("   shift %+d rows: %d glyphs" % (k, v))
     need = statistics.median([(nat[cp][3] - 1) - (old[cp][3] - 1) for cp in shared])
-    print("实测中位数下移量 = %s" % need)
+    print("measured median shift = %s" % need)
 else:
     need = 3
-    print("!! 找不到本机字形源，使用默认下移 3 行")
+    print("!! local glyph source not found, using the default shift of 3 rows")
 
 SHIFT = int(round(need))
 SAMPLE = [0x41, 0x61, 0x67, 0x79, 0xE4, 0xFC, 0xDF, 0xE7, 0xC4, 0xE9, 0xF1, 0xAB, 0xA9, 0xB2, 0x3B1, 0x434, 0x2192]
-print("用例（码位 旧墨迹行 -> 新墨迹行 / 本机行）:")
+print("Samples (code point, old ink row -> new ink row / local row):")
 for cp in SAMPLE:
     g = next((q for q in gl if q["Char"] == cp), None)
-    if not g: print("   U+%04X 不在包内" % cp); continue
+    if not g: print("   U+%04X not in the pack" % cp); continue
     bb = old[cp]
-    if not bb: print("   U+%04X 空字形" % cp); continue
-    nt = "" if cp not in nat else " 本机底=%d" % (nat[cp][3] - 1)
-    print("   U+%04X %-3s 旧 %d..%d -> 新 %d..%d%s" % (cp, chr(cp), bb[1], bb[3] - 1, bb[1] + SHIFT, bb[3] - 1 + SHIFT, nt))
+    if not bb: print("   U+%04X empty glyph" % cp); continue
+    nt = "" if cp not in nat else " local bottom=%d" % (nat[cp][3] - 1)
+    print("   U+%04X %-3s old %d..%d -> new %d..%d%s" % (cp, chr(cp), bb[1], bb[3] - 1, bb[1] + SHIFT, bb[3] - 1 + SHIFT, nt))
 
 if not APPLY:
-    print("（未加 --apply，仅报告）")
+    print("(no --apply, report only)")
     sys.exit(0)
 
 # ---------- Backup ----------
@@ -83,7 +83,7 @@ os.makedirs(BACKUP, exist_ok=True)
 for f in ["ntl_font_cjk.json", ARK]:
     dst = os.path.join(BACKUP, f)
     if not os.path.exists(dst): shutil.copy2(os.path.join(FONTS, f), dst)
-print("备份 ->", BACKUP)
+print("backup ->", BACKUP)
 
 # ---------- Rebuild page ----------
 new = Image.new("RGBA", (SHEET_W, SHEET_H), (0, 0, 0, 0))
@@ -107,16 +107,16 @@ for g in gl:
     if cx + w > SHEET_W:
         cx = 0; cy += rowH + 1; rowH = 0
     if cy + h > SHEET_H:
-        raise SystemExit("页放不下：cy=%d h=%d" % (cy, h))
+        raise SystemExit("page does not fit: cy=%d h=%d" % (cy, h))
     new.paste(crop, (cx, cy))
     g["SX"] = cx; g["SY"] = cy; g["SW"] = w; g["SH"] = h
     cx += w + 1
     if h > rowH: rowH = h
-print("重排完成：移动 %d 个，加高 %d 个，占用高度 %d 行" % (moved, grew, cy + rowH))
+print("repack done: moved %d, grew %d, used height %d rows" % (moved, grew, cy + rowH))
 
 new.save(os.path.join(FONTS, ARK), optimize=True)
 json.dump(pk, open(PACK, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
-print("已写回 %s + %s（%d 字节）" % (PACK, ARK, os.path.getsize(os.path.join(FONTS, ARK))))
+print("wrote back %s + %s (%d bytes)" % (PACK, ARK, os.path.getsize(os.path.join(FONTS, ARK))))
 
 # ---------- Self-check ----------
 chk = Image.open(os.path.join(FONTS, ARK)).convert("RGBA").split()[3]
@@ -128,8 +128,8 @@ for g in gl2:
     if bb is None: continue
     hist_new[bb[3] - 1] += 1
     o = old.get(g["Char"])
-    if o is None: bad.append((g["Char"], "无旧记录")); continue
-    if (bb[3] - 1) != (o[3] - 1) + SHIFT: bad.append((g["Char"], "底 %d 应为 %d" % (bb[3] - 1, o[3] - 1 + SHIFT)))
-    if bb[0] != o[0] or bb[1] != o[1] + SHIFT: bad.append((g["Char"], "左/上行对不上"))
-print("自检：新墨迹底直方图", dict(sorted(hist_new.items())))
-print("自检：异常 %d 个 %s" % (len(bad), bad[:8]))
+    if o is None: bad.append((g["Char"], "no old record")); continue
+    if (bb[3] - 1) != (o[3] - 1) + SHIFT: bad.append((g["Char"], "bottom %d should be %d" % (bb[3] - 1, o[3] - 1 + SHIFT)))
+    if bb[0] != o[0] or bb[1] != o[1] + SHIFT: bad.append((g["Char"], "left/top row mismatch"))
+print("self-check: new ink-bottom histogram", dict(sorted(hist_new.items())))
+print("self-check: %d anomalies %s" % (len(bad), bad[:8]))

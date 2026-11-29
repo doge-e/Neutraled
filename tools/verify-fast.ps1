@@ -57,11 +57,11 @@ function Report([string]$name, [int]$code, [string]$detail) {
 }
 
 $total = if ($IncludePackage) { 6 } else { 5 }
-Write-Host ("===== 非破坏性快速验证（" + $total + " 项，不部署/不启动游戏） =====")
+Write-Host ("===== non-destructive fast verification (" + $total + " checks, no deploy / no game launch) =====")
 
 # ---------- 1) Script syntax check ----------
 Write-Host ''
-Write-Host "[1/$total] 脚本语法检查"
+Write-Host "[1/$total] script syntax check"
 $scripts = @(Get-ChildItem -LiteralPath $toolsDir -Filter '*.ps1' -File | Sort-Object Name)
 $synBad = @()
 foreach ($s in $scripts) {
@@ -75,14 +75,14 @@ foreach ($s in $scripts) {
         }
     }
 }
-if ($synBad.Count -eq 0) { Report '语法检查' 0 ($scripts.Count.ToString() + ' 个 .ps1') }
-else { Report '语法检查' 1 ('失败: ' + ($synBad -join ', ')) }
+if ($synBad.Count -eq 0) { Report 'script syntax check' 0 ($scripts.Count.ToString() + ' .ps1 files') }
+else { Report 'script syntax check' 1 ('failed: ' + ($synBad -join ', ')) }
 
 # ---------- Child script execution (log capture + conclusion line assertions) ----------
 function Invoke-ChildScript([string]$name, [string]$file, [string[]]$extra, [string]$logName, [string[]]$require) {
     Write-Host ''
-    Write-Host ("===== 运行 " + $name + " =====")
-    if (-not (Test-Path -LiteralPath $file)) { Report $name 2 ('缺少脚本 ' + $file); return }
+    Write-Host ("===== running " + $name + " =====")
+    if (-not (Test-Path -LiteralPath $file)) { Report $name 2 ('missing script ' + $file); return }
     $logPath = $null
     if ($logName) { $logPath = Join-Path $script:logDir ($logName + '.log') }
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file) + $extra
@@ -105,19 +105,19 @@ function Invoke-ChildScript([string]$name, [string]$file, [string[]]$extra, [str
     $problems = @()
     if ($logPath) {
         if (-not (Test-Path -LiteralPath $logPath)) {
-            $problems += '日志文件未生成'
+            $problems += 'log file not created'
         }
         else {
             $text = [System.IO.File]::ReadAllText($logPath)
-            if (-not $text.Trim()) { $problems += '日志为空' }
+            if (-not $text.Trim()) { $problems += 'log is empty' }
             foreach ($rx in $require) {
-                if (-not [regex]::IsMatch($text, $rx)) { $problems += ('未匹配结论行 /' + $rx + '/') }
+                if (-not [regex]::IsMatch($text, $rx)) { $problems += ('missing conclusion line matching /' + $rx + '/') }
             }
         }
     }
     if ($problems.Count -gt 0) {
         $reportCode = if ($code -eq 0) { 1 } else { $code }
-        Report $name $reportCode ('子脚本 exit=' + $code + '，但证据不足: ' + ($problems -join '；') + '  log=' + $logPath)
+        Report $name $reportCode ('child script exit=' + $code + ' but evidence insufficient: ' + ($problems -join '; ') + '  log=' + $logPath)
         return
     }
     $detail = ''
@@ -128,24 +128,24 @@ function Invoke-ChildScript([string]$name, [string]$file, [string[]]$extra, [str
 $dotnetArg = @()
 if ($DotnetRoot) { $dotnetArg = @('-DotnetRoot', $DotnetRoot) }
 
-Invoke-ChildScript '缓存 asset 根指纹回归' (Join-Path $toolsDir 'cache-asset-root-test.ps1') $dotnetArg '02-cache-asset-root' @()
-Invoke-ChildScript '缓存 build 指纹回归' (Join-Path $toolsDir 'cache-build-fp-test.ps1') $dotnetArg '03-cache-build-fp' @()
-Invoke-ChildScript '自测程序集身份回归' (Join-Path $toolsDir 'selftest-identity-test.ps1') $dotnetArg '04-selftest-identity' @('(?m)^SELFTEST-CONTENT-IDENTITY: (\d+)/\1 PASS\r?$')
-Invoke-ChildScript '自测证据门禁（fail-closed）' (Join-Path $toolsDir 'selftest-gate.ps1') $dotnetArg '05-selftest-gate' @('(?m)^SELFTEST-GATE PASS\r?$')
+Invoke-ChildScript 'cache asset root fingerprint regression' (Join-Path $toolsDir 'cache-asset-root-test.ps1') $dotnetArg '02-cache-asset-root' @()
+Invoke-ChildScript 'cache build fingerprint regression' (Join-Path $toolsDir 'cache-build-fp-test.ps1') $dotnetArg '03-cache-build-fp' @()
+Invoke-ChildScript 'selftest assembly identity regression' (Join-Path $toolsDir 'selftest-identity-test.ps1') $dotnetArg '04-selftest-identity' @('(?m)^SELFTEST-CONTENT-IDENTITY: (\d+)/\1 PASS\r?$')
+Invoke-ChildScript 'selftest evidence gate (fail-closed)' (Join-Path $toolsDir 'selftest-gate.ps1') $dotnetArg '05-selftest-gate' @('(?m)^SELFTEST-GATE PASS\r?$')
 
 if ($IncludePackage) {
-    Invoke-ChildScript '发布目录替换回滚保护' (Join-Path $toolsDir 'package-swap-rollback-test.ps1') @() '06-package-swap-rollback' @()
+    Invoke-ChildScript 'release directory swap rollback protection' (Join-Path $toolsDir 'package-swap-rollback-test.ps1') @() '06-package-swap-rollback' @()
 }
 
 Write-Host ''
 $bad = @($script:results | Where-Object { -not $_.Pass })
 if ($bad.Count -eq 0) {
-    Write-Host ("结果: " + $script:results.Count + "/" + $script:results.Count + " PASS") -ForegroundColor Green
-    Write-Host ("日志目录: " + $script:logDir)
-    Write-Host '（未部署、未启动游戏、未修改 bin/ 与正式发布目录）'
+    Write-Host ("result: " + $script:results.Count + "/" + $script:results.Count + " PASS") -ForegroundColor Green
+    Write-Host ("log dir: " + $script:logDir)
+    Write-Host '(no deploy, no game launch, bin/ and release output untouched)'
     exit 0
 }
-Write-Host ("结果: " + ($script:results.Count - $bad.Count) + "/" + $script:results.Count + " PASS，" + $bad.Count + " FAIL") -ForegroundColor Red
+Write-Host ("result: " + ($script:results.Count - $bad.Count) + "/" + $script:results.Count + " PASS, " + $bad.Count + " FAIL") -ForegroundColor Red
 $bad | ForEach-Object { Write-Host ("  FAIL: " + $_.Name + "  exit=" + $_.Exit + "  " + $_.Detail) -ForegroundColor Red }
-Write-Host ("日志目录: " + $script:logDir)
+Write-Host ("log dir: " + $script:logDir)
 exit 1

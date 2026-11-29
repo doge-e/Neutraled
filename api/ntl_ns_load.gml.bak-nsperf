@@ -1,8 +1,8 @@
-/// ntl_ns_load() —— 从 api-registry.json 构建命名空间映射
-///  注意：一律用 variable_struct_get 读取 JSON 字段（struct.field 形式在 UTMT 编译下不可靠）
-///  global.ntl_ns       : ds_map "ns.func" -> 实际脚本资源名
-///  global.ntl_ns_const : ds_map "ns.CONST" -> 值
-///  global.ntl_mods_info: 数组 [{id,name,author,ns}]
+/// ntl_ns_load() - builds the namespace maps from api-registry.json
+///  Note: always read JSON fields via variable_struct_get (the struct.field form is unreliable when compiled by UTMT)
+///  global.ntl_ns       : ds_map "ns.func" -> actual script resource name
+///  global.ntl_ns_const : ds_map "ns.CONST" -> value
+///  global.ntl_mods_info: array [{id,name,author,ns}]
 
 global.ntl_ns = ds_map_create();
 global.ntl_ns_const = ds_map_create();
@@ -11,7 +11,7 @@ global.ntl_mods_info = [];
 var _path = program_directory + "Neutraled/api-registry.json";
 if (!file_exists(_path))
 {
-    ntl_log("ns", "API 注册表不存在（命名空间调用不可用）: " + _path);
+    ntl_log("ns", "API registry not found (namespaced calls unavailable): " + _path);
     return 0;
 }
 
@@ -27,13 +27,13 @@ file_text_close(_f);
 
 var _j = undefined;
 try { _j = json_parse(_txt); }
-catch (e) { ntl_log("ns", "[错误] api-registry.json 解析失败"); return 0; }
-if (_j == undefined || !is_struct(_j)) { ntl_log("ns", "[错误] api-registry.json 解析结果异常"); return 0; }
+catch (e) { ntl_log("ns", "[Error] failed to parse api-registry.json"); return 0; }
+if (_j == undefined || !is_struct(_j)) { ntl_log("ns", "[Error] api-registry.json parsed to an unexpected value"); return 0; }
 
 var _mods = variable_struct_get(_j, "mods");
 if (_mods == undefined || !is_array(_mods))
 {
-    ntl_log("ns", "[错误] api-registry.json 缺少 mods 数组");
+    ntl_log("ns", "[Error] api-registry.json has no mods array");
     return 0;
 }
 
@@ -58,7 +58,7 @@ try
         ds_map_add(_info, "ns", _ns);
         global.ntl_mods_info[_i] = _info;
 
-        // 导出函数
+        // Exported functions
         var _fns = variable_struct_get(_m, "functions");
         if (_fns == undefined || !is_array(_fns)) _fns = [];
         var _fc = array_length(_fns);
@@ -73,7 +73,7 @@ try
             _fnCount += 1;
         }
 
-        // 导出常量
+        // Exported constants
         var _cs = variable_struct_get(_m, "constants");
         if (_cs == undefined || !is_array(_cs)) _cs = [];
         var _cc = array_length(_cs);
@@ -92,10 +92,10 @@ try
 catch (e3)
 {
     var _m3 = "unknown";
-    try { _m3 = string(e3.message); } catch (e4) { ntl_log("ns", "[ntl] ntl_ns_load.gml:95 读取异常消息失败: " + string(e4)); }
-    ntl_log("ns", "[错误] 命名空间加载异常: " + _m3);
+    try { _m3 = string(e3.message); } catch (e4) { ntl_log("ns", "[ntl] ntl_ns_load.gml:95 failed to read the exception message: " + string(e4)); }
+    ntl_log("ns", "[Error] namespace load failed: " + _m3);
     return 0;
 }
 
-ntl_log("ns", "命名空间已加载: " + string(_n) + " 个 mod / " + string(_fnCount) + " 个导出函数 / " + string(_cCount) + " 个常量");
+ntl_log("ns", "namespaces loaded: " + string(_n) + " mods / " + string(_fnCount) + " exported functions / " + string(_cCount) + " constants");
 return _n;

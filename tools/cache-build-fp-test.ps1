@@ -94,27 +94,27 @@ function Assert([string]$name, [bool]$ok, [string]$detail) {
     else { Write-Host ("FAIL  " + $name + "  " + $detail); $script:fail++ }
 }
 
-Write-Host "===== 缓存 build 指纹回归测试（临时副本布局） ====="
+Write-Host "===== Cache build fingerprint regression test (temp copy layout) ====="
 if (-not (Test-Path -LiteralPath $devDll)) {
-    Write-Host "缺少开发构建产物: $devDll"
-    Write-Host "先运行: dotnet build gui\Neutraled.Gui.csproj -c Release"
+    Write-Host "missing dev build artifact: $devDll"
+    Write-Host "run first: dotnet build gui\Neutraled.Gui.csproj -c Release"
     exit 2
 }
 $script:dotnet = Resolve-Dotnet
-if (-not $script:dotnet) { Write-Host '找不到 dotnet.exe（用 -DotnetRoot 指定）'; exit 2 }
+if (-not $script:dotnet) { Write-Host 'dotnet.exe not found (pass -DotnetRoot to point at it)'; exit 2 }
 $env:DOTNET_ROOT = Split-Path -Parent $script:dotnet
 Write-Host ("dotnet : " + $script:dotnet)
-Write-Host ("dev 源 : " + $devOut)
+Write-Host ("dev src : " + $devOut)
 
 $tmpRoot = Join-Path $env:TEMP ('ntl-build-fp-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID)
 $code = 0
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 try {
-    Write-Host ("临时布局: " + $tmpRoot)
+    Write-Host ("temp layout: " + $tmpRoot)
     $ntl = New-TempLayout $tmpRoot
     $pubDll = Join-Path $ntl 'bin\ntl-gui.dll'
     $builderDll = Join-Path $ntl 'bin\ntl-builder.dll'
-    if (-not (Test-Path -LiteralPath $pubDll)) { throw ('临时布局缺少 ' + $pubDll) }
+    if (-not (Test-Path -LiteralPath $pubDll)) { throw ('temp layout is missing ' + $pubDll) }
 
     $guiOrig = (Get-Item -LiteralPath $pubDll).LastWriteTimeUtc
     $bOrig = $null
@@ -123,7 +123,7 @@ try {
     try {
         $base = Invoke-CacheCheck $pubDll
         $baseSig = Get-StatusSig $base.Text
-        Assert 'S1 临时布局状态签名可读' ($base.Code -eq 0 -and $baseSig -ne '') ("sig=" + $baseSig)
+        Assert 'S1 temp layout state signature is readable' ($base.Code -eq 0 -and $baseSig -ne '') ("sig=" + $baseSig)
 
         # S2: change only the mtime of ntl-gui.dll (content unchanged)
         Set-MtimeUtc $pubDll $guiOrig.AddHours(3)
@@ -132,7 +132,7 @@ try {
         $tSig = Get-StatusSig $t.Text
         Set-MtimeUtc $pubDll $guiOrig
         $guiTouched = $false
-        Assert 'S2 改 ntl-gui.dll mtime 后签名变化（修复前不变）' ($tSig -ne '' -and $tSig -ne $baseSig) ("base=" + $baseSig + " touched=" + $tSig)
+        Assert 'S2 signature changes after touching the ntl-gui.dll mtime (unchanged before the fix)' ($tSig -ne '' -and $tSig -ne $baseSig) ("base=" + $baseSig + " touched=" + $tSig)
 
         # S2b: change only the mtime of ntl-builder.dll (where the deploy/inject logic really lives)
         if (Test-Path -LiteralPath $builderDll) {
@@ -145,13 +145,13 @@ try {
             $btSig = Get-StatusSig $bt.Text
             Set-MtimeUtc $builderDll $bOrig
             $bTouched = $false
-            Assert 'S2b 改 ntl-builder.dll mtime 后签名变化（修复前不变）' ($btSig -ne '' -and $btSig -ne $baseSig) ("base=" + $baseSig + " touched=" + $btSig)
+            Assert 'S2b signature changes after touching the ntl-builder.dll mtime (unchanged before the fix)' ($btSig -ne '' -and $btSig -ne $baseSig) ("base=" + $baseSig + " touched=" + $btSig)
         }
-        else { Write-Host ("SKIP  S2b 缺 " + $builderDll) }
+        else { Write-Host ("SKIP  S2b missing " + $builderDll) }
 
         $r = Invoke-CacheCheck $pubDll
         $rSig = Get-StatusSig $r.Text
-        Assert 'S3 恢复 mtime 后签名回到基线' ($rSig -eq $baseSig) ("restored=" + $rSig + " base=" + $baseSig)
+        Assert 'S3 signature returns to the baseline after restoring the mtime' ($rSig -eq $baseSig) ("restored=" + $rSig + " base=" + $baseSig)
     }
     finally {
         # Belt and braces: whether an assertion fails or an exception is thrown, restore the temp copy's mtime first
@@ -160,21 +160,21 @@ try {
     }
 }
 catch {
-    Write-Host ("[错误] " + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("[ERROR] " + $_.Exception.Message) -ForegroundColor Red
     $code = 2
 }
 finally {
     $sw.Stop()
-    Write-Host ("耗时: " + [int]$sw.Elapsed.TotalMilliseconds + " ms")
-    if ($Keep) { Write-Host ("临时布局保留: " + $tmpRoot) }
+    Write-Host ("elapsed: " + [int]$sw.Elapsed.TotalMilliseconds + " ms")
+    if ($Keep) { Write-Host ("temp layout kept: " + $tmpRoot) }
     elseif (Test-Path -LiteralPath $tmpRoot) {
         try { Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction Stop }
-        catch { Write-Host ("[警告] 临时目录清理失败，请手动删除: " + $tmpRoot + "  " + $_.Exception.Message) -ForegroundColor Yellow }
+        catch { Write-Host ("[warn] failed to clean up the temp directory, delete it manually: " + $tmpRoot + "  " + $_.Exception.Message) -ForegroundColor Yellow }
     }
 }
 
 if ($code -ne 0) { exit $code }
 Write-Host ''
-if ($script:fail -eq 0) { Write-Host '结果: 全部通过'; exit 0 }
-Write-Host ("结果: " + $script:fail + " 项失败")
+if ($script:fail -eq 0) { Write-Host 'result: all passed'; exit 0 }
+Write-Host ("result: " + $script:fail + " check(s) failed")
 exit 1

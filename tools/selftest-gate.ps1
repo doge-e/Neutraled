@@ -79,17 +79,17 @@ if ($replay) {
     Write-Host ('  groups: ' + $groupsLog)
 }
 else {
-    if (-not (Test-Path -LiteralPath $ExePath)) { Write-Host ('[FAIL] 缺少 ' + $ExePath + '（先构建 gui/Neutraled.Gui.csproj）') -ForegroundColor Red; exit 2 }
-    if (-not (Test-Path -LiteralPath $DataWin)) { Write-Host ('[FAIL] 缺少 ' + $DataWin) -ForegroundColor Red; exit 2 }
+    if (-not (Test-Path -LiteralPath $ExePath)) { Write-Host ('[FAIL] missing ' + $ExePath + ' (build gui/Neutraled.Gui.csproj first)') -ForegroundColor Red; exit 2 }
+    if (-not (Test-Path -LiteralPath $DataWin)) { Write-Host ('[FAIL] missing ' + $DataWin) -ForegroundColor Red; exit 2 }
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     $workDir = Join-Path $LogDir 'fixture'
     New-Item -ItemType Directory -Force -Path $workDir | Out-Null
     $fullLog = Join-Path $LogDir 'full.log'
     $groupsLog = Join-Path $LogDir 'groups.log'
 
-    Write-Host '===== 全量 mapedit 自测（证据跑） ====='
+    Write-Host '===== full mapedit self-test (evidence run) ====='
     Write-Host ('  exe: ' + $ExePath)
-    Write-Host ('  src: ' + $DataWin + '（只读）')
+    Write-Host ('  src: ' + $DataWin + ' (read-only)')
     Write-Host ('  log: ' + $fullLog)
 
     $groupsExit = 0
@@ -106,10 +106,10 @@ else {
         $elapsed = [math]::Round($sw.Elapsed.TotalSeconds, 1)
     }
     finally { $ErrorActionPreference = $prev }
-    Write-Host ('  --list-groups exit=' + $groupsExit + '；全量 exit=' + $exitCode + '，用时 ' + $elapsed + ' s')
+    Write-Host ('  --list-groups exit=' + $groupsExit + '; full exit=' + $exitCode + ', elapsed ' + $elapsed + ' s')
     if ($groupsExit -ne 0) {
-        Write-Host ('[FAIL] --list-groups 退出码 ' + $groupsExit + '（日志 ' + $groupsLog + '）') -ForegroundColor Red
-        Write-Host 'SELFTEST-GATE FAIL（无法取得权威测试组清单）' -ForegroundColor Red
+        Write-Host ('[FAIL] --list-groups exit code ' + $groupsExit + ' (log ' + $groupsLog + ')') -ForegroundColor Red
+        Write-Host 'SELFTEST-GATE FAIL (could not obtain the authoritative test group list)' -ForegroundColor Red
         exit 1
     }
 }
@@ -121,12 +121,12 @@ $groupLines = Read-Evidence $groupsLog
 if ($null -eq $groupLines) { $groupLines = @() }
 
 if ($lines.Count -eq 0) {
-    Write-Host ('SELFTEST-GATE FAIL: 自测日志缺失或为空（' + $fullLog + '）') -ForegroundColor Red
+    Write-Host ('SELFTEST-GATE FAIL: self-test log missing or empty (' + $fullLog + ')') -ForegroundColor Red
     exit 1
 }
 
 # ---------- 1) Exit code ----------
-if ($exitCode -ne 0) { $problems.Add('自测退出码 ' + $exitCode + '（要求 0）') }
+if ($exitCode -ne 0) { $problems.Add('selftest exit code ' + $exitCode + ' (expected 0)') }
 
 # ---------- 2) Authoritative group list ----------
 $groupIds = @()
@@ -136,11 +136,11 @@ foreach ($l in $groupLines) {
     }
 }
 $groupIds = @($groupIds | Select-Object -Unique)
-if ($groupIds.Count -eq 0) { $problems.Add('--list-groups 没有解析出任何测试组（输出格式变化、命令失败或文件不是组清单）') }
+if ($groupIds.Count -eq 0) { $problems.Add('--list-groups produced no test groups (output format changed, command failed, or the file is not a group list)') }
 
 # ---------- Basic log integrity ----------
 if ($groupIds.Count -gt 0 -and $lines.Count -lt ($groupIds.Count * 2 + 1)) {
-    $problems.Add('日志只有 ' + $lines.Count + ' 行，少于「' + $groupIds.Count + ' 组 × 2 条契约行 + 结论行」，疑为截断')
+    $problems.Add('log has only ' + $lines.Count + ' lines, fewer than "' + $groupIds.Count + ' groups x 2 contract lines + conclusion line"; likely truncated')
 }
 
 # ---------- 3) Final conclusion line ----------
@@ -149,9 +149,9 @@ $lastConcl = ''
 if ($concl.Count -gt 0) { $lastConcl = [string]$concl[$concl.Count - 1] }
 $passConcl = @($concl | Where-Object { $_ -eq 'MAPEDIT-TEST PASS' })
 $failConcl = @($concl | Where-Object { $_ -match '^MAPEDIT-TEST FAIL' })
-if ($failConcl.Count -gt 0) { $problems.Add('日志里有 ' + $failConcl.Count + ' 条 MAPEDIT-TEST FAIL（第一条: ' + $failConcl[0] + '）') }
-if ($passConcl.Count -ne 1) { $problems.Add('MAPEDIT-TEST PASS 出现 ' + $passConcl.Count + ' 次（必须恰好 1 次）') }
-if ($lastConcl -ne 'MAPEDIT-TEST PASS') { $problems.Add('最后一条 MAPEDIT-TEST 行不是 PASS: ' + $lastConcl + '（结论缺失、被截断或后面还有其它结论）') }
+if ($failConcl.Count -gt 0) { $problems.Add('log contains ' + $failConcl.Count + ' MAPEDIT-TEST FAIL lines (first: ' + $failConcl[0] + ')') }
+if ($passConcl.Count -ne 1) { $problems.Add('MAPEDIT-TEST PASS appears ' + $passConcl.Count + ' times (must be exactly 1)') }
+if ($lastConcl -ne 'MAPEDIT-TEST PASS') { $problems.Add('last MAPEDIT-TEST line is not PASS: ' + $lastConcl + ' (conclusion missing, truncated, or followed by another conclusion)') }
 
 # ---------- 4) Contract line parsing ----------
 $contracts = @{}
@@ -175,65 +175,65 @@ foreach ($l in @($lines | Where-Object { $_ -match '^CONTRACT-ACTUAL ' })) {
     }
     else { $contractBad += $l }
 }
-if ($contractDup.Count -gt 0) { $problems.Add('CONTRACT group= 行重复: ' + (($contractDup | Select-Object -Unique) -join ', ')) }
-if ($actualDup.Count -gt 0) { $problems.Add('CONTRACT-ACTUAL 行重复: ' + (($actualDup | Select-Object -Unique) -join ', ')) }
-if ($contractBad.Count -gt 0) { $problems.Add('无法解析的契约行 ' + $contractBad.Count + ' 条（第一条: ' + $contractBad[0] + '）') }
+if ($contractDup.Count -gt 0) { $problems.Add('duplicate CONTRACT group= lines: ' + (($contractDup | Select-Object -Unique) -join ', ')) }
+if ($actualDup.Count -gt 0) { $problems.Add('duplicate CONTRACT-ACTUAL lines: ' + (($actualDup | Select-Object -Unique) -join ', ')) }
+if ($contractBad.Count -gt 0) { $problems.Add('unparsable contract lines: ' + $contractBad.Count + ' (first: ' + $contractBad[0] + ')') }
 
 # ---------- 5) Group coverage + per-group compliance ----------
 $sumChecks = 0
 $sumMin = 0
 foreach ($id in $groupIds) {
     if (-not $contracts.ContainsKey($id)) {
-        $problems.Add('组 ' + $id + ' 缺少 CONTRACT group= 行（该组未执行、未达 MinChecks 或日志被截断）')
+        $problems.Add('group ' + $id + ' is missing its CONTRACT group= line (not run, below MinChecks, or log truncated)')
         continue
     }
     $sumChecks += $contracts[$id].Checks
     $sumMin += $contracts[$id].Min
     if ($contracts[$id].Checks -lt $contracts[$id].Min) {
-        $problems.Add('组 ' + $id + ' 只执行 ' + $contracts[$id].Checks + ' 条断言，低于契约下限 ' + $contracts[$id].Min)
+        $problems.Add('group ' + $id + ' ran only ' + $contracts[$id].Checks + ' checks, below the contract minimum ' + $contracts[$id].Min)
     }
     if (-not $actuals.ContainsKey($id)) {
-        $problems.Add('组 ' + $id + ' 缺少 CONTRACT-ACTUAL 行')
+        $problems.Add('group ' + $id + ' is missing its CONTRACT-ACTUAL line')
     }
     elseif ($actuals[$id] -ne $contracts[$id].Checks) {
-        $problems.Add('组 ' + $id + ' 的 checks=' + $contracts[$id].Checks + ' 与 CONTRACT-ACTUAL=' + $actuals[$id] + ' 不一致')
+        $problems.Add('group ' + $id + ': checks=' + $contracts[$id].Checks + ' vs CONTRACT-ACTUAL=' + $actuals[$id] + ' (mismatch)')
     }
 }
 foreach ($id in @($contracts.Keys)) {
-    if ($groupIds -notcontains $id) { $problems.Add('CONTRACT 里出现未在 --list-groups 声明的组: ' + $id) }
+    if ($groupIds -notcontains $id) { $problems.Add('CONTRACT contains a group not declared by --list-groups: ' + $id) }
 }
 foreach ($id in @($actuals.Keys)) {
-    if ($groupIds -notcontains $id) { $problems.Add('CONTRACT-ACTUAL 里出现未声明的组: ' + $id) }
+    if ($groupIds -notcontains $id) { $problems.Add('CONTRACT-ACTUAL contains an undeclared group: ' + $id) }
 }
 
 # ---------- 6) Assertion count self-consistency ----------
 $passLines = @($lines | Where-Object { $_ -match '^PASS ' })
 $failLines = @($lines | Where-Object { $_ -match '^FAIL ' })
-if ($failLines.Count -gt 0) { $problems.Add('日志里有 ' + $failLines.Count + ' 条 FAIL 断言（第一条: ' + $failLines[0] + '）') }
+if ($failLines.Count -gt 0) { $problems.Add('log contains ' + $failLines.Count + ' FAIL assertions (first: ' + $failLines[0] + ')') }
 if ($passLines.Count -ne $sumChecks) {
-    $problems.Add('PASS 行数 ' + $passLines.Count + ' 与各组 checks 之和 ' + $sumChecks + ' 不一致（证据不自洽）')
+    $problems.Add('PASS line count ' + $passLines.Count + ' does not match the sum of per-group checks ' + $sumChecks + ' (evidence inconsistent)')
 }
 
 # ---------- 7) Allow markers and guard ----------
 $staleCount = @($lines | Where-Object { $_ -match 'STALE-OVERRIDE' }).Count
-if ($staleCount -gt 0) { $problems.Add('日志里出现 STALE-OVERRIDE ' + $staleCount + ' 次（--allow-stale 的强制执行结果不能当作通过证据）') }
+if ($staleCount -gt 0) { $problems.Add('STALE-OVERRIDE appears ' + $staleCount + ' times in the log (a forced --allow-stale result cannot be used as passing evidence)') }
 $guardProblem = @($lines | Where-Object { $_ -match '^GUARD problem' }).Count
-if ($guardProblem -gt 0) { $problems.Add('日志里出现 GUARD problem ' + $guardProblem + ' 次（身份门卫拒绝了这次运行）') }
+if ($guardProblem -gt 0) { $problems.Add('GUARD problem appears ' + $guardProblem + ' times in the log (the identity guard rejected this run)') }
 $guardOk = @($lines | Where-Object { $_ -match '^GUARD ok' }).Count
-if ($guardOk -lt 1) { $problems.Add('日志里没有 GUARD ok：无法证明运行前执行过程序集身份校验') }
+if ($guardOk -lt 1) { $problems.Add('no GUARD ok in the log: cannot prove the assembly identity guard ran before the test') }
 
 # ---------- 8) Must be a full run ----------
 $filterRows = @($lines | Where-Object { $_ -match '^\s*\[filter\]' }).Count
-if ($filterRows -gt 0) { $problems.Add('日志里出现 [filter] 行：这不是全量运行') }
+if ($filterRows -gt 0) { $problems.Add('[filter] lines present in the log: this is not a full run') }
 
 # ---------- Optional total fallback ----------
 if ($MinTotal -gt 0 -and $sumChecks -lt $MinTotal) {
-    $problems.Add('断言总数 ' + $sumChecks + ' 低于 -MinTotal ' + $MinTotal)
+    $problems.Add('total assertion count ' + $sumChecks + ' is below -MinTotal ' + $MinTotal)
 }
 
 # ---------- Report ----------
 Write-Host ''
-Write-Host ('SELFTEST-GATE 组数=' + $groupIds.Count + ' 断言=' + $sumChecks + '（各组下限合计 ' + $sumMin + '）PASS 行=' + $passLines.Count + ' FAIL 行=' + $failLines.Count)
+Write-Host ('SELFTEST-GATE groups=' + $groupIds.Count + ' checks=' + $sumChecks + ' (sum of group minimums ' + $sumMin + ') PASS lines=' + $passLines.Count + ' FAIL lines=' + $failLines.Count)
 foreach ($id in $groupIds) {
     if ($contracts.ContainsKey($id)) {
         Write-Host ('  group=' + $id.PadRight(18) + ' checks=' + $contracts[$id].Checks + ' min=' + $contracts[$id].Min)
@@ -244,6 +244,6 @@ if ($problems.Count -eq 0) {
     Write-Host 'SELFTEST-GATE PASS' -ForegroundColor Green
     exit 0
 }
-Write-Host ('SELFTEST-GATE FAIL（' + $problems.Count + ' 项证据不足）') -ForegroundColor Red
+Write-Host ('SELFTEST-GATE FAIL (' + $problems.Count + ' evidence problems)') -ForegroundColor Red
 foreach ($p in $problems) { Write-Host ('  - ' + $p) -ForegroundColor Red }
 exit 1

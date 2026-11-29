@@ -1,7 +1,7 @@
-﻿-- 自定义模块示例（require("lib.mylib")）
+﻿-- Custom module example (require("lib.mylib"))
 local M = {}
 function M.greet(name)
-    return "你好, " .. name .. "!"
+    return "Hello, " .. name .. "!"
 end
 function M.sum(list)
     local s = 0
