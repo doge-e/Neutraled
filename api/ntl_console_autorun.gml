@@ -1,5 +1,5 @@
-/// ntl_console_autorun(path) —— 执行启动脚本（每行一条控制台命令，# 开头为注释）
-/// 默认路径：Neutraled/autorun.console（存档区）——给 mod 开发者做可复现的测试场景用
+/// ntl_console_autorun(path) -- run the start-up script (one console command per line, lines starting with # are comments)
+/// Default path: Neutraled/autorun.console (save area) -- for mod developers to build reproducible test scenarios
 var _p = (argument_count > 0) ? string_trim(string(argument[0])) : "";
 var _explicit = (_p != "");
 if (_p == "") _p = "Neutraled/autorun.console";
@@ -8,8 +8,8 @@ if (!file_exists(_p))
     if (_explicit) ntl_console_log(ntl_ts("au.nofile", [_p]));
     else
     {
-        // ★ 反人类修复：默认脚本不存在时原来"什么都不打印"，用户以为命令坏了/没反应。
-        //   现在明确告知：没有启动脚本 + 默认路径 + 怎么用。
+        // ★ anti-usability fix: when the default script was missing it used to print nothing, so users thought the command was broken or did nothing.
+        //   now it says so clearly: there is no start-up script, here is the default path, here is how to use it.
         ntl_console_log(ntl_ts("au.none_default", [_p]));
         ntl_console_log(ntl_t("au.howto"));
     }
@@ -28,7 +28,7 @@ while (!file_text_eof(_f))
     file_text_readln(_f);
     if (_ln == "") continue;
     if (string_copy(_ln, 1, 1) == "#") continue;
-    // sleep <帧数>：把**剩余行**排进延时队列，之后每帧推进 —— 让启动脚本能写"进游戏再检查"这类场景
+    // sleep <frames>: queue the **remaining lines** into the delay queue and advance them one per frame -- this lets a start-up script express things like "get into the game and then check"
     if (string_copy(_ln, 1, 6) == "sleep ")
     {
         var _wait = max(1, floor(real(string_trim(string_delete(_ln, 1, 6)))));
@@ -47,7 +47,7 @@ while (!file_text_eof(_f))
         }
         break;
     }
-    // 逐条容错：脚本里一条命令出错，不应该让游戏在启动时就崩
+    // Per-command fault tolerance: one bad command in the script must not crash the game at start-up
     try { ntl_console_exec(_ln); _n += 1; }
     catch (e)
     {

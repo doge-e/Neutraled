@@ -1,11 +1,11 @@
 /// ntl_lua_run(src, chunkName) → ds_map { ok, value, err }
-/// 执行一段 Lua 源码（自动初始化全局环境与标准库）
+/// Execute a piece of Lua source (initializes the global environment and standard libraries automatically)
 var _src = string(argument[0]);
 var _name = (argument_count > 1) ? string(argument[1]) : "chunk";
 
 global.ntl_lua_err = "";
 
-// 全局环境
+// global environment
 if (!variable_global_exists("ntl_lua_globals"))
 {
     global.ntl_lua_globals = ntl_lua_table_new();

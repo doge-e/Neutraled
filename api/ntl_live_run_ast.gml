@@ -1,13 +1,13 @@
-/// ntl_live_run_ast(ast, env, label) —— 执行已编译的 AST
+/// ntl_live_run_ast(ast, env, label) -- execute a compiled AST
 var _ast = argument[0];
 
-// ---- Lua 脚本（由 ntl_live_compile 置标志识别）----
+// ---- Lua script (identified by the flag set by ntl_live_compile) ----
 if (variable_global_exists("ntl_last_was_lua") && global.ntl_last_was_lua == 1)
 {
     if (!variable_global_exists("ntl_lua_globals")) { global.ntl_lua_globals = ntl_lua_table_new(); ntl_lua_stdlib(); }
     if (!variable_global_exists("ntl_lua_env")) global.ntl_lua_env = ntl_lua_env_new(global.ntl_lua_globals);
     global.ntl_lua_err = "";
-    // ★ 崩溃隔离
+    // ★ Crash isolation
     try
     {
         ntl_lua_ev_block(global.ntl_lua_env, ds_map_find_value(_ast, "ast"));

@@ -1,4 +1,4 @@
-/// ntl_ex —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_ex -- old-style script (one same-named script asset per function)
 var _node = argument[0];
 var _env = argument[1];
     if (_node == undefined) return 0;
@@ -6,7 +6,7 @@ var _env = argument[1];
     if (global.ntl_live_budget <= 0)
     {
         ntl_log("live", "[错误] 脚本执行超出预算（疑似死循环），已中止");
-        return -1;   // 中止信号
+        return -1;   // Abort signal
     }
 
     var _t = ds_map_find_value(_node, "t");
@@ -67,7 +67,7 @@ var _env = argument[1];
     {
         var _rv = ntl_ev(ds_map_find_value(_node, "v"), _env);
         ntl_e_env_set(_env, "__ret", _rv);
-        return 2;   // 返回信号
+        return 2;   // Return signal
     }
 
     return 0;

@@ -1,4 +1,4 @@
-/// ntl_menu_set_value(id, value) —— 改自己那一项右侧的数值文案（1 = 改到了）
+/// ntl_menu_set_value(id, value) —— change the value text to the right of this item (1 = it was changed)
 if (!variable_global_exists("ntl_menu_mods")) return 0;
 var _id = string(argument[0]);
 var _v = (argument_count > 1) ? string(argument[1]) : "";

@@ -1,8 +1,8 @@
 /// ntl_face_draw(sprite, sub, x, y, xscale, yscale, rot, colour, alpha)
-/// 原版 obj_face 的 draw_sprite_ext( 被 Injector 改写成这个；命中替换表就换图（子图归 0）。
-/// 替换表由 ntl_face_scan 按 Neutraled/faces/index.json 建好：
-///   键 "spriteIndex#sub" = 指定子图替换；键 "spriteIndex#-1" = 整张替换。
-/// 裸函数体形式（见 ntl_face_scan 的注释）—— 写成 function 包裹会变成空壳、什么都不画。
+/// The Injector rewrites vanilla obj_face's draw_sprite_ext( to this; a hit in the replacement table swaps the image (the subimage becomes 0).
+/// The replacement table is built by ntl_face_scan from Neutraled/faces/index.json:
+///   key "spriteIndex#sub" = replace the given subimage; key "spriteIndex#-1" = replace the whole sprite.
+/// Bare function-body form (see the comment in ntl_face_scan) -- writing it as a function wrapper makes it an empty shell that draws nothing.
 var _spr = argument[0];
 var _sub = argument[1];
 var _x = argument[2];

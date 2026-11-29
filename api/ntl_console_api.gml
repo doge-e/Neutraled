@@ -1,5 +1,5 @@
-/// ntl_console_api(keyword) —— 在 API 注册表里搜索函数/对象/资源
-/// 数据源：Neutraled/api-registry.json（部署时生成，含游戏原有的 711 函数 / 1577 对象 / 5888 精灵 等）
+/// ntl_console_api(keyword) —— search the API registry for functions/objects/resources
+/// Data source: Neutraled/api-registry.json (generated at deploy time, contains the game's original 711 functions / 1577 objects / 5888 sprites, etc.)
 var _kw = string_lower(string(argument[0]));
 if (string_length(_kw) <= 0)
 {
@@ -7,14 +7,14 @@ if (string_length(_kw) <= 0)
     return 0;
 }
 
-// 懒加载注册表
+// Lazy-load the registry
 if (!variable_global_exists("ntl_api_reg"))
 {
     global.ntl_api_reg = undefined;
     var _p = program_directory + "Neutraled/api-registry.json";
     if (file_exists(_p))
     {
-        // 一次读完再交给 json_parse（原来多了一次无意义的 file_text_open_read，且把文件句柄当字符串判断）
+        // Read it all in one go and then hand it to json_parse (there used to be a pointless extra file_text_open_read, and the file handle was tested as if it were a string)
         try {
             var _f = file_text_open_read(_p);
             var _s = "";
@@ -36,8 +36,8 @@ var _reg = global.ntl_api_reg;
 var _orig = variable_struct_get(_reg, "original");
 if (_orig == undefined) { ntl_console_log(ntl_t("api.badfmt")); return 0; }
 
-// ★ 用户主诉修复：不再限制条数 —— 命中多少条就打多少条（原来只打印前 25 条 + 一条"还有 N 条"的尾巴）。
-//   _found 现在恒等于 _all，保留变量只是为了尾部文案的兼容。
+// ★ User-reported fix: no more result limit —— print as many hits as there are (it used to print only the first 25 + a trailing "and N more").
+//   _found now always equals _all; the variable is kept only for the trailing text's compatibility.
 var _found = 0;
 var _all = 0;
 var _cats = ["functions", "objects", "rooms", "sprites", "sounds"];

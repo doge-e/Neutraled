@@ -1,15 +1,15 @@
-/// ntl_console_power(cmd, rest) —— 强力指令（玩家向 + 开发者向）分派
-/// 返回 1 = 已处理（调用方直接 return）
+/// ntl_console_power(cmd, rest) - dispatch of power commands (player-facing + developer-facing)
+/// Returns 1 = handled (the caller returns immediately)
 ///
-/// 玩家向：speed 游戏速度 / warp 直跳房间 / hp 血量 / god 无敌
-/// 开发者向：pause resume step 单帧 / dump 房间快照 / watch 变量跟踪 / crash 崩溃隔离自测 / autorun 脚本
+/// Player-facing: speed game speed / warp jump straight to a room / hp hit points / god invincibility
+/// Developer-facing: pause resume step single frame / dump room snapshot / watch variable tracing / crash crash-isolation self-test / autorun script
 var _cmd = string(argument[0]);
 var _rest = (argument_count > 1) ? string(argument[1]) : "";
 var _args = ntl_live_split_args(_rest);
 
-// ==================== 玩家向 ====================
+// ==================== Player-facing ====================
 
-// ---- speed [倍率]：游戏速度倍率（0.25 ~ 8；speed 1 = 还原）----
+// ---- speed [multiplier]: game speed multiplier (0.25 ~ 8; speed 1 = restore) ----
 if (_cmd == "speed")
 {
     if (!variable_global_exists("ntl_speed_orig")) global.ntl_speed_orig = game_get_speed(gamespeed_fps);
@@ -32,9 +32,9 @@ if (_cmd == "speed")
     try
     {
         game_set_speed(_fps, gamespeed_fps);
-        // ★ 2026-11-17 实测修复：只设一次不够 —— 实测 speed 2（报 120）之后 game_get_speed 仍是 60，
-        //   说明有别的东西在本帧之后把 fps 改回原值（60 FPS 差异层 / 房间切换都会）。
-        //   所以记下目标值，由 ntl_console_power_tick 每帧强制维持；speed 1 时清除。
+        // ★ Fixed after real testing on 2026-11-17: setting it once is not enough - in testing, after speed 2 (reported 120) game_get_speed still returned 60,
+        //   which means something else resets fps to its old value after this frame (the 60 FPS diff layer / room switches both do).
+        //   So the target value is recorded and ntl_console_power_tick enforces it every frame; it is cleared on speed 1.
         global.ntl_speed_target = _fps;
         if (_mul == 1) global.ntl_speed_target = 0;
         ntl_console_log(ntl_ts("speed.ok", [string(_mul), string(_cur), string(_fps)]));
@@ -43,10 +43,10 @@ if (_cmd == "speed")
     return 1;
 }
 
-// ---- warp <房间名> [raw]：直接跳房间（默认先应用该房间的剧情快照）----
-// ★ 为什么不是裸 room_goto：warp 不重放剧情初始化，房间对象在 Create/Step 里读
-//   global.plot / global.flag[]，读到旧值就空场景甚至 Code Error。快照由 ntl_snap 实机采集，
-//   warp 前先把它应用上；warp <房间> raw 可跳过这一步（保持旧的纯跳转行为）。
+// ---- warp <room name> [raw]: jump straight to a room (by default the room's story snapshot is applied first) ----
+// ★ Why not a bare room_goto: warp does not replay story initialization, and room objects read
+//   global.plot / global.flag[] in Create/Step, so stale values give an empty scene or even a Code Error. Snapshots are captured on a real machine by ntl_snap,
+//   and are applied before warp; warp <room> raw skips this step (keeping the old plain-jump behavior).
 if (_cmd == "warp")
 {
     if (array_length(_args) == 0) { ntl_console_log(ntl_t("warp.u")); return 1; }
@@ -59,7 +59,7 @@ if (_cmd == "warp")
     }
     var _raw = 0;
     if (array_length(_args) > 1 && string_lower(string_trim(_args[1])) == "raw") _raw = 1;
-    // ★ 干跑：只报告会跳到哪个房间（含当前房间号）
+    // ★ Dry run: only report which room it would jump to (including the current room number)
     if (ntl_console_dry_block("warp", ntl_ts("dry.d_warp", [_rn, string(_rid), string(room)]))) return 1;
     if (_raw == 0)
     {
@@ -73,9 +73,9 @@ if (_cmd == "warp")
     return 1;
 }
 
-// ---- snap：剧情快照（存档 / 应用 / 自动采集）----
-// 面向用户：warp 到被跳过剧情的房间时不再「能看不能玩」。
-// 快照内容 = ntl_agent_state()（plot / flags 全表 / 队伍 / 物品），见 api/ntl_snap.gml。
+// ---- snap: story snapshot (save / apply / auto-capture) ----
+// User-facing: warping to a room whose story was skipped no longer leaves it "viewable but unplayable".
+// Snapshot contents = ntl_agent_state() (plot / full flags table / party / items), see api/ntl_snap.gml.
 if (_cmd == "snap")
 {
     var _s1 = "";
@@ -128,9 +128,9 @@ if (_cmd == "snap")
     return 1;
 }
 
-// ---- skipstory [帧数] / skipstory off：跳过剧情（自动连按 Z 走完整段过场）----
-// ★ 与原版的分工：原版「按住 C/Ctrl 快进」是加速打字机 + 自动连发（obj_writer.gml:194-212），
-//   但每句仍需按确认；本命令替玩家一路按 Z，直到剧情连续 3 秒没有任何变化才停。
+// ---- skipstory [frames] / skipstory off: skip story (auto-press Z through a whole cutscene) ----
+// ★ How this divides work with vanilla: vanilla's "hold C/Ctrl to fast-forward" speeds up the typewriter + auto-fires (obj_writer.gml:194-212),
+//   but every line still needs a confirm press; this command presses Z for the player all the way until the story shows no change for 3 consecutive seconds.
 if (_cmd == "skipstory")
 {
     var _sa = string_lower(string_trim(_rest));
@@ -151,7 +151,7 @@ if (_cmd == "skipstory")
     return 1;
 }
 
-// ---- hp [值]：查看/设置玩家血量（best-effort：自动找常见 HP 变量）----
+// ---- hp [value]: show/set player HP (best-effort: automatically finds common HP variables) ----
 if (_cmd == "hp")
 {
     var _m = ntl_console_hp_find();
@@ -174,7 +174,7 @@ if (_cmd == "hp")
     return 1;
 }
 
-// ---- god：无敌开关（每帧把 HP 拉满）----
+// ---- god: invincibility toggle (tops HP up every frame) ----
 if (_cmd == "god")
 {
     if (!variable_global_exists("ntl_god")) global.ntl_god = 0;
@@ -198,9 +198,9 @@ if (_cmd == "god")
     return 1;
 }
 
-// ==================== 开发者向 ====================
+// ==================== Developer-facing ====================
 
-// ---- pause / resume：冻结 / 恢复游戏逻辑 ----
+// ---- pause / resume: freeze / resume game logic ----
 if (_cmd == "pause")
 {
     global.ntl_paused = 1;
@@ -219,23 +219,23 @@ if (_cmd == "resume")
     ntl_console_log(ntl_t("resume.ok"));
     return 1;
 }
-// ---- step [n]：冻结状态下推进 n 帧 ----
+// ---- step [n]: advance n frames while frozen ----
 if (_cmd == "step")
 {
     var _n = (array_length(_args) > 0) ? max(1, floor(real(_args[0]))) : 1;
     if (_n > 600) _n = 600;
     global.ntl_paused = 1;
     global.ntl_step_frames = _n;
-    global.ntl_step_armed = 0;   // 两阶段推进：下一帧先激活，再一帧才真正跑
+    global.ntl_step_armed = 0;   // Two-phase advance: the next frame activates first, and only the frame after that actually runs
     ntl_console_log(ntl_ts("step.ok", [string(_n)]));
     return 1;
 }
 
-// ---- dump [名字]：导出当前房间快照到 Neutraled/logs/ ----
+// ---- dump [name]: export the current room snapshot to Neutraled/logs/ ----
 if (_cmd == "dump")
 {
     var _nm = (array_length(_args) > 0) ? _args[0] : ("room-" + string(room));
-    // ★ 反人类修复：原来打相对路径（Neutraled/logs/...），用户不知道文件在哪；改成绝对路径。
+    // ★ UX fix: it used to print a relative path (Neutraled/logs/...) and users had no idea where the file was; now it prints an absolute path.
     var _path = program_directory + "Neutraled/logs/dump-" + _nm + ".txt";
     ntl_ensure_dir(_path);
     var _out = ntl_t("dump.title") + "\n";
@@ -263,7 +263,7 @@ if (_cmd == "dump")
     return 1;
 }
 
-// ---- watch <对象> <变量> [帧数] / watch clear：逐帧跟踪变量到日志 ----
+// ---- watch <object> <variable> [frames] / watch clear: trace a variable frame by frame into the log ----
 if (_cmd == "watch")
 {
     if (!variable_global_exists("ntl_watch")) global.ntl_watch = [];
@@ -286,11 +286,11 @@ if (_cmd == "watch")
     return 1;
 }
 
-// ---- crash [yes|1|2|3]：故意触发运行时错误，验证崩溃隔离 ----
+// ---- crash [yes|1|2|3]: deliberately trigger a run time error to verify crash isolation ----
 if (_cmd == "crash")
 {
-    // ★ 反人类修复：以前光打一个 "crash" 就**立刻把游戏崩掉**（默认 kind=1），没有任何确认。
-    //   现在：crash 单独输入只是确认提示；crash yes 或 crash 1|2|3 才真的触发。
+    // ★ UX fix: typing just "crash" used to **crash the game immediately** (default kind=1) with no confirmation at all.
+    //   Now: "crash" alone only prints a confirmation prompt; only crash yes or crash 1|2|3 actually triggers it.
     if (array_length(_args) == 0)
     {
         ntl_console_log(ntl_t("crash.confirm"));
@@ -320,8 +320,8 @@ if (_cmd == "crash")
     return 1;
 }
 
-// ---- freeze <对象|global> <变量> [值]：每帧把变量锁成某值（不填值 = 锁住当前值）----
-//   比 hp/god 更通用：不依赖猜游戏内部命名，知道变量名就能锁（HP、坐标、计时、flag 都行）
+// ---- freeze <object|global> <variable> [value]: lock a variable to a value every frame (no value = lock the current value) ----
+//   More general than hp/god: it doesn't rely on guessing the game's internal naming - know the variable name and you can lock it (HP, position, timers, flags all work)
 if (_cmd == "freeze")
 {
     if (!variable_global_exists("ntl_freeze")) global.ntl_freeze = [];
@@ -346,7 +346,7 @@ if (_cmd == "freeze")
         _fval = _args[2];
         if (is_real(real(_fval)) && string(real(_fval)) == string(_fval)) _fval = real(_fval);
     }
-    // 立刻校验一次，避免锁一个不存在的东西还以为生效了
+    // Validate once immediately, so locking a nonexistent thing doesn't look like it worked
     var _okf = 0;
     if (_fscope == "global") { if (variable_global_exists(_fvar)) _okf = 1; }
     else
@@ -364,7 +364,7 @@ if (_cmd == "freeze")
     return 1;
 }
 
-// ---- autorun [文件]：执行启动脚本 ----
+// ---- autorun [file]: run the startup script ----
 if (_cmd == "autorun") { ntl_console_autorun(_rest); return 1; }
 
 return 0;

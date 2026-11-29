@@ -1,13 +1,13 @@
-/// ntl_heart_sprite() —— 官方二级菜单里那个「选中红心」的精灵索引。
-/// ★ 为什么必须按名字取、不能硬编码索引：**精灵索引每个章节都不一样** ——
-///   chapter4 = 3695、chapter1 = 922（对照表见 docs/MANAGE.md §11.4）。
-///   硬编码 3695 的版本在 chapter1 真机弹过（2026-09-27，用户报错）：
+/// ntl_heart_sprite() -- the sprite index of the "selection heart" in the official submenu.
+/// ★ Why it must be resolved by name and not hard-coded: **the sprite index differs per chapter** --
+///   chapter4 = 3695, chapter1 = 922 (mapping table in docs/MANAGE.md section 11.4).
+///   the version hard-coding 3695 popped an error on real hardware in chapter1 (2026-09-27, user report):
 ///     ERROR in action number 1 of Draw Event for object obj_darkcontroller:
 ///     Trying to draw non-existing sprite.
 ///     at gml_Script_ntl_modmenu_page_draw
-///   同一类坑的既有先例：ntl_font_big.gml / ntl_font_main.gml 也是按名字取字体
-///   （主字体索引随语言变化，日文语境下 mainbig 会换成 fnt_ja_mainbig）。
-/// 返回 -1 = 一个都没找到（调用方必须能不吃 sprite 地画下去）。
+///   existing precedent of the same pitfall: ntl_font_big.gml / ntl_font_main.gml also resolve fonts by name
+///   (the main font index changes with language; in a Japanese context mainbig becomes fnt_ja_mainbig).
+/// Returns -1 = none found (the caller must be able to keep drawing without any sprite).
 var _cands = ["spr_heart", "spr_heartsmall", "spr_heart_centered", "spr_heart_outline2"];
 var _hit = -1;
 for (var _i = 0; _i < array_length(_cands); _i += 1)
@@ -16,8 +16,8 @@ for (var _i = 0; _i < array_length(_cands); _i += 1)
     if (_s != -1 && sprite_exists(_s)) { _hit = _s; break; }
 }
 
-// 一次性诊断（写进 dr-api.log）：把「名字 -> 索引」的映射留档，
-// 下次哪个章节索引又不一样时，日志里直接能看到本章用的是几号。
+// One-shot diagnostic (written to dr-api.log): record the "name -> index" mapping,
+// so the next time some chapter's index differs again, the log directly shows which number this chapter uses.
 if (!variable_global_exists("ntl_heart_probe"))
 {
     global.ntl_heart_probe = 1;
@@ -33,7 +33,7 @@ if (!variable_global_exists("ntl_heart_probe"))
                 _d += _cands[_j] + "=(无) ";
         }
         var _nm = (_hit != -1) ? sprite_get_name(_hit) : "(无)";
-        // 顺带把本帧的帧率留档：60 FPS 差异层（mods/60fps_layer）生效时 room_speed 应为 60。
+        // Also record this frame's frame rate: room_speed should be 60 while the 60 FPS difference layer (mods/60fps_layer) is active.
         ntl_log("ui", "[面板] 红心精灵解析: " + _d + "⇒ 选用 index=" + string(_hit) + " name=" + _nm
             + " room_speed=" + string(room_speed) + " fps=" + string(fps) + " fps_real=" + string(fps_real));
     }

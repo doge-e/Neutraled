@@ -1,4 +1,4 @@
-/// ntl_lua_p_simple(s) —— 字面量 / 表 / 函数 / 前缀表达式
+/// ntl_lua_p_simple(s) - literals / tables / functions / prefix expressions
 var _s = argument[0];
 var _t = ntl_lua_p_peek(_s, 0);
 var _ty = ds_map_find_value(_t, "t");

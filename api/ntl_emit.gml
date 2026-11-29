@@ -1,4 +1,4 @@
-// ntl_emit(event_name, args_array) —— 广播事件到所有订阅者（handler 以 args 单参调用）
+// ntl_emit(event_name, args_array) -- broadcast an event to all subscribers (handlers are called with args as their single argument)
 var _ev = string(argument[0]);
 var _args = argument[1];
 if (is_undefined(_args)) _args = [];

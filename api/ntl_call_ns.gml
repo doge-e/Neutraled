@@ -1,5 +1,5 @@
-/// ntl_call_ns(name, args) —— 解析 "ns.func" 形式的依赖调用
-/// 返回 ds_map { found: 0/1, value: 结果 }（found=0 表示不是命名空间调用）
+/// ntl_call_ns(name, args) - resolve a dependency call in the form "ns.func"
+/// Returns ds_map { found: 0/1, value: result } (found=0 means it is not a namespace call)
 var _name = argument[0];
 var _args = argument[1];
 

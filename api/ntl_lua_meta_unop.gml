@@ -1,4 +1,4 @@
-/// ntl_lua_meta_unop(op, a) —— 一元元方法（__len / __unm / __tostring）
+/// ntl_lua_meta_unop(op, a) -- unary metamethods (__len / __unm / __tostring)
 var _op = string(argument[0]);
 var _a = argument[1];
 var _name = "";

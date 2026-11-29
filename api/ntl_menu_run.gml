@@ -1,4 +1,4 @@
-/// ntl_menu_run(i) —— 触发第 i 个 mod 面板项的 action（面板内部用；1 = 真的调用了）
+/// ntl_menu_run(i) —— trigger the action of the i-th mod panel item (used inside the panel; 1 = it really ran)
 var _m = ntl_menu_entry(argument[0]);
 if (_m == -1) return 0;
 var _act = string(ds_map_find_value(_m, "action"));

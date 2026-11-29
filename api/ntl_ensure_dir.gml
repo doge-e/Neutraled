@@ -1,12 +1,12 @@
-/// ntl_ensure_dir(path) —— 确保路径所在目录存在（GM 不会自动建目录）
-/// 传入文件路径或目录路径都可以：只对"看起来像文件"的去掉最后一段
+/// ntl_ensure_dir(path) - make sure the directory containing the path exists (GM does not create directories automatically)
+/// Either a file path or a directory path works: the last segment is stripped only when it "looks like a file"
 var _p = string(argument[0]);
 if (_p == "") return 0;
 
-// 统一成 /
+// Normalize to /
 _p = string_replace_all(_p, chr(92), "/");
 
-// 如果最后一段含 "." 就当它是文件，取前面的目录部分
+// If the last segment contains ".", treat it as a file and take the directory part before it
 var _lastSlash = 0;
 for (var _i = string_length(_p); _i >= 1; _i -= 1)
 {
@@ -21,7 +21,7 @@ if (_lastSlash > 0)
 if (_p == "" || string_length(_p) <= 3) return 0;
 if (directory_exists(_p)) return 1;
 
-// 逐级创建（GM 的 directory_create 不能一次建多级）
+// Create one level at a time (GM's directory_create cannot create several levels at once)
 var _acc = "";
 var _i2 = 1;
 while (_i2 <= string_length(_p))

@@ -1,4 +1,4 @@
-/// ntl_p_let —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_let - legacy script resource (one script resource per function, named after it)
 var _s = argument[0];
     ntl_p_next(_s);   // let
     var _t = ntl_p_next(_s);

@@ -1,8 +1,8 @@
-/// ntl_agent_instances() —— 把当前房间的全部实例写成 instances.json（供 agent 分析房间构成）
-/// 结构：{"n":N,"room":"...","items":[{"obj":"obj_xxx","x":100,"y":200,"idx":0,"depth":-20,"img":3.5}, ...]}
-///   img = image_index，用来判断「实例是否真的在跑 Step」（step 命令的验收判据）
-/// ★ 不输出 id：GML 2023.6 的实例 id 转字符串是 "ref 100030"（带 ref 前缀），不是纯数字；obj+x+y 已足够定位
-/// ★ 全部引号用 chr(34) 构造：GML 的双引号转义不可靠（P1 踩过，值的前引号会被吞）
+/// ntl_agent_instances() -- write all instances of the current room to instances.json (so an agent can analyze room composition)
+/// Structure: {"n":N,"room":"...","items":[{"obj":"obj_xxx","x":100,"y":200,"idx":0,"depth":-20,"img":3.5}, ...]}
+///   img = image_index, used to tell whether an instance is really running Step (the acceptance criterion for the step command)
+/// ★ No id output: in GML 2023.6 an instance id stringifies as "ref 100030" (with a ref prefix), not a plain number; obj+x+y is enough to locate it
+/// ★ All quotes are built with chr(34): GML's double-quote escaping is unreliable (hit in P1; the value's leading quote gets swallowed)
 var _arr = array_create(0, 0);
 try
 {
@@ -14,7 +14,7 @@ try
         array_push(_rec, y);
         array_push(_rec, id);
         array_push(_rec, depth);
-        array_push(_rec, image_index);   // 判活指标：step 推进时动画帧必须变
+        array_push(_rec, image_index);   // Liveness metric: the animation frame must change as step advances
         array_push(_arr, _rec);
     }
 }

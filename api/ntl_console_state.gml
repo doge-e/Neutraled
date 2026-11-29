@@ -1,15 +1,15 @@
-/// ntl_console_state(cmd, rest) —— 状态类命令实现
+/// ntl_console_state(cmd, rest) -- implementation of the status commands
 var _cmd = string(argument[0]);
 var _rest = (argument_count > 1) ? string(argument[1]) : "";
-var _LIMIT = 1000000;   // ★ 用户主诉修复：不再限制显示条数（原为 40 条上限）；缓冲已同步放大，见 ntl_console_log.gml
+var _LIMIT = 1000000;   // ★ fix for the user's main complaint: no longer limits how many lines are shown (it used to cap at 40); the buffer was enlarged to match, see ntl_console_log.gml
 
 if (_cmd == "room")
 {
     ntl_console_log(ntl_t("st.room") + ": " + string(room) + "  " + room_get_name(room));
     ntl_console_log(ntl_t("st.size") + ": " + string(room_width) + " x " + string(room_height));
     ntl_console_log(ntl_t("st.instances") + ": " + string(instance_count));
-    // ★ 反人类/错值修复：原来这一行也是 instance_count（与上一行同一个数，两个不同的键），
-    //   现在统计"有实例的对象**种类数**"，才是 st.objcount 该表达的东西。
+    // ★ anti-usability / wrong-value fix: this line used to be instance_count too (the same number as the previous line under two different keys),
+    //   now it counts "the **number of object types** that have instances", which is what st.objcount should express.
     var _seen = ds_map_create();
     var _objN = 0;
     for (var _i2 = 0; _i2 < instance_count; _i2 += 1)
@@ -53,8 +53,8 @@ if (_cmd == "inst")
 
 if (_cmd == "objs")
 {
-    // ★ 反人类修复：以前完全忽略参数、且把全部对象一次性打完（几百行刷屏）。
-    //   现在支持关键词过滤 + 显示上限 + "还有 N 条"。
+    // ★ anti-usability fix: it used to ignore the argument entirely and dump every object at once (hundreds of lines flooding the screen).
+    //   now it supports keyword filtering + a display cap + "N more rows".
     var _arr = ntl_inst_all_objs();
     var _kw = string_lower(string_trim(_rest));
     var _all = 0;
@@ -87,7 +87,7 @@ if (_cmd == "flags")
     if (_count > 200) _count = 200;
     var _total = array_length(global.flag);
     var _end = min(_start + _count - 1, _total - 1);
-    // ★ 反人类修复：以前只说 "global.flag[0..19]"，看不出总共有多少条、也不知道怎么翻页
+    // ★ anti-usability fix: it used to say only "global.flag[0..19]", giving no way to tell how many there are in total or how to page
     ntl_console_log(ntl_ts("st.flags_head", [string(_start), string(_end), string(_total)]));
     for (var _i = _start; _i <= _end; _i += 1)
         ntl_console_log("  [" + string(_i) + "] = " + string(global.flag[_i]));
@@ -118,8 +118,8 @@ if (_cmd == "maps")
         if (_kw2 != "" && string_pos(_kw2, string_lower(_nm)) <= 0) continue;
         array_push(_hit, _nm);
     }
-    // ★ 反人类修复（2026-09-28 实测）：原来无论有没有关键词都只打「可用地图: 123」，
-    //   关键词命中 0 条时整段输出就一行数字，看着像坏了。现在表头反映过滤结果、0 条时说明原因。
+    // ★ anti-usability fix (measured 2026-09-28): it used to print only "available maps: 123" whether or not a keyword was given,
+    //   so with 0 keyword hits the whole output was one line of digits and looked broken. Now the header reflects the filter result and 0 hits come with an explanation.
     var _tot = array_length(_files);
     if (_kw2 == "") ntl_console_log(ntl_ts("st.maps", [string(_tot)]));
     else if (array_length(_hit) == 0) ntl_console_log(ntl_ts("st.maps_none", [_rest, string(_tot)]));
@@ -137,7 +137,7 @@ if (_cmd == "saves")
     var _zips = ntl_file_list(_bak, "*.zip");
     ntl_console_log(ntl_ts("st.saves", [string(array_length(_zips))]));
     var _shown = 0;
-    // ★ 用户主诉修复：不再只显示最近 20 个 —— 备份全部列出（按时间顺序，最新的在最后）
+    // ★ fix for the user's main complaint: no longer shows only the latest 20 -- every backup is listed (chronological order, newest last)
     var _from = 0;
     for (var _i = _from; _i < array_length(_zips); _i += 1)
     {
@@ -161,8 +161,8 @@ if (_cmd == "cache")
 if (_cmd == "world")
 {
     ntl_console_log(ntl_t("st.world_head"));
-    // ★ 反人类修复：以前三项 global 都不存在时只打印一行标题就没了（看着像坏了）。
-    //   现在没有任何上下文时明确说清楚，并给出下一步该做什么。
+    // ★ anti-usability fix: when all three globals were missing it printed a single header line and stopped (which looked broken).
+    //   now, with no context at all, it says that clearly and tells you what to do next.
     var _any = 0;
     if (variable_global_exists("ntl_objects"))
     {

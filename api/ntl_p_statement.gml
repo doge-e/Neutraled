@@ -1,4 +1,4 @@
-/// ntl_p_statement —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_statement -- old-style script (one script asset per function, same name)
 var _s = argument[0];
     var _t = ntl_p_peek(_s);
     var _type = ds_map_find_value(_t, "t");
@@ -21,7 +21,7 @@ var _s = argument[0];
         }
     }
 
-    // 赋值 或 表达式语句
+    // assignment or expression statement
     var _e = ntl_p_expr(_s);
     if (ntl_p_is_op(_s, "="))
     {
@@ -33,7 +33,7 @@ var _s = argument[0];
         ntl_p_expect_op(_s, ";");
         return _a;
     }
-    // 复合赋值 += -= *= /=
+    // compound assignment += -= *= /=
     if (ntl_p_is_op(_s, "+=") || ntl_p_is_op(_s, "-=") || ntl_p_is_op(_s, "*=") || ntl_p_is_op(_s, "/="))
     {
         var _op = ds_map_find_value(ntl_p_next(_s), "v");
@@ -41,7 +41,7 @@ var _s = argument[0];
         var _a2 = ntl_p_node("assign");
         ds_map_add(_a2, "name", ds_map_find_value(_e, "name"));
         var _rhs = ntl_p_expr(_s);
-        // 展开为 x = x OP rhs
+        // expand to x = x OP rhs
         var _b = ntl_p_node("bin");
         ds_map_add(_b, "op", string_copy(_op, 1, 1));
         var _lv = ntl_p_node("var");

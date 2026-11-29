@@ -1,9 +1,9 @@
-/// ntl_map_load_chunked(id) —— 分块加载大地图（避免一次性把整图塞进显存）
+/// ntl_map_load_chunked(id) -- load a big map in chunks (avoids pushing the whole map into VRAM at once)
 ///
-/// 原理：把地图按 1024x1024 切成若干块，只加载当前视野附近的块。
-/// 对于 2400x1120 这类地图收益不大，但对 8000x8000 的超大地图是必需的。
+/// principle: cut the map into 1024x1024 chunks and load only the chunks near the current view.
+/// little benefit for maps like 2400x1120, but essential for huge maps such as 8000x8000.
 ///
-/// 返回 ds_map（与 ntl_map_load 兼容，多一个 "chunks" 字段）
+/// returns a ds_map (compatible with ntl_map_load, plus a "chunks" field)
 var _id = string(argument[0]);
 var _mp = ntl_map_load(_id);
 if (ds_map_find_value(_mp, "ok") != 1) return _mp;
@@ -12,10 +12,10 @@ var _w = ds_map_find_value(_mp, "width");
 var _h = ds_map_find_value(_mp, "height");
 var _chunk = 1024;
 
-// 小地图直接整张加载
+// small maps load whole
 if (_w <= _chunk * 2 && _h <= _chunk * 2) return _mp;
 
-// 大地图：登记为"分块模式"，绘制时按需加载
+// big map: register as "chunked mode", load on demand while drawing
 var _cols = ceil(_w / _chunk);
 var _rows = ceil(_h / _chunk);
 if (!variable_global_exists("ntl_map_chunks")) global.ntl_map_chunks = ds_map_create();

@@ -1,7 +1,7 @@
-/// ntl_keynorm(s) —— 匹配用归一化：转小写、只保留 a-z0-9（"Deltarune 60 FPS" → "deltarune60fps"）
-/// 用途：把 mods/ 目录名（ForestPatch、TimelineForest、deltarune_60_fps）
-/// 对上产物 mods.json 里的 Name/Id 段（"Forest Patch"、"test.timelineforest"、"Deltarune 60 FPS"）——
-/// 空格、下划线、连字符、点、大小写的差异全部抹平。非 ASCII（中文目录名）会被丢弃，不会误匹配。
+/// ntl_keynorm(s) - normalization for matching: lowercase, keep only a-z0-9 ("Deltarune 60 FPS" → "deltarune60fps")
+/// Use: match mods/ directory names (ForestPatch, TimelineForest, deltarune_60_fps)
+/// against the Name/Id segments in the product's mods.json ("Forest Patch", "test.timelineforest", "Deltarune 60 FPS") -
+/// differences in spaces, underscores, hyphens, dots and case are all flattened. Non-ASCII (Chinese directory names) is dropped, so there are no false matches.
 var _s = string_lower(string(argument[0]));
 var _o = "";
 for (var _i = 1; _i <= string_length(_s); _i += 1)

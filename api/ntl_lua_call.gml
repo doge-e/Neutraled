@@ -1,4 +1,4 @@
-/// ntl_lua_call(fn, args) —— 调用函数（Lua 函数 / 宿主函数字符串）
+/// ntl_lua_call(fn, args) —— call a function (a Lua function / a host function string)
 var _fn = argument[0];
 var _args = argument[1];
 if (_args == undefined) _args = [];
@@ -10,7 +10,7 @@ if (variable_global_exists("ntl_lua_dbg") && global.ntl_lua_dbg == 1)
             " keys=" + string((is_real(_fn)) ? string(ds_map_size(_fn)) : -1));
 }
 
-// ---- Lua 函数 ----
+// ---- Lua function ----
 if (ntl_lua_is_fn(_fn))
 {
     var _env = ntl_lua_env_new(ds_map_find_value(_fn, "env"));
@@ -20,7 +20,7 @@ if (ntl_lua_is_fn(_fn))
     for (var _i = 0; _i < _pc; _i += 1)
         ntl_lua_env_declare(_env, _params[_i], (_i < _ac) ? _args[_i] : undefined);
 
-    // 可变参数
+    // variadic arguments
     if (ds_map_find_value(_fn, "vararg") == 1)
     {
         var _rest = [];
@@ -45,7 +45,7 @@ if (ntl_lua_is_fn(_fn))
         ntl_log("lua", "[DIAG-r] result=" + _d1);
     }
 
-    // 解包 return 信号（函数体里的 return a+b 会变成控制信号）
+    // unwrap the return signal (a return a+b inside the function body becomes a control signal)
     if (ntl_lua_is_ctrl(_r))
     {
         var _kind = ds_map_find_value(_r, "_ntlctrl");
@@ -61,12 +61,12 @@ if (ntl_lua_is_fn(_fn))
     return _r;
 }
 
-// ---- 宿主函数（字符串形式）----
+// ---- host function (string form) ----
 if (is_string(_fn) && string_length(_fn) > 0)
 {
     var _f = _fn;
     if (string_copy(_f, 1, 7) == "__host:") _f = string_delete(_f, 1, 7);
-    // ★ 崩溃隔离：宿主函数内部的 GML 错误（如 ds_map 传错句柄）不能崩溃游戏
+    // ★ Crash isolation: a GML error inside a host function (e.g. a wrong ds_map handle) must not crash the game
     try
     {
         if (string_copy(_f, 1, 6) == "__lua_") return ntl_lua_host(_f, _args);
@@ -80,7 +80,7 @@ if (is_string(_fn) && string_length(_fn) > 0)
     }
 }
 
-// ---- 表带 __call ----
+// ---- table with __call ----
 if (is_real(_fn))
 {
     var _cm = ntl_lua_metamethod(_fn, "__call");

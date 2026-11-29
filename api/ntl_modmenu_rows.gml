@@ -1,15 +1,15 @@
-/// ntl_modmenu_rows() —— 当前视图的完整行列表（**唯一来源**：绘制 / 输入 / 计数都读它）
-/// 每行 = [标签, 数值, 说明, 变灰, kind, action]：
-///   kind   0 = 普通项（可选）  1 = 分组标题（纯排版，光标跳过）  2 = 模组项（可选的普通项，缩进一档）
-///   action 主视图按 Z 时干什么：
-///          "chapters" / "mods" / "lang" / "deploy" / "close" = 面板内置动作
-///          "script:<脚本名>" = mod 用 ntl_menu_add 注册的开关（跑那个脚本）
-///          "" = 没有动作（分组标题）
-///          子视图（chapters/mods/langs）的输入由各自的按键分支处理，这里统一留 ""。
-/// ★ 用户反馈「设置选项无法分清是哪个 mod 的」的修法：mod 项不再与内置行混排，
-///   而是插在分组标题「── <mod 名> ──」下面并缩进一档。
-/// 缓存：global.ntl_modmenu_rows_cache = [签名, 行数组]；按键确认 / 打开面板 / 切语言时清空
-///（行内容会随开关状态变，别让缓存骗人）。
+/// ntl_modmenu_rows() -- the complete row list for the current view (**single source**: drawing / input / counting all read it)
+/// Each row = [label, value, desc, grayed, kind, action]:
+///   kind   0 = normal item (selectable)  1 = group header (layout only, cursor skips it)  2 = mod item (selectable normal item, indented one level)
+///   action what the main view does on Z:
+///          "chapters" / "mods" / "lang" / "deploy" / "close" = built-in panel actions
+///          "script:<script name>" = a switch a mod registered with ntl_menu_add (runs that script)
+///          "" = no action (group header)
+///          Input for sub-views (chapters/mods/langs) is handled by their own key branches; this stays "" for them all.
+/// ★ Fix for the user report "cannot tell which mod a setting belongs to": mod items are no longer mixed in with built-in rows,
+///   but inserted under the group header "── <mod name> ──" and indented one level.
+/// Cache: global.ntl_modmenu_rows_cache = [signature, row array]; cleared on key confirm / panel open / language switch
+/// (row contents change with switch state, so do not let the cache lie).
 var _view = variable_global_exists("ntl_modmenu_view") ? string(global.ntl_modmenu_view) : "main";
 var _k = ntl_menu_count();
 var _modsArr = variable_global_exists("ntl_modmenu_mods") ? global.ntl_modmenu_mods : [];
@@ -28,7 +28,7 @@ if (_view == "main")
 {
     array_push(_rows, [ntl_t("menu.chapters"), ntl_ts("menu.ch_count", [string(_chN)]), ntl_t("menu.d_chapters"), 0, 0, "chapters"]);
 
-    // ★ 显示"本产物实际加载 N / 磁盘已安装 M"：只写一个 12 会让人以为是已安装数（用户的老诉求）
+    // ★ Show "N actually loaded in this build / M installed on disk": showing only a 12 would make people think it is the installed count (a long-standing user request)
     var _ld = ntl_modmenu_loaded_count();
     var _ins = ntl_modmenu_modcount();
     var _vl = (_ld >= 0) ? (string(_ld) + " / " + string(_ins)) : string(_ins);
@@ -39,7 +39,7 @@ if (_view == "main")
 
     if (_k > 0)
     {
-        // 按 owner 分组（保持注册顺序；owner 为空 = 通用组）。不用 ds_map，避免每帧建销资源。
+        // Group by owner (keeping registration order; empty owner = generic group). No ds_map, to avoid building and destroying resources every frame.
         var _onames = [];
         var _oidxs = [];
         for (var _i = 0; _i < _k; _i += 1)
@@ -114,7 +114,7 @@ else if (_view == "chapters")
 }
 else
 {
-    // mods 视图：mods/ 下的目录名 + 「本产物是否加载了这个 mod」+ 显示名/版本（只读，没有动作）
+    // mods view: directory names under mods/ + "did this build load this mod" + display name/version (read-only, no action)
     for (var _i = 0; _i < array_length(_modsArr); _i += 1)
     {
         var _dn = string(_modsArr[_i]);

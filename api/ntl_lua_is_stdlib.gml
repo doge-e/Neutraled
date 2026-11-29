@@ -1,4 +1,4 @@
-/// ntl_lua_is_stdlib(name) —— 是否 Lua 标准库函数名
+/// ntl_lua_is_stdlib(name) -- whether this is a Lua standard library function name
 var _n = string(argument[0]);
 switch (_n)
 {

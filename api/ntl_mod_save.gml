@@ -1,4 +1,4 @@
-/// ntl_mod_save(mod, slot) —— mod 独立存档槽
+/// ntl_mod_save(mod, slot) -- a mod's own save slot
 var _mod = "unknown";
 if (argument_count > 0) _mod = string(argument[0]);
 var _slot = "auto";

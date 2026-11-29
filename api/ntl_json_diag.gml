@@ -1,8 +1,8 @@
-/// ntl_json_diag() —— 一次性诊断：本产物 Neutraled/mods.json 的读取/解析链路（排 "已加载 0"）。
-/// 真根因（2026-10-02 已定，见 builder/Program.cs:2432 注释）：C# 默认编码器把中文 mod 名写成 \uXXXX，
-///   而 GameMaker 的 json_parse 吃不下 \uXXXX ⇒ 整个清单解析失败 ⇒ 面板恒「已加载 0」。
-/// 这条日志仍保留，用于**下次真机一键定性**：打印 转义个数 / 解析计数 / 原文头部 + 合成对照组
-///   （对照组含一例 \uXXXX 转义样本，可直接看到 json_parse 是否吃得下）。1.0.1 发布前可删。
+/// ntl_json_diag() -- one-shot diagnostic: the read/parse path of Neutraled/mods.json in this build (to rule out "0 loaded").
+/// real root cause (settled 2026-10-02, see the comment at builder/Program.cs:2432): the C# default encoder writes Chinese mod names as \uXXXX,
+///   and GameMaker's json_parse cannot swallow \uXXXX ⇒ the whole manifest fails to parse ⇒ the panel always says "0 loaded".
+/// this log line is kept for **one-key diagnosis on the next device run**: it prints the escape count / parse count / raw head plus a synthetic control set
+///   (the control set contains one \uXXXX escaped sample, so it is directly visible whether json_parse swallows it). Can be removed before the 1.0.1 release.
 if (variable_global_exists("ntl_json_diag_done")) return 0;
 global.ntl_json_diag_done = 1;
 
@@ -12,7 +12,7 @@ var _hd = string_copy(_txt, 1, 90);
 _hd = string_replace_all(_hd, chr(13), "");
 _hd = string_replace_all(_hd, chr(10), "<NL>");
 
-// 合成对照组：每例独立 try，异常不打断（json_parse 失败在 GM 里是抛异常）
+// synthetic control set: each case has its own try, an exception does not stop the rest (a json_parse failure throws in GM)
 var _syn = "";
 var _cases = ["[]", "[1,2,3]", "[{\"Id\":\"a\"},{\"Id\":\"b\"}]", "{\"mods\":[{\"Id\":\"a\"}]}",
     "{\"version\":1,\"mods\":[]}", "{\"n\":\"\\u51B0\"}", "{\"n\":\"冰\"}"];
@@ -31,9 +31,9 @@ for (var _i = 0; _i < array_length(_cases); _i += 1)
     _syn += " | " + _s + " => " + _k;
 }
 
-// ★ 顺序 bug 修复（2026-10-02）：原来把 global.ntl_modmenu_loaded_diag 写在 ntl_modmenu_loaded()
-//   **之前**求值 ⇒ 该全局尚未被设置 ⇒ unset variable 异常，整条日志变成「诊断脚本异常（已忽略）」。
-//   现在先算计数，再拼字符串，并用 variable_global_exists 守卫。
+// ★ order bug fix (2026-10-02): global.ntl_modmenu_loaded_diag used to be evaluated **before** ntl_modmenu_loaded()
+//   ⇒ that global was not set yet ⇒ unset variable exception, and the whole log became "diagnostic script failed (ignored)".
+//   now the counts are computed first, then the string is built, guarded by variable_global_exists.
 var _ldc = -1;
 try { _ldc = ntl_modmenu_loaded_count(); } catch (e) { _ldc = -2; }
 var _ldn = -1;

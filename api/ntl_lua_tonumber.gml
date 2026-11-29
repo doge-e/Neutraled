@@ -1,4 +1,4 @@
-/// ntl_lua_tonumber(v) —— 数字转换（失败返回 undefined）
+/// ntl_lua_tonumber(v) -- numeric conversion (returns undefined on failure)
 var _v = argument[0];
 if (is_real(_v)) return _v;
 if (is_string(_v))

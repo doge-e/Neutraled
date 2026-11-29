@@ -1,4 +1,4 @@
-/// ntl_tok —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_tok -- old-style script (one script asset per function, same name)
 var _src = argument[0];
     var _toks = ds_list_create();
     var _len = string_length(_src);
@@ -9,18 +9,18 @@ var _src = argument[0];
     {
         var _c = string_char_at(_src, _i);
 
-        // 换行
+        // newline
         if (_c == chr(10)) { _line += 1; _i += 1; continue; }
-        // 空白
+        // whitespace
         if (_c == " " || _c == chr(9) || _c == chr(13)) { _i += 1; continue; }
 
-        // 注释 //...
+        // comment //...
         if (_c == "/" && string_char_at(_src, _i + 1) == "/")
         {
             while (_i <= _len && string_char_at(_src, _i) != chr(10)) _i += 1;
             continue;
         }
-        // 注释 /* ... */
+        // comment /* ... */
         if (_c == "/" && string_char_at(_src, _i + 1) == "*")
         {
             _i += 2;
@@ -33,7 +33,7 @@ var _src = argument[0];
             continue;
         }
 
-        // 数字（整数/小数）
+        // number (integer/decimal)
         if (ntl_tok_is_digit(_c))
         {
             var _s = "";
@@ -50,7 +50,7 @@ var _src = argument[0];
             continue;
         }
 
-        // 字符串 "..."
+        // string "..."
         if (_c == "\"")
         {
             var _str = "";
@@ -78,7 +78,7 @@ var _src = argument[0];
             continue;
         }
 
-        // 标识符 / 关键字
+        // identifier / keyword
         if (ntl_tok_is_alpha(_c))
         {
             var _id = "";
@@ -95,7 +95,7 @@ var _src = argument[0];
             continue;
         }
 
-        // 运算符（双字符优先）
+        // operators (two-character ones first)
         var _two = string_char_at(_src, _i) + string_char_at(_src, _i + 1);
         var _isTwo = (_two == "==" || _two == "!=" || _two == "<=" || _two == ">=" || _two == "&&" || _two == "||");
         var _mop = ds_map_create();

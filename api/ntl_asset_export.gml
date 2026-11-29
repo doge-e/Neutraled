@@ -1,12 +1,12 @@
-/// ntl_asset_export(kind, name, value) —— 把一个**游戏资源**导出给其他 mod 使用
+/// ntl_asset_export(kind, name, value) -- export a **game asset** for other mods to use
 ///
 /// kind: "sprite" / "sound" / "object" / "map" / "path" / "data"
 ///
-/// 用法（mod A）：
+/// Usage (mod A):
 ///   local spr = ntl_sprite_from_file(__mod_dir .. "/kris_custom.png")
 ///   ntl_asset_export("sprite", "kris_custom", spr)
 ///
-/// 其他 mod 就能：
+/// then other mods can:
 ///   local spr = ntl_asset_import("a.mod", "kris_custom")
 ///   draw_sprite(spr, 0, x, y)
 if (!variable_global_exists("ntl_asset_reg")) global.ntl_asset_reg = ds_map_create();
@@ -19,7 +19,7 @@ var _self = "unknown";
 if (variable_global_exists("ntl_current_mod") && string(global.ntl_current_mod) != "")
     _self = string(global.ntl_current_mod);
 
-// 结构：reg[modId][kind][name] = value
+// structure: reg[modId][kind][name] = value
 if (!ds_map_exists(global.ntl_asset_reg, _self))
     ds_map_add(global.ntl_asset_reg, _self, ds_map_create());
 var _mod = ds_map_find_value(global.ntl_asset_reg, _self);

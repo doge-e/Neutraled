@@ -1,8 +1,8 @@
-/// ntl_face_scan() —— 读 Neutraled/faces/index.json，把每张替换图载入并登记。返回成功条数。
-/// 幂等：重复调用会先清空旧表（热重载 / 控制台命令都靠这个刷新）。
-/// 注意：本文件是「裸函数体」形式（没有 function 包裹、参数用 argument[]）——
-///   这是 Neutraled api 目录的约定；写成 function xxx() {...} 会走 UTMT 的函数定义路径，
-///   注入后变成空壳脚本（调用返回 0、函数体不执行），实测表现为「头像不画、也没有报错」。
+/// ntl_face_scan() -- read Neutraled/faces/index.json, load and register each replacement image. Returns the number of successes.
+/// Idempotent: repeated calls clear the old table first (hot reload / console commands rely on this to refresh).
+/// Note: this file is in "bare function body" form (no function wrapper, parameters via argument[]) --
+///   that is the convention of Neutraled's api directory; writing function xxx() {...} takes UTMT's function definition path,
+///   which after injection becomes an empty-shell script (the call returns 0, the body never runs) -- on hardware this showed as "faces not drawn, no error either".
 var _dir = program_directory + "Neutraled/faces/";
 var _idx = _dir + "index.json";
 
@@ -49,7 +49,7 @@ for (var _i = 0; _i < array_length(_list); _i += 1)
     }
     var _new = ntl_sprite_from_file(_p);
     if (_new < 0) continue;
-    // 原点对齐原图，避免画出来位置偏
+    // Align the origin to the source image so the drawing is not offset
     try { sprite_set_offset(_new, sprite_get_xoffset(_spr), sprite_get_yoffset(_spr)); } catch (e) {}
     ds_map_replace(global.ntl_face_swap, string(_spr) + "#" + string(_sub), _new);
     _n += 1;

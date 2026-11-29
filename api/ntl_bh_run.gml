@@ -1,6 +1,6 @@
-/// ntl_bh_run(funcName, mode, args, origValue) —— 内置函数 Hook 的运行时分派
-/// 返回数组 [handled(0/1), value]
-///   handled=1 → 包装函数直接返回 value，不再调用原函数
+/// ntl_bh_run(funcName, mode, args, origValue) -- run-time dispatch for built-in function hooks
+/// Returns the array [handled(0/1), value]
+///   handled=1 -> the wrapper returns value directly without calling the original function
 var _fn = string(argument[0]);
 var _mode = string(argument[1]);
 var _args = argument[2];

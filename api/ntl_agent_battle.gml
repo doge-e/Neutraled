@@ -1,7 +1,7 @@
-/// ntl_agent_battle() —— 导出当前战斗的敌人槽真实属性（MER 修复的真机验收判据）
-/// 判据：monstername 必须是 MER 配的名字（Bloxer/Hathy），不是 "Enemy"；monstertype 必须是 0
-/// ★ 字段名按 ch1 反编译源码核实（scr_monstersetup.gml:5-26）：monstername/monstermaxhp/
-///   monsterhp/monsterat/monsterdf/monstertype/canact/actname —— 不是 global.name/maxhp
+/// ntl_agent_battle() - export the real attributes of the enemy slots in the current battle (the real-machine acceptance criterion for the MER fix)
+/// Criterion: monstername must be the name configured by MER (Bloxer/Hathy), not "Enemy"; monstertype must be 0
+/// ★ Field names verified against the decompiled ch1 source (scr_monstersetup.gml:5-26): monstername/monstermaxhp/
+///   monsterhp/monsterat/monsterdf/monstertype/canact/actname - not global.name/maxhp
 var _q = chr(34);
 var _sb = "";
 var _cnt = 0;

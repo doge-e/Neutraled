@@ -1,5 +1,5 @@
-/// ntl_lang_list() —— 可用语言码列表：内置 zh/en + Neutraled/lang/lang_<code>.json 外部包
-/// 顺序：zh 在最前（界面中文原文），外部包按字母序，en 在最后。章节选择器按 L 用这个顺序循环。
+/// ntl_lang_list() -- list of available language codes: built-in zh/en + Neutraled/lang/lang_<code>.json external packs
+/// order: zh first (the UI's original Chinese copy), external packs alphabetically, en last. The chapter selector cycles through this order on L.
 var _out = [];
 array_push(_out, "zh");
 var _names = [];
@@ -16,7 +16,7 @@ try
     file_find_close();
 }
 catch (e) { ntl_log("i18n", "语言列表枚举失败: " + string(e)); }
-// 冒泡排序（不想依赖 array_sort 对不同平台的行为）
+// bubble sort (not relying on array_sort's behaviour on different platforms)
 for (var _i = 0; _i < array_length(_names); _i += 1)
 {
     for (var _j = _i + 1; _j < array_length(_names); _j += 1)

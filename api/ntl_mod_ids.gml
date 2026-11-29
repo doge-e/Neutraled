@@ -1,4 +1,4 @@
-/// ntl_mod_ids() —— 只返回 mod id 的数组（Lua 表形式，便于 # 和 ipairs）
+/// ntl_mod_ids() - return an array of mod ids only (Lua table form, convenient for # and ipairs)
 if (!variable_global_exists("ntl_mod_reg")) return ntl_lua_table_new();
 var _keys = ntl_dsmap_keys(global.ntl_mod_reg);
 var _t = ntl_lua_table_new();

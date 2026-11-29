@@ -1,5 +1,5 @@
-/// ntl_console_timed_exec(cmdline) —— 执行命令并显示耗时
-/// 用于调试"为什么这条命令这么慢"
+/// ntl_console_timed_exec(cmdline) —— run a command and show the time taken
+/// used to debug "why is this command so slow"
 var _line = string(argument[0]);
 var _t0 = current_time;
 ntl_console_exec(_line);

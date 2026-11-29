@@ -1,18 +1,18 @@
-/// ntl_live_sort_by_deps() —— 按 mod 之间的依赖关系重排加载顺序
+/// ntl_live_sort_by_deps() -- reorder the load order according to the dependencies between mods
 ///
-/// 目的：**mod 互操作**要求被依赖的 mod 先初始化。
-///       例如 InteropB 依赖 InteropA，则 A 的 on_init 必须先跑（A 先导出 API）。
+/// Purpose: **mod interop** requires the depended-on mod to be initialised first.
+///       For example InteropB depends on InteropA, so A's on_init must run first (A exports its API first).
 ///
-/// 算法：简单拓扑排序（dependencies 里声明的 id 必须先于自己）
-///       - 读取每个 mod 目录下的 mod.json 的 dependencies
-///       - 未在依赖图中的 mod 保持原相对顺序（稳定）
-///       - 检测到环时保持原顺序并记日志（不阻塞）
+/// Algorithm: a simple topological sort (ids declared in dependencies must come before the mod itself)
+///       - read dependencies from mod.json in each mod directory
+///       - mods not in the dependency graph keep their original relative order (stable)
+///       - on a cycle, keep the original order and log it (do not block)
 if (!variable_global_exists("ntl_live_mods")) return 0;
 var _mods = global.ntl_live_mods;
 var _n = ds_list_size(_mods);
 if (_n <= 1) return _n;
 
-// 1) 收集每个 mod 的 id 与依赖
+// 1) collect each mod's id and dependencies
 var _ids = [];
 var _deps = [];
 for (var _i = 0; _i < _n; _i += 1)
@@ -35,7 +35,7 @@ for (var _i = 0; _i < _n; _i += 1)
                     for (var _k = 0; _k < array_length(_dp); _k += 1)
                     {
                         var _spec = string(_dp[_k]);
-                        // 支持 "id" 与 "id >= 1.0.0" 两种写法
+                        // supports both "id" and "id >= 1.0.0" forms
                         var _sp = string_pos(" ", _spec);
                         if (_sp > 0) _spec = string_copy(_spec, 1, _sp - 1);
                         array_push(_dlist, _spec);
@@ -48,7 +48,7 @@ for (var _i = 0; _i < _n; _i += 1)
     array_push(_deps, _dlist);
 }
 
-// 2) 拓扑排序（稳定：同等条件下保持原顺序）
+// 2) topological sort (stable: keep the original order on ties)
 var _out = [];
 var _done = [];
 for (var _i = 0; _i < _n; _i += 1) array_push(_done, 0);
@@ -62,13 +62,13 @@ while (_progress == 1 && _guard < _n + 5)
     for (var _i = 0; _i < _n; _i += 1)
     {
         if (_done[_i] == 1) continue;
-        // 检查它的依赖是否都已完成
+        // check whether all of its dependencies are done
         var _ok = 1;
         var _myDeps = _deps[_i];
         for (var _d = 0; _d < array_length(_myDeps); _d += 1)
         {
             var _want = _myDeps[_d];
-            // 找到依赖在列表里的位置
+            // find the dependency's position in the list
             for (var _j = 0; _j < _n; _j += 1)
             {
                 if (_ids[_j] != _want) continue;
@@ -86,13 +86,13 @@ while (_progress == 1 && _guard < _n + 5)
     }
 }
 
-// 3) 把剩下的（有环的）按原顺序接在后面
+// 3) append the rest (those in a cycle) in their original order
 for (var _i = 0; _i < _n; _i += 1)
 {
     if (_done[_i] == 0) array_push(_out, ds_list_find_value(_mods, _i));
 }
 
-// 4) 回写
+// 4) write back
 ds_list_clear(_mods);
 for (var _i = 0; _i < array_length(_out); _i += 1) ds_list_add(_mods, _out[_i]);
 

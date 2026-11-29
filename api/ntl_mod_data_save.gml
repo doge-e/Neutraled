@@ -1,4 +1,4 @@
-/// ntl_mod_data_save() —— 把 mod 共享数据存盘
+/// ntl_mod_data_save() - save the shared mod data to disk
 if (!variable_global_exists("ntl_mod_data")) return 0;
 if (!variable_global_exists("ntl_mod_data_dirty") || global.ntl_mod_data_dirty != 1) return 0;
 
@@ -20,7 +20,7 @@ _sb += "}";
 
 try
 {
-// 确保目录存在（GM 不会自动建目录，file_text_open_write 会静默失败）
+// Make sure the directory exists (GM does not create directories, and file_text_open_write fails silently)
 ntl_ensure_dir(_path);
     var _f = file_text_open_write(_path);
     file_text_write_string(_f, _sb);

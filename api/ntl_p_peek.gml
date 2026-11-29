@@ -1,4 +1,4 @@
-/// ntl_p_peek —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_peek -- old-style script (one script asset per function, same name)
 var _s = argument[0];
     if (!is_real(_s) || !ds_exists(_s, ds_type_map)) return undefined;
     var _toks = ds_map_find_value(_s, "toks");

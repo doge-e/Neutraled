@@ -1,16 +1,16 @@
-/// ntl_ns_load() —— 从 api-registry.json 构建命名空间映射
-///  注意：一律用 variable_struct_get 读取 JSON 字段（struct.field 形式在 UTMT 编译下不可靠）
-///  global.ntl_ns       : ds_map "ns.func" -> 实际脚本资源名
-///  global.ntl_ns_const : ds_map "ns.CONST" -> 值
-///  global.ntl_mods_info: 数组 [{id,name,author,ns}]
+/// ntl_ns_load() -- build the namespace mapping from api-registry.json
+///  Note: always read JSON fields with variable_struct_get (the struct.field form is unreliable under UTMT compilation)
+///  global.ntl_ns       : ds_map "ns.func" -> the actual script asset name
+///  global.ntl_ns_const : ds_map "ns.CONST" -> value
+///  global.ntl_mods_info: array [{id,name,author,ns}]
 
 global.ntl_ns = ds_map_create();
 global.ntl_ns_const = ds_map_create();
 global.ntl_mods_info = [];
 
-// * 优先读「运行时精简注册表」（只含 mods 段，~10 KB）。
-//   完整版 api-registry.json 有 ~1 MB / 2 万行，而下面这句逐行拼接是 O(n^2)，
-//   实测在真机上卡 19.6 秒（开机总耗时 22.5 秒的主因）。
+// * Prefer the "run time slim registry" (contains only the mods section, ~10 KB).
+//   the full api-registry.json is ~1 MB / 20k lines, and the line-by-line concatenation below is O(n^2),
+//   measured as a 19.6 second stall on real hardware (the main cause of a 22.5 second total start-up).
 var _path = program_directory + "Neutraled/ns-registry.json";
 if (!file_exists(_path)) _path = program_directory + "Neutraled/api-registry.json";
 if (!file_exists(_path))
@@ -64,7 +64,7 @@ try
         ds_map_add(_info, "ns", _ns);
         global.ntl_mods_info[_i] = _info;
 
-        // 导出函数
+        // exported functions
         var _fns = variable_struct_get(_m, "functions");
         if (_fns == undefined || !is_array(_fns)) _fns = [];
         var _fc = array_length(_fns);
@@ -79,7 +79,7 @@ try
             _fnCount += 1;
         }
 
-        // 导出常量
+        // exported constants
         var _cs = variable_struct_get(_m, "constants");
         if (_cs == undefined || !is_array(_cs)) _cs = [];
         var _cc = array_length(_cs);

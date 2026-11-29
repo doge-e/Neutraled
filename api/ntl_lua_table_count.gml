@@ -1,4 +1,4 @@
-/// ntl_lua_table_count(t) —— 有效键数量（不含内部键）
+/// ntl_lua_table_count(t) -- the number of valid keys (internal keys excluded)
 var _t = argument[0];
 if (!is_real(_t) || !ds_exists(_t, ds_type_map)) return 0;
 var _keys = ntl_dsmap_keys(_t);

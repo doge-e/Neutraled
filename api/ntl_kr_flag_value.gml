@@ -1,4 +1,4 @@
-/// ntl_kr_flag_value(args) —— 从参数表里取出 flag 的值（最后一个非表参数）
+/// ntl_kr_flag_value(args) -- extract the flag value from the argument table (the last non-table argument)
 var _args = argument[0];
 var _n = array_length(_args);
 var _val = undefined;

@@ -1,11 +1,11 @@
-/// ntl_console_style(key, value) —— 控制台外观设置
-/// key: lines（显示行数 5-30）/ alpha（透明度 0.3-1.0）/ font（字号缩放，暂不支持）
+/// ntl_console_style(key, value) -- console appearance settings
+/// key: lines (displayed rows 5-30) / alpha (opacity 0.3-1.0) / font (font scale, not supported yet)
 if (!variable_global_exists("ntl_console_lines_shown")) global.ntl_console_lines_shown = 14;
 if (!variable_global_exists("ntl_console_alpha")) global.ntl_console_alpha = 0.88;
 
-// ★ 反人类缺陷修复（2026-09-28 实测）：分派方 ntl_console_exec 传进来的只有一整条参数串
-//   （style lines 10 → argument[0] = "lines 10"），而这里原来只读 argument[0]、
-//   把 argument[1] 当成值 ⇒ 「style lines 10」/「style alpha 0.7」永远走"无参"分支，值根本改不掉。
+// ★ Usability-defect fix (measured 2026-09-28): the dispatcher ntl_console_exec passes in one whole argument string
+//   (style lines 10 -> argument[0] = "lines 10"), while this used to read only argument[0] and
+//   treat argument[1] as the value => "style lines 10" / "style alpha 0.7" always took the "no arguments" branch and the value never changed.
 var _k = "";
 var _v = "";
 if (argument_count > 1)

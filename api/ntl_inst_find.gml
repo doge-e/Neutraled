@@ -1,4 +1,4 @@
-/// ntl_inst_find(objName) —— 按名字找对象的所有实例（返回数组）
+/// ntl_inst_find(objName) - find all instances of an object by name (returns an array)
 var _name = string(argument[0]);
 var _obj = asset_get_index(_name);
 if (_obj < 0) return [];

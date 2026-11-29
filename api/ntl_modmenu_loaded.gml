@@ -1,12 +1,12 @@
-/// ntl_modmenu_loaded() —— 本产物**实际加载**的 mod 清单（数组，元素 = struct: Id/Name/Version）
-/// 来源：builder 每次部署写在**产物目录**里的 <working_directory>Neutraled/mods.json
-///   ★ 2026-10-02（用户反馈「显示 0 mod 加载」）真根因：builder 那时用**默认编码器**写 mods.json，
-///     「冰封帷幕」「汉化组」等含中文的 mod 名被写成 \uXXXX 转义，而 **GameMaker 的 json_parse 吃不下 \uXXXX**
-///     （老坑 15，chapters.json 已实测）⇒ json_parse 抛异常 ⇒ 本函数返回空数组 ⇒ 面板恒显示「已加载 0」。
-///     已在 builder 侧修掉（Program.cs:2432 改用 Paths.Json）；这里保留双形态读取 + 转义计数诊断作兜底。
-///     注意：**不是**「顶层数组读不出数组」——顶层数组形态本身没问题，见 ntl_json_diag 对照组。
-/// 读不到（老产物 / 外部章节 exe）返回空数组，调用方回退显示"已安装"数。
-/// 缓存：global.ntl_modmenu_loaded_cache（面板打开时由 ntl_modmenu_open() 清掉重读）。
+/// ntl_modmenu_loaded() -- the mod list this build **actually loaded** (array, elements = struct: Id/Name/Version)
+/// Source: <working_directory>Neutraled/mods.json, written by the builder into the **build directory** on every deploy
+///   ★ 2026-10-02 (user feedback "shows 0 mods loaded") real root cause: the builder at the time wrote mods.json with the **default encoder**,
+///     so mod names containing Chinese such as "Ice Veil" and "Localization Group" were written as \uXXXX escapes, and **GameMaker's json_parse cannot swallow \uXXXX**
+///     (old pitfall 15, already measured with chapters.json) => json_parse throws => this function returns an empty array => the panel always shows "loaded 0".
+///     Fixed on the builder side (Program.cs:2432 now uses Paths.Json); here the dual-form read + escape-count diagnostic is kept as a fallback.
+///     Note: it is **not** "a top-level array cannot be read as an array" -- the top-level array form itself is fine, see the ntl_json_diag control group.
+/// Unreadable (old build / external chapter exe) returns an empty array, and the caller falls back to showing the "installed" count.
+/// Cache: global.ntl_modmenu_loaded_cache (cleared and re-read by ntl_modmenu_open() when the panel opens).
 if (!variable_global_exists("ntl_modmenu_loaded_cache")) global.ntl_modmenu_loaded_cache = undefined;
 if (!is_undefined(global.ntl_modmenu_loaded_cache)) return global.ntl_modmenu_loaded_cache;
 

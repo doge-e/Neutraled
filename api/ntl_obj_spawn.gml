@@ -1,14 +1,14 @@
-/// ntl_obj_spawn(classPath, x, y, opts) —— 实例化一个 Kristal 对象
-///   classPath: Lua require 路径（如 mods.xxx.scripts.objects.Foo）
-///   x, y: 初始位置
-///   opts: ds_map（可选，写入实例字段）
-/// 返回实例 ds_map（含 class/inst/x/y/vx/vy/visible/lua），失败返回 undefined
+/// ntl_obj_spawn(classPath, x, y, opts) -- instantiate a Kristal object
+///   classPath: Lua require path (e.g. mods.xxx.scripts.objects.Foo)
+///   x, y: initial position
+///   opts: ds_map (optional, written into the instance fields)
+/// returns the instance ds_map (with class/inst/x/y/vx/vy/visible/lua), undefined on failure
 ntl_obj_init();
 var _path = string(argument[0]);
 var _x = (argument_count > 1) ? real(argument[1]) : 0;
 var _y = (argument_count > 2) ? real(argument[2]) : 0;
 
-// 加载类（走 Lua require）
+// load the class (through Lua require)
 var _r = ntl_require_lua(_path);
 var _cls = ds_map_find_value(_r, "value");
 ds_map_destroy(_r);
@@ -18,7 +18,7 @@ if (_cls == undefined || !is_real(_cls))
     return undefined;
 }
 
-// 实例化（调用类的 __call）
+// instantiate (call the class's __call)
 var _inst = ntl_lua_call(_cls, []);
 if (_inst == undefined)
 {
@@ -26,7 +26,7 @@ if (_inst == undefined)
     return undefined;
 }
 
-// 引擎侧包装
+// engine-side wrapper
 var _o = ds_map_create();
 ds_map_add(_o, "class", _path);
 ds_map_add(_o, "lua", _inst);
@@ -39,7 +39,7 @@ ds_map_add(_o, "active", 1);
 ds_map_add(_o, "w", 20);
 ds_map_add(_o, "h", 30);
 
-// 回写位置到 Lua 实例
+// write the position back to the Lua instance
 ntl_lua_index_set(_inst, "x", _x);
 ntl_lua_index_set(_inst, "y", _y);
 

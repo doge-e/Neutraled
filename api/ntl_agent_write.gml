@@ -1,6 +1,6 @@
-/// ntl_agent_write(path, text) —— 整文件覆盖写（纯 ASCII 内容）
-/// 返回 1 成功 / 0 失败。GM 的文件写入失败是静默的（ntl_rt_probe.gml:3 注释），
-/// 所以写完全部回读一次存在性 + 首段比对，失败会重试一次。
+/// ntl_agent_write(path, text) -- whole-file overwrite (pure ASCII content)
+/// Returns 1 on success / 0 on failure. GM file write failures are silent (comment at ntl_rt_probe.gml:3),
+/// so after writing it reads back once to check existence and compare the head, and retries once on failure.
 var _p = string(argument[0]);
 var _t = string(argument[1]);
 ntl_ensure_dir(_p);
@@ -14,10 +14,10 @@ for (var _try = 0; _try < 2; _try += 1)
         try { file_text_write_string(_f, _t); } catch (e_w2) { }
         try { file_text_close(_f); } catch (e_w3) { }
     }
-    // 回读校验：GM 的 file_text_* 失败不抛异常，必须自己确认。
-    // ⚠ 不要用 file_size()：实测在 obj_ntl_core 的 Step 上下文里它被解析成 self 的字段，
-    //   报 "Variable <unknown_object>.file_size(103565, -2147483648) not set before reading it"
-    //   （data.win 里可能存在同名脚本资源，优先于内置函数）。改用回读长度判断。
+    // Read-back check: GM's file_text_* does not throw on failure, so it must be confirmed manually.
+    // ⚠ Do not use file_size(): measured in obj_ntl_core's Step context, it resolves to a field of self,
+    //   reporting "Variable <unknown_object>.file_size(103565, -2147483648) not set before reading it"
+    //   (a script resource of the same name may exist in data.win and take priority over the built-in function). Use the read-back length instead.
     var _back = "";
     try { _back = ntl_agent_read(_p); } catch (e_r) { _back = ""; }
     if (string_length(_back) > 0) { _ok = 1; break; }

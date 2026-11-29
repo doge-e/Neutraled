@@ -1,4 +1,4 @@
-/// ntl_lua_p_args(s) —— 函数调用参数：'(' explist ')' | table | string
+/// ntl_lua_p_args(s) - call arguments: '(' explist ')' | table | string
 var _s = argument[0];
 var _args = [];
 if (ntl_lua_p_is(_s, "("))

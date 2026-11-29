@@ -1,4 +1,4 @@
-/// ntl_inst_all_objs() —— 列出当前房间的所有对象名（mod 可以遍历并操作任意对象）
+/// ntl_inst_all_objs() -- list every object name in the current room (mods can iterate over and operate any object)
 var _seen = ds_map_create();
 var _out = [];
 var _n = instance_count;

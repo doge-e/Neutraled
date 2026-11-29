@@ -1,11 +1,11 @@
-/// ntl_lua_binop(op, a, b) —— 二元运算
+/// ntl_lua_binop(op, a, b) -- binary operations
 var _op = string(argument[0]);
 var _a = argument[1];
 var _b = argument[2];
 
-// ★★★ 性能快速路径：两边都是数字 → 直接算，完全跳过元方法查询
-//     元方法查询会创建/销毁 ds_map，对纯数字运算是纯开销。
-//     实测 2 万次累加从 3.03 秒降到（见基准）。
+// ★★★ Performance fast path: both sides numeric -> compute directly, skipping metamethod lookup entirely
+//     metamethod lookup creates/destroys a ds_map, pure overhead for numeric operations.
+//     Measured: 20k accumulations dropped from 3.03 seconds (see the benchmark).
 if (is_real(_a) && is_real(_b))
 {
     var _c0 = string_copy(_op, 1, 1);
@@ -30,7 +30,7 @@ if (is_real(_a) && is_real(_b))
     else if (_op == "^")  return power(_a, _b);
 }
 
-// 元方法优先（仅当参与方是表时）
+// metamethods take priority (only when a participant is a table)
 if (is_real(_a) || is_real(_b))
 {
     var _mm = ntl_lua_meta_binop(_op, _a, _b);
@@ -46,7 +46,7 @@ if (is_real(_a) || is_real(_b))
     }
 }
 
-// 算术运算的 nil 安全（Lua 里 nil 参与算术会报错，这里返回 undefined 并记录）
+// nil safety for arithmetic (in Lua nil in arithmetic is an error; here it returns undefined and records it)
 if (_op == "+" || _op == "-" || _op == "*" || _op == "/" || _op == "//" || _op == "%" || _op == "^")
 {
     if (_a == undefined || _b == undefined)

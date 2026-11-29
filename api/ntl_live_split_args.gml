@@ -1,4 +1,4 @@
-/// ntl_live_split_args(s) —— 按空格分割参数（支持 "引号包裹" 的参数）
+/// ntl_live_split_args(s) -- split arguments on spaces (supports "quote-wrapped" arguments)
 var _s = string_trim(string(argument[0]));
 var _out = [];
 if (_s == "") return _out;

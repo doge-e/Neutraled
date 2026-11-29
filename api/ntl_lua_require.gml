@@ -1,9 +1,9 @@
-/// ntl_lua_require(name) —— Lua 模块加载（require 的宿主实现）
-///   查找顺序：<mod_dir>/lib/<name>.lua → <mod_dir>/lib/<name>/init.lua
+/// ntl_lua_require(name) -- Lua module loading (the host implementation of require)
+///   lookup order: <mod_dir>/lib/<name>.lua → <mod_dir>/lib/<name>/init.lua
 ///             → <mod_dir>/<name>.lua → <mod_dir>/scripts/<name>.lua
-///             → <mod_dir>/libraries/**（递归）
-///             → <游戏根>/Kristal-main/<name>.lua（Kristal 引擎源码）
-///   结果缓存到 global.ntl_lua_modules（同一模块只执行一次）
+///             → <mod_dir>/libraries/** (recursive)
+///             → <game root>/Kristal-main/<name>.lua (Kristal engine source)
+///   results are cached in global.ntl_lua_modules (the same module runs only once)
 var _name = string(argument[0]);
 var _dot = string_replace_all(_name, ".", "/");
 
@@ -33,7 +33,7 @@ for (var _i = 0; _i < array_length(_cands); _i += 1)
     if (file_exists(_cands[_i])) { _found = _cands[_i]; break; }
 }
 
-// mod 的 libraries 目录（递归查找）
+// the mod's libraries directory (recursive lookup)
 if (_found == "" && _modDir != "")
 {
     var _libDir = _modDir + "libraries/";
@@ -70,7 +70,7 @@ if (_found == "")
     return undefined;
 }
 
-// 执行模块（隔离环境，捕获顶层 return 值）
+// run the module (isolated environment, captures the top-level return value)
 var _prevDir = global.ntl_lua_mod_dir;
 var _src = ntl_live_file_read(_found);
 var _c = ntl_lua_compile(_src);
@@ -80,7 +80,7 @@ if (ds_map_find_value(_c, "ok") == 1)
 {
     var _env = ntl_lua_env_new(global.ntl_lua_globals);
 
-    // 模块所在目录（手动找最后一个路径分隔符，get_filename 对混合斜杠不可靠）
+    // the module's directory (find the last path separator by hand; get_filename is unreliable with mixed slashes)
     var _sep = 0;
     for (var _ci = string_length(_found); _ci >= 1; _ci -= 1)
     {

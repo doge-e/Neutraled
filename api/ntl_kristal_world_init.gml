@@ -1,17 +1,17 @@
-/// ntl_kristal_world_init() —— 把 Kristal 的 Game.world 映射到 Neutraled 的对象管理器
+/// ntl_kristal_world_init() -- map Kristal's Game.world onto the Neutraled object manager
 ///
-/// Kristal 的关卡系统核心 API：
-///   Game.world:addChild(obj)          加入场景
-///   Game.world:removeChild(obj)       移除
-///   Game.world:getCharacter(name)     取得队伍角色
-///   Game.world.characters             角色列表
+/// the core API of Kristal's level system:
+///   Game.world:addChild(obj)          add to the scene
+///   Game.world:removeChild(obj)       remove
+///   Game.world:getCharacter(name)     get a party character
+///   Game.world.characters             character list
 ///   Game.world:hasCharacter(name)
-///   Game.world:getSolid(x, y)         碰撞查询
-///   Game.world:detect(x, y, w, h)     区域检测
+///   Game.world:getSolid(x, y)         collision query
+///   Game.world:detect(x, y, w, h)     area detection
 ///
-/// 我们把它接到：
-///   - ntl_obj_*（对象实例管理器）
-///   - 地图碰撞系统（ntl_map_collide）
+/// we wire it to:
+///   - ntl_obj_* (the object instance manager)
+///   - the map collision system (ntl_map_collide)
 var _g = global.ntl_lua_globals;
 if (_g == undefined) return 0;
 
@@ -24,7 +24,7 @@ if (_worldTbl == undefined || !is_real(_worldTbl))
     ntl_lua_index_set(_world, "world", _worldTbl);
 }
 
-// ---- addChild：加入对象管理器 ----
+// ---- addChild: add to the object manager ----
 var _add = ntl_lua_table_new();
 ntl_lua_table_set(_add, "_ntlfn", 1);
 ntl_lua_table_set(_add, "_ntlctrl", "__krfn");
@@ -38,7 +38,7 @@ ntl_lua_table_set(_rem, "_ntlctrl", "__krfn");
 ntl_lua_table_set(_rem, "_krname", "__kr_world_removeChild");
 ntl_lua_index_set(_worldTbl, "removeChild", _rem);
 
-// ---- getCharacter：从游戏里找真实角色实例 ----
+// ---- getCharacter: find the real character instance in the game ----
 var _gc = ntl_lua_table_new();
 ntl_lua_table_set(_gc, "_ntlfn", 1);
 ntl_lua_table_set(_gc, "_ntlctrl", "__krfn");
@@ -47,18 +47,18 @@ ntl_lua_index_set(_worldTbl, "getCharacter", _gc);
 
 ntl_lua_index_set(_worldTbl, "hasCharacter", _gc);
 
-// ---- 碰撞查询 ----
+// ---- collision query ----
 var _solid = ntl_lua_table_new();
 ntl_lua_table_set(_solid, "_ntlfn", 1);
 ntl_lua_table_set(_solid, "_ntlctrl", "__krfn");
 ntl_lua_table_set(_solid, "_krname", "__kr_world_getSolid");
 ntl_lua_index_set(_worldTbl, "getSolid", _solid);
 
-// ---- 角色列表 ----
+// ---- character list ----
 var _chars = ntl_lua_table_new();
 ntl_lua_index_set(_worldTbl, "characters", _chars);
 
-// ---- 常用标志位 ----
+// ---- common flags ----
 ntl_lua_index_set(_worldTbl, "can_open_menu", 1);
 ntl_lua_index_set(_worldTbl, "isDarkWorld", 1);
 ntl_lua_index_set(_worldTbl, "map", ntl_lua_table_new());

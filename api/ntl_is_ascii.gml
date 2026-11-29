@@ -1,4 +1,4 @@
-/// ntl_is_ascii(s) —— 全是 ASCII 返回 1（决定要不要切 CJK 字体：纯 ASCII 就用游戏自己的字体才合群）
+/// ntl_is_ascii(s) -- 1 when everything is ASCII (decides whether to switch to the CJK font: pure ASCII should use the game's own font to blend in)
 var _s = string(argument[0]);
 var _n = string_length(_s);
 for (var _i = 1; _i <= _n; _i += 1)

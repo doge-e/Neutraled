@@ -1,4 +1,4 @@
-/// ntl_lua_meta_binop(op, a, b) —— 尝试用元方法处理二元运算（成功返回 ds_map{ok:1,value:...}）
+/// ntl_lua_meta_binop(op, a, b) -- try to handle a binary operation via metamethods (returns ds_map{ok:1,value:...} on success)
 var _op = string(argument[0]);
 var _a = argument[1];
 var _b = argument[2];

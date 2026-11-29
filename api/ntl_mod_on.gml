@@ -1,4 +1,4 @@
-/// ntl_mod_on(eventName, fn) —— 订阅跨 mod 事件
+/// ntl_mod_on(eventName, fn) —— subscribe to cross-mod events
 var _evt = string(argument[0]);
 var _fn = argument[1];
 if (!variable_global_exists("ntl_mod_events")) ntl_mod_registry_init();

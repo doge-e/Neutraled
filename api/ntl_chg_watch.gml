@@ -1,30 +1,30 @@
-/// ntl_chg_watch() —— game_change 看门狗：切换章节静默失败时按阶梯重试
-// 背景（2026-09-30 用户实测）：从章节内菜单「回到章节选择」返回到 hub 之后，连续 30 次
-//   Enter 都没能切走 —— 日志里每次都有 ntl_goto_chapter -> /chapterN_windows，但进程
-//   一次都没换。game_change 没有返回值，失败时**不抛异常也不报错**，调用方因此永远以为
-//   自己成功了（这就是「静默失效」）。
-// 做法：调用方在 game_change 之前记录现场（ntl_chg_* 一串 global，含 working_directory /
-//   program_directory / 目标目录 / 参数 / 序数 / 章节类型）；本函数由 events/Step_1.gml
-//   每帧调用（任何进程都跑）。≥90 帧后本进程仍在运行 = 那一次 game_change 没生效，
-//   于是按阶梯重试，每级打一张含运行现场的日志；全部失败就给可见提示并停手。
-// 阶梯：① 官方入口 obj_CHAPTER_SELECT.launch_game(章节号)（只对官方章节；实例被停用时先激活）
-//       ② 备选前缀 "/"、""（相对当前目录）、"/../" 各试一次（game_change 的目录前缀随进程而异）
-//       ③ 都不行：toast「章节启动失败」+ 日志，清 pending 不再重试
-// 防双重启动：①global 是进程级的 —— 真的切走了，新进程里根本没有 ntl_chg_pending；
-//   ②每次重试前比对 working_directory / program_directory，变了说明上下文已经换了；
-//   ③每级只试一次、每 90 帧才试一级（同一帧不会连发两个 game_change）；④失败后清标志。
+/// ntl_chg_watch() - game_change watchdog: retry in escalating steps when a chapter switch silently fails
+// Background (user testing 2026-09-30): after returning to the hub from the in-chapter menu "back to chapter select", 30 consecutive
+//   Enter presses failed to switch away - every log entry showed ntl_goto_chapter -> /chapterN_windows, but the process
+//   never changed once. game_change returns nothing, and on failure it **throws no exception and reports no error**, so the caller always believes
+//   it succeeded (that is the "silent failure").
+// Approach: before game_change the caller records the scene (a series of ntl_chg_* globals with working_directory /
+//   program_directory / target directory / arguments / ordinal / chapter type); this function is called every frame by events/Step_1.gml
+//   (it runs in every process). Still running this process after >=90 frames = that game_change did not take effect,
+//   so it retries in escalating steps, logging the run-time scene at each step; if every step fails it shows a visible notice and stops.
+// Steps: (1) the official entry obj_CHAPTER_SELECT.launch_game(chapter number) (official chapters only; if the instance is deactivated, activate it first)
+//       (2) alternate prefixes "/", "" (relative to the current directory) and "/../", one try each (the directory prefix of game_change varies per process)
+//       (3) if none works: toast "chapter launch failed" + log, clear pending and stop retrying
+// Double-launch protection: (1) globals are process-level - if the switch really happened, the new process has no ntl_chg_pending at all;
+//   (2) every retry first compares working_directory / program_directory; if they changed, the context has already switched;
+//   (3) each step is tried only once, one step per 90 frames (never two game_change calls in one frame); (4) the flag is cleared after failure.
 if (!variable_global_exists("ntl_chg_pending")) return 0;
 if (global.ntl_chg_pending != 1) return 0;
 
-var _chgRetryFrames = 90;   // ≈1.5 秒；切换成功时进程早已换掉
+var _chgRetryFrames = 90;   // ~1.5 seconds; on a successful switch the process is long gone
 if (!variable_global_exists("ntl_chg_frame")) global.ntl_chg_frame = global.ntl_frames;
 if (!variable_global_exists("ntl_chg_try")) global.ntl_chg_try = 0;
 
-// 帧计数保护：万一 ntl_frames 被重置（同进程重开游戏），只把计时往后挪，不会提前重试
+// Frame-counter guard: if ntl_frames is ever reset (game restarted in the same process), only shift the timer later, never retry early
 if (global.ntl_chg_frame > global.ntl_frames) global.ntl_chg_frame = global.ntl_frames;
 if (global.ntl_frames - global.ntl_chg_frame < _chgRetryFrames) return 0;
 
-// 还在原进程吗？（上下文变了 ⇒ 切换其实已经生效）
+// Still in the original process? (context changed => the switch actually took effect)
 var _chgSame = 1;
 if (variable_global_exists("ntl_chg_wd"))
 {
@@ -61,8 +61,8 @@ ntl_log("auto", "[chg] 看门狗第 " + string(_chgTry) + " 级重试：目标="
 
 if (_chgTry == 1)
 {
-    // ① 官方入口 —— 但只对官方章节用：时间线/外部条目的序数不等于官方章节号，
-    //    拿它调 launch_game 会切到另一个**官方**章节（更糟），所以时间线直接跳到第 ② 级。
+    // (1) Official entry - but only for official chapters: the ordinal of a timeline/external entry is not the official chapter number,
+    //     so calling launch_game with it switches to a different **official** chapter (worse), hence timelines skip straight to step (2).
     if (_chgKind != "official")
     {
         ntl_log("auto", "[chg] 目标不是官方章节（类型=" + _chgKind + "），跳过官方入口这一级");
@@ -76,7 +76,7 @@ if (_chgTry == 1)
         }
         else
         {
-            // 官方选择器被我们停用（instance_deactivate_object）过 —— 调它之前先激活
+            // The official selector was deactivated by us (instance_deactivate_object) - activate it before calling it
             try { if (instance_number(_chgSel) <= 0) instance_activate_object(_chgSel); } catch (e_chgact) { }
             var _chgInst = instance_find(_chgSel, 0);
             if (_chgInst == noone)
@@ -98,7 +98,7 @@ if (_chgTry == 1)
 }
 else if (_chgTry <= 4)
 {
-    // ② 备选前缀：第 2 级 "/"、第 3 级 ""（相对当前目录）、第 4 级 "/../"
+    // (2) Alternate prefixes: stage 2 "/", stage 3 "" (relative to the current directory), stage 4 '/../'
     var _chgPfxs = ["/", "", "/../"];
     var _chgPf = _chgPfxs[_chgTry - 2];
     ntl_log("auto", "[chg] 换前缀重试 game_change(" + string(_chgPf) + _chgDir + ", " + _chgArgs + ")");
@@ -106,7 +106,7 @@ else if (_chgTry <= 4)
 }
 else
 {
-    // ③ 全部失败：给可见提示（章节选择器 toast / 面板提示），然后停手
+    // (3) If every step fails: show a visible notice (chapter selector toast / panel hint), then stop.
     global.ntl_chg_pending = 0;
     global.ntl_root_toast = ntl_t("root.launch_fail");
     global.ntl_root_toast_frames = 300;

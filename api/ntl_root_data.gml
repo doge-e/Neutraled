@@ -1,5 +1,5 @@
-/// ntl_root_data() —— 加载章节注册表到运行时状态
-/// 全局：ntl_ch (数组，元素为 ds_map: id/order/name/kind/source/author/dir/mods/enabled)
+/// ntl_root_data() -- load the chapter registry into run time state
+/// Globals: ntl_ch (array of ds_map: id/order/name/kind/source/author/dir/mods/enabled)
 ///       ntl_ch_pages / ntl_ch_page / ntl_ch_sel / ntl_ch_search / ntl_ch_filtered
 
 var _path = program_directory + "Neutraled/chapters.json";
@@ -48,7 +48,7 @@ for (var _i = 0; _i < _n; _i += 1)
     ds_map_add(_m, "dir", string(_c.Dir));
     ds_map_add(_m, "enabled", (_c.Enabled == true) ? 1 : 0);
     ds_map_add(_m, "note", string(_c.Note));
-    // 外部引擎章节（Kind="external"）：选中它时退出游戏并启动这个程序
+    // External engine chapters (Kind="external"): selecting one exits the game and launches that program
     ds_map_add(_m, "exe", string(_c.Exe));
     ds_map_add(_m, "args", string(_c.Args));
     ds_map_add(_m, "cwd", string(_c.Cwd));

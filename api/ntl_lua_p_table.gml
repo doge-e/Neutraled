@@ -1,4 +1,4 @@
-/// ntl_lua_p_table(s) —— { fieldlist }，字段：无键值 / Name=exp / [exp]=exp
+/// ntl_lua_p_table(s) —— { fieldlist }, fields: positional values / Name=exp / [exp]=exp
 var _s = argument[0];
 ntl_lua_p_expect(_s, "{");
 var _fields = [];
@@ -30,7 +30,7 @@ while (!ntl_lua_p_is(_s, "}"))
         }
         else
         {
-            ds_map_add(_f, "key", 0);   // 0 = 数组式（按顺序）
+            ds_map_add(_f, "key", 0);   // 0 = array style (in order)
             ds_map_add(_f, "val", ntl_lua_p_expr(_s));
         }
     }

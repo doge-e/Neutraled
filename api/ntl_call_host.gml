@@ -1,60 +1,60 @@
-/// ntl_call_host —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_call_host -- old-style script (one script resource per function, same name)
 var _name = argument[0];
 var _args = argument[1];
 if (_args == undefined) _args = [];
 var _n = array_length(_args);
-// 位置参数简写（供下面的分派使用）
+// Positional argument shorthand (used by the dispatch below)
 var _a0 = (_n > 0) ? _args[0] : undefined;
 var _a1 = (_n > 1) ? _args[1] : undefined;
 var _a2 = (_n > 2) ? _args[2] : undefined;
 
-    // ---- coroutine 库（必须在 __lua_ 之前，否则会被标准库分支拦掉）----
+    // ---- coroutine library (must come before __lua_, otherwise the standard library branch intercepts it)----
     if (string_copy(_name, 1, 5) == "__co_")
     {
         var _coArgs = [string_delete(_name, 1, 5)];
         for (var _ci2 = 0; _ci2 < _n; _ci2 += 1) array_push(_coArgs, _args[_ci2]);
         return ntl_lua_coroutine_call(_coArgs);
     }
-    // ---- load 出来的代码块（名字形如 __loaded_N）----
+    // ---- code blocks produced by load (names of the form __loaded_N)----
     if (string_copy(_name, 1, 9) == "__loaded_")
         return ntl_lua_chunk_run(_name, _args);
     // ---- load / loadstring ----
     if (_name == "__lua_load" || _name == "__lua_loadstring" || _name == "load" || _name == "loadstring")
         return ntl_lua_load((_n > 0) ? string(_a0) : "", (_n > 1) ? string(_a1) : "=(load)");
-    // ---- debug 库 ----
+    // ---- debug library ----
     if (string_copy(_name, 1, 6) == "__dbg_")
         return ntl_lua_debug(string_delete(_name, 1, 6), (_n > 0) ? _a0 : undefined, (_n > 1) ? _a1 : undefined);
     // ---- love.event ----
     if (string_copy(_name, 1, 10) == "__loveev_")
         return ntl_love_event(string_delete(_name, 1, 10), (_n > 0) ? _a0 : undefined, (_n > 1) ? _a1 : undefined);
-    // ---- Lua 标准库分派 ----
+    // ---- Lua standard library dispatch ----
     if (string_copy(_name, 1, 6) == "__lua_") return ntl_lua_host(_name, _args);
-    // ---- coroutine 库 ----
+    // ---- coroutine library ----
     if (string_copy(_name, 1, 3) == "co_")
         return ntl_lua_coroutine(string_delete(_name, 1, 3), (_n > 0) ? _a0 : "", (_n > 1) ? _a1 : undefined, (_n > 2) ? _a2 : undefined);
-    // ---- LOVE2D 桥接分派 ----
+    // ---- LOVE2D bridge dispatch ----
     if (string_copy(_name, 1, 7) == "__love_") return ntl_love_host(_name, _args);
-    // ---- Kristal 兼容层分派 ----
+    // ---- Kristal compatibility layer dispatch ----
     if (string_copy(_name, 1, 5) == "__kr_")
     {
-        // 类系统相关走单独的宿主
+        // The class system goes through a separate host
         var _clsFns = ["__kr_Class", "__kr_new_instance", "__kr_super_init", "__kr_class_extend"];
         for (var _ci = 0; _ci < array_length(_clsFns); _ci += 1)
             if (_name == _clsFns[_ci]) return ntl_kristal_class_host(_name, _args);
         return ntl_kristal_host(_name, _args);
     }
-    // ---- 宿主前缀（Lua 里未定义的全局名回退到此）----
+    // ---- host prefix (undefined global names in Lua fall back to here)----
     if (string_copy(_name, 1, 7) == "__host:")
     {
         var _real = string_delete(_name, 1, 7);
-        // Lua 标准库函数（注册名可能带或不带 __lua_ 前缀，这里统一映射）
+        // Lua standard library functions (the registered name may or may not carry the __lua_ prefix, mapped uniformly here)
         var _bare = _real;
         if (string_copy(_bare, 1, 6) == "__lua_") _bare = string_delete(_bare, 1, 6);
         if (ntl_lua_is_stdlib(_bare)) return ntl_lua_host("__lua_" + _bare, _args);
         return ntl_call_host(_real, _args);
     }
 
-    // ---- 颜色常量（Lua 里写 c_red / c_white 等）----
+    // ---- colour constants (Lua writes c_red / c_white etc.)----
     if (_name == "c_red") return c_red;
     if (_name == "c_white") return c_white;
     if (_name == "c_black") return c_black;
@@ -66,7 +66,7 @@ var _a2 = (_n > 2) ? _args[2] : undefined;
     if (_name == "c_orange") return c_orange;
     if (_name == "c_purple") return c_purple;
 
-    // ---- 命名空间调用（依赖 mod 的接口：ns.func）----
+    // ---- namespace calls (the interface dependent mods use: ns.func)----
     var _nsr = ntl_call_ns(_name, _args);
     if (ds_map_find_value(_nsr, "found") == 1)
     {
@@ -76,10 +76,10 @@ var _a2 = (_n > 2) ? _args[2] : undefined;
     }
     ds_map_destroy(_nsr);
 
-    // ---- 解释器内置 ----
+    // ---- interpreter built-ins ----
     if (_name == "log") { ntl_log("live", string(_args[0])); return 0; }
 
-    // ---- Lua 模块加载（供 NTL Script 调用）----
+    // ---- Lua module loading (called by NTL Script)----
     if (_name == "require_lua" || _name == "lua_require")
     {
         var _r = ntl_require_lua((_n > 0) ? string(_args[0]) : "");
@@ -90,18 +90,18 @@ var _a2 = (_n > 2) ? _args[2] : undefined;
         return undefined;
     }
 
-    // ---- Kristal 对象实例化 ----
+    // ---- Kristal object instantiation ----
     if (_name == "obj_spawn" || _name == "ntl_obj_spawn")
         return ntl_obj_spawn((_n > 0) ? string(_args[0]) : "", (_n > 1) ? _args[1] : 0, (_n > 2) ? _args[2] : 0);
     if (_name == "obj_count" || _name == "ntl_obj_count_now") return (variable_global_exists("ntl_obj_count") ? global.ntl_obj_count : 0);
 
-    // ---- 地图批量验证 ----
+    // ---- batch map validation ----
     if (_name == "map_verify_all" || _name == "ntl_map_verify_all") return ntl_map_verify_all();
 
-    // ---- 控制台命令系统 ----
+    // ---- console command system ----
     if (_name == "console_register_mod" || _name == "ntl_console_register_mod")
     {
-        // 显式边界检查（避免越界读取 _args[i]）
+        // Explicit bounds check (avoids reading _args[i] out of range)
         return ntl_console_register_mod(string(_a0), string(_a1), (_n > 2) ? string(_a2) : "", (_n > 3) ? string(_args[3]) : "");
     }
     if (_name == "console_exec" || _name == "ntl_console_exec")
@@ -111,7 +111,7 @@ var _a2 = (_n > 2) ? _args[2] : undefined;
     if (_name == "console_log" || _name == "ntl_console_log")
     { ntl_console_log((_n > 0) ? string(_a0) : ""); return 1; }
 
-    // ---- mod 互操作（mod 之间任意联动）----
+    // ---- mod interop (arbitrary mod-to-mod wiring)----
     if (_name == "mod_require" || _name == "ntl_mod_require") return ntl_mod_require((_n > 0) ? _a0 : "");
 if (_name == "mod_import" || _name == "ntl_mod_import") return ntl_mod_import((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : undefined);
 if (_name == "hook_summary" || _name == "ntl_hook_summary") return ntl_hook_summary();
@@ -132,18 +132,18 @@ if (_name == "mod_list" || _name == "ntl_mod_list") return ntl_mod_list();
 if (_name == "mod_data_set" || _name == "ntl_mod_data_set") return ntl_mod_data_set((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : undefined);
 if (_name == "mod_data_get" || _name == "ntl_mod_data_get") return ntl_mod_data_get((_n > 0) ? _a0 : "");
 if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_data_save();
-    // ---- 文本覆盖（mod 改界面文字）★ F5 接线 ----
+    // ---- text overrides (mods change UI text) ★ F5 wiring ----
     if (_name == "set_lang_string" || _name == "ntl_set_lang_string")
         return ntl_set_lang_string((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : "");
     if (_name == "get_lang_string" || _name == "ntl_get_lang_string")
         return ntl_get_lang_string((_n > 0) ? _a0 : "");
-    // ---- mod 自检声明的 API 版本 ★ F5 接线 ----
+    // ---- API version declared by a mod's self-check ★ F5 wiring ----
     if (_name == "api_version_check" || _name == "ntl_api_version_check")
         return ntl_api_version_check((_n > 0) ? _a0 : "");
     if (_name == "mod_save" || _name == "ntl_mod_save") return ntl_mod_save((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : "auto");
     if (_name == "mod_load" || _name == "ntl_mod_load") return ntl_mod_load((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : "auto");
 
-    // ---- 运行时实例操作（完全支配）----
+    // ---- run time instance operations (full control)----
     if (_name == "inst_create" || _name == "ntl_inst_create")
         return ntl_inst_create((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : 0, (_n > 2) ? _a2 : 0, (_n > 3) ? _args[3] : 0);
     if (_name == "inst_destroy" || _name == "ntl_inst_destroy") return ntl_inst_destroy(_a0);
@@ -153,31 +153,31 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "inst_find" || _name == "ntl_inst_find") return ntl_inst_find(_a0);
     if (_name == "inst_all_objs" || _name == "ntl_inst_all_objs") return ntl_inst_all_objs();
 
-    // ---- 资源热替换 ----
+    // ---- hot asset replacement ----
     if (_name == "sprite_replace" || _name == "ntl_sprite_replace")
         return ntl_sprite_replace((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : "");
     if (_name == "sprite_from_file" || _name == "ntl_sprite_from_file")
         return ntl_sprite_from_file((_n > 0) ? _a0 : "");
-    // ★ F5 接线：查询/注销替换过的资源
+    // ★ F5 wiring: query/unregister replaced assets
     if (_name == "sprite_resolve" || _name == "ntl_sprite_resolve")
         return ntl_sprite_resolve((_n > 0) ? _a0 : -1);
     if (_name == "res_report" || _name == "ntl_res_report") return ntl_res_report();
     if (_name == "res_untrack" || _name == "ntl_res_untrack")
         return ntl_res_untrack((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : -1);
 
-    // ---- 主循环接管 ----
+    // ---- main loop takeover ----
     if (_name == "loop_hook" || _name == "ntl_loop_hook")
         return ntl_loop_hook((_n > 0) ? _a0 : "", (_n > 1) ? _a1 : "");
 
-    // ---- 错误中文化 ----
+    // ---- error message localisation (English -> Chinese) ----
     if (_name == "err_friendly" || _name == "ntl_err_friendly")
         return ntl_err_friendly((_n > 0) ? _args[0] : "", (_n > 1) ? _args[1] : "", (_n > 2) ? _args[2] : -1);
 
-    // ---- 性能测试辅助 ----
+    // ---- performance test helpers ----
     if (_name == "perf_time") return current_time;
     if (_name == "ntl_perf_time") return current_time;
 
-    // ---- Neutraled 地图/玩家 API（live 脚本可直接调用）----
+    // ---- Neutraled map/player API (directly callable from live scripts)----
     if (_name == "ntl_map_load")   return ntl_map_load(_n > 0 ? string(_args[0]) : "before_palace");
     if (_name == "ntl_map_test")   return ntl_map_test();
     if (_name == "ntl_player_test") return ntl_player_test(_n > 0 ? string(_args[0]) : "before_palace");
@@ -188,14 +188,14 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
         return 0;
     }
 
-    // ---- 常用绘图函数（无需前缀即可在 live 脚本中使用）----
+    // ---- common drawing functions (usable in live scripts with no prefix)----
     if (_name == "draw_text") { draw_text(real(_args[0]), real(_args[1]), string(_args[2])); return 0; }
     if (_name == "draw_set_color")
     {
-        // ⚠ 参数里的 Lua 常量是 "__host:c_black" 这种字符串（Lua 侧把未定义全局名回退成占位符），
-        //   这里必须再解析一层，否则 real("__host:c_black") 直接报
-        //   "unable to convert string ... to number" —— 而且是**每帧**报（Draw 事件里），
-        //   日志被刷爆、游戏卡到章节选择器都建不出来。实测踩过。
+        // ! Lua constants in the arguments are strings like "__host:c_black" (the Lua side falls back to a placeholder for undefined global names),
+        //   so we must resolve one more level here, otherwise real("__host:c_black") directly throws
+        //   "unable to convert string ... to number" -- and it throws **every frame** (inside the Draw event),
+        //   flooding the log and stalling the game so badly the chapter selector cannot even be built. Hit on real hardware.
         var _col = _args[0];
         if (is_string(_col) && string_copy(_col, 1, 7) == "__host:")
             _col = ntl_call_host(string_delete(_col, 1, 7), []);
@@ -238,7 +238,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "file_write")
     {
         var _fp2 = string(_args[0]);
-        // 仅当路径含分隔符时才建目录（裸文件名走 GM 当前目录，建目录会反过来让写入失败）
+        // Create the directory only when the path contains a separator (a bare file name goes to GM's current directory, and creating a directory would instead make the write fail)
         if (string_pos("/", _fp2) > 0 || string_pos(chr(92), _fp2) > 0) ntl_ensure_dir(_fp2);
         var _f2 = file_text_open_write(_fp2);
         file_text_write_string(_f2, string(_args[1]));
@@ -259,9 +259,9 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "irandom") return irandom(real(_args[0]));
     if (_name == "string") return string(_args[0]);
     if (_name == "real") return real(_args[0]);
-    if (_name == "sleep_frames") { return 0; }   // 占位（脚本不阻塞）
+    if (_name == "sleep_frames") { return 0; }   // placeholder (scripts do not block)
 
-    // ---- 数组（arr_*）----
+    // ---- arrays (arr_*)----
     if (_name == "arr_new") return [];
     if (_name == "arr_push") { var _a = _args[0]; array_push(_a, _args[1]); return array_length(_a); }
     if (_name == "arr_get") return _args[0][real(_args[1])];
@@ -269,9 +269,9 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "arr_len") return array_length(_args[0]);
     if (_name == "arr_pop") { var _a3 = _args[0]; var _v3 = array_pop(_a3); return _v3; }
     if (_name == "arr_join") { var _a4 = _args[0]; var _s4 = ""; for (var _i4 = 0; _i4 < array_length(_a4); _i4 += 1) { if (_i4 > 0) _s4 += string(_args[1]); _s4 += string(_a4[_i4]); } return _s4; }
-    // ★ 全局数组元素写入：arr_set 改的是「桥传过来的数组副本」，写不回 global.X
-    //   （实测 gml.arr_set(gml.get_global("flag"), 900, 5) 返回 1 但 global.flag[900] 仍是 0）。
-    //   这里从全局拿**真引用**再改元素，才真正生效。用法：gml.set_global_elem("flag", 900, 5)
+    // ★ Global array element write: arr_set modifies "the array copy passed over the bridge", which does not write back to global.X
+    //   (measured: gml.arr_set(gml.get_global("flag"), 900, 5) returns 1 but global.flag[900] is still 0).
+    //   Here we take a **real reference** from the global and then change the element, which is what actually works. Usage: gml.set_global_elem("flag", 900, 5)
     if (_name == "set_global_elem")
     {
         var _gn = string(_args[0]);
@@ -284,7 +284,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
         return 1;
     }
 
-    // ---- 字典（map_*）----
+    // ---- dictionaries (map_*)----
     if (_name == "map_new") return ds_map_create();
     if (_name == "map_set")
     {
@@ -306,7 +306,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
         return _out;
     }
 
-    // ---- 字符串（str_*）----
+    // ---- strings (str_*)----
     if (_name == "str_len") return string_length(string(_args[0]));
     if (_name == "str_sub") return string_copy(string(_args[0]), real(_args[1]), real(_args[2]));
     if (_name == "str_find") return string_pos(string(_args[1]), string(_args[0]));
@@ -316,7 +316,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "str_split") return string_split(string(_args[0]), string(_args[1]));
     if (_name == "str_contains") return (string_pos(string(_args[1]), string(_args[0])) > 0) ? 1 : 0;
 
-    // ---- 数学 ----
+    // ---- maths ----
     if (_name == "sqrt") return sqrt(real(_args[0]));
     if (_name == "power") return power(real(_args[0]), real(_args[1]));
     if (_name == "round") return round(real(_args[0]));
@@ -324,7 +324,7 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "clamp") return clamp(real(_args[0]), real(_args[1]), real(_args[2]));
     if (_name == "lerp") return lerp(real(_args[0]), real(_args[1]), real(_args[2]));
 
-    // ---- 实例遍历 ----
+    // ---- instance iteration ----
     if (_name == "inst_all")
     {
         var _obj = asset_get_index(string(_args[0]));
@@ -337,21 +337,21 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
     if (_name == "inst_nth") { var _ob = asset_get_index(string(_args[0])); if (_ob < 0) return noone; return instance_find(_ob, real(_args[1])); }
     if (_name == "inst_exists") return (instance_exists(_args[0])) ? 1 : 0;
 
-    // ---- 调试 ----
+    // ---- debugging ----
     if (_name == "debug_on") { global.ntl_live_debug = 1; return 1; }
     if (_name == "debug_off") { global.ntl_live_debug = 0; return 1; }
     if (_name == "version") return global.ntl_version + "/live" + global.ntl_live_api;
-    // ---- 开场跳过 / 名字查询（★ F5 接线：以前 mod 完全够不到）----
+    // ---- intro skip / name lookup (★ F5 wiring: previously completely unreachable from mods)----
     if (_name == "skip_intro" || _name == "ntl_skip_intro") return ntl_skip_intro();
     if (_name == "whatis" || _name == "ntl_console_help_lookup")
         return ntl_console_help_lookup((_n > 0) ? _a0 : "");
 
-    // ---- 动态调用游戏 / Neutraled 函数 ----
+    // ---- dynamic calls into game / Neutraled functions ----
     var _idx = asset_get_index(_name);
     if (_idx < 0)
     {
-        // ★ 专用标记：调用方（eval/exec）可以据此给出「未知函数」的友好提示；
-        //   故意不走 ntl_lua_rt_err —— 那会改动 live/hook/mod 各路径的错误语义。
+        // ★ Dedicated marker: the caller (eval/exec) can use it to give a friendly "unknown function" hint;
+        //   deliberately not routed through ntl_lua_rt_err -- that would change the error semantics of the live/hook/mod paths.
         global.ntl_lua_unknown = _name;
         ntl_log("live", "[错误] 未知函数: " + _name);
         return undefined;
@@ -369,9 +369,9 @@ if (_name == "mod_data_save" || _name == "ntl_mod_data_save") return ntl_mod_dat
         case 8: return script_execute(_idx, _args[0], _args[1], _args[2], _args[3], _args[4], _args[5], _args[6], _args[7]);
         default:
             ntl_log("live", "[错误] 参数过多: " + _name + " (" + string(_n) + ")");
-            // ★ 通用兜底：名字是真实 GML 脚本名 → 直接调用
-//   这条路径让 mod 里 ntl.xxx() / 任何 ntl_* 函数都能被 Lua 调用，
-//   不需要在 call_host 里逐个登记（ntl_perf_time 就因为这漏了）
+            // ★ Generic fallback: the name is a real GML script name -> call it directly
+//   This path lets ntl.xxx() in a mod / any ntl_* function be called from Lua,
+//   with no per-function registration in call_host (ntl_perf_time was missed because of exactly this)
 var _siFall = asset_get_index("gml_Script_" + _name);
 if (_siFall != -1)
 {

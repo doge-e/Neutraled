@@ -1,4 +1,4 @@
-/// ntl_agent_walk_tick() —— 走到目标的每帧决策（在 ntl_agent_tick 里、btn_tick 之后调用）
+/// ntl_agent_walk_tick() -- per-frame decision for walking to the target (called inside ntl_agent_tick, after btn_tick)
 if (!variable_global_exists("ntl_walk_on")) return 0;
 if (global.ntl_walk_on != 1) return 0;
 var _poi = asset_get_index("obj_mainchara");
@@ -24,7 +24,7 @@ if (_done != "")
     global.input_held[1] = 0;
     global.input_held[2] = 0;
     global.input_held[3] = 0;
-    // 同时松掉虚拟键层，否则角色会保持最后的方向继续走
+    // Release the virtual key layer as well, otherwise the character keeps walking in the last direction
     if (variable_global_exists("ntl_vk_down"))
     {
         var _dirs0 = [40, 39, 38, 37];
@@ -37,10 +37,10 @@ if (_done != "")
     return 0;
 }
 
-// 四个方向位：0=下 1=右 2=上 3=左（与 scr_controls_default 的 input_k 一致）
-// 只写 input_held 不够：obj_time 的 Step_1 每帧用 keyboard_check 重建 input_held，
-// 会把这里的写入清掉 —— 实测角色原地不动（246,97 卡 24 帧）。必须同时写虚拟键层
-// ntl_vk_down，由 Injector 守卫把 keyboard_check 重写成「真实键 OR 虚拟键」才稳。
+// Four direction bits: 0=down 1=right 2=up 3=left (matching input_k in scr_controls_default)
+// Writing input_held alone is not enough: obj_time's Step_1 rebuilds input_held with keyboard_check every frame
+// and wipes what is written here -- measured: the character does not move at all (stuck at 246,97 for 24 frames). The virtual key layer must be written too
+// (ntl_vk_down); it is only reliable when the Injector guard rewrites keyboard_check to "real key OR virtual key".
 if (!variable_global_exists("ntl_vk_down")) global.ntl_vk_down = ds_map_create();
 if (!variable_global_exists("ntl_vk_press")) global.ntl_vk_press = ds_map_create();
 if (!variable_global_exists("ntl_vk_release")) global.ntl_vk_release = ds_map_create();

@@ -1,8 +1,8 @@
-/// ntl_agent_esc —— ASCII-safe JSON 字符串（带引号）
-/// ★ 不用 ntl_json_esc：它把中文原样写盘，而 file_text_write_string 按 GBK 落盘（硬坑 17），
-///   agent 侧读到的字节会乱。这里非 ASCII 一律 \uXXXX ⇒ 输出纯 ASCII，GBK/UTF-8 字节一致。
-/// ★ 全部用 chr(34)/chr(92) 构造，源码里不出现反斜杠转义 —— GML 的 \" 转义不可靠，
-///   第一次实现就是被它吞掉了开头的引号（state.json 变成 {"boot":65539741"}）。
+/// ntl_agent_esc -- ASCII-safe JSON string (with quotes)
+/// ★ ntl_json_esc is not used: it writes Chinese to disk verbatim, while file_text_write_string writes GBK (hard pitfall 17),
+///   so the bytes the agent side reads are garbled. Here anything non-ASCII becomes \uXXXX => pure ASCII output, identical bytes under GBK/UTF-8.
+/// ★ Everything is built with chr(34)/chr(92), with no backslash escapes in the source -- GML's \" escape is unreliable,
+///   and the first implementation had its leading quote swallowed by it (state.json became {"boot":65539741"}).
 var _s = string(argument[0]);
 var _Q = chr(34);
 var _B = chr(92);

@@ -1,4 +1,4 @@
-/// ntl_lua_tok_push(list, type, value, line) —— 追加一个 token
+/// ntl_lua_tok_push(list, type, value, line) -- append one token
 var _list = argument[0];
 var _type = argument[1];
 var _value = argument[2];

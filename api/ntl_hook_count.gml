@@ -1,4 +1,4 @@
-// ntl_hook_count(event_name) —— 某事件的订阅者数量
+// ntl_hook_count(event_name) -- number of subscribers to an event
 var _ev = string(argument[0]);
 if (!variable_global_exists("ntl_hooks")) return 0;
 if (!ds_map_exists(global.ntl_hooks, _ev)) return 0;

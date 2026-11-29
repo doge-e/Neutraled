@@ -1,4 +1,4 @@
-/// ntl_console_history_load() —— 从文件恢复命令历史
+/// ntl_console_history_load() -- restore command history from a file
 var _path = program_directory + "Neutraled/console-history.txt";
 if (!file_exists(_path)) return 0;
 if (!variable_global_exists("ntl_console_history")) global.ntl_console_history = [];

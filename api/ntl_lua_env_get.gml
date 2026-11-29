@@ -1,4 +1,4 @@
-/// ntl_lua_env_get(env, name) —— 沿作用域链查找变量
+/// ntl_lua_env_get(env, name) -- look up a variable along the scope chain
 var _e = argument[0];
 var _n = string(argument[1]);
 var _guard = 0;

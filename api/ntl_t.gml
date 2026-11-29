@@ -1,5 +1,5 @@
-/// ntl_t(key) —— 取当前语言的文案（只用于 Neutraled 新增的内容）
-/// 找不到时返回 key 本身（便于发现缺翻译）
+/// ntl_t(key) - fetch the text in the current language (only for content newly added by Neutraled)
+/// Returns the key itself when not found (makes missing translations easy to spot)
 var _key = string(argument[0]);
 if (!variable_global_exists("ntl_i18n")) return _key;
 var _lang = variable_global_exists("ntl_lang") ? string(global.ntl_lang) : "zh";

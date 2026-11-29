@@ -1,3 +1,3 @@
-/// ntl_tok_is_alnum —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_tok_is_alnum -- legacy script (one same-name script resource per function)
 var _c = argument[0];
     return (ntl_tok_is_alpha(_c) || ntl_tok_is_digit(_c));

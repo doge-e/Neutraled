@@ -1,21 +1,21 @@
 // ============================================================
-// Neutraled 引导 —— builder 会把它 prepend 到 obj_initializer2 Create 最前
-// 职责：防御性全局初始化 → 运行时状态 → 控制器创建 → mod 清单 → 入口
-// 约束：老式脚本；每个函数都是独立同名脚本资源；禁用 struct/constructor
+// Neutraled bootstrap -- the builder prepends it to the very front of obj_initializer2 Create
+// duties: defensive global init -> run time state -> controller creation -> mod manifest -> entry points
+// constraints: legacy script; every function is its own same-name script resource; struct/constructor are forbidden
 // ============================================================
 
-// --- 路径与版本（builder 可替换占位符）---
+// --- paths and version (the builder may replace the placeholders) ---
 global.ntl_log_path = "Neutraled/dr-api.log";
-// ★ GM 不会自动建目录：目录一旦不存在，file_text_open_append 会**静默失败**，
-//   整场游戏一个字都不写（实测踩过：%LOCALAPPDATA%\DELTARUNE\Neutraled\ 被清掉后，
-//   游戏跑得好好的却完全没有日志，排查了很久）。这里先确保目录存在。
+// ★ GM does not create directories: once a directory is missing, file_text_open_append **fails silently**,
+//   and the whole session writes nothing (hit this in practice: after %LOCALAPPDATA%\DELTARUNE\Neutraled\ was wiped,
+//   the game ran fine but produced no log at all, and it took a long time to diagnose). So make sure the directory exists first.
 ntl_ensure_dir(global.ntl_log_path);
 global.ntl_version = "1.1.0";
 global.ntl_live_api = "1.2.0";
 
-// 运行时脚本解释器的各个函数都是独立同名脚本资源（UTMT 编译器要求），无需预加载。
+// every function of the run time script interpreter is its own same-name script resource (a UTMT compiler requirement), no preloading needed.
 
-// --- 关键全局安全初始化（防 mod 基底早期读取未定义变量崩溃）---
+// --- critical global safe init (prevents crashes when the mod base reads undefined variables early) ---
 if (!variable_global_exists("plot")) global.plot = 0;
 if (!variable_global_exists("fighting")) global.fighting = 0;
 if (!variable_global_exists("truename")) global.truename = "";
@@ -33,7 +33,7 @@ if (!variable_global_exists("lang")) global.lang = "en";
 if (!variable_global_exists("is_console")) global.is_console = false;
 if (!variable_global_exists("names")) global.names = 0;
 
-// --- 语言系统安全初始化 ---
+// --- language system safe init ---
 if (!variable_global_exists("lang_map")) global.lang_map = ds_map_create();
 if (!variable_global_exists("lang_missing_map")) global.lang_missing_map = ds_map_create();
 if (!variable_global_exists("font_map")) global.font_map = ds_map_create();
@@ -42,7 +42,7 @@ if (!variable_global_exists("chemg_sound_map")) global.chemg_sound_map = ds_map_
 if (!variable_global_exists("chemg_font")) global.chemg_font = -1;
 if (!variable_global_exists("chemg_last_get_font")) global.chemg_last_get_font = -1;
 
-// font_map 预填（真实存在的字体资源；真正的语言初始化之后会重建覆盖）
+// font_map prefill (real font resources only; the actual language init rebuilds and overwrites it later)
 if (ds_map_size(global.font_map) <= 0)
 {
     var _fm = asset_get_index("fnt_main");
@@ -51,7 +51,7 @@ if (ds_map_size(global.font_map) <= 0)
     if (_fb != -1) ds_map_add(global.font_map, "mainbig", _fb);
 }
 
-// --- Neutraled 运行时状态 ---
+// --- Neutraled run time state ---
 if (!variable_global_exists("ntl_hooks")) global.ntl_hooks = ds_map_create();
 if (!variable_global_exists("ntl_mods")) global.ntl_mods = ds_list_create();
 if (!variable_global_exists("ntl_mod_ids")) global.ntl_mod_ids = ds_map_create();
@@ -64,17 +64,17 @@ if (!variable_global_exists("ntl_fighting_last")) global.ntl_fighting_last = 0;
 
 ntl_log("core", "Neutraled API v" + global.ntl_version + " init (room=" + string(room) + ")");
 
-// 一次性诊断：本产物 Neutraled/mods.json 的读取/解析链路（用户反馈「显示 0 mod 加载」）
-//   只打一条日志、不影响逻辑；定性后（1.0.1）可删。
+// one-shot diagnostic: the read/parse path of Neutraled/mods.json in this build (user report: "shows 0 mods loaded")
+//   it only writes one log line and does not affect logic; it can be removed once the cause is known (1.0.1).
 try { ntl_json_diag(); } catch (e) { ntl_log("jdiag", "[jdiag] 诊断脚本异常（已忽略）"); }
 
-// ★ 用户主诉修复（2026-10-03「无存档进入 kristal 章节不应当提示，应当自动修复后继续」）：
-//   开局就把运行时目录探一遍：若 <gameRoot>\Neutraled\saves\<存档区名> 缺失（%LOCALAPPDATA% 的
-//   存档联接悬空），立刻用绝对路径把目标目录补建回来，随后 saves / config.json / dr-api.log 一并恢复。
-//   全过程静默 —— 修不好也不提示，交给启动外部章节时的挂起重试（api/ntl_rt_stash.gml）兜底。
+// ★ fix for the user's main complaint (2026-10-03 "entering the kristal chapter without a save must not prompt, it should auto-repair and continue"):
+//   probe the run time directory at startup: if <gameRoot>\Neutraled\saves\<save area name> is missing (the %LOCALAPPDATA%
+//   save junction is dangling), immediately recreate the target directory by absolute path, then restore saves / config.json / dr-api.log as well.
+//   all of it is silent -- no prompt when the repair fails; the pending retry when an external chapter starts (api/ntl_rt_stash.gml) is the fallback.
 try { ntl_rt_dir(); } catch (e_rt) { ntl_log("rt", "[rt] 运行时目录预探测异常（已忽略）: " + string(e_rt)); }
 
-// --- 创建常驻控制器 ---
+// --- create the resident controller ---
 var _core = asset_get_index("obj_ntl_core");
 if (_core != -1)
 {
@@ -89,46 +89,46 @@ else
     ntl_log("core", "ERROR: obj_ntl_core missing");
 }
 
-// --- mod 清单（builder 在部署时内联注册调用）---
+// --- mod manifest (the builder inlines the registration calls at deploy time) ---
 //__NTL_MANIFEST__
 
-// ★ F5 接线 ntl_mod_data_load：恢复 Neutraled/mods-shared.json（ntl_mod_data_save 写的那份）。
-//   必须在 ntl_run_mods() 之前 —— mod 在 on_init 里就要读得到共享数据。
+// ★ F5 wires up ntl_mod_data_load: restores Neutraled/mods-shared.json (the copy written by ntl_mod_data_save).
+//   must run before ntl_run_mods() -- mods need to read the shared data already in on_init.
 try { ntl_mod_data_load(); }
 catch (e) { ntl_log("mod", "[共享数据] 恢复失败: " + string(e)); }
 
-// --- 运行 mod 入口 ---
+// --- run the mod entry points ---
 ntl_run_mods();
 
-// --- 配置（config.json）---
+// --- config (config.json) ---
 ntl_config_load();
 global.ntl_autoskip_frame = 0;
 global.ntl_autoskip_done = 0;
 global.ntl_skip_frame = 0;
 global.ntl_skip_room = -1;
 
-// --- 命名空间（依赖 mod 的接口映射）—— 必须先于 live 脚本加载 ---
+// --- namespaces (interface map of dependent mods) -- must come before the live scripts load ---
 ntl_ns_load();
 
-// --- 函数 hook（编译期包装的脚本会调用 ntl_hook_run）---
+// --- function hooks (scripts wrapped at compile time call ntl_hook_run) ---
 ntl_hook_init();
 
-// --- 性能基准（写入 [perf] 日志，供对比 GML 原生与 Lua 解释器开销）---
+// --- performance benchmark (writes the [perf] log, to compare native GML cost against the Lua interpreter) ---
 if (file_exists(program_directory + "Neutraled/perf.flag"))
 {
     try { ntl_perf_test(); } catch (e) { ntl_log("perf", "基准失败: " + string(e)); }
 }
 
-// --- 自定义对话头像（先于 live：live 的 on_init 若抛错会拖走 live_init 后半段）---
+// --- custom dialogue portraits (before live: an error thrown by live's on_init would take the rest of live_init with it) ---
 try { ntl_face_scan(); }
 catch (e_face) { ntl_log("res", "[头像] 扫描失败: " + string(e_face)); }
 
-// --- 运行时 mod（live 目录：改文件即生效，无需重新部署 data.win）---
+// --- run time mods (live directory: editing a file takes effect immediately, no data.win redeploy needed) ---
 ntl_live_init();
 
-// --- 章节注册表（顶层章节界面用）---
+// --- chapter registry (used by the top-level chapter screen) ---
 ntl_root_data();
 
-// --- 初始化完成事件 ---
+// --- init finished event ---
 ntl_emit("on_dr_init", []);
 return 0;

@@ -1,4 +1,4 @@
-/// ntl_modmenu_lang_set(code) —— 把界面语言切到指定代码（语言列表 / ←→ 快切 都用它）
+/// ntl_modmenu_lang_set(code) -- switch the UI language to the given code (used by the language list / left-right quick switch)
 var _code = string_lower(string(argument[0]));
 var _list = ntl_lang_list();
 var _ok = false;

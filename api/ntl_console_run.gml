@@ -1,19 +1,19 @@
-/// ntl_console_run(path) —— 执行一个命令脚本文件
+/// ntl_console_run(path) -- execute a command script file
 ///
-/// ★ 自动化（用户要求）：把常用操作写成脚本，一条命令批量执行。
+/// ★ Automation (user request): write common operations as scripts and run them in batch with one command.
 ///
-/// 脚本格式（.ntlcmd / .txt）：
-///   # 以 # 或 // 开头的是注释
-///   log 开始自动化
+/// Script format (.ntlcmd / .txt):
+///   # lines starting with # or // are comments
+///   log begin automation
 ///   goto 4
 ///   sleep 60
 ///   screenshot after_load
 ///   eval Kristal.getFlag("wr_set")
 ///
-/// 路径解析顺序：
-///   1) 绝对路径 / 相对游戏目录
-///   2) Neutraled/scripts/<名字>
-///   3) 当前 mod 目录下的 scripts/<名字>
+/// Path resolution order:
+///   1) absolute path / relative to the game directory
+///   2) Neutraled/scripts/<name>
+///   3) scripts/<name> under the current mod directory
 var _p = string(argument[0]);
 if (_p == "") { ntl_console_log(ntl_t("run.u")); return 0; }
 
@@ -42,7 +42,7 @@ if (_found == "")
 var _txt = ntl_live_file_read(_found);
 if (_txt == undefined) { ntl_console_log(ntl_t("run.readfail")); return 0; }
 
-// 按行执行
+// Execute line by line
 var _lines = string_split(_txt, chr(10));
 var _ran = 0;
 ntl_console_log(ntl_ts("run.head", [_found, array_length(_lines)]));

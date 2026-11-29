@@ -1,5 +1,5 @@
-/// ntl_rt_path(name) —— 运行时文件的路径（自动带本进程统一的运行时目录前缀）
-/// 前缀不可用时退回相对路径（此时写入本身也会失败；需要精确判定请先看 ntl_rt_dir()）
+/// ntl_rt_path(name) —— path of a run-time file (automatically carries the run-time directory prefix shared by this process)
+/// when the prefix is unavailable it falls back to a relative path (writes will fail anyway; use ntl_rt_dir() first for an exact decision)
 var _nm = string(argument[0]);
 var _p = ntl_rt_dir();
 if (_p == "") return "Neutraled/" + _nm;

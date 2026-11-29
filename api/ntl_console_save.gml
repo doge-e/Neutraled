@@ -1,21 +1,21 @@
-/// ntl_console_save(name) —— 把控制台全部输出保存到文件
-/// 便于把日志发给别人排查
+/// ntl_console_save(name) —— save the entire console output to a file
+// handy for sending the log to someone for troubleshooting
 var _nm = string_trim(string(argument[0]));
 if (_nm == "") _nm = "console-" + string(current_time);
 var _path = program_directory + "Neutraled/logs/" + _nm + ".txt";
 
-// 确保目录存在（GM 不会自动建目录，file_text_open_write 会静默失败）
+// Make sure the directory exists (GM does not create directories automatically and file_text_open_write fails silently)
 ntl_ensure_dir(_path);
-// 确保目录存在（GM 的 file_text_open_write 不会建目录）
+// Make sure the directory exists (GM's file_text_open_write does not create directories)
 try { if (!directory_exists(program_directory + "Neutraled/logs/")) { } } catch (e) { ntl_log("console", "[ntl] ntl_console_save.gml:10 检查日志目录失败: " + string(e)); }
 
 var _n = ds_list_size(global.ntl_console_lines);
 var _out = "";
-// 头部信息
+// header info
 _out += ntl_t("save.head") + chr(10);
-// ★ current_datetime_string 在这个 GameMaker 运行时里**不存在**（实测：一执行就
-//   "Variable <unknown_object>.current_datetime_string not set before reading it" → 整个 Create 事件中断、
-//   游戏弹 Code Error）。改用标准的 date_current_datetime() + date_datetime_string()。
+// ★ current_datetime_string does **not exist** in this GameMaker runtime (measured: executing it throws
+//   "Variable <unknown_object>.current_datetime_string not set before reading it" → the whole Create event aborts and
+//   the game shows a Code Error). Use the standard date_current_datetime() + date_datetime_string() instead.
 var _now = "?";
 try { _now = date_datetime_string(date_current_datetime()); }
 catch (e) { _now = string(current_time); }

@@ -1,8 +1,8 @@
-/// ntl_console_vars(prefix) —— 列出全局变量的当前值（便于调试）
+/// ntl_console_vars(prefix) -- list the current values of global variables (for debugging)
 var _pre = string_lower(string(argument[0]));
 
-// GM 没有"枚举所有 global"的 API，所以枚举我们自己关心的名字空间
-// ★ 修复：原来的清单里 "ntl_ready" 出现了两次（重复显示一行），并补上控制台/暂停/语言等常用项
+// GM has no API to "enumerate all globals", so we enumerate the namespaces we care about
+// ★ Fix: the old list had "ntl_ready" twice (one duplicate line), and the common entries for console/pause/language etc. were added
 var _names = [
     "ntl_version", "ntl_live_api", "ntl_lang", "ntl_frames", "ntl_ready",
     "ntl_console_open", "ntl_console_input", "ntl_console_lines_shown", "ntl_console_alpha",
@@ -31,7 +31,7 @@ for (var _i = 0; _i < array_length(_names); _i += 1)
     _shown += 1;
 }
 if (_shown == 0) ntl_console_log(ntl_t("vars.none"));
-// ★ 反人类修复：以前只列 19 个名字、也没有"怎么查更多"的线索
+// ★ Anti-footgun fix: it used to list only 19 names and gave no clue about "how to query more"
 ntl_console_log(ntl_ts("vars.count", [string(_shown), string(array_length(_names))]));
 if (_pre == "") ntl_console_log(ntl_t("vars.tip"));
 return 0;

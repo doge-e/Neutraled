@@ -1,12 +1,12 @@
-/// ntl_console_auto(cmd, rest) —— 自动化类命令实现
+/// ntl_console_auto(cmd, rest) -- implementation of the automation commands
 var _cmd = string(argument[0]);
 var _rest = (argument_count > 1) ? string(argument[1]) : "";
 var _args = ntl_live_split_args(_rest);
 
 if (_cmd == "alias_split")
 {
-    if (array_length(_args) < 2) { ntl_console_alias("", ""); return 0; }   // 列出
-    // 把剩余部分作为展开值（支持带空格的命令串）
+    if (array_length(_args) < 2) { ntl_console_alias("", ""); return 0; }   // list
+    // take the rest as the expansion value (supports a command string containing spaces)
     var _name = _args[0];
     var _exp = string_delete(_rest, 1, string_length(_name));
     ntl_console_alias(_name, string_trim(_exp));
@@ -15,7 +15,7 @@ if (_cmd == "alias_split")
 
 if (_cmd == "bind_split")
 {
-    if (array_length(_args) < 2) { ntl_console_bind("", ""); return 0; }    // 列出
+    if (array_length(_args) < 2) { ntl_console_bind("", ""); return 0; }    // list
     var _key = _args[0];
     var _cmd2 = string_delete(_rest, 1, string_length(_key));
     ntl_console_bind(_key, string_trim(_cmd2));

@@ -1,5 +1,5 @@
-/// ntl_map_verify_all() —— 批量验证所有转换后的地图
-/// 逐张加载并检查：尺寸/碰撞块数/对象组数，输出到日志
+/// ntl_map_verify_all() - batch-verify every converted map
+/// Load each map and check: size / collision block count / object layer count, written to the log
 ntl_log("mapverify", "[地图验证] 函数被调用");
 if (!variable_global_exists("ntl_maps")) global.ntl_maps = ds_map_create();
 
@@ -11,7 +11,7 @@ if (!directory_exists(_dir))
     return 0;
 }
 
-// 枚举 .map.json
+// Enumerate .map.json
 var _files = [];
 var _f = file_find_first(_dir + "*.map.json", 0);
 while (_f != "" && _f != -1)
@@ -51,7 +51,7 @@ while (_i < _n)
     var _cc = is_array(_coll) ? array_length(_coll) : 0;
     var _gc = (is_real(_groups) && ds_exists(_groups, ds_type_map)) ? ds_map_size(_groups) : 0;
 
-    // 异常检测：尺寸为 0 或过大
+    // Anomaly detection: size 0 or too large
     if (_w <= 0 || _h <= 0 || _w > 20000 || _h > 20000)
     {
         _fail += 1;

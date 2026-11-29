@@ -1,4 +1,4 @@
-/// ntl_live_reload —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_live_reload -- legacy scripts (one same-named script resource per function)
     if (!variable_global_exists("ntl_live_mods")) { ntl_live_init(); return 1; }
     var _mods = global.ntl_live_mods;
     var _n = ds_list_size(_mods);
@@ -12,9 +12,9 @@
         ds_map_destroy(_entry);
     }
     ds_list_destroy(_mods);
-    // hook 脚本的 路径+mtime 编译缓存一并清空（避免热重载后仍跑旧 AST）
+    // Also clear the path + mtime compile cache of hook scripts (so a hot reload does not keep running the old AST)
     if (variable_global_exists("ntl_lua_fastcache")) { ds_map_destroy(global.ntl_lua_fastcache); global.ntl_lua_fastcache = ds_map_create(); }
-    // 重建整张表后必须让 ntl_live_emit 重新按依赖排序（那个标志以前只置 1、从不重置）
+    // After rebuilding the whole table, ntl_live_emit must re-sort by dependency again (that flag used to be only set to 1 and never reset)
     global.ntl_live_sorted = 0;
     ntl_live_init();
     return ds_list_size(global.ntl_live_mods);

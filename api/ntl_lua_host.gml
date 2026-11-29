@@ -1,4 +1,4 @@
-/// ntl_lua_host(name, args) —— Lua 标准库的宿主实现（由 ntl_call_host 分派 __lua_* 调用）
+/// ntl_lua_host(name, args) - host implementation of the Lua standard library (ntl_call_host dispatches __lua_* calls here)
 var _name = string(argument[0]);
 var _args = argument[1];
 if (_args == undefined) _args = [];
@@ -10,16 +10,16 @@ if (_name == "__lua_load" || _name == "__lua_loadstring")
     var _cn = (_na > 1) ? string(_args[1]) : "=(load)";
     return ntl_lua_load(_cs, _cn);
 }
-// ---- io 库 ----
+// ---- io library ----
 if (string_copy(_name, 1, 5) == "__io_") return ntl_lua_io(string_delete(_name, 1, 5), (_na > 0) ? _args[0] : undefined, (_na > 1) ? _args[1] : undefined);
 // ---- debug ----
 if (string_copy(_name, 1, 6) == "__dbg_") return ntl_lua_debug(string_delete(_name, 1, 6), (_na > 0) ? _args[0] : undefined, (_na > 1) ? _args[1] : undefined);
 // ---- love.event ----
 if (string_copy(_name, 1, 10) == "__loveev_") return ntl_love_event(string_delete(_name, 1, 10), (_na > 0) ? _args[0] : undefined, (_na > 1) ? _args[1] : undefined);
 if (_args == undefined) _args = [];
-// LOVE2D API 分派
+// LOVE2D API dispatch
 if (string_copy(_name, 1, 7) == "__love_") return ntl_love_host(_name, _args);
-// Kristal 兼容层分派
+// Kristal compatibility layer dispatch
 if (string_copy(_name, 1, 5) == "__kr_") return ntl_kristal_host(_name, _args);
 var _argc = array_length(_args);
 var _a0 = (_argc > 0) ? _args[0] : undefined;
@@ -28,7 +28,7 @@ var _a2 = (_argc > 2) ? _args[2] : undefined;
 
 switch (_name)
 {
-    // ---- 基础 ----
+    // ---- Basics ----
     case "__lua_print":
     {
         var _s = "";
@@ -95,13 +95,13 @@ switch (_name)
     case "__lua_rawequal": return (_a0 == _a1) ? true : false;
     case "__lua_noop": return undefined;
     case "__lua_os_time": return date_current_datetime() * 86400;
-    // os.clock：高精度秒（current_time 是毫秒）
+    // os.clock: high-precision seconds (current_time is milliseconds)
     case "__lua_os_clock": return current_time / 1000;
-    // os.date：返回可读时间字符串
+    // os.date: returns a human-readable time string
     case "__lua_os_date": return string(current_time) + " " + string(current_day);
     case "__lua_next":
     {
-        // next(t, k)：返回下一个键值对（简化为遍历整个表）
+        // next(t, k): return the next key-value pair (simplified to walking the whole table)
         var _keys = ntl_dsmap_keys(_a0);
         var _pos = -1;
         for (var _ni = 0; _ni < array_length(_keys); _ni += 1)
@@ -122,7 +122,7 @@ switch (_name)
     }
     case "__lua_gml_call":
     {
-        // ntl.call("脚本名", ...) → 直接调用 GML 脚本
+        // ntl.call("script name", ...) → call a GML script directly
         var _fn = string(_a0);
         var _rest = [];
         for (var _m = 1; _m < array_length(_args); _m += 1) array_push(_rest, _args[_m]);
@@ -177,7 +177,7 @@ switch (_name)
         for (var _q = 0; _q < _n; _q += 1) _acc += _s3;
         return _acc;
     }
-    case "__lua_str_format": return ntl_lua_tostring(_a0);   // 简化：不做完整格式化
+    case "__lua_str_format": return ntl_lua_tostring(_a0);   // Simplified: no full formatting
     case "__lua_str_char":  return chr(round(_a0));
     case "__lua_str_byte":  return ord(ntl_lua_tostring(_a0));
 
@@ -215,9 +215,9 @@ switch (_name)
         return _acc2;
     }
 }
-// ★ 兜底：不是标准库函数名 → 尝试当**真实 GML 脚本**调用
-//   这条路径是 mod 里 ntl.screenshot() / ntl.goto_chapter() 走的，
-//   之前没有兜底会静默返回 undefined（doctor 抓到的真实缺口）。
+// ★ Fallback: not a standard library function name → try calling it as a **real GML script**
+//   This is the path taken by ntl.screenshot() / ntl.goto_chapter() inside mods,
+//   and without this fallback it silently returned undefined (a real gap doctor caught).
 var _si = asset_get_index("gml_Script_" + _name);
 if (_si != -1)
 {

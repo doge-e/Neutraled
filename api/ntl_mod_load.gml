@@ -1,4 +1,4 @@
-/// ntl_mod_load(mod, slot) —— 从独立存档槽读回
+/// ntl_mod_load(mod, slot) -- read back from the separate save slot
 var _mod = "unknown";
 if (argument_count > 0) _mod = string(argument[0]);
 var _slot = "auto";

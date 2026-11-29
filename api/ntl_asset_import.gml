@@ -1,8 +1,8 @@
-/// ntl_asset_import(modId, name, kind) —— 取得其他 mod 导出的资源
+/// ntl_asset_import(modId, name, kind) -- get an asset exported by another mod
 ///
-/// 用法（mod B）：
-///   local spr = ntl_asset_import("a.mod", "kris_custom")              -- 自动找
-///   local spr = ntl_asset_import("a.mod", "kris_custom", "sprite")    -- 指定类型
+/// Usage (mod B):
+///   local spr = ntl_asset_import("a.mod", "kris_custom")              -- find automatically
+///   local spr = ntl_asset_import("a.mod", "kris_custom", "sprite")    -- specify the type
 var _modId = string(argument[0]);
 var _name = string(argument[1]);
 var _kind = (argument_count > 2) ? string_lower(string(argument[2])) : "";
@@ -19,7 +19,7 @@ if (!ds_map_exists(global.ntl_asset_reg, _modId))
 }
 var _mod = ds_map_find_value(global.ntl_asset_reg, _modId);
 
-// 指定类型 → 直接查
+// Type given -> look it up directly
 if (_kind != "")
 {
     if (!ds_map_exists(_mod, _kind)) return undefined;
@@ -29,7 +29,7 @@ if (_kind != "")
     return ds_map_find_value(_km, _name);
 }
 
-// 未指定 → 遍历所有类型找（sprite 优先）
+// Not given -> search every type (sprite first)
 var _order = ["sprite", "sound", "object", "map", "path", "data"];
 for (var _i = 0; _i < array_length(_order); _i += 1)
 {

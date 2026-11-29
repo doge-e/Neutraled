@@ -1,7 +1,7 @@
-/// ntl_rt_retry() —— 重试挂起的启动请求：再修一次运行时目录，能写就落盘
-/// 返回 1 = 已写出（调用方接回正常 pending 流程）
-///      0 = 还没修好，继续等
-///      2 = 超过上限（900 帧 ≈15 秒）仍不可写，放弃，交给调用方兜底提示
+/// ntl_rt_retry() -- retry a pending launch request: repair the run time directory again, write when it works
+/// returns 1 = written out (the caller rejoins the normal pending flow)
+///          0 = not repaired yet, keep waiting
+///          2 = still not writable after the limit (900 frames ≈15 seconds), give up and let the caller show the fallback hint
 if (!variable_global_exists("ntl_rt_pending_txt")) return 0;
 var _txt = string(global.ntl_rt_pending_txt);
 if (string_length(_txt) <= 0) return 0;
@@ -9,7 +9,7 @@ if (!variable_global_exists("ntl_rt_retry_frame")) global.ntl_rt_retry_frame = g
 var _waited = global.ntl_frames - real(global.ntl_rt_retry_frame);
 if (_waited >= 900) return 2;
 
-// 允许重新探测（ntl_rt_dir 成功后会缓存；这里清掉缓存 + 解除节流）
+// allow a fresh probe (ntl_rt_dir caches on success; here the cache is cleared and the throttle released)
 global.ntl_rt_prefix = "";
 global.ntl_rt_last_try = -9999;
 var _pfx = ntl_rt_dir();
@@ -27,7 +27,7 @@ try
 catch (e_rtr) { ntl_log("ext", "[错误] 补写启动请求失败: " + string(e_rtr)); }
 if (_ok != 1 || !file_exists(_req)) return 0;
 
-// 接回正常 pending 流程：请求确实落盘了，门控那边凭「存在 -> 不存在」确认被守候进程消费
+// rejoin the normal pending flow: the request really did reach disk, the gate side confirms consumption by the daemon via "exists -> gone"
 global.ntl_ext_req_frame = global.ntl_frames;
 global.ntl_ext_confirmed = 0;
 global.ntl_ext_park_seen = 0;

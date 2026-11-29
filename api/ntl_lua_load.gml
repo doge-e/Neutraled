@@ -1,8 +1,8 @@
-/// ntl_lua_load(chunk, chunkname) —— 编译一段 Lua 源码（load / loadstring）
+/// ntl_lua_load(chunk, chunkname) -- compile a piece of Lua source (load / loadstring)
 ///
-/// ★ 返回的是宿主函数名字符串（如 "__loaded_3"），不是手工构造的函数值：
-///   函数值经 Lua 环境传递后在某些路径会失真（求值正确但传不回去），
-///   返回字符串则由既有的「未定义函数名 -> 宿主」机制天然驱动。
+/// ★ It returns a host function name string (such as "__loaded_3"), not a hand-built function value:
+///   a function value gets distorted on some paths after passing through the Lua environment (evaluation is correct but it cannot be passed back),
+///   whereas returning a string is driven naturally by the existing "undefined function name -> host" mechanism.
 var _src = string(argument[0]);
 if (_src == "") return undefined;
 

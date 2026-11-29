@@ -1,9 +1,9 @@
-/// ntl_i18n_out(zh_map, en_map) —— 运行时输出文案表（第二批）
-///   背景: ntl_i18n_init() 里的第一批 168 个键只覆盖控制台外壳/命令说明/分类/HUD；
-///   而各命令的【输出行】、章节选择器 HUD、Lua 错误解释等都是硬编码中文 —— lang=en 时露中文。
-///   本文件把这些文案集中成键，由 ntl_i18n_init() 在建完 _zh/_en 之后调用一次注册。
-///   占位符: {1}{2}{3}... 用 ntl_ts(key, [值, 值...]) 替换（见 ntl_ts.gml）。
-///   ★ 中文文案必须与改前的硬编码中文逐字一致（三套件/bootlog 依赖这些中文串做断言）。
+/// ntl_i18n_out(zh_map, en_map) -- run time output text tables (second batch)
+///   Background: the first batch of 168 keys in ntl_i18n_init() only covers the console shell / command help / categories / HUD;
+///   while each command's [output lines], the chapter selector HUD, Lua error explanations etc. are hard-coded Chinese -- Chinese leaks out when lang=en.
+///   This file collects that text into keys, registered once by ntl_i18n_init() after _zh/_en are built.
+///   Placeholders: {1}{2}{3}... are substituted by ntl_ts(key, [value, value...]) (see ntl_ts.gml).
+///   ★ The Chinese text must match the pre-change hard-coded Chinese character for character (the three-kit/bootlog relies on these Chinese strings for assertions).
 var _zh = argument[0];
 var _en = argument[1];
 ds_map_add(_zh, "out.fail", "[失败] ");
@@ -21,7 +21,7 @@ ds_map_add(_en, "out.dev", "[Developer] ");
 ds_map_add(_zh, "out.alias", "[别名] ");
 ds_map_add(_en, "out.alias", "[Alias] ");
 
-// ---- ★ 干跑（dry）命令文案：破坏性命令的演练模式 ----
+// ---- ★ Dry-run (dry) command text: rehearsal mode for destructive commands ----
 ds_map_add(_zh, "dry.on", "[干跑] 已打开：破坏性命令只报告会发生什么，不会改动游戏");
 ds_map_add(_zh, "dry.off", "[干跑] 已关闭：命令恢复真实执行");
 ds_map_add(_zh, "dry.list", "  受影响的命令: goto / loadmap / warp / spawn / destroy / setvar / setflag");
@@ -337,7 +337,7 @@ ds_map_add(_zh, "freeze.ok_cur", "已锁定 {1}.{2} = 当前值（每帧保持�
 ds_map_add(_en, "freeze.ok_cur", "Locked {1}.{2} = current value (kept every frame)");
 ds_map_add(_zh, "freeze.ok_val", "已锁定 {1}.{2} = {3}（每帧强制）");
 ds_map_add(_en, "freeze.ok_val", "Locked {1}.{2} = {3} (enforced every frame)");
-// ---------- 通用/杂项: alias / api / macro / loop / autorun / bind / eval / exec / filter ----------
+// ---------- Generic/misc: alias / api / macro / loop / autorun / bind / eval / exec / filter ----------
 ds_map_add(_zh, "out.none", "（无）");
 ds_map_add(_en, "out.none", "(none)");
 ds_map_add(_zh, "out.syntax", "[语法错误] ");
@@ -420,7 +420,7 @@ ds_map_add(_zh, "flt.unknown", "未知过滤模式: {1}（可用 all/error/warn/
 ds_map_add(_en, "flt.unknown", "Unknown filter mode: {1} (use all/error/warn/cmd)");
 ds_map_add(_zh, "flt.set", "过滤器已设为: {1}（此后只显示匹配行；filter all 还原）");
 ds_map_add(_en, "flt.set", "Filter set to: {1} (only matching lines are shown; filter all restores)");
-    // ==== 第二批：其余控制台文件（alias/api/auto/bind/help/help_lookup/power_tick/run/run_mod_cmd/save/style/timed_exec/vars/hook_summary/battle_host/lang_set/res_report）====
+    // ==== Second batch: the remaining console files (alias/api/auto/bind/help/help_lookup/power_tick/run/run_mod_cmd/save/style/timed_exec/vars/hook_summary/battle_host/lang_set/res_report) ====
     ds_map_add(_zh, "alias.list", "已定义的别名:");
     ds_map_add(_en, "alias.list", "Defined aliases:");
     ds_map_add(_zh, "list.none", "  （无）");
@@ -443,7 +443,7 @@ ds_map_add(_en, "flt.set", "Filter set to: {1} (only matching lines are shown; f
     ds_map_add(_en, "hl.tip", "hint: api <keyword> fuzzy-searches game assets");
     ds_map_add(_zh, "au.delay_fail", "[延时命令失败] {1} → {2}");
     ds_map_add(_en, "au.delay_fail", "[delayed command failed] {1} → {2}");
-    // ★ 反人类修复：batch 与 run 共用这条用法，原来打 batch 却只提示 run，用户以为 batch 不存在
+    // ★ Anti-usability fix: batch and run share this usage text; typing batch used to hint at run only, so users thought batch did not exist
     ds_map_add(_zh, "run.u", "用法: run <脚本路径>  或  batch <脚本路径>");
     ds_map_add(_en, "run.u", "usage: run <script path>  or  batch <script path>");
     ds_map_add(_zh, "run.nofile", "[错误] 找不到脚本: {1}");
@@ -486,7 +486,7 @@ ds_map_add(_en, "flt.set", "Filter set to: {1} (only matching lines are shown; f
     ds_map_add(_en, "style.set_alpha", "opacity = {1}%");
     ds_map_add(_zh, "style.unknown", "未知设置项: {1}（可用 lines / alpha）");
     ds_map_add(_en, "style.unknown", "unknown setting: {1} (available: lines / alpha)");
-    // ★ 反人类修复：不带参数时只打印当前值，没说怎么改
+    // ★ Anti-usability fix: with no arguments it only printed the current value, without saying how to change it
     ds_map_add(_zh, "style.usage", "  改法: style lines <5-30> | style alpha <0.3-1.0>");
     ds_map_add(_en, "style.usage", "  change: style lines <5-30> | style alpha <0.3-1.0>");
     ds_map_add(_zh, "exec.took", "  （耗时 {1} ms）");
@@ -525,7 +525,7 @@ ds_map_add(_en, "flt.set", "Filter set to: {1} (only matching lines are shown; f
     ds_map_add(_en, "res.none", "  (no dynamic resources)");
     ds_map_add(_zh, "warp.roomfail", "[失败] {1}");
     ds_map_add(_en, "warp.roomfail", "[Failed] {1}");
-    // ==== 第三批：错误解释（err.*/adv.*）与章节选择器 UI（root.*）====
+    // ==== Third batch: error explanations (err.*/adv.*) and chapter selector UI (root.*) ====
     ds_map_add(_zh, "adv.module", "检查路径拼写（点号分隔）；模块应放在 mod 的 lib/ 或 scripts/ 下，或游戏根的 Kristal-main/ 里");
     ds_map_add(_en, "adv.module", "check the path spelling (dot separated); modules live in the mod lib/ or scripts/, or in Kristal-main/ under the game root");
     ds_map_add(_zh, "err.module", "require 找不到模块");
@@ -618,13 +618,13 @@ ds_map_add(_en, "root.quit.bye", "Quitting...");
     ds_map_add(_en, "save.lines", "Lines: {1}");
 ds_map_add(_zh, "save.dropped", "（更早的 {1} 行因缓冲区上限被丢弃）");
 ds_map_add(_en, "save.dropped", "({1} earlier lines were dropped by the buffer limit)");
-// 外部语言包（第十二批）：lang <语言码> 需要 Neutraled/lang/lang_<code>.json
+// External language pack (twelfth batch): lang <language code> needs Neutraled/lang/lang_<code>.json
 ds_map_add(_zh, "lang.usage",       "  lang zh | lang en | lang auto | lang <语言码>（需语言包）");
 ds_map_add(_en, "lang.usage",       "  lang zh | lang en | lang auto | lang <code> (needs a language pack)");
 ds_map_add(_zh, "lang.unsupported", "不支持的语言: {1}（可用 zh / en / auto，或放一个语言包 lang_<语言码>.json）");
 ds_map_add(_en, "lang.unsupported", "Unsupported language: {1} (use zh / en / auto, or install a language pack lang_<code>.json)");
 
-// Mod 设置（第十三批）：游戏设置菜单第 6 行 + Neutraled 面板（原生二级菜单页）
+// Mod settings (thirteenth batch): row 6 of the game settings menu + the Neutraled panel (a native submenu page)
 ds_map_add(_zh, "set.row",        "Mod 设置");
 ds_map_add(_en, "set.row",        "Mod Settings");
 ds_map_add(_zh, "set.value",      "{1} 个模组");
@@ -671,7 +671,7 @@ ds_map_add(_zh, "menu.k_timeline", "时间线");
 ds_map_add(_en, "menu.k_timeline", "timeline");
 ds_map_add(_zh, "menu.k_external", "外部引擎");
 ds_map_add(_en, "menu.k_external", "external");
-// —— 原生 submenu 面板页（submenu 51）用到的键 ——
+// -- keys used by the native submenu panel page (submenu 51) --
 ds_map_add(_zh, "menu.page_title", "MOD 设置");
 ds_map_add(_en, "menu.page_title", "MOD SETTINGS");
 ds_map_add(_zh, "menu.d_chapters", "选择要启动的章节。");
@@ -685,13 +685,13 @@ ds_map_add(_en, "menu.d_deploy", "Redeploy every chapter and restart the game (n
 ds_map_add(_zh, "menu.d_close", "返回设置菜单。");
 ds_map_add(_en, "menu.d_close", "Back to the settings menu.");
 
-// —— 已加载 / 已安装 计数（面板与入口行显示"已加载"） ——
+// -- loaded / installed counts (the panel and the entry row show "loaded") --
 ds_map_add(_zh, "menu.mods_loaded", "已加载模组");
 ds_map_add(_en, "menu.mods_loaded", "Loaded mods");
 ds_map_add(_zh, "menu.d_loaded", "本产物实际加载 {1} 个（磁盘上已安装 {2} 个）。");
 ds_map_add(_en, "menu.d_loaded", "Loaded into this build: {1} (installed on disk: {2}).");
 
-// —— 面板可读性（用户反馈：长文本溢出 / 分不清哪个开关属于哪个 mod） ——
+// -- panel readability (user feedback: long text overflows / cannot tell which toggle belongs to which mod) --
 ds_map_add(_zh, "menu.group_head",     "【{1}】");
 ds_map_add(_en, "menu.group_head",     "[{1}]");
 ds_map_add(_zh, "menu.group_generic",  "模组选项");
@@ -707,7 +707,7 @@ ds_map_add(_en, "menu.d_mods_loaded",  "Name: {1}, version: {2} (read-only; inst
 ds_map_add(_zh, "menu.lang_now_tag",   "* 使用中");
 ds_map_add(_en, "menu.lang_now_tag",   "* in use");
 
-// —— F2 控制台审计补键（mods 清单/分页提示/示例提示/破坏性确认/大小写纠正） ——
+// -- F2 console audit additions (mods listing / paging hint / example hint / destructive confirmation / case correction) --
 ds_map_add(_zh, "mods.head", "已加载 {1} 个 mod / 已安装目录 {2} 个");
 ds_map_add(_en, "mods.head", "Loaded mods: {1} / installed dirs: {2}");
 ds_map_add(_zh, "mods.head_nolist", "本产物没有 mods.json（老产物/外部 exe）：只能列出已安装目录 {1} 个");
@@ -752,7 +752,7 @@ ds_map_add(_zh, "hist.cleared", "已清空命令历史（含磁盘文件）");
 ds_map_add(_en, "hist.cleared", "Command history cleared (including the file on disk)");
 ds_map_add(_zh, "hist.saved", "命令历史已写入 {1}");
 ds_map_add(_en, "hist.saved", "Command history written to {1}");
-// ★ 反人类修复：历史为空时旧代码只返回 0、什么都不打印，用户以为命令坏了
+// ★ Anti-usability fix: with empty history the old code merely returned 0 and printed nothing, so users thought the command was broken
 ds_map_add(_zh, "hist.empty", "还没有命令历史（先执行几条命令再保存）");
 ds_map_add(_en, "hist.empty", "No command history yet (run a few commands first)");
 ds_map_add(_zh, "hist.empty", "（命令历史为空）");
@@ -800,7 +800,7 @@ ds_map_add(_en, "cmd.macro.u", "macro start|stop|play|show");
 ds_map_add(_zh, "cmd.quit.u", "quit（只关闭控制台，不退出游戏；退出游戏请关窗口）");
 ds_map_add(_en, "cmd.quit.u", "quit (closes only the console, not the game; close the window to exit)");
 
-// —— 用法文案与实现对齐（destroy 二次确认 / crash 确认 / sleep 带命令 / 列表可过滤） ——
+// -- usage text aligned with the implementation (destroy second confirmation / crash confirmation / sleep with a command / filterable lists) --
 ds_map_add(_zh, "cmd.destroy.u", "destroy <对象> yes（第一次输入只报数量，加 yes 才真的销毁）");
 ds_map_add(_en, "cmd.destroy.u", "destroy <object> yes (the first run only reports the count; add yes to really destroy)");
 ds_map_add(_zh, "cmd.crash.u", "crash yes（或 crash 1|2|3）");
@@ -818,13 +818,13 @@ ds_map_add(_en, "cmd.screenshot.u", "screenshot [name] [delay seconds]");
 ds_map_add(_zh, "cmd.trace.u", "trace on|off");
 ds_map_add(_en, "cmd.trace.u", "trace on|off");
 
-// ---- 事故修复批次（2026-09-30）：外部章节 park 门控 + 章节启动看门狗 ----
+// ---- Incident-fix batch (2026-09-30): external chapter park gating + chapter launch watchdog ----
 ds_map_add(_zh, "ext.no_watcher", "未检测到守候进程：外部章节无法启动 —— 打开 Neutraled 管理器（会自动启动它），或在工具箱里开启「守候进程自启」");
 ds_map_add(_en, "ext.no_watcher", "No watcher detected: external chapters cannot start -- open the Neutraled manager (it starts one) or enable Watcher Autostart in the Toolbox");
-// ★ 用户主诉修复（2026-10-03「无存档下无法进入 kristal 章节」）：存档联接悬空 → 运行时目录不可写。
-//   ★ 2026-10-03 二次修复（用户要求「不应当提示，应当自动修复后继续」）：
-//     现在先自动补建联接目标目录并继续启动（api/ntl_rt_repair.gml + api/ntl_rt_retry.gml），
-//     这条文案只在**自动修复 ≈15 秒仍未成功**时才作为兜底提示出现。
+// ★ Fix for the user-reported issue (2026-10-03 "cannot enter the kristal chapter without a save"): save link dangling -> run time directory not writable.
+//   ★ 2026-10-03 second fix (user requirement "it should not prompt, it should auto-repair and continue"):
+//     now it first auto-creates the link target directory and continues launching (api/ntl_rt_repair.gml + api/ntl_rt_retry.gml),
+//     and this text only appears as a fallback hint when **auto-repair still has not succeeded after ~15 seconds**.
 ds_map_add(_zh, "ext.no_runtime", "运行时目录一直不可写（自动修复未能成功）：Neutraled/ 的存档联接可能已悬空 —— 重开守候进程（scripts/watch-external.vbs）后重试");
 ds_map_add(_en, "ext.no_runtime", "Runtime directory still not writable (auto-repair failed): the Neutraled save junction may be dangling — restart the watcher (scripts/watch-external.vbs) and retry");
 ds_map_add(_zh, "ext.park_timeout", "外部引擎没有出现，已回到游戏");
@@ -832,5 +832,5 @@ ds_map_add(_en, "ext.park_timeout", "External engine did not start; returned to 
 ds_map_add(_zh, "root.launch_fail", "章节启动失败：请按 Esc 退出游戏后重开");
 ds_map_add(_en, "root.launch_fail", "Chapter launch failed: press Esc to quit and restart");
 
-// @@NTL_I18N_OUT_APPEND@@ —— 后续批次在这里追加键（用 edit 在本行之前插入）
+// @@NTL_I18N_OUT_APPEND@@ -- later batches append keys here (insert before this line with edit)
 return 1;

@@ -1,7 +1,7 @@
-/// ntl_modmenu_step() —— 面板的计时器与状态同步（由 api/events/Step_1.gml 每帧调用）
-/// ★ 面板自己的按键**不在这里**：面板已经是游戏 submenu 体系里的一页（id 51），
-///   输入由注入 obj_darkcontroller 的 ntl_modmenu_page_step() 处理（与游戏同帧、同一套按键缓冲）。
-/// 这里只做三件事：消息倒计时、部署退出倒计时、把 global.ntl_modmenu_open 与真实的 submenu 对齐。
+/// ntl_modmenu_step() -- the panel's timers and state sync (called every frame by api/events/Step_1.gml)
+/// ★ The panel's own key handling is **not here**: the panel is already a page in the game's submenu system (id 51),
+///   input is handled by ntl_modmenu_page_step() injected into obj_darkcontroller (same frame as the game, same key buffer).
+/// This does only three things: message countdown, deploy-exit countdown, and aligning global.ntl_modmenu_open with the real submenu.
 if (!variable_global_exists("ntl_modmenu_open")) global.ntl_modmenu_open = 0;
 if (!variable_global_exists("ntl_modmenu_msg")) global.ntl_modmenu_msg = "";
 if (!variable_global_exists("ntl_modmenu_msg_frames")) global.ntl_modmenu_msg_frames = 0;
@@ -24,8 +24,8 @@ if (global.ntl_modmenu_exit > 0)
     }
 }
 
-// 与游戏状态对齐：面板 = submenu 51。玩家按 X 回菜单、或菜单被整体关掉时，
-// 标志必须跟着落回 0，否则下一帧会以为面板还开着。
+// Align with game state: panel = submenu 51. When the player presses X back to the menu, or the menu is closed wholesale,
+// the flag must fall back to 0, otherwise the next frame thinks the panel is still open.
 var _in = (variable_global_exists("submenu") && global.submenu == 51);
 if (_in)
 {

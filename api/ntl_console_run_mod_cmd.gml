@@ -1,4 +1,4 @@
-/// ntl_console_run_mod_cmd(rec, fullName, rest) —— 执行一个 mod 注册的控制台命令
+/// ntl_console_run_mod_cmd(rec, fullName, rest) -- run a console command registered by a mod
 var _rec = argument[0];
 var _full = string(argument[1]);
 var _rest = string(argument[2]);
@@ -12,18 +12,18 @@ if (_handler == "")
     return 0;
 }
 
-// 定位脚本：mod 目录 + handler
+// locate the script: mod directory + handler
 var _path = _handler;
 if (string_pos("/", _path) <= 0 && string_pos("\\", _path) <= 0) _path = "console/" + _path;
 
-// 优先在 mod 目录下找
+// prefer looking under the mod directory
 if (!variable_global_exists("ntl_mod_reg"))
 {
     ntl_console_log(ntl_t("modcmd.noreg"));
     return 0;
 }
 
-// 从 ntl_live_mods 里找到该 mod 的目录
+// find this mod's directory in ntl_live_mods
 var _dir = "";
 if (variable_global_exists("ntl_live_mods"))
 {
@@ -43,15 +43,15 @@ if (_dir == "") { ntl_console_log(ntl_ts("modcmd.nodir", [_mod])); return 0; }
 var _fullPath = _dir + _path;
 if (!file_exists(_fullPath)) { ntl_console_log(ntl_ts("modcmd.noscript", [_fullPath])); return 0; }
 
-// 执行（在 mod 的上下文里）
+// execute (in the mod's context)
 global.ntl_console_arg = _rest;
 global.ntl_current_mod = _mod;
 global.ntl_ctx_module = _mod;
 try
 {
     var _src = ntl_live_file_read(_fullPath);
-    // ★ 2026-11-04 修复：参数顺序（签名 path, src, cache）+ Lua 结果没有 "ok" 键 →
-    //   以前 mod 注册的控制台命令**每次都报语法错误 / 或直接 Code Error**。
+    // ★ 2026-11-04 fix: argument order (signature path, src, cache) + the Lua result has no "ok" key →
+    //   console commands registered by mods used to **report a syntax error every time / or die with a Code Error**.
     var _lc = ds_map_create();
     var _ast = ntl_live_compile(_fullPath, _src, _lc);
     if (_ast == undefined)

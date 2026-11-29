@@ -1,4 +1,4 @@
-/// ntl_string_join_ext(sep, arr) —— 数组连接成字符串
+/// ntl_string_join_ext(sep, arr) -- join an array into a string
 var _sep = string(argument[0]);
 var _arr = argument[1];
 var _s = "";

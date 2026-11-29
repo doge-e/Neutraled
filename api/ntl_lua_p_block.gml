@@ -1,4 +1,4 @@
-/// ntl_lua_p_block(s) —— 语句序列，直到块结束关键字
+/// ntl_lua_p_block(s) -- statement sequence, up to the block-ending keyword
 var _s = argument[0];
 var _stmts = [];
 while (1)
@@ -12,7 +12,7 @@ while (1)
     if (_st != undefined) array_push(_stmts, _st);
     if (ds_map_find_value(_s, "err") != "") break;
     ntl_lua_p_accept(_s, ";");
-    // return / break 之后块应结束
+    // the block must end after return / break
     if (ds_map_find_value(_st, "k") == "return" || ds_map_find_value(_st, "k") == "break") break;
 }
 return _stmts;

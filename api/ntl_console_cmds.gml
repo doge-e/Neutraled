@@ -1,4 +1,4 @@
-/// ntl_console_cmds(catFilter) —— 按分类列出所有命令
+/// ntl_console_cmds(catFilter) -- list all commands by category
 var _filter = string_lower(string(argument[0]));
 
 if (!variable_global_exists("ntl_console_cmds"))
@@ -9,19 +9,19 @@ if (!variable_global_exists("ntl_console_cmds"))
 var _cmds = global.ntl_console_cmds;
 var _keys = ntl_dsmap_keys(_cmds);
 
-// 分类元数据
+// category metadata
 var _cats = ["info", "state", "action", "power", "debug", "auto", "mod"];
 var _catName = [ntl_t("cat.info"), ntl_t("cat.state"), ntl_t("cat.action"), ntl_t("cat.power"),
                 ntl_t("cat.debug"), ntl_t("cat.auto"), ntl_t("cat.mod")];
 
-// 统计注册表里全部命令数（不只是本次过滤出来的）
+// count every command in the registry (not just the ones filtered this time)
 var _regAll = 0;
 for (var _k0 = 0; _k0 < array_length(_keys); _k0 += 1)
 {
     var _r0 = ds_map_find_value(_cmds, string(_keys[_k0]));
     if (is_real(_r0) && ds_exists(_r0, ds_type_map)) _regAll += 1;
 }
-// ★ 反人类修复：以前总数只在**输出的最后一行**，长列表刷屏后根本看不到
+// ★ usability fix: the total used to appear only on the **last line of the output**, invisible once a long list flooded the console
 ntl_console_log(ntl_ts("msg.cmd_total", [string(_regAll), string(array_length(_cats)), "cmds <分类>"]));
 
 var _total = 0;
@@ -30,7 +30,7 @@ for (var _c = 0; _c < array_length(_cats); _c += 1)
     var _cat = _cats[_c];
     if (_filter != "" && string_pos(_filter, _cat) <= 0 && string_pos(_filter, _catName[_c]) <= 0) continue;
 
-    // 收集本类命令
+    // collect this category's commands
     var _list = [];
     for (var _i = 0; _i < array_length(_keys); _i += 1)
     {
@@ -42,7 +42,7 @@ for (var _c = 0; _c < array_length(_cats); _c += 1)
     }
     if (array_length(_list) == 0) continue;
 
-    // 排序
+    // sort
     for (var _a = 1; _a < array_length(_list); _a += 1)
     {
         var _cur = _list[_a]; var _b = _a - 1;

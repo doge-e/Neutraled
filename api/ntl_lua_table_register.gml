@@ -1,4 +1,4 @@
-/// ntl_lua_table_register(handle) —— 把新建的 Lua 表登记到全局表注册表
+/// ntl_lua_table_register(handle) -- register a newly created Lua table in the global table registry
 var _h = argument[0];
 if (!is_real(_h)) return 0;
 if (!variable_global_exists("ntl_lua_tables")) global.ntl_lua_tables = ds_map_create();

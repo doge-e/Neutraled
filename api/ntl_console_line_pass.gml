@@ -1,4 +1,4 @@
-/// ntl_console_line_pass(line) —— 该行是否通过当前过滤器
+/// ntl_console_line_pass(line) -- whether this line passes the current filter
 if (!variable_global_exists("ntl_console_filter_mode")) return 1;
 var _m = global.ntl_console_filter_mode;
 if (_m == "all") return 1;

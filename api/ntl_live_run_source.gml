@@ -1,4 +1,4 @@
-/// ntl_live_run_source(src, env, label) —— 编译并执行一段脚本（一次性，不缓存）
+/// ntl_live_run_source(src, env, label) - compile and execute a script chunk (one-shot, not cached)
 var _src = argument[0];
 var _env = argument[1];
 var _label = argument[2];

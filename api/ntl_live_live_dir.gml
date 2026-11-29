@@ -1,2 +1,2 @@
-/// ntl_live_live_dir —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_live_live_dir -- legacy script (one same-name script resource per function)
     return program_directory + "Neutraled/live/";

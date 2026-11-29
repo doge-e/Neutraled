@@ -1,6 +1,6 @@
-/// ntl_lua_is_table(v) —— 精确判断是否为 Lua 表
-/// GML 的 ds_map 句柄是实数，与普通数字无法区分；因此所有 Lua 表在创建时登记到
-/// global.ntl_lua_tables，这里查登记表来判定（比试探键名可靠）
+/// ntl_lua_is_table(v) -- precisely tell whether a value is a Lua table
+/// GML ds_map handles are reals, indistinguishable from ordinary numbers; so every Lua table is registered at creation time in
+/// global.ntl_lua_tables, and this checks the registry (more reliable than probing key names)
 var _v = argument[0];
 if (!is_real(_v)) return 0;
 if (!variable_global_exists("ntl_lua_tables")) return 0;

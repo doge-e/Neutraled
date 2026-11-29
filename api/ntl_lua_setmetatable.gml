@@ -1,4 +1,4 @@
-﻿/// ntl_lua_setmetatable(t, mt) —— 设置元表（mt 可为 undefined 清除）
+﻿/// ntl_lua_setmetatable(t, mt) -- set the metatable (mt may be undefined to clear it)
 var _t = argument[0];
 var _mt = argument[1];
 if (_t == undefined || !is_real(_t)) return _t;

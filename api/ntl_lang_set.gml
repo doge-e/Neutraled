@@ -1,7 +1,7 @@
-/// ntl_lang_set(lang) —— 切换语言（zh / en / auto）
-/// ★ F5 接线：同时提供文本覆盖子命令（ntl_set_lang_string / ntl_get_lang_string 的可观测入口）
-///   lang set <key> <文本>   写一条覆盖并立刻生效
-///   lang get <key>          读一条文本（覆盖优先，其次 lang_map）
+/// ntl_lang_set(lang) —— switch the language (zh / en / auto)
+/// ★ F5 wiring: also provides the text-override subcommands (the observable entry points of ntl_set_lang_string / ntl_get_lang_string)
+///   lang set <key> <text>  write one override and take effect immediately
+///   lang get <key>         read one string (override first, then lang_map)
 var _raw = string_trim(string(argument[0]));
 var _low = string_lower(_raw);
 if (_low == "set" || string_pos("set ", _low) == 1)
@@ -46,8 +46,8 @@ if (_l == "auto")
 }
 if (!ds_map_exists(global.ntl_i18n, _l))
 {
-    // 外部语言包（Neutraled/lang/lang_<code>.json）：任意语言码都先试一次，
-    // 命中即把该语言的表注册进 global.ntl_i18n —— 之后 ntl_t 立刻说这门语言。
+    // external language pack (Neutraled/lang/lang_<code>.json): try any language code once first,
+    // and on a hit register that language's table into global.ntl_i18n —— after that ntl_t speaks that language immediately.
     if (ntl_lang_pack(_l) != 1)
     {
         ntl_console_log(ntl_ts("lang.unsupported", [_l]));
@@ -56,5 +56,5 @@ if (!ds_map_exists(global.ntl_i18n, _l))
 }
 global.ntl_lang = _l;
 ntl_log("i18n", "语言已切换: " + _l);
-ntl_console_log("Language: " + _l + "  |  语言: " + _l);   // ntl:i18n-exempt（中英并排，故意不翻）
+ntl_console_log("Language: " + _l + "  |  语言: " + _l);   // ntl:i18n-exempt (Chinese and English side by side, deliberately not translated)
 return 1;

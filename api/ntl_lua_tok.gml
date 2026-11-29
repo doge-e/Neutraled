@@ -1,5 +1,5 @@
-/// ntl_lua_tok(src) → ds_list（Lua token 序列）
-/// token = ds_map { t: kw|name|num|str|op|eof, v: 值, line: 行号 }
+/// ntl_lua_tok(src) → ds_list (Lua token sequence)
+/// token = ds_map { t: kw|name|num|str|op|eof, v: value, line: line number }
 var _src = string(argument[0]);
 var _len = string_length(_src);
 var _toks = ds_list_create();
@@ -12,14 +12,14 @@ while (_i <= _len)
     var _c2 = (_i + 1 <= _len) ? string_char_at(_src, _i + 1) : "";
     var _c3 = (_i + 2 <= _len) ? string_char_at(_src, _i + 2) : "";
 
-    // ---- 空白 ----
+    // ---- whitespace ----
     if (_c == " " || _c == chr(9) || _c == chr(13)) { _i += 1; continue; }
     if (_c == chr(10)) { _line += 1; _i += 1; continue; }
 
-    // ---- 注释 ----
+    // ---- comments ----
     if (_c == "-" && _c2 == "-")
     {
-        // 长注释 --[[ ... ]] 或 --[=[ ... ]=]
+        // long comment --[[ ... ]] or --[=[ ... ]=]
         if (_c3 == "[")
         {
             var _j = _i + 3;
@@ -39,12 +39,12 @@ while (_i <= _len)
                 continue;
             }
         }
-        // 行注释
+        // line comment
         while (_i <= _len && string_char_at(_src, _i) != chr(10)) _i += 1;
         continue;
     }
 
-    // ---- 字符串（含转义）----
+    // ---- strings (with escapes) ----
     if (_c == "\"" || _c == "'")
     {
         var _q = _c;
@@ -73,7 +73,7 @@ while (_i <= _len)
         continue;
     }
 
-    // ---- 长字符串 [[ ... ]] ----
+    // ---- long strings [[ ... ]] ----
     if (_c == "[")
     {
         var _k = _i + 1;
@@ -98,7 +98,7 @@ while (_i <= _len)
         }
     }
 
-    // ---- 数字（十进制 / 十六进制 / 科学计数 / 小数点）----
+    // ---- numbers (decimal / hexadecimal / scientific notation / decimal point) ----
     if (ntl_tok_is_digit(_c) || (_c == "." && ntl_tok_is_digit(_c2)))
     {
         var _num = "";
@@ -128,7 +128,7 @@ while (_i <= _len)
         continue;
     }
 
-    // ---- 标识符 / 关键字 ----
+    // ---- identifiers / keywords ----
     if (ntl_tok_is_alpha(_c))
     {
         var _id = "";
@@ -139,7 +139,7 @@ while (_i <= _len)
         continue;
     }
 
-    // ---- 运算符（最长匹配优先）----
+    // ---- operators (longest match first) ----
     var _three = string_copy(_src, _i, 3);
     var _two = string_copy(_src, _i, 2);
     if (_three == "...") { ntl_lua_tok_push(_toks, "op", "...", _line); _i += 3; continue; }
@@ -148,7 +148,7 @@ while (_i <= _len)
     if (string_pos(_c, "+-*/%^#<>=(){}[];:,.&|~") > 0)
     { ntl_lua_tok_push(_toks, "op", _c, _line); _i += 1; continue; }
 
-    // 未知字符 → 跳过（容错）
+    // unknown character → skip (tolerant)
     _i += 1;
 }
 

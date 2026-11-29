@@ -1,4 +1,4 @@
-// ntl_apply_lang_overrides() —— 把覆盖表写入 global.lang_map（须在语言加载完成后调用）
+// ntl_apply_lang_overrides() - write the override table into global.lang_map (must be called after the language has finished loading)
 if (!variable_global_exists("ntl_lang_overrides")) return 0;
 if (!variable_global_exists("lang_map")) return 0;
 if (!is_undefined(global.lang_map) == false) return 0;

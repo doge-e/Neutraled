@@ -1,4 +1,4 @@
-/// ntl_lua_env_declare(env, name, value) —— 声明局部变量
+/// ntl_lua_env_declare(env, name, value) -- declare a local variable
 var _e = argument[0];
 var _n = string(argument[1]);
 var _v = argument[2];

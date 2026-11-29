@@ -1,4 +1,4 @@
-/// ntl_lua_p_prefix(s) —— 变量 / 括号 / 索引 / 字段 / 调用 / 方法调用
+/// ntl_lua_p_prefix(s) -- variable / parentheses / index / field / call / method call
 var _s = argument[0];
 var _t = ntl_lua_p_peek(_s, 0);
 var _ty = ds_map_find_value(_t, "t");
@@ -25,7 +25,7 @@ else
     return _e;
 }
 
-// 后缀链：.name / [expr] / (args) / :name(args) / string / table
+// postfix chain: .name / [expr] / (args) / :name(args) / string / table
 while (1)
 {
     if (ntl_lua_p_is(_s, "."))

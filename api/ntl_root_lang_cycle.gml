@@ -1,4 +1,4 @@
-/// ntl_root_lang_cycle() —— 章节选择器按 L：切到下一个可用语言、立刻生效并写回 config.json
+/// ntl_root_lang_cycle() -- press L in the chapter selector: switch to the next available language, apply immediately and write it back to config.json
 var _list = ntl_lang_list();
 var _cur = (variable_global_exists("ntl_lang")) ? string_lower(string(global.ntl_lang)) : "zh";
 var _idx = -1;

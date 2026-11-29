@@ -1,4 +1,4 @@
-/// ntl_p_is —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_is -- legacy scripts (one same-named script resource per function)
 var _s = argument[0];
 var _type = argument[1];
 var _value = argument[2];

@@ -1,4 +1,4 @@
-/// ntl_lua_p_err(s, msg) —— 记录解析错误
+/// ntl_lua_p_err(s, msg) —— record a parse error
 var _s = argument[0];
 var _msg = string(argument[1]);
 if (!is_real(_s) || !ds_exists(_s, ds_type_map)) return 0;

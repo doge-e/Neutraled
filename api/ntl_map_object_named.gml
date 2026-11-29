@@ -1,5 +1,5 @@
-/// ntl_map_object_named(map, objectName) —— 在所有对象组里按名字查找对象
-/// 返回 ds_map（含 name/type/x/y/w/h/point/prop:*），找不到返回 undefined
+/// ntl_map_object_named(map, objectName) -- find an object by name across all object groups
+/// returns a ds_map (with name/type/x/y/w/h/point/prop:*), undefined when not found
 var _mp = argument[0];
 var _want = string(argument[1]);
 if (_mp == undefined || !is_real(_mp)) return undefined;

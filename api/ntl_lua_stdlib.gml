@@ -1,8 +1,8 @@
-/// ntl_lua_stdlib() —— 注册标准库到全局环境（Lua ↔ GML 兼容层的核心）
+/// ntl_lua_stdlib() -- register the standard library into the global environment (the core of the Lua ↔ GML compatibility layer)
 if (!variable_global_exists("ntl_lua_globals")) return 0;
 var _g = global.ntl_lua_globals;
 
-// ---- 基础函数（宿主实现）----
+// ---- basic functions (host implementation) ----
 ntl_lua_table_set(_g, "print",     ntl_lua_fn_host("__lua_print"));
 ntl_lua_table_set(_g, "tostring",  ntl_lua_fn_host("__lua_tostring"));
 ntl_lua_table_set(_g, "tonumber",  ntl_lua_fn_host("__lua_tonumber"));
@@ -55,8 +55,8 @@ ntl_lua_table_set(_tab, "remove", ntl_lua_fn_host("__lua_tab_remove"));
 ntl_lua_table_set(_tab, "concat", ntl_lua_fn_host("__lua_tab_concat"));
 ntl_lua_table_set(_g, "table", _tab);
 
-// ---- GML 兼容直通表：游戏侧函数 ----
-//   允许 Lua 里写 game.xxx(...) / ntl.xxx(...)
+// ---- GML compatibility pass-through table: game side functions ----
+//   lets Lua write game.xxx(...) / ntl.xxx(...)
 var _game = ntl_lua_table_new();
 ntl_lua_table_set(_g, "game", _game);
 var _ntl = ntl_lua_table_new();
@@ -68,12 +68,12 @@ ntl_lua_table_set(_g, "ntl", _ntl);
 
 ntl_lua_table_set(_g, "_G", _g);
 
-// ---- GML 直通表：gml.string(x) / gml.floor(x) / gml.inst_count("obj") … ----
-//   ★ 为什么需要：本文件把 string / math / table / print 这些名字注册成了 Lua 标准库，
-//   而 ntl_call_host 里同名的 GML 包装（string / real / floor / ceil / min / max …）会被遮蔽 ⇒
-//   Lua 里写 GML 风格的 string(5) 会以 "attempt to call a non-function value" 失败。
-//   这里把 GML 口径的包装集中挂到 gml.*（值仍是宿主函数串 __host:<名字>，调用时经 ntl_call_host 分派）。
-//   名单只收 ntl_call_host 里已登记的名字（未登记的会走"未知函数"分支，不要写进来）。
+// ---- GML pass-through table: gml.string(x) / gml.floor(x) / gml.inst_count("obj") ... ----
+//   ★ why: this file registers the names string / math / table / print as Lua standard library names,
+//   while the same-named GML wrappers in ntl_call_host (string / real / floor / ceil / min / max ...) get shadowed ⇒
+//   GML-style string(5) inside Lua fails with "attempt to call a non-function value".
+//   here the GML-flavoured wrappers are collected under gml.* (the value is still the host function string __host:<name>, dispatched through ntl_call_host on call).
+//   the list only takes names already registered in ntl_call_host (unregistered ones fall into the "unknown function" branch, do not add them here).
 var _gml = ntl_lua_table_new();
 var _gmlNames = [
     "string", "real", "floor", "ceil", "round", "sign", "abs", "sqrt", "power", "min", "max", "clamp", "lerp", "random", "irandom",

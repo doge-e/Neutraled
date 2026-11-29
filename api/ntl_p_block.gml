@@ -1,4 +1,4 @@
-/// ntl_p_block —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_block -- old-style script (one script asset per function, same name)
 var _s = argument[0];
     if (!ntl_p_expect_op(_s, "{")) return undefined;
     var _n = ntl_p_node("block");

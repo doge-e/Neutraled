@@ -1,4 +1,4 @@
-/// ntl_mod_data_load() —— 从磁盘恢复 mod 共享数据
+/// ntl_mod_data_load() —— restore the shared mod data from disk
 var _path = program_directory + "Neutraled/mods-shared.json";
 if (!file_exists(_path)) return 0;
 if (!variable_global_exists("ntl_mod_data")) global.ntl_mod_data = ds_map_create();

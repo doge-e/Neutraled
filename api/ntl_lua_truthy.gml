@@ -1,4 +1,4 @@
-/// ntl_lua_truthy(v) —— Lua 真值判断（只有 nil 与 false 为假）
+/// ntl_lua_truthy(v) -- Lua truthiness test (only nil and false are falsy)
 var _v = argument[0];
 if (_v == undefined) return 0;
 if (_v == false) return 0;

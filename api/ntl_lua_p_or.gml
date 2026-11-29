@@ -1,4 +1,4 @@
-/// ntl_lua_p_or(s) —— 最低优先级（左结合）
+/// ntl_lua_p_or(s) - lowest precedence (left-associative)
 var _s = argument[0];
 var _e = ntl_lua_p_and(_s);
 while (ntl_lua_p_is(_s, "or"))

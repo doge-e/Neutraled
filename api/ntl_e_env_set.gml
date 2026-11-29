@@ -1,4 +1,4 @@
-/// ntl_e_env_set —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_e_env_set -- legacy scripts (one same-named script resource per function)
 var _env = argument[0];
 var _name = argument[1];
 var _val = argument[2];

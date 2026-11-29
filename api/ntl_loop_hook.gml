@@ -1,7 +1,7 @@
-/// ntl_loop_hook(phase, handler) —— 主循环接管
+/// ntl_loop_hook(phase, handler) -- main loop takeover
 ///   phase: "step" / "draw" / "begin" / "end"
-/// mod 用它可以完全掌控每一帧（比如替换整个渲染流程）
-/// handler 为 "" 时取消注册
+/// a mod can use it to take full control of every frame (replacing the whole render pipeline, for example)
+/// passing "" as the handler unregisters it
 var _phase = string(argument[0]);
 var _handler = string(argument[1]);
 

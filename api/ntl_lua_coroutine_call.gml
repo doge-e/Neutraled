@@ -1,5 +1,5 @@
-/// ntl_lua_coroutine_call(args) —— 数组形式的 coroutine 调用包装
-/// args[0] = 操作名（create/resume/...），args[1..] = 实际参数
+/// ntl_lua_coroutine_call(args) -- array-form wrapper for coroutine calls
+/// args[0] = operation name (create/resume/...), args[1..] = actual arguments
 var _args = argument[0];
 var _n = array_length(_args);
 var _op = (_n > 0) ? string(_args[0]) : "";

@@ -1,4 +1,4 @@
-/// ntl_p_err —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_err -- old-style script (one same-named script resource per function)
 var _s = argument[0];
 var _msg = argument[1];
     if (!is_real(_s) || !ds_exists(_s, ds_type_map)) return undefined;

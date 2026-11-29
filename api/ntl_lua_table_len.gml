@@ -1,4 +1,4 @@
-﻿/// ntl_lua_table_len(t) —— # 运算
+﻿/// ntl_lua_table_len(t) - the # operator
 var _t = argument[0];
 if (is_string(_t)) return string_length(_t);
 if (_t == undefined) return 0;

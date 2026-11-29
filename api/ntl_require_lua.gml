@@ -1,11 +1,11 @@
-/// ntl_require_lua(moduleName) —— 供 NTL Script 调用的 Lua 模块加载
-/// 返回 ds_map { ok: 0/1, value: 模块返回值 }
+/// ntl_require_lua(moduleName) -- Lua module loading for NTL Script to call
+/// Returns a ds_map { ok: 0/1, value: the module's return value }
 var _name = string(argument[0]);
 var _out = ds_map_create();
 ds_map_add(_out, "ok", 0);
 ds_map_add(_out, "value", undefined);
 
-// 确保 Lua 环境就绪
+// make sure the Lua environment is ready
 if (!variable_global_exists("ntl_lua_globals"))
 {
     global.ntl_lua_globals = ntl_lua_table_new();

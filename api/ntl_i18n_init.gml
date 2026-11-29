@@ -1,16 +1,16 @@
-/// ntl_i18n_init() —— 初始化中英双语（**只覆盖 Neutraled 新增的内容**，游戏原版文字不动）
+/// ntl_i18n_init() -- initialise the Chinese/English bilingual support (**covering only content Neutraled adds**, vanilla game text is untouched)
 ///
-/// 语言来源（优先级）：
-///   1) config.json 的 "lang": "zh" | "en" | "auto"
-///   2) auto → 跟随游戏语言（global.lang）
-///   3) 缺省 → zh
+/// Language source (in priority order):
+///   1) config.json's "lang": "zh" | "en" | "auto"
+///   2) auto -> follow the game language (global.lang)
+///   3) default -> zh
 global.ntl_lang = "zh";
 global.ntl_i18n = ds_map_create();
 var _L = global.ntl_i18n;
 
-// ==================== 中文 ====================
+// ==================== Chinese ====================
 var _zh = ds_map_create();
-// 控制台框架
+// Console framework
 ds_map_add(_zh, "console.title",      "Neutraled 控制台");
 ds_map_add(_zh, "console.close",      "[F2 关闭]");
 ds_map_add(_zh, "console.empty",      "输入 help 查看所有命令");
@@ -18,7 +18,7 @@ ds_map_add(_zh, "console.close",      "[F2 关闭]");
 ds_map_add(_zh, "console.empty",      "输入 help 查看所有命令");
 ds_map_add(_zh, "console.hint_scroll", "↑↓滚动 PgUp/PgDn翻页 Tab补全 Ctrl+↑历史 F1帮助");
 ds_map_add(_zh, "console.dropped",      "（更早 {1} 行已丢弃）");
-// 命令分类
+// Command categories
 ds_map_add(_zh, "cat.info",   "信息");
 ds_map_add(_zh, "cat.state",  "状态");
 ds_map_add(_zh, "cat.action", "操作");
@@ -54,7 +54,7 @@ ds_map_add(_zh, "cmd.crash.d",  "故意触发运行时错误（验证崩溃隔�
 ds_map_add(_zh, "cmd.crash.u",  "crash [1|2|3]");
 ds_map_add(_zh, "cmd.autorun.d","执行启动脚本（每行一条命令，# 为注释）");
 ds_map_add(_zh, "cmd.autorun.u","autorun [文件]");
-// 通用提示
+// General hints
 ds_map_add(_zh, "msg.unknown",     "未识别的命令");
 ds_map_add(_zh, "msg.see_help",    "输入 help 查看所有命令");
 ds_map_add(_zh, "msg.mod_prefix",  "mod 命令要带前缀，如 mymod:cmd（用 cmds mod 查看）");
@@ -68,7 +68,7 @@ ds_map_add(_zh, "msg.source_ntl",  "Neutraled 内置");
 ds_map_add(_zh, "msg.source_mod",  "mod");
 ds_map_add(_zh, "msg.cmd_count",   "共 {n} 条命令");
 ds_map_add(_zh, "msg.help_tip",    "提示: help <命令> 看详细用法；mod 命令带前缀如 mymod:cmd");
-// 状态
+// Status
 ds_map_add(_zh, "st.room",      "房间");
 ds_map_add(_zh, "st.size",      "尺寸");
 ds_map_add(_zh, "st.instances", "实例数");
@@ -86,7 +86,7 @@ ds_map_add(_zh, "hud.near",          "附近对象");
 ds_map_add(_zh, "hud.interacted",    "已交互");
 ds_map_add(_zh, "hud.last_interact", "上次交互");
 ds_map_add(_zh, "hud.frame",         "帧");
-// 操作反馈
+// Action feedback
 ds_map_add(_zh, "act.jumping",   "跳转到第 {n} 章...");
 ds_map_add(_zh, "act.map_loaded","地图已加载，方向键移动 / E 交互");
 ds_map_add(_zh, "act.spawned",   "已创建");
@@ -100,7 +100,7 @@ ds_map_add(_zh, "act.bound",     "已绑定");
 // mod
 ds_map_add(_zh, "mod.cmd_reg",  "已注册控制台命令");
 ds_map_add(_zh, "mod.exports",  "导出");
-// 错误
+// Errors
 ds_map_add(_zh, "err.noscript", "找不到脚本");
 ds_map_add(_zh, "err.syntax",   "语法错误：意外的符号");
 ds_map_add(_zh, "err.runtime",  "运行错误");
@@ -406,10 +406,10 @@ ds_map_add(_en, "cmd.style.d",  "Console appearance (lines/alpha)");
 ds_map_add(_en, "cmd.style.u",  "style lines <5-30> | alpha <0.3-1.0>");
 ds_map_add(_en, "cmd.timeit.d", "Run a command and show elapsed time");
 ds_map_add(_en, "cmd.timeit.u", "timeit <command>");
-ntl_i18n_out(_zh, _en);   // ★ 第二批输出文案（控制台输出行/HUD/错误提示），见 ntl_i18n_out.gml
+ntl_i18n_out(_zh, _en);   // ★ the second batch of output strings (console output lines/HUD/error messages), see ntl_i18n_out.gml
 ds_map_add(_L, "en", _en);
 
-// ---------- 决定当前语言 ----------
+// ---------- decide the current language ----------
 var _want = "auto";
 if (variable_global_exists("ntl_cfg"))
 {
@@ -422,8 +422,8 @@ if (_want == "auto")
     if (variable_global_exists("lang")) _gl = string_lower(string(global.lang));
     _want = (string_pos("zh", _gl) > 0 || string_pos("cn", _gl) > 0) ? "zh" : "en";
 }
-// 内置语言（zh/en）直接用硬编码表；其它语言码（ja/ko/ru/es/de/fr/zh-tw…）尝试外部语言包，
-// 语言包缺失才回退中文 —— 这样「8 种界面语言」在游戏内也成立。
+// The built-in languages (zh/en) use the hard-coded tables directly; other language codes (ja/ko/ru/es/de/fr/zh-tw...) try an external language pack,
+// and only fall back to Chinese when the pack is missing -- that way "8 UI languages" also holds inside the game.
 if (ds_map_exists(_L, _want))
 {
     global.ntl_lang = _want;

@@ -1,4 +1,4 @@
-/// ntl_p_cmp —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_cmp - legacy script resource (one script resource per function, named after it)
 var _s = argument[0];
     var _l = ntl_p_add(_s);
     while (ntl_p_is_op(_s, "==") || ntl_p_is_op(_s, "!=") || ntl_p_is_op(_s, "<") ||

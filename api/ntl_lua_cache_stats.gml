@@ -1,4 +1,4 @@
-/// ntl_lua_cache_stats() —— 返回编译缓存的命中统计
+/// ntl_lua_cache_stats() -- return the compile cache hit statistics
 if (!variable_global_exists("ntl_lua_cache_hit")) global.ntl_lua_cache_hit = 0;
 if (!variable_global_exists("ntl_lua_cache_miss")) global.ntl_lua_cache_miss = 0;
 var _hit = global.ntl_lua_cache_hit;

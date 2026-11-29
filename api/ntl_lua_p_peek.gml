@@ -1,4 +1,4 @@
-/// ntl_lua_p_peek(s, offset=0) —— 看第 offset 个 token（不消费）
+/// ntl_lua_p_peek(s, offset=0) -- look at the token at offset (without consuming it)
 var _s = argument[0];
 var _off = (argument_count > 1) ? argument[1] : 0;
 if (!is_real(_s) || !ds_exists(_s, ds_type_map)) return undefined;

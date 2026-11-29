@@ -1,4 +1,4 @@
-/// ntl_tf(key, v1, v2) —— 取文案并替换 {n} / {1} / {2} 占位符
+/// ntl_tf(key, v1, v2) —— fetch the text and substitute the {n} / {1} / {2} placeholders
 var _s = ntl_t(argument[0]);
 if (argument_count > 1) _s = string_replace_all(_s, "{n}", string(argument[1]));
 if (argument_count > 2) _s = string_replace_all(_s, "{1}", string(argument[2]));

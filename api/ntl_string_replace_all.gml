@@ -1,4 +1,4 @@
-/// ntl_string_replace_all(s, find, repl) —— 全局替换（GM 没有内置的 string_replace_all）
+/// ntl_string_replace_all(s, find, repl) -- global replace (GM has no built-in string_replace_all)
 var _s = string(argument[0]);
 var _find = string(argument[1]);
 var _repl = string(argument[2]);

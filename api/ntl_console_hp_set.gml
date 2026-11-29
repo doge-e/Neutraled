@@ -1,4 +1,4 @@
-/// ntl_console_hp_set(v) —— 写 HP（成功返回 1）
+/// ntl_console_hp_set(v) -- write HP (returns 1 on success)
 var _v = argument[0];
 var _m = ntl_console_hp_find();
 if (!is_real(_m) || _m == -1) return 0;

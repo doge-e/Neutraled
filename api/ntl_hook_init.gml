@@ -1,17 +1,17 @@
-/// ntl_hook_init() —— 初始化 hook 系统（从 hook-registry.json 读取）
+/// ntl_hook_init() -- initialize the hook system (reads from hook-registry.json)
 ///
-/// ★ 缺陷 1 修复（1/2）：以前这里是**无条件** global.ntl_hooks = ds_map_create()。
-///   而 global.ntl_hooks 是"函数 hook + 事件订阅"共用表：mod 入口脚本在
-///   scr_ntl_init.gml:91 ntl_run_mods() 里已经用 ntl_hook() 订阅了事件，
-///   本函数在 scr_ntl_init.gml:104 才跑 —— 于是 mod 的订阅被整体抹掉
-///   （真机现象：ntl_hook() 返回 0 却一次不跑 + 日志「已注册 0 个 hook（覆盖 0 个脚本）」）。
-///   现在改为幂等初始化；注册表自己的槽位在下面按 key 精确重置。
+/// ★ Defect 1 fix (1/2): this used to be an **unconditional** global.ntl_hooks = ds_map_create().
+///   But global.ntl_hooks is a shared table for "function hooks + event subscriptions": the mod entry script at
+///   scr_ntl_init.gml:91 ntl_run_mods() had already subscribed to events with ntl_hook(),
+///   while this function runs only at scr_ntl_init.gml:104 -- so the mod's subscriptions were wiped wholesale
+///   (on hardware: ntl_hook() returned 0 yet never ran once + the log said "registered 0 hooks (covering 0 scripts)").
+///   Now it is an idempotent init; the registry's own slots are reset precisely by key below.
 ///
-///   幂等契约：重复调用只重置「上一次注册表写入过的 key」（global.ntl_hook_reg_keys），
-///   mod 自己订阅的事件槽不在其中 —— 入口脚本里可以直接订阅，不必等本函数跑完。
-if (!variable_global_exists("ntl_hooks")) global.ntl_hooks = ds_map_create();      // key -> ds_list（函数 hook：pre/post/override；事件订阅：handler 列表）
-if (!variable_global_exists("ntl_bh_map")) global.ntl_bh_map = ds_map_create();    // 内置函数名 -> ds_list（内置函数 Hook）
-// 上一次注册表加载占用的 key：只重置这些，绝不碰 mod 的事件订阅槽
+///   Idempotence contract: repeated calls reset only "the keys the previous registry write touched" (global.ntl_hook_reg_keys),
+///   the mod's own event subscription slots are not among them -- entry scripts can subscribe directly without waiting for this function.
+if (!variable_global_exists("ntl_hooks")) global.ntl_hooks = ds_map_create();      // key -> ds_list (function hooks: pre/post/override; event subscriptions: handler list)
+if (!variable_global_exists("ntl_bh_map")) global.ntl_bh_map = ds_map_create();    // built-in function name -> ds_list (built-in function hook)
+// keys taken by the last registry load: reset only these, never touch the mod's event subscription slots
 if (!variable_global_exists("ntl_hook_reg_keys")) global.ntl_hook_reg_keys = ds_list_create();
 if (!is_real(global.ntl_hook_reg_keys) || !ds_exists(global.ntl_hook_reg_keys, ds_type_list)) global.ntl_hook_reg_keys = ds_list_create();
 
@@ -39,8 +39,8 @@ if (_j == undefined) return 0;
 var _items = variable_struct_get(_j, "hooks");
 if (_items == undefined || !is_array(_items)) return 0;
 
-// ★ 缺陷 1 修复（2/2）：只重置上一次由注册表写入的槽位（幂等：重复初始化不追加重复项）。
-//   这些 key 记在 global.ntl_hook_reg_keys 里，mod 的事件订阅槽不在其中，因此不受影响。
+// ★ Defect 1 fix (2/2): reset only the slots the registry wrote last time (idempotent: repeated init appends no duplicates).
+//   These keys are recorded in global.ntl_hook_reg_keys; the mod's event subscription slots are not among them, so they are unaffected.
 var _regOld = ds_list_size(global.ntl_hook_reg_keys);
 for (var _ro = 0; _ro < _regOld; _ro += 1)
 {
@@ -73,7 +73,7 @@ for (var _i = 0; _i < _n; _i += 1)
     ds_map_add(_h, "handler", _handler);
     ds_map_add(_h, "mod", _mod);
     ds_map_add(_h, "source", _source);
-    // moddir：hook 脚本所在 mod 的目录（拼接 handler 时用）
+    // moddir: directory of the mod the hook script belongs to (used when building the handler)
     var _md = "";
     try { _md = string(variable_struct_get(_it, "moddir")); } catch (e) { _md = ""; }
     ds_map_add(_h, "moddir", _md);
@@ -82,7 +82,7 @@ for (var _i = 0; _i < _n; _i += 1)
     _cnt += 1;
 }
 
-// ---- 内置函数 Hook（builtin_hooks）----
+// ---- built-in function hook (builtin_hooks) ----
 var _bhItems = variable_struct_get(_j, "builtin_hooks");
 var _bhCnt = 0;
 if (_bhItems != undefined && is_array(_bhItems))
@@ -93,7 +93,7 @@ if (_bhItems != undefined && is_array(_bhItems))
         var _bit = _bhItems[_bi];
         if (!is_struct(_bit)) continue;
         var _bfn = string(variable_struct_get(_bit, "func"));
-        // 幂等：重复初始化时替换该函数的内置 hook 槽（而不是追加重复项）
+        // Idempotent: repeated init replaces that function's built-in hook slot (instead of appending duplicates)
         if (ds_map_exists(global.ntl_bh_map, _bfn)) ds_map_delete(global.ntl_bh_map, _bfn);
         ds_map_add(global.ntl_bh_map, _bfn, []);
         var _blist = ds_map_find_value(global.ntl_bh_map, _bfn);
@@ -107,12 +107,12 @@ if (_bhItems != undefined && is_array(_bhItems))
     }
 }
 
-// ---- 对象事件 Hook ----
+// ---- object event hook ----
 var _oevCnt = 0;
 try { _oevCnt = ntl_oev_init(); } catch (e) { ntl_log("hook", "[ntl] ntl_hook_init.gml:109 ntl_oev_init 失败: " + string(e)); }
 
-// 覆盖数只算注册表自己的脚本槽（与修复前语义一致）；事件订阅槽单独报一行 ——
-// 它是 mod 入口脚本 ntl_hook() 建的，修复前会被本函数抹掉，这一行就是"没被抹掉"的证据。
+// The covered count only counts the registry's own script slots (same semantics as before the fix); event subscription slots get their own line --
+// they are created by the mod entry script's ntl_hook(), used to be wiped by this function before the fix, and this line is the evidence that they were not wiped.
 var _regN = 0;
 var _allKeys = ntl_dsmap_keys(global.ntl_hooks);
 for (var _kk = 0; _kk < array_length(_allKeys); _kk += 1)

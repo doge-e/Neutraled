@@ -1,5 +1,5 @@
-/// ntl_obj_count_now(objName) —— 统计某对象名当前"活跃"的实例数
-/// 与 ntl_obj_count 的区别：跳过已标记销毁的实例
+/// ntl_obj_count_now(objName) —— count the instances of an object name that are currently "active"
+/// difference from ntl_obj_count: instances already marked for destruction are skipped
 var _name = string(argument[0]);
 if (_name == "") return 0;
 var _idx = asset_get_index(_name);

@@ -1,4 +1,4 @@
-/// ntl_kristal_host(name, args) —— Kristal 兼容层的宿主实现（__kr_* 分派）
+/// ntl_kristal_host(name, args) -- host implementation of the Kristal compatibility layer (__kr_* dispatch)
 var _name = string(argument[0]);
 var _args = argument[1];
 if (_args == undefined) _args = [];
@@ -6,9 +6,9 @@ var _argc = array_length(_args);
 var _a0 = (_argc > 0) ? _args[0] : undefined;
 var _a1 = (_argc > 1) ? _args[1] : undefined;
 
-// Game.world 相关
+// Game.world related
 if (string_copy(_name, 1, 11) == "__kr_world_") return ntl_kristal_world_host(_name, _args);
-// 战斗/对话相关
+// battle / dialogue related
 if (string_copy(_name, 1, 12) == "__kr_battle_") return ntl_kristal_battle_host(_name, _args);
 if (string_copy(_name, 1, 18) == "__kr_startEncounter" || string_copy(_name, 1, 15) == "__kr_startCuts")
     return ntl_kristal_battle_host(_name, _args);
@@ -32,7 +32,7 @@ switch (_name)
 
     case "__kr_state": return "Game";
 
-    // ---- flags（支持 命名 flag 与 原版数字 flag；自动跳过方法调用的 self）----
+    // ---- flags (supports named flags and vanilla numeric flags; automatically skips the self of method calls) ----
     case "__kr_get_flag":
     {
         var _key = ntl_kr_flag_key(_args);
@@ -78,7 +78,7 @@ switch (_name)
     case "__kr_game_money":
         try { return global.money; } catch (e) { return 0; }
 
-    // ---- 音频 ----
+    // ---- audio ----
     case "__kr_play_sound":
     {
         var _n = ntl_lua_tostring(_a0);
@@ -97,7 +97,7 @@ switch (_name)
         try { audio_stop_all(); } catch (e) { ntl_log("kristal", "[ntl] ntl_kristal_host.gml:97 audio_stop_all 失败: " + string(e)); }
         return undefined;
 
-    // ---- 资源（桥接到 GM 的资源索引）----
+    // ---- assets (bridged to GM's asset index) ----
     case "__kr_asset":
     {
         var _n3 = ntl_lua_tostring(_a0);
@@ -114,7 +114,7 @@ switch (_name)
         return (_idx4 >= 0);
     }
 
-    // ---- 兼容 API ----
+    // ---- compatibility API ----
     case "__kr_presence":
     {
         var _p = ntl_lua_table_new();
@@ -134,7 +134,7 @@ switch (_name)
     }
     case "__kr_timer":
     {
-        // 简易计时器对象：提供 after / tween / during 等常用方法（当前为立即执行的近似实现）
+        // Simple timer object: provides common methods such as after / tween / during (currently an approximation that runs immediately)
         var _t = ntl_lua_table_new();
         ntl_lua_table_set(_t, "after", ntl_lua_fn_host("__kr_timer_after"));
         ntl_lua_table_set(_t, "tween", ntl_lua_fn_host("__kr_noop"));
@@ -146,10 +146,10 @@ switch (_name)
     }
     case "__kr_timer_after":
     {
-        // after(seconds, fn)：延迟执行（当前立即调用，满足初始化类用法）
+        // after(seconds, fn): delayed execution (currently called immediately, enough for init-style usage)
         if (_argc > 1)
         {
-            // 找到第一个函数参数（Kristal 有 after(delay, fn) 与 after(delay, obj, fn) 两种）
+            // Find the first function parameter (Kristal has both after(delay, fn) and after(delay, obj, fn))
             for (var _i = 1; _i < _argc; _i += 1)
             {
                 if (ntl_lua_is_fn(_args[_i]))
@@ -168,11 +168,11 @@ switch (_name)
         return undefined;
     }
 
-    // ---- Registry（暂返回空表；mod 数据后续按需接入）----
+    // ---- Registry (returns an empty table for now; mod data gets wired up later as needed) ----
     case "__kr_reg_get": return undefined;
     case "__kr_reg_all": return ntl_lua_table_new();
 
-    // ---- 输入 ----
+    // ---- input ----
     case "__kr_key_confirm": return keyboard_check(ord("Z"));
     case "__kr_key_cancel":  return keyboard_check(ord("X"));
     case "__kr_key_menu":    return keyboard_check(vk_escape);

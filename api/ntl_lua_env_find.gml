@@ -1,15 +1,15 @@
-/// ntl_lua_env_find(env, name) —— 一次走链完成"查找 + 取值"
+/// ntl_lua_env_find(env, name) -- look up and fetch the value in one chain walk
 ///
-/// 优化历史：
-///   1) 原来调用方要 env_has + env_get 走两遍作用域链
-///   2) 现在这一层也不再用 ds_map_exists + ds_map_find_value（两遍哈希查找），
-///      改成只调一次 ds_map_find_value：
-///        - 键存在且值非 nil   → 返回 [1, value]
-///        - 键不存在           → 返回 undefined → [0, undefined]
-///        - 键存在但值是 nil   → 返回 undefined → 当"不存在"处理
-///      Lua 语义里 nil 与"不存在"等价，所以第三步合并是安全的。
+/// Optimization history:
+///   1) callers used to do env_has + env_get, walking the scope chain twice
+///   2) this layer now also no longer uses ds_map_exists + ds_map_find_value (two hash lookups),
+///      but only one ds_map_find_value call:
+///        - key exists and the value is not nil -> return [1, value]
+///        - key does not exist              -> returns undefined -> [0, undefined]
+///        - key exists but the value is nil -> returns undefined -> treated as "does not exist"
+///      In Lua semantics nil equals "does not exist", so merging the third case is safe.
 ///
-/// 返回 [found(0/1), value]
+/// Returns [found(0/1), value]
 var _e = argument[0];
 var _n = string(argument[1]);
 var _guard = 0;

@@ -1,12 +1,12 @@
-/// ntl_lua_env_pool_get(parent, key) —— 从池里取一个可复用的子环境
+/// ntl_lua_env_pool_get(parent, key) -- take a reusable child environment from the pool
 ///
-/// ★ 为什么需要：ntl_lua_ev_stat 的 if / do 分支原本每次执行都
-///   ntl_lua_env_new()（= ds_map_create()），在循环体里会反复创建且不释放。
-///   实测 fornum 的环境复用让累加基准从 2.251s 降到 1.894s。
+/// ★ Why this is needed: the if / do branches in ntl_lua_ev_stat used to call
+///   ntl_lua_env_new() (= ds_map_create()) on every execution, creating repeatedly inside loops and never freeing.
+///   Measured: environment reuse brought the fornum accumulation benchmark from 2.251s down to 1.894s.
 ///
-/// 池的键 = 父环境句柄 + 用途标记，保证：
-///   - 同一父环境下的同种块复用同一个子环境
-///   - 不同父环境（嵌套调用）互不干扰
+/// The pool key = parent environment handle + purpose tag, which guarantees:
+///   - the same kind of block under the same parent reuses one child environment
+///   - different parents (nested calls) do not interfere with each other
 if (!variable_global_exists("ntl_lua_env_pool")) global.ntl_lua_env_pool = ds_map_create();
 
 var _parent = argument[0];

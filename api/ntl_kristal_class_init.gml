@@ -1,5 +1,5 @@
-/// ntl_kristal_class_init() —— Kristal 类系统与基类（Object / Sprite / Text / EnemyBattler 等）
-/// 用 Neutraled 的 Lua 元表实现 Kristal 的 Class(include, id) 约定：
+/// ntl_kristal_class_init() -- Kristal class system and base classes (Object / Sprite / Text / EnemyBattler etc.)
+/// Implements Kristal's Class(include, id) convention with Neutraled's Lua metatables:
 ///   local MyClass, super = Class(Object)
 ///   function MyClass:init() super.init(self) ... end
 ntl_log("kristal", "[class] 1 开始");
@@ -7,13 +7,13 @@ if (!variable_global_exists("ntl_lua_globals")) { ntl_log("kristal", "[class] �
 var _g = global.ntl_lua_globals;
 ntl_log("kristal", "[class] 2 globals ok");
 
-// ---------- 1) _Class（hump 风格基类）----------
+// ---------- 1) _Class (hump-style base class) ----------
 var _base = ntl_lua_table_new();
 ntl_lua_table_set(_base, "init", ntl_lua_fn_host("__kr_noop"));
 ntl_lua_table_set(_base, "update", ntl_lua_fn_host("__kr_noop"));
 ntl_lua_table_set(_base, "draw", ntl_lua_fn_host("__kr_noop"));
 ntl_lua_table_set(_base, "extend", ntl_lua_fn_host("__kr_class_extend"));
-ntl_lua_table_set(_base, "__index", ntl_lua_table_new());   // 占位，实际由 extend 设置
+ntl_lua_table_set(_base, "__index", ntl_lua_table_new());   // Placeholder, actually set by extend
 ntl_lua_table_set(_g, "_Class", _base);
 ntl_log("kristal", "[class] 3 _Class ok");
 
@@ -21,7 +21,7 @@ ntl_log("kristal", "[class] 3 _Class ok");
 ntl_lua_table_set(_g, "Class", ntl_lua_fn_host("__kr_Class"));
 ntl_log("kristal", "[class] 4 Class ok");
 
-// ---------- 3) 引擎基类（都是"空壳"，能被 Class 继承即可）----------
+// ---------- 3) Engine base classes (all "empty shells", just need to be inheritable by Class) ----------
 var _baseNames = ["Object", "Sprite", "Text", "Shape", "Actor", "Battler",
                   "EnemyBattler", "PartyBattler", "Bullet", "Arena", "Stage",
                   "World", "GameObject", "UIElement", "Frame", "Layout",
@@ -51,11 +51,11 @@ for (var _i = 0; _i < array_length(_baseNames); _i += 1)
     }
 }
 
-// ---------- 4) 工厂函数（Text(...) / Sprite(...) 等直接调用即创建实例）----------
+// ---------- 4) Factory functions (Text(...) / Sprite(...) etc. create an instance when called directly) ----------
 var _factories = ["Text", "Sprite", "Shape", "Frame", "Layout", "Object",
                   "Bullet", "Arena", "Cutscene", "Wave"];
-// 注意：这些名字同时是基类表 —— Kristal 里它们既可被继承也可被调用（Class 实例可调用）
-// 这里给每个基类表加 __call 元方法，使其可被当作构造函数使用
+// Note: these names are also base class tables -- in Kristal they can be inherited AND called (Class instances are callable)
+// Here every base class table gets a __call metamethod so it can be used as a constructor
 ntl_log("kristal", "[class] 6 基类建完，开始工厂");
 for (var _j = 0; _j < array_length(_factories); _j += 1)
 {

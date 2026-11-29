@@ -1,4 +1,4 @@
-/// ntl_console_debug(cmd, rest) —— 调试类命令实现
+/// ntl_console_debug(cmd, rest) - implementation of the debug commands
 var _cmd = string(argument[0]);
 var _rest = (argument_count > 1) ? string(argument[1]) : "";
 

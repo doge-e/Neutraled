@@ -1,17 +1,17 @@
-/// ntl_err_friendly(err, ctxFile, ctxLine) —— 把 Lua 的英文报错翻译成中文 + 给出修改建议
-/// 返回形如：
-///   [文件:行] 调用了不存在的函数
+/// ntl_err_friendly(err, ctxFile, ctxLine) - translate Lua's English error into Chinese + suggest a fix
+/// Returns something like:
+///   [file:line] called a function that does not exist
 ///     Lua:  attempt to call a nil value (global 'foo')
-///     建议:  检查函数名拼写；或用 pcall 包住调用
+///     suggestion: check the spelling of the function name; or wrap the call in pcall
 var _err = string(argument[0]);
 var _file = (argument_count > 1) ? string(argument[1]) : "";
 var _line = (argument_count > 2) ? argument[2] : -1;
 
 if (_err == "") return "";
 
-// ---- ★ 幂等保护：输入已经是本函数渲染过的友好文本（ntl_lua_rt_err 会先渲染一次并存进
-//      global.ntl_lua_err），此时只补位置前缀，别再映射一遍——否则调用方（如 eval）再渲染一次
-//      会把 "Lua: …" 原句与 "建议: …" 重复打印两遍。
+// ---- ★ Idempotency guard: the input is already friendly text rendered by this function (ntl_lua_rt_err renders once and stores it in
+//      global.ntl_lua_err), so only prepend the location prefix and do not map it again - otherwise the caller (e.g. eval) rendering it once more
+//      would print the "Lua: ..." original and the "suggestion: ..." line twice.
 var _already = (string_pos(chr(10) + "        Lua:  ", _err) > 0) || (string_pos("        建议: ", _err) > 0 || string_pos("        advice: ", _err) > 0);
 if (_already)
 {
@@ -28,7 +28,7 @@ if (_already)
 var _zh = "";
 var _advice = "";
 
-// ---- 常见 Lua 错误的中文映射 ----
+// ---- Chinese mapping of common Lua errors ----
 if (string_pos("attempt to call", _err) > 0)
 {
     _zh = ntl_t("err.call");
@@ -86,11 +86,11 @@ else if (string_pos("module not found", _err) > 0 || string_pos("找不到模块
 }
 else
 {
-    _zh = _err;   // 未识别：原样返回
+    _zh = _err;   // Unrecognized: return as-is
     _advice = "";
 }
 
-// ---- 组装 ----
+// ---- Assemble ----
 var _loc = "";
 if (_file != "")
 {

@@ -1,5 +1,5 @@
-/// ntl_agent_btn_tick() —— 每帧维持 agent 注入的原版输入层按键
-/// 必须在 obj_time 之后执行才能覆盖它的清零；实测 Step_1 在 obj_time 之后（见报告）
+/// ntl_agent_btn_tick() —— keep the vanilla input-layer keys injected by the agent alive every frame
+/// must run after obj_time so it can override its clearing; measured: Step_1 runs after obj_time (see the report)
 if (!variable_global_exists("ntl_btn_until")) exit;
 var _k = ds_map_keys_to_array(global.ntl_btn_until);
 if (!is_array(_k)) exit;

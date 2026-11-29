@@ -1,4 +1,4 @@
-/// ntl_json_esc(s) —— JSON 字符串转义（GM 的 json_encode 只接受 real，不能转字符串）
+/// ntl_json_esc(s) -- JSON string escaping (GM's json_encode only accepts reals, it cannot encode strings)
 var _s = string(argument[0]);
 var _out = "\"";
 var _i = 1;

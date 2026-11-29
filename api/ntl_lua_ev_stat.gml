@@ -1,4 +1,4 @@
-/// ntl_lua_ev_stat(env, node) —— 单条语句求值
+/// ntl_lua_ev_stat(env, node) - evaluate a single statement
 var _env = argument[0];
 var _n = argument[1];
 if (_n == undefined) return undefined;
@@ -66,14 +66,14 @@ if (_k == "funcdef")
         ntl_lua_env_set(_env, _path[0], _fn2);
         return undefined;
     }
-    // 逐级解析对象：中间层（0 .. n-2）逐级创建/穿透，最后一段才是函数名
+    // Resolve the object level by level: intermediate levels (0 .. n-2) are created/passed through, only the last segment is the function name
     var _plen = array_length(_path);
     var _obj = (_path[0] == "global") ? ntl_lua_env_get(_env, "_G") : ntl_lua_env_get(_env, _path[0]);
     if (_obj == undefined && _path[0] == "global") _obj = global.ntl_lua_globals;
-    // 回退：查全局表（模块环境里定义全局函数时常见）
+    // Fallback: look in the global table (common when a module environment defines global functions)
     if (_obj == undefined && variable_global_exists("ntl_lua_globals"))
         _obj = ntl_lua_table_get(global.ntl_lua_globals, _path[0]);
-    // 仍不存在 → 在全局表里自动创建（Lua 里给未定义全局的字段赋值是合法的）
+    // Still missing → create it automatically in the global table (assigning a field on an undefined global is legal in Lua)
     if (_obj == undefined)
     {
         _obj = ntl_lua_table_new();
@@ -143,7 +143,7 @@ if (_k == "while")
     var _wEnv = ntl_lua_env_new(_env);
     while (ntl_lua_truthy(ntl_lua_ex(_env, _wCond)))
     {
-        // ★ 同上：环境复用（原来每轮 ds_map_create）
+        // ★ Same as above: environment reuse (it used to ds_map_create every round)
         ds_map_clear(_wEnv);
         ds_map_add(_wEnv, "_ntlp", _env);
         var _r = ntl_lua_ev_block(_wEnv, _wBody);
@@ -162,7 +162,7 @@ if (_k == "while")
 if (_k == "repeat")
 {
     var _guard2 = 0;
-    // ★ 环境复用（原来每轮 ds_map_create）
+    // ★ Environment reuse (it used to ds_map_create every round)
     var _rpBody = ds_map_find_value(_n, "body");
     var _rpCond = ds_map_find_value(_n, "cond");
     var _rpEnv = ntl_lua_env_new(_env);
@@ -183,7 +183,7 @@ if (_k == "repeat")
     return undefined;
 }
 
-// ---- 数值 for ----
+// ---- Numeric for ----
 if (_k == "fornum")
 {
     var _from = real(ntl_lua_ex(_env, ds_map_find_value(_n, "from")));
@@ -194,16 +194,16 @@ if (_k == "fornum")
     var _loopEnv = ntl_lua_env_new(_env);
     var _guard3 = 0;
     var _i3 = _from;
-    // ★★★ 性能 + 内存：循环体环境只创建一次，每轮清空复用
-    //     原来每轮都 ntl_lua_env_new()（= ds_map_create()），2 万次循环会创建
-    //     2 万个 ds_map 且从不释放 —— 既慢又漏。
+    // ★★★ Performance + memory: the loop-body environment is created once and cleared/reused every round
+    //     It used to call ntl_lua_env_new() (= ds_map_create()) every round, so 20k iterations created
+    //     20k ds_maps and never freed them - slow and leaky.
     var _nameNode = ds_map_find_value(_n, "name");
     var _bodyNode = ds_map_find_value(_n, "body");
     var _bodyEnv = ntl_lua_env_new(_loopEnv);
     while ((_step > 0 && _i3 <= _to) || (_step < 0 && _i3 >= _to))
     {
         ntl_lua_env_set(_loopEnv, _nameNode, _i3);
-        // 清空局部变量但保留父链
+        // Clear local variables but keep the parent chain
         ds_map_clear(_bodyEnv);
         ds_map_add(_bodyEnv, "_ntlp", _loopEnv);
         var _r3 = ntl_lua_ev_block(_bodyEnv, _bodyNode);
@@ -219,7 +219,7 @@ if (_k == "fornum")
     return undefined;
 }
 
-// ---- 泛型 for（pairs / ipairs）----
+// ---- Generic for (pairs / ipairs) ----
 if (_k == "forin")
 {
     var _exps = ds_map_find_value(_n, "exprs");
@@ -227,7 +227,7 @@ if (_k == "forin")
     var _names2 = ds_map_find_value(_n, "names");
     var _keys = ntl_dsmap_keys(_iter);
     var _loopEnv2 = ntl_lua_env_new(_env);
-    // ★ 性能 + 内存：循环体环境只创建一次，每轮清空复用
+    // ★ Performance + memory: the loop-body environment is created once and cleared/reused every round
     var _fiBody = ds_map_find_value(_n, "body");
     var _fiEnv = ntl_lua_env_new(_loopEnv2);
     var _n0 = (array_length(_names2) >= 1) ? _names2[0] : "";
@@ -253,5 +253,5 @@ if (_k == "forin")
     return undefined;
 }
 
-// ---- 其它：表达式语句（函数调用）----
+// ---- Other: expression statements (function calls) ----
 return ntl_lua_ex(_env, _n);

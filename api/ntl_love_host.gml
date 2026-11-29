@@ -1,4 +1,4 @@
-/// ntl_love_host(name, args) —— LOVE2D API 的宿主实现（由 ntl_lua_host 分派 __love_*）
+/// ntl_love_host(name, args) —— host implementation of the LOVE2D API (dispatched by ntl_lua_host for __love_*)
 var _name = string(argument[0]);
 var _args = argument[1];
 if (_args == undefined) _args = [];
@@ -7,7 +7,7 @@ var _a0 = (_argc > 0) ? _args[0] : undefined;
 var _a1 = (_argc > 1) ? _args[1] : undefined;
 var _a2 = (_argc > 2) ? _args[2] : undefined;
 var _a3 = (_argc > 3) ? _args[3] : undefined;
-var _a4 = (_argc > 4) ? _args[4] : undefined;   // ★ lint 规则 16 抓到：__love_gfx_rectangle 用了 _a4 但从没声明
+var _a4 = (_argc > 4) ? _args[4] : undefined;   // ★ caught by lint rule 16: __love_gfx_rectangle used _a4 without ever declaring it
 
 switch (_name)
 {
@@ -40,7 +40,7 @@ switch (_name)
         else draw_text(0, 0, ntl_lua_tostring(_a0));
         return undefined;
     case "__love_gfx_draw":
-        return undefined;   // 绘制图像资源需要额外映射
+        return undefined;   // drawing image resources needs extra mapping
     case "__love_gfx_width":  return room_width;
     case "__love_gfx_height": return room_height;
 
@@ -65,8 +65,8 @@ switch (_name)
     {
         var _p2 = ntl_lua_tostring(_a0);
         var _c = ntl_lua_tostring(_a1);
-// 确保目录存在（GM 不会自动建目录，file_text_open_write 会静默失败）
-// 仅当路径含分隔符时才建目录：ntl_ensure_dir 对裸文件名会建出同名目录，反而让写入失败
+// Make sure the directory exists (GM does not create directories automatically and file_text_open_write fails silently)
+// Only create a directory when the path contains a separator: ntl_ensure_dir creates a same-named directory for a bare filename, which makes the write fail instead
 if (string_pos("/", _p2) > 0 || string_pos(chr(92), _p2) > 0) ntl_ensure_dir(_p2);
         var _f = file_text_open_write(_p2);
         file_text_write_string(_f, _c);

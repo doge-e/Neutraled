@@ -1,4 +1,4 @@
-/// ntl_lua_assign_target(env, node, value) —— 给变量/字段/索引赋值
+/// ntl_lua_assign_target(env, node, value) -- assign to a variable/field/index
 var _env = argument[0];
 var _n = argument[1];
 var _v = argument[2];

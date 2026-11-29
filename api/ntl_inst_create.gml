@@ -1,5 +1,5 @@
-/// ntl_inst_create(objName, x, y, depth) —— 运行时创建任意对象的实例
-/// mod 用它可以在游戏里"凭空生成"东西（NPC、道具、特效…）
+/// ntl_inst_create(objName, x, y, depth) -- create an instance of any object at run time
+/// mods use it to conjure things out of thin air in the game (NPCs, items, effects...)
 var _name = string(argument[0]);
 var _x = (argument_count > 1) ? real(argument[1]) : 0;
 var _y = (argument_count > 2) ? real(argument[2]) : 0;

@@ -1,20 +1,20 @@
-/// ntl_modmenu_page_draw(xx, yy) —— Mod 设置页（submenu 51）的绘制：照游戏自己的二级菜单写
-/// 参考实现：mods/deltarune_60_fps（BadArtAdventure）的 submenu 50「MOD SETTINGS」页 ——
-///   行高 35、标签列 _xPos、数值列 _selectXPos、选中用官方红心精灵（名字解析，y = yy+160+行*35）、
-///   可见 5 行、yy+330 分隔线、yy+340 说明行。
-/// ★ 与参考实现的差别（用户要求）：
-///   - 字体用游戏自己的 mainbig（EmSize 24，部署期已补 CJK 字形），不再切 ntl_font_cjk（只有一半大）；
-///   - 说明行用游戏正文 main（EmSize 12）；
-///   - 滚动提示改成**真正的滚动条**（参考页只有上下两个三角）；
-///   - 官方素材没被拉伸：菜单框仍是原版高度（我们不画框，框由官方 Draw 画）。
-/// ★ 长文本处理（用户反馈「mod 设置里没有处理长文本，设置选项无法分清是哪个 mod 的」）：
-///   - 标签列/数值列都有列宽，超宽一律 ntl_text_fit 截断 + "..."（原来是裸 draw_text，直接压到隔壁列、
-///     甚至顶穿面板右边框 —— 章节视图/模组视图的截图是铁证）；
-///   - 分组标题行（kind 1）用灰色画，没有数值；模组项（kind 2）缩进一档；
-///   - 右上角画「当前 / 总数」；被截断的那一行把**全名回显到说明行**（截断不丢信息）；
-///   - 说明行过 ntl_text_fit_lines(..., 470, 3)，再长的说明也不会画到菜单框外面。
-/// 由 builder 注入 obj_darkcontroller 的 Draw（builder/Injector.cs）。
-/// ★ 绘制状态（字体/颜色/对齐/alpha/纹理过滤）必须完整保存恢复，否则会把后面的界面染坏。
+/// ntl_modmenu_page_draw(xx, yy) -- drawing for the Mod Settings page (submenu 51): written after the game's own submenu
+/// Reference implementation: the submenu 50 "MOD SETTINGS" page of mods/deltarune_60_fps (BadArtAdventure) --
+///   row height 35, label column _xPos, value column _selectXPos, selection uses the official heart sprite (resolved by name, y = yy+160+row*35),
+///   5 visible rows, separator line at yy+330, description line at yy+340.
+/// ★ Differences from the reference implementation (user requirement):
+///   - font is the game's own mainbig (EmSize 24, CJK glyphs patched in at deploy time), no longer switching to ntl_font_cjk (only half the size);
+///   - description line uses the game body font main (EmSize 12);
+///   - the scroll hint became a **real scrollbar** (the reference page only has up/down triangles);
+///   - official assets are not stretched: the menu box keeps its vanilla height (we do not draw the box; the official Draw draws it).
+/// ★ Long-text handling (user feedback "long text is not handled in mod settings, you cannot tell which mod a setting belongs to"):
+///   - label and value columns both have widths; overflow is always truncated by ntl_text_fit + "..." (it used to be a bare draw_text, pressing into the next column,
+///     and even punching through the panel's right border -- the chapter view / mod view screenshots are hard evidence);
+///   - group header rows (kind 1) are drawn gray with no value; mod items (kind 2) are indented one level;
+///   - the top-right corner shows "current / total"; for a truncated row the **full name is echoed to the description line** (truncation loses no information);
+///   - the description line goes through ntl_text_fit_lines(..., 470, 3), so even a long description never draws outside the menu box.
+/// Injected by the builder into obj_darkcontroller's Draw (builder/Injector.cs).
+/// ★ Draw state (font/color/alignment/alpha/texture filtering) must be fully saved and restored, otherwise it bleeds into whatever UI is drawn afterwards.
 if (!variable_global_exists("submenu") || global.submenu != 51) return 0;
 if (!variable_global_exists("submenucoord")) return 0;
 
@@ -22,7 +22,7 @@ var _xx = argument[0];
 var _yy = argument[1];
 var _view = variable_global_exists("ntl_modmenu_view") ? string(global.ntl_modmenu_view) : "main";
 var _slot = ntl_modmenu_slot(_view);
-if (array_length(global.submenucoord) <= _slot) global.submenucoord[_slot] = 0;   // 原版只初始化了 0..35（Create 里 for i<36），我们自己补上 51+
+if (array_length(global.submenucoord) <= _slot) global.submenucoord[_slot] = 0;   // vanilla only initializes 0..35 (for i<36 in Create); we add 51+ ourselves
 var _n = ntl_modmenu_count();
 var _coord = real(global.submenucoord[_slot]);
 if (_n <= 0)
@@ -35,16 +35,16 @@ else
     if (_coord < 0) _coord = 0;
     if (_coord >= _n) _coord = _n - 1;
 }
-global.submenucoord[_slot] = _coord;      // 钳位写回（和游戏自己的做法一致）
+global.submenucoord[_slot] = _coord;      // clamp and write back (same as the game's own approach)
 
-// 与官方 CONFIG 页同一套列位置（Draw 第 58-60 行）
+// the same column positions as the official CONFIG page (Draw lines 58-60)
 var _xPos = (global.lang == "en") ? (_xx + 170) : (_xx + 150);
 var _heartXPos = (global.lang == "en") ? (_xx + 145) : (_xx + 125);
 var _selectXPos = (global.lang == "ja" && global.is_console) ? (_xx + 385) : (_xx + 430);
 var _VIS = 5;
 var _scroll = (_coord >= _VIS) ? (_coord - (_VIS - 1)) : 0;
 
-// 列宽：标签列 [_xPos, _selectXPos-16]、数值列 [_selectXPos, _xx+556]、右边留 16px 间隙
+// column widths: label column [_xPos, _selectXPos-16], value column [_selectXPos, _xx+556], 16px gap on the right
 var _indent = 18;
 var _labMaxW = _selectXPos - _xPos - 16;
 var _valMaxW = (_xx + 556) - _selectXPos;
@@ -66,13 +66,13 @@ draw_set_valign(fa_top);
 draw_set_alpha(1);
 draw_set_color(c_white);
 
-// 标题：与官方 CONFIG 标题同一个位置与画法
+// title: same position and drawing as the official CONFIG title
 draw_set_font(_big);
 draw_set_halign(fa_center);
 draw_text(_xx + 320, _yy + 100, ntl_t("menu.page_title"));
 draw_set_halign(fa_left);
 
-// 右上角「当前 / 总数」：长列表里一眼能看出还有多少项
+// top-right "current / total": see at a glance how many items remain in a long list
 if (_n > 0)
 {
     draw_set_font(_main);
@@ -83,7 +83,7 @@ if (_n > 0)
     draw_set_color(c_white);
 }
 
-// 行
+// Row
 draw_set_font(_big);
 for (var _i = 0; _i < _VIS; _i += 1)
 {
@@ -98,21 +98,21 @@ for (var _i = 0; _i < _VIS; _i += 1)
     var _y = _yy + 150 + (_i * 35);
     if (_kind == 1)
     {
-        // 分组标题（如「【60fps_layer】」）：纯排版，灰色、没有数值、没有红心、光标也跳过
+        // group header (e.g. "[60fps_layer]"): layout only, gray, no value, no heart, and the cursor skips it
         draw_set_color(8421504);
         draw_text(_xPos, _y, ntl_text_fit(_lab, _groupMaxW));
     }
     else
     {
-        draw_set_color((_dim == 1) ? 8421504 : c_white);     // 8421504 = c_gray：不可用项（官方也是这么画不可用项）
-        var _lx = (_kind == 2) ? (_xPos + _indent) : _xPos;  // 模组项缩进一档，与内置行区分
+        draw_set_color((_dim == 1) ? 8421504 : c_white);     // 8421504 = c_gray: unavailable items (the official page draws unavailable items this way too)
+        var _lx = (_kind == 2) ? (_xPos + _indent) : _xPos;  // mod items are indented one level, distinguishing them from built-in rows
         var _lw = (_kind == 2) ? (_labMaxW - _indent) : _labMaxW;
         draw_text(_lx, _y, ntl_text_fit(_lab, _lw));
         if (string_length(_val) > 0) draw_text(_selectXPos, _y, ntl_text_fit(_val, _valMaxW));
     }
 }
 
-// 选中红心（官方 y 公式；精灵**按名字解析**——索引每章不同，见 ntl_heart_sprite.gml）
+// selection heart (official y formula; the sprite is **resolved by name** -- the index differs per chapter, see ntl_heart_sprite.gml)
 var _hsp = ntl_heart_sprite();
 var _hy = _yy + 160 + ((_coord - _scroll) * 35);
 var _hkind = 0;
@@ -124,7 +124,7 @@ if (_n > 0)
 draw_set_color(c_white);
 if (_hkind == 1)
 {
-    // 分组标题：不给红心（它不可选）
+    // group header: no heart (it is not selectable)
 }
 else if (_hsp != -1 && sprite_exists(_hsp))
 {
@@ -132,13 +132,13 @@ else if (_hsp != -1 && sprite_exists(_hsp))
 }
 else
 {
-    // 兜底：一个红心精灵都找不到时也要画得出来，绝不再弹 Trying to draw non-existing sprite
+    // fallback: it must still draw when no heart sprite is found at all; never again raise Trying to draw non-existing sprite
     draw_set_color(c_red);
     draw_rectangle(_heartXPos, _hy, _heartXPos + 16, _hy + 16, false);
     draw_set_color(c_white);
 }
 
-// 滚动条（用户要求：不要伸缩窗口，用滚动条装下更多内容）
+// scrollbar (user requirement: do not stretch the window, use a scrollbar to fit more content)
 if (_n > _VIS)
 {
     var _bx = _xx + 566;
@@ -154,11 +154,11 @@ if (_n > _VIS)
     draw_set_color(c_white);
 }
 
-// 分隔线 + 说明行（官方位置 yy+330 / yy+340，菜单框内）
+// separator + description line (official positions yy+330 / yy+340, inside the menu box)
 draw_line(_xx + 90, _yy + 330, _xx + 560, _yy + 330);
 
-// 说明行：有消息画消息（黄）> 当前行说明 > 键位提示（白）
-// ★ 当前行的标签/数值被截断时，把**全名**回显到说明行（"截断" 只是排版，信息不能丢）
+// description line: message if present (yellow) > current row's description > key hint (white)
+// ★ When the current row's label/value is truncated, echo the **full name** to the description line ("truncation" is layout only; information must not be lost)
 var _desc = "";
 var _curLab = "";
 var _curCut = 0;

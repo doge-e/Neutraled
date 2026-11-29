@@ -1,4 +1,4 @@
-/// ntl_menu_clear() —— 清空所有 mod 注册项（mod 重载时用）
+/// ntl_menu_clear() -- clear every mod registration (used when mods reload)
 if (!variable_global_exists("ntl_menu_mods")) { global.ntl_menu_mods = ds_list_create(); return 0; }
 for (var _i = ds_list_size(global.ntl_menu_mods) - 1; _i >= 0; _i -= 1)
 {

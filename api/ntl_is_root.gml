@@ -1,14 +1,14 @@
-/// ntl_is_root() —— 当前进程是不是"顶层章节选择"的 root 进程？
-/// 判据（按可靠性排序）：
-///   ① 部署时写入的产物清单 <working_directory>Neutraled/scope.json 的 target == "root"
-///      （builder 写 mods.json 时同目录一并写；这是唯一不靠"猜"的来源）
-///   ② 归一化后 working_directory == program_directory ⇒ 本进程跑的就是游戏根产物
-///   ⚠ 旧判据「working_directory 里不含子串 chapter」有两个洞（2026-09-26 审计）：
-///     a) 安装路径本身含 "chapter"（例 E:\games\chapter_test\DELTARUNE）→ root 被判成章节进程
-///        （选择器界面完全不画、autoskip 不跑）；
-///     b) 产物目录名不含 "chapter"（独立章/时间线，如 ntl_timeline_4_test_timelineforest_forest）
-///        → 章节进程被判成 root → ntl_autoskip 会把玩家**弹去官方章节**（ntl_autoskip.gml:54-59）。
-///   所以路径只作次选，且判据改成"与 program_directory 相等"而不是子串。
+/// ntl_is_root() -- is the current process the root process of the "top-level chapter select"?
+/// criteria (in order of reliability):
+///   ① the build manifest written at deploy time, <working_directory>Neutraled/scope.json, with target == "root"
+///      (the builder writes it next to mods.json; the only source that does not rely on guessing)
+///   ② normalised working_directory == program_directory ⇒ this process is running the game root build
+///   ⚠ the old criterion "working_directory does not contain the substring chapter" has two holes (2026-09-26 audit):
+///     a) the install path itself contains "chapter" (e.g. E:\games\chapter_test\DELTARUNE) → root is judged to be a chapter process
+///        (the selector screen is not drawn at all, autoskip does not run);
+///     b) the build directory name does not contain "chapter" (standalone chapters/timelines, e.g. ntl_timeline_4_test_timelineforest_forest)
+///        → the chapter process is judged root → ntl_autoskip **throws the player into an official chapter** (ntl_autoskip.gml:54-59).
+///   so the path is only a secondary hint, and the criterion became equality with program_directory instead of a substring.
 if (!variable_global_exists("ntl_is_root_cache"))
 {
     var _sc = ntl_product_scope();

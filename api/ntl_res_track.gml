@@ -1,4 +1,4 @@
-/// ntl_res_track(kind, id, tag) —— 登记动态创建的资源（用于泄漏检测）
+/// ntl_res_track(kind, id, tag) -- register a dynamically created resource (for leak detection)
 /// kind: "sprite" / "surface" / "sound" / "buffer" / "ds"
 if (!variable_global_exists("ntl_res_tracked")) global.ntl_res_tracked = ds_map_create();
 var _kind = string(argument[0]);

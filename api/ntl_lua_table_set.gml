@@ -1,4 +1,4 @@
-﻿/// ntl_lua_table_set(t, k, v) —— 设值，并维护数组边界
+﻿/// ntl_lua_table_set(t, k, v) -- set a value and maintain the array bounds
 var _t = argument[0];
 var _k = argument[1];
 var _v = argument[2];

@@ -1,28 +1,28 @@
-/// ntl_lang_pack(code) —— 加载**外部语言包**（Neutraled/lang/lang_<code>.json），支持任意语言。
+/// ntl_lang_pack(code) - load an **external language pack** (Neutraled/lang/lang_<code>.json), supporting any language.
 ///
-/// 文件格式（与 builder 侧 LangPacks 共用同一份规格）：
-///   { "code": "ja", "name": "日本語", "map": { "中文原文": "译文", ... } }
+/// File format (shares the same spec as LangPacks on the builder side):
+///   { "code": "ja", "name": "Japanese", "map": { "Chinese source": "translation", ... } }
 ///
-/// 语义：
-///   1) 语言包的 key 是**中文原文**（builder 的 L() 参数、GML 表里中文那一侧的值）；
-///   2) 本函数把「符号键 → 中文」的 zh 表和语言包的「中文 → 译文」map 合成一张新表（符号键 → 译文），
-///      注册进 global.ntl_i18n[code] —— 于是 ntl_t / ntl_ts / ntl_tf 一行都不用改就能说任意语言；
-///   3) 查不到的条目**回退中文**（宁可显示中文，也不能留空白）；
-///   4) zh / en 不走这里（它们是硬编码表，更准）。
+/// Semantics:
+///   1) A language pack's keys are the **Chinese source text** (the L() argument on the builder side, the Chinese-side value in the GML tables);
+///   2) This function merges the zh table (symbol key → Chinese) with the pack's map (Chinese → translation) into one new table (symbol key → translation),
+///      registered into global.ntl_i18n[code] - so ntl_t / ntl_ts / ntl_tf speak any language without a single line changing;
+///   3) entries that cannot be found **fall back to Chinese** (better to show Chinese than leave a blank);
+///   4) zh / en do not go through here (they are hard-coded tables and more accurate).
 ///
-/// 返回值：1 = 已加载并注册（幂等：同语言重复调用直接返回 1）；0 = 缺文件 / 解析失败（调用方保持原语言）。
+/// Returns: 1 = loaded and registered (idempotent: repeated calls for the same language return 1 immediately); 0 = missing file / parse failure (the caller keeps the original language).
 var _code = string_lower(string_trim(string(argument[0])));
 if (_code == "" || _code == "zh" || _code == "en") return 0;
 if (!variable_global_exists("ntl_i18n")) return 0;
 var _L = global.ntl_i18n;
-if (ds_map_exists(_L, _code)) return 1;                 // 幂等：已经注册过
+if (ds_map_exists(_L, _code)) return 1;                 // Idempotent: already registered
 
 var _zh = undefined;
 try { _zh = ds_map_find_value(_L, "zh"); } catch (e0) { _zh = undefined; }
 if (is_undefined(_zh) || !is_real(_zh) || !ds_exists(_zh, ds_type_map)) return 0;
 
-/// 路径：program_directory 恒为游戏根（见 ntl_product_scope.gml 注释：所有产物共用一个 exe），
-/// 但外部引擎/Kristal 融合产物可能以别的 cwd 启动，所以再兜一个 working_directory。
+/// Path: program_directory is always the game root (see the comment in ntl_product_scope.gml: all products share one exe),
+/// but external-engine / Kristal-merged products may start with a different cwd, so also fall back to working_directory.
 var _rel = "Neutraled/lang/lang_" + _code + ".json";
 var _txt = "";
 var _cands = [ program_directory + _rel, string(working_directory) + _rel ];
@@ -44,7 +44,7 @@ var _map = undefined;
 try { _map = variable_struct_get(_j, "map"); } catch (e2) { _map = undefined; }
 if (_map == undefined) { ntl_log("i18n", "[错误] 语言包缺 map 字段: " + _rel); return 0; }
 
-/// 合成新表：**逐条走 zh 表的 key**（保证键集与 zh 完全一致，缺译就留中文）。
+/// Build the new table by **walking the keys of the zh table** (key set stays identical to zh; missing translations stay Chinese).
 var _tbl = ds_map_create();
 var _ks = ntl_dsmap_keys(_zh);
 var _nk = array_length(_ks);
@@ -60,7 +60,7 @@ for (var _k = 0; _k < _nk; _k++)
     {
         var _v = "";
         try { _v = string(variable_struct_get(_map, _srcs)); } catch (e4) { _v = ""; }
-        /// 空译文与「译文 == 中文」的占位一律丢弃 —— 保证回退中文而不是显示空白/原文重复
+        /// Drop empty translations and placeholders where "translation == Chinese" - this guarantees a Chinese fallback instead of blanks or duplicated source text
         if (_v != "" && _v != _srcs) { _dst = _v; _hit += 1; }
     }
     ds_map_add(_tbl, _key, _dst);

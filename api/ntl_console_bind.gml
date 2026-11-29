@@ -1,4 +1,4 @@
-/// ntl_console_bind(keyName, command) —— 把命令绑定到按键（在控制台打开时生效）
+/// ntl_console_bind(keyName, command) -- bind a command to a key (active while the console is open)
 ///   bind F5 "profile"
 ///   bind F6 "reload"
 if (!variable_global_exists("ntl_console_binds")) global.ntl_console_binds = ds_map_create();

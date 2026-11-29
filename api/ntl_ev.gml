@@ -1,4 +1,4 @@
-/// ntl_ev —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_ev -- old-style script (one script asset per function, same name)
 var _node = argument[0];
 var _env = argument[1];
     if (_node == undefined) return undefined;
@@ -10,11 +10,11 @@ var _env = argument[1];
     if (_t == "var")
     {
         var _name = ds_map_find_value(_node, "name");
-        // 特殊：true/false/null
+        // special: true/false/null
         if (_name == "true") return 1;
         if (_name == "false") return 0;
         if (_name == "undefined" || _name == "null") return undefined;
-        // 命名空间常量（ns.CONST）
+        // namespace constant (ns.CONST)
         if (string_pos(".", _name) > 0 && variable_global_exists("ntl_ns_const"))
         {
             if (ds_map_exists(global.ntl_ns_const, _name))
@@ -38,7 +38,7 @@ var _env = argument[1];
     if (_t == "bin")
     {
         var _op = ds_map_find_value(_node, "op");
-        // 短路求值
+        // short-circuit evaluation
         if (_op == "&&")
         {
             var _l0 = real(ntl_ev(ds_map_find_value(_node, "l"), _env));
@@ -55,7 +55,7 @@ var _env = argument[1];
         var _a = ntl_ev(ds_map_find_value(_node, "l"), _env);
         var _b = ntl_ev(ds_map_find_value(_node, "r"), _env);
 
-        // 字符串拼接
+        // string concatenation
         if (_op == "+" && (is_string(_a) || is_string(_b)))
             return string(_a) + string(_b);
 

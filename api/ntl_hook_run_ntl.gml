@@ -1,4 +1,4 @@
-/// ntl_hook_run_ntl(src, name, args, script, mode) —— 执行 NTL Script hook
+/// ntl_hook_run_ntl(src, name, args, script, mode) -- run an NTL Script hook
 var _src = string(argument[0]);
 var _name = string(argument[1]);
 var _args = argument[2];

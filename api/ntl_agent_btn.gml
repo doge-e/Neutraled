@@ -1,6 +1,6 @@
-/// ntl_agent_btn(op, idx, [frames]) —— 直接写原版输入抽象层 global.input_pressed/held/released
-/// 这是最可靠的注入点：obj_time 每帧扫键盘后填充这三个数组，原版所有 button1_p/button2_h 都读它们
-/// op: press(1帧按下) | hold(持续) | release | tap(按住 N 帧后自动松开)
+/// ntl_agent_btn(op, idx, [frames]) -- write straight into the vanilla input abstraction layer global.input_pressed/held/released
+/// This is the most reliable inject point: obj_time fills these three arrays after scanning the keyboard each frame, and every vanilla button1_p/button2_h reads them
+/// op: press(pressed for 1 frame) | hold(sustained) | release | tap(held for N frames then auto-released)
 var _op = string(argument[0]);
 var _i = argument[1];
 if (!is_real(_i) || _i < 0 || _i > 20) return "[btn] 非法 index: " + string(_i);

@@ -1,5 +1,5 @@
-/// ntl_agent_input(sub) —— 执行虚拟键注入：down|up|tap <键>
-/// 返回一行人类可读的结果（进 outbox）。
+/// ntl_agent_input(sub) -- perform virtual key injection: down|up|tap <key>
+/// Returns one human-readable line of result (goes into outbox).
 var _s = string_trim(string(argument[0]));
 if (_s == "") return "[input] 需要子命令：down|up|tap <键>";
 var _args = ntl_live_split_args(_s);
@@ -25,7 +25,7 @@ if (_op == "down" || _op == "press" || _op == "hold")
 {
     ds_map_replace(global.ntl_vk_down, _k, 1);
     ds_map_replace(global.ntl_vk_press, _k, _f);
-    // hold 带帧数 = 按住 N 帧后自动松开（原来 hold 并进 down 分支、不调度 autoup，永不松开）
+    // hold with a frame count = hold for N frames then auto-release (hold used to fall into the down branch without scheduling autoup, so it never released)
     if (_op == "hold" && array_length(_args) >= 3)
     {
         var _hn = max(2, floor(real(string(_args[2]))));
@@ -42,7 +42,7 @@ if (_op == "up" || _op == "release")
 }
 if (_op == "advance")
 {
-    // 每 period 帧自动 tap 一次，共 n 次。用于高速推进对话（比逐个 tap 快 5-10 倍）。
+    // tap once automatically every period frames, n times in total. Used to fast-forward dialogue (5-10x faster than tapping one by one).
     var _n2 = 30;
     if (array_length(_args) >= 3) _n2 = max(1, floor(real(string(_args[2]))));
     var _per = 20;
@@ -56,8 +56,8 @@ if (_op == "advance")
 }
 if (_op == "repeat")
 {
-    // 自动连按：以 hold 帧为周期持续产生「按下->松开」边沿，直到 _n 帧后自动停。
-    // 用于高速推进对话（单次 tap 常被对象执行顺序吃掉边沿，实测 6 次才推一句）。
+    // Auto-repeat: keep producing "press->release" edges with the hold frames as the period, until it stops itself after _n frames.
+    // Used to fast-forward dialogue (a single tap often loses its edge to the object execution order; measured: 6 taps only advanced one line).
     var _n = 120;
     if (array_length(_args) >= 3) _n = max(8, floor(real(string(_args[2]))));
     var _gap = 12;
@@ -73,8 +73,8 @@ if (_op == "repeat")
 }
 if (_op == "tap")
 {
-    // 按住时长：默认 8 帧（约 133ms，接近真人轻击）。2 帧太短 —— 实测游戏在 2 帧内
-    // 收不到（对话/菜单毫无反应），8 帧稳定生效。可以写 "input tap z 20" 自定义帧数。
+    // Hold duration: 8 frames by default (~133ms, close to a real person's tap). 2 frames is too short -- measured: the game does not
+    // pick it up within 2 frames (dialogue/menus do not react at all), while 8 frames works reliably. Write "input tap z 20" to set the frame count yourself.
     var _hold = 8;
     if (array_length(_args) >= 3) _hold = max(2, floor(real(string(_args[2]))));
     ds_map_replace(global.ntl_vk_down, _k, 1);

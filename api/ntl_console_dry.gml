@@ -1,8 +1,8 @@
-/// ntl_console_dry(rest) —— dry [on|off]：破坏性命令的干跑（演练）开关
-///   ★ 反人类修复（用户建议）：goto / loadmap / warp / spawn / destroy / setvar / setflag
-///   以前一敲就生效（destroy 能一次干掉几十个实例），想先看看"会发生什么"完全没办法。
-///   打开干跑后，这些命令照样做参数校验（房间不存在/对象不存在照样报错），
-///   但只打印「将要执行 …」，一个字节的游戏状态都不改。
+/// ntl_console_dry(rest) -- dry [on|off]: dry-run (rehearsal) switch for destructive commands
+///   ★ anti-usability fix (suggested by the user): goto / loadmap / warp / spawn / destroy / setvar / setflag
+///   used to take effect the moment you typed them (destroy could wipe out dozens of instances at once), with no way to preview "what would happen".
+///   with dry-run on, these commands still validate their arguments (a missing room or object still errors out),
+///   but they only print "about to execute ..." and change not a single byte of game state.
 var _rest = string_lower(string_trim(string(argument[0])))
 if (!variable_global_exists("ntl_console_dry")) global.ntl_console_dry = 0;
 

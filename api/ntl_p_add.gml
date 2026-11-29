@@ -1,4 +1,4 @@
-/// ntl_p_add —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_add -- old-style script (one same-named script asset per function)
 var _s = argument[0];
     var _l = ntl_p_mul(_s);
     while (ntl_p_is_op(_s, "+") || ntl_p_is_op(_s, "-"))

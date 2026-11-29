@@ -1,4 +1,4 @@
-/// ntl_lua_is_kw(name) —— Lua 关键字判断
+/// ntl_lua_is_kw(name) -- Lua keyword check
 var _n = string(argument[0]);
 switch (_n)
 {

@@ -1,6 +1,6 @@
-/// ntl_map_load(id) —— 加载 Kristal 转换后的地图（整图 PNG + 数据 JSON）
-/// 数据位置：Neutraled/kristal-maps/<id>.png 与 <id>.map.json
-/// 返回 ds_map：{ ok, id, sprite, width, height, tileW, tileH, collision[], groups[], props }
+/// ntl_map_load(id) -- load a map converted from Kristal (whole-image PNG + data JSON)
+/// Data location: Neutraled/kristal-maps/<id>.png and <id>.map.json
+/// Returns a ds_map: { ok, id, sprite, width, height, tileW, tileH, collision[], groups[], props }
 if (!variable_global_exists("ntl_maps")) global.ntl_maps = ds_map_create();
 var _id = string(argument[0]);
 
@@ -21,7 +21,7 @@ if (!file_exists(_png) || !file_exists(_json))
     return _out;
 }
 
-// 读 JSON
+// read the JSON
 var _txt = ntl_live_file_read(_json);
 var _j = undefined;
 try { _j = json_parse(_txt); } catch (e) { ntl_log("map", "[错误] JSON 解析失败: " + _id); }
@@ -31,7 +31,7 @@ if (_j == undefined)
     return _out;
 }
 
-// 动态载入 PNG 为精灵
+// load the PNG dynamically as a sprite
 var _spr = -1;
 try { _spr = sprite_add(_png, 1, false, false, 0, 0); } catch (e) { _spr = -1; }
 if (_spr < 0)
@@ -51,7 +51,7 @@ ds_map_add(_out, "height", _h);
 ds_map_add(_out, "tileW", variable_struct_get(_j, "tileWidth"));
 ds_map_add(_out, "tileH", variable_struct_get(_j, "tileHeight"));
 
-// 碰撞矩形
+// collision rectangles
 var _coll = [];
 var _ca = variable_struct_get(_j, "collision");
 if (is_array(_ca))
@@ -67,7 +67,7 @@ if (is_array(_ca))
 }
 ds_map_add(_out, "collision", _coll);
 
-// 对象组（markers / objects 等）
+// object groups (markers / objects etc.)
 var _groups = ds_map_create();
 var _ga = variable_struct_get(_j, "objectGroups");
 if (is_array(_ga))
@@ -106,7 +106,7 @@ if (is_array(_ga))
 }
 ds_map_add(_out, "groups", _groups);
 
-// 地图属性（music 等）
+// map properties (music etc.)
 var _props = ds_map_create();
 var _pa = variable_struct_get(_j, "properties");
 if (is_struct(_pa))

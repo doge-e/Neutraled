@@ -1,4 +1,4 @@
-// ntl_run_mods() —— 依次执行各 mod 入口脚本
+// ntl_run_mods() - run each mod's entry script in turn
 if (!variable_global_exists("ntl_mods")) return 0;
 var _n = ds_list_size(global.ntl_mods);
 var _ran = 0;

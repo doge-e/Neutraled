@@ -1,17 +1,17 @@
-/// ntl_live_init —— 初始化 live 运行时系统  [BUILD-2026-09-21-0700]
-/// 1) 从 live/index.json 加载 live mod
-/// 2) 从 mods/ 加载 mod 自己的 Lua 脚本（mod 互操作的前提）
-/// 3) 执行 on_init
+/// ntl_live_init -- initialise the live run time system  [BUILD-2026-09-21-0700]
+/// 1) load the live mods from live/index.json
+/// 2) load each mod's own Lua scripts from mods/ (the prerequisite for mod interop)
+/// 3) run on_init
 ntl_log("live", "★★★★★ LIVE-INIT-NEW-BUILD ★★★★★");
 if (!variable_global_exists("ntl_live_debug")) global.ntl_live_debug = 0;
-// ---------- 第 0 部分：自定义对话头像（最先跑，后面 live/emit 抛错也挡不住它）----------
+// ---------- Part 0: custom dialogue portraits (runs first, so a later live/emit error cannot stop it) ----------
 try { ntl_face_scan(); }
 catch (e_f) { ntl_log("res", "[头像] 扫描失败: " + string(e_f)); }
 
 
-// ★ F5 接线 debug_live：config.json 的 debug_live 以前 zero 消费点 —— 现在接到 global.ntl_live_debug。
-//   消费者是 ntl_live_emit.gml:44：为 1 时每个事件都会打一行
-//   "  > <event> -> <file> (N chars)"（类别 live）
+// ★ F5 wiring for debug_live: config.json's debug_live used to have zero consumers -- it is now wired to global.ntl_live_debug.
+//   The consumer is ntl_live_emit.gml:44: when it is 1, every event prints one line
+//   "  > <event> -> <file> (N chars)" (category live)
 if (variable_global_exists("ntl_cfg") && is_real(global.ntl_cfg) && ds_exists(global.ntl_cfg, ds_type_map))
 {
     if (ds_map_find_value(global.ntl_cfg, "debug_live") == 1)
@@ -29,7 +29,7 @@ var _dir = ntl_live_live_dir();
 var _idxPath = _dir + "index.json";
 var _loaded = 0;
 
-// ---------- 第 1 部分：live/ 目录 ----------
+// ---------- Part 1: the live/ directory ----------
 if (file_exists(_idxPath))
 {
     var _txt = ntl_live_file_read(_idxPath);
@@ -48,7 +48,7 @@ if (file_exists(_idxPath))
             try { _mj = json_parse(ntl_live_file_read(_mPath)); } catch (e) { continue; }
             if (_mj == undefined) continue;
 
-            // ★ F5 接线 ntl_api_version_check：mod.json 的 "api_version" 主版本不匹配就警告
+            // ★ F5 wiring for ntl_api_version_check: warn when mod.json's "api_version" major version does not match
             if (variable_struct_exists(_mj, "api_version"))
                 ntl_api_version_check(string(variable_struct_get(_mj, "api_version")));
 
@@ -74,20 +74,20 @@ if (file_exists(_idxPath))
 }
 else ntl_log("live", "live/index.json 不存在（跳过 live mod）");
 
-// ---------- 第 2 部分：mods/ 目录（mod 互操作的前提）----------
-// ⚠ 这里原来是**第二份 mods/ 加载器**，章节号取的是 config.auto_chapter（而不是当前进程的 working_directory），
-//   于是 root 进程也会去加载 chapter1 作用域的 mod 脚本，而它的 live 桥 ch_<slug>_hooks() 在 root 产物里
-//   根本不存在 → 实测刷出 [live] [错误] 未知函数: ch_c3a8e36c4_hooks，并让 fulltest-game 的
-//   game-chapter1 断言（errors=0）失败（2026-09-26 实测）。
-//   现在统一走 ntl_mod_scripts_load()：按 working_directory 推断真实章节 + 幂等（同一目录不会重复加载）。
-//   ⚠ 必须保留在 live_init 里：热重载 ntl_live_reload() 就是靠 ntl_live_init() 重建整张表来刷新 mods/ 脚本的。
+// ---------- Part 2: the mods/ directory (the prerequisite for mod interop) ----------
+// ! This used to be a **second mods/ loader**, taking the chapter number from config.auto_chapter (rather than the current process's working_directory),
+//   so the root process also loaded chapter1-scoped mod scripts, while its live bridge ch_<slug>_hooks() does not exist at all in the root build
+//   -> measured: it spammed [live] [error] unknown function: ch_c3a8e36c4_hooks and made fulltest-game's
+//   game-chapter1 assertion (errors=0) fail (measured 2026-09-26).
+//   It now always goes through ntl_mod_scripts_load(): it infers the real chapter from working_directory and is idempotent (the same directory is never loaded twice).
+//   ! It must stay inside live_init: hot reload ntl_live_reload() relies on ntl_live_init() rebuilding the whole table to refresh the mods/ scripts.
 var _fromMods = 0;
 try { _fromMods = ntl_mod_scripts_load(); }
 catch (e2) { ntl_log("live", "[错误] ntl_mod_scripts_load 异常: " + string(e2)); }
 
 ntl_log("live", "live 运行时: " + string(_loaded) + " 个（live/） + " + string(_fromMods) + " 个（mods/）");
 
-// ---------- 第 3 部分：执行 on_init ----------
+// ---------- Part 3: run on_init ----------
 ntl_live_emit("on_init", 0);
 
 return _loaded + _fromMods;

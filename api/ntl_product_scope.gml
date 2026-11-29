@@ -1,16 +1,16 @@
-/// ntl_product_scope() —— 本进程所在产物的「部署目标名」：root / chapter1..5 / 独立章（时间线的 srcChapter）
-/// 来源：部署时由 builder 写进**每个产物目录**的 <working_directory>Neutraled/scope.json：
-///       { "version": 1, "target": "chapter1" }（builder/Program.cs 写 mods.json 的同一处）
+/// ntl_product_scope() -- the "deploy target name" of the build this process belongs to: root / chapter1..5 / standalone chapter (a timeline's srcChapter)
+/// Source: <working_directory>Neutraled/scope.json, written by the builder into **every build directory** at deploy time:
+///       { "version": 1, "target": "chapter1" } (the same place in builder/Program.cs that writes mods.json)
 ///
-/// ⚠ 为什么必须靠文件而不是靠猜（2026-09-26 审计 + 真机日志）：
-///   - 所有产物共用同一个 exe ⇒ program_directory 恒为游戏根，只有 working_directory 能区分产物；
-///   - 旧代码按「路径里第一个 chapter 后面的数字」猜作用域，时间线产物目录名
-///     ntl_timeline_9_ntl_chapter_c3a8e36c4_c3a8e36c4 里 chapter 后面是下划线 → 猜不出来 →
-///     退回 config.auto_chapter，而 auto_chapter 从不随产物更新 ⇒ 载入别的产物的 mod 脚本
-///     （桥函数不在本产物 → [live] [错误] 未知函数: <slug>_hooks），auto_chapter=0 时则一个都不载入；
-///   - 同一份清单也让 ntl_is_root() 不再依赖「路径里含不含 chapter」这种子串判据。
+/// ⚠ Why it must come from a file and not from guessing (2026-09-26 audit + hardware logs):
+///   - all builds share one exe => program_directory is always the game root; only working_directory distinguishes a build;
+///   - the old code guessed scope from "the digits after the first chapter in the path", but timeline build directory names
+///     like ntl_timeline_9_ntl_chapter_c3a8e36c4_c3a8e36c4 have an underscore after chapter -> guessing fails ->
+///     it fell back to config.auto_chapter, which never updates with the build => mod scripts from other builds got loaded
+///     (the bridge function is not in this build -> [live] [error] unknown function: <slug>_hooks), and with auto_chapter=0 nothing loaded at all;
+///   - the same manifest also frees ntl_is_root() from the "does the path contain chapter" substring test.
 ///
-/// 读不到（外部章节 exe / 旧部署产物）返回 ""，调用方自行兜底。
+/// Returns "" when unreadable (external chapter exe / old deployed build); the caller falls back on its own.
 if (!variable_global_exists("ntl_scope_cache"))
 {
     global.ntl_scope_cache = "";

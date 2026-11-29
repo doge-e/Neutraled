@@ -1,2 +1,2 @@
-/// ntl_agent_kv(key, valueJson) —— 生成 `"key":value`（**不带前导逗号**，由调用方决定分隔）
+/// ntl_agent_kv(key, valueJson) -- produce `"key":value` (**no leading comma**; the caller decides the separator)
 return ntl_agent_esc(argument[0]) + ":" + string(argument[1]);

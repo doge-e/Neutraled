@@ -1,4 +1,4 @@
-/// ntl_lua_p_stat(s) —— 单条语句
+/// ntl_lua_p_stat(s) - a single statement
 var _s = argument[0];
 var _t = ntl_lua_p_peek(_s, 0);
 var _ty = ds_map_find_value(_t, "t");
@@ -93,7 +93,7 @@ if (_ty == "kw" && _v == "for")
     var _names = [_fname];
     while (ntl_lua_p_accept(_s, ",")) array_push(_names, ds_map_find_value(ntl_lua_p_next(_s), "v"));
 
-    if (ntl_lua_p_accept(_s, "="))   // 数值 for
+    if (ntl_lua_p_accept(_s, "="))   // Numeric for
     {
         var _n6 = ntl_lua_p_node("fornum");
         ds_map_add(_n6, "name", _fname);
@@ -106,7 +106,7 @@ if (_ty == "kw" && _v == "for")
         ntl_lua_p_expect(_s, "end");
         return _n6;
     }
-    ntl_lua_p_expect(_s, "in");      // 泛型 for
+    ntl_lua_p_expect(_s, "in");      // Generic for
     var _n7 = ntl_lua_p_node("forin");
     ds_map_add(_n7, "names", _names);
     var _exps = [ntl_lua_p_expr(_s)];
@@ -155,7 +155,7 @@ if (_ty == "kw" && _v == "function")
     ds_map_add(_n9, "path", _path);
     ds_map_add(_n9, "self", _selfName);
     ntl_lua_p_funcbody(_s, _n9);
-    // Lua 语义：function T:m(...) 等价于 function T.m(self, ...) —— 必须把 self 插到参数最前
+    // Lua semantics: function T:m(...) is equivalent to function T.m(self, ...) - self must be inserted as the first argument
     if (_selfName != "")
     {
         var _oldParams = ds_map_find_value(_n9, "params");
@@ -167,7 +167,7 @@ if (_ty == "kw" && _v == "function")
     return _n9;
 }
 
-// ---- 表达式语句：赋值 或 函数调用 ----
+// ---- Expression statements: assignment or function call ----
 var _e = ntl_lua_p_prefix(_s);
 if (ntl_lua_p_is(_s, "=") || ntl_lua_p_is(_s, ","))
 {
@@ -181,4 +181,4 @@ if (ntl_lua_p_is(_s, "=") || ntl_lua_p_is(_s, ","))
     ds_map_add(_na, "values", _vals2);
     return _na;
 }
-return _e;   // 函数调用
+return _e;   // Function call

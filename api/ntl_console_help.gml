@@ -1,4 +1,4 @@
-/// ntl_console_help(query) —— 显示命令列表 / 查询某命令用法
+/// ntl_console_help(query) -- show the command list / query one command's usage
 var _q = string_trim(string(argument[0]));
 
 if (!variable_global_exists("ntl_console_cmds"))
@@ -8,7 +8,7 @@ if (!variable_global_exists("ntl_console_cmds"))
 }
 var _cmds = global.ntl_console_cmds;
 
-// ---- 查询单个命令 ----
+// ---- Query a single command ----
 if (_q != "")
 {
     if (ds_map_exists(_cmds, _q))
@@ -24,7 +24,7 @@ if (_q != "")
         else ntl_console_log("  " + ntl_t("msg.source") + ": " + ntl_t("msg.source_ntl"));
         return 0;
     }
-    // 模糊匹配
+    // fuzzy matching
     var _keys = ntl_dsmap_keys(_cmds);
     var _hits = 0;
     ntl_console_log(ntl_t("msg.no_match") + ": " + _q);
@@ -41,6 +41,6 @@ if (_q != "")
     return 0;
 }
 
-// ---- 总览（按分类）----
+// ---- Overview (by category) ----
 ntl_console_cmds("");
 return 0;

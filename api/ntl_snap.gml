@@ -1,42 +1,42 @@
-/// ntl_snap(op, [arg]) —— 「剧情快照」：把进入某房间时的剧情状态存下来，warp 时自动补上
+/// ntl_snap(op, [arg]) -- "plot snapshot": save the plot state at the moment a room is entered, so warp restores it automatically
 /// op = "save" [tag] | "load" <tag> | "applyroom" <roomIdx> | "list" | "auto" [on|off] | "tick" | "status"
 ///
-/// ★ 为什么需要它（用户 2026-11-17 要求）：warp 只做 room_goto，**不重放剧情初始化**，
-///   于是跳进去的房间常常「能看不能玩」——房间对象在 Create/Step 里读 global.plot / global.flag[]，
-///   读到的是旧值或 0，轻则空场景、重则 Code Error（8 个 ch1 房间实测如此）。
-///   静态分析挖不出「每个房间该设什么」：plot 赋值大多散落在各对象的 Step 事件条件分支里
-///   （实测 137 个 ch1 房间里只有 13 个能在对象 Create 事件里找到 plot 常量，且几乎全是无关分支）。
-///   所以改用**实机采集**：正常跑过一遍剧情，每进入一个新房间就把当时的剧情状态存一份，
-///   之后 warp 到该房间时先把这份状态应用上，再切房间。
+/// ★ Why this is needed (requested by the user on 2026-11-17): warp only does room_goto and **does not replay plot initialization**,
+///   so a room you jump into is often "visible but unplayable" -- its objects read global.plot / global.flag[] in Create/Step,
+///   get stale values or 0, which at best means an empty scene and at worst a Code Error (measured on 8 ch1 rooms).
+///   Static analysis cannot work out "what each room should set": plot assignments are mostly scattered across conditional branches in the Step events of various objects
+///   (in 137 ch1 rooms measured, only 13 have a plot constant in an object Create event, and almost all of those are unrelated branches).
+///   So we switched to **in-game capture**: play through the plot normally, and save the plot state of the moment each time a new room is entered,
+///   then when warping to that room later, apply this state first and switch rooms afterwards.
 ///
-/// ★ 快照内容 = ntl_agent_state()（同一份 JSON：plot / flags 全表 / party / charSlots / 物品 / darkzone）。
-///   目录：<agent>/snap/<tag>.json（纯 ASCII，中文已 \uXXXX 转义）。
-///   ⚠ 与 agent 目录一样受 GM 文件沙箱影响（见 AGENT_PROTOCOL §8 第 12 条）：root 阶段落在
-///     %LOCALAPPDATA%\DELTARUNE\Neutraled\agent\snap\，chapter 阶段落在游戏根。
+/// ★ Snapshot content = ntl_agent_state() (the same JSON: plot / full flags table / party / charSlots / items / darkzone).
+///   Directory: <agent>/snap/<tag>.json (pure ASCII, Chinese already escaped as \uXXXX).
+///   ⚠ Like the agent directory it is subject to the GM file sandbox (see AGENT_PROTOCOL §8 item 12): in the root stage it lands in
+///     %LOCALAPPDATA%\DELTARUNE\Neutraled\agent\snap\, in the chapter stage it lands in the game root.
 var _op = string_lower(string_trim(string(argument[0])));
 var _arg = "";
 if (argument_count > 1) _arg = string(argument[1]);
 
-// ★ 快照目录按章隔离（2026-11-18 修跨章污染 bug）：同一份 snap/ 目录下，
-//   ch1 的 room_2.json 与 ch4 的 room_2.json 是不同房间，旧实现按 room 资源索引
-//   平铺命名 ⇒ 后跑的章永远读不到自己的快照、还会误用别章的。现在一律 <agent>/snap/ch<N>/。
+// ★ Snapshot directories are isolated per chapter (2026-11-18 fix for the cross-chapter contamination bug): under one snap/ directory,
+//   ch1's room_2.json and ch4's room_2.json are different rooms; the old implementation named them flat by room resource index
+//   -> a chapter run later could never read its own snapshots and would use another chapter's. Now always <agent>/snap/ch<N>/.
 var _snapChTag = "ch0";
 if (variable_global_exists("chapter")) _snapChTag = "ch" + string(real(global.chapter));
 var _snapRoot = ntl_agent_dir() + "snap/" + _snapChTag + "/";
 
 if (!variable_global_exists("ntl_snap_auto"))
 {
-    global.ntl_snap_auto = 1;      // 默认开：每进入一个新房间自动存一份（写失败就静默跳过）
+    global.ntl_snap_auto = 1;      // On by default: auto-save one copy each time a new room is entered (silently skipped on write failure)
     global.ntl_snap_last = -1;
     global.ntl_snap_n = 0;
-    global.ntl_snap_reject = 0;    // 因章号不一致被拒绝应用的次数（见 load 分支）
+    global.ntl_snap_reject = 0;    // Number of times application was refused due to a chapter mismatch (see the load branch)
     global.ntl_snap_reject_room = -1;
 }
 
-// ---- 目录与文件名 ----
+// ---- Directory and file names ----
 if (_op == "dir") return _snapRoot;
 
-// ---- 安全 tag：只留字母数字下划线，防止路径穿越 ----
+// ---- Safe tag: keep only alphanumerics and underscore to prevent path traversal ----
 if (_op == "save")
 {
     var _tag = string_trim(_arg);
@@ -58,7 +58,7 @@ if (_op == "save")
     return _okS;
 }
 
-// ---- 应用一份快照（只覆盖剧情量，不动 msg / 房间实例）----
+// ---- Apply a snapshot (plot state only; does not touch msg / room instances) ----
 if (_op == "load")
 {
     var _tag2 = string_trim(_arg);
@@ -71,7 +71,7 @@ if (_op == "load")
     try { _j = json_parse(_txt); } catch (e_js) { return 0; }
     if (!is_struct(_j)) return 0;
     var _n = 0;
-    // 剧情点
+    // Plot point
     if (variable_struct_exists(_j, "plot") && variable_global_exists("plot"))
     {
         global.plot = real(_j.plot); _n += 1;
@@ -80,13 +80,13 @@ if (_op == "load")
     {
         global.darkzone = real(_j.darkzone); _n += 1;
     }
-    // ★ 章一致性校验（2026-11-18 修跨章污染 bug）：
-    // 快照文件名按 room 资源索引命名（room_<idx>.json），目录跨章共享，
-    // 所以 ch1/ch2 跑过之后留下的快照会在 ch4/ch5 遍历时被误应用。
-    // 更致命的是旧代码在这里无条件 global.chapter = 快照的章号 ⇒ 之后新房间
-    // 里对象的 Create 走错章分支（实测 obj_mainchara 的 tower_shake_xoffset 只在
-    // if (global.chapter == 4) 里赋值 ⇒ ch4 全章 Code Error）。
-    // 章号不一致直接拒绝应用（等于裸 warp，由调用方决定是否继续）。
+    // ★ Chapter consistency check (2026-11-18 fix for the cross-chapter contamination bug):
+    // Snapshot file names use the room resource index (room_<idx>.json) and the directory is shared across chapters,
+    // so snapshots left behind after running ch1/ch2 get wrongly applied while traversing ch4/ch5.
+    // Worse still, the old code unconditionally did global.chapter = the snapshot's chapter number here -> afterwards, in the new room,
+    // object Create events took the wrong chapter branch (measured: obj_mainchara's tower_shake_xoffset is only assigned in
+    // if (global.chapter == 4) -> Code Error throughout ch4).
+    // A chapter mismatch refuses the application outright (equivalent to a bare warp; the caller decides whether to continue).
     if (variable_struct_exists(_j, "chapter"))
     {
         var _snapCh = real(_j.chapter);
@@ -98,7 +98,7 @@ if (_op == "load")
             return 0;
         }
     }
-    // flag 全表（长度不一致时只填交集，不重建数组）
+    // Full flags table (only the intersection is copied on a length mismatch; the array is not rebuilt)
     if (variable_struct_exists(_j, "flags") && variable_global_exists("flag"))
     {
         var _fl = _j.flags;
@@ -113,7 +113,7 @@ if (_op == "load")
             _n += 1;
         }
     }
-    // 队伍血量
+    // Party HP
     if (variable_struct_exists(_j, "party") && variable_global_exists("hp"))
     {
         var _pa = _j.party;
@@ -133,7 +133,7 @@ if (_op == "load")
             _n += 1;
         }
     }
-    // 角色槽
+    // Character slots
     if (variable_struct_exists(_j, "charSlots") && variable_global_exists("char"))
     {
         var _cs = _j.charSlots;
@@ -147,7 +147,7 @@ if (_op == "load")
             _n += 1;
         }
     }
-    // 武器 / 护甲 / 道具
+    // Weapon / armor / items
     if (variable_struct_exists(_j, "weapons") && variable_global_exists("weapon"))
     {
         var _wp = _j.weapons;
@@ -195,10 +195,10 @@ if (_op == "load")
     return _n;
 }
 
-// ---- 完整恢复：剧情量 + 房间 + 玩家坐标（用户 2026-11-18 要的「游戏状态快照」）----
-// 与 load 的差别：load 只覆盖剧情量、停在原地，得自己再 warp；restore 一步回到
-// 「某房间 + 某坐标 + 当时的 plot/flags/队伍」，重启游戏后也能直接接上，
-// 不用重走「章节选择 → 造身体 → 名字 → 开场对白」。
+// ---- Full restore: plot state + room + player coordinates (the "game state snapshot" requested by the user on 2026-11-18) ----
+// Difference from load: load only applies the plot state and stays put, so you have to warp yourself; restore returns in one step to
+// "a room + coordinates + the plot/flags/party of that moment", and it even works right after restarting the game,
+// without replaying "chapter select -> make vessel -> name -> intro dialogue".
 if (_op == "restore" || _op == "resume")
 {
     var _tagR = string_trim(_arg);
@@ -213,10 +213,10 @@ if (_op == "restore" || _op == "resume")
     if (!variable_struct_exists(_jR, "roomIdx")) return 0;
     var _ridR = real(_jR.roomIdx);
     if (_ridR < 0) return 0;
-    // 先应用剧情量（load 内部会做章一致性校验，不一致直接 -1 退出，不动房间）
+    // Apply the plot state first (load does the chapter consistency check internally and exits with -1 on mismatch without touching the room)
     var _ap = ntl_snap("load", _tagR);
     if (_ap <= 0) return -1;
-    // 玩家落点：等房间实例创建完再摆（见下面的 tick pending）
+    // Player position: place it only after the room instances are created (see tick pending below)
     if (variable_struct_exists(_jR, "player") && is_struct(_jR.player))
     {
         if (variable_struct_exists(_jR.player, "x") && variable_struct_exists(_jR.player, "y"))
@@ -231,7 +231,7 @@ if (_op == "restore" || _op == "resume")
     return 1;
 }
 
-// ---- 按房间号应用（warp 用）：有快照就应用，返回 1/0 ----
+// ---- Apply by room number (used by warp): apply if a snapshot exists, return 1/0 ----
 if (_op == "applyroom")
 {
     if (string_trim(_arg) == "") return 0;
@@ -242,7 +242,7 @@ if (_op == "applyroom")
     return (_r > 0) ? 1 : 0;
 }
 
-// ---- 列出已有快照 ----
+// ---- List existing snapshots ----
 if (_op == "list")
 {
     ntl_ensure_dir(_snapRoot + "tmp.json");
@@ -264,7 +264,7 @@ if (_op == "list")
     return _out;
 }
 
-// ---- 自动采集开关 ----
+// ---- Auto-capture switch ----
 if (_op == "auto")
 {
     var _a = string_lower(string_trim(_arg));
@@ -274,11 +274,11 @@ if (_op == "auto")
 }
 if (_op == "status") return global.ntl_snap_auto;
 
-// ---------- tick：每帧（由 ntl_console_power_tick 调）----------
+// ---------- tick: every frame (called from ntl_console_power_tick) ----------
 if (_op != "tick") return 0;
 
-// restore 之后把玩家摆回快照坐标：必须等房间实例创建完（room_goto 当帧还没有
-// obj_mainchara），且要躲开房间 Create 里对玩家坐标的初始化，所以等 3 帧。
+// After restore, put the player back at the snapshot coordinates: must wait until the room instances are created (on the room_goto frame there is no
+// obj_mainchara yet), and must avoid the player coordinate initialization in the room's Create, so wait 3 frames.
 if (variable_global_exists("ntl_snap_pend") && global.ntl_snap_pend == 1)
 {
     if (!variable_global_exists("ntl_snap_pend_wait")) global.ntl_snap_pend_wait = 0;

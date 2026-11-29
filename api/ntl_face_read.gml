@@ -1,6 +1,6 @@
-/// ntl_face_read(path) —— 读文本文件（UTF-8 → string）。
-/// buffer_load 比 file_text_* 稳（不丢行尾、不吃 BOM 以外的东西）。
-/// 由 ntl_face_scan 读取 Neutraled/faces/index.json 用。裸函数体形式（见 ntl_face_scan 的注释）。
+/// ntl_face_read(path) -- read a text file (UTF-8 -> string).
+/// buffer_load is steadier than file_text_* (loses no line endings, swallows nothing beyond the BOM).
+/// Used by ntl_face_scan to read Neutraled/faces/index.json. Bare function body form (see the comment in ntl_face_scan).
 var _path = string(argument[0]);
 var _b = buffer_load(_path);
 if (_b < 0) return "";

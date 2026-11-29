@@ -1,11 +1,11 @@
-/// ntl_player_step(mapHandle) —— 玩家每帧更新（移动 + 碰撞 + 相机）
-/// 按键：方向键 / WASD；碰撞用 ntl_map_collide
+/// ntl_player_step(mapHandle) —— per-frame player update (movement + collision + camera)
+/// keys: arrow keys / WASD; collision uses ntl_map_collide
 var _mp = argument[0];
 if (!variable_global_exists("ntl_player")) return 0;
 var _p = global.ntl_player;
 if (ds_map_find_value(_p, "active") != 1) return 0;
 
-// --- 输入 ---
+// --- input ---
 var _l = keyboard_check(vk_left) || keyboard_check(ord("A"));
 var _r = keyboard_check(vk_right) || keyboard_check(ord("D"));
 var _u = keyboard_check(vk_up) || keyboard_check(ord("W"));
@@ -21,13 +21,13 @@ var _py = ds_map_find_value(_p, "y");
 var _pw = ds_map_find_value(_p, "w");
 var _ph = ds_map_find_value(_p, "h");
 
-// 记录朝向
+// record facing
 if (_dx > 0) ds_map_replace(_p, "dir", 1);
 else if (_dx < 0) ds_map_replace(_p, "dir", 3);
 if (_dy > 0) ds_map_replace(_p, "dir", 2);
 else if (_dy < 0) ds_map_replace(_p, "dir", 0);
 
-// --- 分轴移动（可沿墙滑动）---
+// --- per-axis movement (can slide along walls) ---
 if (_dx != 0)
 {
     var _nx = _px + _dx;
@@ -39,7 +39,7 @@ if (_dy != 0)
     if (ntl_map_collide(_mp, _px, _ny, _pw, _ph) == 0) _py = _ny;
 }
 
-// --- 地图边界 ---
+// --- map bounds ---
 if (_mp != undefined && is_real(_mp) && ds_map_find_value(_mp, "ok") == 1)
 {
     var _mw = ds_map_find_value(_mp, "width");

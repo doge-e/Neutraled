@@ -1,4 +1,4 @@
-/// ntl_p_program —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_program - legacy script resource (one script resource per function, named after it)
 var _s = argument[0];
     var _n = ntl_p_node("program");
     var _stmts = ds_list_create();

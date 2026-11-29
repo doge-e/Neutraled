@@ -1,5 +1,5 @@
-/// ntl_map_objects(map, groupName) —— 取某对象组的对象列表（ds_map 数组）
-/// 组名如 "markers" / "objects" / "collision"
+/// ntl_map_objects(map, groupName) —— get the object list of an object group (a ds_map array)
+/// group names such as "markers" / "objects" / "collision"
 var _mp = argument[0];
 var _gn = (argument_count > 1) ? string(argument[1]) : "";
 if (_mp == undefined || !is_real(_mp)) return [];

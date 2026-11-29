@@ -1,4 +1,4 @@
-/// ntl_menu_remove(id) —— 撤掉自己加的面板项（1 = 删掉了，0 = 本来没有）
+/// ntl_menu_remove(id) -- withdraw a panel entry you added yourself (1 = removed, 0 = was not there)
 if (!variable_global_exists("ntl_menu_mods")) return 0;
 var _id = string(argument[0]);
 for (var _i = ds_list_size(global.ntl_menu_mods) - 1; _i >= 0; _i -= 1)

@@ -1,4 +1,4 @@
-/// ntl_res_untrack(kind, id) —— 注销资源（释放时调用）
+/// ntl_res_untrack(kind, id) -- unregister a resource (called on release)
 if (!variable_global_exists("ntl_res_tracked")) return 0;
 var _kind = string(argument[0]);
 if (!ds_map_exists(global.ntl_res_tracked, _kind)) return 0;

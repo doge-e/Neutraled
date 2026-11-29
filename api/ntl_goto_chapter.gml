@@ -1,8 +1,8 @@
-/// ntl_goto_chapter(chapter) —— 直接切换章节
-/// 【已搬迁】官方选择器的 launch_game 内部就是 game_change(dir, "-game data.win" + params)，
-/// 这里改用我们**自己的章节表**（chapters.json → global.ntl_ch）拿 dir，不再依赖 obj_CHAPTER_SELECT。
-/// 这样章节选择就能完全由 Neutraled 掌控（官方对象不再监听 Enter，外部章节才能常驻秒回）。
-/// 返回 1 成功 / 0 失败（表里查不到时回退到官方对象）。
+/// ntl_goto_chapter(chapter) - switch chapters directly
+/// [MOVED] The official selector's launch_game is internally just game_change(dir, "-game data.win" + params),
+/// so here we use **our own chapter table** (chapters.json → global.ntl_ch) to get dir and no longer depend on obj_CHAPTER_SELECT.
+/// That lets Neutraled control chapter selection completely (the official object no longer listens for Enter, so external chapters can stay resident and switch back instantly).
+/// Returns 1 on success / 0 on failure (falls back to the official object when the table has no entry).
 var _ch = argument[0];
 var _dir = "";
 if (global.ntl_ch_loaded == 1)
@@ -21,16 +21,16 @@ if (_dir != "")
 {
     var _params = "";
     try { _params = get_chapter_switch_parameters(); } catch (e) { _params = " launcher"; }
-    // ★ game_change 的目录是相对**当前**游戏目录解析的（2026-09-28 全流程实测）：
-    //   root 进程里 "/章节目录" 就够；但在章节进程里（working_directory = chapterN_windows）
-    //   必须 "/../章节目录" 才能先回到游戏根、再进兄弟目录，否则 game_change 静默不生效
-    //   ——现象：章节内 goto 3 只打印「跳转到第 3 章...」，游戏一动不动（日志里却记了 game_change）。
-    //   官方 scr_chapterswitch 在 Windows 上用的正是 "/../chapter" + N + "_windows"。
+    // ★ game_change resolves its directory relative to the **current** game directory (measured over the full flow on 2026-09-28):
+    //   in a root process "/chapterdir" is enough; but in a chapter process (working_directory = chapterN_windows)
+    //   you must use "/../chapterdir" to get back to the game root first and then into a sibling directory, otherwise game_change silently does nothing
+    //   - symptom: goto 3 inside a chapter only printed "jumping to chapter 3..." while the game did not move at all (though the log did record game_change).
+    //   the official scr_chapterswitch on Windows uses exactly "/../chapter" + N + "_windows".
     var _pfx = (ntl_is_root() == 1) ? "/" : "/../";
     ntl_log("auto", "ntl_goto_chapter -> " + _pfx + _dir + "（搬迁实现：直接 game_change）");
-    // ★ 看门狗现场（2026-09-30）：game_change 失败时**既不报错也不返回**（用户实测：日志里有
-    //   调用、进程却纹丝不动），只能先记下现场，由 ntl_chg_watch()（api/ntl_chg_watch.gml）
-    //   在 ≥90 帧后按阶梯重试：官方入口 → 换前缀 → 可见提示。
+    // ★ Watchdog scene (2026-09-30): when game_change fails it **neither reports an error nor returns** (user testing: the log has
+    //   the call, yet the process does not budge), so we first record the scene, and ntl_chg_watch() (api/ntl_chg_watch.gml)
+    //   retries in escalating steps after >=90 frames: official entry → change prefix → visible notice.
     global.ntl_chg_pending = 1;
     global.ntl_chg_frame = global.ntl_frames;
     global.ntl_chg_try = 0;
@@ -41,10 +41,10 @@ if (_dir != "")
     global.ntl_chg_args = "-game data.win" + _params;
     global.ntl_chg_wd = working_directory;
     global.ntl_chg_pd = program_directory;
-    // ★ t35 F3（t30 真机 §12：契约要求的 ntl_chg*/working_directory/program_directory/
-    //   parameter_string/ntl_is_root 在正常路径不落盘）——登记现场时一次性写全，真机 review 不必再猜。
+    // ★ t35 F3 (t30 real machine §12: the ntl_chg*/working_directory/program_directory/
+    //   parameter_string/ntl_is_root are not written on the normal path) - write them all at once when registering the scene, so a real-machine review needn't guess again.
     var _chgps = "";
-    // ★ 2026-10-02 真机实证：parameter_string() 在本运行时直接 0xc0000005 崩掉整个进程，已移除该调用，勿加回。
+    // ★ Verified on a real machine 2026-10-02: parameter_string() crashes the whole process with 0xc0000005 in this run time, so the call was removed - do not add it back.
     _chgps = "<parameter_string 不可用>";
     var _chgmsg = "[chg] dir=" + _dir + " pfx=" + _pfx + " full=" + _pfx + _dir
             + " kind=official order=" + string(_ch) + " wd=" + working_directory + " pd=" + program_directory
@@ -54,7 +54,7 @@ if (_dir != "")
     game_change(_pfx + _dir, "-game data.win" + _params);
     return 1;
 }
-// ---- 兜底：仍走官方对象（官方实例现在是被我们**停用**的 —— 扫描前先激活）----
+// ---- Fallback: still go through the official object (the official instance is now **deactivated** by us - activate it before scanning) ----
 try { instance_activate_object(asset_get_index("obj_CHAPTER_SELECT")); } catch (e_act) { }
 var _inst = noone;
 var _count = instance_count;

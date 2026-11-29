@@ -1,4 +1,4 @@
-/// ntl_config_read_text(path) —— 原样读回文本（文件不存在或读失败返回 ""）
+/// ntl_config_read_text(path) -- read the text back verbatim (returns "" when the file is missing or the read fails)
 var _path = string(argument[0]);
 if (_path == "" || !file_exists(_path)) return "";
 var _txt = "";

@@ -1,5 +1,5 @@
-/// ntl_modmenu_move(coord, dir) —— 光标移动：跳过分组标题、两端循环
-/// dir > 0 往下、dir < 0 往上。整屏都不可选（理论上不会发生）时原样返回，绝不死循环。
+/// ntl_modmenu_move(coord, dir) -- cursor movement: skip group headers, wrap at both ends
+/// dir > 0 moves down, dir < 0 moves up. If the whole screen is unselectable (theoretically impossible), return as-is; never loop forever.
 var _c = real(argument[0]);
 var _dir = (real(argument[1]) >= 0) ? 1 : -1;
 var _n = ntl_modmenu_count();

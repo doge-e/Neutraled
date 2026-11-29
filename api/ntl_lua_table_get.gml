@@ -1,4 +1,4 @@
-/// ntl_lua_table_get(t, k) —— 取值（不存在返回 undefined）
+/// ntl_lua_table_get(t, k) -- get a value (undefined when absent)
 var _t = argument[0];
 if (_t == undefined) return undefined;
 if (!is_real(_t)) return undefined;

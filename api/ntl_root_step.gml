@@ -1,22 +1,22 @@
-/// ntl_root_step() —— 顶层章节界面的输入处理（仅在官方选择器存在时生效）
-// ---- 外部引擎章节（Kristal）的常驻等待 --------------------------------------
-// ★★★ 2026-09-30 重写（用户实测事故）：旧版写下请求后**直接** park —— 静音 + 把窗口标题
-//   改成「外部章节运行中」+ 吞掉全部输入，最长 45 分钟。用户只用 Steam 启动时根本没有
-//   --watch-external 守候进程，启动请求永远没人消费 ⇒ 用户只能杀进程。现在分三段：
-//   ① 确认门（≤120 帧 ≈2 秒）：请求文件被消费掉（守候进程读到就删，见 builder/Program.cs:1068）
-//      或 Neutraled/external-running.txt 出现（守候进程拉起外部引擎时写，Program.cs:1120）
-//      ⇒ 才算「外面真的有人」；确认期间**不静音、不改标题**，但选择器输入自该次修复起即冻结。
-//   ② 确认不了 ⇒ 绝不 park：清标志、恢复音量与标题、删掉没人要的请求文件、给可见提示
-//      （ext.no_watcher），输入照常可用。
-//   ③ park 之后也有逃生口：按 Esc 立刻回到游戏；external-running.txt 一直没出现过时只等
-//      600 帧（≈10 秒），出现过才用 45 分钟兜底。
+/// ntl_root_step() —— input handling for the top-level chapter screen (only active when the official selector exists)
+// ---- Idle wait for external engine chapters (Kristal) --------------------------------------
+// ★★★ 2026-09-30 rewrite (user-reported incident): the old version, after writing the request, parked **immediately** —— muted audio + changed the window title
+//   to "external chapter running" + swallowed all input, for up to 45 minutes. When the user launched via Steam alone there was no
+//   --watch-external watcher process at all, so the launch request was never consumed ⇒ the user could only kill the process. It is now split into three stages:
+//   ① confirmation gate (≤120 frames ≈ 2 seconds): the request file is consumed (the watcher deletes it on read, see builder/Program.cs:1068)
+//      or Neutraled/external-running.txt appears (written when the watcher starts the external engine, Program.cs:1120)
+//      ⇒ only then is "someone really is out there" true; during confirmation we **do not mute, do not change the title**, but selector input is frozen as of this fix.
+//   ② cannot confirm ⇒ never park: clear the flags, restore volume and title, delete the unwanted request file, show a visible hint
+//      (ext.no_watcher), and input stays usable as usual.
+//   ③ even after parking there is an escape hatch: pressing Esc returns to the game immediately; when external-running.txt never appeared we wait only
+//      600 frames (≈10 seconds), and only use the 45-minute fallback when it did appear.
 //
-// ★★★ 用户主诉修复（2026-10-03）：「选择章节后不应该还能够再在选择器进行操作，直到返回」
-//   按下 Enter/Z 选定章节后**立刻上锁**（见文件末尾的确认分支）：导航 / 翻页 / 搜索 / 语言 /
-//   确认全部冻结，直到 ① 回到选择器（park 正常退出 / 外部引擎退出）② 本次启动被取消
-//   （没有守候进程 :86-95、运行时目录 15 秒仍不可写 :38-46）。
-//   这里做一次自愈：既没有「启动中」也没有「后台等待中」⇒ 锁必然是开的，
-//   杜绝任何异常路径把选择器永久锁死。
+// ★★★ User-reported fix (2026-10-03): "after choosing a chapter you should not be able to operate the selector again until you return"
+//   pressing Enter/Z to pick a chapter **locks it immediately** (see the confirm branch at the end of the file): navigation / paging / search / language /
+//   confirm are all frozen until ① we return to the selector (park exits normally / the external engine exits) ② this launch is cancelled
+//   (no watcher process :86-95, run-time directory still not writable after 15 seconds :38-46).
+//   A self-heal runs here: neither "launching" nor "waiting in the background" ⇒ the lock must be open,
+//   so no abnormal path can permanently lock the selector.
 if (!variable_global_exists("ntl_launch_locked")) global.ntl_launch_locked = 0;
 if (!variable_global_exists("ntl_launch_locked_n")) global.ntl_launch_locked_n = 0;
 var _launchBusy = ((variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1)
@@ -30,29 +30,29 @@ if (!_launchBusy && global.ntl_launch_locked == 1)
 var _extParked = (variable_global_exists("ntl_ext_running") && global.ntl_ext_running == 1);
 if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1)
 {
-    // 探针：确认后台分支真的被执行（排查"改了没生效"用）
+    // Probe: confirm the background branch is really executed (used to debug "changed it but no effect")
     if (!variable_global_exists("ntl_ext_probe")) { global.ntl_ext_probe = 1; ntl_log("ext", "[ext] 探针：后台分支已接管，剩余帧 " + string(global.ntl_ext_wait)); }
     if (!variable_global_exists("ntl_ext_wait")) global.ntl_ext_wait = 20;
     global.ntl_ext_wait -= 1;
-    // ★ 只在"尚未转入"时执行：以前这里只判 <= 0，归零后**每帧**都成立 →
-    //   日志被刷爆（实测 3 秒 94 行）+ ntl_ext_frames 每帧清零（超时兜底永久失效）。
+    // ★ Only run when "not yet switched over": this used to check only <= 0, so once it hit zero it was true **every frame** →
+    //   the log got flooded (measured 94 lines in 3 seconds) + ntl_ext_frames was cleared every frame (the timeout fallback was permanently dead).
     if (!_extParked && global.ntl_ext_wait <= 0)
     {
         if (!variable_global_exists("ntl_ext_confirmed")) global.ntl_ext_confirmed = 0;
         if (!variable_global_exists("ntl_ext_req_frame")) global.ntl_ext_req_frame = global.ntl_frames;
         if (!variable_global_exists("ntl_ext_park_seen")) global.ntl_ext_park_seen = 0;
         if (!variable_global_exists("ntl_ext_req_seen")) global.ntl_ext_req_seen = 0;
-        // ★ 用户主诉修复（2026-10-03「无存档进入 kristal 章节不应当提示，应当自动修复后继续」）：
-        //   运行时目录不可写时，ntl_ext_launch 把启动请求**挂起**而不是弹提示（见 api/ntl_rt_stash.gml）。
-        //   这里每进一次门控（约 20 帧）自动重修一次目录并重试落盘；成功即接回下面的正常确认流程。
-        //   ⚠ 挂起期间必须跳过确认段，否则 120 帧后会把「请求还没写出去」误判成「没人消费」→ 误 toast。
+        // ★ User-reported fix (2026-10-03 "entering a kristal chapter with no save should not prompt, it should auto-repair and continue"):
+        //   when the run-time directory is not writable, ntl_ext_launch **suspends** the launch request instead of showing a prompt (see api/ntl_rt_stash.gml).
+        //   Here, on every pass through the gate (about 20 frames), we repair the directory again and retry the write; on success we rejoin the normal confirmation flow below.
+        //   ⚠ while suspended the confirmation stage must be skipped, otherwise after 120 frames "the request was not written out yet" is misjudged as "nobody consumed it" → false toast.
         if (variable_global_exists("ntl_rt_pending_txt") && string_length(string(global.ntl_rt_pending_txt)) > 0)
         {
             var _rtRc = ntl_rt_retry();
             global.ntl_ext_wait = 20;
             if (_rtRc == 2)
             {
-                // 兜底：≈15 秒仍修不好（连自动补建联接目标都失败）才给一次可见提示并放开输入
+                // Fallback: only after ≈15 seconds of still being broken (even the automatic link-target creation failed) show a visible hint once and release input
                 ntl_rt_stash_clear();
                 global.ntl_ext_launching = 0;
                 global.ntl_ext_wait = 0;
@@ -66,12 +66,12 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
         {
             var _extReq = ntl_rt_path("launch-request.json");
             var _extSeen = 0;
-            // ★ F-3（t25 复核）：**不能**把「请求文件不存在」直接当成「已被守候消费」——
-            //   请求若从未落盘、被第三方清掉、或写到了别的工作目录，旧写法会立刻误判为已确认
-            //   并 park，边界是最长 600 帧（≈10 秒）静音 + 误 toast。
-            //   现在只认**确实观察到的消费迹象**：请求文件「先被看到存在、之后才不存在」
-            //   （ntl_ext_launch.gml 写出并回读成功时会置 ntl_ext_req_seen = 1），
-            //   或者守候进程写的 external-running.txt 出现。两者都没有 ⇒ 按未确认处理。
+            // ★ F-3 (t25 review): **must not** treat "the request file does not exist" as "already consumed by the watcher" —
+            //   if the request never hit disk, was wiped by a third party, or was written to a different working directory, the old code would immediately misjudge it as confirmed
+            //   and park; the boundary was up to 600 frames (≈10 seconds) of muted audio + a false toast.
+            //   Now we only accept **actually observed signs of consumption**: the request file "was seen to exist first and only then ceased to exist"
+            //   (ntl_ext_launch.gml sets ntl_ext_req_seen = 1 when the write and read-back succeed),
+            //   or external-running.txt written by the watcher appears. Neither ⇒ treat as unconfirmed.
             var _extReqNow = 0;
             try { if (file_exists(_extReq)) _extReqNow = 1; } catch (e_extr1) { _extReqNow = 0; }
             if (_extReqNow == 1)
@@ -95,8 +95,8 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
                 if (_extWaited < 0) _extWaited = 0;
                 if (_extWaited <= 120)
                 {
-                    // 确认窗口内：不静音、不改标题（选择器输入自该次修复起已冻结 —— 用户选定章节后
-                    // 不应再能操作选择器；这里不解除冻结，等 park 退出或上面的取消分支统一放开）
+                    // Inside the confirmation window: no muting, no title change (selector input has been frozen since that fix —— after the user picks a chapter
+                    // they should no longer be able to operate the selector; we do not unfreeze here, we wait for park to exit or for the cancel branch above to release it uniformly)
                     global.ntl_ext_wait = 0;
                 }
                 else
@@ -118,15 +118,15 @@ if (variable_global_exists("ntl_ext_launching") && global.ntl_ext_launching == 1
             global.ntl_ext_running = 1;
             global.ntl_ext_frames = 0;
             global.ntl_ext_park_wd = working_directory;
-            // ★ 用户主诉修复（2026-10-03「进入外部章节后章节选择器没有静音」）：
-            //   这里只是第一道静音；真正的静音在下面的 park 常驻分支里每帧重申
-            //   （audio_master_gain 会被游戏自己的音量逻辑覆盖，且失败原来被空 catch 吞掉）。
+            // ★ User-reported fix (2026-10-03 "after entering an external chapter the chapter selector is not muted"):
+            //   this is only the first mute; the real mute is re-asserted every frame in the park idle branch below
+            //   (audio_master_gain gets overridden by the game's own volume logic, and failures used to be swallowed by an empty catch).
             try { audio_master_gain(0); } catch (e_exta1) { ntl_log("ext", "[ext] 进入后台等待时 audio_master_gain(0) 失败: " + string(e_exta1)); }
             try { window_set_caption(ntl_t("root.caption")); } catch (e_extk1) { }
             ntl_log("ext", "[ext] 转入后台等待：外部章节退出后会自动回到这里（不再重启进程）");
-            // ---- ★ 用户主诉修复（2026-10-03）：park 开始时再兜一道 ----
-            //   本局引擎的 external-running.txt 还没出现过（ntl_ext_park_seen != 1）⇒
-            //   此刻若存在回程标记，只可能是残留（见 ntl_ext_launch.gml 的清理），删掉。
+            // ---- ★ User-reported fix (2026-10-03): one more safety net when park begins ----
+            //   external-running.txt for this engine session has not appeared yet (ntl_ext_park_seen != 1) ⇒
+            //   any return marker present at this moment can only be a leftover (see the cleanup in ntl_ext_launch.gml), so delete it.
             if (global.ntl_ext_park_seen != 1)
             {
                 try
@@ -148,12 +148,12 @@ if (_extParked)
     if (!variable_global_exists("ntl_ext_frames")) global.ntl_ext_frames = 0;
     if (!variable_global_exists("ntl_ext_park_seen")) global.ntl_ext_park_seen = 0;
     global.ntl_ext_frames += 1;
-    // ---- ★ 用户主诉修复（2026-10-03）：park 期间**每帧**强制静音 ----
-    //   现象：进入外部章节后章节选择器的 BGM（AUDIO_STORY）还在响。
-    //   原因：① 转入 park 时只静音了一次，游戏自己的音量逻辑会把 audio_master_gain 覆盖回去；
-    //         ② 原来的 catch 是空的 ⇒ 静音失败在 dr-api.log 里完全无痕，无法排查。
-    //   现在：每帧重申 audio_master_gain(0)，并 audio_pause_all()（暂停与增益无关，最可靠）；
-    //   pause 不可用才退到 audio_stop_all()，退出时按走过的路原样撤销。
+    // ---- ★ User-reported fix (2026-10-03): **every frame** during park forces the mute ----
+    //   Symptom: after entering an external chapter the chapter selector's BGM (AUDIO_STORY) was still playing.
+    //   Cause: ① audio was muted only once when switching into park, and the game's own volume logic overrides audio_master_gain back;
+    //         ② the original catch was empty ⇒ mute failures left no trace at all in dr-api.log, so they could not be diagnosed.
+    //   Now: audio_master_gain(0) is re-asserted every frame, plus audio_pause_all() (pausing is independent of gain and is the most reliable);
+    //   only when pause is unavailable does it fall back to audio_stop_all(), and on exit the exact path taken is undone.
     if (!variable_global_exists("ntl_ext_mute_tried"))
     {
         global.ntl_ext_mute_tried = 0;
@@ -197,7 +197,7 @@ if (_extParked)
     var _extTimeout = 0;
     if (global.ntl_ext_park_seen != 1)
     {
-        // 外部引擎压根没起来过：只等 ≈10 秒，不陪着耗 45 分钟
+        // The external engine never started at all: wait only ≈10 seconds, do not sit through 45 minutes
         if (global.ntl_ext_frames > 600) _extTimeout = 1;
     }
     else
@@ -211,8 +211,8 @@ if (_extParked)
         global.ntl_ext_wait = 0;
         global.ntl_ext_confirmed = 0;
         try { if (file_exists(_extMarker)) file_delete(_extMarker); } catch (e_extm3) { }
-        // ★ 用户主诉修复：把 park 期间的静音**原位撤销**（暂停→恢复；被 stop 掉的 BGM→按官方口径重起），
-        //   失败一律写日志，不再用空 catch 吞掉。
+        // ★ User-reported fix: undo the park mute **in place** (pause → resume; BGM that was stopped → restart per the official behavior),
+        //   always log failures instead of swallowing them with an empty catch.
         if (variable_global_exists("ntl_ext_paused") && global.ntl_ext_paused == 1)
         {
             try { audio_resume_all(); } catch (e_extr3) { ntl_log("ext", "[ext] audio_resume_all 失败: " + string(e_extr3)); }
@@ -239,15 +239,15 @@ if (_extParked)
             else ntl_log("ext", "[ext][警告] 回到章节选择器后 BGM 重启失败（打不开 mus/AUDIO_STORY.ogg）");
         }
         if (variable_global_exists("ntl_ext_mute_tried")) global.ntl_ext_mute_tried = 0;
-        // ★ 用户主诉修复（2026-10-03）：回程时清掉滞留的按键边沿（窗口隐藏期间 GM 暂停，
-        //   隐藏前按下的键会留到窗口恢复后才被读到 ⇒ 会误触发一次章节启动 / 误滚动）。
+        // ★ User-reported fix (2026-10-03): on the way back, clear the stale key edges (GM pauses while the window is hidden,
+        //   so a key pressed before hiding stays readable until the window is restored ⇒ it would falsely trigger a chapter launch / a false scroll).
         ntl_key_reset();
         try { audio_master_gain(1); } catch (e_exta2) { ntl_log("ext", "[ext] audio_master_gain(1) 失败: " + string(e_exta2)); }
         try { window_set_caption("DELTARUNE"); } catch (e_extk2) { }
         if (_extEsc == 1)
         {
-            // ★ F-2（t25/t32 复核）：Esc 必须清键，否则本帧官方对象的 Step 还会看到这次按下
-            //   （读键走 ntl_key_fire，见 api/ntl_key_fire.gml:1-5；清键写法同本文件 :289 搜索退出、:420 退出确认）
+            // ★ F-2 (t25/t32 review): Esc must clear the key, otherwise the official object's Step still sees this press in the same frame
+            //   (key reads go through ntl_key_fire, see api/ntl_key_fire.gml:1-5; the clear pattern matches this file :289 search exit, :420 quit confirm)
             keyboard_clear(vk_escape);
             global.ntl_root_toast = ntl_t("ext.park_timeout");
             ntl_log("root", "[toast] lang=" + string(global.ntl_lang) + " key=ext.park_timeout text=" + string(global.ntl_root_toast));
@@ -270,14 +270,14 @@ if (_extParked)
 }
 
 
-// ★ 用户主诉修复（2026-10-03）收尾：离开章节选择器时，把被我们压到 0 的背景音乐增益还原。
-//   只影响那一个音乐实例；选择音效从未被我们碰过，所以不需要任何恢复动作。
+// ★ User-reported fix (2026-10-03) wrap-up: when leaving the chapter selector, restore the background music gain we pushed down to 0.
+//   Only that one music instance is affected; the select sound effect was never touched by us, so no restore action is needed.
 if (variable_global_exists("ntl_sel_bgm_muted") && global.ntl_sel_bgm_muted == 1)
 {
     var _sel_left = (asset_get_index("obj_CHAPTER_SELECT") < 0 || global.ntl_ch_loaded != 1);
     if (_sel_left)
     {
-        var _sel_bgm_restore = 1;   // 官方 start_bgm 的起始增益就是 1
+        var _sel_bgm_restore = 1;   // The official start_bgm's initial gain is 1
         if (variable_global_exists("ntl_sel_bgm_gain")) _sel_bgm_restore = global.ntl_sel_bgm_gain;
         try
         {
@@ -295,26 +295,26 @@ if (variable_global_exists("ntl_sel_bgm_muted") && global.ntl_sel_bgm_muted == 1
 
 var _sel_obj = asset_get_index("obj_CHAPTER_SELECT");
 if (_sel_obj < 0) return 0;
-// 官方对象已被我们停用（非破坏性接管）→ 不依赖它的实例；只看章节表是否加载好
+// The official object is already deactivated by us (non-destructive takeover) → do not depend on its instances; only check whether the chapter table is loaded
 if (global.ntl_ch_loaded != 1) return 0;
-// ★★★ 用户主诉修复（2026-10-03）：章节选择器里**除「选择音效」外全部静音**
-//   用户原话：「我觉得你可以让章节选择器除了选择音效外的所有声音静音」。
-//   官方 root 启动器的音乐口径（用 ntl-builder --dump gml_Object_obj_CHAPTER_SELECT_Create_0 实测反编译得到）：
+// ★★★ User-reported fix (2026-10-03): inside the chapter selector **everything except the "select sound effect" is muted**
+//   The user's words: "I think you could mute all sounds in the chapter selector except the select sound effect".
+//   The official root launcher's music usage (measured by decompiling with ntl-builder --dump gml_Object_obj_CHAPTER_SELECT_Create_0):
 //       start_bgm = function() { if (global.bgm == -4 || !audio_is_playing(global.bgm)) global.bgm = audio_play_sound(8, 15, 1); };
 //       stop_bgm  = function() { if (global.bgm != -4) { audio_stop_sound(global.bgm); global.bgm = -4; } };
-//       show_transition() 里：audio_sound_gain(global.bgm, 0, 500); audio_play_sound(sound_file, 50, 0, volume);  ← 这里的是选择音效
-//   ⇒ 章节选择器的背景音乐实例就是 **global.bgm**（声音资源 8，循环，起始增益 1）；
-//     而「选择音效」是 show_transition() 另起的一次性实例（sound_file），**不共用 global.bgm**，
-//     所以只压 global.bgm 的增益即可做到「只留选择音效」——这正是用户要的效果。
-//   绝不动 audio_master_gain(0) / audio_pause_all()：那会把选择音效一并掐掉。
-//   每帧重申：房间切换 / 设置菜单 / 官方重新 start_bgm 都会把增益覆盖回去。
-//   （2026-10-03 修正：早期版本读的是 global.currentsong[1]，那是**章节内**的音乐口径，root 里不存在 ⇒ 静音从未生效。）
+//       inside show_transition(): audio_sound_gain(global.bgm, 0, 500); audio_play_sound(sound_file, 50, 0, volume);  ← this one is the select sound effect
+//   ⇒ the chapter selector's background music instance is exactly **global.bgm** (sound resource 8, looping, initial gain 1);
+//     while the "select sound effect" is a separate one-shot instance created by show_transition() (sound_file), **not sharing global.bgm**,
+//     so pushing down only global.bgm's gain achieves "keep only the select sound effect" —— exactly what the user wanted.
+//   Never touch audio_master_gain(0) / audio_pause_all(): that would kill the select sound effect as well.
+//   Re-asserted every frame: room changes / the settings menu / the official re-running start_bgm all override the gain back.
+//   (2026-10-03 correction: earlier versions read global.currentsong[1], which is the **in-chapter** music handle and does not exist in root ⇒ the mute never took effect.)
 if (!variable_global_exists("ntl_sel_bgm_muted")) global.ntl_sel_bgm_muted = 0;
 if (!variable_global_exists("ntl_sel_bgm_warn")) global.ntl_sel_bgm_warn = 0;
 if (!variable_global_exists("ntl_sel_bgm_i")) global.ntl_sel_bgm_i = -1;
 if (variable_global_exists("bgm"))
 {
-    var _sel_bgm = -4;   // 官方用 -4 表示「没有背景音乐」
+    var _sel_bgm = -4;   // The official code uses -4 to mean "no background music"
     try { _sel_bgm = global.bgm; } catch (e_selbgm0) { _sel_bgm = -4; }
     var _sel_play = 0;
     if (_sel_bgm != -4)
@@ -327,9 +327,9 @@ if (variable_global_exists("bgm"))
         {
             if (global.ntl_sel_bgm_muted != 1)
             {
-                var _sel_g0 = 1;   // audio_play_sound(8, 15, 1) 的起始增益就是 1
+                var _sel_g0 = 1;   // audio_play_sound(8, 15, 1)'s initial gain is 1
                 try { _sel_g0 = audio_sound_get_gain(_sel_bgm); } catch (e_selbgm3) { _sel_g0 = 1; }
-                if (_sel_g0 <= 0) _sel_g0 = 1;   // 别把上一次残留的 0 当成「原增益」
+                if (_sel_g0 <= 0) _sel_g0 = 1;   // Do not mistake a leftover 0 from last time for the "original gain"
                 global.ntl_sel_bgm_gain = _sel_g0;
                 global.ntl_sel_bgm_muted = 1;
                 ntl_log("root", "[root] 章节选择器：背景音乐已静音（global.bgm=" + string(_sel_bgm) + "，原增益 " + string(_sel_g0) + "），选择音效保留");
@@ -348,16 +348,16 @@ if (variable_global_exists("bgm"))
     }
     else
     {
-        // 音乐此刻没在播（例如 show_transition 已经淡出 / stop_bgm）→ 清掉静音状态，等它重新 start_bgm 时再压
+        // The music is not playing right now (e.g. show_transition already faded it out / stop_bgm) → clear the mute state and push again when start_bgm runs
         global.ntl_sel_bgm_muted = 0;
         global.ntl_sel_bgm_i = -1;
     }
 }
 
-// ★★★ 控制台打开时，章节选择器完全不响应任何输入（包括 Enter/Z 进入章节）
+// ★★★ While the console is open the chapter selector does not respond to any input at all (including Enter/Z to enter a chapter)
 if (variable_global_exists("ntl_console_open") && global.ntl_console_open) return 0;
 
-// 禁用官方章节 UI 的输入（视觉被我们覆盖，输入由我们处理）
+// Disable input on the official chapter UI (the visuals are covered by us and the input is handled by us)
 var _ui_obj = asset_get_index("obj_ui_chapter");
 if (_ui_obj >= 0)
 {
@@ -374,34 +374,34 @@ if (_ui_obj >= 0)
     }
 }
 
-// ★★★ 接管官方章节选择器（2026-09-30 重写：**非破坏性** + 每帧复查）
-//   为什么不再 instance_destroy()：官方控件是共享的 —— obj_ui_choice 同时被标题菜单
-//   obj_screen_start、存档/设置等界面使用。旧版把它连同选择屏一起销毁，标题菜单随后
-//   每帧引用死实例，用户实测报错：
+// ★★★ Take over the official chapter selector (2026-09-30 rewrite: **non-destructive** + re-check every frame)
+//   Why no more instance_destroy(): the official controls are shared —— obj_ui_choice is also used by the title menu
+//   obj_screen_start, the save/settings screens and so on. The old version destroyed it together with the select screen, and the title menu then
+//   referenced dead instances every frame; users hit this error:
 //     ERROR in action number 1 of Step Event0 for object obj_screen_start:
 //     Unable to find instance for object index 100008
-//   —— 这就是「无存档启动就报错」和「存档界面按钮错乱」的成因。
-//   为什么改成每帧复查：旧版用 ntl_sel_taken / ntl_takeover_done 一次性守卫；官方层级
-//   一旦被重建（room_restart、从章节内菜单回 hub），我们再也不会去停用它，官方 UI 于是
-//   活回来跟我们叠着画（用户实测：hub 里连按 30 次 Enter 全部静默无效）。
-//   现在只做一件事：把「选择屏专属」的官方实例停用（instance_deactivate_object，不销毁、
-//   随时可恢复），**obj_ui_choice 完全不碰**。幂等：每帧复查，状态变了才打日志。
-// ★ 2026-10-03：官方「开始屏」obj_screen_start 也纳入停用 —— 它是**官方移动音效的唯一音源**
-//   （gml_Object_obj_screen_start_Step_0.gml:33/:39 → audio_play_sound(7,50,0)）。停用它 + 我们
-//   自己播（api/ntl_ui_sfx.gml）⇒ 一次按键只响一声；而且从章节返回时（returning_1，官方根本
-//   不创建这个屏，见 obj_CHAPTER_SELECT_Create_0.gml:61-64）音效照常存在。
+//   —— that is what caused "a launch without a save errors out" and "the save screen buttons get scrambled".
+//   Why re-check every frame: the old version used ntl_sel_taken / ntl_takeover_done as a one-shot guard; once the official hierarchy
+//   gets rebuilt (room_restart, coming back to the hub from an in-chapter menu), we would never deactivate it again, so the official UI
+//   came back and drew on top of us (user-measured: in the hub, pressing Enter 30 times in a row was silently ignored every time).
+//   Now it does exactly one thing: deactivate the official instances **exclusive to the select screen** (instance_deactivate_object, without destroying them,
+//   restorable at any time), and **leave obj_ui_choice completely alone**. Idempotent: re-checked every frame, logged only when the state changes.
+// ★ 2026-10-03: the official "start screen" obj_screen_start is also included in the deactivation —— it is **the only sound source for the official move sound effect**
+//   (gml_Object_obj_screen_start_Step_0.gml:33/:39 → audio_play_sound(7,50,0)). Deactivating it + playing the sound
+//   ourselves (api/ntl_ui_sfx.gml) ⇒ one key press produces exactly one sound; and when returning from a chapter (returning_1, where the official code
+//   does not create this screen at all, see obj_CHAPTER_SELECT_Create_0.gml:61-64) the sound effect still works as usual.
 var _takeMine = ["obj_CHAPTER_SELECT", "obj_screen_select", "obj_screen_select_footer",
                  "obj_screen_select_list", "obj_ui_chapter", "obj_screen_start"];
 if (!variable_global_exists("ntl_takeover_insts")) global.ntl_takeover_insts = 0;
 if (!variable_global_exists("ntl_takeover_frame")) global.ntl_takeover_frame = global.ntl_frames;
 var _takeNow = 0;
 
-// ★ F-5（t25 复核）：官方选择器上的输入开关，只有在实例**确实声明**了它们时才写 ——
-//   而且必须写在**停用之前**：GM 的 with() 会跳过已停用实例，写在下面停用循环之后就等于没写
-//   （旧写法把 with() 放在停用循环之后，每帧都等于空转）。官方 obj_CHAPTER_SELECT 的 Create 事件里没有这几个
-//   变量（--probe-code 核对见 release-docs/BATCH-FIX-F2-F7.md），旧写法直接赋值 ⇒ GM 静默
-//   新建变量：看起来关了输入，实际什么都没关。真正的第一道防线是下面的 instance_deactivate_object
-//   （停用后它的 Step 与输入都不跑）。
+// ★ F-5 (t25 review): input switches on the official selector are written only when the instance **actually declares** them —
+//   and they must be written **before deactivation**: GM's with() skips deactivated instances, so writing them after the deactivation loop below is as good as not writing
+//   (the old version put with() after the deactivation loop, so every frame was a no-op). The official obj_CHAPTER_SELECT's Create event does not have these
+//   variables (--probe-code verification in release-docs/BATCH-FIX-F2-F7.md), and the old version assigned directly ⇒ GM silently
+//   created new variables: it looked like input was disabled but nothing was. The real first line of defense is instance_deactivate_object below
+//   (once deactivated, its Step and its input do not run).
 global.ntl_takeover_decl = 0;
 with (_sel_obj)
 {
@@ -434,11 +434,11 @@ if (_takeNow > 0 && (_takeNow != global.ntl_takeover_insts || (global.ntl_frames
     global.ntl_takeover_insts = _takeNow;
     global.ntl_takeover_frame = global.ntl_frames;
 }
-// ★ F-6（t25 复核）：obj_ui_choice 的处置结论必须进日志 —— 它是被标题菜单 obj_screen_start
-//   与存档/设置界面共享的控件 ⇒ 我们**绝不销毁、也不停用**（旧版销毁它，标题菜单随后每帧
-//   引用死实例：Unable to find instance for object index 100008）。
-//   这里只做**只读**统计（实例数 + 其中可输入的数量），让 F-1「是否与官方控件争抢输入」
-//   能在一次真机运行里判定：任何一帧出现「可输入 > 0」即说明确实存在输入竞争者。
+// ★ F-6 (t25 review): the disposition of obj_ui_choice must go into the log —— it is a control shared by the title menu obj_screen_start
+//   and the save/settings screens ⇒ we **never destroy it and never deactivate it** (the old version destroyed it, and the title menu then
+//   referenced a dead instance every frame: Unable to find instance for object index 100008).
+//   Here we only do **read-only** statistics (instance count + how many of them accept input), so that F-1 "does it contend for input with the official controls"
+//   can be decided in a single real-machine run: any frame with "input-capable > 0" means an input contender really exists.
 var _choiceObj = asset_get_index("obj_ui_choice");
 var _choiceN = 0;
 var _choiceIn = 0;
@@ -453,7 +453,7 @@ if (_choiceObj >= 0)
         try { if (variable_instance_exists(_chc, "_input_enabled") && _chc._input_enabled == true) _choiceIn += 1; }
         catch (e_chc)
         {
-            // 只读统计失败不影响接管；只报一次（避免每帧刷日志）
+            // A read-only stats failure does not affect the takeover; report it once (avoid spamming the log every frame)
             if (!variable_global_exists("ntl_choice_read_err"))
             {
                 global.ntl_choice_read_err = 1;
@@ -475,10 +475,10 @@ if (_choiceN != global.ntl_takeover_choice_n || _choiceIn != global.ntl_takeover
 var _pages = ntl_root_pages();
 ntl_root_filter();
 
-// ---- ★★★ 用户主诉修复（2026-10-03）：选定章节后，选择器不再接受任何操作 ----
-//   触发与释放全在外部章节那两段里（顶部自愈 + park 退出 + 取消分支），这里只负责冻结。
-//   冻结期间也不积累按键边沿（ntl_key_reset）：窗口被守候进程隐藏 / 恢复时，
-//   残留的按下沿不能变成一次导航或又一次启动（历史事故：一次 Enter 连拉两个外部引擎）。
+// ---- ★★★ User-reported fix (2026-10-03): after a chapter is selected, the selector accepts no operation any more ----
+//   Trigger and release both live in the two external-chapter stages (the self-heal at the top + park exit + the cancel branch); here we only freeze.
+//   While frozen we also do not accumulate key edges (ntl_key_reset): when the window is hidden / restored by the watcher,
+//   a stale key-down edge must not become a navigation or another launch (historical incident: one Enter pulled two external engines in a row).
 if (global.ntl_launch_locked == 1)
 {
     if (global.ntl_launch_locked_n == 0)
@@ -490,22 +490,22 @@ if (global.ntl_launch_locked == 1)
     return 0;
 }
 
-// ---- 搜索模式 ----
+// ---- Search mode ----
 if (global.ntl_ch_search_mode == 1)
 {
-    // 逐键扫描（不依赖被游戏占用的 keyboard_string）
-    // ★ t38：字符扫描每帧**只在 api/events/Step_1.gml 的控制台关闭分支做一次**，这里消费帧缓存。
-    //   在本函数里再调 ntl_kb_scan()（修改前此处正是这样写的，见 api/events/Step_1.gml:342-347 的说明）
-    //   会读到已被同帧重置的 prev（按下沿恒为假）⇒ 永远没有字符；
-    //   缓存由 Step_1 每帧重写（控制台打开 / 外部章节常驻时置空），这里消费后立即清空，
-    //   保证同一批字符不会被多帧重复计入。
-    // ★ t39 F-3（1.0.1）：先用 is_string 防御再取；缓存被外部写成非字符串时不再 stringify 出奇怪文本。
-    //   ★ t39 F-2（1.0.1 决策）：**不改成累加**。单次消费/清空是 t38 acceptance ③④ 的硬约束
-    //   （api/events/Step_1.gml 每帧重写缓存、这里消费后立即清空），改成累加会重新打开「同批字符多帧重复计入」的口子；
-    //   代价是搜索模式关闭那一帧的按键会被丢掉（需极快连打才偶发，低危）。
+    // Per-key scanning (does not rely on keyboard_string, which the game occupies)
+    // ★ t38: the character scan runs **only once per frame in the console-closed branch of api/events/Step_1.gml**, and this code consumes the frame cache.
+    //   Calling ntl_kb_scan() again inside this function (which is exactly what this place did before the change, see the note at api/events/Step_1.gml:342-347)
+    //   would read prev already reset in the same frame (the key-down edge is always false) ⇒ there would never be any characters;
+    //   the cache is rewritten every frame by Step_1 (emptied while the console is open / an external chapter is idling), and it is cleared right after consumption here,
+    //   guaranteeing that the same batch of characters is not counted again over multiple frames.
+    // ★ t39 F-3 (1.0.1): guard with is_string before reading; when the cache has been written as a non-string from outside we no longer stringify odd text.
+    //   ★ t39 F-2 (1.0.1 decision): **do not change it to accumulate**. Single consumption / clearing is a hard constraint of t38 acceptance ③④
+    //   (api/events/Step_1.gml rewrites the cache every frame and this place clears it right after consumption); changing it to accumulate reopens the "same batch counted over multiple frames" hole;
+    //   the cost is that keys pressed on the frame search mode closes are dropped (only occasional with extremely fast repeated presses, low risk).
     var _ks = "";
     if (variable_global_exists("ntl_kb_frame_chars") && is_string(global.ntl_kb_frame_chars)) _ks = global.ntl_kb_frame_chars;
-    global.ntl_kb_frame_chars = "";   // 一帧只消费一次
+    global.ntl_kb_frame_chars = "";   // consumed only once per frame
     if (string_length(_ks) > 0)
     {
         global.ntl_ch_search += _ks;
@@ -518,34 +518,34 @@ if (global.ntl_ch_search_mode == 1)
         if (_len > 0) global.ntl_ch_search = string_copy(global.ntl_ch_search, 1, _len - 1);
         ntl_root_filter();
     }
-    // 只有 Esc 退出搜索（关键词保留，过滤继续生效）
+    // Only Esc exits search (the keyword is kept and the filter stays in effect)
     if (ntl_key_fire(27, 0, 0) == 1)
     {
         global.ntl_ch_search_mode = 0;
-        keyboard_string = global.ntl_ch_search;   // 关键词保留，不同步给游戏
+        keyboard_string = global.ntl_ch_search;   // keyword kept, not synced to the game
         keyboard_clear(vk_escape);
         return 1;
     }
-    // Enter 仍可进入选中的章节（进入前退出搜索模式）
+    // Enter can still enter the selected chapter (leave search mode first)
     if (ntl_key_fire(13, 0, 0) == 1)
     {
         global.ntl_ch_search_mode = 0;
         keyboard_string = "";
         keyboard_clear(vk_enter);
-        // 落到下面的导航逻辑处理 Enter 进入
+        // fall through to the navigation logic below to handle the Enter
     }
     else
     {
-        return 1;   // 搜索模式下其它按键不触发导航
+        return 1;   // in search mode other keys do not trigger navigation
     }
 }
 
-// ---- 导航 ----
-// ★ 循环时**跳过空槽**（第 6/7 格是「无内容」；旧逻辑硬编码 7 格会停在上面）
-//   用绘制代码同款 API ntl_root_page_items(page)：7 个槽 → 章节索引（-1 = 空槽）
+// ---- Navigation ----
+// ★ **skip empty slots** when cycling (slots 6/7 are "no content"; the old logic hard-coded 7 slots and would stop on them)
+//   uses the same API as the draw code, ntl_root_page_items(page): 7 slots → chapter index (-1 = empty slot)
 if (ntl_key_fire(38, 250000, 90000) == 1)        // Up
 {
-    ntl_ui_sfx("move");   // ★ 自己发声，不依赖官方开始屏（api/ntl_ui_sfx.gml）
+    ntl_ui_sfx("move");   // ★ Play the sound ourselves, without relying on the official start screen (api/ntl_ui_sfx.gml)
     var _itU = ntl_root_page_items(global.ntl_ch_page);
     if (array_length(_itU) < 7)
     {
@@ -565,9 +565,9 @@ if (ntl_key_fire(38, 250000, 90000) == 1)        // Up
             if (_ixU >= 0)
             {
                 var _mU = global.ntl_ch[_ixU];
-                // 有内容 = 已部署(enabled) 或 外部引擎章节（与 draw 的判定一致）
-                // 修复 2026-09-29：旧条件把「非官方」一律当成有内容，于是未部署的平行时间线
-                //   （enabled=0 / kind=timeline，画面上是灰字 无内容）会把光标停住，按 Enter 毫无反应。
+                // has content = deployed (enabled) or an external engine chapter (same criterion as draw)
+                // fix 2026-09-29: the old condition treated everything "non-official" as having content, so an undeployed parallel timeline
+                //   (enabled=0 / kind=timeline, drawn as grey "no content") would stop the cursor and pressing Enter did nothing.
                 var _kU = string(ds_map_find_value(_mU, "kind"));
                 if (ds_map_find_value(_mU, "enabled") == 1 || (_kU != "official" && _kU != "timeline")) break;
             }
@@ -579,7 +579,7 @@ if (ntl_key_fire(38, 250000, 90000) == 1)        // Up
 }
 if (ntl_key_fire(40, 250000, 90000) == 1)        // Down
 {
-    ntl_ui_sfx("move");   // ★ 自己发声（api/ntl_ui_sfx.gml）
+    ntl_ui_sfx("move");   // ★ Play the sound ourselves (api/ntl_ui_sfx.gml)
     var _itD = ntl_root_page_items(global.ntl_ch_page);
     if (array_length(_itD) < 7)
     {
@@ -598,8 +598,8 @@ if (ntl_key_fire(40, 250000, 90000) == 1)        // Down
             if (_ixD >= 0)
             {
                 var _mD = global.ntl_ch[_ixD];
-                // 有内容 = 已部署(enabled) 或 外部引擎章节（与 draw 的判定一致）
-                // 修复 2026-09-29：同上移，未部署的平行时间线不再停光标。
+                // has content = deployed (enabled) or an external engine chapter (same criterion as draw)
+                // fix 2026-09-29: same as the up move, an undeployed parallel timeline no longer stops the cursor.
                 var _kD = string(ds_map_find_value(_mD, "kind"));
                 if (ds_map_find_value(_mD, "enabled") == 1 || (_kD != "official" && _kD != "timeline")) break;
             }
@@ -611,18 +611,18 @@ if (ntl_key_fire(40, 250000, 90000) == 1)        // Down
 }
 if (ntl_key_fire(37, 250000, 120000) == 1)        // Left
 {
-    ntl_ui_sfx("move");   // ★ 翻页音也由自己发（官方同用 7 号音效）
+    ntl_ui_sfx("move");   // ★ The page-flip sound is also played by us (the official code uses sound 7 as well)
     global.ntl_ch_page -= 1;
     if (global.ntl_ch_page < 0) global.ntl_ch_page = _pages - 1;
 }
 if (ntl_key_fire(39, 250000, 120000) == 1)        // Right
 {
-    ntl_ui_sfx("move");   // ★ 翻页音也由自己发
+    ntl_ui_sfx("move");   // ★ The page-flip sound is also played by us
     global.ntl_ch_page += 1;
     if (global.ntl_ch_page >= _pages) global.ntl_ch_page = 0;
 }
 
-// ---- 搜索开关 ----
+// ---- Search toggle ----
 if (ntl_key_fire(70, 0, 0) == 1)        // F
 {
     global.ntl_ch_search_mode = 1;
@@ -630,23 +630,23 @@ if (ntl_key_fire(70, 0, 0) == 1)        // F
     return 1;
 }
 
-// ---- 语言切换（L：循环 zh → 外部语言包 → en）----
+// ---- Language switch (L: cycles zh → external language pack → en)----
 if (ntl_key_fire(76, 0, 0) == 1)        // L
 {
     ntl_root_lang_cycle();
     return 1;
 }
 
-// ---- 退出游戏（Esc：第一次提示，3 秒内再按一次才真的退）----
-// ★ t35 F5（t30 真机 ③）：窗口以前**写死 90 帧** —— 原版 chapter1 的 room_speed=30 时 ≈3 秒，
-//   但 60 FPS 差异层（mods/60fps_layer）生效时 room_speed=60（docs/PIPELINE.md:566 实测
-//   `room_speed=60 fps=60`）⇒ 窗口只剩 ≈1.5 秒：t30 日志行 1604/1605/1606/1607 正是
-//   「确认→超时→确认→超时」四连，两次 Esc 相隔约 2 秒全落在窗外，游戏不退出。
-//   现在按**真实帧率**换算：窗口帧数 = max(1, round(_qsecs × fps))，任何帧率下都 ≈3 秒。
-// ★ 1.0.1 复核（t36 F-1）：复核意见担心「arm 与倒数同帧」⇒ 窗口只有 N-1 帧；实际不会：
-//   arm 分支在「keyboard_clear(vk_escape); return 1;」处就返回，倒数块在 arm 帧根本不执行
-//   ⇒ 可用窗口 = N 帧（N = max(1, round(3 × fps))）再加上 arm 帧本身，恒 ≥ 标称 3 秒（30fps ≈ 3.03s）。
-//   结论：不改倒数逻辑，标称「3 秒」是保守口径（30fps 2.97s / 60fps 2.98s 的说法不成立）。
+// ---- Quit the game (Esc: first press prompts, a second press within 3 seconds really quits)----
+// ★ t35 F5 (t30 real machine ③): the window used to be **hard-coded at 90 frames** —— with vanilla chapter1's room_speed=30 that is ≈3 seconds,
+//   but when the 60 FPS difference layer (mods/60fps_layer) is active room_speed=60 (measured in docs/PIPELINE.md:566
+//   `room_speed=60 fps=60`) ⇒ the window shrank to ≈1.5 seconds: t30 log lines 1604/1605/1606/1607 are exactly
+//   the four-in-a-row "confirm → timeout → confirm → timeout", two Esc presses about 2 seconds apart both fell outside the window and the game did not quit.
+//   Now it converts by **the actual frame rate**: window frames = max(1, round(_qsecs × fps)), ≈3 seconds at any frame rate.
+// ★ 1.0.1 review (t36 F-1): the review worried about "arm and the countdown in the same frame" ⇒ the window would only be N-1 frames; it is not:
+//   the arm branch returns at "keyboard_clear(vk_escape); return 1;", and the countdown block does not execute at all on the arm frame
+//   ⇒ usable window = N frames (N = max(1, round(3 × fps))) plus the arm frame itself, always ≥ the nominal 3 seconds (30fps ≈ 3.03s).
+//   Conclusion: the countdown logic is unchanged; the nominal "3 seconds" is a conservative figure (the claim of 30fps 2.97s / 60fps 2.98s does not hold).
 if (!variable_global_exists("ntl_quit_armed")) global.ntl_quit_armed = 0;
 if (!variable_global_exists("ntl_quit_frames")) global.ntl_quit_frames = 0;
 if (!variable_global_exists("ntl_quit_pending")) global.ntl_quit_pending = 0;
@@ -654,20 +654,20 @@ if (ntl_key_fire(27, 0, 0) == 1)        // Esc
 {
     if (global.ntl_quit_pending == 0)
     {
-        // 真实帧率（兜底与 api/ntl_console_action.gml:112-114 同口径：异常/非正数一律按 30）
+        // actual frame rate (the fallback matches api/ntl_console_action.gml:112-114: anything abnormal/non-positive counts as 30)
         var _qfps = 30;
         try { _qfps = game_get_speed(gamespeed_fps); } catch (e_qfps) { _qfps = 30; }
         if (!is_real(_qfps) || _qfps <= 0) _qfps = 30;
         if (global.ntl_quit_armed == 1)
         {
             global.ntl_quit_armed = 0;
-            // 「正在退出游戏…」也按真实帧率换算（写死 24 帧在 60 fps 下只有 0.4 秒，看不清）
+            // "Quitting the game…" is also converted by the actual frame rate (24 hard-coded frames is only 0.4 seconds at 60 fps, too short to see)
             global.ntl_quit_pending = max(1, round(0.8 * _qfps));
             ntl_log("root", "[root] 玩家确认退出游戏（Esc 两连）");
         }
         else
         {
-            var _qsecs = 3;                       // 唯一时长真值：窗口、日志、提示都从它来
+            var _qsecs = 3;                       // the single source of truth for the duration: window, log and hint all derive from it
             global.ntl_quit_armed = 1;
             global.ntl_quit_frames = max(1, round(_qsecs * _qfps));
             var _qmsg = "[root] 退出确认：" + string(_qsecs) + " 秒内再按一次 Esc 退出游戏（窗口 " + string(global.ntl_quit_frames) + " 帧 @ " + string(_qfps) + " fps）";
@@ -696,26 +696,26 @@ if (global.ntl_quit_pending > 0)
     }
 }
 
-// ---- 确认 ----
-// 官方章节选择器已被我们**停用**（非破坏性接管、可用 instance_activate_object 恢复，见本文件
-//   :170-262）→ Enter/Z 不会再被抢走，普通章节和外部章节都可以直接按 Enter/Z
+// ---- Confirm ----
+// The official chapter selector has been **deactivated** by us (non-destructive takeover, restorable with instance_activate_object, see this file
+//   :170-262) → Enter/Z can no longer be taken away, and both normal and external chapters can be entered directly with Enter/Z
 if (ntl_key_fire(13, 0, 0) == 1 || ntl_key_fire(90, 0, 0) == 1)
 {
-    // ★★★ 用户主诉修复（2026-10-03）：**选章确认音不再播放** —— 选择章节之后不该有任何音效。
-    //   以前这里先播 ntl_ui_sfx("confirm")（当时的理由：外部章节会立刻 park 静音 + 隐藏窗口，
-    //   放在 ntl_root_launch 之后就听不到），现在整声去掉，确认键只负责启动。
-    //   只有「没有真的启动」的情况才发一声提示音：章节无内容见 api/ntl_root_launch.gml 的未启用分支。
-    //   上下移动/翻页的 ntl_ui_sfx("move")（本文件 :548/:582/:614/:620）不受影响。
-    // ★★★ 用户主诉修复（2026-10-03）：从这一刻起选择器不再响应任何操作，
-    //   直到回到选择器（park 退出）或本次启动被取消（见文件顶部自愈 + :86-95 / :38-46）。
+    // ★★★ User-reported fix (2026-10-03): **the chapter-select confirm sound no longer plays** —— there should be no sound effect after choosing a chapter.
+    //   This used to play ntl_ui_sfx("confirm") first (the reason then: an external chapter parks (mutes) immediately + hides the window,
+    //   so placed after ntl_root_launch it would not be heard); now the sound is removed entirely and the confirm key only launches.
+    //   A hint sound is played only when "the launch did not really happen": for a chapter with no content see the not-enabled branch in api/ntl_root_launch.gml.
+    //   The ntl_ui_sfx("move") for up/down and paging (this file :548/:582/:614/:620) is unaffected.
+    // ★★★ User-reported fix (2026-10-03): from this moment on the selector responds to no operation,
+    //   until we return to the selector (park exits) or this launch is cancelled (see the self-heal at the top of the file + :86-95 / :38-46).
     global.ntl_launch_locked = 1;
     global.ntl_launch_locked_n = 0;
     ntl_root_launch(global.ntl_ch_sel);
-    // ★ 用户主诉修复（2026-10-03）：启动后立刻清掉 Enter/Z 的按下沿与按下状态。
-    //   实测事故：外部章节请求写出后窗口被守候进程隐藏，GM 在窗口隐藏时会暂停 ⇒ 这次按下
-    //   一直留在按键状态里，等 park 结束、窗口恢复时**又触发一次启动**（一次 Enter 连拉两个
-    //   外部引擎：日志里 Kanacole 之后又冒出 Frostveil）。ntl_key_reset 清我们自己的边沿表，
-    //   keyboard_clear 清 GM 状态（同 :195 / :380 的写法）。
+    // ★ User-reported fix (2026-10-03): right after launching, clear the Enter/Z key-down edge and the pressed state.
+    //   Measured incident: after the external chapter request was written the window was hidden by the watcher, and GM pauses while the window is hidden ⇒ this press
+    //   stayed in the key state, and when park ended and the window was restored it **triggered another launch** (one Enter pulled two
+    //   external engines in a row: after Kanacole, Frostveil also showed up in the log). ntl_key_reset clears our own edge table,
+    //   keyboard_clear clears the GM state (same pattern as :195 / :380).
     keyboard_clear(vk_enter);
     keyboard_clear(90);
     ntl_key_reset();

@@ -1,4 +1,4 @@
-/// ntl_lua_p_chunk(s) —— 解析整个 chunk，返回语句数组（错误写入 s.err）
+/// ntl_lua_p_chunk(s) -- parse a whole chunk and return the statement array (errors go to s.err)
 var _s = argument[0];
 if (!is_real(_s) || !ds_exists(_s, ds_type_map)) return undefined;
 var _stmts = ntl_lua_p_block(_s);

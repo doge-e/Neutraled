@@ -1,4 +1,4 @@
-/// ntl_asset_list() —— 列出所有可用的共享资源（Lua 表）
+/// ntl_asset_list() -- list all available shared assets (Lua table)
 if (!variable_global_exists("ntl_asset_reg")) return ntl_lua_table_new();
 var _t = ntl_lua_table_new();
 var _mods = ntl_dsmap_keys(global.ntl_asset_reg);

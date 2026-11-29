@@ -1,4 +1,4 @@
-/// ntl_map_test() —— 最小闭环测试：加载一张 Kristal 地图并显示状态
+/// ntl_map_test() -- minimal end-to-end test: load one Kristal map and show its state
 if (file_exists(program_directory + "Neutraled/kristal-maps/before_palace.png"))
 {
     var _mp = ntl_map_load("before_palace");

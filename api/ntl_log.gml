@@ -1,13 +1,13 @@
-// ntl_log(tag, msg) —— 写运行日志（相对路径，沙箱重定向到 %LOCALAPPDATA%\DELTARUNE\）
+// ntl_log(tag, msg) -- write the run log (relative path, redirected by the sandbox to %LOCALAPPDATA%\DELTARUNE\)
 var _tag = string(argument[0]);
 var _msg = string(argument[1]);
 
 if (!variable_global_exists("ntl_log_path")) return 0;
 if (!variable_global_exists("ntl_log_ok")) global.ntl_log_ok = true;
 if (!variable_global_exists("ntl_log_lines")) global.ntl_log_lines = 0;
-// ★ 缺陷 2 修复：写失败不再"一次失败、本进程永久闭嘴"。
-//   global.ntl_log_fail_n = 失败后累计的调用次数；每满 60 次调用才重试一次 open（≈1 秒 @60fps）。
-//   一切正常时热路径只多一次整数比较，不做任何文件系统探测（不每帧探测磁盘）。
+// ★ Defect 2 fix: a failed write no longer means "one failure, this process stays mute forever".
+//   global.ntl_log_fail_n = calls accumulated since the failure; open is retried once every 60 calls (~1 second @60fps).
+//   On the happy path the hot path adds only one integer comparison, with no file system probing at all (no disk probe every frame).
 if (!variable_global_exists("ntl_log_fail_n")) global.ntl_log_fail_n = 0;
 
 var _retry = 0;
@@ -21,7 +21,7 @@ else
 var _wrote = 0;
 if (_retry == 1)
 {
-    // 目录被删 / 盘暂时忙都可能自愈：只在"本进程首次调用"和"重试"这两条罕见路径上探测目录
+    // A deleted directory / a temporarily busy disk can both heal by themselves: directory probing happens only on the two rare paths, "first call in this process" and "retry"
     if (!variable_global_exists("ntl_log_dir_ready") || global.ntl_log_fail_n > 0)
     {
         global.ntl_log_dir_ready = 1;
@@ -37,7 +37,7 @@ if (_retry == 1)
         file_text_writeln(_f);
         if (_wasDown == 1)
         {
-            // 恢复本身要留痕：否则失败到恢复之间那段日志是静默丢失的，看日志的人不知道缺口在哪
+            // Recovery itself must leave a trace: otherwise the log between failure and recovery is silently lost and the reader cannot see where the gap is
             file_text_write_string(_f, "[log] 日志写盘已恢复（此前约 " + string(global.ntl_log_fail_n) + " 次调用未能落盘）");
             file_text_writeln(_f);
         }

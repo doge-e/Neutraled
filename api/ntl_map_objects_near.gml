@@ -1,5 +1,5 @@
-/// ntl_map_objects_near(map, x, y, radius) —— 找出玩家附近的可交互对象
-/// 返回数组：[{obj, dist, name, type, x, y, props}]
+/// ntl_map_objects_near(map, x, y, radius) -- find interactable objects near the player
+/// Returns an array: [{obj, dist, name, type, x, y, props}]
 var _mp = argument[0];
 var _px = real(argument[1]);
 var _py = real(argument[2]);
@@ -14,7 +14,7 @@ var _keys = ntl_dsmap_keys(_groups);
 for (var _k = 0; _k < array_length(_keys); _k += 1)
 {
     var _gname = _keys[_k];
-    if (string_pos("collision", string_lower(_gname)) > 0) continue;   // 跳过碰撞层
+    if (string_pos("collision", string_lower(_gname)) > 0) continue;   // Skip the collision layer
     var _list = ds_map_find_value(_groups, _gname);
     if (!is_array(_list)) continue;
 
@@ -26,7 +26,7 @@ for (var _k = 0; _k < array_length(_keys); _k += 1)
         var _oy = ds_map_find_value(_o, "y");
         var _ow = ds_map_find_value(_o, "w");
         var _oh = ds_map_find_value(_o, "h");
-        // 点对象或矩形对象：算到中心的距离
+        // Point or rectangle objects: compute the distance to the center
         var _cx = _ox + _ow / 2;
         var _cy = _oy + _oh / 2;
         var _d = point_distance(_px, _py, _cx, _cy);
@@ -47,7 +47,7 @@ for (var _k = 0; _k < array_length(_keys); _k += 1)
     }
 }
 
-// 按距离排序（简单插入排序）
+// Sort by distance (simple insertion sort)
 for (var _a = 1; _a < array_length(_out); _a += 1)
 {
     var _cur = _out[_a];

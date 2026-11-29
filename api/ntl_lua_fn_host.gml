@@ -1,2 +1,2 @@
-/// ntl_lua_fn_host(name) —— 宿主函数值（字符串形式）
+/// ntl_lua_fn_host(name) -- host function value (in string form)
 return "__host:" + string(argument[0]);

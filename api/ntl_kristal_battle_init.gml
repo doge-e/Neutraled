@@ -1,18 +1,18 @@
-/// ntl_kristal_battle_init() —— Kristal 战斗/对话系统桥接
+/// ntl_kristal_battle_init() -- bridge to Kristal's battle/dialogue system
 ///
-/// Kristal 的战斗 API：
-///   Game.battle                     当前战斗
-///   Game.battle:getEnemy(name)      取敌人
-///   Game.battle.enemies             敌人列表
-///   Game.battle:addWave(wave)       加一波
+/// Kristal's battle API:
+///   Game.battle                     current battle
+///   Game.battle:getEnemy(name)      fetch an enemy
+///   Game.battle.enemies             enemy list
+///   Game.battle:addWave(wave)       add a wave
 ///   Game.battle:setState(state)
-///   Game:startEncounter(encounter)  开始遭遇战
-///   Game.world:startCutscene(fn)    开始过场
+///   Game:startEncounter(encounter)  start an encounter
+///   Game.world:startCutscene(fn)    start a cutscene
 ///
-/// 对话 API：
-///   Text(text, x, y)                创建文本对象
-///   Game.world:say(...)             显示对话
-///   Textbox                         文本框
+/// dialogue API:
+///   Text(text, x, y)                create a text object
+///   Game.world:say(...)             show dialogue
+///   Textbox                         text box
 if (!variable_global_exists("ntl_lua_globals")) return 0;
 var _g = global.ntl_lua_globals;
 
@@ -60,7 +60,7 @@ if (_world != undefined && is_real(_world))
     ntl_lua_table_set(_sc, "_krname", "__kr_startCutscene");
     ntl_lua_index_set(_world, "startCutscene", _sc);
 
-    // say：显示对话（用我们的控制台 + 屏幕文字）
+    // say: show dialogue (using our console + on-screen text)
     var _say = ntl_lua_table_new();
     ntl_lua_table_set(_say, "_ntlfn", 1);
     ntl_lua_table_set(_say, "_ntlctrl", "__krfn");

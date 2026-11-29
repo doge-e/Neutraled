@@ -1,12 +1,12 @@
-﻿/// ntl_live_compile(path, src, cache) —— 编译脚本为 AST 并缓存
-/// cache: ds_map(path -> AST)。命中缓存时直接返回，避免每帧重新解析。
+﻿/// ntl_live_compile(path, src, cache) -- compile a script to an AST and cache it
+/// cache: ds_map(path -> AST). A cache hit returns straight away, avoiding a re-parse every frame.
 var _path = argument[0];
 var _src = argument[1];
 var _cache = argument[2];
 
 if (ds_map_exists(_cache, _path)) return ds_map_find_value(_cache, _path);
 
-// ---- .lua 文件走 Lua 解释器（返回标记 map，由 ntl_live_run_ast 识别）----
+// ---- .lua files go through the Lua interpreter (returns a marker map, recognised by ntl_live_run_ast) ----
 if (string_length(_path) >= 4 && string_lower(string_copy(_path, string_length(_path) - 3, 4)) == ".lua")
 {
     ntl_log("lua", "[编译] " + string(_path) + "  (" + string(string_length(_src)) + " 字符)");

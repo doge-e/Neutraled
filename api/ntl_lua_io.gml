@@ -1,10 +1,10 @@
-/// ntl_lua_io(op, ...) —— io 库最小兼容
-/// Kristal 偶尔用 io.write 做调试输出，这里映射到日志
+/// ntl_lua_io(op, ...) -- minimal io library compatibility
+/// Kristal occasionally uses io.write for debug output; here it maps to the log
 var _op = string_lower(string(argument[0]));
 
 if (_op == "write")
 {
-    // 把所有参数拼起来写日志
+    // Concatenate all arguments and write them to the log
     var _s = "";
     for (var _i = 1; _i < argument_count; _i += 1)
     {
@@ -16,7 +16,7 @@ if (_op == "write")
     return 1;
 }
 
-if (_op == "read") return undefined;   // 不支持读
+if (_op == "read") return undefined;   // Reading is not supported
 if (_op == "open") return undefined;
 if (_op == "close") return 1;
 if (_op == "lines") return undefined;

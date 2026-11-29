@@ -1,12 +1,12 @@
-/// ntl_love_init() —— 把 LOVE2D API 桥接到 GameMaker（供 Kristal 等 Lua 引擎使用）
-/// 注册 global.ntl_lua_globals.love，以及 utf8 / 常用全局
+/// ntl_love_init() -- bridge the LOVE2D API to GameMaker (for Lua engines such as Kristal)
+/// Register global.ntl_lua_globals.love, plus utf8 / common globals
 if (!variable_global_exists("ntl_lua_globals")) return 0;
 var _g = global.ntl_lua_globals;
 
 var _love = ntl_lua_table_new();
 ntl_log("love", "[init] 开始注册 LOVE 桥接");
 
-// ---- love.graphics（映射到 GM 的 draw_* / surface）----
+// ---- love.graphics (mapped to GM's draw_* / surface) ----
 var _gfx = ntl_lua_table_new();
 ntl_lua_table_set(_gfx, "setColor",   ntl_lua_fn_host("__love_gfx_setColor"));
 ntl_lua_table_set(_gfx, "setColor4",  ntl_lua_fn_host("__love_gfx_setColor"));

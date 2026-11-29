@@ -1,4 +1,4 @@
-/// ntl_modmenu_lang_cycle([step]) —— 切到上/下一个可用语言（←→ 快切；step 省略 = +1）
+/// ntl_modmenu_lang_cycle([step]) - switch to the previous/next available language (←→ quick switch; step omitted = +1)
 var _step = (argument_count > 0) ? real(argument[0]) : 1;
 if (_step == 0) _step = 1;
 var _list = ntl_lang_list();

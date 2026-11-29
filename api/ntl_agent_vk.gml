@@ -1,6 +1,6 @@
-/// ntl_agent_vk(name) —— 键名 -> 虚拟键码（-1 = 不认识）
-/// 支持：方向键 / enter / esc / space / tab / shift / ctrl / alt / backspace / delete
-///       f1..f12 / 单个字母 a-z（不分大小写）/ 单个数字 0-9 / 十进制 vk 数字（如 "90"）
+/// ntl_agent_vk(name) -- key name -> virtual key code (-1 = not recognised)
+/// Supported: arrow keys / enter / esc / space / tab / shift / ctrl / alt / backspace / delete
+///       f1..f12 / a single letter a-z (case-insensitive) / a single digit 0-9 / a decimal vk number (e.g. "90")
 var _n = string_lower(string_trim(string(argument[0])));
 if (_n == "up") return vk_up;
 if (_n == "down") return vk_down;
@@ -34,7 +34,7 @@ if (_n == "f12") return vk_f12;
 if (string_length(_n) == 1)
 {
     var _o = ord(_n);
-    if (_o >= 97 && _o <= 122) return _o - 32;   // a-z -> A-Z 的 vk（GML 的 vk 用大写字母码）
+    if (_o >= 97 && _o <= 122) return _o - 32;   // the vk of a-z -> A-Z (GML vk codes use the uppercase letter)
     if (_o >= 48 && _o <= 57) return _o;
 }
 if (_n != "" && string_digits(_n) == _n) return real(_n);

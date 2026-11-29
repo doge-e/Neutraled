@@ -1,4 +1,4 @@
-/// ntl_lua_p_expect(s, text) —— 期望指定关键字/运算符
+/// ntl_lua_p_expect(s, text) -- expect the given keyword / operator
 var _s = argument[0];
 var _text = string(argument[1]);
 if (ntl_lua_p_is(_s, _text)) { ntl_lua_p_next(_s); return 1; }

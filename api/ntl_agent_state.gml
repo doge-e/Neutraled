@@ -1,7 +1,7 @@
-/// ntl_agent_state() —— 生成一行紧凑 JSON 状态快照（纯 ASCII，中文已 \uXXXX 转义）
-/// 拼接约定：每段都以 "," 开头、最后 string_delete 掉第一个字符，避免"首字段有没有逗号"的分支。
-/// 所有 global 读取都有存在性守卫；★ 绝对不要对数组调 string()（p0-state 报告：real(数组) 直接杀进程，
-/// 且每帧事件里的 try/catch 兜不住）。
+/// ntl_agent_state() -- produce a one-line compact JSON state snapshot (pure ASCII, Chinese already escaped as \uXXXX)
+/// Join convention: every segment starts with "," and string_delete removes the first character at the end, avoiding the "does the first field have a comma" branch.
+/// Every global read has an existence guard; ★ never call string() on an array (the p0-state report: real(array) kills the process outright,
+/// and try/catch in per-frame events cannot catch it).
 var _sb = "";
 _sb += "," + ntl_agent_kv("frame", string(global.ntl_agent_frame));
 _sb += "," + ntl_agent_kv("boot", ntl_agent_esc(global.ntl_agent_boot));
@@ -33,7 +33,7 @@ if (_pinst != noone && instance_exists(_pinst))
     _sb += "," + ntl_agent_kv("player", "{" + string_delete(_pj, 1, 1) + "}");
 }
 
-// --- 队伍：hp/maxhp 按 char id 索引；global.char[slot] 才存 char id（0=空槽）---
+// --- Party: hp/maxhp indexed by char id; only global.char[slot] stores the char id (0 = empty slot) ---
 if (variable_global_exists("hp"))
 {
     var _pj2 = "";
@@ -76,7 +76,7 @@ if (variable_global_exists("armor"))
     _sb += "," + ntl_agent_kv("armors", "[" + string_delete(_aj, 1, 1) + "]");
 }
 
-// --- 剧情显示槽（空格填充要滤掉，否则 msg 里全是 " "）---
+// --- Plot display slots (space padding must be filtered out, otherwise msg is full of " ") ---
 if (variable_global_exists("msg"))
 {
     var _mj = "";
@@ -98,7 +98,7 @@ if (variable_global_exists("choicemsg"))
     _sb += "," + ntl_agent_kv("choice", "[" + (string_length(_cj) > 0 ? string_delete(_cj, 1, 1) : "") + "]");
 }
 
-// --- flag 全表 ---
+// --- Full flags table ---
 if (variable_global_exists("flag"))
 {
     var _fn = array_length(global.flag);

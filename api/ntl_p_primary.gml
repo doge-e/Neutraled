@@ -1,4 +1,4 @@
-/// ntl_p_primary —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_primary -- old-style script (one same-named script resource per function)
 var _s = argument[0];
     var _t = ntl_p_next(_s);
     var _type = ds_map_find_value(_t, "t");
@@ -16,7 +16,7 @@ var _s = argument[0];
 
     if (_type == "id")
     {
-        // 函数调用
+        // function call
         if (ntl_p_is_op(_s, "("))
         {
             ntl_p_next(_s);
@@ -36,7 +36,7 @@ var _s = argument[0];
             ds_map_add(_c, "args", _args);
             return _c;
         }
-        // 变量（支持 a.b 形式的点号名 → 拼成字符串键）
+        // variable (supports dotted names like a.b -> joined into a string key)
         var _name = _val;
         while (ntl_p_is_op(_s, "."))
         {
@@ -45,7 +45,7 @@ var _s = argument[0];
             _name += "." + string(ds_map_find_value(_t2, "v"));
         }
 
-        // 命名空间函数调用：ns.func(...)
+        // namespace function call: ns.func(...)
         if (ntl_p_is_op(_s, "("))
         {
             ntl_p_next(_s);

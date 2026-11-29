@@ -1,4 +1,4 @@
-/// ntl_p_while —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_while —— legacy script (one script resource with the same name per function)
 var _s = argument[0];
     ntl_p_next(_s);   // while
     ntl_p_expect_op(_s, "(");

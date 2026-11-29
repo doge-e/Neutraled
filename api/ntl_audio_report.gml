@@ -1,10 +1,10 @@
-/// ntl_audio_report() —— 音频诊断快照（只读）：定位「从外部章节返回后选择音效消失」
-/// 记录三类转变到 dr-api.log（类别 aud）：
-///   1) 声音开始/停止播放：#索引 名称 + master 增益
-///   2) master 增益变化（带 park 标志）
-///   3) park 状态变化（ext_running / paused / stopped / launching）
-/// 首次调用枚举 0..2999 里真实存在的声音资源索引；之后每帧只做 audio_is_playing 查询。
-/// 由 events/Step_1.gml 的 root 分支按 config 的 audio_sniff==1 调用（默认关闭）。
+/// ntl_audio_report() -- audio diagnostics snapshot (read-only): tracks down "the selection sound disappears after returning from an external chapter"
+/// Logs three kinds of transition to dr-api.log (category aud):
+///   1) a sound starts/stops playing: #index name + master gain
+///   2) master gain changes (with the park flag)
+///   3) park state changes (ext_running / paused / stopped / launching)
+/// The first call enumerates the sound asset indexes that really exist in 0..2999; after that every frame only does audio_is_playing queries.
+/// Called from the root branch of events/Step_1.gml when config's audio_sniff==1 (off by default).
 var _list = undefined;
 if (!variable_global_exists("ntl_aud_idx"))
 {
@@ -19,8 +19,8 @@ if (!variable_global_exists("ntl_aud_idx"))
     global.ntl_aud_live = ds_map_create();
     global.ntl_aud_master = -99;
     global.ntl_aud_park = -99;
-    // ★ 2026-10-03：枚举时把**名字**一起写下来 —— 选择器自己的音效（api/ntl_ui_sfx.gml）
-    //   用名字解析 asset_get_index("snd_menumove")，这里给出权威对照表（含确认音 6 号的真名）。
+    // ★ 2026-10-03: write the **names** down during enumeration too -- the selector's own sound effects (api/ntl_ui_sfx.gml)
+    //   resolve them by name with asset_get_index("snd_menumove"), so here is the authoritative table (including the real name of confirm sound #6).
     var _names = "";
     var _ln = ds_list_size(_l);
     for (var _j = 0; _j < _ln; _j += 1)

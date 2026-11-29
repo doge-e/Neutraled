@@ -1,12 +1,12 @@
-/// ntl_theme_c(name) —— 取主题颜色（GameMaker BGR 整数）；没有主题文件时返回内置默认值。
-/// 默认值 = 改造前 draw_set_color 里写死的那些常量 ⇒ 未装主题时像素级不变。
-/// 首次调用会懒加载 Neutraled/console-theme.json（省掉在 scr_ntl_init 里插一行）。
+/// ntl_theme_c(name) -- get a theme color (GameMaker BGR integer); returns the built-in default when there is no theme file.
+/// Defaults = the constants that used to be hard-coded in draw_set_color before the rework -> pixel-identical when no theme is installed.
+/// The first call lazily loads Neutraled/console-theme.json (saves inserting a line in scr_ntl_init).
 if (!variable_global_exists("ntl_theme"))
 {
     global.ntl_theme = ds_map_create();
     global.ntl_theme_checked = 0;
 }
-// 只在第一次（或还没探测过）读一次文件 —— 这个函数每帧会被调 ~19 次
+// Reads the file only on the first call (or when not probed yet) -- this function is called ~19 times per frame
 if (!variable_global_exists("ntl_theme_checked") || global.ntl_theme_checked == 0) ntl_theme_load();
 var _n = string_lower(string(argument[0]));
 var _v = undefined;

@@ -1,5 +1,5 @@
-/// ntl_hook_load(handler, modDir, source) —— 加载 hook 脚本（按需缓存源码）
-///  返回可用于执行的源码字符串；已缓存则直接返回
+/// ntl_hook_load(handler, modDir, source) -- load a hook script (source cached on demand)
+///  Returns a source string that can be executed; returns it directly if already cached
 var _handler = string(argument[0]);
 var _modDir = string(argument[1]);
 var _source = (argument_count > 2) ? string(argument[2]) : "lua";

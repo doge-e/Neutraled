@@ -1,5 +1,5 @@
-/// ntl_config_write_text(path, txt) —— 写入文本并回读校验，返回 1 成功 / 0 失败
-/// 注意：root 产物受 GameMaker 沙箱影响，写 bundle 路径会落到存档区（见 ntl_config_paths.gml）。
+/// ntl_config_write_text(path, txt) - write text and verify by reading it back; returns 1 on success / 0 on failure
+/// Note: the root product is affected by the GameMaker sandbox, so writing to a bundle path lands in the save area (see ntl_config_paths.gml).
 var _path = string(argument[0]);
 var _txt = string(argument[1]);
 if (_path == "" || _txt == "") return 0;

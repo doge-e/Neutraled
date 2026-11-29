@@ -1,25 +1,25 @@
-/// ntl_skip_intro() —— 按配置跳过章节内的开场演出（传说 / DELTARUNE 报幕）
-/// 全部由 config.json 开关控制，默认关闭（不影响正常体验）。
+/// ntl_skip_intro() -- skip a chapter's opening sequence per config (legend / DELTARUNE title card)
+/// All controlled by config.json switches, off by default (does not affect the normal experience).
 ///
-/// ★ 2026-10-02 修复（用户报「跳过传说后音乐没有跟上」）
-///   旧实现只做 room_goto(PLACE_MENU)，把官方跳过里的**音频收尾**整段丢了：
-///     · obj_legend_Draw_0 末尾（官方跳过）：mus_volume(global.currentsong[1], 0, 15) 让传说 BGM 淡出，
-///       19 帧后 snd_free(global.currentsong[0]) 释放音频流、global.flag[6] = 0，20 帧后 room_goto(137 = PLACE_LOGO)；
-///     · PROCESS_LOGO_Draw_0 末尾（官方跳过）：snd_volume(NOISE, 0, 20) 让报幕音淡出，再 room_goto(139 = PLACE_MENU)。
-///   旧实现两者都没做 ⇒ legend.ogg 一路播进存档界面（音乐与画面脱节），flag[6] 还残留 1。
+/// ★ 2026-10-02 fix (user reported "after skipping the legend the music did not follow")
+///   The old implementation only did room_goto(PLACE_MENU), dropping the whole **audio wind-down** of the official skip:
+///     · end of obj_legend_Draw_0 (official skip): mus_volume(global.currentsong[1], 0, 15) fades the legend BGM out,
+///       19 frames later snd_free(global.currentsong[0]) frees the audio stream and global.flag[6] = 0; 20 frames later room_goto(137 = PLACE_LOGO);
+///     · end of PROCESS_LOGO_Draw_0 (official skip): snd_volume(NOISE, 0, 20) fades the title-card sound out, then room_goto(139 = PLACE_MENU).
+///   The old implementation did neither => legend.ogg played all the way into the save screen (music out of step with the visuals) and flag[6] was left at 1.
 ///
-/// ★ 2026-10-02 用户追加要求：「直接播放存档界面音乐，跳过 legend.ogg」
-///   ⇒ 传说分支不再等 19/20 帧做官方淡出序列，而是**当场停掉 legend.ogg**（并复位 flag[6]），
-///     屏幕黑场一完成就直接进 PLACE_MENU（存档界面）—— 那里由官方 DEVICE_MENU 起播 AUDIO_STORY.ogg。
-///     （skip_logo 没开时，仍按官方路径去 PLACE_LOGO 看报幕。）
-///   存档界面音乐兜底：DEVICE_MENU 的 snd_init 走 global.ntl_stream_cache；若缓存里的持有者已被
-///   snd_free_all 销毁，旧版 Injector 缓存的是**死流句柄** ⇒ 音乐静音。这里跳过去之后等 ~1 秒确认
-///   currentsong[1] 没在播，就按官方口径自己补起一条 AUDIO_STORY.ogg 流（只做一次）。
-///   只用**核心函数 + asset_get_index 按名查找**，不依赖各章可能不存在的同名脚本（mus_volume / snd_free 等）。
+/// ★ 2026-10-02 extra user request: "play the save-screen music directly, skip legend.ogg"
+///   => the legend branch no longer waits 19/20 frames for the official fade sequence; it **stops legend.ogg on the spot** (and resets flag[6]),
+///     and goes straight to PLACE_MENU (save screen) once the screen is blacked out -- there the official DEVICE_MENU starts AUDIO_STORY.ogg.
+///     (when skip_logo is off, it still takes the official path to PLACE_LOGO for the title card.)
+///   Save-screen music fallback: DEVICE_MENU's snd_init goes through global.ntl_stream_cache; if the holder in the cache was already
+///   destroyed by snd_free_all, the old Injector had cached a **dead stream handle** => silent music. After skipping in, this waits ~1 second to confirm
+///   currentsong[1] is not playing, then starts an AUDIO_STORY.ogg stream itself the official way (only once).
+///   Uses only **core functions + lookup by name via asset_get_index**, not relying on same-named scripts (mus_volume / snd_free, etc.) that may not exist in every chapter.
 
 if (!variable_global_exists("ntl_cfg")) return 0;
 if (!is_real(global.ntl_cfg) || !ds_exists(global.ntl_cfg, ds_type_map)) return 0;
-// 防御：scr_ntl_init 没跑到的进程里这些 global 可能还不存在
+// Defensive: in a process where scr_ntl_init never ran these globals may not exist yet
 if (!variable_global_exists("ntl_skip_room")) global.ntl_skip_room = -1;
 if (!variable_global_exists("ntl_skip_frame")) global.ntl_skip_frame = 0;
 if (!variable_global_exists("ntl_skip_phase")) global.ntl_skip_phase = 0;
@@ -28,7 +28,7 @@ if (!variable_global_exists("ntl_skip_menu_guard")) global.ntl_skip_menu_guard =
 
 var _skip_legend = ds_map_find_value(global.ntl_cfg, "skip_legend");
 var _skip_logo = ds_map_find_value(global.ntl_cfg, "skip_logo");
-// auto_skip_intro = "两种开场都跳过"的主开关，不必分别打开 skip_legend / skip_logo
+// auto_skip_intro = the master switch for "skip both intros", no need to enable skip_legend / skip_logo separately
 if (ds_map_find_value(global.ntl_cfg, "auto_skip_intro") == 1)
 {
     _skip_legend = 1;
@@ -44,8 +44,8 @@ var _isLegend = (_rn == "room_legend" || _rn == "room_legend_neo");
 var _isLogo = (_rn == "PLACE_LOGO");
 var _isMenu = (_rn == "PLACE_MENU");
 
-// ---------- 存档界面（PLACE_MENU）：只做「音乐有没有响」的兜底守候，不干扰官方设备 ----------
-// 守候窗口在跳过成功时置位（见下面两处 global.ntl_skip_menu_guard = 180），普通进菜单时恒为 0。
+// ---------- save screen (PLACE_MENU): only a fallback watch for "is music playing", does not disturb the official device ----------
+// The watch window is armed on a successful skip (see the two global.ntl_skip_menu_guard = 180 below); it stays 0 on a normal menu entry.
 if (_isMenu)
 {
     if (global.ntl_skip_menu_guard > 0)
@@ -109,7 +109,7 @@ if (!_isLegend && !_isLogo)
 if (_isLegend && _skip_legend != 1) return 0;
 if (_isLogo && _skip_logo != 1) return 0;
 
-// 换房间就重置会话状态
+// Reset session state on a room change
 if (global.ntl_skip_room != room)
 {
     global.ntl_skip_room = room;
@@ -118,16 +118,16 @@ if (global.ntl_skip_room != room)
     global.ntl_skip_log_room = -1;
 }
 
-// 官方脚本惯例：数值按 30 fps 书写，除以 fps_scale 换算到实际帧率
+// Official script convention: values are written for 30 fps; divide by fps_scale to convert to the actual frame rate
 var _fs = 1;
 if (variable_global_exists("fps_scale") && is_real(global.fps_scale) && global.fps_scale > 0) _fs = global.fps_scale;
 
-// ---------- 阶段 0 → 1：屏幕淡出 + **当场收掉正在播的开场音频** ----------
+// ---------- stage 0 -> 1: fade the screen out + **cut the playing intro audio on the spot** ----------
 if (global.ntl_skip_phase == 0)
 {
     global.ntl_skip_frame += 1;
     var _delay = ds_map_find_value(global.ntl_cfg, "intro_delay");
-    if (!is_real(_delay) || _delay < 0) _delay = 45;      // 与 ntl_config_load 的默认值一致
+    if (!is_real(_delay) || _delay < 0) _delay = 45;      // Matches the defaults in ntl_config_load
     if (global.ntl_skip_frame < _delay) return 0;
 
     var _fadeIdx = asset_get_index("obj_fadeout");
@@ -140,7 +140,7 @@ if (global.ntl_skip_phase == 0)
     var _faded = 0;
     if (_isLegend)
     {
-        // ★ 用户要求：不要 legend.ogg 继续播 —— 直接停掉（不走官方 15 帧淡出），随后进存档界面放 AUDIO_STORY
+        // ★ User request: do not let legend.ogg keep playing -- stop it outright (no official 15-frame fade), then enter the save screen playing AUDIO_STORY
         if (variable_global_exists("currentsong"))
         {
             try { audio_stop_sound(global.currentsong[1]); _faded = 1; }
@@ -162,12 +162,12 @@ if (global.ntl_skip_phase == 0)
             {
                 try { audio_sound_gain(_po.NOISE, 0, 667); _faded = 1; }
                 catch (e_logofade) { ntl_log("skip", "[警告] 报幕音淡出失败: " + string(e_logofade)); }
-                _po.skipped = 1;      // 明确由我们接管，避免官方再触发一次
+                _po.skipped = 1;      // Take over explicitly so the official code does not trigger it a second time
                 _po.skiptimer = 0;
             }
         }
     }
-    global.ntl_skip_menu_guard = 180;      // 到了存档界面后守候 3 秒：确认音乐在响，没响就补
+    global.ntl_skip_menu_guard = 180;      // After reaching the save screen, watch for 3 seconds: confirm music is playing, start it if not
     if (global.ntl_skip_log_room != room)
     {
         global.ntl_skip_log_room = room;
@@ -185,16 +185,16 @@ if (global.ntl_skip_phase == 0)
     return 1;
 }
 
-// ---------- 阶段 1 → 2：黑场淡出结束后前往目标房间 ----------
+// ---------- stage 1 -> 2: go to the target room once the black fade completes ----------
 global.ntl_skip_frame += 1;
 
 if (_isLegend)
 {
-    // 黑场 12 帧（≈0.4 s）就够；随后直接去目标房间
+    // 12 frames of black (~0.4 s) is enough; then go straight to the target room
     if (global.ntl_skip_frame >= round(12 * _fs))
     {
         var _tgt = asset_get_index("PLACE_LOGO");
-        if (_skip_logo == 1) _tgt = asset_get_index("PLACE_MENU");      // ★ 用户要求：跳过报幕，直奔存档界面
+        if (_skip_logo == 1) _tgt = asset_get_index("PLACE_MENU");      // ★ User request: skip the title card and head straight for the save screen
         if (_tgt < 0 || _tgt == room) _tgt = asset_get_index("PLACE_MENU");
         if (_tgt < 0 || _tgt == room) _tgt = asset_get_index("PLACE_NAMING_JIKKEN");
         if (_tgt < 0 || _tgt == room)
@@ -213,7 +213,7 @@ if (_isLegend)
     return 1;
 }
 
-// ---------- 报幕（PLACE_LOGO）：官方等 (30 * TARGET_FPS) / 15 帧后 room_goto(139 = PLACE_MENU) ----------
+// ---------- title card (PLACE_LOGO): official waits (30 * TARGET_FPS) / 15 frames then room_goto(139 = PLACE_MENU) ----------
 if (global.ntl_skip_frame >= round(24 * _fs))
 {
     var _tgt2 = asset_get_index("PLACE_MENU");

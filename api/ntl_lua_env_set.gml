@@ -1,4 +1,4 @@
-/// ntl_lua_env_set(env, name, value) —— 就近赋值
+/// ntl_lua_env_set(env, name, value) -- assign in the nearest scope
 var _e = argument[0];
 var _n = string(argument[1]);
 var _v = argument[2];

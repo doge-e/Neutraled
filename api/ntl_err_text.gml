@@ -1,7 +1,7 @@
-/// ntl_err_text(e) —— 把 try/catch 捕获到的异常变成一行可读文本
-/// 背景：GMS2 的运行时异常是个结构体（message / longMessage / stacktrace / script / line），
-///       直接 string(e) 会得到 8 行 JSON，控制台里既难读又白占缓冲区。
-///       这里优先取 message，取不到再退回 string(e)，并把换行折成空格。
+/// ntl_err_text(e) -- turn an exception caught by try/catch into one readable line of text
+/// Background: a GMS2 run time exception is a struct (message / longMessage / stacktrace / script / line),
+///       so string(e) directly yields 8 lines of JSON, which is hard to read in the console and wastes buffer space.
+///       Here message is preferred, falling back to string(e), and line breaks are folded into spaces.
 var _e = argument[0];
 var _m = "";
 try

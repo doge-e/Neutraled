@@ -1,25 +1,25 @@
-/// ntl_console_info(cmd, rest) —— 信息类命令实现（mods/hooks/modinfo/timing）
+/// ntl_console_info(cmd, rest) -- implementation of the informational commands (mods/hooks/modinfo/timing)
 var _cmd = string(argument[0]);
 var _rest = (argument_count > 1) ? string(argument[1]) : "";
 
 // ==================== mods ====================
-// ★ 用户主诉修复（"全 mod 环境下输入 mods 只列出了 1 个 mod"）：
-//   旧实现只数 global.ntl_live_mods（**运行时脚本层**，只有 live/ 下被加载的脚本包），
-//   与本产物真正加载的 mod 清单无关 ⇒ 12 个已加载 mod 只显示 1 个。
-//   正确数据源 = <working_directory>Neutraled/mods.json（builder 部署时写，含 Id/Name/Version），
-//   由只读 API ntl_modmenu_loaded() / ntl_modmenu_loaded_count() / ntl_modmenu_mods() 提供。
+// ★ Fix for the user-reported issue ("with all mods installed, typing mods listed only 1 mod"):
+//   the old implementation only counted global.ntl_live_mods (the **run time script layer**, only script packs loaded under live/),
+//   unrelated to the mod list this build really loaded => 12 loaded mods showed as 1.
+//   Correct source = <working_directory>Neutraled/mods.json (written by the builder at deploy time, with Id/Name/Version),
+//   exposed by the read-only APIs ntl_modmenu_loaded() / ntl_modmenu_loaded_count() / ntl_modmenu_mods().
 if (_cmd == "mods")
 {
-    var _ld = ntl_modmenu_loaded();           // struct 数组，字段首字母大写：Id / Name / Version
-    var _dirs = ntl_modmenu_mods();           // 磁盘 mods/ 下的目录名（已排序）
-    var _nLoad = ntl_modmenu_loaded_count();  // -1 = 本产物没有 mods.json（老产物 / 外部章节 exe）
+    var _ld = ntl_modmenu_loaded();           // array of structs, fields capitalized: Id / Name / Version
+    var _dirs = ntl_modmenu_mods();           // directory names under mods/ on disk (sorted)
+    var _nLoad = ntl_modmenu_loaded_count();  // -1 = this build has no mods.json (old build / external chapter exe)
     var _dirN = array_length(_dirs);
     var _kw = string_lower(string_trim(_rest));
 
     if (_nLoad < 0) ntl_console_log(ntl_ts("mods.head_nolist", [string(_dirN)]));
     else ntl_console_log(ntl_ts("mods.head", [string(array_length(_ld)), string(_dirN)]));
 
-    // ★ 用户主诉修复：不再限制显示条数（原为 30 条上限）—— 命中的 mod 全部列出
+    // ★ Fix for the user-reported issue: the display limit is gone (it used to cap at 30) -- every matching mod is listed
     var _shown = 0;
     var _hit = 0;
     for (var _i = 0; _i < array_length(_ld); _i += 1)
@@ -42,7 +42,7 @@ if (_cmd == "mods")
     }
     else if (_hit > _shown) ntl_console_log(ntl_ts("mods.more", [string(_hit - _shown)]));
 
-    // 运行时脚本层（live / mods 目录下的 .gml 脚本包）—— 与"已加载 mod 清单"是两件事，分开列
+    // Run time script layer (.gml script packs under live / mods) -- a different thing from the "loaded mod list", listed separately
     var _nl = 0;
     if (variable_global_exists("ntl_live_mods")) _nl = ds_list_size(global.ntl_live_mods);
     if (_nl > 0)
@@ -56,7 +56,7 @@ if (_cmd == "mods")
         }
     }
 
-    // Lua 互操作注册表（只有参与互操作的 mod 才在里面）
+    // Lua interop registry (only mods taking part in interop are in it)
     if (_kw == "" && variable_global_exists("ntl_mod_reg") && ds_map_size(global.ntl_mod_reg) > 0)
     {
         ntl_console_log(ntl_ts("info.mods_reg", [string(ds_map_size(global.ntl_mod_reg))]));
@@ -77,8 +77,8 @@ if (_cmd == "mods")
 // ==================== hooks ====================
 if (_cmd == "hooks")
 {
-    // ★ 缺陷 1 配套：global.ntl_hooks 现在同时装着"事件订阅槽"（mod 入口脚本 ntl_hook()）
-    //   和"函数 hook 槽"（hook-registry.json）。分两段列，否则开发者看不出自己的订阅在不在。
+    // ★ Defect 1 companion: global.ntl_hooks now holds both "event subscription slots" (mod entry script ntl_hook())
+    //   and "function hook slots" (hook-registry.json). Listed in two sections, otherwise developers cannot tell whether their subscription is there.
     ntl_console_log(ntl_t("info.hooks_ev"));
     var _evN = 0;
     var _fnN = 0;
@@ -133,8 +133,8 @@ if (_cmd == "modinfo")
     var _found = 0;
     var _kw2 = string_lower(_rest);
 
-    // ★ 缺陷 1 配套修复：先查"本产物已加载清单"（mods.json）。
-    //   旧实现只查 global.ntl_live_mods ⇒ 12 个已加载 mod 用 modinfo 一个都查不到。
+    // ★ Defect 1 companion fix: look up "this build's loaded list" (mods.json) first.
+    //   the old implementation only checked global.ntl_live_mods => modinfo found none of the 12 loaded mods.
     var _ld2 = ntl_modmenu_loaded();
     for (var _i = 0; _i < array_length(_ld2); _i += 1)
     {
@@ -154,7 +154,7 @@ if (_cmd == "modinfo")
         _found += 1;
     }
 
-    // 运行时脚本层（live）：保留原有的 hooks 明细
+    // Run time script layer (live): keeps the original hooks detail
     if (variable_global_exists("ntl_live_mods"))
     {
         var _n2 = ds_list_size(global.ntl_live_mods);

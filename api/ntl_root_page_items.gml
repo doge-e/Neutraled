@@ -1,4 +1,4 @@
-/// ntl_root_page_items(page) —— 该页 7 个槽位对应的章节索引（-1 = 空）
+/// ntl_root_page_items(page) -- chapter index for each of the page's 7 slots (-1 = empty)
 var _page = argument[0];
 var _items = [];
 if (!variable_global_exists("ntl_ch_display")) { for (var _z = 0; _z < 7; _z += 1) _items[_z] = -1; return _items; }

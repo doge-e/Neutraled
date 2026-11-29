@@ -1,5 +1,5 @@
-/// ntl_res_report() —— 资源使用报告（泄漏检测）
-/// ★ F5 接线：报告是用户主动敲 res 触发的 → 全部 force=1，不受 filter 过滤器影响
+/// ntl_res_report() -- resource usage report (leak detection)
+/// ★ F5 wiring: the report is triggered by the user typing res -> everything uses force=1 and is not affected by the filter
 if (!variable_global_exists("ntl_res_tracked"))
 {
     ntl_console_log(ntl_t("res.off"), 1);

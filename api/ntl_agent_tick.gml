@@ -1,10 +1,10 @@
-/// ntl_agent_tick() —— Agent 模式主循环（每帧，Step_1 最前面调用）
-/// 设计要点：
-///  - mode.flag 存在 = agent 接管；删除即退出（15 帧检查一次，避免每帧 file_exists）
-///  - 默认独占：真实键全部吞掉，只有虚拟键生效（玩家无法操作游戏）
-///  - F12 手动交还/收回（边沿检测用 keyboard_check_direct，绕开 console 守卫）
-///  - 心跳：agent 每 500ms 改写 heartbeat.txt；30 秒无变化自动解除独占（防 agent 崩溃把玩家锁死）
-///  - inbox 每 3 帧轮询（20Hz）；state 每 60 帧写一次（1Hz）
+/// ntl_agent_tick() -- the Agent mode main loop (every frame, called at the very start of Step_1)
+/// Design points:
+///  - mode.flag exists = the agent has taken over; deleting it exits (checked every 15 frames to avoid a file_exists call on every frame)
+///  - exclusive by default: every real key is swallowed and only virtual keys take effect (the player cannot operate the game)
+///  - F12 hands control back / takes it again manually (edge detection uses keyboard_check_direct to bypass the console guard)
+///  - heartbeat: the agent rewrites heartbeat.txt every 500ms; 30 seconds without a change lifts exclusivity automatically (so an agent crash cannot lock the player out)
+///  - inbox is polled every 3 frames (20Hz); state is written every 60 frames (1Hz)
 
 if (!variable_global_exists("ntl_agent_frame"))
 {
@@ -16,11 +16,11 @@ if (!variable_global_exists("ntl_agent_frame"))
     global.ntl_agent_hb_data = "<none>";
     global.ntl_agent_hb_time = date_current_datetime();
     global.ntl_agent_f12_last = 0;
-    global.ntl_agent_f12_hold = 0;   // 1 = 玩家按 F12 主动交还（心跳恢复也不自动收回）
+    global.ntl_agent_f12_hold = 0;   // 1 = the player pressed F12 to hand control back (a heartbeat recovery does not take it back automatically)
     global.ntl_agent_inbox_last = "<init>";
-    global.ntl_guard_calls = 0;   // 诊断：guard 被游戏调用的次数
-    global.ntl_guard_hits = 0;    // 诊断：其中虚拟键命中（返回 true）的次数
-    global.ntl_vk_rep_vk = -1;    // input repeat：自动连按的键（-1 = 未启用）
+    global.ntl_guard_calls = 0;   // diagnostics: how many times the game called the guard
+    global.ntl_guard_hits = 0;    // diagnostics: of those, how many hit a virtual key (returned true)
+    global.ntl_vk_rep_vk = -1;    // input repeat: the key being auto-repeated (-1 = disabled)
     global.ntl_vk_rep_until = 0;
     global.ntl_vk_rep_hold = 4;
     global.ntl_vk_rep_gap = 12;
@@ -36,7 +36,7 @@ global.ntl_agent_frame += 1;
 var _f = global.ntl_agent_frame;
 var _dir = ntl_agent_dir();
 
-// ---------- 开关（15 帧检查一次）----------
+// ---------- on/off switch (checked every 15 frames) ----------
 if ((_f mod 15) == 1)
 {
     var _want = file_exists(_dir + "mode.flag") ? 1 : 0;
@@ -48,9 +48,9 @@ if ((_f mod 15) == 1)
             global.ntl_agent_exclusive = 1;
             global.ntl_agent_hb_time = date_current_datetime();
             global.ntl_agent_hb_data = "<none>";
-            // ★ 关键：把 inbox_last 设成「当前 inbox 的内容」而不是空串 —— 否则重启后
-            //   上一次运行残留的命令会被新进程重放（实测：崩溃后重启立即重放旧 warp
-            //   → 直接再次 Code Error，永久起不来）。只有后续新增内容才执行。
+            // ★ Crucial: set inbox_last to "the current inbox contents" rather than an empty string -- otherwise after a restart
+            //   the commands left over from the previous run are replayed by the new process (measured: after a crash the restart immediately replays the old warp
+            //   -> another Code Error at once, and it never starts again). Only content added afterwards is executed.
             global.ntl_agent_inbox_last = ntl_agent_read(_dir + "inbox.txt");
             ntl_agent_append(_dir + "event.log", "on @" + string(_f) + " boot=" + global.ntl_agent_boot);
         }
@@ -62,7 +62,7 @@ if ((_f mod 15) == 1)
     }
 }
 
-// ---------- F12 交还/收回（每帧）----------
+// ---------- F12 hand back / take back (every frame) ----------
 if (global.ntl_agent_on == 1)
 {
     var _f12 = keyboard_check_direct(vk_f12) ? 1 : 0;
@@ -76,7 +76,7 @@ if (global.ntl_agent_on == 1)
     global.ntl_agent_f12_last = _f12;
 }
 
-// ---------- 心跳（30 帧一次）----------
+// ---------- heartbeat (every 30 frames) ----------
 if (global.ntl_agent_on == 1 && (_f mod 30) == 7)
 {
     var _hb = ntl_agent_read(_dir + "heartbeat.txt");
@@ -84,9 +84,9 @@ if (global.ntl_agent_on == 1 && (_f mod 30) == 7)
     {
         global.ntl_agent_hb_data = _hb;
         global.ntl_agent_hb_time = date_current_datetime();
-        // ★ 心跳恢复 + 处于「超时掉线」（不是玩家按 F12 主动交还）→ 自动重新接管。
-        //   原来只有 F12 一条恢复路径，而注入的 F12 事件 keyboard_check_direct 看不到，
-        //   自动化场景下一旦超时就是永久失控制，只能重启游戏。
+        // ★ Heartbeat recovered + we are in the "timed out" state (not a manual F12 hand-back) -> take over again automatically.
+        //   There used to be only one recovery path, F12, and keyboard_check_direct cannot see an injected F12 event,
+        //   so under automation a timeout meant permanently losing control, with restarting the game as the only way out.
         if (global.ntl_agent_exclusive == 0 && global.ntl_agent_f12_hold == 0)
         {
             global.ntl_agent_exclusive = 1;
@@ -105,9 +105,9 @@ if (global.ntl_agent_on == 1 && (_f mod 30) == 7)
     }
 }
 
-// ---------- inbox（3 帧一次；按**内容**去重，不用 file_size 做闸门）----------
-// ★ 不能用 file_size 判断"文件变了没有"：GM 的 file_size 对绝对路径可能返回 -1，
-//   而初值也是 -1 ⇒ 永远相等 ⇒ 通道静默不通（第一次实现就这样，outbox 一直空）。
+// ---------- inbox (every 3 frames; deduplicated by **content**, file_size is not used as the gate) ----------
+// ★ Do not use file_size to decide "did the file change": GM's file_size may return -1 for an absolute path,
+//   and the initial value is also -1 => they always compare equal => the channel silently never works (that is how the first implementation was, and outbox stayed empty).
 if (global.ntl_agent_on == 1 && (_f mod 3) == 0)
 {
     var _inbox = ntl_agent_read(_dir + "inbox.txt");
@@ -118,7 +118,7 @@ if (global.ntl_agent_on == 1 && (_f mod 3) == 0)
     }
 }
 
-// ---------- advance：每 period 帧自动产生一次按键边沿（高速推进对话）----------
+// ---------- advance: emit one key edge automatically every period frames (fast-forwarding dialogue) ----------
 if (!variable_global_exists("ntl_agent_adv_n")) global.ntl_agent_adv_n = 0;
 if (!variable_global_exists("ntl_agent_adv_vk")) global.ntl_agent_adv_vk = 90;
 if (!variable_global_exists("ntl_agent_adv_next")) global.ntl_agent_adv_next = 0;
@@ -135,16 +135,16 @@ if (global.ntl_agent_adv_n > 0 && _f >= global.ntl_agent_adv_next)
     global.ntl_agent_adv_ticks += 1;
 }
 
-// ---------- tap 自动松开（每帧）----------
+// ---------- tap auto-release (every frame) ----------
 if (global.ntl_agent_on == 1) ntl_agent_autoup_tick();
 
-// ---------- 原版输入层注入维持（每帧，必须晚于 obj_time 的清零）----------
+// ---------- keep the vanilla input layer inject alive (every frame, must run after obj_time clears it) ----------
 if (global.ntl_agent_on == 1) ntl_agent_btn_tick();
 
-// ---------- walk 原语（每帧决策，必须在 btn_tick 之后才能覆盖方向位）----------
+// ---------- walk primitive (decided every frame, must come after btn_tick to be able to override the direction bits) ----------
 if (global.ntl_agent_on == 1) ntl_agent_walk_tick();
 
-// ---------- 持续快进（fastfwd on）：每帧把所有实例的 alarm 压到 1 ----------
+// ---------- continuous fast-forward (fastfwd on): push every instance's alarm down to 1 on each frame ----------
 if (!variable_global_exists("ntl_ff_auto")) global.ntl_ff_auto = 0;
 if (global.ntl_agent_on == 1 && global.ntl_ff_auto == 1)
 {
@@ -157,6 +157,6 @@ if (global.ntl_agent_on == 1 && global.ntl_ff_auto == 1)
     }
 }
 
-// ---------- 状态快照（60 帧一次）----------
+// ---------- state snapshot (every 60 frames) ----------
 if (global.ntl_agent_on == 1 && (_f mod 60) == 10) ntl_agent_write_state();
 return 0;

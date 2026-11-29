@@ -1,5 +1,5 @@
-/// ntl_perf_record(modName, ms) —— 记录一次 mod 的执行耗时
-/// 用于 profile 命令的"逐 mod 耗时排行"
+/// ntl_perf_record(modName, ms) - record the elapsed time of one mod execution
+/// Used by the profile command's "per-mod time ranking"
 if (!variable_global_exists("ntl_perf_calls")) global.ntl_perf_calls = ds_map_create();
 var _m = string(argument[0]);
 var _ms = real(argument[1]);

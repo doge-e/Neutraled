@@ -1,7 +1,7 @@
-/// ntl_rt_dir() —— 本进程统一使用的运行时目录前缀（末尾带 "/"）；都不可用时返回 ""
-/// ★ 必须缓存：请求文件与 external-*.txt 标记要落在**同一个**目录里，中途换前缀会互相看不见。
-///   只缓存成功；失败每 30 帧才重试一次（Step_1 每帧都查 external-running.txt，
-///   不节流会在悬空联接上每帧做一整轮建目录+写探针）。
+/// ntl_rt_dir() —— the run-time directory prefix used uniformly by this process (with a trailing "/"); returns "" when none is usable
+/// ★ It must be cached: the request file and the external-*.txt markers must land in the **same** directory, and switching the prefix midway makes them invisible to each other.
+///   Only success is cached; on failure retry only every 30 frames (Step_1 checks external-running.txt every frame,
+///   so without throttling it would do a full round of directory creation + probe writes every frame on a dangling junction).
 if (!variable_global_exists("ntl_frames")) global.ntl_frames = 0;
 if (variable_global_exists("ntl_rt_prefix"))
 {

@@ -1,7 +1,7 @@
-/// ntl_oev_run(objName, eventName, self, mode) —— 对象事件 Hook 的运行时分派
-/// 返回 [handled, value]：
-///   handled=1 → 包装直接返回 value，跳过原事件代码（仅 override 模式）
-///   handled=0 → 继续执行原事件代码
+/// ntl_oev_run(objName, eventName, self, mode) -- run time dispatch for object event hooks
+/// Returns [handled, value]:
+///   handled=1 -> the wrapper returns value directly and skips the original event code (override mode only)
+///   handled=0 -> continue executing the original event code
 var _obj = string(argument[0]);
 var _evt = string(argument[1]);
 var _self = argument[2];
@@ -28,11 +28,11 @@ for (var _i = 0; _i < _n; _i += 1)
     var _v = undefined;
     try
     {
-        // ★ 2026-11-04 修复：原来写 ntl_live_compile(_src, _full)（签名是 path, src, cache）→
-        //   cache=undefined 直接 Code Error，且用 ds_map_find_value(_ast,"ok") 判语法错误
-        //   （Lua 编译结果没有 "ok" 键）→ 对象事件 hook **从来跑不起来**。
-        //   另外 _v 从来没被赋值过 → override 模式即使脚本返回了值也不会接管。
-        //   现在走 ntl_lua_fastpath（路径+mtime 缓存），每帧 hook 不重复解析。
+        // ★ 2026-11-04 fix: it used to call ntl_live_compile(_src, _full) (the signature is path, src, cache) ->
+        //   cache=undefined caused a Code Error outright, and syntax errors were judged with ds_map_find_value(_ast,"ok")
+        //   (the Lua compile result has no "ok" key) -> object event hooks **never ran at all**.
+        //   Also _v was never assigned -> override mode would not take over even if the script returned a value.
+        //   Now it goes through ntl_lua_fastpath (path + mtime cache), so per-frame hooks are not re-parsed.
         var _fp = ntl_lua_fastpath(_full);
         if (_fp == undefined)
         {
@@ -41,7 +41,7 @@ for (var _i = 0; _i < _n; _i += 1)
         }
         var _ast = ds_map_find_value(_fp, "ast");
         global.ntl_last_was_lua = ds_map_find_value(_fp, "lua");
-        // 独立环境 + 注入宿主（Lua 用表环境，NTL 用 NTL 环境）
+        // Independent environment + injected host (Lua uses a table environment, NTL uses an NTL environment)
         if (global.ntl_last_was_lua == 1)
         {
             if (!variable_global_exists("ntl_lua_globals")) { global.ntl_lua_globals = ntl_lua_table_new(); ntl_lua_stdlib(); }
@@ -76,7 +76,7 @@ for (var _i = 0; _i < _n; _i += 1)
         continue;
     }
 
-    // override 模式：返回非 nil 即接管
+    // override mode: a non-nil return takes over
     if (_mode == "override" && _v != undefined) return [1, _v];
 }
 return [0, undefined];

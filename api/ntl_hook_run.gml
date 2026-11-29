@@ -1,5 +1,5 @@
-/// ntl_hook_run(script, mode, args) —— 运行某脚本在指定模式的 hook
-///  返回 ds_map { handled: 0/1, value: 结果 }
+/// ntl_hook_run(script, mode, args) -- run a script's hooks in the given mode
+///  Returns ds_map { handled: 0/1, value: result }
 var _script = string(argument[0]);
 var _mode = string(argument[1]);
 var _args = argument[2];
@@ -16,8 +16,8 @@ var _n = ds_list_size(_list);
 for (var _i = 0; _i < _n; _i += 1)
 {
     var _h = ds_list_find_value(_list, _i);
-    // ★ 函数 hook 槽的元素是 ds_map（api/ntl_hook_init.gml:68 用 ds_map_create）；
-    //   事件订阅槽的元素是脚本索引(real) → 这里只认 ds_map，否则会把脚本索引当 map 用
+    // ★ Elements of a function hook slot are ds_map (api/ntl_hook_init.gml:68 uses ds_map_create);
+    //   elements of an event subscription slot are script indices (real) -> only ds_map is accepted here, otherwise a script index would be used as a map
     if (!is_real(_h) || !ds_exists(_h, ds_type_map)) continue;
     if (ds_map_find_value(_h, "mode") != _mode) continue;
 
@@ -26,7 +26,7 @@ for (var _i = 0; _i < _n; _i += 1)
     if (_modDir == undefined) _modDir = "";
     var _source = ds_map_find_value(_h, "source");
 
-    // 每次重新读取（开发期热重载友好）
+    // Re-read every time (hot-reload friendly during development)
     var _src = ntl_hook_load(_handler, _modDir, _source);
     if (_src == "") continue;
 

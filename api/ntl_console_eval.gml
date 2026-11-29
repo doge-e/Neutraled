@@ -1,5 +1,5 @@
-/// ntl_console_eval(expr) —— 用 Lua 求值任意表达式（开发调试利器）
-/// 例：eval 1+2 / eval Kristal.getFlag("wr_set") / eval ntl_sprite_resolve(5)
+/// ntl_console_eval(expr) -- evaluate an arbitrary expression with Lua (a fine development/debugging tool)
+/// Example: eval 1+2 / eval Kristal.getFlag("wr_set") / eval ntl_sprite_resolve(5)
 var _expr = string(argument[0]);
 if (string_length(_expr) <= 0)
 {
@@ -7,13 +7,13 @@ if (string_length(_expr) <= 0)
     return 0;
 }
 
-// 包成 "local __r = (表达式)" 以便拿到值
-//   ★ 表达式出错时执行**不会**中断（ntl_lua_rt_err 记错误后继续），此时 __r 没被赋值，
-//   而查未定义全局名会回退成占位符 "__host:__r"（非 nil）⇒ 旧写法会先打一行假的 "= __host:__r"，
-//   把真正的 [求值失败] 淹没。这里把该占位符判掉（真实结果恰好等于这个串的概率可忽略）。
+// Wrap as "local __r = (expression)" to get the value
+//   ★ When the expression errors, execution is **not** aborted (ntl_lua_rt_err records the error and continues); __r is then unassigned,
+//   and looking up an undefined global falls back to the placeholder "__host:__r" (not nil) -> the old form printed a fake "= __host:__r" line first,
+//   drowning the real [eval failed]. Here that placeholder is filtered out (the chance a real result equals this string exactly is negligible).
 var _src = "local __r = (" + _expr + ")\nlocal __s = tostring(__r)\nif __s ~= \"__host:__r\" then ntl_console_log(\"= \" .. __s) end";
 
-// 全局 Lua 环境（与 live 脚本共用；早期调用时按需建立）
+// Global Lua environment (shared with live scripts; created on demand on early calls)
 if (!variable_global_exists("ntl_lua_globals"))
 {
     global.ntl_lua_globals = ntl_lua_table_new();
@@ -26,9 +26,9 @@ global.ntl_lua_err = "";
 global.ntl_lua_unknown = "";
 try
 {
-    // 直接走 Lua 编译路径：ntl_live_compile 只对 .lua 结尾的路径走 Lua 分支，
-    // 而 "<eval>" 会落进 NTL 解析器（NTL 不支持 local）。
-    // 修复前的写法 ntl_live_compile(_src, "<eval>") 参数顺序颠倒且缺 cache → eval 恒报 [求值异常]。
+    // Go straight through the Lua compile path: ntl_live_compile only takes the Lua branch for paths ending in .lua,
+    // while "<eval>" falls into the NTL parser (NTL does not support local).
+    // The pre-fix form ntl_live_compile(_src, "<eval>") had the arguments reversed and lacked the cache -> eval always reported [eval error].
     var _lc = ntl_lua_compile(_src);
     if (ds_map_find_value(_lc, "ok") != 1)
     {
@@ -49,8 +49,8 @@ if (global.ntl_lua_err != "")
     ntl_console_log(ntl_t("eval.fail") + ntl_err_friendly(global.ntl_lua_err, "<eval>", -1));
     global.ntl_lua_err = "";
 }
-// ★ 以前这里漏了「调用了不存在的函数」这一种失败：ntl_call_host 只写日志、不置 ntl_lua_err，
-//   于是 eval instance_number(obj_time) 在控制台上**什么都不打印**（用户以为命令没反应）。
+// ★ This used to miss the "called a nonexistent function" failure: ntl_call_host only writes a log and does not set ntl_lua_err,
+//   so eval instance_number(obj_time) printed **nothing** on the console (the user thought the command did nothing).
 if (global.ntl_lua_unknown != "")
 {
     ntl_console_log(ntl_ts("eval.unknown", [global.ntl_lua_unknown]));

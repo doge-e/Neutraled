@@ -1,4 +1,4 @@
-/// ntl_obj_step() —— 每帧更新所有 Kristal 对象实例
+/// ntl_obj_step() -- update every Kristal object instance each frame
 if (!variable_global_exists("ntl_objects")) return 0;
 
 var _n = ds_list_size(global.ntl_objects);
@@ -14,7 +14,7 @@ while (_i < _n)
     var _inst = ds_map_find_value(_o, "lua");
     if (_inst == undefined || !is_real(_inst)) continue;
 
-    // 调 Lua 侧的 update（若定义了）
+    // Call update on the Lua side (if defined)
     var _up = ntl_lua_index_get(_inst, "update");
     if (_up != undefined && (ntl_lua_is_fn(_up) || is_string(_up)))
     {
@@ -28,7 +28,7 @@ while (_i < _n)
         _updated += 1;
     }
 
-    // 同步位置（Lua 侧可能改了 x/y）
+    // Sync the position (the Lua side may have changed x/y)
     var _lx = ntl_lua_index_get(_inst, "x");
     var _ly = ntl_lua_index_get(_inst, "y");
     if (_lx != undefined && is_real(_lx)) ds_map_replace(_o, "x", _lx);

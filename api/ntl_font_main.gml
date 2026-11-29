@@ -1,6 +1,6 @@
-/// ntl_font_main() —— 游戏正文/说明行字号（main，EmSize 12，部署期已补 CJK 字形）。
-/// 二级菜单底部的说明行用它：官方那行本来就是小字体，用 mainbig 会超出菜单框宽度
-/// （说明文案里有「本产物实际加载 0 个（磁盘上已安装 47 个）。」这类长句）。
+/// ntl_font_main() -- font size for the game body text / description lines (main, EmSize 12, CJK glyphs patched in at deployment time).
+/// The description line at the bottom of the second-level menu uses it: the vanilla line is a small font already, and mainbig would overflow the menu box width
+/// (the description text contains long sentences like "this build actually loaded 0 (47 installed on disk).").
 var _f = asset_get_index("fnt_main");
 if (_f != -1 && font_exists(_f)) return _f;
 if (variable_global_exists("font_map") && ds_map_exists(global.font_map, "main"))

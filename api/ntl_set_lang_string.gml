@@ -1,12 +1,12 @@
-// ntl_set_lang_string(key, text) —— 注册文本覆盖并**立刻**写入 global.lang_map
-// 旧行为：只写 global.ntl_lang_overrides，等 Step 里那次 ntl_apply_lang_overrides 才生效；
-//         而那次只在第 2 帧跑一遍 —— 晚于它的 mod（热重载/late on_init）永远改不到游戏文字。
+// ntl_set_lang_string(key, text) -- register a text override and write it into global.lang_map **immediately**
+// Old behavior: only wrote global.ntl_lang_overrides and took effect only when ntl_apply_lang_overrides ran in Step;
+//         and that ran only once on frame 2 -- mods that come later (hot reload / late on_init) could never change the game text.
 var _key = string(argument[0]);
 var _txt = (argument_count > 1) ? string(argument[1]) : "";
 if (!variable_global_exists("ntl_lang_overrides")) global.ntl_lang_overrides = ds_map_create();
 ds_map_replace(global.ntl_lang_overrides, _key, _txt);
 
-// ★ F5 接线：立刻生效（覆盖优先于 lang_map，见 ntl_get_lang_string）
+// ★ F5 wiring: effective immediately (overrides take precedence over lang_map, see ntl_get_lang_string)
 var _applied = 0;
 try
 {

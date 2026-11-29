@@ -1,7 +1,7 @@
-/// ntl_autoskip() —— 顶层：按配置自动跳过章节选择器，直接进入目标章节
+/// ntl_autoskip() - top level: auto-skip the chapter selector per config and enter the target chapter directly
 
-// ⚠ 以前这里要求官方 obj_CHAPTER_SELECT 实例存在 —— 但接管时我们把它（连同整条层级）**销毁**了，
-//   于是自动跳过永远提前 return，配置形同虚设（实测：auto_skip_selector=1 完全没反应）。
+// ⚠ This used to require an official obj_CHAPTER_SELECT instance - but on takeover we **destroyed** it (and its whole hierarchy),
+//   so auto-skip always returned early and the config did nothing (measured: auto_skip_selector=1 had no effect at all).
 if (ntl_is_root() != 1) return 0;
 if (global.ntl_ch_loaded != 1) return 0;
 if (!variable_global_exists("ntl_cfg")) return 0;
@@ -17,7 +17,7 @@ if (global.ntl_autoskip_frame < _delay)
 }
 global.ntl_autoskip_done = 1;
 
-// 优先用 id 指定；否则用章节序号
+// Prefer specifying by id; otherwise use the chapter ordinal
 var _id = ds_map_find_value(global.ntl_cfg, "auto_chapter_id");
 if (string_length(_id) > 0 && global.ntl_ch_loaded == 1)
 {
@@ -40,7 +40,7 @@ if (string_length(_id) > 0 && global.ntl_ch_loaded == 1)
                 var _params2 = "";
                 try { _params2 = get_chapter_switch_parameters(); } catch (e) { _params2 = " launcher"; }
                 ntl_log("auto", "自动进入时间线章节: " + _id);
-                // ★ 看门狗现场（2026-09-30）：见 api/ntl_chg_watch.gml
+                // ★ Watchdog scene (2026-09-30): see api/ntl_chg_watch.gml
                 global.ntl_chg_pending = 1;
                 global.ntl_chg_frame = global.ntl_frames;
                 global.ntl_chg_try = 0;
@@ -51,12 +51,12 @@ if (string_length(_id) > 0 && global.ntl_ch_loaded == 1)
                 global.ntl_chg_args = "-game data.win" + _params2;
                 global.ntl_chg_wd = working_directory;
                 global.ntl_chg_pd = program_directory;
-                // ★ t35 F3（t30 真机 §12：契约要求的 ntl_chg*/working_directory/program_directory/
-                //   parameter_string/ntl_is_root 在正常路径不落盘）——登记现场时一次性写全，真机 review 不必再猜。
+                // ★ t35 F3 (t30 real machine §12: the ntl_chg*/working_directory/program_directory/
+                //   parameter_string/ntl_is_root are not written on the normal path) - write them all at once when registering the scene, so a real-machine review needn't guess again.
                 var _chgps = "";
-                // ★ 2026-10-02 真机实证：parameter_string() 在本运行时直接 0xc0000005 崩掉整个进程
-      //   （Windows 事件日志 Application Error id=1000 四次同桶），表现为「按 Z 进章节后进程消失」。
-      //   已彻底移除该调用，不要再加回来。
+                // ★ Verified on a real machine 2026-10-02: parameter_string() crashes the whole process with 0xc0000005 in this run time
+      //   (four times in the same bucket in the Windows event log, Application Error id=1000), showing up as "the process disappears after pressing Z to enter a chapter".
+      //   The call has been removed completely - do not add it back.
       _chgps = "<parameter_string 不可用>";
                 var _chgmsg = "[chg] dir=" + _dir + " pfx=" + "/" + " full=" + "/" + _dir
                         + " kind=timeline order=" + string(_order) + " wd=" + working_directory + " pd=" + program_directory

@@ -1,4 +1,4 @@
-/// ntl_p_unary —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_unary -- old-style script (one same-named script resource per function)
 var _s = argument[0];
     if (ntl_p_is_op(_s, "-") || ntl_p_is_op(_s, "!"))
     {

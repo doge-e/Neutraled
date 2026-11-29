@@ -1,4 +1,4 @@
-/// ntl_agent_autoup_tick() —— 处理 tap 的自动松开（在 ntl_agent_tick 里每帧调）
+/// ntl_agent_autoup_tick() —— handle the automatic release of a tap (called every frame from ntl_agent_tick)
 if (!variable_global_exists("ntl_vk_autoup")) return 0;
 var _keys = ntl_dsmap_keys(global.ntl_vk_autoup);
 for (var _i = 0; _i < array_length(_keys); _i += 1)
@@ -10,7 +10,7 @@ for (var _i = 0; _i < array_length(_keys); _i += 1)
         ds_map_replace(global.ntl_vk_down, _k, 0);
         ds_map_replace(global.ntl_vk_release, _k, global.ntl_agent_frame);
         ds_map_delete(global.ntl_vk_autoup, _k);
-        // repeat：到期后若仍在连按窗口内，再产生一次边沿
+        // repeat: after expiry, if still inside the auto-repeat window, produce one more edge
         if (variable_global_exists("ntl_vk_rep_vk"))
         {
             if (global.ntl_vk_rep_vk > 0 && string(global.ntl_vk_rep_vk) == _k && global.ntl_agent_frame < global.ntl_vk_rep_until)

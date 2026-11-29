@@ -1,4 +1,4 @@
-// ntl_mod_register(id, name, version, entry_script_name) —— 由 builder 内联清单调用
+// ntl_mod_register(id, name, version, entry_script_name) -- called by the builder's inlined manifest
 var _id = string(argument[0]);
 var _name = string(argument[1]);
 var _ver = string(argument[2]);

@@ -1,15 +1,15 @@
-/// ntl_console_register(name, desc, fn, usage, cat, handler) —— 注册控制台命令
+/// ntl_console_register(name, desc, fn, usage, cat, handler) —— register a console command
 ///
-/// 参数：
-///   name    : 命令名。内置命令直接用名字（help / mods / eval）；
-///             mod 注册时自动加前缀 "modid:"（由 ntl_console_register_mod 处理）
-///   desc    : 一句话说明
-///   fn      : 脚本资源索引（-1 = 由 ntl_console_exec 内部分派）
-///   usage   : 参数提示（可选），如 "goto <章节号>"
-///   cat     : 分类（可选）：info / state / action / debug / auto / mod
-///   handler : "builtin"（默认）或 "lua:<路径>"（mod 提供的脚本）
+/// Parameters:
+///   name    : command name. Built-in commands use the bare name (help / mods / eval);
+///             mod registrations get the prefix "modid:" automatically (handled by ntl_console_register_mod)
+///   desc    : one-line description
+///   fn      : script resource index (-1 = dispatched internally by ntl_console_exec)
+///   usage   : argument hint (optional), e.g. "goto <chapter number>"
+///   cat     : category (optional): info / state / action / debug / auto / mod
+///   handler : "builtin" (default) or "lua:<path>" (a script provided by a mod)
 ///
-/// 注册表结构：global.ntl_console_cmds[name] = ds_map{ desc, fn, usage, cat, scope, mod, handler }
+/// Registry structure: global.ntl_console_cmds[name] = ds_map{ desc, fn, usage, cat, scope, mod, handler }
 var _name = string(argument[0]);
 var _desc = string(argument[1]);
 var _fn = -1;

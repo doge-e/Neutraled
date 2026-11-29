@@ -1,10 +1,10 @@
-/// ntl_kristal_init() —— Kristal 引擎兼容层（内含 world / battle 桥接）
-/// 注册 Kristal 运行时的关键全局对象（Kristal / Game / Registry / Assets / Mod / Music / Input / Camera / Draw）
-/// 目标：让 Kristal mod 的 Lua 脚本在 Neutraled 里能加载并执行大部分逻辑
+/// ntl_kristal_init() -- Kristal engine compatibility layer (includes world / battle bridging)
+/// Registers the key global objects of the Kristal run time (Kristal / Game / Registry / Assets / Mod / Music / Input / Camera / Draw)
+/// Goal: let Kristal mod Lua scripts load and run most of their logic inside Neutraled
 if (!variable_global_exists("ntl_lua_globals")) return 0;
 var _g = global.ntl_lua_globals;
 
-// ---------- Kristal 主表 ----------
+// ---------- Kristal main table ----------
 var _k = ntl_lua_table_new();
 ntl_lua_table_set(_k, "version", "0.6.0-neutraled");
 ntl_lua_table_set(_k, "mod", ntl_lua_fn_host("__kr_mod"));
@@ -15,14 +15,14 @@ ntl_lua_table_set(_k, "log", ntl_lua_fn_host("__kr_log"));
 ntl_lua_table_set(_k, "isDev", ntl_lua_fn_host("__kr_false"));
 ntl_lua_table_set(_k, "content", ntl_lua_table_new());
 
-// States 子表（Kristal.States["Game"] 等）
+// States sub-table (Kristal.States["Game"] etc.)
 var _states = ntl_lua_table_new();
 ntl_lua_table_set(_states, "Game", ntl_lua_table_new());
 ntl_lua_table_set(_states, "MainMenu", ntl_lua_table_new());
 ntl_lua_table_set(_states, "Loading", ntl_lua_table_new());
 ntl_lua_table_set(_k, "States", _states);
 
-// getFlag/setFlag（Kristal 常用）
+// getFlag/setFlag (common in Kristal)
 ntl_lua_table_set(_k, "Config", ntl_lua_table_new());
 ntl_lua_table_set(_k, "getPresence", ntl_lua_fn_host("__kr_presence"));
 ntl_lua_table_set(_k, "getFlag", ntl_lua_fn_host("__kr_get_flag"));
@@ -33,7 +33,7 @@ ntl_lua_table_set(_k, "playSound", ntl_lua_fn_host("__kr_play_sound"));
 ntl_lua_table_set(_k, "playMusic", ntl_lua_fn_host("__kr_play_music"));
 ntl_lua_table_set(_g, "Kristal", _k);
 
-// ---------- Game（状态对象）----------
+// ---------- Game (state object) ----------
 var _game = ntl_lua_table_get(_states, "Game");
 ntl_lua_table_set(_game, "world", ntl_lua_table_new());
 ntl_lua_table_set(_game, "party", ntl_lua_table_new());
@@ -49,7 +49,7 @@ ntl_lua_table_set(_game, "getFlag", ntl_lua_fn_host("__kr_get_flag"));
 ntl_lua_table_set(_game, "setFlag", ntl_lua_fn_host("__kr_set_flag"));
 ntl_lua_table_set(_game, "getParty", ntl_lua_fn_host("__kr_true"));
 ntl_lua_table_set(_game, "alert", ntl_lua_fn_host("__kr_log"));
-// Game.world：世界状态（含 timer / can_open_menu / map 等）
+// Game.world: world state (includes timer / can_open_menu / map etc.)
 var _world = ntl_lua_table_get(_game, "world");
 ntl_lua_table_set(_world, "can_open_menu", true);
 ntl_lua_table_set(_world, "map", ntl_lua_table_new());
@@ -67,7 +67,7 @@ ntl_lua_table_set(_g, "Game", _game);
 ntl_lua_table_set(_g, "MainMenu", ntl_lua_table_get(_states, "MainMenu"));
 ntl_lua_table_set(_g, "LoadingState", ntl_lua_table_get(_states, "Loading"));
 
-// ---------- Assets（资源访问 → 桥接到 GM asset_get_index）----------
+// ---------- Assets (asset access -> bridged to GM asset_get_index) ----------
 var _assets = ntl_lua_table_new();
 ntl_lua_table_set(_assets, "getTexture",  ntl_lua_fn_host("__kr_asset"));
 ntl_lua_table_set(_assets, "getSprite",   ntl_lua_fn_host("__kr_asset"));
@@ -79,7 +79,7 @@ ntl_lua_table_set(_assets, "exists",      ntl_lua_fn_host("__kr_asset_exists"));
 ntl_lua_table_set(_assets, "loadTexture", ntl_lua_fn_host("__kr_asset"));
 ntl_lua_table_set(_g, "Assets", _assets);
 
-// ---------- Registry（数据注册表）----------
+// ---------- Registry (data registry) ----------
 var _reg = ntl_lua_table_new();
 ntl_lua_table_set(_reg, "get",     ntl_lua_fn_host("__kr_reg_get"));
 ntl_lua_table_set(_reg, "has",     ntl_lua_fn_host("__kr_false"));
@@ -88,7 +88,7 @@ ntl_lua_table_set(_reg, "getAll",  ntl_lua_fn_host("__kr_reg_all"));
 ntl_lua_table_set(_reg, "getGroup", ntl_lua_fn_host("__kr_reg_all"));
 ntl_lua_table_set(_g, "Registry", _reg);
 
-// ---------- Mod（当前 mod 信息）----------
+// ---------- Mod (current mod info) ----------
 var _mod = ntl_lua_table_new();
 ntl_lua_table_set(_mod, "id", "neutraled.mod");
 ntl_lua_table_set(_mod, "info", ntl_lua_table_new());
@@ -127,11 +127,11 @@ ntl_lua_table_set(_draw, "rectangle", ntl_lua_fn_host("__love_gfx_rectangle"));
 ntl_lua_table_set(_draw, "print", ntl_lua_fn_host("__love_gfx_print"));
 ntl_lua_table_set(_g, "Draw", _draw);
 
-// ---------- 其它常用工具（若未加载则给空表，避免 nil 索引）----------
+// ---------- Other common utilities (an empty table if not loaded, avoiding nil indexing) ----------
 var _stubNames = ["Vector", "LibTimer", "Ease", "SemVer", "Utils", "HookSystem",
                   "FileSystemUtils", "TiledUtils", "ColorUtils", "MathUtils",
                   "StringUtils", "TableUtils", "ClassUtils", "CollisionUtil", "GitFinder"];
-// 只对确实不存在的补桩（require 过的真实库不覆盖）
+// Stub only what is genuinely missing (real libraries already required are not overwritten)
 
 ntl_log("kristal", "Kristal 兼容层已注册");
 return 1;

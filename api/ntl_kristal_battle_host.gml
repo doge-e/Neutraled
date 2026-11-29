@@ -1,4 +1,4 @@
-/// ntl_kristal_battle_host(name, args) —— 战斗/对话桥接的宿主实现
+/// ntl_kristal_battle_host(name, args) -- host implementation of the battle / dialogue bridge
 var _name = string(argument[0]);
 var _args = argument[1];
 if (_args == undefined) _args = [];
@@ -48,7 +48,7 @@ switch (_name)
 
     case "__kr_startCutscene":
     {
-        // 直接调用传入的函数
+        // Call the passed function directly
         if (_a0 != undefined && ntl_lua_is_fn(_a0))
         {
             return ntl_lua_call(_a0, []);
@@ -59,14 +59,14 @@ switch (_name)
 
     case "__kr_world_say":
     {
-        // 显示对话：写到控制台历史 + 屏幕提示
+        // Show dialogue: write to console history + on-screen hint
         var _who = (_n > 0) ? string(_args[0]) : "";
         var _what = (_n > 1) ? string(_args[1]) : "";
         var _line = (_who != "") ? (_who + ": " + _what) : _what;
         ntl_console_log(ntl_ts("btl.line", [_line]));
         ntl_log("kristal", "[say] " + _line);
         global.ntl_say_text = _line;
-        global.ntl_say_frames = 300;    // 显示 5 秒
+        global.ntl_say_frames = 300;    // Show for 5 seconds
         return 1;
     }
 }

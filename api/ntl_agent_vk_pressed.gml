@@ -1,10 +1,10 @@
-/// ntl_agent_vk_pressed(vk) —— 虚拟键本帧是否刚按下（只在注入的那一帧为真）
+/// ntl_agent_vk_pressed(vk) -- whether the virtual key was just pressed this frame (true only on the injected frame)
 if (!variable_global_exists("ntl_vk_press")) return false;
 if (!variable_global_exists("ntl_agent_frame")) return false;
 var _k = string(argument[0]);
 if (!ds_map_exists(global.ntl_vk_press, _k)) return false;
 var _p = ds_map_find_value(global.ntl_vk_press, _k);
-// 窗口 = 注入帧 + 下一帧：游戏对象的 Step 与 obj_ntl_core 的 Step 谁先执行由 depth 决定，
-// 菜单/对话这类对象往往更早 ⇒ 注入那一帧它们已经读过按键了，只能在下一帧补上。
-// （真实键盘的 keyboard_check_pressed 也是「同一帧所有调用者都为真」，所以窗口 1 帧不改变语义。）
+// Window = injection frame + the next frame: which runs first, the Step of game objects or the Step of obj_ntl_core, is decided by depth,
+// and menu/dialogue objects are often earlier -> they have already read the keys on the injection frame, so it can only be added on the next frame.
+// (keyboard_check_pressed for a real keyboard is also "true for all callers in the same frame", so a 1-frame window does not change the semantics.)
 return (_p >= 0) && (global.ntl_agent_frame - _p <= 1);

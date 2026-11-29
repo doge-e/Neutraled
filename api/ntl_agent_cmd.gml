@@ -1,13 +1,13 @@
-/// ntl_agent_cmd(line) —— 执行一条 agent 命令，返回控制台新增文本（可能多行）
-/// 分派策略：agent 专有命令（state/input/agent）先吃掉，其余全部转 ntl_console_exec
-/// —— 这样 agent 天然获得 64 条内置命令 + mod 注册命令的全部能力。
+/// ntl_agent_cmd(line) -- execute one agent command and return the new console text (possibly multiple lines)
+/// Dispatch strategy: agent-specific commands (state/input/agent) are consumed first, everything else is forwarded to ntl_console_exec
+/// -- this way the agent naturally gets all 64 built-in commands plus every mod-registered command.
 var _line = string_trim(string(argument[0]));
 if (_line == "") return "";
 
 if (_line == "state" || _line == "snapshot")
 {
-    // 注意：状态生成里读的是任意全局变量，类型意外（数组转 real）会直接抛异常 —— 必须在这里兜住，
-    // 否则 ntl_agent_consume 的整批命令都会中断（表现为 outbox 完全没这条 seq 的记录）。
+    // Note: state generation reads arbitrary globals and a type surprise (array to real) throws immediately -- it must be caught here,
+    // otherwise the whole batch of commands in ntl_agent_consume is aborted (visible as no record of this seq at all in the outbox).
     var _ok = 0;
     try { _ok = ntl_agent_write_state(); }
     catch (e_state) { return "[agent] 状态生成异常: " + string(e_state); }
@@ -21,8 +21,8 @@ if (_line == "agent off")
 }
 if (string_copy(_line, 1, 6) == "input ") return ntl_agent_input(string_delete(_line, 1, 6));
 
-// btn press|hold|release|tap <index> [frames]：直接写原版输入抽象层（global.input_pressed/held/released）
-// 这是唯一 100% 可靠的原版输入注入点：obj_time 每帧扫键盘后填这三张表，所有 button1_p/button2_h/button3_p 都读它们
+// btn press|hold|release|tap <index> [frames]: write the vanilla input abstraction layer directly (global.input_pressed/held/released)
+// This is the only 100% reliable vanilla input injection point: obj_time scans the keyboard each frame and fills these three tables, and every button1_p/button2_h/button3_p reads them
 if (string_copy(_line, 1, 4) == "btn ")
 {
     var _ba = ntl_live_split_args(string_delete(_line, 1, 4));
@@ -33,7 +33,7 @@ if (string_copy(_line, 1, 4) == "btn ")
     return ntl_agent_btn(_bop, _bix);
 }
 
-// probe <键名>：诊断用 —— 一次列出虚拟键与真实键的四种状态，用来判断注入到底有没有被游戏看到
+// probe <key name>: diagnostics -- lists the four states of virtual and real keys at once, to tell whether the injection is actually seen by the game
 if (string_copy(_line, 1, 5) == "probe")
 {
     var _arg = string_trim(string_delete(_line, 1, 5));
@@ -55,7 +55,7 @@ if (string_copy(_line, 1, 5) == "probe")
     return _po;
 }
 
-// shot <名字>：让游戏自己截图（存到 program_directory/Neutraled/shots/），agent 侧可直接读图
+// shot <name>: have the game take a screenshot itself (saved to program_directory/Neutraled/shots/); the agent side can read the image directly
 if (string_copy(_line, 1, 4) == "shot")
 {
     var _sn = string_trim(string_delete(_line, 1, 4));
@@ -65,11 +65,11 @@ if (string_copy(_line, 1, 4) == "shot")
     return "[shot] " + _sn;
 }
 
-// skip：原版剧情快进 —— 原版键位是 button2（X/Shift 按住），但要求 ALREADY=1（二周目）
-// 且 SKIPBUFFER<0（每帧 -1）。这里直接把这两个前置条件抹平，让 button2 hold 立刻生效。
-// skip：跳过剧情（不是快进）。快进是原版自带的：按住 C/Ctrl（flag[10]==1 时 obj_writer 会
-// 自动连发 Z+X 加速打字，见 dump/ch1/objects/obj_writer.gml:194-212）。这里的 skip 替玩家
-// 一路按 Z，直到整段过场连续 3 秒没有任何变化才停 —— 实现见 api/ntl_skip_story.gml。
+// skip: vanilla plot fast-forward -- the vanilla key is button2 (hold X/Shift), but it requires ALREADY=1 (second playthrough)
+// and SKIPBUFFER<0 (decremented by 1 each frame). Here both preconditions are flattened away so button2 hold takes effect immediately.
+// skip: skip the plot (not fast-forward). Fast-forward is vanilla's own: holding C/Ctrl (with flag[10]==1 obj_writer
+// auto-fires Z+X to speed up typing, see dump/ch1/objects/obj_writer.gml:194-212). The skip here presses
+// Z for the player all the way, stopping only after a full 3 seconds with no change in the cutscene -- see api/ntl_skip_story.gml.
 if (_line == "skip" || string_copy(_line, 1, 5) == "skip ")
 {
     var _ss = string_trim(string_delete(_line, 1, 5));
@@ -88,7 +88,7 @@ if (_line == "skip" || string_copy(_line, 1, 5) == "skip ")
     return "[skip] 开始跳过剧情（最多 " + string(_sm) + " 帧；连续 3 秒无变化自动停；skip off 可手动停）";
 }
 
-// fastfwd：把当前所有实例的事件定时器 alarm[4] 压到 1 帧（DEVICE_CONTACT 等状态机靠它推进）
+// fastfwd: push alarm[4] of every current instance's event timer down to 1 frame (state machines such as DEVICE_CONTACT advance on it)
 if (_line == "fastfwd")
 {
     var _na = 0;
@@ -102,7 +102,7 @@ if (_line == "fastfwd")
     return "[fastfwd] 已压缩 " + string(_na) + " 个 alarm（全部实例 0..11）";
 }
 
-// fastfwd on|off：每帧自动压 alarm（持续快进，直到关闭）
+// fastfwd on|off: compress alarms automatically every frame (continuous fast-forward until turned off)
 if (string_copy(_line, 1, 8) == "fastfwd ")
 {
     var _fa = string_lower(string_trim(string_delete(_line, 1, 8)));
@@ -110,20 +110,20 @@ if (string_copy(_line, 1, 8) == "fastfwd ")
     return "[fastfwd] 每帧自动压 alarm = " + string(global.ntl_ff_auto);
 }
 
-// walk <x> <y> [最多帧数]：走到目标坐标（一次命令走完全程，外部不再逐帧闭环）
+// walk <x> <y> [max frames]: walk to the target coordinates (one command covers the whole trip; no external per-frame loop)
 if (string_copy(_line, 1, 5) == "walk ") return ntl_agent_walk(string_delete(_line, 1, 5));
 if (_line == "walk") return ntl_agent_walk("status");
 
-// instances：把当前房间全部实例写成 instances.json（P4 房间巡检用）
+// instances: write every instance of the current room to instances.json (for the P4 room inspection)
 if (_line == "instances") return ntl_agent_instances();
 
-// battleinfo：导出当前战斗的敌人槽真实属性（MER 修复的真机验收判据）
+// battleinfo: dump the real properties of the enemy slots in the current battle (the on-device acceptance criterion for the MER fix)
 if (_line == "battleinfo") return ntl_agent_battle();
 
-// rooms：枚举 data.win 里所有 room，写 rooms.json（P4 全量巡检的第一步）
+// rooms: enumerate every room in data.win and write rooms.json (the first step of the P4 full inspection)
 if (_line == "rooms") return ntl_agent_rooms();
 
-// tp <x> <y>：把玩家（obj_mainchara）传送到指定坐标（P4 交互触发用：先 tp 到目标身边再 tap z）
+// tp <x> <y>: teleport the player (obj_mainchara) to the given coordinates (used by P4 to trigger interactions: tp next to the target, then tap z)
 if (string_copy(_line, 1, 3) == "tp ")
 {
     var _targs = ntl_live_split_args(string_delete(_line, 1, 3));

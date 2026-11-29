@@ -1,4 +1,4 @@
-/// ntl_lua_key(k) —— 把 Lua 表键规范成 ds_map 键字符串（数字键与字符串键不冲突）
+/// ntl_lua_key(k) -- normalize a Lua table key into a ds_map key string (numeric and string keys do not collide)
 var _k = argument[0];
 if (is_string(_k)) return "s" + _k;
 if (_k == undefined) return "nil";

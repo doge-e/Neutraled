@@ -1,9 +1,9 @@
-/// ntl_modmenu_modinfo(dirname) —— 把 mods/ 目录名对到「本产物已加载清单」：返回 [已加载(0/1), 显示名, 版本]
-/// 数据源：ntl_modmenu_loaded()（<working_directory>Neutraled/mods.json，deploy 时写）。
-/// 匹配规则见 ntl_keynorm（大小写/空格/下划线/点不敏感；Id 另外按 "." 分段逐段比，
-/// 例如目录 dojo 命中 Id "converted.dojo.xanzo1" 的第 2 段）。
-/// 结果缓存在 global.ntl_modmenu_modinfo_cache（面板打开 / 每次按键时清空）；
-/// 读不到清单（老产物、外部 exe）时一律返回「未加载」，绝不猜。
+/// ntl_modmenu_modinfo(dirname) —— map a mods/ directory name to "the list already loaded by this artifact": returns [loaded(0/1), display name, version]
+/// Data source: ntl_modmenu_loaded() (<working_directory>Neutraled/mods.json, written at deploy time).
+/// Matching rules are in ntl_keynorm (case/space/underscore/dot insensitive; Id is additionally compared segment by segment on ".",
+/// e.g. the directory dojo hits the 2nd segment of Id "converted.dojo.xanzo1").
+/// The result is cached in global.ntl_modmenu_modinfo_cache (cleared when the panel opens / on every key press);
+/// when the list cannot be read (old artifact, external exe) always return "not loaded", never guess.
 var _nm = string(argument[0]);
 var _d = ntl_keynorm(_nm);
 if (string_length(_d) <= 0) return [0, _nm, ""];

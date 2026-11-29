@@ -1,20 +1,20 @@
-/// ntl_lua_coroutine(op, ...) —— coroutine 库
+/// ntl_lua_coroutine(op, ...) -- coroutine library
 ///
-/// ⚠️ 实现说明：
-/// NTL 的 Lua 是**树遍历解释器**，没法真正保存/恢复执行位置，
-/// 所以这里提供的是**语义兼容**版本：
+/// ⚠️ Implementation notes:
+/// NTL's Lua is a **tree-walking interpreter**; it cannot really save/restore the execution position,
+/// so what is provided here is a **semantically compatible** version:
 ///
-///   create(f)      → 返回一个协程对象（内部记住函数）
-///   resume(co, ..) → **直接执行完函数**，返回 (true, 返回值...)
-///                    如果函数里调用了 yield，那些值会被收集起来
-///   yield(v)       → 记录一个 yield 值，然后**继续执行**（不真的暂停）
+///   create(f)      -> returns a coroutine object (remembers the function inside)
+///   resume(co, ..) -> **runs the function to completion** and returns (true, return values...)
+///                    if the function calls yield, those values are collected
+///   yield(v)       -> records one yield value and then **continues executing** (no real pause)
 ///   status(co)     → "suspended" / "dead"
-///   wrap(f)        → 返回一个函数，调用它等于 resume
-///   running()      → 返回当前协程（若无则 nil）
-///   isyieldable()  → 恒 false（因为我们不真暂停）
+///   wrap(f)        -> returns a function; calling it equals resume
+///   running()      -> returns the current coroutine (nil if none)
+///   isyieldable()  -> always false (because we do not really pause)
 ///
-/// 对"只是想用协程语法写顺序逻辑"的代码（如 Kristal 的过场动画）**完全够用**；
-/// 对"真的需要交错执行"的代码（如自制调度器）语义会有差异。
+/// For code that "just wants coroutine syntax for sequential logic" (such as Kristal's cutscene animations) it is **fully sufficient**;
+/// for code that "really needs interleaved execution" (such as a self-made scheduler) the semantics differ.
 var _op = string_lower(string(argument[0]));
 if (!variable_global_exists("ntl_co_reg")) global.ntl_co_reg = ds_map_create();
 
@@ -47,11 +47,11 @@ if (_op == "resume")
     ds_map_replace(_co, "status", "running");
     var _f = ds_map_find_value(_co, "fn");
 
-    // 收集 resume 传入的参数
+    // Collect the arguments passed to resume
     var _args = [];
     for (var _i = 2; _i < argument_count; _i += 1) array_push(_args, argument[_i]);
 
-    // 重置 yield 收集
+    // Reset the yield collection
     ds_map_replace(_co, "yields", []);
     global.ntl_co_current = _co;
 
@@ -62,7 +62,7 @@ if (_op == "resume")
     global.ntl_co_current = undefined;
     ds_map_replace(_co, "status", "dead");
 
-    // 返回 (true, 结果...)
+    // Return (true, results...)
     var _out = [true];
     var _ys = ds_map_find_value(_co, "yields");
     if (array_length(_ys) > 0)
@@ -83,7 +83,7 @@ if (_op == "yield")
         for (var _i2 = 1; _i2 < argument_count; _i2 += 1) array_push(_ys2, argument[_i2]);
         ds_map_replace(_co2, "yields", _ys2);
     }
-    // 不真的暂停，返回第一个 yield 值（当作表达式值）
+    // No real pause; return the first yield value (as the expression value)
     return (argument_count > 1) ? argument[1] : undefined;
 }
 
@@ -98,7 +98,7 @@ if (_op == "status")
 // ---- wrap(f) ----
 if (_op == "wrap")
 {
-    // 返回一个"函数名"，调用它等于 resume（NTL 的 Lua 里宿主函数用字符串表示）
+    // Return a "function name"; calling it equals resume (in NTL's Lua host functions are represented by strings)
     return "__host:__co_wrap_trampoline";
 }
 

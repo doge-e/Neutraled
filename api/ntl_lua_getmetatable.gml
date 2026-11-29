@@ -1,8 +1,8 @@
-/// ntl_lua_getmetatable(t) —— 取元表（无则 undefined）
+/// ntl_lua_getmetatable(t) -- get the metatable (undefined when there is none)
 ///
-/// ⚠️ 关键：ds_map_exists 对**无效句柄**会抛 "Data structure with index does not exist"，
-///    不是返回 false。所以必须先用 ds_exists 确认句柄有效。
-///    （os.clock 触发过这个问题：取 os 表的元表时句柄失效）
+/// ⚠️ key point: on an **invalid handle** ds_map_exists throws "Data structure with index does not exist",
+///    it does not return false. So the handle must be confirmed valid with ds_exists first.
+///    (os.clock hit this: the handle was dead while fetching the metatable of the os table)
 var _t = argument[0];
 if (_t == undefined || !is_real(_t)) return undefined;
 if (!ds_exists(_t, ds_type_map)) return undefined;

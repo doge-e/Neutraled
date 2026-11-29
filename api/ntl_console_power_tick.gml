@@ -1,15 +1,15 @@
-/// ntl_console_power_tick() —— 强力指令的每帧驱动（god / 单帧推进 / watch）
+/// ntl_console_power_tick() -- per-frame driver for power commands (god / single frame advance / watch)
 if (!variable_global_exists("ntl_paused")) global.ntl_paused = 0;
 if (!variable_global_exists("ntl_step_frames")) global.ntl_step_frames = 0;
 if (!variable_global_exists("ntl_step_armed")) global.ntl_step_armed = 0;
 
-// 冻结状态下的单帧推进 —— ★ 两阶段实现（2026-11-15 实测修复）
-// 旧实现把 activate_all() 和 deactivate_all() 放在同一帧里：本函数由 obj_ntl_core 的
-// Step 事件（api/events/Step_1.gml:78）调用，而它在本帧事件链的末尾执行 —— 激活后
-// 当帧再没有其他对象能跑 Step，下一帧又立刻被冻回去，于是「step n」等同于什么都没做
-// （实测 pause 后 step 60，前后截图 md5 完全相同）。
-// 现在拆成两阶段：奇数帧只激活（armed=0 → 1），偶数帧才消耗一帧预算并在预算归零时
-// 重新冻结。代价是 n 帧推进需要 n+1 帧真实时间，但每一帧都真的跑到了。
+// single frame advance while frozen -- ★ two-phase implementation (measured fix, 2026-11-15)
+// the old implementation called activate_all() and deactivate_all() in the same frame: this function is called from obj_ntl_core's
+// Step event (api/events/Step_1.gml:78), which runs at the end of the frame's event chain -- after activation
+// no other object could run its Step that frame and the next frame was frozen again at once, so "step n" did nothing at all
+// (measured: step 60 after pause, the screenshots before and after had identical md5).
+// now split into two phases: odd frames only arm (armed=0 -> 1), even frames consume one frame of budget and, once the budget hits zero,
+// freeze again. The cost is that advancing n frames needs n+1 frames of real time, but every frame really runs.
 if (global.ntl_paused == 1 && global.ntl_step_frames > 0)
 {
     if (global.ntl_step_armed == 0)
@@ -28,8 +28,8 @@ if (global.ntl_paused == 1 && global.ntl_step_frames > 0)
     }
 }
 
-// speed 目标值维持（2026-11-17）：见 ntl_console_power.gml 的 speed 分支注释。
-// 单独设一次会被别处改回原值，这里每帧压回去；speed 1 / 未设置时不干预。
+// keep the speed target value (2026-11-17): see the speed branch comment in ntl_console_power.gml.
+// setting it once gets reset elsewhere, so it is pushed back every frame; not touched when speed is 1 / unset.
 if (variable_global_exists("ntl_speed_target") && is_real(global.ntl_speed_target) && global.ntl_speed_target > 0)
 {
     try
@@ -39,7 +39,7 @@ if (variable_global_exists("ntl_speed_target") && is_real(global.ntl_speed_targe
     catch (e_spd) { }
 }
 
-// 延时脚本队列（autorun 里的 sleep）：每帧推进，到点执行
+// delayed script queue (sleep in autorun): advance every frame, execute when due
 if (variable_global_exists("ntl_script_queue") && array_length(global.ntl_script_queue) > 0)
 {
     var _q = global.ntl_script_queue;
@@ -54,8 +54,8 @@ if (variable_global_exists("ntl_script_queue") && array_length(global.ntl_script
             catch (e)
             {
                 ntl_console_log(ntl_ts("au.delay_fail", [_it[1], e]));
-                // ★ 缺陷 3 修复：同一错误必须落盘 dr-api.log —— 无人值守的 autorun
-                //   （sleep N 之后的命令）失败时只进内存控制台等于无迹可查。
+                // ★ defect 3 fix: the same error must go to dr-api.log -- an unattended autorun
+                //   (commands after sleep N) failing only into the in-memory console leaves no trace to check.
                 ntl_log("console", "[延时命令失败] " + string(_it[1]) + " → " + string(e));
             }
         }
@@ -64,7 +64,7 @@ if (variable_global_exists("ntl_script_queue") && array_length(global.ntl_script
     global.ntl_script_queue = _keep2;
 }
 
-// freeze：每帧把指定变量锁成指定值（不填值 = 首次记下当前值后保持）
+// freeze: lock the named variables to the given values every frame (no value = record the current one on first hit and keep it)
 if (variable_global_exists("ntl_freeze") && array_length(global.ntl_freeze) > 0)
 {
     var _fzn = array_length(global.ntl_freeze);
@@ -100,7 +100,7 @@ if (variable_global_exists("ntl_freeze") && array_length(global.ntl_freeze) > 0)
         }
         catch (e)
         {
-            // 只报一次，避免每帧刷日志
+            // report only once, to avoid spamming the log every frame
             if (!variable_global_exists("ntl_freeze_err")) global.ntl_freeze_err = "";
             var _emsg = string(e);
             if (global.ntl_freeze_err != _emsg)
@@ -112,12 +112,12 @@ if (variable_global_exists("ntl_freeze") && array_length(global.ntl_freeze) > 0)
     }
 }
 
-// 无敌：每帧把 HP 拉满
+// god mode: refill HP every frame
 if (variable_global_exists("ntl_god") && global.ntl_god == 1)
 {
-    // ★ 2026-09-28 实测事故修复：本 tick 跑在 obj_ntl_core 的 Step 事件里，
-    //   ntl_console_exec 的 try/catch 兜不到这里 ⇒ 一旦 hp_fill 抛错，游戏当场 Code Error。
-    //   现在出错就自动关掉无敌，并把原因写进控制台与 dr-api.log。
+    // ★ 2026-09-28 measured crash fix: this tick runs inside obj_ntl_core's Step event,
+    //   so the try/catch of ntl_console_exec cannot cover it ⇒ if hp_fill throws, the game dies with a Code Error on the spot.
+    //   now any error automatically turns god mode off and writes the reason to the console and dr-api.log.
     try { ntl_console_hp_fill(); }
     catch (e)
     {
@@ -127,7 +127,7 @@ if (variable_global_exists("ntl_god") && global.ntl_god == 1)
     }
 }
 
-// watch：逐帧把变量值写进日志（不动控制台，避免刷屏）
+// watch: write the variable values to the log every frame (no console output, to avoid spam)
 if (variable_global_exists("ntl_watch") && array_length(global.ntl_watch) > 0)
 {
     var _keep = [];
@@ -156,14 +156,14 @@ if (variable_global_exists("ntl_watch") && array_length(global.ntl_watch) > 0)
     global.ntl_watch = _keep;
 }
 
-// 「跳过剧情」引擎（skipstory 命令）：每帧驱动，见 api/ntl_skip_story.gml
+// the "skip story" engine (skipstory command): driven every frame, see api/ntl_skip_story.gml
 try { ntl_skip_story("tick"); } catch (e_skip) {
     if (!variable_global_exists("ntl_skip_err_n")) global.ntl_skip_err_n = 0;
     global.ntl_skip_err_n += 1;
     if (global.ntl_skip_err_n <= 3) ntl_log("skip", "tick 抛异常: " + string(e_skip));
 }
 
-// 剧情快照自动采集（每进入一个新房间存一份，供 warp 应用）：见 api/ntl_snap.gml
+// automatic story snapshot capture (one per new room, applied by warp): see api/ntl_snap.gml
 try { ntl_snap("tick"); } catch (e_snap) { }
 
 return 0;

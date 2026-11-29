@@ -1,4 +1,4 @@
-/// ntl_lua_p_is(s, text, offset=0) —— 当前 token 是否为指定关键字/运算符
+/// ntl_lua_p_is(s, text, offset=0) -- is the current token the given keyword/operator
 var _s = argument[0];
 var _text = string(argument[1]);
 var _off = (argument_count > 2) ? argument[2] : 0;

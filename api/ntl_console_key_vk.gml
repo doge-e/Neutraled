@@ -1,4 +1,4 @@
-/// ntl_console_key_vk(keyName) —— 键名 → 虚拟键码
+/// ntl_console_key_vk(keyName) -- key name -> virtual key code
 var _k = string_upper(string(argument[0]));
 switch (_k)
 {

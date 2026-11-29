@@ -1,8 +1,8 @@
-/// ntl_agent_walk(args) —— 走到目标坐标（一次命令走完全程，外部不再逐帧闭环）
-/// 用法：walk <x> <y> [最多帧数] | walk stop | walk status
-/// 原理：每帧读玩家坐标，直接写 global.input_held 的四个方向位（在 obj_time 重建之后覆盖，
-///       与 ntl_agent_btn_tick 同一时机），到达 / 卡住 / 超时 自动停并写 outbox。
-/// 为什么不是 input down/up：外部闭环一轮 0.6s 只走 20-40px；这里一次 RTT 走完全程。
+/// ntl_agent_walk(args) - walk to the target coordinates (one command covers the whole trip; the outside no longer closes the loop frame by frame)
+/// Usage: walk <x> <y> [max frames] | walk stop | walk status
+/// How it works: read the player coordinates every frame and write the four direction bits of global.input_held directly (overwriting after obj_time rebuilds them,
+///       the same timing as ntl_agent_btn_tick); it stops automatically on arrival / stuck / timeout and writes to the outbox.
+/// Why not input down/up: one external closed-loop round takes 0.6s and covers only 20-40px; here one RTT covers the whole trip.
 
 if (!variable_global_exists("ntl_walk_on"))
 {

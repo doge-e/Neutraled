@@ -1,23 +1,23 @@
-/// ntl_rt_repair() —— 让运行时目录（游戏沙箱 "Neutraled/"）重新可写
-/// 返回可用前缀（"Neutraled/" 或 <安装区>/Neutraled/）；修不好返回 ""
-/// ★ 用户主诉（2026-10-03）：「无存档进入 kristal 章节不应当提示，应当自动修复后继续」
-/// 事故：%LOCALAPPDATA%\DELTARUNE 是指向 <游戏根>\Neutraled\saves\DELTARUNE 的目录联接；
-///   saves 下的目标目录被删掉后联接悬空，而 Windows **无法透过悬空联接创建文件** ——
-///   launch-request.json / external-*.txt 标记 / dr-api.log 全部静默写失败（玩家只看到「点了没反应」）。
-/// 修法：用**绝对路径**把联接目标目录 <游戏根>\Neutraled\saves\<存档区名>\Neutraled\ 建回来
-///   （绝对路径不受沙箱重定向；见 ntl_rt_probe.gml 的路径口径说明）。
+/// ntl_rt_repair() -- make the run time directory (game sandbox "Neutraled/") writable again
+/// returns the usable prefix ("Neutraled/" or <install area>/Neutraled/); returns "" if it cannot be repaired
+/// ★ user's main complaint (2026-10-03): "entering the kristal chapter without a save must not prompt, it should auto-repair and continue"
+/// incident: %LOCALAPPDATA%\DELTARUNE is a directory junction to <game root>\Neutraled\saves\DELTARUNE;
+///   once the target directory under saves is deleted the junction dangles, and Windows **cannot create files through a dangling junction** --
+///   launch-request.json / external-*.txt markers / dr-api.log all fail silently (the player only sees "clicked and nothing happened").
+/// fix: recreate the junction target directory <game root>\Neutraled\saves\<save area name>\Neutraled\ with an **absolute path**
+///   (absolute paths are not redirected by the sandbox; see the path notes in ntl_rt_probe.gml).
 var _pd = string(program_directory);
 _pd = string_replace_all(_pd, chr(92), "/");
 if (string_length(_pd) > 0 && string_char_at(_pd, string_length(_pd)) != "/") _pd = _pd + "/";
 
-// ① 本来就正常（绝大多数情况，只多写一个几十字节的探针文件）
+// ① already fine (the vast majority of cases, only one extra probe file of a few dozen bytes)
 if (ntl_rt_probe("Neutraled/") == 1) return "Neutraled/";
 
-// ② 只是 Neutraled 子目录缺失（联接有效）：补建即可
+// ② only the Neutraled subdirectory is missing (the junction is valid): just recreate it
 try { ntl_ensure_dir("Neutraled/.rw-probe"); } catch (e_rt0) { }
 if (ntl_rt_probe("Neutraled/") == 1) return "Neutraled/";
 
-// ③ 联接悬空：按约定把目标目录建回来
+// ③ dangling junction: recreate the target directory as agreed
 var _base = _pd;
 if (string_pos("chapter", string_lower(ntl_rt_savename(_pd))) == 1)
 {
@@ -41,7 +41,7 @@ else
     ntl_log("rt", "[rt] 拿不到存档区目录名（game_save_id=" + string(game_save_id) + "），无法补建联接目标");
 }
 
-// ④ 兜底：安装区（守候进程同样轮询 <安装区>\Neutraled\launch-request.json）
+// ④ fallback: the install area (the daemon also polls <install area>\Neutraled\launch-request.json)
 if (ntl_rt_probe(_pd + "Neutraled/") == 1)
 {
     ntl_log("rt", "[rt] 存档区不可写，退回安装区前缀: " + _pd + "Neutraled/");

@@ -1,4 +1,4 @@
-/// ntl_lua_eval_args(env, argNodes) —— 求值参数列表（最后一个表达式若为多值则展开）
+/// ntl_lua_eval_args(env, argNodes) -- evaluate an argument list (the last expression is expanded if it is multi-valued)
 var _env = argument[0];
 var _nodes = argument[1];
 var _out = [];

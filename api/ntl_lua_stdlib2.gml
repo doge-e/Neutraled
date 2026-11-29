@@ -1,4 +1,4 @@
-/// ntl_lua_stdlib2() —— 元表 / 模块 / 常用补充库注册
+/// ntl_lua_stdlib2() - register metatables / modules / common supplementary libraries
 if (!variable_global_exists("ntl_lua_globals")) return 0;
 var _g = global.ntl_lua_globals;
 
@@ -10,7 +10,7 @@ ntl_lua_table_set(_g, "collectgarbage", ntl_lua_fn_host("__lua_noop"));
 ntl_lua_table_set(_g, "print",          ntl_lua_fn_host("__lua_print"));
 ntl_lua_table_set(_g, "require",        ntl_lua_fn_host("__lua_require"));
 
-// os（Kristal 常用）
+// os (commonly used by Kristal)
 var _os = ntl_lua_table_new();
 ntl_lua_table_set(_os, "time",  ntl_lua_fn_host("__lua_os_time"));
 ntl_lua_table_set(_os, "clock", ntl_lua_fn_host("__lua_os_clock"));
@@ -18,17 +18,17 @@ ntl_lua_table_set(_os, "date",  ntl_lua_fn_host("__lua_os_date"));
 ntl_lua_table_set(_os, "getenv", ntl_lua_fn_host("__lua_noop"));
 ntl_lua_table_set(_g, "os", _os);
 
-// io（仅占位，避免 nil 报错）
+// io (placeholder only, to avoid nil errors)
 var _io = ntl_lua_table_new();
 ntl_lua_table_set(_io, "write", ntl_lua_fn_host("__lua_print"));
 ntl_lua_table_set(_g, "io", _io);
 
-// table 补充
+// table supplements
 var _tab = ntl_lua_table_get(_g, "table");
 if (_tab == undefined) { _tab = ntl_lua_table_new(); ntl_lua_table_set(_g, "table", _tab); }
 ntl_lua_table_set(_tab, "unpack", ntl_lua_fn_host("__lua_unpack"));
 ntl_lua_table_set(_tab, "getn",   ntl_lua_fn_host("__lua_str_len"));
-// ---- coroutine（语义兼容版，见 ntl_lua_coroutine.gml 的说明）----
+// ---- coroutine (semantics-compatible version, see the notes in ntl_lua_coroutine.gml) ----
 var _co = ntl_lua_table_new();
 ntl_lua_table_set(_co, "create",       ntl_lua_fn_host("__co_create"));
 ntl_lua_table_set(_co, "resume",       ntl_lua_fn_host("__co_resume"));
@@ -44,7 +44,7 @@ ntl_lua_table_set(_g, "coroutine", _co);
 ntl_lua_table_set(_g, "load",       ntl_lua_fn_host("__lua_load"));
 ntl_lua_table_set(_g, "loadstring", ntl_lua_fn_host("__lua_loadstring"));
 
-// ---- debug 库 ----
+// ---- debug library ----
 var _dbg = ntl_lua_table_new();
 ntl_lua_table_set(_dbg, "traceback",  ntl_lua_fn_host("__dbg_traceback"));
 ntl_lua_table_set(_dbg, "getinfo",    ntl_lua_fn_host("__dbg_getinfo"));
@@ -54,7 +54,7 @@ ntl_lua_table_set(_dbg, "getlocal",   ntl_lua_fn_host("__dbg_getlocal"));
 ntl_lua_table_set(_dbg, "setlocal",   ntl_lua_fn_host("__dbg_setlocal"));
 ntl_lua_table_set(_g, "debug", _dbg);
 
-// ---- love.event（最小兼容）----
+// ---- love.event (minimal compatibility) ----
 if (variable_global_exists("love"))
 {
     var _ev = ntl_lua_table_new();
@@ -66,7 +66,7 @@ if (variable_global_exists("love"))
     ntl_lua_table_set(love, "event", _ev);
 }
 
-// ---- io / os 的部分兼容（Kristal 偶尔用）----
+// ---- partial io / os compatibility (Kristal uses them occasionally) ----
 var _io = ntl_lua_table_new();
 ntl_lua_table_set(_io, "write", ntl_lua_fn_host("__io_write"));
 ntl_lua_table_set(_g, "io", _io);

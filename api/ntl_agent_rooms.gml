@@ -1,6 +1,6 @@
-/// ntl_agent_rooms() —— 枚举当前 data.win 里所有 room（按 asset 索引），写 rooms.json
-/// GML 没有「列出所有 room」的 API，只能对索引区间调 room_exists() 探测。
-/// 性能：单次探测是 asset 表查找，实测 5000 次循环 < 5 ms（远低于一帧预算）。
+/// ntl_agent_rooms() -- enumerate every room in the current data.win (by asset index) and write rooms.json
+/// GML has no API to "list all rooms", so the index range has to be probed with room_exists().
+/// Performance: a single probe is an asset table lookup, measured at < 5 ms for 5000 iterations (far below one frame's budget).
 var _q = chr(34);
 var _sb = "";
 var _cnt = 0;

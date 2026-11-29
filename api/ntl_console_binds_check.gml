@@ -1,4 +1,4 @@
-/// ntl_console_binds_check() —— 每帧检查按键绑定（控制台打开时）
+/// ntl_console_binds_check() -- check key bindings every frame (while the console is open)
 if (!variable_global_exists("ntl_console_binds")) return 0;
 if (!global.ntl_console_open) return 0;
 var _keys = ntl_dsmap_keys(global.ntl_console_binds);

@@ -1,6 +1,6 @@
-/// ntl_rt_stash(txt, name) —— 运行时目录当前不可写：把拼好的启动请求**挂起**，稍后自动重试
-/// ★ 用户要求（2026-10-03）：这种情况不许弹提示、更不许直接放弃 —— 自动修复后继续。
-/// 由 ntl_root_step.gml 的门控段每约 20 帧调用 ntl_rt_retry() 重试落盘。
+/// ntl_rt_stash(txt, name) -- the run time directory is not writable right now: **stash** the assembled launch request and retry automatically later
+/// ★ User requirement (2026-10-03): in this case no prompt is allowed, and giving up is even less allowed -- repair automatically and continue.
+/// The gating section of ntl_root_step.gml calls ntl_rt_retry() about every 20 frames to retry the write.
 var _txt = string(argument[0]);
 var _name = string(argument[1]);
 global.ntl_rt_pending_txt = _txt;

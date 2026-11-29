@@ -1,5 +1,5 @@
-/// ntl_player_interact(map) —— 玩家与地图对象交互（按 E/Z 触发最近的）
-/// 触发时把对象信息写进 global.ntl_interact_* 供 live/脚本读取，并调用 on_interact 事件
+/// ntl_player_interact(map) -- player interacts with map objects (E/Z triggers the nearest one)
+/// On trigger it writes the object info into global.ntl_interact_* for live/scripts to read, and calls the on_interact event
 var _mp = argument[0];
 if (!variable_global_exists("ntl_player")) return 0;
 var _p = global.ntl_player;
@@ -9,7 +9,7 @@ var _py = ds_map_find_value(_p, "y") + ds_map_find_value(_p, "h") / 2;
 var _near = ntl_map_objects_near(_mp, _px, _py, 48);
 global.ntl_near_count = array_length(_near);
 
-// 更新"最近对象"状态（供绘制提示）
+// Update the "nearest object" state (for the draw hint)
 if (array_length(_near) > 0)
 {
     global.ntl_near_obj = _near[0];
@@ -23,7 +23,7 @@ else
     global.ntl_near_type = "";
 }
 
-// 按键触发（E 或 Z），去抖
+// Key trigger (E or Z), debounced
 if (!variable_global_exists("ntl_interact_held")) global.ntl_interact_held = false;
 var _key = keyboard_check_direct(ord("E")) || keyboard_check_direct(ord("Z")) || keyboard_check_direct(vk_enter);
 if (_key && !global.ntl_interact_held && array_length(_near) > 0)
@@ -34,12 +34,12 @@ if (_key && !global.ntl_interact_held && array_length(_near) > 0)
     global.ntl_interact_obj = ds_map_find_value(_hit, "obj");
     ntl_log("map", "交互触发: " + string(global.ntl_interact_name) +
             " (组 " + string(global.ntl_interact_group) + ")");
-    // 广播给 live 脚本
+    // Broadcast to live scripts
     if (variable_global_exists("ntl_live_ready"))
     {
         try { ntl_live_emit("on_interact", 0); } catch (e) { ntl_log("player", "[ntl] ntl_player_interact.gml:40 ntl_live_emit(on_interact) 失败: " + string(e)); }
     }
-    // 触发计数（演示用）
+    // Trigger counter (for the demo)
     if (!variable_global_exists("ntl_interact_count")) global.ntl_interact_count = 0;
     global.ntl_interact_count += 1;
 }

@@ -1,10 +1,10 @@
-/// ntl_mod_emit(eventName, data) —— 跨 mod 事件广播
+/// ntl_mod_emit(eventName, data) -- cross-mod event broadcast
 ///
-/// 用法：
-///   发送方：  ntl_mod_emit("boss_defeated", { name = "snowlver" })
-///   接收方：  ntl_mod_on("boss_defeated", function(d) print(d.name) end)
+/// Usage:
+///   sender:   ntl_mod_emit("boss_defeated", { name = "snowlver" })
+///   receiver: ntl_mod_on("boss_defeated", function(d) print(d.name) end)
 ///
-/// 事件名建议加 mod 前缀避免碰撞："mymod:boss_defeated"
+/// Prefix event names with the mod name to avoid collisions: "mymod:boss_defeated"
 var _evt = string(argument[0]);
 var _data = (argument_count > 1) ? argument[1] : undefined;
 

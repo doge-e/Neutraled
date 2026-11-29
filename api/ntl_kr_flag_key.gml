@@ -1,5 +1,5 @@
-/// ntl_kr_flag_key(args) —— 从参数表里取出 flag 键
-/// 跳过表参数（方法调用的 self 或配置对象），返回第一个字符串或数字
+/// ntl_kr_flag_key(args) —— extract the flag key from an argument list
+/// skips table arguments (the self of a method call or a config object) and returns the first string or number
 var _args = argument[0];
 var _n = array_length(_args);
 for (var _i = 0; _i < _n; _i += 1)

@@ -1,7 +1,7 @@
-/// ntl_console_hp_fill() —— 把 HP 拉满（god 每帧调用；找不到就静默）
-// ★ 2026-09-28 实测事故修复（god 崩机）：本函数由 ntl_console_power_tick 在 Step 事件里每帧调用，
-//   那里 try/catch 兜不住 ⇒ 任何抛错都会让游戏弹 Code Error 直接死。现在整体包 try/catch，
-//   最坏情况只是"这次没拉满"，绝不带走游戏；非数值的 HP/MAXHP 变量一律忽略。
+/// ntl_console_hp_fill() -- fill HP to max (called every frame by god; stays silent if not found)
+// ★ 2026-09-28 measured crash fix (god killed the game): this function is called every frame from the Step event by ntl_console_power_tick,
+//   where try/catch could not contain it => any throw made the game pop a Code Error and die. It is now wrapped in try/catch as a whole,
+//   so the worst case is "not filled this time" and never takes the game down; non-numeric HP/MAXHP variables are ignored.
 try
 {
     var _m = ntl_console_hp_find();

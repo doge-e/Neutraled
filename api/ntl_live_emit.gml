@@ -1,12 +1,12 @@
-/// ntl_live_emit —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_live_emit -- old-style script (one same-named script resource per function)
 var _event = argument[0];
 var _arg = argument[1];
-global.ntl_ctx_event = _event;   // 错误定位：当前事件名（on_frame / on_draw …）
+global.ntl_ctx_event = _event;   // Error location: the current event name (on_frame / on_draw ...)
     if (!variable_global_exists("ntl_live_mods")) return 0;
     if (!variable_global_exists("ntl_live_enabled")) return 0;
     if (global.ntl_live_enabled != 1) return 0;
 
-    // ★ 首次广播 on_init 前，按依赖关系重排加载顺序（mod 互操作要求被依赖者先跑）
+    // ★ Before the first on_init broadcast, reorder loading by dependency (mod interop requires dependencies to run first)
     if (_event == "on_init" && !variable_global_exists("ntl_live_sorted"))
     {
         global.ntl_live_sorted = 1;
@@ -27,7 +27,7 @@ global.ntl_ctx_event = _event;   // 错误定位：当前事件名（on_frame / 
         var _file = ds_map_find_value(_hooks, _event);
         var _path = ds_map_find_value(_entry, "dir") + _file;
 
-        // 源码读取（仅首次）+ AST 缓存（避免每帧重新解析）
+        // source read (first time only) + AST cache (avoids re-parsing every frame)
         var _srcCache = ds_map_find_value(_entry, "cache");
         var _astCache = ds_map_find_value(_entry, "astcache");
         if (!is_real(_srcCache) || !ds_exists(_srcCache, ds_type_map)) continue;
@@ -39,19 +39,19 @@ global.ntl_ctx_event = _event;   // 错误定位：当前事件名（on_frame / 
             _src = ntl_live_file_read(_path);
             ds_map_add(_srcCache, _path, _src);
         }
-        // 调试埋点（global.ntl_live_debug = 1 时开启）
+        // Debug instrumentation (enabled when global.ntl_live_debug = 1)
         var _dbg = 0;
         if (variable_global_exists("ntl_live_debug") && global.ntl_live_debug == 1) _dbg = 1;
         if (_dbg == 1) ntl_log("live", "  > " + _event + " -> " + _file + " (" + string(string_length(_src)) + " chars)");
         var _env = ds_map_find_value(_entry, "env");
-        // 事件参数存入环境，脚本可用 arg 读取
+        // event arguments are stored in the environment; scripts can read them as arg
         ntl_e_env_set(_env, "arg", _arg);
         ntl_e_env_set(_env, "mod_name", ds_map_find_value(_entry, "name"));
-        // 当前 mod 目录（Lua 的 require 用它做模块搜索）
+        // current mod directory (Lua's require uses it for module search)
         global.ntl_lua_mod_dir = ds_map_find_value(_entry, "dir");
         ntl_e_env_set(_env, "__mod_dir", global.ntl_lua_mod_dir);
-        // ★ 专用变量：当前正在执行的 mod id（供 ntl_mod_export 等互操作 API 使用）
-        //   不用 ntl_ctx_module 是因为它会被多处改写，不可靠
+        // ★ Dedicated variable: the mod id currently executing (used by interop APIs such as ntl_mod_export)
+        //   ntl_ctx_module is not used because it gets rewritten in many places and is unreliable
         global.ntl_current_mod = string(ds_map_find_value(_entry, "name"));
         global.ntl_ctx_module = global.ntl_current_mod;
         var _ast = ntl_live_compile(_path, _src, _astCache);
@@ -61,7 +61,7 @@ global.ntl_ctx_event = _event;   // 错误定位：当前事件名（on_frame / 
         if (_ast != undefined)
         {
             var _lbl = ds_map_find_value(_entry, "name") + "/" + _file;
-            // ★ F4：记录每个 mod 的耗时（用于 profile 排行）
+            // ★ F4: record each mod's time cost (for the profile ranking)
             var _t0 = current_time;
             if (_isLua)
             {

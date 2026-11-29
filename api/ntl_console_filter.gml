@@ -1,4 +1,4 @@
-/// ntl_console_filter(mode) —— 日志过滤（只看某类输出）
+/// ntl_console_filter(mode) —— log filtering (only show one kind of output)
 /// mode: "all" / "error" / "warn" / "cmd"
 if (!variable_global_exists("ntl_console_filter_mode")) global.ntl_console_filter_mode = "all";
 var _m = string_lower(string_trim(string(argument[0])));

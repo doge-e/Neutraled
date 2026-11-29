@@ -1,2 +1,2 @@
-/// ntl_perf_time() —— 性能测试用的时间源（毫秒）
+/// ntl_perf_time() -- time source for performance tests (milliseconds)
 return current_time;

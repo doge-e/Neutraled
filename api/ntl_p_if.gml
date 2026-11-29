@@ -1,4 +1,4 @@
-/// ntl_p_if —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_if -- old-style script (one same-named script asset per function)
 var _s = argument[0];
     ntl_p_next(_s);   // if
     ntl_p_expect_op(_s, "(");

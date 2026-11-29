@@ -1,4 +1,4 @@
-/// ntl_p_or —— 老式脚本（每个函数一个同名脚本资源）
+/// ntl_p_or -- legacy scripts (one same-named script resource per function)
 var _s = argument[0];
     var _l = ntl_p_and(_s);
     while (ntl_p_is_op(_s, "||"))

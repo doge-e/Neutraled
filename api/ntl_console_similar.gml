@@ -1,4 +1,4 @@
-/// ntl_console_similar(a, b) —— 命令名相似度打分（给"你是不是想输入 xxx"用；越大越像，0 = 不像）
+/// ntl_console_similar(a, b) -- command name similarity score (used for "did you mean xxx"; the higher the closer, 0 = unrelated)
 var _a = string_lower(string(argument[0]));
 var _b = string_lower(string(argument[1]));
 var _la = string_length(_a);
@@ -13,8 +13,8 @@ while (_pre < _min)
     if (string_char_at(_a, _pre + 1) != string_char_at(_b, _pre + 1)) break;
     _pre += 1;
 }
-if (_pre == _min) return 50 + _min;                                        // 一个是另一个的前缀
-if (string_pos(_a, _b) > 0 || string_pos(_b, _a) > 0) return 20 + _pre;    // 包含关系
-if (_pre >= 2) return _pre;                                                // 共同前缀（后半段打错）
-if (string_char_at(_a, 1) == string_char_at(_b, 1)) return 2;              // 首字母相同，弱提示
+if (_pre == _min) return 50 + _min;                                        // one is a prefix of the other
+if (string_pos(_a, _b) > 0 || string_pos(_b, _a) > 0) return 20 + _pre;    // containment
+if (_pre >= 2) return _pre;                                                // common prefix (the tail is mistyped)
+if (string_char_at(_a, 1) == string_char_at(_b, 1)) return 2;              // same first letter, weak hint
 return 0;

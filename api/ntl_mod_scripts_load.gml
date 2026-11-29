@@ -1,20 +1,20 @@
-/// ntl_mod_scripts_load() —— 加载 mods/ 下所有 mod 自己的 Lua 脚本
-/// ★ 这一步是 **mod 互操作** 的前提：没有它，mod 的 main.lua 根本不会跑。
+/// ntl_mod_scripts_load() - load every mod's own Lua scripts under mods/
+/// ★ This step is the prerequisite for **mod interop**: without it, a mod's main.lua never runs at all.
 ///
-/// 修复历史：
-///   1) 章节检测原来用 while 数数字，结果得到 "chapter4_"(多下划线) → 改为直接用配置的章节号
-///   2) 目录枚举原来只靠 file_find_first → 改为多级回退
-///   3) 叶子目录原来按 [_chap, "root"] 加载（把 root 当通配符）→ 章节进程会加载 root 作用域
-///      的 mod 脚本，而 root 叶子的 live 桥只编译进 root 产物 → `[错误] 未知函数: <slug>_hooks`。
-///      现改为只加载当前目标 [_chap]：root 是目标名，不是「对所有章节生效」（见下面 :66 的注释）。
-///   4) 作用域来源以前只靠路径猜（时间线产物猜不出 → 退回 config.auto_chapter，而它从不随产物
-///      更新）→ 现在优先读部署时写入本产物的 Neutraled/scope.json（ntl_product_scope），
-///      路径与 config 只作兜底。
-///   5) 只认 `mods/<mod>/<author>/<chapter>/mod.json`（格式 B）→ 格式 A
-///      `mods/<chapter>/<mod>/` 与格式 C `mods/<mod>/mod.json` 的 Lua 永不执行
-///      （builder 的 ModScanner.cs:47-84 三种格式都认，运行时原来只认 B）。
-///      现在三种格式统一收集成候选叶子；C 的 chapter 取 mod.json 的 chapter（缺省 = 对所有章节生效，
-///      与 builder/Mods.cs:357-359 的 effChapter 语义一致）。
+/// Fix history:
+///   1) Chapter detection used to count digits in a while loop, which yielded "chapter4_" (an extra underscore) → now it uses the configured chapter number directly
+///   2) Directory enumeration used to rely on file_find_first alone → now it has a multi-level fallback chain
+///   3) Leaf directories used to load as [_chap, "root"] (treating root as a wildcard) → a chapter process would load root-scope
+///      mod scripts, but the live bridge of the root leaf is compiled only into the root product → `[error] unknown function: <slug>_hooks`.
+///      Now it loads only the current target [_chap]: root is a target name, not "applies to all chapters" (see the comment at :66 below).
+///   4) The scope source used to be guessed from the path alone (impossible for timeline products → fell back to config.auto_chapter, which never follows the product
+///      update) → now it reads Neutraled/scope.json (ntl_product_scope), written into this product at deploy time, first,
+///      with the path and config only as a last resort.
+///   5) Only `mods/<mod>/<author>/<chapter>/mod.json` (format B) was recognized → format A
+///      `mods/<chapter>/<mod>/` and the Lua of format C `mods/<mod>/mod.json` never ran
+///      (the builder's ModScanner.cs:47-84 recognizes all three formats, while the run time used to recognize only B).
+///      Now all three formats are collected into candidate leaves; for C the chapter comes from mod.json's chapter (absent = applies to all chapters,
+///      matching the effChapter semantics of builder/Mods.cs:357-359).
 var _root = program_directory + "Neutraled/mods/";
 ntl_log("live", "[mod脚本] 扫描根目录: " + _root);
 
@@ -25,12 +25,12 @@ if (!directory_exists(_root))
 }
 if (!variable_global_exists("ntl_live_mods")) global.ntl_live_mods = ds_list_create();
 
-// ---- 当前作用域：**优先读产物清单**（唯一不靠猜的来源），其次按路径推断，最后才退回 config ----
-//   ⚠ 旧写法只按 working_directory 里的数字猜：时间线产物的目录名
-//     ntl_timeline_9_ntl_chapter_c3a8e36c4_c3a8e36c4 里 "chapter" 后面是下划线 → 猜不出来 →
-//     退回 config.auto_chapter，而 auto_chapter 从不随产物更新 ⇒ 载入别的产物的 mod 脚本
-//     （桥函数不在本产物 → [live] [错误] 未知函数: <slug>_hooks），auto_chapter=0 时则一个都不载入。
-//     2026-09-26 审计 + 真机日志实测。
+// ---- Current scope: **read the product manifest first** (the only source that isn't a guess), then infer from the path, and only then fall back to config ----
+//   ⚠ The old code guessed only from digits in working_directory: the directory name of a timeline product
+//     ntl_timeline_9_ntl_chapter_c3a8e36c4_c3a8e36c4 has an underscore after "chapter" → nothing to guess →
+//     falls back to config.auto_chapter, but auto_chapter never follows the product ⇒ mod scripts of another product get loaded
+//     (the bridge function isn't in this product → [live] [error] unknown function: <slug>_hooks), and with auto_chapter=0 nothing at all is loaded.
+//     Verified on 2026-09-26 by audit and real-machine logs.
 var _chap = ntl_product_scope();
 var _chapFrom = (_chap != "") ? "产物 scope.json" : "";
 if (_chap == "")
@@ -63,11 +63,11 @@ if (_chap == "")
 if (_chapFrom == "") _chapFrom = "无（外部章节 / 未部署产物）";
 ntl_log("live", "[mod脚本] 当前章节: " + _chap + "（来源: " + _chapFrom + "）");
 
-// ---- 收集候选叶子（三种目录格式都认，和 builder/ModScanner.cs:47-84 对齐） ----
+// ---- Collect candidate leaves (all three directory formats, aligned with builder/ModScanner.cs:47-84) ----
 //   A. mods/<chapter>/<mod>/
 //   B. mods/<mod>/<author>/<chapter>/
-//   C. mods/<mod>/mod.json           （chapter 在 mod.json 里，缺省=对所有章节生效）
-// 叶子名 = 这个 mod 进哪个产物；root 是目标名，不是通配符（见下面注释）。
+//   C. mods/<mod>/mod.json           (the chapter lives in mod.json; absent = applies to all chapters)
+// Leaf name = which product this mod goes into; root is a target name, not a wildcard (see the comment below).
 var _candDir = [];
 var _candId = [];
 var _candChap = [];
@@ -85,7 +85,7 @@ for (var _mi = 0; _mi < array_length(_modNames); _mi += 1)
 
     if (_nameIsChapDir)
     {
-        // A. 旧格式：mods/<chapter>/<mod>/ —— 只收当前目标的叶子。
+        // A. Old format: mods/<chapter>/<mod>/ - collect only the current target's leaves.
         if (_nm != _chap) continue;
         var _subs = ntl_dir_list(_md);
         for (var _si = 0; _si < array_length(_subs); _si += 1)
@@ -99,7 +99,7 @@ for (var _mi = 0; _mi < array_length(_modNames); _mi += 1)
         continue;
     }
 
-    // B. 新格式：mods/<mod>/<author>/<chapter>/
+    // B. New format: mods/<mod>/<author>/<chapter>/
     var _authors = ntl_dir_list(_md);
     var _matchedNew = 0;
     for (var _ai = 0; _ai < array_length(_authors); _ai += 1)
@@ -114,13 +114,13 @@ for (var _mi = 0; _mi < array_length(_modNames); _mi += 1)
             var _isChap = (_cl == "root") || ((string_pos("chapter", _cl) == 1) && string_length(_cn) > 7);
             if (!_isChap) continue;
             _matchedNew = 1;
-            // ★ 只加载**当前目标**的叶子目录（精确匹配，和 builder 一致）。
-            //   `root` 是一个**目标名**（根/章节选择器产物），**不是**「对所有章节生效」的通配符：
-            //     - builder/Mods.cs:454-456 IsChapterFolder 只认 `root` 与 `chapter*`；
-            //     - builder/Mods.cs:357-359 按 `effChapter == chapter` 精确匹配决定部署到哪个产物。
-            //   所以 `mods/<mod>/<author>/root/` 下的 gml（含 live 桥 <slug>_hooks）只存在于 root 产物里。
-            //   以前这里写的是 [_chap, "root"] → 章节进程也会加载 root 作用域的 mod 脚本，
-            //   桥函数在章节产物里不存在 → `[live] [错误] 未知函数: <slug>_hooks`（2026-09-26 真机复现）。
+            // ★ Load only the **current target's** leaf directories (exact match, same as the builder).
+            //   `root` is a **target name** (the root / chapter-selector product), **not** a wildcard meaning "applies to all chapters":
+            //     - builder/Mods.cs:454-456 IsChapterFolder recognizes only `root` and `chapter*`;
+            //     - builder/Mods.cs:357-359 matches exactly on `effChapter == chapter` to decide which product to deploy to.
+            //   So the gml under `mods/<mod>/<author>/root/` (including the live bridge <slug>_hooks) exists only in the root product.
+            //   This used to be [_chap, "root"] here → a chapter process would also load root-scope mod scripts,
+            //   the bridge function doesn't exist in chapter products → `[live] [error] unknown function: <slug>_hooks` (reproduced on a real machine 2026-09-26).
             if (_cn != _chap) continue;
             array_push(_candDir, _ad + _cn + "/");
             array_push(_candId, _nm);
@@ -129,7 +129,7 @@ for (var _mi = 0; _mi < array_length(_modNames); _mi += 1)
     }
     if (_matchedNew == 1) continue;
 
-    // C. 旧格式（无叶子层）：mods/<mod>/mod.json —— chapter 稍后从清单里读。
+    // C. Old format (no leaf layer): mods/<mod>/mod.json - the chapter is read from the manifest later.
     if (file_exists(_md + "mod.json"))
     {
         array_push(_candDir, _md);
@@ -138,7 +138,7 @@ for (var _mi = 0; _mi < array_length(_modNames); _mi += 1)
     }
 }
 
-// ---- 逐个候选叶子加载（重复守卫 / BOM 剥离 / enabled / scripts 表） ----
+// ---- Load each candidate leaf (duplicate guard / BOM stripping / enabled / scripts table) ----
 var _added = 0;
 var _dupSkipped = 0;
 var _names = [];
@@ -149,9 +149,9 @@ for (var _li = 0; _li < array_length(_candDir); _li += 1)
     var _mjPath = _cd + "mod.json";
     if (!file_exists(_mjPath)) continue;
 
-    // 重复加载守卫：同一个 mod 叶子（同一目录）只进表一次。
-    //   ntl_live_init() 与 Step_1 第 2 帧都会调用本函数，热重载也会重跑；
-    //   以前没有这个守卫 → 章节进程里同一个 mod 进表两次（on_init 多跑、hook 重复注册）。
+    // Duplicate-load guard: the same mod leaf (same directory) enters the table only once.
+    //   Both ntl_live_init() and frame 2 of Step_1 call this function, and hot reload re-runs it too;
+    //   without this guard the same mod entered the table twice in a chapter process (on_init ran twice, hooks were registered twice).
     var _dup = 0;
     for (var _di = 0; _di < ds_list_size(global.ntl_live_mods); _di += 1)
     {
@@ -164,7 +164,7 @@ for (var _li = 0; _li < array_length(_candDir); _li += 1)
     try { _mj = json_parse(ntl_live_file_read(_mjPath)); } catch (e) { ntl_log("live", "[错误] mod.json 解析失败（跳过）: " + _mjPath + " → " + string(e)); continue; }
     if (_mj == undefined) continue;
 
-    // 格式 C 的章节来自 mod.json；缺省（空）= 对所有章节生效，与 builder 的 effChapter 语义一致。
+    // The chapter for format C comes from mod.json; absent (empty) = applies to all chapters, matching the builder's effChapter semantics.
     if (_candChap[_li] == "")
     {
         var _mc = "";
@@ -174,7 +174,7 @@ for (var _li = 0; _li < array_length(_candDir); _li += 1)
 
     if (!variable_struct_exists(_mj, "scripts")) continue;
 
-    // enabled: false 跳过
+    // enabled: false → skip
     if (variable_struct_exists(_mj, "enabled"))
     {
         var _en = variable_struct_get(_mj, "enabled");

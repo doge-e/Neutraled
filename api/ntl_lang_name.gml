@@ -1,4 +1,4 @@
-/// ntl_lang_name(code) —— 语言的母语名字（面板语言列表用；认不出来就回大写代码）
+/// ntl_lang_name(code) -- the language's native name (for the panel's language list; unrecognized falls back to the uppercased code)
 var _c = string_lower(string(argument[0]));
 switch (_c)
 {

@@ -1,10 +1,10 @@
-/// ntl_console_capture(on) —— 控制台输入屏蔽（改用游戏自身的 kbdBlocked 机制）
+/// ntl_console_capture(on) -- console input blocking (switched to the game's own kbdBlocked mechanism)
 ///
-/// 关键发现：DELTARUNE 自己就有输入屏蔽开关：
+/// Key discovery: DELTARUNE has its own input blocking switch:
 ///   function sunkus_kb_block() { global.kbdBlocked = true; }
 ///   function sunkus_kb_check(arg0) { return global.kbdBlocked ? false : keyboard_check(arg0); }
-/// 所以只需在 BeginStep 里设 global.kbdBlocked = true，整个游戏的输入就被拦住了。
-/// 本函数保留作为兼容入口（不再做键盘重映射）。
+/// So we only need to set global.kbdBlocked = true in BeginStep and the whole game's input is intercepted.
+/// This function is kept as a compatibility entry point (it no longer remaps keys).
 var _on = argument[0];
 if (_on)
 {
@@ -13,7 +13,7 @@ if (_on)
 else
 {
     global.kbdBlocked = false;
-    // 恢复键盘映射（若之前有遗留）
+    // Restore the keyboard mapping (if anything was left over before)
     if (variable_global_exists("ntl_captured_keys"))
     {
         var _m = array_length(global.ntl_captured_keys);

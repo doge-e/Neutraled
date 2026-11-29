@@ -1,17 +1,17 @@
-/// ntl_config_load() —— 读取 Neutraled/config.json 到 global.ntl_cfg
-/// 配置项（全部可选）：
-///   auto_skip_selector : 自动跳过章节选择器，直接进入 auto_chapter
-///   auto_chapter       : 自动进入的章节序号（1-7 官方；mod 章节用 auto_chapter_id）
-///   auto_chapter_id    : 直接指定章节 id（如 timeline:4:mod:alt）
-///   auto_skip_delay    : 跳过前的等待帧数（默认 90）
-///   auto_skip_intro    : 尝试跳过章节内的开场演出（实验性）
-///   debug_live         : 打开 live 脚本调试日志
+/// ntl_config_load() -- read Neutraled/config.json into global.ntl_cfg
+/// Config entries (all optional):
+///   auto_skip_selector : auto-skip the chapter selector and go straight into auto_chapter
+///   auto_chapter       : chapter number to enter automatically (1-7 official; use auto_chapter_id for mod chapters)
+///   auto_chapter_id    : specify the chapter id directly (e.g. timeline:4:mod:alt)
+///   auto_skip_delay    : frames to wait before skipping (default 90)
+///   auto_skip_intro    : try to skip the opening scene inside a chapter (experimental)
+///   debug_live         : enable live script debug logging
 ///   skip_legend / skip_logo / intro_delay / lang
-///   ★ C4 P1-8 规范键：auto_skip / skip_intro（旧键 auto_skip_selector / auto_skip_intro / skip_legend /
-///     skip_logo 仍在读；下面会把规范键展开成旧键，所以旧读取点不改也生效）
-/// ★ 2026-09-27：候选路径见 ntl_config_paths()（存档区 + 游戏根，root 产物受 GM 文件沙箱遮蔽）。
-///   规则：**两处都读**，后读的（游戏根那份）覆盖先读的（存档区那份）；读完把游戏根那份原文
-///   镜像回存档区 ⇒ 章节内改的语言/CLI 改的配置都能传到下一次启动的章节选择器。
+///   ★ C4 P1-8 canonical keys: auto_skip / skip_intro (the old keys auto_skip_selector / auto_skip_intro / skip_legend /
+///     skip_logo are still read; below the canonical keys are expanded into the old keys, so old read sites work without changes)
+/// ★ 2026-09-27: for candidate paths see ntl_config_paths() (save area + game root; root builds are shadowed by the GM file sandbox).
+///   Rule: **read both**, the one read later (the game root copy) overrides the one read first (the save area copy); after reading, mirror the game root copy's text
+///   back to the save area -> language changes made in-chapter / config changes made via the CLI reach the chapter selector on the next launch.
 
 global.ntl_cfg = ds_map_create();
 ds_map_add(global.ntl_cfg, "auto_skip_selector", 0);
@@ -19,16 +19,16 @@ ds_map_add(global.ntl_cfg, "auto_chapter", 0);
 ds_map_add(global.ntl_cfg, "auto_chapter_id", "");
 ds_map_add(global.ntl_cfg, "auto_skip_delay", 90);
 ds_map_add(global.ntl_cfg, "auto_skip_intro", 0);
-ds_map_add(global.ntl_cfg, "skip_legend", 0);      // 跳过"传说"画面
-ds_map_add(global.ntl_cfg, "skip_logo", 0);        // 跳过"DELTARUNE"报幕
-ds_map_add(global.ntl_cfg, "intro_delay", 45);     // 跳过前等待帧数
+ds_map_add(global.ntl_cfg, "skip_legend", 0);      // Skip the "legend" screen
+ds_map_add(global.ntl_cfg, "skip_logo", 0);        // Skip the "DELTARUNE" title card
+ds_map_add(global.ntl_cfg, "intro_delay", 45);     // Frames to wait before skipping
 ds_map_add(global.ntl_cfg, "debug_live", 0);
-ds_map_add(global.ntl_cfg, "lang", "auto");     // zh / en / auto —— 只影响 Neutraled 新增的界面文字
-ds_map_add(global.ntl_cfg, "audio_sniff", 0);   // ★ 音频诊断开关（默认关；见 api/ntl_audio_report.gml）
-// ★ C4 P1-8 规范键（单一事实源；旧键只是它们的展开视图）
-ds_map_add(global.ntl_cfg, "auto_skip", 0);      // = 旧 auto_skip_selector
-ds_map_add(global.ntl_cfg, "skip_intro", 0);     // = 旧 auto_skip_intro / skip_legend / skip_logo
-ds_map_add(global.ntl_cfg, "schema_version", 2); // 配置文件结构版本（builder --config-migrate 写）
+ds_map_add(global.ntl_cfg, "lang", "auto");     // zh / en / auto -- only affects UI text added by Neutraled
+ds_map_add(global.ntl_cfg, "audio_sniff", 0);   // ★ Audio diagnostics switch (off by default; see api/ntl_audio_report.gml)
+// ★ C4 P1-8 canonical keys (single source of truth; the old keys are only expanded views of them)
+ds_map_add(global.ntl_cfg, "auto_skip", 0);      // = old auto_skip_selector
+ds_map_add(global.ntl_cfg, "skip_intro", 0);     // = old auto_skip_intro / skip_legend / skip_logo
+ds_map_add(global.ntl_cfg, "schema_version", 2); // Config file schema version (written by builder --config-migrate)
 
 var _paths = ntl_config_paths();
 var _pList = "";
@@ -37,8 +37,8 @@ for (var _pj = 0; _pj < array_length(_paths); _pj += 1)
     if (_pj > 0) _pList += " | ";
     _pList += string(_paths[_pj]);
 }
-var _js = [];        // 解析出的 struct（与 _srcs 一一对应）
-var _srcs = [];      // 对应路径
+var _js = [];        // Parsed structs (one-to-one with _srcs)
+var _srcs = [];      // Corresponding paths
 for (var _pi = 0; _pi < array_length(_paths); _pi += 1)
 {
     var _p = _paths[_pi];
@@ -48,7 +48,7 @@ for (var _pi = 0; _pi < array_length(_paths); _pi += 1)
     try { _one = json_parse(_t); }
     catch (e)
     {
-        // 兼容：去掉注释字段后重试（某些编辑器会写入转义或注释）
+        // Fallback: retry after stripping comment fields (some editors write escapes or comments)
         ntl_log("cfg", "[警告] config.json 首次解析失败，尝试容错解析: " + _p);
         var _clean = "";
         var _len = string_length(_t);
@@ -77,11 +77,11 @@ if (_n == 0)
     return 0;
 }
 
-// 一律用 variable_struct_get（struct.field 形式在 UTMT 编译下不可靠）
-// 注意：这里不使用内部 function 定义（跨作用域不可靠），全部内联
-// ★ 2026-10-03：通用键直通 —— 白名单只覆盖"需要归一类型"的已知项，其余键（如 audio_sniff、
-//   theme、base_mod）在这里原样进 global.ntl_cfg，新增开关不必再改加载器。
-//   顺序：先直通、后白名单归一（布尔/数字在下面被规范化成 0/1 与 real）。
+// Always use variable_struct_get (the struct.field form is unreliable under UTMT compilation)
+// Note: no inner function definitions here (unreliable across scopes), everything is inlined
+// ★ 2026-10-03: generic keys pass straight through -- the whitelist only covers the known entries that "need type normalization"; all other keys (such as audio_sniff,
+//   theme, base_mod) go into global.ntl_cfg as-is here, so new switches no longer require touching the loader.
+//   Order: pass-through first, whitelist normalization afterwards (booleans/numbers are normalized to 0/1 and real below).
 for (var _gi = 0; _gi < _n; _gi += 1)
 {
     var _gj = _js[_gi];
@@ -101,13 +101,13 @@ var _keys = [
     ["auto_chapter", 0], ["auto_skip_delay", 0], ["intro_delay", 0], ["schema_version", 0],
     ["auto_chapter_id", 2], ["lang", 2]
 ];
-// 记录规范键是否真的出现在文件里（默认值不算）；只有文件里写了规范键才把它展开到旧键，
-// 否则会把「只写了旧键」的配置误伤成默认关。
+// Record whether the canonical key actually appears in the file (default values do not count); expand it into the old keys only if it is written in the file,
+// otherwise a config that "only wrote the old key" would be wrongly treated as off by default.
 var _sawAutoSkip = 0;
 var _sawSkipIntro = 0;
 for (var _si = 0; _si < _n; _si += 1)
 {
-    // 后一份（游戏根）覆盖前一份（存档区）
+    // The later copy (game root) overrides the earlier one (save area)
     var _j = _js[_si];
     var _diag = "";
     var _kc = array_length(_keys);
@@ -142,8 +142,8 @@ for (var _si = 0; _si < _n; _si += 1)
     ntl_log("cfg", "解析字段[" + string(_si + 1) + "/" + string(_n) + " " + string(_srcs[_si]) + "]: " + _diag);
 }
 
-// ★ C4 P1-8：规范键 → 旧键 的单向展开（旧读取点 ntl_autoskip / ntl_skip_intro / Step_1 全部不用改）。
-//   只在文件里写了规范键时才展开；旧键自己写了什么仍然生效，不反向覆盖规范键。
+// ★ C4 P1-8: one-way expansion from canonical keys -> old keys (the old read sites ntl_autoskip / ntl_skip_intro / Step_1 need no changes).
+//   Expand only when the canonical key is written in the file; whatever the old keys write still takes effect and does not override the canonical keys in reverse.
 if (_sawAutoSkip == 1)
 {
     var _rvAuto = ds_map_find_value(global.ntl_cfg, "auto_skip");
@@ -161,7 +161,7 @@ if (_sawSkipIntro == 1)
     ntl_log("cfg", "[配置] skip_intro=" + string(_bIntro) + " → 展开到旧键 auto_skip_intro/skip_legend/skip_logo");
 }
 
-// 镜像：让两份内容收敛（存档区缺失/不同 ⇒ 用游戏根那份覆盖；游戏根缺失 ⇒ 用存档区那份补写）
+// Mirror: make the two copies converge (save area missing/different -> overwrite with the game root copy; game root missing -> write the save area copy into it)
 var _save = _paths[0];
 var _bundle = _paths[array_length(_paths) - 1];
 if (_save != _bundle)

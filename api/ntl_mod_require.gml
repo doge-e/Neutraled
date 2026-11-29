@@ -1,11 +1,11 @@
-/// ntl_mod_require(modId) —— 取得另一个 mod 的导出表（用于跨 mod 调用）
+/// ntl_mod_require(modId) -- get another mod's export table (for cross-mod calls)
 ///
-/// 用法（Lua）：
+/// Usage (Lua):
 ///   local other = ntl_mod_require("frostveil.core")
 ///   other.do_something(1, 2)
 ///
-/// 返回一个 Lua 表：包含该 mod 通过 ntl_mod_export() 注册的函数与常量。
-/// 若 mod 不存在或未启用 → 返回 nil（调用方应判空）
+/// Returns a Lua table: the functions and constants the mod registered through ntl_mod_export().
+/// If the mod does not exist or is not enabled -> returns nil (callers should check for null)
 var _id = string(argument[0]);
 if (!variable_global_exists("ntl_mod_reg")) ntl_mod_registry_init();
 if (!ds_map_exists(global.ntl_mod_reg, _id))

@@ -1,4 +1,4 @@
-/// ntl_lua_chunk_run(name, args) —— 执行一个 load 出来的代码块
+/// ntl_lua_chunk_run(name, args) -- run a code chunk produced by load
 var _name = string(argument[0]);
 var _args = (argument_count > 1) ? argument[1] : [];
 if (!variable_global_exists("ntl_lua_chunks")) return undefined;

@@ -1,9 +1,9 @@
-/// ntl_agent_consume(inboxText) —— 解析并执行一批命令
-/// inbox 格式（纯 ASCII，一行一条）：
-///     #<seq>            ← 批次号，必须单调递增；<= 已处理批次号则整批忽略
+/// ntl_agent_consume(inboxText) -- parse and execute a batch of commands
+/// inbox format (plain ASCII, one per line):
+///     #<seq>            <- batch number, must increase monotonically; <= the already processed batch number means the whole batch is ignored
 ///     state
 ///     input tap z
-/// 每条的返回文本写 outbox.ndjson（一行一条 JSON）。
+/// Each command's reply text is written to outbox.ndjson (one JSON per line).
 var _txt = string(argument[0]);
 var _lines = string_split(_txt, chr(10));
 if (array_length(_lines) < 1) return 0;

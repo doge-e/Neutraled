@@ -1,5 +1,5 @@
-/// ntl_modmenu_mods() —— 扫描 Neutraled/mods/ 下的模组目录（面板展示用）
-/// 返回已排序的字符串数组；扫描失败返回空数组（面板显示「没有已装模组」）。
+/// ntl_modmenu_mods() -- scan the mod directories under Neutraled/mods/ (for panel display)
+/// Returns a sorted string array; on scan failure an empty array (the panel shows "no mods installed").
 var _out = [];
 var _roots = [];
 array_push(_roots, program_directory + "Neutraled/mods/");
@@ -15,7 +15,7 @@ for (var _r = 0; _r < array_length(_roots); _r += 1)
         while (_fn != "" && _fn != -1)
         {
             var _nm = string(_fn);
-            // GM 返回的目录名带尾部分隔符
+            // GM returns directory names with a trailing separator
             while (string_length(_nm) > 0)
             {
                 var _last = string_char_at(_nm, string_length(_nm));
@@ -30,7 +30,7 @@ for (var _r = 0; _r < array_length(_roots); _r += 1)
     catch (e) { ntl_log("modmenu", "[面板] 扫描 mods 目录失败: " + string(e)); }
 }
 
-// 冒泡排序（不依赖 array_sort 的平台行为，和 ntl_lang_list 一致）
+// bubble sort (does not rely on array_sort's platform behavior, consistent with ntl_lang_list)
 for (var _i = 0; _i < array_length(_out); _i += 1)
 {
     for (var _j = _i + 1; _j < array_length(_out); _j += 1)

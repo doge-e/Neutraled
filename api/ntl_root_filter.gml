@@ -1,6 +1,6 @@
-/// ntl_root_filter() —— 构建当前搜索条件下的"显示列表"
-///  global.ntl_ch_display: 数组，元素 = 章节索引（>=0）或 -1（空槽/无内容）
-///  组成：官方 1..7 槽位（含空槽灰显）+ 全部 mod 章节（按序号排序）
+/// ntl_root_filter() -- build the "display list" for the current search conditions
+///  global.ntl_ch_display: array, elements = chapter index (>=0) or -1 (empty slot/no content)
+///  Composition: official slots 1..7 (empty slots included, greyed out) + all mod chapters (sorted by index)
 
 function _ntl_match(_m, _kw)
 {
@@ -18,7 +18,7 @@ var _kw = global.ntl_ch_search;
 var _n = array_length(global.ntl_ch);
 var _display = [];
 
-// 1) 官方槽位 1..7（每槽取 official 条目；没有则 -1 空槽）
+// 1) official slots 1..7 (each slot takes the official entry; -1 means an empty slot)
 for (var _slot = 1; _slot <= 7; _slot += 1)
 {
     var _best = -1;
@@ -31,11 +31,11 @@ for (var _slot = 1; _slot <= 7; _slot += 1)
         _best = _i;
         break;
     }
-    // 无搜索词时保留空槽（灰显占位）；有搜索词时空槽不占位
+    // With no search term the empty slots are kept (greyed-out placeholders); with a search term they take no place
     if (_best >= 0 || string_length(_kw) == 0) array_push(_display, _best);
 }
 
-// 2) mod 章节（patch / timeline），按序号排序
+// 2) mod chapters (patch / timeline), sorted by index
 var _mods = [];
 for (var _i2 = 0; _i2 < _n; _i2 += 1)
 {
@@ -45,7 +45,7 @@ for (var _i2 = 0; _i2 < _n; _i2 += 1)
     if (!_ntl_match(_m2, _kw)) continue;
     array_push(_mods, _i2);
 }
-// 简单排序（按 order）
+// simple sort (by order)
 var _cnt = array_length(_mods);
 for (var _a = 0; _a < _cnt; _a += 1)
 {

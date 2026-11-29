@@ -1,20 +1,20 @@
-/// ntl_ui_sfx(kind) —— 章节选择器**自己**的 UI 音效（移动 / 确认）
-/// kind: "move"（上下移动、左右翻页）| "confirm"（章节**没能启动**时的提示音）
-/// ★ 2026-10-03：选章成功启动**不再播 confirm**（用户主诉「选择章节后的音效应当静音」），
-///   现在 confirm 只在「该章节无内容」这类没有真的启动的路径上响一声（api/ntl_root_launch.gml）。
+/// ntl_ui_sfx(kind) -- the chapter selector's **own** UI sound effects (move / confirm)
+/// kind: "move" (up/down movement, left/right paging) | "confirm" (the cue when a chapter **failed to launch**)
+/// ★ 2026-10-03: a successful chapter launch **no longer plays confirm** (user-reported "the sound after selecting a chapter should be silenced"),
+///   now confirm only sounds on paths that did not really launch, such as "this chapter has no content" (api/ntl_root_launch.gml).
 ///
-/// ★ 为什么必须自己播（2026-10-03 用户报「进入普通章节（包括官方）后返回音效消失」）：
-///   选择器里原本听到的移动音效来自**官方开始屏 obj_screen_start**
-///   （--dumpall 取证：gml_Object_obj_screen_start_Step_0.gml:33/:39 → audio_play_sound(7, 50, 0)）。
-///   而官方 obj_CHAPTER_SELECT 只在 returning_0（全新启动）时才走 create_start_screen()；
-///   从章节返回时启动参数带 returning_1 ⇒ gml_Object_obj_CHAPTER_SELECT_Create_0.gml:61-64
-///   直接 _current_state = Value_4 → create_select_screen()，那个选择屏在我们的停用名单里
-///   ⇒ 回来后官方一个音效都不发（外部章节 park 往返同理）。
-///   解法：选择器自己发声，不再依赖官方对象是否在场；obj_screen_start 同时纳入停用名单
-///   （见 api/ntl_root_step.gml 的 _takeMine），避免新老两个音源一起响（双声）。
+/// ★ Why we must play it ourselves (2026-10-03 user report "after entering a normal chapter (including official ones) the move sound is gone on return"):
+///   the move sound formerly heard in the selector came from the **official start screen obj_screen_start**
+///   (--dumpall evidence: gml_Object_obj_screen_start_Step_0.gml:33/:39 -> audio_play_sound(7, 50, 0)).
+///   while the official obj_CHAPTER_SELECT only goes through create_start_screen() on returning_0 (a fresh launch);
+///   returning from a chapter carries returning_1 in the launch parameters => gml_Object_obj_CHAPTER_SELECT_Create_0.gml:61-64
+///   goes straight to _current_state = Value_4 -> create_select_screen(), and that select screen is on our disable list
+///   => after returning, the official side plays no sound at all (same for the external chapter park round trip).
+///   Solution: the selector makes the sound itself, no longer depending on whether the official object is present; obj_screen_start is also added to the disable list
+///   (see _takeMine in api/ntl_root_step.gml), avoiding two sources sounding at once (double sound).
 ///
-/// 音效索引：名字优先（资源表换过也能命中），取不到再退回官方索引（7 = 移动、6 = 确认）；
-///   两者都不可用（audio_exists 失败）时静默返回 0，绝不让音效问题影响导航。
+/// Sound index: name first (still hits even if the asset table changed), falling back to the official index (7 = move, 6 = confirm);
+///   when neither is available (audio_exists fails) it returns 0 silently, and a sound problem must never affect navigation.
 
 if (!variable_global_exists("ntl_sfx_move"))
 {

@@ -1,6 +1,6 @@
-/// ntl_console_alias(aliasName, expansion) —— 定义命令别名
+/// ntl_console_alias(aliasName, expansion) —— define a command alias
 ///   alias ff "goto 4; sleep 60; screenshot"
-/// 之后输入 ff 就等同执行那一串
+/// after that, typing ff is equivalent to running that whole string
 if (!variable_global_exists("ntl_console_aliases")) global.ntl_console_aliases = ds_map_create();
 var _a = string(argument[0]);
 var _e = (argument_count > 1) ? string(argument[1]) : "";
@@ -15,7 +15,7 @@ if (_a == "" || _e == "")
     return 0;
 }
 
-// 去掉引号
+// strip the quotes
 if (string_copy(_e, 1, 1) == "\"") _e = string_delete(_e, 1, 1);
 var _l = string_length(_e);
 if (_l > 0 && string_copy(_e, _l, 1) == "\"") _e = string_delete(_e, _l, 1);

@@ -1,5 +1,5 @@
-/// ntl_map_collide(mapMap, x, y, w, h) —— 与地图碰撞矩形做 AABB 检测
-/// 返回 1 = 碰撞，0 = 可行走
+/// ntl_map_collide(mapMap, x, y, w, h) -- AABB test against the map's collision rectangles
+/// Returns 1 = collision, 0 = walkable
 var _mp = argument[0];
 var _x = real(argument[1]);
 var _y = real(argument[2]);

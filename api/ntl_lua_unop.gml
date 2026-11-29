@@ -1,4 +1,4 @@
-/// ntl_lua_unop(op, a) —— 一元运算
+/// ntl_lua_unop(op, a) -- unary operation
 var _op = string(argument[0]);
 var _a = argument[1];
 

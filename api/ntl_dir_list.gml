@@ -1,10 +1,10 @@
-/// ntl_dir_list(path) —— 列出一个目录下的子目录名
-/// 注意：GM 的 file_find_first 对绝对路径支持有限，这里做双重尝试
+/// ntl_dir_list(path) -- list the names of subdirectories under a directory
+/// Note: GM's file_find_first has limited support for absolute paths, so several attempts are made here
 var _p = string(argument[0]);
 var _out = [];
 if (!directory_exists(_p)) return _out;
 
-// 尝试 1：绝对路径 + fa_directory
+// Attempt 1: absolute path + fa_directory
 var _f = file_find_first(_p + "*", fa_directory);
 while (_f != "" && _f != -1)
 {
@@ -13,7 +13,7 @@ while (_f != "" && _f != -1)
 }
 file_find_close();
 
-// 尝试 2：如果没结果，改用带结束斜杠的形式
+// Attempt 2: if there is no result, switch to the form with a trailing slash
 if (array_length(_out) == 0)
 {
     var _p2 = _p;
@@ -27,10 +27,10 @@ if (array_length(_out) == 0)
     file_find_close();
 }
 
-// 尝试 3：不限定属性
+// Attempt 3: no attribute restriction
 if (array_length(_out) == 0)
 {
-    var _f3 = file_find_first(_p + "*", 0);   // ★ fa_none 在本运行时不存在，用 0
+    var _f3 = file_find_first(_p + "*", 0);   // ★ fa_none does not exist in this run time, use 0
     while (_f3 != "" && _f3 != -1)
     {
         var _full = _p + _f3;

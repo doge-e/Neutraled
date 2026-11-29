@@ -1,2 +1,2 @@
-/// ntl_perf_noop() —— 空函数（性能测试用）
+/// ntl_perf_noop() -- empty function (for performance tests)
 return 0;

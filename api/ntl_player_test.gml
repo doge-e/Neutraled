@@ -1,4 +1,4 @@
-/// ntl_player_test(mapId) —— 载入地图并放置玩家（最小闭环演示）
+/// ntl_player_test(mapId) -- load a map and place the player (minimal end-to-end demo)
 var _id = (argument_count > 0) ? string(argument[0]) : "before_palace";
 var _mp = ntl_map_load(_id);
 if (ds_map_find_value(_mp, "ok") != 1)
@@ -10,7 +10,7 @@ global.ntl_test_map = _mp;
 global.ntl_cam_x = 0;
 global.ntl_cam_y = 0;
 
-// 找一个不在碰撞块里的出生点
+// Find a spawn point that is not inside a collision block
 var _sx = 200, _sy = 200;
 var _coll = ds_map_find_value(_mp, "collision");
 if (is_array(_coll))

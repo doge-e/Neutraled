@@ -1,3 +1,3 @@
-/// ntl_kb_guard_string() —— 控制台打开时返回空字符串
+/// ntl_kb_guard_string() -- returns an empty string while the console is open
 if (variable_global_exists("ntl_console_open") && global.ntl_console_open) return "";
 return keyboard_string;
