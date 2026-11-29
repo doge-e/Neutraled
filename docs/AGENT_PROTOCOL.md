@@ -1,112 +1,112 @@
-# Neutraled Agent 协议
+# Neutraled Agent Protocol
 
-> 让外部程序（脚本、另一个 AI、测试框架）在**不截图、不接键盘鼠标**的前提下驱动 DELTARUNE。
-> 实现：`Neutraled/api/ntl_agent_*.gml`（游戏侧）+ `Neutraled/tools/agentctl.py`（客户端参考实现）。
+> Let external programs (scripts, another AI, a test framework) drive DELTARUNE **without taking screenshots and without hooking a keyboard or a mouse**.
+> Implementation: `Neutraled/api/ntl_agent_*.gml` (game side) + `Neutraled/tools/agentctl.py` (client reference implementation).
 
-## 1. 设计目标
+## 1. Design goals
 
-| 目标 | 做法 |
+| Goal | Approach |
 |---|---|
-| **免截图** | 结构化状态 `state.json`（玩家/队伍/房间/对话/flag 全表），不依赖 OCR |
-| **确定的输入** | 虚拟键表 + 构建期 guard 注入，绕开 OS 层按键注入（GameMaker 逐帧边沿检测会漏） |
-| **独占** | 开启后吞掉所有真实按键，人按不到游戏里；F12 交还 + 心跳超时自动解除 |
-| **可恢复** | 所有通信都是文件，进程崩了只丢当前批次 |
-| **零 mod 修改** | 纯运行时（agent tick 挂在 `Step_1` 最前面） |
+| **No screenshots** | structured state in `state.json` (full player/party/room/dialogue/flag tables), no OCR dependency |
+| **Deterministic input** | virtual key table + build-time guard injection, bypassing OS-level key injection (GameMaker's per-frame edge detection misses those) |
+| **Exclusive control** | once enabled it swallows every real key press, so a human cannot type into the game; F12 hands control back, and a heartbeat timeout releases it automatically |
+| **Recoverable** | all communication is done through files, so a process crash only loses the current batch |
+| **Zero mod changes** | pure runtime (the agent tick is hooked at the very front of `Step_1`) |
 
-## 2. 文件协议
+## 2. File protocol
 
-所有文件在 **`<game_root>/Neutraled/agent/`**（`program_directory` 下，不是存档区）。
+All files live under **`<game_root>/Neutraled/agent/`** (`program_directory`, not the save area).
 
-| 文件 | 方向 | 说明 |
+| File | Direction | Description |
 |---|---|---|
-| `mode.flag` | 客户端 → 游戏 | 存在 = Agent 模式开启（默认独占） |
-| `heartbeat.txt` | 客户端 → 游戏 | 每 30 秒内改一次内容；**30 秒未变 = 自动解除独占** |
-| `inbox.txt` | 客户端 → 游戏 | `#<seq>` 头 + 每行一条命令；seq 必须**单调递增** |
-| `outbox.ndjson` | 游戏 → 客户端 | 每行一条 `{"seq","i","cmd","out"}`，out 是命令输出（可多行） |
-| `state.json` | 游戏 → 客户端 | 每 60 帧覆写一次的单行 JSON |
-| `state.stamp` | 游戏 → 客户端 | 每次写 state 时更新 mtime（**判断游戏是否还活着**） |
-| `event.log` | 游戏 → 客户端 | on/off/f12/心跳超时/consume 记录（追加） |
-| `instances.json` | 游戏 → 客户端 | `instances` 命令的输出 |
-| `rooms.json` | 游戏 → 客户端 | `rooms` 命令的输出 |
+| `mode.flag` | client → game | present = agent mode on (exclusive by default) |
+| `heartbeat.txt` | client → game | content must change within every 30 seconds; **unchanged for 30 s = exclusive control released automatically** |
+| `inbox.txt` | client → game | `#<seq>` header + one command per line; seq must be **strictly increasing** |
+| `outbox.ndjson` | game → client | one `{"seq","i","cmd","out"}` per line, where out is the command output (may span multiple lines) |
+| `state.json` | game → client | single-line JSON, overwritten every 60 frames |
+| `state.stamp` | game → client | mtime updated every time state is written (**tells you whether the game is still alive**) |
+| `event.log` | game → client | on/off/f12/heartbeat-timeout/consume records (append-only) |
+| `instances.json` | game → client | output of the `instances` command |
+| `rooms.json` | game → client | output of the `rooms` command |
 
-**编码**：inbox 用 **ASCII**（中文命令会被转义？不 —— 命令本身建议 ASCII，参数里的中文由 GML 内部处理）；state.json 里的非 ASCII 一律 **`\uXXXX`**（GML 的 `file_text_write_string` 按 GBK 落盘，直接写中文会乱码）。
+**Encoding**: inbox uses **ASCII** (would a Chinese command get escaped? No — commands themselves are expected to be ASCII; Chinese inside arguments is handled internally by GML); every non-ASCII character in state.json is **`\uXXXX`** (GML's `file_text_write_string` writes in GBK, so writing Chinese directly produces mojibake).
 
-## 3. 命令
+## 3. Commands
 
-通过 `inbox.txt` 发送，一行一条。**未列在前 5 条的都是控制台命令的转发**。
+Sent through `inbox.txt`, one per line. **Anything not among the first 5 entries is a forwarded console command.**
 
-### 3.1 Agent 专用
+### 3.1 Agent-specific
 
-| 命令 | 作用 | 输出 |
+| Command | Effect | Output |
 |---|---|---|
-| `state` | 立即写一次 `state.json` | `[agent] state written` |
-| `snapshot` | 同 `state` | 同上 |
-| `agent off` | 关闭 agent 模式（删 mode.flag） | `[agent] off` |
-| `input down <键>` | 按住（直到 up 或 tap 到期） | `[input] down z (vk 90)` |
-| `input up <键>` | 松开 | 同上 |
-| `input tap <键> [帧数]` | 点一下（默认 8 帧 ≈ 133ms） | 同上 |
-| `input repeat <键> [帧数]` | 自动连按（每 4–8 帧一个边沿，窗口外自动停） | `[input] repeat z (...) ` |
-| `input advance <键> [次数] [周期帧]` | 批量连按（主循环里每 period 帧造一次 down+press 边沿，实测受打字机动画限制不提速） | `[input] advance z x40 (周期 15 帧)` |
-| `probe <键>` | 诊断：虚拟键/真实键状态 + guard 调用计数 | 见下 |
-| `skip [帧数]` / `skip off` | 「跳过剧情」：自动连按 Z 走完整段过场（默认 1800 帧上限，连续 3 秒无变化自动停）。**注意原版就有「按住 C / Ctrl 快进」**，二者互补，见 §10 | `[skip] 开始跳过剧情…` |
-| `shot <名字>` | 截图（`ntl_screenshot`） | `[shot] <名字>` |
-| `instances` | 列举当前房间全部实例 → `instances.json` | `[instances] N` |
-| `rooms` | 枚举全部房间 → `rooms.json` | `[rooms] N` |
-| `tp <x> <y>` | 传送玩家 | `[tp] -> x,y` |
+| `state` | write `state.json` once immediately | `[agent] state written` |
+| `snapshot` | same as `state` | same as above |
+| `agent off` | turn agent mode off (delete mode.flag) | `[agent] off` |
+| `input down <key>` | hold (until up or until the tap expires) | `[input] down z (vk 90)` |
+| `input up <key>` | release | same as above |
+| `input tap <key> [frames]` | tap once (8 frames ≈ 133 ms by default) | same as above |
+| `input repeat <key> [frames]` | auto-repeat (one edge every 4–8 frames, stops automatically outside the window) | `[input] repeat z (...) ` |
+| `input advance <key> [count] [period frames]` | batch repeat (injects one down+press edge every period frames in the main loop; measured not to speed anything up because the typewriter animation caps it) | `[input] advance z x40 (period 15 frames)` |
+| `probe <key>` | diagnostics: virtual/real key state + guard call counters | see below |
+| `skip [frames]` / `skip off` | "skip story": auto-repeat Z to run through a whole cutscene (1800-frame cap by default, stops automatically after 3 seconds without change). **Note that the vanilla game already ships "hold C / Ctrl to fast-forward"**; the two complement each other, see §10 | `[skip] start skipping the story…` |
+| `shot <name>` | screenshot (`ntl_screenshot`) | `[shot] <name>` |
+| `instances` | list every instance in the current room → `instances.json` | `[instances] N` |
+| `rooms` | enumerate every room → `rooms.json` | `[rooms] N` |
+| `tp <x> <y>` | teleport the player | `[tp] -> x,y` |
 
-**键名**（`ntl_agent_vk`）：`up/down/left/right/enter/esc/space/tab/shift/ctrl/alt/backspace/delete/home/end/pageup/pagedown/f1..f12/z/x/c/...`（单字母/单数字）+ 十进制 vk 码。
+**Key names** (`ntl_agent_vk`): `up/down/left/right/enter/esc/space/tab/shift/ctrl/alt/backspace/delete/home/end/pageup/pagedown/f1..f12/z/x/c/...` (single letters/single digits) + decimal vk codes.
 
-### 3.2 控制台命令（转发）
+### 3.2 Console commands (forwarded)
 
-`warp <room> [raw]` / `snap [存档名|load 名|list|auto on|off|status]` / `setflag <id> <值>` / `pause` / `resume` / `step <n>` / `speed <倍率>` / `eval <expr>` / `exec <Lua 语句>` / `skipstory [帧数]` / `give ...` / `help` 等 66 条内置命令（游戏内 `help` 可列全）。
+`warp <room> [raw]` / `snap [save name|load name|list|auto on|off|status]` / `setflag <id> <value>` / `pause` / `resume` / `step <n>` / `speed <multiplier>` / `eval <expr>` / `exec <Lua statement>` / `skipstory [frames]` / `give ...` / `help` and 66 built-in commands in total (the in-game `help` lists them all).
 
-**`warp` 默认不是裸跳转**：它会先按目标房间号找剧情快照并应用（`plot` / `flag` 全表 / 队伍 / 物品），输出「已应用该房间的剧情快照」或「没有该房间的剧情快照」。`warp <room> raw` 才是旧的纯 `room_goto`。快照由 `snap` 命令与自动采集维护，见 §11。
+**`warp` is not a bare jump by default**: it first looks up the story snapshot for the target room number and applies it (`plot` / the whole `flag` table / party / items), printing "the story snapshot for this room has been applied" or "there is no story snapshot for this room". Only `warp <room> raw` is the old pure `room_goto`. Snapshots are maintained by the `snap` command and by automatic collection, see §11.
 
-**`gml.arr_set` 改不到全局数组**（2026-11-17 实测）：Lua 桥传参是**数组副本**，`gml.arr_set(gml.get_global("flag"), 900, 5)` 返回 1 但 `global.flag[900]` 仍是 0。要写全局数组元素用 `gml.set_global_elem("flag", 900, 5)`（从全局取真引用）或直接 `setflag 900 5`。
+**`gml.arr_set` cannot modify a global array** (measured 2026-11-17): the Lua bridge passes arguments as **a copy of the array**, so `gml.arr_set(gml.get_global("flag"), 900, 5)` returns 1 while `global.flag[900]` is still 0. To write an element of a global array use `gml.set_global_elem("flag", 900, 5)` (which takes a real reference from the global) or simply `setflag 900 5`.
 
-**`eval` / `exec` 是「静态数据没有运行时决策」的官方补丁**：Lua 桥暴露 `gml.*`（`get_global`/`set_global`/`var_get`/`var_set`/`inst_first`/`inst_count`/`call` …），`eval` 求表达式、`exec` 跑任意语句块，**输出会正常回传**（曾经误以为 exec 只回一行，实测不是）。
+**`eval` / `exec` are the official patch for "static data has no runtime decisions"**: the Lua bridge exposes `gml.*` (`get_global`/`set_global`/`var_get`/`var_set`/`inst_first`/`inst_count`/`call` …); `eval` evaluates an expression and `exec` runs an arbitrary statement block, and **output is returned normally** (I once wrongly assumed exec returned only one line; measurement says otherwise).
 
-## 4. 客户端
+## 4. Client
 
-### 4.1 Python（推荐）
+### 4.1 Python (recommended)
 
 ```python
 import sys; sys.path.insert(0, r"<game>/Neutraled/tools")
 from agentctl import Agent
 
-a = Agent(timeout=8.0)     # 自动定位游戏根（DELTARUNE_DIR 环境变量可覆盖）
-a.ensure()                 # 建 mode.flag（进入 agent 模式，默认独占）
-print(a.state()["room"])   # 读结构化状态
+a = Agent(timeout=8.0)     # locates the game root automatically (the DELTARUNE_DIR environment variable overrides it)
+a.ensure()                 # create mode.flag (enter agent mode, exclusive by default)
+print(a.state()["room"])   # read the structured state
 a.send("warp room_krisroom")
 a.send("input", "tap", "z")
 print(a.send("setflag", "200", "1"))
-a.heartbeat()              # 长任务每隔 <30s 必须调一次
-a.release()                # 退出 agent 模式
+a.heartbeat()              # long tasks must call this at least every <30 s
+a.release()                # leave agent mode
 ```
 
-命令行：
+Command line:
 ```
 python agentctl.py state
 python agentctl.py send "warp room_krisroom"
 python agentctl.py watch 10
 ```
 
-### 4.2 协议要点（自己实现客户端时）
+### 4.2 Protocol essentials (when implementing your own client)
 
-1. **seq 必须跨进程单调**：游戏侧只执行 `seq > global.ntl_agent_in_seq` 的批次。参考实现用**毫秒时间戳**做基准。
-2. **只读新增的 outbox 记录**：记下文件 size 作为游标，避免重复消费历史记录。
-3. **心跳**：`send()` 内部会自动 heartbeat；长任务里要自己调。
-4. **等 state.stamp 的 mtime 增长** 判断游戏是否响应（不要只看 state.json 内容）。
-5. **文件写失败不抛异常**（GML runtime 特性）—— 写完后回读校验。
+1. **seq must be monotonic across processes**: the game only executes batches with `seq > global.ntl_agent_in_seq`. The reference implementation uses **a millisecond timestamp** as the base.
+2. **Read only newly added outbox records**: remember the file size as a cursor so that historical records are not consumed twice.
+3. **Heartbeat**: `send()` heartbeats internally; long tasks must call it yourself.
+4. **Wait for the mtime of state.stamp to grow** to judge whether the game responds (do not just look at the content of state.json).
+5. **A failed file write does not throw** (a GML runtime trait) — read the file back and verify after writing.
 
-## 5. 独占模式
+## 5. Exclusive mode
 
-- **开启**（`mode.flag` 存在 + `heartbeat` 新鲜）：四个 guard（`ntl_kb_guard_pressed/check/direct/released`）**吞掉所有真实按键**，只认虚拟键表
-- **F12**：玩家随时按 F12 交还控制（边沿检测，日志记 `f12 -> exclusive=0`）
-- **心跳超时**：30 秒没收到心跳 → 自动 `exclusive=0`（防止 AI 挂了锁死玩家）
-- **`global.ntl_console_open`**：控制台打开时 guard 恒返回 false（原有行为，优先于 agent）
+- **On** (`mode.flag` exists + `heartbeat` fresh): the four guards (`ntl_kb_guard_pressed/check/direct/released`) **swallow every real key press** and only accept the virtual key table
+- **F12**: the player can hand control back at any time (edge-detected, the log records `f12 -> exclusive=0`)
+- **Heartbeat timeout**: no heartbeat for 30 seconds → `exclusive=0` automatically (so a dead AI never locks the player out)
+- **`global.ntl_console_open`**: while the console is open the guards always return false (existing behaviour, taking precedence over the agent)
 
-## 6. 状态快照字段
+## 6. State snapshot fields
 
 ```json
 {
@@ -124,189 +124,185 @@ python agentctl.py watch 10
 }
 ```
 
-**注意**：
-- `flags` 是**全表**（ch1 9999 项，可能很大）—— 只要某几个 flag 时用 `ntl_console_exec` 的 `state flags <id>`
-- `party[].id` 是 **char id**（0..4），不是槽位
-- `msg`/`choice` 是**当前显示槽**（`global.msg[]`/`global.choicemsg[]`），不是对话历史
+**Notes**:
+- `flags` is the **full table** (9999 entries in ch1, possibly large) — when you only need a few flags use `state flags <id>` of `ntl_console_exec`
+- `party[].id` is a **char id** (0..4), not a slot
+- `msg`/`choice` are the **currently displayed slots** (`global.msg[]`/`global.choicemsg[]`), not dialogue history
 
-## 7. 性能
+## 7. Performance
 
-| 操作 | 耗时 |
+| Operation | Cost |
 |---|---|
-| `state`（写 20KB JSON） | ~5-10 ms |
-| `input tap` | 8 帧（≈133ms @60fps）|
-| `warp` | 0.2-0.6 s（含场景加载）|
-| `instances`（200 实例） | ~10 ms |
-| `rooms`（8000 次 room_exists） | <1 ms |
-| 每帧 tick 开销（无命令时） | <0.1 ms |
+| `state` (writes 20 KB of JSON) | ~5-10 ms |
+| `input tap` | 8 frames (≈133 ms @60 fps) |
+| `warp` | 0.2-0.6 s (including scene loading) |
+| `instances` (200 instances) | ~10 ms |
+| `rooms` (8000 room_exists calls) | <1 ms |
+| per-frame tick cost (no commands pending) | <0.1 ms |
 
-## 8. 已知限制
+## 8. Known limitations
 
-1. ~~**`step` 不前进**~~ —— **误判，已撤回（2026-11-17 实测定案）**：`pause` → `step 120` → `resume`，用原版对象的帧计数器 `obj_writer.siner` 实测：**+135 帧**；不 step 的对照只 **+15 帧**（其中 ~3 帧是命令往返延迟），差值 ≈120 与 `step 120` 完全吻合 ⇒ **`step n` 真的推进 n 帧**（实现是两阶段：奇数帧 `instance_activate_all()`，偶数帧消耗预算，预算归零再 `instance_deactivate_all(true)`，所以需要 n+1 个真实帧）。旧测法看的是 `ntl_frames`，而它由 `obj_ntl_core` 自己累加、`instance_deactivate_all(true)` 保留调用者 ⇒ **冻结期间照样涨**，不能当指标；截图 md5 同样不可靠（`Draw` 也随实例一起冻结）。
-    **另一个坑**：`pause` 之后原版实例被 deactivate，`eval gml.inst_first("obj_writer")` 返回 noone、`var_get` 报错 ⇒ 冻结期间**读不到原版对象**（只能读全局量与 `obj_ntl_core` 自己）。要测就要在 `resume` 之后读，或比较 pause 前 / resume 后的差值。`pause` 期间控制台本身仍可用（这是设计）。
-2. **`speed` 只能降频，升频被 vsync 钳制**（2026-11-17 实测修正）：`speed 0.5` → `game_get_speed` 真的变 30 并保持；`speed 2`（报 120）之后仍是 60 —— 显示器 60Hz + vsync 上限，不是代码问题。现在 `speed` 会把目标值记进 `global.ntl_speed_target`，由 `ntl_console_power_tick` **每帧压回去**（否则会被别处改回原值），`speed 1` 清除。
-3. **`warp` 不是万能**：8 个 ch1 房间会 Code Error（依赖正常流程初始化的变量）。`warp` 本身只做 `room_goto`、**不重放任何剧情初始化**，所以跳进去的房间常常「能看不能玩」。**现已缓解（2026-11-17，见 §11）**：进过的房间会自动存「剧情快照」（`plot`/`darkzone`/`flag` 全表/队伍/道具槽），`warp` 时先回放再跳 ⇒ 走过的房间能正确恢复；**没走过的房间仍无快照**，只能裸跳（`warp <room> raw`）。静态反推不可行（§11.2 已试过）。
-4. **`file_text_write_string` 按 GBK 落盘** ⇒ state.json 里非 ASCII 必须转义
-5. **`file_size` 在 obj_ntl_core 的 Step 上下文不可用**（同名脚本屏蔽内置函数）⇒ 用回读校验
-6. **`instance_id` 转字符串是 `"ref 100030"`** ⇒ 输出实例列表用循环下标
-7. **root 进程的 autorun.console 不执行**（历史限制）
-8. **重启后不会重放旧命令**（2026-11-15 修）：`ntl_agent_tick.gml` 开启 agent 时把 `inbox_last` 初始化为**当前 inbox 内容**，只有后续新增才执行。修复前的版本会在崩溃重启后立刻重放上次残留的 `warp`，导致**永久起不来**（进程在、`state.stamp` 不动、窗口是 Code Error）。客户端 `ensure()` 也会清空 inbox 做双保险。
-9. **崩溃续跑可行**（依赖第 8 条）：实测 ch3/ch4/ch5 分别有 11/12/8 次 warp 崩溃，重启后都能继续，五章主线序列 882 房间跑满 801 个严格可达（90.8%）。
-10. **`btn tap` 不要用**（2026-11-17 实测）：它直接写 `global.input_pressed[]`，而 `obj_time` 的 `Step_1`（depth -9999）**每帧先用 keyboard_check 重建这三张表**，写入时机不对就被清掉。**一律用 `input down/up/tap`（虚拟键层）** —— 它经 `ntl_kb_guard_*` 注入，由 obj_time 自己重建，实测 100% 生效。
-11. ~~root 章节选择器只能用真实键盘~~ —— **已修（2026-11-17）**：选择器读键走 `api/ntl_key_fire.gml`，里面是**脚本内调用** `keyboard_check_direct`，Injector 的函数重定向只作用于对象事件代码，所以 `ntl_kb_guard_direct` 的注入进不来（当时实测 `ntl_key_fire` 恒 0、`ntl_has_focus()` 却是 1）。修法是让 `ntl_key_fire` **自己查虚拟键表**（`ntl_agent_vk_down`，控制台打开时不放行），于是 root 选择器也能被 agent 全自动操作。
-    **实测（2026-11-17，全程无真实按键）**：`input tap down 10` 把红心从 Chapter 1 移到 Chapter 2（截图确认）；`input tap enter 12` 进入选中章节；`input tap z 12` 在存档槽进入游戏（PLACE_MENU → PLACE_CONTACT）。⇒ 从 Steam 启动到进游戏现在可以全自动。
-    **注意**：游戏刚启动时 agent 还没接管，此时写进 inbox 的命令会被当作历史跳过（§8 第 8 条的 `inbox_last` 初始化）⇒ 客户端必须**先等到 state.json 的 frame 开始跳动再发命令**（`Agent.ensure()` + 轮询 frame 变化）。
-12. **agent 目录在 root / chapter 两个 scope 下不是同一个**：root（章节选择器）跑 GM 文件沙箱，写落到 `%LOCALAPPDATA%\DELTARUNE\Neutraled\agent\`；chapter1..5 写回游戏根。`tools/agentctl.py` 已改成**双目录**（mode.flag / inbox / heartbeat 两处都写，state / outbox / event.log 取 mtime 最新），用它不会失联；自己实现客户端时必须照做，否则会读到 15 分钟前的旧快照。
-13. ~~打字机停在最后一个字符（剧情死锁）~~ —— **误判，已撤回**（2026-11-17 复核）：`obj_writer` 的 `Alarm_0` 末尾无条件 `pos += 1`，自然打字时 `pos` 会推到 `length + 1`，`Draw_0` 的 `for (n = 1; n < pos; ...)` 能正常处理到结尾的 `%` 并 `instance_destroy()` / `scr_nextmsg()`，**不会停在 length**。当时看到的 pos 恒等 length 是我手动 `var_set` 强设、又没排 alarm 造成的假象。真正会让对话停住的是：等玩家按 Z（halt=1/2）、等内嵌选项（`\C1`/`\C2`，halt=5）、msg 队列耗尽。
-14. **`gml.arr_set` 是改副本，不是改全局**：Lua 桥把数组参数转成副本传进宿主，`arr_set` 改的是副本。写全局数组元素要用 `gml.set_global_elem("flag", 900, 5)` 或 `setflag`。
-15. **api 脚本里不要用 `instance_count()`**（2026-11-17 实测）：它在本运行时会抛异常，而 `ntl_console_power_tick` 的 `try { ... } catch (e) { }` 会**静默吞掉**，表现是「命令启动了、状态变量也变了，但功能完全没反应」—— 因为 tick 里异常点之后的代码整段不执行。用 `instance_number(obj_x)` 代替。同类风险：任何可能抛异常的函数都不要放在 tick 的中段，先在脚本里 try/catch 局部化。
+1. ~~**`step` does not advance**~~ — **misjudgement, withdrawn (settled by measurement on 2026-11-17)**: `pause` → `step 120` → `resume`, measured with the vanilla object's frame counter `obj_writer.siner`: **+135 frames**; the control without step only **+15 frames** (about 3 of which are command round-trip latency), and the difference ≈120 matches `step 120` exactly ⇒ **`step n` really advances n frames** (the implementation is two-phase: on odd frames it calls `instance_activate_all()`, on even frames it consumes the budget, and when the budget reaches zero it calls `instance_deactivate_all(true)` again, so it needs n+1 real frames). The old measurement looked at `ntl_frames`, which is accumulated by `obj_ntl_core` itself and, because `instance_deactivate_all(true)` keeps the caller, **keeps growing while frozen**, so it cannot serve as a metric; screenshot md5 is equally unreliable (`Draw` freezes together with the instances).
+    **Another pitfall**: after `pause` the vanilla instances are deactivated, so `eval gml.inst_first("obj_writer")` returns noone and `var_get` errors ⇒ **while frozen you cannot read vanilla objects** (only globals and `obj_ntl_core` itself). To measure, read after `resume`, or compare the difference between before pause and after resume. The console itself remains usable while paused (this is by design).
+2. **`speed` can only lower the rate; raising it is clamped by vsync** (corrected by measurement 2026-11-17): `speed 0.5` → `game_get_speed` really becomes 30 and stays there; after `speed 2` (which reports 120) it is still 60 — that is a 60 Hz display plus the vsync cap, not a code problem. `speed` now records the target in `global.ntl_speed_target` and `ntl_console_power_tick` **presses it back every frame** (otherwise something else would change it back), and `speed 1` clears it.
+3. **`warp` is not a silver bullet**: 8 ch1 rooms give a Code Error (they depend on variables initialized by the normal flow). `warp` itself only does `room_goto` and **replays no story initialization**, so the rooms you jump into are often "visible but not playable". **Now mitigated (2026-11-17, see §11)**: a room you have entered automatically gets a "story snapshot" (`plot`/`darkzone`/the full `flag` table/party/item slots), and `warp` replays it before jumping ⇒ rooms you have visited restore correctly; **rooms you have never visited still have no snapshot** and can only be entered with a bare jump (`warp <room> raw`). Static reverse engineering is not viable (tried in §11.2).
+4. **`file_text_write_string` writes in GBK** ⇒ non-ASCII in state.json must be escaped
+5. **`file_size` is unusable in obj_ntl_core's Step context** (a script of the same name shadows the built-in) ⇒ use read-back verification
+6. **Converting `instance_id` to a string gives `"ref 100030"`** ⇒ use a loop index when outputting instance lists
+7. **autorun.console in the root process does not execute** (historical limitation)
+8. **Old commands are not replayed after a restart** (fixed 2026-11-15): when the agent is enabled, `ntl_agent_tick.gml` initializes `inbox_last` to **the current content of inbox**, and only later additions are executed. Before the fix, a crash and restart would immediately replay the leftover `warp` from the previous run, which made the game **permanently unable to start** (the process exists, `state.stamp` does not move, and the window is a Code Error). The client's `ensure()` also clears the inbox as a second safety net.
+9. **Resuming after a crash works** (relies on item 8): ch3/ch4/ch5 measured 11/12/8 warp crashes respectively, and every one continued after a restart; across the five-chapter main-story sequence, 801 of 882 rooms were strictly reachable (90.8%).
+10. **Do not use `btn tap`** (measured 2026-11-17): it writes `global.input_pressed[]` directly, while `Step_1` of `obj_time` (depth -9999) **rebuilds all three tables with keyboard_check every frame**, so a write at the wrong moment gets cleared. **Always use `input down/up/tap` (the virtual key layer)** — it is injected through `ntl_kb_guard_*` and rebuilt by obj_time itself, and measured to work 100% of the time.
+11. ~~the root chapter selector can only be driven by a real keyboard~~ — **fixed (2026-11-17)**: key reads in the selector go through `api/ntl_key_fire.gml`, which calls `keyboard_check_direct` **from inside a script**, while the Injector's function redirection only applies to object event code, so injections from `ntl_kb_guard_direct` never arrived (at the time `ntl_key_fire` was always 0 while `ntl_has_focus()` was 1). The fix lets `ntl_key_fire` **look up the virtual key table itself** (`ntl_agent_vk_down`, and it does not let keys through while the console is open), so the root selector can now be operated fully automatically by the agent.
+    **Measured (2026-11-17, no real key presses at all)**: `input tap down 10` moved the heart from Chapter 1 to Chapter 2 (confirmed by screenshot); `input tap enter 12` entered the selected chapter; `input tap z 12` entered the game from the save slot (PLACE_MENU → PLACE_CONTACT). ⇒ everything from launching via Steam to being in the game can now be fully automated.
+    **Note**: right after the game starts the agent has not taken over yet, so commands written to the inbox at that moment are treated as history and skipped (§8 item 8's `inbox_last` initialization) ⇒ the client must **wait until the frame in state.json starts ticking before sending commands** (`Agent.ensure()` + polling for frame changes).
+12. **The agent directory is not the same under the root and chapter scopes**: root (the chapter selector) runs under the GM file sandbox, so writes land in `%LOCALAPPDATA%\DELTARUNE\Neutraled\agent\`; chapter1..5 write back into the game root. `tools/agentctl.py` has been changed to **use both directories** (mode.flag / inbox / heartbeat are written to both, while state / outbox / event.log take whichever has the newest mtime), so using it never loses the game; if you implement your own client you must do the same, otherwise you will read a snapshot that is 15 minutes old.
+13. ~~the typewriter stops on the last character (story deadlock)~~ — **misjudgement, withdrawn** (re-checked 2026-11-17): the end of `obj_writer`'s `Alarm_0` does `pos += 1` unconditionally, so during normal typing `pos` is pushed to `length + 1`, and `Draw_0`'s `for (n = 1; n < pos; ...)` correctly handles the trailing `%` and calls `instance_destroy()` / `scr_nextmsg()`, so it **does not stop at length**. What I saw at the time — pos always equal to length — was an artifact of my own manual `var_set` without scheduling the alarm. What really stops dialogue is: waiting for the player to press Z (halt=1/2), waiting for an embedded choice (`\C1`/`\C2`, halt=5), and the msg queue running out.
+14. **`gml.arr_set` modifies a copy, not the global**: the Lua bridge converts an array argument into a copy passed to the host, so `arr_set` modifies that copy. To write a global array element use `gml.set_global_elem("flag", 900, 5)` or `setflag`.
+15. **Do not use `instance_count()` in api scripts** (measured 2026-11-17): it throws in this runtime, and `try { ... } catch (e) { }` in `ntl_console_power_tick` **swallows it silently**, so the symptom is "the command started and the state variables did change, but nothing actually happens" — because everything after the exception point in the tick is skipped entirely. Use `instance_number(obj_x)` instead. Same class of risk: never put any function that can throw in the middle of the tick; localize it inside a script with try/catch first.
 
-16. **长等待必须续心跳**（2026-11-18 实测）：Agent 独占靠 `heartbeat.txt`，游戏 **30 s** 收不到心跳就 `exclusive=0`，
-    此后 `input tap` **静默失效**（不报错、命令照收，但按键不注入）。`Agent.send()` 内部会续，但**自己手写的轮询循环必须每轮调 `a.heartbeat()`**
-    （`wait_room()` / `relaunch()` 已内建）。现场 `event.log`：`heartbeat timeout 30s -> exclusive=0 @1807`，随后 `input tap enter` 无反应、房间一直停在 `PLACE_MENU`。
-17. **崩溃检测看 `state.json` 的 mtime，不要看内容**：撞 Code Error 时整个游戏循环停住，`state.json` 不再刷新但**旧内容还在**，
-    `a.state()` 照样返回上一次的房间/帧号 ⇒ 只看内容会把死进程判成活的（本次遍历就这样误判了一轮）。用 `a.is_frozen(2.5)`（比对 mtime），恢复用 `a.relaunch(chapter, slot)`。
+16. **Long waits must renew the heartbeat** (measured 2026-11-18): agent exclusivity relies on `heartbeat.txt`, and if the game sees no heartbeat for **30 s** it sets `exclusive=0`, after which `input tap` **silently stops working** (no error, commands are still accepted, but keys are not injected). `Agent.send()` renews it internally, but **a polling loop you write yourself must call `a.heartbeat()` on every round**
+    (`wait_room()` / `relaunch()` already do). On-site `event.log`: `heartbeat timeout 30s -> exclusive=0 @1807`, after which `input tap enter` did nothing and the room stayed at `PLACE_MENU`.
+17. **Crash detection must look at the mtime of `state.json`, not its content**: when the game hits a Code Error its whole game loop stops, `state.json` is no longer refreshed but **the old content is still there**, and `a.state()` still returns the previous room/frame number ⇒ judging by content alone marks a dead process as alive (this traversal misjudged one round exactly like that). Use `a.is_frozen(2.5)` (compares mtime), and recover with `a.relaunch(chapter, slot)`.
 
-18. **`state.json` 里的 `flags` 不是实时的**（2026-11-18 实测）：`setflag 916 0` 命令自己回显 `flag[916] = 0`，
-    紧接着 `a.state()` 仍读到 1 —— `state.json` 每秒才整份覆写一次，读到的是上一轮快照。
-    要确认「游戏里现在到底是多少」，用 `eval gml.arr_get(gml.get_global("flag"), 916)`（返回 `= 0`）。
-    这条坑曾让 B 面开关的验证结论完全反过来：以为是「B 面改了没效果」，其实是 `state` 读到旧值 + 另一条 flag 把 B 面判失败。
+18. **`flags` in `state.json` is not live** (measured 2026-11-18): the `setflag 916 0` command itself echoes `flag[916] = 0`, and immediately afterwards `a.state()` still reads 1 — `state.json` is fully overwritten only once per second, so what you read is the previous snapshot.
+    To confirm "what the value actually is in the game right now", use `eval gml.arr_get(gml.get_global("flag"), 916)` (which returns `= 0`).
+    This pitfall once turned the verification conclusion for the B-side switch completely upside down: I thought "the B-side change had no effect", when in fact `state` was reading a stale value and another flag was making the B-side check fail.
 
-## 9. 扩展点（mod 作者）
+## 9. Extension points (mod authors)
 
-mod 可以通过 `ntl_agent_input` 之外的方式接入：
-- 注册控制台命令：`ntl_console_register("mycmd", ...)` —— 自动出现在 `help` 里，也能被 agent 的 inbox 转发
-- 在 `ntl_agent_cmd` 之前拦截：hook `ntl_console_exec`
-- 自己的状态：写 `<agent>/<your>.json`（agent 目录已保证存在）
+A mod can hook in through means other than `ntl_agent_input`:
+- register console commands: `ntl_console_register("mycmd", ...)` — they show up in `help` automatically and can also be forwarded from the agent's inbox
+- intercept before `ntl_agent_cmd`: hook `ntl_console_exec`
+- your own state: write `<agent>/<your>.json` (the agent directory is guaranteed to exist)
 
 ---
 
-## 10. 过文本的两种方式（都面向玩家）
+## 10. Two ways to get through text (both player-facing)
 
-| 方式 | 谁做的 | 行为 | 操作 |
+| Way | Who made it | Behaviour | Operation |
 |---|---|---|---|
-| **快进** | **原版自带** | 打字机加速 + 每 2 帧自动「按 Z + 按住 X」，每句仍需推进 | 玩家**按住 C 或 Ctrl**；agent 用 `input hold c` / `input down c` |
-| **跳过剧情** | Neutraled 新增 | 自动替玩家连按 Z，直到整段过场连续 5 秒没变化才停；遇到内嵌选项（`\C1`/`\C2`）自动停下交给你选 | 控制台 `skipstory [帧数]` / `skipstory off`；agent 用 `skip` / `skip off` |
+| **Fast-forward** | **shipped with the vanilla game** | speeds up the typewriter + auto "press Z + hold X" every 2 frames, and still needs to advance each line | the player **holds C or Ctrl**; the agent uses `input hold c` / `input down c` |
+| **Skip story** | new in Neutraled | presses Z repeatedly on the player's behalf until the whole cutscene goes 5 seconds without change; stops automatically at embedded choices (`\C1`/`\C2`) and hands them over to you | console `skipstory [frames]` / `skipstory off`; the agent uses `skip` / `skip off` |
 
-原版快进的条件是 `global.flag[10] == 1 || scr_debug()`（`obj_writer.gml:194-212`；button3 即 C/Ctrl，见 `scr_controls_default.gml` 的 `input_k[6]=67` / `input_k[9]=17`）。`flag[10]` 在 krisroom 的 `con == 28` 处被置 1 ⇒ 剧情推进到第一章卧室之后自动解锁，之前按住 C 是没反应的。
+The vanilla fast-forward condition is `global.flag[10] == 1 || scr_debug()` (`obj_writer.gml:194-212`; button3 means C/Ctrl, see `input_k[6]=67` / `input_k[9]=17` in `scr_controls_default.gml`). `flag[10]` is set to 1 at `con == 28` in krisroom ⇒ it is unlocked automatically once the story reaches chapter 1's bedroom; before that, holding C does nothing.
 
-skipstory 实现：
-- `api/ntl_skip_story.gml`：状态机（start/stop/status/tick），指纹 = `room + plot + obj_writer 实例数 + msg[0] 长度 + msgno`；
-  「有没有在动」由 `obj_writer.halt`（0/1/2 表示正在打字或等玩家按 Z → 继续按时；5 表示内嵌选项 → 立刻停）+ 指纹变化共同判定，连续 300 帧（5 秒）无变化就停
-- `api/ntl_console_power_tick.gml:149`：每帧 `ntl_skip_story("tick")`
-- `api/ntl_kb_guard_{check,pressed,direct,released}.gml`：新增 `ntl_skip_on == 1` 分支，让虚拟键在 **agent 未开启**时也生效（否则玩家自己在控制台敲 skipstory 不会有任何反应）
-- 注入同时走两条路：虚拟键层 + 直接写 `global.input_pressed[4]`（原因见 §8 第 10 条）
+skipstory implementation:
+- `api/ntl_skip_story.gml`: state machine (start/stop/status/tick), fingerprint = `room + plot + obj_writer instance count + msg[0] length + msgno`;
+  "is it moving" is decided jointly by `obj_writer.halt` (0/1/2 means typing or waiting for the player to press Z → keep pressing; 5 means an embedded choice → stop immediately) and by fingerprint changes, and it stops after 300 consecutive frames (5 seconds) without change
+- `api/ntl_console_power_tick.gml:149`: calls `ntl_skip_story("tick")` every frame
+- `api/ntl_kb_guard_{check,pressed,direct,released}.gml`: a new `ntl_skip_on == 1` branch, so virtual keys also work when **the agent is not enabled** (otherwise a player typing skipstory in the console would see nothing happen)
+- injection goes through two paths at once: the virtual key layer + writing `global.input_pressed[4]` directly (reason in §8 item 10)
 
-实测（2026-11-17，全部为真机）：
-- CONTACT 开场：`skipstory 500` 8 秒内自动按 **42 次 Z**，`global.msg[0]` 连续推进，到帧上限后自动停。
-- 存档选择界面：`skipstory 600` 6 秒内 presses 6→46。
-- **chapter1 卧室开场对白**：`skipstory 900` 把 `obj_krisroom.con` 从 1 推到 30（全程 55 次确认），`global.plot` 0→1，随后因连续 5 秒无变化自动停 —— `con == 30` 正是原版「等你走出房间」的阶段，属正常终态（这一段没有对白可跳）。
+Measured (2026-11-17, all on real hardware):
+- CONTACT opening: `skipstory 500` pressed **Z 42 times** within 8 seconds, `global.msg[0]` advanced continuously, and it stopped automatically at the frame cap.
+- Save-slot selection screen: `skipstory 600` went from 6 to 46 presses within 6 seconds.
+- **chapter1 bedroom opening dialogue**: `skipstory 900` pushed `obj_krisroom.con` from 1 to 30 (55 confirmations in total), `global.plot` 0→1, and then it stopped automatically after 5 seconds without change — `con == 30` is exactly the vanilla "waiting for you to leave the room" stage, a normal end state (that stretch has no dialogue left to skip).
 
-已知限制（skipstory）：`CON == 30` 这类**非对话的等待条件**（等玩家走到某处、等某对象销毁）它跳不过去，只能跳对白与过场文本。
+Known limitation (skipstory): it cannot skip **non-dialogue wait conditions** such as `CON == 30` (waiting for the player to walk somewhere, waiting for an object to be destroyed); it only skips dialogue and cutscene text.
 
-## 11. warp 与剧情初始化：剧情快照（snap）
+## 11. warp and story initialization: story snapshots (snap)
 
-### 11.1 问题
+### 11.1 The problem
 
-`warp` 只做 `room_goto()`，**不重放剧情初始化**。房间对象在 `Create` / `Step` 里读 `global.plot` / `global.flag[]`，读到旧值或 0 就空场景、轻则 NPC 不出现、重则 Code Error（ch1 实测 8 个房间）。
+`warp` only does `room_goto()` and **replays no story initialization**. Room objects read `global.plot` / `global.flag[]` in `Create` / `Step`; reading stale values or 0 gives an empty scene — at best NPCs do not appear, at worst a Code Error (8 rooms in ch1 measured).
 
-### 11.2 为什么不用静态提取
+### 11.2 Why not static extraction
 
-试过从 dump 反推「每个房间该设什么」：解析 305 个 script + 311 个 object 里所有 `global.X = 常量`，再结合 `Neutraled/index/ch1.json` 的 137 个房间对象清单做映射。结果：113 个对象有全局常量赋值、35 个写 `plot`，但**只有 3 个在 `Create_0` 里写 plot 常量，137 个房间只命中 13 个**，且值几乎全是无关分支（例：`obj_npc_facing` 的 `plot = 95` 出现在 `Step` 的某个条件分支里）。⇒ 静态数据里没有「房间 → 剧情状态」这张表。
+I tried deriving "what each room should set" from a dump: parsing every `global.X = constant` in 305 scripts + 311 objects, then mapping the result against the 137-room object list in `Neutraled/index/ch1.json`. Result: 113 objects assign a global constant, 35 write `plot`, but **only 3 write a plot constant in `Create_0`, and only 13 of the 137 rooms were covered**, and the values were almost all unrelated branches (e.g. `obj_npc_facing`'s `plot = 95` sits in some conditional branch of `Step`). ⇒ static data simply has no "room → story state" table.
 
-### 11.3 方案：实机采集 + warp 前回放
+### 11.3 Approach: collect on real hardware + replay before warp
 
-正常跑剧情时，**每进入一个新房间自动存一份当时的剧情状态**；之后 `warp` 到该房间时先把这份状态应用上，再 `room_goto` —— 新房间的对象在 `Create` 时读到的就是对的。
+While playing the story normally, **every time a new room is entered a snapshot of the story state at that moment is saved automatically**; later, when warping to that room, that state is applied first and `room_goto` runs afterwards — so the new room's objects read the right values in `Create`.
 
-| 组件 | 位置 | 作用 |
+| Component | Location | Purpose |
 |---|---|---|
 | `ntl_snap` | `api/ntl_snap.gml` | `save` / `load` / `applyroom` / `list` / `auto` / `status` / `tick` |
-| 自动采集 | `api/ntl_console_power_tick.gml`（每帧 `ntl_snap("tick")`） | 房间号变化且无快照时自动 `save` |
-| warp 应用 | `api/ntl_console_power.gml` 的 `warp` 分支 | 默认先 `applyroom`，`raw` 跳过 |
-| 控制台 | `snap` 命令 | 手动存档 / 读档 / 列表 / 开关 / 状态 |
+| automatic collection | `api/ntl_console_power_tick.gml` (calls `ntl_snap("tick")` every frame) | saves automatically when the room number changes and no snapshot exists yet |
+| warp application | the `warp` branch of `api/ntl_console_power.gml` | `applyroom` first by default, skipped with `raw` |
+| console | the `snap` command | manual save / load / list / toggle / status |
 
-快照内容 = `ntl_agent_state()` 的剧情量：`plot` / `darkzone` / `chapter` / `flag` **全表** / 队伍血量 / 角色槽 / 武器 / 护甲 / 道具槽。**不含**实例位置与过场对象（那些由房间自身 `Create` 重建）。
+Snapshot contents = the story quantities of `ntl_agent_state()`: `plot` / `darkzone` / `chapter` / the **full** `flag` table / party HP / character slots / weapons / armor / item slots. It does **not** include instance positions or cutscene objects (those are rebuilt by the room's own `Create`).
 
-文件：`<agent>/snap/room_<房间号>.json`（纯 ASCII，中文已转义）。目录跟 agent 目录一样受文件沙箱影响（root scope 落 `%LOCALAPPDATA%`，见 §8 第 12 条）。
+File: `<agent>/snap/room_<room number>.json` (pure ASCII, Chinese already escaped). The directory is subject to the file sandbox just like the agent directory (root scope writes to `%LOCALAPPDATA%`, see §8 item 12).
 
-### 11.4 限制（如实）
+### 11.4 Limitations (honestly)
 
-1. **没走过的房间没有快照** ⇒ `warp` 会提示「没有该房间的剧情快照」并仍然跳过去（等于旧的裸跳转，可能空场景/Code Error）。`warp <room> raw` 是显式裸跳转。
-2. 快照是**进入该房间那一刻**的状态；同一房间在剧情不同阶段有不同状态时，后采的会覆盖先采的（`snap <自定义名>` 可以保留多个）。
-3. 跨章节不通用：快照里有 `chapter` 字段，但 `warp` 只在当前章节内跳房间。
-4. 采集依赖「自动采集」开着（默认开）；`snap auto off` 后只能手动 `snap`。
-5. **`warp` 默认先应用快照，会把 flag 全表覆盖回快照里的值**（`api/ntl_snap.gml` 的 `applyroom` 对每个 `flag[i]` 做 `setflag`）。所以「先用 `setflag` 造状态、再 `warp`」是错的：状态会被快照还原。造状态之后要 `warp <房间> raw` 跳过快照，或 warp 完成后再补发一次 `setflag`。
+1. **A room you have never visited has no snapshot** ⇒ `warp` prints "there is no story snapshot for this room" and still jumps there (equivalent to the old bare jump, possibly an empty scene/Code Error). `warp <room> raw` is an explicit bare jump.
+2. A snapshot is the state **at the moment of entering that room**; when the same room has different states at different story stages, the later capture overwrites the earlier one (`snap <custom name>` can keep several).
+3. It does not carry across chapters: the snapshot has a `chapter` field, but `warp` only jumps between rooms within the current chapter.
+4. Collection depends on "automatic collection" being on (on by default); after `snap auto off` you can only `snap` manually.
+5. **`warp` applies the snapshot first by default, and that overwrites the whole flag table with the snapshot's values** (`applyroom` in `api/ntl_snap.gml` calls `setflag` for every `flag[i]`). So "use `setflag` to set up state, then `warp`" is wrong: the state gets restored by the snapshot. After setting up state, use `warp <room> raw` to skip the snapshot, or send the `setflag` again after the warp completes.
 
-### 11.5 实测（2026-11-17）
+### 11.5 Measured (2026-11-17)
 
-- 自动采集：进 chapter1 后 `snap/` 自动出现 `room_0.json`（20.5 KB）/ `room_139.json`（PLACE_MENU）/ `room_1.json`（PLACE_CONTACT）。
-- 回放：设 `plot=7`、`flag[900]=5`、`flag[42]=1` → `snap room_1` → 全部清零 → `warp PLACE_CONTACT` → 输出「已应用该房间的剧情快照（room 1）」且三个值全部恢复。
+- Automatic collection: after entering chapter1, `snap/` automatically contained `room_0.json` (20.5 KB) / `room_139.json` (PLACE_MENU) / `room_1.json` (PLACE_CONTACT).
+- Replay: set `plot=7`, `flag[900]=5`, `flag[42]=1` → `snap room_1` → zero everything out → `warp PLACE_CONTACT` → it printed "the story snapshot for this room has been applied (room 1)" and all three values were restored.
 
-### 11.6 warp 后 Code Error 的三类根因（2026-11-17 全章实测）
+### 11.6 The three root causes of Code Errors after warp (measured across all chapters, 2026-11-17)
 
-全章遍历（ch1–ch5 逐房间 `warp`）里出现三种完全不同的崩溃，处理方式也不同：
+In the full-chapter traversal (warping room by room through ch1–ch5) three completely different crashes appeared, and each needs a different treatment:
 
-| # | 根因 | 典型报错 | 能不能修 |
+| # | Root cause | Typical error | Fixable? |
 |---|---|---|---|
-| 1 | **原版死分支**：代码引用了别的章节才有的房间/资源，正常流程永远走不到 | `Variable obj_savepoint.room_cc_throneroom(...) not set before reading it.`（ch2 有 11 间，含全部存档点） | 不是我们的 bug，也修不了：那是原版 GML 里本来就有的引用。只有在 warp 绕过前置剧情时才会踩到 |
-| 2 | **Create 只条件赋值**：对象在 `Create` 里按 `room` / `global.entrance` 分支赋初值，`Step` 第一行就读 | `Variable obj_flowershop_event.con(...) not set before reading it.` | 用剧情快照（§11.3）把 `global.entrance` 等前置补上；没走过该房间就没有快照 |
-| 3 | **实例引用失效** | `Unable to find instance for object index -163040246`（ch1 的 `obj_boxpuzzle_event` / `obj_lancerscare2`） | 同上：缺的是前置剧情造成的实例，需要快照或正常流程 |
+| 1 | **vanilla dead branch**: the code references a room/asset that only exists in another chapter, so normal play never reaches it | `Variable obj_savepoint.room_cc_throneroom(...) not set before reading it.` (11 rooms in ch2, including every save point) | not our bug, and not fixable: that reference already exists in vanilla GML. It is only hit when warp bypasses the prerequisite story |
+| 2 | **Create assigns conditionally**: the object assigns initial values in `Create` in a branch on `room` / `global.entrance`, and `Step`'s first line reads them | `Variable obj_flowershop_event.con(...) not set before reading it.` | use a story snapshot (§11.3) to fill in prerequisites such as `global.entrance`; if the room was never visited there is no snapshot |
+| 3 | **instance reference is invalid** | `Unable to find instance for object index -163040246` (`obj_boxpuzzle_event` / `obj_lancerscare2` in ch1) | same as above: the missing instance comes from a prerequisite story state, so a snapshot or normal play is required |
 
-**「原版死分支」这一类的证据**（可复核）：逐字节对比原版备份与当前产物里 `room_cc_throneroom` / `room_cc_1f` / `obj_savepoint` 的出现次数，**两次完全一致**（ch1 1/1/36、ch2 1/1/50、ch3 1/1/43、ch4 1/1/32、ch5 0/1/35）⇒ 这些跨章房间名在原版 `data.win` 里就有，不是 Neutraled 分章裁切剥掉的。
+**Evidence for the "vanilla dead branch" category** (reproducible): comparing the number of occurrences of `room_cc_throneroom` / `room_cc_1f` / `obj_savepoint` byte by byte between the vanilla backup and the current artifacts, **both are exactly the same** (ch1 1/1/36, ch2 1/1/50, ch3 1/1/43, ch4 1/1/32, ch5 0/1/35) ⇒ these cross-chapter room names were already present in the vanilla `data.win`; Neutraled's per-chapter trimming did not strip them.
 
-⇒ 全量遍历时应把第 1 类单列成「needs_story_state（warp 不可达，需前置剧情）」，不要和真正的崩溃混在一起算失败率。
+⇒ In a full traversal, list category 1 separately as "needs_story_state (unreachable by warp, needs prerequisite story)" and do not mix it into the real crash/failure rate.
 
-### 11.7 剧情快照跨章污染（2026-11-18 已修）
+### 11.7 Story snapshots polluting across chapters (fixed 2026-11-18)
 
-全章遍历里 ch4 的正式房崩溃率异常（61.9%，21 间里 12 间报 `Variable obj_mainchara.tower_shake_xoffset(...) not set before reading it.`），一度被归成「warp 不可修复」。**实际是 snap 自己的 bug**。
+During the full-chapter traversal ch4's regular rooms had an abnormal crash rate (61.9%, 12 of 21 rooms reporting `Variable obj_mainchara.tower_shake_xoffset(...) not set before reading it.`), which was once written off as "not repairable by warp". **It was actually snap's own bug.**
 
-根因链：
+The root-cause chain:
 
-1. 快照文件名按 **room 资源索引**平铺命名（`snap/room_<idx>.json`），且 ch1–ch5 共用同一个 `snap/` 目录。同一 idx 在不同章是不同的房间 ⇒ 先跑的章占住文件名，后跑的章既存不下自己的快照（`tick` 里 `if (!file_exists) save`），又会在 warp 时读到别章的。
-2. `ntl_snap.gml` 的 load 分支**无条件** `global.chapter = real(_j.chapter)` ⇒ ch4 里 warp 到某个 idx 房间时套用了 ch1/ch2 的快照，`global.chapter` 被改成 1 或 2；随后新房间的 `obj_mainchara` 在 `Create` 里 `if (global.chapter == 4)` 不成立，`tower_shake_xoffset` 从未赋值，`Draw_0`（6 处读取）当场崩。
+1. Snapshot files were named flat by **room resource index** (`snap/room_<idx>.json`), and ch1–ch5 shared one `snap/` directory. The same idx is a different room in each chapter ⇒ whichever chapter ran first took the file name, and later chapters could neither save their own snapshots (`if (!file_exists) save` in `tick`) nor avoid reading another chapter's snapshot on warp.
+2. The load branch of `ntl_snap.gml` **unconditionally** did `global.chapter = real(_j.chapter)` ⇒ warping to some idx room in ch4 applied a ch1/ch2 snapshot, and `global.chapter` was changed to 1 or 2; the new room's `obj_mainchara` then failed `if (global.chapter == 4)` in `Create`, `tower_shake_xoffset` was never assigned, and `Draw_0` (6 read sites) crashed on the spot.
 
-现场证据：`Neutraled/agent/snap/` 里 279 个快照的 chapter 字段分布 = **chapter1 153 个 + chapter2 126 个，一个 ch4 都没有**；而 `tower_shake_xoffset = 0` 在 `obj_mainchara.gml:90`，缩进 4 空格，位于 `obj_mainchara.gml:81 if (global.chapter == 4)` 块内。
+On-site evidence: the chapter field distribution of the 279 snapshots in `Neutraled/agent/snap/` = **153 for chapter1 + 126 for chapter2, not a single one for ch4**; and `tower_shake_xoffset = 0` is at `obj_mainchara.gml:90`, indented by 4 spaces, inside the `obj_mainchara.gml:81 if (global.chapter == 4)` block.
 
-修复（`api/ntl_snap.gml`）：
+Fix (`api/ntl_snap.gml`):
 
-- 快照目录**按章隔离**：`<agent>/snap/ch<N>/room_<idx>.json`（`_snapChTag` / `_snapRoot`，`save` / `load` / `applyroom` / `list` / `tick` / `dir` 全部改用它）。
-- 应用前**章校验**：`_snapCh != _curCh` 时 `return 0` 不应用，并累加 `global.ntl_snap_reject` / `ntl_snap_reject_room` 便于诊断。
-- 旧快照已按各自 `chapter` 字段迁移到 `snap/ch1/`（153）与 `snap/ch2/`（126）。
+- snapshot directories are **isolated per chapter**: `<agent>/snap/ch<N>/room_<idx>.json` (`_snapChTag` / `_snapRoot`, used by `save` / `load` / `applyroom` / `list` / `tick` / `dir` throughout).
+- **chapter check before applying**: when `_snapCh != _curCh` it `return 0` without applying, and increments `global.ntl_snap_reject` / `ntl_snap_reject_room` for diagnostics.
+- old snapshots were migrated to `snap/ch1/` (153) and `snap/ch2/` (126) according to their own `chapter` field.
 
-教训：凡是「按资源索引命名、跨章共享目录」的持久化，都必须带章号；凡是「回放状态」都必须先校验它属于当前上下文。
+Lesson: any persistence that "names files by resource index and shares a directory across chapters" must carry the chapter number; any "state replay" must first verify that the state belongs to the current context.
 
 ---
 
-## 12. 全自动流程（2026-11-17 实测）
+## 12. Fully automated flow (measured 2026-11-17)
 
-从 Steam 启动到进游戏，**不需要任何真人按键**（`Agent` = `Neutraled/tools/agentctl.py`）：
+From launching via Steam to being in the game, **no human key press is needed** (`Agent` = `Neutraled/tools/agentctl.py`):
 
 ```python
-a = Agent(); a.ensure()              # 双目录写 mode.flag（并清掉上一轮残留命令）
-st = a.relaunch(chapter=2, slot=0)   # 杀进程 -> Steam 启动 -> 选章 -> 选槽 -> 进游戏
-print(st["room"], st["plot"])        # 例：room_dw_castle_area_2_transformed 205
-a.send("skipstory 900")              # 跳过剧情：自动连按 Z，5 秒无变化自动停 / 遇内嵌选项停
+a = Agent(); a.ensure()              # writes mode.flag in both directories (and clears leftover commands from the previous round)
+st = a.relaunch(chapter=2, slot=0)   # kill the process -> launch via Steam -> pick chapter -> pick slot -> enter the game
+print(st["room"], st["plot"])        # e.g. room_dw_castle_area_2_transformed 205
+a.send("skipstory 900")              # skip story: auto-repeats Z, stops after 5 s without change / stops at an embedded choice
 ```
 
-实测记录（2026-11-18）：
+Measured records (2026-11-18):
 
-| 场景 | 调用 | 结果 |
+| Scenario | Call | Result |
 |---|---|---|
-| 游戏已崩（Code Error 弹窗） | `a.is_frozen(2.5)` | `True`（state.json 已 78 s 未更新） |
-| 崩溃后重进 | `a.relaunch(chapter=2, slot=0)` | 111 s：杀进程 + Steam 启动 + 章节选择 + 存档槽 + 进游戏 |
-| 已在存档界面 | `a.relaunch(chapter=2, slot=0, restart=False)` | **15.5 s** 进游戏（`PLACE_MENU` → `room_dw_castle_area_2_transformed`） |
-| 章节选择器移动光标 | `input tap down 10` | 红心 Chapter 1 → Chapter 2（截图确认） |
-| 跳过开场对白 | `skipstory 900` | `obj_krisroom.con` 1→30，55 次确认，plot 0→1 |
+| game already crashed (Code Error dialog) | `a.is_frozen(2.5)` | `True` (state.json had not been updated for 78 s) |
+| re-enter after a crash | `a.relaunch(chapter=2, slot=0)` | 111 s: kill the process + Steam launch + chapter selection + save slot + enter the game |
+| already at the save screen | `a.relaunch(chapter=2, slot=0, restart=False)` | **15.5 s** to enter the game (`PLACE_MENU` → `room_dw_castle_area_2_transformed`) |
+| move the cursor in the chapter selector | `input tap down 10` | heart Chapter 1 → Chapter 2 (confirmed by screenshot) |
+| skip the opening dialogue | `skipstory 900` | `obj_krisroom.con` 1→30, 55 confirmations, plot 0→1 |
 
-**心跳坑（重要）**：Agent 独占靠 `heartbeat.txt` 续命，游戏 30 s 没看到心跳就自动 `exclusive=0`，
-此后 `input tap` **静默失效**。`send()` 内部会续，但**自己手写的等待循环必须每轮调 `a.heartbeat()`**
-（`wait_room()` / `relaunch()` 已内部续心跳）。现场证据：`event.log` 里
-`heartbeat timeout 30s -> exclusive=0 @1807`，紧接着 `input tap enter` 毫无反应、`room` 一直停在 `PLACE_MENU`。
+**Heartbeat trap (important)**: agent exclusivity is kept alive by `heartbeat.txt`, and if the game sees no heartbeat for 30 s it sets `exclusive=0` automatically, after which `input tap` **silently stops working**. `send()` renews it internally, but **a wait loop you write yourself must call `a.heartbeat()` on every round**
+(`wait_room()` / `relaunch()` renew it internally). On-site evidence: `event.log` contains
+`heartbeat timeout 30s -> exclusive=0 @1807`, immediately followed by `input tap enter` doing nothing at all while `room` stayed at `PLACE_MENU`.
 
-**崩溃检测必须看 mtime，不能看内容**：游戏撞 Code Error 时整个游戏循环停住，
-`state.json` 不再刷新但**旧内容还在**，`a.state()` 照样返回上一次的房间/帧号 ——
-只看 `state()` 会把死进程当成活的（本机的 133 间遍历脚本就是这样误判了一轮）。
+**Crash detection must look at mtime, not content**: when the game hits a Code Error its whole game loop stops,
+`state.json` is no longer refreshed but **the old content is still there**, and `a.state()` still returns the previous room/frame number —
+looking only at `state()` treats a dead process as alive (this machine's 133-room traversal script misjudged one round exactly like that).
 
 ---
 
-生成时间：2026-11-18 16:20（§12 与 §8 第 16/17 条为 agentctl 自动重启/心跳/mtime 检测落地后重写；此前：§11.7 快照跨章污染修复；§3.1/§3.2/§8 第 10-15 条/§10/§11 为 agent 实机验证补充；§8 第 11 条已修、第 13 条已撤回、第 1/2 条按复核修订；§11.4 第 5 条与 §11.6 为全章遍历后补充）
+Generated: 2026-11-18 16:20 (§12 and §8 items 16/17 were rewritten after agentctl's automatic restart/heartbeat/mtime detection landed; before that: §11.7 story snapshot cross-chapter pollution fix; §3.1/§3.2/§8 items 10-15/§10/§11 were added after on-device agent verification; §8 item 11 fixed, item 13 withdrawn, items 1/2 revised after re-checking; §11.4 item 5 and §11.6 were added after the full-chapter traversal)

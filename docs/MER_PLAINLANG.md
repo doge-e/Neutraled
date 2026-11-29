@@ -1,96 +1,96 @@
-# MER 的「说人话」改造（2026-11-19）
+# MER's "Plain Language" Rework (2026-11-19)
 
-目标（用户 m09525 的产品定位）：**MER 要比 UTMT 更偏零基础编辑，但代码编辑能力要保留**。
-UTMT 是给懂引擎的人用的：满屏 `obj_npc_room`、`Other_10`、`depth 0`、`gml_Object_...`。
-MER 把它们翻成人话，专业名词收进可展开的「技术细节」，需要对照 UTMT 时一键看得到。
+Goal (the product positioning given by the user, m09525, originally in Chinese): **MER should lean more toward zero-knowledge editing than UTMT, while keeping code-editing capability**.
+UTMT is made for people who understand the engine: screens full of `obj_npc_room`, `Other_10`, `depth 0`, `gml_Object_...`.
+MER translates them into plain language, tucks the technical terms into an expandable "Technical details", and shows them in one click when you need to compare with UTMT.
 
-## 1. 属性面板：一句话卡 + 玩家怎么触发
+## 1. Properties panel: one-line card + how the player triggers it
 
-选中实体后「原版交互」区最上面是一句话卡，回答四个问题：
+After selecting an entity, the top of the "Vanilla Interaction" area is a one-line card answering four questions:
 
 ```
-这是什么：可交互实体（会说话） · 玩家按交互键时 · 有对白 824 行（可阅读 785 行） · 可加 Neutraled 对话 · 可加 Neutraled 剧情。
+What this is: interactable entity (talks) · when the player presses the interact key · has 824 dialogue lines (785 readable) · can add Neutraled dialogue · can add Neutraled cutscene.
 ```
 
-- **主体类型**（第一个词）按「它跟玩家怎么打交道」说，而不是按引擎分类：
-  `可战斗` → 「战斗单位」；有对白 → 「可交互实体（会说话）」；否则退回分类名。
-  （例：`obj_npc_room` 的父链是 `obj_interactablesolid → obj_solidblock`，分类规则判它「碰撞」，
-  但它会说 824 行话——说「碰撞」只会让零基础用户困惑，所以主体类型优先用能力判定。）
-- **触发方式**：`玩家按交互键时`（= 原版 `Other_10`）。
-- **对白规模**：总行数 / 可阅读行数。
-- **能在 MER 里加什么**：Neutraled 侧车允许加的对话 / 剧情 / 战斗（来自 `EntityCapabilities.CanXxx`）。
+- **Subject type** (the first word) is described by "how it deals with the player", not by engine classification:
+  `battle-capable` → "battle unit"; has dialogue → "interactable entity (talks)"; otherwise fall back to the category name.
+  (Example: the parent chain of `obj_npc_room` is `obj_interactablesolid → obj_solidblock` and the classification rules call it "collision",
+  yet it says 824 lines — calling it "collision" only confuses zero-knowledge users, so the subject type prefers the capability decision.)
+- **Trigger**: `when the player presses the interact key` (= vanilla `Other_10`).
+- **Dialogue size**: total lines / readable lines.
+- **What can be added in MER**: the dialogue / cutscene / battle that the Neutraled sidecar allows (from `EntityCapabilities.CanXxx`).
 
-下面一行「玩家怎么触发」用人话 + 引擎原名并列：`玩家按交互键时 · Other_10`。
+The line below, "how the player triggers it", puts the plain language and the raw engine name side by side: `when the player presses the interact key · Other_10`.
 
-## 2. 技术细节（`技术细节 ▸` / `▾`）
+## 2. Technical details (`Technical details ▸` / `▾`)
 
-默认折叠。展开后显示（专业用户/对照 UTMT 时用）：
+Collapsed by default. Expanded it shows (for advanced users / when comparing with UTMT):
 
-| 行 | 内容 |
+| Row | Content |
 |---|---|
-| 引擎分类 | `碰撞` / `对话` / `过场` / `触发器` …（`ObjectCategoryRules.Classify`） |
-| 父对象链 | `obj_interactablesolid → obj_solidblock` |
-| 事件引擎原名 | `Other_10` |
-| 文本来源 | `lang: <章节>/lang/lang_en.json（12660 条）` |
-| 文本统计 | msc 旧式文本 / 含参数替换 / 未知条件 行数 |
+| Engine category | `collision` / `dialogue` / `cutscene` / `trigger` … (`ObjectCategoryRules.Classify`) |
+| Parent object chain | `obj_interactablesolid → obj_solidblock` |
+| Raw engine event name | `Other_10` |
+| Text source | `lang: <chapter>/lang/lang_en.json (12660 entries)` |
+| Text statistics | line counts for legacy msc text / lines with parameter substitution / unknown conditions |
 
-开关是 `EditorForm._showTech`，点按钮后 `RebuildInspector()`，不写任何文件。
+The toggle is `EditorForm._showTech`; clicking the button calls `RebuildInspector()` and writes no files.
 
-## 3. 事件名的人话映射（`HumanText.Event`）
+## 3. Plain-language mapping of event names (`HumanText.Event`)
 
-| 引擎名 | 人话 |
+| Engine name | Plain language |
 |---|---|
-| `Create_0` | 实例被创建时 |
-| `PreCreate_0` | 实例创建前 |
-| `Destroy_0` | 实例被销毁时 |
-| `Step_0/1/2` | 每帧（Step）/（在 obj_time 之后）/（物理之后） |
-| `Draw_0` | 每帧绘制 |
-| `Draw_64` | 绘制界面（GUI）时 |
-| `Alarm_N` | 计时器 N 到点时 |
-| `KeyPress_N` | 按下 <键名> 时（90 → Z） |
-| `Collision_x` | 碰到 x 时 |
-| `Other_10` | **玩家按交互键时**（DELTARUNE 约定） |
-| 其它 `Other_N` | 用户事件 N（对象自定义）；0/1/2/3/4/5/6/7/8/9/11 各有专名 |
-| `RoomStart/RoomEnd/GameStart/GameEnd` | 进入房间时 / 离开房间时 / 游戏开始时 / 游戏结束时 |
+| `Create_0` | when the instance is created |
+| `PreCreate_0` | before the instance is created |
+| `Destroy_0` | when the instance is destroyed |
+| `Step_0/1/2` | every frame (Step) / (after obj_time) / (after physics) |
+| `Draw_0` | draw every frame |
+| `Draw_64` | when drawing the GUI |
+| `Alarm_N` | when timer N fires |
+| `KeyPress_N` | when <key name> is pressed (90 → Z) |
+| `Collision_x` | when colliding with x |
+| `Other_10` | **when the player presses the interact key** (DELTARUNE convention) |
+| other `Other_N` | user event N (object-defined); 0/1/2/3/4/5/6/7/8/9/11 each have a dedicated name |
+| `RoomStart/RoomEnd/GameStart/GameEnd` | on room entry / on room leave / on game start / on game end |
 
-认不出的事件名**原样返回**（绝不返回空），所以任何新事件都不会在 UI 上消失。
+Unrecognized event names are **returned as is** (never empty), so no new event can vanish from the UI.
 
-接线位置：
-- 属性面板「玩家怎么触发」与一句话卡；
-- `VanillaCodeDialog` 事件列表（`玩家按交互键时  (Other_10)  ·  824 行（可达 4）`，人话在前、原名在后）；
-- `VanillaDialogueEditDialog` 的「事件」列（`Row.EventHuman`，筛选时人话与原名都能搜到）；
-- `StoryScriptDialog` 段标题（`obj_town_mid_sans_w · 每帧（Step）`）。
+Where it is wired in:
+- the properties panel's "how the player triggers it" and the one-line card;
+- the `VanillaCodeDialog` event list (`when the player presses the interact key  (Other_10)  ·  824 lines (4 reachable)`, plain language first, raw name after);
+- the "Event" column of `VanillaDialogueEditDialog` (`Row.EventHuman`; when filtering, both the plain language and the raw name match);
+- `StoryScriptDialog` section headers (`obj_town_mid_sans_w · every frame (Step)`).
 
-## 4. 代码框：默认折行（可读优先）+ 元数据条
+## 4. Code box: word wrap by default (readability first) + metadata bar
 
-反编译文本本身是「一条语句一行、4 空格缩进」，但**一条语句可能很长**
-（`global.msg[0] = stringsetloc("* …", "obj_npc_room_slash_Other_10_gml_13_0");` 就有 100+ 字符）。
-关掉折行、只给横向滚动条时，窗口里看到的是**从字符串中间开始的一截残行**，读起来还是「一坨」——
-所以默认改成折行：
+The decompiled text itself is "one statement per line, 4-space indent", but **a single statement can be very long**
+(`global.msg[0] = stringsetloc("* …", "obj_npc_room_slash_Other_10_gml_13_0");` alone is 100+ characters).
+With wrapping off and only a horizontal scrollbar, the window shows **a fragment that starts in the middle of a string**, which still reads as "one blob" —
+so wrapping is now the default:
 
-- `CodeEditor._wordWrap = true`（默认折行），`ScrollBars = Vertical`；行号仍只标逻辑行首。
-- 「自动换行」勾选框默认勾上。取消勾选才切成 UTMT 那种不折行视图（此时给 `ScrollBars.Both`，
-  否则长行会被硬裁掉）。
-- 反编译文本本身与 UTMT **逐字相同**：同一个 `Underanalyzer`（`VanillaCode.Decompile`），
-  一条语句一行、行尾 `;`、Allman 大括号、每层 4 空格缩进、保留原空行。MER 不做二次排版。
+- `CodeEditor._wordWrap = true` (wrap by default), `ScrollBars = Vertical`; line numbers still mark only logical line starts.
+- The "Word wrap" checkbox is checked by default. Only unchecking it switches to UTMT's non-wrapped view (in that case `ScrollBars.Both` is used,
+  otherwise long lines are hard-clipped).
+- The decompiled text itself is **character-for-character identical** to UTMT: the same `Underanalyzer` (`VanillaCode.Decompile`),
+  one statement per line, trailing `;`, Allman braces, 4-space indent per level, original blank lines preserved. MER does no re-layout.
 
-代码框顶部元数据条（对应 UTMT 的 Name / Locals count / Arguments count / Offset）：
+The metadata bar at the top of the code box (corresponding to UTMT's Name / Locals count / Arguments count / Offset):
 
 ```
-gml_Object_obj_npc_room_Other_10　·　指令 8239　·　局部变量 6　·　参数 0　·　字节 46152　　｜　　属于 obj_npc_room · 玩家按交互键时
+gml_Object_obj_npc_room_Other_10 · instructions 8239 · locals 6 · arguments 0 · bytes 46152 | belongs to obj_npc_room · when the player presses the interact key
 ```
 
-- 「字节」用 `UndertaleCode.Length` 而不是 UTMT 的 `Offset`（偏移是文件内部位置，对编辑没有意义；
-  字节数能反映这段代码的编译体积）。
-- 右半边永远回答「这条代码属于哪个对象的哪个事件」，不必回头猜左边列表选中了谁。
+- "bytes" uses `UndertaleCode.Length` rather than UTMT's `Offset` (an offset is an internal file position, meaningless for editing;
+  the byte count reflects the compiled size of this code).
+- The right half always answers "which object's which event this code belongs to", so you never have to glance back and guess what is selected in the left list.
 
-## 5. 自测
+## 5. Self-test
 
-`MapeditSelfTest` 新增 11 条 `human:` 断言（Other_10 / Create_0 / Step_0 / Alarm_3 / KeyPress_90 /
-未编号 Other / 空串 / 认不出的名字 / EventShort / ObjectShort / Depth），基线 807 → **818 PASS / 0 FAIL**。
+`MapeditSelfTest` adds 11 `human:` assertions (Other_10 / Create_0 / Step_0 / Alarm_3 / KeyPress_90 /
+unnumbered Other / empty string / unrecognized name / EventShort / ObjectShort / Depth), baseline 807 → **818 PASS / 0 FAIL**.
 
-## 6. 还没做的
+## 6. Not done yet
 
-- **反汇编 tab**（UTMT 的 `Disassembly`）：需要确认 UndertaleModLib/Underanalyzer 是否暴露反汇编器，
-  未验证，暂不承诺。
-- 代码框里的**语法高亮**（UTMT 有）：MER 用原生 TextBox，只有等宽字体与行号栏。
+- **Disassembly tab** (UTMT's `Disassembly`): we would need to confirm whether UndertaleModLib/Underanalyzer exposes a disassembler;
+  not verified, so not promised yet.
+- **Syntax highlighting** in the code box (UTMT has it): MER uses a native TextBox with only a monospace font and a line-number gutter.

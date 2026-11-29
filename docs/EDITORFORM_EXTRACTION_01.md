@@ -1,125 +1,125 @@
-# EditorForm 第一阶段职责提取：房间缩略图缓存（P1-7）
+# EditorForm phase 1 responsibility extraction: room thumbnail cache (P1-7)
 
-- 仓库：`C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled`
-- 基线 HEAD：`c778d77`（`c778d772f1489175c1f3f81aec428b648727b6b8`）
-- 本次只提取一个职责；不重写 `EditorForm` 架构，不继续第二个职责。
+- Repository: `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled`
+- Baseline HEAD: `c778d77` (`c778d772f1489175c1f3f81aec428b648727b6b8`)
+- This round extracts a single responsibility only; it does not rewrite the `EditorForm` architecture and does not continue with a second responsibility.
 
-## 1. 选择的职责与边界依据
+## 1. The chosen responsibility and the basis for its boundary
 
-### 1.1 `ui-feedback` 组覆盖的四块，生产代码实际在哪
+### 1.1 The four blocks covered by the `ui-feedback` group, and where the production code actually lives
 
-| 职责 | 生产代码位置 | `EditorForm` 里还剩什么 |
+| Responsibility | Production code location | What is left in `EditorForm` |
 | --- | --- | --- |
-| 菜单说明 | `mapedit/src/ntl-mapedit/MenuHelp.cs`（120 行，静态表 + `Apply`） | 只有 `MenuHelp.Apply(ms.Items)` 一行接线（`EditorForm.cs:570`） |
-| 反馈队列 | `mapedit/src/ntl-mapedit/FeedbackBar.cs`（270 行，独立控件） | `_feedbackBar` 字段、`PushFeedback` 1 行转发（`EditorForm.cs:1143-1147`）、`OpenFeedbackLog` 的窗口位置夹取（`1150-1175`） |
-| 房间缩略图 | `RoomRender.RoomThumbnail`（渲染，独立静态方法） | **缓存 + 内容 hash + 容量淘汰 + 释放，约 80 行**（旧 `EditorForm.cs:1177-1257`） |
-| 笔刷历史 | `mapedit/src/ntl-mapedit/BrushTools.cs`（`BrushHistory` / `NativeTileBrush`） | `_brushThumbs` 缓存 + `BrushThumb` + `DisposeBrushThumbs`，约 40 行 |
+| Menu help | `mapedit/src/ntl-mapedit/MenuHelp.cs` (120 lines, static table + `Apply`) | Only the one-line wiring `MenuHelp.Apply(ms.Items)` (`EditorForm.cs:570`) |
+| Feedback queue | `mapedit/src/ntl-mapedit/FeedbackBar.cs` (270 lines, standalone control) | The `_feedbackBar` field, the one-line `PushFeedback` forwarder (`EditorForm.cs:1143-1147`), and the window-position clamping in `OpenFeedbackLog` (`1150-1175`) |
+| Room thumbnails | `RoomRender.RoomThumbnail` (rendering, a standalone static method) | **Cache + content hash + capacity eviction + disposal, about 80 lines** (old `EditorForm.cs:1177-1257`) |
+| Brush history | `mapedit/src/ntl-mapedit/BrushTools.cs` (`BrushHistory` / `NativeTileBrush`) | The `_brushThumbs` cache + `BrushThumb` + `DisposeBrushThumbs`, about 40 lines |
 
-因此「按组名新建一个 ui-feedback 类」是错的：三块的主体早就在 `EditorForm` 之外，能提取的是仍然留在里面的**缓存/生命周期**逻辑。
+So "create one ui-feedback class named after the group" is wrong: the core of three of the blocks already lives outside `EditorForm`; what can be extracted is the **cache/lifetime** logic that still remains inside it.
 
-### 1.2 为什么选「房间缩略图缓存」
+### 1.2 Why "room thumbnail cache"
 
-- 它是四块里唯一「完整职责仍留在 `EditorForm` 内、且依赖面最小」的一块：输入只有 `GameData`、`UndertaleRoom`、以及「仍挂在线上的房间」集合；输出一张 `Bitmap`；不触碰 `Selection`、撤销栈、命令分发、文件角色判定。
-- 笔刷缩略图缓存同理但更重：`BrushThumb` 依赖私有 `MakeTileThumb`（`EditorForm.cs:1469`），而后者同时被图块列表行使用（`1524`），提取需要注入渲染回调，协议面更大。
-- 反馈队列剩余部分主要是窗口/屏幕坐标计算（`OpenFeedbackLog`），抽出去只是把 UI 编排搬个位置。
-- 菜单说明只剩一行调用，没有可提取物。
+- It is the only one of the four where "a complete responsibility still lives inside `EditorForm` and has the smallest dependency surface": the inputs are only `GameData`, `UndertaleRoom` and the set of "rooms still attached to the UI"; the output is one `Bitmap`; it never touches `Selection`, the undo stack, command dispatch or file-role classification.
+- The brush thumbnail cache is similar but heavier: `BrushThumb` depends on the private `MakeTileThumb` (`EditorForm.cs:1469`), and that in turn is used by the tile list rows (`1524`), so extraction would require injecting a render callback — a larger protocol surface.
+- The remaining part of the feedback queue is mainly window/screen coordinate computation (`OpenFeedbackLog`); extracting it would just move UI orchestration somewhere else.
+- Menu help has only one call left, so there is nothing to extract.
 
-**边界**：本次只搬「缩略图缓存」——不含 `RoomRender` 的渲染实现（仍留在 `RoomRender`），不含房间列表行模型（`RoomRow` / 拖拽 / 分组标题仍留在 `EditorForm`）。
+**Boundary**: this round moves only the "thumbnail cache" — not the rendering implementation in `RoomRender` (it stays in `RoomRender`), and not the room list row model (`RoomRow` / drag and drop / group headers stay in `EditorForm`).
 
-## 2. 重构前后依赖关系
+## 2. Dependencies before and after the refactor
 
-### 重构前
-
-```
-EditorForm
-  ├─ _roomThumbs: Dictionary<UndertaleRoom, (long Hash, Bitmap? Bmp)>   // 私有字段
-  ├─ RoomContentHash(room)      // 39 行 FNV-1a，尺寸/层/实例坐标
-  ├─ RoomThumbFor(room)         // hash 判等 → RoomRender.RoomThumbnail → 超 260 条淘汰
-  └─ DisposeRoomThumbs()        // 释放全部位图
-淘汰时读 _roomRows（UI 行列表）判断「哪些房间还挂在线」
-```
-
-### 重构后
+### Before the refactor
 
 ```
 EditorForm
-  ├─ _roomThumbs: RoomThumbCache = new(RoomThumbSize)          // 容量默认 260 在类里
-  ├─ RoomThumbFor(room)          // 4 行：null 短路 + Get(game, room, alive)
-  └─ RoomThumbAliveRooms()       // 把 _roomRows 暴露成 IEnumerable<UndertaleRoom?>
+  ├─ _roomThumbs: Dictionary<UndertaleRoom, (long Hash, Bitmap? Bmp)>   // private field
+  ├─ RoomContentHash(room)      // 39 lines, FNV-1a over size/layers/instance coordinates
+  ├─ RoomThumbFor(room)         // hash equality → RoomRender.RoomThumbnail → evict beyond 260 entries
+  └─ DisposeRoomThumbs()        // dispose all bitmaps
+On eviction it reads _roomRows (the UI row list) to decide "which rooms are still attached"
+```
+
+### After the refactor
+
+```
+EditorForm
+  ├─ _roomThumbs: RoomThumbCache = new(RoomThumbSize)          // capacity default 260 lives in the class
+  ├─ RoomThumbFor(room)          // 4 lines: null short-circuit + Get(game, room, alive)
+  └─ RoomThumbAliveRooms()       // exposes _roomRows as IEnumerable<UndertaleRoom?>
         │
         ▼
 RoomThumbCache (mapedit/src/ntl-mapedit/RoomThumbCache.cs)
-  ├─ Get(game, room, aliveRooms)  // 懒渲染 + hash 判等 + 超限 Trim
+  ├─ Get(game, room, aliveRooms)  // lazy render + hash equality + Trim when over the limit
   ├─ Clear() / Dispose()
   ├─ Count
-  └─ static ContentHash(room)     // 原 RoomContentHash 原样搬入
+  └─ static ContentHash(room)     // the former RoomContentHash moved in as-is
         │
         ▼
 RoomRender.RoomThumbnail / GameData / UndertaleRoom
 ```
 
-依赖方向单向：`EditorForm → RoomThumbCache → RoomRender`。新类不知道 `EditorForm`、`RoomRow`、`Selection`。`aliveRooms` 为 `null` 时跳过淘汰，因此无 UI 也能单独构造与调用。
+Dependencies point one way: `EditorForm → RoomThumbCache → RoomRender`. The new class does not know about `EditorForm`, `RoomRow` or `Selection`. When `aliveRooms` is `null`, eviction is skipped, so it can be constructed and called without any UI.
 
-## 3. 修改文件及 diff 摘要
+## 3. Changed files and diff summary
 
-| 文件 | 变化 |
+| File | Change |
 | --- | --- |
-| `mapedit/src/ntl-mapedit/RoomThumbCache.cs` | **新增**，127 行 / 5,275 B |
-| `mapedit/src/ntl-mapedit/EditorForm.cs` | `+9 / −74`；7,136 → 7,071 行（LF 行数），366,589 → 364,009 B |
+| `mapedit/src/ntl-mapedit/RoomThumbCache.cs` | **New**, 127 lines / 5,275 B |
+| `mapedit/src/ntl-mapedit/EditorForm.cs` | `+9 / −74`; 7,136 → 7,071 lines (LF line count), 366,589 → 364,009 B |
 
-`EditorForm.cs` 的具体改动：
+Concrete changes in `EditorForm.cs`:
 
-1. 字段 `_roomThumbs` 从 `Dictionary<UndertaleRoom, (long Hash, Bitmap? Bmp)>` 换成 `RoomThumbCache`（`EditorForm.cs:30-31`）。
-2. 删除 `RoomContentHash`（39 行，FNV-1a）→ 搬进 `RoomThumbCache.ContentHash`，逻辑逐行一致。
-3. 删除 `RoomThumbFor` 的实现体（判等/渲染/淘汰/异常兜底，31 行）→ 4 行转发（`1182-1186`）。
-4. 删除 `DisposeRoomThumbs`（6 行）→ 唯一调用点（换文件时）改 `_roomThumbs.Clear()`（`1975`）。
-5. 新增 `RoomThumbAliveRooms()`（4 行）：`foreach (var row in _roomRows) yield return row.Room;`。
+1. The `_roomThumbs` field changed from `Dictionary<UndertaleRoom, (long Hash, Bitmap? Bmp)>` to `RoomThumbCache` (`EditorForm.cs:30-31`).
+2. Deleted `RoomContentHash` (39 lines, FNV-1a) → moved into `RoomThumbCache.ContentHash`, with line-for-line identical logic.
+3. Deleted the body of `RoomThumbFor` (equality check/render/eviction/exception fallback, 31 lines) → a 4-line forwarder (`1182-1186`).
+4. Deleted `DisposeRoomThumbs` (6 lines) → the only call site (when switching files) now calls `_roomThumbs.Clear()` (`1975`).
+5. Added `RoomThumbAliveRooms()` (4 lines): `foreach (var row in _roomRows) yield return row.Room;`.
 
-**未改动**：`MapeditSelfTest.cs` 一字未动（无断言被删/弱化）；`RoomRender`、`RoomRow`、房间列表绘制代码、淘汰阈值 260、`RoomThumbSize = 32` 全部保持原样。
+**Unchanged**: `MapeditSelfTest.cs` is untouched (no assertion deleted or weakened); `RoomRender`, `RoomRow`, the room list drawing code, the 260-entry eviction threshold and `RoomThumbSize = 32` all stay as they were.
 
-## 4. 测试结果与基线比较
+## 4. Test results and comparison with the baseline
 
-| 项目 | 基线（`c778d77`） | 改动后 | 结论 |
+| Item | Baseline (`c778d77`) | After the change | Verdict |
 | --- | --- | --- | --- |
-| `--filter ui-feedback` | 29 PASS / 0 FAIL / exit 0 | 29 PASS / 0 FAIL / exit 0 | 一致 |
-| 全量（无 `--filter`） | 854 PASS / 0 FAIL / 1 SKIP / exit 0 | 854 PASS / 0 FAIL / 1 SKIP / exit 0 | 一致 |
-| `dotnet build mapedit/src/ntl-mapedit -c Release` | 0 错误 | 0 错误（16 警告，均为既有） | 一致 |
-| `dotnet build gui/Neutraled.Gui.csproj -c Release` | 0 错误 | 0 错误（2 警告 CS1998，既有） | 一致 |
-| `tools/verify-fast.ps1` | 3/3 PASS | 3/3 PASS | 一致 |
-| `git status` | 仅 2 个用户未跟踪文件 | 同 + 本次 2 个改动 | 未污染 |
+| `--filter ui-feedback` | 29 PASS / 0 FAIL / exit 0 | 29 PASS / 0 FAIL / exit 0 | Matches |
+| Full suite (no `--filter`) | 854 PASS / 0 FAIL / 1 SKIP / exit 0 | 854 PASS / 0 FAIL / 1 SKIP / exit 0 | Matches |
+| `dotnet build mapedit/src/ntl-mapedit -c Release` | 0 errors | 0 errors (16 warnings, all pre-existing) | Matches |
+| `dotnet build gui/Neutraled.Gui.csproj -c Release` | 0 errors | 0 errors (2 CS1998 warnings, pre-existing) | Matches |
+| `tools/verify-fast.ps1` | 3/3 PASS | 3/3 PASS | Matches |
+| `git status` | Only 2 user untracked files | Same + this round's 2 changes | Not polluted |
 
-全量日志本次落在 `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\extraction-01-full.log`（916 行）。
+The full-suite log for this round is at `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\extraction-01-full.log` (916 lines).
 
-### 4.1 SKIP 差异核对（Phase 0 结论）
+### 4.1 Reconciling the SKIP difference (Phase 0 conclusion)
 
-任务书里的「任务前 1 SKIP、任务后 0 SKIP」**是统计口径错误，不是测试语义变化**：
+The "1 SKIP before the task, 0 SKIP after the task" in the task brief **is a counting-method error, not a change in test semantics**:
 
-- 上轮统计用 `Select-String -Pattern '^SKIP '`（行首），而自测输出的 SKIP 行有两空格缩进（`  SKIP …`），因此数到 0；改用匹配 `SKIP` 后两时点都是 **1 条**。
-- 唯一 SKIP：`  SKIP roomref14 ch4: 数据里没有 room_dw_church_darkbell，数字索引解析回房间的断言未执行`。
-  判定在 `mapedit/src/ntl-mapedit/MapeditSelfTest.cs:2523-2532`（文件 3,314 行 / 240,318 B）：ch4 的 `data.win`（134,011,566 B，mtime 2026-11-19 16:48:56）的 Rooms 里没有该房间，`roomDarkbell14 == null` ⇒ 稳定 SKIP。与分组包装、与本次提取都无关。
-- 断言未漏未重：20 组逐组合计 = 854 = 全量 854（漏包会小于、重复会大于）；`c778d77` 对 `MapeditSelfTest.cs` 的 diff 只有 1 行删除（`Run(src, workDir)` 改成调重载）。
+- The previous count used `Select-String -Pattern '^SKIP '` (start of line), but the self-test output indents SKIP lines with two spaces (`  SKIP …`), so it counted 0; matching `SKIP` instead gives **1** at both points in time.
+- The only SKIP: `  SKIP roomref14 ch4: no room_dw_church_darkbell in the data, so the assertion that resolves the numeric index back to a room did not run`.
+  The decision is at `mapedit/src/ntl-mapedit/MapeditSelfTest.cs:2523-2532` (file 3,314 lines / 240,318 B): the Rooms of the ch4 `data.win` (134,011,566 B, mtime 2026-11-19 16:48:56) contain no such room, `roomDarkbell14 == null` ⇒ a stable SKIP. It is unrelated to the group wrapping and to this extraction.
+- No assertion is missing or duplicated: summing the 20 groups gives 854 = the full-suite 854 (a missing wrap would be lower, a duplicate would be higher); `c778d77`'s diff for `MapeditSelfTest.cs` deletes only 1 line (changing `Run(src, workDir)` to call the overload).
 
-## 5. 是否真正降低耦合，以及新增的维护成本
+## 5. Whether coupling really decreased, and the added maintenance cost
 
-**降低了**：
+**Reduced**:
 
-- `EditorForm` 不再知道「缩略图何时该重画」（内容 hash 规则）、「何时释放」、「超过多少条清谁」——这些知识集中在 127 行的 `RoomThumbCache`。
-- `Bitmap` 的生命周期从 `Form` 私有字典移出，新类可以脱离 UI 单独构造与调用（`aliveRooms` 可传 `null` 跳过淘汰）。
-- 重复的「hash 判等 + 位图替换时释放旧图」写法只保留一处。
+- `EditorForm` no longer knows "when a thumbnail should be redrawn" (the content-hash rule), "when to dispose", or "who gets cleared past how many entries" — that knowledge is concentrated in the 127-line `RoomThumbCache`.
+- The `Bitmap` lifetime moved out of the `Form`'s private dictionary; the new class can be constructed and called outside the UI (`aliveRooms` may be `null` to skip eviction).
+- The duplicated "hash equality + dispose the old bitmap when replacing it" code now exists in only one place.
 
-**没有消除的耦合**：
+**Coupling that was not eliminated**:
 
-- 调用方仍需知道「alive = 房间列表所有行」，并通过 `RoomThumbAliveRooms()` 显式提供；这是本次刻意保留的协议，而不是藏进新类去反向依赖 `EditorForm`。
-- `Get` 需要调用方传 `GameData`（原来直接读 `_doc.Game`）。
+- The caller still has to know that "alive = all rows of the room list" and provide it explicitly through `RoomThumbAliveRooms()`; this protocol is deliberately kept rather than hidden inside the new class as a reverse dependency on `EditorForm`.
+- `Get` requires the caller to pass `GameData` (it previously read `_doc.Game` directly).
 
-**新增维护成本**：多一个公开类型、多一个回调参数、多一次跨文件跳转；已在类的 XML 注释与 `EditorForm` 字段注释里写明「位图生命周期归 `RoomThumbCache`」。
+**Added maintenance cost**: one more public type, one more callback parameter, one more cross-file jump; the class's XML doc comment and the `EditorForm` field comment already state that "bitmap lifetime belongs to `RoomThumbCache`".
 
-**行数**：`EditorForm.cs` 净减 65 行（7,136 → 7,071）。这不是本次的成功标准——成功标准是「缩略图缓存」成为一个可独立验证、职责单点的类。
+**Line count**: `EditorForm.cs` shrinks by a net 65 lines (7,136 → 7,071). This is not this round's success criterion — the success criterion is that the "thumbnail cache" becomes a class with a single responsibility that can be verified independently.
 
-## 6. 下一个最佳候选
+## 6. Next best candidate
 
-- **候选 A（推荐）：`BrushThumbCache`**——把 `_brushThumbs`（`EditorForm.cs:29`）、`BrushThumb`（`1652-1679`）、`DisposeBrushThumbs`（`1690-1698`）提取成与本次同构的类，依赖注入 `Func<BrushHistory.Entry, Bitmap?>`（实现用私有的 `MakeTileThumb`）。理由：与本次同构、风险可控；`ui-feedback` 组已覆盖 `BrushHistory` 的语义，提取后同一组可直接回归。
-- **候选 B：对象缩略图缓存 `_thumbs` + `ThumbFor`**（`EditorForm.cs:1432-1441`，清理在 `1930` 与 `7067`）。更小、更内聚，但不在 `ui-feedback` 组覆盖范围内。
-- **候选 C：`OpenFeedbackLog` 的窗口位置夹取**（`EditorForm.cs:1162-1173`）→ 纯函数 `FeedbackLogPlacement`，完全不碰 UI 状态，最安全但收益最小（26 行不动）。
+- **Candidate A (recommended): `BrushThumbCache`** — extract `_brushThumbs` (`EditorForm.cs:29`), `BrushThumb` (`1652-1679`) and `DisposeBrushThumbs` (`1690-1698`) into a class isomorphic to this one, with `Func<BrushHistory.Entry, Bitmap?>` injected as a dependency (implemented by the private `MakeTileThumb`). Rationale: isomorphic to this extraction and low risk; the `ui-feedback` group already covers `BrushHistory` semantics, so the same group can be used as a direct regression afterwards.
+- **Candidate B: the object thumbnail cache `_thumbs` + `ThumbFor`** (`EditorForm.cs:1432-1441`, cleanup at `1930` and `7067`). Smaller and more cohesive, but not covered by the `ui-feedback` group.
+- **Candidate C: the window-position clamping of `OpenFeedbackLog`** (`EditorForm.cs:1162-1173`) → a pure function `FeedbackLogPlacement` that touches no UI state at all; safest but smallest payoff (26 lines unchanged).
 
-建议下一个做候选 A；本次到此停止，等待审查。
+Recommendation: do candidate A next; this round stops here, pending review.

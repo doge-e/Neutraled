@@ -1,155 +1,155 @@
-# 游戏更新（UPDATE）：检测 / 提示 / 采纳新基线
+# Game updates (UPDATE): detection / prompting / adopting a new baseline
 
-> **本篇包含**（按顺序）：
-> - [1. 为什么需要它](#1-为什么需要它) — Steam 更新换回原版后，旧备份会让部署**静默降级**
-> - [2. 数据布局](#2-数据布局) — `deploy-state.json` 与 `backup/history/`
-> - [3. 判定与退出码](#3-判定与退出码) — 四态结论 + 每种命令的退出码
-> - [4. 命令速查](#4-命令速查)
-> - [5. 场景演练](#5-场景演练) — 更新后 / 新章节 / 整包基底漂移 / 想回滚
-> - [6. 纪律（不可妥协的三条）](#6-纪律不可妥协的三条)
-> - [7. 故障排查](#7-故障排查)
-
----
-
-## 1. 为什么需要它
-
-Neutraled 的部署是「**原版备份 + 增量注入**」：第一次部署时把各章节的 `data.win` 复制进
-`Neutraled/backup/`，之后每次部署都拿这份备份当基底。
-
-Steam 更新游戏时会把活跃的 `data.win` **换回原版**（我们注入的内容全部消失）。这时如果直接再部署：
-
-- 基底是**更新前**的旧原版 → 产物实际是旧版本的游戏本体 + mod ⇒ **静默降级**（存档可能不兼容）；
-- 新版本新增的章节（`chapter6_windows`…）会被当成普通章节直接注入，玩家根本没同意过。
-
-所以从 1.1 起，所有会**写游戏目录**的命令在动手前都会先做一次更新检测；检测本身**只读**，
-检测到变化时**只提示、停下、等用户确认**——绝不自动改本体。
+> **This document contains** (in order):
+> - [1. Why it is needed](#1-why-it-is-needed) — after a Steam update reverts the game to the original, an old backup makes deployment **silently downgrade**
+> - [2. Data layout](#2-data-layout) — `deploy-state.json` and `backup/history/`
+> - [3. Verdicts and exit codes](#3-verdicts-and-exit-codes) — the four-state verdict + the exit code of each command
+> - [4. Command quick reference](#4-command-quick-reference)
+> - [5. Scenario walkthroughs](#5-scenario-walkthroughs) — after an update / new chapters / full-package base drift / wanting to roll back
+> - [6. Discipline (three non-negotiable rules)](#6-discipline-three-non-negotiable-rules)
+> - [7. Troubleshooting](#7-troubleshooting)
 
 ---
 
-## 2. 数据布局
+## 1. Why it is needed
 
-| 路径 | 内容 |
+Neutraled deployment is "**original backup + incremental injection**": on the first deployment the `data.win` of each chapter is copied into
+`Neutraled/backup/`, and every later deployment uses that backup as the base.
+
+When Steam updates the game it **swaps the active `data.win` back to the original** (everything we injected is gone). If you deploy again right away:
+
+- the base is the old original from **before** the update → the artifact is actually the old game build + the mod ⇒ **silent downgrade** (saves may be incompatible);
+- chapters added by the new version (`chapter6_windows`…) are injected as ordinary chapters without asking, even though the player never agreed to it.
+
+So since 1.1, every command that **writes to the game directory** runs an update check before doing anything; the check itself is **read-only**,
+and when it sees a change it **only warns, stops, and waits for the user to confirm** — it never modifies the game build automatically.
+
+---
+
+## 2. Data layout
+
+| Path | Content |
 | --- | --- |
-| `Neutraled/deploy-state.json` | 基线记录：Steam 版本（appid/buildid/depot manifest）、exe 指纹、各槽位的原版/产物指纹、已确认章节、整包基底指纹、历史归档清单 |
-| `Neutraled/backup/data.win`、`Neutraled/backup/chapterN_<suffix>/data.win` | **当前**基线的原版备份（部署时使用的基底） |
-| `Neutraled/backup/history/<buildid>/game/…` | 采纳新基线时，**旧备份**按 Steam buildid 归档（对应 `<游戏根>/backup` 那一份） |
-| `Neutraled/backup/history/<buildid>/neutraled/…` | 同上（对应 `Neutraled/backup` 那一份） |
+| `Neutraled/deploy-state.json` | Baseline record: Steam version (appid/buildid/depot manifest), exe fingerprint, per-slot original/artifact fingerprints, confirmed chapters, full-package base fingerprint, archived-history list |
+| `Neutraled/backup/data.win`, `Neutraled/backup/chapterN_<suffix>/data.win` | Original backup of the **current** baseline (the base used during deployment) |
+| `Neutraled/backup/history/<buildid>/game/…` | When a new baseline is adopted, the **old backup** is archived under the Steam buildid (the copy corresponding to `<game root>/backup`) |
+| `Neutraled/backup/history/<buildid>/neutraled/…` | Same as above (the copy corresponding to `Neutraled/backup`) |
 
-> 归档是**移动**，不是删除：任何一次采纳都不会丢掉旧版本的原始 `data.win`。
-> 想回滚到旧版本：把 `history/<buildid>/neutraled/` 里的文件拷回 `Neutraled/backup/` 对应路径即可。
+> Archiving is a **move**, not a delete: no adoption ever loses the original `data.win` of the old version.
+> To roll back to an old version: copy the files from `history/<buildid>/neutraled/` back to the corresponding paths under `Neutraled/backup/`.
 
-`suffix` 是平台后缀（`windows` / `linux` / `unix` / `macos`），与 `Paths.ChapterSuffix` 一致。
+`suffix` is the platform suffix (`windows` / `linux` / `unix` / `macos`), consistent with `Paths.ChapterSuffix`.
 
 ---
 
-## 3. 判定与退出码
+## 3. Verdicts and exit codes
 
-检测结论（`--update-check` 打印、其它命令内部也用同一套）：
+Detection verdict (`--update-check` prints it; the other commands use the same logic internally):
 
-| 结论 | 含义 | 处置 |
+| Verdict | Meaning | Action |
 | --- | --- | --- |
-| `first`（首次运行） | 还没有基线 | 跑一次部署即建立基线 |
-| `update` | 活跃 `data.win` 被换回原版 / buildid 或 depot manifest 变了 / exe 变了 | `--adopt-current --yes` 再 `--deploy-all --force` |
-| `chapters` | 章节集合变了（新增或消失），本体没变 | 新增的章节需要 `--adopt-current --yes` 确认后才注入 |
-| `ok` | 没检测到更新 | 无需处理 |
+| `first` (first run) | No baseline yet | Run a deployment once to establish the baseline |
+| `update` | The active `data.win` was reverted to the original / buildid or depot manifest changed / the exe changed | `--adopt-current --yes`, then `--deploy-all --force` |
+| `chapters` | The chapter set changed (added or removed), the game build did not | Newly added chapters are injected only after confirmation with `--adopt-current --yes` |
+| `ok` | No update detected | Nothing to do |
 
-按槽位还会单独标记：`原版（与备份一致）` / `★ 原版已变（疑似游戏更新）` / `原版（无备份）` /
-`产物（已部署）` / `产物缺失`。
+Each slot is additionally labelled: `original (matches backup)` / `★ original changed (suspected game update)` / `original (no backup)` /
+`artifact (deployed)` / `artifact missing`.
 
-命令退出码：
+Command exit codes:
 
-| 命令 | 0 | 2 | 3 |
+| Command | 0 | 2 | 3 |
 | --- | --- | --- | --- |
-| `--update-check` | 没检测到更新 | 需要处理（更新 / 新章节 / 基底漂移 / 产物缺失） | 检测本身失败 |
-| `--deploy` / `--deploy-all` / `--launch` | 成功 | 前置检测拦下（要 `--yes` 或 `--base-mod none` / `--accept-base-drift`） | — |
-| `--adopt-current`（不带 `--yes`） | 预览（不改盘） | — | 拒绝：活跃仍是产物且原版已变（加 `--force` 才继续） |
-| `--uninstall` | 成功还原 | — | 备份已陈旧，拒绝还原（加 `--force` 才继续） |
+| `--update-check` | No update detected | Action required (update / new chapters / base drift / artifact missing) | The check itself failed |
+| `--deploy` / `--deploy-all` / `--launch` | Success | Blocked by the pre-check (needs `--yes` or `--base-mod none` / `--accept-base-drift`) | — |
+| `--adopt-current` (without `--yes`) | Preview (no disk changes) | — | Refused: the active file is still the artifact and the original changed (add `--force` to continue) |
+| `--uninstall` | Restored successfully | — | The backup is stale, refusing to restore (add `--force` to continue) |
 
 ---
 
-## 4. 命令速查
+## 4. Command quick reference
 
 ```powershell
-ntl-gui.exe --update-check                     # 只读检测：0=没变 2=要处理 3=检测失败（不写任何文件）
-ntl-gui.exe --adopt-current                    # 预览：会归档哪些旧备份、会采纳哪些新原版（不改盘）
-ntl-gui.exe --adopt-current --yes              # 采纳当前原版为新基线（旧备份移进 backup/history/，不删）
-ntl-gui.exe --deploy-all --force               # 用新基线重新注入全部章节
-ntl-gui.exe --deploy-all --yes                 # 检测到更新时：先采纳、再继续部署（不加 --yes 会停下）
-ntl-gui.exe --base-mod none                    # 不使用整包 mod 的 data.win（整包 mod 还没适配新版时）
-ntl-gui.exe --accept-base-drift                # 明知整包基底与游戏版本不匹配仍继续
-ntl-gui.exe --no-update-check                  # 跳过前置检测（并行 worker 内部使用）
+ntl-gui.exe --update-check                     # read-only check: 0=unchanged 2=action required 3=check failed (writes no files)
+ntl-gui.exe --adopt-current                    # preview: which old backups would be archived, which new originals adopted (no disk changes)
+ntl-gui.exe --adopt-current --yes              # adopt the current original as the new baseline (old backups move into backup/history/, nothing deleted)
+ntl-gui.exe --deploy-all --force               # re-inject all chapters using the new baseline
+ntl-gui.exe --deploy-all --yes                 # when an update is detected: adopt first, then continue deploying (without --yes it stops)
+ntl-gui.exe --base-mod none                    # do not use the full-package mod's data.win (when the full-package mod has not adapted to the new version yet)
+ntl-gui.exe --accept-base-drift                # continue even though the full-package base is known to mismatch the game version
+ntl-gui.exe --no-update-check                  # skip the pre-check (used internally by parallel workers)
 ```
 
-> `--yes` 只代表「我确认这次操作」：它不会跳过归档，也不会删掉任何备份。
+> `--yes` only means "I confirm this operation": it does not skip archiving and does not delete any backup.
 
 ---
 
-## 5. 场景演练
+## 5. Scenario walkthroughs
 
-### 5.1 Steam 更新了游戏
+### 5.1 Steam updated the game
 
 ```text
 $ ntl-gui.exe --update-check
   ⛔ 结论：检测到游戏更新（原版数据 / Steam 元数据 / 可执行文件有变化）
   退出码 2 = 需要处理
 
-$ ntl-gui.exe --adopt-current --yes        # 采纳新原版（旧备份进 backup/history/<buildid>/）
-$ ntl-gui.exe --deploy-all --force         # 重新注入
-$ ntl-gui.exe --update-check               # 应变成 退出码 0
+$ ntl-gui.exe --adopt-current --yes        # adopt the new original (old backups go to backup/history/<buildid>/)
+$ ntl-gui.exe --deploy-all --force         # re-inject
+$ ntl-gui.exe --update-check               # should become exit code 0
 ```
 
-直接跑 `--deploy-all` 而不加 `--yes` 时，它会在**写任何文件之前**停下并打印上面这几步。
+If you run `--deploy-all` without `--yes`, it stops **before writing any file** and prints these steps.
 
-### 5.2 游戏更新带来了新章节（例如 `chapter6_windows`）
+### 5.2 The game update brought new chapters (e.g. `chapter6_windows`)
 
-- `--update-check` → 退出码 2，报告里写 `新章节: chapter6（已登记，等待确认后才注入）`；
-- `--deploy-all` 会**跳过**未确认的新章节（打印 `跳过未确认的新章节: chapter6`），其余章节照常；
-- 确认要注入：`ntl-gui.exe --adopt-current --yes`（只是登记确认 + 给新章节建立原版备份）→ 再 `--deploy-all`。
+- `--update-check` → exit code 2, and the report says `new chapter: chapter6 (registered, injected only after confirmation)`;
+- `--deploy-all` **skips** unconfirmed new chapters (printing `skipping unconfirmed new chapter: chapter6`), and processes the rest as usual;
+- To confirm the injection: `ntl-gui.exe --adopt-current --yes` (this only records the confirmation + creates the original backup for the new chapter) → then `--deploy-all` again.
 
-### 5.3 整包 `data.win` 型 mod（汉化包等）还没适配新版
+### 5.3 A full-package `data.win`-type mod (a localization pack, etc.) has not adapted to the new version
 
-整包 mod 的 `ref/data.win` 是绑定游戏版本的。游戏更新后继续用它 = 把本体回退到旧版本，因此检测会拦下：
+A full-package mod's `ref/data.win` is tied to a game build. Continuing to use it after a game update means rolling the game build back to the old version, so the check blocks it:
 
 ```powershell
-ntl-gui.exe --deploy-all --base-mod none        # 只用新原版（该 mod 的字体/文本不会进产物）
-ntl-gui.exe --deploy-all --accept-base-drift    # 或者：确认过差异，明知风险继续
+ntl-gui.exe --deploy-all --base-mod none        # use only the new original (the mod's fonts/text will not enter the artifact)
+ntl-gui.exe --deploy-all --accept-base-drift    # or: continue knowingly after reviewing the differences
 ```
 
-等 mod 作者更新后，把它的文件换掉，检测会自动认为「已适配当前版本」（记录里那份 `baseModFp` 变了即视为适配）。
+Once the mod author updates it, swap its files in and the check will automatically consider it "adapted to the current version" (a changed `baseModFp` in the record counts as adapted).
 
-### 5.4 想回滚到旧版本
+### 5.4 Wanting to roll back to an old version
 
-归档都在，直接拷回：
+All archives are there, just copy them back:
 
 ```powershell
 Copy-Item Neutraled\backup\history\<buildid>\neutraled\* Neutraled\backup\ -Recurse -Force
-ntl-gui.exe --uninstall --force     # 用旧备份还原（会把游戏降级）
+ntl-gui.exe --uninstall --force     # restore from the old backup (this downgrades the game)
 ```
 
-> `--uninstall` 在检测到「备份陈旧」时会**拒绝**执行（退出码 3），避免一次误操作把游戏降级。
+> `--uninstall` **refuses** to run when it detects a "stale backup" (exit code 3), preventing a careless operation from downgrading the game.
 
 ---
 
-## 6. 纪律（不可妥协的三条）
+## 6. Discipline (three non-negotiable rules)
 
-1. **检测只提示**：`--update-check` 不写任何文件（已实测：状态文件 mtime/内容不变）；任何自动「采纳」都必须由用户显式 `--yes` 触发。
-2. **旧备份全留**：采纳只把旧备份**移动**进 `backup/history/<buildid>/`，两个备份根（`<游戏根>/backup`、`Neutraled/backup`）各留一份，永不删除。
-3. **新章节只登记**：游戏更新后新出现的 `chapterN`，在用户确认前一律不注入。
+1. **The check only warns**: `--update-check` writes no files (measured: the state file's mtime/content are unchanged); any automatic "adoption" must be triggered by an explicit `--yes` from the user.
+2. **All old backups are kept**: adoption only **moves** the old backups into `backup/history/<buildid>/`, keeping one copy under each of the two backup roots (`<game root>/backup`, `Neutraled/backup`), and never deletes them.
+3. **New chapters are only registered**: `chapterN` entries that appear after a game update are never injected before the user confirms.
 
-另外两条工程纪律（踩过坑）：
+Two more engineering rules (learned the hard way):
 
-- **并行 worker 必须显式收到 `--game`**：worker 不带 `--game` 会自己自动探测游戏目录，
-  于是 `--deploy-all --game <别的目录>` 的每个子进程都去改**真机游戏**（沙箱隔离测试时真机 `data.win` 被重写过）。
-- **`--base-mod` 同样必须转发**：否则每个 worker 按默认顺序挑基底，整包 mod 可能永远选不上。
+- **Parallel workers must receive `--game` explicitly**: without `--game` a worker auto-detects the game directory itself,
+  so every child process of `--deploy-all --game <some other directory>` goes and modifies the **real game** (during sandbox-isolated tests the real `data.win` was rewritten).
+- **`--base-mod` must be forwarded too**: otherwise every worker picks a base in the default order, and the full-package mod may never be selected.
 
 ---
 
-## 7. 故障排查
+## 7. Troubleshooting
 
-| 现象 | 原因 / 处置 |
+| Symptom | Cause / action |
 | --- | --- |
-| `--update-check` 退出码 3 | 检测本身失败（读不到 acf / 权限）。命令会打印 `[错误] 更新检测失败: …`；`--no-update-check` 可绕过（不推荐） |
-| 报告里 `Steam : （未找到 appmanifest_*.acf）` | 非 Steam 安装 / acf 被删：此时只能靠 `data.win` 指纹判更新，章节与本体仍然能判 |
-| `--deploy-all` 一直退出码 2 | 检测到更新但没给 `--yes`；按打印的三步执行即可 |
-| 检测说没更新，但游戏里 mod 不见了 | 跑 `ntl-gui.exe --update-check`，再看报告里各槽位是不是「产物缺失」→ `--deploy-all` 重建 |
-| `backup/history/` 越来越大 | 每次采纳归档一份旧备份（设计如此，**不删**）；确认不再需要旧版本时手动清理对应 `<buildid>` 目录 |
+| `--update-check` exit code 3 | The check itself failed (cannot read the acf / permissions). The command prints `[error] update check failed: …`; `--no-update-check` bypasses it (not recommended) |
+| `Steam : (appmanifest_*.acf not found)` in the report | Non-Steam install / acf deleted: updates can then only be detected via the `data.win` fingerprint, but chapters and the game build can still be judged |
+| `--deploy-all` keeps returning exit code 2 | An update was detected but `--yes` was not given; just follow the three printed steps |
+| The check says there is no update, but the mod is gone in the game | Run `ntl-gui.exe --update-check` and check whether each slot in the report is "artifact missing" → rebuild with `--deploy-all` |
+| `backup/history/` keeps growing | Each adoption archives one old backup (by design, **never deleted**); when you are sure you no longer need an old version, manually remove the corresponding `<buildid>` directory |

@@ -1,262 +1,262 @@
-# 项目状态与测试（PROJECT）
+# Project Status and Testing (PROJECT)
 
-> **本篇包含**（按顺序）：
-> - [Neutraled 状态](#neutraled-状态) — 项目状态
-> - [Neutraled 测试指南](#neutraled-测试指南) — 测试指南（lint / doctor / smoke）
+> **This document covers** (in order):
+> - [Neutraled Status](#neutraled-status) — project status
+> - [Neutraled Testing Guide](#neutraled-testing-guide) — testing guide (lint / doctor / smoke)
 
-## Neutraled 状态
+## Neutraled Status
 
-> 这份文件是**部署/自检的必需文件**之一（builder/SelfTest.cs 的必需清单引用了它），
-> 同时也是「现在到底能做什么」的单一事实来源。改功能时顺手更新。
+> This file is one of the **required files for deployment/self-check** (the required list in builder/SelfTest.cs references it),
+> and it is also the single source of truth for "what actually works right now". Update it whenever you change a feature.
 
-### 一句话
+### In One Sentence
 
-DELTARUNE 的 Everest 式 mod 管理器 / API：mod 平等叠加、**绝不修改原版文件**、
-启动始终走 Steam（保留计时与云存档）、可一键还原。
+An Everest-style mod manager / API for DELTARUNE: mods stack as equals, **vanilla files are never modified**,
+launch always goes through Steam (keeping playtime tracking and cloud saves), and one click restores everything.
 
-- 游戏根：任意 Steam 库（`--install` 自动检测；也可用 `DELTARUNE_DIR` / `--game` 指定）
-- 项目区：`Neutraled/`（api / builder / gui / studio / mapedit / mods / live / docs / _test）
-- 日志：`%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`
+- Game root: any Steam library (`--install` auto-detects; `DELTARUNE_DIR` / `--game` can also be used)
+- Project area: `Neutraled/` (api / builder / gui / studio / mapedit / mods / live / docs / _test)
+- Log: `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`
 
-### 已验证的能力（都有实测证据）
+### Verified Capabilities (all backed by measured evidence)
 
-| 能力 | 现状 |
+| Capability | Status |
 |---|---|
-| 核心注入 / 资源导入 / patches | 引导 prepend + 控制器 `obj_ntl_core` + 事件总线 |
-| GML API | `api/*.gml` 380 个文件；`--smoke` **379/379 正常**（0 可疑） |
-| Lua 解释器 | 词法/语法/求值/元表/OOP/require/标准库 |
-| 函数 Hook | pre/post/override；**多 mod 可 hook 同一函数并共存** |
-| Live 运行时 | 改 `.lua`/`.ntl` 重启即生效，0 部署 |
-| 部署缓存 | 硬链接复用；幂等命中 ~1.5 s（六章）。「幂等」= **输入签名 + 产物内容指纹**都对得上（2026-09-29 起；产物被还原/替换过会打印「[重做] …」并重建，不再假跳过） |
-| Tiled 地图转换 | 122/122 全部成功 |
-| 地图运行时 | 加载/绘制/碰撞/相机/玩家移动/对象交互 |
-| Kristal 兼容层 | 类系统（22 基类）/对象/敌人/LOVE 桥接 |
-| 外部章节 | 成品程序（Kristal / 冰封帷幕）注册为章节，窗口隐藏 + 0.7 s 回程 |
-| 安装器 | `--install` / `--uninstall`，沙箱往返实测 data.win **逐字节还原** |
-| 地图 / 战斗 / 剧情编辑器 | `mapedit/`（`ntl-gui.exe mapedit`）：原版 data 直编（房间/图层/实例/瓦片）、原版对话文本覆盖、战斗与剧情步骤（含原版 event/script）；**地图/房间改动差分成 `roomPatches`/`rooms` 进 mod**（房间头字段 / 实例增删改 / 瓦片逐格 / 图层增删 / LegacyTiles / 改名 / **删除 = 从 RoomOrder 摘除** / 新房间带内容）；保存不再另存 data.win；保存即生成 mod、可导出并安装 `.ntlmod`（`install-ntlmod`）；字段口径见 `docs/ROOM_PATCHES.md`；CLI 自检 mapedit-test / battle-test（97）/ settings-test（25）/ vanilla-scan-test / room-probe 全绿 |
-| 中文字体 | 内置 **OFL 开源字体（Noto Sans SC/JP/KR/Symbols 2/Emoji）离屏渲染**的字形包：**4974 字形 / 4 张位图页**（2026-09-30 全量重渲；许可见 `fonts/OFL-NOTICE.txt`）；内容级自检保证「文本 × 字体」匹配 |
-| 启动性能 | 冷启动 **2.94 s** 出窗口并接管章节选择器（修复前 22.39 s） |
+| Core injection / asset import / patches | boot prepend + controller `obj_ntl_core` + event bus |
+| GML API | 380 files in `api/*.gml`; `--smoke` **379/379 OK** (0 suspicious) |
+| Lua interpreter | lexer/parser/evaluator/metatables/OOP/require/standard library |
+| Function hooks | pre/post/override; **multiple mods can hook the same function and coexist** |
+| Live runtime | edit `.lua`/`.ntl` and restart to take effect, 0 deployments |
+| Deployment cache | hard-link reuse; idempotent hit ~1.5 s (six chapters). "Idempotent" = **both the input signature and the artifact content fingerprint** match (since 2026-09-29; if artifacts were restored/replaced it prints "[Redo] …" and rebuilds instead of falsely skipping) |
+| Tiled map conversion | 122/122 all succeeded |
+| Map runtime | load/draw/collision/camera/player movement/object interaction |
+| Kristal compatibility layer | class system (22 base classes)/objects/enemies/LOVE bridge |
+| External chapters | finished programs (Kristal / Icebound Veil) registered as chapters, window hidden + 0.7 s round trip |
+| Installer | `--install` / `--uninstall`; a sandbox round trip measurably restores data.win **byte for byte** |
+| Map / battle / story editor | `mapedit/` (`ntl-gui.exe mapedit`): direct editing of vanilla data (rooms/layers/instances/tiles), vanilla dialogue text override, battle and story steps (including vanilla event/script); **map/room changes are diffed into `roomPatches`/`rooms` inside the mod** (room header fields / instance add-remove-modify / tiles cell by cell / layer add-remove / LegacyTiles / rename / **delete = remove from RoomOrder** / new room with content); saving no longer writes a separate data.win; saving generates a mod that can be exported and installed as `.ntlmod` (`install-ntlmod`); field semantics in `docs/ROOM_PATCHES.md`; CLI self-checks mapedit-test / battle-test (97) / settings-test (25) / vanilla-scan-test / room-probe all green |
+| CJK fonts | Glyph packs **rendered offscreen from bundled OFL open-source fonts (Noto Sans SC/JP/KR/Symbols 2/Emoji)**: **4974 glyphs / 4 bitmap pages** (full re-render 2026-09-30; license in `fonts/OFL-NOTICE.txt`); a content-level self-check guarantees "text × font" matching |
+| Startup performance | cold start **2.94 s** to window and chapter-selector takeover (22.39 s before the fix) |
 
-### 全量回归（`Neutraled/_test/`）
+### Full Regression (`Neutraled/_test/`)
 
-| 套件 | 覆盖 |
+| Suite | Coverage |
 |---|---|
-| `fulltest-static.ps1` | 构建 / lint / doctor / smoke / conflicts / 部署全目标 / 逐章 verify / 内容级 / 缓存 / 导入幂等 / 打包 / 沙箱安装往返 / selftest / 只读取证矩阵 / 字体回归 / CLI 守卫 |
-| `fulltest-game.ps1` | 逐章真机启动 + 截图 + 日志断言（章节推断、无 Code Error）+ 控制台交互（F2/输入/Enter/Ctrl+↑/Esc） |
-| `fulltest-external.ps1` | 守候进程 / 融合 exe 控制台注入 / 选外部章节 / 焦点 / F2 / 输入隔离 / 回程 |
+| `fulltest-static.ps1` | build / lint / doctor / smoke / conflicts / deploy all targets / per-chapter verify / content-level / cache / import idempotency / packaging / sandbox install round trip / selftest / read-only evidence matrix / font regression / CLI guards |
+| `fulltest-game.ps1` | per-chapter real-machine launch + screenshots + log assertions (chapter inference, no Code Error) + console interaction (F2/input/Enter/Ctrl+↑/Esc) |
+| `fulltest-external.ps1` | watcher process / fused-exe console injection / external chapter selection / focus / F2 / input isolation / round trip |
 
-跑法：
+How to run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File _test\fulltest-static.ps1
-powershell -ExecutionPolicy Bypass -File _test\fulltest-game.ps1     # 需独占游戏
-powershell -ExecutionPolicy Bypass -File _test\fulltest-external.ps1 # 需独占游戏
+powershell -ExecutionPolicy Bypass -File _test\fulltest-game.ps1     # needs exclusive game access
+powershell -ExecutionPolicy Bypass -File _test\fulltest-external.ps1 # needs exclusive game access
 ```
 
-结果落在测试输出目录（`*-results.json` + `evidence/` 截图 + `logs/`）。
+Results land in the test output directory (`*-results.json` + `evidence/` screenshots + `logs/`).
 
-最近一次全量：**static 55/55、game 7/7、external 6/6**（2026-09-25）。
+Most recent full run: **static 55/55, game 7/7, external 6/6** (2026-09-25).
 
-> 测试方法学：给 LÖVE / SDL 窗口合成按键时**必须带扫描码**
-> （`keybd_event(vk, (byte)MapVirtualKeyW(vk, 0), 0, …)`）。`bScan=0` 的合成键会被 SDL
-> 直接忽略，症状是「焦点已抢到、`focused=True`，但按键毫无反应」。
+> Testing methodology: when synthesizing keystrokes for LÖVE / SDL windows you **must include the scan code**
+> (`keybd_event(vk, (byte)MapVirtualKeyW(vk, 0), 0, …)`). Synthetic keys with `bScan=0` are
+> ignored outright by SDL; the symptom is "focus is acquired and `focused=True`, but the keys do nothing".
 
-### 内容级自检（`--content-check`）
+### Content-Level Self-Check (`--content-check`)
 
-抓的是「部署全绿、游戏里却一个字都画不出来」这类事故：把**游戏真正会显示的字符集合**
-（章节 = `lang/lang_en.json` 的全部字符串值；root = i18n 词条 + `chapters.json` 章节名）
-与**产物字体的字形集合**求覆盖，以 `fnt_main` 为准判定。
+This catches incidents of the "deployment all green, yet nothing renders in game" kind: it computes coverage between **the set of characters the game will actually display**
+(for a chapter = all string values in `lang/lang_en.json`; for root = i18n entries + chapter names in `chapters.json`)
+and **the glyph set of the artifact font**, judged against `fnt_main`.
 
 ```
 ntl-gui.exe --content-check all [--out report.json]
-ntl-gui.exe --verify --chapter chapter1     # 已并入部署后自检 (f) 项
+ntl-gui.exe --verify --chapter chapter1     # already folded into post-deploy self-check item (f)
 ```
 
-事故原型：汉化把文本换成中文，基底却选成原版 → `fnt_main` 只有 95 个 ASCII 字形
-→ 覆盖率 3% → 判定失败。中文基底是 3580 字形 / 100%。
+Incident archetype: the localization replaced text with Chinese, but the base was chosen as vanilla → `fnt_main` had only 95 ASCII glyphs
+→ coverage 3% → the check fails. The Chinese base has 3580 glyphs / 100%.
 
-### 启动性能
+### Startup Performance
 
-| 阶段 | 修复前 | 修复后 |
+| Stage | Before fix | After fix |
 |---|---|---|
-| 游戏第一条日志 | 2.23 s | 2.20 s |
-| `[ns]` 命名空间加载完 | 21.95 s | **2.26 s** |
-| `[live]` 初始化 | 21.95 s | **2.30 s** |
-| 窗口可见 + 接管章节选择器 | **22.39 s** | **2.94 s** |
+| First game log line | 2.23 s | 2.20 s |
+| `[ns]` namespace finished loading | 21.95 s | **2.26 s** |
+| `[live]` initialization | 21.95 s | **2.30 s** |
+| Window visible + chapter-selector takeover | **22.39 s** | **2.94 s** |
 
-根因：`Neutraled/api-registry.json` 是 **1 113 960 字节 / 20 480 行**，而
-`api/ntl_ns_load.gml` 用 `_txt += file_text_read_string(_f)` 逐行拼接 ——
-GameMaker 的字符串 `+=` **每次复制整个累积串（O(n²)）**，20480 行累计约 **10.9 GB** 内存拷贝。
+Root cause: `Neutraled/api-registry.json` is **1 113 960 bytes / 20 480 lines**, and
+`api/ntl_ns_load.gml` concatenated it line by line with `_txt += file_text_read_string(_f)` —
+GameMaker's string `+=` **copies the whole accumulated string every time (O(n²))**, accumulating roughly **10.9 GB** of memory copies over 20 480 lines.
 
-修法：
+Fix:
 
-- builder 另写**运行时精简注册表 `Neutraled/ns-registry.json`**（只含 `mods` 段，
-  **14 802 字节 / 534 行**，缩小 75 倍），`api/ntl_ns_load.gml` 优先读它、回退到完整版；
-- 完整版 `api-registry.json` 改成**单行紧凑 JSON**（`WriteIndented = false`）——
-  控制台 `api <关键词>` 命令（`ntl_console_api.gml`）读的是同一个文件，原本同样会卡 20 秒；
-- 幂等跳过加**产物齐全性检查**（`Program.cs` 的 `MissingProducts`），
-  否则「新产物当前不存在」不改变部署签名 → 跳过永久生效、产物永远不生成；
-- 注册表生成（第 5.5 步）从「自检之后」移到**自检之前**，否则自检 (e) 读不到刚生成的文件。
+- the builder now also writes a **slim runtime registry `Neutraled/ns-registry.json`** (only the `mods` section,
+  **14 802 bytes / 534 lines**, 75× smaller), and `api/ntl_ns_load.gml` reads it first with a fallback to the full version;
+- the full `api-registry.json` became **single-line compact JSON** (`WriteIndented = false`) —
+  the console `api <keyword>` command (`ntl_console_api.gml`) reads the same file and used to stall for 20 seconds as well;
+- idempotent skip gained an **artifact completeness check** (`MissingProducts` in `Program.cs`),
+  otherwise "the new artifact does not exist yet" would not change the deployment signature → the skip holds forever and the artifact is never generated;
+- registry generation (step 5.5) moved from "after self-check" to **before self-check**, otherwise self-check (e) cannot read the file that was just generated.
 
-测量方式（日志由沙箱重定向到 `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`）：
-杀进程 → 删日志 → `Start-Process 'steam://rungameid/1671210'` → 每 30 ms 轮询日志行数与
-`MainWindowHandle`，记录每条日志出现的相对时刻。
+Measurement method (the log is redirected by the sandbox to `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`):
+kill the process → delete the log → `Start-Process 'steam://rungameid/1671210'` → poll the log line count and
+`MainWindowHandle` every 30 ms, recording the relative time at which each log line appears.
 
-### 已知限制
+### Known Limitations
 
-- **Kristal 主引擎**（`src/kristal.lua` 状态机）未移植，当前是兼容桩
-- **Lua 未实现**：coroutine / goto / 完整 `string.format`
-- **解释器有执行预算**（1 万次以内循环安全）
-- **深度重编译 mod**（dojo / LM）与汉化存在索引映射缺口
-- 一章只能有**一个整包 `data.win` 基底**；多基底时必须用 `--base-mod` 指定
-- 部署慢的大头在 UTMT 内核（载入/写盘/编译），不是可向量化的计算；**2026-09-28 复核**：单产物内最贵的是
-  `Import #1`（21%）与「控制台屏蔽 + 增强补丁 + 引导注入」（16%），但**整章墙钟的最大项是产物个数**——
-  1 个主产物 + 3 个平行时间线子产物，时间线一度每次部署全量重建（见 PIPELINE.md「产物个数优化」）
-- **历史上 11 个「已实现但无调用点」的 API 与 3 个空转配置键已全部接线**（2026-09-26 第六/七批）：
+- The **Kristal main engine** (`src/kristal.lua` state machine) has not been ported; it is currently a compatibility stub
+- **Not implemented in Lua**: coroutine / goto / full `string.format`
+- **The interpreter has an execution budget** (loops under 10 000 iterations are safe)
+- **Deeply recompiled mods** (dojo / LM) have index-mapping gaps with the localization
+- A chapter can have only **one full-package `data.win` base**; with multiple bases you must choose one with `--base-mod`
+- Most of the deployment slowness is in the UTMT core (load/write/compile), not vectorizable computation; **rechecked 2026-09-28**: within a single artifact the most expensive parts are
+  `Import #1` (21%) and "console masking + enhancement patches + boot injection" (16%), but **the biggest item in whole-chapter wall time is the number of artifacts** —
+  1 main artifact + 3 parallel timeline sub-artifacts; at one point the timeline was fully rebuilt on every deployment (see "artifact count optimization" in PIPELINE.md)
+- **Historically 11 APIs that were "implemented but had no call site" and 3 no-op config keys have all been wired up** (2026-09-26, sixth/seventh batch):
   `ntl_skip_intro` / `ntl_console_line_pass` / `ntl_mod_data_load` / `ntl_set_lang_string` / `ntl_get_lang_string` /
   `ntl_api_version_check` / `ntl_hotreload_check` / `ntl_sprite_resolve` / `ntl_res_untrack` / `ntl_res_report` /
-  `ntl_console_help_lookup`；`skip_legend` / `skip_logo` 已迁移到 `skip_intro`，`intro_delay` 与控制台 `filter` 指令均已生效。
-  现在 `--lint` / `--smoke` / 真机日志都没有相关告警。
+  `ntl_console_help_lookup`; `skip_legend` / `skip_logo` were migrated to `skip_intro`, and `intro_delay` plus the console `filter` directive now take effect.
+  `--lint` / `--smoke` / real-machine logs now report no related warnings.
 
-### 已修事故（工程笔记）
+### Fixed Incidents (Engineering Notes)
 
-| 症状 | 根因 | 修法 |
+| Symptom | Root cause | Fix |
 |---|---|---|
-| 章节文字全空白（只剩打字指示器） | 汉化整包 `data.win` 基底没被选中 → `fnt_main` 只有 95 ASCII 字形，文本却是中文 | 基底选择确定性 + `--base-mod` 转发给并行 worker + 缓存签名纳入基底 `data.win` 指纹 + `--content-check` 内容级判据 |
-| 同一份 `config.json` 在章节选择器与章节内读到两套内容（选择器 `lang=en`、章节内 `lang=zh`；跳过开关只在一边生效） | **root 产物带 GameMaker 文件沙箱**：bundle 路径的**写**落到存档区 `<game_save_id>`，**读**被存档区里的同名文件遮蔽（逐文件遮蔽），而章节产物没有沙箱 ⇒ 天然两份文件 | GML：`api/ntl_config_paths.gml` 列出两处，`api/ntl_config_load.gml` 两处都读（游戏根优先）并把游戏根那份镜像回存档区，`api/ntl_config_set_lang.gml` 两处都写；CLI：`builder/ConfigFile.cs` 每次 Save 镜像到存档区（`Paths.SaveMirrorConfigPath`） |
-| 控制台永远英文，`config.json` 的 `lang=zh` 无效 | `api/events/Create_0.gml` 里 i18n **早于** `ntl_config_load()` | 在 i18n 之前补一次 `ntl_config_load()`（带 `variable_global_exists` 守卫） |
-| 外部章节常驻时日志每帧刷屏、45 分钟超时兜底失效 | `api/ntl_root_step.gml` 的 `if (global.ntl_ext_wait <= 0)` 归零后每帧成立；且每帧 `ntl_ext_frames = 0` | 加 `&& (… ntl_ext_running != 1)` 只转入一次 |
-| `--pack --out` / `--content-check --out` 静默不落盘 | `Program.cs` 里 `--out` 被声明两次，第二个是死代码 | 删重复分支，统一用 `packsOut` |
-| 开机 22.4 s（原版秒开） | `api-registry.json` 1.06 MB 被 `ntl_ns_load.gml:18` 用 `+=` 逐行拼接 → O(n²) ≈ 10.9 GB 拷贝 | 新增精简 `ns-registry.json`（14 KB）+ 完整版改单行；幂等跳过加产物齐全性检查 |
-| 层的 patch（整脚本覆盖）冲掉基底对同一对象的改动（汉化基底 + 60fps 层，91 个对象重叠） | patch 内容 = 官方基线 + 该 mod 改动，直接覆盖等于把基底的改动一起丢掉 | 部署期**行级三方合并**（`builder/PatchMerge.cs`：base=官方基线 / ours=基底 / theirs=patch，按基线坐标聚类，冲突保守取基底）+ `--merge-selftest` 17 组用例；报告 `Neutraled\cache\merge-<chapter>.txt` |
-| dojo 的 **150 个 `gml_GlobalScript_dj_*` 函数**被判「无法表达」，整包 mod 只能当基底 | `LayerFromBase` 只认 `gml_Script_` 前缀；子条目（`____struct___N_…`）单独反编译报 `Expected code entry to be root level` | `StripScriptPrefix` 同时认两种前缀 → 层的 `gml/<函数名>.gml`；候选循环跳过 `code.ParentEntry != null` 的子条目 ⇒ 无法表达 150 → 8（只剩新对象事件） |
-| 真机进 chapter4 直接 `Code Error`（`nat-24` 跑出 `shot 01-ingame … title=Code Error`） | 做可行性取数时留下的**探针层 `mods/dojo_merge_probe` 还 enabled**，带着 34 个引用 `obj_dojo` 的 patch 一起部署 | 取数完删探针目录**再重新部署**（已删 `mods/dojo_merge_probe`、`mods/pct_probe`）；探针产物一律当临时文件 |
-| 真机进 chapter1 弹 `Code Error`（`Trying to read from undefined INI file at gml_Script_scr_84_init_localization`），`--gml-check` 全绿、抓不到 | 层的 `gml/*.gml` 注入的是**代码条目的函数体**；写成 `function 名(参数) { … }` 会被当成函数定义、另立一个**空壳脚本**（`<函数名>_gml_Script_<文件基名>`，0 指令）⇒ 运行期调用落到空壳上**返回 0 且不报错**，`ini_open(0)` 静默失败后 `ini_read_*` 才炸 | 新增 `builder/ScriptUnwrap.cs`：注入前按顶层 `function` 切分，每条脚本 = 函数名 + 裸函数体（参数改写成 `var <参数> = argument<i>;`，有默认值再补 `is_undefined` 兜底）；真机探针 `t_body` / `t_wrap` / `t_inner` / `dj_path` 由「0 / 抛异常」变为全部返回正确值，空壳脚本消失 |
-| 多个 mod 都带 `gml/main.gml` 时只有第一个会跑（`mods run: 1/11`，其余 mod 静默不执行） |「是否入口」判在**去重后的脚本资源名**上：第二个 mod 的 `main` 变成 `ntl_<id>_main` ⇒ `isMain=false` ⇒ manifest 里 `entry` 为空 ⇒ `ntl_run_mods.gml` 里 `_entry == ""` 直接 `continue` | `Injector.cs` 段 0 改判**源码名**（`isMain0 = string.Equals(srcName, "main", …)`，登记的入口名仍用去重后的 `scriptName0`）；复验 `mods run: 3/11`，日志同时有 `-> main` 与 `-> ntl_layer_ntldbg_diag_main` |
-| 「新增对象」型 mod（dojo 的 `obj_dojo`、percentage_color 的新资源）只能整包当基底，不能叠层 | 层格式只能表达 patch（已存在条目）+ `gml/`（函数），**新增对象 / 事件 / 房间**无处安放 | 实现「新增对象 + 事件 + 房间」注入（`Injector` 建 `UndertaleGameObject` + 事件 + 新代码条目；`LayerFromBase` 写 `objects/` + `rooms/` 并在 `mod.json` 声明）：dojo ch1 层 `新增对象合计: 新建 5 / 已存在 1 / 事件 14 / 跳过 0`，真机日志 `NTLDBG7-DOJO obj=353`、`dj_open()` 不抛异常 |
-| 层代码按名字引用资源，运行期静默拿到 -1（pct 的 `sh_color_filter`、dojo 的 `obj_bullet_knight_crescentGenerator`），编译期全绿、只有玩到那一步才炸 | 层只带代码不带资源：`references.assets=inherit` 只对**被选中的那一个基底 mod** 生效（其余整包 mod 只贡献代码），资源包只覆盖精灵/音效/字体、**着色器没有通道** | 新增 `builder/AssetNameGuard.cs`：部署 2.8 段按层扫 `gml/` `patches/` `objects/` `raw/`，判据 A 查 `asset_get_index("X")` 一类字面量、判据 B 用该 mod 自己的 `ref/data.win` 核对；**只告警不中止**，也可单跑 `--asset-guard <data.win> <层目录[;…]>` |
-| 着色器永远进不了产物（pct 滤镜 `sh_color_filter` 运行期静默 -1、`Shaders n=0`） | 资源通道只有精灵/音效/字体，`UndertaleShader` 没有任何复制路径；`inherit` 只对选中的那个基底生效 | 新增着色器资源包 `builder/ShaderPack.cs` + `--export-shaders`（写 `shaders/*.json`，`Injector` 2.42 段导入，同名替换/新名追加）⇒ 2026-09-27 复测 chapter1 产物 `Shaders n=1 sh_color_filter` |
-| 层整脚本覆盖 Neutraled 内置补丁目标（`bossrushlayer` 的 ch5 `obj_darkcontroller_Draw_0` / `_Step_0`）会冲掉设置菜单注入点 | 三方合并只覆盖「基底改动过」的目标，保留目标不在集合里 ⇒ 以前只告警、仍然整体覆盖 | `BasePatchMerger.TryCreate(..., extraTargets)` 把层碰到的保留目标也纳入合并（base=官方基线 / ours=当前产物含内置注入 / theirs=层 patch）：内置注入点保留 + 层改动生效；产物级已验证（`sdump --code` 在 chapter5 产物里同时看到我们的 `ntl_settings_row_draw` / `ntl_settings_row_press` 与层的 `scr_bossrush_active` / `scr_bossrush_townreturn`） |
-| 部署慢（`--deploy --chapter chapter1 --force` 60 s、`--deploy-all --force` 163-168 s，其中大量时间是「时间线明明没变却每次部署都重建」） | 时间线产物目录的运行时文件来自源章节目录整目录复制，把源章节的 **`.ntl-deploy-<源章节>.sig` 也复制了进去**，覆盖时间线自己的部署签名 ⇒ 比对必然不一致、永远重建；且 `--deploy-all` 的 6 个 worker 各自跑一遍全部时间线 = 6 路并发抢同一产物目录 | `Program.cs` 三处：①两段复制循环跳过 `.ntl-` 前缀的账本文件；②幂等判定从 1.5) 搬到 **2.1.5)**（章节注册表之后，时间线判定要用 `LastAllMods`/`LastRegistry`），跳过分支补上时间线检查；③`--deploy-all` 给 worker 转发 **`--no-timelines`**，时间线只由父进程部署一次；新增 `--force-timelines`（`--force` 只强制重建主产物）。实测 60/61 s → **85.2 s / 21.9 s**（第二次主产物 19.3 s + 3 行时间线 `[跳过]`）、`--deploy-all --force` 163-168 s → **124.6 s** |
-| `dojoobj` 层只有 chapter1（ch2-5 的 dojo 缺新对象/房间，只能当整包基底） | 抽层脚本只对 ch1 跑过，ch2-5 从没抽（缺工作量，不是缺机制） | 照 pctobj 配方对 ch2-5 各跑一次 `--layer-from-base` + `--deploy`：每章 `patches/` 43（ch2）/59（ch3）/48（ch4）/45（ch5）、`gml/` 142 个脚本、`objects/` 8 个（4 新增对象 / 8 事件）、1 个空房间；五章真机按 `D`/点 `[D] DOJO` 都进道场，`DOJO_LOGS\dojo.log` 各开出新会话 |
-| 层 vs 层：多个层 patch 同一个对象，后一个整脚本覆盖吃掉前一个（ch1 的 `gml_Object_DEVICE_MENU_Step_0` 被 60fps + dojo + pct 三方争用 ⇒ dojo 的 `dj_open()` 与 60fps 的 `global.fps_scale` 都没了，按 D 进不去道场、`DOJO_LOGS\dojo.log` 不再增长） | ①争用目标不在三方合并集合里；②更根本：patch 是 `group.QueueReplace(...)` **排队**写入，队列文本在 `data.Code` 里还看不到 ⇒ 第二个层拿到的 `ours` 是「第一个层之前」的旧文本，合并结果不含前一个层的改动 | `Injector.cs` 2.5 段统计 `patchOwners`，把 `owner > 1` 的目标并入 `BasePatchMerger.TryCreate(..., extraTargets)`（日志 `层间争用: N 个对象被多个层 patch，已全部改用三方合并`）；`BasePatchMerger` 新增 `_pending[target]` **链式合并**（后续层以前一个层的合并结果作 `ours`，`_curCache`/`_vanCache` 缓存反编译）⇒ ch1 产物同一代码条目 680 → **691 行**：第 3 行 `dj_open();`（dojo）、第 638 行 `scr_cf_init();`（pct）、第 682-683 行 `ONEBUFFER -= (1 / global.fps_scale);`（60fps）三者共存；真机已复验：full-mods chapter1 点 `[D] DOJO` 方框后 dojo 正常开局（`dojo.log` 新会话 + XANZO1 启动画面，见截图 `03-after-click.png`）。2026-09-28 00:38 在 **v7 全 mod 重部署后的产物**上复验：同一个条目仍是 **691 行 / instr 2093**、第 3 行 `dj_open();` + 第 638 行 `scr_cf_init();` + 第 682-683 行 `global.fps_scale`，`dojo.log` mtime=00:38:12 size=2336 开出新会话（截图里 XANZO1 启动画面带 pct 彩色滤镜 ⇒ dojo 层 + pct 层同时生效）。⚠ 冒烟要等在存档选择页停留 18 s 再操作（开发期脚本，不随包）：若像早期脚本那样先连打 26 次 Z，chapter1 载入快会被直接选定存档冲进游戏 ⇒ 拍到的画面是章节内游玩、`dojo.log` 不增长，**看着像产物坏了其实不是**。 |
+| Chapter text all blank (only the typewriter indicator remains) | the full-package localization `data.win` base was not selected → `fnt_main` had only 95 ASCII glyphs while the text was Chinese | deterministic base selection + `--base-mod` forwarded to parallel workers + cache signature includes the base `data.win` fingerprint + `--content-check` content-level criterion |
+| The same `config.json` reads as two different contents in the chapter selector and inside a chapter (selector `lang=en`, inside chapter `lang=zh`; skip switches take effect on only one side) | **the root artifact carries the GameMaker file sandbox**: **writes** to the bundle path land in the save area `<game_save_id>`, and **reads** are shadowed by a same-named file in the save area (per-file shadowing), while chapter artifacts have no sandbox ⇒ naturally two files | GML: `api/ntl_config_paths.gml` lists both locations, `api/ntl_config_load.gml` reads both (game root wins) and mirrors the game-root copy back into the save area, `api/ntl_config_set_lang.gml` writes both; CLI: `builder/ConfigFile.cs` mirrors into the save area on every Save (`Paths.SaveMirrorConfigPath`) |
+| Console is always English; `lang=zh` in `config.json` has no effect | in `api/events/Create_0.gml`, i18n ran **before** `ntl_config_load()` | added an extra `ntl_config_load()` before i18n (guarded by `variable_global_exists`) |
+| With an external chapter resident, the log floods every frame and the 45-minute timeout fallback stops working | in `api/ntl_root_step.gml`, `if (global.ntl_ext_wait <= 0)` holds on every frame after it reaches zero; and `ntl_ext_frames = 0` runs every frame | added `&& (… ntl_ext_running != 1)` so entry happens only once |
+| `--pack --out` / `--content-check --out` silently do not write output | in `Program.cs`, `--out` was declared twice and the second is dead code | removed the duplicate branch and unified on `packsOut` |
+| Boot takes 22.4 s (vanilla opens instantly) | `api-registry.json` (1.06 MB) was concatenated line by line with `+=` at `ntl_ns_load.gml:18` → O(n²) ≈ 10.9 GB of copies | added the slim `ns-registry.json` (14 KB) + made the full version single-line; added an artifact completeness check to idempotent skip |
+| A layer patch (whole-script override) wipes out the base's changes to the same object (localization base + 60fps layer, 91 overlapping objects) | the patch content = official baseline + that mod's changes, so overwriting directly also discards the base's changes | **line-level three-way merge** at deployment time (`builder/PatchMerge.cs`: base=official baseline / ours=base / theirs=patch, clustered by baseline coordinates, conflicts conservatively resolved in favor of the base) + `--merge-selftest` with 17 cases; report at `Neutraled\cache\merge-<chapter>.txt` |
+| dojo's **150 `gml_GlobalScript_dj_*` functions** were judged "inexpressible", so the full-package mod could only serve as a base | `LayerFromBase` recognized only the `gml_Script_` prefix; decompiling a sub-entry (`____struct___N_…`) on its own reported `Expected code entry to be root level` | `StripScriptPrefix` now recognizes both prefixes → layer `gml/<function name>.gml`; the candidate loop skips sub-entries with `code.ParentEntry != null` ⇒ inexpressible count 150 → 8 (only new-object events remain) |
+| Entering chapter4 on real hardware goes straight to `Code Error` (`nat-24` produced `shot 01-ingame … title=Code Error`) | the **probe layer `mods/dojo_merge_probe` left over from feasibility data collection was still enabled**, so it deployed with 34 patches referencing `obj_dojo` | delete the probe directory after collecting data **and then redeploy** (already deleted `mods/dojo_merge_probe`, `mods/pct_probe`); probe artifacts are always treated as temporary files |
+| Entering chapter1 on real hardware throws `Code Error` (`Trying to read from undefined INI file at gml_Script_scr_84_init_localization`), while `--gml-check` is all green and does not catch it | the layer's `gml/*.gml` injects **the function body of a code entry**; writing it as `function name(params) { … }` is treated as a function definition and creates a separate **empty-shell script** (`<function name>_gml_Script_<file basename>`, 0 instructions) ⇒ runtime calls land on the empty shell and **return 0 with no error**, so after `ini_open(0)` fails silently it is `ini_read_*` that finally explodes | added `builder/ScriptUnwrap.cs`: before injection it splits on top-level `function`, each script = function name + bare function body (parameters rewritten as `var <param> = argument<i>;`, plus an `is_undefined` fallback when a default value exists); the real-machine probes `t_body` / `t_wrap` / `t_inner` / `dj_path` went from "0 / throws" to all returning correct values, and the empty-shell scripts disappeared |
+| When multiple mods ship `gml/main.gml` only the first runs (`mods run: 1/11`, the rest silently do not execute) | the "is this the entry point" test was made on the **deduplicated script resource name**: the second mod's `main` becomes `ntl_<id>_main` ⇒ `isMain=false` ⇒ `entry` is empty in the manifest ⇒ `_entry == ""` in `ntl_run_mods.gml` hits `continue` directly | section 0 of `Injector.cs` now tests the **source name** (`isMain0 = string.Equals(srcName, "main", …)`; the registered entry name still uses the deduplicated `scriptName0`); re-verified `mods run: 3/11`, with both `-> main` and `-> ntl_layer_ntldbg_diag_main` in the log |
+| "New object" mods (dojo's `obj_dojo`, percentage_color's new assets) could only be used as a full-package base and could not be layered | the layer format could only express patches (existing entries) + `gml/` (functions); **new objects / events / rooms** had nowhere to live | implemented "new objects + events + rooms" injection (`Injector` creates an `UndertaleGameObject` + events + new code entries; `LayerFromBase` writes `objects/` + `rooms/` and declares them in `mod.json`): the dojo ch1 layer printed `new objects total: created 5 / existing 1 / events 14 / skipped 0`, the real-machine log showed `NTLDBG7-DOJO obj=353`, and `dj_open()` threw nothing |
+| Layer code references assets by name and silently gets -1 at runtime (pct's `sh_color_filter`, dojo's `obj_bullet_knight_crescentGenerator`); compile time is all green and it only explodes when you play that far | layers carry code without assets: `references.assets=inherit` applies only to **the one selected base mod** (the other full-package mods contribute code only), the asset pack covers only sprites/sounds/fonts, and **shaders have no channel** | added `builder/AssetNameGuard.cs`: deployment section 2.8 scans `gml/` `patches/` `objects/` `raw/` per layer, criterion A checks literals such as `asset_get_index("X")`, criterion B verifies against the mod's own `ref/data.win`; it **only warns and never aborts**, and can also be run standalone as `--asset-guard <data.win> <layer dir[;…]>` |
+| Shaders never make it into artifacts (pct's filter `sh_color_filter` is silently -1 at runtime, `Shaders n=0`) | the asset channel had only sprites/sounds/fonts and `UndertaleShader` had no copy path at all; `inherit` applies only to the selected base | added the shader asset pack `builder/ShaderPack.cs` + `--export-shaders` (writes `shaders/*.json`, imported in `Injector` section 2.42, replacing same names and appending new ones) ⇒ re-tested 2026-09-27, the chapter1 artifact shows `Shaders n=1 sh_color_filter` |
+| A layer's whole-script override of a Neutraled built-in patch target (ch5 `obj_darkcontroller_Draw_0` / `_Step_0` in `bossrushlayer`) wipes out the settings-menu injection point | the three-way merge covered only targets "the base had modified"; reserved targets were not in that set ⇒ previously it only warned and still overwrote wholesale | `BasePatchMerger.TryCreate(..., extraTargets)` folds reserved targets touched by the layer into the merge too (base=official baseline / ours=current artifact including built-in injections / theirs=layer patch): built-in injection points survive + layer changes take effect; verified at artifact level (`sdump --code` shows our `ntl_settings_row_draw` / `ntl_settings_row_press` alongside the layer's `scr_bossrush_active` / `scr_bossrush_townreturn` in the chapter5 artifact) |
+| Deployment is slow (`--deploy --chapter chapter1 --force` takes 60 s, `--deploy-all --force` 163-168 s, and much of that time is "the timeline clearly did not change yet it rebuilds on every deployment") | the runtime files in the timeline artifact directory come from copying the whole source chapter directory, which **also copied the source chapter's `.ntl-deploy-<source chapter>.sig` in**, overwriting the timeline's own deployment signature ⇒ the comparison can never match and it always rebuilds; and the 6 workers of `--deploy-all` each ran all timelines = 6 concurrent processes fighting over the same artifact directory | three places in `Program.cs`: (1) both copy loops skip ledger files with the `.ntl-` prefix; (2) the idempotency check moved from 1.5) to **2.1.5)** (after the chapter registry, because the timeline decision needs `LastAllMods`/`LastRegistry`), and the skip branch gained a timeline check; (3) `--deploy-all` forwards **`--no-timelines`** to workers so the timeline is deployed only once by the parent process; added `--force-timelines` (`--force` now forces only the main artifact). Measured 60/61 s → **85.2 s / 21.9 s** (second run: main artifact 19.3 s + 3 timeline lines `[skipped]`), `--deploy-all --force` 163-168 s → **124.6 s** |
+| The `dojoobj` layer exists only for chapter1 (dojo on ch2-5 lacks the new objects/rooms and can only be a full-package base) | the layer-extraction script had only been run for ch1; ch2-5 were never extracted (a work-effort gap, not a mechanism gap) | ran `--layer-from-base` + `--deploy` for each of ch2-5 following the pctobj recipe: per chapter `patches/` 43 (ch2)/59 (ch3)/48 (ch4)/45 (ch5), `gml/` 142 scripts, `objects/` 8 (4 new objects / 8 events), 1 empty room; on real hardware all five chapters enter the dojo by pressing `D`/clicking `[D] DOJO`, and `DOJO_LOGS\dojo.log` opens a new session each time |
+| Layer vs layer: multiple layers patch the same object and the later whole-script override eats the earlier one (ch1's `gml_Object_DEVICE_MENU_Step_0` was contested by 60fps + dojo + pct ⇒ dojo's `dj_open()` and 60fps's `global.fps_scale` both vanished; pressing D no longer entered the dojo and `DOJO_LOGS\dojo.log` stopped growing) | ① the contested target was not in the three-way merge set; ② more fundamentally, patches are written **queued** via `group.QueueReplace(...)` and the queued text is not yet visible in `data.Code` ⇒ the `ours` the second layer received was the old text from "before the first layer", so the merged result did not contain the previous layer's changes | `Injector.cs` section 2.5 counts `patchOwners` and folds targets with `owner > 1` into `BasePatchMerger.TryCreate(..., extraTargets)` (log: `layer contention: N objects patched by multiple layers, all switched to three-way merge`); `BasePatchMerger` gained `_pending[target]` **chained merging** (later layers take the previous layer's merged result as `ours`, with `_curCache`/`_vanCache` caching decompilation) ⇒ the same code entry in the ch1 artifact went from 680 to **691 lines**: line 3 `dj_open();` (dojo), line 638 `scr_cf_init();` (pct), and lines 682-683 `ONEBUFFER -= (1 / global.fps_scale);` (60fps) coexist; re-verified on real hardware: in full-mods chapter1, clicking the `[D] DOJO` box starts dojo normally (`dojo.log` new session + XANZO1 splash, see screenshot `03-after-click.png`). Re-verified at 2026-09-28 00:38 on **the artifact after a v7 full-mod redeploy**: the same entry is still **691 lines / instr 2093**, with line 3 `dj_open();` + line 638 `scr_cf_init();` + lines 682-683 `global.fps_scale`, and `dojo.log` mtime=00:38:12 size=2336 opened a new session (the XANZO1 splash in the screenshot carries pct's color filter ⇒ dojo layer + pct layer both active). ⚠ Smoke tests must wait 18 s on the save-selection page before acting (development-time script, not shipped): if you mash Z 26 times first like the early script did, chapter1 loads fast, a save gets selected and you are thrown into the game ⇒ the captured frame is in-chapter gameplay and `dojo.log` does not grow, **which looks like a broken artifact but is not**. |
 
 ---
 
-## Neutraled 测试指南
+## Neutraled Testing Guide
 
-> **一条命令验证 NTL 是否正常。**
+> **Verify that NTL is healthy with a single command.**
 
 ---
 
-### 🚀 最快上手
+### 🚀 Quickest Start
 
 ```
-双击  Neutraled\test.bat
+Double-click  Neutraled\test.bat
 ```
 
-或者命令行：
+Or from the command line:
 
 ```powershell
-cd <游戏根>\Neutraled
-.\test.bat                      # 静态套件（不启动游戏）
-.\test.bat -SkipPackage         # 跳过打包与安装往返（更快）
-.\test.bat -OutDir <目录>       # 结果目录（默认 E:\aiwork\out\Neutraled2\fulltest；E: 不存在时用桌面 aiwork）
+cd <game root>\Neutraled
+.\test.bat                      # static suite (does not launch the game)
+.\test.bat -SkipPackage         # skip packaging and the install round trip (faster)
+.\test.bat -OutDir <dir>        # result directory (default E:\aiwork\out\Neutraled2\fulltest; uses desktop aiwork when E: does not exist)
 ```
 
-> `test.bat` 只是 `_test/fulltest-static.ps1` 的薄转发。它接受的参数是 `-OutDir` / `-ImportDir` / `-RelOut` / `-SkipPackage`；**没有** `--deploy` / `--full`（旧文档写错过）。
+> `test.bat` is only a thin forwarder to `_test/fulltest-static.ps1`. Its accepted parameters are `-OutDir` / `-ImportDir` / `-RelOut` / `-SkipPackage`; it does **not** have `--deploy` / `--full` (older docs got this wrong).
 
 ---
 
-### 📋 静态套件包含什么
+### 📋 What the Static Suite Covers
 
-| 阶段 | 检查 |
+| Stage | Check |
 |---|---|
-| 构建 | builder / gui / studio 三个工程 `dotnet build -c Release` |
-| lint | 静态检查（`Lint.cs` / `LintRules2/3/4/5.cs` 五批规则） |
-| doctor | 7 类自检（见下） |
-| smoke | 全部 API 冒烟（379 项） |
-| conflicts / mod-list | mod 冲突扫描与安装清单 |
-| deploy-all --force | 并行部署 root + chapter1..chapter5 |
-| verify-* / content-check-all | 逐章结构 + 内容级校验（文本 × 字形） |
-| cache / import | 缓存签名与幂等、`--import-all` 幂等 |
-| package / install-sandbox | 打包 + 沙箱里安装/卸载往返（`tools/verify-install.ps1`） |
-| selftest / 只读取证 / 字体 / CLI 守卫 | 端到端自检、只读查询矩阵、字体回归、未知开关必须响亮失败 |
+| Build | `dotnet build -c Release` for the three projects builder / gui / studio |
+| lint | static checks (five batches of rules: `Lint.cs` / `LintRules2/3/4/5.cs`) |
+| doctor | 7 categories of self-check (see below) |
+| smoke | full API smoke (379 items) |
+| conflicts / mod-list | mod conflict scan and installed manifest |
+| deploy-all --force | parallel deployment of root + chapter1..chapter5 |
+| verify-* / content-check-all | per-chapter structural + content-level validation (text × glyphs) |
+| cache / import | cache signatures and idempotency, `--import-all` idempotency |
+| package / install-sandbox | packaging + install/uninstall round trip inside a sandbox (`tools/verify-install.ps1`) |
+| selftest / read-only evidence / fonts / CLI guards | end-to-end self-check, read-only query matrix, font regression, unknown switches must fail loudly |
 
-> 会启动游戏的真机套件是 `_test/fulltest-game.ps1`；外部章节是 `_test/fulltest-external.ps1`；安装器往返在 `tools/verify-install.ps1`（静态套件里也会跑一遍）。**这三套 `test.bat` 都不会跑。**
+> The real-machine suites that launch the game are `_test/fulltest-game.ps1`; external chapters are `_test/fulltest-external.ps1`; the installer round trip is in `tools/verify-install.ps1` (the static suite also runs it once). **`test.bat` runs none of these three suites.**
 
 ---
 
-### 🔍 doctor 的 7 类检查
+### 🔍 doctor's 7 Checks
 
-| # | 检查 | 抓什么 |
+| # | Check | What it catches |
 |---|---|---|
-| 1 | **宿主函数完整性** | `ntl_lua_fn_host("__x")` 注册了但没人接 → 静默返回 undefined |
-| 2 | **脚本完整性** | 文件名 ≠ 函数名 → 跨脚本调用静默失败 |
-| 3 | **不可达代码** | 顶层 `return` 之后还有代码 → 永不执行 |
-| 4 | **变量定义** | 用了未声明的局部变量（`_k` / `_a4` / `_a0`…）→ 运行时弹 Code Error |
-| 5 | **部署一致性** | root 与章节时间差过大 → 跑的是旧代码 |
-| 6 | **mod 加载** | mod.json 声明的脚本文件是否存在 |
-| 7 | **空 catch** | 异常被静默吞掉 → 不报错但不工作 |
+| 1 | **Host function integrity** | `ntl_lua_fn_host("__x")` is registered but nothing handles it → silently returns undefined |
+| 2 | **Script integrity** | file name ≠ function name → cross-script calls fail silently |
+| 3 | **Unreachable code** | code after a top-level `return` → never executes |
+| 4 | **Variable definitions** | undeclared local variables used (`_k` / `_a4` / `_a0`…) → Code Error at runtime |
+| 5 | **Deployment consistency** | root and chapter times differ too much → old code is running |
+| 6 | **Mod loading** | whether the script files declared in mod.json exist |
+| 7 | **Empty catch** | exceptions silently swallowed → no error but no function either |
 
-#### 为什么是这 7 类
+#### Why These 7 Categories
 
-2026-09-21 一天修了 12 个 bug，**其中 9 个是「静默失效」** ——
-不报错、不崩溃，但功能就是不工作，平均每个要花 20+ 轮排查。
+On 2026-09-21, 12 bugs were fixed in one day and **9 of them were "silent failures"** —
+no error, no crash, but the feature simply did not work, and each took 20+ rounds of investigation on average.
 
-这 7 类检查覆盖了那 9 个 bug 的**全部成因**：
+These 7 categories of checks cover **every root cause** behind those 9 bugs:
 
 ```
-❌ 之前                                        ✅ 现在
+❌ Before                                      ✅ Now
 ─────────────────────────────────────────────  ──────────────────
-ntl_lua_fn_host 注册了但 ntl_lua_host 没分支    → doctor #1 抓到
-ntl_lua_fn_new 忘了登记                          → smoke 抓到
-stdlib2 第 31 行提前 return                      → doctor #3 抓到
-ntl_call_host 缺 _a0/_a1/_a2                     → doctor #4 抓到
-ntl_cfg_row 漏 var _k = argument[0]               → doctor #4 / lint 16 抓到
-ntl_love_host 只声明 _a0.._a3 却用了 _a4          → lint 16 抓到（doctor #4 同源）
-ntl_modmenu_page_draw 红心写死 3695（chapter4 索引）→ lint 17 抓到（chapter1 必弹 Code Error）
-只部署了 chapterN                                → doctor #5 抓到
-json_encode 类型错误被空 catch 吞                → doctor #7 抓到
+ntl_lua_fn_host registered but ntl_lua_host has no branch     → caught by doctor #1
+ntl_lua_fn_new forgot to register                            → caught by smoke
+stdlib2 line 31 returns early                                → caught by doctor #3
+ntl_call_host missing _a0/_a1/_a2                            → caught by doctor #4
+ntl_cfg_row missing var _k = argument[0]                     → caught by doctor #4 / lint 16
+ntl_love_host declares only _a0.._a3 but uses _a4            → caught by lint 16 (same source as doctor #4)
+ntl_modmenu_page_draw hardcodes heart 3695 (chapter4 index)  → caught by lint 17 (chapter1 would always throw Code Error)
+only chapterN was deployed                                   → caught by doctor #5
+json_encode type error swallowed by empty catch              → caught by doctor #7
 ```
 
 ---
 
-### 📊 当前状态（实测）
+### 📊 Current State (Measured)
 
 ```
-lint:    ✅ 没有发现问题
-doctor:  ✅ 0 错误 / 3 警告 / 4 提示
-         [宿主] ✅ 119 个宿主函数都有对应实现
-         [不可达] ✅ 没有发现 return 后代码
-         [变量] ✅ 未发现明显的未定义变量
-         [mod] ✅ 25 个 mod，3 个有脚本
-smoke:   ✅ 所有 API 都健康  379/379（api/*.gml 380 个文件）
+lint:    ✅ no problems found
+doctor:  ✅ 0 errors / 3 warnings / 4 hints
+         [host] ✅ all 119 host functions have a corresponding implementation
+         [unreachable] ✅ no code after return found
+         [variables] ✅ no obvious undefined variables found
+         [mod] ✅ 25 mods, 3 with scripts
+smoke:   ✅ all APIs healthy  379/379 (380 files in api/*.gml)
 ```
 
-#### 已知的 3 个警告（都不阻塞）
+#### The 3 Known Warnings (none blocking)
 
-| 警告 | 说明 |
+| Warning | Explanation |
 |---|---|
-| 部署时间差 199 小时 | chapter1/2/3/5 是 9/13 的旧部署，属正常 |
-| 37 处空 catch | 大多是有意的（mod 崩溃隔离），关键路径已有日志 |
+| Deployment time gap of 199 hours | chapter1/2/3/5 are old deployments from 9/13, which is normal |
+| 37 empty catches | mostly intentional (mod crash isolation); critical paths already log |
 | — | — |
 
 ---
 
-### 🎮 游戏内测试
+### 🎮 In-Game Testing
 
-启动游戏后按 **F2** 打开控制台：
+After launching the game, press **F2** to open the console:
 
 ```
-> profile        看性能（含逐 mod 耗时 + 资源统计）
-> mods           看已加载的 mod 和互操作注册表
-> hooks          看所有 hook（函数/内置/对象事件）
-> eval 1+2       求值
-> cmds           看全部 64 条命令
+> profile        view performance (per-mod timings + resource stats)
+> mods           view loaded mods and the interop registry
+> hooks          view all hooks (functions/built-ins/object events)
+> eval 1+2       evaluate
+> cmds           view all 64 commands
 ```
 
-#### 自动按键测试（无人值守）
+#### Automated Key Test (unattended)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File _test\autotest.ps1 `
@@ -264,23 +264,23 @@ powershell -ExecutionPolicy Bypass -File _test\autotest.ps1 `
     -Shot out.png
 ```
 
-支持：`f1-f5` / `a-z` / `0-9` / `enter esc space tab backspace` / 方向键 / `shift ctrl alt`
-（会自动把输入法切成英文）
+Supported: `f1-f5` / `a-z` / `0-9` / `enter esc space tab backspace` / arrow keys / `shift ctrl alt`
+(it automatically switches the input method to English)
 
 ---
 
-### 🛠 单独运行某一项
+### 🛠 Running a Single Item
 
 ```powershell
 $exe = ".\gui\bin\Release\net9.0-windows\ntl-gui.exe"
 
-& $exe --lint                        # 静态检查
-& $exe --doctor                      # 自检
-& $exe --smoke                       # API 冒烟
-& $exe --mod-list                    # mod 列表
-& $exe --save-list                   # 存档快照
-& $exe --validate-kristal <目录>       # Kristal 验证
-& $exe --deploy --chapter root       # 部署（两个目标都要）
+& $exe --lint                        # static checks
+& $exe --doctor                      # self-check
+& $exe --smoke                       # API smoke
+& $exe --mod-list                    # mod list
+& $exe --save-list                   # save snapshot
+& $exe --validate-kristal <dir>      # Kristal validation
+& $exe --deploy --chapter root       # deploy (both targets required)
 & $exe --deploy --chapter chapter4
-& $exe --selftest --no-launch        # 端到端自检
+& $exe --selftest --no-launch        # end-to-end self-check
 ```

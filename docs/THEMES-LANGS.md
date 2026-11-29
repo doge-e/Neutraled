@@ -1,70 +1,70 @@
-# 主题与语言（THEMES & LANGS）
+# Themes and Languages (THEMES & LANGS)
 
-> **本篇包含**（按顺序）：
-> - [主题与语言：换配色与换界面语言](#主题与语言换配色与换界面语言) — 主题：换配色
-> - [Neutraled 中英双语](#neutraled-中英双语) — 中英双语与外部语言包
+> **This document contains** (in order):
+> - [Themes and Languages: changing the palette and the UI language](#themes-and-languages-changing-the-palette-and-the-ui-language) — themes: changing the palette
+> - [Neutraled Chinese/English bilingual](#neutraled-chineseenglish-bilingual) — bilingual zh/en and external language packs
 
-## 主题与语言：换配色与换界面语言
+## Themes and Languages: changing the palette and the UI language
 
-> 一句话：这一篇解决「控制台太刺眼/字太小怎么换成别的配色」和「怎么让 Neutraled 与游戏内界面说中文以外的话（含自己翻译一种新语言）」。
+> In one sentence: this document covers "the console is too harsh / the text is too small, how do I switch to another palette" and "how do I make Neutraled and the in-game interface speak something other than Chinese (including translating a whole new language yourself)".
 >
-> 主题只改**配色**，不改功能；语言只改**文案**，不改行为。两者互不影响，都记在 `Neutraled/config.json` 里（`theme` 与 `lang`）。总览见 [MANAGE.md](MANAGE.md) §8/§9；中英双语表本身的维护规则见 [THEMES-LANGS.md](THEMES-LANGS.md)。
+> Themes only change the **palette**, not functionality; languages only change the **text**, not behaviour. The two do not affect each other, and both are recorded in `Neutraled/config.json` (`theme` and `lang`). For the overview see [MANAGE.md](MANAGE.md) §8/§9; for the maintenance rules of the bilingual tables themselves see [THEMES-LANGS.md](THEMES-LANGS.md).
 
-- 主题：`--theme-list` / `--theme-show` / `--theme-use` / `--theme-import`
-- 语言：`--lang-list` / `--lang-use` / `--lang-coverage` / `--lang-template`
-- 数据：`Neutraled/themes/<id>.json`（外部主题）、`Neutraled/lang/lang_<code>.json`（外部语言包）、`Neutraled/console-theme.json`（给游戏读的配色）
+- Themes: `--theme-list` / `--theme-show` / `--theme-use` / `--theme-import`
+- Languages: `--lang-list` / `--lang-use` / `--lang-coverage` / `--lang-template`
+- Data: `Neutraled/themes/<id>.json` (external themes), `Neutraled/lang/lang_<code>.json` (external language packs), `Neutraled/console-theme.json` (the palette read by the game)
 
-命令里的 `$exe` 指：
+`$exe` in the commands means:
 
 ```powershell
 $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-windows\ntl-gui.exe"
 ```
 
-**每条这类命令都会先打印两行公共前缀**（下面不再重复贴）。本文抓输出时 `Neutraled/config.json` 的 `lang` 是 `zh`，所以前缀与日志是中文；这个文件里的 `lang` 决定 builder 自己的打印语言（实测设成 `ru` 会连 builder 的输出一起变俄语）：
+**Every command of this kind prints two common prefix lines first** (not repeated below). While the output for this document was captured the `lang` in `Neutraled/config.json` was `zh`, which is why the original capture is in Chinese; the `lang` in that file decides the builder's own printing language (measured: setting it to `ru` turns even the builder's output into Russian):
 
 ```text
-游戏根: E:\steam\steamapps\common\DELTARUNE
-[语言] 已加载 7 个外部语言包: de, es, fr, ja, ko, ru, zh-tw（共 15715 条译文）
+Game root: E:\steam\steamapps\common\DELTARUNE
+[lang] loaded 7 external language packs: de, es, fr, ja, ko, ru, zh-tw (15715 translations in total)
 ```
 
-## 一、主题
+## I. Themes
 
-主题是一组**颜色字符串**（`#RRGGBB`），控制台的每一块颜色都从主题里取。内置 4 套，永远可用；你也可以放自己的主题文件进去。
+A theme is a set of **colour strings** (`#RRGGBB`); every colour in the console is taken from the theme. Four are built in and always available; you can also put your own theme files in.
 
-### 1. 看有哪些主题
+### 1. Listing the themes
 
 ```powershell
 & $exe --theme-list
 ```
 
 ```text
-===== 主题 =====
-  * dark                 深色（默认）               内置
-    light                浅色                   内置
-    high-contrast        高对比度（无障碍）            内置
-    classic-deltarune    经典 DELTARUNE         内置
-  共 4 个主题（内置 4，外部 0）
-  活动主题: dark
-  外部主题目录: E:\steam\steamapps\common\DELTARUNE\Neutraled\themes
+===== Themes =====
+  * dark                 Dark (default)          built-in
+    light                Light                   built-in
+    high-contrast        High contrast (accessibility)  built-in
+    classic-deltarune    Classic DELTARUNE       built-in
+  4 themes in total (built-in 4, external 0)
+  Active theme: dark
+  External theme directory: E:\steam\steamapps\common\DELTARUNE\Neutraled\themes
 ```
 
-行首的 `*` 表示当前活动主题。列表本身也吃 `--lang`，例如 `--theme-list --lang en` 会输出 `Themes` / `built-in` / `Active theme: dark`。
+The `*` at the start of a line marks the active theme. The list itself also honours `--lang`, e.g. `--theme-list --lang en` prints `Themes` / `built-in` / `Active theme: dark`.
 
-### 2. 看某个主题的完整定义
+### 2. Showing the full definition of a theme
 
 ```powershell
 & $exe --theme-show dark
 ```
 
-它直接打印这个主题的 JSON（缩进 2 空格），**就是可以直接回灌 `--theme-import` 的格式**：
+It prints that theme's JSON directly (2-space indent), **and it is exactly the format you can feed straight back into `--theme-import`**:
 
 ```json
 {
   "schema": 1,
   "id": "dark",
-  "name": "深色（默认）",
+  "name": "Dark (default)",
   "author": "Neutraled",
-  "description": "Neutraled 默认深色配色（黑底蓝调，久看不累）",
+  "description": "Neutraled's default dark palette (black background, blue tones, easy on the eyes over long sessions)",
   "colors": {
     "bg": "#101014",
     "panel": "#16161e",
@@ -81,125 +81,125 @@ $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-win
 }
 ```
 
-（`builtIn` 不落盘：内置标记是运行时算出来的，写进文件也会被忽略。）
+(`builtIn` is not persisted: the built-in flag is computed at runtime, and writing it into a file is ignored.)
 
-⚠️ **主题不存在时也返回 0**：
+⚠️ **A theme that does not exist also returns 0**:
 
 ```powershell
 & $exe --theme-show nosuchtheme
-# [主题] 找不到主题: nosuchtheme
-# → 退出码 0（脚本里别只看退出码）
+# [theme] theme not found: nosuchtheme
+# → exit code 0 (do not rely on the exit code alone in scripts)
 ```
 
-### 3. 内置四套主题的配色
+### 3. The palettes of the four built-in themes
 
-颜色键的顺序固定为 `bg, panel, fg, dim, border, accent, highlight, selection, ok, warn, error`：
+The order of the colour keys is fixed as `bg, panel, fg, dim, border, accent, highlight, selection, ok, warn, error`:
 
-| 键 | 用在哪里 | dark（深色，默认） | light（浅色） | high-contrast（高对比度） | classic-deltarune（经典） |
+| Key | Used for | dark (default) | light | high-contrast | classic-deltarune (classic) |
 |---|---|---|---|---|---|
-| `bg` | 面板底色 | `#101014` | `#f5f5f7` | `#000000` | `#000000` |
-| `panel` | 内容区底色 | `#16161e` | `#ffffff` | `#000000` | `#101010` |
-| `fg` | 正文 | `#e6e6e6` | `#1c1c22` | `#ffffff` | `#ffffff` |
-| `dim` | 次要文字 | `#8a8a96` | `#6b6b78` | `#c0c0c0` | `#a0a0a0` |
-| `border` | 分隔线 | `#2a2a38` | `#d0d0d8` | `#ffffff` | `#555555` |
-| `accent` | 标题与强调 | `#4fc3f7` | `#0b63c5` | `#00e5ff` | `#c0a0ff` |
-| `highlight` | `==` 高亮行 | `#ffd54f` | `#e6a700` | `#ffff00` | `#ffff80` |
-| `selection` | 过滤中/选中项 | `#2f5fd0` | `#bcd7ff` | `#0050d0` | `#404080` |
-| `ok` | 输入行与成功 | `#7ee081` | `#2e7d32` | `#00ff00` | `#80ff80` |
-| `warn` | `[警告]` | `#ffb74d` | `#b26a00` | `#ffaa00` | `#ffcc44` |
-| `error` | `[错误]` | `#ff6b6b` | `#c62828` | `#ff0000` | `#ff5555` |
+| `bg` | panel background | `#101014` | `#f5f5f7` | `#000000` | `#000000` |
+| `panel` | content area background | `#16161e` | `#ffffff` | `#000000` | `#101010` |
+| `fg` | body text | `#e6e6e6` | `#1c1c22` | `#ffffff` | `#ffffff` |
+| `dim` | secondary text | `#8a8a96` | `#6b6b78` | `#c0c0c0` | `#a0a0a0` |
+| `border` | separator lines | `#2a2a38` | `#d0d0d8` | `#ffffff` | `#555555` |
+| `accent` | titles and emphasis | `#4fc3f7` | `#0b63c5` | `#00e5ff` | `#c0a0ff` |
+| `highlight` | `==` highlighted lines | `#ffd54f` | `#e6a700` | `#ffff00` | `#ffff80` |
+| `selection` | filtering / selected item | `#2f5fd0` | `#bcd7ff` | `#0050d0` | `#404080` |
+| `ok` | input line and success | `#7ee081` | `#2e7d32` | `#00ff00` | `#80ff80` |
+| `warn` | `[warning]` | `#ffb74d` | `#b26a00` | `#ffaa00` | `#ffcc44` |
+| `error` | `[error]` | `#ff6b6b` | `#c62828` | `#ff0000` | `#ff5555` |
 
-### 4. 导入自己的主题
+### 4. Importing your own theme
 
-「以内置主题为模板：导出一份 → 改颜色 → 导回」是最省事的路子，但**不能直接把它重定向进文件**（实测踩坑，见下）：
+"Use a built-in theme as a template: export a copy → change the colours → import it back" is the least effort route, but **you cannot just redirect it into a file** (a measured pitfall, see below):
 
 ```powershell
-# ① 导出（注意：输出里前两行是公共前缀，JSON 从第一个 { 开始）
+# ① export (note: the first two lines of the output are the common prefix; the JSON starts at the first {)
 & $exe --theme-show dark > dark-dump.txt
-# ② 编辑器里删掉前两行「游戏根: …」「[语言] …」，把剩下的 JSON 另存为 UTF-8（无 BOM）
-#    然后把 "id": "dark" 改成你自己的 id，例如 "id": "my-theme"
+# ② in an editor delete the first two lines "Game root: …" and "[lang] …", then save the remaining JSON as UTF-8 (no BOM)
+#    then change "id": "dark" to your own id, e.g. "id": "my-theme"
 & $exe --theme-import my-theme.json
-# [主题] 已导入: my-theme（我的主题）
+# [theme] imported: my-theme (my theme)
 
 & $exe --theme-list
-# （多出一行）    my-theme             我的主题                    外部
-#   共 5 个主题（内置 4，外部 1）
+# (one extra line)    my-theme             my theme                    external
+#   5 themes in total (built-in 4, external 1)
 
 & $exe --theme-use my-theme
 ```
 
-**为什么要手工删那两行**（实测）：直接
+**Why you have to delete those two lines by hand** (measured): doing it directly
 
 ```powershell
 & $exe --theme-show dark > my-theme.json
 & $exe --theme-import my-theme.json
 ```
 
-会失败：
+fails:
 
 ```text
-[主题] 导入失败：JSON 解析错误 → '0xE6' is an invalid start of a value. Path: $ | LineNumber: 0 | BytePositionInLine: 0.
+[theme] import failed: JSON parse error → '0xE6' is an invalid start of a value. Path: $ | LineNumber: 0 | BytePositionInLine: 0.
 ```
 
-两个原因：① 文件前两行是「游戏根: …」和语言包加载行，不是 JSON；② Windows PowerShell 的 `>` 默认写 **UTF-16LE**，不是 UTF-8。把这两点处理掉之后回灌就成功（实测）：
+Two reasons: ① the first two lines of the file are "Game root: …" and the language-pack loading line, not JSON; ② Windows PowerShell's `>` writes **UTF-16LE** by default, not UTF-8. Once both are dealt with, feeding it back succeeds (measured):
 
 ```text
-[主题] 已导入: docs-roundtrip（往返实测主题）
+[theme] imported: docs-roundtrip (round-trip test theme)
 ```
 
-实测导入的几条规矩：
+Measured rules for importing:
 
-| 情况 | 输出 | 退出码 |
+| Situation | Output | Exit code |
 |---|---|---|
-| 正常导入 | `[主题] 已导入: docs-smoke（文档用临时主题）` | 0 |
-| 缺 `id` 字段 | `[主题] 导入失败：缺少 id 字段` | 1 |
-| id 非法（含 `/`、`..` 等） | `[主题] 非法主题 id: …（只允许字母、数字、点、下划线与短横线）` | 1 |
-| 少一个颜色键 | `[主题] 导入失败：缺少必需颜色键 panel, fg, dim, border, accent, highlight, selection, ok, warn, error` | 1 |
-| 多一个颜色键 | `[主题] 忽略未知颜色键: …`（其余照常导入） | 0 |
-| 同名主题已存在 | `[主题] 已存在同名主题: docs-smoke（加 --force 覆盖）` | 1 |
-| 同名 + `--force` | `[主题] 已导入: docs-smoke（文档用临时主题）` | 0 |
-| JSON 语法错 / 空文件 | `[主题] 导入失败：JSON 解析错误 → …` / `[主题] 导入失败：内容为空` | 1 |
-| 文件不存在 | `[错误] Could not find file '…'.`（英文是 .NET 原文） | 1 |
+| normal import | `[theme] imported: docs-smoke (temporary theme for documentation)` | 0 |
+| missing `id` field | `[theme] import failed: missing id field` | 1 |
+| invalid id (contains `/`, `..` etc.) | `[theme] invalid theme id: … (only letters, digits, dots, underscores and hyphens are allowed)` | 1 |
+| one colour key short | `[theme] import failed: missing required colour keys panel, fg, dim, border, accent, highlight, selection, ok, warn, error` | 1 |
+| one extra colour key | `[theme] ignoring unknown colour key: …` (the rest is imported as usual) | 0 |
+| a theme with the same name already exists | `[theme] a theme with the same name already exists: docs-smoke (add --force to overwrite)` | 1 |
+| same name + `--force` | `[theme] imported: docs-smoke (temporary theme for documentation)` | 0 |
+| JSON syntax error / empty file | `[theme] import failed: JSON parse error → …` / `[theme] import failed: the content is empty` | 1 |
+| file does not exist | `[error] Could not find file '…'.` (the English is .NET's original text) | 1 |
 
-导入会写到 `Neutraled/themes/<id>.json`（目录不存在会自动建）。
+Importing writes to `Neutraled/themes/<id>.json` (the directory is created automatically if it does not exist).
 
-### 5. 外部主题文件与 id 规则
+### 5. External theme files and id rules
 
-- 外部主题放 `Neutraled/themes/<id>.json`，**一个文件一个主题**。
-- 手工放进目录的主题**以文件名为准**（文件里的 `id` 字段不参与定址）；用 `--theme-import` 导入时才由文件里的 `id` 字段决定存成什么名字。
-- 主题 id 只允许字母、数字、点、下划线、短横线（≤64 字符），不允许 `..`、`/`、`\`。非法名字的文件会被跳过并打一行「[主题] 非法主题 id: …」；坏 JSON 的文件打「[主题] 文件损坏，已跳过: …」，**不会让命令失败**。
-- 外部主题与内置**同名就会覆盖内置**的那个（例如你自己写一个 `dark.json` 就能改掉默认深色）。
+- External themes go in `Neutraled/themes/<id>.json`, **one file per theme**.
+- A theme placed in that directory by hand **is addressed by its file name** (the `id` field inside the file plays no part in addressing); only when importing with `--theme-import` does the file's `id` field decide what name it is stored under.
+- A theme id may only contain letters, digits, dots, underscores and hyphens (≤64 characters); `..`, `/` and `\` are not allowed. A file with an illegal name is skipped with a line `[theme] invalid theme id: …`; a file with broken JSON prints `[theme] file is corrupt, skipped: …` and **does not make the command fail**.
+- An external theme with the **same name as a built-in one overrides** that built-in theme (for example, writing your own `dark.json` changes the default dark palette).
 
-### 6. 切换主题：`--theme-use`
+### 6. Switching themes: `--theme-use`
 
 ```powershell
-& $exe --theme-use <主题id>
-# [主题] 已切换到 <名称>
+& $exe --theme-use <theme id>
+# [theme] switched to <name>
 ```
 
-一次切换做三件事：
+One switch does three things:
 
-1. 把 `theme`（以及 `theme_font` / `theme_font_size`，字体名留空则写 null）写进 `Neutraled/config.json`；
-2. 重新生成 `Neutraled/console-theme.json` —— 给**游戏内**控制台读的配色文件；
-3. 当前进程内记下活动主题。
+1. writes `theme` (plus `theme_font` / `theme_font_size`; an empty font name is written as null) into `Neutraled/config.json`;
+2. regenerates `Neutraled/console-theme.json` — the palette file read by the **in-game** console;
+3. records the active theme inside the current process.
 
-退出码：`0` 成功、`1` 找不到主题或写不进去、`2` id 非法。实测非法 id：
+Exit codes: `0` success, `1` theme not found or not written, `2` invalid id. Measured with an invalid id:
 
 ```powershell
 & $exe --theme-use ../evil
-# [主题] 非法主题 id: ../evil（只允许字母、数字、点、下划线与短横线）
-# → 退出码 2，没有写任何文件
+# [theme] invalid theme id: ../evil (only letters, digits, dots, underscores and hyphens are allowed)
+# → exit code 2, no file was written
 
 & $exe --theme-use docs-smoke-nosuch
-# [主题] 找不到主题: docs-smoke-nosuch
-# → 退出码 1
+# [theme] theme not found: docs-smoke-nosuch
+# → exit code 1
 ```
 
-### 7. 游戏内怎么读主题：`console-theme.json`
+### 7. How the game reads themes: `console-theme.json`
 
-游戏侧**不读** `Neutraled/themes/*.json`，只读 `Neutraled/console-theme.json`（由 `--theme-use` 生成）。所以换主题必须经过 builder（命令行或网页界面），手工往 `themes/` 丢文件不够。
+The game side **does not read** `Neutraled/themes/*.json`; it only reads `Neutraled/console-theme.json` (generated by `--theme-use`). So changing themes must go through the builder (command line or web UI) — dropping files into `themes/` by hand is not enough.
 
-文件结构（真实文件 660 字节，11 个颜色键齐全，下面只节选两个键）：
+The file structure (a real file is 660 bytes and contains all 11 colour keys; only two keys are excerpted below):
 
 ```json
 {
@@ -211,57 +211,57 @@ $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-win
 }
 ```
 
-- `colors` 是给人（和网页界面）看的 `#RRGGBB`；
-- `colors_bgr` 是给 GameMaker 用的 BGR 整数，换算公式是 `(b << 16) | (g << 8) | r`：以 dark 的 `bg = #101014` 为例，r=16、g=16、b=20 → `20*65536 + 16*256 + 16 = 1314832`。
-- 为什么要有 BGR：GameMaker 的颜色常量本来就是 BGR 整数，预先算好，GML 侧就不用解析十六进制，也就没有解析失败的可能。
-- 游戏侧读取顺序是 `program_directory` → `working_directory` 下的 `Neutraled/console-theme.json`，只认上面 11 个键名，其它键忽略。
-- **读不到、缺 `colors_bgr`、JSON 坏了**，一律保持内置默认配色（日志里是 `[警告] console-theme.json 缺 colors_bgr，用默认配色` 或 `[错误] console-theme.json 解析失败，用默认配色`）。也就是说：没配过主题的机器，像素级和改造前一样。
-- 成功时游戏日志会写一行 `主题已加载: <id>（11 个颜色）`。
+- `colors` is the `#RRGGBB` form for humans (and the web UI);
+- `colors_bgr` is the BGR integer GameMaker uses, converted as `(b << 16) | (g << 8) | r`: taking dark's `bg = #101014` as an example, r=16, g=16, b=20 → `20*65536 + 16*256 + 16 = 1314832`.
+- Why BGR: GameMaker's colour constants are BGR integers to begin with, so precomputing them means the GML side never has to parse hexadecimal and therefore cannot fail to parse.
+- The game reads `program_directory` first, then `Neutraled/console-theme.json` under `working_directory`, and only recognizes the 11 key names above; other keys are ignored.
+- **If it cannot be read, `colors_bgr` is missing, or the JSON is broken**, the built-in default palette is kept (the log says `[warning] console-theme.json is missing colors_bgr, using the default palette` or `[error] failed to parse console-theme.json, using the default palette`). In other words: on a machine where no theme has ever been configured, the pixels are identical to before this work.
+- On success the game log writes one line: `Theme loaded: <id> (11 colours)`.
 
-## 二、语言
+## II. Languages
 
-界面语言分两层，**它们不是一回事**：
+The interface language has two layers, **and they are not the same thing**:
 
-| 层 | 谁在用 | 可选值 | 怎么切 |
+| Layer | Who uses it | Possible values | How to switch |
 |---|---|---|---|
-| builder 自己的输出语言 | 命令行打印的每一行 | 只有 `zh` / `en` | `--lang zh\|en`、环境变量 `NTL_LANG`、`config.json` 的 `lang` |
-| 界面语言（含游戏内） | 控制台、游戏内 UI | 6 种（见下） | `--lang-use <code>` 或游戏内 `lang <code>` |
+| the builder's own output language | every line the CLI prints | only `zh` / `en` | `--lang zh\|en`, the `NTL_LANG` environment variable, `lang` in `config.json` |
+| interface language (in-game included) | console, in-game UI | 6 (see below) | `--lang-use <code>` or the in-game `lang <code>` |
 
-### 1. 现在有哪几种语言
+### 1. Which languages exist now
 
 ```powershell
 & $exe --lang-list
 ```
 
 ```text
-===== 语言包 =====
-  * zh       中文                 内置
-    en       English            内置
-    de       Deutsch            外部（已加载）
-    es       Español            外部（已加载）
-    fr       Français           外部（已加载）
-    ja       日本語                外部（已加载）
-  当前语言: zh（--lang / NTL_LANG / config.json 的 lang 决定）
-  共 6 种语言（内置 2，外部 4）
-  外部语言包目录: E:\steam\steamapps\common\DELTARUNE\Neutraled\lang
+===== Language packs =====
+  * zh       Chinese                built-in
+    en       English                built-in
+    de       Deutsch                external (loaded)
+    es       Español                external (loaded)
+    fr       Français               external (loaded)
+    ja       日本語                  external (loaded)
+  Current language: zh (decided by --lang / NTL_LANG / config.json's lang)
+  6 languages in total (built-in 2, external 4)
+  External language pack directory: E:\steam\steamapps\common\DELTARUNE\Neutraled\lang
 ```
 
-| code | 名称 | 来源 | 覆盖率（实测） |
+| code | Name | Source | Coverage (measured) |
 |---|---|---|---|
-| `zh` | 中文 | 内置（编译进 builder 的表） | 2704/2704 = 100% |
-| `en` | English | 内置 | 2704/2704 = 100% |
-| `de` | Deutsch | 外部 `lang_de.json` | 2692 键：1862 已译 = **69.2%**；游戏内 524：431 已译 = **82.3%** |
-| `es` | Español | 外部 `lang_es.json` | 同上 |
-| `fr` | Français | 外部 `lang_fr.json` | 同上 |
-| `ja` | 日本語 | 外部 `lang_ja.json` | 同上 |
+| `zh` | Chinese | built-in (table compiled into the builder) | 2704/2704 = 100% |
+| `en` | English | built-in | 2704/2704 = 100% |
+| `de` | Deutsch | external `lang_de.json` | 2692 keys: 1862 translated = **69.2%**; in-game 524: 431 translated = **82.3%** |
+| `es` | Español | external `lang_es.json` | same as above |
+| `fr` | Français | external `lang_fr.json` | same as above |
+| `ja` | 日本語 | external `lang_ja.json` | same as above |
 
-> 现状（2026-11-01 实测）：内置 zh/en 100%；外部 de/es/fr/ja 覆盖 **69.2%**（游戏内 **82.3%**），每种语言缺 830 条译文，`--lang-coverage` 退出 1。
+> Status quo (measured 2026-11-01): the built-in zh/en are 100%; the external de/es/fr/ja sit at **69.2%** coverage (in-game **82.3%**), each missing 830 translations, and `--lang-coverage` exits 1.
 
-> 2026-09-26 起只随包 **6 种**：`ko` / `ru` / `zh-TW` 被移除。原因：这三种语言的正文（谚文 / 西里尔 / 繁体汉字）**游戏自身和汉化字库里都没有字形**，只能用系统 TTF 现渲染，风格与游戏像素字对不上；与其塞一个风格不一致的补充字库，不如不支持这些语言。原有语言包文件已被移出（备份在开发工作区，不随包），想恢复只需把它们重新放进 `Neutraled/lang/`（并重新补字形）。
+> Since 2026-09-26 only **6 languages** ship with the package: `ko` / `ru` / `zh-TW` were removed. Reason: the body text of those three languages (Hangul / Cyrillic / traditional Han characters) **has no glyphs in either the game itself or the Chinese localisation font set**, so it could only be rendered live from a system TTF, and the style does not match the game's pixel font; rather than shipping a style-mismatched supplementary font, those languages are simply not supported. The old language pack files have been moved out (backed up in the development workspace, not shipped); to restore them, just put them back into `Neutraled/lang/` (and add the glyphs again).
 
-### 2. 语言包文件格式
+### 2. Language pack file format
 
-`Neutraled/lang/lang_<code>.json`：
+`Neutraled/lang/lang_<code>.json`:
 
 ```json
 {
@@ -279,244 +279,244 @@ $exe = "E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-win
 }
 ```
 
-- **`map` 的 key 是中文原文**（就是 builder 里 `L("中文原文", …)` 的那个参数，也是 GML 表里中文那一侧的值），value 是译文。
-- `code` 与文件名必须对得上：文件名是权威。实测包里的 `code` 字段和文件名不一致时会打一行「[语言] <文件> 里的 code 字段是 X，与文件名不一致（以文件名为准）」，然后照文件名用。
-- `code` 只允许 ASCII 字母、数字、`-`、`_`，最长 24 字符，**不允许点号**（从根上挡掉 `..`）。
-- `hint` 是导出模板时附的英文参考，游戏侧和覆盖率都不看它，纯给译者用。
-- **空译文被丢弃**（留着会让界面显示空白）；**「译文 == 中文」的条目被保留** —— 日语/繁体和简体大量词条本来就同形（「警告」「注意」「操作」「位置」「透明度」…），丢掉会让覆盖率报出永远补不齐的假缺口（繁体包更是被大面积错杀）。真的没翻译，显示中文原文，和回退行为一致。
-- 语言包坏了不会崩：读不了就跳过并打「[语言] 语言包损坏，已跳过: …」，其余语言照常。
+- **The keys of `map` are the Chinese originals** (they are exactly the argument to `L("Chinese original", …)` in the builder, and also the Chinese side of the GML tables); the value is the translation.
+- `code` must match the file name: the file name is authoritative. Measured: when the `code` field in a shipped pack disagrees with the file name, one line is printed — `[lang] the code field in <file> is X, which does not match the file name (the file name wins)` — and the file name is used anyway.
+- `code` may only contain ASCII letters, digits, `-` and `_`, at most 24 characters, and **dots are not allowed** (which rules out `..` at the root).
+- `hint` is the English reference attached when the template is exported; neither the game side nor the coverage check looks at it, it is purely for translators.
+- **Empty translations are dropped** (keeping them would make the UI show blanks); **entries where "the translation == the Chinese" are kept** — Japanese/traditional and simplified Chinese share a great many entries verbatim (「警告」「注意」「操作」「位置」「透明度」…), and dropping them would report a fake gap that can never be closed (the traditional-Chinese pack in particular would be killed off wholesale). If something really is untranslated it displays the Chinese original, consistent with the fallback behaviour.
+- A broken language pack never crashes anything: if it cannot be read it is skipped with `[lang] language pack is corrupt, skipped: …`, and the other languages carry on as usual.
 
-### 3. 回退链（查不到的时候显示什么）
+### 3. The fallback chain (what is displayed when a lookup fails)
 
-builder 侧（`L("中文原文")`）：
+Builder side (`L("Chinese original")`):
 
-1. 当前语言是 `en` → 查内置英文表；查不到 → **原样返回中文原文**；
-2. 当前语言是 `zh` → 直接返回中文原文；
-3. 其它语言 → 查该语言的外部包；查不到 → **原样返回中文原文**。
+1. the current language is `en` → look it up in the built-in English table; if not found → **return the Chinese original as-is**;
+2. the current language is `zh` → return the Chinese original directly;
+3. any other language → look it up in that language's external pack; if not found → **return the Chinese original as-is**.
 
-游戏内（GML 侧）：非 `zh`/`en` 的语言包会被**合成**成一张新表 —— 拿内置 zh 表的每个「符号键 → 中文」，再去语言包的「中文 → 译文」里查一次：
+In game (GML side): a language pack other than `zh`/`en` is **composed** into a new table — take every "symbol key → Chinese" pair of the built-in zh table and look the Chinese up once in the pack's "Chinese → translation" map:
 
-- 查得到 → 用译文；查不到 → **保留中文**（宁可显示中文，也不能留空白）；
-- 所以游戏内的键集永远和 zh 完全一致，语言包少几条不会让界面缺字；
-- `zh` / `en` 不走这条路（它们是硬编码表，更准）；
-- 加载成功会写一行 `语言包已加载: <code>（<命中数>/<总键数> 条命中译文）`。
+- found → use the translation; not found → **keep the Chinese** (better to display Chinese than to leave a blank);
+- so the in-game key set is always identical to zh, and a pack missing a few entries never leaves gaps in the UI;
+- `zh` / `en` do not go through this path (they are hard-coded tables and more accurate);
+- a successful load writes one line: `Language pack loaded: <code> (<hits>/<total keys> entries with a translation)`.
 
-**builder 界面语言的选择顺序**（同时决定这次命令行用什么语言打印）：
+**How the builder's interface language is chosen** (this also decides which language this command line prints in):
 
-`--lang zh|en` → 环境变量 `NTL_LANG` → `config.json` 的 `lang` → `zh`。
+`--lang zh|en` → the `NTL_LANG` environment variable → `lang` in `config.json` → `zh`.
 
-**游戏内界面语言的选择顺序**（见 [THEMES-LANGS.md](THEMES-LANGS.md)）：`config.json` 的 `lang` → `global.lang` → `zh`；值是 `auto` 时按系统区域在 zh/en 之间选。
+**How the in-game interface language is chosen** (see [THEMES-LANGS.md](THEMES-LANGS.md)): `lang` in `config.json` → `global.lang` → `zh`; when the value is `auto`, zh or en is chosen according to the system locale.
 
-### 4. 命令
+### 4. Commands
 
-#### `--lang-list` —— 列出语言并直接附上覆盖率
+#### `--lang-list` — list the languages and append the coverage directly
 
-`--lang-list` 的最后一段就是下面 `--lang-coverage` 的完整输出。
+The last section of `--lang-list` is the full output of `--lang-coverage` described below.
 
-#### `--lang-coverage [语言码]` —— 覆盖率
+#### `--lang-coverage [language code]` — coverage
 
 ```powershell
 & $exe --lang-coverage
 ```
 
 ```text
-===== 语言覆盖率 =====
-  词条总数: 2704（当前语言 zh）
-  游戏内词条: 545 条（api/ 的 zh 表）
-[语言] zh  总键 2704  已译 2704  缺失 0  覆盖率 100.0%
-[语言] en  总键 2704  已译 2704  缺失 0  覆盖率 100.0%
-[语言] de  总键 2692  已译 1862  缺失 826  覆盖率 69.2%
-[语言] de  游戏内 总键 524  已译 431  缺失 93  覆盖率 82.3%
-…（es / fr / ja 同样各两行，数字与 de 相同）
-  未达 100% 的语言: 4 个
+===== Language coverage =====
+  total entries: 2704 (current language zh)
+  in-game entries: 545 (the zh table in api/)
+[lang] zh  total 2704  translated 2704  missing 0  coverage 100.0%
+[lang] en  total 2704  translated 2704  missing 0  coverage 100.0%
+[lang] de  total 2692  translated 1862  missing 826  coverage 69.2%
+[lang] de  in-game total 524  translated 431  missing 93  coverage 82.3%
+…(es / fr / ja likewise two lines each, with the same numbers as de)
+  languages below 100%: 4
 ```
 
-- **退出码 0 当且仅当所有语言都是 100%**，否则 1 —— 可以直接接进 CI。
-- 给一个语言码时只统计那一种，例如 `--lang-coverage ja`；**单语言时不会打印「未达 100% 的语言」这一行**。
-- 语言码非法（含 `/`、`..` 等）→ `[语言] 非法语言代码: …`，退出码 1。
-- 语法合法但没这个包（例如 `--lang-coverage zz`）→ 照样统计，结果是 0%：`[语言] zz  总键 2692  已译 0  缺失 2692  覆盖率 0.0%`，退出码 1。
+- **The exit code is 0 if and only if every language is at 100%**, otherwise 1 — which makes it directly usable in CI.
+- Given one language code it counts only that one, e.g. `--lang-coverage ja`; **with a single language the "languages below 100%" line is not printed**.
+- An illegal language code (containing `/`, `..` etc.) → `[lang] illegal language code: …`, exit code 1.
+- A syntactically valid code with no such pack (e.g. `--lang-coverage zz`) → it is still counted and comes out at 0%: `[lang] zz  total 2692  translated 0  missing 2692  coverage 0.0%`, exit code 1.
 
-#### 「覆盖率」是怎么算的（重要口径）
+#### How "coverage" is calculated (important definitions)
 
-分两栏，各自统计：
+It is split into two columns, counted separately:
 
-| 栏 | 分母 | 说明 |
+| Column | Denominator | Description |
 |---|---|---|
-| C# 侧（builder 与网页界面） | 2704（内置 zh/en）/ **2692**（外部语言） | 2692 = 含中文的键；那 12 个纯 ASCII 键（`Mod`、`ID`、`OK` 之类）不算 |
-| 游戏内（api/ 的 zh 表） | 545（内置 zh/en）/ **524**（外部语言） | 524 = 含中文的键 |
+| C# side (builder and web UI) | 2704 (built-in zh/en) / **2692** (external languages) | 2692 = the keys that contain Chinese; the 12 pure-ASCII keys (such as `Mod`, `ID`, `OK`) are not counted |
+| in game (the zh table in api/) | 545 (built-in zh/en) / **524** (external languages) | 524 = the keys that contain Chinese |
 
-**为什么外部语言只统计含中文的键**：语言包的 key 就是中文原文，纯 ASCII 的条目根本装不进语言包（它的 key 不是中文）。把它们算成「缺失」，会让每一种外部语言永远停在 99.x%，是个永远补不齐的假缺口。内置 `zh`/`en` 是编译期表，仍然按全集算。
+**Why external languages only count keys that contain Chinese**: a language pack's key is the Chinese original, so pure-ASCII entries simply cannot go into a language pack (their key is not Chinese). Counting them as "missing" would pin every external language at 99.x% forever, a fake gap that can never be closed. The built-in `zh`/`en` are compile-time tables, so they are still counted against the full set.
 
-另外：分母取自**编译期表**（不是「这次进程里加载过哪些包」），所以装不装语言包、装了几种，覆盖率数字都是可复现的。
+Also: the denominators come from the **compile-time tables** (not from "which packs happened to be loaded in this process"), so the coverage numbers are reproducible regardless of whether or how many packs are installed.
 
-#### `--lang-template <语言码> [--out 文件]` —— 导出待译模板
+#### `--lang-template <language code> [--out file]` — export a template to translate
 
 ```powershell
 & $exe --lang-template ja --out E:\tmp\template_ja.json
-# [语言] 已导出待译模板: E:\tmp\template_ja.json（2704 条键）
-# [语言] 模板已导出 → E:\tmp\template_ja.json
+# [lang] exported a template to translate: E:\tmp\template_ja.json (2704 keys)
+# [lang] template exported → E:\tmp\template_ja.json
 ```
 
-导出的是缩进 JSON，`map` 的每个 key 是中文原文、value 是空串，另附 `hint` 段放英文参考（没英文的留空，**不会把中文塞进 hint 骗译者**）。`--out` 省略时写到 `Neutraled/lang/template_<code>.json`。
+What is exported is indented JSON: every key of `map` is the Chinese original and every value is an empty string, plus a `hint` section holding the English reference (empty where there is no English — **Chinese is never stuffed into hint to fool the translator**). When `--out` is omitted it writes to `Neutraled/lang/template_<code>.json`.
 
-不存在的语言码也能导（方便你从零做一种新语言），这时 `name` 是空串：
+A language code that does not exist can be exported too (handy for building a new language from scratch); `name` is then an empty string:
 
 ```powershell
 & $exe --lang-template zz --out E:\tmp\template_zz.json
-# [语言] 已导出待译模板: E:\tmp\template_zz.json（2704 条键）
-# 文件头：{ "schema": 1, "code": "zz", "name": "", "map": { … } }
+# [lang] exported a template to translate: E:\tmp\template_zz.json (2704 keys)
+# file header: { "schema": 1, "code": "zz", "name": "", "map": { … } }
 ```
 
-#### `--lang-use <语言码>` —— 切换界面语言
+#### `--lang-use <language code>` — switch the interface language
 
 ```powershell
 & $exe --lang-use ja
-# [语言] 已切换语言: ja
+# [lang] language switched to: ja
 ```
 
-它把 `lang` 写进 `Neutraled/config.json`，之后（含游戏启动）都用这个语言。带 `--lang zh|en` 前缀只影响这次命令行的打印语言，不会改配置。
+It writes `lang` into `Neutraled/config.json`, and from then on (game launch included) that language is used. A `--lang zh|en` prefix only affects this command line's printing language and does not change the configuration.
 
-### 5. 从零加一种新语言（可复制流程）
+### 5. Adding a new language from scratch (a reproducible flow)
 
 ```powershell
-# 1) 导出模板（2704 条键）
+# 1) export the template (2704 keys)
 & $exe --lang-template xx --out E:\tmp\lang_xx.json
-# 2) 翻译文件里 map 的 value（key 一个字都别改），顺手把 name 改成母语写法
-# 3) 存成 Neutraled\lang\lang_xx.json
-# 4) 确认被认出来（会显示「外部（未加载）」或「外部（已加载）」）
+# 2) translate the values of map in the file (do not change a single character of the keys), and change name to the native spelling
+# 3) save it as Neutraled\lang\lang_xx.json
+# 4) confirm it is recognized (it shows "external (not loaded)" or "external (loaded)")
 & $exe --lang-list
-# 5) 看还差多少（退出码 0 = 全部 100%）
+# 5) see how much is still missing (exit code 0 = everything at 100%)
 & $exe --lang-coverage xx
 ```
 
-- 文件名决定 code：`lang_xx.json` → `xx`；大小写以文件名为准（`lang_ja.json` → 列表里的 `ja`）。
-- 翻译时**留空就是回退中文**，所以可以分批交给不同的人，先上不完整的也能用。
-- 想让所有人都用上，最后一步是 `--lang-use xx`（会写 `config.json`）。
-- 游戏内也一样：只要 `Neutraled/lang/lang_xx.json` 在，游戏启动或运行 `lang xx` 时会自动加载。
+- The file name decides the code: `lang_xx.json` → `xx`; case follows the file name (`lang_ja.json` → `ja` in the list).
+- While translating, **leaving a value empty falls back to Chinese**, so the work can be split among different people in batches and a partial pack is usable.
+- To make everyone use it, the last step is `--lang-use xx` (which writes `config.json`).
+- In game it works the same way: as long as `Neutraled/lang/lang_xx.json` exists, it is loaded automatically at game start or when `lang xx` is run.
 
-### ⚠️ 踩坑记录
+### ⚠️ Pitfall log
 
-- `--theme-show <不存在的 id>` **返回 0**（只有一行「找不到主题」），脚本里要看输出而不是退出码；`--theme-use` 找不到才是 1。
-- 命令行 `--install-id` / `--install-url` 会自动装 mod；`--queue-run` 只跑下载队列（见 [GB.md](GB.md)）。主题与语言不受影响。
-- **主题名会按生成 `console-theme.json` 那一刻的界面语言写死**：本机这个文件里的 `name` 现在是俄语 `Тёмная (по умолчанию)`，因为它是先前 `lang=ru` 时生成的。之后切回中文不会自动重写它 —— 想刷新就再跑一次 `--theme-use`。
-- 手改 `console-theme.json` 时**红蓝容易写反**：GameMaker 的颜色是 BGR，不是 CSS 的 RGB。写反的表现是颜色整体偏蓝/偏红。别自己算，改 `themes/*.json` 里的 `#RRGGBB` 再 `--theme-use` 一次，让 builder 帮你算 `colors_bgr`。
-- `console-theme.json` **缺 `colors_bgr` 就是整套默认配色**（不是只用缺的那几个键补默认），所以别只写 `colors`。
-- 语言码里别用点号（会被判非法）；语言码大小写以文件名为准。
-- 语言包里的空译文会被丢弃，**但译文与中文完全相同是合法的**（同形词大量存在），不要为了「让覆盖率好看」把同形词删掉。
-- 主题/语言包都是**外部数据文件**，删掉 `themes/` 或 `lang/` 里的东西只会退回内置，不会弄坏安装。
-- **builder 的打印语言跟随 `config.json` 的 `lang`**：设成 `ru` 时，连「游戏根」「已加载 N 个外部语言包」「===== 主题 =====」都会变成俄语（实测）。`--lang zh|en` 只影响这一次调用。
+- `--theme-show <a nonexistent id>` **returns 0** (with just one "theme not found" line), so scripts should look at the output rather than the exit code; only `--theme-use` returns 1 when it cannot find the theme.
+- The command-line flags `--install-id` / `--install-url` install mods automatically; `--queue-run` only runs the download queue (see [GB.md](GB.md)). Themes and languages are unaffected.
+- **The theme name is frozen in the interface language at the moment `console-theme.json` is generated**: on this machine that file's `name` is currently the Russian `Тёмная (по умолчанию)`, because it was generated earlier while `lang=ru`. Switching back to Chinese later does not rewrite it automatically — run `--theme-use` once more to refresh it.
+- When editing `console-theme.json` by hand **it is easy to swap red and blue**: GameMaker's colours are BGR, not CSS's RGB. The symptom of swapping them is that the whole palette leans blue/red. Do not compute it yourself; change the `#RRGGBB` in `themes/*.json` and run `--theme-use` again, and let the builder work out `colors_bgr`.
+- `console-theme.json` **missing `colors_bgr` means the whole default palette** (not just default values for the missing keys), so do not write `colors` alone.
+- Do not use dots in a language code (it is judged illegal); the case of a language code follows the file name.
+- Empty translations in a language pack are dropped, **but a translation identical to the Chinese is legitimate** (many words are written the same way); do not delete shared-form words just "to make the coverage look good".
+- Themes and language packs are **external data files**: deleting things from `themes/` or `lang/` only falls back to the built-ins and never breaks the installation.
+- **The builder's printing language follows `lang` in `config.json`**: with it set to `ru`, even "Game root", "loaded N external language packs" and "===== Themes =====" turn into Russian (measured). `--lang zh|en` only affects the current invocation.
 
-### 已知限制
+### Known limitations
 
-- **`--theme-use` 与 `--lang-use` 的成功路径尚未实测**（它们会写 `Neutraled/config.json`，测试期间刻意不改这个文件）。上面关于「写 config.json / 重新生成 console-theme.json / 进程内记录活动主题」的描述来自源码，不是实测；已实测的是它们的失败路径（非法 id → 2、找不到 → 1）。
-- **未在游戏里验证换主题后的画面**：只确认到 `console-theme.json` 被正确写出、以及游戏侧读取逻辑（读不到就退回默认配色）。配色在画面上的最终效果没有截图证据。
-- **游戏侧与 builder 侧对「译文 == 中文」的处理不一致**：GML 侧会把这类条目丢弃（回退中文），builder 侧保留（所以覆盖率算它已译）。两者显示出来的字**完全一样**（值就等于原文），差别只在覆盖率统计口径。以 [MANAGE.md](MANAGE.md) §9 那句「译文==中文的占位一律丢弃」为准时，它描述的其实是游戏侧行为。
-- **覆盖率只覆盖两处文案表**：builder 的编译期表（2704 条）与 `api/ntl_i18n_init.gml` + `api/ntl_i18n_out.gml` 的 zh 表（545 条）。游戏里其它硬编码文本、mod 自己打印的文本、以及注入产物里的注释都不在统计范围内（见 [THEMES-LANGS.md](THEMES-LANGS.md) 的「有意保持中文」清单）。
-- **语言包没有版本号**：换了一版 builder、新增了词条，旧语言包不会提醒你「有新词条待译」，只能自己重跑 `--lang-coverage` 对比。
-- **`--lang-list` 的「外部（已加载）」是当前进程的状态**，不代表磁盘上没有别的包；判断有没有某个语言，看它有没有在这一行里出现。
-- 主题只影响**颜色**：字体名与字号虽然会被写进 `config.json`（`theme_font` / `theme_font_size`），但在游戏内的实际效果尚未验证。
-- 未在 macOS / Linux 上验证主题与语言包路径；本文实测都在 Windows 上。
-
----
-
-## Neutraled 中英双语
-
-> 覆盖 **Neutraled 自己产生的用户可见文本**：游戏内控制台、命令说明、HUD、章节选择器、错误提示、
-> builder CLI 输出、GUI / Studio 界面、Kristal 版控制台、控制台导出文件。
-> **游戏原版的文字完全不动**（章节名、对话、菜单、存档界面保持游戏自己的语言）。
+- **The success paths of `--theme-use` and `--lang-use` have not been measured yet** (they write `Neutraled/config.json`, and that file was deliberately left untouched during testing). The description above of "writing config.json / regenerating console-theme.json / recording the active theme in the process" comes from the source code, not from measurement; what has been measured are their failure paths (invalid id → 2, not found → 1).
+- **The on-screen result of switching themes has not been verified in the game**: only that `console-theme.json` is written correctly, and the game-side reading logic (fall back to the default palette if it cannot be read). There is no screenshot evidence of the final on-screen appearance.
+- **The game side and the builder side handle "translation == Chinese" differently**: the GML side drops such entries (falling back to Chinese), while the builder side keeps them (so coverage counts them as translated). What the two display is **exactly the same text** (the value equals the original); the only difference is the coverage accounting. Where [MANAGE.md](MANAGE.md) §9 says "placeholders whose translation equals the Chinese are always dropped", what it actually describes is the game-side behaviour.
+- **Coverage only covers two text tables**: the builder's compile-time table (2704 entries) and the zh table of `api/ntl_i18n_init.gml` + `api/ntl_i18n_out.gml` (545 entries). Other hard-coded text in the game, text a mod prints itself, and comments inside injected artifacts are outside the count (see the "intentionally left in Chinese" list in [THEMES-LANGS.md](THEMES-LANGS.md)).
+- **Language packs have no version number**: after a new builder release adds entries, an old pack will not remind you that "new entries need translating"; you can only rerun `--lang-coverage` and compare yourself.
+- **"external (loaded)" in `--lang-list` is the state of the current process**, and does not mean there is no other pack on disk; to decide whether a language exists, check whether it appears in that line.
+- Themes only affect **colours**: although the font name and font size are written into `config.json` (`theme_font` / `theme_font_size`), their actual effect in the game has not been verified yet.
+- Theme and language pack paths have not been verified on macOS / Linux; all measurements in this document were done on Windows.
 
 ---
 
-### 语言来源（优先级）
+## Neutraled Chinese/English bilingual
 
-**游戏内**（GML 侧，`api/ntl_i18n_init.gml`）：
+> Covers **user-visible text produced by Neutraled itself**: the in-game console, command descriptions, the HUD, the chapter selector, error messages,
+> builder CLI output, the GUI / Studio interfaces, the Kristal console, and console export files.
+> **The vanilla game's text is not touched at all** (chapter names, dialogue, menus and the save interface keep the game's own language).
 
-1. `config.json` 的 `"lang"` 字段：`"zh"` / `"en"` / `"auto"`
-2. `auto` → 跟随游戏语言（读 `global.lang`）
-3. 缺省 → `zh`
+---
 
-**builder CLI**（C# 侧，`builder/Lang.cs`）：
+### Where the language comes from (priority)
 
-1. 命令行 `--lang zh|en`
-2. 环境变量 `NTL_LANG`
-3. `config.json` 的 `"lang"`
-4. 缺省 `zh`
+**In game** (GML side, `api/ntl_i18n_init.gml`):
+
+1. the `"lang"` field of `config.json`: `"zh"` / `"en"` / `"auto"`
+2. `auto` → follow the game language (read `global.lang`)
+3. default → `zh`
+
+**builder CLI** (C# side, `builder/Lang.cs`):
+
+1. the command line `--lang zh|en`
+2. the `NTL_LANG` environment variable
+3. `"lang"` in `config.json`
+4. default `zh`
 
 ```json
 { "lang": "auto" }
 ```
 
 ```bat
-:: 只让该条命令输出英文
+:: make only this one command print English
 ntl-gui.exe --lang en --info --chapter chapter4
 set NTL_LANG=en
 ```
 
-### 游戏内切换
+### Switching in game
 
-控制台里（F2）：
+In the console (F2):
 
 ```
-> lang           查看当前语言
-> lang zh        切换中文
-> lang en        切换英文
-> lang auto      跟随游戏语言
+> lang           show the current language
+> lang zh        switch to Chinese
+> lang en        switch to English
+> lang auto      follow the game language
 ```
 
-切换**立即生效**（控制台标题、命令说明、HUD 立刻变）。另外 `lang get <键>` / `lang set <键> <文本>`
-可临时覆盖单条文案（写入 `global.ntl_lang_overrides`）。
+The switch **takes effect immediately** (the console title, command descriptions and HUD change at once). In addition `lang get <key>` / `lang set <key> <text>`
+can temporarily override a single string (written to `global.ntl_lang_overrides`).
 
 ---
 
-### 覆盖范围
+### Coverage
 
-| 类别 | 内容 |
+| Category | Content |
 |---|---|
-| **控制台** | 标题、关闭提示、未识别命令提示、帮助文字、`console save` 导出文件的表头 |
-| **命令** | 全部命令的**说明**与**用法**（`cmd.*.d` / `cmd.*.u`） |
-| **分类** | 信息 / 状态 / 操作 / 调试 / 自动化 / mod 命令 |
-| **HUD** | 移动提示、交互提示、控制台提示、附近对象、已交互 |
-| **章节选择器** | 标题、页码、搜索提示、`[改]`/`[线]`/`[外]` 标记、`[无内容]`、底部按键说明、窗口标题 |
-| **操作反馈** | 跳转章节、加载地图、创建/销毁实例、设置变量、截图；speed / warp / hp / god / pause / step / dump / watch / crash / freeze |
-| **错误提示** | 脚本缺失、语法错误、运行错误、异常隔离，以及 Lua 报错的中文解释 + 建议 |
-| **mod 相关** | 注册命令、导出信息、依赖满足/缺失 |
-| **builder CLI** | `--help`、各命令的进度/结果/错误输出（异常消息也走文案表） |
-| **GUI / Studio** | 按钮、标签、对话框、状态栏（`gui/Localizer.cs`、`studio/Localizer.cs`） |
-| **Kristal 控制台** | `kristal/ntlconsole/lib.lua` 的 38 条文案 + 命令说明 |
+| **Console** | title, close hint, unrecognized-command hint, help text, headers of files exported by `console save` |
+| **Commands** | the **description** and **usage** of every command (`cmd.*.d` / `cmd.*.u`) |
+| **Categories** | info / status / actions / debug / automation / mod commands |
+| **HUD** | movement hint, interaction hint, console hint, nearby objects, already interacted |
+| **Chapter selector** | title, page number, search hint, the `[改]`/`[线]`/`[外]` markers, `[无内容]`, bottom key hints, window title |
+| **Action feedback** | chapter jump, map loading, creating/destroying instances, setting variables, screenshots; speed / warp / hp / god / pause / step / dump / watch / crash / freeze |
+| **Error messages** | missing script, syntax error, runtime error, exception isolation, plus the Chinese explanation and advice for Lua errors |
+| **mod-related** | command registration, export info, dependency satisfied/missing |
+| **builder CLI** | `--help`, the progress/result/error output of each command (exception messages also go through the text tables) |
+| **GUI / Studio** | buttons, labels, dialogs, status bar (`gui/Localizer.cs`, `studio/Localizer.cs`) |
+| **Kristal console** | the 38 strings and command descriptions of `kristal/ntlconsole/lib.lua` |
 
 ---
 
-### 不覆盖的部分（有意保持中文）
+### Not covered (intentionally kept in Chinese)
 
-| 位置 | 原因 |
+| Location | Reason |
 |---|---|
-| `ntl_log(...)` → `dr-api.log` | 开发向日志；三套件（`_test/fulltest-*.ps1`）与排障依赖其中的中文标记 |
-| 注入进 `data.win` 的产物代码与注释 | 机器产物，不是界面文字 |
-| 生成的报告 / 文档 | `LAYER_REPORT.txt`、`CONVERSION.txt`、`KRISTAL-MERGE.txt`、Kristal 转换/验证报告、API 文档、`new-chapter` 脚手架模板、`mod.json` 的 description |
-| `ContentCheck.Report.Verdict` | 内部数据哨兵（`"通过"/"警告"/"跳过"/"失败"`），被 `report.json` 与 `DeploySelfCheck.cs:191` 按值比较；只在打印点 `ContentCheck.cs:232` 映射成英文 |
-| 用户自己的 `mods/*` | 用户内容，项目不改写 |
-| `_test/*.ps1` | Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI 读，脚本必须 ASCII-only |
+| `ntl_log(...)` → `dr-api.log` | developer-facing log; the three test suites (`_test/fulltest-*.ps1`) and troubleshooting depend on the Chinese markers in it |
+| the artifact code and comments injected into `data.win` | machine output, not interface text |
+| generated reports / documents | `LAYER_REPORT.txt`, `CONVERSION.txt`, `KRISTAL-MERGE.txt`, the Kristal conversion/validation reports, the API docs, the `new-chapter` scaffold templates, the description in `mod.json` |
+| `ContentCheck.Report.Verdict` | an internal data sentinel (`"通过"/"警告"/"跳过"/"失败"`), compared by value by `report.json` and `DeploySelfCheck.cs:191`; it is only mapped to English at the printing point `ContentCheck.cs:232` |
+| the user's own `mods/*` | user content, which the project does not rewrite |
+| `_test/*.ps1` | Windows PowerShell 5.1 reads UTF-8 without BOM as ANSI, so the scripts must be ASCII-only |
 
 ---
 
-### 文案表（**419 条**）
+### The text tables (**419 entries**)
 
-| 文件 | 内容 |
+| File | Content |
 |---|---|
-| `api/ntl_i18n_init.gml` | 基础表：zh/en 各 170 条（含控制台/HUD/分类/命令说明/错误提示/章节选择器） |
-| `api/ntl_i18n_out.gml` | 第十一批补全表：zh/en 各 252 条，**后续新增文案只往这里加** |
+| `api/ntl_i18n_init.gml` | the base table: 170 entries each for zh/en (console/HUD/categories/command descriptions/error messages/chapter selector) |
+| `api/ntl_i18n_out.gml` | the eleventh batch of completions: 252 entries each for zh/en, **new strings are only ever added here** |
 
-两表键集完全一致（脚本校验：only-zh / only-en / 空值 / 占位符不一致 均为 0）。
+The two tables have exactly the same key set (script-checked: only-zh / only-en / empty values / mismatched placeholders are all 0).
 
-追加位置：`api/ntl_i18n_out.gml` 末尾锚点行**之前**
+Where to append: **before** the anchor line at the end of `api/ntl_i18n_out.gml`
 
 ```gml
-// @@NTL_I18N_OUT_APPEND@@   ← 在这一行之前插：
+// @@NTL_I18N_OUT_APPEND@@   ← insert before this line:
 // ds_map_add(_zh, "键", "中文");
 // ds_map_add(_en, "键", "English");
 ```
 
-| key | 中文 | English |
+| key | Chinese | English |
 |---|---|---|
 | `console.title` | Neutraled 控制台 | Neutraled Console |
 | `console.close` | [F2 关闭] | [F2 close] |
@@ -529,75 +529,75 @@ set NTL_LANG=en
 | `save.head` | ===== Neutraled 控制台导出 ===== | ===== Neutraled console export ===== |
 | `adv.prefix` |         建议: {1} |         advice: {1} |
 
-**键命名前缀**：`console.*` `cat.*` `msg.*` `hud.*` `err.*` `adv.*` `cmd.*` `root.*` `save.*` `hook.*`（基础表）；
-`out.*`（通用结果：fail / err / warn / tip / note / dev / alias / override / modcmd / script）、
-`speed.*` `warp.*` `hp.*` `god.*` `pause.*` `resume.*` `step.*` `dump.*` `watch.*` `crash.*` `freeze.*` `st.*` `act.*` `draw.*` `cap.*`（第十一批）。
+**Key naming prefixes**: `console.*` `cat.*` `msg.*` `hud.*` `err.*` `adv.*` `cmd.*` `root.*` `save.*` `hook.*` (base table);
+`out.*` (generic results: fail / err / warn / tip / note / dev / alias / override / modcmd / script),
+`speed.*` `warp.*` `hp.*` `god.*` `pause.*` `resume.*` `step.*` `dump.*` `watch.*` `crash.*` `freeze.*` `st.*` `act.*` `draw.*` `cap.*` (the eleventh batch).
 
 ---
 
-### 硬性约定
+### Hard rules
 
-1. **中文文案与改造前的硬编码中文逐字一致**（三套件与真机断言都在匹配这些中文），英文是新写的。
-2. 消息写成**单条模板**而不是片段拼接：`ntl_console_log(ntl_ts("speed.cur", [string(_cur), string(_orig)]));`
-   （zh `"当前 FPS: {1}（原始 {2}）"` / en `"Current FPS: {1} (original {2})"`）。
-3. 控制台输出的**着色/过滤前缀**必须中英都认：`ntl_console_line_pass.gml:7-11`、
-   `ntl_console_draw.gml:77/79` 同时匹配 `[错误]/[Error]/[失败]/[Failed]/[警告]/[Warning]/[注意]/[Note]`。
-
----
-
-### Kristal 版控制台（`kristal/ntlconsole/lib.lua`）
-
-- 语言由文件里的占位符 `local NTL_LANG = "@@NTL_LANG@@"` 决定；
-  `builder/FuseZip.cs` 的 `ConsoleLuaBytes()` 在注入时把它替换成当前语言（`zh`/`en`）。
-- 注入到三处：exe 同目录 `ntl-console.lua`（热更新入口）、`src/ntlconsole.lua`、`<mod>/libraries/ntlconsole/lib.lua`。
+1. **The Chinese strings are character-for-character identical to the hard-coded Chinese from before this work** (the three test suites and the on-device assertions all match on this Chinese), and the English is newly written.
+2. Messages are written as **a single template** rather than concatenated fragments: `ntl_console_log(ntl_ts("speed.cur", [string(_cur), string(_orig)]));`
+   (zh `"当前 FPS: {1}（原始 {2}）"` / en `"Current FPS: {1} (original {2})"`).
+3. The console output's **colouring/filtering prefixes** must be recognized in both languages: `ntl_console_line_pass.gml:7-11` and
+   `ntl_console_draw.gml:77/79` match `[错误]/[Error]/[失败]/[Failed]/[警告]/[Warning]/[注意]/[Note]` at the same time.
 
 ---
 
-### 实现说明
+### The Kristal console (`kristal/ntlconsole/lib.lua`)
 
-| 文件 | 作用 |
+- The language is decided by the placeholder in the file, `local NTL_LANG = "@@NTL_LANG@@"`;
+  `ConsoleLuaBytes()` in `builder/FuseZip.cs` replaces it with the current language (`zh`/`en`) at injection time.
+- It is injected in three places: `ntl-console.lua` next to the exe (the hot-reload entry), `src/ntlconsole.lua`, and `<mod>/libraries/ntlconsole/lib.lua`.
+
+---
+
+### Implementation notes
+
+| File | Purpose |
 |---|---|
-| `api/ntl_i18n_init.gml` | 基础文案表 + 语言探测（`config.json.lang` → `global.lang` → zh） |
-| `api/ntl_i18n_out.gml` | 第十一批补全表；唯一追加点 `// @@NTL_I18N_OUT_APPEND@@` |
-| `api/ntl_t.gml` | `ntl_t(key)` 取文案（找不到返回键名本身） |
-| `api/ntl_ts.gml` | `ntl_ts(key, [v1, v2, …])` 取文案并按下标替换 `{1}{2}…`（个数不限） |
-| `api/ntl_tf.gml` | `ntl_tf(key, v1, v2, v3)` 旧接口，最多 4 个占位符 |
-| `api/ntl_lang_set.gml` | `lang` 命令（zh/en/auto + `lang set/get` 覆盖） |
-| `api/ntl_get_lang_string.gml` / `ntl_set_lang_string.gml` / `ntl_apply_lang_overrides.gml` | 单条文案覆盖 |
-| `api/ntl_console_line_pass.gml` / `ntl_console_draw.gml` | 中英双前缀的过滤与着色 |
-| `builder/Lang.cs` + `builder/LangTable_{Program,Deploy,Mods,Tools,Extra,Features}.cs` | builder CLI 双语（**去重 1975 条**：Program 274 / Deploy 250 / Mods 290 / Tools 214 / Extra 452 / Features 504；`L("中文原文", args…)` 以中文为 key 查英文表，未命中原样返回中文） |
-| `builder/LintRules3.cs` | `--lint` 的文案防回归规则（见下节） |
-| `gui/Localizer.cs`（204 条）、`studio/Localizer.cs`（43 条） | GUI / Studio 界面（`T("中文原文")`） |
-| `kristal/ntlconsole/lib.lua` | Kristal 控制台（38 条 + `@@NTL_LANG@@` 占位符） |
+| `api/ntl_i18n_init.gml` | base text table + language detection (`config.json.lang` → `global.lang` → zh) |
+| `api/ntl_i18n_out.gml` | the eleventh batch of completions; the only append point `// @@NTL_I18N_OUT_APPEND@@` |
+| `api/ntl_t.gml` | `ntl_t(key)` fetches a string (returns the key name itself when not found) |
+| `api/ntl_ts.gml` | `ntl_ts(key, [v1, v2, …])` fetches a string and substitutes `{1}{2}…` by index (any number of them) |
+| `api/ntl_tf.gml` | `ntl_tf(key, v1, v2, v3)`, the old interface, at most 4 placeholders |
+| `api/ntl_lang_set.gml` | the `lang` command (zh/en/auto + `lang set/get` overrides) |
+| `api/ntl_get_lang_string.gml` / `ntl_set_lang_string.gml` / `ntl_apply_lang_overrides.gml` | single-string overrides |
+| `api/ntl_console_line_pass.gml` / `ntl_console_draw.gml` | filtering and colouring of the dual-language prefixes |
+| `builder/Lang.cs` + `builder/LangTable_{Program,Deploy,Mods,Tools,Extra,Features}.cs` | builder CLI bilingual (**1975 entries after de-duplication**: Program 274 / Deploy 250 / Mods 290 / Tools 214 / Extra 452 / Features 504; `L("Chinese original", args…)` looks the Chinese up as the key in the English table and returns the Chinese as-is when it misses) |
+| `builder/LintRules3.cs` | the text anti-regression rules of `--lint` (see the next section) |
+| `gui/Localizer.cs` (204 entries), `studio/Localizer.cs` (43 entries) | GUI / Studio interfaces (`T("Chinese original")`) |
+| `kristal/ntlconsole/lib.lua` | the Kristal console (38 entries + the `@@NTL_LANG@@` placeholder) |
 
 ---
 
-### 防回归（`ntl-gui.exe --lint`）
+### Anti-regression (`ntl-gui.exe --lint`)
 
-`builder/LintRules3.cs` 的三条规则：
+The three rules of `builder/LintRules3.cs`:
 
-| 规则 | 检查 |
+| Rule | Check |
 |---|---|
-| 13 文案硬编码 | 用户可见的控制台输出中出现中文字面量（`ntl_console_log/write/warn/err`）→ 必须走文案表 |
-| 14 词条缺失 | `ntl_t/ntl_ts/ntl_tf("键")` 引用了表里不存在的键（运行时会直接显示键名） |
-| 15 文案空值 / 文案缺一侧 / 占位符不一致 | 表自身：译文为空、只有单一语言、`{n}` 占位符两侧不一致 |
+| 13 hard-coded strings | a Chinese literal appears in user-visible console output (`ntl_console_log/write/warn/err`) → it must go through the text tables |
+| 14 missing entries | `ntl_t/ntl_ts/ntl_tf("key")` references a key that does not exist in the table (at runtime it would simply display the key name) |
+| 15 empty strings / a string missing on one side / mismatched placeholders | the table itself: an empty translation, only one language present, `{n}` placeholders that do not match across the two sides |
 
-- 故意中英并排的语句（如 `"Language: " + _l + "  |  语言: " + _l`）在行尾加标记 `// ntl:i18n-exempt`。
-- `ntl_log(...)` 开发日志、注入产物、生成文档**不在**规则 13 的范围内（有意保留中文）。
+- Statements that deliberately put Chinese and English side by side (such as `"Language: " + _l + "  |  语言: " + _l`) carry the marker `// ntl:i18n-exempt` at the end of the line.
+- `ntl_log(...)` developer logs, injected artifacts and generated documents are **outside** rule 13 (they are intentionally kept in Chinese).
 
-**builder 英文表是生成物（改表只能改源 JSON）**：`builder/LangTable_*.cs` 由
-开发期的表生成脚本（不随包）整文件重写（源 = 它的 `keys-*.json`：Program/Deploy/Mods/Tools 各一份、
-Extra = `keys-extra-g1..g6.json`（g5 = 2026-10 游戏更新检测 105 条，g6 = 回填历史手补键）、Features = `keys-feat-*.json` 七份）。
+**The builder's English tables are generated artifacts (you can only change the source JSON)**: `builder/LangTable_*.cs` is rewritten
+in full by a development-time table generator script (not shipped; the sources are its `keys-*.json`: one each for Program/Deploy/Mods/Tools,
+Extra = `keys-extra-g1..g6.json` (g5 = the 105 entries for the 2026-10 game update detection, g6 = backfilled historical manual keys), Features = seven `keys-feat-*.json` files).
 
-- 用法：`node gen-tables.mjs --check`（只校验）→ `node gen-tables.mjs`（写盘；脚本与源 JSON 都在开发工作区，不随包）；脚本自检空译文、`{0}` 占位符一致性、
-  以及**跨组同 key 译文不同**（`[DUP-DIFF]` ⇒ 拒绝写盘）。所以要给同一句中文写两种英文，必须**先拆成两个不同的中文 key**
-  （例：DeploySelfCheck 的 `已扫描 ` 与 KristalConvert 的 `扫描 `）。
-- **重跑前先确认源 JSON 是全量**：历史上有人用 `_patch-tables.mjs` 直接往 .cs 补键而没回填 JSON，重跑会把这些键**静默删掉**
-  （2026-10 实测 7 条：`builder/Program.cs` 的「[重做] …输入未变…」+ `builder/DeploySelfCheck.cs` 的 6 条扫描文案；已分别回填
-  `keys-program.json` 与 `keys-extra-g6.json`）。**零丢键校验**：重跑后把 `git show HEAD:builder/LangTable_*.cs` 的
-  `d["key"]` 集合与新文件比对，必须「丢失 0 / 同 key 译文改变 0」。
-- 语言来源（`builder/Lang.cs:83 Init`）：`--lang` > `NTL_LANG` > `<游戏根>/Neutraled/config.json` 的 `lang` > **按 `CultureInfo.CurrentUICulture` 猜**
-  （zh ⇒ zh，否则 en）。**非中文系统 + 无 config.json 会直接出英文** ⇒ 断言中文文案的测试脚本要显式加 `--lang zh`。
-- 辅助校验脚本（开发工作区，不随包）：`_i18n-gml-check.mjs`（GML 表键集/占位符/引用完整性）、
-  `_i18n-builder\_check-wrap.mjs`（builder 的 `L()` 包裹完整性）、
-  `_check-gui-keys.mjs`（GUI/Studio 词条）、`_scan-gml-left2.mjs`（GML 残留中文清单）。
+- Usage: `node gen-tables.mjs --check` (validate only) → `node gen-tables.mjs` (write to disk; the script and the source JSON both live in the development workspace and are not shipped); the script self-checks empty translations, `{0}` placeholder consistency,
+  and **the same key having different translations across groups** (`[DUP-DIFF]` ⇒ writing to disk is refused). So to give the same Chinese sentence two different English texts, you must **first split it into two different Chinese keys**
+  (e.g. DeploySelfCheck's `已扫描 ` and KristalConvert's `扫描 `).
+- **Before rerunning, make sure the source JSON is complete**: historically someone used `_patch-tables.mjs` to add keys directly to the .cs files without backfilling the JSON, and a rerun would **silently delete** those keys
+  (measured 2026-10, 7 entries: `builder/Program.cs`'s "[Redo] …input unchanged…" + 6 scan strings in `builder/DeploySelfCheck.cs`; they have meanwhile been backfilled into
+  `keys-program.json` and `keys-extra-g6.json`). **Zero-lost-key check**: after a rerun, compare the set of `d["key"]` in `git show HEAD:builder/LangTable_*.cs`
+  against the new files; it must be "0 lost / 0 same-key translation changes".
+- Language sources (`builder/Lang.cs:83 Init`): `--lang` > `NTL_LANG` > `lang` in `<game root>/Neutraled/config.json` > **guessed from `CultureInfo.CurrentUICulture`**
+  (zh ⇒ zh, otherwise en). **A non-Chinese system with no config.json gets English straight away** ⇒ test scripts that assert on Chinese strings must add `--lang zh` explicitly.
+- Helper validation scripts (development workspace, not shipped): `_i18n-gml-check.mjs` (key set/placeholder/reference integrity of the GML tables),
+  `_i18n-builder\_check-wrap.mjs` (completeness of the builder's `L()` wrapping),
+  `_check-gui-keys.mjs` (GUI/Studio entries), `_scan-gml-left2.mjs` (the list of Chinese left in GML).

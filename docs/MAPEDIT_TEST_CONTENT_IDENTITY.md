@@ -1,55 +1,55 @@
-# MER 自测程序集内容身份校验（任务 11）
+# MER Self-Test Assembly Content Identity Verification (Task 11)
 
-日期：2026-11-21　基线提交：`fb1aafc`（`main`，`origin/main` ahead 14）　环境：Windows + .NET 9（`C:\Users\doge_e\.dotnet`）
+Date: 2026-11-21  Baseline commit: `fb1aafc` (`main`, `origin/main` ahead 14)  Environment: Windows + .NET 9 (`C:\Users\doge_e\.dotnet`)
 
-## 0. 一句话结论
+## 0. One-Sentence Conclusion
 
-`mapedit mapedit-test` 到底跑的是不是「当前源码构建出来的程序集」，任务 10 用**文件时间戳**判断，任务 11 改成**源码内容清单**：
-构建时把 `mapedit/src/ntl-mapedit` 下 96 个 `.cs` / `.csproj` 的 `rel|size|sha256` 清单编译进 `ntl-mapedit.dll`（算法名 `manifest-sha256-v1`），
-运行时重算同一份清单并逐行比对。**内容不一致 → 拒绝运行并返回退出码 3**；**只改文件时间戳 → 放行**；
-旧 DLL 拒绝、加载路径校验、覆盖度契约、`--expect-assembly` 全部保留，`--allow-stale` 无法绕过门卫与「无内嵌清单」。
+Whether `mapedit mapedit-test` actually runs "the assembly built from the current source" was decided by **file timestamps** in Task 10; Task 11 replaces that with a **source content manifest**:
+at build time a `rel|size|sha256` manifest of the 96 `.cs` / `.csproj` files under `mapedit/src/ntl-mapedit` is compiled into `ntl-mapedit.dll` (algorithm name `manifest-sha256-v1`),
+and at run time the same manifest is recomputed and compared line by line. **Content mismatch → refuse to run and return exit code 3**; **only file timestamps changed → allow**;
+old DLLs are still refused, the load-path check, the coverage contract and `--expect-assembly` are all kept, and `--allow-stale` cannot bypass the guard or the "no embedded manifest" case.
 
-## 1. 为什么 mtime 判据必须换掉
+## 1. Why the mtime Criterion Had to Go
 
-任务 10 的判据是 `SOURCE.newest > dll.LastWriteUtc + 2s → stale`，本质是「源码比 DLL 新就拒绝」。它有两条反向的漏洞：
+The Task 10 criterion was `SOURCE.newest > dll.LastWriteUtc + 2s → stale`, which is essentially "refuse if the source is newer than the DLL". It had two holes in opposite directions:
 
-1. **假拒绝**：`touch` 一个源文件（内容一字未改）就能让一份正确的新构建被拒绝——CI 上的检出、解包、`git archive` 解压都可能刷新 mtime。
-2. **假放行**：反过来，内容改了但 DLL 的 mtime 被拉新（拷贝保留时间戳、`Copy-Item`、某些打包/增量工具），判据就认为「DLL 不旧」而放行，
-   于是任务 09 那种「新断言没跑却 PASS」会以另一种形式复现。
+1. **False rejection**: `touch`-ing a source file (not a single byte of content changed) would get a correct new build rejected — checkouts on CI, unpacking, and `git archive` extraction can all refresh mtimes.
+2. **False acceptance**: conversely, if the content changed but the DLL's mtime was pulled forward (copy preserving timestamps, `Copy-Item`, some packaging/incremental tools), the criterion considered "the DLL is not stale" and allowed it through,
+   so the Task 09 failure mode of "PASS without the new assertions running" reappeared in another form.
 
-任务要求写得很清楚：不能把文件时间戳单独当可靠构建身份，也不能只打印诊断而不阻止假通过。所以判据换成**内容**——它与 mtime、检出方式、提交时间都无关。
+The task statement is explicit: file timestamps alone must not be treated as a reliable build identity, and diagnostics alone must not be printed without preventing a false pass. So the criterion became **content** — which has nothing to do with mtime, checkout method, or commit time.
 
-## 2. 基线核实
+## 2. Baseline Verification
 
-- 仓库：`C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled`；分支 `main` @ `fb1aafc`；`origin/main..HEAD` = 14，`HEAD..origin/main` = 0；remote `git@github.com:doge-e/Neutraled.git`。
-- 工作区只有两个**用户未跟踪文件**：`docs/REVIEW_BUNDLE_CACHE_FP.md`、`index/entities.json` —— 本轮全程只读、未改动、未提交。
-- 保护边界（全程未触碰）：`bin\ntl-gui.exe`（64,185,267 B / 2026-11-19 22:05:20）、正式发布目录、五章 `data.win`、用户存档、`dr.ini`、`mods.off\`、用户索引与调查快照；未推送、未打 tag。
-- 审计到的既有链路：
-  - `gui/Program.cs` 在把 `mapedit-test` 转发给 `NtlMapEdit.Program.Main` 之前调用 `SelfTestGuard.Ensure`（任务 10 的门卫：覆盖度 + 路径）；
-  - `mapedit/src/ntl-mapedit/MapeditSelfTest.cs` 的 `CheckAssemblyIdentity` 打印 `ASSEMBLY` / `SOURCE` / `IDENTITY`，`Groups` 表带 `MinChecks` 契约；
-  - `mapedit/src/ntl-mapedit/SelfTestIdentity.cs` 负责程序集描述、源码树定位、mtime 新鲜度；
-  - `tools/selftest-identity-test.ps1` 6 个隔离场景；`tools/verify-fast.ps1` 4 项（第 4 项即该回归）。
+- Repository: `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled`; branch `main` @ `fb1aafc`; `origin/main..HEAD` = 14, `HEAD..origin/main` = 0; remote `git@github.com:doge-e/Neutraled.git`.
+- The working tree had only two **user-untracked files**: `docs/REVIEW_BUNDLE_CACHE_FP.md`, `index/entities.json` — read-only, untouched and uncommitted throughout this round.
+- Protection boundary (never touched): `bin\ntl-gui.exe` (64,185,267 B / 2026-11-19 22:05:20), the official release directory, the five chapters' `data.win`, user saves, `dr.ini`, `mods.off\`, the user index and the investigation snapshot; nothing was pushed and no tag was created.
+- Existing chain audited:
+  - `gui/Program.cs` calls `SelfTestGuard.Ensure` before forwarding `mapedit-test` to `NtlMapEdit.Program.Main` (the Task 10 guard: coverage + path);
+  - `mapedit/src/ntl-mapedit/MapeditSelfTest.cs`'s `CheckAssemblyIdentity` prints `ASSEMBLY` / `SOURCE` / `IDENTITY`, and the `Groups` table carries the `MinChecks` contract;
+  - `mapedit/src/ntl-mapedit/SelfTestIdentity.cs` handles the assembly description, source-tree location and mtime freshness;
+  - `tools/selftest-identity-test.ps1` had 6 isolated scenarios; `tools/verify-fast.ps1` has 4 items (item 4 is this regression).
 
-## 3. 身份算法：`manifest-sha256-v1`
+## 3. Identity Algorithm: `manifest-sha256-v1`
 
-### 3.1 参与身份计算的源码（范围与排除规则）
+### 3.1 Source Files Taking Part in the Identity (Scope and Exclusion Rules)
 
-- 根目录：`mapedit/src/ntl-mapedit`（常量 `SourceIdentity.ProjectRelDir`）；递归遍历。
-- 只收 `.cs` 与 `.csproj`（`IsSourceFile`）；当前实测 **96 个文件**。
-- 排除任何 `bin/`、`obj/` 目录（`IsExcluded`：归一成 `/` 后判前缀或包含）——避免把构建中间产物和自动生成的 `SourceIdentity.g.cs` 收进清单，否则「生成清单」会把自己算进去，永远自相矛盾。
-- 相对路径统一用 `/` 分隔、相对 `mapedit/src/ntl-mapedit`（不写盘、不进仓库）。
+- Root directory: `mapedit/src/ntl-mapedit` (constant `SourceIdentity.ProjectRelDir`); traversed recursively.
+- Only `.cs` and `.csproj` are collected (`IsSourceFile`); currently **96 files** were measured.
+- Any `bin/`, `obj/` directory is excluded (`IsExcluded`: normalize to `/`, then check prefix or containment) — so that build intermediates and the auto-generated `SourceIdentity.g.cs` do not enter the manifest; otherwise "generating the manifest" would count itself and always contradict itself.
+- Relative paths are unified to `/` separators and are relative to `mapedit/src/ntl-mapedit` (never written to disk or committed).
 
-### 3.2 归一化、排序、清单与身份值
+### 3.2 Normalization, Ordering, Manifest and Identity Value
 
-- **行尾归一**：每个文件的字节先做 CRLF / 孤立 CR → LF（按字节处理，UTF-8 续字节 ≥0x80 不会误伤）。因此「同一份源码在 Windows 检出（CRLF）与仓库 blob（LF）」得到同一身份，不因检出方式误报。
-- **单文件条目**：`rel|size|sha256`，`size` 是归一后字节数，`sha256` 是大写十六进制。
-- **排序**：按 `RelPath` 用 `string.CompareOrdinal` 排序（构建时与运行时**同一条规则**），避免文化相关排序在中文/土耳其语等 locale 下出现差异。
-- **清单** = 每行 `条目 + \n` 拼接；**身份** = `SHA256(UTF8(清单))`，即 `ManifestHash`。
-- 空清单视为无效（`TryParseManifest` 失败；`Compare` 返回 `NoEmbedded`），防止「没收集到源码但 hash 算出来是空串的 hash」被当成合法身份。
+- **Line-ending normalization**: each file's bytes first have CRLF / lone CR turned into LF (handled at the byte level, so UTF-8 continuation bytes ≥0x80 are not damaged). Thus "the same source checked out on Windows (CRLF) and the repository blob (LF)" get the same identity and no false alarm comes from the checkout method.
+- **Per-file entry**: `rel|size|sha256`, where `size` is the normalized byte count and `sha256` is uppercase hexadecimal.
+- **Ordering**: sorted by `RelPath` with `string.CompareOrdinal` (**the same rule** at build time and at run time), to avoid culture-dependent ordering differences in locales such as Chinese/Turkish.
+- **Manifest** = each line's `entry + \n` concatenated; **identity** = `SHA256(UTF8(manifest))`, i.e. `ManifestHash`.
+- An empty manifest is treated as invalid (`TryParseManifest` fails; `Compare` returns `NoEmbedded`), preventing "no source collected but the hash of an empty string computed" from being accepted as a valid identity.
 
-### 3.3 构建时生成，并绑定到程序集
+### 3.3 Generated at Build Time and Bound to the Assembly
 
-`mapedit/src/ntl-mapedit/ntl-mapedit.csproj` 里新增一个**内联的 RoslynCodeTaskFactory 任务**（不引入 NuGet 依赖）：
+`mapedit/src/ntl-mapedit/ntl-mapedit.csproj` gains an **inline RoslynCodeTaskFactory task** (no NuGet dependency):
 
 ```xml
 <UsingTask TaskName="NtlGenerateSourceIdentity" TaskFactory="RoslynCodeTaskFactory"
@@ -69,7 +69,7 @@
 </Target>
 ```
 
-任务做的事：`Directory.GetFiles` 递归取 `.cs`/`.csproj` → 归一 + SHA256 → 按 `CompareOrdinal` 排序 → 写出 `obj\<Configuration>\<TargetFramework>\SourceIdentity.g.cs`。生成物形如：
+What the task does: `Directory.GetFiles` recursively collects `.cs`/`.csproj` → normalize + SHA256 → sort by `CompareOrdinal` → write `obj\<Configuration>\<TargetFramework>\SourceIdentity.g.cs`. The generated output looks like:
 
 ```csharp
 // <auto-generated>
@@ -90,19 +90,19 @@ internal static class SourceIdentityInfo
 }
 ```
 
-该文件通过 `<Compile Include="$(SourceIdentityFile)" />` 参与编译，于是清单常量被**编进 dll 的元数据**——它和程序集同生共死：
-换掉 dll 就换掉清单，不需要外部清单文件、不需要把源码树一起发布，也不存在「清单与程序集不同步」的中间态。
-身份值取「内容」而不是「提交号」，所以提交前构建、`git commit --amend`、重新打包都不会误报；同一份源码重复构建得到同一 hash。
+That file takes part in compilation through `<Compile Include="$(SourceIdentityFile)" />`, so the manifest constants are **compiled into the dll's metadata** — they live and die with the assembly:
+replace the dll and the manifest is replaced; no external manifest file is needed, the source tree does not have to ship with it, and there is no intermediate state where "the manifest and the assembly are out of sync".
+The identity value is taken from "content" rather than "commit id", so building before committing, `git commit --amend` and repackaging never cause a false alarm; rebuilding the same source yields the same hash.
 
-### 3.4 运行时比较与输出
+### 3.4 Runtime Comparison and Output
 
-`gui/SelfTestGuard.Ensure`（GUI 侧，跑在被测 DLL 的任何逻辑之前）：
+`gui/SelfTestGuard.Ensure` (the GUI side, which runs before any logic of the DLL under test):
 
-1. `NtlMapEdit.SelfTestIdentity` 类型必须存在 → 否则是旧构建或被替换的副本；
-2. `NtlMapEdit.SourceIdentityInfo` 必须存在、`ManifestHash` 必须是 64 位十六进制、`FileCount > 0` → 否则「构建时生成步骤没生效」，内容校验会形同虚设；
-3. `asm.Location` 必须等于 `Path.Combine(AppContext.BaseDirectory, "ntl-mapedit.dll")` → 防「预期目录里是新 dll、实际加载的是别处旧 dll」。
+1. The type `NtlMapEdit.SelfTestIdentity` must exist → otherwise this is an old build or a replaced copy;
+2. `NtlMapEdit.SourceIdentityInfo` must exist, `ManifestHash` must be 64 hex digits, `FileCount > 0` → otherwise "the build-time generation step did not take effect" and content verification would be a mere formality;
+3. `asm.Location` must equal `Path.Combine(AppContext.BaseDirectory, "ntl-mapedit.dll")` → prevents "the expected directory holds a new dll while an old dll elsewhere is actually loaded".
 
-`MapeditSelfTest.CheckAssemblyIdentity`（mapedit 侧）打印并判定：
+`MapeditSelfTest.CheckAssemblyIdentity` (the mapedit side) prints and decides:
 
 ```text
 ASSEMBLY path=… bytes=1595392 sha256=16B3AE41… mtime=2026-11-21T06:41:15Z fileVersion=1.2.0.0 product=1.2.1+fb1aafc…
@@ -112,84 +112,84 @@ IDENTITY identity=content-match freshness=fresh detail=源码内容与程序集�
 MTIME detail=…（只作诊断：内容一致时 mtime 更新不再阻塞）
 ```
 
-不一致时追加最多 12 条差异，格式为 `changed: <rel>（<旧字节> → <新字节>）` / `added: <rel>` / `removed: <rel>`，并给出「清单 <旧 hash> → <新 hash>，差异 N 处」。
-mtime 判据（`SelfTestIdentity.Evaluate`）保留，但降级为 `MTIME detail=` 的**诊断行**，不再阻塞。源码树只从 `AppContext.BaseDirectory` 向上最多 8 层找，**不回退当前工作目录**（任务 10 的教训：隔离 harness 的 cwd 常指向真实仓库，回退会误判）。
+On mismatch up to 12 differences are appended, in the format `changed: <rel> (<old bytes> → <new bytes>)` / `added: <rel>` / `removed: <rel>`, plus "manifest <old hash> → <new hash>, N differences".
+The mtime criterion (`SelfTestIdentity.Evaluate`) is kept but demoted to the **diagnostic line** `MTIME detail=` and no longer blocks. The source tree is located only by walking up at most 8 levels from `AppContext.BaseDirectory`, **with no fallback to the current working directory** (the Task 10 lesson: the isolated harness's cwd often points at the real repository, and a fallback would misjudge).
 
-### 3.5 失败策略一览
+### 3.5 Failure Policy at a Glance
 
-| 情形 | 行为 | 退出码 |
+| Situation | Behavior | Exit code |
 | --- | --- | --- |
-| 源码内容与内嵌清单不一致（`content-mismatch`） | 拒绝，列差异与修法 | `3`（加 `--allow-stale` 才 0，并留 `STALE-OVERRIDE` 记号） |
-| 程序集没有内嵌清单（`no-embedded`） | 拒绝，`--allow-stale` **不能**放行 | `3` |
-| 找不到源码树（`no-source-tree`） | 放行（发布版 / 仓库外副本） | `0` |
-| `--expect-assembly` 与实际路径不符 | 拒绝，`--allow-stale` **不能**放行 | `3` |
-| 门卫：缺身份类型 / 缺清单 / 路径不符 | 拒绝，`--allow-stale` **不能**放行 | `3` |
-| 组内断言少于 `MinChecks`，或有断言失败 | `MAPEDIT-TEST FAIL` | `1` |
+| Source content differs from the embedded manifest (`content-mismatch`) | Refuse, list the differences and the fix | `3` (0 only with `--allow-stale`, leaving a `STALE-OVERRIDE` marker) |
+| The assembly has no embedded manifest (`no-embedded`) | Refuse; `--allow-stale` **cannot** allow it | `3` |
+| Source tree not found (`no-source-tree`) | Allow (release build / a copy outside the repository) | `0` |
+| `--expect-assembly` does not match the actual path | Refuse; `--allow-stale` **cannot** allow it | `3` |
+| Guard: missing identity type / missing manifest / path mismatch | Refuse; `--allow-stale` **cannot** allow it | `3` |
+| A group has fewer assertions than its `MinChecks`, or an assertion fails | `MAPEDIT-TEST FAIL` | `1` |
 
-### 3.6 为什么 `--allow-stale` 绕不过门卫
+### 3.6 Why `--allow-stale` Cannot Bypass the Guard
 
-`--allow-stale` 由 mapedit 侧解析，而门卫在 GUI 侧、在转发之前执行——旧 dll 的 `Program.Main` 根本没机会看到这个开关。
-本轮实测 `case10b`（旧 dll + `--allow-stale`）仍然 `exit=3` 且没有 `MAPEDIT-TEST PASS`。
+`--allow-stale` is parsed on the mapedit side, while the guard runs on the GUI side before forwarding — the old dll's `Program.Main` never gets a chance to see this switch.
+In this round the measured `case10b` (old dll + `--allow-stale`) still gave `exit=3` with no `MAPEDIT-TEST PASS`.
 
-## 4. 实际改动（`git diff --numstat`）
+## 4. Actual Changes (`git diff --numstat`)
 
-| 文件 | 改动 | 规模 |
+| File | Change | Size |
 | --- | --- | --- |
-| `mapedit/src/ntl-mapedit/SourceIdentity.cs` | 新增 | 237 行 / 11,076 B |
-| `mapedit/src/ntl-mapedit/ntl-mapedit.csproj` | +138 / −0 | 169 行 / 9,852 B |
-| `mapedit/src/ntl-mapedit/MapeditSelfTest.cs` | +101 / −9 | 3,983 行 / 286,410 B（identity 组 MinChecks 26→27，新增 16 条 `content:` 断言，`CheckAssemblyIdentity` 重写） |
-| `gui/SelfTestGuard.cs` | +49 / −6 | 140 行 / 7,281 B |
-| `tools/selftest-identity-test.ps1` | +149 / −57 | 240 行 / 13,722 B（6 → 12 场景，UTF-8 BOM + CRLF） |
-| `mapedit/README.md` | +1 / −1 | 自测基线 939 → 955 |
+| `mapedit/src/ntl-mapedit/SourceIdentity.cs` | Added | 237 lines / 11,076 B |
+| `mapedit/src/ntl-mapedit/ntl-mapedit.csproj` | +138 / −0 | 169 lines / 9,852 B |
+| `mapedit/src/ntl-mapedit/MapeditSelfTest.cs` | +101 / −9 | 3,983 lines / 286,410 B (identity group MinChecks 26→27, 16 new `content:` assertions, `CheckAssemblyIdentity` rewritten) |
+| `gui/SelfTestGuard.cs` | +49 / −6 | 140 lines / 7,281 B |
+| `tools/selftest-identity-test.ps1` | +149 / −57 | 240 lines / 13,722 B (6 → 12 scenarios, UTF-8 BOM + CRLF) |
+| `mapedit/README.md` | +1 / −1 | Self-test baseline 939 → 955 |
 
-`gui/Program.cs` 未改（任务 10 的转发逻辑已就位）。`SourceIdentity.g.cs` 只生成在 `obj/` 下，不进仓库。
+`gui/Program.cs` was not changed (the Task 10 forwarding logic was already in place). `SourceIdentity.g.cs` is generated only under `obj/` and is not committed.
 
-## 5. 验证（全部在隔离目录）
+## 5. Verification (All Inside an Isolated Directory)
 
-工作目录 `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\content-identity\`；回归脚本的 harness / 日志全部落在 `%TEMP%\ntl-selftest-content-identity-<pid>\`，
-不修改仓库构建产物的时间戳或内容，也不靠重命名仓库目录制造失败。
+Working directory `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\content-identity\`; the regression script's harness and logs all land in `%TEMP%\ntl-selftest-content-identity-<pid>\`,
+and the timestamps or contents of the repository's build outputs are not modified, nor is a failure manufactured by renaming repository directories.
 
-### 5.1 构建（先 mapedit 再 gui，顺序不能反）
+### 5.1 Build (mapedit First, Then gui; the Order Cannot Be Swapped)
 
 ```text
 dotnet build mapedit/src/ntl-mapedit/ntl-mapedit.csproj -c Release   → 0 错误，4.86 s
 dotnet build gui/Neutraled.Gui.csproj -c Release                    → 0 错误，2.93 s
 ```
 
-产物 `gui\bin\Release\net9.0-windows\ntl-mapedit.dll` = **1,595,392 B**、sha256 `16B3AE41…`、mtime `2026-11-21T06:41:15Z`，内嵌清单 96 文件 / `EFC69354…`。
-只构建 `ntl-mapedit.csproj` 不会更新 GUI 目录里的副本，所以顺序必须先是 mapedit、再是 gui（映射关系见任务 10 文档）。
+The output `gui\bin\Release\net9.0-windows\ntl-mapedit.dll` = **1,595,392 B**, sha256 `16B3AE41…`, mtime `2026-11-21T06:41:15Z`, embedded manifest 96 files / `EFC69354…`.
+Building only `ntl-mapedit.csproj` does not update the copy in the GUI directory, so the order must be mapedit first and gui second (the mapping is described in the Task 10 document).
 
-### 5.2 正常路径
+### 5.2 Happy Path
 
-| 命令 | 结果 |
+| Command | Result |
 | --- | --- |
-| `--filter identity --print-contract` | **34 PASS / 0 FAIL**，`CONTRACT group=identity checks=34 min=27`，exit 0 |
-| 全量 `--print-contract` | **955 PASS / 0 FAIL / 0 SKIP**（939 + 16 条 content 断言），`MAPEDIT-TEST PASS`，exit 0 |
-| `--filter ui-feedback` | **96 PASS**，`dpiplace:` 出现 15 次 |
-| `--filter roomrefs` | **133 PASS**，`dpiplace:` 出现 **0** 次（筛选隔离仍有效） |
+| `--filter identity --print-contract` | **34 PASS / 0 FAIL**, `CONTRACT group=identity checks=34 min=27`, exit 0 |
+| Full `--print-contract` | **955 PASS / 0 FAIL / 0 SKIP** (939 + 16 content assertions), `MAPEDIT-TEST PASS`, exit 0 |
+| `--filter ui-feedback` | **96 PASS**, `dpiplace:` appears 15 times |
+| `--filter roomrefs` | **133 PASS**, `dpiplace:` appears **0** times (filter isolation still works) |
 
-### 5.3 回归脚本 12 场景（pwsh 7 与 Windows PowerShell 5.1 各 12/12 PASS）
+### 5.3 Regression Script, 12 Scenarios (12/12 PASS on Both pwsh 7 and Windows PowerShell 5.1)
 
-| # | 场景 | 期望 | 实测 |
+| # | Scenario | Expected | Measured |
 | --- | --- | --- | --- |
-| 1 | 仓库内正常运行 | `GUARD ok` + `content-match` + PASS | exit 0 |
-| 2 | 隔离副本（gui/bin 副本 + 完整 96 文件源码副本） | 放行，证明判据是内容而非位置 | exit 0 |
-| 3 | 只把源文件 mtime 改成比 dll 新 5 分钟 | 放行（`freshness=stale` 只作诊断） | exit 0 |
-| 4 | 等长改一个源文件的字节（`public`→`publik`） | 拒绝并指出 `changed:` | exit 3 |
-| 5 | 内容还原、时间戳改成 now+10min | 放行（等价内容不误报） | exit 0 |
-| 6 | 新增 `ExtraProbe.cs` | 拒绝并指出 `added:` | exit 3 |
-| 7 | 同一 harness 加 `--allow-stale` | 放行 + `STALE-OVERRIDE` | exit 0 |
-| 8 | 删掉 harness 里的源码树 | `identity=no-source-tree` + 放行 | exit 0 |
-| 9 | `--expect-assembly` 指向不存在路径 | 拒绝 | exit 3 |
-| 10 | 旧程序集（`127d9b9` 构建，无 `SelfTestIdentity`） | `GUARD problem` + 拒绝 | exit 3 |
-| 10b | 旧程序集 + `--allow-stale` | 仍拒绝（门卫不可绕过） | exit 3 |
-| 11 | 任务 10 程序集（`fb1aafc`，有 marker 无清单） | 指出「没有源码清单」+ 拒绝 | exit 3 |
+| 1 | Normal run inside the repository | `GUARD ok` + `content-match` + PASS | exit 0 |
+| 2 | Isolated copy (gui/bin copy + a full 96-file source copy) | Allow, proving the criterion is content rather than location | exit 0 |
+| 3 | Only source mtimes pushed 5 minutes newer than the dll | Allow (`freshness=stale` is diagnostic only) | exit 0 |
+| 4 | Same-length byte change in one source file (`public`→`publik`) | Refuse and point out `changed:` | exit 3 |
+| 5 | Content restored, timestamp set to now+10min | Allow (equivalent content is not a false alarm) | exit 0 |
+| 6 | Add `ExtraProbe.cs` | Refuse and point out `added:` | exit 3 |
+| 7 | Same harness plus `--allow-stale` | Allow + `STALE-OVERRIDE` | exit 0 |
+| 8 | Remove the source tree from the harness | `identity=no-source-tree` + allow | exit 0 |
+| 9 | `--expect-assembly` pointing at a nonexistent path | Refuse | exit 3 |
+| 10 | Old assembly (built from `127d9b9`, no `SelfTestIdentity`) | `GUARD problem` + refuse | exit 3 |
+| 10b | Old assembly + `--allow-stale` | Still refused (the guard cannot be bypassed) | exit 3 |
+| 11 | Task 10 assembly (`fb1aafc`, has the marker but no manifest) | Point out "no source manifest" + refuse | exit 3 |
 
-场景 7/8 故意让「清单不一致 / 没有源码树」，identity 组自带的 live 一致性断言在这种情况下必然失败，因此这两条改跑与环境无关的 `pipette` 组，只验证放行策略本身。
+Scenarios 7/8 deliberately create "manifest mismatch / no source tree", and the identity group's own live consistency assertions necessarily fail in that situation, so those two instead run the environment-independent `pipette` group and verify only the allow policy itself.
 
-### 5.4 关键证据（日志逐字摘录）
+### 5.4 Key Evidence (Verbatim Log Excerpts)
 
-内容被改（场景 4）：
+Content changed (scenario 4):
 
 ```text
 GUARD content=manifest-sha256-v1 files=96 hash=EFC693541874E41D965F5E54EDCCFD84D4AF199DED8F7545F293A140C2C05B3B
@@ -198,9 +198,9 @@ IDENTITY identity=content-mismatch freshness=stale detail=源码内容与程序�
 MAPEDIT-TEST FAIL: 源码内容与 ntl-mapedit.dll 内嵌清单不一致，拒绝运行（否则会输出假 PASS）
 ```
 
-新增文件（场景 6）：`added: ExtraProbe.cs`，清单 hash `EFC69354… → 472CB504…`，同样 exit 3。
+Added file (scenario 6): `added: ExtraProbe.cs`, manifest hash `EFC69354… → 472CB504…`, likewise exit 3.
 
-旧程序集（场景 10）——两条 problem，一条说缺身份标记，一条说缺清单：
+Old assembly (scenario 10) — two problems, one saying the identity marker is missing and one saying the manifest is missing:
 
 ```text
 GUARD content=<none> files=0 hash=-
@@ -209,14 +209,14 @@ GUARD problem: 加载的 ntl-mapedit.dll 里没有 NtlMapEdit.SourceIdentityInfo
 MAPEDIT-TEST FAIL: 拒绝运行自测（加载的 ntl-mapedit.dll 与当前源码不一致）
 ```
 
-任务 10 的程序集（场景 11）只剩第二条 problem，说明第三项检查是独立生效的：
+The Task 10 assembly (scenario 11) has only the second problem left, showing that the third check works independently:
 
 ```text
 GUARD problem: 加载的 ntl-mapedit.dll 里没有 NtlMapEdit.SourceIdentityInfo：构建时没生成源码清单，无法按内容证明它由当前源码构建（旧构建，或 GenerateSourceIdentity 目标被跳过）
 MAPEDIT-TEST FAIL: 拒绝运行自测（加载的 ntl-mapedit.dll 与当前源码不一致）
 ```
 
-只改时间戳（场景 3）——放行，mtime 结论留在诊断行：
+Only timestamps changed (scenario 3) — allowed, with the mtime conclusion left in the diagnostic line:
 
 ```text
 IDENTITY identity=content-match freshness=stale detail=源码内容与程序集内嵌清单一致（96 个文件）
@@ -232,35 +232,35 @@ MAPEDIT-TEST PASS
 （未部署、未启动游戏、未修改 bin/ 与正式发布目录）
 ```
 
-第 4 项就是本回归；不传 `-OldAssembly` / `-NoContentAssembly` 时那两个场景打印 `[SKIP]`，脚本仍 9/9 PASS。
+Item 4 is this regression; without `-OldAssembly` / `-NoContentAssembly` those two scenarios print `[SKIP]` and the script still passes 9/9.
 
-## 6. 未解决风险与边界
+## 6. Unresolved Risks and Boundaries
 
-1. **增量构建仍用时间戳决定「要不要重新生成清单」**（MSBuild `Inputs`/`Outputs` 语义）。若源码内容变了而 mtime 没有前进（例如脚本替换内容但保留时间戳），
-   清单可能没重生成 → 运行时算出新内容 ≠ 内嵌旧清单 → **保守拒绝**，不会假通过；修法是 `dotnet build -t:Rebuild` 或删 `obj/`。这是「误报」而非「漏报」，方向正确。
-2. **只看 `mapedit/src/ntl-mapedit`**：`gui/`、`builder/`、`studio/` 的源码变化不改变清单；`$(NTL_UTMT_DIR)` 指向不同 UTMT 版本也不改变清单。
-   即「程序集身份」是精确的，「整条构建链身份」还不完整。
-3. **源码树定位只从 `AppContext.BaseDirectory` 向上找（最多 8 层），不回退 cwd**。找不到就 `no-source-tree` 放行——这是为发布版/仓库外副本留的兼容路径；
-   对「把 dll 拷到没有源码树的目录再跑」的场景，内容校验无法发挥作用，只能用 `--expect-assembly` 约束路径。
-4. **`--allow-stale` 仍是逃生舱**：它挡不住门卫、缺清单、路径不符，但能放行「内容不一致」。CI 必须不传；回归脚本已把「放行仍留 `STALE-OVERRIDE`」写进断言。
-5. **清单是明文编译进 dll 的**：有能力改 dll 的人也能改清单。本机制防「误用旧构建」，不防蓄意篡改（那属于签名/供应链问题）。
-6. **单文件发布**不影响：清单常量在 dll 元数据里，随单文件包一起发布；发布版无源码树 → 走 `no-source-tree` 放行。
+1. **Incremental builds still use timestamps to decide "whether to regenerate the manifest"** (MSBuild `Inputs`/`Outputs` semantics). If the source content changes while the mtime does not move forward (for example a script replaces the content but keeps the timestamp),
+   the manifest may not be regenerated → at run time the computed new content ≠ the embedded old manifest → **conservative refusal**, never a false pass; the fix is `dotnet build -t:Rebuild` or deleting `obj/`. This is a "false alarm" rather than a "missed detection", which is the right direction.
+2. **Only `mapedit/src/ntl-mapedit` is covered**: source changes in `gui/`, `builder/`, `studio/` do not change the manifest; pointing `$(NTL_UTMT_DIR)` at a different UTMT version does not change the manifest either.
+   In other words "assembly identity" is exact, but "identity of the whole build chain" is still incomplete.
+3. **The source tree is located only by walking up from `AppContext.BaseDirectory` (at most 8 levels), with no fallback to cwd**. When it is not found, `no-source-tree` allows the run — a compatibility path kept for release builds/copies outside the repository;
+   for "copy the dll into a directory without a source tree and run it", content verification cannot do anything and only `--expect-assembly` can constrain the path.
+4. **`--allow-stale` is still an escape hatch**: it cannot get past the guard, a missing manifest or a path mismatch, but it can allow "content mismatch". CI must never pass it; the regression script has already asserted that "allowing still leaves a `STALE-OVERRIDE`".
+5. **The manifest is compiled into the dll in plaintext**: anyone able to change the dll can also change the manifest. This mechanism guards against "using an old build by mistake", not against deliberate tampering (that is a signing/supply-chain problem).
+6. **Single-file publishing is unaffected**: the manifest constants live in the dll's metadata and ship with the single-file bundle; a release build has no source tree → it takes the `no-source-tree` allow path.
 
-## 7. 维护成本与兼容性
+## 7. Maintenance Cost and Compatibility
 
-- 新增构建步骤是内联 MSBuild 任务，**无 NuGet 依赖**，不改打包流程；`SourceIdentity.g.cs` 只在 `obj/`，不进仓库、不进发布包。
-- 只要把新 `.cs` / `.csproj` 放进 `mapedit/src/ntl-mapedit`，它就会自动进清单，**无需维护文件列表**；删文件同理。
-- `MinChecks` 仍要人工按实测的约 80% 回填（identity 34 → 27）。新增组或大幅改断言数量时记得回填，否则契约会放水。
-- 兼容性：`--filter` / `--print-contract` / `--allow-stale` / `--expect-assembly` 语义未变；只新增了两行诊断输出与一条拒绝条件。
-- 运行代价：96 个文件各算一次 SHA-256（合计约 1.1 MB 源码），在 1.6 MB 的 dll 启动路径上可忽略；`--filter identity` 整组 34 条断言仍是秒级。
+- The added build step is an inline MSBuild task, **with no NuGet dependency**, and does not change the packaging flow; `SourceIdentity.g.cs` exists only in `obj/` and enters neither the repository nor the release package.
+- As long as a new `.cs` / `.csproj` is placed under `mapedit/src/ntl-mapedit` it automatically enters the manifest, **with no file list to maintain**; the same holds for deletions.
+- `MinChecks` still has to be filled in by hand at about 80% of the measured count (identity 34 → 27). Remember to update it when adding a group or substantially changing the assertion count, otherwise the contract becomes lax.
+- Compatibility: the semantics of `--filter` / `--print-contract` / `--allow-stale` / `--expect-assembly` are unchanged; only two diagnostic output lines and one refusal condition were added.
+- Running cost: a single SHA-256 per file over 96 files (about 1.1 MB of source in total) is negligible on a 1.6 MB dll startup path; the whole `--filter identity` group of 34 assertions still runs in seconds.
 
-## 8. 下一项最值得投入的项目级改进
+## 8. The Project-Level Improvement Most Worth Doing Next
 
-把「源码内容身份」从 mapedit 推广成**整条构建链的产物清单**：除 `mapedit/src/ntl-mapedit` 外，再记录 `gui/`、`builder/`、`studio/` 的源码清单与关键第三方依赖（UTMT）的程序集版本，
-让一次自测就能证明「跑的是同一套当前构建」，而不是只证明了其中一层。同时建议在 `tools/verify-fast.ps1` 末尾加两条硬断言：
-全量自测 ≥ 955 PASS 且 0 FAIL、日志里 `STALE-OVERRIDE` 出现 0 次——防止基线数字与保护强度悄悄回退。
+Generalize "source content identity" from mapedit into **a manifest of the whole build chain's outputs**: besides `mapedit/src/ntl-mapedit`, also record source manifests for `gui/`, `builder/`, `studio/` and the assembly versions of key third-party dependencies (UTMT),
+so that one self-test run proves "the same current build is what ran" instead of proving only one layer of it. Also worth adding two hard assertions at the end of `tools/verify-fast.ps1`:
+the full self-test is ≥ 955 PASS with 0 FAIL, and `STALE-OVERRIDE` appears 0 times in the log — this prevents the baseline numbers and the strength of the protection from quietly regressing.
 
-## 9. 复现命令
+## 9. Reproduction Commands
 
 ```powershell
 $env:DOTNET_ROOT = "C:\Users\doge_e\.dotnet"
@@ -275,6 +275,6 @@ $exe = "$repo\gui\bin\Release\net9.0-windows\ntl-gui.exe"
 & $exe mapedit mapedit-test $src "$env:TEMP\ntl-work" --filter identity --print-contract
 & $exe mapedit mapedit-test $src "$env:TEMP\ntl-work" --print-contract
 
-# 回归（可选样本见脚本头注释）
-& "$repo\tools\selftest-identity-test.ps1" -OldAssembly <旧 dll> -NoContentAssembly <任务 10 dll>
+# regression (optional samples are in the script's header comment)
+& "$repo\tools\selftest-identity-test.ps1" -OldAssembly <old dll> -NoContentAssembly <task 10 dll>
 ```

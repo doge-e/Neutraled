@@ -1,19 +1,19 @@
-# 脚本与联动（SCRIPTING）
+# Scripting and Interop (SCRIPTING)
 
-> **本篇包含**（按顺序）：
-> - [跨 mod 联动完全打通（2026-09-21 下午）](#跨-mod-联动完全打通2026-09-21-下午) — 跨 mod 联动 API
-> - [Neutraled Lua 开发指南](#neutraled-lua-开发指南) — Lua mod 开发指南
-> - [Neutraled Live Script（运行时 mod）](#neutraled-live-script运行时-mod) — Live Script 运行时 mod
+> **This page contains** (in order):
+> - [Cross-Mod Interop Fully Wired Up (2026-09-21 afternoon)](#cross-mod-interop-fully-wired-up-2026-09-21-afternoon) — cross-mod interop API
+> - [Neutraled Lua Development Guide](#neutraled-lua-development-guide) — Lua mod development guide
+> - [Neutraled Live Script (Runtime Mods)](#neutraled-live-script-runtime-mods) — Live Script runtime mods
 
-## 跨 mod 联动完全打通（2026-09-21 下午）
+## Cross-Mod Interop Fully Wired Up (2026-09-21 afternoon)
 
-> 你的核心要求：「mod 也要能够对和他不冲突的任何 mod 完全支配或者说任意联动」
+> Your core requirement (user, originally in Chinese): "a mod must also be able to fully control, or freely interop with, any mod it does not conflict with."
 >
-> **现在实现了。**
+> **It is now implemented.**
 
 ---
 
-### 实测证据（游戏内运行）
+### Measured Evidence (running in game)
 
 ```
 [InteropB] ========== 联动验收 ==========
@@ -26,67 +26,67 @@
 [InteropB] ========== 验收结束 ==========
 ```
 
-**两个独立 mod，互相调用函数、读常量、监听事件。**
+**Two independent mods, calling each other's functions, reading constants and listening to events.**
 
 ---
 
-### 真正的根因：ntl_lua_fn_new 忘了登记函数
+### The Real Root Cause: ntl_lua_fn_new Forgot to Register the Function
 
 ```gml
-// 修之前
+// before the fix
 var _fn = ds_map_create();
 ds_map_add(_fn, "_ntlfn", 1);
-return _fn;                    // 没有登记！
+return _fn;                    // not registered!
 
-// 修之后
+// after the fix
 var _fn = ds_map_create();
 ds_map_add(_fn, "_ntlfn", 1);
-ntl_lua_table_register(_fn);   // 关键
+ntl_lua_table_register(_fn);   // the key step
 return _fn;
 ```
 
-#### 为什么难查
+#### Why It Was Hard to Find
 
-`ntl_lua_is_fn` 出于安全考虑（防 ds_map_exists 对无效句柄抛 Code Error），
-要求值必须在 `ntl_lua_tables` 登记表里才认定为函数。
+For safety reasons (to keep ds_map_exists from throwing a Code Error on an invalid handle),
+`ntl_lua_is_fn` requires a value to be registered in the `ntl_lua_tables` registry table before it is treated as a function.
 
-而 `ntl_lua_fn_new` 用的是裸 `ds_map_create()`，从来没登记过。
+But `ntl_lua_fn_new` used a bare `ds_map_create()` and never registered it.
 
-#### 症状链条（全是看起来正常但结果不对）
+#### Symptom Chain (everything looks normal, but the result is wrong)
 
-| 步骤 | 表现 |
+| Step | Symptom |
 |---|---|
-| 1 | 表里确实存着函数（type(a.add) = number） |
-| 2 | is_fn 判定失败，走 is_real 分支 |
-| 3 | 查 __call 元方法，没有，返回 undefined |
-| 4 | local sum = a.add(20,22) 赋值为 nil |
-| 5 | tostring(sum) 时变量未定义，回退成 __host:sum |
-| 6 | 日志显示 add(20,22) = __host:sum（像字符串拼接 bug） |
+| 1 | The table really does hold a function (type(a.add) = number) |
+| 2 | The is_fn check fails, so the is_real branch is taken |
+| 3 | Looks up the __call metamethod, finds none, returns undefined |
+| 4 | local sum = a.add(20,22) assigns nil |
+| 5 | tostring(sum) sees an undefined variable and falls back to __host:sum |
+| 6 | The log shows add(20,22) = __host:sum (looks like a string-concatenation bug) |
 
 ---
 
-### 新增的联动能力
+### Newly Added Interop Capabilities
 
-| API | 作用 |
+| API | Purpose |
 |---|---|
-| ntl_mod_export(name, fn) | 导出函数/常量（**函数可被跨 mod 调用**） |
-| ntl_mod_require(modId) | 取对方的导出表 |
-| **ntl_mod_import(modId)** | **新：直接把对方 API 注入自己环境**，之后直接调 fn() |
-| ntl_mod_emit / ntl_mod_on | 跨 mod 事件广播/监听 |
-| ntl_shared_set / get | 内存共享总线 |
-| **ntl_mod_data_set / get** | **新：持久共享数据**（存 mods-shared.json） |
-| **ntl_mod_ids()** | **新：返回 Lua 表**（可用 # 和 ipairs） |
-| **ntl_hook_summary()** | **新：hook 冲突摘要** |
-| **ntl_hook_plan(name)** | **新：hook 执行计划**（自动 pre→post 排序） |
-| ntl_console_register_mod | mod 注册控制台命令（带命名空间） |
+| ntl_mod_export(name, fn) | Export functions/constants (**functions can be called across mods**) |
+| ntl_mod_require(modId) | Get the other mod's export table |
+| **ntl_mod_import(modId)** | **New: inject the other mod's API directly into your own environment**, then call fn() directly |
+| ntl_mod_emit / ntl_mod_on | Cross-mod event broadcast/listen |
+| ntl_shared_set / get | In-memory shared bus |
+| **ntl_mod_data_set / get** | **New: persistent shared data** (stored in mods-shared.json) |
+| **ntl_mod_ids()** | **New: returns a Lua table** (supports # and ipairs) |
+| **ntl_hook_summary()** | **New: hook conflict summary** |
+| **ntl_hook_plan(name)** | **New: hook execution plan** (automatic pre→post ordering) |
+| ntl_console_register_mod | Mod-registered console commands (with a namespace) |
 
 ---
 
-### 依赖自动启用（builder 侧）
+### Automatic Dependency Enablement (builder side)
 
-**问题**：玩家启用了 X，但忘了启用它依赖的 Y，一堆报错。
+**Problem**: the player enabled X but forgot to enable the Y it depends on, resulting in a pile of errors.
 
-**方案**：部署时分析依赖图，被依赖的 mod 自动启用。
+**Solution**: analyze the dependency graph at deploy time and automatically enable the mods that are depended on.
 
 ```
 依赖自动启用: 2 个
@@ -96,14 +96,14 @@ return _fn;
   ! MyMod 依赖 not.installed（未安装）
 ```
 
-支持多层依赖迭代 + 循环检测。
+Supports multi-level dependency iteration + cycle detection.
 
 ---
 
-### hook 冲突自动解决
+### Automatic Hook Conflict Resolution
 
-**以前**：两个 mod hook 同一函数需要手动裁决。
-**现在**：自动链式执行（pre → 原函数 → post）。
+**Before**: two mods hooking the same function required manual arbitration.
+**Now**: automatic chained execution (pre → original function → post).
 
 ```
   [多 mod] snd_play  <-- Frostveil(pre) + MyMod(post)
@@ -113,56 +113,56 @@ return _fn;
 
 ---
 
-### 完整能力矩阵
+### Complete Capability Matrix
 
-| 需求 | API |
+| Need | API |
 |---|---|
-| A 提供函数给 B 用 | ntl_mod_export + ntl_mod_require / ntl_mod_import |
-| A 通知 B 发生了某事 | ntl_mod_emit + ntl_mod_on |
-| A 和 B 共享临时状态 | ntl_shared_set / get |
-| A 和 B 共享持久数据 | ntl_mod_data_set / get |
-| A 给 B 加控制台命令 | ntl_console_register_mod |
-| A 和 B 都改同一函数 | 自动链式执行（ntl_hook_plan） |
-| A 依赖 B | 自动启用 B（AutoEnable） |
-| B 发现有哪些 mod | ntl_mod_ids / ntl_mod_list |
+| A provides a function for B to use | ntl_mod_export + ntl_mod_require / ntl_mod_import |
+| A notifies B that something happened | ntl_mod_emit + ntl_mod_on |
+| A and B share transient state | ntl_shared_set / get |
+| A and B share persistent data | ntl_mod_data_set / get |
+| A adds a console command for B | ntl_console_register_mod |
+| A and B both modify the same function | Automatic chained execution (ntl_hook_plan) |
+| A depends on B | Automatically enable B (AutoEnable) |
+| B discovers which mods exist | ntl_mod_ids / ntl_mod_list |
 
 ---
 
-### 已修复的 bug 总览
+### Overview of Fixed Bugs
 
-| # | Bug | 影响 |
+| # | Bug | Impact |
 |---|---|---|
-| 1 | ntl_lua_fn_new 没登记函数 | **跨 mod 函数调用全废** |
-| 2 | case var 的 nil 直接返回 | 报「调用了不存在的函数」 |
-| 3 | ntl_call_host 缺 _a0/_a1/_a2 | 23 处分派静默失效 |
-| 4 | Create_0 重建 global | 控制台永远空白 |
-| 5 | 功能键 else-if 链 | Enter 失效 |
-| 6 | ntl_mod_list 返回 GML 数组 | Lua 的 # 认不出 |
-| 7 | console_register_mod 越界读 _args[2] | 宿主异常 |
+| 1 | ntl_lua_fn_new did not register functions | **All cross-mod function calls broken** |
+| 2 | case var returned nil directly | Reported "called a function that does not exist" |
+| 3 | ntl_call_host missing _a0/_a1/_a2 | 23 dispatch sites silently failed |
+| 4 | Create_0 rebuilt global | Console always blank |
+| 5 | Function-key else-if chain | Enter stopped working |
+| 6 | ntl_mod_list returned a GML array | Lua's # could not recognize it |
+| 7 | console_register_mod read _args[2] out of bounds | Host exception |
 
 ---
 
-### 文档索引
+### Document Index
 
-| 文档 | 内容 |
+| Document | Contents |
 |---|---|
-| docs/SCRIPTING.md | **跨 mod 联动完整指南** |
-| docs/CONSOLE.md | 控制台交互（滚动/历史/补全） |
-| docs/CONSOLE.md | 命令系统（范围解析/自动化） |
-| docs/THEMES-LANGS.md | 中英双语 |
+| docs/SCRIPTING.md | **Complete cross-mod interop guide** |
+| docs/CONSOLE.md | Console interaction (scrolling/history/completion) |
+| docs/CONSOLE.md | Command system (scope resolution/automation) |
+| docs/THEMES-LANGS.md | Bilingual (Chinese/English) |
 
 ---
 
-## Neutraled Lua 开发指南
+## Neutraled Lua Development Guide
 
-> Neutraled 内置一个纯 GML 实现的 **Lua 解释器**，mod 可以直接用 `.lua` 写脚本，
-> 与 NTL Script 并存、共用同一事件循环，并可通过 **hook 机制**改变游戏函数行为。
+> Neutraled embeds a **Lua interpreter** implemented in pure GML, so mods can be written directly as `.lua` scripts,
+> coexisting with NTL Script, sharing the same event loop, and changing game function behavior through the **hook mechanism**.
 
 ---
 
-### 1. 最快的开始
+### 1. Quickest Start
 
-在 mod 的章节目录里建一个 live mod（**改文件即生效，无需重新部署 data.win**）：
+Create a live mod inside the mod's chapter directory (**file changes take effect immediately, no need to redeploy data.win**):
 
 ```
 Neutraled/live/MyLuaMod/
@@ -190,76 +190,76 @@ local t = {1, 2, 3, name = "Neutraled"}
 print("表长度 = " .. #t .. "，名字 = " .. t.name)
 ```
 
-最后把 mod 名加进 `Neutraled/live/index.json`：
+Finally, add the mod name to `Neutraled/live/index.json`:
 ```json
 { "mods": ["MyLuaMod"] }
 ```
 
-**事件**：`on_init` / `on_ready` / `on_frame`（`arg` = 帧数）/ `on_draw` / `on_room_load`（`arg` = 房间号）/ `on_battle_start` / `on_battle_end`
+**Events**: `on_init` / `on_ready` / `on_frame` (`arg` = frame count) / `on_draw` / `on_room_load` (`arg` = room number) / `on_battle_start` / `on_battle_end`
 
 ---
 
-### 2. 语言支持
+### 2. Language Support
 
-| 类别 | 支持内容 |
+| Category | Supported features |
 |---|---|
-| **变量** | 全局 / `local` / 多重赋值 `a, b = 1, 2` |
-| **数据类型** | nil / boolean / number / string / table / function |
-| **表** | `{1,2,3}` · `{k=v}` · `{[expr]=v}` · `t[i]` · `t.k` · `#t` |
-| **运算** | `+ - * / // % ^ ..` · 比较 · `and or not` · `#` |
-| **控制流** | `if/elseif/else` · `while` · `repeat/until` · 数值 `for i=a,b,c` · 泛型 `for k,v in pairs(t)` · `break` |
-| **函数** | `function f()` · `local function` · 匿名函数 · 变长参数 `...` · 多返回值 · 递归 |
-| **OOP** | `setmetatable` / `__index` / `__newindex` / `__call` / `__add` 等全套元方法；`function T:m()` 自动带 `self` |
-| **模块** | `require("a.b")` —— 支持 mod 的 `lib/` `scripts/` `libraries/` 与 Kristal 引擎路径，带缓存 |
+| **Variables** | Global / `local` / multiple assignment `a, b = 1, 2` |
+| **Data types** | nil / boolean / number / string / table / function |
+| **Tables** | `{1,2,3}` · `{k=v}` · `{[expr]=v}` · `t[i]` · `t.k` · `#t` |
+| **Operators** | `+ - * / // % ^ ..` · comparison · `and or not` · `#` |
+| **Control flow** | `if/elseif/else` · `while` · `repeat/until` · numeric `for i=a,b,c` · generic `for k,v in pairs(t)` · `break` |
+| **Functions** | `function f()` · `local function` · anonymous functions · varargs `...` · multiple return values · recursion |
+| **OOP** | The full set of metamethods: `setmetatable` / `__index` / `__newindex` / `__call` / `__add` and the rest; `function T:m()` automatically receives `self` |
+| **Modules** | `require("a.b")` — supports the mod's `lib/` `scripts/` `libraries/` and Kristal engine paths, with caching |
 
-**标准库**：`print tostring tonumber type pairs ipairs rawget rawset error assert pcall unpack select next rawequal require`、
-`math.*`、`string.*`、`table.*`、`os.time/date`、`io.write`、`love.*`（见下）
+**Standard library**: `print tostring tonumber type pairs ipairs rawget rawset error assert pcall unpack select next rawequal require`,
+`math.*`, `string.*`, `table.*`, `os.time/date`, `io.write`, `love.*` (see below)
 
-**未实现的 Lua 特性**：协程（coroutine）、goto、位运算元方法、完整 `string.format`（仅原样返回）
+**Unimplemented Lua features**: coroutines (coroutine), goto, bitwise-operator metamethods, full `string.format` (returns its input unchanged only)
 
 ---
 
-### 3. 与游戏/GML 互调
+### 3. Interop with the Game / GML
 
-Lua 里**未定义的全局名会自动回退为宿主函数名**，调用时动态解析到游戏脚本：
+In Lua, **undefined global names automatically fall back to host function names**, resolved dynamically to game scripts at call time:
 
 ```lua
--- 直接调用游戏函数（等价于 GML 里调用同名脚本）
+-- call a game function directly (equivalent to calling the same-named script in GML)
 snd_play(1, 1, 1)
 
--- 或显式调用
+-- or call it explicitly
 ntl.call("scr_screenshot", "shot.png")
 ```
 
-Neutraled 提供的桥接（可直接用）：
-| 名字 | 作用 |
+Bridges provided by Neutraled (ready to use):
+| Name | Purpose |
 |---|---|
-| `ntl.log(msg)` | 写日志 |
-| `ntl.screenshot(name)` | 游戏内截图 |
-| `ntl.goto_chapter(n)` | 跳章节 |
-| `ntl.call(脚本名, ...)` | 动态调用任意脚本 |
-| `Kristal.getFlag(id)` / `Kristal.setFlag(id, v)` | 读写游戏 flag |
-| `Assets.get(资源名)` | 按名解析精灵/声音/字体 |
-| `Music.play(名)` / `Music.stop()` | 音乐控制 |
-| `Input.isConfirm()` / `isCancel()` / `isMenu()` | 按键查询 |
-| `love.timer.getTime()` / `love.graphics.getWidth()` 等 | LOVE2D API |
-| `gml.string(x)` / `gml.floor(x)` / `gml.len(s)` / `gml.inst_count("obj")` … | **GML 口径直通表**（73 个名字，见下） |
+| `ntl.log(msg)` | Write a log entry |
+| `ntl.screenshot(name)` | In-game screenshot |
+| `ntl.goto_chapter(n)` | Jump to a chapter |
+| `ntl.call(script_name, ...)` | Dynamically call any script |
+| `Kristal.getFlag(id)` / `Kristal.setFlag(id, v)` | Read/write game flags |
+| `Assets.get(asset_name)` | Resolve a sprite/sound/font by name |
+| `Music.play(name)` / `Music.stop()` | Music control |
+| `Input.isConfirm()` / `isCancel()` / `isMenu()` | Key queries |
+| `love.timer.getTime()` / `love.graphics.getWidth()` etc. | LOVE2D API |
+| `gml.string(x)` / `gml.floor(x)` / `gml.len(s)` / `gml.inst_count("obj")` … | **GML-semantics passthrough table** (73 names, see below) |
 
-> ⚠ **别在 Lua 里写 GML 的 `string(x)`**：`string` / `math` / `table` 这些全局名已被 Lua 标准库占用，
-> GML 的同名包装被遮蔽 → `attempt to call a non-function value`。
-> 要 GML 语义用 `gml.string(x)` / `gml.real(x)` / `gml.floor(x)` / `gml.inst_count("obj_ntl_core")`；
-> 要 Lua 语义用 `tostring(x)` / `tonumber(x)` / `math.floor(x)`。两套都在，各自显式。
-> `gml.*` 覆盖：类型/数学（string real floor ceil round sign abs sqrt power min max clamp lerp random irandom）、
-> 字符串（len str_len str_sub str_find str_upper str_lower str_split str_contains str_char）、
-> 数组/表/map（arr_* map_*）、实例/对象/房间（inst_* obj_spawn obj_count room_width_v room_height_v）、
-> 绘制（draw_*）、文件/JSON/全局变量（file_read file_write json_parse_safe log get_global set_global var_get var_set）、
-> 杂项（skip_intro sprite_resolve sprite_replace sprite_from_file perf_time whatis res_report res_untrack）。
+> ⚠ **Do not write GML's `string(x)` in Lua**: the global names `string` / `math` / `table` are already taken by the Lua standard library,
+> so the GML wrappers of the same name are shadowed → `attempt to call a non-function value`.
+> For GML semantics use `gml.string(x)` / `gml.real(x)` / `gml.floor(x)` / `gml.inst_count("obj_ntl_core")`;
+> for Lua semantics use `tostring(x)` / `tonumber(x)` / `math.floor(x)`. Both sets exist, each explicit.
+> `gml.*` covers: types/math (string real floor ceil round sign abs sqrt power min max clamp lerp random irandom),
+> strings (len str_len str_sub str_find str_upper str_lower str_split str_contains str_char),
+> arrays/tables/maps (arr_* map_*), instances/objects/rooms (inst_* obj_spawn obj_count room_width_v room_height_v),
+> drawing (draw_*), files/JSON/globals (file_read file_write json_parse_safe log get_global set_global var_get var_set),
+> misc (skip_intro sprite_resolve sprite_replace sprite_from_file perf_time whatis res_report res_untrack).
 
 ---
 
-### 4. 函数 Hook（**核心能力**）
+### 4. Function Hooks (**core capability**)
 
-用 Lua **拦截、扩展、或完全接管游戏的任意 GML 函数**。声明在 **编译期 mod** 的 `mod.json`：
+Use Lua to **intercept, extend, or fully take over any GML function in the game**. Declare them in a **compile-time mod**'s `mod.json`:
 
 ```json
 {
@@ -275,149 +275,149 @@ Neutraled 提供的桥接（可直接用）：
 }
 ```
 
-| mode | 时机 | 返回值语义 |
+| mode | Timing | Return-value semantics |
 |---|---|---|
-| `pre` | 原函数**执行前** | 返回非 nil → **短路**（不执行原函数，直接返回该值） |
-| `post` | 原函数**执行后** | 返回非 nil → **替换返回值** |
-| `override` | **完全接管** | 返回 nil → 回落到原实现 |
+| `pre` | **Before** the original function runs | Returning non-nil → **short-circuit** (do not run the original function, return that value directly) |
+| `post` | **After** the original function runs | Returning non-nil → **replace the return value** |
+| `override` | **Full takeover** | Returning nil → fall back to the original implementation |
 
 `hooks/snd.lua`
 ```lua
--- args 是参数表（args[1] 起）；也可用 a1/a2/...；另有 script_name / hook_mode / argc
+-- args is the argument table (starting at args[1]); a1/a2/... also work; script_name / hook_mode / argc are also available
 print("播放音效: " .. tostring(args[1]))
-return nil    -- 放行，继续执行原实现
+return nil    -- let it through and continue with the original implementation
 ```
 
-**完全接管示例**（把某个音效静音）：
+**Full-takeover example** (mute a particular sound):
 ```lua
 if args[1] == 419 then
-    return 0      -- 直接返回，不再播放
+    return 0      -- return directly, do not play it
 end
-return nil        -- 其它音效放行
+return nil        -- let other sounds through
 ```
 
-> Hook 需要 **重新部署** 对应的 data.win（编译期包装），部署后 `--deploy --chapter chapterN`。
+> Hooks require **redeploying** the corresponding data.win (compile-time wrapping); after deploying, run `--deploy --chapter chapterN`.
 
 ---
 
-### 5. `data + lua` 工作流（推荐）
+### 5. The `data + lua` Workflow (recommended)
 
-| 想做的事 | 用什么 |
+| What you want to do | What to use |
 |---|---|
-| 改代码逻辑、替换函数行为 | **Hook**（`hooks` 声明 + Lua） |
-| 加新资源（精灵/声音/字体） | 编译期 mod 的 `sprites/` `sounds/` `fonts/` |
-| 每帧/事件驱动的行为 | **Live Lua**（`on_frame` 等） |
-| 改数值、读状态 | Live Lua + `Kristal.getFlag` / `ntl.call` |
-| 新增完整章节 | `~Chapter:N:名字` + 自带 data |
+| Change code logic, replace function behavior | **Hooks** (`hooks` declarations + Lua) |
+| Add new assets (sprites/sounds/fonts) | The compile-time mod's `sprites/` `sounds/` `fonts/` |
+| Per-frame / event-driven behavior | **Live Lua** (`on_frame` etc.) |
+| Change values, read state | Live Lua + `Kristal.getFlag` / `ntl.call` |
+| Add a whole new chapter | `~Chapter:N:name` + its own data |
 
-**典型组合**：编译期 mod 提供资源 + hook 包装；live Lua 做运行时的动态调整（改完即生效）。
-
----
-
-### 6. 调试
-
-- 日志：`%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`（Lua 输出前缀 `[lua]`）
-- `print(...)` 多参数用 tab 分隔
-- 出错会打印 `[lua] [xxx.lua] 运行错误: ...`
-- IDE：`Neutraled/studio/bin/Release/net9.0-windows/ntl-gui.exe studio`（语法高亮 + 补全 + 日志）
+**Typical combination**: a compile-time mod supplies assets + hook wrappers; live Lua makes runtime dynamic adjustments (effective as soon as you save).
 
 ---
 
-### 7. 已知限制
+### 6. Debugging
 
-| 限制 | 说明 |
+- Logs: `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log` (Lua output is prefixed with `[lua]`)
+- Multiple arguments to `print(...)` are separated by tabs
+- Errors print `[lua] [xxx.lua] runtime error: ...`
+- IDE: `Neutraled/studio/bin/Release/net9.0-windows/ntl-gui.exe studio` (syntax highlighting + completion + logs)
+
+---
+
+### 7. Known Limitations
+
+| Limitation | Notes |
 |---|---|
-| 无协程 | `coroutine.*` 未实现 |
-| `string.format` 简化 | 只返回第一个参数，不做格式化 |
-| 无 IO 库 | `io.*` 仅有 `write`（映射到日志） |
-| 表键类型 | 数字键与字符串键内部用前缀隔离，`#t` 只统计连续整数键 |
-| Kristal 引擎层 | 工具库（Class/TableUtils/...）已可加载；`Kristal` 主引擎（状态机/渲染）仍需继续移植 |
+| No coroutines | `coroutine.*` is not implemented |
+| Simplified `string.format` | Returns only the first argument, performs no formatting |
+| No IO library | `io.*` has only `write` (mapped to logging) |
+| Table key types | Numeric and string keys are isolated internally with a prefix; `#t` counts only contiguous integer keys |
+| Kristal engine layer | Utility libraries (Class/TableUtils/...) can already be loaded; the main `Kristal` engine (state machine/rendering) still needs further porting |
 
 
 
 
 ---
 
-### 8. Kristal 集成（实测）
+### 8. Kristal Integration (measured)
 
-Neutraled 的 Lua 解释器可以直接加载并运行 **Kristal 引擎与 mod 的 Lua 代码**。
+Neutraled's Lua interpreter can directly load and run **the Lua code of the Kristal engine and its mods**.
 
-#### 已实测通过的内容
+#### What Has Been Measured and Passed
 
-| 项目 | 结果 |
+| Item | Result |
 |---|---|
-| Kristal 引擎工具库 | `Class` / `TableUtils` / `StringUtils` / `MathUtils` / `ColorUtils` / `ClassUtils` / `Vector` / `JSON` / `Ease` 全部加载成功 |
-| **冰封帷幕（Frostveil）mod** | `mod.lua` 的 `init` / `postInit` 完整执行；子弹脚本 `a_heart` / `basicbullet` / `bigsnowball` / `bulletice` 加载成功 |
-| **每帧回调** | `Mod:postUpdate()` 由游戏主循环每帧调用（实测 1080 帧调用 1079 次） |
-| **flag 系统** | `Game:getFlag/setFlag/addFlag` 支持命名 flag 与原版数字 flag |
+| Kristal engine utility libraries | `Class` / `TableUtils` / `StringUtils` / `MathUtils` / `ColorUtils` / `ClassUtils` / `Vector` / `JSON` / `Ease` all load successfully |
+| **Frostveil mod** | `mod.lua`'s `init` / `postInit` execute completely; the bullet scripts `a_heart` / `basicbullet` / `bigsnowball` / `bulletice` load successfully |
+| **Per-frame callback** | `Mod:postUpdate()` is called every frame by the game main loop (measured: 1079 calls in 1080 frames) |
+| **flag system** | `Game:getFlag/setFlag/addFlag` supports named flags and vanilla numeric flags |
 
-#### 使用方式
+#### How to Use
 
 ```lua
--- 加载 Kristal mod 入口（路径用点号：scripts/data/actors → scripts.data.actors）
+-- load the Kristal mod entry point (paths use dots: scripts/data/actors → scripts.data.actors)
 local modDef = require("mods.chapter5wr_windows.mod")
 
--- 按 Kristal 的方式初始化
+-- initialize the Kristal way
 Mod.info = { name = "Frostveil", id = "chapter_5_weird" }
 Mod.name = "Frostveil"
 Mod:init()
 Mod:postInit()
 
--- 之后 postUpdate 会被每帧自动调用（无需自己挂）
+-- after this, postUpdate is called automatically every frame (no need to hook it yourself)
 ```
 
-#### 可用的 Kristal API（兼容层）
+#### Available Kristal API (compatibility layer)
 
 ```
 Kristal.{ version, Config, getPresence, getFlag, setFlag, playSound, playMusic, States }
 Game.{ world, party, money, getFlag, setFlag, addFlag, setBorder, alert }
 Game.world.{ can_open_menu, map, timer:after/tween/during, hasCutscene, stage }
-Assets.{ get, exists }         → 桥接到 GM 的 asset_get_index
+Assets.{ get, exists }         → bridged to GM's asset_get_index
 Registry.{ get, set, has, getAll }
 Music.{ play, stop, pause, resume, setVolume }
 Input.{ isDown, isConfirm, isCancel, isMenu }
 Camera / Draw / Mod / love.*
 ```
 
-#### 尚不支持
+#### Not Yet Supported
 
-- `Kristal` 主引擎（`src/kristal.lua`，72KB 状态机/渲染/资源管理）未移植，当前为兼容桩
-- `World` / `Stage` / `Object` 等运行时对象需要真正的渲染循环支撑
-- `Game.world.cutscene` 等剧情对象未实现
-
----
-
-## Neutraled Live Script（运行时 mod）
-
-> 让 mod 只用**文本脚本**就能运行：把脚本放进游戏目录的 `Neutraled/live/`，
-> **重启游戏即生效**，不需要重新部署 `data.win`（省掉 30-60 秒编译）。
+- The main `Kristal` engine (`src/kristal.lua`, 72KB state machine/rendering/asset management) is not ported; it is currently a compatibility stub
+- Runtime objects such as `World` / `Stage` / `Object` need a real rendering loop behind them
+- Story objects such as `Game.world.cutscene` are not implemented
 
 ---
 
-### 1. 为什么能做到（引擎能力边界）
+## Neutraled Live Script (Runtime Mods)
 
-GameMaker **不允许**在运行时加载新代码或创建新资源，但实测（CapProbe）确认这些能力存在：
+> Lets mods run on **text scripts alone**: put the scripts into `Neutraled/live/` in the game directory,
+> **restart the game and they take effect**, with no need to redeploy `data.win` (saving the 30-60 second compile).
 
-| 能力 | 实测结果 |
+---
+
+### 1. Why It Works (engine capability boundaries)
+
+GameMaker **does not allow** loading new code or creating new resources at runtime, but measurements (CapProbe) confirmed that these capabilities exist:
+
+| Capability | Measured result |
 |---|---|
-| 读文件 | `working_directory`（章节目录）/ `program_directory`（游戏根）均可读 |
-| 按名解析资源 | `asset_get_index("snd_play")` → 有效索引 |
-| **动态调用** | `script_execute(索引, args...)` → 真的执行 |
-| 改变量 | `variable_global_set` / `variable_instance_set` 按名字读写 |
-| 数据 | `json_parse` / ds_map / ds_list / 数组 / surface / buffer |
+| Reading files | Both `working_directory` (chapter directory) and `program_directory` (game root) are readable |
+| Resolving resources by name | `asset_get_index("snd_play")` → a valid index |
+| **Dynamic calls** | `script_execute(index, args...)` → really executes |
+| Changing variables | `variable_global_set` / `variable_instance_set` read and write by name |
+| Data | `json_parse` / ds_map / ds_list / arrays / surface / buffer |
 
-Neutraled 把**解释器**（词法→语法→求值）预编译进游戏，于是"改文本即改行为"成为可能。
+Neutraled precompiles the **interpreter** (lexing → parsing → evaluation) into the game, which makes "changing the text changes the behavior" possible.
 
 ---
 
-### 2. 目录结构
+### 2. Directory Structure
 
 ```
 E:\steam\steamapps\common\DELTARUNE\Neutraled\
   live\
-    index.json                  <- 要加载哪些 live mod
+    index.json                  <- which live mods to load
     HelloLive\
-      mod.json                  <- 元数据 + 事件绑定
+      mod.json                  <- metadata + event bindings
       init.ntl
       frame.ntl
 ```
@@ -443,12 +443,12 @@ E:\steam\steamapps\common\DELTARUNE\Neutraled\
 
 ---
 
-### 3. 语法
+### 3. Syntax
 
 ```javascript
-// 注释（也支持 /* ... */）
-let hp = 100;              // 变量声明
-hp = hp + 10;              // 赋值（支持 += -= *= /=）
+// comment (/* ... */ also supported)
+let hp = 100;              // variable declaration
+hp = hp + 10;              // assignment (+= -= *= /= supported)
 name = "Kris";
 flag = (hp > 100) && (name == "Kris");
 
@@ -457,67 +457,67 @@ if (hp >= 100) { log("满血"); } else { log("受伤"); }
 i = 0;
 while (i < 3) { log("i=" + string(i)); i = i + 1; }
 
-snd_play(1, 1, 1);          // 直接调用游戏函数（见 §6）
+snd_play(1, 1, 1);          // call a game function directly (see §6)
 ```
 
-**运算符**：`+ - * / %`、`== != < > <= >=`、`&& || !`、括号、字符串 `+` 拼接
-**类型**：数字、字符串、数组、字典、undefined
+**Operators**: `+ - * / %`, `== != < > <= >=`, `&& || !`, parentheses, string concatenation with `+`
+**Types**: number, string, array, dictionary, undefined
 
 ---
 
-### 4. 事件
+### 4. Events
 
-| 事件 | 触发时机 | `arg` 内容 |
+| Event | When it fires | `arg` contents |
 |---|---|---|
-| `on_init` | 脚本加载后 | 0 |
-| `on_ready` | 语言表就绪 | 0 |
-| `on_frame` | 每帧 | 帧计数 |
-| `on_draw` | GUI 绘制层 | 0 |
-| `on_room_load` | 房间切换 | 新房间号 |
-| `on_battle_start` / `on_battle_end` | 进入/离开战斗 | 0 |
+| `on_init` | After the script is loaded | 0 |
+| `on_ready` | When the language tables are ready | 0 |
+| `on_frame` | Every frame | Frame counter |
+| `on_draw` | GUI draw layer | 0 |
+| `on_room_load` | Room change | New room number |
+| `on_battle_start` / `on_battle_end` | Entering/leaving battle | 0 |
 
-脚本里用 `arg` 读取事件参数；`mod_name` 是本 mod 名。
+Scripts read the event argument through `arg`; `mod_name` is the name of this mod.
 
 ---
 
-### 5. 内置函数
+### 5. Built-in Functions
 
-**日志 / 调试**：`log(msg)` · `debug_on()` · `debug_off()` · `version()`
+**Logging / debugging**: `log(msg)` · `debug_on()` · `debug_off()` · `version()`
 
-**全局 / 实例变量**：
+**Global / instance variables**:
 `get_global(name)` · `set_global(name, value)` · `var_get(inst, name)` · `var_set(inst, name, value)`
 `inst_all(obj_name)` · `inst_nth(obj_name, i)` · `inst_count(obj_name)` · `inst_first(obj_name)` · `inst_exists(inst)`
 
-**文件 / 数据**：`file_read(path)` · `file_write(path, text)` · `json_parse_safe(text)`
+**Files / data**: `file_read(path)` · `file_write(path, text)` · `json_parse_safe(text)`
 
-**数组**：`arr_new()` `arr_push(a,v)` `arr_get(a,i)` `arr_set(a,i,v)` `arr_len(a)` `arr_pop(a)` `arr_join(a,sep)`
+**Arrays**: `arr_new()` `arr_push(a,v)` `arr_get(a,i)` `arr_set(a,i,v)` `arr_len(a)` `arr_pop(a)` `arr_join(a,sep)`
 
-**字典**：`map_new()` `map_set(m,k,v)` `map_get(m,k)` `map_has(m,k)` `map_del(m,k)` `map_keys(m)`
+**Dictionaries**: `map_new()` `map_set(m,k,v)` `map_get(m,k)` `map_has(m,k)` `map_del(m,k)` `map_keys(m)`
 
-**字符串**：`str_len` `str_sub(s,pos,len)` `str_find` `str_upper` `str_lower` `str_char` `str_split` `str_contains` · `len()`
+**Strings**: `str_len` `str_sub(s,pos,len)` `str_find` `str_upper` `str_lower` `str_char` `str_split` `str_contains` · `len()`
 
-**数学**：`floor` `ceil` `round` `abs` `min` `max` `sqrt` `power` `sign` `clamp` `lerp` `random` `irandom`
+**Math**: `floor` `ceil` `round` `abs` `min` `max` `sqrt` `power` `sign` `clamp` `lerp` `random` `irandom`
 
-**类型**：`string()` `real()`
+**Types**: `string()` `real()`
 
 ---
 
-### 6. 调用游戏 / Neutraled 函数（核心能力）
+### 6. Calling Game / Neutraled Functions (core capability)
 
-脚本里写的函数名，若不在内置表里，会**按名字动态解析**：
+Function names written in a script that are not in the built-in table are **resolved dynamically by name**:
 
 ```javascript
-snd_play(1, 1, 1);              // 播放音效（返回音频句柄）
-ntl_log("mymod", "hello");      // 调用 Neutraled API
-ntl_goto_chapter(4);            // 直接切章节
-ntl_screenshot("shot.png");     // 截图
+snd_play(1, 1, 1);              // play a sound (returns an audio handle)
+ntl_log("mymod", "hello");      // call the Neutraled API
+ntl_goto_chapter(4);            // jump to a chapter directly
+ntl_screenshot("shot.png");     // take a screenshot
 ```
 
-支持 0–8 个参数；解析失败会记录 `[错误] 未知函数: 名字`。
+Supports 0–8 arguments; a failed resolution records `[error] unknown function: name`.
 
 ---
 
-### 7. 示例：进入房间时提示并播音效
+### 7. Example: Log on Room Entry and Play a Sound
 
 **room.ntl**
 ```javascript
@@ -531,24 +531,24 @@ if (arg == 76) {
 
 ---
 
-### 8. 限制与注意事项
+### 8. Limitations and Caveats
 
-- **不能定义函数**（解释器不解析 `function`）；用变量 + 多个事件脚本代替
-- **不能新建资源**（精灵/声音/对象）——那类 mod 仍需编译期注入
-- 执行有**预算限制**（防死循环）；`while` 最多 10 万次
-- 脚本**首次执行时编译**，之后走 AST 缓存（每帧开销很低）
-- 修改脚本后需**重启游戏**生效；`ntl_live_reload()` 可在运行时重载
-- 中文 / UTF-8 正常支持；调试时调用 `debug_on()` 会输出解析与执行细节
+- **Cannot define functions** (the interpreter does not parse `function`); use variables + multiple event scripts instead
+- **Cannot create new resources** (sprites/sounds/objects) — such mods still need compile-time injection
+- Execution has a **budget limit** (to prevent infinite loops); `while` loops are capped at 100,000 iterations
+- Scripts are **compiled on first execution** and then served from an AST cache (very low per-frame cost)
+- After editing a script you must **restart the game** for it to take effect; `ntl_live_reload()` can reload at runtime
+- Chinese / UTF-8 is fully supported; calling `debug_on()` while debugging prints parsing and execution details
 
 ---
 
-### 9. 与编译期注入的关系
+### 9. Relationship to Compile-Time Injection
 
-| 需求 | 方案 |
+| Need | Approach |
 |---|---|
-| 逻辑 / 数据 / 状态调整 | **Live Script**（运行时，改文件即生效） |
-| 新增精灵 / 声音 / 字体 | 编译期注入（资源包） |
-| 替换游戏脚本字节码 | 编译期注入（patches / references） |
-| 大型资源型 mod | 编译期注入（assets: inherit 基底） |
+| Logic / data / state adjustments | **Live Script** (runtime, effective as soon as the file is saved) |
+| New sprites / sounds / fonts | Compile-time injection (asset packs) |
+| Replacing game script bytecode | Compile-time injection (patches / references) |
+| Large asset-heavy mods | Compile-time injection (assets: inherit base) |
 
-两者共存：重型 mod 走注入，轻型 mod 走运行时。
+The two coexist: heavy mods use injection, light mods use runtime.

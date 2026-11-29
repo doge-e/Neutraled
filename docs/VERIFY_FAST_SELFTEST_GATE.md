@@ -1,18 +1,18 @@
-# verify-fast 对自测证据的 fail-closed 门禁（任务 12）
+# The fail-closed gate for selftest evidence in verify-fast (task 12)
 
-## 0. 一句话结论
+## 0. One-line conclusion
 
-`tools/verify-fast.ps1` 原来只用子进程**退出码**判定「通过」，因此「日志被截断」「某组低于 MinChecks」「有 FAIL 却打印 MAPEDIT-TEST PASS」「用 --allow-stale 强跑」都可能被误判成功。
+`tools/verify-fast.ps1` used to judge "pass" only by the subprocess **exit code**, so "the log was truncated", "a group fell below MinChecks", "there were FAILs yet it printed MAPEDIT-TEST PASS", and "it was force-run with --allow-stale" could all be misjudged as success.
 
-现在新增 `tools/selftest-gate.ps1`：真实跑一次全量自测，把输出当作**证据**逐条核对（退出码 / 权威组清单 / 每组契约下限 / 断言数自洽 / 结论行唯一且在最后 / 零 FAIL / 零 STALE-OVERRIDE / 必须出现 GUARD ok / 必须是全量），任一条不满足返回 1。
+A new `tools/selftest-gate.ps1` now runs one real full selftest and checks its output line by line as **evidence** (exit code / authoritative group list / per-group contract lower bound / assertion counts self-consistent / exactly one conclusion line, and it is the last one / zero FAIL / zero STALE-OVERRIDE / `GUARD ok` must appear / it must be a full run); if any item is not satisfied it returns 1.
 
-`verify-fast` 再把该门禁接成第 5 项，并新增「结论行断言」：子脚本退出码 0 但日志里没有 `SELFTEST-GATE PASS`（或身份回归没有 `SELFTEST-CONTENT-IDENTITY: N/N PASS`）同样判该项失败；每个子脚本输出独立落日志，身份回归的结论不会被后续步骤覆盖。
+`verify-fast` then wires that gate in as item 5 and adds a "conclusion-line assertion": if a child script exits 0 but its log has no `SELFTEST-GATE PASS` (or the identity regression has no `SELFTEST-CONTENT-IDENTITY: N/N PASS`), that item is likewise judged failed; every child script's output is logged separately, so the identity regression's conclusion is not overwritten by later steps.
 
-回归脚本 `tools/selftest-gate-test.ps1`：**38/38 PASS**（47.8 s，含 1 次真实全量自测 22.9 s）。
+Regression script `tools/selftest-gate-test.ps1`: **38/38 PASS** (47.8 s, including one real full selftest of 22.9 s).
 
-## 1. 原来为什么不够
+## 1. Why the old check was not enough
 
-改动前 `tools/verify-fast.ps1`（105 行）的四项子检查统一走：
+Before the change, the four sub-checks in `tools/verify-fast.ps1` (105 lines) all went through:
 
 ```powershell
 & powershell.exe @a
@@ -20,51 +20,51 @@ $code = $LASTEXITCODE
 Report $name $code ''
 ```
 
-即：**只看退出码，不落日志、不解析输出、也完全不跑全量自测**。能骗过它的三类情况：
+That is: **it looked only at the exit code — no log file, no output parsing, and no full selftest at all**. Three kinds of case could fool it:
 
-| 情况 | 结果 |
+| Case | Result |
 |---|---|
-| 自测日志被截断（例如写到一半被终止），但进程恰好返回 0 | 判通过 |
-| `--allow-stale` 被误加（源码与 dll 不一致仍强跑），日志里有 `STALE-OVERRIDE` | 判通过 |
-| 某组只跑了少数断言（低于 MinChecks），但结论行仍是 `MAPEDIT-TEST PASS` | 判通过 |
+| The selftest log was truncated (e.g. killed halfway through writing) but the process happened to return 0 | Judged pass |
+| `--allow-stale` was added by mistake (forced to run even though the source and the dll did not match) and the log contains `STALE-OVERRIDE` | Judged pass |
+| A group ran only a few assertions (below MinChecks) but the conclusion line still read `MAPEDIT-TEST PASS` | Judged pass |
 
-同时 `selftest-identity-test.ps1` 虽然自己会输出 `SELFTEST-CONTENT-IDENTITY: N/N PASS`，但那行只是**文本**，`verify-fast` 从不看它 —— 只要脚本退出码是 0 就算过。
+At the same time, although `selftest-identity-test.ps1` itself prints `SELFTEST-CONTENT-IDENTITY: N/N PASS`, that line was only **text** and `verify-fast` never looked at it —— as long as the script's exit code was 0 it counted as passed.
 
-## 2. 基线核实
+## 2. Baseline verification
 
-| 项 | 实测值 |
+| Item | Measured value |
 |---|---|
-| HEAD | `8a735ba`（任务 11 内容身份提交） |
-| 分支 / 远端 | `main` / `origin/main`；改动前 ahead 15，未推送、未打 tag |
-| 工作区 | 仅 `tools/verify-fast.ps1` 被改（+60/−14），新增 3 个未跟踪文件（2 脚本 + 1 文档）；用户未跟踪文件 `docs/REVIEW_BUNDLE_CACHE_FP.md`、`index/entities.json` 未动 |
-| 自测分组 | `--list-groups` 声明 **21 组**，`MapeditSelfTest.cs` 的 `Groups` 表给出每组 MinChecks（合计 755） |
-| 全量基线 | 955 PASS / 0 FAIL / 0 SKIP / 21 组，约 21–23 s |
-| 旧 verify-fast | 4 项（+`-IncludePackage` 时 5 项），约 18 s |
+| HEAD | `8a735ba` (task 11 content-identity commit) |
+| Branch / remote | `main` / `origin/main`; 15 ahead before the change, not pushed, no tag |
+| Working tree | Only `tools/verify-fast.ps1` modified (+60/−14), plus 3 new untracked files (2 scripts + 1 doc); the user's untracked files `docs/REVIEW_BUNDLE_CACHE_FP.md` and `index/entities.json` were untouched |
+| Selftest groups | `--list-groups` declares **21 groups**; the `Groups` table in `MapeditSelfTest.cs` gives each group's MinChecks (755 in total) |
+| Full baseline | 955 PASS / 0 FAIL / 0 SKIP / 21 groups, about 21–23 s |
+| Old verify-fast | 4 items (5 with `-IncludePackage`), about 18 s |
 
-## 3. 门禁设计（`tools/selftest-gate.ps1`，250 行）
+## 3. Gate design (`tools/selftest-gate.ps1`, 250 lines)
 
-### 3.1 证据来源
+### 3.1 Sources of evidence
 
-1. `ntl-gui.exe mapedit mapedit-test --list-groups` → `groups.log`（**权威组清单**，不是从日志里猜）
-2. `ntl-gui.exe mapedit mapedit-test <data.win> <fixture> --print-contract` → `full.log`（完整输出，含每条 `PASS/FAIL` 与 `CONTRACT` 行）
-3. 二者的退出码分别记录
+1. `ntl-gui.exe mapedit mapedit-test --list-groups` → `groups.log` (the **authoritative group list**, not guessed from the log)
+2. `ntl-gui.exe mapedit mapedit-test <data.win> <fixture> --print-contract` → `full.log` (full output, including every `PASS/FAIL` and `CONTRACT` line)
+3. The exit codes of the two runs are recorded separately
 
-`data.win` 只读打开；fixture 目录建在 `%TEMP%` 下的 `LogDir\fixture`，不写仓库。
+`data.win` is opened read-only; the fixture directory is created under `%TEMP%` at `LogDir\fixture` and nothing is written into the repository.
 
-### 3.2 八项核对
+### 3.2 The eight checks
 
-| # | 核对项 | 失败即返回 1 的情形 |
+| # | Check | Condition that returns 1 |
 |---|---|---|
-| 1 | 退出码 | 自测 exit ≠ 0 |
-| 2 | 日志基本完整性 | 日志缺失/为空/行数 < 组数×2+1（疑似截断） |
-| 3 | 最终结论行 | 恰有 1 条 `MAPEDIT-TEST PASS` 且是最后一条 `MAPEDIT-TEST` 行；出现任何 `MAPEDIT-TEST FAIL` 即刻失败 |
-| 4 | 契约行 | 声明的每组恰有 1 条 `CONTRACT group=<id> checks=<n> min=<m>` + 1 条 `CONTRACT-ACTUAL <id>=<n>`；重复、未声明组、无法解析都失败 |
-| 5 | 每组合规 | `checks >= min`，且 `checks == CONTRACT-ACTUAL` |
-| 6 | 断言统计自洽 | `^PASS ` 行数 == 各组 checks 之和；`^FAIL ` 行数为 0 |
-| 7 | 放行标记与门卫 | `STALE-OVERRIDE` 必须 0 次；`GUARD problem` 必须 0 次；必须出现 `GUARD ok`（证明运行前真的做了程序集身份校验） |
-| 8 | 必须全量 | 不得出现 `[filter]` 行 |
+| 1 | Exit code | Selftest exit ≠ 0 |
+| 2 | Basic log integrity | Log missing/empty/number of lines < groups×2+1 (suspected truncation) |
+| 3 | Final conclusion line | Exactly one `MAPEDIT-TEST PASS` and it is the last `MAPEDIT-TEST` line; any `MAPEDIT-TEST FAIL` fails immediately |
+| 4 | Contract lines | Each declared group has exactly one `CONTRACT group=<id> checks=<n> min=<m>` plus one `CONTRACT-ACTUAL <id>=<n>`; duplicates, undeclared groups, and unparsable lines all fail |
+| 5 | Per-group compliance | `checks >= min`, and `checks == CONTRACT-ACTUAL` |
+| 6 | Assertion statistics self-consistent | Number of `^PASS ` lines == sum of each group's checks; number of `^FAIL ` lines is 0 |
+| 7 | Override marker and guard | `STALE-OVERRIDE` must occur 0 times; `GUARD problem` must occur 0 times; `GUARD ok` must appear (proof that the assembly identity check really ran before the run) |
+| 8 | Must be a full run | No `[filter]` line may appear |
 
-### 3.3 输出与退出码
+### 3.3 Output and exit codes
 
 ```text
 SELFTEST-GATE 组数=21 断言=955（各组下限合计 755）PASS 行=955 FAIL 行=0
@@ -74,79 +74,79 @@ SELFTEST-GATE log=<full.log 路径>
 SELFTEST-GATE PASS
 ```
 
-失败时末尾为：
+On failure the tail is:
 
 ```text
 SELFTEST-GATE FAIL（N 项证据不足）
   - <逐条诊断>
 ```
 
-退出码：`0` 证据完整且通过；`1` 证据缺失/不完整/有失败；`2` 环境不满足（缺 exe 或 data.win）。
+Exit codes: `0` evidence complete and passing; `1` evidence missing/incomplete or a failure present; `2` environment not satisfied (missing exe or data.win).
 
-### 3.4 为什么不把 955 写死
+### 3.4 Why 955 is not hard-coded
 
-完整性由「**组契约自洽**」判断：
+Integrity is judged by **group-contract self-consistency**:
 
-- 组清单来自 `--list-groups`（权威），不是日志里出现过的组；
-- 每组下限来自 `MapeditSelfTest.Groups` 的 `MinChecks`（编译期契约）；
-- 断言总数由各组 checks 求和得到，再与 `^PASS ` 行数交叉核对。
+- the group list comes from `--list-groups` (authoritative), not from the groups that happen to appear in the log;
+- each group's lower bound comes from `MinChecks` in `MapeditSelfTest.Groups` (a compile-time contract);
+- the total assertion count is obtained by summing each group's checks, then cross-checked against the number of `^PASS ` lines.
 
-因此新增/删除正常断言只要同步更新 `Groups` 的 `MinChecks`，门禁自动适配，不需要改脚本。
+So adding or removing normal assertions only requires updating the `MinChecks` in `Groups` in step; the gate adapts automatically and the script needs no change.
 
-`-MinTotal` 是**可选兜底**（默认 0 = 关闭）：只在确认要守住某个已达成总量时启用，且遵循**只增不减** —— 新增断言后同步上调，不得为「让门禁通过」而下调。
+`-MinTotal` is an **optional backstop** (default 0 = off): enable it only once you are sure you want to hold some total that has been reached, and follow **increase only, never decrease** —— raise it in step when assertions are added, and never lower it in order to "make the gate pass".
 
-### 3.5 replay 模式（回归测试用）
+### 3.5 Replay mode (for regression tests)
 
-生产路径必须真实跑一次；`-ReplayLog <full.log> -ReplayGroups <groups.log> -ReplayExit <n>` 只解析既有证据，用于隔离回归构造各种失败场景（不跑自测进程）。
+The production path must really run once; `-ReplayLog <full.log> -ReplayGroups <groups.log> -ReplayExit <n>` only parses existing evidence, and is used in isolation by the regression tests to construct the various failure scenarios (it does not run the selftest process).
 
-## 4. verify-fast 接线
+## 4. verify-fast wiring
 
-### 4.1 五项 + 日志 + 结论行断言
+### 4.1 Five items + logs + conclusion-line assertion
 
-| # | 检查 | 结论行要求 |
+| # | Check | Conclusion-line requirement |
 |---|---|---|
-| 1 | `tools\*.ps1` 语法检查 | — |
-| 2 | 缓存 asset 根指纹回归 | — |
-| 3 | 缓存 build 指纹回归 | — |
-| 4 | 自测程序集身份回归 | `SELFTEST-CONTENT-IDENTITY: N/N PASS`（正则要求分子等于分母） |
-| 5 | **自测证据门禁（本任务新增）** | `SELFTEST-GATE PASS` |
-| 6 | 发布目录替换回滚保护（仅 `-IncludePackage`） | — |
+| 1 | `tools\*.ps1` syntax check | — |
+| 2 | Cached asset root fingerprint regression | — |
+| 3 | Cached build fingerprint regression | — |
+| 4 | Selftest assembly identity regression | `SELFTEST-CONTENT-IDENTITY: N/N PASS` (the regex requires the numerator to equal the denominator) |
+| 5 | **Selftest evidence gate (new in this task)** | `SELFTEST-GATE PASS` |
+| 6 | Release directory swap rollback protection (`-IncludePackage` only) | — |
 
-`$total` 由 4 改为 **5**（`-IncludePackage` 时 6）。
+`$total` changed from 4 to **5** (6 with `-IncludePackage`).
 
-`Invoke-ChildScript` 新增两个参数：
+`Invoke-ChildScript` gains two parameters:
 
-- `-logName`：把子脚本 stdout+stderr 用 `Tee-Object` 落成 `$LogDir\NN-*.log`，同时照常打到控制台；
-- `-require`：正则数组，全部必须在日志文本里匹配到，否则该项判失败（**即使子进程 exit 0**），诊断写成 `子脚本 exit=0，但证据不足: 未匹配结论行 /…/`。
+- `-logName`: tee the child script's stdout+stderr with `Tee-Object` into `$LogDir\NN-*.log` while still printing to the console as usual;
+- `-require`: an array of regexes that must all match the log text, otherwise the item is judged failed (**even when the subprocess exits 0**), with the diagnosis written as `child script exit=0, but evidence insufficient: unmatched conclusion line /…/`.
 
-日志文件名带步骤号（`02-cache-asset-root.log` … `06-package-swap-rollback.log`），互不覆盖。
+Log file names carry the step number (`02-cache-asset-root.log` … `06-package-swap-rollback.log`), so they do not overwrite each other.
 
-### 4.2 身份回归不会被后续步骤覆盖
+### 4.2 The identity regression is not overwritten by later steps
 
-原来四项共用一份进程输出（甚至不落盘），身份回归的「9/9 PASS」结论只能靠退出码间接承载。现在它单独成文件 `04-selftest-identity.log`，`05-selftest-gate.log` 是另一个文件；`verify-fast` 结尾打印日志目录，事后可复核每一步的结论行。
+Previously the four items shared one process output (which was not even written to disk), so the identity regression's "9/9 PASS" conclusion could only be carried indirectly by the exit code. Now it has its own file `04-selftest-identity.log` while `05-selftest-gate.log` is another file; `verify-fast` prints the log directory at the end, so each step's conclusion line can be re-checked afterwards.
 
-## 5. 回归测试（`tools/selftest-gate-test.ps1`，38 项）
+## 5. Regression tests (`tools/selftest-gate-test.ps1`, 38 items)
 
-### 5.1 场景清单
+### 5.1 Scenario list
 
-| 组 | 场景 | 期望 |
+| Group | Scenario | Expectation |
 |---|---|---|
-| A | 真实全量：门禁 exit 0 + `SELFTEST-GATE PASS` + 摘要可解析 + 组数 ≥ 21 + 断言 ≥ 下限合计 + PASS 行 == 断言数 + 0 FAIL + 无 STALE-OVERRIDE + 边界不变 + 日志落盘（11 项） | 全 PASS |
-| B | replay：baseline 复放 | exit 0 |
-| B | 自测 exit=1 / exit=3（身份拒绝） | exit 1 |
-| B | 含 `STALE-OVERRIDE`（另测诊断点名） | exit 1 |
-| B | 截断末 3 行（缺最终 PASS） | exit 1 |
-| B | 删除某组 `CONTRACT` 行（另测诊断点名该组） | exit 1 |
-| B | 某组 `checks=10 < min=76`（另测诊断点名该组） | exit 1 |
-| B | 把一条真实 `PASS ` 行改成 `FAIL `（另测诊断点名 FAIL） | exit 1 |
-| B | 重复 `CONTRACT` 行 | exit 1 |
-| B | `groups.log` 多声明一个组（另测诊断点名该组） | exit 1 |
-| B | 日志缺失 / 空 / 垃圾字节 + 伪造 PASS | exit 1 |
-| B | **不误报**：LF 行尾 + `/` 路径分隔符 + 合法附加诊断行（`note:`/`SOURCE`/`MTIME`/`FIXTURE`） | exit 0 |
+| A | Real full run: gate exit 0 + `SELFTEST-GATE PASS` + summary parsable + groups ≥ 21 + assertions ≥ sum of lower bounds + PASS lines == assertion count + 0 FAIL + no STALE-OVERRIDE + protection boundary unchanged + log written (11 items) | All PASS |
+| B | replay: baseline replay | exit 0 |
+| B | Selftest exit=1 / exit=3 (identity rejected) | exit 1 |
+| B | Contains `STALE-OVERRIDE` (also checks that the diagnosis names it) | exit 1 |
+| B | Truncate the last 3 lines (final PASS missing) | exit 1 |
+| B | Delete one group's `CONTRACT` line (also checks that the diagnosis names that group) | exit 1 |
+| B | One group `checks=10 < min=76` (also checks that the diagnosis names that group) | exit 1 |
+| B | Turn one real `PASS ` line into `FAIL ` (also checks that the diagnosis names the FAIL) | exit 1 |
+| B | Duplicate `CONTRACT` line | exit 1 |
+| B | `groups.log` declares one extra group (also checks that the diagnosis names that group) | exit 1 |
+| B | Log missing / empty / garbage bytes + forged PASS | exit 1 |
+| B | **No false positives**: LF line endings + `/` path separator + legitimate extra diagnostic lines (`note:`/`SOURCE`/`MTIME`/`FIXTURE`) | exit 0 |
 | B | `-MinTotal 9999` / `-MinTotal 900` | exit 1 / exit 0 |
-| C | verify-fast 桩：全绿 → 5/5 PASS；gate exit 0 但结论行 FAIL → 整体失败；identity 8/9 PASS → 整体失败；gate exit 1 → 该项 FAIL；身份与门禁日志各自独立可复核 | — |
+| C | verify-fast stub: all green → 5/5 PASS; gate exit 0 but conclusion line FAIL → overall failure; identity 8/9 PASS → overall failure; gate exit 1 → that item FAIL; the identity and gate logs are each independently re-checkable | — |
 
-### 5.2 实测结果
+### 5.2 Measured results
 
 ```text
 ===== 自测证据门禁回归（工作目录 %TEMP%\ntl-selftest-gate-test-<pid>） =====
@@ -157,27 +157,27 @@ SELFTEST-GATE FAIL（N 项证据不足）
 SELFTEST-GATE-TEST: 38/38 PASS
 ```
 
-一次运行约 **48 s**（1 次真实全量自测 + 20 次 replay + 6 次 verify-fast 桩）。
-保护边界快照（A 组）覆盖：`%LOCALAPPDATA%\DELTARUNE` 下的 `file*` 存档与 `*.ini`、`bin\ntl-gui.exe`、`index\entities.json`、`Mods`、`mods.off`、`release` —— 跑前跑后逐项比对，全部一致。
+One run takes about **48 s** (1 real full selftest + 20 replays + 6 verify-fast stubs).
+The protection-boundary snapshot (group A) covers the `file*` saves and `*.ini` under `%LOCALAPPDATA%\DELTARUNE`, `bin\ntl-gui.exe`, `index\entities.json`, `Mods`, `mods.off`, and `release` —— compared item by item before and after the run, all identical.
 
-## 6. 验证结果（本任务实测）
+## 6. Verification results (measured in this task)
 
-证据目录：`C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\verify-gate\final\${bt}
+Evidence directory: `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\verify-gate\final\${bt}
 
-| 项 | 命令 | 结果 |
+| Item | Command | Result |
 |---|---|---|
-| mapedit Release 构建 | `dotnet build mapedit\src\ntl-mapedit\ntl-mapedit.csproj -c Release` | **exit=0**，0 error（32 warning 为既有），11.0 s |
-| gui Release 构建 | `dotnet build gui\Neutraled.Gui.csproj -c Release` | **exit=0**，0 error（82 warning 为既有），9.32 s |
-| 全量自测 | `ntl-gui.exe mapedit mapedit-test <ch1 data.win> <fixture> --print-contract` | **955 PASS / 0 FAIL / 0 SKIP / 21 组**，末行 `MAPEDIT-TEST PASS`，21.9 s |
-| ui-feedback 组 | `--filter ui-feedback` | **96 PASS / 0 FAIL** |
-| roomrefs 组 | `--filter roomrefs` | **133 PASS / 0 FAIL** |
-| 身份回归 | `tools\selftest-identity-test.ps1`（Windows PowerShell 5.1） | **9/9 PASS**（另 2 项 SKIP：缺 `-OldAssembly` / `-NoContentAssembly` 样本） |
-| 门禁单跑 | `tools\selftest-gate.ps1` | **exit=0**，21 组 / 955 断言 / 下限合计 755 / PASS 行 955 / FAIL 行 0，21.9 s |
-| 门禁回归 | `tools\selftest-gate-test.ps1` | **38/38 PASS**，47.8 s |
-| 快速验证 | `tools\verify-fast.ps1` | **5/5 PASS**，exit=0，**38.5 s**，日志目录 `…\final\vf-final` |
-| **pwsh 7 双宿主** | `pwsh -File tools\selftest-identity-test.ps1` | **未验证** —— 本机无 `pwsh`（PATH、`C:\Program Files\PowerShell\7`、`WindowsApps` 均无；仅 Windows PowerShell 5.1.26100.9818）。任务 12 的「pwsh 7 + 5.1 双宿主」中的 pwsh 7 一项无法在本环境验证。 |
+| mapedit Release build | `dotnet build mapedit\src\ntl-mapedit\ntl-mapedit.csproj -c Release` | **exit=0**, 0 errors (the 32 warnings are pre-existing), 11.0 s |
+| gui Release build | `dotnet build gui\Neutraled.Gui.csproj -c Release` | **exit=0**, 0 errors (the 82 warnings are pre-existing), 9.32 s |
+| Full selftest | `ntl-gui.exe mapedit mapedit-test <ch1 data.win> <fixture> --print-contract` | **955 PASS / 0 FAIL / 0 SKIP / 21 groups**, last line `MAPEDIT-TEST PASS`, 21.9 s |
+| ui-feedback group | `--filter ui-feedback` | **96 PASS / 0 FAIL** |
+| roomrefs group | `--filter roomrefs` | **133 PASS / 0 FAIL** |
+| Identity regression | `tools\selftest-identity-test.ps1` (Windows PowerShell 5.1) | **9/9 PASS** (2 other items SKIP: missing `-OldAssembly` / `-NoContentAssembly` samples) |
+| Gate run alone | `tools\selftest-gate.ps1` | **exit=0**, 21 groups / 955 assertions / lower bounds totalling 755 / 955 PASS lines / 0 FAIL lines, 21.9 s |
+| Gate regression | `tools\selftest-gate-test.ps1` | **38/38 PASS**, 47.8 s |
+| Fast verification | `tools\verify-fast.ps1` | **5/5 PASS**, exit=0, **38.5 s**, log directory `…\final\vf-final` |
+| **pwsh 7 dual host** | `pwsh -File tools\selftest-identity-test.ps1` | **Not verified** —— this machine has no `pwsh` (absent from PATH, `C:\Program Files\PowerShell\7`, and `WindowsApps`; only Windows PowerShell 5.1.26100.9818). The pwsh 7 half of task 12's "pwsh 7 + 5.1 dual host" cannot be verified in this environment. |
 
-`verify-fast` 终态输出（节选）：
+`verify-fast` final-state output (excerpt):
 
 ```text
 SELFTEST-GATE 组数=21 断言=955（各组下限合计 755）PASS 行=955 FAIL 行=0
@@ -192,35 +192,35 @@ verify-fast exit=0 elapsed_s=38.5
 （未部署、未启动游戏、未修改 bin/ 与正式发布目录）
 ```
 
-## 7. 未解决风险
+## 7. Unresolved risks
 
-1. **门禁依赖自测输出格式**：`CONTRACT` / `CONTRACT-ACTUAL` / `MAPEDIT-TEST PASS` 是 `MapeditSelfTest.cs` 的输出契约。格式若变更，门禁会以「无法解析契约行 / 摘要行」失败 —— 这是刻意的 fail-closed，改格式时须同步改本门禁与回归脚本。
-2. **replay 模式不验证真实运行**：它只证明「同一份日志在门禁眼里是否 fail-closed」，真实证据由 A 组那一次全量跑提供。
-3. **`--list-groups` 格式**：解析规则是「行首两空格 + 组 id + 两个以上空格 + 标题」，与 `MapeditSelfTest` 的 `PadRight(18)` 输出对齐；若改为别的列宽，解析会退化成「解析出 0 组」而失败（不会静默放过）。
-4. **不覆盖进程被强杀**：门禁检查「已落盘的日志 + 退出码」；如果自测进程被 TaskKill 且退出码仍为 0（Windows 上少见），只能靠「断言数 == PASS 行数 + 结论行唯一」兜住大部分情形。
-5. **不覆盖并发**：两次 `verify-fast` 同时跑会争用 `bin\Release` 下的程序集与 `%TEMP%` 证据目录；门禁用 `-LogDir` 隔开，但未做互斥锁。
-6. **pwsh 7 未验证**（见第 6 章末行）。
-7. **身份回归的 2 个 SKIP 场景**（旧格式程序集、无内容清单程序集）需外部样本，本环境未验证 —— 这是任务 11 既有的限制，非本次引入。
+1. **The gate depends on the selftest output format**: `CONTRACT` / `CONTRACT-ACTUAL` / `MAPEDIT-TEST PASS` are the output contract of `MapeditSelfTest.cs`. If the format changes, the gate fails with "unparsable contract line / summary line" —— this is deliberate fail-closed behaviour, so changing the format requires changing this gate and the regression script in step.
+2. **Replay mode does not verify a real run**: it only proves "whether the same log is fail-closed in the gate's eyes"; the real evidence comes from that one full run in group A.
+3. **`--list-groups` format**: the parsing rule is "two leading spaces + group id + two or more spaces + title", aligned with `MapeditSelfTest`'s `PadRight(18)` output; if the column width changes, parsing degrades to "0 groups parsed" and fails (it will not silently pass).
+4. **Does not cover a forcibly killed process**: the gate checks "log already on disk + exit code"; if the selftest process is killed by TaskKill and the exit code is still 0 (rare on Windows), only "assertion count == PASS line count + exactly one conclusion line" catches most of those cases.
+5. **Does not cover concurrency**: two `verify-fast` runs at the same time contend for the assemblies under `bin\Release` and the `%TEMP%` evidence directory; the gate separates runs with `-LogDir` but there is no mutex.
+6. **pwsh 7 not verified** (see the last row of section 6).
+7. **The identity regression's 2 SKIP scenarios** (old-format assembly, assembly without a content manifest) need external samples and were not verified in this environment —— this is a pre-existing limitation from task 11, not introduced by this task.
 
-## 8. 维护成本与兼容性
+## 8. Maintenance cost and compatibility
 
-- 新增两个脚本、改一个脚本，**不改任何生产代码**（`mapedit/src`、`gui`、`builder` 均无改动；`mapedit\README.md:296` 的基线数字不变）。
-- 编码纪律：`.ps1` = CRLF + UTF-8 **BOM**（Windows PowerShell 5.1 读中文必需）；`.md` = LF + UTF-8 无 BOM。
-- 兼容性：全部 5.1 兼容语法；`verify-fast` 用 `powershell.exe` 跑子脚本（与既有行为一致），回归测试同样用 `powershell.exe` 跑门禁。
-- 耗时：`verify-fast` 从约 18 s 增至约 **38.5 s**（新增门禁含一次 21.9 s 全量自测）；回归脚本约 **48 s**。
+- Two scripts added and one script changed; **no production code touched** (`mapedit/src`, `gui`, and `builder` are all unchanged; the baseline numbers at `mapedit\README.md:296` are unchanged).
+- Encoding discipline: `.ps1` = CRLF + UTF-8 **BOM** (Windows PowerShell 5.1 needs the BOM to read Chinese text); `.md` = LF + UTF-8 without BOM.
+- Compatibility: every syntax is 5.1-compatible; `verify-fast` runs child scripts with `powershell.exe` (consistent with existing behaviour), and the regression tests likewise run the gate with `powershell.exe`.
+- Elapsed time: `verify-fast` goes from about 18 s to about **38.5 s** (the new gate includes one 21.9 s full selftest); the regression script takes about **48 s**.
 
-## 9. 复现命令
+## 9. Reproduction commands
 
 ```powershell
-# 门禁单跑（真实全量自测）
+# Run the gate alone (real full selftest)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\selftest-gate.ps1 -LogDir "$env:TEMP\gate-evidence"
 
-# 只看既有证据（回归用）
+# Only parse existing evidence (for regression)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\selftest-gate.ps1 -ReplayLog <evidence>\full.log -ReplayGroups <evidence>\groups.log -ReplayExit 0
 
-# 门禁自身的隔离回归（38 项，约 48 s）
+# The gate's own isolated regression (38 items, about 48 s)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\selftest-gate-test.ps1 -Keep
 
-# 完整快速验证（5 项，约 38.5 s）
+# Complete fast verification (5 items, about 38.5 s)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify-fast.ps1
 ```

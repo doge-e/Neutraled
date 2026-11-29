@@ -1,160 +1,160 @@
-# MER 代码工作区（live 脚本编辑）
+# MER Code Workspace (Live Script Editing)
 
-MER 中心区顶部有一条「地图 | 代码」切换条，按 **F8** 也可以在两侧互切（视图菜单里有对应勾选项）。
-「代码」这一侧就是原 `Neutraled/studio` 的脚本编辑器搬进来的版本：左边文件树、中间编辑器、底部日志。
+At the top of MER's center area there is a "Map | Code" switch bar; **F8** also toggles between the two sides (the View menu has a matching check item).
+The "Code" side is the script editor from the former `Neutraled/studio` moved in here: file tree on the left, editor in the middle, log at the bottom.
 
-## 为什么并进来
+## Why It Was Merged In
 
-studio 原本是个独立小窗口，只有「树 + 代码 + 日志」三块。改 mod 的时候经常是
-「在 MER 里看实体 / 改对话 → 发现要改一段 live 脚本 → 切窗口」，两个程序来回切。
-并进 MER 后：同一个窗口里既能看到 data.win 的房间与实体，也能改 live 脚本，并且脚本保存的是
-**Neutraled/live 下的 .ntl/.gml 源文件**，不是 data.win（两套 dirty 状态互不影响）。
+studio used to be a separate small window with only three panes — "tree + code + log". When editing a mod it often went like this:
+"look at an entity / edit dialogue in MER → realize a live script must change → switch windows", with the two programs swapped back and forth.
+After the merge: one window shows both the rooms and entities from data.win and lets you edit live scripts, and what a script saves is
+**the .ntl/.gml source files under Neutraled/live**, not data.win (the two dirty states do not affect each other).
 
-## 布局
+## Layout
 
-| 区域 | 内容 |
+| Area | Content |
 | --- | --- |
-| 左 | 文件树四根：`原版代码（只读）· chN`（从 data.win 反编译出来的游戏本体代码，橙色）/ `live`（运行时脚本，改完热重载）/ `mods`（编译期 mod）/ `docs`（文档）。后三根只收 `.ntl `.gml `.json `.txt `.md `.ini`，递归深度 ≤6；原版根只列 `.gml`、展开到哪读到哪。树上方是「过滤原版代码（按文件名）」输入框。 |
-| 中 | 编辑器：行号 + 语法着色 + 折行（默认开）+ 补全。 |
-| 下 | `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log` 的尾部，2 秒轮询；只有原本就贴在底部时才自动滚，方便翻旧日志。 |
+| Left | Four file-tree roots: `Vanilla Code (read-only) · chN` (the game's own code decompiled from data.win, orange) / `live` (runtime scripts, hot-reloaded after a change) / `mods` (compile-time mods) / `docs` (documentation). The last three roots only pick up `.ntl `.gml `.json `.txt `.md `.ini`, with a recursion depth of ≤6; the vanilla root lists only `.gml` and reads lazily as you expand. Above the tree is the "Filter vanilla code (by file name)" input box. |
+| Middle | The editor: line numbers + syntax highlighting + word wrap (on by default) + completion. |
+| Bottom | The tail of `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`, polled every 2 seconds; it only auto-scrolls when it was already pinned to the bottom, so older log lines stay readable. |
 
-## 编辑器
+## Editor
 
-- **着色**：`CodeSyntax.Build()` 六条规则，按优先级依次是 注释 → 字符串 → 关键字 → 内置函数 → 限定名（`a.b`）→ 数字。
-  注释与字符串必须排在最前面，否则字符串里的 `if`、数字会被二次上色。
-  配色取 VS Code Dark+ 的近似值（注释 (106,153,85)、字符串 (206,145,120)、关键字 (86,156,214) Bold、
-  内置 (220,220,170)、限定名 (197,134,192)、数字 (181,206,168)）。
-- **行号**：自绘在左侧 gutter，用 `GetFirstCharIndexFromLine` + `GetPositionFromCharIndex` 定位，
-  所以折行、横向滚动、缩放字号都不会错位。
-- **折行**：默认开（反编译出来的语句经常很长，不折行只能横向拖着读）；`WordWrap` 关掉时改双滚动条。
-- **补全**：`Ctrl+Space` / `Ctrl+J` 弹出。候选 = 内置函数 + `Neutraled/api-registry.json` 里的宿主函数、
-  对象，以及各 mod 的 `命名空间.函数`（改完 mod 后点工具栏「补全」或重开工作区刷新）。
-- **字号**：`Ctrl+滚轮`（7–22pt）。
+- **Highlighting**: six rules in `CodeSyntax.Build()`, in priority order: comments → strings → keywords → built-in functions → qualified names (`a.b`) → numbers.
+  Comments and strings must come first, otherwise an `if` or a number inside a string gets colored again.
+  The palette approximates VS Code Dark+ (comments (106,153,85), strings (206,145,120), keywords (86,156,214) Bold,
+  built-ins (220,220,170), qualified names (197,134,192), numbers (181,206,168)).
+- **Line numbers**: drawn by hand in the left gutter, positioned with `GetFirstCharIndexFromLine` + `GetPositionFromCharIndex`,
+  so word wrap, horizontal scrolling, and font-size changes never misalign them.
+- **Word wrap**: on by default (decompiled statements are often very long; without wrapping you can only read them by dragging sideways); turning `WordWrap` off switches to two scrollbars.
+- **Completion**: pops up on `Ctrl+Space` / `Ctrl+J`. Candidates = built-in functions + the host functions and objects in `Neutraled/api-registry.json`,
+  plus `namespace.function` from each mod (after changing a mod, click "Completion" in the toolbar or reopen the workspace to refresh).
+- **Font size**: `Ctrl+mouse wheel` (7–22pt).
 
-## 快捷键
+## Shortcuts
 
-| 键 | 作用 |
+| Key | Action |
 | --- | --- |
-| F8 | 地图 ↔ 代码 切换 |
-| Ctrl+N | 新建脚本（在编辑器里时；焦点在文件树上时留给 TreeView） |
-| Ctrl+O | 打开文件 |
-| Ctrl+S | 保存**当前脚本**（UTF-8 无 BOM）。注意在地图侧 Ctrl+S 存的是 data.win。 |
-| Ctrl+Space / Ctrl+J | 补全 |
-| Shift+F6 | 热重载（写 `Neutraled/reload.flag`，游戏下一帧重载 live 脚本，不用重启） |
-| Enter / 双击 | 文件树上打开选中的文件 |
+| F8 | Map ↔ Code toggle |
+| Ctrl+N | New script (when the editor has focus; when the file tree has focus it is left to the TreeView) |
+| Ctrl+O | Open file |
+| Ctrl+S | Save the **current script** (UTF-8 without BOM). Note that on the map side Ctrl+S saves data.win. |
+| Ctrl+Space / Ctrl+J | Completion |
+| Shift+F6 | Hot reload (writes `Neutraled/reload.flag`; the game reloads live scripts on its next frame, no restart needed) |
+| Enter / double-click | Open the selected file in the file tree |
 
-## 原版代码（只读入口）
+## Vanilla Code (Read-Only Entry)
 
-代码视图的左树顶部多一根 **原版代码（只读）· chN**（橙色），和 `live` / `mods` / `docs` 明确分开。
-它来自**当前打开的 data.win**，用于「读原版逻辑 → 对照着改自己的脚本」，全程不碰 data.win。
+At the top of the code view's left tree there is an extra root, **Vanilla Code (read-only) · chN** (orange), clearly separated from `live` / `mods` / `docs`.
+It comes from **the data.win currently open**, for "read the vanilla logic → change your own scripts accordingly", and never touches data.win itself.
 
-**导出与缓存**
+**Export and Cache**
 
-- 工具栏「导出原版」→ 后台起一个子进程 `ntl-gui.exe mapedit dump-code <data.win> <目录>`
-  （进程内调用时回退成 `dotnet <dll> mapedit dump-code …`），stdout/stderr 逐行回贴状态栏，界面不阻塞。
-- 目录 = `%APPDATA%\Neutraled\mapedit\vanilla\chN\`（**按章隔离**，ch1..ch5 各一份互不覆盖），
-  产物是 `scripts/ objects/ rooms/ child/ orphan/*.gml` + `index.tsv` + `assets.tsv` + `globals.txt` / `strings.txt` / `functions.txt`。
-- ch2 实测：**3559 个文件 / 14.5 MB / 约 40 秒**。导出完成后树自动从「未导出」变成五个子目录。
+- Toolbar "Export vanilla" → starts a child process in the background, `ntl-gui.exe mapedit dump-code <data.win> <dir>`
+  (when called in-process it falls back to `dotnet <dll> mapedit dump-code …`); stdout/stderr are posted line by line to the status bar and the UI does not block.
+- Directory = `%APPDATA%\Neutraled\mapedit\vanilla\chN\` (**isolated per chapter**; ch1..ch5 each get their own copy and never overwrite each other),
+  and the output is `scripts/ objects/ rooms/ child/ orphan/*.gml` + `index.tsv` + `assets.tsv` + `globals.txt` / `strings.txt` / `functions.txt`.
+- Measured on ch2: **3559 files / 14.5 MB / about 40 seconds**. When the export finishes, the tree turns from "not exported" into five subdirectories automatically.
 
-**过期检测（`index.tsv` 存在 ≠ 树是当前 data.win 的）**
+**Staleness Detection (`index.tsv` existing ≠ the tree matches the current data.win)**
 
-导出目录按章复用，而每次 `--deploy` 都会重写 `chapterN_windows/data.win`（脚本、资源索引全变）。
-只看 `index.tsv` 的话，下次打开 MER 会继续拿上次导出的旧树，界面上没有任何提示 ——
-拿旧代码对照原版行为、或照抄旧资源索引，都是**静默错**，比报错难发现得多。
+The export directory is reused per chapter, while every `--deploy` rewrites `chapterN_windows/data.win` (scripts and the asset index all change).
+If it only looked at `index.tsv`, the next time MER opened it would keep using the old tree from the previous export, with no hint anywhere in the UI —
+comparing old code against vanilla behavior, or copying an old asset index, is a **silent error**, far harder to notice than a reported one.
 
-所以 `dump-code` 会把来源身份作为额外几行追加进同目录的 `summary.txt`（不新增文件）：
+So `dump-code` appends the source identity as a few extra lines to `summary.txt` in the same directory (no new file):
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `source` | 导出时用的 data.win 绝对路径 |
-| `sourceLength` | 该文件字节数 |
-| `sourceMtimeUtcTicks` | 该文件 `LastWriteTimeUtc.Ticks` |
-| `sourceSha1` | 该文件 SHA1（诊断用，MER 比对时不重算） |
-| `sourceChangedDuringExport` | 只在导出期间源文件被改过时写 `yes`（同时往 stderr 打一行警告）；字段缺失 = 没变过 |
+| `source` | Absolute path of the data.win used for the export |
+| `sourceLength` | Byte size of that file |
+| `sourceMtimeUtcTicks` | The file's `LastWriteTimeUtc.Ticks` |
+| `sourceSha1` | SHA1 of that file (for diagnostics; MER does not recompute it when comparing) |
+| `sourceChangedDuringExport` | Written as `yes` only when the source file changed during the export (a one-line warning is also printed to stderr); a missing field = never changed |
 
-MER 打开树时用「来源路径 + 大小 + 修改时间」比对当前 data.win，得到四态（`VanillaSource.Compare`）：
+When MER opens the tree it compares "source path + size + modification time" against the current data.win, yielding four states (`VanillaSource.Compare`):
 
-- **Suspect（导出期间变化）** —— 导出记录自己说这次导出期间 data.win 被改过（`sourceChangedDuringExport=yes`），
-  或该字段的值读不懂（既不是 `yes/true/1` 也不是 `no/false/0`）。标题变
-  `原版代码（只读）· ch2 · ⚠ 导出期间变化`（红色），子目录前插两行：`⚠ <原因>`（红色）与
-  「不能当当前 data.win 的代码用；点工具栏「导出原版」重导一次」（灰色），tooltip 末尾写「建议重新导出」。
-  **这一态优先于大小/时间比对**：即使两者都和当前 data.win 对得上也不判 Fresh —— 半旧半新的树比纯旧树更容易骗人。
-  凭据就是导出那一刻的二次 stat：写进 summary 之后再 stat 一次，大小或 mtime 变了才落这个标记。
-- **Fresh** —— 根节点照旧 `原版代码（只读）· ch2`（橙色），不额外提示。
-- **Stale** —— 标题变 `原版代码（只读）· ch2 · ⚠ 已过期`（红色）；子目录前面先插两行：
-  `⚠ 已过期：<原因>`（红色）与「点工具栏「导出原版」重跑一次即可更新；ch2 实测约 40 秒」（灰色）；
-  根节点 tooltip 末尾也有同一句。原因分三种：换了 data.win 路径 / 大小从 A 变 B / 修改时间从 T1 变 T2。
-- **Unknown** —— 标题加 `· 未校验`（灰色），说明是「没有导出记录（旧版本导出的树）」「当前没有打开 data.win」
-  或「记录的 data.win 已经不在」。点一次「导出原版」就会补上来源记录。
-  本功能之前导出的树天然属于这一态（`summary.txt` 里没有这几行），不会被误判成 Fresh。
-- 老 `summary.txt` **缺** `sourceChangedDuringExport` 字段时按「没变过」处理（仍走正常的来源比对）；
-  只有「有值但读不懂」才升级成 Suspect —— 前者是兼容，后者是有记录却不可信，不能混为一谈。
+- **Suspect (changed during export)** — the export record itself says data.win was modified during this export (`sourceChangedDuringExport=yes`),
+  or the field's value cannot be understood (neither `yes/true/1` nor `no/false/0`). The title becomes
+  `Vanilla Code (read-only) · ch2 · ⚠ Changed During Export` (red), and two lines are inserted before the subdirectories: `⚠ <reason>` (red) and
+  "Cannot be used as code for the current data.win; click "Export vanilla" in the toolbar to export again" (gray), and the tooltip ends with "recommend re-exporting".
+  **This state takes precedence over the size/time comparison**: even when both match the current data.win it is not judged Fresh — a half-old, half-new tree misleads more easily than a plainly old one.
+  The evidence is a second stat at the moment of export: after writing summary, stat once more, and the marker is set only if the size or mtime changed.
+- **Fresh** — the root node stays `Vanilla Code (read-only) · ch2` (orange) with no extra hint.
+- **Stale** — the title becomes `Vanilla Code (read-only) · ch2 · ⚠ Stale` (red), and two lines are inserted ahead of the subdirectories:
+  `⚠ Stale: <reason>` (red) and "Click "Export vanilla" in the toolbar and run it once more to update; measured about 40 seconds on ch2" (gray);
+  the same sentence is also at the end of the root node's tooltip. There are three kinds of reason: the data.win path changed / the size changed from A to B / the modification time changed from T1 to T2.
+- **Unknown** — `· Unverified` is appended to the title (gray), meaning "there is no export record (a tree exported by an older version)", "no data.win is currently open",
+  or "the recorded data.win no longer exists". Clicking "Export vanilla" once supplies the source record.
+  Trees exported before this feature existed naturally fall into this state (`summary.txt` lacks these lines) and are never misjudged as Fresh.
+- An old `summary.txt` **missing** the `sourceChangedDuringExport` field is treated as "never changed" (the normal source comparison still runs);
+  only "a value that cannot be understood" escalates to Suspect — the former is compatibility, the latter is a record that exists but cannot be trusted; the two must not be conflated.
 
-**为什么不重算哈希**：打开 MER 时不该为 68 MB 的 data.win 多花一次全量读盘；用大小 + 修改时间
-对「部署重写 data.win」这个真实场景足够（部署一定会改这两个里的至少一个）。
-代价是「大小和修改时间都没变、内容却变了」的复制方式（`robocopy /COPYALL` 这类保留时间戳的工具）检测不出来 ——
-`sourceSha1` 留在 `summary.txt` 里就是给这种情况手工核对的。
+**Why the hash is not recomputed**: opening MER should not spend another full disk read on a 68 MB data.win; size + modification time are
+enough for the real scenario of "deployment rewrites data.win" (a deployment always changes at least one of the two).
+The cost is that copy methods where "size and modification time are unchanged but the content changed" (`robocopy /COPYALL` and similar timestamp-preserving tools) cannot be detected —
+`sourceSha1` is kept in `summary.txt` precisely for manually cross-checking that case.
 
-**只读语义（重要）**
+**Read-Only Semantics (Important)**
 
-- 双击 / Enter 打开 → 编辑器 `ReadOnly = true`，右上角文件标签显示 `原版 · <文件名>`，
-  着色、行号、折行、补全、字号照旧可用。
-- `Ctrl+S` **不会写盘**（也不会保存 data.win）：状态栏提示「原版代码是只读的（来自 data.win）」，文件 mtime 不变。
-- 原版代码**不参与脚本 dirty，也不参与 data.win dirty**：打开/浏览原版代码后关窗口、切「地图 ↔ 代码」都不会问「要不要保存」。
-  （脚本 dirty 与 data.win dirty 仍是两套，见上一节。）
+- Opening with double-click / Enter → the editor gets `ReadOnly = true`, the file tab in the top-right shows `Vanilla · <file name>`,
+  and highlighting, line numbers, word wrap, completion, and font size all keep working.
+- `Ctrl+S` **does not write to disk** (nor does it save data.win): the status bar says "Vanilla code is read-only (it comes from data.win)" and the file mtime is unchanged.
+- Vanilla code **does not participate in script dirty state, nor in data.win dirty state**: after opening / browsing vanilla code, neither closing the window nor switching "Map ↔ Code" asks "do you want to save".
+  (Script dirty and data.win dirty remain two separate sets, as described in the previous section.)
 
-**定位**
+**Navigation**
 
-- **按文件名过滤**：树上方的输入框，260 ms 防抖，只列文件名命中的 `.gml`（上限 3000），
-  根节点标题会变成 `原版代码（只读）· ch2 · 过滤「obj_mainchar」→ N 个文件`；清空恢复完整树。
-- **全文搜索**：工具栏「搜原版」用过滤框里的关键字逐行扫全章 `.gml`（上限 800 处命中），
-  结果按 `相对路径:行号` 列在树里（悬停看该行文本），**双击跳到那一行**（选中整行并滚动到位）。
-- 树是**按需加载**的：只列目录名，展开一个目录才读磁盘，三千个文件不会拖慢打开。
-- 反编译出来的 `.gml` 顶部有 `// 资源索引已按 data.win 解析为名字` 注释；解析不到的资源仍是数字索引。
+- **Filter by file name**: the input box above the tree, debounced by 260 ms, lists only `.gml` files whose name matches (capped at 3000);
+  the root node title becomes `Vanilla Code (read-only) · ch2 · filtered "obj_mainchar" → N files`; clearing it restores the full tree.
+- **Full-text search**: "Search vanilla" in the toolbar scans the whole chapter's `.gml` line by line with the keyword from the filter box (capped at 800 hits),
+  and the results are listed in the tree as `relative-path:line-number` (hover to see that line's text); **double-click jumps to that line** (selects the whole line and scrolls it into place).
+- The tree **loads on demand**: only directory names are listed, and disk reads happen when a directory is expanded; three thousand files do not slow down opening.
+- Decompiled `.gml` files start with a `// 资源索引已按 data.win 解析为名字` comment; resources that cannot be resolved keep their numeric index.
 
-**已知限制**
+**Known Limitations**
 
-- 树只索引 `.gml`（`index.tsv` / `assets.tsv` 等要「打开目录」去资源管理器看）。
-- 导出是整章全量，没有单文件增量：换了 data.win 要重新点一次「导出原版」才能看到新内容（会覆盖同目录）。
-  忘了重导不会静默出错：树会标 `⚠ 已过期` 并说明原因（见上一节）。
-- ch1 的 dump 不带 `assets.tsv`，所以 ch1 原版代码里的对象/脚本索引仍是数字（可读性差些，与 `mapedit dump-code` 的老问题一致）。
+- The tree indexes only `.gml` (`index.tsv` / `assets.tsv` and the like must be inspected via "Open directory" in Explorer).
+- Export is a full-chapter dump with no per-file increment: after changing data.win you must click "Export vanilla" again to see the new content (it overwrites the same directory).
+  Forgetting to re-export does not fail silently: the tree marks `⚠ Stale` and explains why (see the previous section).
+- The ch1 dump does not include `assets.tsv`, so object/script indexes in ch1 vanilla code remain numeric (slightly less readable; consistent with the long-standing issue in `mapedit dump-code`).
 
-## 与 data.win 的关系
+## Relationship to data.win
 
-代码工作区只读写 `Neutraled/live`、`Neutraled/mods`、`Neutraled/docs` 下的源文件；
-不动打开的 data.win。退出 MER 时如果脚本有未保存改动，会先问一句（Yes/No/Cancel），
-和 data.win 的保存确认是两套。
+The code workspace only reads and writes source files under `Neutraled/live`, `Neutraled/mods`, `Neutraled/docs`;
+it does not touch the open data.win. When exiting MER, if scripts have unsaved changes it asks first (Yes/No/Cancel),
+and that is a separate confirmation from the data.win save prompt.
 
-## 已知限制
+## Known Limitations
 
-- 文件树只到 6 层、只认上面那几种扩展名；`live` 之外的临时文件不会出现。
-- 超过 20 万字符的文件不上色（避免卡顿），仍可正常编辑。
-- MER 最小窗口宽度（1080）下工具栏按钮会被挤，建议保持默认 1520 宽。
+- The file tree stops at 6 levels and only recognizes the extensions listed above; temporary files outside `live` do not appear.
+- Files over 200,000 characters are not highlighted (to avoid lag) but remain fully editable.
+- At MER's minimum window width (1080) the toolbar buttons get squeezed; keeping the default width of 1520 is recommended.
 
-## 五个容易踩的实现坑（改这块代码前先看）
+## Five Implementation Pitfalls (Read Before Changing This Code)
 
-1. **上色会让 RichTextBox 触发 `TextChanged`**：`Highlight()` 里的 `SelectionColor` / `SelectionFont`
-   赋值会被控件当成内容变化。若不屏蔽，打开文件立刻被判为「未保存的改动」，而且
-   `TextChanged → 定时器 → Highlight → TextChanged` 会自激。现在用 `_painting` 旗标在
-   `Highlight()` 全程置位，`TextChanged` 里看到它就 `return`。
-2. **`WM_SETREDRAW` 关掉再打开后不一定自己重画**：表现为「有行号、没文字」（行数对，字看不见），
-   点一下编辑器或 `Ctrl+A` 才出来。修法是在恢复重绘后显式 `_box.Invalidate()`。
-   这两条都是 1.2.1 收尾时真机验出来的。
-3. **焦点在代码工作区里时，按键不能被全局键位表抢走**：`EditorForm.ProcessCmdKey` 原来只看
-   `ActiveControl is TextBoxBase`，而过滤框 / 编辑器都嵌在容器里，直接子控件是容器，
-   于是 `Ctrl+A` 被解释成「全选实例」、`Delete` 被解释成「删除选中实体」——在「过滤原版代码」
-   框里打字就删掉了房间实例、data.win 变脏（真机踩过一次，幸好没保存）。
-   现在两处都修了：`_codeWorkspace.Visible` 分支里若 `_codeWorkspace.ContainsFocus` 就直接
-   `return base.ProcessCmdKey(...)`，以及 `editingText` 改成用 `FocusedLeaf()` 逐层找真正的焦点控件。
-4. **改 `summary.txt` 的格式要同时改 `VanillaSource.Read` 的容错**：它按 `key<TAB>value` 逐行解析，
-   认不出 / 缺字段就 `return null`，对应「未校验」，**不猜**。新增字段只能追加，不能改已有键名
-   （老树还在磁盘上，改成不认就会把 Fresh 打回 Unknown，虽然后果只是多提示一次重导）。
-   单字段的容错要写清楚：`sourceChangedDuringExport` 缺字段按「没变过」走正常比对，
-   有值但读不懂（不是 yes/true/1 也不是 no/false/0）升级 Suspect —— 别把这两种合成一种。
-5. **原版代码树是自绘的（`OwnerDrawText`），节点颜色必须走 `CodeWorkspace.TreeTextColor`**：
-   `BuildTree()` 设了 `DrawMode = TreeViewDrawMode.OwnerDrawText` + `DrawNode` 自己刷背景，
-   早期版本在 `DrawNode` 里把前景色写死成「选中=亮 / 有子节点=亮 / 叶子=灰」，
-   节点上设的 `ForeColor`（橙=当前、红=过期、灰=未校验）**全被吞掉** —— 代码里明明是红色，
-   界面上却是白的，提示等于不存在（这个 bug 一直活到 1.2.1 才发现，因为光看代码看不出来）。
-   现在统一走 `TreeTextColor(node)`：选中优先 → 显式红/橙优先 → 其余沿用原观感。
-   **新增告警色一律给节点 `ForeColor`，别在 `DrawNode` 里另写规则**；自测 `codews` 组有 3 条断言钉住它。
+1. **Highlighting makes the RichTextBox fire `TextChanged`**: the `SelectionColor` / `SelectionFont`
+   assignments inside `Highlight()` are treated by the control as content changes. Without suppressing them, opening a file is immediately judged "unsaved changes", and
+   `TextChanged → timer → Highlight → TextChanged` self-excites. Now the `_painting` flag is set for the whole of
+   `Highlight()`, and `TextChanged` returns as soon as it sees it.
+2. **After `WM_SETREDRAW` is turned off and back on, a repaint is not guaranteed**: the symptom is "line numbers present, no text" (the line count is right, the characters are invisible);
+   clicking the editor or pressing `Ctrl+A` makes it appear. The fix is to call `_box.Invalidate()` explicitly after re-enabling redraw.
+   Both of these were found on real machines while wrapping up 1.2.1.
+3. **When focus is inside the code workspace, keys must not be stolen by the global key table**: `EditorForm.ProcessCmdKey` used to look only at
+   `ActiveControl is TextBoxBase`, but the filter box / editor are both nested inside containers, and the direct child control is the container,
+   so `Ctrl+A` was interpreted as "select all instances" and `Delete` as "delete the selected entity" — typing in the "Filter vanilla code"
+   box deleted room instances and made data.win dirty (hit once on a real machine; fortunately it was not saved).
+   Both places are fixed now: in the `_codeWorkspace.Visible` branch, if `_codeWorkspace.ContainsFocus` it directly does
+   `return base.ProcessCmdKey(...)`, and `editingText` now uses `FocusedLeaf()` to walk down to the real focused control.
+4. **Changing the `summary.txt` format requires changing `VanillaSource.Read`'s tolerance at the same time**: it parses line by line as `key<TAB>value`,
+   and on an unrecognized value / missing field it does `return null`, which means "unverified" — it **does not guess**. New fields may only be appended; existing key names must not be changed
+   (old trees are still on disk; making them unrecognized would knock Fresh back to Unknown, though the only consequence is one extra re-export prompt).
+   The tolerance for a single field must be spelled out: a missing `sourceChangedDuringExport` means "never changed" and the normal comparison runs,
+   while a value that cannot be understood (neither yes/true/1 nor no/false/0) escalates to Suspect — do not merge the two into one.
+5. **The vanilla code tree is owner-drawn (`OwnerDrawText`), so node colors must go through `CodeWorkspace.TreeTextColor`**:
+   `BuildTree()` sets `DrawMode = TreeViewDrawMode.OwnerDrawText` + `DrawNode` paints the background itself,
+   and early versions hard-coded the foreground color in `DrawNode` as "selected = bright / has children = bright / leaf = gray",
+   so the `ForeColor` set on the node (orange = current, red = stale, gray = unverified) was **swallowed entirely** — the code plainly said red
+   while the UI showed white, making the hint nonexistent (this bug survived until 1.2.1 because reading the code alone would not reveal it).
+   Now everything goes through `TreeTextColor(node)`: selection first → explicit red/orange next → otherwise the original look is kept.
+   **Any new warning color must be set on the node's `ForeColor`; do not write separate rules in `DrawNode`**; the `codews` selftest group pins this with 3 assertions.

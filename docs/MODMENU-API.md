@@ -1,49 +1,49 @@
-# Mod 设置面板 · 开发者接口
+# Mod Settings panel · developer API
 
-Neutraled 在游戏自己的「设置」菜单（CONFIG）里加了一行 **Mod 设置**，位置与样式和官方项完全一致 ——
-它是 **第 6 行**（`y = yy + 325`），原版「Return to Title」「Back」被顺移到第 7、8 行（`yy + 360` / `yy + 395`）。
-光标移过去按 `Z` / `Enter` 打开。
+Neutraled adds one row, **Mod Settings**, to the game's own "Settings" menu (CONFIG); its position and style match the official entries exactly —
+it is **row 6** (`y = yy + 325`), and vanilla "Return to Title" / "Back" shift down to rows 7 and 8 (`yy + 360` / `yy + 395`).
+Move the cursor onto it and press `Z` / `Enter` to open it.
 
-打开后画的是**游戏自己的二级菜单**（原生 submenu 页，`global.submenu = 51`）：
-黑框 + 星角边框、行高 35、选中红心 sprite（**按名字解析** `spr_heart`：chapter4=`3695` / chapter1=`922`，
-实现见 `api/ntl_heart_sprite.gml`；整包 mod 的索引不可移植 ⇒ lint 规则 17 禁止裸写索引）、右侧细滚动条、底部说明行 —— 与官方二级菜单同一套画法
-（字体用官方菜单的 `mainbig`，见 [MANAGE.md](MANAGE.md) §11.4）。
-主列表长这样（标题 + 5 行可见 + 底部说明行）：
+What opens is **the game's own secondary menu** (a native submenu page, `global.submenu = 51`):
+black box + star-corner border, row height 35, selected-heart sprite (**resolved by name** `spr_heart`: chapter4=`3695` / chapter1=`922`,
+see `api/ntl_heart_sprite.gml` for the implementation; indexes are not portable across whole-pack mods ⇒ lint rule 17 forbids bare indexes), a thin scrollbar on the right, and a description line at the bottom — the same drawing scheme as the official secondary menu
+(the font is the official menu's `mainbig`, see [MANAGE.md](MANAGE.md) §11.4).
+The main list looks like this (title + 5 visible rows + bottom description line):
 
 ```
-MOD 设置
-  章节选择                        7 个章节
-  已加载模组                      3 个模组
-  界面语言                    < zh >
-  重新部署并重启
-  ← 你的 mod 项出现在这里 →
-  关闭面板                 ← 超过 5 行自动滚动（右侧三角提示）
+MOD SETTINGS
+  Chapter select                  7 chapters
+  Loaded mods                     3 mods
+  UI language                 < zh >
+  Redeploy and restart
+  ← your mod entries appear here →
+  Close panel              ← auto-scrolls past 5 rows (triangle hint on the right)
 
- 说明行：随光标显示当前这一行的说明（同时也是消息行）
+ Description line: shows the description of the current row as the cursor moves (also the message line)
 ```
 
-**任何 mod 都可以往这个列表里加自己的项**，不需要改 Neutraled 本体。
+**Any mod can add its own entries to this list** without modifying Neutraled itself.
 
-## 1. 加一项（3 行代码）
+## 1. Adding an entry (3 lines of code)
 
-在 mod 自己的脚本里调用。脚本放在 **`mods/<mod 名>/<作者>/<章节>/gml/*.gml`**（注意是 `gml/`，不是 `scripts/`；
-`scripts/` 是 lua 用的），**文件名就是脚本名**，其中名为 **`main.gml` 的那个是入口**，部署时被注入进
-`scr_ntl_init` 的清单、在游戏启动时执行一次（其余文件只是同名脚本资源，等别人调用）。
-入口内直接写顶层语句即可（老式脚本写法，不需要包成函数）：
+Call it from the mod's own scripts. Scripts live in **`mods/<mod name>/<author>/<chapter>/gml/*.gml`** (note `gml/`, not `scripts/`;
+`scripts/` is for lua). **The file name is the script name**, and the one named **`main.gml` is the entry point**: at deploy time it is injected into
+`scr_ntl_init`'s list and runs once when the game starts (the other files are just script resources of the same name, waiting to be called).
+Write top-level statements directly inside the entry file (old-style script; no need to wrap them in a function):
 
 ```gml
 ntl_menu_add("mymod.speed", "速度倍率", "2x", "mymod_toggle_speed", "按键切换游戏速度倍率");
 ```
 
-- 第 1 个参数：**唯一 id**（重复调用 = 覆盖，热重载不会出现两行）
-- 第 2 个：左侧标签文案
-- 第 3 个：右侧数值文案（可留空 `""`）
-- 第 4 个：**动作脚本名**（玩家在这一项上按 `Z`/`Enter` 时调用）；留空 = 只显示、按了没反应
-- 第 5 个（可选）：这一项的**说明**，画在面板底部说明行（官方二级菜单那个位置）
+- Argument 1: the **unique id** (a repeat call = an override, so hot-reload never produces two rows)
+- Argument 2: the left-hand label text
+- Argument 3: the right-hand value text (may be empty `""`)
+- Argument 4: the **action script name** (called when the player presses `Z`/`Enter` on this entry); leave empty = display only, no reaction to a press
+- Argument 5 (optional): the entry's **description**, drawn on the panel's bottom description line (the official secondary menu's spot)
 
-第 4 个参数是**脚本名（字符串）**，Neutraled 用 `asset_get_index(名字)` 去找 ⇒ 它必须是**真实存在的脚本资源**，
-所以每个动作都得是 `gml/` 目录下的**独立 .gml 文件**（文件名 = 动作名）。不能传函数引用、也不能传 lambda。
-动作脚本被调用时**不带参数**。动作脚本就是普通脚本：
+Argument 4 is a **script name (string)**; Neutraled looks it up with `asset_get_index(name)` ⇒ it must be a **script resource that really exists**,
+so every action has to be a **separate .gml file** under the `gml/` directory (file name = action name). You cannot pass a function reference or a lambda.
+The action script is called **with no arguments**. An action script is just an ordinary script:
 
 ```gml
 /// mymod_toggle_speed()
@@ -51,75 +51,75 @@ global.mymod_speed = (global.mymod_speed == 1) ? 2 : 1;
 ntl_menu_set_value("mymod.speed", string(global.mymod_speed) + "x");
 ```
 
-## 2. 多语言文案
+## 2. Localized text
 
-传 `"i18n:键名"` 就走 i18n 表（键放在你 mod 自己的 `files/lang/*.json` 里），否则按字面量画。
-标签、数值、说明三个字段都支持：
+Passing `"i18n:<key>"` routes through the i18n table (keys live in your mod's own `files/lang/*.json`); otherwise the text is drawn literally.
+All three fields — label, value, description — support this:
 
 ```gml
 ntl_menu_add("mymod.speed", "i18n:mymod.speed", "i18n:mymod.speed.value", "mymod_toggle_speed", "i18n:mymod.speed.desc");
 ```
 
-## 3. 完整接口
+## 3. Full API
 
-| 函数 | 作用 |
+| Function | Purpose |
 | --- | --- |
-| `ntl_menu_add(id, label, value, action, desc)` | 加一项 / 覆盖同 id 项（`desc` 可选，画在说明行） |
-| `ntl_menu_set_value(id, value)` | 只改右侧数值文案（返回 1 = 改到了） |
-| `ntl_menu_remove(id)` | 撤掉自己加的一项 |
-| `ntl_menu_clear()` | 清空所有 mod 注册项（Neutraled 重载 mod 时自己调） |
-| `ntl_menu_count()` | 当前注册了几项（只读） |
-| `ntl_menu_entry(i)` | 取第 i 项的 ds_map：`id` / `label` / `value` / `action` / `desc`（只读，越界返回 -1） |
+| `ntl_menu_add(id, label, value, action, desc)` | add an entry / override the entry with the same id (`desc` optional, drawn on the description line) |
+| `ntl_menu_set_value(id, value)` | changes only the right-hand value text (returns 1 = it was found and changed) |
+| `ntl_menu_remove(id)` | removes an entry you added |
+| `ntl_menu_clear()` | clears every mod-registered entry (Neutraled calls it itself when reloading mods) |
+| `ntl_menu_count()` | how many entries are registered (read-only) |
+| `ntl_menu_entry(i)` | returns the ds_map of entry i: `id` / `label` / `value` / `action` / `desc` (read-only, returns -1 when out of range) |
 
-## 4. 游戏本身那一行也想改？
+## 4. Want to change the game's own row too?
 
-入口那一行的**标签与数值**由 Neutraled 自己画（`api/ntl_settings_row_draw.gml`，3 个参数，
-注入 `obj_darkcontroller` 的 Draw、插在官方红心那一行之前），文案取 i18n 键 `set.row`（标签）
-与 `set.value`（数值，参数 1 = **本产物实际加载**的 mod 数，读产物目录的 `Neutraled/mods.json`）。
+The entry row's **label and value** are drawn by Neutraled itself (`api/ntl_settings_row_draw.gml`, 3 arguments,
+injected into `obj_darkcontroller`'s Draw and inserted before the official heart row); the text comes from the i18n keys `set.row` (label)
+and `set.value` (value; argument 1 = the number of mods **actually loaded in this product**, read from `Neutraled/mods.json` in the product directory).
 
-**红心不用它画** —— 游戏自己的 `draw_sprite(<红心 sprite 索引>, 0, _heartXPos, yy + 160 + coord * 35)` 正好落在第 6 行上
-（那个索引每章不同：chapter4=3695、chapter1=922，所以 Neutraled 自己的面板一律用 `ntl_heart_sprite()` 按名字取，见 [MANAGE.md §11.4](MANAGE.md) 教训 5），
-坐标公式原样复用（这也是「和官方一致」的关键：行高 35、缩进 `_xPos`、数值列 `_selectXPos` 都用官方那三个变量）。
-纯 ASCII 文案沿用游戏当前字体（`fnt_main`），只有中文/日文才切 `ntl_font_cjk`。
-部署时会对 `fnt_main` 等字体做**缺字补全**（见 [MANAGE.md §11.2](MANAGE.md)），所以 mod 用自己的语言写文案也不会画不出来。
+**The heart is not drawn by it** — the game's own `draw_sprite(<heart sprite index>, 0, _heartXPos, yy + 160 + coord * 35)` lands exactly on row 6
+(that index differs per chapter: chapter4=3695, chapter1=922, so Neutraled's own panel always obtains it by name via `ntl_heart_sprite()`, see lesson 5 in [MANAGE.md §11.4](MANAGE.md)),
+and the coordinate formula is reused verbatim (which is also the key to "matching the official menu": row height 35, indent `_xPos`, value column `_selectXPos` all use the official three variables).
+Pure ASCII text uses the game's current font (`fnt_main`); only Chinese/Japanese switches to `ntl_font_cjk`.
+At deploy time fonts such as `fnt_main` get **missing-glyph completion** (see [MANAGE.md §11.2](MANAGE.md)), so a mod writing text in its own language still renders.
 
-按键同样在 `obj_darkcontroller` 的 Step 里接管（`api/ntl_settings_row_press.gml`），
-注入点在原版 `if (global.submenucoord[30] == 0)` 之前、且已在 `button1_p() && onebuffer < 0` 分支内
-（那时游戏的按键缓冲 `onebuffer`/`twobuffer` 刚被置位）⇒「一次按键只触发一次」由游戏自己的缓冲保证，
-面板页也不会把打开面板的那一次按键再吃一遍。
+Key handling is likewise taken over in `obj_darkcontroller`'s Step (`api/ntl_settings_row_press.gml`),
+injected before the vanilla `if (global.submenucoord[30] == 0)` and already inside the `button1_p() && onebuffer < 0` branch
+(at which point the game's key buffers `onebuffer`/`twobuffer` have just been set) ⇒ "one press triggers once" is guaranteed by the game's own buffering,
+and the panel page does not swallow the keypress that opened the panel either.
 
-## 5. 实战案例：60 FPS mod 的 6 个开关
+## 5. Case study: the 60 FPS mod's 6 switches
 
-`mods/60fps_layer/badartadventure/<章>/` 是**源码级差异层**（整包 mod 抽出来的补丁），它原本自带一个
-`MOD SETTINGS` 页（`submenu == 50`）—— 但那一页所在的 `obj_darkcontroller` 的 Draw/Step 已经交还给
-Neutraled 自己注入（见 [PIPELINE.md](PIPELINE.md)「层不许覆盖 Neutraled 自己补丁的对象」），所以该页进不去。
-改造方式就是本文档的接口：
+`mods/60fps_layer/badartadventure/<chapter>/` is a **source-level diff layer** (a patch extracted from a whole-pack mod); it originally shipped its own
+`MOD SETTINGS` page (`submenu == 50`) — but the `obj_darkcontroller` Draw/Step that host that page were handed back to
+Neutraled for its own injection (see "layers may not override objects that Neutraled itself patches" in [PIPELINE.md](PIPELINE.md)), so that page is unreachable.
+The migration is simply this document's API:
 
-| 文件（`gml/`，文件名 = 脚本名） | 作用 |
+| File (`gml/`, file name = script name) | Purpose |
 | --- | --- |
-| `main.gml` | 入口，只调 `fps_ntl_menu_register();` |
-| `fps_ntl_menu_register.gml` | 6 次 `ntl_menu_add(...)` + `ntl_menu_remove(...)`（先清自己的旧 id，热重载不重复） |
-| `fps_ntl_menu_value.gml` | 把开关状态翻成文案（关 / 渐进 / 完全 / 2 倍 / 4 倍 …） |
-| `fps_ntl_menu_desc.gml` | 6 条中文说明 |
-| `fps_ntl_flag.gml` / `fps_ntl_set_flag.gml` | 安全读写 `global.flag[n]`（存档字段可能不存在/是字符串） |
-| `fps_ntl_toggle_{ow,bt,debug,gerson,speed,textskip}.gml` | 6 个动作脚本，各自改状态后 `ntl_menu_set_value(id, ...)` 刷新数值 |
+| `main.gml` | entry point, only calls `fps_ntl_menu_register();` |
+| `fps_ntl_menu_register.gml` | six `ntl_menu_add(...)` calls + `ntl_menu_remove(...)` (clears its own old ids first so hot-reload does not duplicate) |
+| `fps_ntl_menu_value.gml` | turns switch state into text (off / gradual / full / 2x / 4x …) |
+| `fps_ntl_menu_desc.gml` | 6 Chinese description lines |
+| `fps_ntl_flag.gml` / `fps_ntl_set_flag.gml` | safe read/write of `global.flag[n]` (a save field may be absent or a string) |
+| `fps_ntl_toggle_{ow,bt,debug,gerson,speed,textskip}.gml` | the 6 action scripts; each changes its state and then refreshes the value with `ntl_menu_set_value(id, ...)` |
 
-注册的 6 个 id：`fps.ow_stick` / `fps.bt_stick` / `fps.debug` / `fps.gerson` / `fps.speed` / `fps.textskip`。
-面板里它们排在 4 个固定项之后（主列表变成 4 + 6 = 10 行，超过 5 行自动滚动）。
+The 6 registered ids: `fps.ow_stick` / `fps.bt_stick` / `fps.debug` / `fps.gerson` / `fps.speed` / `fps.textskip`.
+In the panel they sit after the 4 fixed entries (the main list becomes 4 + 6 = 10 rows and auto-scrolls past 5).
 
-两条经验：
+Two lessons:
 
-1. **数值要自己刷新**：`ntl_menu_set_value` 只改文案，Neutraled 不会替你去读状态 ⇒ 动作脚本里读完写完顺手刷新一次。
-2. **文案进字体字符集**：部署时字体补全会扫 `mods/**/gml/*.gml` 里的字符串字面量（见 [MANAGE.md §11.2](MANAGE.md)），
-   所以中文标签/说明能画出来；反过来说**别把文案拼在运行时**（例如 `"速度" + string(n)`），那样补全扫不到，画出来是空洞。
+1. **Refresh the value yourself**: `ntl_menu_set_value` only changes the text; Neutraled will not read your state for you ⇒ read, write, then refresh in the action script.
+2. **Text must reach the font's character set**: at deploy time font completion scans string literals in `mods/**/gml/*.gml` (see [MANAGE.md §11.2](MANAGE.md)),
+   so Chinese labels/descriptions render; conversely **do not build text at runtime** (e.g. `"速度" + string(n)`), because the completion scan cannot see it and it renders as empty boxes.
 
-## 6. 排错
+## 6. Troubleshooting
 
-- 日志：`%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`
-  - `[接口] 面板项已注册: <id>` = 注册成功
-  - `[接口] 触发 <脚本名>` = 动作被调用
-  - `[接口] 找不到脚本 <名>（id=…）` = 脚本名写错或脚本没被加载
-  - `[面板] 已打开（submenu 51，已加载 N / 已安装 M 个模组）` / `[面板] 已关闭` = 进出面板
-- 面板里 mod 项排在「重新部署并重启」下面、「关闭面板」上面；主列表按 `X` 回设置菜单，子列表按 `X` 回主列表。
-- 退出码与「面板不出现」：先看部署日志里那几条 `增强:` 有没有全（缺哪条就说明那个锚点没命中），
-  再确认玩的是**部署过的那一章**。
+- Log: `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log`
+  - `[API] panel entry registered: <id>` = registration succeeded
+  - `[API] trigger <script name>` = the action was called
+  - `[API] script not found <name> (id=…)` = the script name is wrong or the script was not loaded
+  - `[Panel] opened (submenu 51, loaded N / installed M mods)` / `[Panel] closed` = entering/leaving the panel
+- In the panel, mod entries sit below "Redeploy and restart" and above "Close panel"; in the main list `X` returns to the Settings menu, and in a sub-list `X` returns to the main list.
+- Exit codes and "the panel never appears": first check whether all the `enhance:` lines in the deploy log are present (a missing one means that anchor did not match),
+  then confirm you are playing **the chapter that was actually deployed**.

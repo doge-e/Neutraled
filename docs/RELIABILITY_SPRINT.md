@@ -1,114 +1,114 @@
-# 可靠性维护冲刺报告（RELIABILITY_SPRINT）
+# Reliability maintenance sprint report (RELIABILITY_SPRINT)
 
-> 任务：让 Neutraled 更可靠、更易验证、更易维护（不做新功能）。
-> 日期：2026-11-20 · 分支：main · 本轮提交：`6f2ddce`（未推送、未打 tag）
-> 结论：**确认并修复 2 个正确性缺陷**（部署缓存指纹在发布布局 / 开发布局下双重失效），
-> 各自附带可复现的隔离回归测试；正式发布产物、用户存档、Mods、索引数据全部未改动。
+> Task: make Neutraled more reliable, easier to verify and easier to maintain (no new features).
+> Date: 2026-11-20 · Branch: main · This round's commit: `6f2ddce` (not pushed, no tag)
+> Conclusion: **2 correctness defects confirmed and fixed** (the deployment cache fingerprint failed in both the release layout and the development layout),
+> each with a reproducible isolated regression test; the official release artifact, user saves, Mods and index data are all unchanged.
 
 ---
 
-## 1. 基线与工作区状态
+## 1. Baseline and workspace state
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 仓库 | `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled` |
-| 分支 / 起点 HEAD | `main` / `1374204`（任务 03：发布替换失败恢复） |
-| origin/main（本地引用） | `ffd23e1`，本地领先 2（未 fetch 远端） |
-| 任务前工作区 | 仅 `?? index/entities.json`（任务前既有、只读） |
-| 工具链 | dotnet **9.0.320**（`C:\Users\doge_e\.dotnet`，需 `DOTNET_ROOT`） |
-| 保护基线（任务前 → 任务后） | `bin\ntl-gui.exe` 64,185,267 B / `2CFC206B17B7786D` → **不变** |
-| 正式发布目录 | `…\release\Neutraled-1.2.1` 1021 files / 92,629,435 B → **不变** |
+| Repository | `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled` |
+| Branch / starting HEAD | `main` / `1374204` (task 03: release-replacement failure recovery) |
+| origin/main (local reference) | `ffd23e1`, local ahead by 2 (remote not fetched) |
+| Workspace before the task | Only `?? index/entities.json` (pre-existing, read-only) |
+| Toolchain | dotnet **9.0.320** (`C:\Users\doge_e\.dotnet`, requires `DOTNET_ROOT`) |
+| Protected baseline (before → after) | `bin\ntl-gui.exe` 64,185,267 B / `2CFC206B17B7786D` → **unchanged** |
+| Official release directory | `…\release\Neutraled-1.2.1` 1021 files / 92,629,435 B → **unchanged** |
 
-受保护的用户数据核对（任务后实测）：`index\entities.json` 4,976,971 B（mtime 11-18 14:15，未变）、
-`mods/` 1 目录 + `mods.off/` 39 目录（未变）、`%LOCALAPPDATA%\DELTARUNE\filech*` 36 文件 678,258 B（未触碰）。
+Protected user data check (measured after the task): `index\entities.json` 4,976,971 B (mtime 11-18 14:15, unchanged),
+`mods/` 1 directory + `mods.off/` 39 directories (unchanged), `%LOCALAPPDATA%\DELTARUNE\filech*` 36 files 678,258 B (untouched).
 
-## 2. 审查过的候选问题与优先级理由
+## 2. Candidate issues reviewed and why they were prioritised
 
-| # | 候选 | 结论 | 优先级理由 |
+| # | Candidate | Verdict | Why this priority |
 |---|---|---|---|
-| A | 发布/安装布局下 `api=`/`fonts=` 指纹恒为 `noapi`/`nofonts` | **确认缺陷，已修** | 改 `api/*.gml`、字体包后部署签名不变 ⇒ `--launch`/`--deploy` **静默复用旧缓存**、跑旧 API；用户日常双击 `bin\ntl-gui.exe`，无感中招，只能靠 `--force` 规避 |
-| B | 开发布局下 `build=` 指纹只指向 `dotnet.exe`（或只算入口程序集） | **确认缺陷，已修** | 改 `builder/Injector.cs` 等部署/注入逻辑后签名不变 ⇒ 静默用旧注入补丁；开发者改代码却不生效，排查成本极高 |
-| C | `AssetRoot()` 判据（含 `api` + 同层 `builder/fonts/lang`）可能误匹配无关目录 | 评估后接受 | 从 exe 目录向上最近优先、最多 8 级；误命中需伪造同名结构，概率极低；有回退路径 |
-| D | `docs/AUDIT_01.md` 的 N2/M2：api 指纹用「大小+时间」而非内容哈希 | **明确不改** | 改哈希口径会让每次 `git checkout` 都强制全量重部署；真正触发需「保时间戳复制文件」这种非常规操作，收益低风险高 |
-| E | 发布脚本 swap 回滚（任务 03 刚修） | 复核通过，无新问题 | `tools/package.ps1` 已改为 staging + `.bak-<ts>` + 恢复校验 + 失败保留全部可恢复内容 |
+| A | In the release/install layout the `api=`/`fonts=` fingerprints are always `noapi`/`nofonts` | **Confirmed defect, fixed** | After changing `api/*.gml` or a font pack the deployment signature does not change ⇒ `--launch`/`--deploy` **silently reuse the old cache** and run the old API; users double-click `bin\ntl-gui.exe` every day, hit it without noticing, and can only work around it with `--force` |
+| B | In the development layout the `build=` fingerprint points only at `dotnet.exe` (or counts only the entry assembly) | **Confirmed defect, fixed** | After changing deployment/injection logic such as `builder/Injector.cs` the signature does not change ⇒ the old injection patch is silently used; developers change code and it does not take effect, making diagnosis extremely costly |
+| C | The `AssetRoot()` criterion (contains `api` + a sibling `builder/fonts/lang`) may match an unrelated directory | Accepted after evaluation | Nearest-first upward from the exe directory, at most 8 levels; a false hit would require forging a structure with the same names, which is extremely unlikely; there is a fallback path |
+| D | N2/M2 in `docs/AUDIT_01.md`: the api fingerprint uses "size + time" instead of a content hash | **Explicitly not changing** | Switching to a hash would force a full redeployment after every `git checkout`; a real trigger requires the unusual operation of "copying files while preserving timestamps", so the payoff is low and the risk high |
+| E | Release-script swap rollback (just fixed in task 03) | Re-reviewed, no new problems | `tools/package.ps1` now uses staging + `.bak-<ts>` + restore verification + keeping all recoverable content on failure |
 
-## 3. 每项改动的文件 / 原因 / 效果
+## 3. Files / reason / effect for each change
 
-### 改动 1 — 资产根定位（缺陷 A）
-- 文件：`builder/Cache.cs`
-- 原因：`ApiFingerprint()` / `FontsFingerprint()` 用
-  `Path.Combine(AppContext.BaseDirectory, "..","..","..","..","api")`，只对开发布局
-  `<Neutraled>\gui\bin\Release\net9.0-windows\` 成立；发布/安装布局
-  `<Neutraled>\bin\ntl-gui.exe` 上溯 4 级 = `C:\Program Files (x86)\Steam\steamapps\api`（不存在）。
-- 改动：新增 `private static string? AssetRoot()` —— 从 `AppContext.BaseDirectory` 向上最多 8 级，
-  找「含 `api` 子目录、且同层有 `builder`/`fonts`/`lang` 之一」的目录；命中返回该目录，
-  否则 `null`（回退旧「上溯 4 级」行为）。两个指纹函数改为优先用 `AssetRoot()`。
-- **public 签名不变**，调用点（`SignatureRaw` 的 `api=`/`fonts=`、`--cache-check` 显示）未动。
+### Change 1 — asset root location (defect A)
+- File: `builder/Cache.cs`
+- Reason: `ApiFingerprint()` / `FontsFingerprint()` used
+  `Path.Combine(AppContext.BaseDirectory, "..","..","..","..","api")`, which only holds for the development layout
+  `<Neutraled>\gui\bin\Release\net9.0-windows\`; for the release/install layout
+  `<Neutraled>\bin\ntl-gui.exe`, going up 4 levels gives `C:\Program Files (x86)\Steam\steamapps\api` (which does not exist).
+- Change: added `private static string? AssetRoot()` — walk up to 8 levels from `AppContext.BaseDirectory`,
+  find a directory that "contains an `api` subdirectory and has one of `builder`/`fonts`/`lang` at the same level"; return it when found,
+  otherwise `null` (falling back to the old "up 4 levels" behaviour). Both fingerprint functions now prefer `AssetRoot()`.
+- **The public signature is unchanged**; the call sites (`api=`/`fonts=` in `SignatureRaw`, the `--cache-check` display) were not touched.
 
-### 改动 2 — 构建器指纹（缺陷 B）
-- 文件：`builder/Cache.cs`
-- 原因：`BuilderFingerprint()` 用 `Environment.ProcessPath`；开发布局
-  （`dotnet ntl-gui.dll`）下指向 `dotnet.exe`（长度/mtime 固定）。**且**即使改用入口程序集，
-  入口是 `ntl-gui.dll`（179 KB、很少重建），真正的部署/注入逻辑在 `ntl-builder.dll`（1.6 MB）。
-- 改动：同时纳入「入口程序集」与「本程序集（`typeof(Cache).Assembly`）」的 `长度@mtime`，
-  以 `|` 连接；两者都取不到时回退 `Environment.ProcessPath`（单文件发布 `Location` 为空 ⇒ 行为同旧版）。
+### Change 2 — builder fingerprint (defect B)
+- File: `builder/Cache.cs`
+- Reason: `BuilderFingerprint()` used `Environment.ProcessPath`; under the development layout
+  (`dotnet ntl-gui.dll`) it points at `dotnet.exe` (fixed length/mtime). **And** even switching to the entry assembly would not help:
+  the entry is `ntl-gui.dll` (179 KB, rarely rebuilt) while the real deployment/injection logic lives in `ntl-builder.dll` (1.6 MB).
+- Change: now includes the `length@mtime` of both the "entry assembly" and "this assembly (`typeof(Cache).Assembly`)",
+  joined with `|`; if neither can be obtained it falls back to `Environment.ProcessPath` (for single-file publish `Location` is empty ⇒ same behaviour as before).
 
-### 改动 3 / 4 — 两项隔离回归测试（新增）
-- `tools/cache-asset-root-test.ps1`（T1–T5）：在 `%TEMP%` 复制 dev 产物 + `api/` + `fonts/`
-  构造模拟发布布局，断言指纹非 `noapi`、与 dev 一致、随 api 文件变化、缺失时降级。
-- `tools/cache-build-fp-test.ps1`（S1/S2/S2b/S3）：只改 `ntl-gui.dll` / `ntl-builder.dll` 的 mtime
-  （内容不动），断言状态签名变化，最后恢复并断言回到基线。
-- 两个脚本都**不碰真实缓存、不碰正式发布产物**（gameRoot 用 `%TEMP%`），退出码 0/1/2。
+### Changes 3 / 4 — two isolated regression tests (new)
+- `tools/cache-asset-root-test.ps1` (T1–T5): copies the dev artifacts + `api/` + `fonts/` into `%TEMP%`
+  to build a simulated release layout, and asserts that the fingerprint is not `noapi`, matches dev, changes when an api file changes, and degrades when it is missing.
+- `tools/cache-build-fp-test.ps1` (S1/S2/S2b/S3): only changes the mtime of `ntl-gui.dll` / `ntl-builder.dll`
+  (content untouched), asserts that the state signature changes, then restores and asserts it returns to the baseline.
+- Neither script **touches the real cache or the official release artifacts** (gameRoot uses `%TEMP%`); exit codes are 0/1/2.
 
-## 4. 修复前后行为差异
+## 4. Behaviour differences before and after the fix
 
-| 场景 | 修复前 | 修复后 |
+| Scenario | Before the fix | After the fix |
 |---|---|---|
-| 发布布局 `--cache-check` 的 `api 指纹` | `noapi` | `685abc4d36f9cdfc`（与 dev 一致） |
-| 发布布局 `fonts 指纹` | `nofonts` | 正常哈希 |
-| 改 `api/*.gml` 后（发布布局） | 签名不变 ⇒ 静默复用旧缓存 | 签名变化 ⇒ 自动重新部署 |
-| dev 布局改 `builder/*.cs` 重建后 | 签名不变（`dotnet.exe` 固定 / 只看 `ntl-gui.dll`） | 签名变化（`ntl-builder.dll` 入签名） |
-| dev 布局状态签名 | `686d78bbf434742d` | `6b9531fdc27cd3ca`（口径变化，属预期） |
-| `api/` 目录缺失 | `noapi`，exit 0 | 不变（T5 守护） |
-| 单文件发布 | 用发布 exe 指纹 | 不变（`Location` 空 ⇒ 回退 `ProcessPath`） |
+| `api fingerprint` of `--cache-check` in the release layout | `noapi` | `685abc4d36f9cdfc` (matches dev) |
+| `fonts fingerprint` in the release layout | `nofonts` | A normal hash |
+| After changing `api/*.gml` (release layout) | Signature unchanged ⇒ silently reuses the old cache | Signature changes ⇒ redeploys automatically |
+| After rebuilding `builder/*.cs` in the dev layout | Signature unchanged (`dotnet.exe` is fixed / only `ntl-gui.dll` was considered) | Signature changes (`ntl-builder.dll` is now in the signature) |
+| Dev-layout state signature | `686d78bbf434742d` | `6b9531fdc27cd3ca` (definition changed, as expected) |
+| `api/` directory missing | `noapi`, exit 0 | Unchanged (guarded by T5) |
+| Single-file publish | Uses the release exe fingerprint | Unchanged (`Location` empty ⇒ falls back to `ProcessPath`) |
 
-⚠️ **重要边界**：本轮**没有重新打包**（任务明确禁止覆盖 `bin\ntl-gui.exe` 与正式发布目录），
-因此现存的 `bin\ntl-gui.exe`（`2CFC206B…`）与正式包 `install\ntl-gui.exe` **仍是旧逻辑**；
-修复只在下次打包后对用户生效。这一点已列入「未完成工作」。
+⚠️ **Important boundary**: this round **did not repackage** (the task explicitly forbids overwriting `bin\ntl-gui.exe` and the official release directory),
+so the existing `bin\ntl-gui.exe` (`2CFC206B…`) and the official package's `install\ntl-gui.exe` **still contain the old logic**;
+the fix only reaches users after the next packaging. This is listed under "unfinished work".
 
-## 5. 测试命令与实际结果
+## 5. Test commands and actual results
 
-| 命令 | 修复前 | 修复后 |
+| Command | Before the fix | After the fix |
 |---|---|---|
-| `dotnet build gui\Neutraled.Gui.csproj -c Release` | — | **0 错误** / 39 警告（均既有） |
-| `dotnet build builder\Neutraled.Builder.csproj -c Release` | — | **0 错误** / 0 警告 |
-| `powershell -File tools\cache-asset-root-test.ps1` | T1 PASS、**T2/T3/T4 FAIL**（api=noapi）→ exit 1 | **T1–T5 全 PASS** → exit 0 |
-| `powershell -File tools\cache-build-fp-test.ps1` | S1 PASS、**S2 FAIL**（base=touched）→ exit 1 | **S1/S2/S2b/S3 全 PASS** → exit 0 |
+| `dotnet build gui\Neutraled.Gui.csproj -c Release` | — | **0 errors** / 39 warnings (all pre-existing) |
+| `dotnet build builder\Neutraled.Builder.csproj -c Release` | — | **0 errors** / 0 warnings |
+| `powershell -File tools\cache-asset-root-test.ps1` | T1 PASS, **T2/T3/T4 FAIL** (api=noapi) → exit 1 | **T1–T5 all PASS** → exit 0 |
+| `powershell -File tools\cache-build-fp-test.ps1` | S1 PASS, **S2 FAIL** (base=touched) → exit 1 | **S1/S2/S2b/S3 all PASS** → exit 0 |
 
-关键实测值：
-- 资产根：`dev api=685abc4d36f9cdfc`、`pub api=685abc4d36f9cdfc`、改文件后 `7b4c738a723fc2ea`、缺失时 `noapi`。
-- 构建器指纹：`base=6b9531fdc27cd3ca` → touch `ntl-gui.dll` = `1d15514cd6d68b0f` → touch `ntl-builder.dll` = `cc094d960e6668e2` → 恢复 = 基线。
-- **未执行**：`tools/verify-all.ps1` 全量验证（会部署并启动游戏，超出本任务边界）、单文件发布实测（需打包，被禁止）。
+Key measured values:
+- Asset root: `dev api=685abc4d36f9cdfc`, `pub api=685abc4d36f9cdfc`, `7b4c738a723fc2ea` after changing a file, `noapi` when missing.
+- Builder fingerprint: `base=6b9531fdc27cd3ca` → touch `ntl-gui.dll` = `1d15514cd6d68b0f` → touch `ntl-builder.dll` = `cc094d960e6668e2` → restore = baseline.
+- **Not performed**: the full `tools/verify-all.ps1` verification (it deploys and launches the game, beyond this task's boundary), and a single-file publish test (requires packaging, which is forbidden).
 
-## 6. 代码复查发现、已知风险、未覆盖场景
+## 6. Code-review findings, known risks, uncovered scenarios
 
-**复查中发现并修掉的问题（自我纠正）**
-- 改动 2 的**初版只算入口程序集**，我实测 `touch ntl-builder.dll` 后签名**仍不变** ⇒ 缺陷实质未修好；
-  已扩展为「入口 + 本程序集」，并给测试补了 S2b 断言。这正是 Phase 3 独立复查的价值。
-- 编辑期事故：改 `.ps1` 后丢了 UTF-8 BOM（PS 5.1 按 ANSI 解码导致中文乱码 + 解析错误）；
-  已用字节级补回 BOM，并用 `[Parser]::ParseFile` 验证 0 错误。**教训：改仓库 .ps1 必须保 BOM**。
+**Problems found and fixed during review (self-correction)**
+- The **first version of change 2 only counted the entry assembly**; after actually running `touch ntl-builder.dll` the signature **still did not change** ⇒ the defect was not really fixed;
+  it was then extended to "entry + this assembly", and the S2b assertion was added to the tests. This is exactly the value of the independent review in Phase 3.
+- Editing accident: after editing a `.ps1` the UTF-8 BOM was lost (PowerShell 5.1 decoded it as ANSI, producing mojibake and parse errors);
+  the BOM was restored at byte level and `[Parser]::ParseFile` verified 0 errors. **Lesson: editing a repo .ps1 must preserve the BOM**.
 
-**已知风险**
-- `AssetRoot()` 判据可能误匹配「恰好含 api/ 且同层有 lang/ 的无关目录」；概率低，且从 exe 向上最近优先。
-- `AssetRoot()` 未做进程内缓存，每章部署多几次 `Directory.Exists`（微秒级，可忽略）。
-- 签名口径变化 ⇒ 升级后**首次** `--launch`/`--deploy` 会重新部署一次（安全方向，属预期）。
+**Known risks**
+- The `AssetRoot()` criterion may false-match "an unrelated directory that happens to contain api/ and has lang/ at the same level"; the probability is low, and the nearest-first upward search from the exe applies.
+- `AssetRoot()` is not cached in-process, so each chapter deployment performs a few extra `Directory.Exists` calls (microseconds, negligible).
+- The signature definition changed ⇒ the **first** `--launch`/`--deploy` after upgrading redeploys once (a safe direction, as expected).
 
-**未覆盖**
-- 单文件发布的 `Assembly.Location` 为空的路径只做了代码推理，未实测（需打包）。
-- 权限受限 / 跨卷目录下的 `AssetRoot()` 行为未测（有 `try/catch` 与回退）。
-- `docs/AUDIT_01.md` 的 N2/M2（内容哈希）仍是已知限制。
+**Not covered**
+- The single-file publish path where `Assembly.Location` is empty was reasoned about in code only, not measured (requires packaging).
+- `AssetRoot()` behaviour with restricted permissions / across volumes is untested (there is `try/catch` and a fallback).
+- N2/M2 in `docs/AUDIT_01.md` (content hash) remains a known limitation.
 
-## 7. 本地提交记录与最终工作区状态
+## 7. Local commit record and final workspace state
 
 ```
 6f2ddce fix(cache): 部署签名的 api/fonts/build 指纹在发布布局与开发布局下失效
@@ -119,24 +119,24 @@
 1374204 fix(tools): 发布替换失败时自动恢复原正式目录…（任务 03，未推送）
 ```
 
-最终工作区：`?? index/entities.json`（任务前既有、只读、未提交）。
-**未推送远端、未创建 tag。**
+Final workspace: `?? index/entities.json` (pre-existing, read-only, not committed).
+**Not pushed to the remote, no tag created.**
 
-## 8. 未完成工作与下一轮最值得做的任务
+## 8. Unfinished work and the most valuable tasks for the next round
 
-1. **重新打包并覆盖 `bin\ntl-gui.exe`**（本轮禁止）：让缺陷 A/B 的修复真正到达用户；
-   打包后建议跑一次 `--cache-check` 确认发布布局打印 16 位 api 指纹。
-2. 把两项回归测试挂进 `tools/verify-all.ps1`，让日常验证自动覆盖缓存指纹。
-3. （可选，需权衡）N2/M2：api 指纹改「内容哈希」需同时解决 `git checkout` 后 mtime 变化
-   带来的强制重部署，建议单独任务评估。
-4. `docs/AUDIT_01.md` 的 N1 结论（「改 api 正常情况下会自动失效」）应标注：**仅在开发布局成立**，
-   发布布局已由 `6f2ddce` 修复。
+1. **Repackage and overwrite `bin\ntl-gui.exe`** (forbidden this round): so that the fixes for defects A/B actually reach users;
+   after packaging, run `--cache-check` once to confirm the release layout prints a 16-character api fingerprint.
+2. Hook the two regression tests into `tools/verify-all.ps1` so that routine verification automatically covers the cache fingerprints.
+3. (Optional, needs a trade-off) N2/M2: switching the api fingerprint to a "content hash" also requires solving the forced redeployment
+   caused by mtime changes after `git checkout`; suggest evaluating it as a separate task.
+4. The N1 conclusion in `docs/AUDIT_01.md` ("changing api normally invalidates the cache automatically") should be annotated: **it only holds in the development layout**;
+   the release layout is already fixed by `6f2ddce`.
 
-## 9. 保护性确认（任务后实测）
+## 9. Protective confirmation (measured after the task)
 
-- `bin\ntl-gui.exe`：64,185,267 B / `2CFC206B17B7786D` —— **与任务前完全一致，未覆盖**。
-- 正式发布目录 `…\release\Neutraled-1.2.1`：1021 files / 92,629,435 B，`install\ntl-gui.exe`
-  64,123,791 B（mtime 11-18 09:50）—— **未修改、未替换**。
-- `mods/`（1 目录）、`mods.off/`（39 目录）、存档 `filech*`（36 文件 678,258 B）、`dr.ini`、
-  `index\entities.json`（4,976,971 B）—— **均未修改**。本轮只写 `builder/Cache.cs`、
-  `tools/cache-*-test.ps1`、`docs/RELIABILITY_SPRINT.md` 与 `gui|builder\bin\Release\` 构建产物。
+- `bin\ntl-gui.exe`: 64,185,267 B / `2CFC206B17B7786D` — **identical to before the task, not overwritten**.
+- Official release directory `…\release\Neutraled-1.2.1`: 1021 files / 92,629,435 B, `install\ntl-gui.exe`
+  64,123,791 B (mtime 11-18 09:50) — **unmodified, not replaced**.
+- `mods/` (1 directory), `mods.off/` (39 directories), saves `filech*` (36 files, 678,258 B), `dr.ini`,
+  `index\entities.json` (4,976,971 B) — **all unmodified**. This round wrote only `builder/Cache.cs`,
+  `tools/cache-*-test.ps1`, `docs/RELIABILITY_SPRINT.md` and the build outputs under `gui|builder\bin\Release\`.

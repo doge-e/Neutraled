@@ -1,111 +1,111 @@
-# MER 可测性冲刺报告（TESTABILITY_SPRINT）
+# MER testability sprint report (TESTABILITY_SPRINT)
 
-> 任务：让 MER（mapedit）的自测**可分组单跑**，作为后续拆 `EditorForm` 的前置（不加新功能、不改任何断言内容）。
-> 日期：2026-11-20 · 分支：main · 起点 HEAD `b10e0bc`
-> 结论：`mapedit-test` 现在支持 `--list-groups` / `--filter <组>`；20 组逐组跑合计 **854 PASS = 全量 854 PASS**，
-> 断言内容零改动；顺带给缓存指纹回归脚本加了「T5 不许指向真实仓库 api」的守卫。
+> Task: make the MER (mapedit) self-tests **runnable group by group**, as a prerequisite for splitting `EditorForm` later (no new features, no changes to any assertion content).
+> Date: 2026-11-20 · Branch: main · Starting HEAD `b10e0bc`
+> Conclusion: `mapedit-test` now supports `--list-groups` / `--filter <group>`; running all 20 groups one by one totals **854 PASS = the full suite's 854 PASS**,
+> with zero changes to assertion content; the cache-fingerprint regression script also gained a guard that "T5 must not point at the real repository api".
 
 ---
 
-## 1. 基线与工作区状态
+## 1. Baseline and workspace state
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 仓库 | `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled` |
-| 分支 / 起点 HEAD | `main` / `b10e0bc`（本地 ahead 5，未推送） |
-| 任务前工作区 | `?? docs/REVIEW_BUNDLE_CACHE_FP.md`、`?? index/entities.json`（任务前既有，未纳入本次提交） |
-| 工具链 | dotnet **9.0.320**（`C:\Users\doge_e\.dotnet`，运行前需 `$env:DOTNET_ROOT`） |
-| 自测基线（任务前） | `mapedit-test` 全量 **854 PASS / 0 FAIL / 1 SKIP**，不可按组跑 |
-| 受保护数据 | `api/` 414 files/879,204 B/hash `ca7e3a00…`、`fonts/` 15 files/1,323,715 B/hash `75e867d6…`：**任务前后一致** |
-| 用户存档 / Mods | `%LOCALAPPDATA%\DELTARUNE\filech*`、`mods/\`、`mods.off/`：**未触碰** |
+| Repository | `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\Neutraled` |
+| Branch / starting HEAD | `main` / `b10e0bc` (5 ahead locally, not pushed) |
+| Workspace before the task | `?? docs/REVIEW_BUNDLE_CACHE_FP.md`, `?? index/entities.json` (pre-existing before the task, not included in this commit) |
+| Toolchain | dotnet **9.0.320** (`C:\Users\doge_e\.dotnet`; `$env:DOTNET_ROOT` is required before running) |
+| Self-test baseline (before the task) | `mapedit-test` full run **854 PASS / 0 FAIL / 1 SKIP**, not runnable per group |
+| Protected data | `api/` 414 files/879,204 B/hash `ca7e3a00…`, `fonts/` 15 files/1,323,715 B/hash `75e867d6…`: **identical before and after the task** |
+| User saves / Mods | `%LOCALAPPDATA%\DELTARUNE\filech*`, `mods/`, `mods.off/`: **untouched** |
 
-## 2. 为什么先做这一步
+## 2. Why this step comes first
 
-- `docs/AUDIT_01.md` 的 P3 建议：`mapedit/src/ntl-mapedit/EditorForm.cs` 已经过大（单文件、多职责），拆分是下一步最大的可维护性收益；
-  但它被 `MapeditSelfTest.cs`（3186 行、单一 `Run()` 方法）保护 —— **任何一次拆分失败都只能看到「854 PASS 变成 850 PASS」，无法定位是哪一块断了**。
-- 所以先做「可分组」，让重构时的失败能收敛到 20 个语义组之一；这一步只动**测试脚手架**，不动编辑器行为，风险可控。
+- The P3 recommendation in `docs/AUDIT_01.md`: `mapedit/src/ntl-mapedit/EditorForm.cs` has grown too large (one file, many responsibilities), and splitting it is the biggest maintainability win available next;
+  but it is protected by `MapeditSelfTest.cs` (3186 lines, a single `Run()` method) — **any failed split shows only "854 PASS becomes 850 PASS", with no way to tell which block broke**.
+- So grouping comes first, so that failures during the refactoring narrow down to one of 20 semantic groups; this step touches only the **test scaffolding**, not editor behaviour, which keeps the risk manageable.
 
-## 3. 改动清单
+## 3. Change list
 
-| # | 文件 | 改动 |
+| # | File | Change |
 |---|---|---|
-| 1 | `mapedit/src/ntl-mapedit/MapeditSelfTest.cs` | 3186 → 3314 行：`Run()` 增加 `filter` 参数重载；54 个段注释落成 **20 个组**，每段代码用 `if (Want("id")) { … }` 包裹；新增 `GroupSpec` / `Groups` / `ListGroups()` |
-| 2 | `mapedit/src/ntl-mapedit/Program.cs` | `mapedit-test` 分支改为手工解析 `--list-groups` / `--filter <组>`；用法行与 `--help` 文案同步 |
-| 3 | `tools/cache-asset-root-test.ps1` | 新增 T5g 守卫：T5 的 rename 目标必须位于 `%TEMP%` 临时布局内，**拒绝指向真实仓库 `api/`**（含判别力自检 T5g-2） |
-| 4 | `docs/TESTING.md` | 入口表格新增「MER 自测」行；常用跑法补 `DOTNET_ROOT` + `mapedit-test` 示例与 `--filter` 用法 |
-| 5 | `docs/TESTABILITY_SPRINT.md` | 本报告 |
+| 1 | `mapedit/src/ntl-mapedit/MapeditSelfTest.cs` | 3186 → 3314 lines: `Run()` gained a `filter` parameter overload; the 54 section comments were turned into **20 groups**, each code section wrapped in `if (Want("id")) { … }`; added `GroupSpec` / `Groups` / `ListGroups()` |
+| 2 | `mapedit/src/ntl-mapedit/Program.cs` | the `mapedit-test` branch now parses `--list-groups` / `--filter <group>` by hand; the usage line and the `--help` text were updated to match |
+| 3 | `tools/cache-asset-root-test.ps1` | added the T5g guard: the rename target used by T5 must lie inside the `%TEMP%` temporary layout and **must not point at the real repository api** (including the discriminating-power self-check T5g-2) |
+| 4 | `docs/TESTING.md` | added a "MER self-test" row to the entry table; the common run instructions now include a `DOTNET_ROOT` + `mapedit-test` example and `--filter` usage |
+| 5 | `docs/TESTABILITY_SPRINT.md` | This report |
 
-设计要点（为什么 diff 这么小）：
+Design notes (why the diff is so small):
 
-- 组边界 **直接复用原有的 54 条 `// ---------------- 标题 ----------------` 段注释**，不重新归类断言 —— 保证「断言内容不变」这条硬约束可验证。
-- 每段原有代码 **不重新缩进**，只在外面包一层 `if`。这样 diff 全是「新增 `if` 行 + 新增 `}` 行」，review 时一眼能看完，也不会误改断言。
-- 三处必须整体成块的段（跨段的局部变量 / 一个 `try` 的配对）已按括号深度合并进同一组：
-  段 40–42 → `roomrefs`；段 44–53 → `catalog-static`；段 54–55 → `codews`。其余段各自净括号深度 0，可独立包裹。
-- **与 `docs/AUDIT_01.md` P3 原文的差异（有意为之）**：P3 写的是「抽成 `static void Group_*` 方法、列 7 组」。
-  实际做法是 `if (Want("id")) { … }` 包裹 + **20 组**，原因：54 段共用同一批 fixture 局部变量（`src`/`workDir`/已打开的 `doc`/路径/共享计数），
-  抽方法要么传 20+ 个参数、要么把 fixture 重排到类级静态字段（两者都会扩大 diff 与作用域出错风险）；
-  而 `if` 包裹在同一方法内**天然共享作用域**，能力完全等价（可单跑、可定位、逐组合计 = 全量）。
-  组数从 7 提到 20 是因为段注释本身就有 54 个语义边界，粗并成 7 组反而让「失败定位」变粗——分组越细，重构时收窄越快。
+- Group boundaries **reuse the existing 54 section comments `// ---------------- heading ----------------` directly**, without re-classifying assertions — which keeps the hard constraint "assertion content unchanged" verifiable.
+- Each existing code section is **not re-indented**; only an `if` wrapper is added around it. The diff is therefore only "added `if` lines + added `}` lines", reviewable at a glance, with no risk of accidentally changing assertions.
+- The three places that must stay as one block (locals spanning sections / both halves of one `try`) were merged into a single group according to bracket depth:
+  sections 40–42 → `roomrefs`; sections 44–53 → `catalog-static`; sections 54–55 → `codews`. Every other section has a net bracket depth of 0 and can be wrapped on its own.
+- **Deliberate divergence from the P3 text in `docs/AUDIT_01.md`**: P3 says "extract `static void Group_*` methods, list 7 groups".
+  The actual approach is `if (Want("id")) { … }` wrapping + **20 groups**, because the 54 sections share the same set of fixture locals (`src`/`workDir`/the already-open `doc`/paths/shared counters);
+  extracting methods would mean either passing 20+ parameters or moving the fixture into class-level static fields (both would enlarge the diff and the scope-bug risk);
+  while `if` wrapping inside the same method **shares scope naturally** and is fully equivalent in capability (runnable individually, locatable, per-group total = full run).
+  The count went from 7 to 20 because the section comments themselves already mark 54 semantic boundaries; merging them coarsely into 7 groups would make failure localisation coarser — the finer the groups, the faster a refactoring failure is narrowed down.
 
-## 4. 分组一览（20 组）
+## 4. Group overview (20 groups)
 
-| 组 id | 覆盖 | PASS |
+| Group id | Coverage | PASS |
 |---|---|---|
-| `file-safety` | FileRole 分类 + baseline 只读 + sidecar 改道 | 36 |
-| `doc-roundtrip` | 文档房间排序 + 文本/原版代码 sidecar 往返 | 21 |
-| `live-save` | live data.win 原地保存 + sidecar + 房间差分补丁 | 12 |
-| `mod-startup` | `.ntlmod` 装机闭环 + 启动默认目标 | 16 |
-| `canvas-target` | 画布右键目标锁定 + 重叠对象循环选中 | 34 |
-| `backup-rotate` | 备份轮转 `.bak`→`.bak.10` 与 5 分钟节流 | 17 |
-| `clone-instance` | 中键克隆实例（新 ID / 原实例不动 / 可撤销） | 16 |
-| `backup-save` | 保存备份接线（Save 真生出 `.bak`） | 6 |
-| `keymap-transform` | 键位表 + 键盘变换 + Shift 双击选中同类 | 85 |
-| `tiles-place` | 瓦片翻转/旋转 + 拖动连续放置 + 多选批量属性 | 64 |
-| `autotile` | 自动拼接规则学习 + 落笔邻域修正 | 44 |
-| `layers` | 图层锁定 / 批量显隐 / 内容包围盒 | 53 |
-| `pipette` | 瓦片中键吸管取格链路 | 14 |
-| `editor-files` | 最近打开 + 撤销上限 + 导出房间图片 | 45 |
-| `selection-learn` | 从选区学习自动拼接规则 | 25 |
-| `ui-feedback` | 菜单说明 + 反馈队列 + 缩略图 + 笔刷历史 | 29 |
-| `roomrefs` | 房间引用扫描 / 批量替换 / 删除 / 死亡备份 / 死引用 | 133 |
-| `shortcuts` | 键位单一真相源（`MenuShortcuts`） | 42 |
-| `catalog-static` | 分类器 / 实体能力 / 动态创建 / 汉化 / 头像 / 剧本 / 反查索引 | 137 |
-| `codews` | 代码工作区（studio 合并）+ 原版代码只读 | 25 |
+| `file-safety` | FileRole classification + baseline read-only + sidecar redirection | 36 |
+| `doc-roundtrip` | Document room ordering + text/original-code sidecar round trip | 21 |
+| `live-save` | In-place save of the live data.win + sidecar + room diff patches | 12 |
+| `mod-startup` | `.ntlmod` install loop + startup default target | 16 |
+| `canvas-target` | Canvas right-click target locking + cyclic selection of overlapping objects | 34 |
+| `backup-rotate` | Backup rotation `.bak`→`.bak.10` and 5-minute throttling | 17 |
+| `clone-instance` | Middle-click instance cloning (new ID / original instance untouched / undoable) | 16 |
+| `backup-save` | Save-backup wiring (Save really produces a `.bak`) | 6 |
+| `keymap-transform` | Key table + keyboard transform + Shift double-click selecting same-kind items | 85 |
+| `tiles-place` | Tile flip/rotate + drag to place continuously + multi-select batch properties | 64 |
+| `autotile` | Autotile rule learning + neighbourhood correction on stroke | 44 |
+| `layers` | Layer locking / batch show-hide / content bounding box | 53 |
+| `pipette` | Middle-click pipette on tiles: cell-pick chain | 14 |
+| `editor-files` | Recent files + undo limit + export room image | 45 |
+| `selection-learn` | Learn autotile rules from a selection | 25 |
+| `ui-feedback` | Menu help + feedback queue + thumbnails + brush history | 29 |
+| `roomrefs` | Room-reference scan / batch replace / delete / dead backup / dead references | 133 |
+| `shortcuts` | Single source of truth for key bindings (`MenuShortcuts`) | 42 |
+| `catalog-static` | Classifier / entity capabilities / dynamic creation / Chinese localization / faces / story script / reverse lookup index | 137 |
+| `codews` | Code workspace (studio merge) + original code read-only | 25 |
 
-合计 **854**，与全量一致（fixture 准备段不含 `Check`，所以逐组相加恰好等于全量，既不漏也不重）。
+Total **854**, identical to the full run (the fixture setup sections contain no `Check`, so summing the groups gives exactly the full total — nothing missing, nothing double-counted).
 
-## 5. 验证
+## 5. Verification
 
-| 验证项 | 结果 |
+| Verification item | Result |
 |---|---|
-| `dotnet build mapedit/src/ntl-mapedit -c Release` | 0 错误 / 16 警告 |
-| `dotnet build gui/Neutraled.Gui.csproj -c Release` | 0 错误 / 41 警告 |
-| `mapedit-test --list-groups` | 20 组 + `all`，exit 0 |
-| `--filter nope-group`（未知组） | exit **2** + 打印组清单（不会静默跳过全部断言） |
-| 逐组跑 20 次 | 20/20 exit 0，合计 **854 PASS / 0 FAIL** |
-| 不传 `--filter` 全量 | **854 PASS / 0 FAIL / 0 SKIP**，exit 0 |
-| `tools/cache-asset-root-test.ps1` | T1–T5 + **T5g-1/T5g-2 PASS**，4.4 s，exit 0 |
-| `tools/verify-fast.ps1` | **3/3 PASS**（语法检查 8 个 `.ps1`，含本次改的脚本） |
-| `ntl-gui.dll --help --audit` | **224/224**、目录完整 ✓、exit 0（本次只改文案，未增删开关） |
+| `dotnet build mapedit/src/ntl-mapedit -c Release` | 0 errors / 16 warnings |
+| `dotnet build gui/Neutraled.Gui.csproj -c Release` | 0 errors / 41 warnings |
+| `mapedit-test --list-groups` | 20 groups + `all`, exit 0 |
+| `--filter nope-group` (unknown group) | exit **2** + prints the group list (it does not silently skip all assertions) |
+| 20 per-group runs | 20/20 exit 0, total **854 PASS / 0 FAIL** |
+| Full run without `--filter` | **854 PASS / 0 FAIL / 0 SKIP**, exit 0 |
+| `tools/cache-asset-root-test.ps1` | T1–T5 + **T5g-1/T5g-2 PASS**, 4.4 s, exit 0 |
+| `tools/verify-fast.ps1` | **3/3 PASS** (syntax check of 8 `.ps1` files, including the scripts changed here) |
+| `ntl-gui.dll --help --audit` | **224/224**, directory complete ✓, exit 0 (only text changed here, no switches added or removed) |
 
-## 6. 踩过的坑（供后续改测试脚本参考）
+## 6. Pitfalls hit (for reference when changing test scripts later)
 
-- **批量改 C# 前先确认文件现状**：两次插入脚本都栽在「基于旧行号 / 旧行数插入」——
-  一次是 TypeScript 字符串转义写错（`\\"` 提前结束字面量）导致没生效，一次是守卫落点整体偏移。
-  最终做法：`git checkout -- <file>` 回滚 → **单次遍历、按原始行号一次性构建完整输出** → 校验行数与关键行文本再写回。
-- **改仓库里的 `.ps1` 必须保留 UTF-8 BOM**（无 BOM 会让 Windows PowerShell 5.1 按 ANSI 解码中文注释，报假语法错误），改完用
-  `[System.Management.Automation.Language.Parser]::ParseFile` 验证 0 错误。
-- 输出重定向时**不要只看退出码**：`mapedit-test` 的判据是 PASS/FAIL 计数行，退出码只在「未知组 / 参数错」时非 0。
+- **Confirm the file's current state before batch-editing C#**: both insertion scripts failed because they inserted "based on old line numbers / old line counts" —
+  once a TypeScript string escape was wrong (`\\"` ended the literal early) so the change had no effect, and once the guard landed at a globally shifted position.
+  Final approach: `git checkout -- <file>` to roll back → **one single pass, building the complete output at once from the original line numbers** → check the line count and the text of key lines, then write back.
+- **Editing `.ps1` files in the repository must preserve the UTF-8 BOM** (without the BOM, Windows PowerShell 5.1 decodes the Chinese comments as ANSI and reports bogus syntax errors); after editing, verify
+  0 errors with `[System.Management.Automation.Language.Parser]::ParseFile`.
+- When redirecting output, **do not look only at the exit code**: the criterion for `mapedit-test` is the PASS/FAIL count lines; the exit code is non-zero only for "unknown group / bad argument".
 
-## 7. 下一步（拆 EditorForm 的建议路径）
+## 7. Next steps (suggested path for splitting EditorForm)
 
-1. 每次只搬一个语义块（建议顺序：`ui-feedback` → `editor-files` → `layers` → `tiles-place` → `catalog-static`，由低耦合到高耦合）。
-2. 每步跑 `mapedit-test --filter <对应组>`（秒级）确认该组仍全 PASS，再跑一次全量确认没有跨组耦合。
-3. 若某组需要读 `EditorForm` 的私有状态 → 说明搬错边界，先把状态封装成 `EditorDocument` 的方法，而不是把状态搬到新类。
-4. 组 id 一旦被文档/脚本引用就**不要改名**；新增断言请挂到已有组，除非确实产生了新语义域。
+1. Move one semantic block at a time (suggested order: `ui-feedback` → `editor-files` → `layers` → `tiles-place` → `catalog-static`, from lowest to highest coupling).
+2. After each step run `mapedit-test --filter <corresponding group>` (seconds) to confirm the group still fully PASSes, then run the full suite once to confirm there is no cross-group coupling.
+3. If a group needs to read `EditorForm` private state → the boundary was drawn wrong; wrap the state in `EditorDocument` methods first, rather than moving the state into the new class.
+4. Once a group id is referenced by docs/scripts, **do not rename it**; attach new assertions to an existing group unless a genuinely new semantic domain appears.
 
-## 8. 附：新增一组的最小步骤
+## 8. Appendix: minimal steps to add a group
 
-1. 在 `MapeditSelfTest.cs` 里用 `if (Want("new-id")) { … }` 包住一段断言（或新增段）。
-2. 在 `Groups` 列表里按源码顺序插入 `new GroupSpec("new-id", "一句话说明")`。
-3. `--list-groups` 确认出现；`--filter new-id` 确认 PASS 数符合预期；最后跑全量确认总数 = 旧总数 + 新增。
+1. In `MapeditSelfTest.cs`, wrap a block of assertions (or a new section) with `if (Want("new-id")) { … }`.
+2. Insert `new GroupSpec("new-id", "one-line description")` into the `Groups` list in source order.
+3. Confirm it appears in `--list-groups`; confirm the PASS count for `--filter new-id` matches expectations; finally run the full suite and confirm the total = old total + the additions.

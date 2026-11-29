@@ -1,39 +1,39 @@
-# 网页界面（WEBUI）
+# Web Interface (WEBUI)
 
-`--web` 起一个零依赖的本地网页控制台：只绑 `127.0.0.1`，用浏览器管理 mod / 配置档 / 快照 / 恢复点 / GameBanana / 下载队列 / 插件 / 主题 / 语言 / 部署 —— 和命令行走同一条代码路径。
+`--web` starts a zero-dependency local web console: it binds only `127.0.0.1` and lets you manage mods / profiles / snapshots / restore points / GameBanana / the download queue / plugins / themes / language / deployment in a browser — through the same code path as the command line.
 
-> 姊妹文档：MANAGE.md §10 是速查表，本文是详解版（启动参数、22 条 JSON 接口、安全边界、实测输出、已知限制）。
-> 零依赖：不引任何 CDN 与前端框架，页面就是 `Neutraled/web/index.html` + `app.js` + `style.css`，断网也能打开；只有 GameBanana 搜索 / 下载需要联网。
+> Sister document: MANAGE.md §10 is the quick-reference table; this document is the detailed version (startup arguments, 22 JSON endpoints, security boundaries, measured output, known limitations).
+> Zero dependencies: no CDN and no frontend framework are pulled in; the page is simply `Neutraled/web/index.html` + `app.js` + `style.css` and even opens offline; only GameBanana search / download needs a network connection.
 
 ---
 
-## 1. 它解决什么问题
+## 1. What Problem It Solves
 
-命令行做一次操作要敲一长串开关，看结果还得翻 `--xxx-list` 的文本输出。网页界面把日常操作变成点按钮：
+Doing one operation from the command line means typing a long string of switches, and reading the result means scrolling through the text output of `--xxx-list`. The web interface turns everyday operations into button clicks:
 
-- 一次开关很多 mod，每一项的章节、作者、启用状态都看得见；
-- 配置档 / 快照 / 恢复点先看清楚内容，再决定套用哪一个；
-- 边看 GameBanana 搜索结果边装；
-- 换主题、换语言后立刻看到新配色与译文覆盖率。
+- toggling many mods at once, with each one's chapter, author and enabled state visible;
+- looking over the contents of profiles / snapshots / restore points before deciding which one to apply;
+- installing while browsing GameBanana search results;
+- seeing the new color scheme and translation coverage immediately after switching theme or language.
 
-它**不是**：远程管理面板（只绑本机、没有登录）、mod 编辑器、命令行的替代品。网页里没有的操作（例如 `--layer-from-base`、`--pack`、插件安装/卸载）仍然要回到命令行。
+It is **not**: a remote management panel (loopback only, no login), a mod editor, or a replacement for the command line. Operations the page does not offer (for example `--layer-from-base`, `--pack`, plugin install/uninstall) still require the command line.
 
-## 2. 启动
+## 2. Starting It
 
 ```powershell
-ntl-gui.exe --web                                   # 默认端口 7931，并自动打开浏览器
-ntl-gui.exe --web --port 8000                       # 换端口
-ntl-gui.exe --web --no-open                         # 不自动开浏览器
-ntl-gui.exe --web --no-open --port 7933 --auto-stop # 空闲自动退出（脚本 / 短测用）
+ntl-gui.exe --web                                   # default port 7931, opens the browser automatically
+ntl-gui.exe --web --port 8000                       # use another port
+ntl-gui.exe --web --no-open                         # do not open the browser automatically
+ntl-gui.exe --web --no-open --port 7933 --auto-stop # exit automatically when idle (for scripts / short tests)
 ```
 
-也可以直接跑发布出来的 exe（Windows 上加不加 `.exe` 都行）：
+You can also run the released exe directly (on Windows the `.exe` suffix is optional):
 
 ```powershell
 & 'E:\steam\steamapps\common\DELTARUNE\Neutraled\gui\bin\Release\net9.0-windows\ntl-gui.exe' --web --no-open --port 7933 --auto-stop
 ```
 
-真实输出（实测，工作目录 = 游戏根）：
+Real output (measured, working directory = game root):
 
 ```
 游戏根: E:\steam\steamapps\common\DELTARUNE
@@ -43,17 +43,17 @@ ntl-gui.exe --web --no-open --port 7933 --auto-stop # 空闲自动退出（脚�
 [Web] 静态目录: E:\steam\steamapps\common\DELTARUNE\Neutraled\web
 ```
 
-| 参数 | 默认 | 说明 |
+| Argument | Default | Notes |
 | --- | --- | --- |
-| `--port <n>` | `7931` | 起始端口；被占用就 +1 重试，最多 6 个端口（`port`..`port+5`） |
-| `--no-open` | 关（默认会开浏览器） | 不调用系统浏览器；适合远程终端 / 脚本 |
-| `--auto-stop` | 关 | 空闲看门狗：空闲超过设定时间没有请求就自己退出（默认 120 秒） |
+| `--port <n>` | `7931` | Starting port; when it is taken it retries +1, up to 6 ports (`port`..`port+5`) |
+| `--no-open` | off (the browser opens by default) | Does not call the system browser; suits remote terminals / scripts |
+| `--auto-stop` | off | Idle watchdog: exits by itself when no request has arrived for the configured time (120 seconds by default) |
 
-环境变量 `NTL_WEB_IDLE_MS` 覆盖 `--auto-stop` 的空闲毫秒数，有效范围 200..86400000（小于 200 或超过一天按默认 120 秒算）。
+The `NTL_WEB_IDLE_MS` environment variable overrides the idle milliseconds of `--auto-stop`, valid range 200..86400000 (below 200 or more than one day falls back to the default 120 seconds).
 
-### 2.1 只监听回环地址
+### 2.1 It Listens on the Loopback Address Only
 
-服务只绑 `http://127.0.0.1:<port>/`；若被 URL ACL 之类拒绝，会退一格试 `http://localhost:<port>/`（http.sys 对 localhost 更宽松）。实测确认：
+The service binds only `http://127.0.0.1:<port>/`; if that is refused by a URL ACL or similar, it steps back and tries `http://localhost:<port>/` (http.sys is more permissive with localhost). Measured and confirmed:
 
 ```powershell
 Get-NetTCPConnection -LocalPort 7933 -State Listen | Select-Object LocalAddress,LocalPort,State
@@ -65,31 +65,31 @@ LocalAddress LocalPort  State
 127.0.0.1         7933 Listen
 ```
 
-只有回环地址，没有 `0.0.0.0`，局域网里的其它机器连不上。每个请求还会再验一次来源（`req.IsLocal` 且对端地址必须是回环地址），非本机直接 403 `{"error":"只允许本机访问"}`。
+Only the loopback address, never `0.0.0.0`, so other machines on the LAN cannot connect. Every request additionally verifies its origin (`req.IsLocal` and the peer address must be a loopback address); anything not local gets a 403 `{"error":"只允许本机访问"}`.
 
-### 2.2 端口被占用 → 自动 +1（实测）
+### 2.2 Port Taken → Automatically +1 (Measured)
 
-先以 `--port 7933` 起一个服务，再用同一个端口起第二个：
+Start one service with `--port 7933` and then a second one on the same port:
 
 ```
 [Web] 端口 7933 被占用，已改用 7934
 [Web] 网页界面已启动: http://127.0.0.1:7934/
 ```
 
-`port`..`port+5` 六个端口全被占住时（用 6 个 TcpListener 占住 7933..7938 复现）：
+When all six ports `port`..`port+5` are taken (reproduced by holding 7933..7938 with six TcpListeners):
 
 ```
 [Web] 无法绑定端口 7933-7938: 另一个程序正在使用此文件，进程无法访问。
 ```
 
-进程退出码 1。
+The process exit code is 1.
 
-### 2.3 `--auto-stop` 的真实语义：空闲看门狗
+### 2.3 What `--auto-stop` Really Means: an Idle Watchdog
 
-它不是「启动后立刻返回」，而是照常服务、空闲到点自己停：
+It does not "return right after starting"; it serves as usual and stops by itself once idle for the configured time:
 
 ```powershell
-$env:NTL_WEB_IDLE_MS = '1500'    # 演示用：1.5 秒空闲
+$env:NTL_WEB_IDLE_MS = '1500'    # for the demo: 1.5 seconds idle
 ntl-gui.exe --web --no-open --port 7933 --auto-stop
 ```
 
@@ -101,158 +101,158 @@ ntl-gui.exe --web --no-open --port 7933 --auto-stop
 [Web] 网页界面已停止
 ```
 
-实测整段耗时约 3.3 秒（含启动），退出码 0；不设 `NTL_WEB_IDLE_MS` 时按默认 120 秒算。
+The measured total was about 3.3 seconds (including startup) with exit code 0; without `NTL_WEB_IDLE_MS` the default 120 seconds applies.
 
-### 2.4 退出码
+### 2.4 Exit Codes
 
-| 返回码 | 含义 |
+| Return code | Meaning |
 | --- | --- |
-| 0 | 正常结束：`POST /api/shutdown`、Ctrl+C，或 `--auto-stop` 空闲到点 |
-| 1 | 端口绑定失败（`port`..`port+5` 全占用，或无权限绑定） |
-| 2 | 游戏根无效（目录不存在） |
-| 3 | 已经在运行（同一进程里重复调用 `WebUi.Start`） |
+| 0 | Normal end: `POST /api/shutdown`, Ctrl+C, or `--auto-stop` reaching its idle time |
+| 1 | Port binding failed (all of `port`..`port+5` are taken, or binding is not permitted) |
+| 2 | Invalid game root (the directory does not exist) |
+| 3 | Already running (`WebUi.Start` called twice in the same process) |
 
-实测：正常 `--auto-stop` 退出 → `EXITCODE=0`；六个端口全占 → `EXITCODE=1`。
+Measured: a normal `--auto-stop` exit → `EXITCODE=0`; all six ports taken → `EXITCODE=1`.
 
-### 2.5 怎么关掉它
+### 2.5 How to Shut It Down
 
-三种方式效果一样（都会打印 `[Web] 网页界面已停止` 并释放端口）：
+The three ways have the same effect (each prints `[Web] 网页界面已停止` and releases the port):
 
-1. 页面页脚的「关闭服务」按钮 → `POST /api/shutdown`，实测返回 `{"ok":true,"message":"正在关闭"}`；
-2. 在跑服务的控制台按 Ctrl+C；
-3. 用 `--auto-stop` 起的服务，空闲到点自己退出。
+1. The "Close service" button in the page footer → `POST /api/shutdown`, measured to return `{"ok":true,"message":"正在关闭"}`;
+2. Ctrl+C in the console running the service;
+3. For a service started with `--auto-stop`, it exits by itself when idle.
 
-想确认端口已经放开：
+To confirm the port has been released:
 
 ```powershell
 Get-NetTCPConnection -LocalPort 7933 -State Listen -ErrorAction SilentlyContinue
 ```
 
-## 3. 安全边界
+## 3. Security Boundaries
 
-| 项 | 现状 |
+| Item | Current state |
 | --- | --- |
-| 绑定 | 只绑 `127.0.0.1`（退路 `localhost`），不监听 `0.0.0.0` |
-| 来源校验 | 每请求校验 `IsLocal` + 回环地址，非本机 403 |
-| 鉴权 | **没有**登录 / Cookie / token：能在这台机器上发 HTTP 的程序就能调所有接口 |
-| 请求体上限 | 1 MB（`MaxBody = 1024*1024`） |
-| 标识校验 | 所有 id（mod id、版本、配置档、恢复点、章节、主题、语言码）走 `SafeToken`：拒绝空、超 96 字符、`..`、`/`、`\`，以及文件名字符；非法 → 400 |
-| 静态文件 | 只允许 `web/` 目录内的文件：含 `..` 直接拒，解析后的绝对路径还必须落在 `web/` 前缀内；响应带 `Cache-Control: no-store` |
-| 页面注入 | `app.js` 一律用 `textContent` 写服务端字符串，不用 `innerHTML` |
-| 破坏性操作 | 前端 `window.confirm` 二次确认；接口本身不做「危险确认」（命令行的 `--force` 对应请求体里的 `force` 字段） |
+| Binding | Binds only `127.0.0.1` (falling back to `localhost`); never listens on `0.0.0.0` |
+| Origin check | Every request checks `IsLocal` + a loopback address; anything not local gets 403 |
+| Authentication | **None** — no login / cookie / token: any program that can send HTTP on this machine can call every endpoint |
+| Request body limit | 1 MB (`MaxBody = 1024*1024`) |
+| Identifier validation | Every id (mod id, version, profile, restore point, chapter, theme, language code) goes through `SafeToken`: empty, longer than 96 characters, `..`, `/`, `\` and filename characters are rejected; invalid → 400 |
+| Static files | Only files inside `web/` are allowed: anything containing `..` is rejected outright, and the resolved absolute path must also fall inside the `web/` prefix; responses carry `Cache-Control: no-store` |
+| Page injection | `app.js` always writes server strings with `textContent`, never `innerHTML` |
+| Destructive operations | A frontend `window.confirm` second confirmation; the endpoint itself does no "danger confirmation" (the command line's `--force` corresponds to the `force` field in the request body) |
 
-> ⚠ **别把它当安全的远程面板**：没有鉴权、没有 HTTPS、没有 CSRF token，它的安全模型只有一条 —— 「只有本机能连」。要在多台机器上用，请自己在外面套代理 + 认证，或者继续用命令行。
+> ⚠ **Do not treat it as a secure remote panel**: no authentication, no HTTPS, no CSRF token — its entire security model is one sentence: "only this machine can connect". To use it from several machines, put a proxy + authentication in front yourself, or keep using the command line.
 
-## 4. 界面：十个面板
+## 4. The Interface: Ten Panels
 
-页脚有「刷新 / 关闭服务」，顶栏三个 chip 显示平台、游戏根、当前语言；页面每 15 秒自动刷新一次状态。
+The footer holds "Refresh / Close service"; the top bar has three chips showing the platform, game root and current language; the page refreshes its state automatically every 15 seconds.
 
-| 面板 | 做什么 | 主要接口 |
+| Panel | What it does | Main endpoints |
 | --- | --- | --- |
-| 总览 | 游戏根 / 平台 / 版本、mod 计数、当前配置档与语言；两个部署快捷键 | `/api/status`、`/api/deploy` |
-| mod 管理 | 列出所有 mod（含已禁用），逐个开关 | `/api/mods`、`/api/mods/toggle` |
-| 配置档 | 套用 / 把当前状态存进配置档 / 新建 | `/api/profiles`、`/api/profile/use`、`/api/profile/save` |
-| 快照 | 按 mod 看版本快照并回切 | `/api/snapshots`、`/api/snapshot/use` |
-| 恢复点 | 列恢复点并恢复 | `/api/restore`、`/api/restore/apply` |
-| 下载 | 搜 GameBanana → 安装；跑下载队列 | `/api/gb/search`、`/api/gb/install`、`/api/queue`、`/api/queue/run` |
-| 插件 | 只读列出插件与状态 | `/api/plugins` |
-| 主题 | 看色板、切换主题 | `/api/themes`、`/api/theme/use` |
-| 语言 | 切换语言、看译文覆盖率 | `/api/lang`、`/api/lang/use`、`/api/lang/coverage` |
-| 部署 | 选章节后部署 | `/api/deploy` |
+| Overview | Game root / platform / version, mod counts, current profile and language; two deployment shortcuts | `/api/status`, `/api/deploy` |
+| Mod management | Lists all mods (including disabled ones) with an individual toggle for each | `/api/mods`, `/api/mods/toggle` |
+| Profiles | Apply / save the current state into a profile / create a new one | `/api/profiles`, `/api/profile/use`, `/api/profile/save` |
+| Snapshots | View version snapshots per mod and roll back | `/api/snapshots`, `/api/snapshot/use` |
+| Restore points | List restore points and restore them | `/api/restore`, `/api/restore/apply` |
+| Downloads | Search GameBanana → install; run the download queue | `/api/gb/search`, `/api/gb/install`, `/api/queue`, `/api/queue/run` |
+| Plugins | Read-only listing of plugins and their states | `/api/plugins` |
+| Themes | View the color palette, switch themes | `/api/themes`, `/api/theme/use` |
+| Language | Switch language, view translation coverage | `/api/lang`, `/api/lang/use`, `/api/lang/coverage` |
+| Deploy | Choose a chapter and deploy | `/api/deploy` |
 
-### 4.1 总览
+### 4.1 Overview
 
-显示游戏根、平台、版本、mod 总数 / 启用数、当前配置档、语言、主题，并提供「部署 root」「部署当前章节」两个快捷键（当前章节由状态里的章节后缀推断）。
+Shows the game root, platform, version, total / enabled mod counts, current profile, language and theme, and offers the two shortcuts "Deploy root" and "Deploy current chapter" (the current chapter is inferred from the chapter suffix in the state).
 
-### 4.2 mod 管理
+### 4.2 Mod Management
 
-表格列出每个 mod 的 id、名称、作者、版本、章节与开关。开关直接生效（**不弹确认**），成功 toast「已启用 X / 已禁用 X」；启用状态写回该 mod 自己的 `mod.json`，和 GUI 勾选框、`--profile-use` 套用的是同一处数据。
+The table lists each mod's id, name, author, version, chapter and toggle. The toggle takes effect immediately (**no confirmation dialog**), with a success toast "Enabled X / Disabled X"; the enabled state is written back to that mod's own `mod.json` — the same data the GUI checkbox and `--profile-use` use.
 
-### 4.3 配置档
+### 4.3 Profiles
 
-- 「套用」弹确认：`确认套用配置档「<id>」？` / `当前的 mod 启用状态会被改写。`；
-- 「保存进配置档」弹确认：`把当前的 mod 启用状态保存进配置档「<name|id>」？` / `该档原有记录会被覆盖。`；
-- 「新建配置档」表单（id + 名称）+「从当前状态创建」按钮：id 为空时只提示「请先填 id」，不会发请求。
+- "Apply" asks for confirmation: `Apply profile "<id>"?` / `The current mod enabled state will be overwritten.`;
+- "Save into profile" asks for confirmation: `Save the current mod enabled state into profile "<name|id>"?` / `The profile's existing records will be overwritten.`;
+- The "New profile" form (id + name) plus the "Create from current state" button: when the id is empty it only shows "Please fill in the id first" and sends no request.
 
-### 4.4 快照
+### 4.4 Snapshots
 
-下拉可切「（全部 mod）」或单个 mod；表格列 modId / 版本 / 名称 / 作者 / 创建时间 / 来源 / 文件·体积 / 操作。「回切到此版本」弹确认：`确认把 mod「<modId>」回切到版本 <version>？` / `现有文件会被快照覆盖。`
+The dropdown switches between "(all mods)" and a single mod; the table columns are modId / version / name / author / created / source / files·size / actions. "Roll back to this version" asks for confirmation: `Roll mod "<modId>" back to version <version>?` / `The existing files will be overwritten by the snapshot.`
 
-### 4.5 恢复点
+### 4.5 Restore Points
 
-表格列 id / 名称 / 创建时间 / 来源 / 配置档 / 体积 / 数据（`含数据` 或 `仅清单`）/ 操作。「恢复」弹确认：`确认恢复恢复点「<id>」？` / `这会覆盖 dist/ 与游戏数据文件。`；对不含数据备份的恢复点，后半句换成 `该恢复点不含数据备份，只会还原清单。`
+The table columns are id / name / created / source / profile / size / data (`含数据` or `仅清单`) / actions. "Restore" asks for confirmation: `Restore restore point "<id>"?` / `This will overwrite dist/ and the game data files.`; for a restore point without a data backup the second sentence becomes `This restore point has no data backup; only the manifest will be restored.`
 
-> 恢复点会动 `dist/` 与游戏数据文件；操作前请确认游戏已关闭（和命令行 `--restore-apply` 的注意事项一致，见 MANAGE.md §13）。
+> Restore points touch `dist/` and the game data files; make sure the game is closed before doing it (the same caveat as the command-line `--restore-apply`, see MANAGE.md §13).
 
-### 4.6 下载（GameBanana）
+### 4.6 Downloads (GameBanana)
 
-搜索框（支持回车）→「搜索」；「安装到章节」下拉默认当前章节。结果表格列 id / 名称 / 作者 / 下载量 / 简介（截断 160 字）/「安装」，点安装会弹：`确认安装「<name>」到 <chapter>？` / `安装过程会联网下载并写入 mods/ 目录。`
+A search box (Enter works) → "Search"; the "Install into chapter" dropdown defaults to the current chapter. The results table has the columns id / name / author / downloads / description (truncated to 160 characters) / "Install"; clicking install asks: `Install "<name>" into <chapter>?` / `The installation downloads over the network and writes into the mods/ directory.`
 
-队列区显示每项的 id / mod / 文件 / 状态 / 进度 / 错误（含 fail、error、失败字样的状态标红），两个按钮：
+The queue area shows each item's id / mod / file / state / progress / error (states containing fail, error or 失败 are marked red) plus two buttons:
 
-- 「执行队列（下载并安装）」→ `POST /api/queue/run {autoInstall:true}`；
-- 「执行队列（仅下载）」→ `{autoInstall:false}`。
+- "Run queue (download and install)" → `POST /api/queue/run {autoInstall:true}`;
+- "Run queue (download only)" → `{autoInstall:false}`.
 
-两者都会弹确认。队列本身是在命令行 `--queue-add`、`--install-id`（旧名 `--gb-install`）累积出来的，网页只是把它们跑完。
+Both ask for confirmation. The queue itself is accumulated by `--queue-add` and `--install-id` (formerly `--gb-install`) on the command line; the page merely runs it to completion.
 
-### 4.7 插件
+### 4.7 Plugins
 
-只读：列出插件 id、名称、版本、作者、状态、权限与诊断信息，状态含 error / fail / invalid 的标红。页面上的说明写着「插件目录：Neutraled/plugins/<id>/plugin.json；这里只读展示，安装/卸载请用命令行。」
+Read-only: lists plugin id, name, version, author, state, permissions and diagnostics, with states containing error / fail / invalid marked red. The note on the page reads "Plugin directory: Neutraled/plugins/<id>/plugin.json; this is a read-only view — use the command line to install/uninstall."
 
-### 4.8 主题
+### 4.8 Themes
 
-每个主题显示名称与最多 8 个色块；活动主题标「使用中」，其它有「应用」按钮。切换后**命令行与网页同时换色**：颜色取自主题 `colors` 字典，逐键写进网页的 CSS 变量，缺项自动回退到内置配色；`fontFamily` / `fontSize` 同理。
+Each theme shows its name and up to 8 color swatches; the active theme is marked "In use" and the others have an "Apply" button. After switching, **the command line and the page change color together**: the colors come from the theme's `colors` dictionary and are written key by key into the page's CSS variables, with missing entries falling back to the built-in palette; `fontFamily` / `fontSize` work the same way.
 
-### 4.9 语言
+### 4.9 Language
 
-下拉由「可用语言包 + 内置语言 + 当前语言」合并而成，内置的标「（内置）」。
+The dropdown merges "available language packs + built-in languages + the current language", with built-in ones marked "(built-in)".
 
-- 「切换」写 `config.json` 的 `lang` 并加载 `Neutraled/lang/lang_<code>.json`；
-- 「查看译文覆盖率」把覆盖率报告（纯文本）原样显示在页面的报告框里，标题带返回码。
+- "Switch" writes `lang` in `config.json` and loads `Neutraled/lang/lang_<code>.json`;
+- "View translation coverage" shows the coverage report (plain text) verbatim in the page's report box, with the return code in the title.
 
-### 4.10 部署
+### 4.10 Deploy
 
-选章节 →「开始部署」→ 结果写进页面输出区。它调用主程序注入的部署钩子，与命令行 `--deploy` 是同一套逻辑；若宿主没注入钩子（例如把 WebUi 单独嵌进别的程序），这里会返回 501。
+Choose a chapter → "Start deployment" → the result is written into the page's output area. It calls the deployment hook injected by the main program, the same logic as the command-line `--deploy`; if the host did not inject the hook (for example when WebUi is embedded in another program on its own), this returns 501.
 
-## 5. HTTP 接口
+## 5. HTTP Endpoints
 
-接口都在 `/api/` 下，JSON 一律 UTF-8；`GET` 返回对象或**裸数组**（注意不是包一层 `{"xxx":[...]}`）；出错统一 `{"error":"…"}`。下表是按源码逐条核对过的 22 条路由（11 条 GET + 11 条 POST），`HEAD` 复用对应 GET 的路由（只回响应头，不写正文）。
+The endpoints all live under `/api/` and JSON is always UTF-8; `GET` returns an object or a **bare array** (note: not wrapped in `{"xxx":[...]}`); errors are always `{"error":"…"}`. The table below lists the 22 routes checked one by one against the source (11 GET + 11 POST); `HEAD` reuses the corresponding GET route (it returns only the response headers, no body).
 
-### 5.1 只读 GET
+### 5.1 Read-Only GET
 
-| 方法 路径 | 查询参数 | 返回 |
+| Method path | Query parameters | Returns |
 | --- | --- | --- |
-| `GET /api/status` | — | 对象：`gameRoot` / `platform` / `chapterSuffix` / `mods` / `enabled` / `profiles[]` / `active_profile` / `lang` / `theme` / `version` / `port` / `from` |
-| `GET /api/mods` | — | 裸数组：`[{id,name,author,version,enabled,chapter,dir}]` |
-| `GET /api/profiles` | — | 裸数组：`[{id,name,description,enabled[],chapters[],active}]` |
-| `GET /api/snapshots` | `modId`（可选） | 裸数组：`[{modId,version,name,author,created,source,files,bytes,note}]` |
-| `GET /api/restore` | — | 裸数组：`[{id,name,created,from,profileId,chapters[],mods[],bytes,hasData,gameVersion}]` |
-| `GET /api/gb/search` | `q`（必填）、`perPage`（默认 15，夹在 1..50） | `{ok,query,count,filtered,results[]}`；results 元素 `{id,name,model,author,profileUrl,description,downloadCount,likeCount,updated}` |
-| `GET /api/queue` | — | 裸数组：`[{id,modId,modName,fileName,state,error,added,updated,size,got,url,localPath}]` |
-| `GET /api/plugins` | — | 裸数组：`[{id,state,dir,diagnostics[],name,version,author,description,permissions[]}]` |
+| `GET /api/status` | — | Object: `gameRoot` / `platform` / `chapterSuffix` / `mods` / `enabled` / `profiles[]` / `active_profile` / `lang` / `theme` / `version` / `port` / `from` |
+| `GET /api/mods` | — | Bare array: `[{id,name,author,version,enabled,chapter,dir}]` |
+| `GET /api/profiles` | — | Bare array: `[{id,name,description,enabled[],chapters[],active}]` |
+| `GET /api/snapshots` | `modId` (optional) | Bare array: `[{modId,version,name,author,created,source,files,bytes,note}]` |
+| `GET /api/restore` | — | Bare array: `[{id,name,created,from,profileId,chapters[],mods[],bytes,hasData,gameVersion}]` |
+| `GET /api/gb/search` | `q` (required), `perPage` (default 15, clamped to 1..50) | `{ok,query,count,filtered,results[]}`; results elements `{id,name,model,author,profileUrl,description,downloadCount,likeCount,updated}` |
+| `GET /api/queue` | — | Bare array: `[{id,modId,modName,fileName,state,error,added,updated,size,got,url,localPath}]` |
+| `GET /api/plugins` | — | Bare array: `[{id,state,dir,diagnostics[],name,version,author,description,permissions[]}]` |
 | `GET /api/themes` | — | `{ok,active,themes:[{id,name,author,description,builtIn,colors{},fontFamily,fontSize}]}` |
 | `GET /api/lang` | — | `{ok,active,available[],builtIn[]}` |
-| `GET /api/lang/coverage` | `code`（默认当前语言） | `{ok,code,result,report}`（`report` 是控制台文本） |
+| `GET /api/lang/coverage` | `code` (defaults to the current language) | `{ok,code,result,report}` (`report` is console text) |
 
-### 5.2 写操作 POST
+### 5.2 Write Operations, POST
 
-| 方法 路径 | 请求体 | 返回 |
+| Method path | Request body | Returns |
 | --- | --- | --- |
-| `POST /api/mods/toggle` | `{id 或 modId, enabled}` | `{ok,id,enabled}` |
+| `POST /api/mods/toggle` | `{id or modId, enabled}` | `{ok,id,enabled}` |
 | `POST /api/profile/use` | `{id}` | `{ok,id,changed}` |
 | `POST /api/profile/save` | `{id, name?}` | `{ok,id,captured}` |
 | `POST /api/snapshot/use` | `{modId, version, force?}` | `{ok,modId,version,restored}` |
-| `POST /api/restore/apply` | `{id 或 pointId, force?}` | `{ok,id,applied}` |
+| `POST /api/restore/apply` | `{id or pointId, force?}` | `{ok,id,applied}` |
 | `POST /api/gb/install` | `{modId, type?, chapter?, fileId?, force?}` | `{ok,modId,code}` |
-| `POST /api/queue/run` | `{autoInstall? 默认 true, deleteAfter? 默认 false}` | `{ok,processed}` |
+| `POST /api/queue/run` | `{autoInstall? default true, deleteAfter? default false}` | `{ok,processed}` |
 | `POST /api/theme/use` | `{id}` | `{ok,id,code}` |
 | `POST /api/lang/use` | `{code}` | `{ok,code}` |
-| `POST /api/deploy` | `{chapter? 默认 root}` | `{ok,chapter,code}`；未注入钩子 → 501 |
-| `POST /api/shutdown` | —（空体即可） | `{ok,message}` |
+| `POST /api/deploy` | `{chapter? default root}` | `{ok,chapter,code}`; hook not injected → 501 |
+| `POST /api/shutdown` | — (an empty body is enough) | `{ok,message}` |
 
-> 请求体统一是 JSON（`Content-Type: application/json`），上限 1 MB；字段名大小写敏感，`id` 与 `modId` 两种写法在对应接口里都认。
+> Request bodies are always JSON (`Content-Type: application/json`) with a 1 MB limit; field names are case-sensitive, and both `id` and `modId` spellings are accepted by the endpoints that take them.
 
-### 5.3 实测样例（原样粘贴；`/api/lang*` 两项为 2026-11-01 抓取，其余为 2026-09-26；端口 7936 / 7997）
+### 5.3 Measured Samples (pasted verbatim; the two `/api/lang*` items were captured on 2026-11-01 and the rest on 2026-09-26; ports 7936 / 7997)
 
 `GET /api/status`
 
@@ -272,63 +272,63 @@ Get-NetTCPConnection -LocalPort 7933 -State Listen -ErrorAction SilentlyContinue
 {"ok":true,"code":"zh","result":0,"report":"===== 语言覆盖率 =====\r\n  词条总数: 2704（当前语言 zh）\r\n  游戏内词条: 545 条（api/ 的 zh 表）\r\n[语言] zh  总键 2704  已译 2704  缺失 0  覆盖率 100.0%"}
 ```
 
-> `/api/lang/coverage` 的 `result` 是「抓取是否成功」（0 = 成功），**不是**覆盖率退出码；覆盖率本身看 `report` 文本与 `--lang-coverage`（当前 4 种外部语言未达 100%，CLI 退出 1）。当前实测：词条总数 **2704**、游戏内 **545**、zh/en 100%、de/es/fr/ja **69.2%**（游戏内 **82.3%**）。
+> `/api/lang/coverage`'s `result` says whether the capture succeeded (0 = success), and is **not** the coverage exit code; the coverage itself is in the `report` text and in `--lang-coverage` (currently 4 external languages are below 100%, so the CLI exits 1). Current measurements: 2704 entries in total, 545 in-game, zh/en 100%, de/es/fr/ja **69.2%** (in-game **82.3%**).
 
-`GET /api/gb/search?q=test&perPage=200`（`perPage` 被夹到上限 50；命中 14 条，截前两条）
+`GET /api/gb/search?q=test&perPage=200` (`perPage` was clamped to the maximum of 50; 14 hits, first two shown)
 
 ```
 {"ok":true,"query":"test","count":14,"filtered":0,"results":[{"id":698708,"name":"BTCYOADSG - Custom Chart","model":"Mod","author":"The14thBananaKing","profileUrl":"https://gamebanana.com/mods/698708","description":"","downloadCount":0,"likeCount":0,"updated":""},{"id":666188,"name":"Deltarune BUT You are Queen","model":"Mod","author":"JSHGHDDFSG","profileUrl":"https://gamebanana.com/mods/666188","description":"","downloadCount":0,"likeCount":2,"updated":""}]}
 ```
 
-`GET /api/themes`（截第一个主题）
+`GET /api/themes` (first theme shown)
 
 ```
 {"ok":true,"active":"dark","themes":[{"id":"dark","name":"深色（默认）","author":"Neutraled","description":"Neutraled 默认深色配色（黑底蓝调，久看不累）","builtIn":true,"colors":{"bg":"#101014","panel":"#16161e","fg":"#e6e6e6","dim":"#8a8a96","border":"#2a2a38","accent":"#4fc3f7","highlight":"#ffd54f","selection":"#2f5fd0","ok":"#7ee081","warn":"#ffb74d","error":"#ff6b6b"},"fontFamily":"","fontSize":0}]}
 ```
 
-### 5.4 错误形状（实测）
+### 5.4 Error Shapes (Measured)
 
-| 情况 | 状态码 | 正文 |
+| Situation | Status code | Body |
 | --- | --- | --- |
-| 未知 API 路由 | 404 | `{"error":"未知路由: GET /api/nope"}` |
-| 静态文件不存在 | 404 | `{"error":"找不到资源: /nope.txt"}` |
-| 搜索缺 `q` | 400 | `{"error":"缺少查询词 q"}` |
-| id 含 `..` 或分隔符 | 400 | `{"error":"mod id 非法: ../evil"}`、`{"error":"mod id 非法: ../etc"}` |
-| 缺必填字段 | 400 | `{"error":"缺少 enabled 参数"}`、`{"error":"配置档 id 非法: "}` |
-| 请求体超过 1 MB | 400 | `{"error":"请求体超过 1 MB 上限"}`（源码行为，未实测） |
-| 请求体不是 JSON | 400 | `{"error":"请求体不是合法 JSON: 'b' is an invalid start of a property name. Expected a '\"'. LineNumber: 0 \| BytePositionInLine: 1."}` |
-| 非本机访问 | 403 | `{"error":"只允许本机访问"}`（源码行为；本机只绑回环，未能在真机上复现） |
-| 部署钩子未注入 | 501 | `{"error":"部署钩子未注入：请由主程序设置 WebUi.DeployHook"}`（源码行为；CLI 已注入，所以命令行下不会出现） |
-| 处理异常 | 500 | `{"error":"处理 <路径> 失败: <异常消息>"}` |
+| Unknown API route | 404 | `{"error":"未知路由: GET /api/nope"}` |
+| Static file does not exist | 404 | `{"error":"找不到资源: /nope.txt"}` |
+| Search missing `q` | 400 | `{"error":"缺少查询词 q"}` |
+| id contains `..` or a separator | 400 | `{"error":"mod id 非法: ../evil"}`, `{"error":"mod id 非法: ../etc"}` |
+| Required field missing | 400 | `{"error":"缺少 enabled 参数"}`, `{"error":"配置档 id 非法: "}` |
+| Request body over 1 MB | 400 | `{"error":"请求体超过 1 MB 上限"}` (source behavior, not measured) |
+| Request body is not JSON | 400 | `{"error":"请求体不是合法 JSON: 'b' is an invalid start of a property name. Expected a '\"'. LineNumber: 0 \| BytePositionInLine: 1."}` |
+| Non-local access | 403 | `{"error":"只允许本机访问"}` (source behavior; this machine binds loopback only, so it could not be reproduced here) |
+| Deployment hook not injected | 501 | `{"error":"部署钩子未注入：请由主程序设置 WebUi.DeployHook"}` (source behavior; the CLI injects it, so it does not occur under the command line) |
+| Unhandled exception | 500 | `{"error":"处理 <路径> 失败: <异常消息>"}` |
 
-## 6. 静态资源
+## 6. Static Assets
 
-- 查找顺序：`<exe 所在目录>/web`（发布包布局）→ `Neutraled/web`（仓库布局），两处都要有 `index.html` 才算命中；
-- 都找不到时返回内置兜底页：「未找到 web/index.html：网页界面资源缺失，接口仍在运行。请确认发布包里包含 web/ 目录（index.html / app.js / style.css），或把它们放进 Neutraled/web/ 下。」——**接口照常可用**，只是没有面板；
-- MIME：`.html/.htm`、`.js/.mjs`、`.css`、`.json`、`.svg`、`.png/.jpg/.jpeg/.gif/.ico`、`.woff2/.woff`、`.txt/.md` 都有对应类型，其它走 `application/octet-stream`；
-- 所有静态响应都带 `Cache-Control: no-store`：改完 `app.js` 刷新页面即生效，不用清缓存。
+- Lookup order: `<exe directory>/web` (release layout) → `Neutraled/web` (repository layout); either location only counts as a hit if it contains `index.html`;
+- When neither is found, a built-in fallback page is returned: "web/index.html not found: the web interface assets are missing, but the endpoints still run. Make sure the release package contains the web/ directory (index.html / app.js / style.css), or put them under Neutraled/web/." — **the endpoints keep working**, there are simply no panels;
+- MIME: `.html/.htm`, `.js/.mjs`, `.css`, `.json`, `.svg`, `.png/.jpg/.jpeg/.gif/.ico`, `.woff2/.woff`, `.txt/.md` all have their corresponding types; anything else uses `application/octet-stream`;
+- Every static response carries `Cache-Control: no-store`: after editing `app.js` a page refresh is enough, with no need to clear the cache.
 
-实测：`GET /` → 200 `text/html; charset=utf-8`（1101 字节，就是 `index.html`）；`GET /style.css` → 200 `text/css; charset=utf-8`（6690 字节）。
+Measured: `GET /` → 200 `text/html; charset=utf-8` (1101 bytes, i.e. `index.html`); `GET /style.css` → 200 `text/css; charset=utf-8` (6690 bytes).
 
-## 7. 和命令行的关系
+## 7. Relation to the Command Line
 
-- **同一条代码路径**：WebUi 自己零业务逻辑，只把请求转给模块公开 API（`Profiles` / `Snapshots` / `RestorePoints` / `GbBrowse` / `DownloadQueue` / `Plugins` / `Themes` / `LangPacks`），和 `--profile-use`、`--snapshot-use` 这些开关做的是同一件事。网页里改的东西命令行立刻看得到，反之亦然。
-- 网页独有的便利：一次开关多个 mod、色板预览、覆盖率文本、状态每 15 秒自动刷新。
-- 只有命令行有的：`--layer-from-base`、`--pack`、`--plugin-install/--plugin-remove`、`--make-cjk-font`、`--cache-*`、`--i18n-*` 等一大票开关，以及所有需要 `--force` 的批量操作。
-- `POST /api/deploy` 走主程序注入的 `DeployHook`（CLI 里就是 `DeployAll`），所以网页部署和 `--deploy` 是同一套逻辑。
-- 路由清单与状态由 `WebUi.PrintStatus()` 输出，但目前没有 CLI 开关调用它（见下）。
+- **The same code path**: WebUi itself has zero business logic and merely forwards requests to the modules' public APIs (`Profiles` / `Snapshots` / `RestorePoints` / `GbBrowse` / `DownloadQueue` / `Plugins` / `Themes` / `LangPacks`), doing exactly what switches such as `--profile-use` and `--snapshot-use` do. Changes made in the page are immediately visible on the command line and vice versa.
+- Conveniences unique to the page: toggling several mods at once, palette previews, coverage text, and automatic state refresh every 15 seconds.
+- Command-line only: `--layer-from-base`, `--pack`, `--plugin-install/--plugin-remove`, `--make-cjk-font`, `--cache-*`, `--i18n-*` and a large number of other switches, plus every batch operation that needs `--force`.
+- `POST /api/deploy` goes through the `DeployHook` injected by the main program (in the CLI that is `DeployAll`), so deploying from the page and `--deploy` are the same logic.
+- The route list and state are output by `WebUi.PrintStatus()`, but no CLI switch currently calls it (see below).
 
-## 已知限制
+## Known Limitations
 
-- **没有鉴权**：只靠「只绑回环 + 每请求验来源」。同一台机器上的任何程序都能调这些接口；没有 token、没有 HTTPS、没有 CSRF token、没有 CORS 头。
-- **不是远程 / 多用户方案**：不监听 `0.0.0.0`，也没有配置项能改绑定地址（要改只能改源码重新构建）。
-- **`--port` 只是起始端口**：被占用就 +1，最多试 6 个；实际端口以打印的 URL 或 `/api/status` 的 `port` 字段为准。
-- **`--auto-stop` 是空闲看门狗**：默认 120 秒，`NTL_WEB_IDLE_MS` 可覆盖（200..86400000 毫秒）。它**不会**因为「浏览器关了」而退出，只按有没有 HTTP 请求判断。
-- **没有 `--web-status`**：`WebUi.PrintStatus()` 有完整的状态 / 路由输出，但没有任何 CLI 开关接到它（`--help` 里也查不到）。想看状态就用网页总览或 `GET /api/status`。
-- **`GET /api/lang/coverage` 的 `report` 是控制台文本**：服务端临时接管 `Console.SetOut` 来抓取覆盖率打印，所以它是给人看的字符串（含 `\r\n`），不是结构化字段。
-- **章节下拉只到 `chapter4`**：`app.js` 里的章节表是 `['root','chapter1'..'chapter4']`，比命令行能表达的章节范围窄；更新的章节要用命令行，或直接给接口传 `chapter`。
-- **插件面板只读**：安装 / 卸载 / 启用插件仍然只能用命令行。
-- **破坏性操作没有服务端二次确认**：`window.confirm` 是前端行为，直接 POST 就会执行。
-- **未实测**（源码行为，未在本机复现）：非本机访问的 403、未注入钩子时的 501、macOS / Linux 的 `open` / `xdg-open` 分支、Ctrl+C 退出、`--port` 的取值边界、`HEAD` 请求。
-- 本机只在 **Windows** 上验证过（默认 7931 与实测用的 7933 / 7935 / 7936 端口）。界面是零依赖原生 JS，理论上跨平台，但没有在其它平台上跑过。
-- 本文档的实测输出取自 2026-09-26 的 `gui/bin/Release/net9.0-windows/ntl-gui.exe`（该二进制在文档写作期间被 Captain 反复重建）。行为以 `builder/WebUi.cs` 与 `web/app.js` 的当前源码为准。
+- **No authentication**: it relies only on "bind loopback only + verify the origin of every request". Any program on the same machine can call these endpoints; there is no token, no HTTPS, no CSRF token and no CORS header.
+- **Not a remote / multi-user solution**: it does not listen on `0.0.0.0`, and there is no configuration option to change the bind address (changing it means editing the source and rebuilding).
+- **`--port` is only the starting port**: when it is taken it retries +1, at most 6 times; the actual port is whatever the printed URL or the `port` field of `/api/status` says.
+- **`--auto-stop` is an idle watchdog**: 120 seconds by default, overridable with `NTL_WEB_IDLE_MS` (200..86400000 milliseconds). It does **not** exit because "the browser was closed"; it only judges by whether HTTP requests arrive.
+- **There is no `--web-status`**: `WebUi.PrintStatus()` produces a complete state / route output, but no CLI switch is wired to it (it cannot be found in `--help` either). To see the state, use the page overview or `GET /api/status`.
+- **The `report` of `GET /api/lang/coverage` is console text**: the server temporarily takes over `Console.SetOut` to capture the coverage printing, so it is a human-readable string (containing `\r\n`), not a structured field.
+- **The chapter dropdown only goes up to `chapter4`**: the chapter table in `app.js` is `['root','chapter1'..'chapter4']`, narrower than what the command line can express; for newer chapters use the command line, or pass `chapter` directly to the endpoint.
+- **The plugin panel is read-only**: installing / uninstalling / enabling plugins still requires the command line.
+- **Destructive operations have no server-side second confirmation**: `window.confirm` is frontend behavior, so a direct POST is executed.
+- **Not measured** (source behavior, not reproduced on this machine): the 403 for non-local access, the 501 when the hook is not injected, the `open` / `xdg-open` branches on macOS / Linux, Ctrl+C exit, the value boundaries of `--port`, and `HEAD` requests.
+- This machine only verified things on **Windows** (the default 7931 and the 7933 / 7935 / 7936 ports used in the measurements). The interface is dependency-free plain JS and should be cross-platform in theory, but it has not been run on other platforms.
+- The measured output in this document comes from `gui/bin/Release/net9.0-windows/ntl-gui.exe` on 2026-09-26 (that binary was rebuilt repeatedly by Captain while the document was being written). Behavior is defined by the current source of `builder/WebUi.cs` and `web/app.js`.

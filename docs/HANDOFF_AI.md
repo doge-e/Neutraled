@@ -1,426 +1,426 @@
-# Neutraled 项目交接（面向 ChatGPT 协作）
+# Neutraled project handoff (for ChatGPT collaboration)
 
-> **最后核实**：2026-11-19 22:06（Asia/Shanghai），由 DSH 在本机实际代码 + git 状态上核实。
-> **用途**：给 ChatGPT 做规划/架构判断的输入。不重复 README 基础介绍，只写「做规划必须知道、但散落在代码和提交历史里」的内容。
-> **维护方式**：每轮任务结束由 DSH 追加到「§4 当前状态」与「§7 后续规划」，并更新文首时间；§1–§3 与 §5 只在方向改变时改。
+> **Last verified**: 2026-11-19 22:06 (Asia/Shanghai), verified by DSH against the actual code + git state on this machine.
+> **Purpose**: input for ChatGPT's planning and architecture judgment. It does not repeat the README basics; it records only what you must know in order to plan, but which is scattered across the code and the commit history.
+> **Maintenance**: at the end of each task round DSH appends to "§4 Current status" and "§7 Follow-up planning" and updates the timestamp at the top; §1–§3 and §5 change only when the direction changes.
 
-标注约定：【完成】= 已实现且真机/自测验证过；【进行中】= 代码在但未收尾；【计划】= 已议定未开工；【待确认】= 需要用户拍板；【事实核实】= 本次实地查过（附命令或数据）。
+Notation: [done] = implemented and verified on a real machine / by self-test; [in progress] = the code exists but has not been finished; [planned] = agreed but not started; [needs confirmation] = the user must decide; [fact-checked] = checked on site this time (with the command or data).
 
-## 0. 一句话现状
+## 0. Status in one sentence
 
-Neutraled 是 DELTARUNE 的 mod 工具链（不修改原版 data.win 的注入层 + 打包部署 + 三个编辑器合一的单一入口 `ntl-gui.exe` + 游戏内 Agent 自动化）。产品版本 **1.2.1**，HEAD `17e7f24`，`main` 与 `origin/main` **已同步**（2026-11-19 推送，此前积压的 62 个提交已全部上远端）。最近三轮的工作都在 MER（地图编辑器）上：实体信息「说人话」→ 代码工作区并入 → 原版代码只读入口。
+Neutraled is a mod toolchain for DELTARUNE (an injection layer that does not modify the vanilla data.win + packaging/deployment + a single entry point `ntl-gui.exe` combining three editors + in-game Agent automation). Product version **1.2.1**, HEAD `17e7f24`, `main` and `origin/main` **in sync** (pushed 2026-11-19; the 62 commits that were previously backlogged are all on the remote). The last three rounds of work were all on MER (the map editor): entity information in plain language → code workspace merged in → read-only vanilla-code entry point.
 
-## 1. 项目背景
+## 1. Project background
 
-### 1.1 要解决的问题
+### 1.1 The problem it solves
 
-DELTARUNE 每章是一个 `chapterN_windows/data.win`（GameMaker 单一数据文件，含房间/对象/GML/贴图/字体/字符串）。原版 mod 生态要整份替换 data.win，导致：
+Each DELTARUNE chapter is a `chapterN_windows/data.win` (a single GameMaker data file containing rooms/objects/GML/textures/fonts/strings). The vanilla mod ecosystem replaces the whole data.win, which means:
 
-- 多个 mod 无法共存；游戏一更新，mod 全废；
-- 想改一句对白/一个房间，得会用 UTMT 直接改二进制；
-- 测试改动要手玩到指定进度，几十小时起步。
+- multiple mods cannot coexist; a game update breaks every mod at once;
+- changing one line of dialogue or one room requires editing the binary directly with UTMT;
+- testing a change means playing manually up to a specific point, which takes tens of hours.
 
-Neutraled 的解法：把改动做成**可叠加的注入层 + 可增量部署**，并提供图形编辑器和游戏内自动化。
+Neutraled's approach: make changes a **stackable injection layer + incremental deployment**, and provide graphical editors and in-game automation.
 
-### 1.2 核心目标与主要功能（四块）
+### 1.2 Core goals and main features (four blocks)
 
-| 块 | 内容 | 关键产物 |
+| Block | Content | Key artifact |
 | --- | --- | --- |
-| 注入与部署 | 把 `api/*.gml`（409 个运行时脚本）与 mod 编译进 data.win；多 mod 共存、增量部署、自动备份、自检 | `builder/*.cs` → `--deploy --chapter chapterN` |
-| 编辑器 | 地图（房间/瓦片/实例/批处理）、战斗、剧情、对话/头像、代码（live 脚本 + 原版只读） | `mapedit/src/ntl-mapedit/`（88 个 .cs / 42,131 行） |
-| 游戏内 Agent | 外部脚本通过文件 in/out 驱动游戏：按键、走路、warp、快照、跳剧情、读运行时状态 | `api/ntl_agent_*.gml` + `tools/agentctl.py` |
-| 数据/反查 | 五章静态索引（房间/实例/对象/台词 key）、动态创建索引、台词反查 | `index/chN.json`、`%APPDATA%\Neutraled\mapedit\spawn-chN.json` |
+| Injection & deployment | Compile `api/*.gml` (409 runtime scripts) and mods into data.win; multi-mod coexistence, incremental deployment, automatic backup, self-check | `builder/*.cs` → `--deploy --chapter chapterN` |
+| Editors | Map (rooms/tiles/instances/batch), battle, story, dialogue/faces, code (live scripts + read-only vanilla) | `mapedit/src/ntl-mapedit/` (88 .cs / 42,131 lines) |
+| In-game Agent | External scripts drive the game through files in/out: keys, walking, warp, snapshots, story skip, reading runtime state | `api/ntl_agent_*.gml` + `tools/agentctl.py` |
+| Data/lookup | Static index of the five chapters (rooms/instances/objects/dialogue keys), dynamic-creation index, dialogue reverse lookup | `index/chN.json`, `%APPDATA%\Neutraled\mapedit\spawn-chN.json` |
 
-### 1.3 当前整体方向
+### 1.3 Current overall direction
 
-从「能改」转向「**让不懂引擎的人也能定位并改对**」。具体表现（近三周）：
+Moving from "you can change things" to "**even people who do not understand the engine can locate and change the right thing**". Concretely (last three weeks):
 
-1. MER 对齐 Lönn 的功能完整度，并把「引擎黑话」翻译成人话（实体卡片、事件名、错误提示）；
-2. 汉化组级定位：只知道「谁说的 / 在哪个房间 / 大概在哪」就能找到那段文本并编辑；
-3. 把所有工具收敛到一个 exe（builder/studio/mapedit 合并进 `ntl-gui.exe`）；
-4. 代码能力进编辑器：既能改 Neutraled 的 live 脚本，也能**只读**看从 data.win 反编译的原版代码。
+1. MER aims at Lönn's feature completeness, and translates "engine jargon" into plain language (entity cards, event names, error messages);
+2. Localization-team-level lookup: knowing only "who said it / in which room / roughly where" is enough to find that text and edit it;
+3. Converge all tools into a single exe (builder/studio/mapedit merged into `ntl-gui.exe`);
+4. Code capability in the editor: edit Neutraled's live scripts, and **read-only** browse the vanilla code decompiled from data.win.
 
-### 1.4 用户提出过的重要需求（按提出顺序，含当前状态）
+### 1.4 Important requirements the user raised (in the order raised, with current status)
 
-| # | 需求（要点） | 状态 |
+| # | Requirement (key points) | Status |
 | --- | --- | --- |
-| R1 | B 面（B-side）要能靠存档开启，且必须按**源码机制**而不是 `_b` 后缀 / `dr.ini` 的 `[side_b]`（后者是通关产物） | 【完成】`flag[915]`/`flag[916]` 改写；`--make-bside` 已重做并真机验证 |
-| R2 | MER 右键必须编辑**该实体**；功能要对齐 Lönn；调查中缺什么就直接实现 | 【完成】右键目标捕获、P0 十一项、P1 十五项、P2 三项 |
-| R3 | ch1–ch5 普通路线 + B 面全面遍历调查（时间不是问题），采到的信息要能让 MER 精准编辑 | 【进行中】普通 1257 间 ok1083（86.2%）；B 面 ch2 完成；**ch3–ch5 B 面未做** |
-| R4 | 汉化组只知道「谁 + 房间 + 位置」也要能定位实体并翻译 | 【完成】台词反查 + 条件限定房间 + 上下文面板 + 动态创建点 |
-| R5 | 对话头像要显示，且要可编辑/导入 | 【完成】`FaceMap` 从 data.win 还原 (fc, fe) → sprite；逐层换图 |
-| R6 | 跨对象剧本聚合（Celeste 式卡片流） | 【完成】`StoryScriptDialog` |
-| R7 | 把 studio 合并进 MER，代码编辑专做一个区块 | 【完成】`fe83364`，F8 切换 |
-| R8 | 代码框排版要能读（长语句不再只剩残行） | 【完成】`30d9449`，默认折行 |
-| R9 | 能只读查看从 data.win 反编译的原版代码（单独入口、Ctrl+S 不写盘、不参与 dirty、可搜索跳行） | 【完成】`256393f`，bin 已发布 |
-| R10 | 实体属性要「说人话」，别只丢引擎术语 | 【完成】`50f5c3f` 一句话卡 + 技术细节折叠 |
+| R1 | The B-side must be unlockable through the save, and must follow the **source-code mechanism** rather than the `_b` suffix / `[side_b]` in `dr.ini` (the latter is a completion artifact) | [done] rewrites `flag[915]`/`flag[916]`; `--make-bside` was redone and verified on a real machine |
+| R2 | MER right-click must edit **that entity**; features must match Lönn; whatever is missing during the investigation should just be implemented | [done] right-click target capture, eleven P0 items, fifteen P1 items, three P2 items |
+| R3 | Full traversal survey of the ch1–ch5 normal route + B-side (time is not an issue), and the collected information must let MER edit precisely | [in progress] normal route 1,257 rooms, ok 1,083 (86.2%); B-side ch2 done; **ch3–ch5 B-side not done** |
+| R4 | The localization team knows only "who + room + position" and must still be able to locate an entity and translate it | [done] dialogue reverse lookup + condition-restricted rooms + context panel + dynamic creation points |
+| R5 | Dialogue faces must be displayed, and must be editable/importable | [done] `FaceMap` reconstructs (fc, fe) → sprite from data.win; per-layer image replacement |
+| R6 | Cross-object story aggregation (Celeste-style card flow) | [done] `StoryScriptDialog` |
+| R7 | Merge studio into MER, with a dedicated code-editing block | [done] `fe83364`, toggled with F8 |
+| R8 | The code box layout must be readable (long statements must no longer leave only a remainder line) | [done] `30d9449`, word wrap on by default |
+| R9 | Read-only browsing of the vanilla code decompiled from data.win (separate entry point, Ctrl+S does not write to disk, not part of dirty, searchable with line jump) | [done] `256393f`, bin released |
+| R10 | Entity properties must be in plain language, not just engine terms | [done] `50f5c3f` one-sentence card + collapsible technical details |
 
-## 2. 技术架构
+## 2. Technical architecture
 
-### 2.1 技术栈【事实核实】
+### 2.1 Technology stack [fact-checked]
 
-- **.NET 9 / WinForms**：四个工程都 `net9.0-windows`；`Nullable=enable`、`InvariantGlobalization=true`。
-- **发布形态**：单文件自包含（`dotnet publish -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true`），产物约 **64.2 MB**。
-- **唯一入口** `gui/Neutraled.Gui.csproj`（`OutputType=Exe`，**控制台子系统**而非 WinExe —— 为了让 `& ntl-gui.exe lint 2>&1 | ...` 在 PowerShell 里同步等待并捕获输出；GUI 模式自己在 `Main` 里判断是否独占控制台）。
-- **游戏数据层**：`mapedit` 是 **Library**，引用 UTMT 的 `UndertaleModLib.dll` / `Underanalyzer.dll` / `Newtonsoft.Json.dll` / `Magick.NET*`，路径 `<游戏根>\UTMT\`（可用环境变量 `NTL_UTMT_DIR` 覆盖）。**因此 mapedit 不能单独 `dotnet run`**（也没有 runtimeconfig），必须经 `ntl-gui.exe mapedit …` 或 `dotnet ntl-gui.dll mapedit …` 调用。
-- **脚本层**：`api/*.gml` 409 个文件，由 Injector 注入到 data.win；外部自动化用 Python（`tools/agentctl.py`）。
+- **.NET 9 / WinForms**: all four projects target `net9.0-windows`; `Nullable=enable`, `InvariantGlobalization=true`.
+- **Publish form**: single-file self-contained (`dotnet publish -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true`), product about **64.2 MB**.
+- **Single entry point** `gui/Neutraled.Gui.csproj` (`OutputType=Exe`, **console subsystem** rather than WinExe — so that `& ntl-gui.exe lint 2>&1 | ...` waits synchronously and captures output in PowerShell; GUI mode itself decides in `Main` whether to take an exclusive console).
+- **Game data layer**: `mapedit` is a **Library** and references UTMT's `UndertaleModLib.dll` / `Underanalyzer.dll` / `Newtonsoft.Json.dll` / `Magick.NET*`, with the path `<game root>\UTMT\` (can be overridden with the `NTL_UTMT_DIR` environment variable). **Therefore mapedit cannot be `dotnet run` on its own** (it has no runtimeconfig either) and must be invoked through `ntl-gui.exe mapedit …` or `dotnet ntl-gui.dll mapedit …`.
+- **Script layer**: `api/*.gml`, 409 files, injected into data.win by Injector; external automation uses Python (`tools/agentctl.py`).
 
-### 2.2 进程与产物拓扑
+### 2.2 Process and artifact topology
 
 ```
-用户双击 bin\ntl-gui.exe  (自包含单文件, 64.2 MB)
-   |-- 无参数            -> GUI（部署页/模组页/存档页/工具页）
-   |-- mapedit gui chN   -> MER 地图编辑器（打开 chapterN_windows\data.win）
-   |-- mapedit dump-code-> 反编译到 %APPDATA%\Neutraled\mapedit\vanilla\chN\
-   |-- --deploy ...      -> Injector 重写 data.win（含 api + mods）
-   |-- --make-bside ...  -> 直接改存档 filechN_M 的 flag[915]/[916]
-   `-- 其它 200+ 子命令  -> builder 的 CLI（帮助由 CliCatalog/CliCatalogDetails 单一真相源生成）
+User double-clicks bin\ntl-gui.exe  (self-contained single file, 64.2 MB)
+   |-- no arguments         -> GUI (Deploy / Mods / Saves / Tools pages)
+   |-- mapedit gui chN      -> MER map editor (opens chapterN_windows\data.win)
+   |-- mapedit dump-code    -> decompile to %APPDATA%\Neutraled\mapedit\vanilla\chN\
+   |-- --deploy ...         -> Injector rewrites data.win (api + mods)
+   |-- --make-bside ...     -> directly rewrites flag[915]/[916] of save filechN_M
+   `-- other 200+ subcommands -> builder CLI (help generated from the single source of truth CliCatalog/CliCatalogDetails)
 
-游戏 (DELTARUNE.exe, Steam appid 1671210)
-   `-- 加载 data.win -> api/ 注入层接管控制台/agent/快照/跳过剧情
-         `-- 文件协议: <agent dir>\inbox / outbox / state.json / instances.json
+Game (DELTARUNE.exe, Steam appid 1671210)
+   `-- loads data.win -> api/ injection layer takes over console/agent/snapshots/story skip
+         `-- file protocol: <agent dir>\inbox / outbox / state.json / instances.json
 ```
 
-### 2.3 核心模块职责
+### 2.3 Core module responsibilities
 
-| 模块 | 位置 | 职责 | 规模【事实核实】 |
+| Module | Location | Responsibility | Size [fact-checked] |
 | --- | --- | --- | --- |
-| builder | `builder/*.cs` | CLI 主体、Injector（GML 重写 + 资源写回）、mod 安装/共存、字体、备份、自检、部署 | 121 个 .cs / 37,096 行 |
-| gui | `gui/*.cs` | 唯一入口 `Program.Main` 分派；部署/模组/存档/工具四个页；`Localizer` 中英 | 8 个 .cs（`MainForm.cs` 107,860 B） |
-| mapedit | `mapedit/src/ntl-mapedit/` | MER：房间/瓦片/实例/批量/战斗/剧情/对话头像/代码工作区 | 88 个 .cs / 42,131 行（`EditorForm.cs` 366,589 B、`MapeditSelfTest.cs` 235,059 B） |
-| studio | `studio/*.cs` | 早期独立 live 脚本编辑器，能力已并入 MER，保留为入口 | 8 个 .cs |
-| api | `api/*.gml` | 运行时层：控制台（66 命令）、agent、快照、跳剧情、脸/文本、mod 加载、i18n | 409 个 .gml |
-| tools | `tools/agentctl.py`、`tools/package.ps1` | 外部驱动与打包 | — |
-| index | `index/chN.json`、`index/entities.json` | 五章静态实体索引 + 跨章反查表 | ch1 1.99 MB / ch2 4.60 MB / ch3 2.13 MB / ch4 2.74 MB / ch5 0.67 MB / entities 4.98 MB |
+| builder | `builder/*.cs` | CLI core, Injector (GML rewrite + resource writeback), mod install/coexistence, fonts, backup, self-check, deployment | 121 .cs / 37,096 lines |
+| gui | `gui/*.cs` | dispatch in the single entry point `Program.Main`; four pages: deploy/mods/saves/tools; `Localizer` Chinese/English | 8 .cs (`MainForm.cs` 107,860 B) |
+| mapedit | `mapedit/src/ntl-mapedit/` | MER: rooms/tiles/instances/batch/battle/story/dialogue faces/code workspace | 88 .cs / 42,131 lines (`EditorForm.cs` 366,589 B, `MapeditSelfTest.cs` 235,059 B) |
+| studio | `studio/*.cs` | early standalone live-script editor; its capability is merged into MER and it is kept as an entry point | 8 .cs |
+| api | `api/*.gml` | runtime layer: console (66 commands), agent, snapshots, story skip, faces/text, mod loading, i18n | 409 .gml |
+| tools | `tools/agentctl.py`, `tools/package.ps1` | external driving and packaging | — |
+| index | `index/chN.json`, `index/entities.json` | static entity index for five chapters + cross-chapter reverse-lookup table | ch1 1.99 MB / ch2 4.60 MB / ch3 2.13 MB / ch4 2.74 MB / ch5 0.67 MB / entities 4.98 MB |
 
-### 2.4 主要数据流
+### 2.4 Main data flows
 
-**A. 部署流（改 api 或 mod 后唯一正确路径）**
+**A. Deployment flow (the only correct path after changing api or a mod)**
 ```
-api/*.gml + mods/<id>/ + config -> Injector 重写 data.win -> chapterN_windows\data.win
-注意 1: 缓存 key 不含 api 源码，所以改 api 后必须 --force 重新 deploy
-注意 2: 改 api 必须重启游戏；先 Stop-Process DELTARUNE
-```
-
-**B. 编辑流**
-```
-mapedit 打开 data.win（UndertaleModLib 解析）-> 编辑房间/实例/代码 -> 保存（原地，带 .bak 备份）
-代码工作区另有两条独立通道：live/*.ntl（脚本，热重载写 reload.flag）/ vanilla/chN/*.gml（只读副本）
+api/*.gml + mods/<id>/ + config -> Injector rewrites data.win -> chapterN_windows\data.win
+Note 1: the cache key does not include the api source, so after changing api you must redeploy with --force
+Note 2: after changing api you must restart the game; run Stop-Process on DELTARUNE first
 ```
 
-**C. Agent 流**
+**B. Editing flow**
 ```
-外部 python (agentctl.py) -> inbox 命令文件 -> 游戏内 ntl_agent_tick 解析 -> 操作实例/按键
-游戏 -> state.json（帧/房间/plot/flags/玩家）+ instances.json（实例清单） -> 外部读取
-按键必须走虚拟键层（ntl_vk_down）：对象事件里的 keyboard_check* 已被 Injector 重写成 ntl_kb_guard_*
-```
-
-**D. 反查流（汉化组用）**
-```
-台词文本 -> lang key（obj_x_slash_Step_0_gml_50_0）-> 反查对象/事件/行
--> 静态房间实例表命中 -> 直接在房间里打开
--> 未命中（运行时实例化）-> spawn 索引找创建者 -> 两跳定位到创建者的房间
+mapedit opens data.win (parsed by UndertaleModLib) -> edit rooms/instances/code -> save (in place, with .bak backup)
+The code workspace has two more independent channels: live/*.ntl (scripts, hot reload writes reload.flag) / vanilla/chN/*.gml (read-only copy)
 ```
 
-### 2.5 关键依赖与外部环境
-
-- UTMT 运行库在 `<游戏根>\UTMT\`：`UndertaleModLib.dll` 864,768 B、`Underanalyzer.dll` 445,440 B【事实核实】；
-- 游戏根 `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE`（`DELTARUNE.exe` 7,179,264 B）；仓库是**游戏根下的 `Neutraled\`**（不是独立目录，打包脚本按相对路径找章节目录）；
-- 开发机 dotnet 在 `C:\Users\doge_e\.dotnet\dotnet.exe`（**不在 PATH**），构建需 `$env:DOTNET_ROOT` + `$env:DOTNET_MULTILEVEL_LOOKUP=0`；
-- 存档在 `%LOCALAPPDATA%\DELTARUNE`（`filechN_M` 文本 + `dr.ini`）；MER 缓存在 `%APPDATA%\Neutraled\mapedit`；
-- 调查产物在仓库外：`C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\`（dump / index / agentmode / release）。
-
-## 3. 已完成的开发（按主题，不按时间）
-
-### 3.1 注入与部署底层【完成】
-
-- `builder/Injector.cs`：把 data.win 里对象/脚本事件中的 `keyboard_check*` 重写成 `ntl_kb_guard_check/pressed/released/direct`，跳过 `gml_Script_ntl_` 与 `gml_Object_obj_ntl_core_` 前缀；这层是 Agent 能「注入按键」的地基。
-- 部署自检（9 项）、自动备份、增量与 `--force`；`--restore-chapter` 可整章还原；mod 共存（39 个 mod 已验证）。
-- CLI 开关有**单一真相源**：`builder/CliCatalog.cs` + `CliCatalogDetails.cs`，`--help --audit` 强制「Known / Details / 默认视图」三处 224 个开关全部对齐。
-
-### 3.2 B 面开启存档（重做过一次）【完成】
-
-- 结论性事实：B 面开关是存档里的 `flag[915]`（进度）+ `flag[916]`（失败标记），判据 `scr_sideb_get_phase()`；`filech5_*_b`、`dr.ini` 的 `[side_b] complete`、`[G_x_y] SideB` 都是**通关产物**，写它们无效（用户纠正过）。
-- 现实现 `builder/BSide.cs` + `builder/SaveFile.cs`：`--bside-list` 列出槽位真实状态；`--make-bside --chapter N [--slot S|--all-slots] [--from-slot T] [--phase P|--flag915 N]` 直接改写存档（只碰 915/916/ch2 的 531，不动位置与队伍），写前自动备份（保留 10 份）、写后读回校验。
-- 旧实现（`bside/templates/*.sav` + `--import-bside` + `--save-name` + `--template-only`）已**整段删除**（提交 `11bf610`，-6620 行）。
-
-### 3.3 MER 编辑器【完成】
-
-- 右键目标捕获（`CanvasMenuTarget`，绝不回落到 Selection）、`BeginInvoke` 延迟弹菜单（修「第一次不弹」）；
-- 对齐 Lönn：图层锁定/批量显隐（**内存态，不写 `Layer.IsVisible`**）、选择反馈、FitToView 包围盒、瓦片中键吸管、Recent/F11/缩放/撤销上限、导出 PNG、房间多选/拖拽/批量删、批量替换、自动拼接学习、分类过滤、章节质检统计；
-- 「说人话」：实体一句话卡（这是什么 / 怎么触发 / 有几句对白）+ 技术细节折叠；事件名中文化；错误提示可读化；
-- 台词反查（见 3.4）、代码工作区（见 3.5）。
-
-### 3.4 对话 / 头像 / 台词反查【完成】
-
-- 台词搜索对话框：跨章搜 lang 表，列出 对象 / 事件 / 行 / 条件限定房间 / 出现位置；
-- 条件限定房间：正则提取 `room == N`，本房间绿字；「只看本房间」过滤；
-- 上下文面板：同对象同事件按代码行排序，`▶` 标当前行，前后各若干句；
-- 头像：`FaceMap.cs` 反编译 `obj_face`，按 `global.fc` / `global.fe` 分支还原 sprite；ch5 的说话人由命令流（`c_speaker` / `c_facenext`）指定，用 `FaceScript.Parse` 重放；无头像（fc=0）正确留空；
-- 头像可编辑：逐层换 PNG（主脸 + 附加层），写进 mod 的覆盖目录；
-- **动态创建实体定位**（关键能力）：`SpawnIndex` 从五章 dump 扫 `instance_create` 建反向索引；本房间对象列表把「脚本动态创建」的对象也列出来，标 `★ 动态创建 ← 创建者 · 条件`；台词命中但房间里没有实例时，两跳定位到创建者所在房间。已用于 ch5 B 面专属台词 `obj_town_mid_sans_w`（由 `obj_room_town_mid` 在 `if (scr_sideb_active())` 时创建）。
-
-### 3.5 代码工作区（studio 合并 + 原版只读）【完成】
-
-- `F8` 在地图/代码间切换；左树 `live` / `mods` / `docs` + 顶部 `原版代码（只读）· chN`；
-- 编辑器：自绘行号 gutter、六条着色规则（注释→字符串→关键字→内置→限定名→数字）、默认折行、`Ctrl+Space/Ctrl+J` 补全（符号表来自 `api-registry.json`，实测 2373 个）、`Ctrl+滚轮` 字号、`Ctrl+S` 存脚本（不是 data.win）；
-- 原版代码只读：`导出原版` 后台跑 `mapedit dump-code`，缓存到 `%APPDATA%\Neutraled\mapedit\vanilla\chN\`（ch2 实测 3559 文件 / 14.5 MB / 约 40 秒），树按需加载，按文件名过滤，`搜原版` 全文搜索（上限 800 处）并按 `文件:行` 列出、双击 `GoToLine` 跳转；`Ctrl+S` 不写盘、不计 dirty、不影响关闭确认。
-
-### 3.6 Agent 与遍历调查【进行中】
-
-- 控制台 66 命令 + `tools/agentctl.py`（心跳、冻结检测 `is_frozen`、`wait_room`、`relaunch`、`instances()` 竞态修复、`wait_control`）；
-- 遍历结果：普通路线五章 1257 间，ok 1083（86.2%），crash 67 全部带 Code Error 原文；`docs/SURVEY_FULL.md`（230 KB）是完整报告，`agentmode/traverse/` 是脚本 + jsonl 原始数据；
-- B 面 A/B 实测：ch2 mansion 47 间，**8 间有确定性差异**（`obj_forcefield`、marker 58→2、爪印 5→29、背景线条等），方法 = `warp raw` + 用 `eval` 读真值 + 快照不覆盖 Create 期；
-- 已修的关键 bug：跨章快照污染（ch4 61.9% 房间崩 `tower_shake_xoffset not set`，根因是快照无条件改 `global.chapter`；改按章隔离后降到 7.9%）、walk 原语（只写 `input_held` 会被 `obj_time` 每帧清掉，必须同时写虚拟键层）、agentctl 读旧 `instances.json`。
-
-### 3.7 文档与自测体系【完成】
-
-- `docs/` 29 个 md（`MANAGE.md` 102 KB、`MER_Loenn_GAP.md` 88 KB、`PIPELINE.md` 79 KB、`SURVEY_FULL.md` 230 KB 是四份大部头）；
-- 自测：`mapedit mapedit-test <data.win> <临时目录>` → **854 PASS / 0 FAIL**（MER 全套：编辑、瓦片、批量、对话、头像、代码、spawn 索引、原版树）；另有 `builder/MergeSelfTest.cs`、`api` 侧 `--selftest`；
-- 纪律：自测基线**只增不降**，改 MER 必须跑一次并把新断言写进 `MapeditSelfTest.cs`。
-
-## 4. 当前项目状态
-
-### 4.1 正在开发 / 刚完成
-
-- 【刚完成】原版代码只读入口（`256393f`）：功能、真机验证、自测 854、README + `docs/MER_CODE_WORKSPACE.md` 全部就位，`bin\ntl-gui.exe` 已于 **2026-11-19 22:05:20** 用新产物覆盖（64,185,267 B）。
-- 【刚修掉的缺陷】焦点在代码工作区时按键被全局键位表抢走（在过滤框里 `Ctrl+A`/`Delete` 会「全选实例」「删除选中实体」，真机删掉过房间实例）：`ProcessCmdKey` 加 `_codeWorkspace.ContainsFocus` 直通，`editingText` 改用 `FocusedLeaf()`。
-- 【进行中】ch3–ch5 的 B 面遍历（ch2 已完成，方法和脚本可复用）。
-
-### 4.2 最近提交（HEAD 往早）
-
+**C. Agent flow**
 ```
-256393f feat(mapedit): 原版代码只读入口（导出 data.win 反编译树 / 按名过滤 / 全文搜索跳行 / Ctrl+S 不写盘）
-fe83364 feat(mapedit): 代码工作区并入地图编辑器（F8 切换，语法着色/行号/补全/dr-api.log/热重载）
-30d9449 feat(mapedit): 代码框默认折行（可读优先），长语句不再只剩横向滚动残行
-44195fb feat(mapedit): 头像逐层换图（主脸/附加层可分别换 PNG，部署过的 data.win 同样识别）
-50f5c3f feat(mapedit): 实体呈现改为说人话（一句话卡 / 技术细节折叠 / 事件人话名），代码框默认不折行+元数据条
+external python (agentctl.py) -> inbox command file -> in-game ntl_agent_tick parses -> manipulates instances/keys
+game -> state.json (frame/room/plot/flags/player) + instances.json (instance list) -> read externally
+keys must go through the virtual-key layer (ntl_vk_down): keyboard_check* inside object events has been rewritten to ntl_kb_guard_* by Injector
 ```
 
-### 4.3 尚未完成（明确清单）
+**D. Lookup flow (used by the localization team)**
+```
+dialogue text -> lang key (obj_x_slash_Step_0_gml_50_0) -> reverse lookup object/event/line
+-> hit in the static room instance table -> open it directly in the room
+-> miss (instantiated at runtime) -> the spawn index finds the creator -> two hops to the creator's room
+```
 
-| # | 事项 | 说明 |
+### 2.5 Key dependencies and external environment
+
+- UTMT runtime libraries under `<game root>\UTMT\`: `UndertaleModLib.dll` 864,768 B, `Underanalyzer.dll` 445,440 B [fact-checked];
+- game root `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE` (`DELTARUNE.exe` 7,179,264 B); the repository is **`Neutraled\` under the game root** (not a standalone directory — the packaging script finds the chapter directories by relative path);
+- the dev machine's dotnet is at `C:\Users\doge_e\.dotnet\dotnet.exe` (**not on PATH**); building needs `$env:DOTNET_ROOT` + `$env:DOTNET_MULTILEVEL_LOOKUP=0`;
+- saves are in `%LOCALAPPDATA%\DELTARUNE` (`filechN_M` text + `dr.ini`); MER caches are in `%APPDATA%\Neutraled\mapedit`;
+- survey artifacts are outside the repository: `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\` (dump / index / agentmode / release).
+
+## 3. Completed development (by theme, not chronological)
+
+### 3.1 Injection and deployment internals [done]
+
+- `builder/Injector.cs`: rewrites `keyboard_check*` inside object/script events in data.win to `ntl_kb_guard_check/pressed/released/direct`, skipping the `gml_Script_ntl_` and `gml_Object_obj_ntl_core_` prefixes; this layer is the foundation that lets the Agent "inject keys".
+- Deployment self-check (9 items), automatic backup, incremental and `--force`; `--restore-chapter` can restore a whole chapter; mod coexistence (39 mods verified).
+- CLI switches have a **single source of truth**: `builder/CliCatalog.cs` + `CliCatalogDetails.cs`; `--help --audit` enforces that all 224 switches are aligned across "Known / Details / default view".
+
+### 3.2 Unlocking the B-side through the save (redone once) [done]
+
+- Conclusive fact: the B-side switch is `flag[915]` (progress) + `flag[916]` (failure marker) in the save, with `scr_sideb_get_phase()` as the criterion; `filech5_*_b`, `[side_b] complete` in `dr.ini`, and `[G_x_y] SideB` are all **completion artifacts**, and writing them has no effect (the user corrected this).
+- Current implementation `builder/BSide.cs` + `builder/SaveFile.cs`: `--bside-list` lists the real state of each slot; `--make-bside --chapter N [--slot S|--all-slots] [--from-slot T] [--phase P|--flag915 N]` rewrites the save directly (touching only 915/916 and ch2's 531, leaving position and party alone), with an automatic backup before writing (keeping 10 copies) and a read-back check after writing.
+- The old implementation (`bside/templates/*.sav` + `--import-bside` + `--save-name` + `--template-only`) was **deleted entirely** (commit `11bf610`, -6620 lines).
+
+### 3.3 MER editor [done]
+
+- Right-click target capture (`CanvasMenuTarget`, never falls back to Selection), `BeginInvoke` delayed menu popup (fixes "does not pop up the first time");
+- Lönn parity: layer locking/batch show-hide (**in-memory state, does not write `Layer.IsVisible`**), selection feedback, FitToView bounding box, middle-click tile eyedropper, Recent/F11/zoom/undo limits, PNG export, room multi-select/drag/batch delete, batch replace, auto-tiling learning, category filters, chapter quality-check statistics;
+- Plain language: entity one-sentence card (what this is / how it is triggered / how many dialogue lines) + collapsible technical details; localized event names; readable error messages;
+- Dialogue reverse lookup (see 3.4), code workspace (see 3.5).
+
+### 3.4 Dialogue / faces / dialogue reverse lookup [done]
+
+- Dialogue search dialog: searches the lang table across chapters and lists object / event / line / condition-restricted rooms / occurrence position;
+- Condition-restricted rooms: extracts `room == N` by regex, green text for the current room; a "only this room" filter;
+- Context panel: same object and event sorted by code line, `▶` marks the current line, with several lines before and after;
+- Faces: `FaceMap.cs` decompiles `obj_face` and reconstructs sprites by branching on `global.fc` / `global.fe`; ch5 speakers are specified by the command stream (`c_speaker` / `c_facenext`) and replayed with `FaceScript.Parse`; no face (fc=0) correctly leaves it blank;
+- Editable faces: replace PNGs layer by layer (main face + extra layers), written into the mod's override directory;
+- **Locating dynamically created entities** (key capability): `SpawnIndex` scans `instance_create` across the five chapters' dumps to build a reverse index; the room's object list also lists objects "created dynamically by scripts", marked `★ dynamic ← creator · condition`; when a dialogue line matches but the room has no instance, two hops locate the creator's room. Already used for the ch5 B-side exclusive line `obj_town_mid_sans_w` (created by `obj_room_town_mid` when `if (scr_sideb_active())`).
+
+### 3.5 Code workspace (studio merged + read-only vanilla) [done]
+
+- `F8` toggles between map and code; the left tree `live` / `mods` / `docs` + the top `vanilla code (read-only) · chN`;
+- Editor: self-drawn line-number gutter, six coloring rules (comment→string→keyword→builtin→qualified name→number), word wrap on by default, `Ctrl+Space/Ctrl+J` completion (symbol table from `api-registry.json`, 2373 symbols measured), `Ctrl+wheel` font size, `Ctrl+S` saves the script (not data.win);
+- Read-only vanilla code: `export vanilla` runs `mapedit dump-code` in the background and caches to `%APPDATA%\Neutraled\mapedit\vanilla\chN\` (ch2 measured 3559 files / 14.5 MB / about 40 seconds); the tree loads on demand, filters by filename, `search vanilla` does a full-text search (capped at 800 hits) and lists by `file:line`, double-click jumps with `GoToLine`; `Ctrl+S` writes nothing, does not count as dirty, and does not affect the close confirmation.
+
+### 3.6 Agent and traversal survey [in progress]
+
+- Console 66 commands + `tools/agentctl.py` (heartbeat, freeze detection `is_frozen`, `wait_room`, `relaunch`, `instances()` race fix, `wait_control`);
+- Traversal result: the normal route covers 1257 rooms across five chapters, ok 1083 (86.2%), and all 67 crashes carry the original Code Error text; `docs/SURVEY_FULL.md` (230 KB) is the full report and `agentmode/traverse/` holds the scripts + jsonl raw data;
+- B-side A/B measurement: ch2 mansion 47 rooms, **8 rooms have deterministic differences** (`obj_forcefield`, marker 58→2, paw prints 5→29, background lines, etc.); the method = `warp raw` + reading the real values with `eval` + snapshots not overwriting the Create phase;
+- Key bugs fixed: cross-chapter snapshot contamination (61.9% of ch4 rooms crashed with `tower_shake_xoffset not set`; the root cause was that the snapshot unconditionally changed `global.chapter`; after per-chapter isolation it dropped to 7.9%), the walk primitive (writing only `input_held` gets cleared every frame by `obj_time`, so the virtual-key layer must be written at the same time), agentctl reading a stale `instances.json`.
+
+### 3.7 Documentation and self-test system [done]
+
+- `docs/` has 29 md files (`MANAGE.md` 102 KB, `MER_Loenn_GAP.md` 88 KB, `PIPELINE.md` 79 KB, and `SURVEY_FULL.md` 230 KB are the four big ones);
+- Self-test: `mapedit mapedit-test <data.win> <temp dir>` → **854 PASS / 0 FAIL** (full MER suite: editing, tiles, batch, dialogue, faces, code, spawn index, vanilla tree); plus `builder/MergeSelfTest.cs` and `--selftest` on the `api` side;
+- Discipline: the self-test baseline **only rises, never falls**; any MER change must run it once and add the new assertions to `MapeditSelfTest.cs`.
+
+## 4. Current project status
+
+### 4.1 In development / just completed
+
+- [just done] Read-only vanilla-code entry point (`256393f`): the feature, real-machine verification, self-test 854, README + `docs/MER_CODE_WORKSPACE.md` are all in place, and `bin\ntl-gui.exe` was overwritten with the new build on **2026-11-19 22:05:20** (64,185,267 B).
+- [bug just fixed] With focus in the code workspace, keys were stolen by the global key table (`Ctrl+A`/`Delete` in the filter box would "select all instances" / "delete the selected entity"; room instances were really deleted on a real machine): `ProcessCmdKey` now passes through when `_codeWorkspace.ContainsFocus`, and `editingText` uses `FocusedLeaf()`.
+- [in progress] ch3–ch5 B-side traversal (ch2 is done, and the method and scripts can be reused).
+
+### 4.2 Recent commits (newest first)
+
+```
+256393f feat(mapedit): read-only vanilla-code entry point (export the data.win decompilation tree / filter by name / full-text search with line jump / Ctrl+S writes nothing)
+fe83364 feat(mapedit): code workspace merged into the map editor (F8 toggle, syntax coloring/line numbers/completion/dr-api.log/hot reload)
+30d9449 feat(mapedit): code box wraps by default (readability first); long statements no longer leave only a horizontally scrolled remainder
+44195fb feat(mapedit): layer-by-layer face image replacement (main face/extra layers can each be replaced with a PNG; a deployed data.win is recognized as well)
+50f5c3f feat(mapedit): entity display rewritten in plain language (one-sentence card / collapsible technical details / plain-language event names), code box no longer wraps by default + metadata bar
+```
+
+### 4.3 Not done yet (explicit list)
+
+| # | Item | Notes |
 | --- | --- | --- |
-| T1 | ch3–ch5 的 B 面遍历 | 脚本齐全（`agentmode/traverse/_bside_ab*.py`），ch3/ch4 B 面入口与实际状态差异未知 |
-| T2 | 台词反查的英文搜索 | 汉化包把 `lang_en.json` 换成了中文，搜英文 0 命中；英文原文在代码 `stringsetloc("英文", key)` 的第一个参数里，要支持得扫全章对象代码建索引 |
-| T3 | ch1 的动态创建索引与原版代码可读性 | ch1 dump 缺 `assets.tsv`，`instance_create` 的数字索引无法还原成对象名 ⇒ spawn 索引 ch1 为 0 条，原版代码里仍是数字索引 |
-| T4 | 原版代码导出没有增量 | 换 data.win 后要整章重导（覆盖）；ch2 已导过，ch1/ch3–ch5 未导 |
-| T5 | `--make-bside` 不更新 `dr.ini` | 存档选择界面的名字/时间来自 `dr.ini` 的 `[G_ch_slot]`，与存档文件本身可能不一致（真机见过：界面 TORIEL / 文件里 KRIS）。是否同步待定 |
-| T6 | ~~62 个提交未推送~~ | 【已解决】2026-11-19 已推送到 `origin/main`（`8879e76..17e7f24`），远端 main = `17e7f24` |
-| T7 | 1.2.1 发布包是旧产物 | `release\Neutraled-1.2.1\install\ntl-gui.exe` 停在 2026-11-18，缺折行修复/代码工作区/原版代码入口；需重跑 `tools\package.ps1 -Version 1.2.1`（见 §7.1 ①） |
+| T1 | ch3–ch5 B-side traversal | Scripts are complete (`agentmode/traverse/_bside_ab*.py`); the difference between the ch3/ch4 B-side entry point and the actual state is unknown |
+| T2 | English search in dialogue reverse lookup | The localization pack replaced `lang_en.json` with Chinese, so searching English yields 0 hits; the English source is the first argument of `stringsetloc("English", key)` in the code, so supporting it requires scanning all chapter object code to build an index |
+| T3 | ch1 dynamic-creation index and vanilla-code readability | The ch1 dump lacks `assets.tsv`, so the numeric indexes in `instance_create` cannot be mapped back to object names ⇒ the spawn index for ch1 has 0 entries and the vanilla code still shows numeric indexes |
+| T4 | Vanilla-code export has no incremental mode | After changing data.win the whole chapter must be re-exported (overwriting); ch2 is exported, ch1/ch3–ch5 are not |
+| T5 | `--make-bside` does not update `dr.ini` | The name/time shown in the save-selection UI come from `[G_ch_slot]` in `dr.ini` and may disagree with the save file itself (seen on a real machine: the UI shows TORIEL / the file says KRIS). Whether to sync is undecided |
+| T6 | ~~62 commits unpushed~~ | [resolved] pushed to `origin/main` on 2026-11-19 (`8879e76..17e7f24`), remote main = `17e7f24` |
+| T7 | The 1.2.1 release package is a stale build | `release\Neutraled-1.2.1\install\ntl-gui.exe` is frozen at 2026-11-18 and lacks the word-wrap fix/code workspace/vanilla-code entry point; rerun `tools\package.ps1 -Version 1.2.1` (see §7.1 ①) |
 
-### 4.4 已知 Bug / 技术债
+### 4.4 Known bugs / technical debt
 
-| 级别 | 事项 |
+| Severity | Item |
 | --- | --- |
-| 高 | `EditorForm.cs` 366 KB（约 7 千行）单文件：修一处要读全局，改错风险高；`MapeditSelfTest.cs` 235 KB 同理 |
-| ~~高~~ | ~~62 个提交只在本地~~ 【已解决 2026-11-19】 |
-| 中 | MER 的 GUI 无法用 `desktop_control` 稳定自动化（控件 rect 会漂、菜单需焦点、截图坐标与物理像素不是 1:1）⇒ 新功能必须人工验收或写断言 |
-| 中 | 打包/构建环境脆弱：`package.ps1` 必须保留 UTF-8 BOM；构建前要杀 `ntl-gui`（dll 被锁）；VBCSCompiler 会锁 `ntl-mapedit.sourcelink.json`（需 `Stop-Process` 掉「.NET Host」） |
-| 中 | `--deploy` 缓存 key 不含 api 源码 ⇒ 改 api 后普通启动会用旧缓存（必须 `--force`） |
-| 低 | `index/README.md` 本身是合法 UTF-8（1,114 B，已核实），但在这台机器上 `pwsh Get-Content` 会按 ANSI 解码出乱码 —— 读仓库内中文文档请用 read 工具，别用 shell cat |
-| 低 | `mods/` 现在只剩 1 个目录、`mods.off/` 39 个（上一轮测试时禁用过），当前状态是否符合预期【待确认】 |
-| 低 | 台词「行」列显示的是**当前 data.win 反编译行号**，与 lang key 里的 `gml_50_0` 行号不同，用户可能混淆 |
+| High | `EditorForm.cs` 366 KB (about 7 thousand lines) in a single file: fixing one spot requires reading everything, so the risk of breaking something is high; `MapeditSelfTest.cs` 235 KB is the same |
+| ~~High~~ | ~~62 commits existed only locally~~ [resolved 2026-11-19] |
+| Medium | MER's GUI cannot be reliably automated with `desktop_control` (control rects drift, menus need focus, screenshot coordinates are not 1:1 with physical pixels) ⇒ new features must be accepted manually or covered by assertions |
+| Medium | The packaging/build environment is fragile: `package.ps1` must keep its UTF-8 BOM; `ntl-gui` must be killed before building (the dll is locked); VBCSCompiler locks `ntl-mapedit.sourcelink.json` (requires `Stop-Process` on ".NET Host") |
+| Medium | The `--deploy` cache key does not include the api source ⇒ after changing api a normal start uses the old cache (must use `--force`) |
+| Low | `index/README.md` is itself valid UTF-8 (1,114 B, verified), but on this machine `pwsh Get-Content` decodes it as ANSI and produces mojibake — to read Chinese documents inside the repository use the read tool, not shell cat |
+| Low | `mods/` now has only 1 directory and `mods.off/` has 39 (disabled during the previous round of testing); whether the current state is intended is [needs confirmation] |
+| Low | The dialogue "line" column shows the **decompiled line number of the current data.win**, which differs from the `gml_50_0` line number in the lang key, so users may be confused |
 
-### 4.5 运行与测试现状【事实核实】
+### 4.5 Current build and test state [fact-checked]
 
 ```
-# 构建（改 mapedit 也必须 build gui：自测与运行都走 gui 的 dll）
+# build (changing mapedit also requires building gui: self-tests and runs both go through the gui dll)
 $env:DOTNET_ROOT='C:\Users\doge_e\.dotnet'; $env:DOTNET_MULTILEVEL_LOOKUP='0'
 Get-Process ntl-gui -ErrorAction SilentlyContinue | Stop-Process -Force
 dotnet build gui/Neutraled.Gui.csproj -c Release
 
-# MER 自测（绝对路径；输出重定向后数 PASS 行，别信 $LASTEXITCODE）
+# MER self-test (absolute paths; after redirecting the output count the PASS lines, do not trust $LASTEXITCODE)
 dotnet gui/bin/Release/net9.0-windows/ntl-gui.dll mapedit mapedit-test "C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\chapter1_windows\data.win" C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\mer-test
 -> 854 PASS / 0 FAIL
 
-# CLI 开关审计
-bin/ntl-gui.exe --help --audit      -> CliCatalog.Known 224 / Details 224 / 覆盖 224/224
+# CLI switch audit
+bin/ntl-gui.exe --help --audit      -> CliCatalog.Known 224 / Details 224 / coverage 224/224
 
-# 启动 MER / 部署
+# start MER / deploy
 bin/ntl-gui.exe mapedit gui chapter2
 bin/ntl-gui.exe --deploy --chapter chapter2 --force
 ```
 
-- 当前没有 `ntl-gui` / `DELTARUNE` 进程在跑；
-- 上一轮发布耗时约 5–6 分钟（后台跑，前台 120 s 会超时）；
-- 产品版本 `1.2.1`（`AssemblyVersion` 仍是 `1.2.0.0`，`builder` 更特殊：`AssemblyVersion` 钉在 `1.0.1.0`，理由=插件 DLL 编译期绑定）。
-## 5. 重要设计决策
+- no `ntl-gui` / `DELTARUNE` process is running at the moment;
+- the last release took about 5–6 minutes (run in the background; a 120 s foreground run times out);
+- product version `1.2.1` (`AssemblyVersion` is still `1.2.0.0`; `builder` is more special: its `AssemblyVersion` is pinned at `1.0.1.0`, the reason being compile-time binding of the plugin DLL).
+## 5. Important design decisions
 
-### 5.1 已确认的架构方案（附理由，避免被重复推翻）
+### 5.1 Confirmed architecture choices (with the rationale, so they are not overturned again)
 
-| 决策 | 理由 |
+| Decision | Rationale |
 | --- | --- |
-| **单一入口 `ntl-gui.exe`**（builder/studio/mapedit 都并进去，用子命令分派） | 用户只有一个双击入口；CLI 与 GUI 共享同一份代码路径，避免两份逻辑漂移；`OutputType=Exe` 而非 WinExe 是为了脚本管道 |
-| **api 层以 GML 源码注入，而不是编译成 DLL** | 与游戏同语言、能在 data.win 内直接被调用；改一行就能热重载 |
-| **改 api 必须 `--deploy --force` + 重启游戏** | 缓存 key 不含 api 源码（有意：避免每次启动都重算），代价是必须显式强部署 |
-| **Agent 按键一律走虚拟键层 `ntl_vk_*`** | `obj_time` 每帧用 `keyboard_check` 重建 `input_pressed/held`，任何直写 `global.input_pressed[]` 的命令都会被清掉（真机验证过 `btn tap` 不可靠） |
-| **快照按章隔离**（`snap/ch<N>/`，应用时校验 `global.chapter`） | 曾因跨章应用快照，让 ch4 61.9% 的房间崩在 `obj_mainchara.tower_shake_xoffset`；隔离后降到 7.9% |
-| **B 面用 `flag[915]/[916]` 直接改写存档** | 源码判据就是这两个 flag；模板导入/`_b` 后缀/`dr.ini` 标记都被证明是通关产物或无关物 |
-| **MER 的图层锁定只存在于内存** | 写 `Layer.IsVisible` 会改 data.win，与「锁定」这个纯编辑辅助语义冲突 |
-| **右键菜单用 `BeginInvoke` 延迟弹出** | 画布 `Focus()` 会异步产生 `WM_SETFOCUS`，同步 `Show` 时窗口被当作失去激活而立即关闭（「第一次不弹」的真因） |
-| **CLI 开关有单一真相源**（`CliCatalog` + `CliCatalogDetails`，`--help --audit` 强制对齐） | 历史上帮助文本、解析器、文档三处漂移过 |
-| **`Paths.ApiVersion()` 故意停在 1.1.1** | 它是「API 兼容层版本」，一改会让五章全部标为需重新部署；产品版本走 `Paths.ProductVersion()`（AssemblyInformationalVersion） |
-| **自测基线只增不降**（MER 854 PASS 为当前下限） | 编辑器改动密集，断言是唯一能防回归的手段 |
-| **MER 工程纪律：只改 `mapedit/src/ntl-mapedit/`，不写 git、不用 GUI 自动化做验收** | 减少跨模块冲突；GUI 自动化在这台机器上不可靠（见 §4.4） |
+| **Single entry point `ntl-gui.exe`** (builder/studio/mapedit are all merged in and dispatched by subcommand) | the user has only one double-click entry point; the CLI and the GUI share the same code path, avoiding two drifting implementations; `OutputType=Exe` rather than WinExe is for script pipelines |
+| **The api layer is injected as GML source, not compiled into a DLL** | same language as the game, callable directly inside data.win; one changed line can be hot reloaded |
+| **Changing api requires `--deploy --force` + a game restart** | the cache key does not include the api source (intentional: avoid recomputing on every start), at the price of an explicit forced deploy |
+| **Agent keys always go through the virtual-key layer `ntl_vk_*`** | `obj_time` rebuilds `input_pressed/held` with `keyboard_check` every frame, so any command that writes `global.input_pressed[]` directly is cleared (real-machine testing proved `btn tap` unreliable) |
+| **Snapshots are isolated per chapter** (`snap/ch<N>/`, validating `global.chapter` when applied) | applying a snapshot across chapters once crashed 61.9% of ch4 rooms in `obj_mainchara.tower_shake_xoffset`; after isolation it dropped to 7.9% |
+| **The B-side is enabled by rewriting the save's `flag[915]/[916]` directly** | the source criterion is exactly these two flags; template import / the `_b` suffix / `dr.ini` markers all proved to be completion artifacts or irrelevant |
+| **MER layer locking exists only in memory** | writing `Layer.IsVisible` would modify data.win, which conflicts with the purely editing-aid meaning of "locking" |
+| **Right-click menus pop up with a delayed `BeginInvoke`** | the canvas `Focus()` asynchronously produces `WM_SETFOCUS`, so with a synchronous `Show` the window is treated as deactivated and closes immediately (the real cause of "does not pop up the first time") |
+| **CLI switches have a single source of truth** (`CliCatalog` + `CliCatalogDetails`, with `--help --audit` enforcing alignment) | historically the help text, the parser, and the documentation had drifted apart |
+| **`Paths.ApiVersion()` deliberately stays at 1.1.1** | it is the "API compatibility layer version"; changing it would mark all five chapters as needing redeployment; the product version comes from `Paths.ProductVersion()` (AssemblyInformationalVersion) |
+| **The self-test baseline only rises** (MER 854 PASS is the current floor) | editor changes are dense, and assertions are the only defense against regressions |
+| **MER project discipline: only change `mapedit/src/ntl-mapedit/`, do not write git, do not use GUI automation for acceptance** | fewer cross-module conflicts; GUI automation is unreliable on this machine (see §4.4) |
 
-### 5.2 曾经讨论但放弃/推翻的方案（重要，别回头重做）
+### 5.2 Approaches discussed but abandoned or overturned (important, do not redo them)
 
-| 方案 | 为什么放弃 |
+| Approach | Why it was abandoned |
 | --- | --- |
-| B 面带模板存档（`bside/templates/*.sav` + `--import-bside` + `--save-name` + `--template-only`） | 模板其实就是某个普通存档的副本（SHA256 与现存 `filech2_0` 完全相同），且不含真正的 B 面语义；已整段删除 |
-| 用 `filechN_*_b` 后缀 / `dr.ini` 的 `[side_b] complete` 判断 B 面 | 那是通关 ch5 B 面后的产物，不是「开启」开关（用户纠正） |
-| 地图级画布（像 Lönn 之外的独立地图视图） | GMS2 房间没有世界坐标，`Map` 概念不存在 ⇒ 判定不做 |
-| 代码框默认不折行（对齐 UTMT） | 反编译语句很长（`stringsetloc` 带 key），不折行只能横向拖着读，用户反馈「排版没变」；已改回默认折行 |
-| 用 dsh-pilot 桌面自动化作为 Agent 的主驱动 | 读不到内部状态、焦点依赖、像素脆弱、崩溃不可感知、一房 30–70 实例精度不够；只保留它当「眼睛」看画面/读崩溃框 |
-| 让 Agent 真玩通 ch1–ch5 全收集来采信息 | 数百小时；MER 需要的实体信息 99% 在 data.win 静态数据里，改用「静态索引 + 动态创建索引 + 运行时抽样验证」，几小时完成 |
-| 依赖 `instance_count()` 之类的运行时函数做 tick 判断 | 在本运行时抛异常（被 try/catch 吞掉，导致整段逻辑静默不执行）；改用 `global.ntl_frames` 计帧 |
+| B-side with template saves (`bside/templates/*.sav` + `--import-bside` + `--save-name` + `--template-only`) | the "template" was just a copy of some ordinary save (its SHA256 is identical to the existing `filech2_0`) and carries no real B-side semantics; deleted entirely |
+| Deciding the B-side from the `filechN_*_b` suffix / `[side_b] complete` in `dr.ini` | that is the artifact produced after completing the ch5 B-side, not an "unlock" switch (the user corrected this) |
+| Map-level canvas (a separate map view outside Lönn) | GMS2 rooms have no world coordinates, so the `Map` concept does not exist ⇒ decided not to do it |
+| Code box that does not wrap by default (UTMT parity) | decompiled statements are long (`stringsetloc` carries a key), so without wrapping you can only drag horizontally to read; user feedback said "the layout did not change"; switched back to wrapping by default |
+| Using dsh-pilot desktop automation as the Agent's main driver | cannot read internal state, depends on focus, fragile with pixels, crashes go unnoticed, and 30–70 instances per room is not precise enough; it is kept only as the "eyes" for looking at the screen / reading crash dialogs |
+| Having the Agent actually play ch1–ch5 to full collection to gather information | hundreds of hours; 99% of the entity information MER needs is in the static data inside data.win, so it switched to "static index + dynamic-creation index + runtime spot-check verification", finished in a few hours |
+| Relying on runtime functions such as `instance_count()` for tick decisions | they throw in this runtime (swallowed by try/catch, so the whole block silently does not run); switched to counting frames with `global.ntl_frames` |
 
-### 5.3 尚待用户决定
+### 5.3 Waiting for the user to decide
 
-1. `--make-bside` 是否同步 `dr.ini` 的 `[G_ch_slot]`（名字/时间/房间）？（会影响存档界面的显示一致性）
-2. `mods.off/` 里 39 个 mod 是否恢复？`mods/` 现在只有 1 个目录是否是有意状态？
-3. 是否给 ch1 重跑 dump（补 `assets.tsv`）以打通原版代码可读性与 spawn 索引？
-4. 下一个功能优先级：翻译工作流（批量导出/回填台词）还是继续 MER 功能对齐？
-5. 是否给 1.2.1 打 tag（仓库现有 tag 只到 v1.0.7，1.2.x 尚未打）？
+1. Should `--make-bside` also sync `[G_ch_slot]` (name/time/room) in `dr.ini`? (affects display consistency in the save UI)
+2. Should the 39 mods in `mods.off/` be restored? Is the fact that `mods/` now contains only 1 directory an intentional state?
+3. Should ch1 be dumped again (adding `assets.tsv`) to unblock vanilla-code readability and the spawn index?
+4. Which feature comes next: the translation workflow (batch export/backfill of dialogue text) or more MER feature parity?
+5. Should 1.2.1 be tagged (the repository's tags only go up to v1.0.7; 1.2.x is not tagged yet)?
 
-## 6. 当前代码状态【事实核实，2026-11-19 22:25】
+## 6. Current code state [fact-checked, 2026-11-19 22:25]
 
-| 项 | 值 |
+| Item | Value |
 | --- | --- |
-| 分支 | `main`，远端 `origin` = `git@github.com:doge-e/Neutraled.git` |
-| HEAD | `17e7f24` docs(handoff): 新增面向 AI 协作的项目交接报告（上一提交 `256393f` 原版代码只读入口） |
-| origin/main | `17e7f24`（与 HEAD 同步，2026-11-19 推送；推送前是 2026-11-08 的 `8879e76`，积压 62 个提交） |
-| 未提交改动 | 无（工作区 `git status --porcelain` 只有 `?? index/entities.json`，4.98 MB 的旧产物，属故意不提交） |
-| 产品版本 | `1.2.1`（gui / mapedit / builder / studio 四个 csproj） |
-| bin 产物 | `bin\ntl-gui.exe` 64,185,267 B，mtime 2026-11-19 22:05:20（含本轮原版代码入口） |
-| 发布包 | **落后**：`release\Neutraled-1.2.1\install\ntl-gui.exe` 是 2026-11-18 17:50 的旧产物（64,123,791 B），不含折行修复/代码工作区/原版代码入口；最新一次打包产物落在 `release\Neutraled-1.2.0\install\`（2026-11-19 20:23，64,166,576 B，目录名与版本号已不一致） |
-| 源码规模 | mapedit 88 .cs / 42,131 行；builder 121 .cs / 37,096 行；gui 8；studio 8；api 409 .gml |
-| 文档 | `docs/` 29 个 md；根 `README.md` 含 1.2.1 更新日志 |
-| 缓存 | `%APPDATA%\Neutraled\mapedit\spawn-ch1..ch5.json` + `vanilla\ch2\`（已导出） |
-| 进程 | 无 `ntl-gui` / `DELTARUNE` 在跑 |
+| Branch | `main`, remote `origin` = `git@github.com:doge-e/Neutraled.git` |
+| HEAD | `17e7f24` docs(handoff): add a project handoff report for AI collaboration (previous commit `256393f` read-only vanilla-code entry point) |
+| origin/main | `17e7f24` (in sync with HEAD, pushed 2026-11-19; before the push it was `8879e76` from 2026-11-08, with 62 backlogged commits) |
+| Uncommitted changes | none (the working tree's `git status --porcelain` shows only `?? index/entities.json`, a 4.98 MB old artifact that is deliberately not committed) |
+| Product version | `1.2.1` (all four csproj: gui / mapedit / builder / studio) |
+| bin artifact | `bin\ntl-gui.exe` 64,185,267 B, mtime 2026-11-19 22:05:20 (includes this round's vanilla-code entry point) |
+| Release package | **behind**: `release\Neutraled-1.2.1\install\ntl-gui.exe` is the stale 2026-11-18 17:50 build (64,123,791 B) and lacks the word-wrap fix/code workspace/vanilla-code entry point; the most recent packaging output landed in `release\Neutraled-1.2.0\install\` (2026-11-19 20:23, 64,166,576 B; the directory name no longer matches the version number) |
+| Source size | mapedit 88 .cs / 42,131 lines; builder 121 .cs / 37,096 lines; gui 8; studio 8; api 409 .gml |
+| Docs | `docs/` has 29 md files; the root `README.md` includes the 1.2.1 changelog |
+| Caches | `%APPDATA%\Neutraled\mapedit\spawn-ch1..ch5.json` + `vanilla\ch2\` (already exported) |
+| Processes | no `ntl-gui` / `DELTARUNE` running |
 
-**重要文件路径**
-
-```
-<游戏根>                                    C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE
-  仓库（=游戏根下）                          ...\DELTARUNE\Neutraled
-  用户入口                                  Neutraled\bin\ntl-gui.exe
-  GML 运行时层                              Neutraled\api\*.gml（409）
-  注入器                                    Neutraled\builder\Injector.cs
-  编辑器主文件                              Neutraled\mapedit\src\ntl-mapedit\EditorForm.cs（366 KB）
-  编辑器自测                                Neutraled\mapedit\src\ntl-mapedit\MapeditSelfTest.cs（235 KB，854 断言）
-  代码工作区                                Neutraled\mapedit\src\ntl-mapedit\CodeWorkspace.cs + CodeTextEditor.cs + CodeSyntax.cs
-  对话/头像                                 ...\VanillaDialogueEditDialog.cs + FaceMap.cs + DialogueSearchDialog.cs
-  动态创建索引                              ...\SpawnIndex.cs（数据在 %APPDATA%\Neutraled\mapedit\spawn-chN.json）
-  存档改写                                  Neutraled\builder\BSide.cs + SaveFile.cs
-  Agent 外部驱动                            Neutraled\tools\agentctl.py
-  打包                                      Neutraled\tools\package.ps1（**保留 UTF-8 BOM**）
-  静态索引                                  Neutraled\index\ch1..ch5.json + entities.json
-  调查产物（仓库外）                        C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\{agentmode,index,release,publish-tmp}
-  存档                                      %LOCALAPPDATA%\DELTARUNE\filechN_M + dr.ini
-```
-
-## 7. 后续开发规划（建议）
-
-### 7.1 三个最重要的待办
-
-**① 重打包并发布 1.2.1 发布包**（代码已推送，但发布包还是旧的）
-- 现状：`release\Neutraled-1.2.1\install\ntl-gui.exe` = 2026-11-18 的旧产物，不含「代码框默认折行」「代码工作区（F8）」「原版代码只读入口」三项；最近一次打包的产物错落在 `release\Neutraled-1.2.0\`（目录名与版本号不一致）。
-- 做：`tools\package.ps1 -Version 1.2.1`（保留 BOM；打包前杀 `ntl-gui`、必要时杀 VBCSCompiler）→ 校验 `--version` = 1.2.1、install 里 exe 大小与 `bin\ntl-gui.exe` 一致 → 覆盖 `Neutraled\bin\ntl-gui.exe`。
-- 价值：用户拿到的安装包才能反映已完成的全部功能；也顺手修掉「发布目录名与版本号漂移」。
-- 依赖：无（约 10 分钟）。
-
-**② ch3–ch5 的 B 面遍历 + 差异清单收口**
-- 目标：把 R3 从「普通路线 + ch2 B 面」补成「五章 B 面全覆盖」，产出每章 B 面差异房间表。
-- 做法：复用 `agentmode/traverse/_bside_ab*.py`（`warp raw` + `flag[915]=20`/`0` + `eval` 读真值 + 快照不覆盖 Create 期），每章 40–60 间。
-- 价值：B 面存档改写（R1）的效果需要这份清单来证明；也是 MER 精准编辑 B 面内容的依据。
-- 依赖：游戏可被 agent 接管（`--deploy` 当前产物 + 重启）；单章约 1–2 小时，可后台跑。
-
-**③ 台词反查补「英文可搜 + 跨章建索引」（翻译工作流闭环）**
-- 目标：汉化组拿到英文原文也能定位；ch1–ch5 任意一句台词都能定位到对象/事件/行/房间或创建者。
-- 做法：扫每章对象代码的 `stringsetloc("英文", key)` 建 `key → 英文原文` 表（ch5 约 1700 对象，可后台跑一次缓存成 json），搜索时同时匹配 lang 表值与英文原文；ch1 另需重 dump 补 `assets.tsv`。
-- 价值：这是用户 R4 需求的最后一块拼图（目前「能搜中文、不能搜英文」）。
-- 依赖：需要一次全量扫描（可复用 `mapedit dump-code` 的产物，不必重新反编译）。
-
-### 7.2 依赖关系（编号对应 §7.1）
+**Important file paths**
 
 ```
-①重打包 1.2.1  --(无依赖)-->  立即做（10 分钟）
-②B 面遍历     --(需要游戏可启动 + agent 接管)--> 可与 ① 并行
-③英文索引     --(需要 dump-code 产物；ch1 要先重 dump)--> 可与 ② 并行（磁盘/CPU 不冲突）
+<game root>                             C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE
+  repository (= under the game root)    ...\DELTARUNE\Neutraled
+  user entry point                      Neutraled\bin\ntl-gui.exe
+  GML runtime layer                     Neutraled\api\*.gml (409)
+  injector                              Neutraled\builder\Injector.cs
+  editor main file                      Neutraled\mapedit\src\ntl-mapedit\EditorForm.cs (366 KB)
+  editor self-test                      Neutraled\mapedit\src\ntl-mapedit\MapeditSelfTest.cs (235 KB, 854 assertions)
+  code workspace                        Neutraled\mapedit\src\ntl-mapedit\CodeWorkspace.cs + CodeTextEditor.cs + CodeSyntax.cs
+  dialogue/faces                        ...\VanillaDialogueEditDialog.cs + FaceMap.cs + DialogueSearchDialog.cs
+  dynamic-creation index                ...\SpawnIndex.cs (data in %APPDATA%\Neutraled\mapedit\spawn-chN.json)
+  save rewriting                        Neutraled\builder\BSide.cs + SaveFile.cs
+  Agent external driver                 Neutraled\tools\agentctl.py
+  packaging                             Neutraled\tools\package.ps1 (**keeps the UTF-8 BOM**)
+  static index                          Neutraled\index\ch1..ch5.json + entities.json
+  survey artifacts (outside the repo)   C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\{agentmode,index,release,publish-tmp}
+  saves                                 %LOCALAPPDATA%\DELTARUNE\filechN_M + dr.ini
 ```
 
-### 7.3 建议优先顺序
+## 7. Follow-up development plan (suggested)
 
-**先 ①，再 ②，最后 ③**。理由：① 成本最低（无需改代码，只是把已完成的成果打进发布包）；② 有现成脚本、纯执行、可与 ① 并行；③ 工程量最大且会牵动 `DialogueSearchDialog` 的索引结构（宜等 ② 的结论出来再一次性设计）。
+### 7.1 The three most important to-dos
 
-## 8. 需要 ChatGPT 重点关注的事项
+**① Repackage and publish the 1.2.1 release package** (the code is pushed, but the release package is still old)
+- Current state: `release\Neutraled-1.2.1\install\ntl-gui.exe` = the stale 2026-11-18 build, missing the three items "code box wraps by default", "code workspace (F8)", "read-only vanilla-code entry point"; the most recent packaging output ended up in `release\Neutraled-1.2.0\` (directory name and version number disagree).
+- Do: `tools\package.ps1 -Version 1.2.1` (keep the BOM; kill `ntl-gui` before packaging, and VBCSCompiler if needed) → verify `--version` = 1.2.1 and that the exe size in install matches `bin\ntl-gui.exe` → overwrite `Neutraled\bin\ntl-gui.exe`.
+- Value: only then will the installer users receive reflect all completed features; it also fixes the "release directory name drifts from the version number" problem along the way.
+- Dependency: none (about 10 minutes).
 
-### 8.1 架构层
+**② ch3–ch5 B-side traversal + closing out the difference list**
+- Goal: extend R3 from "normal route + ch2 B-side" to "full B-side coverage of all five chapters", producing a table of B-side difference rooms per chapter.
+- Approach: reuse `agentmode/traverse/_bside_ab*.py` (`warp raw` + `flag[915]=20`/`0` + `eval` reading real values + snapshots not overwriting the Create phase), 40–60 rooms per chapter.
+- Value: the effect of B-side save rewriting (R1) needs this list as proof; it is also the basis for MER to edit B-side content precisely.
+- Dependency: the game must be controllable by the agent (`--deploy` the current build + restart); about 1–2 hours per chapter, can run in the background.
 
-1. **`ntl-gui.exe` 单入口 + 四个 csproj 的边界是否合理**：`gui` 同时承担「入口分派」「部署 GUI」「镜像 builder 逻辑」；`builder` 同时是 CLI 库 + 注入器 + 各种功能（121 个文件已接近「一个大桶」）。是否值得抽一个 `Neutraled.Core`（数据/路径/日志/配置）出来？
-2. **`EditorForm.cs` 366 KB / 约 7 千行的拆分优先级**：目前是所有编辑行为的汇合点（选择、批处理、对话、代码、注册菜单）。建议的切法（按用户操作面切：`RoomEditing` / `Selection` / `Menus` / `Commands` partial class）是否合适，以及拆分时如何保住 854 条自测？
-3. **测试策略**：`MapeditSelfTest.cs` 235 KB 单文件、854 断言，一次全跑约 1–2 分钟。是否拆成多文件 + 分组（编辑/渲染/对话/代码/索引）并支持 `--filter`？
-4. **索引数据的存放与版本**：`index/chN.json` 与 `entities.json` 已 15 MB 级别、且来自某次 dump（和当前 data.win 可能漂移）。是否需要「索引版本 = data.win 指纹」的机制（现在只靠人工重跑）？
+**③ Add "search English + build an index across chapters" to dialogue reverse lookup (closing the translation workflow)**
+- Goal: the localization team can locate text starting from the English original; any line in ch1–ch5 can be located to its object/event/line/room or creator.
+- Approach: scan each chapter's object code for `stringsetloc("English", key)` to build a `key → English original` table (ch5 has about 1700 objects, so it can run once in the background and be cached as json); searching then matches both the lang table values and the English originals; ch1 additionally needs a re-dump to add `assets.tsv`.
+- Value: this is the last piece of the user's R4 requirement (currently "Chinese search works, English search does not").
+- Dependency: requires one full scan (can reuse the output of `mapedit dump-code`, with no need to decompile again).
 
-### 8.2 需要结合整个项目判断的问题
+### 7.2 Dependencies (numbers refer to §7.1)
 
-1. **翻译工作流的产品形态**：只做「反查 + 就地编辑」，还是要做「导出待翻译清单（xlsx/csv）+ 回填」？后者会牵动 lang 表写回与多语言包（`lang_zh/en/ja`）的优先级规则（汉化包替换 `lang_en.json` 这件事说明语言选择不是简单按文件名）。
-2. **B 面的内容编辑**：MER 目前能编辑 B 面房间里的东西，但没有「按 phase 预览」的能力（比如 `flag[915]=7` 时 mansion 长什么样）。要不要做「phase 预览」这种运行时联动编辑？
-3. **Agent 的定位**：现在它是「DSH 内部的测试工具」。是否要产品化成用户可见的功能（游戏内控制台已有 66 命令，但入口藏在 API 里）？
-4. **mod 生态与共存**：39 个 mod 的共存已验证，但版本升级（游戏 data.win 变更）时的迁移策略还没有产品化（`--game-update` 之类只有骨架？需核实）。
+```
+① repackage 1.2.1   --(no dependency)--> do immediately (10 minutes)
+② B-side traversal  --(needs the game to be launchable + agent control)--> can run in parallel with ①
+③ English index     --(needs dump-code output; ch1 must be re-dumped first)--> can run in parallel with ② (no disk/CPU conflict)
+```
 
-### 8.3 适合由 ChatGPT 制定计划、DSH 实施的事项
+### 7.3 Suggested priority
 
-- 翻译工作流的完整产品设计（导出格式 → 冲突处理 → 回填 → 校验）；
-- `EditorForm` 拆分方案 + 自测改造方案（这是重构，需要一次性计划，不适合边做边改）；
-- 索引版本机制（data.win 指纹 + 自动失效 + 后台重建）；
-- ch3–ch5 B 面遍历的验收标准与产出口径（哪些差异算「确定性」，如何与 ch2 的结论对齐）。
+**① first, then ②, and ③ last**. Rationale: ① has the lowest cost (no code change, just pack the finished work into the release package); ② has ready-made scripts, is pure execution, and can run in parallel with ①; ③ is the largest effort and would touch the index structure of `DialogueSearchDialog` (it is better to design it once after ②'s conclusions are known).
 
-## 附录 A：术语表（给 ChatGPT）
+## 8. Things ChatGPT should focus on
 
-| 术语 | 含义 |
+### 8.1 Architecture level
+
+1. **Is the boundary between the single `ntl-gui.exe` entry point and the four csproj reasonable**: `gui` simultaneously handles "entry dispatch", "deployment GUI", and "mirroring builder logic"; `builder` is at once a CLI library + injector + a variety of features (121 files is close to "one big bucket"). Would it be worth extracting a `Neutraled.Core` (data/paths/logging/config)?
+2. **Priority for splitting `EditorForm.cs` at 366 KB / about 7 thousand lines**: it is currently the convergence point of all editing behavior (selection, batch, dialogue, code, registered menus). Is the proposed split (by user interaction surface: `RoomEditing` / `Selection` / `Menus` / `Commands` partial classes) appropriate, and how do we preserve the 854 self-tests while splitting?
+3. **Test strategy**: `MapeditSelfTest.cs` is a 235 KB single file with 854 assertions and takes about 1–2 minutes for a full run. Should it be split into multiple files + groups (editing/rendering/dialogue/code/index) with `--filter` support?
+4. **Storage and versioning of index data**: `index/chN.json` and `entities.json` are already in the 15 MB range and come from one particular dump (they may drift from the current data.win). Do we need a mechanism where "the index version = the data.win fingerprint" (currently it relies on manual reruns only)?
+
+### 8.2 Questions that need a whole-project judgment
+
+1. **Product shape of the translation workflow**: only "reverse lookup + in-place editing", or also "export a list to translate (xlsx/csv) + backfill"? The latter would touch lang-table writeback and the precedence rules of the language packs (`lang_zh/en/ja`) (the fact that the localization pack replaced `lang_en.json` shows that language selection is not simply by filename).
+2. **B-side content editing**: MER can currently edit things in B-side rooms, but has no "preview by phase" capability (for example, what the mansion looks like when `flag[915]=7`). Should there be runtime-linked editing such as "phase preview"?
+3. **Positioning of the Agent**: right now it is "a test tool internal to DSH". Should it become a user-visible product feature (the in-game console already has 66 commands, but the entry point is hidden inside the API)?
+4. **Mod ecosystem and coexistence**: coexistence of 39 mods is verified, but the migration strategy for version upgrades (game data.win changes) has not been productized (is `--game-update` and the like only a skeleton? this needs verification).
+
+### 8.3 Items well suited to a plan by ChatGPT and implementation by DSH
+
+- the full product design of the translation workflow (export format → conflict handling → backfill → validation);
+- the `EditorForm` splitting plan + the self-test rework plan (this is a refactor and needs a one-shot plan; it is not suited to editing on the fly);
+- the index versioning mechanism (data.win fingerprint + automatic invalidation + background rebuild);
+- acceptance criteria and output conventions for the ch3–ch5 B-side traversal (which differences count as "deterministic", and how to align them with ch2's conclusions).
+
+## Appendix A: glossary (for ChatGPT)
+
+| Term | Meaning |
 | --- | --- |
-| data.win | GameMaker 的单一数据文件（房间/对象/GML/贴图/字体/字符串），每章一个 |
-| 注入层 / api | Neutraled 自己写进 data.win 的 GML 脚本集合（409 个），提供控制台/agent/快照等 |
-| live 脚本 | `<仓库>\live\**\*.ntl`，运行时热重载，不需要重新部署 |
-| 部署（deploy） | 把 api + mods 编译进 `chapterN_windows\data.win`，需要重启游戏 |
-| B 面（B-side） | DELTARUNE 的替代路线；Neutraled 侧用 `flag[915]/[916]` 控制 |
-| snap（快照） | 房间 + 坐标 + plot/flags/队伍的存档级快照，用于 agent 反复验证同一场景 |
-| warp | 直接切到某房间（可选调用快照，`raw` 则不用） |
-| spawn 索引 | 「谁在运行时创建了某对象」的反向索引（从 dump 的 `instance_create` 扫描得出） |
-| MER | mapedit 的 GUI（`ntl-gui.exe mapedit gui chN`），本项目的核心产品界面 |
-| fc / fe | `global.fc`（说话人编号）/ `global.fe`（表情编号），由对白文本 `\F` / `\E` 控制码或命令流设置 |
-| phase（B 面） | `scr_sideb_get_phase()`：`flag[916]==0` 时按 `flag[915]` 分 1/2/3/4 档 |
+| data.win | GameMaker's single data file (rooms/objects/GML/textures/fonts/strings), one per chapter |
+| injection layer / api | the set of GML scripts (409) that Neutraled itself writes into data.win, providing console/agent/snapshots etc. |
+| live scripts | `<repo>\live\**\*.ntl`, hot reloaded at runtime, no redeployment needed |
+| deploy | compile api + mods into `chapterN_windows\data.win`, requires a game restart |
+| B-side | DELTARUNE's alternative route; on the Neutraled side it is controlled by `flag[915]/[916]` |
+| snap (snapshot) | a save-level snapshot of room + coordinates + plot/flags/party, used by the agent to re-verify the same scene repeatedly |
+| warp | jump directly to a room (optionally invoking a snapshot; `raw` does not) |
+| spawn index | the reverse index of "who created an object at runtime" (built by scanning `instance_create` in the dump) |
+| MER | the GUI of mapedit (`ntl-gui.exe mapedit gui chN`), the core product UI of this project |
+| fc / fe | `global.fc` (speaker number) / `global.fe` (expression number), set by the `\F` / `\E` control codes in dialogue text or by the command stream |
+| phase (B-side) | `scr_sideb_get_phase()`: when `flag[916]==0`, tiers 1/2/3/4 are selected by `flag[915]` |
 
-## 附录 B：如何快速核实某结论
+## Appendix B: how to quickly verify a conclusion
 
 ```
-# 某条 CLI 开关是否存在、帮助文案是否对齐
+# whether a given CLI switch exists and whether its help text is aligned
 bin/ntl-gui.exe --help --audit
 
-# 某章某个房间有哪些实例（含旧式 GameObjects）
-bin/ntl-gui.exe mapedit index-export <data.win> <out.json>      # 输出 rooms[].instances[]
+# which instances a chapter's room has (including legacy GameObjects)
+bin/ntl-gui.exe mapedit index-export <data.win> <out.json>      # outputs rooms[].instances[]
 
-# 某句台词出自哪个对象/事件/行
-MER 代码视图 -> Ctrl+Shift+F -> 输入关键词（中文有效；英文需 ② 完成后支持）
+# which object/event/line a dialogue line comes from
+MER code view -> Ctrl+Shift+F -> enter a keyword (Chinese works; English needs ② to be done)
 
-# 某对象是否运行时创建、谁创建
+# whether an object is created at runtime, and by whom
 %APPDATA%\Neutraled\mapedit\spawn-chN.json -> sites[].s / c / q / l
 
-# 游戏当前运行时状态（需 agent 接管）
+# current runtime state of the game (requires agent control)
 python tools/agentctl.py eval 'gml.get_global("plot")'
 ```
 
-## 附录 C：本报告的证据来源
+## Appendix C: evidence sources for this report
 
-- `git log/status/branch/remote`（本条命令输出，见 §6）；
-- `Get-ChildItem` 统计各目录文件数与体积（§2.3、§3、§6）；
-- `gui/Neutraled.Gui.csproj`、`mapedit/src/ntl-mapedit/ntl-mapedit.csproj`（目标框架、依赖、版本）；
-- 854 PASS 自测输出（`C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\mer-test\selftest.log`）；
-- `bin\ntl-gui.exe` 的发布输出（`PUBLISH_EXIT=0`、`BIN=64185267 2026-11-19T22:05:20`）；
-- `git push` 结果（`8879e76..17e7f24  main -> main`，`PUSH_EXIT=0`）与 `git ls-remote origin refs/heads/main` = `17e7f246ce4de311cfa1ee530203cc89b8b6f5a7`；
-- `release\*\install\ntl-gui.exe` 的体积与 mtime 逐目录对比（§6 发布包一行）。
+- `git log/status/branch/remote` (this command's output, see §6);
+- `Get-ChildItem` statistics for file counts and sizes per directory (§2.3, §3, §6);
+- `gui/Neutraled.Gui.csproj`, `mapedit/src/ntl-mapedit/ntl-mapedit.csproj` (target framework, dependencies, version);
+- the 854 PASS self-test output (`C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\mer-test\selftest.log`);
+- the publish output of `bin\ntl-gui.exe` (`PUBLISH_EXIT=0`, `BIN=64185267 2026-11-19T22:05:20`);
+- the `git push` result (`8879e76..17e7f24  main -> main`, `PUSH_EXIT=0`) and `git ls-remote origin refs/heads/main` = `17e7f246ce4de311cfa1ee530203cc89b8b6f5a7`;
+- a per-directory comparison of the size and mtime of `release\*\install\ntl-gui.exe` (§6, the release-package row).
 
-未核实、未写入的地方：`mods.off/` 各 mod 的具体清单、`SURVEY_FULL.md` 的逐房间数字、`dr.ini` 当前段内容。需要时可再查。
+Not verified and not written down: the exact mod list in `mods.off/`, the per-room numbers in `SURVEY_FULL.md`, and the current section content of `dr.ini`. These can be checked again if needed.

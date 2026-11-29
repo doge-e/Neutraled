@@ -1,138 +1,138 @@
-# DSH 任务 02 · 发布链路修复与 1.2.1 候选包验证报告
+# DSH task 02 · release-pipeline fix and 1.2.1 candidate-package verification report
 
-- 任务：DSH 任务 02（依据 `docs/AUDIT_01.md`，只修发布链路，不做全面重构）
-- 执行时间：2026-11-19（Asia/Shanghai）
-- 结论：**候选包验证全部通过；正式发布目录与 `bin\ntl-gui.exe` 均未被改动；改动仅限 `tools/package.ps1` + 本报告；已提交本地 commit，未推送、未打 tag。**
-- 环境：Windows NT 10.0.26300.0 / Windows PowerShell 5.1.26100.9818 / .NET SDK 9.0.320（`C:\Users\doge_e\.dotnet\dotnet.exe`，需 `DOTNET_ROOT` + `DOTNET_MULTILEVEL_LOOKUP=0`）
+- Task: DSH task 02 (based on `docs/AUDIT_01.md`, fixing only the release pipeline, no broad refactor)
+- Executed: 2026-11-19 (Asia/Shanghai)
+- Conclusion: **the candidate package passed all verification; neither the official release directory nor `bin\ntl-gui.exe` was modified; the changes are limited to `tools/package.ps1` + this report; a local commit was created, nothing pushed, no tag.**
+- Environment: Windows NT 10.0.26300.0 / Windows PowerShell 5.1.26100.9818 / .NET SDK 9.0.320 (`C:\Users\doge_e\.dotnet\dotnet.exe`, requires `DOTNET_ROOT` + `DOTNET_MULTILEVEL_LOOKUP=0`)
 
 ---
 
-## 1. 起始与结束的 Git 状态
+## 1. Git state at the start and at the end
 
-| 时点 | 分支 | HEAD | 工作区 |
+| Point in time | Branch | HEAD | Workspace |
 | --- | --- | --- | --- |
-| 任务开始时 | `main`（`## main...origin/main`） | `ffd23e1` | `?? index/entities.json`（未追踪生成物，未动） |
-| 任务结束时 | `main` | 本报告的提交（父提交 `ffd23e1`） | 只剩 `?? index/entities.json` |
+| At the start of the task | `main` (`## main...origin/main`) | `ffd23e1` | `?? index/entities.json` (untracked generated file, untouched) |
+| At the end of the task | `main` | This report's commit (parent `ffd23e1`) | Only `?? index/entities.json` remains |
 
-与审计报告写入的基线 `5f2fe7c` 相差一个提交：就是审计报告自身（`ffd23e1`），**源码未变化**，故按审计结论继续执行，无需另报差异。
+This is one commit away from the baseline `5f2fe7c` recorded in the audit report: that commit is the audit report itself (`ffd23e1`), and **the source is unchanged**, so work continued according to the audit conclusions; no separate discrepancy report was needed.
 
-提交历史（任务开始时）：
+Commit history (at the start of the task):
 
     ffd23e1 docs(audit): 任务 01 现状审计报告（T1-T7 核实 / H1-H3 风险 / D1-D6 待决策 / 任务 A-C 建议）
     5f2fe7c docs(handoff): 同步推送结果与发布包状态，重排后续待办优先级
     17e7f24 docs(handoff): 新增面向 AI 协作的项目交接报告
 
-## 2. 修改文件清单
+## 2. List of modified files
 
-| 文件 | 变化 | 说明 |
+| File | Change | Description |
 | --- | --- | --- |
-| `tools/package.ps1` | 226 行（+226 / −122） | 版本来源改为项目文件、四项目版本交叉校验、显式 `-Version` 校验、路径护栏、staging + swap 原子发布、失败回滚、`--version` 自检、新增 `-NoVerify` / `-KeepStage` |
-| `docs/RELEASE_VERIFY_02.md` | 新增（本文件） | 验证报告 |
+| `tools/package.ps1` | 226 lines (+226 / −122) | Version source changed to the project files, cross-validation of the four projects' versions, explicit `-Version` validation, path guard rails, staging + swap atomic release, rollback on failure, `--version` self-check, new `-NoVerify` / `-KeepStage` |
+| `docs/RELEASE_VERIFY_02.md` | New (this file) | Verification report |
 
-**未改动**：任何业务代码（api / builder / gui / mapedit / studio 的源码）、`bin\ntl-gui.exe`、`release\Neutraled-1.2.1`、存档与 `mods/ mods.off/`、git tag。
+**Unchanged**: any business code (sources of api / builder / gui / mapedit / studio), `bin\ntl-gui.exe`, `release\Neutraled-1.2.1`, saves and `mods/ mods.off/`, git tags.
 
-## 3. 打包命令与实际结果
+## 3. Packaging commands and actual results
 
-统一调用方式（全部在 Windows PowerShell 5.1 下实跑）：
+Common invocation (all actually run under Windows PowerShell 5.1):
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 -Out <输出根> [其余参数]
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 -Out <output root> [remaining args]
 
-候选包输出根：`C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\candidate-02\release`（**独立目录，非正式发布目录**）。
+Candidate-package output root: `C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\candidate-02\release` (**a separate directory, not the official release directory**).
 
-| # | 命令 | 退出码 | 结果 |
+| # | Command | Exit code | Result |
 | --- | --- | --- | --- |
-| 1 | `-Out <候选>` | 0 | 首次成功，22.3 s（含增量 publish） |
-| 2 | `-Out <候选>` | 0 | 成功，输出 `[swap] 旧产物已保留为: ...\Neutraled-1.2.1.bak-20261119-225025`，14.5 s |
-| 3 | `-Out <候选>` | 0 | 成功，旧 `.bak` 自动清理为最新一份，14.5 s |
-| 4 | `-Out <候选> -Version 1.1.0` | 1 | 拒绝打包，未写入任何文件（详见 §8 测试 A/B） |
-| 5 | `-Out <候选> -NoPublish` | 1 | 构建失败路径，旧产物未动、staging 自动清理（§8 测试 C） |
+| 1 | `-Out <candidate>` | 0 | First success, 22.3 s (including incremental publish) |
+| 2 | `-Out <candidate>` | 0 | Success, printed `[swap] previous artifact kept as: ...\Neutraled-1.2.1.bak-20261119-225025`, 14.5 s |
+| 3 | `-Out <candidate>` | 0 | Success, old `.bak` automatically cleaned up leaving only the newest one, 14.5 s |
+| 4 | `-Out <candidate> -Version 1.1.0` | 1 | Packaging refused, no file written (see §8 tests A/B for details) |
+| 5 | `-Out <candidate> -NoPublish` | 1 | Build-failure path, old artifact untouched, staging cleaned up automatically (§8 test C) |
 
-候选包目录在结束后包含：`Neutraled-1.2.1`（有效产物）与 `Neutraled-1.2.1.bak-20261119-225131`（上一次的备份目录）。无 `.staging-*` 残留。
+Afterwards the candidate-package directory contains: `Neutraled-1.2.1` (the valid artifact) and `Neutraled-1.2.1.bak-20261119-225131` (the previous backup directory). No `.staging-*` leftovers.
 
-## 4. 版本一致性验证
+## 4. Version consistency verification
 
-**项目声明（默认版本来源）**：`gui\Neutraled.Gui.csproj`、`builder\Neutraled.Builder.csproj`、`studio\Neutraled.Studio.csproj`、`mapedit\src\ntl-mapedit\ntl-mapedit.csproj` 的 `<Version>` 均为 **1.2.1**，脚本强制四者一致，否则拒绝打包。
+**Project declarations (the default version source)**: the `<Version>` of `gui\Neutraled.Gui.csproj`, `builder\Neutraled.Builder.csproj`, `studio\Neutraled.Studio.csproj` and `mapedit\src\ntl-mapedit\ntl-mapedit.csproj` are all **1.2.1**; the script enforces that all four agree and otherwise refuses to package.
 
-- 不传 `-Version` 时脚本打印：`version : 1.2.1   [项目文件（gui\Neutraled.Gui.csproj，四个项目一致）]`
-- 显式传 `-Version 1.1.0`：`[package] -Version 1.1.0 与项目声明版本 1.2.1 不一致（拒绝打包，未改动任何文件）`，exit 1。
-- `sdk\Neutraled.PluginSdk\*.csproj` 为 `1.0.1`（不同产品线）与 `builder` 的 `AssemblyVersion`（`1.0.1.0`，历史特例）**不参与**校验，属预期。
-- 候选包 `README.txt` 版本行为 `Neutraled 1.2.1 —— …`。
+- When `-Version` is not passed the script prints: `version : 1.2.1   [project file (gui\Neutraled.Gui.csproj, all four projects agree)]`
+- Passing `-Version 1.1.0` explicitly: `[package] -Version 1.1.0 does not match the declared project version 1.2.1 (packaging refused, no file changed)`, exit 1.
+- `sdk\Neutraled.PluginSdk\*.csproj` being `1.0.1` (a different product line) and `builder`'s `AssemblyVersion` (`1.0.1.0`, a historical exception) **do not participate** in the validation; this is expected.
+- The candidate package's `README.txt` version line is `Neutraled 1.2.1 —— …`.
 
-**候选 exe 实际运行版本查询**（`install\ntl-gui.exe --version`，exit 0）：
+**Version query actually run against the candidate exe** (`install\ntl-gui.exe --version`, exit 0):
 
     游戏根: <候选 install 目录>
     Neutraled 1.2.1  （API 1.1.1）
       未检测到游戏目录：可用 --game "<游戏目录>" 指定后再查看游戏版本
 
-打包脚本内部还会自动执行同一条查询，并以**整行正则** `^\s*Neutraled\s+1\.2\.1(\s|$)` 断言，输出 `[verify] --version OK: Neutraled 1.2.1  （API 1.1.1）`；不匹配即整包失败（防止路径里含版本号造成的假通过）。
+The packaging script also runs the same query automatically and asserts it with the **whole-line regex** `^\s*Neutraled\s+1\.2\.1(\s|$)`; it prints `[verify] --version OK: Neutraled 1.2.1  (API 1.1.1)`; a mismatch fails the whole package (preventing a false pass caused by a version number appearing in the path).
 
-## 5. 构建产物一致性与 `bin\ntl-gui.exe` 差异成因
+## 5. Build-artifact consistency and the cause of the `bin\ntl-gui.exe` difference
 
-| 对象 | 长度 | SHA256 | ProductVersion（内嵌 commit） | mtime |
+| Object | Length | SHA256 | ProductVersion (embedded commit) | mtime |
 | --- | --- | --- | --- | --- |
-| 候选包 exe（三次构建均此值） | 64,185,262 | `FD3F08DF6E5548950930B265F10326C2AB6AFC1A5912F24C6CD0BC8590380DB7` | `1.2.1+ffd23e186f84bb76a6b1110a93d8f574acedf109` | 打包时 |
-| 当前 `bin\ntl-gui.exe` | 64,185,267 | `2CFC206B17B7786D855D04E0C86336CAF99C309FA38CE3D8C22561DED0E71848` | `1.2.1+fe833641772a033424849ec7e816888fd5a73611` | 2026-11-19 22:05:20 |
-| 正式 `release\Neutraled-1.2.1\install\ntl-gui.exe` | 64,123,791 | `A6C94F73A20D765CAB27AFC6B797D163370739D87D6DA7D68EF0DB783E9D4CAF` | `1.2.1+8b44d43687b07e4685e7574e12a964c0b9c45456` | 2026-11-18 17:50:31 |
+| Candidate-package exe (this value for all three builds) | 64,185,262 | `FD3F08DF6E5548950930B265F10326C2AB6AFC1A5912F24C6CD0BC8590380DB7` | `1.2.1+ffd23e186f84bb76a6b1110a93d8f574acedf109` | At packaging time |
+| Current `bin\ntl-gui.exe` | 64,185,267 | `2CFC206B17B7786D855D04E0C86336CAF99C309FA38CE3D8C22561DED0E71848` | `1.2.1+fe833641772a033424849ec7e816888fd5a73611` | 2026-11-19 22:05:20 |
+| Official `release\Neutraled-1.2.1\install\ntl-gui.exe` | 64,123,791 | `A6C94F73A20D765CAB27AFC6B797D163370739D87D6DA7D68EF0DB783E9D4CAF` | `1.2.1+8b44d43687b07e4685e7574e12a964c0b9c45456` | 2026-11-18 17:50:31 |
 
-**结论：三者不是同一次构建，差异可解释、非随机。**
+**Conclusion: the three are not from the same build; the differences are explainable and not random.**
 
-1. **同一 HEAD 的构建是确定性的**：同一份源码连续打包三次，候选 exe 长度与 SHA256 完全一致（`FD3F08DF…`），说明差异不来自构建随机性。
-2. **ProductVersion 后缀是 git commit（SourceRevisionId）**：候选 = `ffd23e1`（当前 HEAD）；`bin` = `fe83364`（更早的提交，即「代码工作区」那次）；正式包 = `8b44d43`（更早）。⇒ `bin\ntl-gui.exe` 是**旧提交的产物**，与当前源码不是同一构建；5 字节差（64,185,267 vs 64,185,262）来自内嵌版本串与单文件 bundle 压缩差异。
-3. 正式包与候选包差 61,471 字节：正式包内嵌更早的 commit，且源码少 23 个文件、多 19 个示例 mod（见 §6），尺寸不可直接对比。
+1. **Builds from the same HEAD are deterministic**: packaging the same source three times in a row gives exactly the same candidate exe length and SHA256 (`FD3F08DF…`), so the differences do not come from build randomness.
+2. **The ProductVersion suffix is the git commit (SourceRevisionId)**: candidate = `ffd23e1` (current HEAD); `bin` = `fe83364` (an earlier commit, the "code workspace" one); official package = `8b44d43` (earlier still). ⇒ `bin\ntl-gui.exe` is the **artifact of an old commit** and is not the same build as the current source; the 5-byte difference (64,185,267 vs 64,185,262) comes from the embedded version string and single-file bundle compression differences.
+3. The official package differs from the candidate by 61,471 bytes: the official package embeds an earlier commit, has 23 fewer source files and 19 more example mods (see §6), so the sizes are not directly comparable.
 
-> 依据任务要求「不得仅凭大小相同认定一致」：此处判定依据是 SHA256 + ProductVersion 内嵌 commit，不是文件大小。
+> Per the task requirement "identity must not be inferred from matching size alone": the verdict here is based on SHA256 + the commit embedded in ProductVersion, not on file size.
 
-## 6. 候选包完整性、清单与差异
+## 6. Candidate-package integrity, contents and differences
 
-候选包结构（`Neutraled-1.2.1\`）：
+Candidate-package structure (`Neutraled-1.2.1\`):
 
-- `install\`：**4 files / 61.25 MB** — `ntl-gui.exe` 64,185,262 + `web\app.js` 31,766 + `web\index.html` 1,273 + `web\style.css` 6,872
-- `src\`：**1020 files / 26.78 MB**（api 414 files / 409 个 `.gml`、docs 31、mapedit 91、builder 122、gui 9、studio 6、tools 24、lang 4 等）
-- 根 `README.txt`
-- 目录总计 **92,306,680 B**
+- `install\`: **4 files / 61.25 MB** — `ntl-gui.exe` 64,185,262 + `web\app.js` 31,766 + `web\index.html` 1,273 + `web\style.css` 6,872
+- `src\`: **1020 files / 26.78 MB** (api 414 files / 409 `.gml` files, docs 31, mapedit 91, builder 122, gui 9, studio 6, tools 24, lang 4, etc.)
+- A top-level `README.txt`
+- Total for the directory: **92,306,680 B**
 
-与正式 `release\Neutraled-1.2.1`（1021 files / 92,629,435 B）的**逐文件清单差异**：
+**Per-file content differences** against the official `release\Neutraled-1.2.1` (1021 files / 92,629,435 B):
 
-- **多 23 个**：api 5 个（`ntl_agent_walk.gml`、`ntl_agent_walk_tick.gml`、`ntl_face_draw.gml`、`ntl_face_read.gml`、`ntl_face_scan.gml`）、docs 7 个（`AUDIT_01.md`、`CODE_OVERRIDE.md`、`FACE_OVERRIDE.md`、`HANDOFF_AI.md`、`MER_CODE_WORKSPACE.md`、`MER_PLAINLANG.md`、`MER_TRANSLATION.md`）、mapedit 11 个（`CodeEditor.cs`、`CodeSyntax.cs`、`CodeTextEditor.cs`、`CodeWorkspace.cs`、`FaceMap.cs`、`FaceOverrides.cs`、`FacePickerDialog.cs`、`HumanText.cs`、`SpawnIndex.cs`、`StoryScript.cs`、`StoryScriptDialog.cs`）—— 都是正式包之后新增的源码/文档，符合预期。
-- **少 19 个**：全部是 `src\mods\{ExampleMod,HookExample,InteropA,InteropB}\...` 示例 mod。原因：`tools/package.ps1` 只复制这 4 个示例目录，而仓库 `Neutraled\mods\` 当前只剩 1 个子目录（其余 39 个在 `mods.off\`）。⇒ **若日后直接用候选包替换正式包，正式包里现存的示例 mod 会消失**（见 §8 第 5 条）。
-- 两包都**不含** `index\` 与 `agentmode\`（`$copyDirs` 从未包含，属既定设计，不是本次缺失）。
+- **23 more files**: 5 in api (`ntl_agent_walk.gml`, `ntl_agent_walk_tick.gml`, `ntl_face_draw.gml`, `ntl_face_read.gml`, `ntl_face_scan.gml`), 7 in docs (`AUDIT_01.md`, `CODE_OVERRIDE.md`, `FACE_OVERRIDE.md`, `HANDOFF_AI.md`, `MER_CODE_WORKSPACE.md`, `MER_PLAINLANG.md`, `MER_TRANSLATION.md`), 11 in mapedit (`CodeEditor.cs`, `CodeSyntax.cs`, `CodeTextEditor.cs`, `CodeWorkspace.cs`, `FaceMap.cs`, `FaceOverrides.cs`, `FacePickerDialog.cs`, `HumanText.cs`, `SpawnIndex.cs`, `StoryScript.cs`, `StoryScriptDialog.cs`) — all sources/docs added after the official package, as expected.
+- **19 fewer files**: all are example mods under `src\mods\{ExampleMod,HookExample,InteropA,InteropB}\...`. Reason: `tools/package.ps1` copies only those 4 example directories, while the repository's `Neutraled\mods\` currently has only 1 subdirectory left (the other 39 are in `mods.off\`). ⇒ **if the candidate package replaces the official package later, the example mods currently in the official package will disappear** (see §8 item 5).
+- Neither package **contains** `index\` or `agentmode\` (`$copyDirs` never included them; this is by design, not something missing this time).
 
-## 7. 正式发布目录保持不变（证据）
+## 7. The official release directory stays unchanged (evidence)
 
-三次打包 + 两次失败测试之后复核正式目录（全程只读）：
+Re-checked the official directory after three packagings + two failure tests (read-only throughout):
 
     official exe  len=64123791  sha=A6C94F73A20D765C…  mtime=2026-11-18 17:50:31
     official PV   1.2.1+8b44d43687b07e4685e7574e12a964c0b9c45456
     official files=1021  bytes=92629435  root mtime=2026-11-18 17:50:34
 
-与任务开始时的基线**完全一致**（长度、SHA256、ProductVersion、文件数、总字节、目录时间戳全部未变）。`bin\ntl-gui.exe` 也仍是 2026-11-19 22:05:20 的 `2CFC206B…`，未被覆盖。
+**Completely identical** to the baseline at the start of the task (length, SHA256, ProductVersion, file count, total bytes and directory timestamp all unchanged). `bin\ntl-gui.exe` is still the `2CFC206B…` from 2026-11-19 22:05:20, not overwritten.
 
-## 8. 安全路径回归测试（每条均为实跑）
+## 8. Safety-path regression tests (every one actually run)
 
-| 编号 | 场景 | 构造 | 期望 | 实际 |
+| # | Scenario | Setup | Expected | Actual |
 | --- | --- | --- | --- | --- |
-| A | 目标目录**已存在**时传错误版本 | `-Version 1.1.0`（候选 `Neutraled-1.2.1` 已存在） | 先在删改之前失败 | exit 1；消息 `[package] -Version 1.1.0 与项目声明版本 1.2.1 不一致（拒绝打包，未改动任何文件）`；候选 exe SHA 与目录 mtime 均未变；`.staging-*` 残留 0 |
-| B | 目标目录**不存在**时传错误版本 | 与 A 同，但候选根为空 | 不创建任何目录 | exit 1；候选根未被创建 |
-| C | 构建失败 | `-NoPublish`（install 不产出 exe） | 失败并清理，旧产物不动 | exit 1；`[package] installer not found: <stage>\install\ntl-gui.exe`；候选 exe SHA 未变；`.staging-*` 残留 0（`-KeepStage` 才保留） |
-| D | 原子替换与备份 | 连续打包两次 | 旧产物改名保留，不删除 | `[swap] 旧产物已保留为: ...\Neutraled-1.2.1.bak-20261119-225025`；第三次后只保留最新一份 `.bak-20261119-225131` |
-| E | 版本自检防伪 | staging 路径名含 `1.2.1` | 不能用「路径里出现版本号」蒙混 | 使用整行正则匹配 `--version` 的第一行版本行，输出 `[verify] --version OK` |
-| F | UTF-8 BOM 与语法 | 修改后写回 BOM | 目标 PowerShell 可解析执行 | 文件头 `EF BB BF`；`[Parser]::ParseFile` 解析错误 0；全部测试均在 Windows PowerShell 5.1 下执行成功 |
+| A | Target directory **already exists**, wrong version passed | `-Version 1.1.0` (candidate `Neutraled-1.2.1` already exists) | Fail before any delete or write | exit 1; message `[package] -Version 1.1.0 does not match the declared project version 1.2.1 (packaging refused, no file changed)`; the candidate exe SHA and the directory mtime are both unchanged; 0 `.staging-*` leftovers |
+| B | Target directory **does not exist**, wrong version passed | Same as A but with an empty candidate root | Create no directory at all | exit 1; the candidate root was not created |
+| C | Build failure | `-NoPublish` (install produces no exe) | Fail and clean up, old artifact untouched | exit 1; `[package] installer not found: <stage>\install\ntl-gui.exe`; candidate exe SHA unchanged; 0 `.staging-*` leftovers (only kept with `-KeepStage`) |
+| D | Atomic swap and backup | Package twice in a row | The old artifact is renamed and kept, not deleted | `[swap] previous artifact kept as: ...\Neutraled-1.2.1.bak-20261119-225025`; after the third run only the newest `.bak-20261119-225131` remains |
+| E | Version self-check anti-spoofing | The staging path name contains `1.2.1` | Cannot be fooled by "a version number appears in the path" | Uses a whole-line regex to match the first version line of `--version`, printing `[verify] --version OK` |
+| F | UTF-8 BOM and syntax | Write the BOM back after modifying | The target PowerShell can parse and run it | File header `EF BB BF`; `[Parser]::ParseFile` reports 0 parse errors; all tests ran successfully under Windows PowerShell 5.1 |
 
-## 9. 已知问题与未验证项
+## 9. Known issues and unverified items
 
-1. **`.bak` 只保留最新一份**：这是「可安全重复执行」的折中（避免发布根无限膨胀），不是缺陷；如需更长历史应另设归档目录。
-2. **`--version` 自检会把 staging 目录当游戏根**：该命令当前无副作用，故安全；若将来该命令写文件（如缓存），会污染 staging，需要在验证前加 `--game` 指向真实游戏目录或改为纯内存校验。
-3. **未验证 `-Flavor trim`**：trim 会裁掉 `System.Text.Json` 反射依赖，历史上已被判定不可用，脚本保留警告文案，本次未实跑。
-4. **未在干净 checkout 复验**：构建依赖 `<游戏根>\UTMT\UndertaleModLib.dll` 等外部 DLL（可用 `NTL_UTMT_DIR` 覆盖），当前只在既有工作区验证。
-5. **示例 mod 会在替换正式包时丢失**（§6）：替换前需先把正式包里的 `src\mods\` 示例复制回来，或把 `mods.off\` 中的示例恢复进仓库。
-6. **install 内 web 资源仅 3 个文件**：与正式包一致，属当前 GUI 的实际依赖，不是缺漏。
+1. **Only the newest `.bak` is kept**: this is a trade-off for "safe repeated execution" (avoiding unbounded growth of the release root), not a defect; a longer history needs a separate archive directory.
+2. **The `--version` self-check treats the staging directory as the game root**: the command currently has no side effects, so it is safe; if it ever writes files (e.g. a cache), it would pollute the staging directory, so validation would need `--game` pointing at the real game directory beforehand or a purely in-memory check.
+3. **`-Flavor trim` was not verified**: trim cuts the `System.Text.Json` reflection dependency and was historically judged unusable; the script keeps the warning text, but it was not actually run this time.
+4. **Not re-verified on a clean checkout**: the build depends on external DLLs such as `<game root>\UTMT\UndertaleModLib.dll` (can be overridden with `NTL_UTMT_DIR`); verification so far is only in the existing workspace.
+5. **Example mods are lost when the official package is replaced** (§6): before replacing, copy the `src\mods\` examples from the official package back, or restore the examples from `mods.off\` into the repository.
+6. **Only 3 web asset files inside install**: consistent with the official package; these are the actual dependencies of the current GUI, not an omission.
 
-## 10. 下一步（等待负责人确认后才做）
+## 10. Next steps (only after the owner confirms)
 
-按任务「暂停条件」，以下动作**尚未执行**：
+Under the task's "pause conditions", the following actions **have not been executed**:
 
-1. 用候选包 `install\ntl-gui.exe` 覆盖 `Neutraled\bin\ntl-gui.exe`（当前仍是旧提交 `fe83364` 的产物）。
-2. 用候选包替换正式发布目录 `release\Neutraled-1.2.1`（替换前处理 §9 第 5 条的示例 mod）。
-3. 创建并推送 `v1.2.1` tag、推送提交到远端。
+1. Overwrite `Neutraled\bin\ntl-gui.exe` with the candidate package's `install\ntl-gui.exe` (it is still the artifact of the old commit `fe83364`).
+2. Replace the official release directory `release\Neutraled-1.2.1` with the candidate package (handle the example mods of §9 item 5 first).
+3. Create and push the `v1.2.1` tag, and push the commits to the remote.
 
-建议顺序：先确认本报告 → 再覆盖 `bin`（最小、可回滚）→ 再替换正式目录并补示例 mod → 最后打 tag。
+Suggested order: confirm this report first → then overwrite `bin` (smallest, reversible) → then replace the official directory and restore the example mods → finally create the tag.

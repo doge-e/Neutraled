@@ -1,48 +1,48 @@
-# 控制台（CONSOLE）
+# Console (CONSOLE)
 
-> **打开/关闭**：`F2` 开关，`Esc` 也可关闭。控制台不会暂停游戏（需要暂停用 `pause`）。
-> **本文档已与源码全量核对（2026-09-28）**：与 `api/ntl_console_cmds_builtin.gml` 的注册表逐条一致 —— **64 条内置命令 / 6 个分类**（info 14 · state 9 · action 11 · power 5 · debug 16 · auto 9）；旧版本写的"内置 41 条 / 5 类"是过期数字（2026-09-29 复核：注册表实际 **64** 条，比 09-28 多出 `dry`）。
-> 对照代码：`api/ntl_console_exec.gml`（分派）、`api/ntl_console_cmds_builtin.gml`（注册）、各 `api/ntl_console_*.gml`（实现）、`api/ntl_i18n_init.gml` + `api/ntl_i18n_out.gml`（文案/用法）。
+> **Open/close**: `F2` toggles it; `Esc` also closes it. The console does not pause the game (use `pause` if you need a pause).
+> **This document has been fully checked against the source (2026-09-28)**: it matches the registry in `api/ntl_console_cmds_builtin.gml` entry by entry — **64 built-in commands / 6 categories** (info 14 · state 9 · action 11 · power 5 · debug 16 · auto 9); the "41 built-in / 5 categories" written in older versions is a stale number (re-checked 2026-09-29: the registry actually has **64**, one more than on 09-28, `dry`).
+> Reference code: `api/ntl_console_exec.gml` (dispatch), `api/ntl_console_cmds_builtin.gml` (registration), the various `api/ntl_console_*.gml` (implementation), `api/ntl_i18n_init.gml` + `api/ntl_i18n_out.gml` (text/usage).
 
 ---
 
-## 一、快捷键与交互
+## 1. Hotkeys and Interaction
 
-| 操作 | 按键 | 说明 |
+| Action | Key | Notes |
 |---|---|---|
-| 开关控制台 | `F2` | 打开时屏蔽游戏输入（不会误触游戏按键） |
-| 关闭控制台 | `Esc` | 与 `quit` 同义（**只关控制台，不退出游戏**） |
-| 执行输入行 | `Enter` | 空行忽略 |
-| 滚动 | `↑` / `↓` | 逐行；`Shift+↑/↓` 快滚 10 行 |
-| 翻页 | `PgUp` / `PgDn` | 14 行 |
-| 首/尾 | `Home` / `End` | 跳到最早 / 回到底部（回到底部即恢复自动跟随） |
-| 滚轮 | 鼠标滚轮 | 每次 3 行 |
-| 翻历史 | `Ctrl+↑` / `Ctrl+↓` | 最近 100 条，持久化在 `Neutraled/console-history.txt` |
-| 补全 | `Tab` | 见下方"已知限制" |
-| 帮助 | `F1` | 等价于输入 `help` |
-| 删除 | `Backspace` | 支持长按连删 |
+| Toggle the console | `F2` | While open, game input is blocked (no accidental game key presses) |
+| Close the console | `Esc` | Same meaning as `quit` (**closes the console only, does not quit the game**) |
+| Execute the input line | `Enter` | Empty lines are ignored |
+| Scroll | `↑` / `↓` | One line; `Shift+↑/↓` scrolls 10 lines |
+| Page | `PgUp` / `PgDn` | 14 lines |
+| First/last | `Home` / `End` | Jump to the earliest / back to the bottom (returning to the bottom resumes auto-follow) |
+| Wheel | mouse wheel | 3 lines per notch |
+| History | `Ctrl+↑` / `Ctrl+↓` | The last 100 entries, persisted in `Neutraled/console-history.txt` |
+| Completion | `Tab` | See "Known Limitations" below |
+| Help | `F1` | Equivalent to typing `help` |
+| Delete | `Backspace` | Hold to delete repeatedly |
 
-- **着色**：`[错误]` 红、`[警告]` 黄、`> ` 回显的命令、`==` 分类标题各有颜色。
-- **状态指示**：右上角 `[已滚行数/最大行数]`；回到底部时变绿。
-- **过滤器生效时**标题栏追加 `[filter: xxx]`。
-- 输出缓冲 **400 行**（源码 `api/ntl_console_log.gml:49-56`），超出会丢弃最早的行，并把**丢弃条数**记在 `global.ntl_console_dropped`（标题行与 `save` 导出的头部会显示，避免「导出其实是截断过的」而不自知）；`style lines <5-30>` 控制可见行数。
+- **Coloring**: `[error]` in red, `[warning]` in yellow, the echoed command after `> `, and `==` category headings each have their own color.
+- **Status indicator**: `[scrolled lines/max lines]` in the top-right corner; it turns green when you are back at the bottom.
+- **When a filter is active** the title bar appends `[filter: xxx]`.
+- The output buffer holds **400 lines** (source `api/ntl_console_log.gml:49-56`); beyond that the oldest lines are dropped and the **number of dropped entries** is recorded in `global.ntl_console_dropped` (shown in the title line and in the header of a `save` export, so that an export is never unknowingly truncated); `style lines <5-30>` controls the number of visible lines.
 
-**已知限制（Tab 补全）**：补全逻辑在 `api/events/Step_1.gml`（控制台输入处理），它遍历注册表取**第一个**前缀匹配项 —— 同一前缀有多个候选时（例如 `s` 对应 `save/style/saves/setvar/...`）结果取决于 `ds_map` 键序，可能不稳定；唯一候选时正常。建议修法见本文第十节「已知限制 / 未决问题」。
+**Known limitation (Tab completion)**: the completion logic lives in `api/events/Step_1.gml` (console input handling) and walks the registry taking the **first** prefix match — when several candidates share a prefix (for example `s` matching `save/style/saves/setvar/...`) the result depends on `ds_map` key order and may be unstable; with a single candidate it works. The suggested fix is in §10 "Known Limitations / Open Questions" of this document.
 
 ---
 
-## 二、输入解析规则
+## 2. Input Parsing Rules
 
-1. **命令与参数**：以第一个空格切分。`spawn obj_kris 100 200` → 命令 `spawn`，参数 `obj_kris 100 200`。
-2. **大小写不敏感**（2026-09-28 起）：`Mods`、`HELP` 会被自动纠正成小写执行，并回显一行提示：
+1. **Command and arguments**: split at the first space. `spawn obj_kris 100 200` → command `spawn`, arguments `obj_kris 100 200`.
+2. **Case-insensitive** (since 2026-09-28): `Mods` and `HELP` are automatically corrected to lowercase and executed, with one hint line echoed back:
    ```
    > Mods
    命令名不区分大小写：Mods → mods
    已加载 12 个 mod / 已安装目录 30 个
    ```
-   （只对内置命令生效；mod 命令带 `modid:cmd` 前缀，前缀大小写由 mod 决定，不做纠正。）
-3. **别名展开**：`alias` 注册的别名在分派前展开，`;` 分隔多条命令。
-4. **未识别的输入**给 4 行提示 + **最相近命令建议**，且**不隐式求值**（求值入口只有 `eval` / `exec`）：
+   (Applies to built-in commands only; mod commands carry a `modid:cmd` prefix, whose case is decided by the mod and is not corrected.)
+3. **Alias expansion**: aliases registered with `alias` are expanded before dispatch; `;` separates several commands.
+4. **Unrecognized input** yields 4 hint lines + **a closest-command suggestion**, and is **not implicitly evaluated** (the only evaluation entry points are `eval` / `exec`):
    ```
    > profle
    [未知命令] profle
@@ -51,121 +51,121 @@
      · 想算一个表达式请用: eval profle
      · 你是不是想输入 profile？
    ```
-5. **延时执行**：`sleep <帧数> <命令>` 把后续命令排进延时队列（`api/ntl_console_power_tick.gml:19-41` 每帧驱动），不阻塞游戏。
-6. **破坏性命令要二次确认**（2026-09-28 起）：
-   - `destroy <对象>` → 只报数量与确认方式，`destroy <对象> yes` 才真的销毁；
-   - `crash` → 只提示，`crash yes` 或 `crash 1|2|3` 才真的触发崩溃。
-   脚本（`.ntlcmd`）里的这两条命令同样要带 `yes`。
+5. **Delayed execution**: `sleep <frames> <command>` queues the following command in the delay queue (driven every frame by `api/ntl_console_power_tick.gml:19-41`) without blocking the game.
+6. **Destructive commands require a second confirmation** (since 2026-09-28):
+   - `destroy <object>` → only reports the count and how to confirm; only `destroy <object> yes` really destroys;
+   - `crash` → only prints a hint; only `crash yes` or `crash 1|2|3` really triggers a crash.
+   These two commands also need `yes` inside scripts (`.ntlcmd`).
 
 ---
 
-## 三、命令总账（64 条 / 6 类）
+## 3. Command Ledger (64 commands / 6 categories)
 
-用 `cmds` 看全部（开头就报总数与分类数），`cmds <分类>` 只看一类，`help <命令>` 看单条用法。
+Use `cmds` to see all of them (the total and the category count are reported up front), `cmds <category>` to see one category only, and `help <command>` for the usage of a single command.
 
-### 信息类 info（14）
+### Info (14)
 
-| 命令 | 用法 | 说明 |
+| Command | Usage | Notes |
 |---|---|---|
-| `help` | `help [命令名]` | 命令列表 / 查询某命令用法（支持模糊匹配） |
-| `cmds` | `cmds [分类]` | 按分类列出所有命令 |
-| `version` | — | 显示 Neutraled 版本 |
-| `mods` | `mods [关键词]` | **列出本产物已加载的 mod（Id/Name/版本）+ 已安装目录数** |
-| `hooks` | — | 列出所有 hook（脚本/内置/对象事件） |
-| `api` | `api <关键词>` | 搜索游戏资源（脚本/对象/精灵/声音） |
-| `vars` | `vars [前缀]` | 列出已知全局变量与当前值 |
-| `profile` | — | 性能统计（帧率/缓存/Hook/对象） |
-| `timing` | — | 运行时长与帧时间 |
-| `modinfo` | `modinfo <名字或 Id 片段>` | 某个 mod 的详细信息（含磁盘目录与 live 层信息） |
-| `res` | `res [untrack <类别> <id>]` | 资源监控报告（动态精灵等；`res untrack` 注销一条） |
-| `whatis` | `whatis <名字>` | 查询一个名字：游戏资源 / mod 命名空间 / 内置 API |
-| `save` | `save [名字]` | 把控制台输出保存到 `Neutraled/logs/<名字>.txt` |
-| `style` | `style lines <5-30> \| alpha <0.3-1.0>` | 控制台外观（可见行数/透明度） |
+| `help` | `help [command name]` | Command list / the usage of one command (fuzzy matching supported) |
+| `cmds` | `cmds [category]` | List all commands by category |
+| `version` | — | Show the Neutraled version |
+| `mods` | `mods [keyword]` | **List the mods loaded by this build (Id/Name/version) + the number of installed directories** |
+| `hooks` | — | List all hooks (script/built-in/object events) |
+| `api` | `api <keyword>` | Search game assets (scripts/objects/sprites/sounds) |
+| `vars` | `vars [prefix]` | List known global variables and their current values |
+| `profile` | — | Performance statistics (frame rate/cache/hooks/objects) |
+| `timing` | — | Uptime and frame time |
+| `modinfo` | `modinfo <name or Id fragment>` | Detailed information about one mod (including its disk directory and live-layer info) |
+| `res` | `res [untrack <category> <id>]` | Resource monitoring report (dynamic sprites etc.; `res untrack` unregisters one) |
+| `whatis` | `whatis <name>` | Look up a name: game asset / mod namespace / built-in API |
+| `save` | `save [name]` | Save the console output to `Neutraled/logs/<name>.txt` |
+| `style` | `style lines <5-30> \| alpha <0.3-1.0>` | Console appearance (visible lines/opacity) |
 
-### 状态类 state（9）
+### State (9)
 
-| 命令 | 用法 | 说明 |
+| Command | Usage | Notes |
 |---|---|---|
-| `room` | — | 当前房间信息（名称/尺寸/实例数/对象种类数） |
-| `inst` | `inst [对象名]` | 实例统计（按对象分组计数） |
-| `objs` | `objs [关键词]` | 列出当前房间所有对象名（可过滤） |
-| `flags` | `flags [起始] [数量]` | 查看 `global.flag` 数组（默认 20 条，带总条数与翻页提示） |
-| `player` | — | 玩家位置与朝向 |
-| `maps` | `maps [关键词]` | 列出可用的 Kristal 地图（可过滤） |
-| `saves` | — | 列出存档快照（最近 20 个） |
-| `cache` | — | 部署缓存状态 |
-| `world` | — | Kristal world 状态 |
+| `room` | — | Current room information (name/size/instance count/number of object kinds) |
+| `inst` | `inst [object name]` | Instance statistics (counted per object) |
+| `objs` | `objs [keyword]` | List all object names in the current room (filterable) |
+| `flags` | `flags [start] [count]` | View the `global.flag` array (20 entries by default, with the total and a paging hint) |
+| `player` | — | Player position and facing |
+| `maps` | `maps [keyword]` | List the available Kristal maps (filterable) |
+| `saves` | — | List save snapshots (the latest 20) |
+| `cache` | — | Deployment cache status |
+| `world` | — | Kristal world status |
 
-### 操作类 action（11）
+### Action (11)
 
-| 命令 | 用法 | 说明 |
+| Command | Usage | Notes |
 |---|---|---|
-| `goto` | `goto <1-7>` | 跳转到指定章节 |
-| `loadmap` | `loadmap <地图名>` | 加载地图并放置玩家 |
-| `spawn` | `spawn <对象> [x] [y]` | 创建对象实例（默认房间中心） |
-| `destroy` | `destroy <对象> yes` | 销毁某对象的所有实例（**要先看数量确认**） |
-| `setvar` | `setvar <对象> <变量> <值>` | 改任意实例的任意变量（同类实例多于 1 个时会提示只改了第一个） |
-| `setflag` | `setflag <编号> <值>` | 设置游戏 flag（超范围会报出当前长度） |
-| `screenshot` | `screenshot [名字] [延时秒数]` | 截图到游戏存档目录（带延时可截"过几秒才出现"的画面） |
-| `reload` | — | 热重载 live 脚本 |
-| `clear` | — | 清空控制台输出 |
-| `quit` | `quit` | 关闭控制台（**不退出游戏**；退出游戏请关窗口） |
-| `dry` | `dry [on\|off\|status]` | 破坏性命令的**干跑**开关（详见文末「dry」节） |
+| `goto` | `goto <1-7>` | Jump to the given chapter |
+| `loadmap` | `loadmap <map name>` | Load a map and place the player |
+| `spawn` | `spawn <object> [x] [y]` | Create an object instance (room centre by default) |
+| `destroy` | `destroy <object> yes` | Destroy all instances of an object (**look at the count and confirm first**) |
+| `setvar` | `setvar <object> <variable> <value>` | Change any variable of any instance (when more than one instance of the kind exists it warns that only the first one was changed) |
+| `setflag` | `setflag <index> <value>` | Set a game flag (out of range reports the current length) |
+| `screenshot` | `screenshot [name] [delay seconds]` | Screenshot into the game save directory (with a delay you can capture a frame that only appears after a few seconds) |
+| `reload` | — | Hot-reload the live scripts |
+| `clear` | — | Clear the console output |
+| `quit` | `quit` | Close the console (**does not quit the game**; to quit the game, close the window) |
+| `dry` | `dry [on\|off\|status]` | **Dry-run** switch for destructive commands (see the "dry" section at the end) |
 
-### 强力类 power（5）
+### Power (5)
 
-| 命令 | 用法 | 说明 |
+| Command | Usage | Notes |
 |---|---|---|
-| `speed` | `speed <倍率>` | 游戏速度倍率（0.25–8）；`speed` 看当前，`speed 1` 还原 |
-| `warp` | `warp <房间名>` | 直接跳到任意房间（比 `goto` 章节更激进），房间不存在会明确报错 |
-| `hp` | `hp [值]` | 查看/设置玩家血量（自动探测 HP 变量；找不到会说明而不是瞎猜） |
-| `god` | `god` | 无敌开关（每帧回满血） |
-| `freeze` | `freeze <对象\|global> <变量> [值]` | 每帧把变量锁成某值（不填值=锁当前值）；`freeze list` / `freeze clear` |
+| `speed` | `speed <multiplier>` | Game speed multiplier (0.25–8); `speed` shows the current value, `speed 1` restores it |
+| `warp` | `warp <room name>` | Jump straight to any room (more aggressive than the `goto` chapter), with a clear error when the room does not exist |
+| `hp` | `hp [value]` | View/set the player's HP (automatically probes the HP variable; if it cannot find it, it says so instead of guessing) |
+| `god` | `god` | Invincibility toggle (HP refilled every frame) |
+| `freeze` | `freeze <object\|global> <variable> [value]` | Locks a variable to a value every frame (no value = lock the current value); `freeze list` / `freeze clear` |
 
-### 调试类 debug（16）
+### Debug (16)
 
-| 命令 | 用法 | 说明 |
+| Command | Usage | Notes |
 |---|---|---|
-| `pause` | — | 冻结游戏逻辑（控制台仍可用） |
-| `resume` | — | 恢复游戏逻辑 |
-| `step` | `step [帧数]` | 冻结状态下单帧推进 |
-| `dump` | `dump [名字]` | 导出当前房间快照到 `Neutraled/logs/` |
-| `watch` | `watch <对象> <变量> [帧数]` | 逐帧跟踪某实例变量并写日志（不刷屏） |
-| `crash` | `crash yes`（或 `crash 1\|2\|3`） | 故意触发运行时错误（验证崩溃隔离，**需确认**） |
-| `eval` | `eval <表达式>` | 求值 Lua 表达式，如 `eval 1+2`、`eval Kristal.getFlag("x")` |
-| `exec` | `exec <代码>` | **执行一段 Lua 代码**（可多语句；与 eval 不同：不求值结果） |
-| `err` | `err [clear]` | 显示/清空最近的 Lua 错误（最多 10 条） |
-| `ctx` | — | 当前执行上下文（哪个 mod / 哪个事件） |
-| `trace` | `trace on\|off` | 切换 Lua 语句级跟踪 |
-| `log` | `log <文字>` | 写一行到日志 |
-| `budget` | `budget [数值]` | 查看/设置 Lua 执行预算 |
-| `lang` | `lang zh\|en\|auto` | 切换语言 |
-| `filter` | `filter all\|error\|warn\|cmd` | 日志过滤（只看某类输出） |
-| `timeit` | `timeit <命令>` | 执行命令并显示耗时 |
+| `pause` | — | Freeze the game logic (the console still works) |
+| `resume` | — | Resume the game logic |
+| `step` | `step [frames]` | Advance a single frame while frozen |
+| `dump` | `dump [name]` | Export a snapshot of the current room to `Neutraled/logs/` |
+| `watch` | `watch <object> <variable> [frames]` | Track an instance variable frame by frame and write it to the log (without flooding the screen) |
+| `crash` | `crash yes` (or `crash 1\|2\|3`) | Deliberately trigger a runtime error (to verify crash isolation, **requires confirmation**) |
+| `eval` | `eval <expression>` | Evaluate a Lua expression, e.g. `eval 1+2`, `eval Kristal.getFlag("x")` |
+| `exec` | `exec <code>` | **Execute a piece of Lua code** (may be several statements; unlike eval it does not evaluate a result) |
+| `err` | `err [clear]` | Show/clear the recent Lua errors (at most 10) |
+| `ctx` | — | Current execution context (which mod / which event) |
+| `trace` | `trace on\|off` | Toggle Lua statement-level tracing |
+| `log` | `log <text>` | Write one line to the log |
+| `budget` | `budget [value]` | View/set the Lua execution budget |
+| `lang` | `lang zh\|en\|auto` | Switch the language |
+| `filter` | `filter all\|error\|warn\|cmd` | Log filtering (show only one kind of output) |
+| `timeit` | `timeit <command>` | Execute a command and show how long it took |
 
-### 自动化类 auto（9）
+### Automation (9)
 
-| 命令 | 用法 | 说明 |
+| Command | Usage | Notes |
 |---|---|---|
-| `run` | `run <脚本路径>` | 执行命令脚本文件（`.ntlcmd`） |
-| `batch` | `batch <脚本路径>` | 同 run |
-| `alias` | `alias <别名> <命令>` | 定义命令别名（`;` 分隔多条） |
-| `bind` | `bind <键名> <命令>` | 把命令绑定到按键（控制台打开时生效） |
-| `macro` | `macro start\|stop\|play\|show` | 录制/回放命令序列 |
-| `sleep` | `sleep <帧数> <命令>` | 延时执行命令（复用延时队列，游戏不卡） |
-| `loop` | `loop <次数> <命令>` | 重复执行命令 N 次（上限 1000） |
-| `autorun` | `autorun [文件]` | 执行启动脚本（默认 `Neutraled/autorun.console`） |
-| `hist` | `hist [clear\|save]` | 查看/清空/导出命令历史 |
+| `run` | `run <script path>` | Execute a command script file (`.ntlcmd`) |
+| `batch` | `batch <script path>` | Same as run |
+| `alias` | `alias <alias> <command>` | Define a command alias (`;` separates several) |
+| `bind` | `bind <key name> <command>` | Bind a command to a key (effective while the console is open) |
+| `macro` | `macro start\|stop\|play\|show` | Record/play back a command sequence |
+| `sleep` | `sleep <frames> <command>` | Execute a command after a delay (reuses the delay queue; the game does not stutter) |
+| `loop` | `loop <times> <command>` | Repeat a command N times (capped at 1000) |
+| `autorun` | `autorun [file]` | Execute the startup script (`Neutraled/autorun.console` by default) |
+| `hist` | `hist [clear\|save]` | View/clear/export the command history |
 
-### mod 自定义命令（mod）
+### Mod-Defined Commands (mod)
 
-mod 用 `ntl_console_register_mod(...)` 注册的命令，玩家输入时要带命名空间前缀 `modid:cmd`（见 §六）。`cmds mod` 只看这一类。
+Commands registered by a mod with `ntl_console_register_mod(...)`; the player must type them with the namespace prefix `modid:cmd` (see §6). `cmds mod` shows this category only.
 
 ---
 
-## 四、几个关键命令的输出样例
+## 4. Output Samples of a Few Key Commands
 
-**`mods`（用户主诉：以前只列 1 个）** —— 现在读的是本产物真正加载的清单 `<运行目录>Neutraled/mods.json`，并同时报磁盘安装数：
+**`mods` (user-reported symptom: previously it listed only 1)** — it now reads the manifest this build actually loaded, `<run directory>Neutraled/mods.json`, and reports the on-disk install count at the same time:
 
 ```
 > mods
@@ -179,13 +179,13 @@ mod 用 `ntl_console_register_mod(...)` 注册的命令，玩家输入时要带�
 单个 mod 详情: modinfo <名字或 Id 片段>
 ```
 
-- 清单超过 30 条时只显示前 30 条，并提示 `…… 还有 N 条未显示（用 mods <关键词> 过滤）`。
-- `mods dojo` 只列名称/Id/版本里含 `dojo` 的项。
-- 本产物没有 `mods.json`（老产物 / 外部章节 exe）时回退成：`本产物没有 mods.json（老产物/外部 exe）：只能列出已安装目录 30 个`。
+- When the manifest has more than 30 entries only the first 30 are shown, with the hint `…… N more not shown (filter with mods <keyword>)`.
+- `mods dojo` lists only entries whose name/Id/version contains `dojo`.
+- When this build has no `mods.json` (an old build / an external chapter exe) it falls back to: `this build has no mods.json (old build/external exe): can only list the 30 installed directories`.
 
-**`modinfo`（以前查不到已加载 mod）**：`modinfo dojo` 现在先查已加载清单（打印显示名/Id/版本/磁盘目录），再列 live 层与该 mod 的 hook。
+**`modinfo` (it previously could not find loaded mods)**: `modinfo dojo` now queries the loaded manifest first (printing display name/Id/version/disk directory) and then lists the live layer and this mod's hooks.
 
-**`flags`（带总条数与翻页提示）**：
+**`flags` (with the total and a paging hint)**:
 
 ```
 > flags
@@ -195,7 +195,7 @@ flag[0] = 0
   继续看：flags 20 20
 ```
 
-**`cmds`（开头就报总数）**：
+**`cmds` (reports the total up front)**:
 
 ```
 > cmds
@@ -209,7 +209,7 @@ flag[0] = 0
 提示: help <命令> 看详细用法；mod 命令带前缀如 mymod:cmd
 ```
 
-**`destroy` / `crash`（二次确认）**：
+**`destroy` / `crash` (second confirmation)**:
 
 ```
 > destroy obj_darkcontroller
@@ -221,12 +221,12 @@ crash 会故意让游戏崩溃（测试崩溃隔离用）。确认请再输入�
 
 ---
 
-## 五、脚本自动化
+## 5. Script Automation
 
-#### 脚本格式（`.ntlcmd`）
+#### Script Format (`.ntlcmd`)
 
 ```
-# 以 # 或 // 开头的是注释
+# lines starting with # or // are comments
 log ===== 自动化开始 =====
 version
 profile
@@ -235,46 +235,46 @@ sleep 60 screenshot after_load
 exec ntl_console_log("来自脚本")
 ```
 
-#### 路径解析顺序
+#### Path Resolution Order
 
-1. 绝对路径 / 相对游戏目录
-2. `Neutraled/scripts/<名字>`
-3. 当前 mod 目录下的 `scripts/<名字>`
+1. An absolute path / a path relative to the game directory
+2. `Neutraled/scripts/<name>`
+3. `scripts/<name>` inside the current mod directory
 
-（省略扩展名时会自动补 `.ntlcmd`；单文件上限 500 行）
+(When the extension is omitted, `.ntlcmd` is appended automatically; the per-file limit is 500 lines)
 
-#### 示例
-
-```
-> run demo          # 执行 Neutraled/scripts/demo.ntlcmd
-```
-
-#### 别名与绑定
+#### Example
 
 ```
-> alias ff goto 4; sleep 60; screenshot    # 定义别名（; 分隔多条）
-> ff                                        # 执行
-> bind F5 profile                           # F5 触发 profile
-> bind F6 reload                            # F6 热重载
+> run demo          # execute Neutraled/scripts/demo.ntlcmd
 ```
 
-#### 宏录制
+#### Aliases and Bindings
 
 ```
-> macro start      # 开始录制（之后的命令会被记录）
+> alias ff goto 4; sleep 60; screenshot    # define an alias (; separates several commands)
+> ff                                        # execute it
+> bind F5 profile                           # F5 triggers profile
+> bind F6 reload                            # F6 hot-reloads
+```
+
+#### Macro Recording
+
+```
+> macro start      # start recording (subsequent commands are recorded)
 > goto 4
 > profile
-> macro stop       # 停止
-> macro show       # 查看内容
-> macro play       # 回放
+> macro stop       # stop
+> macro show       # show the contents
+> macro play       # play back
 ```
 
-#### 启动脚本 `autorun`
+#### Startup Script `autorun`
 
-放到存档区 `Neutraled/autorun.console`，**游戏启动时自动执行**（逐条容错：一条失败不会让游戏崩，会记进日志）。
+Put it in the save area as `Neutraled/autorun.console`; it **runs automatically when the game starts** (each line is fault-tolerant: one failure does not crash the game and is written to the log).
 
 ```text
-# 例：进游戏、等 7 秒、探测 HP、导出快照
+# example: enter the game, wait 7 seconds, probe HP, export a snapshot
 goto 1
 sleep 420
 hp
@@ -282,69 +282,69 @@ dump ingame
 save ingame
 ```
 
-- `sleep <帧数>` 把**后续命令**排进延时队列，到点执行（交互态同样可用）；
-- `save <名字>` 把控制台全部输出导出到 `Neutraled/logs/<名字>.txt`，排查时直接发这个文件；
-- 注意：**切换章节 = 换进程**，root 进程里排的延时命令会随进程结束；要在章节内验证就部署该章节并让它自己启动。
+- `sleep <frames>` queues the **following commands** in the delay queue and runs them when due (it works in the interactive console too);
+- `save <name>` exports all console output to `Neutraled/logs/<name>.txt`; when troubleshooting, just send this file;
+- Note: **switching chapters = a new process**, so delayed commands queued in the root process die with that process; to verify inside a chapter, deploy that chapter and let it start itself.
 
 ---
 
-## 六、mod 添加命令
+## 6. Adding Commands from a Mod
 
-#### 注册（在 mod 的 `main.lua` 里）
+#### Registration (in the mod's `main.lua`)
 
 ```lua
 ntl_console_register_mod(
-    "heal",                              -- 命令名
-    "恢复全队满血",                       -- 说明
-    "console/heal.lua",                   -- 处理脚本（相对 mod 目录）
-    "mymod:heal [角色]"                   -- 用法提示
+    "heal",                              -- command name
+    "恢复全队满血",                       -- description
+    "console/heal.lua",                   -- handler script (relative to the mod directory)
+    "mymod:heal [角色]"                   -- usage hint
 )
 ```
 
-玩家就能输入 `mymod:heal` / `mymod:heal susie`，也能 `help mymod:heal` 查用法。
+Players can then type `mymod:heal` / `mymod:heal susie`, and use `help mymod:heal` to look up the usage.
 
-#### 处理脚本（`console/heal.lua`）
+#### Handler Script (`console/heal.lua`)
 
 ```lua
--- arg 是命令行后面的参数（字符串）；args 是分割好的参数表
+-- arg is the text after the command name (a string); args is the split argument table
 ntl_console_log("正在恢复...")
 
 local target = "kris"
 if arg ~= nil and arg ~= "" then target = arg end
 
--- 可以调用现成的内置命令（与玩家手输等价）
+-- you can call the ready-made built-in commands (equivalent to the player typing them)
 ntl_console_exec("player")
 ntl_console_exec("screenshot heal_done")
 
--- 也可以用现成的 API
+-- you can also use the ready-made API
 local inst = ntl_inst_find("obj_kris")
 if #inst > 0 then
     ntl_inst_set(inst[1], "hp", 999)
 end
 ```
 
-#### 范围隔离
+#### Scope Isolation
 
-| mod A 注册 | mod B 注册 | 结果 |
+| What mod A registers | What mod B registers | Result |
 |---|---|---|
-| `a:heal` | `b:heal` | 互不冲突，各自独立 |
-| `a:info` | — | 只有 A 有 info |
+| `a:heal` | `b:heal` | No conflict, each is independent |
+| `a:info` | — | Only A has info |
 
-（内置命令永远不带前缀，所以 mod 不能覆盖 `help` / `mods` 等。）
+(Built-in commands never carry a prefix, so a mod cannot override `help` / `mods` etc.)
 
 ---
 
-## 七、mod 调用现成命令
+## 7. A Mod Calling Existing Commands
 
 ```lua
-ntl_console_exec("profile")            -- 执行一条控制台命令
+ntl_console_exec("profile")            -- execute one console command
 ntl_console_exec("goto 4")
 ntl_console_exec("spawn obj_kris 100 200")
-ntl_console_run("demo")                -- 执行命令脚本文件
-ntl_console_log("我的 mod 在做事情")     -- 往控制台写一行（玩家按 F2 能看到）
+ntl_console_run("demo")                -- execute a command script file
+ntl_console_log("我的 mod 在做事情")     -- write a line to the console (the player sees it with F2)
 ```
 
-典型用法（自动化自检）：
+Typical usage (an automated self-check):
 
 ```lua
 function run_selftest()
@@ -358,62 +358,62 @@ end
 
 ---
 
-## 八、快速上手
+## 8. Quick Start
 
 ```
-按 F2 打开控制台
+Press F2 to open the console
 
-> cmds                  看所有命令（64 条 / 6 类）
-> cmds mod              只看 mod 提供的命令
-> help goto             查 goto 的用法
-> mods                  看本产物已加载的 mod
-> goto 4                跳到第 4 章
-> profile               看性能
-> eval 1+2              算个数
-> exec ntl_console_log("hi")   跑一段 Lua
-> run demo              跑自动化脚本
-> sleep 60 screenshot shot1    60 帧后截图
-> alias t profile       定义别名 t
+> cmds                  see all commands (64 / 6 categories)
+> cmds mod              see only the commands a mod provides
+> help goto             look up the usage of goto
+> mods                  see the mods loaded by this build
+> goto 4                jump to chapter 4
+> profile               see performance
+> eval 1+2              compute a number
+> exec ntl_console_log("hi")   run a piece of Lua
+> run demo              run an automation script
+> sleep 60 screenshot shot1    screenshot after 60 frames
+> alias t profile       define the alias t
 ```
 
 ---
 
-## 九、2026-09-28 审计修正摘要
+## 9. Summary of the 2026-09-28 Audit Fixes
 
-| 症状 | 修法 | 位置 |
+| Symptom | Fix | Location |
 |---|---|---|
-| `mods` 只列 1 个 mod | 改读本产物 `Neutraled/mods.json`（`ntl_modmenu_loaded()`）+ 磁盘目录数，支持关键词过滤与 30 条截断提示 | `api/ntl_console_info.gml`、新建 `api/ntl_console_mod_dir.gml` |
-| `modinfo` 查不到已加载 mod | 先查已加载清单再查 live 层 | `api/ntl_console_info.gml` |
-| `save/style/timeit/hist` 能用但 help/cmds 里看不到 | 补注册（59 → 63 条；2026-09-29 又加入 `dry` ⇒ 现 **64 条**），与 i18n 的 `cmd.*` 组（现 64 组）完全对齐 | `api/ntl_console_cmds_builtin.gml` |
-| `exec` 与 `eval` 是同一个实现 | `exec` 改为真正执行 Lua 代码块（`ntl_console_exec_lua`） | `api/ntl_console_exec.gml`、新建 `api/ntl_console_exec_lua.gml` |
-| `sleep` 交互态只打提示 | 真的排队延时执行 | `api/ntl_console_exec.gml` |
-| `macro` / `loop` 注册了却无效 | 分派时传错子命令名（`macro_split`/`loop_split`） | `api/ntl_console_exec.gml` |
-| `Mods` 大小写敏感且无提示 | 内置命令小写重试 + 提示 | `api/ntl_console_exec.gml` |
-| 打错命令没有任何线索 | 最相近命令建议 | 新建 `api/ntl_console_similar.gml` |
-| 长列表刷屏/看不到总数 | `cmds/api/vars/inst/objs/maps/saves/flags` 加总数、40 条上限、翻页/过滤提示 | `api/ntl_console_state.gml` 等 |
-| `destroy` / `crash` 无确认 | 二次确认（`yes`） | `api/ntl_console_action.gml`、`api/ntl_console_power.gml` |
-| `setvar` 只改第一个实例却不说 | 明确提示实例数 | `api/ntl_console_action.gml` |
-| `hist` 全英文硬编码 | 全部走 i18n，`hist clear` 同时落盘 | `api/ntl_console_exec.gml` |
+| `mods` listed only 1 mod | Reads this build's `Neutraled/mods.json` (`ntl_modmenu_loaded()`) + the on-disk directory count, with keyword filtering and a 30-entry truncation hint | `api/ntl_console_info.gml`, new `api/ntl_console_mod_dir.gml` |
+| `modinfo` could not find loaded mods | Query the loaded manifest first, then the live layer | `api/ntl_console_info.gml` |
+| `save/style/timeit/hist` worked but were invisible in help/cmds | Registered them (59 → 63; `dry` was added on 2026-09-29 ⇒ now **64**), fully aligned with i18n's `cmd.*` groups (now 64 groups) | `api/ntl_console_cmds_builtin.gml` |
+| `exec` and `eval` were the same implementation | `exec` now really executes a Lua code block (`ntl_console_exec_lua`) | `api/ntl_console_exec.gml`, new `api/ntl_console_exec_lua.gml` |
+| `sleep` only printed a hint in the interactive console | Really queues the delayed execution | `api/ntl_console_exec.gml` |
+| `macro` / `loop` were registered but had no effect | Wrong sub-command name passed at dispatch (`macro_split`/`loop_split`) | `api/ntl_console_exec.gml` |
+| `Mods` was case-sensitive with no hint | Retry built-in commands in lowercase + a hint | `api/ntl_console_exec.gml` |
+| A mistyped command gave no clue | Closest-command suggestion | new `api/ntl_console_similar.gml` |
+| Long lists flooded the screen / no total shown | `cmds/api/vars/inst/objs/maps/saves/flags` got totals, a 40-entry cap, and paging/filtering hints | `api/ntl_console_state.gml` etc. |
+| `destroy` / `crash` had no confirmation | Second confirmation (`yes`) | `api/ntl_console_action.gml`, `api/ntl_console_power.gml` |
+| `setvar` only changed the first instance without saying so | Explicitly states the instance count | `api/ntl_console_action.gml` |
+| `hist` was hard-coded in English | Everything goes through i18n; `hist clear` also writes to disk | `api/ntl_console_exec.gml` |
 
 ---
 
-## 十、已知限制 / 未决问题
+## 10. Known Limitations / Open Questions
 
-1. **Tab 补全**在多候选时结果取决于 `ds_map` 键序（逻辑在 `api/events/Step_1.gml:139-175`）。建议修法：先 `ntl_dsmap_keys` 排序，再按前缀收集候选并循环切换 + 列出候选。
-2. `ntl_mod_require`（取别的 mod 的导出表）仍报"调用了不存在的函数"；已确认 GML 侧分派存在（`api/ntl_call_host.gml:93`），待查 `ntl_lua_ev_stat.gml` 的名字解析。
-3. `maps`/`saves`/`cache` 用的是 `program_directory`（游戏根），与运行目录 `working_directory` 不同的部署方式下可能看不到文件。
-4. `inst`/`objs` 等列表默认上限 40 条，只给"用关键词缩小范围"的提示，没有 `--more` 式的逐页翻（`flags` 支持按起点翻页）。
+1. **Tab completion** with several candidates depends on `ds_map` key order (the logic is in `api/events/Step_1.gml:139-175`). Suggested fix: sort with `ntl_dsmap_keys` first, then collect the candidates by prefix, cycle through them and list them.
+2. `ntl_mod_require` (fetching another mod's export table) still reports "called a function that does not exist"; the GML-side dispatch is confirmed to exist (`api/ntl_call_host.gml:93`), and the name resolution in `ntl_lua_ev_stat.gml` still needs investigating.
+3. `maps`/`saves`/`cache` use `program_directory` (the game root), so with a deployment where the run directory `working_directory` differs, the files may not be found.
+4. Lists such as `inst`/`objs` are capped at 40 entries by default and only hint "narrow it down with a keyword"; there is no `--more`-style paging (`flags` supports paging by start index).
 
 ---
 
-### 📄 相关文档
+### 📄 Related Documents
 
-| 文档 | 内容 |
+| Document | Contents |
 |---|---|
-| `docs/CONSOLE.md` | 本文件：控制台命令、交互与自动化 |
-| `docs/THEMES-LANGS.md` | 中英双语与主题 |
+| `docs/CONSOLE.md` | This file: console commands, interaction and automation |
+| `docs/THEMES-LANGS.md` | Chinese/English bilingual support and themes |
 
-### dry —— 破坏性命令的干跑（演练）开关
+### dry — the Dry-Run (Rehearsal) Switch for Destructive Commands
 
 ```
 dry on      打开干跑：破坏性命令只报告会发生什么，不改动游戏
@@ -421,10 +421,10 @@ dry off     关闭干跑，命令恢复真实执行
 dry         查看当前状态
 ```
 
-打开后受影响的命令：`goto` / `loadmap` / `warp` / `spawn` / `destroy` / `setvar` / `setflag`。
+Commands affected once it is on: `goto` / `loadmap` / `warp` / `spawn` / `destroy` / `setvar` / `setflag`.
 
-- 干跑时**照样做参数校验**：`warp nonexistent` 一样报「房间不存在」，`spawn no_such_obj` 一样报「对象不存在」。
-- 干跑只打印 `[干跑] 将要执行: …`，一个字节的游戏状态都不改；`setvar` / `setflag` 还会把**原值**一起报出来。
-- `destroy` 在干跑下只报数量，不需要再打 `yes`（反正不会真销毁）。
-- 打开时控制台标题栏会常驻显示 `[干跑中]`，避免误以为命令失灵。
-- 典型用法：先在干跑下把命令试一遍确认语法与影响面，再 `dry off` 真执行。
+- In dry-run **arguments are still validated**: `warp nonexistent` still reports "room does not exist", and `spawn no_such_obj` still reports "object does not exist".
+- Dry-run only prints `[dry-run] would execute: …` and changes not a single byte of game state; `setvar` / `setflag` also report the **original value**.
+- `destroy` under dry-run only reports the count and does not need `yes` (it will not really destroy anything anyway).
+- While it is on, the console title bar permanently shows `[dry-run]`, so you do not mistake it for broken commands.
+- Typical usage: try the command under dry-run first to confirm its syntax and impact, then `dry off` and execute for real.

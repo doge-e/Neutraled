@@ -1,50 +1,50 @@
-# MER 汉化工作流：从游戏里看到的一句台词，改到 data.win 里的那一处
+# MER localization workflow: from one line spotted in-game to the exact spot in data.win
 
-给汉化组用的最短路径。全程不改 data.win 本体，覆盖写进 Neutraled 的侧车（sidecar），
-导出 mod 时由 `ntl_set_lang_string` 生效。
+The shortest path for a translation team. data.win itself is never modified; overrides are written into Neutraled's sidecar,
+and take effect through `ntl_set_lang_string` when the mod is exported.
 
-## 1. 只知道「谁 + 在哪个房间的哪个位置」
+## 1. All you know is "who + where in which room"
 
-两条路，随便挑：
+Two routes; pick either:
 
-| 起点 | 操作 |
+| Starting point | Action |
 |---|---|
-| 记得台词原文 | 编辑菜单 → 「按台词搜索实体（原版对话反查）…」（`Ctrl+Shift+F`），输关键词 |
-| 记得画面上那个 NPC | 画布上右键那个实体 → 「编辑此实体的原版对话（文本覆盖）…」 |
+| You remember the dialogue text | Edit menu → "Search entities by dialogue line (reverse lookup on vanilla dialogue)…" (`Ctrl+Shift+F`), then type a keyword |
+| You remember the NPC on screen | Right-click that entity on the canvas → "Edit this entity's vanilla dialogue (text override)…" |
 
-搜索结果列出：章节 / 台词 / 对象 / 事件 / 行 / **出现位置（含触发条件）**。
-出现位置有三种：
+Search results list: chapter / line / object / event / row / **where it appears (including trigger conditions)**.
+Where it appears comes in three kinds:
 
-- `12 个实例` —— 这个对象在这一章有 12 个房间摆了静态实例，双击会跳到第一个。
-- `动态 ← obj_room_town_mid · if (scr_sideb_active())` —— 画布上没有静态实例，
-  是运行时由那个对象创建的（B 面分支等）。双击仍能跳到创建它的房间。
-- `0（脚本创建）` —— 索引里没有创建点记录（例如 ch1 缺对象索引表）。
+- `12 instances` — this object has static instances placed in 12 rooms in this chapter; double-clicking jumps to the first.
+- `dynamic ← obj_room_town_mid · if (scr_sideb_active())` — no static instance on the canvas;
+  it is created at runtime by that object (B-side branch, etc.). Double-clicking still jumps to the room that creates it.
+- `0 (script-created)` — the index has no recorded creation point (e.g. ch1 lacks an object index table).
 
-## 2. 同一句话在列表里长得一模一样，怎么认
+## 2. When identical lines look alike in the list, how to tell them apart
 
-对话编辑器（「编辑原版对话文本」）有一列 **「条件限定房间」**：代码里 `room == 45`
-这种条件会被翻成 `room_schoollobby`。**绿字 = 就是你现在打开的这个房间**。
+The dialogue editor ("Edit vanilla dialogue text") has a **"Room-conditioned"** column: conditions such as `room == 45`
+in code are translated to `room_schoollobby`. **Green text = this is the room you have open right now**.
 
-配合三个开关定位：
+Three toggles help you locate it:
 
-- **只看本房间**：只留「条件限定本房间」或「就是本房间摆的实例」的行。
-  实测 `room_debug_loc` 的 `obj_readable_room1`：188 行 → 17 行。
-- **只看待翻译**：只留看起来还没汉化的行（有拉丁字母且没有汉字/假名/谚文）。
-- **位置（房间里在哪）**：`(276, 96)` 是实例坐标，对着游戏画面找即可；
-  动态实体的这一列写 `动态 ← 创建者`。
+- **This room only**: keeps only rows whose condition is this room, or whose instance is placed in this room.
+  Measured on `obj_readable_room1` in `room_debug_loc`: 188 rows → 17 rows.
+- **Untranslated only**: keeps only rows that look untranslated (contain Latin letters and no Han/kana/Hangul).
+- **Position (where in the room)**: `(276, 96)` is the instance coordinate — just match it against the game screen;
+  for dynamic entities this column reads `dynamic ← creator`.
 
-双击任意一行 → 画布上选中那个实例（属性面板同步）。动态实体没有静态实例，会提示。
+Double-click any row → that instance is selected on the canvas (the properties panel follows). Dynamic entities have no static instance and get a notice instead.
 
-## 2.5 这段话说在哪段对话里（上下文）
+## 2.5 Which conversation a line belongs to (context)
 
-一个实体身上常常有几十句按顺序播放的对白（一段剧情、一场战斗），单独看一句很容易翻错语气。
-对话列表里：
+An entity often carries dozens of lines played in order (one story scene, one battle); reading a single line in isolation easily gets the tone wrong.
+In the dialogue list:
 
-- **「行」列 = 这句在对象事件代码里的行号**，同一段对话的句子行号是连着的；
-- 选中任意一行，底部 **上下文** 面板显示同一段对话里它**前两句和后四句**，`▶` 标出你选中的那句；
-- 列表按「实体 → 事件 → 代码行号」排，所以一段对话就是连续的一片，从上往下读就是游戏里听到的顺序。
+- **The "Row" column is the line number of this line in the object event code**; sentences of one conversation have consecutive row numbers;
+- With any row selected, the **Context** panel at the bottom shows the **two lines before and the four lines after** it in the same conversation, with `▶` marking the line you selected;
+- The list is ordered by "entity → event → code line number", so one conversation is one contiguous block; reading top to bottom gives the order you hear in-game.
 
-例：搜「冰淇淋摊」→ 打开 `obj_town_mid_sans_w`，第一行的上下文面板会直接写出
+Example: search for the Chinese keyword `冰淇淋摊` (ice-cream stand) → open `obj_town_mid_sans_w`; the context panel for the first row writes out directly:
 
 ```
 ▶ * 嘿，你这是冰淇淋摊吗？
@@ -54,83 +54,82 @@
    C* 哈。好吧，我们能不能来点冰淇淋？
 ```
 
-「B / C」是原版的分页符标记（对应 lang key 里的 `gml_52_0` / `gml_56_0` 等行）。
+"B" / "C" are the vanilla page-break markers (corresponding to rows such as `gml_52_0` / `gml_56_0` in the lang keys).
 
-## 2.6 改头像（说话人 + 表情）
+## 2.6 Changing the face (speaker + expression)
 
-DELTARUNE 的对话头像由 **两个控制码** 决定，跨句延续：
+DELTARUNE dialogue faces are decided by **two control codes**, which carry across lines:
 
-| 控制码 | 含义 | 数据来源 |
+| Control code | Meaning | Data source |
 |---|---|---|
-| `\F<字符>` | 说话人 `global.fc` | `obj_face` 的 `if (global.fc == N)` 分支 + `scr_speaker` 的名字表 |
-| `\E<字符>` | 表情 `global.fe` | `obj_face` 里该分支的 sprite / 子图 |
+| `\F<character>` | speaker `global.fc` | the `if (global.fc == N)` branch in `obj_face` + the name table in `scr_speaker` |
+| `\E<character>` | expression `global.fe` | the sprite / subimage of that branch in `obj_face` |
 
-字符映射（`obj_writer.gml`）：`\F` 后 `0`=0、`S`=1、`R`=2、`N`=3、`T`=4、`L`=5、`s`=6、`U`=9、`A`=10、`a`=11、`B`=12、`r`=15、`u`=18、`K`=20、`Q`=21；`\E` 后 `0-9`→0-9、`A-Z`→10-35、`a-z`→36-61。
+Character mapping (`obj_writer.gml`): after `\F`, `0`=0, `S`=1, `R`=2, `N`=3, `T`=4, `L`=5, `s`=6, `U`=9, `A`=10, `a`=11, `B`=12, `r`=15, `u`=18, `K`=20, `Q`=21; after `\E`, `0-9`→0-9, `A-Z`→10-35, `a-z`→36-61.
 
-对话编辑器里 **选一行 → 「改头像…」** → 左边挑说话人（列表就是从 `scr_speaker` 读出来的
-名字→fc，带 fc 编号）、右边挑表情（从 `obj_face` 读出来的该 fc 可用表情），下面实时预览真头像。
-确定后这一行的 **覆盖文本开头会插入 `\F<说话人>\E<表情>`**：
+In the dialogue editor: **select a row → "Change face…"** → pick the speaker on the left (the list is the name→fc mapping read from `scr_speaker`, with fc numbers) and the expression on the right (the expressions available for that fc, read from `obj_face`); a live preview of the real face is shown below.
+Once confirmed, **`\F<speaker>\E<expression>` is inserted at the start of this row's override text**:
 
 ```
 \Fs\E2 * 嘿，你这是冰淇淋摊吗？/
 ```
 
-- **ch1–ch4**：文本里本来就带 `\F/\E`，工具会先把旧的剥掉再写新的，不会两套打架。
-- **ch5**：说话人本来是 `c_speaker("sans")` / `c_facenext("sans","2")` 命令流，
-  由 `scr_anyface` 把 `\F0 \E~1 \FS` 拼到 msg 开头；覆盖文本里的控制码排在后面，
-  **后出现的覆盖先出现的**，所以照样生效。
-- 「不显示头像」= 写 `fc 0`（原版 `obj_dialoguer` 里 `global.fc != 0` 才画头像）。
+- **ch1–ch4**: the text already carries `\F/\E`, so the tool strips the old codes before writing new ones; the two sets never fight.
+- **ch5**: the speaker is normally driven by the `c_speaker("sans")` / `c_facenext("sans","2")` command stream,
+  and `scr_anyface` prepends `\F0 \E~1 \FS` to msg; control codes in the override text come later,
+  and **a later occurrence overrides an earlier one**, so it still takes effect.
+- "No face" means writing `fc 0` (vanilla `obj_dialoguer` draws a face only when `global.fc != 0`).
 
-改头像 **不改原版事件代码**，只改覆盖文本 —— 和改译文是同一条落地路径（sidecar → mod）。
+Changing a face **does not touch vanilla event code**, only the override text — the same delivery path as changing a translation (sidecar → mod).
 
-## 2.7 换头像图（逐层）
+## 2.7 Swapping the face image (layer by layer)
 
-一个说话人的头像**不是一张图**。`obj_face` 里同一个 `global.fc` 分支可能画好几次，
-例如 Toriel（fc=4）：
+A speaker's face is **not a single image**. The same `global.fc` branch in `obj_face` may draw several times,
+for example Toriel (fc=4):
 
 ```gml
 if (global.fc == 4)
 {
-    draw_sprite_ext(642, 0, x - 7, y + 29, f, f, 0, 16777215, 1);   // 身体 spr_face_tbody
-    face = 556;                                                      // 脸（随表情控制码变 556–565）
+    draw_sprite_ext(642, 0, x - 7, y + 29, f, f, 0, 16777215, 1);   // body spr_face_tbody
+    face = 556;                                                      // face (varies 556–565 with the expression control code)
     draw_sprite_ext(face, face_index, x, y, f, f, 0, 16777215, 1);
 }
 ```
 
-所以要「换头像图」得先能选中某一层。「改头像…」对话框底部就是这张表：
+So swapping a face image means first being able to select one layer. The table below sits at the bottom of the "Change face…" dialog:
 
-| 层 | 来源 | 说明 |
+| Layer | Source | Notes |
 |---|---|---|
-| 主脸 | 当前表情解析出的 sprite + 帧 | 换它 = 换这个表情 |
-| 附加 | 同一 fc 分支里其它 `draw_sprite_ext(<数字>, …)` | 换它 = 只换身体/装饰，不动脸 |
+| Main face | the sprite + frame resolved for the current expression | replacing it = replacing this expression |
+| Extra | other `draw_sprite_ext(<number>, …)` calls in the same fc branch | replacing it = replacing only the body/decoration, leaving the face alone |
 
-- 选一行 → **「换图…」** → 挑一张 PNG：图片被复制到 `Neutraled\faces\`，
-  并登记进 `Neutraled\faces\index.json`（`sprite` + 帧号 + 文件名）。已换过的层显示绿色「已换 → 文件名」。
-- **「还原这层」** 删除登记，回到原版图。
-- 粒度：登记为**整张 sprite**（所有帧一起换）；引擎也支持单帧，单帧记录优先于整张记录。
-- **生效方式：重启游戏即可，不用重新部署** —— 运行时由 `api/ntl_face_scan.gml` 读 index.json、
-  `api/ntl_face_draw.gml` 查表替换；`builder/Injector.cs` 的 `RedirectFaceDraw` 已经把 `obj_face`
-  里的 `draw_sprite_ext(` 全换成了 `ntl_face_draw(`。
-- 引擎读这个目录的逻辑同样认「部署过的 data.win」：MER 解析层级时两种写法都收
-  （原版 `draw_sprite_ext(642, …)` 与部署后的 `ntl_face_draw(642, …)`）。
+- Select a row → **"Swap image…"** → pick a PNG: the image is copied to `Neutraled\faces\`,
+  and registered in `Neutraled\faces\index.json` (`sprite` + frame number + file name). Layers already swapped show a green "swapped → file name".
+- **"Revert this layer"** removes the registration and returns to the vanilla image.
+- Granularity: the registration is for the **whole sprite** (all frames swapped together); the engine also supports single frames, and a single-frame entry takes precedence over a whole-sprite entry.
+- **How it takes effect: just restart the game, no redeploy needed** — at runtime `api/ntl_face_scan.gml` reads index.json and
+  `api/ntl_face_draw.gml` does the table lookup and replacement; `RedirectFaceDraw` in `builder/Injector.cs` has already replaced every
+  `draw_sprite_ext(` in `obj_face` with `ntl_face_draw(`.
+- The engine's logic for reading this directory also accepts a "deployed data.win": MER collects both forms when parsing layers
+  (vanilla `draw_sprite_ext(642, …)` and deployed `ntl_face_draw(642, …)`).
 
-## 3. 同一个词要不要统一译法
+## 3. Should the same word get a consistent translation?
 
-**按 lang key 覆盖，不按原文。** 每个出现位置的 key 是
-`<对象>_slash_<事件>_gml_<行>_<子行>`，各自独立 —— 游戏里 100 处 “yes” 就是 100 个 key，
-可以 100 种译法。
+**Overrides are per lang key, not per source text.** Every occurrence has its own key,
+`<object>_slash_<event>_gml_<line>_<subline>`, and each is independent — 100 "yes" occurrences in the game are 100 keys
+and can get 100 different translations.
 
-「同原文」列显示本章 lang 表里与该原文完全相同的 key 数，只是提醒「这个词别处也用」，
-不影响你各译各的。
+The "Same source" column shows how many keys in this chapter's lang table have exactly this source text; it only warns that "this word is used elsewhere"
+and does not stop you translating each one separately.
 
-真正必须统一的只有「同一个 key 被多处代码引用」：实测 ch2 的 8149 个 key 里只有 133 个
-（1.6%）属于这种（典型是 `obj_shop1` / `obj_savemenu` 在循环里复用同一行）。
-遇到这种只能选一个通用说法，或者改原版代码把 key 拆开（那就是 mod 行为了）。
+The only real consistency requirement is when the same key is referenced from several places in code: of ch2's 8149 keys, only 133
+(1.6%) are like this (typically `obj_shop1` / `obj_savemenu` reusing one line inside a loop).
+For those you can only pick one general wording, or modify vanilla code to split the key (which counts as mod behavior).
 
-## 4. 已知限制
+## 4. Known limitations
 
-- 游戏界面上的 **YES / NO / OK 按钮很多是图片（sprite）**，不在 lang 表里，
-  搜不到也改不了 —— 要改得改图。
-- `lang_en.json` 被汉化包替换成了中文，所以**搜英文搜不到**，请用中文关键词。
-  英文原文在对象代码的 `stringsetloc("English", "key")` 第一个参数里。
-- 运行时拼出来的文本（`string(...)` 拼的）没有 lang key，任何工具都改不了。
+- Many **YES / NO / OK buttons in the game UI are images (sprites)**, not in the lang table;
+  they cannot be searched or changed — changing them means changing the image.
+- In a localized build, `lang_en.json` has been replaced with Chinese text, so **searching for English finds nothing**; use Chinese keywords.
+  The original English text lives in the first argument of `stringsetloc("English", "key")` in the object code.
+- Text assembled at runtime (built with `string(...)`) has no lang key and cannot be changed by any tool.

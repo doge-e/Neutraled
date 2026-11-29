@@ -1,19 +1,19 @@
-# 原版对话头像替换（faces/）
+# Vanilla Dialogue Face Replacement (faces/)
 
-让**不重新打包 data.win** 就能换掉原版对话头像的图：游戏启动/进章时读
-`Neutraled/faces/index.json`，把指定的 sprite 换成同目录下的 PNG。
+Replace the images of vanilla dialogue faces **without repacking data.win**: on game start / chapter entry the game reads
+`Neutraled/faces/index.json` and swaps the specified sprites for the PNGs in the same directory.
 
-## 机制
+## Mechanism
 
-1. 部署期 `builder/Injector.cs` 的 `RedirectFaceDraw` 把 `gml_Object_obj_face_*` 里所有
-   `draw_sprite_ext(...)` 改写成 `ntl_face_draw(...)`（部署日志：`头像绘制重定向: 1 个事件 / N 处调用`）。
-2. 运行期 `api/ntl_face_scan.gml`（由 `ntl_live_init` 最先调用）读 `index.json`，
-   对每个条目 `sprite_add` 一张 PNG，登记到 `global.ntl_face_swap`。
-3. `api/ntl_face_draw.gml` 绘制时先查 `"<sprite名>#<sub>"`，再查 `"<sprite名>#-1"`；
-   命中就用替换图，未命中按原样绘制。`fc == 0`（无名氏/无头像）本来就不画，不受影响。
+1. At deploy time, `RedirectFaceDraw` in `builder/Injector.cs` rewrites every
+   `draw_sprite_ext(...)` in `gml_Object_obj_face_*` to `ntl_face_draw(...)` (deploy log: `face draw redirect: 1 event / N call sites`).
+2. At runtime `api/ntl_face_scan.gml` (called first by `ntl_live_init`) reads `index.json`,
+   `sprite_add`s one PNG per entry, and registers it in `global.ntl_face_swap`.
+3. When drawing, `api/ntl_face_draw.gml` looks up `"<sprite name>#<sub>"` first, then `"<sprite name>#-1"`;
+   on a hit it draws the replacement image, otherwise it draws as before. `fc == 0` (unnamed / faceless speakers) was never drawn anyway, so it is unaffected.
 
-所以：**换图不用重新部署**，只要改 `index.json` / 换 PNG，然后重进章节（或热重载）即可。
-但**第一次启用**这套机制必须部署一次（`--deploy --chapter chapterN --force`）。
+So: **changing images needs no redeploy** — just edit `index.json` / swap a PNG, then re-enter the chapter (or hot-reload).
+But **enabling** this mechanism for the **first time** requires one deploy (`--deploy --chapter chapterN --force`).
 
 ## faces/index.json
 
@@ -27,39 +27,39 @@
 }
 ```
 
-| 字段 | 说明 |
+| Field | Description |
 |---|---|
-| `sprite` | data.win 里的 sprite 名（见下面「怎么找名字」） |
-| `sub` | `-1` = 整张 sprite 替换（推荐）；`N` = 只替换第 N 帧，其余帧保持原版 |
-| `file` | `Neutraled/faces/` 下的 PNG 文件名 |
+| `sprite` | Sprite name in data.win (see "How to find the name" below) |
+| `sub` | `-1` = replace the whole sprite (recommended); `N` = replace only frame N, keeping the other frames vanilla |
+| `file` | PNG filename under `Neutraled/faces/` |
 
-注意：
-- 图建议与原图同尺寸（多数脸 48x48 左右，Toriel 的 `spr_face_t*` 是 44x40）。尺寸不同会按
-  sprite 的 origin 直接画，可能位移。
-- 只影响 **`obj_face` 画出来的对话头像**。sprite 图标的 YES/NO、菜单里的脸、战斗里的立绘都走别的绘制。
-- 一个 `sprite` 在多章里同名 ≠ 同 id，但**按名字匹配**，所以跨章通用。
+Notes:
+- Images should ideally be the same size as the originals (most faces are around 48x48; Toriel's `spr_face_t*` are 44x40). A differing size is
+  drawn directly using the sprite's origin and may be offset.
+- Only affects the **dialogue faces drawn by `obj_face`**. The sprite-icon YES/NO, the faces in menus, and the portraits in battle all use other drawing code.
+- The same `sprite` name across chapters ≠ the same id, but matching is **by name**, so a swap works across chapters.
 
-## 怎么找名字
+## How to find the name
 
-- **MER**：对话编辑器「头像」列的 tooltip、或「改头像…」对话框里会显示 `\F<字符>`/`\E<字符>`；
-  想查具体 sprite，看 `chapterN` 的 `assets.tsv`（dump 产物）或
-  `builder/Program.cs --asset-guard`。
-- **对象代码**：`obj_face` 的 Draw 事件按 `global.fc`（说话人）分支给 `face` 赋值，例如 ch2：
+- **MER**: the tooltip of the "Face" column in the dialogue editor, or the "Change face…" dialog, shows `\F<char>`/`\E<char>`;
+  to look up the concrete sprite, see `chapterN`'s `assets.tsv` (a dump artifact) or
+  `builder/Program.cs --asset-guard`.
+- **Object code**: the Draw event of `obj_face` assigns `face` in branches on `global.fc` (the speaker), e.g. ch2:
   ```
   if (global.fc == 4) { face = 556; if (global.fe == 5) face = 561; ... }
   ```
-  556 → `spr_face_t0`、561 → `spr_face_t5`（Toriel 第 5 表情）。
-- 现场读数：agent 模式 `eval gml.var_get("obj_face", "face")` 能直接看到当前在画哪个 sprite 索引，
-  再用 assets.tsv 反查名字。
+  556 → `spr_face_t0`, 561 → `spr_face_t5` (Toriel's 5th expression).
+- Live reading: in agent mode `eval gml.var_get("obj_face", "face")` shows directly which sprite index is currently being drawn;
+  then reverse-look-up the name in assets.tsv.
 
-## 还原
+## Reverting
 
-删掉 `faces/index.json`（或把 `swaps` 置空）→ 重进章节。`ntl_face_scan` 读到 0 条就把
-`global.ntl_face_on` 置 0，全部按原版绘制。
+Delete `faces/index.json` (or empty `swaps`) → re-enter the chapter. When `ntl_face_scan` reads 0 entries it sets
+`global.ntl_face_on` to 0 and everything is drawn vanilla.
 
-## 已知限制
+## Known limitations
 
-- `fc == 0`（无头像说话人）不画脸，也不会被替换。
-- ch5 的说话人由 `c_speaker` / `c_facenext` 命令流决定，但最终仍走 `obj_face` + `\F`/`\E`，
-  所以替换同样生效。
-- PNG 是 `sprite_add` 单帧载入，不支持动画；需要动画就做多张不同 sprite 的替换。
+- `fc == 0` (speakers without a face) draws no face and is likewise not replaced.
+- In ch5 the speaker is decided by the `c_speaker` / `c_facenext` command stream, but it still ends up in `obj_face` + `\F`/`\E`,
+  so replacement applies there as well.
+- PNGs are loaded by `sprite_add` as single frames, so animation is not supported; if you need animation, swap several different sprites.

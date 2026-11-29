@@ -1,148 +1,148 @@
-# 入门：安装与第一个 mod（GETTING-STARTED）
+# Getting Started: Installation and Your First Mod (GETTING-STARTED)
 
-> **本篇包含**（按顺序）：
-> - [Neutraled 安装与卸载](#neutraled-安装与卸载) — 下载、安装、卸载与目录结构
-> - [30 分钟做出你的第一个 mod](#30-分钟做出你的第一个-mod) — 30 分钟从零做出第一个可玩 mod
+> **This chapter covers** (in order):
+> - [Neutraled Installation and Uninstallation](#neutraled-installation-and-uninstallation) — download, installation, uninstallation, and directory layout
+> - [Build Your First Mod in 30 Minutes](#build-your-first-mod-in-30-minutes) — build your first playable mod from scratch in 30 minutes
 
-## Neutraled 安装与卸载
+## Neutraled Installation and Uninstallation
 
-### 设计原则
+### Design Principles
 
-1. **不改动任何原有文件** —— 安装只在游戏目录新增 `Neutraled/` 文件夹
-2. **可完整还原** —— 安装时把原版 `data.win` 备份到 `Neutraled/backup/`，卸载时恢复
-3. **不碰存档** —— 官方存档在 `%LOCALAPPDATA%\DELTARUNE`，安装/卸载都不动
-4. **Steam 兼容** —— 安装后游戏仍由 Steam 启动 → **计时 / 云存档 / 成就正常**
+1. **No existing file is modified** — installation only adds a `Neutraled/` folder to the game directory
+2. **Fully reversible** — installation backs up the vanilla `data.win` to `Neutraled/backup/`, and uninstallation restores it
+3. **Saves untouched** — official saves live in `%LOCALAPPDATA%\DELTARUNE`, and neither installation nor uninstallation touches them
+4. **Steam compatible** — after installation the game is still launched by Steam → **playtime / cloud saves / achievements work normally**
 
-### 安装
+### Installation
 
 ```bash
-# 自动检测游戏目录（Steam 注册表 + 库文件夹）
+# Auto-detect the game directory (Steam registry + library folders)
 ntl-gui.exe --install
 
-# 或手动指定
+# Or specify it manually
 ntl-gui.exe --install --game "E:\steam\steamapps\common\DELTARUNE"
 ```
 
-安装器会：
-1. **自动找游戏目录**（读 `libraryfolders.vdf` + 注册表 `Steam App 1671210`）
-2. **备份原版** `data.win`（顶层 + 各章节）→ `Neutraled/backup/`（**已存在则不覆盖**）
-3. **复制运行所需内容**：`api/` `live/` `docs/` `lang/` `fonts/` `tools/` `templates/` `kristal/` `kristal-maps/` `sdk/` `plugins/` `web/` `scripts/` `bside/`（有 `mods/` 也一起带）
-4. **把安装器自己复制到** `Neutraled/bin/`（发布包布局没有 `bin/`，否则装完游戏目录里没有工具）
-5. **写安装标记** `Neutraled/installed.json`
+The installer will:
+1. **Find the game directory automatically** (reads `libraryfolders.vdf` + the registry `Steam App 1671210`)
+2. **Back up the vanilla** `data.win` (top level + every chapter) → `Neutraled/backup/` (**an existing backup is never overwritten**)
+3. **Copy everything needed at runtime**: `api/` `live/` `docs/` `lang/` `fonts/` `tools/` `templates/` `kristal/` `kristal-maps/` `sdk/` `plugins/` `web/` `scripts/` `bside/` (`mods/` too, if present)
+4. **Copy the installer itself to** `Neutraled/bin/` (the release layout has no `bin/`, so otherwise there would be no tools in the game directory after installation)
+5. **Write the installation marker** `Neutraled/installed.json`
 
-### 发布包布局（install/ + src/）
+### Release Package Layout (install/ + src/)
 
-官方发布包只有两个目录，解压后**保持同级**：
+The official release package has only two directories; after extraction, **keep them as siblings**:
 
 ```
 Neutraled-1.1.0/
   README.txt
-  install/ntl-gui.exe           ← 安装器（单文件自包含，内含 .NET 运行时与原生库，不需要另装 .NET）
-  src/                          ← 源码 + 运行期载荷（api/ docs/ lang/ fonts/ tools/ …）
+  install/ntl-gui.exe           ← installer (single self-contained file, bundling the .NET runtime and native libraries, no separate .NET install needed)
+  src/                          ← source + runtime payload (api/ docs/ lang/ fonts/ tools/ …)
 ```
 
-安装器会自动认**同级的 `src/`**（也认 `install/src/`，或显式 `--src <目录>`）：
+The installer automatically recognizes **a sibling `src/`** (it also accepts `install/src/`, or an explicit `--src <dir>`):
 
 ```bash
-install\ntl-gui.exe --install                        # 自动检测游戏目录
-install\ntl-gui.exe --install --game "…\DELTARUNE"    # 手动指定
+install\ntl-gui.exe --install                        # auto-detect the game directory
+install\ntl-gui.exe --install --game "…\DELTARUNE"    # specify manually
 ```
 
-装完就是普通的开发布局：`<游戏>\Neutraled\` 里有全部载荷，工具在 `<游戏>\Neutraled\bin\ntl-gui.exe`。
-想从源码自己编译：在 `src/gui/` 下 `dotnet build -c Release`（唯一入口 `ntl-gui.exe`，builder / 编辑器 / Studio 都是它的库；需要 .NET 9 SDK）；
-打发布包本身用 `src/tools/package.ps1` —— **只支持 `-Flavor full`**：`-Flavor trim` 自 2026-09-28 起被**明确禁用**（`PublishTrimmed` 会剪掉 `System.Text.Json` 的反射序列化 ⇒ `mod.json` 读不进来 ⇒ **静默少 mod**，`--conflicts` 的退出码会从 2 变 0 而看不出问题）；打包脚本遇到 `-Flavor trim` 直接以**退出码 2 拒绝**。
+After installation this is an ordinary development layout: `<game>\Neutraled\` holds the whole payload, and the tool is at `<game>\Neutraled\bin\ntl-gui.exe`.
+To build it yourself from source: run `dotnet build -c Release` under `src/gui/` (the single entry point is `ntl-gui.exe`; builder / the editor / Studio are all its libraries; requires the .NET 9 SDK);
+the release package itself is built with `src/tools/package.ps1` — **only `-Flavor full` is supported**: `-Flavor trim` has been **explicitly disabled** since 2026-09-28 (`PublishTrimmed` trims away `System.Text.Json`'s reflection serialization ⇒ `mod.json` cannot be read ⇒ **mods silently go missing**, and the exit code of `--conflicts` shifts from 2 to 0 so the problem is invisible); the packaging script **refuses outright with exit code 2** when it sees `-Flavor trim`.
 
-### 卸载 / 还原
+### Uninstall / Restore
 
 ```bash
 ntl-gui.exe --uninstall
 ```
 
-卸载器会：
-1. 从 `Neutraled/backup/` 恢复所有 `data.win`
-2. 删除部署产物（`chapters.json` / `hook-registry.json` / `api-registry.json`）
-3. 删除缓存与转换产物（`cache/` / `kristal-maps/`）
-4. **保留** `Neutraled/` 目录本体、你的 `mods/` 与存档（如需彻底删除请手动移除）
+The uninstaller will:
+1. Restore every `data.win` from `Neutraled/backup/`
+2. Delete deployment artifacts (`chapters.json` / `hook-registry.json` / `api-registry.json`)
+3. Delete caches and conversion artifacts (`cache/` / `kristal-maps/`)
+4. **Keep** the `Neutraled/` directory itself, your `mods/`, and saves (remove them manually for a complete wipe)
 
-### 安装后的使用
+### Usage After Installation
 
 ```
 Neutraled/
-  bin/ntl-gui.exe     ← 唯一入口：管理器 GUI / builder CLI / 编辑器 / Studio
-                          （开发布局在 gui/bin/Release/net9.0-windows/）
+  bin/ntl-gui.exe     ← the single entry point: manager GUI / builder CLI / editor / Studio
+                          (in a development layout it lives at gui/bin/Release/net9.0-windows/)
   api/  live/  docs/  lang/  fonts/  tools/  templates/  kristal/  kristal-maps/  sdk/
-  mods/                   ← 你的 mod（发布包只带几个示例）
-  backup/                 ← 原版 data.win 备份
-  cache/                  ← 部署缓存（可设上限）
+  mods/                   ← your mods (the release package ships only a few examples)
+  backup/                 ← vanilla data.win backups
+  cache/                  ← deployment cache (a size cap can be configured)
 ```
 
-**启动游戏**（`Neutraled/` 下）：
-- **命令行**：`bin\ntl-gui.exe --launch root` → 查缓存 → 需要时部署 → **由 Steam 拉起**（`--launch chapter1` 指定章节；`--no-start` 只部署不启动）
-- **只部署不启动**：`bin\ntl-gui.exe --deploy-all` 只并行部署所有目标，**不会启动游戏**；启动仍走 `--launch` 或 Steam
-- **网页界面**：`bin\ntl-gui.exe --web`（浏览器里选章节 / 管理 mod / 部署；**没有启动按钮**）
-- **有图形界面时**：GUI 里点「部署并启动」
-- 也可以直接点 Steam 的「开始游戏」（用上次准备好的 data.win）
+**Launching the game** (from `Neutraled/`):
+- **Command line**: `bin\ntl-gui.exe --launch root` → check the cache → deploy when needed → **launched via Steam** (`--launch chapter1` picks a chapter; `--no-start` deploys without launching)
+- **Deploy without launching**: `bin\ntl-gui.exe --deploy-all` only deploys all targets in parallel and **does not launch the game**; launching still goes through `--launch` or Steam
+- **Web UI**: `bin\ntl-gui.exe --web` (pick chapters / manage mods / deploy in the browser; **there is no launch button**)
+- **With a graphical interface available**: click "Deploy and Launch" in the GUI
+- You can also just click "Play" in Steam (this uses the `data.win` prepared last time)
 
-> `launch.ps1` 只在源码树里有（`Neutraled\launch.ps1`，是 `--launch` 的薄转发），安装器**不会**复制它；安装版请统一用 `bin\ntl-gui.exe --launch`。
+> `launch.ps1` exists only in the source tree (`Neutraled\launch.ps1`, a thin forwarder for `--launch`), and the installer does **not** copy it; for an installed copy always use `bin\ntl-gui.exe --launch`.
 
-### ⚠️ 注意事项
+### ⚠️ Notes
 
-- 安装/卸载前请**关闭游戏**
-- 卸载**不会**删除你的 mod（在 `Neutraled/mods/`）与存档
-- 如果用了目录联接（`--link-saves`），卸载不会自动解除，需手动删除联接
-- `backup/` 里的原版文件**只写一次**，之后升级 Neutraled 不会覆盖它（保护你的原版快照）
-
----
-
-## 30 分钟做出你的第一个 mod
-
-> 面向**零基础**：不需要懂 GML、不需要懂游戏引擎，跟着做就能在游戏里看到自己的 mod。
+- **Close the game** before installing / uninstalling
+- Uninstalling does **not** delete your mods (in `Neutraled/mods/`) or saves
+- If you used a directory junction (`--link-saves`), uninstalling does not remove it; delete the junction manually
+- The vanilla files in `backup/` are **written only once**; upgrading Neutraled afterwards never overwrites them (protecting your vanilla snapshot)
 
 ---
 
-### 第 0 步：认识三个词（1 分钟）
+## Build Your First Mod in 30 Minutes
 
-| 词 | 意思 |
+> Aimed at **complete beginners**: no GML and no game-engine knowledge required — just follow along and you will see your own mod in the game.
+
+---
+
+### Step 0: Learn Three Words (1 minute)
+
+| Word | Meaning |
 |---|---|
-| **Neutraled (ntl)** | mod 管理器。它把你的 mod「叠」到游戏上，**不改动游戏原文件** |
-| **mod** | 你做的东西。一个文件夹，里面有 `mod.json`（说明）+ 脚本 |
-| **Lua** | 脚本语言。**你只需要写这个**，不用碰游戏代码 |
+| **Neutraled (ntl)** | The mod manager. It "layers" your mods onto the game and **does not modify the game's original files** |
+| **mod** | What you make. A folder containing `mod.json` (the description) + scripts |
+| **Lua** | The scripting language. **It is all you need to write**; you never touch game code |
 
 ---
 
-### 第 1 步：生成 mod 骨架（2 分钟）
+### Step 1: Generate a Mod Skeleton (2 minutes)
 
-打开 PowerShell，粘贴：
+Open PowerShell and paste:
 
 ```powershell
 cd E:\steam\steamapps\common\DELTARUNE\Neutraled
 .\gui\bin\Release\net9.0-windows\ntl-gui.exe --new-mod 我的第一个Mod --author 你的名字
 ```
 
-看到这个就成功了：
+If you see this, it worked:
 
 ```
 ===== mod 骨架已生成 =====
   目录: ...\Neutraled\mods\我的第一个Mod\你的名字\chapter4
 ```
 
-> **提示**：名字用中文没问题。作者的文件夹名也是你的署名。
+> **Tip**: a Chinese name is fine. The author folder name doubles as your signature.
 
 ---
 
-### 第 2 步：看看生成了什么（3 分钟）
+### Step 2: Look at What Was Generated (3 minutes)
 
-进入 `Neutraled\mods\我的第一个Mod\你的名字\chapter4\`，你会看到：
+Go into `Neutraled\mods\我的第一个Mod\你的名字\chapter4\` and you will see:
 
 ```
-mod.json          说明文件（已经填好了）
-main.lua          ★ 入口脚本 —— 从这里开始改
-on_frame.lua      每帧执行的脚本
-hooks/            拦截游戏函数的示例
-README.md         说明
+mod.json          the description file (already filled in)
+main.lua          ★ the entry script — start editing here
+on_frame.lua      a script that runs every frame
+hooks/            examples of hooking game functions
+README.md         documentation
 ```
 
-用**记事本**或 **VS Code** 打开 `main.lua`：
+Open `main.lua` with **Notepad** or **VS Code**:
 
 ```lua
 print("[我的第一个Mod] 你好，Neutraled！")
@@ -150,63 +150,63 @@ print("  Kristal 兼容层: " .. type(Kristal))
 print("  我的 mod 正在运行！")
 ```
 
-**`print` 就是「写一行日志」** —— 这是你调试的主要工具。
+**`print` simply "writes one log line"** — this is your main debugging tool.
 
 ---
 
-### 第 3 步：改一行，跑起来（5 分钟）
+### Step 3: Change One Line and Run It (5 minutes)
 
-把 `main.lua` 最后一行改成：
+Change the last line of `main.lua` to:
 
 ```lua
 print("  这是我的第一行改动！")
 ```
 
-**保存文件**，然后**关闭游戏**（重要！），运行：
+**Save the file**, then **close the game** (important!), then run:
 
 ```powershell
 cd E:\steam\steamapps\common\DELTARUNE\Neutraled
 .\bin\ntl-gui.exe --launch root
 ```
 
-游戏启动后，打开日志看结果：
+Once the game has started, open the log to see the result:
 
 ```powershell
 Get-Content "$env:LOCALAPPDATA\DELTARUNE\Neutraled\dr-api.log" | Select-String "我的第一个Mod"
 ```
 
-应该看到：
+You should see:
 
 ```
 [lua] [我的第一个Mod] 你好，Neutraled！
-[lua]   这是我的第一行改动！      ← 你的改动生效了
+[lua]   这是我的第一行改动！      ← your change took effect
 ```
 
-🎉 **恭喜，你的第一个 mod 跑起来了！**
+🎉 **Congratulations, your first mod is running!**
 
-> **为什么不用重新部署？** 因为 Lua 脚本是**运行时读取**的 —— 改完重启游戏就生效。
-> 这就是 Neutraled 的「零部署热重载」：调 mod 的速度快 20 倍以上。
+> **Why is no redeployment needed?** Because Lua scripts are **read at runtime** — change them, restart the game, and the change takes effect.
+> That is Neutraled's "zero-deployment hot reload": iterating on a mod is more than 20 times faster.
 
 ---
 
-### 第 4 步：在游戏里看到你的东西（7 分钟）
+### Step 4: See Your Work in the Game (7 minutes)
 
-光看日志不过瘾？让我们在**游戏画面上**显示文字。
+Logs alone not exciting enough? Let us draw text **on the game screen**.
 
-#### 4.1 新建一个 `on_draw.lua`
+#### 4.1 Create an `on_draw.lua`
 
-在 mod 目录里新建文件 `on_draw.lua`：
+Create a new file `on_draw.lua` in the mod directory:
 
 ```lua
--- 每帧绘制时执行（画在游戏画面上）
-draw_set_color(c_red)          -- 设置颜色（红色）
-draw_text(20, 20, "我的 mod 在画画！")   -- 在 (20,20) 位置写文字
-draw_set_color(c_white)        -- 恢复白色
+-- runs on every frame's draw pass (draws onto the game screen)
+draw_set_color(c_red)          -- set the color (red)
+draw_text(20, 20, "我的 mod 在画画！")   -- write text at position (20,20)
+draw_set_color(c_white)        -- restore white
 ```
 
-#### 4.2 在 mod.json 里注册这个事件
+#### 4.2 Register This Event in mod.json
 
-打开 `mod.json`，找到 `"hooks": []` 这一行，**改成**：
+Open `mod.json`, find the `"hooks": []` line, and **change it** to:
 
 ```json
   "hooks": [],
@@ -215,34 +215,34 @@ draw_set_color(c_white)        -- 恢复白色
   }
 ```
 
-> **注意**：`"hooks": []` 后面的逗号不能少。
+> **Note**: the comma after `"hooks": []` is required.
 
-#### 4.3 重启游戏
+#### 4.3 Restart the Game
 
 ```powershell
 Get-Process DELTARUNE -EA 0 | Stop-Process -Force
 .\bin\ntl-gui.exe --launch root
 ```
 
-进游戏后，**左上角会出现红色的「我的 mod 在画画！」** 🎨
+In the game, **the red text "我的 mod 在画画！" appears in the top-left corner** 🎨
 
 ---
 
-### 第 5 步：改游戏行为（8 分钟）
+### Step 5: Change Game Behavior (8 minutes)
 
-现在做点更厉害的：**让游戏播音效时打印日志**。
+Now something more powerful: **print a log line whenever the game plays a sound effect**.
 
-#### 5.1 新建 `hooks/snd.lua`
+#### 5.1 Create `hooks/snd.lua`
 
 ```lua
--- args[1] 是声音资源 ID
+-- args[1] is the sound resource ID
 print("[我的mod] 游戏正在播放音效: " .. tostring(args[1]))
-return nil    -- nil = 不拦截，继续执行原函数
+return nil    -- nil = do not intercept, keep running the original function
 ```
 
-#### 5.2 在 mod.json 声明要拦截的函数
+#### 5.2 Declare the Functions to Hook in mod.json
 
-把 `"hooks": []` 改成：
+Change `"hooks": []` to:
 
 ```json
   "hooks": [
@@ -250,63 +250,63 @@ return nil    -- nil = 不拦截，继续执行原函数
   ],
 ```
 
-#### 5.3 重启游戏，进第 4 章
+#### 5.3 Restart the Game and Enter Chapter 4
 
-日志里会不断出现：
+The log will repeatedly show:
 
 ```
 [lua] [我的mod] 游戏正在播放音效: 419
 [lua] [我的mod] 游戏正在播放音效: 420
 ```
 
-#### 三种拦截模式
+#### The Three Hook Modes
 
-| mode | 作用 | 返回值 |
+| mode | Effect | Return value |
 |---|---|---|
-| **`pre`** | 在原函数**之前**执行 | 返回非 nil → **跳过**原函数 |
-| **`post`** | 在原函数**之后**执行 | 返回非 nil → **替换**返回值 |
-| **`override`** | **完全接管** | 原函数不执行 |
+| **`pre`** | Runs **before** the original function | Non-nil return → **skips** the original function |
+| **`post`** | Runs **after** the original function | Non-nil return → **replaces** the return value |
+| **`override`** | **Takes over completely** | The original function does not run |
 
-> ⚠️ **多个 mod 冲突时，用 `pre`/`post` 可以共存** —— 这是 Neutraled 的核心优势。
-> `override` 只有一个能生效。
-
----
-
-### 第 6 步：用控制台调试（4 分钟）
-
-游戏里按 **F2** 打开控制台：
-
-```
-> help           显示所有命令
-> mods           看加载了哪些 mod
-> version        看 Neutraled 版本
-> clear          清屏
-```
-
-**控制台是你在游戏里唯一的调试窗口** —— 出问题时按 F2 看有没有线索。
+> ⚠️ **When multiple mods conflict, `pre`/`post` lets them coexist** — this is Neutraled's core advantage.
+> Only one `override` can take effect.
 
 ---
 
-### 常见问题
+### Step 6: Debug with the Console (4 minutes)
 
-#### ❓ 改了脚本没效果
+Press **F2** in the game to open the console:
 
-**99% 的原因是没重启游戏。** Lua 脚本在游戏启动时读取。
+```
+> help           show all commands
+> mods           list the loaded mods
+> version        show the Neutraled version
+> clear          clear the screen
+```
+
+**The console is your only debugging window inside the game** — when something goes wrong, press F2 and look for clues.
+
+---
+
+### FAQ
+
+#### ❓ I changed a script but nothing happened
+
+**99% of the time the game was not restarted.** Lua scripts are read when the game starts.
 
 ```powershell
-.\bin\ntl-gui.exe --launch root      # 默认 root；--launch chapter1 指定章节；先 --cache-clear 强制重部署
+.\bin\ntl-gui.exe --launch root      # root is the default; --launch chapter1 picks a chapter; run --cache-clear first to force redeployment
 ```
 
-#### ❓ 部署失败 / 改动没生效
+#### ❓ Deployment failed / my change did not take effect
 
-**游戏还开着。** `data.win` 被占用时写盘会**静默失败**（显示成功但文件没变）。
-`--launch`（源码树里的 `launch.ps1` 就是它的薄转发）**不会替你杀进程**：
-`--launch` 检测到游戏在跑会直接报占用错误（退出码非 0），请先自己关掉游戏再运行。
-这也是刻意的——自动杀游戏会丢未保存进度。
+**The game is still running.** When `data.win` is locked, writing to disk **fails silently** (it reports success but the file is unchanged).
+`--launch` (`launch.ps1` in the source tree is its thin forwarder) **will not kill the process for you**:
+when `--launch` detects a running game it reports a lock error outright (non-zero exit code), so close the game yourself before running it.
+This is deliberate — killing the game automatically would lose unsaved progress.
 
-#### ❓ 日志里报错了
+#### ❓ The log reports an error
 
-日志会给出**中文说明 + 修改建议**，例如：
+The log gives a **Chinese explanation + a suggested fix**, for example:
 
 ```
 [lua] [main.lua] 调用了不存在的函数
@@ -314,62 +314,62 @@ return nil    -- nil = 不拦截，继续执行原函数
         建议: 检查函数名拼写；或用 pcall 包住调用
 ```
 
-#### ❓ 游戏崩了
+#### ❓ The game crashed
 
-不用担心存档 —— Neutraled 每次部署前**自动快照存档**。
+Do not worry about your saves — Neutraled **automatically snapshots saves** before every deployment.
 
 ```powershell
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --save-list        # 看所有快照
-.\gui\bin\Release\net9.0-windows\ntl-gui.exe --restore-save      # 恢复到最近一次
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --save-list        # list all snapshots
+.\gui\bin\Release\net9.0-windows\ntl-gui.exe --restore-save      # restore the most recent one
 ```
 
-而且 mod 的 Lua 错误**不会崩溃游戏**（已被隔离），只会在日志里报告。
+Moreover, Lua errors in a mod **will not crash the game** (they are isolated) and are only reported in the log.
 
-#### ❓ 怎么知道自己写得对不对
+#### ❓ How do I know whether what I wrote is correct
 
 ```powershell
 .\gui\bin\Release\net9.0-windows\ntl-gui.exe --lint
 ```
 
-它会检查文件名、变量、语法等常见错误。
+It checks for common mistakes in file names, variables, syntax, and so on.
 
 ---
 
-### 下一步学什么
+### What to Learn Next
 
-| 想做什么 | 看哪里 |
+| Want to... | Look here |
 |---|---|
-| 完整的 Lua 语法 | `Neutraled/docs/SCRIPTING.md` |
-| 修改游戏地图/章节 | `Neutraled/docs/PROJECT.md` 的「地图运行时」 |
-| 用 Kristal mod 的资源 | `Neutraled/docs/SCRIPTING.md` 第 8 章 |
-| 看别人的 mod 怎么写的 | `Neutraled/mods/` 里的示例 |
-| 部署/缓存机制 | `Neutraled/docs/PIPELINE.md` |
+| The full Lua syntax | `Neutraled/docs/SCRIPTING.md` |
+| Modifying game maps/chapters | "Map Runtime" in `Neutraled/docs/PROJECT.md` |
+| Using assets from Kristal mods | Chapter 8 of `Neutraled/docs/SCRIPTING.md` |
+| Seeing how other mods are written | The examples in `Neutraled/mods/` |
+| The deployment/cache mechanism | `Neutraled/docs/PIPELINE.md` |
 
 ---
 
-### 速查表
+### Quick Reference
 
 ```lua
--- 日志
+-- logging
 print("文字")
 
--- 绘制（在 on_draw 事件里）
-draw_set_color(c_red)              -- 颜色：c_red c_blue c_green c_white c_black ...
+-- drawing (inside the on_draw event)
+draw_set_color(c_red)              -- colors: c_red c_blue c_green c_white c_black ...
 draw_text(x, y, "文字")
 draw_rectangle(x1, y1, x2, y2, false)
 draw_circle(x, y, r, false)
 
--- 存档 flag
-Kristal.getFlag("名字")            -- 读
-Kristal.setFlag("名字", 1)         -- 写
+-- save flags
+Kristal.getFlag("名字")            -- read
+Kristal.setFlag("名字", 1)         -- write
 
--- 声音
+-- sound
 Kristal.playSound("snd_xxx")
 
--- 加载其他文件
+-- loading other files
 local mylib = require("lib.mylib")
 
--- 判断与循环
+-- conditionals and loops
 if x > 10 then print("大") end
 for i = 1, 10 do print(i) end
 while x < 100 do x = x + 1 end

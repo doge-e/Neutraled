@@ -1,42 +1,42 @@
-# 房间/地图差分：mod.json 的 `roomPatches` 与 `rooms`（权威口径）
+# Room/map diffs: `roomPatches` and `rooms` in mod.json (authoritative reference)
 
-> 面向：写 mod 的人、地图编辑器（`ntl-gui.exe mapedit` / MER）维护者、排查「部署后房间没变」的人。
-> 本文件描述的是**当前实现**（Neutraled 1.1.0+，builder/RoomPatches.cs）；字段名即 JSON 键（序列化走 camelCase）。
+> Audience: people writing mods, maintainers of the map editor (`ntl-gui.exe mapedit` / MER), and anyone debugging "the room did not change after deployment".
+> This document describes the **current implementation** (Neutraled 1.1.0+, builder/RoomPatches.cs); field names are the JSON keys (serialization uses camelCase).
 
-## 1. 为什么房间要单独一段
+## 1. Why rooms need their own section
 
-`patch`（整脚本覆盖）、`gml/`（函数）、`objects`（对象事件）三段都碰不到 **ROOM 段资源**——
-房间宽高、实例、瓦片、图层都在 ROOM 里，不是代码条目。直接改产物 data.win 又破坏「mod 只是增量」的语义
-（还会被下一次部署覆盖）。所以地图编辑器在「直接编辑原版 data」模式下保存时，**不写 data.win**，
-而是把「相对原版基线的差异」写成 `roomPatches`，新房间写成 `rooms`，由部署器注入每个目标产物。
+The three sections `patch` (whole-script override), `gml/` (functions) and `objects` (object events) cannot touch **ROOM-section resources** —
+room width/height, instances, tiles and layers all live in ROOM and are not code entries. Editing the produced data.win directly would also break the "a mod is only a delta" semantics
+(and would be overwritten by the next deployment). So when the map editor saves in "edit the original data directly" mode it **does not write data.win**;
+instead it writes the "diff relative to the original baseline" as `roomPatches` and new rooms as `rooms`, and the deployer injects them into each target artifact.
 
-部署时序：**2.7 新增房间（rooms 段）→ 2.7b 房间差分（roomPatches）→ 2.8 资源名守卫**。
-所以同一次部署里，roomPatches 可以改到刚建出来的新房间（按名字找得到）。
+Deployment order: **2.7 add rooms (rooms section) → 2.7b room diffs (roomPatches) → 2.8 resource-name guard**.
+So within a single deployment, roomPatches can modify a room created just before it (it can be found by name).
 
-## 2. `roomPatches[]`：改已有房间
+## 2. `roomPatches[]`: modifying existing rooms
 
-每条按 `name` 定位原版房间里已有的房间；找不到 → **响亮警告并整条跳过**（不静默吞）。
+Each entry locates an existing room in the original rooms by `name`; if it is not found → **a loud warning and the whole entry is skipped** (never silently swallowed).
 
-| 键 | 类型 | 含义 |
+| Key | Type | Meaning |
 |---|---|---|
-| `name` | string（必填） | 目标房间名（原版 data 里的名字） |
-| `width` / `height` | uint | 房间尺寸 |
-| `speed` | uint | 房间速度 |
-| `persistent` | bool | 持久房间 |
-| `flags` | int | RoomEntryFlags 数值（EnableViews/ShowColor/IsGMS2…） |
-| `backgroundColor` | long | 房间背景色（ARGB 数值） |
-| `drawBackgroundColor` | bool | 是否绘制背景色 |
-| `instancesAdd[]` | 实例 | 新增实例；`instanceId` 缺省或冲突时由部署器分配 |
-| `instancesModify[]` | 实例 | 按 `instanceId` 定位，只写非 null 字段 |
-| `instancesRemove[]` | `{ "instanceId": N }` | 按 ID 删实例（**对象数组**，不是裸数字数组） |
-| `tilesSet[]` | `{ layer?, cells:[{x,y,value}] }` | 原生瓦片逐格写入；`value` 低 28 位 tileId、高 4 位 flags，**0 = 擦除**；`layer` 缺省第一层原生瓦片层 |
-| `rename` | string | 房间改名（最后应用）。重名会被拒绝并警告；只改名字，不动房间编号 |
-| `removeFromOrder` | bool | 从房间顺序（GeneralInfo.RoomOrder）摘除；**「删除房间」的安全表达**，见 §5 |
-| `layersAdd[]` | 图层规格 | 新增图层（可带初始内容）；**同名图层已存在时不重复建层，内容叠加到既有层**（日志「[注意] … 内容叠加到既有层」） |
-| `layersRemove[]` | string[] | 按名字删图层（连同层内实例/旧式瓦片）；找不到警告；**最后一个图层不删** |
-| `legacyTilesSet[]` | `{ layer?, tiles[] }` | 整层替换旧式（LegacyTiles）瓦片：先清空该层再按列表重建（旧式瓦片没有网格索引，无法逐格差分） |
+| `name` | string (required) | Target room name (the name in the original data) |
+| `width` / `height` | uint | Room size |
+| `speed` | uint | Room speed |
+| `persistent` | bool | Persistent room |
+| `flags` | int | RoomEntryFlags value (EnableViews/ShowColor/IsGMS2…) |
+| `backgroundColor` | long | Room background colour (ARGB value) |
+| `drawBackgroundColor` | bool | Whether to draw the background colour |
+| `instancesAdd[]` | instances | Instances to add; the deployer assigns `instanceId` when it is omitted or conflicts |
+| `instancesModify[]` | instances | Located by `instanceId`; only non-null fields are written |
+| `instancesRemove[]` | `{ "instanceId": N }` | Delete instances by ID (**array of objects**, not a bare number array) |
+| `tilesSet[]` | `{ layer?, cells:[{x,y,value}] }` | Native tiles written cell by cell; in `value` the low 28 bits are the tileId and the high 4 bits are flags, **0 = erase**; `layer` defaults to the first native tile layer |
+| `rename` | string | Room rename (applied last). A duplicate name is refused with a warning; only the name changes, the room index is untouched |
+| `removeFromOrder` | bool | Removed from the room order (GeneralInfo.RoomOrder); **the safe way to express "delete a room"**, see §5 |
+| `layersAdd[]` | layer spec | Layers to add (optionally with initial content); **when a layer with the same name already exists no new layer is created and the content is merged into the existing layer** (log: `[note] … content merged into the existing layer`) |
+| `layersRemove[]` | string[] | Delete layers by name (together with the instances/legacy tiles inside them); a missing layer warns; **the last remaining layer is never deleted** |
+| `legacyTilesSet[]` | `{ layer?, tiles[] }` | Replace a whole layer of legacy (LegacyTiles) tiles: clear the layer first, then rebuild it from the list (legacy tiles have no grid index, so a cell-by-cell diff is impossible) |
 
-实例字段（`instancesAdd` / `instancesModify`）：
+Instance fields (`instancesAdd` / `instancesModify`):
 
 ```json
 { "instanceId": 100005, "object": "obj_mainchara", "x": 200, "y": 160,
@@ -44,11 +44,11 @@
   "rotation": 0.0, "color": 4294967295, "imageIndex": 0, "imageSpeed": 1.0, "nonexistent": false }
 ```
 
-- `object`：add 时必填（对象名）；modify 时可换对象。
-- `layer`：所在实例图层名；缺省第一层。
-- `instanceId`：0 或缺省 = 部署器分配（取当前最大 ID + 1，保证不撞）。
+- `object`: required when adding (the object name); when modifying it can swap the object.
+- `layer`: name of the instance layer it lives on; defaults to the first layer.
+- `instanceId`: 0 or omitted = assigned by the deployer (current maximum ID + 1, guaranteeing no collision).
 
-图层规格（`layersAdd[]` 与 `rooms[].layers[]` 共用）：
+Layer spec (shared by `layersAdd[]` and `rooms[].layers[]`):
 
 ```json
 { "name": "qa_layer_add", "type": "instances", "depth": -25, "visible": true,
@@ -59,31 +59,31 @@
                      "sourceX": 0, "sourceY": 0, "scaleX": 1.0, "scaleY": 1.0 } ] }
 ```
 
-- `type`：`instances`（实例层）/ `tiles`（原生瓦片层）/ `assets`（旧式瓦片层）。按 type 取对应字段。
-- `depth`：图层深度（越小越靠前）。
-- `tiles` 层的 `tileset` 缺省时自动挑一个「有 Texture 且 GMS2TileWidth/Height 有效」的 background；
-  图层网格列数/行数按房间尺寸与图块尺寸向上取整。
-- 旧式瓦片 `sprite` / `background` 二选一（GMS2 房间通常用 sprite）；`sourceX/sourceY` 是图源偏移；
-  `instanceId` 是旧式瓦片自身的 ID（冲突或 0 时由部署器分配）。
+- `type`: `instances` (instance layer) / `tiles` (native tile layer) / `assets` (legacy tile layer). The corresponding fields are used depending on the type.
+- `depth`: layer depth (smaller is further front).
+- When a `tiles` layer's `tileset` is omitted, a background that "has a Texture and valid GMS2TileWidth/Height" is picked automatically;
+  the layer grid's column/row counts are rounded up from the room size and the tile size.
+- Legacy tiles use either `sprite` or `background` (GMS2 rooms usually use sprite); `sourceX/sourceY` is the source offset;
+  `instanceId` is the legacy tile's own ID (assigned by the deployer when it conflicts or is 0).
 
-## 3. `rooms[]`：新增房间（可带内容）
+## 3. `rooms[]`: adding rooms (optionally with content)
 
-| 键 | 类型 | 含义 |
+| Key | Type | Meaning |
 |---|---|---|
-| `name` | string | 新房间名（与原版/其它 mod 重名会被拒绝） |
-| `width` / `height` | uint | 尺寸（默认 640×480） |
-| `speed` | uint | 速度（默认 30） |
-| `persistent` | bool | 持久 |
-| `flags` | int | RoomEntryFlags 数值 |
-| `backgroundColor` | long | 背景色 |
-| `drawBackgroundColor` | bool | 是否绘制背景色 |
-| `views[]` | 视图 | 启用视图（可选） |
-| `layers[]` | 图层规格 | 初始图层/实例/瓦片（见 §2）；空 = 纯空房间 |
+| `name` | string | New room name (a duplicate of the original or another mod is refused) |
+| `width` / `height` | uint | Size (default 640×480) |
+| `speed` | uint | Speed (default 30) |
+| `persistent` | bool | Persistent |
+| `flags` | int | RoomEntryFlags value |
+| `backgroundColor` | long | Background colour |
+| `drawBackgroundColor` | bool | Whether to draw the background colour |
+| `views[]` | views | Views to enable (optional) |
+| `layers[]` | layer spec | Initial layers/instances/tiles (see §2); empty = an entirely empty room |
 
-新房间的编号 = **data.Rooms（ROOM 资源表）的下标**，追加在末尾 ⇒ 原版 ch1 有 147 个房间时，
-第一个新房间的编号正好是 147。这是 dojo 之类「room_goto(147)」型 mod 依赖的约定。
+A new room's index = **its index in data.Rooms (the ROOM resource table)**, appended at the end ⇒ when the original ch1 has 147 rooms,
+the first new room's index is exactly 147. This is the convention that mods like dojo that do "room_goto(147)" rely on.
 
-## 4. 完整示例（可直接部署的最小 mod）
+## 4. Complete example (a minimal deployable mod)
 
 ```json
 {
@@ -112,53 +112,53 @@
 }
 ```
 
-## 5. 改名 vs「删除房间」：为什么没有物理删除
+## 5. Rename vs "delete a room": why there is no physical deletion
 
-- **改名**（`rename`）只改名字，不动编号、不动 RoomOrder、不动已编译字节码 ⇒ 结构性安全。
-  风险只在「按名字引用」：GML 里的标识符引用会在编译期响亮报错，运行时字符串引用会静默 -1
-  （资源名守卫会告警）。引擎特殊房间（`ROOM_` 开头的初始化/日志房间）请勿改名。
-  **引用旧名的配置也要跟着改**：地图编辑器（mer）改名时会把战斗/对话/剧情的绑定房间与触发房间
-  一起改成新名（状态栏提示「同步 N 处」）；手写 mod.json 若仍绑旧名，运行时会匹配不到，
-  编辑器校验也会报「data.win 里没有房间 <旧名>」并拒绝生成 mod。
-- **物理删除原版房间不可行**：房间编号是 ROOM 表下标；删中间房间会让其后**所有**房间编号 -1，
-  而原版是 GM 2023.6（< 2023.8），字节码里的房间常量是**裸 int**，UTMT/Neutraled 都不会重写
-  ⇒ 会静默跳到错误房间，也会击穿 mod 的「新房间编号 = 原版房间数」约定。
-- 所以「删除房间」在产品里一律表达为 `removeFromOrder: true`：**保留房间资源与编号**，
-  只从 `GeneralInfo.RoomOrder` 摘除。门链 `room_goto_next/previous` 会跳过它；
-  静态 `room_goto(编号)` 仍能进入（文档写明的边界，不是 bug）。
-- `room_goto_next` 的顺序来自 RoomOrder；用 `--probe-object <data.win> rooms` 可以查部署前后
-  的 RoomOrder 条数与顺序（摘除后条数 -1、房间仍能在 data.Rooms 里找到）。
+- **Rename** (`rename`) only changes the name; it leaves the index, the RoomOrder and the compiled bytecode untouched ⇒ structurally safe.
+  The risk is only in "referencing by name": identifier references in GML fail loudly at compile time, runtime string references silently give -1
+  (the resource-name guard warns). Do not rename engine special rooms (the initialisation/log rooms starting with `ROOM_`).
+  **Configuration that references the old name must be updated too**: when the map editor (mer) renames a room it also renames the bound battle/dialogue/story rooms and trigger rooms
+  to the new name (the status bar shows "N places synchronised"); if a hand-written mod.json still binds the old name, the runtime cannot match it,
+  and the editor's validation also reports "no room <old name> in data.win" and refuses to generate the mod.
+- **Physically deleting an original room is not viable**: the room index is the index in the ROOM table; deleting a room in the middle shifts the index of **every** room after it by -1,
+  and the original is GM 2023.6 (< 2023.8), so room constants in the bytecode are **bare ints** that neither UTMT nor Neutraled rewrites
+  ⇒ the game would silently jump to the wrong room, and the mod convention "new room index = original room count" would break.
+- So in the product, "delete a room" is always expressed as `removeFromOrder: true`: **the room resource and its index are kept**,
+  and only the entry in `GeneralInfo.RoomOrder` is removed. The door chain `room_goto_next/previous` skips it;
+  a static `room_goto(index)` can still enter it (a documented boundary, not a bug).
+- The order of `room_goto_next` comes from RoomOrder; `--probe-object <data.win> rooms` shows the number of RoomOrder entries and their order before and after deployment
+  (after removal there is one entry fewer, and the room can still be found in data.Rooms).
 
-## 6. 顺序与冲突
+## 6. Ordering and conflicts
 
-- 同一 mod 内：`roomPatches` 数组顺序应用；`rename` 在单条补丁内**最后**执行。
-- 多个 mod：按扫描顺序（dependencies / load_after / load_before 拓扑排序后的顺序）应用。
-  ⚠ A mod 改名、B mod 按旧名 patch ⇒ B 找不到目标会警告并跳过；请让被依赖的改名 mod 先加载
-  （`load_before`），或直接用新名写。
-- 同名图层叠加：`layersAdd` 遇到已存在图层名时不建层，内容合并进既有层（实例/瓦片/旧式瓦片分别追加）。
+- Within one mod: the `roomPatches` array is applied in order; `rename` runs **last** within a single patch entry.
+- Multiple mods: applied in scan order (the order after topological sorting of dependencies / load_after / load_before).
+  ⚠ If mod A renames a room and mod B patches it by the old name ⇒ B cannot find the target, warns and skips; make the depended-on renaming mod load first
+  (`load_before`), or write the new name directly.
+- Merging layers with the same name: when `layersAdd` meets an existing layer name it does not create a layer and merges the content into the existing layer (instances/tiles/legacy tiles are appended separately).
 
-## 7. 验证清单（改完 mod 必跑）
+## 7. Verification checklist (must run after changing a mod)
 
 ```powershell
-# 1) 部署（真机目录；先确认缓存/签名不会跳过）
+# 1) deploy (real game directory; first make sure the cache/signature will not skip it)
 ntl-gui.exe --deploy --chapter chapter1 --no-root --force
 
-# 2) 查房间顺序 / 条数（摘除、新增房间都在这里看得到）
-ntl-gui.exe --probe-object "<游戏根>\chapter1_windows\data.win" rooms
+# 2) check room order / entry count (removals and added rooms both show up here)
+ntl-gui.exe --probe-object "<game root>\chapter1_windows\data.win" rooms
 
-# 3) 查单个房间：宽高/图层/实例/瓦片；给 instId 时打印该实例字段
-ntl-gui.exe mapedit room-probe "<游戏根>\chapter1_windows\data.win" room_krisroom
-ntl-gui.exe mapedit room-probe "<游戏根>\chapter1_windows\data.win" room_krisroom 100005
+# 3) check a single room: size/layers/instances/tiles; with instId, prints that instance's fields
+ntl-gui.exe mapedit room-probe "<game root>\chapter1_windows\data.win" room_krisroom
+ntl-gui.exe mapedit room-probe "<game root>\chapter1_windows\data.win" room_krisroom 100005
 ```
 
-部署后自检会重新解析产物并检查引导注入、控制器事件、API 脚本数、JSON 可解析等；
-房间相关的检查目前靠上面两条探针 + 真机进入房间。
+The post-deployment self-check re-parses the artifact and checks bootstrap injection, controller events, API script counts, JSON parseability and so on;
+room-related checks currently rely on the two probes above plus entering the room in the real game.
 
-## 8. 边界（诚实说明）
+## 8. Boundaries (stated honestly)
 
-- 新房间只表达「房间头 + 视图 + 图层/实例/瓦片」；**房间创建代码（CreationCodeId）不复制模板**，
-  新房间默认无创建代码。
-- 图层顺序（`RearrangeLayers`）按 depth 重排；同 depth 的既有相对顺序由部署器决定。
-- 旧式瓦片整层替换是「全量重建」：没有逐格 diff，大房间的 patch 体积会明显变大。
-- 引擎特殊房间（`ROOM_INITIALIZE` 等）改名/摘除会导致游戏流程异常；编辑器侧已有二次确认。
-- 同一个 mod 的补丁不能表达「同时删除又新增同名房间」——请改名后另加新房间。
+- A new room only expresses "room header + views + layers/instances/tiles"; **room creation code (CreationCodeId) is not copied from a template**,
+  so new rooms have no creation code by default.
+- Layer order (`RearrangeLayers`) is re-sorted by depth; for equal depths the deployer decides the resulting relative order.
+- Whole-layer legacy tile replacement is a "full rebuild": there is no per-cell diff, so the patch for a large room grows noticeably.
+- Renaming or removing engine special rooms (`ROOM_INITIALIZE` etc.) breaks the game flow; the editor side already has a second confirmation.
+- A single mod's patches cannot express "delete and add a room with the same name at once" — rename it first, then add a new room.

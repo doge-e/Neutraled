@@ -1,68 +1,68 @@
-# 原版代码改写（codeOverrides）
+# Vanilla Code Overrides (codeOverrides)
 
-MER 里现在可以改写**原版游戏自己的 GML 代码**（对象事件 / 脚本 / 房间创建代码），
-保存后记进 mod，部署时编译进 `data.win`。这一页说明它到底改了什么、存在哪、怎么生效、怎么撤销。
+MER can now rewrite **the vanilla game's own GML code** (object events / scripts / room creation code);
+the edit is recorded into the mod on save and compiled into `data.win` at deploy time. This page explains what exactly it changes, where it lives, how it takes effect, and how to undo it.
 
-## 1. 链路（和战斗/对话/文本覆盖同构）
+## 1. Chain (isomorphic to battles/dialogue/text overrides)
 
 ```
-MER 里编辑代码
-  → <data.win>.ntlbattle.json         sidecar，字段 codeOverrides[]
+edit code in MER
+  → <data.win>.ntlbattle.json         sidecar, field codeOverrides[]
   → Neutraled/mods/<id>/<author>/<chapter>/
-        mod.json  的 "codeOverrides": [{ "name": <code 条目名>, "file": "objects/code/<名>.gml" }]
-        objects/code/<名>.gml          完整 GML 源
+        "codeOverrides" in mod.json: [{ "name": <code entry name>, "file": "objects/code/<name>.gml" }]
+        objects/code/<name>.gml          full GML source
   → ntl-gui --deploy --chapter chapterN --force
-        builder/Injector.cs  ApplyCodeOverrides()（阶段 2.7c）
-        data.Code.ByName(名) → CodeImportGroup.QueueReplace(code, 源) → 重新编译
+        builder/Injector.cs  ApplyCodeOverrides() (stage 2.7c)
+        data.Code.ByName(name) → CodeImportGroup.QueueReplace(code, source) → recompile
   → chapterN_windows/data.win
 ```
 
-**MER 里点「保存代码改写」不碰 data.win**，只写 sidecar；界面会标「已改写（未部署）」。
-要让游戏里真的变，还得 生成 mod → 部署该章。
+**Clicking "Save Code Overrides" in MER does not touch data.win**; it only writes the sidecar, and the UI marks the entry "Overridden (not deployed)".
+For the change to really take effect in the game you still have to generate the mod → deploy that chapter.
 
-## 2. 为什么走 mod 而不是直接改 data.win
+## 2. Why go through a mod instead of editing data.win directly
 
-- `--deploy --force` 是从原版备份重新生成的，直接改 data.win 会被下一次部署覆盖。改动必须记进 mod 才幂等。
-- GML 编译后长度会变，**没法就地改字节**，只能整条 code entry 重新生成。
-- 部署可逆（`--restore-chapter`），改动归属可见（哪条改动来自哪个 mod）。
-- 走独立段而不是 `objects` 段：`objects` 是「新建对象/补挂事件」，对既有对象要连
-  sprite/parent/depth/visible 一起声明，容易误伤；而且它按对象名找，改不了
-  `gml_Script_*`、`gml_RoomCC_*` 这类不属于对象事件的条目。`codeOverrides` 只按 code entry 名定位。
+- `--deploy --force` regenerates from the vanilla backup, so editing data.win directly is overwritten by the next deploy. A change is only idempotent if it is recorded in the mod.
+- Compiled GML changes length, so there is **no way to patch bytes in place**; the whole code entry has to be regenerated.
+- Deployment is reversible (`--restore-chapter`), and change provenance is visible (which change came from which mod).
+- It uses its own section instead of the `objects` section: `objects` means "create a new object / attach an extra event", and for an existing object you must declare
+  sprite/parent/depth/visible together, which easily does collateral damage; moreover it looks up by object name and cannot change
+  entries such as `gml_Script_*`, `gml_RoomCC_*` that are not object events. `codeOverrides` locates entries by code entry name only.
 
-## 3. 阶段顺序（为什么放在 2.7c）
+## 3. Stage order (why it sits at 2.7c)
 
-`ApplyCodeOverrides` 在 `Injector` 的「2.7b 房间差分」之后、`group.Import(true)`（首次编译）之前。
-之后的输入重定向（5.34 `RedirectInputFunctions`）、头像绘制重定向（5.36 `RedirectFaceDraw`）
-反编译时看到的就是**你改过的代码**，增强补丁照样作用其上，不会出现「我们的改写盖掉你的改动」。
+`ApplyCodeOverrides` runs after `Injector`'s "2.7b room diff" and before `group.Import(true)` (the first compile).
+The later input redirect (5.34 `RedirectInputFunctions`) and face draw redirect (5.36 `RedirectFaceDraw`)
+then decompile **your modified code**, and the enhancement patches still apply on top of it, so "our rewrite wipes out your change" never happens.
 
-## 4. 找不到条目会怎样
+## 4. What happens when an entry is not found
 
-`codeOverrides` 只改**已存在**的条目：名字写错、该章没有这个 code entry 时，
-部署日志打 `[警告] ... data.win 里没有代码条目 <名>（只能改已存在的条目，不会新建）`，
-计数进「条目不存在」。**不会**悄悄新建一条没人调用的死代码。
+`codeOverrides` only modifies **existing** entries: if the name is misspelled or the chapter has no such code entry,
+the deploy log prints `[WARN] ... no code entry <name> in data.win (only existing entries can be modified; nothing is created)`,
+and the count goes into "entry not found". It will **not** silently create a dead code entry that nobody calls.
 
-## 5. 语法错误在哪报
+## 5. Where syntax errors are reported
 
-MER 不做编译校验（只记录源文件）。真正的编译在部署期，`CodeImportGroup` 编译失败会让部署
-响亮失败并打印出错的条目与行；不会静默把旧代码留在产物里。
+MER performs no compile validation (it only records the source file). The real compile happens at deploy time; a `CodeImportGroup` compile failure makes the deploy
+fail loudly and prints the offending entry and line; it never silently leaves the old code in the artifact.
 
-## 6. 在哪里编辑
+## 6. Where to edit
 
-- 画布右键实体 →「编辑此实体的原版交互（代码+对白）…」→ 右侧代码框，可编辑。
-- 属性面板「原版交互」→ 同一入口。
-- 侧栏「实例创建代码 / 预创建代码 / 房间创建代码」→ 同一个可编辑窗口。
-- 菜单「编辑 → 按台词搜索实体…」跳进对话编辑器后，也能从这里改到对应对象的代码。
+- Right-click an entity on the canvas → "Edit this entity's vanilla interaction (code + dialogue)…" → the code box on the right is editable.
+- The "Vanilla Interaction" area of the properties panel → the same entry point.
+- The sidebar's "Instance creation code / Pre-create code / Room creation code" → the same editable window.
+- After jumping into the dialogue editor via the menu "Edit → Search entities by line…", you can also change the corresponding object's code from there.
 
-代码框：带行号、默认自动换行（`自动换行` 可关）、Tab 插 4 空格，
-底部「保存代码改写」/「还原此条目」，右上角实时显示该条目是否已被改写。
+The code box has line numbers, word wrap on by default (`Word Wrap` can be turned off), and Tab inserts 4 spaces;
+at the bottom sit "Save Code Overrides" / "Revert This Entry", and the top right shows in real time whether the entry has been overridden.
 
-## 7. 撤销
+## 7. Undo
 
-- 单条目：窗口里点「还原此条目」，或把代码改回原文再保存（内容与原版一致时会自动删除记录）。
-- 整章：`ntl-gui --restore-chapter chapterN` 回到原版，再按需重新部署。
+- Single entry: click "Revert This Entry" in the window, or edit the code back to the original and save (when the content matches the vanilla version the record is removed automatically).
+- Whole chapter: `ntl-gui --restore-chapter chapterN` returns to vanilla, then redeploy as needed.
 
-## 8. 自测
+## 8. Self-test
 
-`mapedit mapedit-test` 里有 10 条 `codeover:` 断言（记录 / 归一 / 相同内容不重复写 / 撤销 / sidecar 往返）。
-部署侧实测：往 `obj_debug_xy` 的 Create_0 塞一句 `show_debug_message("NTLOVERRIDE123")`，
-部署后该字符串出现在 `chapter2_windows\data.win` 字节里，删掉 mod 重新部署后消失。
+`mapedit mapedit-test` contains 10 `codeover:` assertions (record / normalize / identical content not written twice / undo / sidecar round-trip).
+Measured on the deploy side: put a `show_debug_message("NTLOVERRIDE123")` into the Create_0 of `obj_debug_xy`;
+after deploying, that string appears in the bytes of `chapter2_windows\data.win`, and it disappears after deleting the mod and redeploying.

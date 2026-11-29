@@ -1,47 +1,44 @@
-# 反馈日志窗口高 DPI 坐标一致性验证
+# Feedback Log Window High-DPI Coordinate Consistency Verification
 
-任务：验证 `OpenFeedbackLog()` 在 PerMonitorV2 下是否混用坐标单位，导致「操作记录」窗口在
-125% / 150% 缩放时定位不准或越出工作区；有证据就最小修复，没证据就保留行为并写清验证边界。
+Task: verify whether `OpenFeedbackLog()` mixes coordinate units under PerMonitorV2, causing the Operation Log window to be positioned inaccurately or to extend beyond the work area at 125% / 150% scaling; where there is evidence, apply a minimal fix; where there is none, keep the behavior and document the verification boundary clearly.
 
-**结论（先说结果）**：在当前配置下 **不存在坐标单位混用**——`Control.Size`、`PointToScreen`、
-`Screen.WorkingArea` 实测同为物理像素。任务 06 文档里登记的「DPI 单位混用」是**推断，已被本轮实测推翻**。
-因此**不修改生产定位行为**，只修正注释与历史文档中的错误结论。
+**Conclusion (result first)**: under the current configuration there is **no mixing of coordinate units** — `Control.Size`, `PointToScreen` and `Screen.WorkingArea` were measured to all be in physical pixels. The "DPI unit mixing" recorded in the task 06 document was an **inference, and it has been refuted by this round's measurements**. Therefore the **production positioning behavior is not modified**; only erroneous conclusions in comments and historical documents are corrected.
 
-## 1. 当前基线与 Git 状态
+## 1. Current Baseline and Git State
 
-| 项 | 值 |
+| Item | Value |
 | --- | --- |
-| 分支 | `main` |
-| 起点 HEAD | `641784b`（`641784bd19c56ab01bb7d7077c1081eb2c953902`，任务 06 的提交） |
-| 与远端差异 | `git rev-list --left-right --count origin/main...main` = `0  10`（本地领先 10，未推送） |
+| Branch | `main` |
+| Starting HEAD | `641784b` (`641784bd19c56ab01bb7d7077c1081eb2c953902`, the task 06 commit) |
+| Difference from remote | `git rev-list --left-right --count origin/main...main` = `0  10` (local is 10 ahead, not pushed) |
 | remote | `git@github.com:doge-e/Neutraled.git` |
-| 工作区 | 仅两个未跟踪用户文件 `docs/REVIEW_BUNDLE_CACHE_FP.md`、`index/entities.json`（未读未改未提交） |
+| Working tree | Only two untracked user files `docs/REVIEW_BUNDLE_CACHE_FP.md` and `index/entities.json` (not read, not modified, not committed) |
 
-相关配置（实查）：
+Relevant configuration (actually checked):
 
-- `mapedit/src/ntl-mapedit/ntl-mapedit.csproj:5` `<TargetFramework>net9.0-windows</TargetFramework>`、
+- `mapedit/src/ntl-mapedit/ntl-mapedit.csproj:5` `<TargetFramework>net9.0-windows</TargetFramework>`,
   `:12` `<ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>`
 - `mapedit/src/ntl-mapedit/Program.cs:200` `Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);`
-  （程序自己在 `Main` 里再设一次，与 csproj 一致）
+  (the program sets it again itself in `Main`, consistent with the csproj)
 - `gui/Neutraled.Gui.csproj:19` `<ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>`
-  （GUI 宿主是 SystemAware；MER 是它 `Process.Start` 出来的独立进程，按自己的清单走 PerMonitorV2）
-- 运行时：`.NET SDK 9.0.320`、`Microsoft.WindowsDesktop.App 9.0.22`
-- 本机：`GetDpiForSystem` = **96**、单显示器 `1718x918`、工作区 `1718x870`
+  (the GUI host is SystemAware; MER is a separate process started by it via `Process.Start` and follows its own manifest as PerMonitorV2)
+- Runtime: `.NET SDK 9.0.320`, `Microsoft.WindowsDesktop.App 9.0.22`
+- This machine: `GetDpiForSystem` = **96**, single monitor `1718x918`, work area `1718x870`
 
-## 2. API 坐标单位的证据与来源
+## 2. Evidence for the API Coordinate Units and Its Sources
 
-### 2.1 证据来源与优先级
+### 2.1 Evidence Sources and Priority
 
-任务要求三个证据层级。本轮实际用到：
+The task required three evidence tiers. What was actually used this round:
 
-1. **项目运行时观测（优先级 1，决定性）**：在隔离目录写了一个 PerMonitorV2 的 WinForms 探针
-   （`out\Neutraled2\dpi-probe\probe.csproj` + `Program.cs` / `Program2.cs`，源码见 §7 附录），
-   用 P/Invoke 把 WinForms 属性与 Win32 原始值并排打印，逐项比对。
-2. 官方文档（优先级 2）：本地没有与 9.0.22 对应的 WinForms 源码包，未纳入；实测已能判定单位，
-   不再用文档描述替代观测。
-3. 代码推导（优先级 3）：只用来解释观测，不作为结论依据。
+1. **Project runtime observation (priority 1, decisive)**: a PerMonitorV2 WinForms probe was written in an isolated directory
+   (`out\Neutraled2\dpi-probe\probe.csproj` + `Program.cs` / `Program2.cs`, source in the §7 appendix);
+   P/Invoke was used to print WinForms properties side by side with raw Win32 values and compare them item by item.
+2. Official documentation (priority 2): no local WinForms source package matching 9.0.22 was available, so it was not used; the measurements
+   were already sufficient to determine the units, and documentation descriptions were no longer used as a substitute for observation.
+3. Code derivation (priority 3): used only to explain the measurements, never as a basis for conclusions.
 
-### 2.2 实测数据（PerMonitorV2 进程，状态 A：真实 96 DPI）
+### 2.2 Measured Data (PerMonitorV2 Process, State A: real 96 DPI)
 
 ```
 GetDpiForSystem=96  SM_CXSCREEN=1718x918  SystemInformation.WorkingArea={X=0,Y=0,Width=1718,Height=870}
@@ -53,203 +50,203 @@ popup.Location=(0,0)       GetWindowRect=536x339@0,0        GetClientRect=520x30
 Screen.WorkingArea={0,0,1718,870}   Screen.Bounds={0,0,1718,918}
 ```
 
-三个直接可判读的事实：
+Three facts that can be read off directly:
 
-- `popup.Size` = `536x339` **等于** `GetWindowRect` 的宽高；`popup.ClientSize` = `520x300` **等于**
-  `GetClientRect`。`GetWindowRect`/`GetClientRect` 是 Win32 API，返回的一律是**物理像素**。
-- `canvas.PointToScreen(0,0)` = `(108,131)` **等于** `ClientToScreen` 的结果。而主窗体 `Location=(100,100)`、
-  客户区左上角相对窗口的偏移是 `(8,31)`（左边框 8、标题栏+上边框 31）⇒ `100+8=108`、`100+31=131`，
-  说明 `Location`、`Size`、`PointToScreen` 在同一个物理像素空间里自洽。
-- `Screen.WorkingArea` = `{0,0,1718,870}`，`Screen.Bounds` = `{0,0,1718,918}` = `SM_CXSCREEN/SM_CYSCREEN`，
-  `SystemInformation.WorkingArea` 同值 ⇒ 工作区也是物理像素，且已经扣掉任务栏（918−870=48）。
+- `popup.Size` = `536x339` **equals** the width and height from `GetWindowRect`; `popup.ClientSize` = `520x300` **equals**
+  `GetClientRect`. `GetWindowRect`/`GetClientRect` are Win32 APIs and always return **physical pixels**.
+- `canvas.PointToScreen(0,0)` = `(108,131)` **equals** the result of `ClientToScreen`. The main form has `Location=(100,100)` and
+  the client-area top-left offset relative to the window is `(8,31)` (left border 8, title bar + top border 31) ⇒ `100+8=108`, `100+31=131`,
+  which shows that `Location`, `Size` and `PointToScreen` are self-consistent within the same physical-pixel space.
+- `Screen.WorkingArea` = `{0,0,1718,870}`, `Screen.Bounds` = `{0,0,1718,918}` = `SM_CXSCREEN/SM_CYSCREEN`,
+  and `SystemInformation.WorkingArea` has the same value ⇒ the work area is also in physical pixels and already excludes the taskbar (918−870=48).
 
-### 2.3 迁移到 144 DPI 的状态（伪造 WM_DPICHANGED，状态 B）
+### 2.3 State After Migrating to 144 DPI (forged WM_DPICHANGED, state B)
 
-为了在没有 125%/150% 显示器的情况下观察 `DeviceDpi` 变化后的属性行为，探针向窗口发送
-`WM_DPICHANGED`（`0x02E0`，wParam 高/低字都是 144，lParam 给一个 1.5 倍的推荐 RECT）：
+To observe property behavior after `DeviceDpi` changes without a 125%/150% monitor, the probe sent
+`WM_DPICHANGED` to the window (`0x02E0`, both the high and low words of wParam 144, lParam a recommended RECT scaled by 1.5):
 
 ```
 deviceDpi=144
 canvas.Size=788x469        canvas.PointToScreen=(8,31)      ClientToScreen=(8,31)
 popup.Size=804x508         GetWindowRect=804x508@0,0
 popup.PointToScreen=(8,31) ClientToScreen=(8,31)
-Screen.WorkingArea={0,0,1718,870}   （系统真实 DPI 仍是 96，故工作区不变）
+Screen.WorkingArea={0,0,1718,870}   (the real system DPI is still 96, so the work area is unchanged)
 ```
 
-`DeviceDpi` 确实变成 144，而 **`Size` 仍严格等于 `GetWindowRect`**（804x508 就是探针给 OS 的推荐矩形），
-`PointToScreen` 仍严格等于 `ClientToScreen`。即：`Size` 属性不含任何 `DeviceDpi/96` 的乘除。
+`DeviceDpi` did become 144, yet **`Size` still exactly equals `GetWindowRect`** (804x508 is exactly the recommended rectangle the probe gave the OS),
+and `PointToScreen` still exactly equals `ClientToScreen`. That is: the `Size` property contains no multiplication or division by `DeviceDpi/96` whatsoever.
 
-第二个探针进一步区分「属性单位」与「WinForms 自动缩放」：
+A second probe further distinguishes "property units" from "WinForms automatic scaling":
 
 ```
-A0 96 DPI 设计值 520x300      : Size=536x339  ClientSize=520x300  GetClientRect=520x300
-A1 伪造 144 后                : Size=804x508  ClientSize=788x469  GetClientRect=788x469
-A2 在 DeviceDpi=144 下重设     ClientSize=520x300 : Size=542x356  ClientSize=520x300  GetClientRect=526x317
-A3 显式 popup.Scale(1.5)      : Size=811x532  (= GetWindowRect)
+A0 96 DPI design value 520x300 : Size=536x339  ClientSize=520x300  GetClientRect=520x300
+A1 after forging 144            : Size=804x508  ClientSize=788x469  GetClientRect=788x469
+A2 reset at DeviceDpi=144       ClientSize=520x300 : Size=542x356  ClientSize=520x300  GetClientRect=526x317
+A3 explicit popup.Scale(1.5)    : Size=811x532  (= GetWindowRect)
 ```
 
-- A2 说明 `Size` 依旧由窗口矩形决定（542x356 = GetWindowRect），设置 `ClientSize` 时 Form 会按
-  `DeviceDpi` 反推非客户区大小，这是「客户区↔窗口矩形」的换算，不是「DIP↔物理像素」的换算。
-- A2 里 `GetClientRect(526x317) ≠ ClientSize(520x300)` 是**伪造环境的伪影**：WinForms 按 144 DPI 假设边框
-  更粗，而系统实际按 96 DPI 绘制边框，两边对不上。真实 DPI 变化时两者一致。这条恰好说明
-  「伪造 WM_DPICHANGED 不能替代真实高 DPI 验证」，见 §3。
-- A3 说明尺寸放大是显式 `Scale()` 行为（WinForms 自动缩放走同一路径），不是属性读写的单位转换。
+- A2 shows that `Size` is still determined by the window rectangle (542x356 = GetWindowRect); when `ClientSize` is set, Form
+  derives the non-client area size from `DeviceDpi`. This is a "client area↔window rectangle" conversion, not a "DIP↔physical pixel" conversion.
+- In A2, `GetClientRect(526x317) ≠ ClientSize(520x300)` is an **artifact of the forged environment**: WinForms assumes thicker borders
+  at 144 DPI, while the system actually draws borders at 96 DPI, so the two sides disagree. With a real DPI change they match. This is exactly
+  why "forging WM_DPICHANGED cannot replace real high-DPI verification", see §3.
+- A3 shows that the size enlargement is an explicit `Scale()` behavior (WinForms automatic scaling goes through the same path), not a unit conversion in property reads/writes.
 
-### 2.4 单位判定
+### 2.4 Unit Determination
 
-| 量 | 实测等于 | 单位 |
+| Quantity | Measured equal to | Unit |
 | --- | --- | --- |
-| `Control.Size` / `Form.Size` | `GetWindowRect` 宽高 | 物理像素（含边框） |
-| `Control.ClientSize` | `GetClientRect` 宽高（真实 DPI 下） | 物理像素（客户区） |
-| `Control.Location` | `GetWindowRect.left/top` | 物理像素（窗口外框左上角） |
-| `Control.PointToScreen` | `ClientToScreen` | 物理像素（屏幕坐标） |
-| `Screen.WorkingArea` / `Bounds` | `SystemInformation.WorkingArea` / `SM_CXSCREEN` | 物理像素 |
+| `Control.Size` / `Form.Size` | width and height from `GetWindowRect` | Physical pixels (including border) |
+| `Control.ClientSize` | width and height from `GetClientRect` (at real DPI) | Physical pixels (client area) |
+| `Control.Location` | `GetWindowRect.left/top` | Physical pixels (top-left of the window outer frame) |
+| `Control.PointToScreen` | `ClientToScreen` | Physical pixels (screen coordinates) |
+| `Screen.WorkingArea` / `Bounds` | `SystemInformation.WorkingArea` / `SM_CXSCREEN` | Physical pixels |
 
-因此 `OpenFeedbackLog` 里的 `PointToScreen`（画布原点）、`_canvas.Size`、`_feedbackLog.Size`、
-`Screen.WorkingArea` **在同一坐标空间**，原公式没有单位混用。
+Therefore `PointToScreen` (canvas origin), `_canvas.Size`, `_feedbackLog.Size` and
+`Screen.WorkingArea` in `OpenFeedbackLog` are **in the same coordinate space**, and the original formula has no unit mixing.
 
-## 3. 已复现与未复现的场景
+## 3. Scenarios Reproduced and Not Reproduced
 
-### 3.1 已复现（本机可做的）
+### 3.1 Reproduced (what this machine can do)
 
-| 场景 | 结果 |
+| Scenario | Result |
 | --- | --- |
-| PerMonitorV2 进程 96 DPI 下的属性↔Win32 一致性 | ✅ `Size`=`GetWindowRect`、`PointToScreen`=`ClientToScreen`、`WorkingArea`=`SystemInformation` |
-| `DeviceDpi` 变为 144 后属性是否引入 DIP 换算 | ✅ 无换算，`Size` 仍=`GetWindowRect` |
-| 边框/标题栏关系（`ClientSize 520x300` → `Size 536x339`） | ✅ 差 16×39，即左右边框各 8、标题栏+下边框 39；定位用 `Size`（外框），留白按外框算，与设计一致 |
-| 工作区已扣任务栏 | ✅ 918−870=48 |
-| 负坐标工作区下的公式行为 | ✅ 任务 06 的纯函数断言已覆盖（`placement:` 含负坐标副屏用例） |
-| 窗口大于工作区退化 | ✅ 任务 06 断言覆盖 |
+| Property↔Win32 consistency for a PerMonitorV2 process at 96 DPI | ✅ `Size`=`GetWindowRect`, `PointToScreen`=`ClientToScreen`, `WorkingArea`=`SystemInformation` |
+| Whether properties introduce DIP conversion after `DeviceDpi` becomes 144 | ✅ No conversion, `Size` still =`GetWindowRect` |
+| Border/title-bar relationship (`ClientSize 520x300` → `Size 536x339`) | ✅ Difference of 16×39, i.e. 8 px each for the left and right borders and 39 px for the title bar + bottom border; positioning uses `Size` (outer frame), and the margin is computed from the outer frame, consistent with the design |
+| Work area already excludes the taskbar | ✅ 918−870=48 |
+| Formula behavior under a work area with negative coordinates | ✅ Already covered by the pure-function assertions from task 06 (`placement:` includes a secondary-screen case with negative coordinates) |
+| Degenerate case where the window is larger than the work area | ✅ Covered by the task 06 assertions |
 
-### 3.2 未复现（本机条件不足，明确标注为未验证）
+### 3.2 Not Reproduced (insufficient conditions on this machine; explicitly marked as unverified)
 
-| 场景 | 为什么没做 | 结论状态 |
+| Scenario | Why it was not done | Conclusion status |
 | --- | --- | --- |
-| 真实 125% / 150% 显示器上的定位 | 本机 `GetDpiForSystem=96`、单屏，改缩放需要注销/重启且会改变用户桌面 | **未验证**（伪造 DPI 只能证明单位恒等式，不能替代） |
-| 真实跨屏迁移（100%→150%）时 `DeviceDpi` 与布局尺寸变化 | 只有一块屏，无法真实迁移 | **未验证**（推断：OS 给推荐 RECT，WinForms 应用后 `Size` 是新物理尺寸） |
-| WinForms 自动缩放把设计值 520×300 放大到 780×450 的过程 | 伪造消息不触发真实的「设计值重缩放」 | **未验证**（与定位无关：定位读的是运行时 `Size`） |
+| Positioning on a real 125% / 150% display | This machine has `GetDpiForSystem=96` and a single screen; changing the scaling requires sign-out/restart and would change the user's desktop | **Not verified** (forged DPI can only prove the unit identities, and cannot be a substitute) |
+| `DeviceDpi` and layout-size changes during real cross-screen migration (100%→150%) | Only one screen, so real migration is impossible | **Not verified** (inference: the OS supplies the recommended RECT, and after WinForms applies it, `Size` is the new physical size) |
+| The process by which WinForms automatic scaling enlarges the design value 520×300 to 780×450 | Forged messages do not trigger the real "design-value rescaling" | **Not verified** (unrelated to positioning: positioning reads the runtime `Size`) |
 
-## 4. 是否修改生产代码及决策理由
+## 4. Whether Production Code Was Modified and the Rationale
 
-**不修改定位行为。** 依据：§2 的单位判定表明公式的四个输入（`origin`、`canvasSize`、`popupSize`、
-`workingArea`）同在物理像素空间，任务 06 里「`PointToScreen` 物理 vs `Control.Size` DIP」的推断不成立。
-在 125% 下，物理像素尺寸本身按 DPI 放大（窗口 536→804），公式的加减与夹取随比例成立，
-不需要、也不应该插入 `DeviceDpi/96` 换算（那样反而会缩小结果）。
+**The positioning behavior is not modified.** Basis: the unit determination in §2 shows that the four inputs to the formula (`origin`, `canvasSize`, `popupSize`,
+`workingArea`) are all in the physical-pixel space, so the task 06 inference that "`PointToScreen` is physical while `Control.Size` is in DIP" does not hold.
+At 125%, the physical pixel sizes themselves scale with DPI (window 536→804), and the addition/subtraction and clamping in the formula hold proportionally;
+a `DeviceDpi/96` conversion is neither needed nor appropriate (it would actually shrink the result).
 
-因此本轮只做两处**非行为**修改：
+This round therefore makes only two **non-behavioral** changes:
 
-1. `mapedit/src/ntl-mapedit/FeedbackLogPlacement.cs` 的 XML 注释：把「非 100% DPI 下不一致的风险」
-   改为实测结论（三者同为物理像素），并指向本文档。**零代码行为变化**。
-2. `docs/EDITORFORM_EXTRACTION_04.md` 末尾加一节勘误，标明 §2.3/§2.4 的 DPI 推断已被本轮推翻，
-   避免历史文档继续误导。
+1. The XML comment in `mapedit/src/ntl-mapedit/FeedbackLogPlacement.cs`: replaced "risk of inconsistency at non-100% DPI"
+   with the measured conclusion (all three are physical pixels), and pointed to this document. **Zero code behavior change**.
+2. Added an erratum section at the end of `docs/EDITORFORM_EXTRACTION_04.md`, stating that the DPI inferences in §2.3/§2.4 have been refuted by this round,
+   so that historical documents do not keep misleading readers.
 
-按任务阶段三「若无法确认缺陷」分支：不新增 DPI 换算测试——换算规则既无必要也无依据，
-用纯函数测试去「验证」WinForms 坐标语义会制造虚假信心。
+Following the task's phase 3 "if the defect cannot be confirmed" branch: no new DPI conversion test is added — the conversion rule is neither necessary nor justified,
+and using pure-function tests to "verify" WinForms coordinate semantics would create false confidence.
 
-## 5. 实际 diff 与测试结果
+## 5. Actual Diff and Test Results
 
-### 5.1 diff
+### 5.1 Diff
 
 ```
- mapedit/src/ntl-mapedit/FeedbackLogPlacement.cs   | 5 +++--   （仅注释）
- docs/EDITORFORM_EXTRACTION_04.md                  | +勘误节
- docs/FEEDBACK_LOG_DPI_REVIEW.md                   | 新增（本文）
+ mapedit/src/ntl-mapedit/FeedbackLogPlacement.cs   | 5 +++--   (comments only)
+ docs/EDITORFORM_EXTRACTION_04.md                  | + errata section
+ docs/FEEDBACK_LOG_DPI_REVIEW.md                   | new (this document)
 ```
 
-`FeedbackLogPlacement.cs` 注释改后（`Clamp` 实现与所有常量未动）：
+The comment in `FeedbackLogPlacement.cs` after the change (the `Clamp` implementation and all constants untouched):
 
 ```csharp
-/// 单位：调用方必须传入同一单位。当前调用点传 <c>PointToScreen</c>、<c>Control.Size</c> 与
-/// <c>Screen.WorkingArea</c>；实测（本机 96 DPI 与伪造 WM_DPICHANGED 的 144 DPI 两种状态下）
-/// <c>Control.Size</c> 恒等于 <c>GetWindowRect</c>、<c>PointToScreen</c> 恒等于 <c>ClientToScreen</c>，
-/// 三者同为物理像素，不存在 DPI 下的单位混用。证据与验证边界见 docs/FEEDBACK_LOG_DPI_REVIEW.md。
+/// Units: callers must pass values in the same unit. The current call site passes <c>PointToScreen</c>, <c>Control.Size</c> and
+/// <c>Screen.WorkingArea</c>; in measurements (on this machine at 96 DPI and under a forged WM_DPICHANGED at 144 DPI)
+/// <c>Control.Size</c> always equals <c>GetWindowRect</c> and <c>PointToScreen</c> always equals <c>ClientToScreen</c>,
+/// so all three are physical pixels and there is no unit mixing under DPI. For evidence and verification boundaries see docs/FEEDBACK_LOG_DPI_REVIEW.md.
 ```
 
-### 5.2 测试结果（改后实测，与任务 06 提交 `641784b` 的基线逐项对比）
+### 5.2 Test Results (measured after the change, compared item by item with the task 06 commit `641784b` baseline)
 
-| 检查 | 任务 06 基线 | 本轮 | 判定 |
+| Check | Task 06 baseline | This round | Verdict |
 | --- | --- | --- | --- |
-| `--filter ui-feedback` | 64 PASS / 0 FAIL / 0 SKIP | **64 PASS / 0 FAIL / 0 SKIP** | 不变（无行为变化） |
-| 全量 | 889 PASS / 0 FAIL / 1 SKIP | **889 PASS / 0 FAIL / 1 SKIP** | 不变；唯一 SKIP 仍是 `roomref14 ch4` |
-| `dotnet build mapedit/src/ntl-mapedit -c Release` | 0 错误 / 16 警告 | **0 错误 / 16 警告** | 不变 |
-| `dotnet build gui/Neutraled.Gui.csproj -c Release` | 0 错误 / 41 警告 | **0 错误 / 41 警告** | 不变 |
-| `tools/verify-fast.ps1` | 3/3 PASS | **3/3 PASS**（exit 0） | 不变 |
+| `--filter ui-feedback` | 64 PASS / 0 FAIL / 0 SKIP | **64 PASS / 0 FAIL / 0 SKIP** | Unchanged (no behavior change) |
+| Full suite | 889 PASS / 0 FAIL / 1 SKIP | **889 PASS / 0 FAIL / 1 SKIP** | Unchanged; the only SKIP is still `roomref14 ch4` |
+| `dotnet build mapedit/src/ntl-mapedit -c Release` | 0 errors / 16 warnings | **0 errors / 16 warnings** | Unchanged |
+| `dotnet build gui/Neutraled.Gui.csproj -c Release` | 0 errors / 41 warnings | **0 errors / 41 warnings** | Unchanged |
+| `tools/verify-fast.ps1` | 3/3 PASS | **3/3 PASS** (exit 0) | Unchanged |
 
-命令（仓库根，`$env:DOTNET_ROOT='C:\Users\doge_e\.dotnet'`）：
+Commands (repository root, `$env:DOTNET_ROOT='C:\Users\doge_e\.dotnet'`):
 
 ```
 C:\Users\doge_e\.dotnet\dotnet.exe build mapedit/src/ntl-mapedit/ntl-mapedit.csproj -c Release
 C:\Users\doge_e\.dotnet\dotnet.exe build gui/Neutraled.Gui.csproj -c Release
-C:\Users\doge_e\.dotnet\dotnet.exe gui\bin\Release\net9.0-windows\ntl-gui.dll mapedit mapedit-test <游戏根>\chapter1_windows\data.win <临时 workDir> [--filter ui-feedback]
+C:\Users\doge_e\.dotnet\dotnet.exe gui\bin\Release\net9.0-windows\ntl-gui.dll mapedit mapedit-test <game root>\chapter1_windows\data.win <temp workDir> [--filter ui-feedback]
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify-fast.ps1
 ```
 
-探针（`out\Neutraled2\dpi-probe\`，不进仓库）：
+Probes (`out\Neutraled2\dpi-probe\`, not committed to the repository):
 
 ```
 C:\Users\doge_e\.dotnet\dotnet.exe build probe.csproj  -c Release && .\bin\Release\net9.0-windows\dpi-probe.exe
 C:\Users\doge_e\.dotnet\dotnet.exe build probe2.csproj -c Release && .\bin2\Release\net9.0-windows\dpi-probe2.exe
 ```
 
-## 6. 剩余风险和后续建议
+## 6. Remaining Risks and Follow-up Recommendations
 
-### 6.1 剩余风险
+### 6.1 Remaining Risks
 
-1. **真实高 DPI 未运行时验证**（本机限制）。理论上公式在物理像素下按比例成立，但没有实测数据点。
-   这是唯一实质缺口。
-2. **窗口已显示后被拖到另一块不同缩放的屏**：PerMonitorV2 下 OS 会发 `WM_DPICHANGED`、WinForms 会
-   调整窗口尺寸，但 `OpenFeedbackLog` 只在点击菜单时算一次位置，不会重新夹取 ⇒ 理论上可能在新 DPI
-   下越出工作区右下角。这与单位混用无关，是「已定位窗口不重算」的既有行为，本轮不修。
-3. **画布跨屏时取屏选择**：`Screen.FromControl(this)` 取主窗体所在屏。若画布横跨两块屏，窗口落在
-   主窗体那块屏上而不是画布面积占多数的屏。既有设计选择，非缺陷。
-4. 定位用 `Size`（含边框）而非 `ClientSize`，留白 8/8 是按窗口外框算的；若将来视觉要求改成按客户区
-   留白，需要重算，属设计变更。
+1. **No runtime verification at real high DPI** (machine limitation). In theory the formula holds proportionally in physical pixels, but there is no measured data point.
+   This is the only substantive gap.
+2. **A window that is already shown is dragged to another screen with a different scaling**: under PerMonitorV2 the OS sends `WM_DPICHANGED` and WinForms
+   adjusts the window size, but `OpenFeedbackLog` computes the position only once when the menu item is clicked and does not re-clamp ⇒ in theory it may extend
+   beyond the bottom-right corner of the work area at the new DPI. This is unrelated to unit mixing; it is the existing behavior of "an already-positioned window is not recomputed", and is not fixed this round.
+3. **Screen selection when the canvas spans screens**: `Screen.FromControl(this)` takes the screen where the main form is located. If the canvas spans two screens, the window lands
+   on the main form's screen rather than on the screen that holds the majority of the canvas area. Existing design choice, not a defect.
+4. Positioning uses `Size` (including borders) rather than `ClientSize`, and the 8/8 margins are computed against the window outer frame; if the visual requirement later
+   changes to margins computed from the client area, they would need to be recomputed, which is a design change.
 
-### 6.2 最低成本的后续验证方案（推荐）
+### 6.2 Lowest-Cost Follow-up Verification Plan (recommended)
 
-1. 找一台缩放 125% 或 150% 的 Windows（单屏即可），把 `out\Neutraled2\dpi-probe` 整个目录拷过去，
-   跑 `dpi-probe.exe`，记录 5 个字段：`deviceDpi`、`canvas.Size`、`popup.Size`、
-   `Screen.WorkingArea`、`GetWindowRect`。判定标准：`Size == GetWindowRect` 且 `PointToScreen == ClientToScreen`。
-2. 在同一台机器上打开 MER → 菜单「操作记录」，目测窗口右下角是否距离工作区右侧/底部约 8px
-   （若按 8/8 留白正常贴边，说明定位正确；若明显越界或贴得离边缘很远，说明有新的问题）。
-3. 若第 2 步发现问题，再在 `OpenFeedbackLog` 临时打印 `origin`、`_canvas.Size`、`_feedbackLog.Size`、`area`，
-   与探针输出比对；不建议在无观测数据前改公式。
+1. Find a Windows machine with 125% or 150% scaling (a single screen is enough), copy the entire `out\Neutraled2\dpi-probe` directory over,
+   run `dpi-probe.exe`, and record five fields: `deviceDpi`, `canvas.Size`, `popup.Size`,
+   `Screen.WorkingArea`, `GetWindowRect`. Pass criteria: `Size == GetWindowRect` and `PointToScreen == ClientToScreen`.
+2. On the same machine, open MER → the Operation Log menu item, and visually check whether the window's bottom-right corner is about 8 px from the right/bottom
+   of the work area (if it sits flush with the 8/8 margins, positioning is correct; if it clearly overflows or sits far from the edge, there is a new problem).
+3. If step 2 reveals a problem, temporarily print `origin`, `_canvas.Size`, `_feedbackLog.Size` and `area` in `OpenFeedbackLog`,
+   and compare them with the probe output; changing the formula before there are observations is not recommended.
 
-### 6.3 建议的后续工作（按价值排序）
+### 6.3 Recommended Follow-up Work (ordered by value)
 
-1. **（若用户有高 DPI 机器）执行 §6.2**：这是把「未验证」变成「已验证」的唯一低成本路径。
-2. **`FeedbackLogDialog` 处理 `OnDpiChanged` 重新夹取**（风险 6.1-2）：属新行为，需要产品确认是否要
-   「窗口跟着 DPI 变化重新贴边」。实现点单一（`FeedbackBar.cs` 的 `FeedbackLogDialog`），但会牵动
-   `OpenFeedbackLog` 的定位入口，建议先有真实高 DPI 观测再决定。
-3. `TilePaletteDialog` 定位（`EditorForm.cs:1733-1736`）的「右侧放不下翻左侧」分支补断言
-   （任务 06 已提），与 DPI 无关，属测试盲区。
+1. **(If the user has a high-DPI machine) carry out §6.2**: this is the only low-cost path that turns "not verified" into "verified".
+2. **Have `FeedbackLogDialog` handle `OnDpiChanged` and re-clamp** (risk 6.1-2): this is new behavior, and product confirmation is needed on whether
+   "the window should re-align when the DPI changes". The implementation point is single (`FeedbackLogDialog` in `FeedbackBar.cs`), but it touches
+   the positioning entry point of `OpenFeedbackLog`; it is advisable to decide only after there are real high-DPI observations.
+3. Add an assertion for the "flip to the left side when there is no room on the right" branch of `TilePaletteDialog` positioning (`EditorForm.cs:1733-1736`)
+   (raised in task 06); it is unrelated to DPI and is a test blind spot.
 
-## 7. 附录：探针源码要点
+## 7. Appendix: Key Points of the Probe Source
 
-完整工程在 `out\Neutraled2\dpi-probe\`（`probe.csproj` / `Program.cs` / `probe2.csproj` / `Program2.cs`），
-关键点：
+The complete project is in `out\Neutraled2\dpi-probe\` (`probe.csproj` / `Program.cs` / `probe2.csproj` / `Program2.cs`),
+key points:
 
-- csproj 与 MER 同配置：`net9.0-windows` + `UseWindowsForms` + `ApplicationHighDpiMode=PerMonitorV2`，
-  `Main` 里再 `Application.SetHighDpiMode(HighDpiMode.PerMonitorV2)`，保证探针与 MER 同处一个 DPI 上下文。
-- 用 P/Invoke 并排打印 WinForms 属性与 Win32 原始值：
+- The csproj uses the same configuration as MER: `net9.0-windows` + `UseWindowsForms` + `ApplicationHighDpiMode=PerMonitorV2`,
+  and `Application.SetHighDpiMode(HighDpiMode.PerMonitorV2)` is called again in `Main`, ensuring the probe and MER are in the same DPI context.
+- P/Invoke is used to print WinForms properties side by side with raw Win32 values:
 
 ```csharp
-GetWindowRect(popup.Handle, out var wr);      // 物理像素窗口矩形
-GetClientRect(popup.Handle, out var cr);      // 物理像素客户区
+GetWindowRect(popup.Handle, out var wr);      // physical-pixel window rectangle
+GetClientRect(popup.Handle, out var cr);      // physical-pixel client area
 var p = new Point(0, 0);
-ClientToScreen(canvas.Handle, ref p);         // 物理像素屏幕坐标
-var p2s = canvas.PointToScreen(Point.Empty);  // 与上一行比对
+ClientToScreen(canvas.Handle, ref p);         // physical-pixel screen coordinates
+var p2s = canvas.PointToScreen(Point.Empty);  // compare with the previous line
 uint dpi = GetDpiForWindow(form.Handle);
 ```
 
-- 伪造 DPI 迁移：`SendMessage(hwnd, WM_DPICHANGED=0x02E0, (IntPtr)((144u<<16)|144u), ref rect)`，
-  `rect` 为当前 `GetWindowRect` 的 1.5 倍。**这只改变 WinForms 的 `DeviceDpi` 认知，不改变系统实际 DPI**，
-  因此只能用来判定「属性是否含 DIP 换算」，不能用来验证真实高 DPI 的显示效果。
+- Forged DPI migration: `SendMessage(hwnd, WM_DPICHANGED=0x02E0, (IntPtr)((144u<<16)|144u), ref rect)`,
+  with `rect` equal to 1.5× the current `GetWindowRect`. **This only changes WinForms' notion of `DeviceDpi`, not the actual system DPI**,
+  so it can only be used to determine "whether the properties include a DIP conversion", not to verify the display result at real high DPI.
 
-## 附：保护边界核对（本轮结束前实查）
+## Appendix: Protected Boundary Check (actually checked before the end of this round)
 
-- `bin/ntl-gui.exe` 未覆盖（64,185,267 B，2026-11-19 22:05:20）。
-- 存档 `C:\Users\doge_e\AppData\Local\DELTARUNE\filech*` mtime 全为旧值；`dr.ini` 未改写。
-- 用户未跟踪文件 `docs/REVIEW_BUNDLE_CACHE_FP.md`、`index/entities.json` 未读未改未提交。
-- 探针写在 `out\Neutraled2\dpi-probe\`，不进仓库、不改系统 DPI 设置、不弹 UAC。
-- 未推送、未打 tag、未执行正式发布。
+- `bin/ntl-gui.exe` not overwritten (64,185,267 B, 2026-11-19 22:05:20).
+- Save files `C:\Users\doge_e\AppData\Local\DELTARUNE\filech*` all keep their old mtime; `dr.ini` not rewritten.
+- The user's untracked files `docs/REVIEW_BUNDLE_CACHE_FP.md` and `index/entities.json` were not read, modified or committed.
+- The probe was written under `out\Neutraled2\dpi-probe\`; it is not committed to the repository, does not change the system DPI settings, and does not raise UAC.
+- Nothing was pushed, no tag was created, and no formal release was performed.
