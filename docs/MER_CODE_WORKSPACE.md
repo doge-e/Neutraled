@@ -90,7 +90,7 @@ and the record carries a usable SHA-1) runs a content check on a worker thread. 
 - **Unverified (the record exists but proves nothing yet)** - the title becomes `· content unverified` (gray; `· verifying…` while a check runs).
   Three ways in: the record has no size/timestamp (trees exported by an older version), there is no usable `sourceSha1` (same thing), or the
   stat matches but the content check has not run yet / did not decide. The node explains the reason and, when a check is possible, says
-  "Click "Verify" in the toolbar to hash the current data.win and confirm". **A missing SHA-1 is never treated as "probably fine".**
+  "Click "Verify" (next to the filter box, or the button of the same name in the toolbar) to hash the current data.win and confirm". **A missing SHA-1 is never treated as "probably fine".**
 - **Unknown** - `· unverified` is appended to the title (gray), meaning "there is no export record (a tree exported by an older version)",
   "no data.win is currently open", or "the recorded data.win no longer exists". Clicking "Export vanilla" once supplies the source record.
 - **Fresh** - only reachable through a hash match: the title stays `Vanilla code (read-only) · ch2` (orange), with a
@@ -115,8 +115,8 @@ and the record carries a usable SHA-1) runs a content check on a worker thread. 
   that moved mid-read proves nothing, so it is thrown away rather than compared.
 - **Failure is explicit** - I/O errors (exclusive lock, permission) come back as `Failed`, the status bar says so, and `ApplyContent` keeps the
   tree at Unverified: a failed check can never leave a Fresh behind.
-- **Explicit entry point** - toolbar "Verify" (next to "Search vanilla"), plus one automatic check per unseen `path|size|mtime` when the pane opens
-  and the record has a hash.
+- **Explicit entry point** - the "Verify" button next to the tree filter box (a duplicate sits at the end of the toolbar, where a narrow window clips it first),
+  plus one automatic check per unseen `path|size|mtime` when the pane opens and the record has a hash.
 - **Cost (measured, this machine, best of two runs)** - ch1 14.5 MB 26 ms, ch2 68.8 MB 136 ms, ch3 128 MB 224 ms, ch4 134 MB 239 ms,
   ch5 167 MB 283 ms. This is why the automatic check is allowed, and why it still runs off the UI thread.
 - **What it does not do** - verifying a *different* data.win than the tree came from is refused (`NotComparable`) instead of compared; a tree that
@@ -144,7 +144,7 @@ and the record carries a usable SHA-1) runs a content check on a worker thread. 
 
 - The tree indexes only `.gml` (`index.tsv` / `assets.tsv` and the like must be inspected via "Open directory" in Explorer).
 - Export is a full-chapter dump with no per-file increment: after changing data.win you must click "Export vanilla" again to see the new content (it overwrites the same directory).
-  Forgetting to re-export does not fail silently: a size/time change marks `stale` instantly, and an in-place rewrite that keeps both (timestamp-preserving copies) is caught by the SHA-1 check on the next open, or by clicking Verify in the toolbar.
+  Forgetting to re-export does not fail silently: a size/time change marks `stale` instantly, and an in-place rewrite that keeps both (timestamp-preserving copies) is caught by the SHA-1 check on the next open, or by clicking Verify next to the filter box.
 - The ch1 dump does not include `assets.tsv`, so object/script indexes in ch1 vanilla code remain numeric (slightly less readable; consistent with the long-standing issue in `mapedit dump-code`).
 
 ## Relationship to data.win

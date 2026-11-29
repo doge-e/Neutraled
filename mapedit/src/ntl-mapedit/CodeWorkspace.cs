@@ -270,9 +270,10 @@ public sealed class CodeWorkspace : UserControl
 
         // A filter box above the file tree (filters vanilla code file names; together with the "Search vanilla" button it can search full text).
         _treeHost.Dock = DockStyle.Fill;
-        _treeHost.ColumnCount = 1;
+        _treeHost.ColumnCount = 2;
         _treeHost.RowCount = 2;
         _treeHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _treeHost.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
         _treeHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         _treeHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _treeHost.BackColor = Theme.Bg1;
@@ -288,9 +289,18 @@ public sealed class CodeWorkspace : UserControl
         _filter.TextChanged += (_, _) => { _filterTimer.Stop(); _filterTimer.Start(); };
         _tips.SetToolTip(_filter, "Type a file name fragment → list only matching vanilla code files; type a keyword and click \"Search vanilla\" → search the full text.");
 
+        // The toolbar runs out of horizontal room on a 1500 px window (the "Verify" button at its end gets clipped),
+        // and the verdict it produces is shown in this tree, so keep a second entry point right next to the filter box.
+        var verifyBtn = new Button { Text = "Verify", Dock = DockStyle.Fill, Height = 26, Margin = new Padding(2, 0, 0, 0) };
+        Theme.StyleButton(verifyBtn);
+        verifyBtn.Click += (_, _) => StartContentVerify(auto: false);
+        _tips.SetToolTip(verifyBtn, "Re-check whether the vanilla code tree matches the current data.win (SHA-1, in the background). Same as the toolbar button of the same name.");
+
         _tree.Margin = new Padding(0);
         _treeHost.Controls.Add(_filter, 0, 0);
+        _treeHost.Controls.Add(verifyBtn, 1, 0);
         _treeHost.Controls.Add(_tree, 0, 1);
+        _treeHost.SetColumnSpan(_tree, 2);
         _grid.Controls.Add(_treeHost, 0, 1);
     }
 
