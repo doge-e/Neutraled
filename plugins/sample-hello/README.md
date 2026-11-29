@@ -1,27 +1,27 @@
-# sample-hello —— 最小示例插件
+# sample-hello — the minimal sample plugin
 
-这是仓库自带的示例插件：加载/卸载时写日志，在部署前回一段 JSON，在导入后写一行日志。
-它演示了插件系统的最小闭环：**清单 + 一个继承 `PluginBase` 的类 + 由 SDK 编译出的 DLL**。
+This is the sample plugin shipped with the repository: it logs on load/unload, returns a JSON snippet before deploy, and writes one log line after import.
+It demonstrates the minimal loop of the plugin system: **a manifest + a class deriving from `PluginBase` + a DLL compiled against the SDK**.
 
-## 构建（源码就在本目录，编译产物也回本目录）
+## Build (the source is here; build output comes back here too)
 
 ```
 dotnet build sdk\samples\SampleHello\SampleHello.csproj -c Release
 ```
 
-`sdk/samples/SampleHello/SampleHello.csproj` 通过 `<Compile Include>` 链接本目录的 `SampleHello.cs`，
-构建后由 `CopyPluginToPluginDir` 目标自动把 `SampleHello.dll` 复制回本目录。
-也可以手工构建：新建 net9.0 类库，引用 `sdk/Neutraled.PluginSdk/Neutraled.PluginSdk.csproj`（`Private="false"`），把 DLL 命名为 `SampleHello.dll` 放进本目录。
+`sdk/samples/SampleHello/SampleHello.csproj` link-compiles this directory's `SampleHello.cs` via `<Compile Include>`;
+after the build, the `CopyPluginToPluginDir` target copies `SampleHello.dll` back here automatically.
+You can also build by hand: create a net9.0 class library, reference `sdk/Neutraled.PluginSdk/Neutraled.PluginSdk.csproj` (`Private="false"`), name the DLL `SampleHello.dll` and drop it in this directory.
 
-## 文件
+## Files
 
-| 文件 | 说明 |
+| File | Description |
 | --- | --- |
-| `plugin.json` | 插件清单（`id` 必须与目录名 `sample-hello` 一致） |
-| `SampleHello.cs` | 插件源码：`HelloPlugin : PluginBase` |
-| `SampleHello.dll` | 构建产物（不随仓库分发时可用上面的命令生成） |
+| `plugin.json` | plugin manifest (`id` must match the directory name `sample-hello`) |
+| `SampleHello.cs` | plugin source: `HelloPlugin : PluginBase` |
+| `SampleHello.dll` | build output (generate it with the command above if it is not distributed with the repo) |
 
-## 清单要点
+## Manifest highlights
 
 ```json
 {
@@ -33,23 +33,23 @@ dotnet build sdk\samples\SampleHello\SampleHello.csproj -c Release
 }
 ```
 
-- `type` 必须是**入口类型的完整名**（留空则自动取第一个实现 `INeutraledPlugin` 的公开类型）。
-- `permissions` 里声明 `mods.read`：示例只读 mod 数量，不需要写权限。
-- 省掉 `enabled` 字段即为默认启用；`--plugin-enable/--plugin-disable` 会写这个字段。
+- `type` must be the **full name of the entry type** (empty = automatically take the first public type implementing `INeutraledPlugin`).
+- `permissions` declares `mods.read`: the sample only reads the mod count, so it needs no write permission.
+- Omitting `enabled` means enabled by default; `--plugin-enable/--plugin-disable` write this field.
 
-## 声明的钩子
+## Declared hooks
 
-源码里 `protected override IReadOnlyList<string> Hooks => new[] { PluginHooks.BeforeDeploy, PluginHooks.AfterImport };`
-—— 加载时宿主会登记并打印（`register\tsample-hello\tbefore_deploy,after_import`）。
+The source has `protected override IReadOnlyList<string> Hooks => new[] { PluginHooks.BeforeDeploy, PluginHooks.AfterImport };`
+— on load the host registers and prints them (`register\tsample-hello\tbefore_deploy,after_import`).
 
-## 验证
+## Verification
 
 ```
-ntl-gui.exe --plugin-list                        # 状态应为 enabled，且无「入口程序集缺失」
-ntl-gui.exe --plugin-hooks                       # 应打印 [加载] sample-hello 与 register 行
+ntl-gui.exe --plugin-list                        # status should be enabled, with no "entry assembly is missing" diagnostic
+ntl-gui.exe --plugin-hooks                       # should print [loaded] sample-hello and a register line
 ntl-gui.exe --plugin-info sample-hello
-ntl-gui.exe --plugin-disable sample-hello        # plugin.json 里 enabled 变 false
-ntl-gui.exe --plugin-enable  sample-hello        # 再变回 true
+ntl-gui.exe --plugin-disable sample-hello        # enabled becomes false in plugin.json
+ntl-gui.exe --plugin-enable  sample-hello        # back to true
 ```
 
-开发第三方插件的完整指南见 `sdk/README.md`；管理文档见 `docs/MANAGE.md` 第 7 节「插件与钩子」。
+See `sdk/README.md` for the full third-party plugin guide; see `docs/MANAGE.md` section 7, "Plugins and hooks", for management documentation.

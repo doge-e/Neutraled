@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <ApplicationIcon>..\tools\icon.ico</ApplicationIcon>
-    <!-- v1.1.0：Studio 并进 ntl-gui.exe，不再单独产出 exe（Program.Main 保留为库入口）。 -->
+    <!-- v1.1.0: Studio was merged into ntl-gui.exe and no longer produces a separate exe (Program.Main is kept as the library entry point). -->
     <OutputType>Library</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>

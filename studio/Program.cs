@@ -8,8 +8,9 @@ public static class Program
     public static string NeutraledRoot => Path.Combine(GameRoot, "Neutraled");
     public static string LiveRoot => Path.Combine(NeutraledRoot, "live");
     public static string ModsRoot => Path.Combine(NeutraledRoot, "mods");
-    /// <summary>v1.1.0：Studio 并进 ntl-gui.exe，所以"再拉起 builder"= 再拉起自己（--deploy / --launch）。
-    /// 保留 BuilderExe 这个名字（--headless selftest 的 JSON 字段也从 1.0.x 就叫这个，别让脚本失配）。</summary>
+    /// <summary>v1.1.0: Studio was merged into ntl-gui.exe, so "spawn the builder again" means spawning ourselves
+    /// again (--deploy / --launch). The name BuilderExe is kept (the --headless selftest JSON field has been
+    /// called that since 1.0.x; do not break scripts).</summary>
     public static string SelfExe => Path.Combine(AppContext.BaseDirectory, "ntl-gui.exe");
     public static string BuilderExe => Environment.ProcessPath ?? SelfExe;
     public static string ApiRegistry => Path.Combine(NeutraledRoot, "api-registry.json");
@@ -34,18 +35,19 @@ public static class Program
         return AppContext.BaseDirectory;
     }
 
-    /// <summary>自检模式（--selftest）：启动后自动触发补全等交互，便于无人值守验证。</summary>
+    /// <summary>Self-test mode (--selftest): triggers completion and other interactions automatically after start-up, for unattended verification.</summary>
     public static bool SelfTest { get; private set; }
 
     [STAThread]
     public static int Main(string[] args)
     {
-        // UX-29：--headless 只跑可脚本化检查，不创建窗口（selftest / plan）。
+        // UX-29: --headless runs scriptable checks only and creates no window (selftest / plan).
         if (args.Any(a => a.Equals("--headless", StringComparison.OrdinalIgnoreCase)))
             return RunHeadless(args);
         SelfTest = args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
-        // v1.1.0：Studio 是库（不再产出 exe），WinForms 源生成器不会生成 ApplicationConfiguration，
-        // 这里显式做同样的初始化（等价于 ApplicationConfiguration.Initialize() 的默认行为）。
+        // v1.1.0: Studio is a library (it no longer produces an exe), so the WinForms source generator does
+        // not emit ApplicationConfiguration; do the same initialisation explicitly here (equivalent to the
+        // default ApplicationConfiguration.Initialize() behaviour).
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
@@ -53,7 +55,7 @@ public static class Program
         return 0;
     }
 
-    /// <summary>Studio 的无窗口入口：--headless selftest 检查环境；--headless plan [--chapter X] 打印部署参数。</summary>
+    /// <summary>Windowless Studio entry point: --headless selftest checks the environment; --headless plan [--chapter X] prints the deploy arguments.</summary>
     private static int RunHeadless(string[] args)
     {
         var tail = args.SkipWhile(a => !a.Equals("--headless", StringComparison.OrdinalIgnoreCase)).Skip(1).ToArray();
@@ -110,7 +112,7 @@ public static class Program
     {
         var chapter = HeadlessOption(args, "--chapter");
         if (chapter.Length == 0) chapter = "root";
-        var valid = chapter is "root" or "all" or "chapter1" or "chapter2" or "chapter3" or "chapter4" or "chapter5";   // ntl:chapter4-ok 显式章节白名单
+        var valid = chapter is "root" or "all" or "chapter1" or "chapter2" or "chapter3" or "chapter4" or "chapter5";   // ntl:chapter4-ok explicit chapter allow-list
         var result = new
         {
             ok = valid,
@@ -123,7 +125,7 @@ public static class Program
         return valid ? 0 : 2;
     }
 
-    /// <summary>运行 builder 并实时回传输出。</summary>
+    /// <summary>Runs the builder and streams its output back in real time.</summary>
     public static async Task<int> RunBuilderAsync(string args, Action<string>? onLine = null,
         CancellationToken ct = default)
     {
@@ -147,8 +149,9 @@ public static class Program
         return p.ExitCode;
     }
 
-    /// <summary>C4 P1-6：启动游戏统一走 builder --launch（部署/缓存/会话/自愈一条链），不再裸 steam://。
-    ///   bare --launch = root；需要章节请用 ntl-gui、CLI，或 Studio 工具栏的章节选择（该选择只用于部署）。</summary>
+    /// <summary>C4 P1-6: launching the game always goes through builder --launch (deploy / cache / session / self-heal
+    ///   in one chain); no more bare steam://. A bare --launch = root; for a chapter use ntl-gui, the CLI, or
+    ///   the Studio toolbar chapter picker (that picker is used for deploys only).</summary>
     public static async Task LaunchGameAsync(Action<string>? onLine = null)
     {
         try
@@ -160,7 +163,7 @@ public static class Program
         catch (Exception ex) { MessageBox.Show(Localizer.T("启动游戏失败: {0}", ex.Message), "Neutraled Studio"); }
     }
 
-    /// <summary>请求游戏热重载 live 脚本（写标志文件，游戏内检测后执行）。</summary>
+    /// <summary>Requests a hot reload of the live scripts in game (writes a flag file that the game checks and then acts on).</summary>
     public static void RequestHotReload()
     {
         try
@@ -172,7 +175,7 @@ public static class Program
         catch { }
     }
 
-    /// <summary>读取游戏运行时日志尾部。</summary>
+    /// <summary>Reads the tail of the game runtime log.</summary>
     public static string ReadGameLog(int maxLines = 400)
     {
         try

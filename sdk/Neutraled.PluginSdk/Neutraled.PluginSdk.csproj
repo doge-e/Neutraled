@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Neutraled 插件 SDK。第三方插件项目引用本项目的产物 ntl-builder.dll，
-       实现 Neutraled.Builder.INeutraledPlugin（或派生 PluginBase）。
-       构建：dotnet build sdk\Neutraled.PluginSdk\Neutraled.PluginSdk.csproj -c Release -->
+  <!-- Neutraled plugin SDK. Third-party plugin projects reference this project's output, ntl-builder.dll,
+       and implement Neutraled.Builder.INeutraledPlugin (or derive from PluginBase).
+       Build: dotnet build sdk\Neutraled.PluginSdk\Neutraled.PluginSdk.csproj -c Release -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -10,15 +10,15 @@
     <RootNamespace>Neutraled.Builder</RootNamespace>
     <Version>1.0.1</Version>
 
-    <!-- ★ 必须与主程序集同名（builder\Neutraled.Builder.csproj 的 AssemblyName=ntl-builder）。
-         插件 DLL 里的 TypeRef 指向 ntl-builder，运行时 PluginHost 的 Resolving 钩子把它短路回
-         主程序那一份；名字不一致 → 出现两份 INeutraledPlugin → 强转静默失败。 -->
+    <!-- ★ Must use the same name as the host assembly (AssemblyName=ntl-builder in builder\Neutraled.Builder.csproj).
+         The TypeRef in a plugin DLL points at ntl-builder; at runtime the PluginHost Resolving hook short-circuits
+         it back to the host's copy. A name mismatch → two copies of INeutraledPlugin → casts fail silently. -->
     <AssemblyName>ntl-builder</AssemblyName>
-    <!-- 与主程序一致，便于运行时/诊断核对 -->
+    <!-- Keep in sync with the host for runtime/diagnostic checks -->
     <AssemblyVersion>1.0.1.0</AssemblyVersion>
     <FileVersion>1.0.1.0</FileVersion>
 
-    <!-- 插件作者能直接看到契约的中文注释 -->
+    <!-- Emit XML docs so plugin authors can see the contract comments -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>

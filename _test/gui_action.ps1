@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Clicks = "",           # "x,y;x,y" 屏幕绝对坐标，依次点击
+    [string]$Clicks = "",           # "x,y;x,y" absolute screen coordinates, clicked in order
     [int]$DelayMs = 900,
     [string]$Out = "",
     [switch]$NoShot

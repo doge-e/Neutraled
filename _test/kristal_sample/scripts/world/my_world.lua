@@ -1,4 +1,4 @@
--- 自定义世界逻辑
+-- Custom world logic
 function Mod:onWorldStart()
     Game.world:addNPC("npc_test", 100, 200)
 end

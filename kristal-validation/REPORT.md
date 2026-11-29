@@ -1,17 +1,17 @@
-# Kristal 批量验证报告
+# Kristal Batch Validation Report
 
-- 文件总数: 780
-- 语法通过: 765
-- 语法可疑: 15
+- Total files: 780
+- Syntax OK: 765
+- Syntax suspicious: 15
 
-## 未实现的 API
-- coroutine. : 3 次
-- load( : 2 次
-- love.event. : 2 次
-- loadstring : 1 次
-- debug. : 1 次
+## Unimplemented APIs
+- coroutine. : 3 occurrences
+- load( : 2 occurrences
+- love.event. : 2 occurrences
+- loadstring : 1 occurrence
+- debug. : 1 occurrence
 
-## 风险最高的脚本
+## Highest-risk scripts
 - [40] libraries\kristal-chapter4-lib-main\scripts\world\events\climbentry.lua coroutine. x3, debug. x1
 - [20] libraries\flux.lua loadstring x1, load( x1
 - [15] scripts\world\cutscenes\dwcuts_main.lua love.event. x1

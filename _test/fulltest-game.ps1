@@ -284,10 +284,12 @@ try {
     # ---------------- console (game is still in root after the first target) ----------------
     if (-not $SkipConsole) {
         Run-Step 'console-root' 'Console: autorun battery in chapter1 (version / eval / save export)' {
-            # 2026-11-01 C5：本机 OS 级按键注入失效（keybd_event 后 GetAsyncKeyState 高位数=0，
-            # 前台被 GameInputSvc 长期占住），F2 键路径无法在无头环境验证；root 进程也不消费
-            # autorun.console（实测 root 不执行，chapter 进程正常，待查）。改用 chapter1 进程的
-            # autorun 电池（产品自带非交互入口）+ save 导出断言控制台命令管线。
+            # 2026-11-01 C5: OS-level key injection fails on this machine (GetAsyncKeyState high
+            # bit = 0 after keybd_event; the foreground is held by GameInputSvc), so the F2 key
+            # path cannot be verified headless. The root process also ignores autorun.console
+            # (measured: root does not run it, the chapter process is fine, TBD). Fall back to
+            # the chapter1 process's autorun battery (product's built-in non-interactive entry)
+            # plus save export to assert the console command pipeline.
             Set-TestConfig $true 1
             Get-Process -Name 'DELTARUNE' -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep -Seconds 3
@@ -301,7 +303,8 @@ try {
             New-Item -ItemType Directory -Force -Path (Split-Path $autorun) | Out-Null
             $bat = @('version', 'eval 1+2', 'help', ('save ' + $saveName)) -join [string][char]13 + [string][char]10
             [IO.File]::WriteAllText($autorun, $bat + [string][char]13 + [string][char]10, (New-Object System.Text.UTF8Encoding($false)))
-            # root 进程不消费 autorun，同名文件放到游戏根也无害；chapter 进程读存档区那份
+            # The root process does not consume autorun, so a same-named file in the game root is
+            # harmless; the chapter process reads the copy in the save area.
             Try { [IO.File]::WriteAllText((Join-Path $G 'Neutraled\autorun.console'), $bat, (New-Object System.Text.UTF8Encoding($false))) } Catch { }
             Start-Process 'steam://rungameid/1671210'
             Start-Sleep -Seconds ($BootWait + 8)

@@ -1,16 +1,17 @@
 -- ============================================================
--- Neutraled 控制台 (Kristal 库版)
---   注入方式：mods/<激活的 mod>/libraries/ntlconsole/
---   不改引擎任何文件 —— 只包装 LOVE 回调，任何 Kristal 版本都能用。
---   F2 开关 · Enter 执行 · Esc 关闭 · ↑/↓ 历史
+-- Neutraled console (Kristal library version)
+--   Injection path: mods/<active mod>/libraries/ntlconsole/
+--   Does not modify any engine file — it only wraps LOVE callbacks, so it works with any Kristal version.
+--   F2 toggle · Enter run · Esc close · ↑/↓ history
 -- ============================================================
 local C = {}
 _G.NTLConsole = C
 
 -- ============================================================
--- 文案表（zh / en）
---   ★ 这一行的占位符由 builder 在注入时替换成配置文件里的语言（zh / en）；
---     手动改成 "en" 也可以。占位符没被替换（直接跑源码）时按 zh 处理。
+-- Text table (zh / en)
+--   * The placeholder on the next line is replaced by the builder at injection time with the language
+--     from the config file (zh / en); setting it to "en" by hand also works. If the placeholder is not
+--     replaced (running the source directly), zh is used.
 -- ============================================================
 local NTL_LANG = "@@NTL_LANG@@"
 local S = {
@@ -100,7 +101,7 @@ local function T(k, ...)
     if select("#", ...) > 0 then return string.format(s, ...) end
     return s
 end
--- 日志配色判据（drawConsole 用）：错误前缀 / 失败关键词，中英各一套
+-- Log colour rules (used by drawConsole): error prefix / failure keyword, one set for zh and one for en
 local COL_ERR = (LANG == "en") and "Error:" or "错误"
 local COL_FAIL = (LANG == "en") and "Failed" or "失败"
 
@@ -113,13 +114,14 @@ C.histIdx = 0
 C.font = nil
 C.scroll = 0
 C.lastToggle = -10
-C.lastText = -10          -- 最近一次 textinput 的时间（用来判断 textinput 到底有没有在工作）
-C.lastFallback = -10      -- 最近一次"键盘兜底补字"的时间
+C.lastText = -10          -- time of the last textinput (used to tell whether textinput is actually working)
+C.lastFallback = -10      -- time of the last "keyboard fallback character"
 C.lastFallbackChar = nil
 
--- ---------- 键名 → 字符（兜底用） ----------
--- ⚠ 中文输入法开着时，SDL **不会**发 textinput（字母被输入法吃掉）→ 只能从键盘事件自己补字符。
---    F2/Esc 能收到说明键盘事件本身是通的（实测：控制台能开能关，就是打不进字）。
+-- ---------- Key name -> character (for the fallback) ----------
+-- WARNING: while a CJK input method is active, SDL does **not** send textinput (the IME eats the letters),
+--    so characters have to be reconstructed from keyboard events. F2/Esc still arriving proves that keyboard
+--    events themselves work (measured: the console opens and closes, it just receives no text).
 local SHIFT_MAP = {
     ["1"] = "!", ["2"] = "@", ["3"] = "#", ["4"] = "$", ["5"] = "%",
     ["6"] = "^", ["7"] = "&", ["8"] = "*", ["9"] = "(", ["0"] = ")",
@@ -146,7 +148,7 @@ local function keyToChar(key)
     return key
 end
 
--- ---------- 日志（写到 LOVE 存档目录，方便排查） ----------
+-- ---------- Logging (written to the LOVE save directory for troubleshooting) ----------
 local function logf(s)
     pcall(function()
         love.filesystem.append("ntlconsole.log", os.date("[%H:%M:%S] ") .. tostring(s) .. "\n")
@@ -160,9 +162,9 @@ local function out(s)
     C.scroll = 0
 end
 
--- ---------- 字体 ----------
+-- ---------- Font ----------
 local FONT_CANDS = {
-    { "assets/fonts/ntl_cjk.ttf", 18 },   -- Neutraled 注入的中文字体
+    { "assets/fonts/ntl_cjk.ttf", 18 },   -- CJK font injected by Neutraled
     { "assets/fonts/ja_main.ttf", 18 },
     { "assets/fonts/small.ttf", 14 },
 }
@@ -176,10 +178,10 @@ local function getFont()
     return C.font
 end
 
--- ---------- 宿主数据 ----------
+-- ---------- Host data ----------
 local function G() return rawget(_G, "Game") end
 
--- ---------- 命令 ----------
+-- ---------- Commands ----------
 local cmds = {}
 local function CMD(name, usage, help, fn) cmds[name] = { usage = usage, help = help, fn = fn } end
 
@@ -288,7 +290,7 @@ local function run(line)
     C.histIdx = #C.history + 1
     local before = #C.lines
     out("> " .. line)
-    logf("执行: " .. line)
+    logf("run: " .. line)
     local name, rest = line:match("^(%S+)%s*(.*)$")
     local c = cmds[name]
     if not c then out(T("unknown_cmd", tostring(name))) end
@@ -300,10 +302,10 @@ local function run(line)
     for i = before + 1, #C.lines do logf("   " .. C.lines[i]) end
 end
 
--- ---------- 按键 ----------
+-- ---------- Key input ----------
 local function toggle()
     local t = love.timer.getTime()
-    if t - C.lastToggle < 0.12 then return end   -- 去抖（原来 0.25 太大，用户反馈"按快了没反应"）
+    if t - C.lastToggle < 0.12 then return end   -- debounce (0.25 was too long; users reported that pressing quickly did nothing)
     C.lastToggle = t
     C.open = not C.open
     C.input = ""
@@ -315,13 +317,13 @@ local function toggle()
             out(T("banner_hint"))
         end
     end
-    logf(C.open and "打开控制台" or "关闭控制台")
+    logf(C.open and "console opened" or "console closed")
 end
 
 function C.keypressed(key, scancode, is_repeat)
     if key == "f2" then toggle(); return true end
     if not C.open then return false end
-    if key == "escape" then C.open = false; logf("关闭控制台(Esc)"); return true end
+    if key == "escape" then C.open = false; logf("console closed (Esc)"); return true end
     if key == "return" or key == "kpenter" then run(C.input); C.input = ""; return true end
     if key == "backspace" then C.input = C.input:sub(1, -2); return true end
     if key == "up" then
@@ -335,7 +337,7 @@ function C.keypressed(key, scancode, is_repeat)
     end
     if key == "pageup" then C.scroll = math.min(C.scroll + 3, math.max(0, #C.lines - 1)); return true end
     if key == "pagedown" then C.scroll = math.max(C.scroll - 3, 0); return true end
-    -- ★ 字符兜底：输入法开着时 SDL 不发 textinput，这里自己把字符补上
+    -- * Character fallback: with an IME active SDL sends no textinput, so the character is appended here
     local ch = keyToChar(key)
     if ch then
         if love.timer.getTime() - C.lastText > 0.3 then
@@ -350,7 +352,7 @@ function C.keypressed(key, scancode, is_repeat)
         if ok and t then C.input = C.input .. t end
         return true
     end
-    return true   -- 打开时吞掉其它按键，别让游戏同时响应
+    return true   -- swallow other keys while open so the game does not react at the same time
 end
 
 function C.textinput(t)
@@ -358,7 +360,7 @@ function C.textinput(t)
     local now = love.timer.getTime()
     C.lastText = now
     if t == "\r" or t == "\n" then return true end
-    -- 去重：这个字符刚被键盘兜底补上过（同一个键先 keypress 后 textinput）→ 撤掉兜底那次
+    -- De-duplicate: this character was just added by the keyboard fallback (same key: keypress then textinput), so undo the fallback insertion
     if C.lastFallbackChar and t == C.lastFallbackChar and now - C.lastFallback < 0.15 then
         C.input = C.input:sub(1, -(#t + 1))
         C.lastFallbackChar = nil
@@ -368,7 +370,7 @@ function C.textinput(t)
     return true
 end
 
--- ---------- 绘制 ----------
+-- ---------- Drawing ----------
 local function drawConsole()
     if not C.open then return end
     local f = getFont()
@@ -386,7 +388,7 @@ local function drawConsole()
     local lineH = f:getHeight() + 2
     local maxLines = math.floor((h - 76) / lineH)
     local total = #C.lines
-    local last = total - C.scroll                      -- 视口最后一行
+    local last = total - C.scroll                      -- last line of the viewport
     local first = math.max(1, last - maxLines + 1)
     if last > total then last = total end
     local y = 52
@@ -403,10 +405,10 @@ local function drawConsole()
     love.graphics.pop()
 end
 
--- ---------- 挂接 LOVE 回调（幂等） ----------
+-- ---------- Hook the LOVE callbacks (idempotent) ----------
 local function hook()
     if rawget(_G, "__NTL_CONSOLE_HOOKED") then
-        logf("库已加载（已挂接过，跳过）")
+        logf("library already loaded (already hooked, skipping)")
         return
     end
     rawset(_G, "__NTL_CONSOLE_HOOKED", true)
@@ -414,7 +416,7 @@ local function hook()
     local kp = love.keypressed
     love.keypressed = function(key, scancode, is_repeat)
         local ok, consumed = pcall(C.keypressed, key, scancode, is_repeat)
-        if not ok then logf("keypressed 错误: " .. tostring(consumed)) end
+        if not ok then logf("keypressed error: " .. tostring(consumed)) end
         if consumed then return end
         if kp then return kp(key, scancode, is_repeat) end
     end
@@ -422,7 +424,7 @@ local function hook()
     local ti = love.textinput
     love.textinput = function(t)
         local ok, consumed = pcall(C.textinput, t)
-        if not ok then logf("textinput 错误: " .. tostring(consumed)) end
+        if not ok then logf("textinput error: " .. tostring(consumed)) end
         if consumed then return end
         if ti then return ti(t) end
     end
@@ -431,10 +433,10 @@ local function hook()
     love.draw = function(...)
         if dr then dr(...) end
         local ok, err = pcall(drawConsole)
-        if not ok then logf("draw 错误: " .. tostring(err)) end
+        if not ok then logf("draw error: " .. tostring(err)) end
     end
 
-    logf("控制台已挂接（F2 开关）")
+    logf("console hooked (F2 toggles)")
 end
 
 hook()

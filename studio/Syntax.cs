@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Neutraled.Studio;
 
-/// <summary>NTL Script / GML 语法高亮规则。</summary>
+/// <summary>Syntax highlighting rules for NTL Script / GML.</summary>
 public static class Syntax
 {
     public const string Keywords = "let|if|else|while|for|return|break|continue|true|false|undefined|null|function";
@@ -29,7 +29,7 @@ public static class Syntax
         public bool Italic;
     }
 
-    /// <summary>返回按优先级排列的高亮规则（先匹配者优先）。</summary>
+    /// <summary>Returns the highlighting rules in priority order (the first match wins).</summary>
     public static List<Rule> Build()
     {
         var kw = "\b(?:" + Keywords + ")\b";

@@ -1,19 +1,19 @@
-# Neutraled 控制台自动化脚本示例
-# 用控制台执行:  run demo
-# 或以 mod 身份调用: ntl_console_run("demo")
+# Neutraled console automation script example
+# Run it from the console:  run demo
+# Or call it as a mod: ntl_console_run("demo")
 
-# 注释用 # 或 //
-log ===== 自动化脚本开始 =====
+# Comments use # or //
+log ===== automation script start =====
 
-# 查看版本与性能
+# version and performance
 version
 profile
 
-# 环境信息
+# environment info
 room
 timing
 
-# 打开时截图
+# take a screenshot on open
 screenshot auto_start
 
-log ===== 自动化脚本结束 =====
+log ===== automation script end =====

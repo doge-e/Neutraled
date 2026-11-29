@@ -231,7 +231,7 @@ if (-not $SkipPackage) {
         $o = & powershell -ExecutionPolicy Bypass -File (Join-Path $N 'tools\package.ps1') -Out $RelOut 2>&1
         $ec = $LASTEXITCODE
         $o | Set-Content -Path (Join-Path $OutDir 'logs\package.txt') -Encoding UTF8
-        # tools\package.ps1 现在的布局是 <RelOut>\Neutraled-<ver>\{install,src}；老布局才是 <RelOut>\bin\
+        # tools\package.ps1 now lays out <RelOut>\Neutraled-<ver>\{install,src}; the old layout was <RelOut>\bin\
         $built = (Test-Path -LiteralPath (Join-Path $RelOut 'bin\ntl-gui.exe')) -or
                  [bool](Get-ChildItem -LiteralPath $RelOut -Directory -Filter 'Neutraled-*' -ErrorAction SilentlyContinue |
                         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'install\ntl-gui.exe') })

@@ -227,7 +227,7 @@ try {
     Run-Step 'ext-console-f2' 'F2 opens Neutraled console inside Kristal engine' {
         $before = 0
         if (Test-Path -LiteralPath $kristalLog) { $before = @(Get-Content -LiteralPath $kristalLog -Encoding UTF8).Count }
-        # LÖVE rebuilds its window while loading, and a background process can have its
+        # Love2D (LOVE) rebuilds its window while loading, and a background process can have its
         # SetForegroundWindow silently refused -> one shot is not enough. Re-grab and re-send.
         $focused = $false; $after = $before; $tries = 0
         for ($i = 0; $i -lt 8; $i++) {

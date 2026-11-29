@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 第二个示例插件 sample-clock：源码就在本目录，产物打成 sample-clock.ntlplugin，
-       用 ntl-builder 的 plugin-install 子命令安装到 plugins\sample-clock\。
-       构建：dotnet build sdk\samples\SampleClock\SampleClock.csproj -c Release
-       打包：powershell -File sdk\build-samples.ps1 -PackageOut <目录> -->
+  <!-- Second sample plugin, sample-clock: the source is in this directory and the output is packaged as sample-clock.ntlplugin,
+       installed into plugins\sample-clock\ with ntl-builder's plugin-install subcommand.
+       Build: dotnet build sdk\samples\SampleClock\SampleClock.csproj -c Release
+       Package: powershell -File sdk\build-samples.ps1 -PackageOut <dir> -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- plugin.json 与 DLL 一起进包 -->
+    <!-- plugin.json ships in the package together with the DLL -->
     <None Update="plugin.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

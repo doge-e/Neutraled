@@ -1,24 +1,24 @@
-# SampleClock —— 第二个示例插件
+# SampleClock — the second sample plugin
 
-比 `sample-hello` 多演示三件事：**声明多个钩子、用权限自检、读写 Neutraled 配置**。
+It demonstrates three things beyond `sample-hello`: **declaring multiple hooks, using permission self-checks, and reading/writing Neutraled config**.
 
 ```
 dotnet build sdk\samples\SampleClock\SampleClock.csproj -c Release
 ```
 
-源码 `SampleClock.cs` 就在本目录，`plugin.json` 也在本目录；构建产物在 `bin/Release/net9.0/`。
-`dotnet build` 后可由 `sdk\build-samples.ps1` 打包成 `dist\sample-clock.ntlplugin`。
+The source `SampleClock.cs` and `plugin.json` live in this directory; build output goes to `bin/Release/net9.0/`.
+After `dotnet build`, `sdk\build-samples.ps1` can package it into `dist\sample-clock.ntlplugin`.
 
-## 行为
+## Behavior
 
-| 位置 | 行为 |
+| Location | Behavior |
 | --- | --- |
-| 钩子声明 | `protected override IReadOnlyList<string> Hooks => new[] { PluginHooks.BeforeDeploy, PluginHooks.AfterDeploy, PluginHooks.BeforeExit };` |
-| `OnInit` | `HasPermission(PluginPermissions.FilesRead)` 自检后读配置 `clock.last`，日志打印「上次记录=(…)」 |
-| `OnHook(before_deploy/after_deploy)` | 打印负载长度 |
-| `OnHook(before_exit)` | `HasPermission(PluginPermissions.FilesWrite)` 自检后把当前时间写入配置 `clock.last` |
+| Hook declaration | `protected override IReadOnlyList<string> Hooks => new[] { PluginHooks.BeforeDeploy, PluginHooks.AfterDeploy, PluginHooks.BeforeExit };` |
+| `OnInit` | after a `HasPermission(PluginPermissions.FilesRead)` self-check, reads config `clock.last` and logs "last record=(…)" |
+| `OnHook(before_deploy/after_deploy)` | logs the payload length |
+| `OnHook(before_exit)` | after a `HasPermission(PluginPermissions.FilesWrite)` self-check, writes the current time to config `clock.last` |
 
-## 清单
+## Manifest
 
 ```json
 {
@@ -30,13 +30,13 @@ dotnet build sdk\samples\SampleClock\SampleClock.csproj -c Release
 }
 ```
 
-## 验证
+## Verification
 
 ```
 ntl-gui.exe --plugin-install sdk\samples\SampleClock\dist\sample-clock.ntlplugin
-ntl-gui.exe --plugin-list                  # enabled；无诊断
+ntl-gui.exe --plugin-list                  # enabled; no diagnostics
 ntl-gui.exe --plugin-hooks                 # register\tsample-clock\tbefore_deploy,after_deploy,before_exit
-ntl-gui.exe --plugin-info sample-clock     # 权限: files.read, files.write
+ntl-gui.exe --plugin-info sample-clock     # permissions: files.read, files.write
 ```
 
-完整开发指南见 `sdk/README.md`。
+See `sdk/README.md` for the full development guide.

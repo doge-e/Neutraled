@@ -1,9 +1,9 @@
 {
   "id": "sample-clock",
-  "name": "示例时钟插件",
+  "name": "Sample Clock Plugin",
   "version": "1.0.0",
   "author": "Neutraled",
-  "description": "第二个示例插件：声明 3 个钩子，演示权限自检（files.read / files.write）与配置读写。",
+  "description": "Second sample plugin: declares 3 hooks and demonstrates permission self-checks (files.read / files.write) plus config read/write.",
   "entry": "SampleClock.dll",
   "type": "SampleClock.ClockPlugin",
   "permissions": [

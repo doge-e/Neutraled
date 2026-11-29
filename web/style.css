@@ -1,6 +1,6 @@
-/* Neutraled 网页界面样式。
-   主题走 CSS 变量：/api/themes 的活动主题由 app.js 把颜色字典写进 :root 的行内变量，
-   这里的每个 var() 都带兜底值 —— 主题缺少某个键时页面依然可读（不会变成一片透明）。 */
+/* Neutraled web UI styles.
+   Theming uses CSS variables: app.js writes the active theme's color dictionary from /api/themes
+   into inline :root variables; every var() here has a fallback — a theme missing a key still keeps the page readable (nothing turns transparent). */
 :root {
   --bg: #14161a;
   --panel: #1b1e24;
@@ -33,7 +33,7 @@ html, body {
 
 body.busy { cursor: progress; }
 
-/* ---------------------------------------------------------------- 顶栏 */
+/* ---------------------------------------------------------------- Top bar */
 
 .topbar {
   display: flex;
@@ -76,7 +76,7 @@ body.busy { cursor: progress; }
   white-space: nowrap;
 }
 
-/* ---------------------------------------------------------------- 面板切换 */
+/* ---------------------------------------------------------------- Panel tabs */
 
 .tabs {
   display: flex;
@@ -113,7 +113,7 @@ body.busy { cursor: progress; }
 
 .view { padding: 20px; max-width: 1200px; margin: 0 auto; }
 
-/* ---------------------------------------------------------------- 卡片 / 面板 */
+/* ---------------------------------------------------------------- Cards / panels */
 
 .panel {
   background: var(--panel);
@@ -143,7 +143,7 @@ body.busy { cursor: progress; }
 
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 
-/* ---------------------------------------------------------------- 表单 / 按钮 */
+/* ---------------------------------------------------------------- Forms / buttons */
 
 button, .btn {
   font-family: inherit;
@@ -177,7 +177,7 @@ input[type="text"], input[type="search"], select {
 
 input[type="text"]:focus, input[type="search"]:focus, select:focus { outline: 1px solid var(--accent); }
 
-/* ---------------------------------------------------------------- 表格 */
+/* ---------------------------------------------------------------- Tables */
 
 table { width: 100%; border-collapse: collapse; margin-top: 8px; }
 
@@ -189,7 +189,7 @@ tbody tr:hover { background: var(--panel-2); }
 
 .table-wrap { overflow-x: auto; }
 
-/* ---------------------------------------------------------------- 杂项 */
+/* ---------------------------------------------------------------- Misc */
 
 .muted { color: var(--muted); }
 .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: .85rem; word-break: break-all; }
@@ -234,7 +234,7 @@ pre.report {
 
 .empty { color: var(--muted); padding: 10px 0; }
 
-/* ---------------------------------------------------------------- 页脚 / 提示 */
+/* ---------------------------------------------------------------- Footer / toast */
 
 .footer {
   display: flex;

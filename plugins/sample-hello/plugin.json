@@ -1,9 +1,9 @@
 {
   "id": "sample-hello",
-  "name": "示例插件（中文名）",
+  "name": "Sample Plugin (Chinese name)",
   "version": "1.0.0",
   "author": "Neutraled",
-  "description": "最小可用插件：启动/关闭时写日志，在部署前统计启用 mod 数，导入后写一行日志。",
+  "description": "Minimal usable plugin: logs on startup/shutdown, counts enabled mods before deploy, and writes one log line after import.",
   "entry": "SampleHello.dll",
   "type": "SampleHello.HelloPlugin",
   "permissions": [

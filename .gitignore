@@ -1,6 +1,6 @@
-# Neutraled —— 只收工具链源码，不收游戏产物/第三方内容/构建产物
+# Neutraled -- tracks toolchain sources only; no game output, third-party content or build artifacts
 
-# 游戏与部署产物
+# Game and deploy output
 *_windows/
 *_linux/
 *_macos/
@@ -9,14 +9,14 @@ data.win
 *.win
 *.ios
 
-# 第三方 mod 内容（≈2.5GB，版权归各作者）
+# Third-party mod content (~2.5 GB, copyright belongs to the respective authors)
 mods/
-# 被「禁用」的 mod 目录（mods.off / mods-off …）：同样不纳入版本库，但只要还在磁盘上，
-# 部署期仍会从里面搬汉化字形（见 builder/FontNative.cs ResolveModsRoots）
+# "Disabled" mod directories (mods.off / mods-off ...): also kept out of version control, but as long as
+# they are still on disk, deployment still copies translated glyphs out of them (see builder/FontNative.cs ResolveModsRoots)
 mods.off/
 mods-*/
 
-# 构建产物 / 依赖 / 二进制
+# Build artifacts / dependencies / binaries
 builder/bin/
 builder/obj/
 **/bin/
@@ -26,7 +26,7 @@ builder/obj/
 *.pdb
 *.zip
 
-# 备份 / 缓存 / 存档 / 日志
+# Backups / caches / saves / logs
 backup/
 .backup_files/
 cache/
@@ -41,19 +41,19 @@ live-edits/
 *.log
 *.tmp
 
-# 编辑器 / 系统
+# Editor / OS files
 .vs/
 .idea/
 .vscode/
 Thumbs.db
 desktop.ini
 
-# 测试目录：脚本是重要资产，纳入版本库；截图 / 抓取文本 / 一次性日志不纳入
+# Test directory: the scripts are important assets and are tracked; screenshots / scraped text / one-off logs are not
 _test/*
 !_test/*.ps1
 !_test/kristal_sample/
 
-# 生成物（整理时新增：地图预览、API 注册表、构建输出、运行时残留）
+# Generated files (added during clean-up: map previews, API registry, build output, runtime leftovers)
 kristal-maps/
 api-registry.json
 dist/
@@ -61,7 +61,7 @@ config.json.bak-*
 console-history.txt
 gui_lang.txt
 
-# 本机运行时状态（不进仓库：含本机游戏路径、已装 mod 清单、语言/base_mod 等）
+# Local runtime state (not tracked: holds local game paths, installed mod list, language/base_mod, etc.)
 installed.json
 config.json
 mods.json
@@ -74,10 +74,10 @@ launch-request.json
 scope.json
 conflicts.json
 blacklist.json
-# 部署基线（Steam buildid / 各槽位指纹，纯本机状态；进仓库会让别人误判"已是最新"）
+# Deploy baseline (Steam buildid / per-slot fingerprints, local state only; tracking it would make others wrongly think they are "up to date")
 deploy-state.json
 
-# 本机运行时状态（备份提交时排除：不含源码，属生成物）
+# Local runtime state (excluded from backup commits: no sources, generated files)
 baseline.json
 deploy-session.json
 gui-alerts.json
@@ -85,17 +85,17 @@ gui-conflicts-ack.txt
 gui_lang.txt.migrated
 object-hooks.json
 
-# Agent 模式运行时状态（state.json / inbox / outbox / snap 快照，随时变化）
+# Agent mode runtime state (state.json / inbox / outbox / snap snapshots, changes constantly)
 agent/
 
-# 对话头像覆盖（faces/index.json + 用户导入的 PNG，本机数据；格式见 docs/FACE_OVERRIDE.md）
+# Dialogue face overrides (faces/index.json + user-imported PNGs, local data; format: docs/FACE_OVERRIDE.md)
 faces/
-# 部署期字形缓存（从本机 data.win / 汉化 mod 搬出来的字页，版权归原字体，不进仓库）
+# Deploy-time glyph cache (glyph pages copied out of the local data.win / translation mod; copyright stays with the original font, not tracked)
 cache/font-native/
 
-# 编辑器运行时状态：最近打开列表是本机路径，不进仓库
-# （editor/autotile/ 下的自动拼接规则是用户资产，故意不忽略）
+# Editor runtime state: the recent-files list holds local paths, not tracked
+# (the auto-tiling rules under editor/autotile/ are user assets, deliberately not ignored)
 editor/recent.json
-# 遍历脚本的临时窗口快照（可随时重建）
+# Temporary window snapshot from the traversal script (can be rebuilt at any time)
 .tmp_crashwin.json
 __pycache__/

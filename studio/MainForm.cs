@@ -19,39 +19,39 @@ public sealed class MainForm : Form
     private readonly TreeNode _nodeDocs = new();
     private string? _currentFile;
     private bool _dirty;
-    private bool _suppressTreeSelect;   // 刷新文件树 / 恢复选中时抑制 AfterSelect，避免误触发打开文件
-    private TreeNode? _lastTreeFile;      // 上次成功打开的树节点（取消未保存确认时恢复选中）
+    private bool _suppressTreeSelect;   // Suppress AfterSelect while refreshing the file tree / restoring the selection, so opening a file is not triggered by accident
+    private TreeNode? _lastTreeFile;      // Last successfully opened tree node (the selection is restored when the unsaved-changes prompt is cancelled)
 
     public MainForm()
     {
-        Localizer.MigrateLegacy(Program.NeutraledRoot);   // C4 P1-5：旧 gui_lang.txt 并入 config.json.lang 后归档
-        Localizer.Load(Program.NeutraledRoot);            // 与 ntl-gui 共用 config.json 的 lang（唯一真源）
+        Localizer.MigrateLegacy(Program.NeutraledRoot);   // C4 P1-5: legacy gui_lang.txt is merged into config.json.lang and then archived
+        Localizer.Load(Program.NeutraledRoot);            // shares config.json's lang with ntl-gui (single source of truth)
 
         Text = Localizer.T("Neutraled Studio — DELTARUNE Mod 编辑器");
         Width = 1280; Height = 800; MinimumSize = new Size(900, 600);
         StartPosition = FormStartPosition.CenterScreen;
 
-        // ---------- 工具栏 ----------
+        // ---------- Toolbar ----------
         var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(4) };
         void Btn(string text, Action act)
         {
             var b = new ToolStripButton(Localizer.T(text));
             b.Click += (_, _) => act();
             toolbar.Items.Add(b);
-            _localizedButtons.Add((b, text));   // 记词条原文，切换语言时由 ApplyLocalizedTexts 重刷
+            _localizedButtons.Add((b, text));   // remember the original key; ApplyLocalizedTexts re-applies it on a language switch
         }
         Btn("新建", NewFile);
         Btn("打开", OpenFileDialogPick);
         Btn("保存", () => SaveFile(false));
         toolbar.Items.Add(new ToolStripSeparator());
-        // STU-02：部署目标不再偷偷用 root —— 工具栏直接给章节选择；默认 root，部署时显式传 --chapter。
+        // STU-02: the deploy target no longer silently falls back to root — the toolbar offers a chapter picker; it defaults to root and passes --chapter explicitly on deploy.
         _chapterLabel.Text = Localizer.T("章节");
         toolbar.Items.Add(_chapterLabel);
         _chapterCombo.DropDownStyle = ComboBoxStyle.DropDownList;
         _chapterCombo.AutoSize = false;
         _chapterCombo.Width = 110;
         _chapterCombo.ToolTipText = Localizer.T("部署章节");
-        _chapterCombo.Items.AddRange(new object[] { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "all" });   // ntl:chapter4-ok 显式章节列表
+        _chapterCombo.Items.AddRange(new object[] { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "all" });   // ntl:chapter4-ok explicit chapter list
         _chapterCombo.SelectedIndex = 0;
         toolbar.Items.Add(_chapterCombo);
         Btn("部署当前章节", () => _ = DeployAsync());
@@ -63,9 +63,9 @@ public sealed class MainForm : Form
         Btn("打开 mod 目录", () => OpenInExplorer(Program.ModsRoot));
         Btn("打开 live 目录", () => OpenInExplorer(Program.LiveRoot));
 
-        // 语言切换（工具栏右端；两个项的文字固定，不翻译）
+        // Language switch (right end of the toolbar; the two item labels are fixed and not translated)
         _langCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _langCombo.AutoSize = false;   // 否则 ToolStrip 会按内容自动撑宽（约 121px）
+        _langCombo.AutoSize = false;   // otherwise ToolStrip stretches to its content (about 121px)
         _langCombo.Width = 80;
         _langCombo.Alignment = ToolStripItemAlignment.Right;
         _langCombo.Items.AddRange(new object[] { "中文", "English" });
@@ -73,12 +73,12 @@ public sealed class MainForm : Form
         _langCombo.SelectedIndexChanged += (_, _) =>
         {
             Localizer.Current = _langCombo.SelectedIndex == 1 ? "en" : "zh";
-            Localizer.SaveConfigLang(Program.NeutraledRoot);   // config.json.lang = 唯一真源
+            Localizer.SaveConfigLang(Program.NeutraledRoot);   // config.json.lang = single source of truth
             ApplyLocalizedTexts();
         };
         toolbar.Items.Add(_langCombo);
 
-        // ---------- 文件树 ----------
+        // ---------- File tree ----------
         _tree.Dock = DockStyle.Left;
         _tree.Width = 240;
         _tree.HideSelection = false;
@@ -93,14 +93,14 @@ public sealed class MainForm : Form
             }
         };
 
-        // ---------- 编辑器 ----------
+        // ---------- Editor ----------
         var editorHost = new Panel { Dock = DockStyle.Fill };
         editorHost.Controls.Add(_editor);
         editorHost.Controls.Add(_editor.Gutter);
         _editor.Dock = DockStyle.Fill;
         _editor.StatusChanged += s => _statusText.Text = s;
 
-        // ---------- 日志 ----------
+        // ---------- Log ----------
         _log.Dock = DockStyle.Bottom;
         _log.Height = 200;
         _log.ReadOnly = true;
@@ -140,7 +140,7 @@ public sealed class MainForm : Form
         };
         FormClosing += (_, e) =>
         {
-            // STU-08：三选（保存并退出 / 不保存退出 / 取消），不再用含糊的是/否。
+            // STU-08: three explicit choices (save and exit / exit without saving / cancel) instead of a vague yes/no.
             if (!_dirty) return;
             var r = MessageBox.Show(this,
                 Localizer.T("当前文件未保存。\n\n是 = 保存并退出\n否 = 不保存退出\n取消 = 返回编辑器"),
@@ -150,7 +150,7 @@ public sealed class MainForm : Form
         };
     }
 
-    /// <summary>按当前语言重刷常驻界面文字：窗体标题 / 工具栏按钮 / 文件树节点 / 状态栏。</summary>
+    /// <summary>Re-applies the persistent UI text for the current language: window title / toolbar buttons / file tree nodes / status bar.</summary>
     private void ApplyLocalizedTexts()
     {
         RefreshTitle();
@@ -162,10 +162,10 @@ public sealed class MainForm : Form
         _statusText.Text = Localizer.T("就绪");
     }
 
-    /// <summary>按当前状态渲染窗体标题（口径与 NewFile / OpenPath / SaveFile 一致）。</summary>
+    /// <summary>Renders the window title from the current state (same rules as NewFile / OpenPath / SaveFile).</summary>
     private void RefreshTitle()
     {
-        // STU-05：未保存时标题带 *；保存 / 打开后自动消失。
+        // STU-05: the title carries a * while unsaved; it disappears after save / open.
         var name = _currentFile != null ? Path.GetFileName(_currentFile) : Localizer.T("未命名");
         if (_dirty) name += "*";
         Text = (_currentFile != null || _dirty)
@@ -173,7 +173,7 @@ public sealed class MainForm : Form
             : Localizer.T("Neutraled Studio — DELTARUNE Mod 编辑器");
     }
 
-    /// <summary>自检：验证补全 / 高亮 / 符号表（无需人工交互）。</summary>
+    /// <summary>Self-test: verifies completion / highlighting / the symbol table (no manual interaction needed).</summary>
     private void RunSelfTest()
     {
         try
@@ -196,7 +196,7 @@ public sealed class MainForm : Form
         catch (Exception ex) { Log(Localizer.T("[自检错误] {0}", ex.Message)); }
     }
 
-    // ---------- 日志 ----------
+    // ---------- Log ----------
     private void Log(string s)
     {
         if (InvokeRequired) { BeginInvoke(() => Log(s)); return; }
@@ -207,7 +207,7 @@ public sealed class MainForm : Form
     {
         var tail = Program.ReadGameLog(60);
         if (string.IsNullOrEmpty(tail)) return;
-        // 只在变化时追加
+        // Append only when it changed
         var lastLine = tail.Split('\n').LastOrDefault()?.Trim() ?? "";
         if (lastLine.Length > 0 && !_log.Text.EndsWith(lastLine))
         {
@@ -217,10 +217,10 @@ public sealed class MainForm : Form
         }
     }
 
-    // ---------- 文件树 ----------
+    // ---------- File tree ----------
     private void RefreshTree()
     {
-        // STU-04：重建前记录展开路径 + 当前选中，重建后恢复；否则每刷新一次展开态全丢。
+        // STU-04: record expanded paths + the current selection before rebuilding and restore them afterwards; otherwise every refresh loses the expansion state.
         var expanded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (_tree.Nodes.Count > 0) CollectExpanded(_tree.Nodes[0], expanded);
         var selectedPath = _tree.SelectedNode?.Tag as string;
@@ -235,7 +235,7 @@ public sealed class MainForm : Form
             AddDir(root, Program.ModsRoot, Localizer.T("mods（编译期 mod）"), _nodeMods);
             var docs = Path.Combine(Program.NeutraledRoot, "docs");
             if (Directory.Exists(docs)) AddDir(root, docs, Localizer.T("docs（文档）"), _nodeDocs);
-            root.Expand();   // 根节点始终展开（与旧行为一致）
+            root.Expand();   // the root node is always expanded (same as the old behaviour)
             _tree.Nodes.Add(root);
             RestoreExpanded(root, expanded);
             if (!string.IsNullOrEmpty(selectedPath))
@@ -307,9 +307,9 @@ public sealed class MainForm : Form
         parent.Nodes.Add(node);
     }
 
-    // ---------- 文件操作 ----------
+    // ---------- File operations ----------
 
-    /// <summary>STU-01：替换编辑器内容前确认未保存修改：是=保存，否=放弃，取消=中止。</summary>
+    /// <summary>STU-01: confirm unsaved changes before replacing the editor content: yes = save, no = discard, cancel = abort.</summary>
     private bool ConfirmDiscardChanges()
     {
         if (!_dirty) return true;
@@ -382,19 +382,19 @@ public sealed class MainForm : Form
         catch (Exception ex) { MessageBox.Show(ex.Message, "Neutraled Studio"); return false; }
     }
 
-    // ---------- 动作 ----------
+    // ---------- Actions ----------
 
-    /// <summary>当前工具栏选中的部署目标（root / chapter1..5 / all）。</summary>
+    /// <summary>Deploy target currently selected in the toolbar (root / chapter1..5 / all).</summary>
     private string SelectedChapter() => _chapterCombo.SelectedItem as string ?? "root";
 
     private async Task DeployAsync()
     {
-        // STU-06：保存对话框被取消时不要继续部署。
+        // STU-06: do not continue deploying when the save dialog is cancelled.
         if (_dirty && !SaveFile(true)) return;
         var chapter = SelectedChapter();
         Log(Localizer.T("===== 部署中（先关闭游戏）====="));
         Log(Localizer.T("部署章节: {0}", chapter));
-        // STU-02：显式把工具栏章节传给 builder，不再裸 --deploy（默认 root）。
+        // STU-02: pass the toolbar chapter to the builder explicitly instead of a bare --deploy (which defaults to root).
         var rc = await Program.RunBuilderAsync("--deploy --chapter " + chapter, Log);
         Log(rc == 0 ? Localizer.T("部署完成 ✓") : Localizer.T("部署失败（退出码 {0}）", rc));
     }
@@ -408,7 +408,7 @@ public sealed class MainForm : Form
 
     private void OpenInExplorer(string path)
     {
-        // STU-07：目录缺失/打开失败要有反馈，不能 try/catch 静默吞掉。
+        // STU-07: a missing directory or a failed open must be reported; do not swallow it silently in try/catch.
         if (!Directory.Exists(path))
         {
             Log(Localizer.T("目录不存在: {0}", path));
@@ -423,7 +423,7 @@ public sealed class MainForm : Form
         }
     }
 
-    // ---------- 符号表（自动补全） ----------
+    // ---------- Symbol table (auto-completion) ----------
     private void LoadSymbols()
     {
         var list = new List<string>(Syntax.Builtins);

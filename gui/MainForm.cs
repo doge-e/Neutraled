@@ -459,7 +459,7 @@ public sealed class MainForm : Form
     {
         MergeConfig(path, obj =>
         {
-            obj["_comment"] = "Neutraled 增强开关（全部可选，默认关闭；改完重启游戏生效）";
+            obj["_comment"] = "Neutraled enhancement switches (all optional, off by default; restart the game after changing them)";
             obj["schema_version"] = 2;
             obj["auto_skip"] = skipSelector;
             obj["auto_chapter"] = autoChapter;

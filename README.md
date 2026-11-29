@@ -1,170 +1,173 @@
 # Neutraled (ntl)
 
-> DELTARUNE 的 **Everest 式 mod 管理器 / API** —— 让所有 mod 平等叠加，**永不修改原版文件**。
+> **An Everest-style mod manager / API for DELTARUNE** — all mods stack on equal footing, and **the vanilla files are never modified**.
 
 ```
                     ┌──────────────┐
-   任意 mod  ──────▶ │  Neutraled   │ ──────▶  改动后的 data.win（可一键还原）
-   （原生/传统/Kristal）│  注入 + 叠加  │
-                    └──────────────┘
+    any mod  ──────▶ │  Neutraled   │ ──────▶  patched data.win (restore in one step)
+ (native/legacy/    │ inject+stack │
+     Kristal)       └──────────────┘
 ```
 
-## 三条不可动摇的原则
+## Three principles that never bend
 
-1. **所有 mod 平等** —— 没有“主 mod”，没有特权
-2. **不碰原版文件** —— 原版 `data.win` 备份到 `Neutraled/backup/`，卸载即完整还原
-3. **保留 Steam 计时 / 云存档 / 成就** —— 启动始终走 Steam（`steam://rungameid/1671210`）
+1. **All mods are equal** — there is no "main mod" and no privileged position
+2. **Vanilla files are never touched** — the vanilla `data.win` is backed up to `Neutraled/backup/`; uninstalling restores it completely
+3. **Steam playtime / cloud saves / achievements are preserved** — launching always goes through Steam (`steam://rungameid/1671210`)
 
-## 快速开始
+## Quick start
 
 ```powershell
-# 安装（自动检测 Steam 库；也可 --game "<游戏目录>" 手动指定）
+# install (auto-detects the Steam library; or point it at a game dir with --game "<game dir>")
 ntl-gui.exe --install
 
-# 部署（务必 root + 章节都做，否则游戏停在章节选择器跑的是旧代码）
+# deploy (do BOTH root and the chapter, otherwise the game runs stale code from the chapter selector)
 ntl-gui.exe --deploy --chapter root
 ntl-gui.exe --deploy --chapter chapter4
 
-# 启动后游戏内按 F2 打开控制台：help / mods / hooks / profile / lang zh
-# 游戏内「设置」菜单第 6 行多出「Mod 设置」（与官方项同款，打开后是原生二级菜单页）：章节 / 已加载模组 / 界面语言 / 重新部署并重启
-ntl-gui.exe --uninstall      # 完整还原
+# after launching, press F2 in game to open the console: help / mods / hooks / profile / lang zh
+# the 6th row of the in-game Settings menu becomes "Mod Settings" (same look as the official rows; opens a native second-level menu page): chapter / loaded mods / UI language / redeploy and restart
+ntl-gui.exe --uninstall      # full restore
 ```
 
-## 更新日志（1.2.1 / 2026-11-18）
+## Changelog (1.2.1 / 2026-11-18)
 
-- **修 `--make-bside` 在真实存档上不生效**：B 面除了 `flag[915]`/`flag[916]`，还受 `scr_sideb_checkencounters()` 制约 —— `obj_weirdroute_manipulator.gml:706` 每帧检查 19 个「A 面遭遇战打过」的标记（531–535 / 538 / 553–556 / 559–567），值不是 0 也不是 6 就把 `flag[916]` 置 1，B 面当场作废（现象＝改完存档进游戏毫无变化）。现在 `--make-bside` 会把这 19 个标记一起清零，读回校验也检查 `flag[531]==6`。真机验证：改槽 2 → 读档进游戏 → `915=20 / 916=0 / phase=4`，豪宅入口重新出现 `obj_forcefield` ×2。详见 `docs/BSIDE_AB_TEST.md`。
-- **Agent 模式（`tools/agentctl.py`）新增自动恢复能力**：`is_frozen()`（按 `state.json` 的 mtime 判崩溃，不看内容 —— 撞 Code Error 时旧内容还在）、`wait_room()`、`relaunch(chapter, slot)`（杀进程 → Steam 启动 → 选章 → 选槽 → 进游戏；实测从存档界面 15.5 s、崩溃后 111 s），CLI 增加 `frozen` / `restart`。`docs/AGENT_PROTOCOL.md` 补 §8 第 16–18 条（心跳 30 s 超时会让 `input` 静默失效；`state()` 的 `flags` 不是实时值，要用 `eval`）。
-- **B 面 A/B 实测（ch2 mansion 47 间，agent 自动跑完）**：8 间有确定性差异 —— `room_dw_mansion_entrance` 的 `obj_forcefield`、`room_dw_mansion_dining3` 的 `obj_marker` 58→2、`room_dw_mansion_tasquePaintings` 的爪印 5→29、`room_dw_mansion_top` 的背景线条与 marker 等。方法（`warp raw` + A 面 `flag[531]=0` + 用 `eval` 读真值）与全部结果见 `docs/BSIDE_AB_TEST.md`。
-- **代码工作区并入地图编辑器（MER）**：`F8`（或点画布上方「地图 | 代码」）把中心区切到代码视图 —— 左侧文件树（`live` / `mods` / `docs`）、中间带语法着色与行号的编辑器（默认折行；`Ctrl+S` 存脚本而不是 data.win；`Ctrl+Space` / `Ctrl+J` 补全，符号表来自 `api-registry.json`，实测 2373 个）、底部 `dr-api.log` 实时日志；工具栏含新建/打开/保存/刷新/补全/热重载（写 `reload.flag`）/打开目录/日志。着色顺序注释 → 字符串 → 关键字 → 内建函数 → 命名空间函数 → 数字（深色配色）。注意：**上色期间 RichTextBox 会触发 TextChanged**，已屏蔽，否则打开文件即被当成「未保存改动」。自测 `mapedit-test` 829 → **845 PASS**。详见 `docs/MER_CODE_WORKSPACE.md`。
-- **原版代码只读入口（MER 代码工作区）**：代码视图左树顶部多一个 `原版代码（只读）· chN` 分支，与 `live` / `mods` / `docs` 分开并标橙。点「导出原版」把当前 data.win 用 `mapedit dump-code` 在后台反编译到 `%APPDATA%\Neutraled\mapedit\vanilla\chN\`（ch2 实测 3559 个文件 / 14.5 MB，约 40 秒，可复用；文件已存在就直接用），树按需展开（三千文件不预加载）；双击/Enter 打开后沿用同一套编辑器（着色、行号、折行、补全），但**只读**：`Ctrl+S` 只提示「原版代码是只读的」，不写盘也不改 data.win，且**不参与脚本 dirty 与 data.win dirty**（关闭窗口/切视图不会问「要不要保存」）。定位：顶部过滤框按文件名筛（懒加载 + 260 ms 防抖），工具栏「搜原版」扫全章 .gml 全文、结果按 `文件:行` 列在树里，双击直接跳到那一行。同时修掉一个真缺陷：焦点在代码工作区里时，`Ctrl+A`/`Delete` 曾被全局键位表抢成「全选实例」「删除选中实体」，在过滤框里打字就会误改 data.win —— 现在焦点在工作区里一律交给控件自己。自测 `mapedit-test` 845 → **854 PASS**。详见 `docs/MER_CODE_WORKSPACE.md`。
-- **安装器 / 发布**：版本号 1.2.1（四个 csproj）。
+- **Fix `--make-bside` having no effect on real saves**: besides `flag[915]`/`flag[916]`, the B-side is also gated by `scr_sideb_checkencounters()` — `obj_weirdroute_manipulator.gml:706` checks 19 "A-side encounter fought" markers every frame (531–535 / 538 / 553–556 / 559–567) and sets `flag[916]` to 1 whenever a value is neither 0 nor 6, which voids the B-side on the spot (symptom = the save is edited and nothing changes in game). `--make-bside` now clears those 19 markers as well, and the read-back check also verifies `flag[531]==6`. Verified on the real machine: edit slot 2 → load the save in game → `915=20 / 916=0 / phase=4`, and `obj_forcefield` ×2 reappears at the mansion entrance. See `docs/BSIDE_AB_TEST.md`.
+- **Agent mode (`tools/agentctl.py`) gains automatic recovery**: `is_frozen()` (detects a crash from the `state.json` mtime, not its content — the old content is still there after a Code Error), `wait_room()`, `relaunch(chapter, slot)` (kill the process → launch through Steam → pick chapter → pick slot → enter the game; measured 15.5 s from the save screen and 111 s after a crash), plus the `frozen` / `restart` CLI additions. `docs/AGENT_PROTOCOL.md` gains §8 items 16–18 (a 30 s heartbeat timeout makes `input` silently useless; `flags` from `state()` are not live values, use `eval`).
+- **B-side A/B measurement (ch2 mansion, 47 rooms, run automatically by the agent)**: 8 rooms differ deterministically — `obj_forcefield` in `room_dw_mansion_entrance`, `obj_marker` 58→2 in `room_dw_mansion_dining3`, claw marks 5→29 in `room_dw_mansion_tasquePaintings`, background lines and markers in `room_dw_mansion_top`, and so on. The method (`warp raw` + A-side `flag[531]=0` + reading real values with `eval`) and all results are in `docs/BSIDE_AB_TEST.md`.
+- **Code workspace merged into the map editor (MER)**: `F8` (or clicking "Map | Code" above the canvas) switches the centre area to the code view — a file tree on the left (`live` / `mods` / `docs`), an editor with syntax colouring and line numbers in the middle (word wrap on by default; `Ctrl+S` saves the script instead of data.win; `Ctrl+Space` / `Ctrl+J` complete, with the symbol table coming from `api-registry.json`, 2373 entries measured), and the live `dr-api.log` at the bottom; the toolbar has new/open/save/refresh/complete/hot reload (writes `reload.flag`)/open directory/log. Colour order: comment → string → keyword → built-in function → namespaced function → number (dark palette). Note: **RichTextBox fires TextChanged while colouring**; that is suppressed, otherwise opening a file would immediately count as an "unsaved change". Self-test `mapedit-test` 829 → **845 PASS**. See `docs/MER_CODE_WORKSPACE.md`.
+- **Read-only vanilla code entry (MER code workspace)**: the code view's left tree gains a top branch `Vanilla code (read-only) · chN`, kept apart from `live` / `mods` / `docs` and marked in orange. Clicking "Export vanilla" decompiles the current data.win in the background with `mapedit dump-code` into `%APPDATA%\Neutraled\mapedit\vanilla\chN\` (ch2 measured 3559 files / 14.5 MB, about 40 s, reusable; existing files are used as they are), and the tree expands on demand (three thousand files are not preloaded); opening a file with double-click/Enter reuses the same editor (colouring, line numbers, wrap, completion) but is **read-only**: `Ctrl+S` only says "vanilla code is read-only", writes nothing and does not touch data.win, and it **does not participate in script dirty or data.win dirty** (closing the window / switching views never asks "do you want to save"). For locating: the filter box at the top filters by file name (lazy loading + 260 ms debounce), the toolbar's "Search vanilla" scans the whole chapter's .gml text and lists results in the tree as `file:line`, and double-click jumps straight to that line. A real defect was fixed along the way: with focus inside the code workspace, `Ctrl+A`/`Delete` were captured by the global key table as "select all instances" / "delete selected entities", so typing in the filter box could modify data.win by accident — focus inside the workspace is now always left to the control itself. Self-test `mapedit-test` 845 → **854 PASS**. See `docs/MER_CODE_WORKSPACE.md`.
+- **Installer / release**: version 1.2.1 (four csproj files).
 
-## 更新日志（1.2.0 / 2026-11-18）
+## Changelog (1.2.0 / 2026-11-18)
 
-- **编辑器（MER / `ntl-gui.exe mapedit`）对齐 Lönn**：**P0 十一项 + P1 十五项全部落地** —— 可自定义键位、选中即变换（Q/E/A/D/L/R/V/H、Shift 锁轴）、中键克隆、重叠对象循环选中、Shift+双击选同类、多选批量属性、自动拼接（手工规则 + **从选区学习**）、瓦片翻转/旋转写回、拖动连续放置、右键「属性…」与目标锁定、自动备份轮转、图层锁定/批量显隐、最近打开、F11、`Ctrl±`、撤销历史上限与具体命令、导出房间 PNG（默认干净）、操作反馈队列、房间列表缩略图（+ 多选、拖拽重排、批量删除/导出）、菜单/字段 tooltip、笔刷预览与最近 8 个、按内容批量替换、按分类过滤与上色（八类，可只在画布显示某几类）、章节统计与数据质检（7 条规则、双击跳房间）；键位表成为单一真相源（菜单显示的快捷键跟着改绑变、改绑后旧键立刻失效）。自测 `mapedit-test` **89 → 734 PASS**。详见 `mapedit/README.md` 的 1.2.0 段与 `docs/MER_Loenn_GAP.md` 的实现进度表。
-- **房间引用扫描（MER）**：删除/重排房间时提示「谁引用了它」，现在覆盖房间创建代码、房间 PreCreate、实例 CreationCode/PreCreateCode、对象全部事件、脚本、孤儿代码。关键补上了 **数字房间索引** —— DELTARUNE 的门 96% 写成 `doorRoom = <数字>`（ch4 实测 408 处），以前完全扫不到，拖拽重排会让这些门静默指向别的房间。另把「按名引用了 data.win 里不存在的房间」（ch4 实测 13 个名字 / 23 处）单独分档，标为原版数据本来如此。
-- **B 面存档重做（按源码机制，不再用模板）**：B 面开关是存档里的 `flag[915]`（进度）+ `flag[916]`（失败标记）—— `obj_weirdroute_manipulator.gml:603` 的 `if (flag[915]==0 && flag[531]==6) flag[915]=1`，`scr_sideb_get_phase()` 按 915 分档（1–3 → phase 1，4–6 → phase 2，7–19 → phase 3，≥20 → phase 4）。所以 `--make-bside` 现在只做一件事：**把真实存档改写成 B 面状态**（写 915、清 916、ch2 补 `flag[531]=6`），房间/队伍/plot 一律不动，继续玩即按 B 面分支；`--bside-list` 列出每槽的 915/916、阶段与房间，`--from-slot` / `--phase` 指定从哪槽复制、从哪个阶段开始。删掉了随包模板（`bside/templates/`）、`--import-bside` / `--save-name` / `--template-only` 与 dr.ini 的 `SideB` 写入 —— 实测 `filech*_b`、`[side_b] complete`、`[G_x_y] SideB` 都是**通关 ch5 B 面之后**的产物，写它并不会让游戏认为你在玩 B 面。落盘按联接状态写到游戏真正读取的 `%LOCALAPPDATA%\DELTARUNE`；改写前先留一份 `filech<N>_<slot>.bak-<时间戳>`（保留最近 10 份，误改可直接用备份覆盖回去）。
-- **剧情快照按章隔离（修 ch4 全章 Code Error）**：快照原来按 room 索引平铺在 `Neutraled/agent/snap/`、五章共用，内容和章号互相污染 —— 套用别章快照会把 `global.chapter` 改掉，`obj_mainchara` 的 `if (global.chapter == 4)` 分支不成立，`tower_shake_xoffset` 从未赋值，Draw 一进房就崩。现在快照落到 `snap/ch<N>/`，应用前校验章号、不匹配直接拒绝。真机对照（同脚本同房间）：ch2 崩溃 **15/279 → 3/279**、ch4 **57.6% → 7.9%**。详见 `docs/AGENT_PROTOCOL.md` §11.7。
-- **Agent 模式**：新增 `skipstory`（整段跳过剧情：自动连按确认直到连续 5 秒无变化，遇内嵌选项即停）、`snap`（剧情快照，含 `snap status`）、`gml.set_global_elem`（写全局数组元素）；章节选择器支持虚拟键，agent 从 Steam 启动到进游戏可全程无人值守；`warp` 带快照回放与渲染。详见 `docs/AGENT_PROTOCOL.md` §10–§12。
-- **CLI**：`ntl-gui.exe --version` 改为显示产品版本（`Neutraled 1.2.0  （API 1.1.1）`）—— 此前误把「API 兼容层版本 1.1.1」当成产品版本打印，会让人误判发布版本。
-- **安装器 / 发布**：版本号 1.2.0，发布包 `release/Neutraled-1.2.0`（install 单文件 64.12 MB + src 1012 文件）。
-- **全遍历调查（真机跑完 ch1–ch5 全部房间）**：普通路线 **1257 间可达 1083 间（86.2%）**，失败 174 间里 107 间是房间自己的 Creation Code 立刻把玩家送走（原版设计，不是失败）。67 间 warp 崩溃**全部采到了 Code Error 原文**，逐条归因到「原版数据引用 / 缺前置实例 / 画不存在资源」。**Neutraled 自身的问题只找到 1 类 —— 剧情快照跨章污染，已修**。B 面结论：它不是另一套房间，而是同一批房间换行为；**ch1 没有 B 面内容**；ch2 有房间构件重布置（独立复验 9/14 个房间有确定性差异）；ch3/ch4/ch5 是对白/敌人/场景分支。完整报告见 `docs/SURVEY_FULL.md`（含原始 jsonl 与复现脚本）。
+- **Editor (MER / `ntl-gui.exe mapedit`) aligned with Lönn**: **all eleven P0 and fifteen P1 items landed** — rebindable keys, transform on selection (Q/E/A/D/L/R/V/H, Shift locks an axis), middle-click clone, cycling through overlapping objects, Shift+double-click selects the same kind, batch properties for a multi-selection, auto-tiling (manual rules + **learn from the selection**), tile flip/rotate written back, dragging to place continuously, right-click "Properties..." and target locking, automatic backup rotation, layer locking/batch visibility, recent files, F11, `Ctrl±`, undo history limit and concrete command, export room PNG (clean by default), action feedback queue, room-list thumbnails (+ multi-select, drag reorder, batch delete/export), menu/field tooltips, brush preview and the last 8 brushes, batch replace by content, filter and colour by category (eight categories, optionally showing only some on the canvas), chapter statistics and data QA (7 rules, double-click jumps to the room); the key table is the single source of truth (shortcuts shown in menus follow rebinds, and rebinding makes the old key stop working at once). Self-test `mapedit-test` **89 → 734 PASS**. See the 1.2.0 section of `mapedit/README.md` and the implementation table in `docs/MER_Loenn_GAP.md`.
+- **Room reference scan (MER)**: when deleting/reordering rooms it now reports "who references it", covering room creation code, room PreCreate, instance CreationCode/PreCreateCode, all object events, scripts and orphan code. The key addition is **numeric room indices** — 96% of DELTARUNE doors are written as `doorRoom = <number>` (408 sites measured in ch4) and used to be invisible to the scan, so drag-reordering silently pointed those doors at other rooms. "Referencing a room by a name that does not exist in data.win" (13 names / 23 sites measured in ch4) is now listed in its own bucket, flagged as inherent to the vanilla data.
+- **B-side save rework (based on the source mechanism, no more templates)**: the B-side switch is `flag[915]` (progress) + `flag[916]` (failure marker) in the save — `obj_weirdroute_manipulator.gml:603` has `if (flag[915]==0 && flag[531]==6) flag[915]=1`, and `scr_sideb_get_phase()` buckets on 915 (1–3 → phase 1, 4–6 → phase 2, 7–19 → phase 3, ≥20 → phase 4). So `--make-bside` now does exactly one thing: **rewrite the real save into the B-side state** (write 915, clear 916, set `flag[531]=6` for ch2); rooms/party/plot are never touched, and continuing the game follows the B-side branch. `--bside-list` lists 915/916, phase and room per slot, and `--from-slot` / `--phase` choose which slot to copy from and which phase to start at. The bundled templates (`bside/templates/`), `--import-bside` / `--save-name` / `--template-only` and the dr.ini `SideB` write are gone — measurement shows `filech*_b`, `[side_b] complete` and `[G_x_y] SideB` are all **produced after clearing ch5 on the B-side**, and writing them does not make the game believe you are playing the B-side. Files are written to the `%LOCALAPPDATA%\DELTARUNE` that the game actually reads, following the junction state; before rewriting, a `filech<N>_<slot>.bak-<timestamp>` copy is kept (the last 10 are retained, so a bad edit can be undone by copying the backup back).
+- **Story snapshots isolated per chapter (fixes a whole-chapter Code Error on ch4)**: snapshots used to be stored flat by room under `Neutraled/agent/snap/` and shared by all five chapters, so contents and chapter number polluted each other — applying another chapter's snapshot changed `global.chapter`, the `if (global.chapter == 4)` branch of `obj_mainchara` stopped being taken, `tower_shake_xoffset` was never assigned, and Draw crashed as soon as a room was entered. Snapshots now live in `snap/ch<N>/`, and the chapter number is validated before applying; a mismatch is rejected outright. Real-machine comparison (same script, same room): ch2 crashes **15/279 → 3/279**, ch4 **57.6% → 7.9%**. See `docs/AGENT_PROTOCOL.md` §11.7.
+- **Agent mode**: new `skipstory` (skips whole story segments: keeps confirming until nothing changes for 5 s, stopping at embedded choices), `snap` (story snapshots, including `snap status`), `gml.set_global_elem` (writes global array elements); the chapter selector accepts virtual keys, so the agent can go from the Steam launch all the way into the game unattended; `warp` supports snapshot playback and rendering. See `docs/AGENT_PROTOCOL.md` §10–§12.
+- **CLI**: `ntl-gui.exe --version` now shows the product version (`Neutraled 1.2.0  (API 1.1.1)`) — it used to print the "API compatibility layer version 1.1.1" as if it were the product version, which made releases easy to misjudge.
+- **Installer / release**: version 1.2.0, release bundle `release/Neutraled-1.2.0` (install single file 64.12 MB + src 1012 files).
+- **Full traversal survey (all ch1–ch5 rooms run on the real machine)**: on the normal route **1083 of 1257 rooms are reachable (86.2%)**; of the 174 failures, 107 are the room's own Creation Code sending the player away immediately (vanilla design, not a failure). All 67 warp crashes **captured the Code Error text** and were attributed one by one to "vanilla data reference / missing prerequisite instance / drawing a non-existent asset". **Only one class of problems in Neutraled itself was found — cross-chapter story-snapshot pollution, now fixed**. B-side conclusion: it is not a separate set of rooms but the same rooms behaving differently; **ch1 has no B-side content**; ch2 has rearranged room props (an independent re-check found 9 of 14 rooms differing deterministically); ch3/ch4/ch5 are dialogue/enemy/scene branches. The full report is in `docs/SURVEY_FULL.md` (including the raw jsonl and the reproduction scripts).
 
-## 更新日志（1.1.1 / 2026-11-10）
+## Changelog (1.1.1 / 2026-11-10)
 
-- **章节选择器**：选中行的 `→` 箭头换成像素红心（`spr_heart`，16px，与「Chapter N」留 3px 间隔；取不到精灵时自动退回箭头）。`api/ntl_root_draw.gml`。
-- **编辑器（MER / ntl-gui.exe mapedit）**：右侧新增「只看选中」（无选中时只给一句提示，选中后只显示该实体信息）与对象列表「仅本房间」（默认开，只列本房间实例用到的对象）；战斗预览按弹幕 `type` 画示意形状；「回合 / 弹幕」页新增「原版弹幕信息…」（控制器反编译代码 + 原版弹幕素材）；新增只读 CLI `mapedit roomflow`；所有表格下拉列统一走 `GridSafety`，不再弹「DataGridView 默认错误 / ComboBoxCell 值无效」。
-- **安装器 / 发布**：版本号 1.1.1（`builder/Paths.cs`、四个 csproj），发布包 `release/Neutraled-1.1.1`（install 61.06 MB 单文件 + src）。
+- **Chapter selector**: the `→` arrow on the selected row became a pixel heart (`spr_heart`, 16 px, a 3 px gap from "Chapter N"; it falls back to the arrow when the sprite is unavailable). `api/ntl_root_draw.gml`.
+- **Editor (MER / ntl-gui.exe mapedit)**: a new "selected only" panel on the right (with nothing selected it shows a one-line hint; with a selection it shows only that entity's info) and an "this room only" object list (on by default; lists only the objects used by instances in this room); battle preview draws schematic shapes by bullet `type`; the "Turns / Bullets" page gains "Vanilla bullet info..." (controller decompiled code + vanilla bullet assets); a new read-only CLI `mapedit roomflow`; every grid dropdown column goes through `GridSafety`, so the "DataGridView default error / invalid ComboBoxCell value" dialogs no longer pop up.
+- **Installer / release**: version 1.1.1 (`builder/Paths.cs`, four csproj files), release bundle `release/Neutraled-1.1.1` (install 61.06 MB single file + src).
 
-## 导入传统 mod（自动转成 Neutraled 格式）
+## Importing legacy mods (converted to the Neutraled format automatically)
 
-不需要管它是哪种生态，一条命令自动识别：
+You do not need to know which ecosystem it comes from; one command recognises it:
 
 ```powershell
-ntl-gui.exe --import-mod <包目录 | zip | xdelta | data.win> [--dry-run]
+ntl-gui.exe --import-mod <package dir | zip | xdelta | data.win> [--dry-run]
 ```
 
-支持 **Modding.xml / Deltamod(meta.toml) / mod_config.json / 裸 xdelta / 裸 data.win / Kristal / 原生 mod**。
-详见 **[docs/PIPELINE.md](docs/PIPELINE.md)**。
+Supports **Modding.xml / Deltamod(meta.toml) / mod_config.json / bare xdelta / bare data.win / Kristal / native mods**.
+See **[docs/PIPELINE.md](docs/PIPELINE.md)**.
 
-## 共存规则（一句话）
+## Coexistence rules (in one sentence)
 
-> **一章只能有一个整包 data.win 基底；其余一切（Lua 脚本、hooks、GML patch、资源包、files 覆盖）都能任意叠加。**
+> **A chapter can have only one whole-package data.win base; everything else (Lua scripts, hooks, GML patches, asset packs, files overrides) stacks freely.**
 
-多个 mod 抢基底时 Neutraled 会**响亮报告**（并写进 `conflicts.json`），不会静默丢弃：
+When several mods compete for the base, Neutraled **reports it loudly** (and writes it to `conflicts.json`) instead of dropping them silently:
 
 ```
-[2/5] [警告] 4 个 mod 提供整包 data.win，本章只能用 1 个基底：
-        ✔ 生效  converted.deltarune_60_fps.badartadventure
-        ✘ 被忽略  converted.dojo.xanzo1        ← 它的脚本/资源/files 覆盖仍会生效
-        → 想换基底：--base-mod <id>
+[2/5] [warning] 4 mods provide a whole-package data.win, only 1 base can be used for this chapter:
+        ✔ active    converted.deltarune_60_fps.badartadventure
+        ✘ ignored   converted.dojo.xanzo1        <- its scripts/assets/files overrides still apply
+        → switch the base: --base-mod <id>
 ```
 
-## 能力一览
+## Capabilities at a glance
 
-| 能力 | 说明 |
+| Capability | Description |
 |---|---|
-| 核心注入 | 引导 prepend + 控制器 + 事件总线（root 与各章都注入） |
-| **函数 Hook** | pre / post / override；**多个 mod 可 hook 同一函数并共存** |
-| **Lua 解释器** | 词法/语法/求值/元表/OOP/require/标准库 + **性能优化 ↓37–41%** |
-| **mod 间联动** | 导出/导入符号、事件总线、共享总线、共享资源、独立存档（17/17 验收） |
-| **Tiled 地图** | 转换 122/122 全部成功，运行时加载/绘制/碰撞/相机/玩家 |
-| **Kristal 兼容层** | 类系统（22 个引擎基类）、对象/敌人、LOVE2D 桥接 |
-| **传统 mod 导入** | 8 个真实 GameBanana mod 实测（见 docs/PIPELINE.md） |
-| **一条龙下载转换** | `--install-id <gamebananaId>` / `--install-url <url>` 下载 + 自动探测包型并路由导入（xdelta / data.win / .ntlmod / Kristal / GM3P / 外部引擎）；旧名 `--fetch` / `--fetch-mod` 是可用别名 |
-| 部署缓存 | 硬链接复用 21s → 0.8s，签名含 api 指纹自动失效 |
-| 质量工具 | `--lint` / `--doctor` / `--smoke` / `--api-doc` / `--selftest` |
-| 控制台 | **64 条命令** + 滚动/历史/宏/别名；输出中英双语（界面语言 zh/en 内置，另随包 4 种外部语言包） |
-| **配置档 / 快照 / 恢复点** | `--profile-*`（启用集合 + `base_mod`；旧档里的游戏设置会继续套用）、`--snapshot-*`（每 mod 版本快照，真实复制）、`--restore-*`（整游戏恢复点，跨机导出/导入） |
-| **GameBanana + 下载队列** | `--search` / `--gb-files` / `--install-id`（下载→识别→导入一条龙；旧名 `--gb-search` / `--gb-install` 是别名）、`--route-probe`（只读探测包型）、`--queue-*`（断点续传、黑名单） |
-| **插件系统** | C# DLL 插件 + `plugin.json` 清单/权限，`AssemblyLoadContext` 可卸载加载（见 `sdk/`） |
-| **主题** | 4 个内置主题 + 外部主题 JSON，`--theme-use` 直接改游戏内控制台配色 |
-| **外部语言包** | `Neutraled/lang/lang_*.json`；内置 zh/en（100%），随包外部 4 种（de/es/fr/ja）当前覆盖率 69.2%（游戏内 82.3%），`--lang-coverage` 体检 |
-| **游戏内 Mod 设置面板** | 设置菜单第 6 行（部署补丁注入，样式与官方项一致；原版 Return to Title / Back 顺移到第 7、8 行）：章节开关 / 已加载模组数 / 界面语言（6 种，即时切换；zh/en 完整，外部 4 种翻译进行中）/ 重新部署并重启 / mod 自注册项；打开后走游戏原生二级菜单页（`global.submenu == 51`），`↑↓` 选择、`Z`/`Enter` 确认、`X` 返回；字号用官方菜单字体（`mainbig`），菜单框保持原版尺寸、多加的行靠滚动条容纳（见 docs/MANAGE.md §11、§11.4、docs/MODMENU-API.md） |
-| **内建字体补全** | 部署时按产物真正会用到的文本，自动把内置像素字体包的字形补进 `fnt_main` / `fnt_mainbig` / `fnt_small` / `fnt_legend`（只补真的缺的）；原版基底 + 中文 lang 包也不会再出现「整段文字空白」；译文本体由人工本地化组提供（见 docs/MANAGE.md §11.2、`--font-probe`） |
-| **Web UI** | 零依赖 HttpListener 静态页（`--web`，跨平台；WinForms GUI 仍是 Windows 原生前端） |
-| GUI / Studio | `ntl-gui.exe` 图形管理器、`ntl-gui.exe studio` 代码编辑器（**同一套 live 脚本编辑能力也已并入地图编辑器**，见下一行的「代码工作区」；studio 保留为独立入口） |
-| **地图 / 战斗 / 剧情编辑器** | `mapedit/`（`ntl-gui.exe mapedit`）：直接打开原版 data 编辑房间/图层/实例/瓦片；原版对话改文（文本覆盖）、战斗与剧情编辑；保存即生成 Neutraled mod；左侧房间按剧情流程排序（支线缩进挂主线下）；**代码工作区**（`F8`）：中心区在「地图 / 代码」间切换，直接编辑 `live` / `mods` 脚本（语法着色、行号、补全、`dr-api.log` 实时日志、热重载），`Ctrl+S` 存脚本而不是 data.win |
+| Core injection | bootstrap prepend + controller + event bus (injected into root and every chapter) |
+| **Function hooks** | pre / post / override; **several mods can hook the same function and coexist** |
+| **Lua interpreter** | lexer/parser/evaluator/metatables/OOP/require/standard library + **performance optimisation ↓37–41%** |
+| **Cross-mod interop** | export/import symbols, event bus, shared bus, shared assets, separate saves (17/17 accepted) |
+| **Tiled maps** | 122/122 conversions succeeded; runtime loading/drawing/collision/camera/player |
+| **Kristal compatibility layer** | class system (22 engine base classes), objects/enemies, LOVE2D bridge |
+| **Legacy mod import** | measured on 8 real GameBanana mods (see docs/PIPELINE.md) |
+| **One-stop download + convert** | `--install-id <gamebananaId>` / `--install-url <url>` download, detect the package type and route the import automatically (xdelta / data.win / .ntlmod / Kristal / GM3P / external engine); the old names `--fetch` / `--fetch-mod` still work as aliases |
+| Deploy cache | hard-link reuse 21s → 0.8s; the signature contains the api fingerprint and invalidates automatically |
+| Quality tools | `--lint` / `--doctor` / `--smoke` / `--api-doc` / `--selftest` |
+| Console | **64 commands** + scrolling/history/macros/aliases; output is bilingual (built-in zh/en UI languages, plus 4 external language packs shipped alongside) |
+| **Profiles / snapshots / restore points** | `--profile-*` (enabled set + `base_mod`; game settings from an old profile keep applying), `--snapshot-*` (per-mod version snapshot, a real copy), `--restore-*` (whole-game restore point, export/import across machines) |
+| **GameBanana + download queue** | `--search` / `--gb-files` / `--install-id` (download → identify → import in one go; the old names `--gb-search` / `--gb-install` are aliases), `--route-probe` (read-only package-type probe), `--queue-*` (resume, blacklist) |
+| **Plugin system** | C# DLL plugins + `plugin.json` manifest/permissions, unloadable loading through `AssemblyLoadContext` (see `sdk/`) |
+| **Themes** | 4 built-in themes + external theme JSON; `--theme-use` changes the in-game console palette directly |
+| **External language packs** | `Neutraled/lang/lang_*.json`; built-in zh/en (100%), the 4 external packs shipped alongside (de/es/fr/ja) are at 69.2% coverage (82.3% in game), check with `--lang-coverage` |
+| **In-game Mod Settings panel** | 6th row of the Settings menu (injected by the deploy patch, styled like the official rows; the vanilla Return to Title / Back shift down to rows 7 and 8): chapter toggle / number of loaded mods / UI language (6, switched instantly; zh/en complete, the 4 external ones are being translated) / redeploy and restart / mod self-registered items; it opens a native second-level menu page (`global.submenu == 51`), `↑↓` to select, `Z`/`Enter` to confirm, `X` to go back; the font is the official menu font (`mainbig`), the frame keeps its vanilla size and the extra rows are handled by a scrollbar (see docs/MANAGE.md §11, §11.4, docs/MODMENU-API.md) |
+| **Built-in font completion** | at deploy time, based on the text the output will really use, the glyphs of the bundled pixel font package are added to `fnt_main` / `fnt_mainbig` / `fnt_small` / `fnt_legend` (only what is genuinely missing); a vanilla base plus a Chinese lang pack no longer produces "whole blocks of blank text"; the translations themselves come from the human localisation team (see docs/MANAGE.md §11.2, `--font-probe`) |
+| **Web UI** | zero-dependency HttpListener static page (`--web`, cross-platform; the WinForms GUI is still the native Windows front end) |
+| GUI / Studio | `ntl-gui.exe` graphical manager, `ntl-gui.exe studio` code editor (**the same live-script editing is also merged into the map editor**, see "code workspace" in the row below; studio remains a separate entry point) |
+| **Map / battle / story editor** | `mapedit/` (`ntl-gui.exe mapedit`): edit rooms/layers/instances/tiles directly on the vanilla data; rewrite vanilla dialogue (text overrides); battle and story editing; saving creates a Neutraled mod; the room list on the left is ordered by story flow (branches indented under the main line); **code workspace** (`F8`): the centre area toggles between "Map / Code" and edits `live` / `mods` scripts directly (syntax colouring, line numbers, completion, live `dr-api.log`, hot reload), `Ctrl+S` saves the script instead of data.win |
 
-> 术语：**mod** 与 **模组** 同义（本文档两种写法混用，指同一个对象）；**部署** = 由 builder 生成各章节 `data.win` 并切换产物，**安装** = 把 Neutraled 装进游戏目录、或把 mod 包导入 `mods/` —— 两者不是一回事。
-## 文档
+> Terminology: **mod** and **module** are used interchangeably here and mean the same object; **deploy** = the builder generates each chapter's `data.win` and switches the output, **install** = putting Neutraled into the game directory, or importing a mod package into `mods/` — the two are not the same thing.
 
-| 文档 | 内容 |
+## Documentation
+
+| Document | Contents |
 |---|---|
-| [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) | **安装 / 卸载 / 30 分钟写第一个 mod** |
-| [docs/CONSOLE.md](docs/CONSOLE.md) | 控制台：命令系统 + 交互（滚动/历史/补全）+ 强力指令 |
-| [docs/MANAGE.md](docs/MANAGE.md) | 管理与扩展：配置档 / 单 mod 快照 / 整游戏恢复点 |
-| [docs/THEMES-LANGS.md](docs/THEMES-LANGS.md) | 主题（配色）与多语言（中英双语 + 外部语言包） |
-| [docs/SCRIPTING.md](docs/SCRIPTING.md) | 脚本与联动：Lua 开发指南 / Live 脚本 / 跨 mod 联动 API |
-| [docs/PIPELINE.md](docs/PIPELINE.md) | 转换与部署管线：传统 mod 导入 / 共存规则 / 字体 / 缓存 / 性能 |
-| [docs/PROJECT.md](docs/PROJECT.md) | 项目状态 + 测试指南（lint/doctor/smoke 各自抓什么） |
-| [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | 自动生成的 API 文档 |
-| [docs/CHAPTER_DEV.md](docs/CHAPTER_DEV.md) | 从零做一个自己的章节 |
-| [docs/ROOM_PATCHES.md](docs/ROOM_PATCHES.md) | 房间/地图差分：mod.json 的 `roomPatches` / `rooms` 全字段、改名 vs 摘除、验证清单 |
-| [docs/GB.md](docs/GB.md) | GameBanana 浏览、下载队列、黑名单 |
-| [docs/PLUGINS.md](docs/PLUGINS.md) | 插件开发（SDK、清单、权限、钩子） |
-| [docs/WEBUI.md](docs/WEBUI.md) | Web 界面（接口、端口、自动停止） |
-| [mapedit/README.md](mapedit/README.md) | 编辑器（mapedit/）：房间编辑 / 原版文本改写 / 战斗与剧情 / 启动方式 / 测试 |
-| [docs/UPDATE.md](docs/UPDATE.md) | 游戏更新：检测 / 提示 / 采纳新基线（Steam 更新后不静默降级） |
-| [docs/PORTABILITY.md](docs/PORTABILITY.md) | 换机 / 可移植性：新机器安装、自定位守候、DOTNET_ROOT、测试脚本路径 |
+| [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) | **install / uninstall / write your first mod in 30 minutes** |
+| [docs/CONSOLE.md](docs/CONSOLE.md) | Console: command system + interaction (scroll/history/completion) + power commands |
+| [docs/MANAGE.md](docs/MANAGE.md) | Management and extension: profiles / per-mod snapshots / whole-game restore points |
+| [docs/THEMES-LANGS.md](docs/THEMES-LANGS.md) | Themes (palettes) and localisation (bilingual zh/en + external language packs) |
+| [docs/SCRIPTING.md](docs/SCRIPTING.md) | Scripting and interop: Lua development guide / live scripts / cross-mod interop API |
+| [docs/PIPELINE.md](docs/PIPELINE.md) | Conversion and deploy pipeline: legacy mod import / coexistence rules / fonts / caching / performance |
+| [docs/PROJECT.md](docs/PROJECT.md) | Project status + testing guide (what lint/doctor/smoke each catch) |
+| [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | Auto-generated API documentation |
+| [docs/CHAPTER_DEV.md](docs/CHAPTER_DEV.md) | Building your own chapter from scratch |
+| [docs/ROOM_PATCHES.md](docs/ROOM_PATCHES.md) | Room/map diffing: every `roomPatches` / `rooms` field in mod.json, rename vs remove, verification checklist |
+| [docs/GB.md](docs/GB.md) | GameBanana browsing, download queue, blacklist |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | Plugin development (SDK, manifest, permissions, hooks) |
+| [docs/WEBUI.md](docs/WEBUI.md) | Web interface (endpoints, ports, automatic stop) |
+| [mapedit/README.md](mapedit/README.md) | Editor (mapedit/): room editing / vanilla text rewriting / battle and story / how to launch / tests |
+| [docs/UPDATE.md](docs/UPDATE.md) | Game updates: detect / prompt / adopt a new baseline (no silent downgrade after a Steam update) |
+| [docs/PORTABILITY.md](docs/PORTABILITY.md) | Moving machines / portability: installing on a new machine, self-locating watchdog, DOTNET_ROOT, test-script paths |
 
-## 从源码构建
+## Building from source
 
 ```powershell
-# 需要 .NET 9 SDK；另需 UTMT 依赖库（UndertaleModLib.dll / Underanalyzer.dll / Newtonsoft.Json.dll /
-# Magick.NET-Q8-AnyCPU.dll / Magick.NET.Core.dll）：默认读 <游戏根>\UTMT\，可用环境变量 NTL_UTMT_DIR 指到别处
-# （缺依赖时构建会报「找不到 UTMT 依赖库」，见 docs/MANAGE.md）
-# 唯一入口 ntl-gui.exe：builder CLI / 地图编辑器 / Studio 都已合并成它的库
-# （1.1.0 起不再产出 ntl-builder.exe / ntl-mapedit.exe / ntl-studio.exe）
-dotnet build gui\Neutraled.Gui.csproj -c Release   # → gui\bin\Release\net9.0-windows\ntl-gui.exe
-# 运行：ntl-gui.exe（管理器） / ntl-gui.exe <builder 开关> / ntl-gui.exe mapedit / ntl-gui.exe studio
-# 用户目录装的 SDK（%USERPROFILE%\.dotnet）：直接跑框架依赖的 apphost 前要设 DOTNET_ROOT，
-# 否则报 "Failed to resolve hostfxr.dll"。发布包是 self-contained，无此要求。
+# needs the .NET 9 SDK; also the UTMT dependency libraries (UndertaleModLib.dll / Underanalyzer.dll /
+# Newtonsoft.Json.dll / Magick.NET-Q8-AnyCPU.dll / Magick.NET.Core.dll): read from <game root>\UTMT\ by
+# default, or point the NTL_UTMT_DIR environment variable elsewhere
+# (when they are missing the build fails with "UTMT dependency library not found", see docs/MANAGE.md)
+# single entry point ntl-gui.exe: the builder CLI / map editor / Studio are all merged into its library
+# (since 1.1.0 it no longer produces ntl-builder.exe / ntl-mapedit.exe / ntl-studio.exe)
+dotnet build gui\Neutraled.Gui.csproj -c Release   # -> gui\bin\Release\net9.0-windows\ntl-gui.exe
+# run: ntl-gui.exe (manager) / ntl-gui.exe <builder switch> / ntl-gui.exe mapedit / ntl-gui.exe studio
+# with an SDK installed in the user directory (%USERPROFILE%\.dotnet): set DOTNET_ROOT before running the
+# framework-dependent apphost directly, otherwise it reports "Failed to resolve hostfxr.dll". The release
+# bundle is self-contained and has no such requirement.
 
-# 一键测试（静态套件；不启动游戏）
-test.bat                # = _test/fulltest-static.ps1：构建/lint/doctor/smoke/部署/验证/打包/安装往返
-test.bat -SkipPackage   # 跳过打包与安装往返
-test.bat -OutDir <目录>  # 结果目录（默认 E:\aiwork\out\Neutraled2\fulltest；E: 不存在时退到 %USERPROFILE%\Desktop\aiwork\out\...）
-# 真机 / 外部章节 / 安装器套件：_test/fulltest-game.ps1、_test/fulltest-external.ps1、tools/verify-install.ps1
+# one-shot tests (static suite; does not launch the game)
+test.bat                # = _test/fulltest-static.ps1: build/lint/doctor/smoke/deploy/verify/package/install round-trip
+test.bat -SkipPackage   # skip packaging and the install round-trip
+test.bat -OutDir <dir>  # result directory (default E:\aiwork\out\Neutraled2\fulltest; falls back to %USERPROFILE%\Desktop\aiwork\out\... when E: does not exist)
+# real-machine / external chapter / installer suites: _test/fulltest-game.ps1, _test/fulltest-external.ps1, tools/verify-install.ps1
 ```
 
-## 已知限制
+## Known limitations
 
-- **Kristal 主引擎**（`src/kristal.lua` 状态机）未移植 —— 当前是兼容层；Kristal 项目的 Lua 逻辑需手工迁移（`--import-kristal` 会打印待迁移清单，资源已自动转换）
-- **Kristal 插件型 mod**（只有 scripts/+assets/，无 mod.json）无法独立转换，必须挂在 Kristal 项目下
-- Lua 未实现：coroutine 部分语义 / `goto` / 完整 `string.format`
-- 解释器有执行预算（约 1 万次循环内安全）；重活建议用 GML
-- 深度重编译 mod（dojo/LM）与汉化存在索引映射缺口
-- **整包 data.win 型 mod 每章只能启用一个**（见 docs/PIPELINE.md 的共存规则）
-- **游戏内控制台没有配置档/快照命令**：`profile` 是性能统计；这些功能走 CLI（`--profile-*` 等）与 Web 界面（能套用）；
-  GUI 里只有【工具箱 → 配置档（只读）】：只显示有哪些档、各开了几个 mod（`--profile-list --json` 的同一份数据），不提供套用
-- 控制台的**历史行不随语言切换重排**（已打印的行保持当时的语言，标题/提示/后续输出才是新语言）
-- `--game <根>` 在功能开关（`--profile-*` 等）上同样生效；沙箱测试请务必带上，否则会写进真实游戏根
+- **Kristal main engine** (the `src/kristal.lua` state machine) is not ported — what exists is a compatibility layer; a Kristal project's Lua logic has to be migrated by hand (`--import-kristal` prints the to-migrate list, assets are converted automatically)
+- **Kristal plugin-style mods** (only scripts/+assets/, no mod.json) cannot be converted on their own and must be attached to a Kristal project
+- Lua not implemented: part of the coroutine semantics / `goto` / full `string.format`
+- The interpreter has an execution budget (roughly safe within 10k loop iterations); use GML for heavy work
+- Deeply recompiled mods (dojo/LM) and translations have index-mapping gaps
+- **Only one whole-package data.win mod can be enabled per chapter** (see the coexistence rules in docs/PIPELINE.md)
+- **The in-game console has no profile/snapshot commands**: `profile` is the performance report; those features go through the CLI (`--profile-*` and friends) and the Web UI (which can apply them);
+  in the GUI there is only [Toolbox → Profiles (read-only)]: it shows which profiles exist and how many mods each enables (the same data as `--profile-list --json`) and offers no apply action
+- The console's **history lines are not re-laid-out on a language switch** (lines already printed keep the language they were printed in; only the title/hints/subsequent output use the new language)
+- `--game <root>` also applies to feature switches (`--profile-*` and friends); always pass it in sandbox tests, otherwise it writes into the real game root
 
-## 环境
+## Environment
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 游戏 | DELTARUNE（GameMaker 2023.6），Steam App **1671210** |
-| 日志 | `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log` |
-| 自动测试 | `_test\autotest.ps1`（自动切英文输入法 + 合成按键 + 截图） |
+| Game | DELTARUNE (GameMaker 2023.6), Steam App **1671210** |
+| Log | `%LOCALAPPDATA%\DELTARUNE\Neutraled\dr-api.log` |
+| Automated tests | `_test\autotest.ps1` (switches to the English IME, synthesises key presses, takes screenshots) |

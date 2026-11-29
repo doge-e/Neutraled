@@ -1,6 +1,6 @@
-# Neutraled 启动脚本（薄转发：真正的逻辑都在 ntl-gui.exe --launch 里）
-# 用法: .\launch.ps1 [-Chapter root|chapter1..chapter5|all] [-NoCache] [-PrintOnly]
-# 说明: 不再自己关游戏（--launch 会检测 data.win 被占用并报错），也不再重复实现部署。
+# Neutraled launcher (thin forwarder: the real logic lives in ntl-gui.exe --launch)
+# Usage: .\launch.ps1 [-Chapter root|chapter1..chapter5|all] [-NoCache] [-PrintOnly]
+# Notes: it no longer closes the game itself (--launch detects that data.win is locked and reports an error) and no longer re-implements deployment.
 param(
     [string]$Chapter = 'root',
     [switch]$NoCache,
@@ -15,7 +15,7 @@ $candidates = @(
 )
 $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $exe) {
-    Write-Output '[错误] 找不到 ntl-gui.exe，尝试过：'
+    Write-Output '[error] ntl-gui.exe not found; tried:'
     $candidates | ForEach-Object { Write-Output ('  ' + $_) }
     exit 1
 }

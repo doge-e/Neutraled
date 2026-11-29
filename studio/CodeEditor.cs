@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Neutraled.Studio;
 
-/// <summary>带语法高亮 / 行号 / 自动补全的代码编辑器（RichTextBox 派生）。</summary>
+/// <summary>Code editor with syntax highlighting / line numbers / auto-completion (derived from RichTextBox).</summary>
 public sealed class CodeEditor : RichTextBox
 {
     private const int WM_SETREDRAW = 0x000B;
@@ -56,10 +56,10 @@ public sealed class CodeEditor : RichTextBox
 
     public RichTextBox Gutter => _gutter;
 
-    /// <summary>当前补全列表的候选数（0 表示未弹出）。</summary>
+    /// <summary>Number of candidates in the current completion list (0 = not shown).</summary>
     public int CompletionCount => _completion?.Items.Count ?? 0;
 
-    /// <summary>当前补全候选项（供自检）。</summary>
+    /// <summary>Current completion candidates (for the self-test).</summary>
     public List<string> CompletionItems =>
         _completion?.Items.Cast<object>().Select(o => o?.ToString() ?? "").ToList() ?? new List<string>();
 
@@ -93,17 +93,20 @@ public sealed class CodeEditor : RichTextBox
         catch { }
     }
 
-    /// <summary>重新着色（保留选区与滚动位置）。</summary>
+    /// <summary>Re-colours the text (keeps the selection and the scroll position).</summary>
     /// <remarks>
-    /// 旧实现每 250ms 就 SelectAll + 逐段改格式，中间每一段选中都会让 RichTextBox 重绘并滚动到选区，
-    /// 于是编辑时整块文本反复闪、视口上下跳（用户反馈「studio 的代码编辑界面来回闪」）。
-    /// 现在整段用 WM_SETREDRAW 关掉重绘，结束后只发一次刷新；滚动位置用 EM_GET/SETSCROLLPOS 原样还原，
-    /// 不再调用 ScrollToCaret（那会把视口拽回插入点——玩家滚到别处看代码时最明显）。
+    /// The old implementation did SelectAll + per-span reformatting every 250 ms; every intermediate
+    /// selection made the RichTextBox repaint and scroll to the selection, so while editing the whole text
+    /// flickered and the viewport jumped up and down (user report: "the studio code editor flashes back and
+    /// forth"). Now the whole pass turns redraw off with WM_SETREDRAW and sends a single refresh at the end;
+    /// the scroll position is restored verbatim with EM_GET/SETSCROLLPOS, and ScrollToCaret is no longer
+    /// called (it yanked the viewport back to the caret — most obvious when the player scrolled elsewhere to
+    /// read code).
     /// </remarks>
     public void Highlight()
     {
         if (TextLength == 0) return;
-        if (TextLength > 200000) return;   // 超大文件跳过高亮，避免卡顿
+        if (TextLength > 200000) return;   // skip highlighting for very large files to avoid stutter
         if (!IsHandleCreated) return;
 
         var selStart = SelectionStart;
@@ -146,7 +149,7 @@ public sealed class CodeEditor : RichTextBox
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        // Ctrl+Space / Ctrl+J 触发补全
+        // Ctrl+Space / Ctrl+J trigger completion
         if (e.Control && (e.KeyCode == Keys.Space || e.KeyCode == Keys.J))
         {
             ShowCompletion();
@@ -170,7 +173,7 @@ public sealed class CodeEditor : RichTextBox
             }
             return;
         }
-        // Tab 缩进
+        // Tab indents
         if (e.KeyCode == Keys.Tab && !e.Shift)
         {
             SelectedText = "    ";
@@ -178,7 +181,7 @@ public sealed class CodeEditor : RichTextBox
         }
     }
 
-    /// <summary>弹出补全列表（基于 API 注册表的符号表）。</summary>
+    /// <summary>Shows the completion list (symbols from the API registry).</summary>
     public void ShowCompletion()
     {
         if (_symbols.Count == 0) { StatusChanged?.Invoke(Localizer.T("补全不可用：符号表为空")); return; }
@@ -211,7 +214,7 @@ public sealed class CodeEditor : RichTextBox
         _completion.Items.AddRange(matches.ToArray());
         _completion.SelectedIndex = 0;
         _completion.DoubleClick += (_, _) => AcceptCompletion();
-        _completion.Leave += (_, _) => HideCompletion();   // STU-03：点到别处关闭补全时也要复位状态栏
+        _completion.Leave += (_, _) => HideCompletion();   // STU-03: clicking elsewhere closes completion, and the status bar must be reset too
         StatusChanged?.Invoke(Localizer.T("补全候选 {0} 项（前缀 \"{1}\"）", matches.Count, word));
         Parent?.Controls.Add(_completion);
         _completion.BringToFront();
@@ -241,14 +244,15 @@ public sealed class CodeEditor : RichTextBox
             _completion.Dispose();
             _completion = null;
         }
-        // STU-03：关闭补全（Esc / 接受 / 失焦）后，状态栏恢复成行列信息，不再停留在「补全候选…」。
+        // STU-03: after closing completion (Esc / accept / focus lost) the status bar returns to the caret position instead of staying on "completion candidates...".
         if (had) NotifyCaretStatus();
     }
 
     private void NotifyCaretStatus()
     {
-        // 补全列表打开时保留「补全候选…」提示：打开补全/移动候选会让 SelectionChanged 触发，
-        // 若照常刷新行列信息，状态栏会刚显示候选数就被覆盖（STU-03 观察 P3）。
+        // While the completion list is open, keep the "completion candidates..." hint: opening the list or
+        // moving the selection fires SelectionChanged, and a normal position refresh would overwrite the
+        // candidate count right after it appears (STU-03 observation P3).
         if (_completion != null) return;
         var line = GetLineFromCharIndex(SelectionStart) + 1;
         var col = SelectionStart - GetFirstCharIndexFromLine(line - 1) + 1;

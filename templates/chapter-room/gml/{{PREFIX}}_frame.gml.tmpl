@@ -1,16 +1,16 @@
-/// {{NAME}} —— 每帧回调（由 gml/{{PREFIX}}_hooks.gml 用 ntl_hook("on_frame", …) 挂上）
-/// 参数：argument[0] 是 Neutraled 传来的参数数组（on_frame 时 = [帧号]），这段代码不需要它。
+/// {{NAME}} -- per-frame callback (attached by gml/{{PREFIX}}_hooks.gml with ntl_hook("on_frame", ...))
+/// Arguments: argument[0] is the argument array passed by Neutraled (for on_frame = [frame number]); this code does not need it.
 ///
-/// 演示两件事（改这个文件就能改章节行为）：
-///   ① 读玩家坐标 → 判断"玩家走出了房间"（右墙缺口，x >= {{EXIT_X}}）：写日志 + 让游戏自己截图
-///   ② 读交互计数 → 玩家在出口按 E 就标记"完成"（Neutraled 每帧自动调用 ntl_player_interact）
+/// Demonstrates two things (edit this file to change chapter behaviour):
+///   1) read the player position -> decide whether "the player walked out of the room" (gap in the right wall, x >= {{EXIT_X}}): write a log line + let the game take a screenshot
+///   2) read the interaction counter -> mark "done" when the player presses E at the exit (Neutraled calls ntl_player_interact every frame)
 
-// 没有玩家（覆盖层模式 / 地图载入失败）→ 什么也不做
+// No player (overlay mode / map load failed) -> do nothing
 if (!variable_global_exists("ntl_player")) return 0;
 
-// 同一帧只跑一次：回调可能被挂了两次（入口脚本一次 + live 桥一次，见 gml/{{PREFIX}}_hooks.gml）
-// ★ 去重变量必须每个回调各用一个（_lastf = 每帧回调、_lastd = 绘制回调）：
-//   同一帧里 Step（on_frame）先跑、Draw（on_draw）后跑，共用一个变量会让绘制回调被当成"这一帧已经跑过"而整帧跳过。
+// Run once per frame: the callback may be attached twice (entry script + live bridge, see gml/{{PREFIX}}_hooks.gml)
+// * Each callback must have its own dedup variable (_lastf = per-frame callback, _lastd = draw callback):
+//   in the same frame Step (on_frame) runs first and Draw (on_draw) runs after; sharing one variable makes the draw callback think "already ran this frame" and skip the whole frame.
 var _a  = argument[0];
 var _fr = -1;
 if (variable_global_exists("ntl_frames")) _fr = global.ntl_frames;
@@ -22,36 +22,36 @@ if (_fr >= 0)
 }
 
 global.ntl_{{PREFIX}}_frames += 1;
-if (global.ntl_{{PREFIX}}_frames == 1) ntl_log("chapter", "[{{NAME}}] 每帧回调已被调用（on_frame 生效）");
+if (global.ntl_{{PREFIX}}_frames == 1) ntl_log("chapter", "[{{NAME}}] per-frame callback called (on_frame works)");
 var _p  = global.ntl_player;
 var _px = ds_map_find_value(_p, "x");
 var _py = ds_map_find_value(_p, "y");
 
-// ---------- ①「走出房间」判定 ----------
+// ---------- 1) "walked out of the room" check ----------
 var _was = global.ntl_{{PREFIX}}_out;
 global.ntl_{{PREFIX}}_out = (_px >= {{EXIT_X}}) ? 1 : 0;
 if (global.ntl_{{PREFIX}}_out != _was)
 {
     if (global.ntl_{{PREFIX}}_out == 1)
     {
-        ntl_log("chapter", "[{{NAME}}] 玩家走出了房间 @(" + string(_px) + "," + string(_py) + ")");
+        ntl_log("chapter", "[{{NAME}}] player walked out of the room @(" + string(_px) + "," + string(_py) + ")");
         ntl_screenshot("{{PREFIX}}_out_of_room.png");
     }
-    else ntl_log("chapter", "[{{NAME}}] 玩家回到了房间里");
+    else ntl_log("chapter", "[{{NAME}}] player came back into the room");
 }
 
-// ---------- ② 交互判定 ----------
+// ---------- 2) interaction check ----------
 if (variable_global_exists("ntl_interact_count")
     && global.ntl_interact_count != global.ntl_{{PREFIX}}_interacts)
 {
     global.ntl_{{PREFIX}}_interacts = global.ntl_interact_count;
     var _who = variable_global_exists("ntl_interact_name") ? string(global.ntl_interact_name) : "?";
-    ntl_log("chapter", "[{{NAME}}] 交互触发: " + _who);
-    // 站在出口外按 E → 这一章的目标达成（走出房间 + 在出口交互）
+    ntl_log("chapter", "[{{NAME}}] interaction triggered: " + _who);
+    // Pressing E outside the exit -> chapter goal reached (walked out + interacted at the exit)
     if (global.ntl_{{PREFIX}}_out == 1 && string_lower(_who) == "exit")
     {
         global.ntl_{{PREFIX}}_done = 1;
-        ntl_log("chapter", "[{{NAME}}] ★ 完成：走出房间并在出口交互（{{MAP_ID}}）");
+        ntl_log("chapter", "[{{NAME}}] * Done: walked out of the room and interacted at the exit ({{MAP_ID}})");
         ntl_screenshot("{{PREFIX}}_done.png");
     }
 }
