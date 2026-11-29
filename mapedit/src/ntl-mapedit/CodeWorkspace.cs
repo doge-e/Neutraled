@@ -59,8 +59,11 @@ public sealed class CodeWorkspace : UserControl
     /// <summary>Marker object for the informational child rows under the vanilla root (so a refresh can drop exactly those rows).</summary>
     private static readonly object VanillaNoteTag = new();
 
-    /// <summary>A finished SHA-1 check tied to one exact data.win state (path + size + modification time).</summary>
-    private sealed record VanillaContentVerdict(string DataPath, long Length, long MtimeUtcTicks, VanillaVerifyResult Result)
+    /// <summary>
+    /// A finished SHA-1 check tied to one exact data.win state (path + size + modification time).
+    /// Internal so the self-test can pin down that a verdict never applies to a re-exported / replaced file.
+    /// </summary>
+    internal sealed record VanillaContentVerdict(string DataPath, long Length, long MtimeUtcTicks, VanillaVerifyResult Result)
     {
         public bool AppliesTo(string? dataPath, long length, long ticks) =>
             dataPath != null && Length == length && MtimeUtcTicks == ticks

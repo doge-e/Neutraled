@@ -99,9 +99,13 @@ and the record carries a usable SHA-1) runs a content check on a worker thread. 
 **SHA-1 Content Check**
 
 - **Algorithm / format** - the same one `dump-code` already writes: SHA-1 over the whole file, `Convert.ToHexString` (uppercase, exactly 40 hex
-  characters). `VanillaSource.ComputeSha1` reads in 64 KB blocks with `FileShare.ReadWrite | FileShare.Delete` (so a running game or a backup
-  tool does not turn the check into a spurious failure), `SequentialScan` for the read-ahead hint. `IsValidSha1` accepts only 40 hex characters
-  (case-insensitive); anything else is "no usable hash", not "compare loosely".
+  characters). `VanillaSource.ComputeSha1` / `TryOpenStable` open the file with `FileAccess.Read` + **`FileShare.Read`** in 64 KB blocks with
+  `SequentialScan`, and the handle stays open for the whole hash. `IsValidSha1` accepts only 40 hex characters (case-insensitive); anything else is
+  "no usable hash", not "compare loosely".
+- **The stable handle is the guarantee, not the two stats** - because Windows checks sharing in both directions, `FileShare.Read` keeps every other
+  process from writing the bytes, deleting the file or renaming over it while the hash runs (measured: `ERROR_SHARING_VIOLATION`, code 32). A game or
+  another editor that opens data.win read-only is not blocked, so the check does not turn into a spurious failure. If a writer (or an exclusive lock)
+  already holds the file, the open fails and the check returns `NotComparable` with "in use by another process" - it never hashes bytes that may move.
 - **Never on the GUI thread** - `StartContentVerify` snapshots path + directory, sets `_verifying`, and hashes inside `Task.Run`; the result comes
   back through `BeginInvoke` to `FinishContentVerify`. The tree is never touched from the worker. Nothing in `DrawNode` / `BuildTree` reads the
   data.win.
@@ -110,15 +114,19 @@ and the record carries a usable SHA-1) runs a content check on a worker thread. 
   the pane does not hash the same state again. A re-export clears both (`_contentVerdict`, `_autoVerifiedFor`).
 - **The result is tied to the file state it was computed for** - `_contentVerdict` records `path + size + mtime` and `AppliesTo` refuses to reuse it
   when the file changed meanwhile; `FinishContentVerify` also drops a result whose `seq` is stale or whose path/directory no longer matches what is open.
-- **The source can change while it is being hashed** - `VerifyContent` stats before and after the hash; if either moved it returns
-  `NotComparable` with "data.win changed while it was being hashed ... verify again" and the tree stays Unverified (never Fresh). A hash of a file
-  that moved mid-read proves nothing, so it is thrown away rather than compared.
-- **Failure is explicit** - I/O errors (exclusive lock, permission) come back as `Failed`, the status bar says so, and `ApplyContent` keeps the
-  tree at Unverified: a failed check can never leave a Fresh behind.
+- **The source can change while it is being hashed** - the stable handle rules out content writes and replacements; on top of that `VerifyContent`
+  stats inside the handle before and after the hash, and if either moved it returns `NotComparable` with "data.win changed while it was being hashed
+  ... verify again" and the tree stays Unverified (never Fresh). That second stat is not decoration: Windows does not gate `FILE_WRITE_ATTRIBUTES` on
+  `FILE_SHARE_WRITE`, so `File.SetLastWriteTimeUtc` under .NET 9 succeeds against a `FileShare.Read` handle (measured). It can only move the timestamp,
+  never the bytes, and the stat turns it into a discarded result instead of a Match.
+- **Failure is explicit** - I/O errors and permission problems come back as `Failed`; a file already open for writing, or locked exclusively, comes back
+  as `NotComparable("in use by another process")`. Either way the status bar says so, and `ApplyContent` keeps the tree at Unverified: a failed check
+  can never leave a Fresh behind.
 - **Explicit entry point** - the "Verify" button next to the tree filter box (a duplicate sits at the end of the toolbar, where a narrow window clips it first),
   plus one automatic check per unseen `path|size|mtime` when the pane opens and the record has a hash.
-- **Cost (measured, this machine, best of two runs)** - ch1 14.5 MB 26 ms, ch2 68.8 MB 136 ms, ch3 128 MB 224 ms, ch4 134 MB 239 ms,
-  ch5 167 MB 283 ms. This is why the automatic check is allowed, and why it still runs off the UI thread.
+- **Cost (measured, this machine, best of three runs, `FileShare.Read`)** - ch1 14.5 MB 24 ms, ch2 68.8 MB 114 ms, ch3 128 MB 210 ms,
+  ch4 134 MB 222 ms, ch5 167 MB 268 ms. Task 15 measured the same files with `FileShare.ReadWrite | Delete` at 26 / 136 / 224 / 239 / 283 ms,
+  i.e. the stable handle costs nothing measurable. This is why the automatic check is allowed, and why it still runs off the UI thread.
 - **What it does not do** - verifying a *different* data.win than the tree came from is refused (`NotComparable`) instead of compared; a tree that
   changed during its own export is not hashed at all; and the check does not replace the stat comparison - a plain size/mtime mismatch short-circuits
   to Stale before any hashing happens.
@@ -159,7 +167,7 @@ and that is a separate confirmation from the data.win save prompt.
 - Files over 200,000 characters are not highlighted (to avoid lag) but remain fully editable.
 - At MER's minimum window width (1080) the toolbar buttons get squeezed; keeping the default width of 1520 is recommended.
 
-## Six Implementation Pitfalls (Read Before Changing This Code)
+## Seven Implementation Pitfalls (Read Before Changing This Code)
 
 1. **Highlighting makes the RichTextBox fire `TextChanged`**: the `SelectionColor` / `SelectionFont`
    assignments inside `Highlight()` are treated by the control as content changes. Without suppressing them, opening a file is immediately judged "unsaved changes", and
@@ -195,3 +203,10 @@ and that is a separate confirmation from the data.win save prompt.
    Fresh would survive a re-export); (b) `VerifyContent` stats before and after the hash and throws the result away on any change, and
    `FinishContentVerify` drops a result whose `seq` was superseded or whose path/directory is no longer open. **Never compare a hash against the
    record without hashing the current file** — that was the actual bug this was written to fix.
+
+7. **`FileShare.Read` is the guarantee; the before/after stat is the fallback — and it is still needed**: measured on this machine, the stable handle
+   denies a data write, a delete and a `File.Replace` from another writer (`ERROR_SHARING_VIOLATION`, code 32), but `File.SetLastWriteTimeUtc` under
+   .NET 9 only asks for `FILE_WRITE_ATTRIBUTES`, which Windows does not gate on `FILE_SHARE_WRITE`, so it succeeds against the handle. That can move
+   the timestamp but cannot change a byte, and the second stat sees it and discards the verdict (never Match/Fresh). Do not "simplify" this by
+   dropping either half: without `FileShare.Read` the bytes can be rewritten mid-hash (task 15's bug), and without the second stat a metadata change
+   would be silently ignored.

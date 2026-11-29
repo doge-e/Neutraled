@@ -3998,11 +3998,72 @@ public static class MapeditSelfTest
                     Check(vvSuspectCheck.Check == VanillaContentCheck.NotComparable && vvSuspectCheck.Reason.Contains("changed during export"),
                         "vanilla: a tree that changed during export is not content-verified at all");
 
-                    // The file is modified between "hash computed" and "re-stat": the result must be discarded, never Fresh.
+                    // ---- Task 16: the hash must come from a file nobody can change while it is being read ----
+                    // Task 15 opened the file with FileShare.ReadWrite | Delete and trusted a before/after stat. Measured on this
+                    // machine, a writer is then allowed to rewrite the file with the same length and a restored timestamp: the stat
+                    // pair sees nothing, and if the write lands after the last read block the old hash still matches the record,
+                    // producing a wrong Fresh. Task 16 opens with FileShare.Read instead: Windows then rejects write, SetFileTime,
+                    // delete and rename-over for as long as the handle lives, and a writer already running blocks the open.
                     var vvRaceInfo = new VanillaSourceInfo(vsrc, new FileInfo(vsrc).Length, new FileInfo(vsrc).LastWriteTimeUtc.Ticks, vsSha);
-                    var vvRace = VanillaSource.VerifyContent(vvRaceInfo, vsrc, () => File.WriteAllText(vsrc, "DUMMY-DATA-WIN-3"));
-                    Check(vvRace.Check == VanillaContentCheck.NotComparable && vvRace.SourceChangedDuringHash && vvRace.Reason.Contains("changed while"),
-                        "vanilla: data.win modified during hashing -> result discarded and the user is told to retry");
+                    bool vvWriterBlocked = false; int vvWriterCode = 0;
+                    var vvRace = VanillaSource.VerifyContent(vvRaceInfo, vsrc, () =>
+                    {
+                        try { File.WriteAllText(vsrc, "DUMMY-DATA-WIN-3"); }
+                        catch (IOException ex) { vvWriterBlocked = true; vvWriterCode = ex.HResult & 0xFFFF; }
+                    });
+                    Check(vvRace.Check == VanillaContentCheck.Match && vvWriterBlocked && (vvWriterCode == 32 || vvWriterCode == 33),
+                        "vanilla: while hashing, a concurrent writer is rejected by the stable handle (HResult " + vvWriterCode + ") and the hash still matches");
+
+                    // Measured on this machine: a data write, a delete and a rename-over are all denied by FileShare.Read, but the
+                    // .NET 9 implementation of File.SetLastWriteTimeUtc only asks for FILE_WRITE_ATTRIBUTES, which Windows does not
+                    // gate on FILE_SHARE_WRITE. That can only change metadata, never the bytes, and the before/after stat catches it:
+                    // the verdict is discarded instead of becoming a Match. Either outcome is acceptable, a Match after a silent
+                    // timestamp change is not.
+                    bool vvSetTimeBlocked = false;
+                    var vvRace2 = VanillaSource.VerifyContent(vvRaceInfo, vsrc, () =>
+                    {
+                        try { File.SetLastWriteTimeUtc(vsrc, DateTime.UtcNow); }
+                        catch (IOException) { vvSetTimeBlocked = true; }
+                        catch (UnauthorizedAccessException) { vvSetTimeBlocked = true; }
+                    });
+                    var vvTimeSafe = vvSetTimeBlocked
+                        ? vvRace2.Check == VanillaContentCheck.Match
+                        : vvRace2.Check == VanillaContentCheck.NotComparable && vvRace2.SourceChangedDuringHash && vvRace2.Reason.Contains("changed while");
+                    Check(vvTimeSafe,
+                        "vanilla: a concurrent SetFileTime is either rejected by the stable handle or caught by the before/after stat -> never Match [blocked=" + vvSetTimeBlocked + " check=" + vvRace2.Check + "]");
+
+                    // Replacing the file needs delete access on the target, which the stable handle denies too.
+                    var vvRepl = Path.Combine(Path.GetTempPath(), "ntl-vsrc-repl-" + Guid.NewGuid().ToString("N") + ".win");
+                    File.WriteAllText(vvRepl, "REPLACEMENT-DATA");
+                    bool vvReplaceBlocked = false;
+                    var vvReplRes = VanillaSource.VerifyContent(vvRaceInfo, vsrc, () =>
+                    {
+                        try { File.Replace(vvRepl, vsrc, null); }
+                        catch (IOException) { vvReplaceBlocked = true; }
+                        catch (UnauthorizedAccessException) { vvReplaceBlocked = true; }
+                    });
+                    Check(vvReplRes.Check == VanillaContentCheck.Match && vvReplaceBlocked,
+                        "vanilla: replacing data.win while it is being hashed is rejected (rename-over needs delete access)");
+
+                    // A replacement that happened before the check is legal; the hash must describe the new bytes, not the record.
+                    var vvRepl2 = Path.Combine(Path.GetTempPath(), "ntl-vsrc-repl2-" + Guid.NewGuid().ToString("N") + ".win");
+                    File.WriteAllText(vvRepl2, "REPLACEMENT-DATA");
+                    bool vvPreReplace = false;
+                    VanillaVerifyResult vvPreRes;
+                    try
+                    {
+                        vvPreRes = VanillaSource.VerifyContent(vvRaceInfo, vsrc, null,
+                            () => { File.Replace(vvRepl2, vsrc, null); vvPreReplace = true; });
+                    }
+                    finally
+                    {
+                        try { File.Delete(vvRepl2); } catch { }
+                        try { File.Delete(vvRepl); } catch { }
+                    }
+                    Check(vvPreReplace && vvPreRes.Check == VanillaContentCheck.Mismatch,
+                        "vanilla: a replacement done before the check is hashed as the new content -> Mismatch (the old verdict is not carried over)");
+
+                    // Restore the fixture after the replacement tests.
                     File.WriteAllText(vsrc, "DUMMY-DATA-WIN-1");
                     File.SetLastWriteTimeUtc(vsrc, vvTicks);
 
@@ -4015,21 +4076,37 @@ public static class MapeditSelfTest
                     Check(vvGoneRes.Check == VanillaContentCheck.NotComparable && vvGoneRes.Reason.Contains("no longer exists"),
                         "vanilla: a data.win that disappeared -> NotComparable (not a silent match)");
 
-                    // A file that cannot be opened (exclusive lock) -> Failed, and the tree must fall back to Unverified.
-                    var vvLocked = Path.Combine(Path.GetTempPath(), "ntl-vsrc-lock-" + Guid.NewGuid().ToString("N") + ".win");
+                    // A writer already holding the file blocks the stable open; the check reports "in use" instead of hashing it anyway.
+                    var vvBusy = Path.Combine(Path.GetTempPath(), "ntl-vsrc-busy-" + Guid.NewGuid().ToString("N") + ".win");
                     try
                     {
-                        File.WriteAllText(vvLocked, "LOCKED");
-                        var vvLockFile = new FileInfo(vvLocked);
-                        var vvLockInfo = new VanillaSourceInfo(vvLocked, vvLockFile.Length, vvLockFile.LastWriteTimeUtc.Ticks, VanillaSource.ComputeSha1(vvLocked));
-                        VanillaVerifyResult vvLockedRes;
-                        using (var vvLockStream = new FileStream(vvLocked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-                            vvLockedRes = VanillaSource.VerifyContent(vvLockInfo, vvLocked);
-                        var vvLockedState = VanillaSource.ApplyContent(VanillaFreshness.Unverified, "size/time match", vvLockedRes, out _);
-                        Check(vvLockedRes.Check == VanillaContentCheck.Failed && vvLockedState == VanillaFreshness.Unverified,
-                            "vanilla: an unreadable data.win -> Failed, and the tree stays Unverified (no leftover Fresh)");
+                        File.WriteAllText(vvBusy, "BUSY-FILE-CONTENT");
+                        var vvBusyFile = new FileInfo(vvBusy);
+                        var vvBusyInfo = new VanillaSourceInfo(vvBusy, vvBusyFile.Length, vvBusyFile.LastWriteTimeUtc.Ticks, VanillaSource.ComputeSha1(vvBusy));
+                        VanillaVerifyResult vvBusyRes, vvExclRes;
+                        using (var vvWriter = new FileStream(vvBusy, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+                            vvBusyRes = VanillaSource.VerifyContent(vvBusyInfo, vvBusy);
+                        using (var vvExcl = new FileStream(vvBusy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                            vvExclRes = VanillaSource.VerifyContent(vvBusyInfo, vvBusy);
+                        var vvBusyState = VanillaSource.ApplyContent(VanillaFreshness.Unverified, "size/time match", vvBusyRes, out _);
+                        Check(vvBusyRes.Check == VanillaContentCheck.NotComparable && vvBusyRes.Reason.Contains("in use")
+                              && vvExclRes.Check == VanillaContentCheck.NotComparable && vvExclRes.Reason.Contains("in use"),
+                            "vanilla: a data.win being written or exclusively locked -> NotComparable('in use'), never a guessed hash");
+                        Check(vvBusyState == VanillaFreshness.Unverified,
+                            "vanilla: an undecidable check leaves the tree Unverified (no leftover Fresh)");
                     }
-                    finally { try { File.Delete(vvLocked); } catch { } }
+                    finally { try { File.Delete(vvBusy); } catch { } }
+
+                    // A finished verdict is only valid for the exact state it was computed for. Re-exporting or replacing data.win
+                    // changes the size or the timestamp, and the old Fresh must not survive that (task 16, item 8).
+                    var vvApplyLen = new FileInfo(vsrc).Length;
+                    var vvApplyTicks = new FileInfo(vsrc).LastWriteTimeUtc.Ticks;
+                    var vvVerdict = new CodeWorkspace.VanillaContentVerdict(vsrc, vvApplyLen, vvApplyTicks, vvMatchRes);
+                    Check(vvVerdict.AppliesTo(vsrc, vvApplyLen, vvApplyTicks)
+                          && !vvVerdict.AppliesTo(vsrc, vvApplyLen + 1, vvApplyTicks)
+                          && !vvVerdict.AppliesTo(vsrc, vvApplyLen, vvApplyTicks + 1)
+                          && !vvVerdict.AppliesTo(vsrcOther, vvApplyLen, vvApplyTicks),
+                        "codews: a content verdict only applies to the exact file state (path + size + timestamp) it was computed for");
                 }
                 finally
                 {
@@ -4122,7 +4199,7 @@ public static class MapeditSelfTest
         new("roomrefs",        "room reference scan / batch replace / delete / death backup / dead references", 106),
         new("shortcuts",       "single source of truth for key bindings (MenuShortcuts)", 33),
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
-        new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / owner-draw colors", 56),
+        new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 

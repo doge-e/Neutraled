@@ -198,13 +198,14 @@ public static class VanillaSource
 
     /// <summary>
     /// Hashes the file's bytes with SHA-1 (same algorithm and hex format as dump-code's sourceSha1).
-    /// Sharing read access (ReadWrite | Delete) keeps working while the game / a deployment has the file open;
-    /// a file that changes mid-read is caught by the caller's before/after metadata check.
+    /// The handle asks for FileShare.Read, which is what makes the read stable: Windows checks sharing in both directions,
+    /// so from open to close no other process can write the file, change its attributes, delete it or rename over it.
+    /// A file that is already being written (or exclusively locked) makes the open fail; VerifyContent classifies that as
+    /// "in use" instead of hashing bytes that could change under us.
     /// </summary>
     public static string ComputeSha1(string path)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
         return Convert.ToHexString(SHA1.HashData(fs));
     }
 
@@ -213,10 +214,17 @@ public static class VanillaSource
     /// Slow (reads the whole file), so callers must run it off the GUI thread and must not call it from paint / expand handlers.
     /// </summary>
     public static VanillaVerifyResult VerifyContent(VanillaSourceInfo? info, string? dataPath) =>
-        VerifyContent(info, dataPath, null);
+        VerifyContent(info, dataPath, null, null);
 
-    /// <summary>Test seam: afterHashForTest runs between "hash computed" and "re-stat", so a self-test can prove the change-during-check path.</summary>
-    internal static VanillaVerifyResult VerifyContent(VanillaSourceInfo? info, string? dataPath, Action? afterHashForTest)
+    internal static VanillaVerifyResult VerifyContent(VanillaSourceInfo? info, string? dataPath, Action? afterHashForTest) =>
+        VerifyContent(info, dataPath, afterHashForTest, null);
+
+    /// <summary>
+    /// Test seams. beforeOpenForTest runs just before the stable handle is opened (so a test can simulate an already-running writer
+    /// or a replacement that happened before the check). afterHashForTest runs while the stable handle is still open: a write,
+    /// SetFileTime, delete or rename-over from there must be rejected by Windows, which is exactly what the task-16 tests assert.
+    /// </summary>
+    internal static VanillaVerifyResult VerifyContent(VanillaSourceInfo? info, string? dataPath, Action? afterHashForTest, Action? beforeOpenForTest)
     {
         if (info == null) return NotComparable("No export record to verify against");
         // A tree that may mix two versions is never "verified" by a hash match: refuse to hash for it at all, so no caller can promote it to Fresh.
@@ -230,21 +238,43 @@ public static class VanillaSource
         if (!info.HasSha1)
             return NotComparable("The export record has no usable SHA-1 (old export, or the value is not 40 hex characters); export again to record it");
 
-        FileInfo before;
-        try { before = new FileInfo(dataPath!); } catch (Exception ex) { return Failed("Cannot read the current data.win: " + ex.Message); }
-        if (!before.Exists) return NotComparable("The current data.win no longer exists: " + dataPath);
+        beforeOpenForTest?.Invoke();
 
-        long len1 = before.Length, ticks1 = before.LastWriteTimeUtc.Ticks;
+        // The stable handle is the guarantee, not the two stats: FileShare.Read denies writers, attribute changes, delete and
+        // rename-over for as long as this handle lives, so what we hash cannot be rewritten underneath us. If a writer already
+        // holds the file the open fails; that is reported as "in use", never turned into a guess.
+        var opened = TryOpenStable(dataPath!, out var fs, out var openReason);
+        if (opened == StableOpen.Missing) return NotComparable(openReason!);
+        if (opened == StableOpen.InUse) return NotComparable(openReason!);
+        if (opened != StableOpen.Ok) return Failed(openReason!);
+
         string current;
-        try { current = ComputeSha1(dataPath!); }
-        catch (Exception ex) { return Failed("Cannot hash data.win: " + ex.GetType().Name + ": " + ex.Message); }
+        long len1, ticks1, len2, ticks2;
+        using (fs)
+        {
+            try
+            {
+                len1 = fs!.Length;
+                ticks1 = File.GetLastWriteTimeUtc(dataPath!).Ticks;
+            }
+            catch (Exception ex) { return Failed("Cannot read the current data.win: " + ex.GetType().Name + ": " + ex.Message); }
 
-        afterHashForTest?.Invoke();
+            try { current = Convert.ToHexString(SHA1.HashData(fs!)); }
+            catch (Exception ex) { return Failed("Cannot hash data.win: " + ex.GetType().Name + ": " + ex.Message); }
 
-        FileInfo after;
-        try { after = new FileInfo(dataPath!); } catch (Exception ex) { return Failed("Cannot re-read the current data.win: " + ex.Message); }
-        long len2 = after.Exists ? after.Length : -1, ticks2 = after.Exists ? after.LastWriteTimeUtc.Ticks : -1;
-        if (!after.Exists || len2 != len1 || ticks2 != ticks1)
+            afterHashForTest?.Invoke();
+
+            // Still under the same handle. A difference here would mean the file system ignored the sharing rules (some network
+            // redirectors do); discard the result rather than trusting a hash of bytes we can no longer vouch for.
+            try
+            {
+                len2 = fs!.Length;
+                ticks2 = File.GetLastWriteTimeUtc(dataPath!).Ticks;
+            }
+            catch (Exception ex) { return Failed("Cannot re-read the current data.win: " + ex.GetType().Name + ": " + ex.Message); }
+        }
+
+        if (len2 != len1 || ticks2 != ticks1)
             return new VanillaVerifyResult(VanillaContentCheck.NotComparable, current,
                 "data.win changed while it was being hashed (size " + len1 + " → " + len2 + "), so the result was discarded; verify again",
                 true);
@@ -310,6 +340,44 @@ public static class VanillaSource
     {
         if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
         return string.Equals(Normalize(a!), Normalize(b!), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private enum StableOpen { Ok, InUse, Missing, Failed }
+
+    /// <summary>
+    /// Opens data.win with FileShare.Read (readers may keep reading; writers, attribute changes, deletes and rename-over are denied)
+    /// and classifies why the open failed. InUse is the case "somebody else is writing / holds an exclusive lock": hashing would
+    /// read bytes that can change under us, so the caller reports NotComparable instead of guessing.
+    /// </summary>
+    private static StableOpen TryOpenStable(string path, out FileStream? stream, out string? reason)
+    {
+        stream = null;
+        reason = null;
+        try
+        {
+            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+            return StableOpen.Ok;
+        }
+        catch (FileNotFoundException) { reason = "The current data.win no longer exists: " + path; return StableOpen.Missing; }
+        catch (DirectoryNotFoundException) { reason = "The current data.win no longer exists: " + path; return StableOpen.Missing; }
+        catch (IOException ex) when (IsSharingViolation(ex))
+        {
+            reason = "data.win is in use by another process right now (it is being written, replaced or exclusively locked), "
+                     + "so it cannot be hashed reliably; close the game / wait for the deployment to finish, then verify again";
+            return StableOpen.InUse;
+        }
+        catch (Exception ex)
+        {
+            reason = "Cannot open data.win for reading: " + ex.GetType().Name + ": " + ex.Message;
+            return StableOpen.Failed;
+        }
+    }
+
+    /// <summary>ERROR_SHARING_VIOLATION (32) / ERROR_LOCK_VIOLATION (33): another handle currently forbids the access we asked for.</summary>
+    private static bool IsSharingViolation(IOException ex)
+    {
+        int code = ex.HResult & 0xFFFF;
+        return code == 32 || code == 33;
     }
 
     private static VanillaVerifyResult NotComparable(string reason) =>
