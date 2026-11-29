@@ -44,9 +44,9 @@ public sealed class EntityCapability
 
     public string KindLabel => Kind switch
     {
-        EntityKind.Enemy => "敌人",
-        EntityKind.Interactive => "可交互实体",
-        _ => "普通实体",
+        EntityKind.Enemy => "Enemy",
+        EntityKind.Interactive => "Interactive entity",
+        _ => "Plain entity",
     };
 
     public bool Allows(EntityAbility ability) => ability switch
@@ -69,10 +69,10 @@ public sealed class EntityCapability
         get
         {
             var can = new List<string>();
-            if (CanBattle) can.Add("战斗");
-            if (CanDialogue) can.Add("对话");
-            if (CanCutscene) can.Add("剧情");
-            return KindLabel + "：可以添加 " + (can.Count == 0 ? "（无）" : string.Join(" / ", can));
+            if (CanBattle) can.Add("Battle");
+            if (CanDialogue) can.Add("Dialogue");
+            if (CanCutscene) can.Add("Cutscene");
+            return KindLabel + ": can add " + (can.Count == 0 ? "(none)" : string.Join(" / ", can));
         }
     }
 }
@@ -145,18 +145,18 @@ public static class EntityCapabilities
                      || HasAnyToken(chain, EnemyTokens);
         bool interactive = hasInteractionEvent || HasAnyToken(chain, InteractiveTokens);
 
-        var nameTag = string.IsNullOrWhiteSpace(objectName) ? "该对象" : objectName;
+        var nameTag = string.IsNullOrWhiteSpace(objectName) ? "this object" : objectName;
 
         if (enemy)
         {
             cap.Kind = EntityKind.Enemy;
             cap.CanBattle = true;
             cap.DialogueBlockedReason =
-                nameTag + " 是敌人（名字/父链含 enemy / monster / boss）：敌人默认只能配战斗。" +
-                "如需强加对话，请用画布右键 → 高级（忽略能力限制）→ 强制添加对话。";
+                nameTag + " is an enemy (name/parent chain contains enemy / monster / boss): enemies can only have battles by default." +
+                "To force a dialogue, use canvas right-click → Advanced (ignore capability limits) → Force add dialogue.";
             cap.CutsceneBlockedReason =
-                nameTag + " 是敌人（名字/父链含 enemy / monster / boss）：敌人默认只能配战斗。" +
-                "如需强加剧情，请用画布右键 → 高级（忽略能力限制）→ 强制添加剧情。";
+                nameTag + " is an enemy (name/parent chain contains enemy / monster / boss): enemies can only have battles by default." +
+                "To force a cutscene, use canvas right-click → Advanced (ignore capability limits) → Force add cutscene.";
         }
         else if (interactive)
         {
@@ -164,16 +164,16 @@ public static class EntityCapabilities
             cap.CanDialogue = true;
             cap.CanCutscene = true;
             cap.BattleBlockedReason =
-                nameTag + " 是可交互实体（" +
-                (hasInteractionEvent ? "有 Other_10 交互事件" : "名字/父链含 npc / sign / door / shop 等") +
-                "），不是敌人，不能直接加战斗。如需强加，请用画布右键 → 高级（忽略能力限制）→ 强制添加战斗。";
+                nameTag + " is an interactive entity (" +
+                (hasInteractionEvent ? "has an Other_10 interaction event" : "name/parent chain contains npc / sign / door / shop etc.") +
+                "), not an enemy, so a battle cannot be added directly. To force one, use canvas right-click → Advanced (ignore capability limits) → Force add battle.";
         }
         else
         {
             cap.Kind = EntityKind.Other;
-            string why = nameTag + " 既不是敌人（名字/父链不含 enemy / monster / boss，事件里也没有战斗标记），" +
-                         "也不是可交互实体（没有 Other_10 交互事件，名字/父链不含 npc / sign / door / shop 等）。" +
-                         "墙、装饰、纯触发器这类实体不支持添加战斗/对话/剧情。";
+            string why = nameTag + " is neither an enemy (name/parent chain does not contain enemy / monster / boss, and its events have no battle markers)," +
+                         "nor an interactive entity (no Other_10 interaction event, and name/parent chain does not contain npc / sign / door / shop etc.)." +
+                         "Entities such as walls, decorations, and pure triggers do not support adding battles/dialogues/cutscenes.";
             cap.BattleBlockedReason = why;
             cap.DialogueBlockedReason = why;
             cap.CutsceneBlockedReason = why;

@@ -25,7 +25,7 @@ public sealed class VanillaBarrageDialog : Form
     public VanillaBarrageDialog(GameData gd)
     {
         _gd = gd;
-        Text = "原版弹幕信息（只读） — " + Path.GetFileName(gd.SourcePath);
+        Text = "Vanilla barrage info (read-only) — " + Path.GetFileName(gd.SourcePath);
         Size = new Size(1080, 720);
         MinimumSize = new Size(860, 560);
         StartPosition = FormStartPosition.CenterParent;
@@ -40,8 +40,8 @@ public sealed class VanillaBarrageDialog : Form
             Height = 52,
             Padding = new Padding(10, 6, 10, 4),
             ForeColor = Theme.TextDim,
-            Text = "弹幕 type = 目标章节原版 obj_dbulletcontroller 的模板编号（同号在不同章节形状不同）。\r\n"
-                 + "下面是从当前 data.win 反编译出来的控制器代码与弹幕素材：编 type 前先看它们，别凭记忆猜。",
+            Text = "Barrage type = the template index of obj_dbulletcontroller in the target chapter's vanilla data (the same number has a different shape in different chapters).\r\n"
+                 + "Below are the controller code and barrage sprites decompiled from the current data.win: look at them before writing a type instead of guessing from memory.",
         };
 
         var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 6) };
@@ -56,9 +56,9 @@ public sealed class VanillaBarrageDialog : Form
 
     private TabPage BuildControllerTab()
     {
-        var tab = new TabPage("控制器代码（obj_dbulletcontroller）") { BackColor = Theme.Bg0, ForeColor = Theme.Text };
+        var tab = new TabPage("Controller code (obj_dbulletcontroller)") { BackColor = Theme.Bg0, ForeColor = Theme.Text };
         var top = new Panel { Dock = DockStyle.Top, Height = 56, Padding = new Padding(8, 6, 8, 4) };
-        var lbl = new Label { Text = "对象", Dock = DockStyle.Left, Width = 44, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextDim };
+        var lbl = new Label { Text = "Object", Dock = DockStyle.Left, Width = 44, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextDim };
         _objCombo.Dock = DockStyle.Left;
         _objCombo.Width = 300;
         _objCombo.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -86,7 +86,7 @@ public sealed class VanillaBarrageDialog : Form
         _codeBox.ForeColor = Theme.Text;
         _codeBox.Font = Theme.Mono(9f);
 
-        var evLabel = new Label { Text = "事件（点一个看反编译代码；Create 里就是 type 模板表）", Dock = DockStyle.Top, Height = 22, ForeColor = Theme.TextDim };
+        var evLabel = new Label { Text = "Events (click one to see decompiled code; Create holds the type template table)", Dock = DockStyle.Top, Height = 22, ForeColor = Theme.TextDim };
         tab.Controls.Add(_codeBox);
         tab.Controls.Add(_eventList);
         tab.Controls.Add(evLabel);
@@ -97,7 +97,7 @@ public sealed class VanillaBarrageDialog : Form
 
     private TabPage BuildSpriteTab()
     {
-        var tab = new TabPage("原版弹幕素材") { BackColor = Theme.Bg0, ForeColor = Theme.Text };
+        var tab = new TabPage("Vanilla barrage sprites") { BackColor = Theme.Bg0, ForeColor = Theme.Text };
         StyleList(_spriteList);
         _spriteList.Dock = DockStyle.Left;
         _spriteList.Width = 380;
@@ -133,7 +133,7 @@ public sealed class VanillaBarrageDialog : Form
         _objCombo.Items.Clear();
         foreach (var n in objs) _objCombo.Items.Add(n);
         if (_objCombo.Items.Count > 0) _objCombo.SelectedIndex = 0;
-        else _summary.Text = "这个 data.win 里没有名字带 bullet / danmaku 的对象。";
+        else _summary.Text = "This data.win has no objects whose name contains bullet / danmaku.";
     }
 
     private void LoadEvents()
@@ -143,21 +143,21 @@ public sealed class VanillaBarrageDialog : Form
         if (_objCombo.SelectedItem is not string objName) return;
         var obj = _gd.GameObjects.FirstOrDefault(o => GameData.Name(o.Name) == objName);
         if (obj == null) return;
-        _summary.Text = $"对象 {objName}：事件按 GameMaker 继承规则合并（父对象的事件也算）。";
+        _summary.Text = $"Object {objName}: events are merged by GameMaker inheritance rules (parent object events count too).";
         try
         {
             _vc ??= new VanillaCode(_gd.Data, _gd.SourcePath);
             var info = _vc.ScanObject(obj, 0, 0, 0, quick: false);
             foreach (var ev in info.Events)
             {
-                string label = $"{ev.Name}  ({ev.Friendly})  {(ev.Inherited ? "继承自 " + ev.OwnerObject : ev.Chars + " 字符")}";
+                string label = $"{ev.Name}  ({ev.Friendly})  {(ev.Inherited ? "inherited from " + ev.OwnerObject : ev.Chars + " chars")}";
                 _eventList.Items.Add(new EventRow(label, ev));
             }
             if (_eventList.Items.Count > 0) _eventList.SelectedIndex = 0;
         }
         catch (Exception ex)
         {
-            _summary.Text = "反编译失败：" + ex.Message;
+            _summary.Text = "Decompile failed: " + ex.Message;
         }
     }
 
@@ -172,11 +172,11 @@ public sealed class VanillaBarrageDialog : Form
         if (_vc == null) return;
         try
         {
-            _codeBox.Text = _vc.Decompile(row.Ev.Code) ?? "（这个事件没有可反编译的代码）";
+            _codeBox.Text = _vc.Decompile(row.Ev.Code) ?? "(this event has no code to decompile)";
         }
         catch (Exception ex)
         {
-            _codeBox.Text = "反编译失败：" + ex.Message;
+            _codeBox.Text = "Decompile failed: " + ex.Message;
         }
     }
 
@@ -195,10 +195,10 @@ public sealed class VanillaBarrageDialog : Form
         }
         foreach (var s in _sprites)
         {
-            _spriteList.Items.Add($"{GameData.Name(s.Name)}   {s.Width}×{s.Height}   {s.Textures?.Count ?? 0} 帧");
+            _spriteList.Items.Add($"{GameData.Name(s.Name)}   {s.Width}×{s.Height}   {s.Textures?.Count ?? 0} frames");
         }
         if (_spriteList.Items.Count > 0) _spriteList.SelectedIndex = 0;
-        else _spriteInfo.Text = "这个 data.win 里没有名字带 bullet / danmaku 的精灵。";
+        else _spriteInfo.Text = "This data.win has no sprites whose name contains bullet / danmaku.";
     }
 
     private void ShowSprite()
@@ -212,8 +212,8 @@ public sealed class VanillaBarrageDialog : Form
             _preview.Image = _gd.Frame(spr, 0);
         }
         catch { }
-        _spriteInfo.Text = $"{GameData.Name(spr.Name)}\r\n尺寸 {spr.Width}×{spr.Height}，共 {spr.Textures?.Count ?? 0} 帧。\r\n"
-                         + "这只是素材预览：type 编号映射到哪个弹幕形状由控制器的 Create / Step 代码决定（见上一页）。";
+        _spriteInfo.Text = $"{GameData.Name(spr.Name)}\r\nsize {spr.Width}×{spr.Height}, {spr.Textures?.Count ?? 0} frames.\r\n"
+                         + "This is only a sprite preview: which barrage shape a type index maps to is decided by the controller's Create / Step code (see the previous tab).";
     }
 
     private static void StyleList(ListBox list)

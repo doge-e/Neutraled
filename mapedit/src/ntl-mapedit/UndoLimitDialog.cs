@@ -16,7 +16,7 @@ public sealed class UndoLimitDialog : Form
     {
         Value = EditorPrefs.ClampUndoLimit(current);
 
-        Text = "撤销上限";
+        Text = "Undo Limit";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
@@ -29,7 +29,7 @@ public sealed class UndoLimitDialog : Form
 
         var caption = new Label
         {
-            Text = "最多保留多少步撤销（" + EditorPrefs.MinUndoLimit + "–" + EditorPrefs.MaxUndoLimit + "）：",
+            Text = "Keep at most this many undo steps (" + EditorPrefs.MinUndoLimit + "–" + EditorPrefs.MaxUndoLimit + "):",
             AutoSize = true,
             Location = new Point(18, 20),
         };
@@ -46,18 +46,18 @@ public sealed class UndoLimitDialog : Form
 
         var hint = new Label
         {
-            Text = "超出上限时丢弃最旧的记录；改小会立刻丢掉当前文件里多余的旧记录，被丢弃的步骤无法再撤销。",
+            Text = "Records beyond the limit are discarded; lowering it immediately drops excess old records in the current file, and discarded steps can no longer be undone.",
             AutoSize = false,
             Location = new Point(18, 78),
             Size = new Size(344, 34),
         };
         Theme.StyleLabel(hint, Theme.TextDim);
 
-        var ok = new Button { Text = "确定", DialogResult = DialogResult.OK };
+        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
         ok.SetBounds(212, 120, 72, 26);
         Theme.StyleButton(ok, true);
 
-        var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
         cancel.SetBounds(290, 120, 72, 26);
         Theme.StyleButton(cancel);
 

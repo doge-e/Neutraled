@@ -41,7 +41,7 @@ public static class CutsceneRecording
             var parts = line.Split('|');
             if (parts.Length < 2)
             {
-                result.Warnings.Add("忽略无法识别的行: " + line);
+                result.Warnings.Add("Ignoring unrecognized line: " + line);
                 continue;
             }
             var kind = parts[0].Trim().ToLowerInvariant();
@@ -66,7 +66,7 @@ public static class CutsceneRecording
             }
             if (parts.Length < 3)
             {
-                result.Warnings.Add("忽略字段不足的行: " + line);
+                result.Warnings.Add("Ignoring line with too few fields: " + line);
                 continue;
             }
             var actor = parts[1].Trim();
@@ -111,7 +111,7 @@ public static class CutsceneRecording
                     });
                     break;
                 default:
-                    result.Warnings.Add("忽略未知步骤: " + line);
+                    result.Warnings.Add("Ignoring unknown step: " + line);
                     break;
             }
         }

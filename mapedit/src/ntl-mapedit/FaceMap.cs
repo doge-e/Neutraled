@@ -107,9 +107,9 @@ public sealed class FaceMap
     {
         var map = new FaceMap();
         var faceObj = FindFaceObject(vc.Data);
-        if (faceObj == null) { map.Note = "data.win 里找不到 obj_face（头像表不可用）"; return map; }
+        if (faceObj == null) { map.Note = "obj_face not found in data.win (face table unavailable)"; return map; }
         var events = vc.EnumerateEvents(faceObj).ToList();
-        if (events.Count == 0) { map.Note = "obj_face 没有可解析的事件"; return map; }
+        if (events.Count == 0) { map.Note = "obj_face has no parseable events"; return map; }
         foreach (var ev in events)
         {
             string? text;
@@ -118,7 +118,7 @@ public sealed class FaceMap
             map.ParseText(text, chapter);
         }
         map.ParseSpeakers(vc);
-        if (map.Slots.Count == 0) map.Note = "obj_face 代码里没有解析到 global.fc 分支";
+        if (map.Slots.Count == 0) map.Note = "no global.fc branch found in obj_face code";
         try
         {
             var lay = map.Slots.Where(kv => kv.Value.Layers.Count > 0)

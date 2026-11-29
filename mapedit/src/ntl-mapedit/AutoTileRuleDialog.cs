@@ -51,7 +51,7 @@ internal sealed class AutoTileRuleDialog : Form
             }
         }
 
-        Text = "设为拼接块（自动拼接规则）";
+        Text = "Set as Autotile (Auto-Tiling Rule)";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
@@ -63,20 +63,20 @@ internal sealed class AutoTileRuleDialog : Form
         ClientSize = new Size(486, 424);
 
         int centerId = CenterTileId();
-        _nameBox.Text = "拼接块 " + centerId;
+        _nameBox.Text = "Autotile " + centerId;
         _nameBox.SetBounds(84, 12, 300, 24);
         Theme.StyleTextBox(_nameBox);
-        Controls.Add(MakeLabel("规则名", 12, 16, 64));
+        Controls.Add(MakeLabel("Rule name", 12, 16, 64));
         Controls.Add(_nameBox);
 
         var summary = MakeLabel(
-            "tileset " + info.Name + " · 区域 " + region.Width + "×" + region.Height +
-            "（列 " + region.X + "、行 " + region.Y + "） · 该 tileset 已有 " + existing.Rules.Count + " 条规则",
+            "tileset " + info.Name + " · region " + region.Width + "×" + region.Height +
+            " (col " + region.X + ", row " + region.Y + ") · this tileset already has " + existing.Rules.Count + " rules",
             12, 44, 462);
         Theme.StyleLabel(summary, Theme.TextDim);
         Controls.Add(summary);
 
-        Controls.Add(MakeLabel("中心格", 12, 74, 64));
+        Controls.Add(MakeLabel("Center cell", 12, 74, 64));
         _centerCombo.DropDownStyle = ComboBoxStyle.DropDownList;
         _centerCombo.FlatStyle = FlatStyle.Flat;
         _centerCombo.BackColor = Theme.Bg2;
@@ -84,28 +84,28 @@ internal sealed class AutoTileRuleDialog : Form
         _centerCombo.SetBounds(84, 72, 180, 24);
         if (_size == 4)
         {
-            _centerCombo.Items.Add("左上（区域 2,2 格）");
-            _centerCombo.Items.Add("右上（区域 3,2 格）");
-            _centerCombo.Items.Add("左下（区域 2,3 格）");
-            _centerCombo.Items.Add("右下（区域 3,3 格）");
+            _centerCombo.Items.Add("Top-left (region 2,2)");
+            _centerCombo.Items.Add("Top-right (region 3,2)");
+            _centerCombo.Items.Add("Bottom-left (region 2,3)");
+            _centerCombo.Items.Add("Bottom-right (region 3,3)");
             _centerCombo.SelectedIndex = 0;
         }
         else
         {
-            _centerCombo.Items.Add("中心（区域正中）");
+            _centerCombo.Items.Add("Center (middle of the region)");
             _centerCombo.SelectedIndex = 0;
             _centerCombo.Enabled = false;
         }
         _centerCombo.SelectedIndexChanged += (s, e) => OnCenterChanged();
         Controls.Add(_centerCombo);
 
-        var header = MakeLabel("方向", 20, 106, 52);
+        var header = MakeLabel("Direction", 20, 106, 52);
         Theme.StyleLabel(header, Theme.TextDim);
         Controls.Add(header);
-        var headerId = MakeLabel("区域里该方向的 tile", 84, 106, 220);
+        var headerId = MakeLabel("Tile in that direction within the region", 84, 106, 220);
         Theme.StyleLabel(headerId, Theme.TextDim);
         Controls.Add(headerId);
-        var headerIgnore = MakeLabel("忽略", 332, 106, 52);
+        var headerIgnore = MakeLabel("Ignore", 332, 106, 52);
         Theme.StyleLabel(headerIgnore, Theme.TextDim);
         Controls.Add(headerIgnore);
 
@@ -136,13 +136,13 @@ internal sealed class AutoTileRuleDialog : Form
         Theme.StyleLabel(_summaryHint, Theme.TextDim);
         Controls.Add(_summaryHint);
 
-        var ok = new Button { Text = "确定" };
+        var ok = new Button { Text = "OK" };
         ok.SetBounds(300, 380, 80, 28);
         Theme.StyleButton(ok, true);
         ok.Click += (s, e) => Confirm();
         Controls.Add(ok);
 
-        var cancel = new Button { Text = "取消" };
+        var cancel = new Button { Text = "Cancel" };
         cancel.SetBounds(390, 380, 80, 28);
         Theme.StyleButton(cancel);
         cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
@@ -198,7 +198,7 @@ internal sealed class AutoTileRuleDialog : Form
             }
             else
             {
-                _idLabels[d].Text = "（区域里这一格是空格 → 不约束）";
+                _idLabels[d].Text = "(this cell in the region is empty → unconstrained)";
                 _ignored[d].Enabled = false;
                 _ignored[d].Checked = true;
             }
@@ -212,12 +212,12 @@ internal sealed class AutoTileRuleDialog : Form
         var rule = BuildRule("preview");
         int constraints = rule?.ConstraintCount ?? 0;
         string text = constraints == 0
-            ? "当前中心没有任何约束（这一圈可能全是空格）：确定后保存的规则不会补格子。"
-            : $"当前中心将约束 {constraints} 个方向（其余方向忽略）。";
+            ? "The current center has no constraints (this ring may be all empty): the rule saved on OK will not fill any tiles."
+            : $"The current center will constrain {constraints} directions (other directions are ignored).";
         if (_size == 4)
         {
-            text += "\r\n4×4 区域只学习紧邻中心的 3×3 一圈，4×4 的外圈与四个角不参与映射：" +
-                    "角格需要当成邻接的话，请手工在规则里补，或改用 3×3 区域框选。";
+            text += "\r\nA 4×4 region only learns the 3×3 ring directly around the center; the outer ring and the four corners of the 4×4 do not participate in the mapping:" +
+                    "If corner cells must count as adjacent, add them to the rule manually or select a 3×3 region instead.";
         }
         _summaryHint.Text = text;
     }
@@ -235,11 +235,11 @@ internal sealed class AutoTileRuleDialog : Form
     private void Confirm()
     {
         string name = _nameBox.Text.Trim();
-        if (name.Length == 0) name = "拼接块 " + CenterTileId();
+        if (name.Length == 0) name = "Autotile " + CenterTileId();
         var rule = AutoTile.FromRegion(name, _size, _centerCol, _centerRow, _regionIds);
         if (rule == null || rule.CenterTileId <= 0)
         {
-            MessageBox.Show(this, "中心格不是有效 tile（tile id 为 0），无法登记拼接块。", "设为拼接块",
+            MessageBox.Show(this, "The center cell is not a valid tile (tile id is 0); cannot register an autotile.", "Set as Autotile",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }

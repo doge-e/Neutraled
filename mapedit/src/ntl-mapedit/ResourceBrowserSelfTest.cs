@@ -27,7 +27,7 @@ public static class ResourceBrowserSelfTest
         Console.WriteLine("src: " + srcPath);
         if (!File.Exists(srcPath))
         {
-            Console.WriteLine("FAIL 源文件不存在");
+            Console.WriteLine("FAIL source file does not exist");
             Console.WriteLine("RESOURCE-BROWSER-TEST FAIL (1)");
             return 1;
         }
@@ -71,7 +71,7 @@ public static class ResourceBrowserSelfTest
 
         var hash2 = SHA256Of(srcPath);
         var bytes2 = new FileInfo(srcPath).Length;
-        Check(hash == hash2 && bytes == bytes2, "源文件只读：测试前后 SHA256/大小不变");
+        Check(hash == hash2 && bytes == bytes2, "source file is read-only: SHA256/size unchanged before and after the test");
 
         Console.WriteLine(_fail == 0 ? $"RESOURCE-BROWSER-TEST PASS ({_pass} checks)" : $"RESOURCE-BROWSER-TEST FAIL ({_fail} of {_pass + _fail})");
         return _fail == 0 ? 0 : 1;

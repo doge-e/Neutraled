@@ -51,7 +51,7 @@ public sealed class DoorIndexHit
     public int Index;
     public bool Valid;
 
-    public override string ToString() => Form + " = " + Index + (Valid ? "" : "（越界）");
+    public override string ToString() => Form + " = " + Index + (Valid ? "" : " (out of range)");
 }
 
 /// <summary>Complete result of one reference scan (by-name references + numeric index references + dead references + relative jumps + size statistics).</summary>
@@ -81,13 +81,13 @@ public sealed class RoomReferenceScan
     public int NamedReferenceCount => Sites.Count(s => !s.IsIndexed);
 
     public string Summary =>
-        "扫了 " + CodesScanned + " 段代码（其中房间 PreCreate " + PreCreateCodesScanned + " 段），按名引用 " + NamedReferenceCount + " 处" +
-        (DoorIndexReferences > 0 ? "、数字索引门 " + DoorIndexReferences + " 处"
-         + (DoorIndexInvalid > 0 ? "（越界 " + DoorIndexInvalid + " 处）" : "") : "") +
-        (DeadNamedReferences.Count > 0 ? "、死引用 " + DeadNamedReferences.Count + " 个名字 / " + DeadNamedTotal + " 处" : "") +
-        (CodesFailed > 0 ? "（" + CodesFailed + " 段反编译失败）" : "") +
-        "，相对跳转 " + RelativeJumpTotal + " 处" +
-        (BudgetExhausted ? "（已达扫描上限）" : "");
+        "Scanned " + CodesScanned + " code segments (" + PreCreateCodesScanned + " of them room PreCreate), " + NamedReferenceCount + " references by name" +
+        (DoorIndexReferences > 0 ? ", door-index references: " + DoorIndexReferences + " sites"
+         + (DoorIndexInvalid > 0 ? " (" + DoorIndexInvalid + " out of range)" : "") : "") +
+        (DeadNamedReferences.Count > 0 ? ", dead references: " + DeadNamedReferences.Count + " names / " + DeadNamedTotal + " sites" : "") +
+        (CodesFailed > 0 ? " (" + CodesFailed + " segments failed to decompile)" : "") +
+        ", relative jumps: " + RelativeJumpTotal + " total" +
+        (BudgetExhausted ? " (scan budget exhausted)" : "");
 
     /// <summary>Short summary of numeric index doors (at most max target rooms, for the confirmation box).</summary>
     public string DoorIndexSummary(int max = 3)
@@ -99,9 +99,9 @@ public sealed class RoomReferenceScan
             if (parts.Count >= max) break;
             parts.Add(pair.RoomName + " ×" + pair.Count);
         }
-        string roomPart = parts.Count > 0 ? "，集中在 " + string.Join("、", parts) : "";
-        return "数字索引门 " + DoorIndexReferences + " 处"
-             + (DoorIndexInvalid > 0 ? "（另有 " + DoorIndexInvalid + " 处索引越界）" : "")
+        string roomPart = parts.Count > 0 ? ", concentrated in " + string.Join(", ", parts) : "";
+        return "door-index references: " + DoorIndexReferences + " sites"
+             + (DoorIndexInvalid > 0 ? " (" + DoorIndexInvalid + " more out-of-range indexes)" : "")
              + roomPart;
     }
 
@@ -115,8 +115,8 @@ public sealed class RoomReferenceScan
             if (names.Count >= max) break;
             names.Add(dead.Name + " ×" + dead.Count);
         }
-        return "死引用 " + DeadNamedReferences.Count + " 个名字 / " + DeadNamedTotal + " 处（原版数据如此）："
-             + string.Join("、", names) + (DeadNamedReferences.Count > names.Count ? " 等" : "");
+        return "Dead references: " + DeadNamedReferences.Count + " names / " + DeadNamedTotal + " sites (this is how the vanilla data is): "
+             + string.Join(", ", names) + (DeadNamedReferences.Count > names.Count ? " etc." : "");
     }
 
     /// <summary>Short summary of relative jump sources (at most max lines, for the confirmation box / status bar).</summary>
@@ -130,7 +130,7 @@ public sealed class RoomReferenceScan
             if (names.Contains(site.CodeName)) continue;
             names.Add(site.CodeName);
         }
-        string tail = RelativeJumps.Count > names.Count ? " 等" : "";
+        string tail = RelativeJumps.Count > names.Count ? " etc." : "";
         return string.Join("、", names) + tail;
     }
 }
@@ -428,7 +428,7 @@ public static class RoomReferences
         {
             if (room == null) continue;
             if (result.BudgetExhausted) break;
-            ScanCode("房间 " + GameData.Name(room.Name), room.CreationCodeId);
+            ScanCode("Room " + GameData.Name(room.Name), room.CreationCodeId);
         }
 
         // 1b. Standalone room PreCreate code entries in data.Code (ch4's gml_RoomCC_*_PreCreate are such orphan code).
@@ -444,7 +444,7 @@ public static class RoomReferences
                 if (name.Length == 0) continue;
                 if (name.IndexOf("_RoomCC_", StringComparison.Ordinal) < 0 &&
                     name.IndexOf("PreCreate", StringComparison.Ordinal) < 0) continue;
-                ScanCode("房间 PreCreate " + name, code, preCreate: true);
+                ScanCode("Room PreCreate " + name, code, preCreate: true);
             }
         }
 
@@ -458,7 +458,7 @@ public static class RoomReferences
             foreach (var (_, inst) in RoomEdit.AllInstances(room))
             {
                 if (result.BudgetExhausted) break;
-                string owner = "房间 " + roomName + " / " + GameData.Name(inst.ObjectDefinition?.Name) + " #" + inst.InstanceID;
+                string owner = "Room " + roomName + " / " + GameData.Name(inst.ObjectDefinition?.Name) + " #" + inst.InstanceID;
                 ScanCode(owner, inst.CreationCode);
                 ScanCode(owner, inst.PreCreateCode);
             }
@@ -476,7 +476,7 @@ public static class RoomReferences
                 {
                     if (result.BudgetExhausted) break;
                     if (ev.Code == null) continue;
-                    string owner = "对象 " + objName + "." + ev.Name + (ev.Inherited ? "（继承自 " + ev.OwnerObject + "）" : "");
+                    string owner = "Object " + objName + "." + ev.Name + (ev.Inherited ? " (inherited from " + ev.OwnerObject + ")" : "");
                     ScanCode(owner, ev.Code);
                 }
             }
@@ -489,7 +489,7 @@ public static class RoomReferences
             {
                 if (script == null) continue;
                 if (result.BudgetExhausted) break;
-                ScanCode("脚本 " + GameData.Name(script.Name), script.Code);
+                ScanCode("Script " + GameData.Name(script.Name), script.Code);
             }
         }
 
@@ -500,7 +500,7 @@ public static class RoomReferences
             {
                 if (code == null || code.ParentEntry != null) continue;
                 if (result.BudgetExhausted) break;
-                ScanCode("孤立代码 " + GameData.Name(code.Name), code);
+                ScanCode("Orphan code " + GameData.Name(code.Name), code);
             }
         }
 

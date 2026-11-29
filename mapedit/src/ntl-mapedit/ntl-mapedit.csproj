@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- v1.1.0：编辑器并进 ntl-gui.exe（Program.Main 保留为库入口）。 -->
+    <!-- v1.1.0: the editor is merged into ntl-gui.exe (Program.Main stays as the library entry point). -->
     <OutputType>Library</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
@@ -13,15 +13,15 @@
     <Version>1.2.1</Version>
     <AssemblyVersion>1.2.0.0</AssemblyVersion>
     <FileVersion>1.2.1.0</FileVersion>
-    <!-- UTMT 依赖库默认在 <游戏根>\UTMT\（本文件在 <游戏根>\Neutraled\mapedit\src\ntl-mapedit\ → 上溯 4 层）。
-         换机器用环境变量 NTL_UTMT_DIR 指过去即可；原来这里写死 E:\steam\... 的绝对路径，别的目录根本没法构建。 -->
+    <!-- The UTMT dependency library defaults to <game root>\UTMT\ (this file lives in <game root>\Neutraled\mapedit\src\ntl-mapedit\ -> four levels up).
+         On another machine point NTL_UTMT_DIR at it; this used to hard-code an absolute path such as E:\steam\..., which made building from any other directory impossible. -->
     <UtmtDir Condition="'$(NTL_UTMT_DIR)' != ''">$(NTL_UTMT_DIR)</UtmtDir>
     <UtmtDir Condition="'$(UtmtDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\UTMT</UtmtDir>
     <!-- WFO1000: our runtime properties are not designer-serialized (this form is code-built). -->
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
-    <!-- 自测内容身份（任务 11）：构建时把本目录源码清单（相对路径 + 字节数 + SHA-256）编进 dll，运行时重算并比较。
-         这里手写 obj 路径而不用 IntermediateOutputPath：生成目标要在 CoreCompile 之前产出它，路径必须在这一层就确定。
-         不写时间戳、不写构建时间：同一份源码两次构建得到同一个常量，构建保持可复现。 -->
+    <!-- Self-test content identity (task 11): at build time the source manifest of this directory (relative path + byte count + SHA-256) is compiled into the dll; at run time it is recomputed and compared.
+         The obj path is written by hand instead of using IntermediateOutputPath: the generated target must run before CoreCompile, so the path has to be fixed at this level.
+         No timestamps, no build time: two builds of the same sources produce the same constant, so the build stays reproducible. -->
     <SourceIdentityFile>$(MSBuildProjectDirectory)\obj\$(Configuration)\$(TargetFramework)\SourceIdentity.g.cs</SourceIdentityFile>
     <SourceIdentityDir>$(MSBuildProjectDirectory)</SourceIdentityDir>
     <SourceIdentityRelDir>mapedit/src/ntl-mapedit</SourceIdentityRelDir>
@@ -36,9 +36,9 @@
     <None Include="$(UtmtDir)\Magick.Native-Q8-x64.dll" CopyToOutputDirectory="PreserveNewest" Link="Magick.Native-Q8-x64.dll" />
   </ItemGroup>
 
-  <!-- ===== 自测内容身份（任务 11）：构建时生成 SourceIdentityInfo ===== -->
-  <!-- gui/SelfTestGuard.cs 与 mapedit 自测都靠这个类判断「这份 dll 是不是由当前源码构建的」。
-       生成文件放在 obj/ 下（不进版本库）；同一份源码两次构建得到同一份常量，构建可复现。 -->
+  <!-- ===== Self-test content identity (task 11): generate SourceIdentityInfo at build time ===== -->
+  <!-- gui/SelfTestGuard.cs and the mapedit self-test both use this class to decide whether "this dll was built from the current sources".
+       The generated file goes under obj/ (not committed); two builds of the same sources produce the same constant, so the build is reproducible. -->
   <UsingTask TaskName="NtlGenerateSourceIdentity" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <SourceDir ParameterType="System.String" Required="true" />
@@ -54,15 +54,15 @@
       <Using Namespace="System.Security.Cryptography" />
       <Using Namespace="System.Text" />
       <Code Type="Fragment" Language="cs"><![CDATA[
-        // 注意：RoslynCodeTaskFactory 链接的是 MSBuild 自带的旧引用集，
-        // 只能用 SHA256.Create()/ComputeHash()，不能用 SHA256.HashData / Convert.ToHexString。
+        // Note: RoslynCodeTaskFactory links against the old reference set bundled with MSBuild,
+        // so only SHA256.Create()/ComputeHash() are available; SHA256.HashData / Convert.ToHexString are not.
         if (!Directory.Exists(SourceDir))
         {
-            Log.LogError("SourceIdentity: 源码目录不存在: " + SourceDir);
+            Log.LogError("SourceIdentity: source directory does not exist: " + SourceDir);
             return false;
         }
 
-        // 行尾归一成 LF：C# 源码行尾不影响语义，git autocrlf / 编辑器换行风格变化不该被当成「源码变了」。
+        // Line endings are normalized to LF: C# source line endings do not change semantics, and git autocrlf / editor newline changes must not count as "the source changed".
         Func<byte[], byte[]> normalize = raw =>
         {
             var outp = new byte[raw.Length];
@@ -108,8 +108,8 @@
             entries.Add(new KeyValuePair<string, string>(rel,
                 rel + "|" + norm.LongLength.ToString(CultureInfo.InvariantCulture) + "|" + sha256Hex(norm)));
         }
-        // 排序键只用相对路径（Ordinal）：与运行时 SourceIdentity.Capture 完全一致，
-        // 这样同一份源码在构建期与运行期算出的清单文本逐字节相同。
+        // The sort key is only the relative path (Ordinal): exactly the same as the runtime SourceIdentity.Capture,
+        // so the same sources produce a byte-identical manifest at build time and at run time.
         entries.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
 
         var lines = new List<string>();
@@ -119,8 +119,8 @@
 
         var gen = new StringBuilder();
         gen.Append("// <auto-generated>\n");
-        gen.Append("// 由 ntl-mapedit.csproj 的 GenerateSourceIdentity 目标生成，请勿手改。\n");
-        gen.Append("// 清单哈希 = SHA-256(UTF-8(每行 '相对路径|字节数|SHA-256' + LF))，行尾已归一成 LF。\n");
+        gen.Append("// Generated by the GenerateSourceIdentity target in ntl-mapedit.csproj; do not edit.\n");
+        gen.Append("// Manifest hash = SHA-256(UTF-8(each line 'relative/path|byteCount|SHA-256' + LF)); line endings normalized to LF.\n");
         gen.Append("// </auto-generated>\n");
         gen.Append("namespace NtlMapEdit;\n\n");
         gen.Append("internal static class SourceIdentityInfo\n{\n");
@@ -148,15 +148,15 @@
         if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
         File.WriteAllText(OutputFile, gen.ToString(), new UTF8Encoding(false));
         Log.LogMessage(string.Format(CultureInfo.InvariantCulture,
-            "SourceIdentity: {0} 个源文件 → {1}（清单哈希 {2}）", entries.Count, OutputFile, manifestHash));
+            "SourceIdentity: {0} source files -> {1} (manifest hash {2})", entries.Count, OutputFile, manifestHash));
       ]]></Code>
     </Task>
   </UsingTask>
 
   <ItemGroup>
-    <!-- 生成文件在 obj/ 下，SDK 默认的 Compile 通配会排除它，必须显式加进编译。 -->
+    <!-- The generated file lives under obj/, which the SDK's default Compile glob excludes, so it must be added explicitly. -->
     <Compile Include="$(SourceIdentityFile)" />
-    <!-- 增量判据：参与身份计算的源码文件本身就是构建输入。 -->
+    <!-- Incremental input: the source files that take part in the identity computation are themselves build inputs. -->
     <SourceIdentityInput Include="$(SourceIdentityDir)\**\*.cs;$(SourceIdentityDir)\*.csproj"
                          Exclude="$(SourceIdentityDir)\bin\**;$(SourceIdentityDir)\obj\**" />
   </ItemGroup>

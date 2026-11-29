@@ -20,7 +20,7 @@ public sealed class SpawnSite
     /// <summary>Line number of that creation call in the dump file (for humans only).</summary>
     public int Line;
 
-    public string KindText => Kind == "r" ? "房间" : "对象";
+    public string KindText => Kind == "r" ? "Room" : "Object";
 
     /// <summary>One row for table display: creator · condition.</summary>
     public string Where => Creator + (Condition.Length > 0 ? " · " + Condition : "");

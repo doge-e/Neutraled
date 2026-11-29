@@ -81,7 +81,7 @@ public static class VanillaSource
     {
         if (info == null)
         {
-            reason = "没有导出记录（旧版本导出的树），无法判断是不是当前 data.win";
+            reason = "No export record (tree exported by an older version); cannot tell whether it matches the current data.win";
             return VanillaFreshness.Unknown;
         }
         // When the export record says "source changed during export", it cannot count as Fresh no matter what the current file looks like:
@@ -89,39 +89,39 @@ public static class VanillaSource
         var changed = ParseChangedMarker(info.ChangedDuringExport);
         if (changed == true)
         {
-            reason = "导出期间 data.win 被改过（sourceChangedDuringExport=yes），这棵树可能混了两个版本";
+            reason = "data.win was modified during export (sourceChangedDuringExport=yes); this tree may mix two versions";
             return VanillaFreshness.Suspect;
         }
         if (changed == null)
         {
-            reason = "导出记录里的 sourceChangedDuringExport 读不懂（" + DescribeMarker(info.ChangedDuringExport)
-                     + "），按「不确定」处理，不当成没变过";
+            reason = "Cannot parse sourceChangedDuringExport in the export record (" + DescribeMarker(info.ChangedDuringExport)
+                     + "); treated as unknown, not as unchanged";
             return VanillaFreshness.Suspect;
         }
 
         if (string.IsNullOrWhiteSpace(dataPath))
         {
-            reason = "当前没有打开 data.win";
+            reason = "No data.win is currently open";
             return VanillaFreshness.Unknown;
         }
 
         FileInfo cur;
-        try { cur = new FileInfo(dataPath!); } catch (Exception ex) { reason = "读不到当前 data.win：" + ex.Message; return VanillaFreshness.Unknown; }
-        if (!cur.Exists) { reason = "当前 data.win 已经不在：" + dataPath; return VanillaFreshness.Unknown; }
+        try { cur = new FileInfo(dataPath!); } catch (Exception ex) { reason = "Cannot read the current data.win: " + ex.Message; return VanillaFreshness.Unknown; }
+        if (!cur.Exists) { reason = "The current data.win no longer exists: " + dataPath; return VanillaFreshness.Unknown; }
 
         if (!SamePath(info.SourcePath, dataPath!))
         {
-            reason = "这份树导出自 " + info.SourcePath + "，当前打开的是 " + dataPath;
+            reason = "This tree was exported from " + info.SourcePath + ", but the currently open file is " + dataPath;
             return VanillaFreshness.Stale;
         }
         if (cur.Length != info.Length)
         {
-            reason = "data.win 在导出后被改过：大小 " + info.Length + " → " + cur.Length;
+            reason = "data.win was modified after export: size " + info.Length + " → " + cur.Length;
             return VanillaFreshness.Stale;
         }
         if (cur.LastWriteTimeUtc.Ticks != info.MtimeUtcTicks)
         {
-            reason = "data.win 在导出后被改过：修改时间 " + FormatTicks(info.MtimeUtcTicks) + " → " + FormatTicks(cur.LastWriteTimeUtc.Ticks);
+            reason = "data.win was modified after export: modified time " + FormatTicks(info.MtimeUtcTicks) + " → " + FormatTicks(cur.LastWriteTimeUtc.Ticks);
             return VanillaFreshness.Stale;
         }
 
@@ -148,7 +148,7 @@ public static class VanillaSource
     private static string DescribeMarker(string? raw)
     {
         var v = (raw ?? "").Trim();
-        return v.Length == 0 ? "空值" : "「" + v + "」";
+        return v.Length == 0 ? "(empty)" : "'" + v + "'";
     }
 
     /// <summary>Whether two paths point to the same file (case, forward/back slashes and relative paths are all ignored; on failure compare literally).</summary>

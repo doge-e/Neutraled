@@ -162,7 +162,7 @@ public static class AutoTileLearn
             if (rule.IgnoredDirections != null && d < rule.IgnoredDirections.Length && rule.IgnoredDirections[d]) continue;
             parts.Add($"{AutoTile.DirectionName((AutoTileDirection)d)}={rule.NeighborTileIds[d]}");
         }
-        return parts.Count == 0 ? "（无约束，不参与补格）" : string.Join("，", parts);
+        return parts.Count == 0 ? "(no constraints, not used for autotiling)" : string.Join(", ", parts);
     }
 
     /// <summary>Merges learned rules into the existing rule set: same-name ("tile N") entries are replaced, the rest kept. Returns the number merged.</summary>

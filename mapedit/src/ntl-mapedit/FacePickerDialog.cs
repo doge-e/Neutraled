@@ -42,7 +42,7 @@ public sealed class FacePickerDialog : Form
         _fc = fc;
         _fe = fe;
 
-        Text = "改头像 —— 说话人与表情";
+        Text = "Change faces — speaker and expression";
         Size = new Size(740, 660);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -59,12 +59,12 @@ public sealed class FacePickerDialog : Form
             Dock = DockStyle.Top,
             Height = 52,
             Padding = new Padding(12, 10, 12, 0),
-            Text = "选说话人和表情，确定后会在这一行的覆盖文本开头插入 \\F<说话人>\\E<表情> 控制码。\n"
-                 + "（ch1–ch4 是文本里自带的控制码；ch5 由 c_speaker / c_facenext 注入，覆盖文本里的控制码会盖住它。）",
+            Text = "Pick a speaker and expression; on OK, \\F<speaker>\\E<expression> control codes are inserted at the start of this line's override text.\n"
+                 + "(ch1–ch4 are control codes already present in the text; ch5 is injected by c_speaker / c_facenext, and a control code in the override text overrides it.)",
         };
         Theme.StyleLabel(hint, Theme.TextDim);
 
-        var leftHead = new Label { Text = "说话人", Dock = DockStyle.Top, Height = 22, Padding = new Padding(12, 4, 0, 0) };
+        var leftHead = new Label { Text = "Speaker", Dock = DockStyle.Top, Height = 22, Padding = new Padding(12, 4, 0, 0) };
         Theme.StyleLabel(leftHead, Theme.Text);
         _speakers = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
         _speakers.BackColor = Theme.Bg1;
@@ -75,7 +75,7 @@ public sealed class FacePickerDialog : Form
         leftPanel.Controls.Add(_speakers);
         leftPanel.Controls.Add(leftHead);
 
-        var rightHead = new Label { Text = "表情", Dock = DockStyle.Top, Height = 22, Padding = new Padding(6, 4, 0, 0) };
+        var rightHead = new Label { Text = "Expression", Dock = DockStyle.Top, Height = 22, Padding = new Padding(6, 4, 0, 0) };
         Theme.StyleLabel(rightHead, Theme.Text);
         _exprs = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
         _exprs.BackColor = Theme.Bg1;
@@ -111,9 +111,9 @@ public sealed class FacePickerDialog : Form
             Padding = new Padding(0, 10, 12, 0),
             BackColor = Theme.Bg1,
         };
-        var ok = new Button { Text = "确定", Width = 92, Height = 30, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "取消", Width = 92, Height = 30, DialogResult = DialogResult.Cancel };
-        _noneBtn = new Button { Text = "不显示头像", Width = 108, Height = 30 };
+        var ok = new Button { Text = "OK", Width = 92, Height = 30, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Width = 92, Height = 30, DialogResult = DialogResult.Cancel };
+        _noneBtn = new Button { Text = "Hide face", Width = 108, Height = 30 };
         Theme.StyleButton(ok, true);
         Theme.StyleButton(cancel);
         Theme.StyleButton(_noneBtn);
@@ -129,7 +129,7 @@ public sealed class FacePickerDialog : Form
 
         var layersPanel = new Panel { Dock = DockStyle.Bottom, Height = 186, Padding = new Padding(12, 4, 12, 8) };
 
-        var layersHead = new Label { Text = "这一说话人的头像图层（可逐层换成自己的图）", Dock = DockStyle.Top, Height = 22 };
+        var layersHead = new Label { Text = "Face layers for this speaker (each layer can be replaced with your own image)", Dock = DockStyle.Top, Height = 22 };
         Theme.StyleLabel(layersHead, Theme.Text);
 
         _layerHint = new Label { Dock = DockStyle.Bottom, Height = 34, Text = "" };
@@ -146,9 +146,9 @@ public sealed class FacePickerDialog : Form
             BackColor = Theme.Bg1,
             ForeColor = Theme.Text,
         };
-        _layers.Columns.Add("层", 70);
+        _layers.Columns.Add("Layer", 70);
         _layers.Columns.Add("sprite", 250);
-        _layers.Columns.Add("现在用的是", 320);
+        _layers.Columns.Add("Currently using", 320);
         _layers.SelectedIndexChanged += (_, _) => UpdateLayerButtons();
         _layers.DoubleClick += (_, _) => ChangeLayerImage();
 
@@ -159,8 +159,8 @@ public sealed class FacePickerDialog : Form
             FlowDirection = FlowDirection.LeftToRight,
             Padding = new Padding(0, 6, 0, 0),
         };
-        _changeLayerBtn = new Button { Text = "换图…", Width = 96, Height = 28 };
-        _revertLayerBtn = new Button { Text = "还原这层", Width = 100, Height = 28 };
+        _changeLayerBtn = new Button { Text = "Replace image…", Width = 96, Height = 28 };
+        _revertLayerBtn = new Button { Text = "Revert this layer", Width = 100, Height = 28 };
         Theme.StyleButton(_changeLayerBtn, true);
         Theme.StyleButton(_revertLayerBtn);
         _changeLayerBtn.Click += (_, _) => ChangeLayerImage();
@@ -215,7 +215,7 @@ public sealed class FacePickerDialog : Form
         }
         if (_speakers.Items.Count == 0)
         {
-            _caption.Text = _faces == null ? "没有解析到头像表（obj_face）" : "这个章节没有可用的头像";
+            _caption.Text = _faces == null ? "Could not parse the face table (obj_face)" : "This chapter has no usable faces";
             return;
         }
         _speakers.SelectedIndex = want >= 0 ? want : 0;
@@ -267,7 +267,7 @@ public sealed class FacePickerDialog : Form
         string nm = _faces?.NameOf(_fc) ?? "";
         if (nm.Length == 0) nm = "#" + _fc.ToString(CultureInfo.InvariantCulture);
         _caption.Text = _fc <= 0
-            ? "（不显示头像）"
+            ? "(no face)"
             : nm + (_fe >= 0 ? "   \\E" + FaceMap.ECharForFe(_fe) : "");
     }
 
@@ -322,7 +322,7 @@ public sealed class FacePickerDialog : Form
         _layerRows.Clear();
         if (_faces == null || _fc <= 0)
         {
-            _layerHint.Text = "先在上面选一个说话人。";
+            _layerHint.Text = "Select a speaker above first.";
             UpdateLayerButtons();
             return;
         }
@@ -331,7 +331,7 @@ public sealed class FacePickerDialog : Form
         if (slot != null)
         {
             var (spr, sub) = slot.Value;
-            AddLayerRow("主脸", spr, sub);
+            AddLayerRow("Main face", spr, sub);
         }
         var extraLayers = _faces.LayersOf(_fc);
         EditorForm.DLog("filllayers fc=" + _fc.ToString(CultureInfo.InvariantCulture)
@@ -341,13 +341,13 @@ public sealed class FacePickerDialog : Form
         foreach (int spr in extraLayers)
         {
             if (slot != null && spr == slot.Value.Sprite) continue;
-            AddLayerRow("附加", spr, -1);
+            AddLayerRow("Extra", spr, -1);
         }
 
         if (_layers.Items.Count > 0) _layers.Items[0].Selected = true;
         _layerHint.Text = _ov == null
-            ? "找不到章节 data.win，无法定位 Neutraled\\faces\\index.json。"
-            : "换图后重新启动游戏生效（不用重新部署）。文件放在 " + _ov.Dir;
+            ? "Chapter data.win not found; cannot locate Neutraled\\faces\\index.json."
+            : "Restart the game for a new image to take effect (no redeploy needed). Files go in " + _ov.Dir;
         UpdateLayerButtons();
     }
 
@@ -355,10 +355,10 @@ public sealed class FacePickerDialog : Form
     {
         string nm = SpriteName(sprite);
         string custom = _ov?.FileOf(nm, sub) ?? "";
-        string state = custom.Length > 0 ? "已换 → " + custom : "原版";
+        string state = custom.Length > 0 ? "replaced → " + custom : "vanilla";
         var it = new ListViewItem(kind);
         it.SubItems.Add(nm);
-        it.SubItems.Add(sub >= 0 ? state + "（第 " + sub + " 帧）" : state);
+        it.SubItems.Add(sub >= 0 ? state + " (frame " + sub + ")" : state);
         it.ForeColor = custom.Length > 0 ? Theme.Green : Theme.Text;
         _layers.Items.Add(it);
         _layerRows.Add((sprite, sub));
@@ -403,21 +403,21 @@ public sealed class FacePickerDialog : Form
 
         using var dlg = new OpenFileDialog
         {
-            Title = "选一张 PNG 当 " + nm + " 的头像图",
-            Filter = "图片 (*.png)|*.png|所有文件 (*.*)|*.*",
+            Title = "Pick a PNG for " + nm + "'s face image",
+            Filter = "Images (*.png)|*.png|All files (*.*)|*.*",
             CheckFileExists = true,
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         try
         {
             string saved = _ov.Import(nm, sub, dlg.FileName);
-            _layerHint.Text = "已换：" + nm + " → " + saved + "。重新启动游戏生效（不用重新部署）。";
+            _layerHint.Text = "Replaced: " + nm + " → " + saved + ". Restart the game for it to take effect (no redeploy needed).";
             FillLayers();
             SelectRow(i);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "换图失败：" + ex.Message, "改头像", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Replace failed: " + ex.Message, "Change Faces", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -432,13 +432,13 @@ public sealed class FacePickerDialog : Form
         {
             _ov.Remove(nm, sub);
             _ov.Save();
-            _layerHint.Text = "已还原 " + nm + "（PNG 文件仍留在 faces 目录，只是不再登记）。";
+            _layerHint.Text = "Reverted " + nm + " (the PNG file stays in the faces directory, it is just no longer registered).";
             FillLayers();
             SelectRow(i);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "还原失败：" + ex.Message, "改头像", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Revert failed: " + ex.Message, "Change Faces", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 

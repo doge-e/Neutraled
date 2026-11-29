@@ -22,18 +22,18 @@ public static class BattleSelfTest
         {
             if (dataWin != null && File.Exists(dataWin))
             {
-                Console.WriteLine("[battle-test] 载入 " + dataWin);
+                Console.WriteLine("[battle-test] loading " + dataWin);
                 gd = new GameData(dataWin);
                 Console.WriteLine($"[battle-test] rooms={gd.Rooms.Count()} objects={gd.GameObjects.Count()} sprites={gd.Sprites.Count()}");
             }
             else
             {
-                Console.WriteLine("[battle-test] 未提供有效 data.win，跳过资源名校验（用 obj_bloxer_enemy / room_krisroom 当默认值）");
+                Console.WriteLine("[battle-test] no valid data.win provided; skipping resource name checks (using obj_bloxer_enemy / room_krisroom as defaults)");
             }
 
             string dir = outDir ?? Path.Combine(Path.GetTempPath(), "ntl-battle-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(dir);
-            Console.WriteLine("[battle-test] 输出目录 " + dir);
+            Console.WriteLine("[battle-test] output directory " + dir);
 
             var project = BuildProject(gd, out string expectedRoom);
             var issues = project.Validate(gd);
@@ -41,13 +41,13 @@ public static class BattleSelfTest
 
             var bad = BuildProject(gd, out _);
             bad.File.Battles[0].Enemies[0].Object = "obj_definitely_not_in_data_win";
-            Check(bad.Validate(gd).Any(i => i.IsError && i.Message.Contains("data.win 里没有对象")),
-                "validate: 未知敌人对象会报错");
+            Check(bad.Validate(gd).Any(i => i.IsError && i.Message.Contains("data.win has no object")),
+                "validate: unknown enemy object reports an error");
 
             var badChoice = BuildProject(gd, out _);
             badChoice.File.Settings.Add(new SettingDef { Id = "bad.choice", Type = "choice", Options = new() });
-            Check(badChoice.Validate(gd).Any(i => i.IsError && i.Message.Contains("choice 类型至少需要 2 个选项")),
-                "validate: choice 缺选项会报错");
+            Check(badChoice.Validate(gd).Any(i => i.IsError && i.Message.Contains("a choice setting needs at least 2 options")),
+                "validate: choice with missing options reports an error");
 
             // Regression (reported by the user on 2026-11-10: "default DataGridView error -> DataGridViewComboBoxCell value is not valid"):
             // when a combo-box column value is not in Items, WinForms throws and pops up an error dialog. GridSafety is responsible for (1) hooking DataError as a fallback
@@ -64,17 +64,17 @@ public static class BattleSelfTest
                     var newRoomProj = BuildProject(gd, out _);
                     var edited = new GameData(dataWin);
                     var applyNew = RoomPatchApply.Apply(edited.Data, null, newRoomProj.File.NewRooms);
-                    Check(applyNew.RoomsAdded == 1, "validate: 新增房间已应用到编辑数据（模拟编辑器内存态）");
+                    Check(applyNew.RoomsAdded == 1, "validate: new room applied to the edit data (simulating editor memory state)");
                     var editedIssues = newRoomProj.Validate(edited, gd);
                     Check(editedIssues.All(i => !i.IsError),
-                        "validate: 新增房间以基线比对 0 错误（真实编辑态）" + DescribeIssues(editedIssues));
+                        "validate: new room compared against the baseline reports 0 errors (real edit state)" + DescribeIssues(editedIssues));
                     var noBaseIssues = newRoomProj.Validate(edited, null);
-                    Check(noBaseIssues.Any(i => i.IsError && i.Message.Contains("已经有同名房间")),
-                        "validate: 不传基线时新增房间会误报（回归保护：必须传 baseline）");
+                    Check(noBaseIssues.Any(i => i.IsError && i.Message.Contains("already has a room with this name")),
+                        "validate: new room is misreported when no baseline is passed (regression guard: baseline must be passed)");
                 }
                 catch (Exception ex)
                 {
-                    Check(false, "validate: 新增房间基线比对自检异常 " + ex.Message);
+                    Check(false, "validate: new-room baseline comparison self-test threw " + ex.Message);
                 }
             }
             // Regression (caught by QA full10): after a room is renamed, the bound room and trigger room that point at the old name in battles/dialogues/cutscenes must be renamed too.
@@ -83,72 +83,72 @@ public static class BattleSelfTest
             {
                 var renameProj = BuildProject(gd, out string oldRoomName);
                 int refs = renameProj.File.RenameRoomReferences(oldRoomName, oldRoomName + "_renamed");
-                Check(refs >= 6, "rename: 战斗/对话/剧情的房间引用一起改名（" + refs + " 处）");
+                Check(refs >= 6, "rename: room references in battles/dialogues/cutscenes renamed together (" + refs + " places)");
                 Check(!renameProj.File.Battles.Any(b => b.Room == oldRoomName || b.Trigger.Room == oldRoomName)
                       && !renameProj.File.Dialogues.Any(d => d.Room == oldRoomName || d.Trigger.Room == oldRoomName)
                       && !renameProj.File.Cutscenes.Any(c => c.Room == oldRoomName || c.Trigger.Room == oldRoomName),
-                    "rename: 旧房间名不再出现在配置里");
+                    "rename: old room name no longer appears in the config");
                 Check(renameProj.File.Battles.All(b => b.Room == oldRoomName + "_renamed"),
-                    "rename: 战斗绑定房间改成新名");
+                    "rename: battle-bound room renamed to the new name");
             }
             Check(project.File.Dialogues.Count == 1 && project.File.Settings.Count == 4,
-                "validate: 自检工程带 1 段对话 + 4 个设置项");
+                "validate: self-test project has 1 dialogue + 4 settings");
             Check(project.File.Cutscenes.Count == 1 && project.File.Cutscenes[0].Steps.Count == 9,
-                "validate: 自检工程带 1 段剧情（9 步，含 sound/shake/waitinput/原版代码）");
+                "validate: self-test project has 1 cutscene (9 steps incl. sound/shake/waitinput/vanilla code)");
 
             // 1) sidecar round-trip
             string winPath = Path.Combine(dir, "ch1-edit.win");
             var sidecar = BattleProject.SidecarFor(winPath);
             project.Save(sidecar);
-            Check(File.Exists(sidecar), "sidecar: 文件已写出 " + sidecar);
+            Check(File.Exists(sidecar), "sidecar: file written " + sidecar);
             var reloaded = BattleProject.Load(sidecar);
-            Check(reloaded.File.Battles.Count == project.File.Battles.Count, "sidecar: 场次数一致");
-            Check(reloaded.ForInstance(expectedRoom, project.File.Battles[0].InstanceId) != null, "sidecar: 按房间+实例能找回战斗");
-            Check(reloaded.File.Battles[0].Turns[0].Barrages[0].RandomTypes.Count == 2, "sidecar: 随机弹幕 type 列表保留");
-            Check(reloaded.File.Dialogues.Count == 1, "sidecar: 对话配置持久化");
-            Check(reloaded.File.Settings.Count == 4, "sidecar: 设置项持久化");
+            Check(reloaded.File.Battles.Count == project.File.Battles.Count, "sidecar: battle count matches");
+            Check(reloaded.ForInstance(expectedRoom, project.File.Battles[0].InstanceId) != null, "sidecar: battle found by room + instance");
+            Check(reloaded.File.Battles[0].Turns[0].Barrages[0].RandomTypes.Count == 2, "sidecar: random barrage type list preserved");
+            Check(reloaded.File.Dialogues.Count == 1, "sidecar: dialogue config persisted");
+            Check(reloaded.File.Settings.Count == 4, "sidecar: settings persisted");
             Check(reloaded.File.Cutscenes.Count == 1 && reloaded.File.Cutscenes[0].Steps.Count == 9,
-                "sidecar: 剧情步骤持久化（9 步，含原版代码步骤）");
+                "sidecar: cutscene steps persisted (9 steps incl. the vanilla code step)");
             Check(reloaded.File.Cutscenes[0].Steps.Any(s => s.Kind == "event" && s.Script == "gml_Script_scr_sideb_active"
                         && s.EvObject == "obj_readable" && s.EvType == 3 && s.EvSub == 0),
-                "sidecar: 剧情 event 步骤保留对象/脚本/事件号");
+                "sidecar: cutscene event step keeps object/script/event number");
             Check(reloaded.File.TextOverrides.Count == 1
                   && reloaded.File.TextOverrides[0].Key == "obj_readable_Step_0_gml_5_0"
-                  && reloaded.File.TextOverrides[0].Text == "自检文本改写",
-                "sidecar: 原版文本改写持久化");
+                  && reloaded.File.TextOverrides[0].Text == "self-test text rewrite",
+                "sidecar: vanilla text override persisted");
             Check(reloaded.File.RoomPatches.Count == 1 && reloaded.File.RoomPatches[0].Name == expectedRoom
                   && reloaded.File.RoomPatches[0].InstancesAdd.Count == 1
                   && reloaded.File.RoomPatches[0].InstancesModify.Count == 1
                   && reloaded.File.RoomPatches[0].InstancesRemove.Count == 1
                   && reloaded.File.RoomPatches[0].TilesSet.Count == 1
                   && reloaded.File.RoomPatches[0].TilesSet[0].Cells.Count == 1,
-                "sidecar: 地图差分补丁持久化");
+                "sidecar: map diff patch persisted");
             Check(reloaded.File.NewRooms.Count == 1 && reloaded.File.NewRooms[0].Name == "room_ntl_selftest_new",
-                "sidecar: 新增房间持久化");
+                "sidecar: new room persisted");
             Check(reloaded.File.Cutscenes[0].Steps.Any(s => s.Kind == "sound" && s.Sound == "snd_text" && Math.Abs(s.Gain - 0.5) < 0.001),
-                "sidecar: 剧情音效步骤保留 sound/gain");
+                "sidecar: cutscene sound step keeps sound/gain");
             Check(reloaded.File.Cutscenes[0].Steps.Any(s => s.Kind == "shake" && s.Frames == 20),
-                "sidecar: 剧情震动步骤保留帧数");
+                "sidecar: cutscene shake step keeps frame count");
             Check(reloaded.File.Cutscenes[0].Steps.Any(s => s.Kind == "waitinput"),
-                "sidecar: 剧情等待输入步骤保留");
+                "sidecar: cutscene wait-for-input step preserved");
             Check(reloaded.File.Battles[0].TriggerMode == "interact" && reloaded.File.Battles[0].Trigger.PersistOnce,
-                "sidecar: 战斗触发方式/跨重启保留");
+                "sidecar: battle trigger mode preserved across restarts");
             Check(reloaded.File.Dialogues[0].Mode == "area" && reloaded.File.Dialogues[0].Trigger.PersistOnce,
-                "sidecar: 对话 area 触发/跨重启保留");
+                "sidecar: dialogue area trigger preserved across restarts");
             var reloadedChoice = reloaded.File.Settings.FirstOrDefault(s => s.Type == "choice");
-            Check(reloadedChoice != null && reloadedChoice.Options.Count == 2, "sidecar: choice 选项保留");
+            Check(reloadedChoice != null && reloadedChoice.Options.Count == 2, "sidecar: choice options preserved");
 
             // 2) mod generation
             string modsDir = Path.Combine(dir, "mods");
             var result = BattleGenerator.Generate(project, modsDir, gd);
-            Check(result.ModDir.StartsWith(modsDir, StringComparison.OrdinalIgnoreCase), "generate: mod 落在 mods 目录");
-            Check(Directory.Exists(result.ModDir), "generate: mod 目录存在");
-            Check(result.GmlFiles >= 30, "generate: GML 文件数 " + result.GmlFiles + " >= 30");
-            Check(result.ObjectFiles == 13, "generate: 对象事件 13 个（含文本对象），实际 " + result.ObjectFiles);
-            Check(result.DataFiles >= 1, "generate: 数据文件 " + result.DataFiles);
+            Check(result.ModDir.StartsWith(modsDir, StringComparison.OrdinalIgnoreCase), "generate: mod lands in the mods directory");
+            Check(Directory.Exists(result.ModDir), "generate: mod directory exists");
+            Check(result.GmlFiles >= 30, "generate: GML file count " + result.GmlFiles + " >= 30");
+            Check(result.ObjectFiles == 13, "generate: 13 object event files (incl. the text object), actual " + result.ObjectFiles);
+            Check(result.DataFiles >= 1, "generate: data files " + result.DataFiles);
 
             string gmlDir = Path.Combine(result.ModDir, "gml");
-            Check(Directory.Exists(gmlDir), "generate: gml/ 存在");
+            Check(Directory.Exists(gmlDir), "generate: gml/ exists");
             var gmlFiles = Directory.GetFiles(gmlDir, "*.gml").Select(Path.GetFileName).ToList();
             Check(gmlFiles.Contains("main.gml"), "generate: main.gml");
             Check(gmlFiles.Contains("ntlb_data.gml"), "generate: ntlb_data.gml");
@@ -164,77 +164,77 @@ public static class BattleSelfTest
             Check(gmlFiles.Contains("ntlb_start_cutscene.gml"), "generate: ntlb_start_cutscene.gml");
             Check(gmlFiles.Contains("ntlb_cutscene_tick.gml"), "generate: ntlb_cutscene_tick.gml");
             Check(gmlFiles.Contains("ntlb_cmd_cutscene.gml"), "generate: ntlb_cmd_cutscene.gml");
-            Check(gmlFiles.Contains("ntlb_once.gml"), "generate: ntlb_once.gml（跨重启一次性）");
-            Check(gmlFiles.Contains("ntlb_in_interact_zone.gml"), "generate: ntlb_in_interact_zone.gml（原版交互矩形）");
-            Check(gmlFiles.Contains("ntlb_show_text.gml"), "generate: ntlb_show_text.gml（屏幕文本）");
-            Check(gmlFiles.Contains("ntlb_text_draw.gml"), "generate: ntlb_text_draw.gml（文本绘制）");
-            Check(gmlFiles.Contains("ntlb_apply_text_overrides.gml"), "generate: ntlb_apply_text_overrides.gml（原版文本覆盖）");
+            Check(gmlFiles.Contains("ntlb_once.gml"), "generate: ntlb_once.gml (one-shot across restarts)");
+            Check(gmlFiles.Contains("ntlb_in_interact_zone.gml"), "generate: ntlb_in_interact_zone.gml (vanilla interact rectangle)");
+            Check(gmlFiles.Contains("ntlb_show_text.gml"), "generate: ntlb_show_text.gml (screen text)");
+            Check(gmlFiles.Contains("ntlb_text_draw.gml"), "generate: ntlb_text_draw.gml (text drawing)");
+            Check(gmlFiles.Contains("ntlb_apply_text_overrides.gml"), "generate: ntlb_apply_text_overrides.gml (vanilla text overrides)");
             string overridesGml = File.ReadAllText(Path.Combine(gmlDir, "ntlb_apply_text_overrides.gml"));
             Check(overridesGml.Contains("function ntlb_apply_text_overrides()")
                   && overridesGml.Contains("ntl_set_lang_string")
                   && overridesGml.Contains("obj_readable_Step_0_gml_5_0")
-                  && overridesGml.Contains("自检文本改写"),
-                "generate: 文本覆盖脚本写入 key/文本并调用 ntl_set_lang_string");
+                  && overridesGml.Contains("self-test text rewrite"),
+                "generate: text override script writes key/text and calls ntl_set_lang_string");
             string mainGml = File.ReadAllText(Path.Combine(gmlDir, "main.gml"));
             Check(mainGml.Contains("ntlb_apply_text_overrides()"),
-                "generate: main.gml 调用文本覆盖（保存即有覆盖）");
+                "generate: main.gml applies text overrides (saving the mod is enough)");
             Check(mainGml.Contains("ntlb_init(\""),
-                "generate: main.gml 把本 mod 的配置内嵌进入口（多 mod 共存时数据跟着 main 走）");
+                "generate: main.gml embeds this mod's config into the entry point (with several mods coexisting the data travels with main)");
             string initGml = File.ReadAllText(Path.Combine(gmlDir, "ntlb_init.gml"));
             Check(initGml.Contains("function ntlb_init(_dataText)")
                   && initGml.Contains("_txt = _dataText")
                   && initGml.Contains("_txt = ntlb_data_json();"),
-                "generate: ntlb_init 接受入口传入的数据（无参数调用回退 ntlb_data_json，旧 mod 兼容）");
+                "generate: ntlb_init accepts data passed from the entry point (a no-arg call falls back to ntlb_data_json, keeping old mods compatible)");
             Check(initGml.Contains("ntlb_mod_ids") && initGml.Contains("_first")
                   && initGml.Contains("ntlb_settings_init(1 - _first)")
                   && initGml.Contains("ntlb_dialogues_init(1 - _first)")
                   && initGml.Contains("ntlb_cutscenes_init(1 - _first)"),
-                "generate: 多 mod 共存（初始化只做一次，其余 mod 追加自己的战斗/剧情/设置）");
+                "generate: multiple mods coexist (init runs once; other mods append their own battles/cutscenes/settings)");
             Check(File.ReadAllText(Path.Combine(gmlDir, "ntlb_settings_init.gml")).Contains("ntlb_settings_init(_append)")
                   && File.ReadAllText(Path.Combine(gmlDir, "ntlb_dialogues_init.gml")).Contains("ntlb_dialogues_init(_append)")
                   && File.ReadAllText(Path.Combine(gmlDir, "ntlb_cutscenes_init.gml")).Contains("ntlb_cutscenes_init(_append)"),
-                "generate: 设置/对话/剧情初始化支持追加（不覆盖前面 mod 的数据）");
+                "generate: settings/dialogue/cutscene init supports appending (does not overwrite earlier mods' data)");
             var settingActions = gmlFiles.Where(f => System.Text.RegularExpressions.Regex.IsMatch(f, @"_setting_\d+\.gml$")).ToList();
             Check(settingActions.Count == project.File.Settings.Count,
-                "generate: 每个设置项一个面板动作脚本（" + settingActions.Count + "/" + project.File.Settings.Count + "）");
+                "generate: one panel action script per setting (" + settingActions.Count + "/" + project.File.Settings.Count + ")");
             Check(File.ReadAllText(Path.Combine(gmlDir, settingActions[0])).Contains("ntlb_setting_cycle(0)"),
-                "generate: 面板动作调用 ntlb_setting_cycle(0)");
-            Check(Directory.GetFiles(Path.Combine(result.ModDir, "objects"), "*.gml").Length == 13, "generate: objects/ 13 个事件文件");
+                "generate: panel action calls ntlb_setting_cycle(0)");
+            Check(Directory.GetFiles(Path.Combine(result.ModDir, "objects"), "*.gml").Length == 13, "generate: 13 event files under objects/");
             string textObjFile = "gml_Object_" + BattleGenerator.EnemyObjectName("battle.selftest").Replace("_enemy", "") + "_text_Create_0.gml";
-            Check(File.Exists(Path.Combine(result.ModDir, "objects", textObjFile)), "generate: 文本对象 Create 事件文件存在 " + textObjFile);
+            Check(File.Exists(Path.Combine(result.ModDir, "objects", textObjFile)), "generate: text object Create event file exists " + textObjFile);
 
             string dataGml = File.ReadAllText(Path.Combine(gmlDir, "ntlb_data.gml"));
-            Check(dataGml.Contains("function ntlb_data_json()"), "generate: 内嵌数据函数存在");
+            Check(dataGml.Contains("function ntlb_data_json()"), "generate: embedded data function exists");
             var embedded = ExtractEmbedded(dataGml);
             var parsed = embedded != null ? BattleJson.Deserialize<BattlesFile>(embedded) : null;
             Check(parsed != null && parsed.Battles.Count == project.File.Battles.Count,
-                "generate: 内嵌 JSON 可反解析且场次数一致");
+                "generate: embedded JSON parses back and the battle count matches");
             var mainEmbedded = ExtractMainEmbedded(mainGml);
             var mainParsed = mainEmbedded != null ? BattleJson.Deserialize<BattlesFile>(mainEmbedded) : null;
             Check(mainParsed != null
                   && mainParsed.Battles.Count == project.File.Battles.Count
                   && mainParsed.Cutscenes.Count == project.File.Cutscenes.Count,
-                "generate: 入口内嵌的数据可反解析，且与 sidecar 一致（多 mod 各带各的数据）");
+                "generate: entry-embedded data parses back and matches the sidecar (each mod carries its own data)");
             Check(parsed != null && parsed.Battles.Any(b => b.Turns.Any(t => t.Barrages.Any(g => g.RandomTypes.Count > 0))),
-                "generate: 内嵌 JSON 保留随机弹幕");
+                "generate: embedded JSON keeps random barrages");
             Check(parsed != null && parsed.Battles.Any(b => b.Kind == "overworld" && b.Overworld.Patterns.Count >= 3),
-                "generate: overworld 三种 pattern 保留");
+                "generate: all three overworld patterns preserved");
             Check(parsed != null && parsed.Dialogues.Count == 1 && parsed.Dialogues[0].Lines.Count == 3,
-                "generate: 内嵌 JSON 保留对话与 3 行文本");
+                "generate: embedded JSON keeps the dialogue and its 3 text lines");
             Check(parsed != null && parsed.Settings.Count == 4 &&
                   parsed.Settings.Any(s => string.Equals(s.Feature, "battlesEnabled", StringComparison.OrdinalIgnoreCase)),
-                "generate: 内嵌 JSON 保留设置项与 feature 绑定");
+                "generate: embedded JSON keeps settings and feature bindings");
             Check(parsed != null && parsed.Cutscenes.Count == 1 && parsed.Cutscenes[0].Steps.Count == 9,
-                "generate: 内嵌 JSON 保留剧情 9 步");
+                "generate: embedded JSON keeps all 9 cutscene steps");
             Check(parsed != null && parsed.Cutscenes[0].Steps.Any(s => s.Kind == "event" && s.Script == "gml_Script_scr_sideb_active"),
-                "generate: 内嵌 JSON 保留原版代码步骤");
-            Check(parsed != null && parsed.TextOverrides.Count == 1 && parsed.TextOverrides[0].Text == "自检文本改写",
-                "generate: 内嵌 JSON 保留原版文本改写");
+                "generate: embedded JSON keeps the vanilla code step");
+            Check(parsed != null && parsed.TextOverrides.Count == 1 && parsed.TextOverrides[0].Text == "self-test text rewrite",
+                "generate: embedded JSON keeps the vanilla text override");
             Check(parsed != null && parsed.Cutscenes[0].Steps.Any(s => s.Kind == "sound" && !string.IsNullOrEmpty(s.Sound)),
-                "generate: 内嵌 JSON 保留音效步骤");
+                "generate: embedded JSON keeps the sound step");
             Check(parsed != null && parsed.Battles.First(b => b.Kind == "encounter").TriggerMode == "interact",
-                "generate: 内嵌 JSON 保留战斗触发方式");
-            Check(parsed != null && parsed.Dialogues[0].Mode == "area", "generate: 内嵌 JSON 保留对话触发方式");
+                "generate: embedded JSON keeps the battle trigger mode");
+            Check(parsed != null && parsed.Dialogues[0].Mode == "area", "generate: embedded JSON keeps the dialogue trigger mode");
 
             string modJsonPath = Path.Combine(result.ModDir, "mod.json");
             Check(File.Exists(modJsonPath), "generate: mod.json");
@@ -242,76 +242,76 @@ public static class BattleSelfTest
             {
                 var root = doc.RootElement;
                 Check(root.TryGetProperty("id", out var idEl) && idEl.GetString() == project.File.Mod.Id, "generate: mod.json id");
-                Check(root.TryGetProperty("objects", out var objs) && objs.GetArrayLength() >= 4, "generate: mod.json objects >= 4（含文本对象）");
+                Check(root.TryGetProperty("objects", out var objs) && objs.GetArrayLength() >= 4, "generate: mod.json objects >= 4 (incl. the text object)");
                 Check(root.TryGetProperty("main", out var mainEl) && mainEl.GetString() == "main", "generate: mod.json main=main");
                 var hasPatch = root.TryGetProperty("roomPatches", out var patches) && patches.ValueKind == JsonValueKind.Array;
-                Check(hasPatch && patches.GetArrayLength() == 1, "generate: mod.json 带 roomPatches 段");
+                Check(hasPatch && patches.GetArrayLength() == 1, "generate: mod.json has a roomPatches section");
                 if (hasPatch && patches.GetArrayLength() == 1)
                 {
                     var p0 = patches[0];
-                    Check(p0.TryGetProperty("name", out var pn) && pn.GetString() == expectedRoom, "generate: roomPatches 目标房间");
+                    Check(p0.TryGetProperty("name", out var pn) && pn.GetString() == expectedRoom, "generate: roomPatches target room");
                     Check(p0.TryGetProperty("instancesAdd", out var ia) && ia.ValueKind == JsonValueKind.Array && ia.GetArrayLength() == 1,
-                        "generate: roomPatches 新增实例已序列化");
+                        "generate: roomPatches added instances serialized");
                     Check(p0.TryGetProperty("tilesSet", out var ts) && ts.ValueKind == JsonValueKind.Array && ts.GetArrayLength() == 1,
-                        "generate: roomPatches 瓦片写入已序列化");
-                    Check(p0.TryGetProperty("width", out _) == false, "generate: roomPatches 没改的字段不写（width 缺省）");
+                        "generate: roomPatches tile writes serialized");
+                    Check(p0.TryGetProperty("width", out _) == false, "generate: roomPatches omits unchanged fields (width absent)");
                 }
                 Check(root.TryGetProperty("rooms", out var roomsEl) && roomsEl.ValueKind == JsonValueKind.Array
                       && roomsEl.GetArrayLength() == 1 && roomsEl[0].GetProperty("name").GetString() == "room_ntl_selftest_new",
-                    "generate: mod.json 带 rooms 段（新房间）");
+                    "generate: mod.json has a rooms section (new rooms)");
             }
 
             string roomPatchCopy = Path.Combine(result.ModDir, "files", "Neutraled", "editor", "roomPatches.json");
-            Check(File.Exists(roomPatchCopy), "generate: files/Neutraled/editor/roomPatches.json 已随包");
+            Check(File.Exists(roomPatchCopy), "generate: files/Neutraled/editor/roomPatches.json shipped with the package");
 
             string shipped = Path.Combine(result.ModDir, "files", "Neutraled", "ntl_battle", "battles.json");
-            Check(File.Exists(shipped), "generate: files/ 里也随包一份 battles.json");
+            Check(File.Exists(shipped), "generate: files/ also ships a copy of battles.json");
             var shippedModel = BattleJson.Deserialize<BattlesFile>(File.ReadAllText(shipped));
-            Check(shippedModel != null && shippedModel.Battles.Count == project.File.Battles.Count, "generate: 随包 JSON 场次数一致");
+            Check(shippedModel != null && shippedModel.Battles.Count == project.File.Battles.Count, "generate: shipped JSON battle count matches");
 
             string readme = Path.Combine(result.ModDir, "README.md");
-            Check(File.Exists(readme) && new FileInfo(readme).Length > 100, "generate: README.md 已生成");
-            Check(File.ReadAllText(readme).Contains("Mod 设置项") && File.ReadAllText(readme).Contains("纯对话")
-                  && File.ReadAllText(readme).Contains("简单剧情"),
-                "generate: README 写明对话/设置项/剧情用法");
-            Check(File.ReadAllText(readme).Contains("地图/房间改动") && File.ReadAllText(readme).Contains("roomPatches"),
-                "generate: README 写明地图改动段");
+            Check(File.Exists(readme) && new FileInfo(readme).Length > 100, "generate: README.md generated");
+            Check(File.ReadAllText(readme).Contains("Mod settings") && File.ReadAllText(readme).Contains("Dialogue only")
+                  && File.ReadAllText(readme).Contains("Cutscenes"),
+                "generate: README documents dialogue/settings/cutscene usage");
+            Check(File.ReadAllText(readme).Contains("Map/room changes") && File.ReadAllText(readme).Contains("roomPatches"),
+                "generate: README documents the map change section");
 
             // 2b) two on-device regression fixes for the runtime templates (guards against a comeback; both bugs showed up as "the feature silently does nothing")
             string battleTick = File.ReadAllText(Path.Combine(gmlDir, "ntlb_battle_tick.gml"));
-            int wipeIdx = battleTick.IndexOf("队伍全灭", StringComparison.Ordinal);
+            int wipeIdx = battleTick.IndexOf("party wiped out", StringComparison.Ordinal);
             int ctrlIdx = battleTick.IndexOf("obj_battlecontroller", StringComparison.Ordinal);
             Check(wipeIdx >= 0 && ctrlIdx > wipeIdx,
-                "generate: 全灭判定在 battlecontroller 之前（GAME OVER 后 controller/主角同帧销毁也能判负）");
+                "generate: party wipe check precedes battlecontroller (defeat is still detected when the controller/hero are destroyed on the same frame as GAME OVER)");
             string frameGml = File.ReadAllText(Path.Combine(gmlDir, "ntlb_frame.gml"));
             int tickIdx = frameGml.IndexOf("ntlb_battle_tick()", StringComparison.Ordinal);
             int mcIdx = frameGml.IndexOf("var _mc = _mc0", StringComparison.Ordinal);
             Check(tickIdx >= 0 && mcIdx > tickIdx,
-                "generate: 战斗监督在主角色存在守卫之前（否则全灭后 tick 永远不跑）");
+                "generate: battle supervision precedes the main character existence guard (otherwise tick never runs after a party wipe)");
             Check(frameGml.Contains("ntlb_cutscene_tick()") && frameGml.Contains("ntlb_dialogue_tick()"),
-                "generate: 剧情/对话 tick 仍在主角色守卫之后");
-            Check(File.ReadAllText(Path.Combine(gmlDir, "ntlb_show_text.gml")).Contains("[文本]"),
-                "generate: 屏幕文本先写日志再尝试绘制（无文本对象时也能取证）");
+                "generate: cutscene/dialogue tick still comes after the main character guard");
+            Check(File.ReadAllText(Path.Combine(gmlDir, "ntlb_show_text.gml")).Contains("[text]"),
+                "generate: screen text logs before attempting to draw (evidence is captured even without a text object)");
             string cutTick = File.ReadAllText(Path.Combine(gmlDir, "ntlb_cutscene_tick.gml"));
-            Check(cutTick.Contains("[剧情] 音效") && cutTick.Contains("[剧情] 震动") && cutTick.Contains("等待按键"),
-                "generate: 剧情音效/震动/等待按键三个分支齐全");
+            Check(cutTick.Contains("[cutscene] sound") && cutTick.Contains("[cutscene] shake") && cutTick.Contains("waiting for a key"),
+                "generate: sound/shake/wait-for-key cutscene branches all present");
             Check(cutTick.Contains("_kind == \"event\" || _kind == \"script\"")
                 && cutTick.Contains("script_execute(_si)")
-                && cutTick.Contains("[剧情] 已执行原版代码")
+                && cutTick.Contains("[cutscene] vanilla code executed")
                 && cutTick.Contains("instance_find(_oi, 0)"),
-                "generate: 剧情 event/script 步骤执行原版代码（就近实例 → with script_execute）");
+                "generate: cutscene event/script steps run vanilla code (nearest instance → with script_execute)");
             Check(project.File.Mod.Leaf == "chapter1" && result.ModDir.Replace('\\','/').EndsWith("/chapter1", StringComparison.Ordinal),
-                "generate: 生成目录 = mods/<id>/<author>/<leaf>（leaf=" + project.File.Mod.Leaf + "）");
+                "generate: output directory = mods/<id>/<author>/<leaf> (leaf=" + project.File.Mod.Leaf + ")");
 
             // 3) trigger conditions are filled in automatically from the map entity
             var generated = parsed?.Battles.FirstOrDefault(b => b.Kind == "encounter");
-            Check(generated != null && generated.Room == expectedRoom, "generate: 战斗绑定房间自动带上");
-            Check(generated != null && generated.Trigger.Room == expectedRoom, "generate: trigger.room 自动填充");
-            Check(generated != null && generated.InstanceId == project.File.Battles[0].InstanceId, "generate: 实例 ID 保留");
+            Check(generated != null && generated.Room == expectedRoom, "generate: battle-bound room filled automatically");
+            Check(generated != null && generated.Trigger.Room == expectedRoom, "generate: trigger.room filled automatically");
+            Check(generated != null && generated.InstanceId == project.File.Battles[0].InstanceId, "generate: instance ID preserved");
             var generatedDialogue = parsed?.Dialogues.FirstOrDefault();
-            Check(generatedDialogue != null && generatedDialogue.Room == expectedRoom, "generate: 对话绑定房间自动带上");
-            Check(generatedDialogue != null && generatedDialogue.Trigger.Room == expectedRoom, "generate: 对话 trigger.room 自动填充");
-            Check(generatedDialogue != null && generatedDialogue.InstanceId == project.File.Dialogues[0].InstanceId, "generate: 对话实例 ID 保留");
+            Check(generatedDialogue != null && generatedDialogue.Room == expectedRoom, "generate: dialogue-bound room filled automatically");
+            Check(generatedDialogue != null && generatedDialogue.Trigger.Room == expectedRoom, "generate: dialogue trigger.room filled automatically");
+            Check(generatedDialogue != null && generatedDialogue.InstanceId == project.File.Dialogues[0].InstanceId, "generate: dialogue instance ID preserved");
 
             // 3b) new room-diff capabilities: room rename / layer add and remove (with contents) / whole-layer replacement of legacy tiles /
             //     new rooms with initial layers / deleting a vanilla room = removing it from the room order (removeFromOrder)
@@ -325,7 +325,7 @@ public static class BattleSelfTest
                     var editedData = editGd.Data;
                     var baseOrder = gd.Data.GeneralInfo?.RoomOrder;
                     var editedOrder = editedData.GeneralInfo?.RoomOrder;
-                    Check(baseOrder != null && editedOrder != null && baseOrder.Count > 0, "roomdiff: data 带房间顺序表");
+                    Check(baseOrder != null && editedOrder != null && baseOrder.Count > 0, "roomdiff: data has a room order table");
                     if (baseOrder != null && editedOrder != null && baseOrder.Count > 0)
                     {
                         int baseOrderCount = baseOrder.Count;
@@ -339,28 +339,28 @@ public static class BattleSelfTest
                                 editedOrder.RemoveAt(i);
                         var orderDiff = RoomDiff.Build(gd.Data, editedData);
                         Check(orderDiff.Patches.Any(p => p.Name == removedName && p.RemoveFromOrder == true),
-                            "roomdiff: 房间保留、仅从 RoomOrder 摘除 → 产出 removeFromOrder");
-                        Check(orderDiff.NewRooms.Count == 0, "roomdiff: 摘除顺序不会产生新房间");
+                            "roomdiff: room kept, only removed from RoomOrder → removeFromOrder produced");
+                        Check(orderDiff.NewRooms.Count == 0, "roomdiff: removing from the order produces no new rooms");
 
                         orderGd = new GameData(dataWin);
                         var orderApplied = RoomPatchApply.Apply(orderGd.Data, orderDiff.Patches, null);
                         int orderAfter = orderGd.Data.GeneralInfo?.RoomOrder?.Count ?? 0;
                         Check(orderApplied.RoomsRemovedFromOrder == 1 && orderAfter == baseOrderCount - 1,
-                            "roompatch: removeFromOrder 回灌后房间顺序 -1");
+                            "roompatch: applying removeFromOrder drops the room order by 1");
                         Check(orderGd.Data.Rooms.Count == baseRoomCount
                               && orderGd.Data.Rooms.Any(r => GameData.Name(r.Name) == removedName),
-                            "roompatch: removeFromOrder 保留房间资源（data.Rooms 条数不变）");
+                            "roompatch: removeFromOrder keeps the room asset (data.Rooms count unchanged)");
 
                         var twice = RoomPatchApply.Apply(orderGd.Data, orderDiff.Patches, null);
                         int orderTwice = orderGd.Data.GeneralInfo?.RoomOrder?.Count ?? 0;
                         Check(twice.RoomsRemovedFromOrder == 0 && orderTwice == baseOrderCount - 1,
-                            "roompatch: removeFromOrder 重复回灌不重复摘除（幂等）");
+                            "roompatch: applying removeFromOrder twice does not remove twice (idempotent)");
 
                         // "save -> reopen (already removed) -> save again": the patch must still be produced against the vanilla baseline, and the room must not silently be put back into the order
                         var orderRediff = RoomDiff.Build(gd.Data, orderGd.Data);
                         Check(orderRediff.ChangeCount == 1
                               && orderRediff.Patches.Any(p => p.Name == removedName && p.RemoveFromOrder == true),
-                            "roomdiff: 回灌后数据再 diff 仍产出 removeFromOrder（保存→重开→再保存不丢）");
+                            "roomdiff: diffing the applied data again still yields removeFromOrder (save → reopen → save loses nothing)");
 
                         // (b) rename + layer add/remove (with instances / native tiles / legacy tiles) + a new room with initial layers
                         UndertaleRoom? tr = null;
@@ -370,7 +370,7 @@ public static class BattleSelfTest
                             var cand = editedData.Rooms[i];
                             if (cand?.Layers != null && cand.Layers.Count >= 2) { tr = cand; trIdx = i; break; }
                         }
-                        Check(tr != null && trIdx >= 0, "roomdiff: 找到可测的多图层房间（>=2 层）");
+                        Check(tr != null && trIdx >= 0, "roomdiff: found a multi-layer room to test (>=2 layers)");
                         if (tr != null && trIdx >= 0)
                         {
                             var btr = gd.Data.Rooms[trIdx];
@@ -381,18 +381,18 @@ public static class BattleSelfTest
                             var eAssets = RoomEdit.AddAssetsLayer(editedData, tr, "ntl_rp_assets", 200);
                             RoomEdit.AddAssetsLayer(gd.Data, btr, "ntl_rp_assets", 200);
                             var spr = editGd.Sprites.FirstOrDefault(s => s?.Textures != null && s.Textures.Count > 0);
-                            Check(spr != null, "roomdiff: 找到可用于旧式瓦片的精灵");
+                            Check(spr != null, "roomdiff: found a sprite usable for legacy tiles");
                             if (spr != null)
                             {
                                 var tile = RoomEdit.AddTile(editedData, tr, eAssets, RoomEdit.MakeTileBrush(editedData, spr), 5, 7);
-                                Check(tile != null, "roomdiff: 旧式瓦片已加入编辑数据");
+                                Check(tile != null, "roomdiff: legacy tile added to the edit data");
                             }
 
                             // Delete one non-assets layer (the room keeps at least one layer)
                             var delLayer = tr.Layers.FirstOrDefault(l => l != null
                                 && l.LayerType != UndertaleRoom.LayerType.Assets && !ReferenceEquals(l, eAssets));
                             string delName = delLayer == null ? "" : GameData.Name(delLayer.LayerName);
-                            Check(delLayer != null && RoomEdit.RemoveLayer(tr, delLayer), "roomdiff: 删除一个原版图层");
+                            Check(delLayer != null && RoomEdit.RemoveLayer(tr, delLayer), "roomdiff: removed one vanilla layer");
 
                             RoomEdit.RenameRoom(editedData, tr, newName);
 
@@ -401,11 +401,11 @@ public static class BattleSelfTest
                                 && !string.IsNullOrWhiteSpace(GameData.Name(o.Name)));
                             Check(obj != null && RoomEdit.AddInstance(editedData, tr, eInst, obj, 40, 60,
                                     RoomEdit.NextInstanceId(editedData)) != null,
-                                "roomdiff: 新增实例层并放入 1 个实例");
+                                "roomdiff: added an instance layer with 1 instance");
 
                             var eTiles = RoomEdit.AddTileLayer(editedData, tr, "ntl_rp_tiles", 211);
                             var rows = eTiles?.TilesData?.TileData;
-                            Check(rows != null && rows.Length > 1 && rows[0].Length > 1, "roomdiff: 新增原生瓦片层（可写格）");
+                            Check(rows != null && rows.Length > 1 && rows[0].Length > 1, "roomdiff: added a native tile layer (writable cells)");
                             if (rows != null && rows.Length > 1 && rows[0].Length > 1)
                             {
                                 rows[0][0] = 5;
@@ -433,18 +433,18 @@ public static class BattleSelfTest
 
                             var diff = RoomDiff.Build(gd.Data, editedData);
                             var renamed = diff.Patches.FirstOrDefault(p => p.Name == oldRoom);
-                            Check(renamed != null && renamed.Rename == newName, "roomdiff: 房间改名进差分");
-                            Check(renamed != null && renamed.LayersRemove.Contains(delName), "roomdiff: 删除图层进差分");
-                            Check(renamed != null && renamed.RemoveFromOrder == true, "roomdiff: 顺序摘除与改名/图层字段并存");
+                            Check(renamed != null && renamed.Rename == newName, "roomdiff: room rename recorded in the diff");
+                            Check(renamed != null && renamed.LayersRemove.Contains(delName), "roomdiff: layer deletion recorded in the diff");
+                            Check(renamed != null && renamed.RemoveFromOrder == true, "roomdiff: order removal coexists with rename/layer fields");
                             Check(renamed != null && renamed.LayersAdd.Any(l => l.Name == "ntl_rp_inst" && l.Instances.Count == 1),
-                                "roomdiff: 新增实例层带 1 个实例");
+                                "roomdiff: added instance layer has 1 instance");
                             Check(renamed != null && renamed.LayersAdd.Any(l => l.Name == "ntl_rp_tiles" && l.Tiles.Count >= 2),
-                                "roomdiff: 新增瓦片层带 2 格内容");
+                                "roomdiff: added tile layer has 2 cells");
                             Check(renamed != null && renamed.LegacyTilesSet.Any(lt => lt.Layer == "ntl_rp_assets" && lt.Tiles.Count == 1),
-                                "roomdiff: 旧式瓦片整层替换进差分");
+                                "roomdiff: whole-layer legacy tile replacement recorded in the diff");
                             var newDef = diff.NewRooms.FirstOrDefault(n => n.Name == "room_ntl_rp_new");
-                            Check(newDef != null && newDef.Layers.Count > 0, "roomdiff: 新房间带初始图层进差分");
-                            Check(diff.ChangeCount > 0, "roomdiff: 改动计数 > 0");
+                            Check(newDef != null && newDef.Layers.Count > 0, "roomdiff: new room with initial layers recorded in the diff");
+                            Check(diff.ChangeCount > 0, "roomdiff: change count > 0");
 
                             // Validate before generating the mod (gd is still the baseline here, nothing has been re-applied yet)
                             var rpProj = BuildProject(gd, out _);
@@ -452,7 +452,7 @@ public static class BattleSelfTest
                             rpProj.File.NewRooms = diff.NewRooms;
                             rpProj.Normalize();
                             var rpIssues = rpProj.Validate(gd);
-                            Check(rpIssues.All(i => !i.IsError), "generate: 新差分字段 validate 0 错误" + DescribeIssues(rpIssues));
+                            Check(rpIssues.All(i => !i.IsError), "generate: new diff fields validate with 0 errors" + DescribeIssues(rpIssues));
 
                             string modsDir2 = Path.Combine(dir, "mods2");
                             var rpResult = BattleGenerator.Generate(rpProj, modsDir2, gd);
@@ -463,47 +463,47 @@ public static class BattleSelfTest
                                     .FirstOrDefault(x => x.GetProperty("name").GetString() == oldRoom);
                                 Check(p0.ValueKind == JsonValueKind.Object
                                       && p0.TryGetProperty("rename", out var rn) && rn.GetString() == newName,
-                                    "generate: mod.json 带 rename");
+                                    "generate: mod.json has rename");
                                 Check(p0.ValueKind == JsonValueKind.Object
                                       && p0.TryGetProperty("layersAdd", out var la) && la.ValueKind == JsonValueKind.Array && la.GetArrayLength() >= 2,
-                                    "generate: mod.json 带 layersAdd");
+                                    "generate: mod.json has layersAdd");
                                 Check(p0.ValueKind == JsonValueKind.Object
                                       && p0.TryGetProperty("layersRemove", out var lr) && lr.ValueKind == JsonValueKind.Array && lr.GetArrayLength() >= 1,
-                                    "generate: mod.json 带 layersRemove");
+                                    "generate: mod.json has layersRemove");
                                 Check(p0.ValueKind == JsonValueKind.Object
                                       && p0.TryGetProperty("legacyTilesSet", out var lts) && lts.ValueKind == JsonValueKind.Array && lts.GetArrayLength() >= 1,
-                                    "generate: mod.json 带 legacyTilesSet");
+                                    "generate: mod.json has legacyTilesSet");
                                 Check(p0.ValueKind == JsonValueKind.Object && p0.TryGetProperty("removeFromOrder", out var rfo)
                                       && rfo.ValueKind == JsonValueKind.True,
-                                    "generate: mod.json 带 removeFromOrder");
+                                    "generate: mod.json has removeFromOrder");
                                 var nr0 = root.GetProperty("rooms").EnumerateArray()
                                     .FirstOrDefault(x => x.GetProperty("name").GetString() == "room_ntl_rp_new");
                                 Check(nr0.ValueKind == JsonValueKind.Object
                                       && nr0.TryGetProperty("layers", out var nls) && nls.GetArrayLength() > 0,
-                                    "generate: mod.json 新房间带 layers");
+                                    "generate: mod.json new rooms have layers");
                             }
                             string rpReadme = File.ReadAllText(Path.Combine(rpResult.ModDir, "README.md"));
-                            Check(rpReadme.Contains("改名") && rpReadme.Contains("图层") && rpReadme.Contains("摘除"),
-                                "generate: README 写明改名/图层/摘除");
+                            Check(rpReadme.Contains("rename") && rpReadme.Contains("layer") && rpReadme.Contains("removed from room order"),
+                                "generate: README documents rename/layer/removal");
 
                             // Re-apply: one pass of rename + layer add/remove + legacy tiles + new room + two order removals
                             var applied = RoomPatchApply.Apply(gd.Data, diff.Patches, diff.NewRooms);
-                            Check(applied.RoomsPatched >= 1 && applied.RoomsRenamed == 1, "roompatch: 改名回灌");
-                            Check(applied.RoomsRemovedFromOrder == 2, "roompatch: 顺序摘除回灌（改名房间 + 摘除房间）");
-                            Check(applied.LayersRemoved >= 1 && applied.LayersAdded >= 2, "roompatch: 图层增删回灌");
-                            Check(applied.LegacyTilesWritten >= 1, "roompatch: 旧式瓦片回灌");
-                            Check(applied.RoomsAdded == 1, "roompatch: 新房间回灌");
+                            Check(applied.RoomsPatched >= 1 && applied.RoomsRenamed == 1, "roompatch: rename applied back");
+                            Check(applied.RoomsRemovedFromOrder == 2, "roompatch: order removal applied back (renamed room + removed room)");
+                            Check(applied.LayersRemoved >= 1 && applied.LayersAdded >= 2, "roompatch: layer add/remove applied back");
+                            Check(applied.LegacyTilesWritten >= 1, "roompatch: legacy tiles applied back");
+                            Check(applied.RoomsAdded == 1, "roompatch: new room applied back");
 
                             var again = RoomDiff.Build(gd.Data, editedData);
                             Check(again.ChangeCount == 0 && again.NewRooms.Count == 0,
-                                "roomdiff: 回灌后再 diff 为空（已摘除顺序的不重复叠加）"
-                                + (again.ChangeCount > 0 ? "（ChangeCount=" + again.ChangeCount + "）" : ""));
+                                "roomdiff: diff after applying back is empty (removed order is not stacked twice)"
+                                + (again.ChangeCount > 0 ? " (ChangeCount=" + again.ChangeCount + ")" : ""));
                         }
                     }
                 }
                 catch (Exception ex)
                 {
-                    Check(false, "roomdiff: 改名/图层/旧式瓦片/摘除顺序自检异常 " + ex.Message);
+                    Check(false, "roomdiff: rename/layer/legacy tile/order-removal self-test threw " + ex.Message);
                 }
                 finally
                 {
@@ -518,7 +518,7 @@ public static class BattleSelfTest
         catch (Exception ex)
         {
             _fail++;
-            Console.WriteLine("[battle-test] 异常: " + ex);
+            Console.WriteLine("[battle-test] error: " + ex);
         }
         finally
         {
@@ -550,7 +550,7 @@ public static class BattleSelfTest
             Author = "Neutraled",
             Version = "1.0.0",
             Leaf = "chapter1",
-            Description = "生成器自检用",
+            Description = "For the generator self-test",
         };
 
         // Use the custom enemy object that the generator creates with the mod: it exists in every chapter's output and does not depend on the vanilla enemy object's
@@ -559,7 +559,7 @@ public static class BattleSelfTest
         var encounter = new BattleDef
         {
             Id = "selftest_encounter",
-            Name = "自检遭遇战",
+            Name = "Self-test encounter",
             Kind = "encounter",
             Room = roomName,
             InstanceId = instanceId,
@@ -577,7 +577,7 @@ public static class BattleSelfTest
             {
                 new TurnDef
                 {
-                    Message = "第一回合",
+                    Message = "Turn 1",
                     Duration = 240,
                     // A barrage type is the template index of obj_dbulletcontroller in the "target chapter", and means something different across chapters
                     // (26/27 in chapter 2 are Rouxls-only attacks that reference a missing obj_rouxls_enemy and crash).
@@ -586,7 +586,7 @@ public static class BattleSelfTest
                 },
                 new TurnDef
                 {
-                    Message = "第二回合",
+                    Message = "Turn 2",
                     Duration = 200,
                     Barrages =
                     {
@@ -594,7 +594,7 @@ public static class BattleSelfTest
                         new BarrageDef { Type = 0, Count = 2, Damage = 8 },
                     },
                 },
-                new TurnDef { Message = "第三回合（随机）", Duration = 180, Barrages = { new BarrageDef { Type = 0, Count = 1, RandomRatio = 0.2 } } },
+                new TurnDef { Message = "Turn 3 (random)", Duration = 180, Barrages = { new BarrageDef { Type = 0, Count = 1, RandomRatio = 0.2 } } },
             },
         };
         encounter.Trigger.Room = roomName;
@@ -602,13 +602,13 @@ public static class BattleSelfTest
         encounter.Trigger.PersistOnce = true;
         encounter.TriggerMode = "interact";
         encounter.Victory.SetFlags.Add(900);
-        encounter.Victory.Message = "自检胜利";
+        encounter.Victory.Message = "Self-test victory";
         project.File.Battles.Add(encounter);
 
         var overworld = new BattleDef
         {
             Id = "selftest_overworld",
-            Name = "自检 overworld 弹幕",
+            Name = "Self-test overworld barrage",
             Kind = "overworld",
             Room = roomName,
             InstanceId = instanceId + 1,
@@ -639,19 +639,19 @@ public static class BattleSelfTest
         var dialogue = new DialogueDef
         {
             Id = "selftest_dialogue",
-            Name = "自检纯对话",
+            Name = "Self-test pure dialogue",
             Room = roomName,
             InstanceId = instanceId + 2,
             ObjectName = "obj_readable",
             InstanceX = 240,
             InstanceY = 140,
             Mode = "area",
-            Speaker = "演示角色",
+            Speaker = "Demo character",
             Lines =
             {
-                "这是自检对话的第一行。",
-                "第二行：对话编辑器会把这些文本写进生成 mod 的配置里。",
-                "第三行结束，并设置剧情 flag 903。",
+                "This is the first line of the self-test dialogue.",
+                "Second line: the dialogue editor writes these texts into the generated mod's config.",
+                "Third line ends and sets story flag 903.",
             },
         };
         dialogue.Trigger.Room = roomName;
@@ -659,14 +659,14 @@ public static class BattleSelfTest
         dialogue.Trigger.Once = true;
         dialogue.Trigger.PersistOnce = true;
         dialogue.End.SetFlags.Add(903);
-        dialogue.End.Message = "自检对话结束";
+        dialogue.End.Message = "Self-test dialogue end";
         project.File.Dialogues.Add(dialogue);
 
         // Simple cutscene: bound to an instance in the same room; after the player presses Z it walks, faces, changes action, plays two dialogue lines and finally sets flag 904.
         var cutscene = new CutsceneDef
         {
             Id = "selftest_cutscene",
-            Name = "自检剧情",
+            Name = "Self-test cutscene",
             Room = roomName,
             InstanceId = instanceId + 3,
             ObjectName = "obj_readable",
@@ -684,7 +684,7 @@ public static class BattleSelfTest
         cutscene.Steps.Add(new CutsceneStep
         {
             Kind = "dialogue",
-            Lines = { "自检剧情：走位与转向完成。", "第二句结束后设置剧情 flag 904。" },
+            Lines = { "Self-test cutscene: movement and turning done.", "Sets story flag 904 after the second line." },
         });
         cutscene.Steps.Add(new CutsceneStep { Kind = "sound", Sound = "snd_text", Gain = 0.5 });
         cutscene.Steps.Add(new CutsceneStep { Kind = "shake", Frames = 20, X = 4 });
@@ -701,18 +701,18 @@ public static class BattleSelfTest
             Note = "Step 0",
         });
         cutscene.Steps.Add(new CutsceneStep { Kind = "flag", SetFlags = { 904 } });
-        cutscene.End.Message = "自检剧情结束";
+        cutscene.End.Message = "Self-test cutscene end";
         project.File.Cutscenes.Add(cutscene);
 
         // Vanilla dialogue text override: overrides by lang key; applied by ntl_set_lang_string when the mod is generated.
         project.File.TextOverrides.Add(new TextOverrideDef
         {
             Key = "obj_readable_Step_0_gml_5_0",
-            Text = "自检文本改写",
+            Text = "self-test text rewrite",
             Room = roomName,
             ObjectName = "obj_readable",
             EventName = "Step_0",
-            Original = "原文（自检）",
+            Original = "Original (self-test)",
         });
 
         // Map/room diff: change room header fields + add/modify/delete instances + one tile cell, plus an empty room.
@@ -741,45 +741,45 @@ public static class BattleSelfTest
         project.File.Settings.Add(new SettingDef
         {
             Id = "battle.enabled",
-            Label = "战斗系统",
+            Label = "Battle system",
             Type = "bool",
             Value = "1",
             Feature = "battlesEnabled",
-            Description = "关闭后不再自动触发或启动战斗",
+            Description = "When off, battles no longer trigger or start automatically",
         });
         project.File.Settings.Add(new SettingDef
         {
             Id = "dialog.enabled",
-            Label = "纯对话",
+            Label = "Pure dialogue",
             Type = "bool",
             Value = "1",
             Feature = "dialoguesEnabled",
-            Description = "关闭后地图上的纯对话实体不再响应",
+            Description = "When off, pure dialogue entities on the map no longer respond",
         });
         project.File.Settings.Add(new SettingDef
         {
             Id = "barrage.damage",
-            Label = "弹幕伤害",
+            Label = "Barrage damage",
             Type = "int",
             Value = "100",
             Min = 0,
             Max = 200,
             Step = 25,
             Feature = "barrageDamagePercent",
-            Description = "弹幕伤害百分比，实时生效",
+            Description = "Barrage damage percentage, applied live",
         });
         project.File.Settings.Add(new SettingDef
         {
             Id = "demo.mode",
-            Label = "演示难度",
+            Label = "Demo difficulty",
             Type = "choice",
             Value = "normal",
             Feature = "none",
-            Description = "仅演示 choice 类型",
+            Description = "Only demonstrates the choice type",
             Options =
             {
-                new SettingOption { Label = "普通", Value = "normal" },
-                new SettingOption { Label = "困难", Value = "hard" },
+                new SettingOption { Label = "Normal", Value = "normal" },
+                new SettingOption { Label = "Hard", Value = "hard" },
             },
         });
 
@@ -815,7 +815,7 @@ public static class BattleSelfTest
     private static string DescribeIssues(List<ValidationIssue> issues)
     {
         if (issues.Count == 0) return "";
-        return "（" + string.Join(" / ", issues.Select(i => i.Message)) + "）";
+        return " (" + string.Join(" / ", issues.Select(i => i.Message)) + ")";
     }
 
     /// <summary>DataGridView combo-box column regression: an unknown value must not throw "DataGridViewComboBoxCell value is not valid" and must really be written in.</summary>
@@ -842,7 +842,7 @@ public static class BattleSelfTest
         t.Start();
         t.Join();
         Check(ok && err == null,
-            "grid: 下拉列遇到未知值时自动补进 Items（不再弹 DataGridView 错误框）"
+            "grid: unknown values in a combo column are added to Items automatically (no more DataGridView error box)"
             + (err != null ? " —— " + err.GetType().Name + ": " + err.Message : ""));
     }
 

@@ -83,7 +83,7 @@ public sealed class ModsManifestDialog : Form
         _path = path;
         _defaultModsDir = Path.Combine(Path.GetDirectoryName(path) ?? ".", "mods");
 
-        Text = "mods.json — 整包 mod 清单";
+        Text = "mods.json — whole-pack mod manifest";
         Size = new Size(1100, 620);
         MinimumSize = new Size(820, 420);
         StartPosition = FormStartPosition.CenterParent;
@@ -99,14 +99,14 @@ public sealed class ModsManifestDialog : Form
         Controls.Add(root);
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Bg1, Padding = new Padding(8, 6, 8, 4), WrapContents = false };
-        bar.Controls.Add(MakeButton("打开…", OpenDialog));
-        bar.Controls.Add(MakeButton("保存", () => Save(false)));
-        bar.Controls.Add(MakeButton("另存为…", () => Save(true)));
-        bar.Controls.Add(MakeButton("从 mods 目录导入…", ImportFromModsDir));
-        bar.Controls.Add(MakeButton("添加条目", AddRow));
-        bar.Controls.Add(MakeButton("删除条目", DeleteRow));
-        bar.Controls.Add(MakeButton("上移", () => MoveRow(-1)));
-        bar.Controls.Add(MakeButton("下移", () => MoveRow(1)));
+        bar.Controls.Add(MakeButton("Open…", OpenDialog));
+        bar.Controls.Add(MakeButton("Save", () => Save(false)));
+        bar.Controls.Add(MakeButton("Save As…", () => Save(true)));
+        bar.Controls.Add(MakeButton("Import from mods dir…", ImportFromModsDir));
+        bar.Controls.Add(MakeButton("Add entry", AddRow));
+        bar.Controls.Add(MakeButton("Delete entry", DeleteRow));
+        bar.Controls.Add(MakeButton("Move up", () => MoveRow(-1)));
+        bar.Controls.Add(MakeButton("Move down", () => MoveRow(1)));
         root.Controls.Add(bar, 0, 0);
 
         BuildGrid();
@@ -162,7 +162,7 @@ public sealed class ModsManifestDialog : Form
 
         var enabled = new DataGridViewCheckBoxColumn
         {
-            HeaderText = "启用",
+            HeaderText = "Enabled",
             DataPropertyName = nameof(ManifestMod.Enabled),
             Name = nameof(ManifestMod.Enabled),
             Width = 44,
@@ -172,13 +172,13 @@ public sealed class ModsManifestDialog : Form
         };
         _grid.Columns.Add(enabled);
         AddColumn("id", nameof(ManifestMod.Id), 170);
-        AddColumn("名称", nameof(ManifestMod.Name), 160);
-        AddColumn("作者", nameof(ManifestMod.Author), 100);
-        AddColumn("版本", nameof(ManifestMod.Version), 70);
-        AddColumn("章节", nameof(ManifestMod.Chapter), 80);
+        AddColumn("Name", nameof(ManifestMod.Name), 160);
+        AddColumn("Author", nameof(ManifestMod.Author), 100);
+        AddColumn("Version", nameof(ManifestMod.Version), 70);
+        AddColumn("Chapter", nameof(ManifestMod.Chapter), 80);
         var leaf = new DataGridViewComboBoxColumn
         {
-            HeaderText = "部署叶子",
+            HeaderText = "Deploy leaf",
             DataPropertyName = nameof(ManifestMod.Leaf),
             Name = nameof(ManifestMod.Leaf),
             Width = 96,
@@ -187,11 +187,11 @@ public sealed class ModsManifestDialog : Form
         };
         leaf.Items.AddRange(LeafChoices);
         _grid.Columns.Add(leaf);
-        AddColumn("路径", nameof(ManifestMod.Path), 180);
-        AddColumn("依赖(逗号)", "DependenciesText", 130);
-        AddColumn("加载在其后", "LoadAfterText", 130);
-        AddColumn("加载在其前", "LoadBeforeText", 130);
-        AddColumn("说明", nameof(ManifestMod.Description), 220);
+        AddColumn("Path", nameof(ManifestMod.Path), 180);
+        AddColumn("Dependencies (comma)", "DependenciesText", 130);
+        AddColumn("Load after", "LoadAfterText", 130);
+        AddColumn("Load before", "LoadBeforeText", 130);
+        AddColumn("Description", nameof(ManifestMod.Description), 220);
         _grid.CellEndEdit += (s, e) => { CommitTextColumns(); ValidateAndShow(); };
         _grid.CurrentCellDirtyStateChanged += (s, e) =>
         {
@@ -282,8 +282,8 @@ public sealed class ModsManifestDialog : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "打开 mods.json",
-            Filter = "mods.json|mods.json|JSON|*.json|所有文件|*.*",
+            Title = "Open mods.json",
+            Filter = "mods.json|mods.json|JSON|*.json|All files|*.*",
             FileName = Path.GetFileName(_path),
         };
         try { dlg.InitialDirectory = Path.GetDirectoryName(_path); } catch { }
@@ -309,16 +309,16 @@ public sealed class ModsManifestDialog : Form
                     m.Leaf = NormalizeLeaf(m.Leaf, m.Path);
                     _rows.Add(m);
                 }
-                _info.Text = "已载入 " + path + "（" + _rows.Count + " 个 mod）";
+                _info.Text = "Loaded " + path + " (" + _rows.Count + " mods)";
             }
             else
             {
-                _info.Text = "文件不存在，保存时会新建：" + path;
+                _info.Text = "File does not exist; it will be created on save: " + path;
             }
         }
         catch (Exception ex)
         {
-            _info.Text = "读取失败：" + ex.Message;
+            _info.Text = "Read failed: " + ex.Message;
         }
         RefreshGrid();
     }
@@ -331,8 +331,8 @@ public sealed class ModsManifestDialog : Form
         {
             using var dlg = new SaveFileDialog
             {
-                Title = "保存 mods.json",
-                Filter = "mods.json|mods.json|JSON|*.json|所有文件|*.*",
+                Title = "Save mods.json",
+                Filter = "mods.json|mods.json|JSON|*.json|All files|*.*",
                 FileName = Path.GetFileName(_path),
             };
             try { dlg.InitialDirectory = Path.GetDirectoryName(_path); } catch { }
@@ -341,7 +341,7 @@ public sealed class ModsManifestDialog : Form
         }
         if (!_rows.Any(m => !string.IsNullOrWhiteSpace(m.Id)))
         {
-            var r = MessageBox.Show(this, "清单是空的（没有任何 mod）。仍要保存吗？", "mods.json",
+            var r = MessageBox.Show(this, "The manifest is empty (no mods). Save anyway?", "mods.json",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (r != DialogResult.Yes) return;
         }
@@ -352,12 +352,12 @@ public sealed class ModsManifestDialog : Form
             Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
             File.WriteAllText(path, JsonSerializer.Serialize(file, JsonOptions));
             _path = path;
-            _info.Text = "已保存 " + path + "（" + _rows.Count + " 个 mod）";
+            _info.Text = "Saved " + path + " (" + _rows.Count + " mods)";
             ValidateAndShow();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "保存失败：" + ex.Message, "mods.json", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Save failed: " + ex.Message, "mods.json", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -410,10 +410,10 @@ public sealed class ModsManifestDialog : Form
         var ids = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in file.Mods)
         {
-            if (string.IsNullOrWhiteSpace(m.Id)) errors.Add("有条目缺少 id");
-            else if (ids.ContainsKey(m.Id)) errors.Add("id 重复：" + m.Id);
+            if (string.IsNullOrWhiteSpace(m.Id)) errors.Add("An entry is missing an id");
+            else if (ids.ContainsKey(m.Id)) errors.Add("Duplicate id: " + m.Id);
             if (!string.IsNullOrWhiteSpace(m.Id)) ids[m.Id] = ids.TryGetValue(m.Id, out int c) ? c + 1 : 1;
-            if (!IsValidLeaf(m.Leaf)) errors.Add("部署叶子非法：" + (string.IsNullOrWhiteSpace(m.Id) ? "?" : m.Id) + "（" + m.Leaf + "，应为 root/chapter1..chapter5）");
+            if (!IsValidLeaf(m.Leaf)) errors.Add("Invalid deploy leaf: " + (string.IsNullOrWhiteSpace(m.Id) ? "?" : m.Id) + " (" + m.Leaf + ", expected root/chapter1..chapter5)");
         }
         return errors;
     }
@@ -422,7 +422,7 @@ public sealed class ModsManifestDialog : Form
     public static void SaveTo(ManifestFile file, string path)
     {
         var full = Path.GetFullPath(path);
-        if (Directory.Exists(full)) throw new IOException("输出路径是目录，请指定文件名: " + full);
+        if (Directory.Exists(full)) throw new IOException("Output path is a directory; specify a file name: " + full);
         if (File.Exists(full)) File.Copy(full, full + ".bak", true);
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -483,7 +483,7 @@ public sealed class ModsManifestDialog : Form
             }
         }
         if (added > 0) RefreshGrid();
-        _info.Text = "从 " + modsDir + " 导入 " + added + " 个 mod（已在清单里的跳过）";
+        _info.Text = "Imported " + modsDir + " from " + added + " mods (those already in the manifest were skipped)";
         return added;
     }
 
@@ -509,7 +509,7 @@ public sealed class ModsManifestDialog : Form
     {
         using var dlg = new FolderBrowserDialog
         {
-            Description = "选择 Neutraled/mods 目录（或含 mod.json 的目录）",
+            Description = "Choose the Neutraled/mods directory (or a directory containing mod.json)",
             UseDescriptionForTitle = true,
         };
         if (Directory.Exists(_defaultModsDir)) dlg.SelectedPath = _defaultModsDir;
@@ -526,23 +526,23 @@ public sealed class ModsManifestDialog : Form
         var ids = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in _rows)
         {
-            if (string.IsNullOrWhiteSpace(m.Id)) errors.Add("有条目缺少 id");
-            else if (ids.TryGetValue(m.Id, out int n)) errors.Add("id 重复：" + m.Id + "（" + n + " 次）");
+            if (string.IsNullOrWhiteSpace(m.Id)) errors.Add("An entry is missing an id");
+            else if (ids.TryGetValue(m.Id, out int n)) errors.Add("Duplicate id: " + m.Id + " (" + n + " times)");
             ids[m.Id] = ids.TryGetValue(m.Id, out int c) ? c + 1 : 1;
         }
         foreach (var m in _rows)
         {
-            if (!IsValidLeaf(m.Leaf)) warns.Add((string.IsNullOrWhiteSpace(m.Id) ? "有条目" : m.Id) + " 的部署叶子无效：" + m.Leaf + "（可选 root/chapter1..chapter5）");
+            if (!IsValidLeaf(m.Leaf)) warns.Add((string.IsNullOrWhiteSpace(m.Id) ? "Entry" : m.Id) + " has an invalid deploy leaf: " + m.Leaf + " (valid: root/chapter1..chapter5)");
             foreach (var dep in m.Dependencies)
-                if (dep.Length > 0 && !ids.ContainsKey(dep)) warns.Add(m.Id + " 依赖的 " + dep + " 不在清单里");
+                if (dep.Length > 0 && !ids.ContainsKey(dep)) warns.Add(m.Id + " depends on " + dep + ", which is not in the manifest");
             foreach (var dep in m.LoadAfter)
-                if (dep.Length > 0 && !ids.ContainsKey(dep)) warns.Add(m.Id + " 要加载在 " + dep + " 之后，但清单里没有它");
+                if (dep.Length > 0 && !ids.ContainsKey(dep)) warns.Add(m.Id + " must load after " + dep + ", but it is not in the manifest");
         }
         _issues.ForeColor = errors.Count > 0 ? Theme.Red : Theme.Orange;
         _issues.Text = errors.Count > 0
-            ? "错误：" + string.Join("；", errors.Distinct().Take(4)) + (errors.Count > 4 ? " …" : "")
+            ? "Errors: " + string.Join("; ", errors.Distinct().Take(4)) + (errors.Count > 4 ? " …" : "")
             : warns.Count > 0
-                ? "警告：" + string.Join("；", warns.Distinct().Take(3)) + (warns.Count > 3 ? " …" : "")
-                : "清单有效：" + _rows.Count + " 个 mod";
+                ? "Warnings: " + string.Join("; ", warns.Distinct().Take(3)) + (warns.Count > 3 ? " …" : "")
+                : "Manifest OK: " + _rows.Count + " mods";
     }
 }

@@ -40,8 +40,8 @@ public sealed class VanillaDialogueLine
         get
         {
             if (!string.IsNullOrEmpty(Text)) return Text;
-            if (RuntimeText) return "（运行期文本/控制码）";
-            return Key.Length > 0 ? "（无文本）" : "（运行期文本）";
+            if (RuntimeText) return "(runtime text / control codes)";
+            return Key.Length > 0 ? "(no text)" : "(runtime text)";
         }
     }
 
@@ -215,8 +215,8 @@ public sealed class VanillaCode
         get
         {
             EnsureLang();
-            if (_langPath != null) return $"文本来源: {_langPath}（{_lang!.Count} 条）";
-            return "未找到 lang/lang_en.json（只显示 lang key）";
+            if (_langPath != null) return $"Text source: {_langPath} ({_lang!.Count} entries)";
+            return "lang/lang_en.json not found (showing lang keys only)";
         }
     }
 
@@ -380,9 +380,9 @@ public sealed class VanillaCode
     public VanillaObjectInfo ScanObject(UndertaleGameObject? obj, int roomIndex, float x, float y, bool quick = true)
     {
         var info = new VanillaObjectInfo { ObjectName = obj?.Name?.Content ?? "" };
-        if (obj == null) { info.Note = "（没有对象定义）"; return info; }
+        if (obj == null) { info.Note = "(no object definition)"; return info; }
         var events = EnumerateEvents(obj);
-        info.AllEventNames = events.Select(e => e.Inherited ? e.Friendly + "（继承）" : e.Friendly).ToList();
+        info.AllEventNames = events.Select(e => e.Inherited ? e.Friendly + " (inherited)" : e.Friendly).ToList();
         var chain = new List<string>();
         var p = obj.ParentId;
         int guard = 0;
@@ -426,7 +426,7 @@ public sealed class VanillaCode
         if (info.InteractionEvent == null)
             info.InteractionEvent = events.FirstOrDefault(e => e.IsInteraction);
         if (info.DialogueLineCount == 0 && info.Events.Count == 0)
-            info.Note = "（该对象事件里没有发现 global.msg 赋值）";
+            info.Note = "(no global.msg assignment found in this object's events)";
         // Backfills "who says this line + where they say it": the translation team only knows "who / which room / which position",
         // so the object name and coordinates must be recovered from the dialogue line to locate the entity without knowing obj names.
         foreach (var ev in info.Events)
@@ -447,16 +447,16 @@ public sealed class VanillaCode
         if (ev.Lines.Count > 0 || ev.Note.Length > 0) return;
         string? text;
         try { text = Decompile(ev.Code); }
-        catch (Exception ex) { ev.Note = "反编译失败: " + ex.Message; return; }
+        catch (Exception ex) { ev.Note = "Decompile failed: " + ex.Message; return; }
         if (text == null)
         {
-            ev.Note = "反编译不可用: " + (_decompileError ?? "未知原因");
+            ev.Note = "Decompiler unavailable: " + (_decompileError ?? "unknown reason");
             return;
         }
-        if (text.Length == 0) { ev.Note = "（空事件）"; return; }
+        if (text.Length == 0) { ev.Note = "(empty event)"; return; }
         ev.Chars = text.Length;
         try { ParseText(ev, text, roomIndex, x, y); }
-        catch (Exception ex) { ev.Note = "解析失败: " + ex.Message; }
+        catch (Exception ex) { ev.Note = "Parse failed: " + ex.Message; }
     }
 
     // ───────────────────────── Text parsing ─────────────────────────
@@ -599,7 +599,7 @@ public sealed class VanillaCode
             }
             foreach (var kv in bodies)
             {
-                var temp = new VanillaEventInfo { Name = "scr_text", Friendly = "旧式 scr_text 文本" };
+                var temp = new VanillaEventInfo { Name = "scr_text", Friendly = "Legacy scr_text text" };
                 _inMscParse = true;
                 try { ParseText(temp, kv.Value.ToString(), -1, 0f, 0f); }
                 catch { }
@@ -609,7 +609,7 @@ public sealed class VanillaCode
         }
         catch (Exception ex)
         {
-            _decompileError ??= "scr_text 解析失败: " + ex.Message;
+            _decompileError ??= "scr_text parse failed: " + ex.Message;
         }
         _mscCases = dict;
         return dict;
@@ -1402,7 +1402,7 @@ public sealed class VanillaCode
         }
         catch (Exception ex)
         {
-            _decompileError ??= "lang 解析失败: " + ex.Message;
+            _decompileError ??= "lang parse failed: " + ex.Message;
         }
     }
 
@@ -1431,8 +1431,8 @@ public sealed class VanillaCode
     public static string LangStatusFor(string dataWinPath)
     {
         foreach (var p in LangCandidatesFor(dataWinPath))
-            if (File.Exists(p)) return "文本来源: " + p;
-        return "未找到 lang/lang_en.json（只显示 lang key）";
+            if (File.Exists(p)) return "Text source: " + p;
+        return "lang/lang_en.json not found (showing lang keys only)";
     }
 
     private static IEnumerable<string> LangCandidatesCore(string dataWinPath)
@@ -1533,19 +1533,19 @@ public sealed class VanillaCode
     {
         string friendly = type switch
         {
-            "Create" => "创建",
-            "Destroy" => "销毁",
-            "Alarm" => "闹钟",
-            "Step" => "每帧",
-            "Draw" => "绘制",
-            "Other" => "用户事件",
-            "KeyPress" => "按键按下",
-            "Collision" => "碰撞",
-            "PreCreate" => "预创建",
+            "Create" => "On create",
+            "Destroy" => "On destroy",
+            "Alarm" => "On alarm",
+            "Step" => "On step",
+            "Draw" => "On draw",
+            "Other" => "User event",
+            "KeyPress" => "On key press",
+            "Collision" => "On collision",
+            "PreCreate" => "Before create",
             _ => type,
         };
-        string extra = type == "Other" ? (subtype == 10 ? " · 交互" : " · 非交互事件") : "";
-        return type + "_" + subtype + "（" + friendly + extra + "）";
+        string extra = type == "Other" ? (subtype == 10 ? " · interaction" : " · non-interaction event") : "";
+        return type + "_" + subtype + " (" + friendly + extra + ")";
     }
 
     private static string ExtractParen(string s, int openIdx)

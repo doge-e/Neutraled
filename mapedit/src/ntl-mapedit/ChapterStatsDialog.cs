@@ -45,7 +45,7 @@ public sealed class ChapterStatsDialog : Form
         _game = game;
         _jump = jump;
 
-        Text = "章节统计与质检";
+        Text = "Chapter Stats & QA";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1020, 640);
         MinimumSize = new Size(720, 420);
@@ -69,7 +69,7 @@ public sealed class ChapterStatsDialog : Form
 
         var caption = new Label
         {
-            Text = "只读统计：按 data.Rooms 的资源顺序列出每个房间的规模与实体分类；勾选质检规则可只看有问题的房间。双击某一行跳到该房间。",
+            Text = "Read-only stats: lists each room's size and entity categories in data.Rooms resource order; tick QA rules to show only rooms with problems. Double-click a row to jump to that room.",
             AutoSize = true,
             MaximumSize = new Size(990, 0),
             ForeColor = Theme.TextDim,
@@ -98,7 +98,7 @@ public sealed class ChapterStatsDialog : Form
         _summary.Margin = new Padding(0, 6, 0, 0);
         footer.Controls.Add(_summary, 0, 0);
 
-        var close = new Button { Text = "关闭", DialogResult = DialogResult.Cancel, Width = 88, Height = 28 };
+        var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel, Width = 88, Height = 28 };
         Theme.StyleButton(close);
         close.Click += (s, e) => Close();
         footer.Controls.Add(close, 1, 0);
@@ -121,7 +121,7 @@ public sealed class ChapterStatsDialog : Form
         _rules.Margin = new Padding(0, 0, 0, 6);
         var tag = new Label
         {
-            Text = "质检规则：",
+            Text = "QA rules:",
             AutoSize = true,
             ForeColor = Theme.Text,
             Margin = new Padding(0, 4, 6, 4),
@@ -172,14 +172,14 @@ public sealed class ChapterStatsDialog : Form
         _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         GridSafety.Attach(_grid);
 
-        AddColumn("序号", 58);
-        AddColumn("房间名", 260);
-        AddColumn("宽×高", 96);
-        AddColumn("实例数", 72);
-        AddColumn("图块数", 72);
-        AddColumn("图层数", 68);
-        AddColumn("分类分布", 270);
-        AddColumn("标记", 300);
+        AddColumn("No.", 58);
+        AddColumn("Room", 260);
+        AddColumn("W×H", 96);
+        AddColumn("Instances", 72);
+        AddColumn("Tiles", 72);
+        AddColumn("Layers", 68);
+        AddColumn("Category breakdown", 270);
+        AddColumn("Tags", 300);
 
         _grid.ColumnHeaderMouseClick += OnHeaderClick;
         _grid.CellDoubleClick += OnCellDoubleClick;
@@ -195,7 +195,7 @@ public sealed class ChapterStatsDialog : Form
             Width = width,
             ReadOnly = true,
             SortMode = DataGridViewColumnSortMode.Programmatic,
-            DefaultCellStyle = { Alignment = header == "房间名" || header == "分类分布" || header == "标记"
+            DefaultCellStyle = { Alignment = header == "Room" || header == "Category breakdown" || header == "Tags"
                 ? DataGridViewContentAlignment.MiddleLeft
                 : DataGridViewContentAlignment.MiddleRight },
         };

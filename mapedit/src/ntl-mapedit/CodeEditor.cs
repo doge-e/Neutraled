@@ -90,8 +90,8 @@ public sealed class CodeEditor : UserControl
         _edit.Resize += (s, e) => _gutter.Invalidate();
         _edit.KeyDown += EditKeyDown;
         _edit.ZoomWheel = delta => StepFontSize(delta > 0 ? 0.5f : -0.5f);
-        _tip.SetToolTip(_gutter, "行号（软换行时只标在逻辑行的第一行）");
-        _tip.SetToolTip(_edit, "Ctrl+滚轮可缩放字号");
+        _tip.SetToolTip(_gutter, "Line numbers (with soft wrap only the first visual row of a logical line is numbered)");
+        _tip.SetToolTip(_edit, "Ctrl+wheel zooms the font size");
 
         Controls.Add(_edit);
         Controls.Add(_gutter);

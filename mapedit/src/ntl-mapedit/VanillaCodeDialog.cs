@@ -54,7 +54,7 @@ public sealed class VanillaCodeDialog : Form
         _battles = battles;
         _roomName = roomName ?? "";
 
-        Text = "原版事件 / 代码 — " + GameData.Name(obj.Name);
+        Text = "Vanilla events / code — " + GameData.Name(obj.Name);
         // Code is the main content of this window: give it plenty of space by default (nearly fills the usable area on a 1718×918 screen),
         // keep the left pane as a narrow strip for the event/dialogue list; F11 can collapse the left pane entirely.
         Size = new Size(1500, 872);
@@ -88,7 +88,7 @@ public sealed class VanillaCodeDialog : Form
         var left = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg0, Padding = new Padding(8, 0, 4, 0) };
         var right = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg0, Padding = new Padding(4, 0, 8, 0) };
 
-        var evLabel = new Label { Text = "事件（点击查看反编译代码与对白行）", Dock = DockStyle.Top, Height = 22, ForeColor = Theme.TextDim };
+        var evLabel = new Label { Text = "Events (click to view decompiled code and dialogue lines)", Dock = DockStyle.Top, Height = 22, ForeColor = Theme.TextDim };
         StyleList(_eventList);
         _eventList.Dock = DockStyle.Top;
         _eventList.Height = 190;
@@ -98,9 +98,9 @@ public sealed class VanillaCodeDialog : Form
         _eventHint.Height = 60;
         _eventHint.Padding = new Padding(2, 4, 2, 2);
         _eventHint.ForeColor = Theme.TextDim;
-        _eventHint.Text = "提示：默认只扫描可能藏对白的事件（创建/用户事件/闹钟/按键/碰撞/预创建）；\n点下方「扫描全部事件」可强制解析每帧/绘制事件（较慢）。";
+        _eventHint.Text = "Hint: by default only events that may hold dialogue are scanned (create / user event / alarm / key press / collision / pre-create);\nclick Scan all events below to force-parse step/draw events as well (slower).";
 
-        var scanAll = new Button { Text = "扫描全部事件（较慢）", Dock = DockStyle.Top, Height = 30 };
+        var scanAll = new Button { Text = "Scan all events (slower)", Dock = DockStyle.Top, Height = 30 };
         Theme.StyleButton(scanAll);
         scanAll.Click += (s, e) => ScanAll();
 
@@ -109,7 +109,7 @@ public sealed class VanillaCodeDialog : Form
         left.Controls.Add(_eventList);
         left.Controls.Add(evLabel);
 
-        var lineLabel = new Label { Text = "对白行（按当前房间/实例坐标做条件判定）", Dock = DockStyle.Top, Height = 22, ForeColor = Theme.TextDim };
+        var lineLabel = new Label { Text = "Dialogue lines (conditions evaluated against the current room / instance coordinates)", Dock = DockStyle.Top, Height = 22, ForeColor = Theme.TextDim };
         StyleList(_lineList);
         _lineList.Dock = DockStyle.Fill;
         _lineList.SelectedIndexChanged += (s, e) => ShowSelectedLineCode();
@@ -120,7 +120,7 @@ public sealed class VanillaCodeDialog : Form
         _codeLabel.Dock = DockStyle.Top;
         _codeLabel.Height = 40;
         _codeLabel.ForeColor = Theme.TextDim;
-        _codeLabel.Text = "反编译代码（可编辑）";
+        _codeLabel.Text = "Decompiled code (editable)";
 
         var toolbar = new FlowLayoutPanel
         {
@@ -133,7 +133,7 @@ public sealed class VanillaCodeDialog : Form
         };
         var wrap = new CheckBox
         {
-            Text = "自动换行",
+            Text = "Word wrap",
             Checked = true,
             AutoSize = true,
             ForeColor = Theme.Text,
@@ -141,19 +141,19 @@ public sealed class VanillaCodeDialog : Form
             Margin = new Padding(2, 5, 12, 0),
         };
         wrap.CheckedChanged += (s, e) => { _code.WordWrap = wrap.Checked; };
-        _saveBtn.Text = "保存代码改写";
+        _saveBtn.Text = "Save code override";
         _saveBtn.Width = 124;
         _saveBtn.Height = 27;
         Theme.StyleButton(_saveBtn, true);
         _saveBtn.Enabled = canSave;
         _saveBtn.Click += (s, e) => SaveCurrentCode();
-        _revertBtn.Text = "还原此条目";
+        _revertBtn.Text = "Revert this entry";
         _revertBtn.Width = 110;
         _revertBtn.Height = 27;
         Theme.StyleButton(_revertBtn);
         _revertBtn.Enabled = canSave;
         _revertBtn.Click += (s, e) => RevertCurrentCode();
-        _zoomBtn.Text = "放大代码 (F11)";
+        _zoomBtn.Text = "Enlarge code (F11)";
         _zoomBtn.Width = 120;
         _zoomBtn.Height = 27;
         Theme.StyleButton(_zoomBtn);
@@ -206,18 +206,18 @@ public sealed class VanillaCodeDialog : Form
             Padding = new Padding(8, 6, 8, 6),
             BackColor = Theme.Bg1,
         };
-        var close = new Button { Text = "关闭 (Esc)", Width = 110, Height = 28 };
+        var close = new Button { Text = "Close (Esc)", Width = 110, Height = 28 };
         Theme.StyleButton(close);
         close.Click += (s, e) => Close();
-        var copyCode = new Button { Text = "复制代码", Width = 100, Height = 28 };
+        var copyCode = new Button { Text = "Copy code", Width = 100, Height = 28 };
         Theme.StyleButton(copyCode);
-        copyCode.Click += (s, e) => CopyText(_code.Text, "代码");
-        var copyLines = new Button { Text = "复制对白摘要", Width = 120, Height = 28 };
+        copyCode.Click += (s, e) => CopyText(_code.Text, "Code");
+        var copyLines = new Button { Text = "Copy dialogue digest", Width = 120, Height = 28 };
         Theme.StyleButton(copyLines);
-        copyLines.Click += (s, e) => CopyText(BuildLineDigest(), "对白摘要");
-        var copySummary = new Button { Text = "复制事件摘要", Width = 120, Height = 28 };
+        copyLines.Click += (s, e) => CopyText(BuildLineDigest(), "Dialogue digest");
+        var copySummary = new Button { Text = "Copy event digest", Width = 120, Height = 28 };
         Theme.StyleButton(copySummary);
-        copySummary.Click += (s, e) => CopyText(Summarize() + Environment.NewLine + Environment.NewLine + BuildLineDigest(), "事件摘要");
+        copySummary.Click += (s, e) => CopyText(Summarize() + Environment.NewLine + Environment.NewLine + BuildLineDigest(), "Event digest");
         buttons.Controls.Add(close);
         buttons.Controls.Add(copyCode);
         buttons.Controls.Add(copyLines);
@@ -245,7 +245,7 @@ public sealed class VanillaCodeDialog : Form
     private void ToggleZoom()
     {
         _split.Panel1Collapsed = !_split.Panel1Collapsed;
-        _zoomBtn.Text = _split.Panel1Collapsed ? "显示左栏 (F11)" : "放大代码 (F11)";
+        _zoomBtn.Text = _split.Panel1Collapsed ? "Show left pane (F11)" : "Enlarge code (F11)";
     }
 
     private static void StyleList(ListBox lb)
@@ -268,20 +268,20 @@ public sealed class VanillaCodeDialog : Form
         bool truncated = _info.Events.Any(e => e.Truncated);
         string lang = _vc.LangStatus;
         string inter;
-        if (_info.InteractionEvent == null) inter = "未发现 Other_10";
-        else if (_info.InteractionEvent.Inherited) inter = "交互事件 " + _info.InteractionEvent.Name + "（继承自 " + _info.InteractionEvent.OwnerObject + "）";
-        else inter = "交互事件 " + _info.InteractionEvent.Name;
-        string inherited = _info.InheritedDialogueLineCount > 0 ? "；其中继承 " + _info.InheritedDialogueLineCount + " 条" : "";
-        string parents = _info.ParentChain.Count > 0 ? "    父对象: " + string.Join(" → ", _info.ParentChain) : "";
-        string trunc = truncated ? "  ⚠ 超过 " + VanillaCode.MaxLines + " 条已截断" : "";
+        if (_info.InteractionEvent == null) inter = "Other_10 not found";
+        else if (_info.InteractionEvent.Inherited) inter = "Interaction event " + _info.InteractionEvent.Name + " (inherited from " + _info.InteractionEvent.OwnerObject + ")";
+        else inter = "Interaction event " + _info.InteractionEvent.Name;
+        string inherited = _info.InheritedDialogueLineCount > 0 ? "; inherited " + _info.InheritedDialogueLineCount + " lines" : "";
+        string parents = _info.ParentChain.Count > 0 ? "    Parent objects: " + string.Join(" → ", _info.ParentChain) : "";
+        string trunc = truncated ? "  ⚠ more than " + VanillaCode.MaxLines + " lines truncated" : "";
         bool hasCoords = !float.IsNaN(_x) && !float.IsNaN(_y);
         string reachText = hasCoords
-            ? $"当前房间与坐标下可达 {reachable} 条"
-            : $"坐标未知：确定可达 {all.Count(l => l.Truth == TriTruth.True)} 条、待定 ? {unknownTotal} 条";
-        string coordNote = hasCoords ? "" : "（该对象没有实例坐标；带 x/y 的条件显示为 ?）";
-        return $"对象: {_info.ObjectName}    {inter}{parents}" + Environment.NewLine +
-               $"对白事件 {_info.DialogueEventCount} 个 / 对白行 {_info.DialogueLineCount} 条（可阅读 {_info.DisplayableLineCount} 条；运行期文本/控制码 {_info.RuntimeTextLineCount} 条；{reachText}{inherited}）{trunc}" + coordNote + Environment.NewLine +
-               $"msc 旧式文本 {mscTotal} 条 · 含参数替换 {argTotal} 条 · 未知条件 {unknownTotal} 条" + Environment.NewLine +
+            ? $"reachable in this room at these coordinates: {reachable}"
+            : $"coordinates unknown: definitely reachable {all.Count(l => l.Truth == TriTruth.True)}, undetermined ? {unknownTotal}";
+        string coordNote = hasCoords ? "" : "(this object has no instance coordinates; conditions that use x/y show as ?)";
+        return $"Object: {_info.ObjectName}    {inter}{parents}" + Environment.NewLine +
+               $"Dialogue events {_info.DialogueEventCount} / dialogue lines {_info.DialogueLineCount} (readable {_info.DisplayableLineCount}; runtime text / control codes {_info.RuntimeTextLineCount}; {reachText}{inherited}){trunc}" + coordNote + Environment.NewLine +
+               $"msc legacy text {mscTotal} · with argument substitution {argTotal} · unknown conditions {unknownTotal}" + Environment.NewLine +
                lang;
     }
 
@@ -292,16 +292,16 @@ public sealed class VanillaCodeDialog : Form
         foreach (var ev in _info.Events)
         {
             int reach = ev.Lines.Count(l => l.Truth != TriTruth.False);
-            string inh = ev.Inherited ? "（继承自 " + ev.OwnerObject + "）" : "";
+            string inh = ev.Inherited ? " (inherited from " + ev.OwnerObject + ")" : "";
             bool over = _battles?.CodeOverrideFor(ev.CodeName) != null;
-            string mark = over ? "  ✎已改写" : "";
+            string mark = over ? "  ✎ overridden" : "";
             // plain language first, engine name after (so the original name is still recognizable when checking against UTMT)
-            _eventList.Items.Add(new EventRow(ev, $"{HumanText.Event(ev.Name)}  ({ev.Name}){inh}  ·  {ev.Lines.Count} 行（可达 {reach}）{mark}"));
+            _eventList.Items.Add(new EventRow(ev, $"{HumanText.Event(ev.Name)}  ({ev.Name}){inh}  ·  {ev.Lines.Count} lines (reachable {reach}){mark}"));
         }
         if (_instanceCode != null)
-            _eventList.Items.Add(new EventRow(null, "实例创建代码" + (Overridden(_instanceCode) ? "  ✎已改写" : ""), false));
+            _eventList.Items.Add(new EventRow(null, "Instance creation code" + (Overridden(_instanceCode) ? "  ✎ overridden" : ""), false));
         if (_preCreateCode != null)
-            _eventList.Items.Add(new EventRow(null, "实例预创建代码" + (Overridden(_preCreateCode) ? "  ✎已改写" : ""), true));
+            _eventList.Items.Add(new EventRow(null, "Instance pre-create code" + (Overridden(_preCreateCode) ? "  ✎ overridden" : ""), true));
         _eventList.EndUpdate();
         _summary.Text = Summarize();
     }
@@ -345,7 +345,7 @@ public sealed class VanillaCodeDialog : Form
         {
             var code = row.IsPreCreate ? _preCreateCode : _instanceCode;
             LoadCode(code);
-            _lineList.Items.Add(new LineRow("（这是实例创建代码，不含对话解析；对话请选择对象事件）"));
+            _lineList.Items.Add(new LineRow("(this is instance creation code and contains no dialogue parsing; pick an object event for dialogue)"));
             _lineList.EndUpdate();
             return;
         }
@@ -354,7 +354,7 @@ public sealed class VanillaCodeDialog : Form
             _lineList.Items.Add(new LineRow(FormatLine(l), l));
         }
         if (row.Ev.Lines.Count == 0 && row.Ev.OtherKeys.Count > 0)
-            foreach (var k in row.Ev.OtherKeys) _lineList.Items.Add(new LineRow("其它 key: " + k));
+            foreach (var k in row.Ev.OtherKeys) _lineList.Items.Add(new LineRow("Other keys: " + k));
         _lineList.EndUpdate();
         LoadCode(row.Ev.Code);
         if (_lineList.Items.Count > 0) _lineList.SelectedIndex = 0;
@@ -366,7 +366,7 @@ public sealed class VanillaCodeDialog : Form
         var nm = code?.Name?.Content;
         var ov = string.IsNullOrEmpty(nm) ? null : _battles?.CodeOverrideFor(nm!);
         if (ov != null) _code.Text = ov.Text;
-        else _code.Text = _vc.Decompile(code) ?? "（没有反编译结果）";
+        else _code.Text = _vc.Decompile(code) ?? "(no decompile result)";
         _code.Dirty = false;
         UpdateCodeLabel();
         UpdateMeta(code);
@@ -387,11 +387,11 @@ public sealed class VanillaCodeDialog : Form
         }
         var sb = new StringBuilder();
         sb.Append(ent.Value.Name);
-        sb.Append("　·　指令 ").Append(code.Instructions?.Count ?? 0);
-        sb.Append("　·　局部变量 ").Append(code.LocalsCount);
-        sb.Append("　·　参数 ").Append(code.ArgumentsCount);
-        sb.Append("　·　字节 ").Append(code.Length);
-        sb.Append("　　｜　　属于 ").Append(_info.ObjectName);
+        sb.Append("  ·  instructions ").Append(code.Instructions?.Count ?? 0);
+        sb.Append("  ·  locals ").Append(code.LocalsCount);
+        sb.Append("  ·  arguments ").Append(code.ArgumentsCount);
+        sb.Append("  ·  bytes ").Append(code.Length);
+        sb.Append("    |    belongs to ").Append(_info.ObjectName);
         sb.Append(" · ").Append(HumanText.Event(ent.Value.EventName));
         _metaLabel.Text = sb.ToString();
     }
@@ -399,10 +399,10 @@ public sealed class VanillaCodeDialog : Form
     private void UpdateCodeLabel()
     {
         var ent = CurrentEntry();
-        if (ent == null) { _codeLabel.Text = "反编译代码（可编辑）"; return; }
+        if (ent == null) { _codeLabel.Text = "Decompiled code (editable)"; return; }
         bool over = _code.Dirty ? true : _battles?.CodeOverrideFor(ent.Value.Name) != null;
-        string state = over ? "✎ 已改写（未部署：游戏里仍是旧行为）" : "未改写（显示 data.win 当前内容）";
-        _codeLabel.Text = "反编译代码（可编辑）  ·  " + ent.Value.Name + "  ·  " + state;
+        string state = over ? "✎ overridden (not deployed: the game still runs the old behavior)" : "not overridden (showing the current data.win content)";
+        _codeLabel.Text = "Decompiled code (editable)  ·  " + ent.Value.Name + "  ·  " + state;
         _codeLabel.ForeColor = over ? Theme.Accent : Theme.TextDim;
     }
 
@@ -418,8 +418,8 @@ public sealed class VanillaCodeDialog : Form
             bool removed = _battles.SetCodeOverride(name, null);
             _code.Dirty = false;
             MessageBox.Show(this, removed
-                ? "当前内容与 data.win 里的代码一致，已删除该条目的改写记录。"
-                : "没有改动，未写入。", "代码改写", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ? "The current content matches the code in data.win, so the override for this entry was removed."
+                : "No changes; nothing was written.", "Code override", MessageBoxButtons.OK, MessageBoxIcon.Information);
             RefreshEvents();
             UpdateCodeLabel();
             return;
@@ -427,11 +427,11 @@ public sealed class VanillaCodeDialog : Form
         bool changed = _battles.SetCodeOverride(name, text, _info.ObjectName, evName, _roomName);
         _code.Dirty = false;
         MessageBox.Show(this, changed
-            ? "已记录代码改写：" + name + "\n\n" +
-              "它现在记在 mod 的 codeOverrides 段里（objects/code/…）。\n" +
-              "要让游戏里生效还需要：保存项目 → 生成 mod → ntl-gui --deploy 部署该章。\n" +
-              "部署时才会真正编译 GML；语法错误会在部署日志里报出来，不会静默失败。"
-            : "没有变化。", "代码改写", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ? "Code override recorded: " + name + "\n\n" +
+              "It is now stored in the Mod's codeOverrides section (objects/code/…).\n" +
+              "For it to take effect in game: save the project → generate the Mod → deploy that chapter with ntl-gui --deploy.\n" +
+              "GML is only really compiled at deploy time; syntax errors show up in the deploy log and never fail silently."
+            : "No changes.", "Code override", MessageBoxButtons.OK, MessageBoxIcon.Information);
         RefreshEvents();
         UpdateCodeLabel();
     }
@@ -441,19 +441,19 @@ public sealed class VanillaCodeDialog : Form
         var ent = CurrentEntry();
         if (ent == null || _battles == null) return;
         bool removed = _battles.SetCodeOverride(ent.Value.Name, null);
-        _code.Text = ent.Value.Original ?? "（没有反编译结果）";
+        _code.Text = ent.Value.Original ?? "(no decompile result)";
         _code.Dirty = false;
-        MessageBox.Show(this, removed ? "已删除该条目的改写，恢复 data.win 里的原版代码。" : "该条目本来就没有改写。",
-            "还原", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show(this, removed ? "The override for this entry was removed; the vanilla code from data.win is back." : "This entry had no override.",
+            "Revert", MessageBoxButtons.OK, MessageBoxIcon.Information);
         RefreshEvents();
         UpdateCodeLabel();
     }
 
     private static string TruthMark(TriTruth t) => t switch
     {
-        TriTruth.True => "✓ 会显示",
-        TriTruth.False => "✗ 不显示",
-        _ => "? 条件未知",
+        TriTruth.True => "✓ shows",
+        TriTruth.False => "✗ hidden",
+        _ => "? condition unknown",
     };
 
     private static string FormatLine(VanillaDialogueLine l)
@@ -462,11 +462,11 @@ public sealed class VanillaCodeDialog : Form
         sb.Append(TruthMark(l.Truth)).Append("  ");
         if (l.MscNo > 0) sb.Append("[msc ").Append(l.MscNo).Append("]  ");
         else if (l.MsgIndex >= 0) sb.Append("msg[").Append(l.MsgIndex).Append("]  ");
-        if (l.RequiresArgs) sb.Append("[参数]  ");
-        if (l.RuntimeText) sb.Append("[运行期文本/控制码]  ");
+        if (l.RequiresArgs) sb.Append("[args]  ");
+        if (l.RuntimeText) sb.Append("[runtime text / control codes]  ");
         sb.Append(l.RuntimeText ? l.DisplayText : l.PlayerText.Replace("\n", " ⏎ "));
-        if (l.RequiresArgs) sb.Append("  （文本含参数替换，实际显示会带变量）");
-        if (!string.IsNullOrEmpty(l.Condition)) sb.Append("   条件: ").Append(l.Condition);
+        if (l.RequiresArgs) sb.Append("  (text has argument substitution, so the actual display carries variables)");
+        if (!string.IsNullOrEmpty(l.Condition)) sb.Append("   condition: ").Append(l.Condition);
         if (!string.IsNullOrEmpty(l.Key)) sb.Append("   key: ").Append(l.Key);
         return sb.ToString();
     }
@@ -512,10 +512,10 @@ public sealed class VanillaCodeDialog : Form
         var sb = new StringBuilder();
         foreach (var ev in _info.Events)
         {
-            sb.AppendLine("== " + ev.Name + "（" + ev.Friendly + "）==");
+            sb.AppendLine("== " + ev.Name + " (" + ev.Friendly + ")==");
             foreach (var l in ev.Lines) sb.AppendLine("  " + FormatLine(l));
         }
-        if (sb.Length == 0) sb.AppendLine("（没有解析到对白行）");
+        if (sb.Length == 0) sb.AppendLine("(no dialogue lines parsed)");
         return sb.ToString();
     }
 
@@ -529,7 +529,7 @@ public sealed class VanillaCodeDialog : Form
     {
         if (_code.Dirty)
         {
-            var r = MessageBox.Show(this, "代码框里有未保存的修改，关闭会丢弃。要继续吗？", "未保存的代码改写",
+            var r = MessageBox.Show(this, "The code box has unsaved changes; closing discards them. Continue?", "Unsaved code override",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) { e.Cancel = true; return; }
         }
@@ -546,7 +546,7 @@ public sealed class VanillaCodeDialog : Form
         bool canSave = battles != null && !string.IsNullOrEmpty(codeName);
         using var dlg = new Form
         {
-            Text = canSave ? title.Replace("（只读）", "") : title,
+            Text = canSave ? title.Replace("(read-only)", "") : title,
             Size = new Size(1360, 880),
             MinimumSize = new Size(820, 520),
             StartPosition = FormStartPosition.CenterParent,
@@ -557,15 +557,15 @@ public sealed class VanillaCodeDialog : Form
         Theme.EnableDarkTitleBar(dlg);
         var editor = new CodeEditor { Dock = DockStyle.Fill, WordWrap = true };
         var existing = canSave ? battles!.CodeOverrideFor(codeName!) : null;
-        editor.Text = existing != null ? existing.Text : (string.IsNullOrEmpty(code) ? "（这段代码是空的）" : code!);
+        editor.Text = existing != null ? existing.Text : (string.IsNullOrEmpty(code) ? "(this code is empty)" : code!);
         string baseline = code ?? "";
 
         var hint = new Label { Dock = DockStyle.Top, Height = 24, ForeColor = Theme.TextDim, Padding = new Padding(4, 4, 4, 0) };
         hint.Text = canSave
-            ? (existing != null ? "✎ 当前显示的是你已记录的改写（部署后生效）" : "可编辑；点「保存代码改写」记录进 mod，部署后生效。")
-            : "（这个条目没有可写载体，只能查看）";
+            ? (existing != null ? "✎ showing your recorded override (takes effect after deploy)" : "Editable; click Save code override to record it into the Mod, where it takes effect after deploy.")
+            : "(this entry has nowhere to store an override; view only)";
 
-        var wrap = new CheckBox { Text = "自动换行", Checked = true, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg0, Margin = new Padding(2, 6, 12, 0) };
+        var wrap = new CheckBox { Text = "Word wrap", Checked = true, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg0, Margin = new Padding(2, 6, 12, 0) };
         wrap.CheckedChanged += (s, e) => editor.WordWrap = wrap.Checked;
 
         var buttons = new FlowLayoutPanel
@@ -576,10 +576,10 @@ public sealed class VanillaCodeDialog : Form
             Padding = new Padding(8, 6, 8, 6),
             BackColor = Theme.Bg1,
         };
-        var close = new Button { Text = "关闭 (Esc)", Width = 110, Height = 28 };
+        var close = new Button { Text = "Close (Esc)", Width = 110, Height = 28 };
         Theme.StyleButton(close);
         close.Click += (s, e) => dlg.Close();
-        var copy = new Button { Text = "复制代码", Width = 100, Height = 28 };
+        var copy = new Button { Text = "Copy code", Width = 100, Height = 28 };
         Theme.StyleButton(copy);
         copy.Click += (s, e) => { try { Clipboard.SetText(editor.Text); } catch { } };
         var fUp = new Button { Text = "A+", Width = 40, Height = 28 };
@@ -595,7 +595,7 @@ public sealed class VanillaCodeDialog : Form
 
         if (canSave)
         {
-            var save = new Button { Text = "保存代码改写", Width = 124, Height = 28 };
+            var save = new Button { Text = "Save code override", Width = 124, Height = 28 };
             Theme.StyleButton(save, true);
             save.Click += (s, e) =>
             {
@@ -604,25 +604,25 @@ public sealed class VanillaCodeDialog : Form
                 {
                     bool rm = battles!.SetCodeOverride(codeName!, null);
                     editor.Dirty = false;
-                    MessageBox.Show(dlg, rm ? "已撤销该条目的改写。" : "没有改动。", "代码改写", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(dlg, rm ? "The override for this entry was reverted." : "No changes.", "Code override", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
                 {
                     battles!.SetCodeOverride(codeName!, text, objectName, eventName, roomName);
                     editor.Dirty = false;
-                    MessageBox.Show(dlg, "已记录代码改写：" + codeName + "\n\n还需要生成 mod 并部署该章才会进游戏。", "代码改写",
+                    MessageBox.Show(dlg, "Code override recorded: " + codeName + "\n\nIt only reaches the game after the Mod is generated and that chapter is deployed.", "Code override",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                hint.Text = "✎ 已记录改写（部署后生效）";
+                hint.Text = "✎ override recorded (takes effect after deploy)";
             };
-            var revert = new Button { Text = "还原此条目", Width = 110, Height = 28 };
+            var revert = new Button { Text = "Revert this entry", Width = 110, Height = 28 };
             Theme.StyleButton(revert);
             revert.Click += (s, e) =>
             {
                 battles!.SetCodeOverride(codeName!, null);
                 editor.Text = baseline;
                 editor.Dirty = false;
-                hint.Text = "已还原为 data.win 里的原版代码。";
+                hint.Text = "Reverted to the vanilla code from data.win.";
             };
             buttons.Controls.Add(save);
             buttons.Controls.Add(revert);
@@ -647,7 +647,7 @@ public sealed class VanillaCodeDialog : Form
         dlg.FormClosing += (s, e) =>
         {
             if (!editor.Dirty) return;
-            var r = MessageBox.Show(dlg, "代码框里有未保存的修改，关闭会丢弃。要继续吗？", "未保存的代码改写",
+            var r = MessageBox.Show(dlg, "The code box has unsaved changes; closing discards them. Continue?", "Unsaved code override",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) e.Cancel = true;
         };

@@ -28,9 +28,9 @@ public readonly record struct SaveResult(bool Ok, string? Error, string? Path)
 /// </summary>
 public static class FileRole
 {
-    public const string BaselineBadge = "原版基线 · 只读";
-    public const string LiveBadge = "游戏文件 · 可保存";
-    public const string OtherBadge = "其它文件 · 可保存";
+    public const string BaselineBadge = "Vanilla baseline · read-only";
+    public const string LiveBadge = "Game file · savable";
+    public const string OtherBadge = "Other file · savable";
 
     private static readonly Regex ChapterLive = new(
         @"^chapter\d+_windows[\\/]data\.win$",
@@ -90,8 +90,8 @@ public static class FileRole
 
     /// <summary>Shared error text for refusing to write the vanilla baseline.</summary>
     public static string BaselineError(string path) =>
-        "原版基线 · 只读：拒绝写入 " + path +
-        "（未生成 .bak、未写 sidecar、原文件未改动）。请用「另存为」保存到 backup 之外，或从「文件 → 打开游戏章节 → 游戏文件（可保存）」打开 live data.win。";
+        "Vanilla baseline · read-only: refusing to write " + path +
+        " (no .bak made, no sidecar written, original file unchanged). Use Save As to save outside backup, or open the live data.win via File → Open Game Chapter → Game file (savable).";
 
     private static string? NormalizeDir(string? dir)
     {

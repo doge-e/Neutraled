@@ -55,13 +55,13 @@ public static class TileFlags
     public static string Describe(int flags)
     {
         int f = flags & Mask;
-        if (f == 0) return "无翻转";
+        if (f == 0) return "No flip";
         var parts = new List<string>(3);
-        if ((f & HorizontalBit) != 0) parts.Add("水平镜像");
-        if ((f & VerticalBit) != 0) parts.Add("垂直镜像");
-        if ((f & Rotate90Bit) != 0) parts.Add("顺时针 90°");
+        if ((f & HorizontalBit) != 0) parts.Add("Horizontal flip");
+        if ((f & VerticalBit) != 0) parts.Add("Vertical flip");
+        if ((f & Rotate90Bit) != 0) parts.Add("Rotate 90° CW");
         string text = string.Join(" + ", parts);
-        if (f == (HorizontalBit | VerticalBit)) text += "（等效 180° 旋转）";
+        if (f == (HorizontalBit | VerticalBit)) text += " (equivalent to a 180° rotation)";
         return text;
     }
 }

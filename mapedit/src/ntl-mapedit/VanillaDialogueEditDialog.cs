@@ -52,12 +52,12 @@ public sealed class VanillaDialogueEditDialog : Form
 
         /// <summary>"Where in the room" — a localisation team only knows the position, so this column ties the line to the NPC on screen.</summary>
         public string Spot => float.IsNaN(X) || float.IsNaN(Y)
-            ? (Dynamic.Length > 0 ? "动态 ← " + Dynamic : "—")
+            ? (Dynamic.Length > 0 ? "Dynamic ← " + Dynamic : "—")
             : "(" + X.ToString("0") + ", " + Y.ToString("0") + ")";
 
-        public string TransState => Untranslated ? "待译" : "已译";
+        public string TransState => Untranslated ? "Untranslated" : "Translated";
 
-        public string SameTextText => SameText > 1 ? SameText + " 处" : "";
+        public string SameTextText => SameText > 1 ? SameText + " occurrences" : "";
     }
 
     private readonly BattleProject _battles;
@@ -117,7 +117,7 @@ public sealed class VanillaDialogueEditDialog : Form
                 _textCount[t] = _textCount.TryGetValue(t, out var n) ? n + 1 : 1;
             }
         }
-        Text = "编辑原版对话文本 —— " + _roomName;
+        Text = "Edit vanilla dialogue text — " + _roomName;
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1560, 820);
         MinimumSize = new Size(1200, 640);
@@ -146,26 +146,26 @@ public sealed class VanillaDialogueEditDialog : Form
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
-        var fl = new Label { Text = "筛选", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+        var fl = new Label { Text = "Filter", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
         Theme.StyleLabel(fl, Theme.TextDim);
         _filter.Dock = DockStyle.Fill;
-        _filter.PlaceholderText = "按对象 / key / 原文过滤…";
+        _filter.PlaceholderText = "Filter by object / key / original text…";
         Theme.StyleTextBox(_filter);
         _filter.TextChanged += (_, _) => RebuildGrid();
-        _onlyUntranslated.Text = "只看待翻译";
+        _onlyUntranslated.Text = "Only untranslated";
         _onlyUntranslated.Dock = DockStyle.Fill;
         _onlyUntranslated.ForeColor = Theme.Text;
         _onlyUntranslated.BackColor = Theme.Bg1;
         _onlyUntranslated.TextAlign = ContentAlignment.MiddleLeft;
         _onlyUntranslated.CheckedChanged += (_, _) => RebuildGrid();
-        _onlyThisRoom.Text = "只看本房间";
+        _onlyThisRoom.Text = "Only this room";
         _onlyThisRoom.Dock = DockStyle.Fill;
         _onlyThisRoom.ForeColor = Theme.Text;
         _onlyThisRoom.BackColor = Theme.Bg1;
         _onlyThisRoom.TextAlign = ContentAlignment.MiddleLeft;
         _onlyThisRoom.CheckedChanged += (_, _) => RebuildGrid();
         var roomTip = new ToolTip();
-        roomTip.SetToolTip(_onlyThisRoom, "只显示这句台词在本房间会说的话：条件里写了 room == 本房间，或者它就是这个房间里摆的实例。");
+        roomTip.SetToolTip(_onlyThisRoom, "Show only the lines this dialogue would say in the current room: either the condition mentions room == this room, or the speaker is an instance placed in this room.");
         filterRow.Controls.Add(fl, 0, 0);
         filterRow.Controls.Add(_filter, 1, 0);
         filterRow.Controls.Add(_onlyUntranslated, 2, 0);
@@ -185,7 +185,7 @@ public sealed class VanillaDialogueEditDialog : Form
         contextPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var contextTitle = new Label
         {
-            Text = "上下文（同一段对话 / 战斗里，这句前面和后面接的是什么）",
+            Text = "Context (what comes before and after this line in the same dialogue / battle)",
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
         };
@@ -200,7 +200,7 @@ public sealed class VanillaDialogueEditDialog : Form
         _context.BackColor = Theme.Bg2;
         _context.ForeColor = Theme.Text;
         _context.Font = Theme.UI(9f);
-        _context.PlaceholderText = "选中一行，这里显示同一段对话里它前后各几句（▶ = 你选中的那句）。";
+        _context.PlaceholderText = "Select a row to show the lines before and after it in the same dialogue (▶ = the line you selected).";
         contextPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         contextPanel.Controls.Add(_context, 0, 1);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 104));
@@ -214,13 +214,13 @@ public sealed class VanillaDialogueEditDialog : Form
             BackColor = Theme.Bg1,
             Padding = new Padding(0, 8, 8, 0),
         };
-        var quickLabel = new Label { Text = "选中行改写为", AutoSize = true, Margin = new Padding(4, 8, 6, 0) };
+        var quickLabel = new Label { Text = "Rewrite selected row as", AutoSize = true, Margin = new Padding(4, 8, 6, 0) };
         Theme.StyleLabel(quickLabel, Theme.TextDim);
         _quickText.Width = 300;
         _quickText.Height = 26;
-        _quickText.PlaceholderText = "输入新文本（留空=不改），再点「应用到选中行」";
+        _quickText.PlaceholderText = "Type new text (empty = no change), then click Apply to Selected Row";
         Theme.StyleTextBox(_quickText);
-        var applySel = new Button { Text = "应用到选中行", Width = 108, Height = 28 };
+        var applySel = new Button { Text = "Apply to Selected Row", Width = 108, Height = 28 };
         Theme.StyleButton(applySel);
         applySel.Click += (_, _) =>
         {
@@ -233,17 +233,17 @@ public sealed class VanillaDialogueEditDialog : Form
                 r.Cells["override"].Value = text;
             }
             _issues.Text = rows.Count > 0
-                ? string.Format("  已把 {0} 行改写为「{1}」（保存覆盖后才写入配置）", rows.Count, text)
-                : "  没有可应用的行";
+                ? string.Format("  Rewrote {0} rows to '{1}' (written to the config only after Save Overrides)", rows.Count, text)
+                : "  No applicable rows";
             _issues.ForeColor = Theme.TextDim;
         };
-        var save = new Button { Text = "保存覆盖", Width = 100, Height = 28 };
-        var clearSel = new Button { Text = "清除选中", Width = 92, Height = 28 };
-        var close = new Button { Text = "取消", Width = 78, Height = 28, DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = "Save Overrides", Width = 100, Height = 28 };
+        var clearSel = new Button { Text = "Clear Selected", Width = 92, Height = 28 };
+        var close = new Button { Text = "Cancel", Width = 78, Height = 28, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(save, true);
         Theme.StyleButton(clearSel);
         Theme.StyleButton(close);
-        var faceBtn = new Button { Text = "改头像…", Width = 96, Height = 28 };
+        var faceBtn = new Button { Text = "Change Face…", Width = 96, Height = 28 };
         Theme.StyleButton(faceBtn);
         faceBtn.Click += (_, _) => PickFace();
         bottom.Controls.Add(quickLabel);
@@ -296,7 +296,7 @@ public sealed class VanillaDialogueEditDialog : Form
             if (_grid.Rows.Count == 0)
             {
                 _filter.Text = "";
-                _issues.Text = "  没有在这个房间里匹配到「" + focus.Trim() + "」，已显示全部对话";
+                _issues.Text = "  No match for '" + focus.Trim() + "' in this room; showing all dialogue";
             }
             else
             {
@@ -341,16 +341,16 @@ public sealed class VanillaDialogueEditDialog : Form
                 // extras are objects the user explicitly wants to see (e.g. the dynamic entity hit by look-up-by-line), and their dialogue may live in Step/Draw,
                 // so this has to scan everything; quick=true skips Step_*, and in practice obj_town_mid_teacup's dialogue is in Step_0, so skipping it yields nothing.
                 var info = vanilla.ScanObject(obj, idx, float.NaN, float.NaN, quick: false);
-                AddLines(vanilla, info, seen, ref _extraLines, "运行时创建");
+                AddLines(vanilla, info, seen, ref _extraLines, "Created at runtime");
                 EditorForm.DLog("scan extra " + info.ObjectName + " events=" + info.Events.Count
                     + " added=" + (_extraLines - before) + " keyed=" + info.DialogueLineCount);
                 if (_rows.Count > 5000) break;
             }
         }
-        string extra = _extraLines > 0 ? "（其中 " + _extraLines + " 条来自运行时创建的实体）" : "";
+        string extra = _extraLines > 0 ? " (" + _extraLines + " rows from entities created at runtime)" : "";
         _summary.Text = _rows.Count > 0
-            ? string.Format("  「位置」= 这句话由房间里哪个坐标的实例说出；「条件限定房间」= 代码里 room == N 指定的场景（空=不限场景）。同原文很多行时勾「只看本房间」{0}", extra)
-            : "  当前房间没有扫描到可改写的原版对话行（有些文本是运行期拼的，没有 lang key）";
+            ? string.Format("  Position = which instance in the room speaks this line; Room condition = the scene given by room == N in code (empty = any scene). When many rows share the same original text, tick Only this room{0}", extra)
+            : "  No rewritable vanilla dialogue rows scanned in the current room (some text is assembled at runtime and has no lang key)";
     }
 
     /// <summary><c>room == N</c> in conditions: N is the room resource index (GML's room variable); only the converted room name identifies the scene.</summary>
@@ -499,18 +499,18 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.EnableHeadersVisualStyles = false;
         _grid.Font = Theme.UI(9f);
         GridSafety.Attach(_grid);
-        _grid.Columns.Add(TextCol("objectName", "对象", 170, true));
+        _grid.Columns.Add(TextCol("objectName", "Object", 170, true));
         _grid.Columns.Add(FaceCol());
-        _grid.Columns.Add(TextCol("spot", "位置（房间里在哪）", 130, true));
-        _grid.Columns.Add(TextCol("roomTag", "条件限定房间", 150, true));
-        _grid.Columns.Add(TextCol("trans", "翻译", 52, true));
-        _grid.Columns.Add(TextCol("sameText", "同原文", 64, true));
-        _grid.Columns.Add(TextCol("eventName", "事件", 110, true));
-        _grid.Columns.Add(TextCol("codeLine", "行", 44, true));
-        _grid.Columns.Add(TextCol("condition", "条件", 160, true));
+        _grid.Columns.Add(TextCol("spot", "Position (where in the room)", 130, true));
+        _grid.Columns.Add(TextCol("roomTag", "Room condition", 150, true));
+        _grid.Columns.Add(TextCol("trans", "Trans.", 52, true));
+        _grid.Columns.Add(TextCol("sameText", "Same text", 64, true));
+        _grid.Columns.Add(TextCol("eventName", "Event", 110, true));
+        _grid.Columns.Add(TextCol("codeLine", "Line", 44, true));
+        _grid.Columns.Add(TextCol("condition", "Condition", 160, true));
         _grid.Columns.Add(TextCol("key", "lang key", 280, true));
-        _grid.Columns.Add(TextCol("original", "原版文本", 300, true));
-        _grid.Columns.Add(TextCol("override", "覆盖文本（可编辑；清空=不改）", 300, false));
+        _grid.Columns.Add(TextCol("original", "Vanilla text", 300, true));
+        _grid.Columns.Add(TextCol("override", "Override text (editable; empty = no change)", 300, false));
         _grid.CellDoubleClick += (_, e) =>
         {
             if (e.RowIndex < 0 || e.RowIndex >= _grid.Rows.Count) return;
@@ -518,12 +518,12 @@ public sealed class VanillaDialogueEditDialog : Form
             if (_locate == null) return;
             if (float.IsNaN(r.X) || float.IsNaN(r.Y))
             {
-                _issues.Text = "  这条来自运行时创建的实体，房间画布上没有它的静态实例（看「位置」列的创建者）";
+                _issues.Text = "  This row comes from an entity created at runtime; there is no static instance of it on the room canvas (see the creator in the Position column)";
                 _issues.ForeColor = Theme.TextDim;
                 return;
             }
             _locate(r.ObjectName, r.X, r.Y);
-            _issues.Text = string.Format("  已在画布上选中 {0} {1}", r.ObjectName, r.Spot);
+            _issues.Text = string.Format("  Selected {0} {1} on the canvas", r.ObjectName, r.Spot);
             _issues.ForeColor = Theme.TextDim;
         };
         _grid.CellFormatting += (_, e) =>
@@ -563,7 +563,7 @@ public sealed class VanillaDialogueEditDialog : Form
     private static DataGridViewImageColumn FaceCol() => new()
     {
         Name = "face",
-        HeaderText = "头像",
+        HeaderText = "Face",
         Width = 54,
         ReadOnly = true,
         ImageLayout = DataGridViewImageCellLayout.Zoom,
@@ -646,7 +646,7 @@ public sealed class VanillaDialogueEditDialog : Form
         }
         _count.Text = _rows.Count == 0
             ? ""
-            : string.Format("  显示 {0}/{1} 条（其中待译 {2} 条）", shown, _rows.Count, pending);
+            : string.Format("  Showing {0}/{1} rows ({2} untranslated)", shown, _rows.Count, pending);
     }
 
 
@@ -656,8 +656,8 @@ public sealed class VanillaDialogueEditDialog : Form
     {
         var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
         if (rows.Count == 0 && _grid.Rows.Count > 0) rows.Add(_grid.Rows[0]);
-        if (rows.Count == 0) { _issues.Text = "  没有可改的行"; _issues.ForeColor = Theme.TextDim; return; }
-        if (_faces == null) { _issues.Text = "  没有解析到头像表（obj_face），改不了头像"; _issues.ForeColor = Theme.Orange; return; }
+        if (rows.Count == 0) { _issues.Text = "  No editable rows"; _issues.ForeColor = Theme.TextDim; return; }
+        if (_faces == null) { _issues.Text = "  Could not parse the face table (obj_face), so faces cannot be changed"; _issues.ForeColor = Theme.Orange; return; }
         var first = rows[0].Tag as Row;
         int curFc = first?.Fc ?? 0;
         int curFe = first?.Fe ?? -1;
@@ -670,8 +670,8 @@ public sealed class VanillaDialogueEditDialog : Form
             if (gr.Tag is not Row r) continue;
             if (ApplyFace(r, gr, fc, fe)) n++;
         }
-        string desc = fc <= 0 ? "不显示头像" : _faces.NameOf(fc) + (fe >= 0 ? " \\E" + FaceMap.ECharForFe(fe) : "");
-        _issues.Text = string.Format("  已把 {0} 行的头像改成 {1}；点「保存覆盖」才写入配置", n, desc);
+        string desc = fc <= 0 ? "No face" : _faces.NameOf(fc) + (fe >= 0 ? " \\E" + FaceMap.ECharForFe(fe) : "");
+        _issues.Text = string.Format("  Changed the face of {0} rows to {1}; click Save Overrides to write the config", n, desc);
         _issues.ForeColor = Theme.TextDim;
     }
 
@@ -713,7 +713,7 @@ public sealed class VanillaDialogueEditDialog : Form
         var bad = _rows.FirstOrDefault(r => r.Override.Contains('%'));
         if (bad != null)
         {
-            _issues.Text = "覆盖文本不能包含 %（原版对话分页符）: " + bad.Key;
+            _issues.Text = "Override text cannot contain % (vanilla dialogue page break): " + bad.Key;
             return false;
         }
         int changed = 0;
@@ -760,8 +760,8 @@ public sealed class VanillaDialogueEditDialog : Form
         _battles.File.TextOverrides = keep;
         _issues.Text = "";
         _summary.Text = changed > 0
-            ? string.Format("  已更新 {0} 条覆盖（保存文档时会写 sidecar 并按需生成 mod）", changed)
-            : "  没有改动";
+            ? string.Format("  Updated {0} override rows (saving the document writes the sidecar and generates the mod as needed)", changed)
+            : "  No changes";
         return true;
     }
 }

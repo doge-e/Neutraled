@@ -29,7 +29,7 @@ public sealed class StoryScriptDialog : Form
         _gd = gd;
         _openSource = openSource;
 
-        Text = "剧本（跨对象对话流）";
+        Text = "Story Script (cross-object dialogue flow)";
         Size = new Size(1180, 820);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -54,7 +54,7 @@ public sealed class StoryScriptDialog : Form
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Bg0, WrapContents = false };
         bar.Controls.Add(new Label
         {
-            Text = "对象：", AutoSize = true, ForeColor = Theme.TextDim, Margin = new Padding(2, 8, 2, 0),
+            Text = "Object: ", AutoSize = true, ForeColor = Theme.TextDim, Margin = new Padding(2, 8, 2, 0),
         });
         _objBox = new ComboBox
         {
@@ -65,7 +65,7 @@ public sealed class StoryScriptDialog : Form
             FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 3, 12, 0),
         };
-        _objBox.Items.Add("（本房间全部对象）");
+        _objBox.Items.Add("(all objects in this room)");
         foreach (string name in _events.Select(e => e.ObjectName).Distinct(StringComparer.OrdinalIgnoreCase))
             _objBox.Items.Add(name);
         _objBox.SelectedIndex = 0;
@@ -74,7 +74,7 @@ public sealed class StoryScriptDialog : Form
 
         _onlyDialogue = new CheckBox
         {
-            Text = "只看对白", AutoSize = true, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0),
+            Text = "Dialogue only", AutoSize = true, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0),
         };
         _onlyDialogue.CheckedChanged += (_, _) => Rebuild();
         bar.Controls.Add(_onlyDialogue);
@@ -161,9 +161,9 @@ public sealed class StoryScriptDialog : Form
         _flow.SetGroups(groups);
         int objects = groups.Select(g => g.Ev.ObjectName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         _count.Text = string.Format(CultureInfo.InvariantCulture,
-            "共 {0} 段 · {1} 张卡片（对白 {2} 条）· 来源：本房间对象的原版事件代码。双击卡片可在原版对话编辑器里打开它。",
+            "{0} segments · {1} cards ({2} dialogue lines) · Source: vanilla event code of this room's objects. Double-click a card to open it in the vanilla dialogue editor.",
             groups.Count, total, dialogue);
-        if (objects == 0) _count.Text = "本房间没有可展开的对话流（换个对象或取消「只看对白」）。";
+        if (objects == 0) _count.Text = "This room has no dialogue flow to expand (pick another object or uncheck Dialogue only).";
     }
 }
 
@@ -228,10 +228,10 @@ internal sealed class StoryFlowPanel : Panel
             var hdr = new Rectangle(6, y, width, HeaderH);
             using (var b = new SolidBrush(Theme.Bg2)) g.FillRectangle(b, hdr);
             using (var b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, new Rectangle(hdr.X, hdr.Y, 4, hdr.Height));
-            TextRenderer.DrawText(g, ev.ObjectName + "  ·  " + HumanText.Event(ev.EventName) + "（" + ev.EventName + "）", fObj,
+            TextRenderer.DrawText(g, ev.ObjectName + "  ·  " + HumanText.Event(ev.EventName) + " (" + ev.EventName + ")", fObj,
                 new Rectangle(hdr.X + 12, hdr.Y + 4, width - 220, HeaderH - 6), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(g, cards.Count.ToString(CultureInfo.InvariantCulture) + " 张", fSmall,
+            TextRenderer.DrawText(g, cards.Count.ToString(CultureInfo.InvariantCulture) + " cards", fSmall,
                 new Rectangle(hdr.X + width - 70, hdr.Y + 6, 60, HeaderH - 8), Theme.TextDim,
                 TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
             _hit.Add((hdr, cards[0], ev, true));
@@ -249,7 +249,7 @@ internal sealed class StoryFlowPanel : Panel
 
         if (_groups.Count == 0)
         {
-            TextRenderer.DrawText(g, "（没有可显示的卡片）", Theme.UI(10f), new Rectangle(16, 16, width - 32, 40),
+            TextRenderer.DrawText(g, "(no cards to display)", Theme.UI(10f), new Rectangle(16, 16, width - 32, 40),
                 Theme.TextDim, TextFormatFlags.Left);
         }
     }
@@ -290,14 +290,14 @@ internal sealed class StoryFlowPanel : Panel
         switch (card.Kind)
         {
             case StoryCardKind.Dialogue:
-                title = (card.Speaker.Length > 0 ? card.Speaker : "（未知说话人）") +
+                title = (card.Speaker.Length > 0 ? card.Speaker : "(unknown speaker)") +
                         (card.Fe >= 0 ? "  \\E" + card.Fe.ToString(CultureInfo.InvariantCulture) : "");
                 break;
             case StoryCardKind.Choice:
-                title = "选项";
+                title = "Options";
                 break;
             case StoryCardKind.Wait:
-                title = "等待 " + card.Args;
+                title = "Wait " + card.Args;
                 break;
             default:
                 title = card.Command;
@@ -315,13 +315,13 @@ internal sealed class StoryFlowPanel : Panel
             StoryCardKind.Wait => "…",
             _ => card.Args,
         };
-        if (body.Length == 0) body = "（空）";
+        if (body.Length == 0) body = "(empty)";
         TextRenderer.DrawText(g, body, fText, new Rectangle(x, rect.Y + 26, textW, rect.Height - 48),
             card.Kind == StoryCardKind.Action ? Theme.TextDim : Theme.Text,
             TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis |
             TextFormatFlags.NoPrefix);
 
-        string foot = string.Format(CultureInfo.InvariantCulture, "行 {0}", card.CodeLine);
+        string foot = string.Format(CultureInfo.InvariantCulture, "line {0}", card.CodeLine);
         if (card.Key.Length > 0) foot += "  ·  " + card.Key;
         TextRenderer.DrawText(g, foot, fSmall, new Rectangle(x, rect.Bottom - 20, textW, 16), Theme.TextDim,
             TextFormatFlags.Left | TextFormatFlags.EndEllipsis);

@@ -260,7 +260,7 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || _tileSelection.Count == 0) return 0;
-        PushUndo($"删除 {_tileSelection.Count} 块瓦片");
+        PushUndo($"Delete {_tileSelection.Count} tiles");
         int n = 0;
         foreach (var t in _tileSelection.ToList())
             if (RoomEdit.RemoveTile(room, t)) n++;
@@ -277,7 +277,7 @@ public sealed class EditorDocument : IDisposable
     {
         var tile = SelectedNativeTile;
         if (tile == null || Room == null || tile.Value == 0) return 0;
-        PushUndo("删除 1 格原生图块");
+        PushUndo("Delete 1 native tile");
         NativeTiles.Set(tile.Layer, tile.X, tile.Y, 0);
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -293,7 +293,7 @@ public sealed class EditorDocument : IDisposable
         var sprite = SelectedSprite;
         var layer = SelectedSpriteLayer;
         if (sprite == null || layer?.AssetsData == null || Room == null) return false;
-        PushUndo("删除精灵实例");
+        PushUndo("Delete sprite instance");
         bool removed = layer.AssetsData.Sprites?.Remove(sprite) == true;
         if (!removed) removed = layer.AssetsData.NineSlices?.Remove(sprite) == true;
         if (!removed) { DiscardLastUndo(); return false; }
@@ -311,7 +311,7 @@ public sealed class EditorDocument : IDisposable
     {
         var sprite = SelectedSprite;
         if (sprite == null || Room == null) return;
-        PushUndo("编辑精灵属性");
+        PushUndo("Edit sprite properties");
         mutate(sprite);
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -333,7 +333,7 @@ public sealed class EditorDocument : IDisposable
         var created = new List<UndertaleRoom.Tile>();
         var room = Room;
         if (room == null || layer.AssetsData?.LegacyTiles == null || _tileClipboard.Count == 0) return created;
-        PushUndo($"粘贴 {_tileClipboard.Count} 块瓦片");
+        PushUndo($"Paste {_tileClipboard.Count} tiles");
         uint nextId = RoomEdit.NextTileId(Game.Data);
         foreach (var src in _tileClipboard)
         {
@@ -426,7 +426,7 @@ public sealed class EditorDocument : IDisposable
     public int DeleteNativeTileSelection()
     {
         if (Room == null || _nativeSelection.Count == 0) return 0;
-        PushUndo($"删除 {_nativeSelection.Count} 格原生图块");
+        PushUndo($"Delete {_nativeSelection.Count} native tiles");
         int changed = 0;
         foreach (var group in _nativeSelection.GroupBy(t => t.Layer))
             changed += NativeTileEdit.EraseCells(group.Key, group.Select(t => new Point(t.X, t.Y)));
@@ -452,7 +452,7 @@ public sealed class EditorDocument : IDisposable
     public int PasteNativeTiles(UndertaleRoom.Layer layer, int cellX, int cellY)
     {
         if (Room == null || !NativeTiles.IsNative(layer) || _nativeClipboard.Count == 0) return 0;
-        PushUndo($"粘贴 {_nativeClipboard.Count} 格原生图块");
+        PushUndo($"Paste {_nativeClipboard.Count} native tiles");
         var pasted = new List<NativeTileRef>();
         int changed = 0;
         foreach (var (dx, dy, value) in _nativeClipboard)
@@ -516,7 +516,7 @@ public sealed class EditorDocument : IDisposable
         float bottom = items.Max(t => t.Box.Bottom);
         float cx = (left + right) / 2f;
         float cy = (top + bottom) / 2f;
-        PushUndo("对齐选中实例");
+        PushUndo("Align selected instances");
         int moved = 0;
 
         void MoveX(UndertaleRoom.GameObject inst, float x)
@@ -623,7 +623,7 @@ public sealed class EditorDocument : IDisposable
         var created = new List<UndertaleRoom.GameObject>();
         var room = Room;
         if (room == null || _clipboard.Count == 0) return created;
-        PushUndo($"粘贴 {_clipboard.Count} 个实体");
+        PushUndo($"Paste {_clipboard.Count} instances");
         foreach (var (src, layerName) in _clipboard)
         {
             var layer = FindInstanceLayer(layerName) ?? RoomEdit.InstancesLayer(room);
@@ -644,7 +644,7 @@ public sealed class EditorDocument : IDisposable
         var created = new List<UndertaleRoom.GameObject>();
         var room = Room;
         if (room == null || Selection.Count == 0) return created;
-        PushUndo($"再制 {Selection.Count} 个实体");
+        PushUndo($"Duplicate {Selection.Count} instances");
         foreach (var src in Selection.ToList())
         {
             var layer = RoomEdit.LayerOf(room, src) ?? RoomEdit.InstancesLayer(room);
@@ -670,7 +670,7 @@ public sealed class EditorDocument : IDisposable
         if (room == null) return null;
         var layer = RoomEdit.LayerOf(room, src);
         if (layer == null) return null;
-        PushUndo("克隆实体");
+        PushUndo("Clone instance");
         var clone = RoomEdit.AddInstanceCopy(Game.Data, room, layer, src, 0, 0);
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -863,7 +863,7 @@ public sealed class EditorDocument : IDisposable
         if (room == null) return 0;
         var targets = selection.ToList();
         if (targets.Count == 0) return 0;
-        PushUndo(description ?? $"批量编辑 {targets.Count} 个实体");
+        PushUndo(description ?? $"Batch edit {targets.Count} instances");
         foreach (var inst in targets) setter(inst, value);
         AfterBatchEdit();
         return targets.Count;
@@ -882,7 +882,7 @@ public sealed class EditorDocument : IDisposable
         var comparer = EqualityComparer<T>.Default;
         var changed = selection.Where(inst => !comparer.Equals(getter(inst), value)).ToList();
         if (changed.Count == 0) return 0;
-        PushUndo(description ?? $"批量修改 {changed.Count} 个实体");
+        PushUndo(description ?? $"Batch modify {changed.Count} instances");
         foreach (var inst in changed) setter(inst, value);
         AfterBatchEdit();
         return changed.Count;
@@ -902,7 +902,7 @@ public sealed class EditorDocument : IDisposable
         if (IsLayerLocked(target)) return 0;   // P1-1: locked layers do not accept moved-in instances (otherwise locking could be bypassed by the batch panel)
         var moving = Selection.Where(inst => !ReferenceEquals(RoomEdit.LayerOf(room, inst), target)).ToList();
         if (moving.Count == 0) return 0;
-        PushUndo($"移动 {moving.Count} 个实体到图层「{GameData.Name(target.LayerName)}」");
+        PushUndo($"Move {moving.Count} instances to layer {GameData.Name(target.LayerName)}");
         foreach (var inst in moving)
         {
             RoomEdit.LayerOf(room, inst)?.InstancesData?.Instances?.Remove(inst);
@@ -943,7 +943,7 @@ public sealed class EditorDocument : IDisposable
         if (room == null || request == null || !request.IsValid) return 0;
         int hits = BulkReplace.Count(room, request);
         if (hits <= 0) return 0;
-        PushUndo($"批量替换 {hits} 处（{request.Describe()}）");
+        PushUndo($"Batch replace {hits} occurrences ({request.Describe()})");
         int changed = BulkReplace.Apply(room, request);
         if (changed <= 0) { DiscardLastUndo(); return 0; }
         MarkDirty(RoomName());
@@ -995,7 +995,7 @@ public sealed class EditorDocument : IDisposable
         // but entries such as the object list / navigator can still inject locked-layer instances, so this adds another layer of protection.
         var targets = Selection.Where(inst => !IsLayerLocked(RoomEdit.LayerOf(room, inst))).ToList();
         if (targets.Count == 0) return 0;
-        PushUndo($"删除 {targets.Count} 个实体");
+        PushUndo($"Delete {targets.Count} instances");
         int n = targets.Count;
         foreach (var inst in targets)
         {
@@ -1120,32 +1120,32 @@ public sealed class EditorDocument : IDisposable
     /// <summary>Turns a selection transform into one readable line (shown in "Edit → Undo …").</summary>
     private static string DescribeTransform(SelectionTransform op, int count, bool proportional)
     {
-        string suffix = proportional ? "（等比）" : string.Empty;
+        string suffix = proportional ? " (proportional)" : string.Empty;
         return op switch
         {
-            SelectionTransform.FlipX => $"翻转 {count} 个实体的 X 轴",
-            SelectionTransform.FlipY => $"翻转 {count} 个实体的 Y 轴",
-            SelectionTransform.RotateCW => $"旋转 {count} 个实体 90°（顺时针）",
-            SelectionTransform.RotateCCW => $"旋转 {count} 个实体 90°（逆时针）",
-            SelectionTransform.WidthDec => $"收窄 {count} 个实体的宽度{suffix}",
-            SelectionTransform.WidthInc => $"加宽 {count} 个实体的宽度{suffix}",
-            SelectionTransform.HeightDec => $"收窄 {count} 个实体的高度{suffix}",
-            SelectionTransform.HeightInc => $"加宽 {count} 个实体的高度{suffix}",
-            SelectionTransform.MoveLeft => $"移动 {count} 个实体（左）",
-            SelectionTransform.MoveRight => $"移动 {count} 个实体（右）",
-            SelectionTransform.MoveUp => $"移动 {count} 个实体（上）",
-            SelectionTransform.MoveDown => $"移动 {count} 个实体（下）",
-            _ => $"变换 {count} 个实体",
+            SelectionTransform.FlipX => $"Flip the X axis of {count} instances",
+            SelectionTransform.FlipY => $"Flip the Y axis of {count} instances",
+            SelectionTransform.RotateCW => $"Rotate {count} instances 90° (clockwise)",
+            SelectionTransform.RotateCCW => $"Rotate {count} instances 90° (counter-clockwise)",
+            SelectionTransform.WidthDec => $"Narrow the width of {count} instances{suffix}",
+            SelectionTransform.WidthInc => $"Widen the width of {count} instances{suffix}",
+            SelectionTransform.HeightDec => $"Narrow the height of {count} instances{suffix}",
+            SelectionTransform.HeightInc => $"Widen the height of {count} instances{suffix}",
+            SelectionTransform.MoveLeft => $"Move {count} instances (left)",
+            SelectionTransform.MoveRight => $"Move {count} instances (right)",
+            SelectionTransform.MoveUp => $"Move {count} instances (up)",
+            SelectionTransform.MoveDown => $"Move {count} instances (down)",
+            _ => $"Transform {count} instances",
         };
     }
 
     /// <summary>Turns one native tile flip/rotation into one readable line.</summary>
     private static string DescribeTileFlagOp(TileFlags.Op op, int count) => op switch
     {
-        TileFlags.Op.FlipHorizontal => $"水平镜像 {count} 格原生图块",
-        TileFlags.Op.FlipVertical => $"垂直镜像 {count} 格原生图块",
-        TileFlags.Op.Rotate90 => $"旋转 {count} 格原生图块 90°",
-        _ => $"修改 {count} 格原生图块",
+        TileFlags.Op.FlipHorizontal => $"Flip {count} native tiles horizontally",
+        TileFlags.Op.FlipVertical => $"Flip {count} native tiles vertically",
+        TileFlags.Op.Rotate90 => $"Rotate {count} native tiles 90°",
+        _ => $"Modify {count} native tiles",
     };
 
     private RoomSnapshot Snapshot(UndertaleRoom room)
@@ -1401,7 +1401,7 @@ public sealed class EditorDocument : IDisposable
         width = (uint)Math.Clamp((int)width, 16, 10000);
         height = (uint)Math.Clamp((int)height, 16, 10000);
         if (room.Width == width && room.Height == height) return false;
-        PushUndo($"改房间尺寸 {width}×{height}");
+        PushUndo($"Resize room to {width}×{height}");
         room.Width = width;
         room.Height = height;
         MarkDirty(RoomName(room));
@@ -1543,7 +1543,7 @@ public sealed class EditorDocument : IDisposable
         int to = Math.Clamp(insertIndex, 0, data.Rooms.Count - 1);
         if (to == from) return false;
         string name = RoomName(room);
-        PushUndo($"调整房间顺序：{name}");
+        PushUndo($"Reorder rooms: {name}");
         if (RoomOrder.MoveTo(data, room, to) < 0) { DiscardLastUndo(); return false; }
         MarkDirty(RoomName());
         RoomsChanged?.Invoke();
@@ -1562,7 +1562,7 @@ public sealed class EditorDocument : IDisposable
         if (from < 0) return false;
         if (beforeRoom != null && RoomOrder.IndexOf(data, beforeRoom) < 0) return false;
         string name = RoomName(room);
-        PushUndo($"调整房间顺序：{name}");
+        PushUndo($"Reorder rooms: {name}");
         int moved = RoomOrder.MoveBefore(data, room, beforeRoom);
         if (moved < 0 || moved == from)
         {
@@ -1581,7 +1581,7 @@ public sealed class EditorDocument : IDisposable
         var data = Game.Data;
         if (data?.Rooms == null) return 0;
         bool pushed = Room != null;
-        if (pushed) PushUndo("按名称排序房间");
+        if (pushed) PushUndo("Sort rooms by name");
         int changed = RoomOrder.SortByName(data);
         if (changed <= 0)
         {
@@ -1642,7 +1642,7 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || layer == null || layer.LayerDepth == depth) return false;
-        PushUndo("调整图层深度");
+        PushUndo("Change layer depth");
         layer.LayerDepth = depth;
         RoomEdit.SortLayers(room);
         MarkDirty(RoomName());
@@ -1655,7 +1655,7 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || layer == null || layer.IsVisible == visible) return false;
-        PushUndo((visible ? "显示图层「" : "隐藏图层「") + GameData.Name(layer.LayerName) + "」");
+        PushUndo((visible ? "Show layer '" : "Hide layer '") + GameData.Name(layer.LayerName) + "'");
         layer.IsVisible = visible;
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -1783,7 +1783,7 @@ public sealed class EditorDocument : IDisposable
         foreach (var layer in room.Layers)
             if ((predicate == null || predicate(layer)) && layer.IsVisible != visible) targets.Add(layer);
         if (targets.Count == 0) return 0;
-        PushUndo($"{(visible ? "显示" : "隐藏")} {targets.Count} 个图层");
+        PushUndo($"{(visible ? "Show" : "Hide")} {targets.Count} layers");
         foreach (var layer in targets) layer.IsVisible = visible;
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
@@ -1796,7 +1796,7 @@ public sealed class EditorDocument : IDisposable
     {
         if (Room == null || layer == null) return false;
         if (Math.Abs(layer.XOffset - x) < 0.0001f && Math.Abs(layer.YOffset - y) < 0.0001f) return false;
-        PushUndo("调整图层偏移");
+        PushUndo("Change layer offset");
         layer.XOffset = x;
         layer.YOffset = y;
         MarkDirty(RoomName());
@@ -1817,7 +1817,7 @@ public sealed class EditorDocument : IDisposable
                     || (stretch.HasValue && bg.Stretch != stretch.Value)
                     || (color.HasValue && bg.Color != color.Value);
         if (!changed) return false;
-        PushUndo("编辑背景属性");
+        PushUndo("Edit background properties");
         if (visible.HasValue) bg.Visible = visible.Value;
         if (tiledH.HasValue) bg.TiledHorizontally = tiledH.Value;
         if (tiledV.HasValue) bg.TiledVertically = tiledV.Value;
@@ -1835,7 +1835,7 @@ public sealed class EditorDocument : IDisposable
         if (Room == null || layer == null || layer.BackgroundData == null) return false;
         var bg = layer.BackgroundData;
         if (ReferenceEquals(bg.Sprite, sprite)) return false;
-        PushUndo("更换背景精灵");
+        PushUndo("Change background sprite");
         bg.Sprite = sprite;
         bg.UpdateScale();
         MarkDirty(RoomName());
@@ -2035,7 +2035,7 @@ public sealed class EditorDocument : IDisposable
     public SaveResult Save(string? path = null, bool allowBaselineWrite = false, string? gameRoot = null)
     {
         path ??= FilePath;
-        if (string.IsNullOrWhiteSpace(path)) return SaveResult.Refused(path ?? "", "没有保存路径");
+        if (string.IsNullOrWhiteSpace(path)) return SaveResult.Refused(path ?? "", "No save path");
         var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot());
         if (!allowBaselineWrite && kind == FileKind.Baseline)
             return SaveResult.Refused(path, FileRole.BaselineError(path));
@@ -2053,7 +2053,7 @@ public sealed class EditorDocument : IDisposable
                 UndertaleIO.Write(fs, Game.Data, m => { });
             long len = new FileInfo(tmp).Length;
             if (len < 1024 * 1024)
-                throw new InvalidOperationException($"写出的 data.win 只有 {len} 字节，疑似写失败，已放弃覆盖原文件");
+                throw new InvalidOperationException($"The written data.win is only {len} bytes, which looks like a failed write; refusing to overwrite the original file");
             File.Copy(tmp, path, true);
         }
         finally

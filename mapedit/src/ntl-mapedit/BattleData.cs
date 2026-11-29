@@ -256,7 +256,7 @@ public sealed class DialogueDef
     public double InstanceX { get; set; } = -1;
     public double InstanceY { get; set; } = -1;
     public string Id { get; set; } = "dialogue1";
-    public string Name { get; set; } = "对话 1";
+    public string Name { get; set; } = "Dialogue 1";
     public bool Enabled { get; set; } = true;
     /// <summary>interact = trigger by pressing Z/Enter when close; area = play automatically when walking into the trigger radius.</summary>
     public string Mode { get; set; } = "interact";
@@ -277,7 +277,7 @@ public sealed class CutsceneDef
     public double InstanceX { get; set; } = -1;
     public double InstanceY { get; set; } = -1;
     public string Id { get; set; } = "cutscene1";
-    public string Name { get; set; } = "剧情 1";
+    public string Name { get; set; } = "Cutscene 1";
     public bool Enabled { get; set; } = true;
     /// <summary>interact = trigger by pressing Z/Enter when close; area = trigger automatically when walking into the trigger radius.</summary>
     public string Mode { get; set; } = "interact";
@@ -328,7 +328,7 @@ public sealed class CutsceneStep
 public sealed class SettingDef
 {
     public string Id { get; set; } = "setting1";
-    public string Label { get; set; } = "设置 1";
+    public string Label { get; set; } = "Settings 1";
     /// <summary>bool | choice | int。</summary>
     public string Type { get; set; } = "bool";
     /// <summary>Default value: 1/0 for bool; the option's value for choice; a numeric string for int.</summary>
@@ -354,7 +354,7 @@ public sealed class ValidationIssue
 {
     public bool IsError;
     public string Message = "";
-    public override string ToString() => (IsError ? "[错误] " : "[警告] ") + Message;
+    public override string ToString() => (IsError ? "[ERROR] " : "[WARN] ") + Message;
 }
 
 public static class BattleJson
@@ -450,7 +450,7 @@ public sealed class BattleProject
         if (System.IO.File.Exists(sidecarPath))
         {
             try { return Load(sidecarPath); }
-            catch (Exception ex) { Console.Error.WriteLine("[battle] sidecar 解析失败，忽略: " + ex.Message); }
+            catch (Exception ex) { Console.Error.WriteLine("[battle] sidecar parse failed, ignoring: " + ex.Message); }
         }
         return new BattleProject { SourcePath = Path.GetFullPath(sidecarPath) };
     }
@@ -465,7 +465,7 @@ public sealed class BattleProject
         b = new BattleDef
         {
             Id = "battle_" + File.Battles.Count.ToString() + "_" + instanceId.ToString(),
-            Name = objectName + " 战斗",
+            Name = objectName + " Battle",
             Room = room,
             InstanceId = instanceId,
             ObjectName = objectName,
@@ -494,7 +494,7 @@ public sealed class BattleProject
         d = new DialogueDef
         {
             Id = "dialogue_" + File.Dialogues.Count.ToString() + "_" + instanceId.ToString(),
-            Name = objectName + " 对话",
+            Name = objectName + " Dialogue",
             Room = room,
             InstanceId = instanceId,
             ObjectName = objectName,
@@ -527,7 +527,7 @@ public sealed class BattleProject
         c = new CutsceneDef
         {
             Id = "cutscene_" + File.Cutscenes.Count.ToString() + "_" + instanceId.ToString(),
-            Name = objectName + " 剧情",
+            Name = objectName + " Cutscene",
             Room = room,
             InstanceId = instanceId,
             ObjectName = objectName,
@@ -538,7 +538,7 @@ public sealed class BattleProject
         c.Steps.Add(new CutsceneStep { Kind = "face", Actor = "player", Direction = "down" });
         // No longer start with an "empty-text dialogue" by default: in that case opening a new cutscene, changing nothing and hitting save was blocked by the required-field validation
         // (the red "a dialogue step needs at least one line of text"), and users thought the editor was broken. One editable wait step is more intuitive.
-        c.Steps.Add(new CutsceneStep { Kind = "wait", Frames = 30, Note = "新剧情：按需插入对话 / 动作步骤" });
+        c.Steps.Add(new CutsceneStep { Kind = "wait", Frames = 30, Note = "New cutscene: insert dialogue / action steps as needed" });
         File.Cutscenes.Add(c);
         return c;
     }
@@ -602,7 +602,7 @@ public sealed class BattleProject
     public static BattleProject Load(string path)
     {
         var text = System.IO.File.ReadAllText(path);
-        var f = BattleJson.Deserialize<BattlesFile>(text) ?? throw new InvalidDataException("battles.json 解析失败");
+        var f = BattleJson.Deserialize<BattlesFile>(text) ?? throw new InvalidDataException("Failed to parse battles.json");
         var p = new BattleProject { File = f, SourcePath = Path.GetFullPath(path) };
         // Old sidecars may carry broken references where "the room was renamed but the trigger still points at the old name" (saved before the sync logic was fixed) → fixed once when the file is opened.
         p.MigrateRenamedRoomReferences();
@@ -632,7 +632,7 @@ public sealed class BattleProject
     public SaveResult Save(string? path = null, bool allowBaselineWrite = false, string? gameRoot = null)
     {
         path ??= SourcePath;
-        if (string.IsNullOrWhiteSpace(path)) return SaveResult.Refused(path ?? "", "没有保存路径");
+        if (string.IsNullOrWhiteSpace(path)) return SaveResult.Refused(path ?? "", "No save path");
         var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot());
         if (!allowBaselineWrite && kind == FileKind.Baseline)
             return SaveResult.Refused(path, FileRole.BaselineError(path));
@@ -720,7 +720,7 @@ public sealed class BattleProject
                 }
             }
             if (c.Steps.Count == 0)
-                c.Steps.Add(new CutsceneStep { Kind = "wait", Frames = 30, Note = "空剧情：按需插入对话 / 动作步骤" });
+                c.Steps.Add(new CutsceneStep { Kind = "wait", Frames = 30, Note = "Empty cutscene: insert dialogue / action steps as needed" });
         }
 
         for (int i = 0; i < File.Dialogues.Count; i++)
@@ -911,124 +911,124 @@ public sealed class BattleProject
         void Err(string m) => list.Add(new ValidationIssue { IsError = true, Message = m });
         void Warn(string m) => list.Add(new ValidationIssue { IsError = false, Message = m });
 
-        if (File.Version != 1) Warn($"version={File.Version}（当前生成器只写 1）");
+        if (File.Version != 1) Warn($"version={File.Version} (the current generator only writes 1)");
         var m = File.Mod;
-        if (string.IsNullOrWhiteSpace(m.Id)) Err("mod.id 不能为空");
+        if (string.IsNullOrWhiteSpace(m.Id)) Err("mod.id must not be empty");
         else if (!System.Text.RegularExpressions.Regex.IsMatch(m.Id, "^[A-Za-z0-9_.-]{2,64}$"))
-            Err("mod.id 只能含字母/数字/下划线/点/短横线（2..64）");
-        if (string.IsNullOrWhiteSpace(m.Leaf)) Err("mod.leaf 不能为空");
+            Err("mod.id may only contain letters/digits/underscore/dot/hyphen (2..64)");
+        if (string.IsNullOrWhiteSpace(m.Leaf)) Err("mod.leaf must not be empty");
         else if (!System.Text.RegularExpressions.Regex.IsMatch(m.Leaf, "^(root|chapter[1-7])$"))
-            Err("mod.leaf 必须是 root 或 chapter1..chapter7");
-        if (string.IsNullOrWhiteSpace(m.Author)) Warn("mod.author 为空，会生成到 mods/<id>/Neutraled/ 下");
+            Err("mod.leaf must be root or chapter1..chapter7");
+        if (string.IsNullOrWhiteSpace(m.Author)) Warn("mod.author is empty; output goes under mods/<id>/Neutraled/");
 
         if (File.Battles.Count == 0 && File.Dialogues.Count == 0 && File.Cutscenes.Count == 0
             && File.TextOverrides.Count == 0 && File.RoomPatches.Count == 0 && File.NewRooms.Count == 0
             && File.CodeOverrides.Count == 0)
-            Err("至少需要一场战斗、一段对话、一段剧情、一条原版文本改写、一处原版代码改写或一处地图/房间改动（否则生成的 mod 没有任何内容）");
+            Err("At least one battle, dialogue, cutscene, vanilla text override, vanilla code override, or map/room change is required (otherwise the generated mod is empty)");
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var b in File.Battles)
         {
-            if (string.IsNullOrWhiteSpace(b.Id)) { Err("战斗 id 不能为空"); continue; }
-            if (!ids.Add(b.Id)) Err($"战斗 id 重复: {b.Id}");
-            if (b.Kind != "encounter" && b.Kind != "overworld") Err($"{b.Id}: kind 必须是 encounter 或 overworld");
-            if (b.TriggerMode != "auto" && b.TriggerMode != "interact") Err($"{b.Id}: 触发方式必须是 auto（进入即触发）或 interact（按 Z 交互触发）");
-            if (string.IsNullOrWhiteSpace(b.Room)) Warn($"{b.Id}: 没有绑定地图实体（只能从控制台触发）");
-            if (b.InstanceId == 0 && string.IsNullOrWhiteSpace(b.Room)) Warn($"{b.Id}: 没有绑定实例 ID");
-            if (b.Enemies.Count == 0 && b.Kind == "encounter") Err($"{b.Id}: encounter 至少需要一个敌人");
-            if (b.Enemies.Count > 3) Err($"{b.Id}: 最多 3 个敌人（原版战斗只有 3 个怪物槽）");
+            if (string.IsNullOrWhiteSpace(b.Id)) { Err("battle id must not be empty"); continue; }
+            if (!ids.Add(b.Id)) Err($"duplicate battle id: {b.Id}");
+            if (b.Kind != "encounter" && b.Kind != "overworld") Err($"{b.Id}: kind must be encounter or overworld");
+            if (b.TriggerMode != "auto" && b.TriggerMode != "interact") Err($"{b.Id}: trigger mode must be auto (fires on entry) or interact (fires on Z)");
+            if (string.IsNullOrWhiteSpace(b.Room)) Warn($"{b.Id}: no map entity bound (can only be triggered from the console)");
+            if (b.InstanceId == 0 && string.IsNullOrWhiteSpace(b.Room)) Warn($"{b.Id}: no instance id bound");
+            if (b.Enemies.Count == 0 && b.Kind == "encounter") Err($"{b.Id}: an encounter needs at least one enemy");
+            if (b.Enemies.Count > 3) Err($"{b.Id}: at most 3 enemies (a vanilla battle has only 3 monster slots)");
             foreach (var e in b.Enemies)
             {
-                if (string.IsNullOrWhiteSpace(e.Object)) Err($"{b.Id}: 敌人 object 不能为空");
+                if (string.IsNullOrWhiteSpace(e.Object)) Err($"{b.Id}: enemy object must not be empty");
                 else if (!e.Object.StartsWith("ntlb_", StringComparison.OrdinalIgnoreCase) &&
                          assets != null && !assets.GameObjects.Any(o => string.Equals(GameData.Name(o.Name), e.Object, StringComparison.OrdinalIgnoreCase)))
-                    Err($"{b.Id}: data.win 里没有对象 {e.Object}");
+                    Err($"{b.Id}: data.win has no object {e.Object}");
                 // The ntlb_ prefix = custom enemy objects the generator creates with the mod (present in every chapter), not validated against data.win.
-                if (e.Hp < 1) Err($"{b.Id}/{e.Name}: hp 必须 >= 1");
-                if (e.Acts.Count > 6) Err($"{b.Id}/{e.Name}: acts 最多 6 条");
+                if (e.Hp < 1) Err($"{b.Id}/{e.Name}: hp must be >= 1");
+                if (e.Acts.Count > 6) Err($"{b.Id}/{e.Name}: at most 6 acts");
             }
-            if (b.Kind == "encounter" && b.Turns.Count == 0) Warn($"{b.Id}: 没有回合配置，敌人不会发射弹幕");
+            if (b.Kind == "encounter" && b.Turns.Count == 0) Warn($"{b.Id}: no turn config, so enemies never fire a barrage");
             foreach (var t in b.Turns)
             {
                 foreach (var g in t.Barrages)
                 {
-                    if (g.Type < 0) Err($"{b.Id}: 弹幕 type 不能为负");
-                    if (g.RandomTypes.Count > 0 && g.RandomTypes.Any(x => x < 0)) Err($"{b.Id}: 随机 type 不能为负");
+                    if (g.Type < 0) Err($"{b.Id}: barrage type must not be negative");
+                    if (g.RandomTypes.Count > 0 && g.RandomTypes.Any(x => x < 0)) Err($"{b.Id}: random type must not be negative");
                 }
             }
             var trig = b.Trigger;
             if (string.IsNullOrWhiteSpace(trig.Room) && trig.RequiredFlag == 0 && trig.Radius <= 0)
-                Warn($"{b.Id}: 没有触发条件（room/flag/radius 都为空），只能从控制台 battle start 或 battle ow 触发");
+                Warn($"{b.Id}: no trigger condition (room/flag/radius are all empty); can only be triggered from the console with battle start or battle ow");
             if (!string.IsNullOrWhiteSpace(trig.Room) && assets != null &&
                 !assets.Rooms.Any(r => string.Equals(GameData.Name(r.Name), trig.Room, StringComparison.OrdinalIgnoreCase)))
-                Err($"{b.Id}: data.win 里没有房间 {trig.Room}");
+                Err($"{b.Id}: data.win has no room {trig.Room}");
             if (b.Kind == "overworld" && b.Overworld.Patterns.Count == 0)
-                Warn($"{b.Id}: overworld 战斗没有弹幕模式，只有接触/计时判定");
+                Warn($"{b.Id}: overworld battles have no barrage mode, only contact/timer checks");
         }
 
         // ---------------- Dialogue only
         var dlgIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var d in File.Dialogues)
         {
-            if (string.IsNullOrWhiteSpace(d.Id)) { Err("对话 id 不能为空"); continue; }
-            if (!dlgIds.Add(d.Id)) Err($"对话 id 重复: {d.Id}");
-            if (d.Mode != "interact" && d.Mode != "area") Err($"{d.Id}: 触发方式必须是 interact 或 area");
+            if (string.IsNullOrWhiteSpace(d.Id)) { Err("dialogue id must not be empty"); continue; }
+            if (!dlgIds.Add(d.Id)) Err($"duplicate dialogue id: {d.Id}");
+            if (d.Mode != "interact" && d.Mode != "area") Err($"{d.Id}: trigger mode must be interact or area");
             if (string.IsNullOrWhiteSpace(d.Room))
-                Warn($"{d.Id}: 没有绑定地图实体（只能从控制台 dialogue start 触发）");
-            if (d.Lines == null || d.Lines.Count == 0) Warn($"{d.Id}: 没有任何文本行，显示为空");
+                Warn($"{d.Id}: no map entity bound (can only be triggered from the console with dialogue start)");
+            if (d.Lines == null || d.Lines.Count == 0) Warn($"{d.Id}: no text lines, so it displays nothing");
             else if (d.Lines.Any(l => l != null && l.Contains('%')))
-                Warn($"{d.Id}: 文本里的 % 是原版对话翻页符，运行时会删掉");
+                Warn($"{d.Id}: % in text is the vanilla dialogue page break and is removed at runtime");
             var dt = d.Trigger ?? new TriggerDef();
             if (!string.IsNullOrWhiteSpace(dt.Room) && assets != null &&
                 !assets.Rooms.Any(r => string.Equals(GameData.Name(r.Name), dt.Room, StringComparison.OrdinalIgnoreCase)))
-                Err($"{d.Id}: data.win 里没有房间 {dt.Room}");
+                Err($"{d.Id}: data.win has no room {dt.Room}");
             if (string.IsNullOrWhiteSpace(dt.Room) && dt.RequiredFlag == 0)
-                Warn($"{d.Id}: 没有触发条件（room/flag 都为空），只能从控制台 dialogue start 触发");
+                Warn($"{d.Id}: no trigger condition (room/flag are both empty); can only be triggered from the console with dialogue start");
         }
 
         // ---------------- Simple cutscene
         var cutIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in File.Cutscenes)
         {
-            if (string.IsNullOrWhiteSpace(c.Id)) { Err("剧情 id 不能为空"); continue; }
-            if (!cutIds.Add(c.Id)) Err($"剧情 id 重复: {c.Id}");
+            if (string.IsNullOrWhiteSpace(c.Id)) { Err("cutscene id must not be empty"); continue; }
+            if (!cutIds.Add(c.Id)) Err($"duplicate cutscene id: {c.Id}");
             if (!System.Text.RegularExpressions.Regex.IsMatch(c.Id, "^[A-Za-z0-9_.-]{1,64}$"))
-                Err($"剧情 id 只能含字母/数字/下划线/点/短横线（1..64）: {c.Id}");
-            if (c.Mode != "interact" && c.Mode != "area") Err($"{c.Id}: 触发方式必须是 interact 或 area");
+                Err($"cutscene id may only contain letters/digits/underscore/dot/hyphen (1..64): {c.Id}");
+            if (c.Mode != "interact" && c.Mode != "area") Err($"{c.Id}: trigger mode must be interact or area");
             if (string.IsNullOrWhiteSpace(c.Room))
-                Warn($"{c.Id}: 没有绑定地图实体（只能从控制台 cutscene start 触发）");
+                Warn($"{c.Id}: no map entity bound (can only be triggered from the console with cutscene start)");
             var ct = c.Trigger ?? new TriggerDef();
             if (!string.IsNullOrWhiteSpace(ct.Room) && assets != null &&
                 !assets.Rooms.Any(r => string.Equals(GameData.Name(r.Name), ct.Room, StringComparison.OrdinalIgnoreCase)))
-                Err($"{c.Id}: data.win 里没有房间 {ct.Room}");
+                Err($"{c.Id}: data.win has no room {ct.Room}");
             if (string.IsNullOrWhiteSpace(ct.Room) && ct.RequiredFlag == 0 && ct.Radius <= 0)
-                Warn($"{c.Id}: 没有触发条件（room/flag/radius 都为空），只能从控制台 cutscene start 触发");
-            if (c.Steps == null || c.Steps.Count == 0) { Err($"{c.Id}: 剧情至少需要 1 个步骤"); continue; }
+                Warn($"{c.Id}: no trigger condition (room/flag/radius are all empty); can only be triggered from the console with cutscene start");
+            if (c.Steps == null || c.Steps.Count == 0) { Err($"{c.Id}: a cutscene needs at least 1 step"); continue; }
             for (int si = 0; si < c.Steps.Count; si++)
             {
                 var st = c.Steps[si];
-                var prefix = $"{c.Id} 第 {si + 1} 步";
+                var prefix = $"{c.Id} step {si + 1}";
                 if (st.Kind != "wait" && st.Kind != "move" && st.Kind != "face" && st.Kind != "action"
                     && st.Kind != "dialogue" && st.Kind != "flag" && st.Kind != "message"
                     && st.Kind != "sound" && st.Kind != "shake" && st.Kind != "waitinput"
                     && st.Kind != "event" && st.Kind != "script")
-                    Err($"{prefix}: 未知步骤类型 {st.Kind}（wait/move/face/action/dialogue/flag/message/sound/shake/waitinput/event/script）");
+                    Err($"{prefix}: unknown step kind {st.Kind} (wait/move/face/action/dialogue/flag/message/sound/shake/waitinput/event/script)");
                 if ((st.Kind == "event" || st.Kind == "script") && string.IsNullOrWhiteSpace(st.Script))
-                    Err($"{prefix}: 原版代码步骤需要指定要执行的脚本（事件名，如 gml_Object_obj_x_Step_0）");
+                    Err($"{prefix}: a vanilla code step needs the script to run (event name, e.g. gml_Object_obj_x_Step_0)");
                 if ((st.Kind == "event" || st.Kind == "script") && st.Frames > 3600)
-                    Warn($"{prefix}: 原版代码步骤执行后等待 {st.Frames} 帧（>1 分钟），确认不是误填");
+                    Warn($"{prefix}: the vanilla code step waits {st.Frames} frames after running (>1 minute); make sure this is not a typo");
                 if (st.Kind == "sound" && string.IsNullOrWhiteSpace(st.Sound))
-                    Err($"{prefix}: 音效步骤需要填写音效资源名");
+                    Err($"{prefix}: a sound step needs a sound asset name");
                 if (st.Kind == "sound" && (st.Gain < 0 || st.Gain > 4))
-                    Warn($"{prefix}: 音效增益 {st.Gain} 超出 0..4（会被原版音量系统截断）");
+                    Warn($"{prefix}: sound gain {st.Gain} is outside 0..4 (the vanilla volume system clamps it)");
                 if (st.Kind == "shake" && st.Frames <= 0)
-                    Warn($"{prefix}: 震动步骤没填帧数（生成器按 20 帧兜底）");
+                    Warn($"{prefix}: the shake step has no frame count (the generator falls back to 20 frames)");
                 if (st.Kind == "dialogue" && (st.Lines == null || st.Lines.Count == 0 || st.Lines.All(string.IsNullOrWhiteSpace)))
-                    Err($"{prefix}: 对话步骤至少要有一行文本");
+                    Err($"{prefix}: a dialogue step needs at least one text line");
                 if (st.Kind == "action" && !string.IsNullOrWhiteSpace(st.Sprite) && assets != null &&
                     !assets.Sprites.Any(s => string.Equals(GameData.Name(s.Name), st.Sprite, StringComparison.OrdinalIgnoreCase)))
-                    Warn($"{prefix}: data.win 里没有精灵 {st.Sprite}");
+                    Warn($"{prefix}: data.win has no sprite {st.Sprite}");
                 if (st.Kind == "move" && st.Actor == "trigger" && string.IsNullOrWhiteSpace(c.ObjectName))
-                    Warn($"{prefix}: 让触发实体移动，但剧情没有绑定实体对象名");
+                    Warn($"{prefix}: moves the triggering entity, but the cutscene is not bound to an entity object name");
             }
         }
 
@@ -1037,27 +1037,27 @@ public sealed class BattleProject
         var featureUse = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in File.Settings)
         {
-            if (string.IsNullOrWhiteSpace(s.Id)) { Err("设置项 id 不能为空"); continue; }
+            if (string.IsNullOrWhiteSpace(s.Id)) { Err("setting id must not be empty"); continue; }
             if (!System.Text.RegularExpressions.Regex.IsMatch(s.Id, "^[A-Za-z0-9_.-]{1,48}$"))
-                Err($"设置项 id 只能含字母/数字/下划线/点/短横线（1..48）: {s.Id}");
-            if (!setIds.Add(s.Id)) Err($"设置项 id 重复: {s.Id}");
+                Err($"setting id may only contain letters/digits/underscore/dot/hyphen (1..48): {s.Id}");
+            if (!setIds.Add(s.Id)) Err($"duplicate setting id: {s.Id}");
             var type = (s.Type ?? "").Trim().ToLowerInvariant();
-            if (type != "bool" && type != "choice" && type != "int") Err($"{s.Id}: 类型必须是 bool/choice/int");
+            if (type != "bool" && type != "choice" && type != "int") Err($"{s.Id}: type must be bool/choice/int");
             if (type == "choice" && (s.Options == null || s.Options.Count < 2))
-                Err($"{s.Id}: choice 类型至少需要 2 个选项");
-            if (type == "int" && s.Max <= s.Min) Err($"{s.Id}: int 类型要求 最大值 > 最小值");
+                Err($"{s.Id}: a choice setting needs at least 2 options");
+            if (type == "int" && s.Max <= s.Min) Err($"{s.Id}: an int setting requires max > min");
             var feature = (s.Feature ?? "none").Trim().ToLowerInvariant();
             if (feature != "none" && feature != "battlesenabled" && feature != "overworldenabled"
                 && feature != "dialoguesenabled" && feature != "cutscenesenabled" && feature != "barragedamagepercent")
-                Err($"{s.Id}: feature 必须是 none/battlesEnabled/overworldEnabled/dialoguesEnabled/cutscenesEnabled/barrageDamagePercent");
+                Err($"{s.Id}: feature must be none/battlesEnabled/overworldEnabled/dialoguesEnabled/cutscenesEnabled/barrageDamagePercent");
             else if (feature != "none")
             {
-                if (featureUse.ContainsKey(feature)) Warn($"{s.Id}: 功能绑定 {feature} 已由 {featureUse[feature]} 占用（后者优先）");
+                if (featureUse.ContainsKey(feature)) Warn($"{s.Id}: feature binding {feature} is already taken by {featureUse[feature]} (the latter wins)");
                 else featureUse[feature] = s.Id;
                 if (feature == "barragedamagepercent" && type != "int")
-                    Warn($"{s.Id}: barrageDamagePercent 建议用 int 类型（0..200）");
+                    Warn($"{s.Id}: barrageDamagePercent should use the int type (0..200)");
             }
-            if (string.IsNullOrWhiteSpace(s.Description)) Warn($"{s.Id}: 没有说明文字（面板上第二行会空着）");
+            if (string.IsNullOrWhiteSpace(s.Description)) Warn($"{s.Id}: no description text (the second line on the panel stays blank)");
         }
 
         // ---------------- Vanilla text overrides
@@ -1065,12 +1065,12 @@ public sealed class BattleProject
         foreach (var t in File.TextOverrides)
         {
             var key = (t.Key ?? "").Trim();
-            if (key.Length == 0) { Err("原版文本改写：lang key 不能为空"); continue; }
-            if (!textKeys.Add(key)) Err($"原版文本改写：key 重复 {key}（同一个 key 只能有一条覆盖）");
-            if (string.IsNullOrEmpty(t.Text)) Err($"原版文本改写 {key}: 覆盖文本为空（要恢复原文请删掉这一条）");
-            else if (t.Text.Contains('%')) Warn($"原版文本改写 {key}: 文本里的 % 是原版对话翻页符，会被运行时删掉");
+            if (key.Length == 0) { Err("Vanilla text override: lang key must not be empty"); continue; }
+            if (!textKeys.Add(key)) Err($"Vanilla text override: duplicate key {key} (a key can have only one override)");
+            if (string.IsNullOrEmpty(t.Text)) Err($"Vanilla text override {key}: override text is empty (delete this entry to restore the original)");
+            else if (t.Text.Contains('%')) Warn($"Vanilla text override {key}: % in text is the vanilla dialogue page break and is removed at runtime");
             if (key.StartsWith("gml_", StringComparison.Ordinal) || key.Contains(' '))
-                Warn($"原版文本改写 {key}: 不像 lang key（原版 key 一般形如 obj_xxx_Draw_0_gml_12_0）");
+                Warn($"Vanilla text override {key}: does not look like a lang key (vanilla keys usually look like obj_xxx_Draw_0_gml_12_0)");
         }
 
         // ---------------- Map/room diff
@@ -1078,102 +1078,102 @@ public sealed class BattleProject
         foreach (var rp in File.RoomPatches)
         {
             var name = (rp.Name ?? "").Trim();
-            if (name.Length == 0) { Err("地图改动：目标房间名不能为空"); continue; }
-            if (!patchedRooms.Add(name)) Err($"地图改动：房间 {name} 出现多条补丁（合并成一条再保存）");
-            if (rp.IsEmpty) Warn($"地图改动 {name}: 没有任何改动（保存时会被丢掉）");
+            if (name.Length == 0) { Err("Map change: target room name must not be empty"); continue; }
+            if (!patchedRooms.Add(name)) Err($"Map change: room {name} has several patches (merge them into one before saving)");
+            if (rp.IsEmpty) Warn($"Map change {name}: no changes at all (dropped on save)");
             var patchLookup = baseline ?? assets;
             bool roomExists = patchLookup == null
                 || patchLookup.Rooms.Any(x => string.Equals(GameData.Name(x.Name), name, StringComparison.OrdinalIgnoreCase));
             if (!roomExists && rp.RemoveFromOrder == true)
-                Warn($"地图改动 {name}: data.win 里没有这个房间（从房间顺序摘除会跳过）");
+                Warn($"Map change {name}: data.win has no such room (room-order removal is skipped)");
             else if (!roomExists)
-                Err($"地图改动 {name}: data.win 里没有这个房间（已改名或删除的房间暂不支持）");
-            if (rp.Width != null && rp.Width == 0) Err($"地图改动 {name}: 宽度不能为 0");
-            if (rp.Height != null && rp.Height == 0) Err($"地图改动 {name}: 高度不能为 0");
+                Err($"Map change {name}: data.win has no such room (renamed or deleted rooms are not supported yet)");
+            if (rp.Width != null && rp.Width == 0) Err($"Map change {name}: width must not be 0");
+            if (rp.Height != null && rp.Height == 0) Err($"Map change {name}: height must not be 0");
             var addIds = new HashSet<uint>();
             foreach (var ai in rp.InstancesAdd)
             {
-                if (string.IsNullOrWhiteSpace(ai.Object)) Err($"地图改动 {name}: 新增实例缺少对象名");
+                if (string.IsNullOrWhiteSpace(ai.Object)) Err($"Map change {name}: added instance is missing the object name");
                 else if (assets != null && !assets.GameObjects.Any(o => string.Equals(GameData.Name(o.Name), ai.Object, StringComparison.OrdinalIgnoreCase)))
-                    Err($"地图改动 {name}: data.win 里没有对象 {ai.Object}");
+                    Err($"Map change {name}: data.win has no object {ai.Object}");
                 if (ai.InstanceId != 0 && !addIds.Add(ai.InstanceId))
-                    Err($"地图改动 {name}: 新增实例 ID 重复 {ai.InstanceId}");
+                    Err($"Map change {name}: duplicate added instance id {ai.InstanceId}");
             }
             foreach (var mi in rp.InstancesModify)
             {
-                if (mi.InstanceId == 0) { Err($"地图改动 {name}: 修改实例必须带 InstanceId"); continue; }
+                if (mi.InstanceId == 0) { Err($"Map change {name}: a modified instance must carry InstanceId"); continue; }
                 if (string.IsNullOrWhiteSpace(mi.Object) && mi.X == null && mi.Y == null && mi.Layer == null
                     && mi.ScaleX == null && mi.ScaleY == null && mi.Rotation == null && mi.Color == null
                     && mi.ImageIndex == null && mi.ImageSpeed == null && mi.Nonexistent == null)
-                    Warn($"地图改动 {name}: 实例 {mi.InstanceId} 没写任何字段（不会产生改动）");
+                    Warn($"Map change {name}: instance {mi.InstanceId} sets no fields (produces no change)");
             }
             var removeIds = new HashSet<uint>();
             foreach (var ri in rp.InstancesRemove)
             {
-                if (ri.InstanceId == 0) Err($"地图改动 {name}: 删除实例必须带 InstanceId");
-                else if (!removeIds.Add(ri.InstanceId)) Warn($"地图改动 {name}: 删除实例 {ri.InstanceId} 重复");
+                if (ri.InstanceId == 0) Err($"Map change {name}: a removed instance must carry InstanceId");
+                else if (!removeIds.Add(ri.InstanceId)) Warn($"Map change {name}: duplicate removed instance {ri.InstanceId}");
             }
             foreach (var ts in rp.TilesSet)
             {
-                if (ts.Cells.Count == 0) Warn($"地图改动 {name}: 有一组瓦片写入是空的");
+                if (ts.Cells.Count == 0) Warn($"Map change {name}: one tile-write group is empty");
             }
             foreach (var layerName in rp.LayersRemove)
                 if (string.IsNullOrWhiteSpace(layerName))
-                    Warn($"地图改动 {name}: 有一个空的图层删除条目（会被忽略）");
+                    Warn($"Map change {name}: one empty layer-removal entry (ignored)");
             var addLayerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var la in rp.LayersAdd)
             {
                 var ln = (la.Name ?? "").Trim();
-                if (ln.Length == 0) { Warn($"地图改动 {name}: 新增图层缺 name（会被忽略）"); continue; }
-                if (!addLayerNames.Add(ln)) Warn($"地图改动 {name}: 新增图层 {ln} 名字重复");
+                if (ln.Length == 0) { Warn($"Map change {name}: an added layer has no name (ignored)"); continue; }
+                if (!addLayerNames.Add(ln)) Warn($"Map change {name}: duplicate added layer name {ln}");
                 var lt = (la.Type ?? "").Trim().ToLowerInvariant();
                 if (lt != "instances" && lt != "tiles" && lt != "assets")
-                    Warn($"地图改动 {name}: 图层 {ln} 的类型 {la.Type} 不支持（只支持 instances/tiles/assets，部署时会跳过）");
+                    Warn($"Map change {name}: layer {ln} type {la.Type} is not supported (only instances/tiles/assets; skipped on deploy)");
                 foreach (var ai in la.Instances)
                 {
-                    if (string.IsNullOrWhiteSpace(ai.Object)) Warn($"地图改动 {name}: 图层 {ln} 里有实例缺对象名");
+                    if (string.IsNullOrWhiteSpace(ai.Object)) Warn($"Map change {name}: an instance in layer {ln} is missing the object name");
                     else if (assets != null && !assets.GameObjects.Any(o => string.Equals(GameData.Name(o.Name), ai.Object, StringComparison.OrdinalIgnoreCase)))
-                        Warn($"地图改动 {name}: 图层 {ln} 的实例对象 {ai.Object} 在 data.win 里不存在");
+                        Warn($"Map change {name}: in layer {ln} the instance object {ai.Object} does not exist in data.win");
                 }
             }
             foreach (var lt in rp.LegacyTilesSet)
                 if (lt.Tiles.Count == 0)
-                    Warn($"地图改动 {name}: 旧式瓦片替换 {lt.Layer ?? "(第一层)"} 是空列表（会清空该层）");
+                    Warn($"Map change {name}: legacy tile replace {lt.Layer ?? "(first layer)"} is an empty list (this clears the layer)");
             if (!string.IsNullOrWhiteSpace(rp.Rename))
             {
                 var renamed = rp.Rename.Trim();
                 if (string.Equals(renamed, name, StringComparison.Ordinal))
-                    Warn($"地图改动 {name}: rename 与 name 相同（不会改名）");
+                    Warn($"Map change {name}: rename equals name (no rename happens)");
                 var renameLookup = baseline ?? assets;
                 if (renameLookup != null && renameLookup.Rooms.Any(x => string.Equals(GameData.Name(x.Name), renamed, StringComparison.OrdinalIgnoreCase)))
-                    Warn($"地图改动 {name}: 改名目标 {renamed} 已存在于 data.win（部署时会跳过改名）");
+                    Warn($"Map change {name}: rename target {renamed} already exists in data.win (rename skipped on deploy)");
                 if (rp.RemoveFromOrder == true)
-                    Warn($"地图改动 {name}: 同时改名 + 从房间顺序摘除（两者都会应用；摘除用旧名定位）");
+                    Warn($"Map change {name}: rename and room-order removal together (both apply; removal locates the old name)");
             }
         }
         var newRoomNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var nr in File.NewRooms)
         {
             var name = (nr.Name ?? "").Trim();
-            if (name.Length == 0) { Err("新增房间：名字不能为空"); continue; }
-            if (!newRoomNames.Add(name)) Err($"新增房间：名字重复 {name}");
-            if (patchedRooms.Contains(name)) Err($"新增房间 {name}: 同一名字又出现在地图改动里（新房间不能再打补丁）");
+            if (name.Length == 0) { Err("New room: name must not be empty"); continue; }
+            if (!newRoomNames.Add(name)) Err($"New room: duplicate name {name}");
+            if (patchedRooms.Contains(name)) Err($"New room {name}: the same name also appears in a map change (a new room cannot be patched)");
             var roomLookup = baseline ?? assets;
             if (roomLookup != null && roomLookup.Rooms.Any(x => string.Equals(GameData.Name(x.Name), name, StringComparison.OrdinalIgnoreCase)))
-                Err($"新增房间 {name}: data.win 里已经有同名房间（改名，或改用地图改动）");
-            if (nr.Width == 0 || nr.Height == 0) Err($"新增房间 {name}: 宽高不能为 0");
+                Err($"New room {name}: data.win already has a room with this name (rename it or use a map change)");
+            if (nr.Width == 0 || nr.Height == 0) Err($"New room {name}: width and height must not be 0");
             var newLayerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var la in nr.Layers)
             {
                 var ln = (la.Name ?? "").Trim();
-                if (ln.Length == 0) { Warn($"新增房间 {name}: 有图层缺 name（会被忽略）"); continue; }
-                if (!newLayerNames.Add(ln)) Warn($"新增房间 {name}: 图层 {ln} 名字重复");
+                if (ln.Length == 0) { Warn($"New room {name}: a layer has no name (ignored)"); continue; }
+                if (!newLayerNames.Add(ln)) Warn($"New room {name}: duplicate layer name {ln}");
                 var lt = (la.Type ?? "").Trim().ToLowerInvariant();
                 if (lt != "instances" && lt != "tiles" && lt != "assets")
-                    Warn($"新增房间 {name}: 图层 {ln} 的类型 {la.Type} 不支持（只支持 instances/tiles/assets，部署时会跳过）");
+                    Warn($"New room {name}: layer {ln} type {la.Type} is not supported (only instances/tiles/assets; skipped on deploy)");
                 foreach (var ai in la.Instances)
                     if (string.IsNullOrWhiteSpace(ai.Object))
-                        Warn($"新增房间 {name}: 图层 {ln} 里有实例缺对象名");
+                        Warn($"New room {name}: an instance in layer {ln} is missing the object name");
             }
         }
         return list;

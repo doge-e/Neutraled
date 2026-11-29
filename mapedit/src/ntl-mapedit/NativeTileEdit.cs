@@ -69,7 +69,7 @@ public sealed class NativeTilesetInfo
         }
     }
 
-    public override string ToString() => $"{Name}  {TileWidth}×{TileHeight} · {Columns} 列 · {TileCount} tiles";
+    public override string ToString() => $"{Name}  {TileWidth}×{TileHeight} · {Columns} cols · {TileCount} tiles";
 }
 
 /// <summary>

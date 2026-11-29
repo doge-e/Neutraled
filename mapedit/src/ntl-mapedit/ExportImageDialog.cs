@@ -26,7 +26,7 @@ public sealed class ExportImageDialog : Form
 
     public ExportImageDialog(string initialDirectory, string fileName)
     {
-        Text = "导出房间图片";
+        Text = "Export Room Image";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
@@ -44,7 +44,7 @@ public sealed class ExportImageDialog : Form
         string full;
         try { full = Path.Combine(dir, name); } catch { full = name; }
 
-        var caption = new Label { Text = "保存到：" };
+        var caption = new Label { Text = "Save to:" };
         caption.SetBounds(16, 19, 60, 20);
         Theme.StyleLabel(caption);
 
@@ -52,12 +52,12 @@ public sealed class ExportImageDialog : Form
         _path.Text = full;
         Theme.StyleTextBox(_path);
 
-        _browse.Text = "浏览…";
+        _browse.Text = "Browse…";
         _browse.SetBounds(424, 16, 80, 26);
         Theme.StyleButton(_browse);
         _browse.Click += (s, e) => Browse();
 
-        _guides.Text = "包含网格与辅助标记（默认只导出干净图片）";
+        _guides.Text = "Include grid and guide markers (clean image is exported by default)";
         _guides.SetBounds(80, 52, 424, 24);
         _guides.BackColor = Theme.Bg1;
         _guides.ForeColor = Theme.Text;
@@ -65,19 +65,19 @@ public sealed class ExportImageDialog : Form
 
         var hint = new Label
         {
-            Text = "图层显隐始终按当前画布状态：被你隐藏的图层不会出现在图片里。\r\n" +
-                   "网格线与辅助对象的虚线框是编辑时的脚手架，只有勾上上面那项才会画进图片。",
+            Text = "Layer visibility always follows the current canvas state: layers you hid will not appear in the image.\r\n" +
+                   "Grid lines and the dashed boxes of guide objects are editing scaffolding; they are drawn into the image only when the option above is checked.",
         };
         hint.SetBounds(80, 82, 424, 44);
         Theme.StyleLabel(hint, Theme.TextDim);
 
-        _ok.Text = "导出";
+        _ok.Text = "Export";
         _ok.SetBounds(338, 164, 78, 28);
         Theme.StyleButton(_ok, true);
         _ok.DialogResult = DialogResult.OK;
         _ok.Click += (s, e) => ValidateTarget();
 
-        _cancel.Text = "取消";
+        _cancel.Text = "Cancel";
         _cancel.SetBounds(426, 164, 78, 28);
         Theme.StyleButton(_cancel);
         _cancel.DialogResult = DialogResult.Cancel;
@@ -101,7 +101,7 @@ public sealed class ExportImageDialog : Form
         string target = FilePath;
         if (target.Length == 0)
         {
-            MessageBox.Show(this, "请填写保存路径。", "导出房间图片", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Please enter a save path.", "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
             return;
         }
@@ -110,7 +110,7 @@ public sealed class ExportImageDialog : Form
             string full = Path.GetFullPath(target);
             if (Path.GetDirectoryName(full) is not { Length: > 0 })
             {
-                MessageBox.Show(this, "保存路径缺少目录。", "导出房间图片", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "The save path has no directory.", "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
                 return;
             }
@@ -123,7 +123,7 @@ public sealed class ExportImageDialog : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "保存路径不合法：\n" + ex.Message, "导出房间图片", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Invalid save path:\n" + ex.Message, "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
         }
     }
@@ -132,8 +132,8 @@ public sealed class ExportImageDialog : Form
     {
         using var dlg = new SaveFileDialog
         {
-            Title = "导出房间图片",
-            Filter = "PNG 图片|*.png",
+            Title = "Export Room Image",
+            Filter = "PNG Image|*.png",
             DefaultExt = "png",
             AddExtension = true,
             FileName = Path.GetFileName(FilePath),

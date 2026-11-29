@@ -48,7 +48,7 @@ internal sealed class AssetPickerDialog : Form
 
         _filter = new TextBox { Dock = DockStyle.Top };
         Theme.StyleTextBox(_filter);
-        _filter.PlaceholderText = "筛选精灵名…";
+        _filter.PlaceholderText = "Filter sprite names…";
         var filterHost = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(10, 8, 10, 4), BackColor = Theme.Bg1 };
         filterHost.Controls.Add(_filter);
         _filter.Dock = DockStyle.Fill;
@@ -75,8 +75,8 @@ internal sealed class AssetPickerDialog : Form
         right.Controls.Add(_preview);
 
         var buttons = new Panel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(10, 8, 10, 8), BackColor = Theme.Bg1 };
-        _ok = new Button { Text = "确定", Dock = DockStyle.Right, Width = 96 };
-        var cancel = new Button { Text = "取消", Dock = DockStyle.Right, Width = 88, DialogResult = DialogResult.Cancel };
+        _ok = new Button { Text = "OK", Dock = DockStyle.Right, Width = 96 };
+        var cancel = new Button { Text = "Cancel", Dock = DockStyle.Right, Width = 88, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(_ok, true);
         Theme.StyleButton(cancel);
         _ok.Enabled = false;
@@ -123,7 +123,7 @@ internal sealed class AssetPickerDialog : Form
             {
                 Spr = spr,
                 Name = GameData.Name(spr.Name),
-                Detail = $"{tpag.SourceWidth}x{tpag.SourceHeight} · {spr.Textures.Count} 帧",
+                Detail = $"{tpag.SourceWidth}x{tpag.SourceHeight} · {spr.Textures.Count} frames",
             });
         }
         _all.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
@@ -147,7 +147,7 @@ internal sealed class AssetPickerDialog : Form
             Selected = null;
             _ok.Enabled = false;
             _preview.Image = null;
-            _info.Text = q.Length == 0 ? "没有可用的精灵资源。" : $"没有匹配「{q}」的精灵。";
+            _info.Text = q.Length == 0 ? "No sprite resources available." : $"No sprite matches '{q}'.";
         }
     }
 
@@ -200,7 +200,7 @@ internal sealed class AssetPickerDialog : Form
         _ok.Enabled = true;
         _preview.Image = MakeThumb(row.Spr, 160);
         var tpag = row.Spr.Textures[0].Texture;
-        _info.Text = $"名称  {row.Name}\n尺寸  {tpag?.SourceWidth}x{tpag?.SourceHeight}\n帧数  {row.Spr.Textures.Count}";
+        _info.Text = $"Name  {row.Name}\nSize  {tpag?.SourceWidth}x{tpag?.SourceHeight}\nFrames  {row.Spr.Textures.Count}";
     }
 
     private Bitmap? MakeThumb(UndertaleSprite spr, int size)

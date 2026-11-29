@@ -20,15 +20,15 @@ public static class NtlmodInstaller
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(gameRoot)) return new Result(false, "游戏根目录为空", "");
-            if (!File.Exists(packagePath)) return new Result(false, "包不存在：" + packagePath, "");
+            if (string.IsNullOrWhiteSpace(gameRoot)) return new Result(false, "Game root directory is empty", "");
+            if (!File.Exists(packagePath)) return new Result(false, "Package not found: " + packagePath, "");
 
             string id = "", author = "", leafFromJson = "";
             using (var zip = ZipFile.OpenRead(packagePath))
             {
                 var entry = zip.Entries.FirstOrDefault(e =>
                     string.Equals(e.FullName.Replace('\\', '/'), "mod.json", StringComparison.OrdinalIgnoreCase));
-                if (entry == null) return new Result(false, "包内没有 mod.json（不是 .ntlmod 包？）", "");
+                if (entry == null) return new Result(false, "No mod.json in the package (not an .ntlmod package?)", "");
                 using var sr = new StreamReader(entry.Open());
                 using var doc = JsonDocument.Parse(sr.ReadToEnd());
                 var root = doc.RootElement;
@@ -36,14 +36,14 @@ public static class NtlmodInstaller
                 author = SafeSegment(GetStr(root, "author"));
                 leafFromJson = SafeSegment(GetStr(root, "chapter"));
             }
-            if (id.Length == 0) return new Result(false, "mod.json 缺 id（无法确定安装目录）", "");
+            if (id.Length == 0) return new Result(false, "mod.json has no id (cannot determine the install directory)", "");
             if (author.Length == 0) author = "Neutraled";
 
             string leaf = FirstNonEmpty(leafHint, LeafFromFileName(packagePath), leafFromJson);
             if (!IsLeaf(leaf))
                 return new Result(false, string.IsNullOrWhiteSpace(leafHint)
-                    ? "无法确定部署叶子（需要 root 或 chapter1..chapter7）：可显式传 leaf 参数，或把包名写成 <id>-chapterN.ntlmod"
-                    : "leaf 必须是 root 或 chapter1..chapter7：" + leafHint, "");
+                    ? "Cannot determine the deploy leaf (expected root or chapter1..chapter7): pass the leaf argument explicitly, or name the package <id>-chapterN.ntlmod"
+                    : "leaf must be root or chapter1..chapter7: " + leafHint, "");
 
             string modsRoot = Path.Combine(gameRoot, "Neutraled", "mods");
             string target = Path.Combine(modsRoot, id, author, leaf);
@@ -58,11 +58,11 @@ public static class NtlmodInstaller
             Directory.CreateDirectory(target);
             ZipFile.ExtractToDirectory(packagePath, target, true);
             int files = Directory.GetFiles(target, "*", SearchOption.AllDirectories).Length;
-            return new Result(true, "已安装到 " + target + "（" + files + " 个文件）；重新部署或启动 Neutraled 后生效", target);
+            return new Result(true, "Installed to " + target + " (" + files + " files); takes effect after redeploying or starting Neutraled", target);
         }
         catch (Exception ex)
         {
-            return new Result(false, "安装失败：" + ex.Message, "");
+            return new Result(false, "Install failed: " + ex.Message, "");
         }
     }
 

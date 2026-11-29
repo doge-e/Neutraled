@@ -200,7 +200,7 @@ $ok8 = Check $r8 0 $need8 @()
 Report '无源码树 → 降级放行（发布版/仓库外不误报）' $ok8 (Why $r8 0 $need8 @())
 
 $missing = Join-Path $script:work 'missing\ntl-mapedit.dll'
-$need9 = @('--expect-assembly 不一致')
+$need9 = @('--expect-assembly mismatch')
 $r9 = Run-Case $hExe @('mapedit', 'mapedit-test', $src, $workDir, '--filter', 'identity', '--expect-assembly', $missing) 'case9-expect.log'
 $ok9 = Check $r9 3 $need9 @('MAPEDIT-TEST PASS')
 Report '--expect-assembly 路径不符 → 退出码 3' $ok9 (Why $r9 3 $need9 @('MAPEDIT-TEST PASS'))

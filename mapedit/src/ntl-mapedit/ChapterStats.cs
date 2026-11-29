@@ -65,8 +65,8 @@ public sealed class ChapterStatsRow
         get
         {
             if (Issues.Count == 0) return "";
-            if (Issues.Count <= 3) return string.Join("；", Issues.Select(i => i.Text));
-            return string.Join("；", Issues.Take(3).Select(i => i.Text)) + "；…另 " + (Issues.Count - 3) + " 条";
+            if (Issues.Count <= 3) return string.Join("; ", Issues.Select(i => i.Text));
+            return string.Join("; ", Issues.Take(3).Select(i => i.Text)) + "; … " + (Issues.Count - 3) + " more";
         }
     }
 }
@@ -82,7 +82,7 @@ public static class ChapterStats
     public const int MaxRecommendedInstances = 500;
 
     /// <summary>Table columns (order matches <see cref="SortRows"/>'s column argument).</summary>
-    public static readonly string[] ColumnTitles = { "序号", "房间名", "宽×高", "实例数", "图块数", "图层数", "分类分布", "标记" };
+    public static readonly string[] ColumnTitles = { "#", "Room", "W×H", "Instances", "Tiles", "Layers", "Categories", "Flags" };
 
     public static readonly ChapterIssueKind[] AllIssueKinds =
     {
@@ -94,26 +94,26 @@ public static class ChapterStats
     /// <summary>Short Chinese name of a rule (check-box text).</summary>
     public static string IssueName(ChapterIssueKind kind) => kind switch
     {
-        ChapterIssueKind.EmptyRoom => "空房间（无实例、无图块）",
-        ChapterIssueKind.LayersWithoutInstances => "有图层但没有实例",
-        ChapterIssueKind.TooManyInstances => "实例数超过 " + MaxRecommendedInstances,
-        ChapterIssueKind.BadRoomSize => "尺寸不是 8 的倍数",
-        ChapterIssueKind.InstanceOutside => "实例坐标在房间外",
-        ChapterIssueKind.DuplicateName => "房间名重复",
-        ChapterIssueKind.EmptyLayerType => "空图层类型（有层无内容）",
+        ChapterIssueKind.EmptyRoom => "Empty room (no instances, no tiles)",
+        ChapterIssueKind.LayersWithoutInstances => "Layers but no instances",
+        ChapterIssueKind.TooManyInstances => "Instance count over " + MaxRecommendedInstances,
+        ChapterIssueKind.BadRoomSize => "Size is not a multiple of 8",
+        ChapterIssueKind.InstanceOutside => "Instance coordinates outside the room",
+        ChapterIssueKind.DuplicateName => "Duplicate room name",
+        ChapterIssueKind.EmptyLayerType => "Empty layer type (layer present, no content)",
         _ => kind.ToString(),
     };
 
     /// <summary>One-line description of a rule (check-box tooltip).</summary>
     public static string IssueDescription(ChapterIssueKind kind) => kind switch
     {
-        ChapterIssueKind.EmptyRoom => "实例数为 0 且图块数也为 0：通常是没做完或复制后清空的房间。",
-        ChapterIssueKind.LayersWithoutInstances => "房间有图层但一个实例都没有：检查是只放了瓦片，还是忘了摆东西。",
-        ChapterIssueKind.TooManyInstances => "实例数超过 " + MaxRecommendedInstances + "：常见于批量复制粘贴堆积，编辑和运行都会变慢。",
-        ChapterIssueKind.BadRoomSize => "宽或高不是 8 的倍数：网格吸附与整格对齐会错位。",
-        ChapterIssueKind.InstanceOutside => "实例坐标（X/Y）落在 0..宽 / 0..高 之外：编辑器看不到，但游戏里仍然会创建。",
-        ChapterIssueKind.DuplicateName => "多个房间资源同名：保存时可能互相覆盖，门/代码里的旧名也会失效。",
-        ChapterIssueKind.EmptyLayerType => "房间里有某种类型的图层，但该类型所有层加起来没有任何内容。",
+        ChapterIssueKind.EmptyRoom => "0 instances and 0 tiles: usually an unfinished room or one emptied after copying.",
+        ChapterIssueKind.LayersWithoutInstances => "The room has layers but no instances at all: check whether only tiles were placed or objects were forgotten.",
+        ChapterIssueKind.TooManyInstances => "Instance count over " + MaxRecommendedInstances + ": common when bulk copy-paste piles up; both editing and running get slower.",
+        ChapterIssueKind.BadRoomSize => "Width or height is not a multiple of 8: grid snapping and whole-cell alignment get misaligned.",
+        ChapterIssueKind.InstanceOutside => "Instance coordinates (X/Y) fall outside 0..width / 0..height: invisible in the editor but still created in the game.",
+        ChapterIssueKind.DuplicateName => "Several room resources share a name: they may overwrite each other on save, and old names in doors/code stop resolving.",
+        ChapterIssueKind.EmptyLayerType => "The room has layers of some type, but all layers of that type together contain nothing.",
         _ => "",
     };
 
@@ -176,16 +176,16 @@ public static class ChapterStats
         bool On(ChapterIssueKind kind) => rules == null || rules.Contains(kind);
 
         if (On(ChapterIssueKind.EmptyRoom) && row.InstanceCount == 0 && row.TileCount == 0)
-            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.EmptyRoom, Text = "空房间（实例 0、图块 0）" });
+            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.EmptyRoom, Text = "Empty room (0 instances, 0 tiles)" });
 
         if (On(ChapterIssueKind.LayersWithoutInstances) && row.InstanceCount == 0 && row.LayerCount > 0)
-            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.LayersWithoutInstances, Text = "有 " + row.LayerCount + " 个图层但没有实例" });
+            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.LayersWithoutInstances, Text = "Has " + row.LayerCount + " layers but no instances" });
 
         if (On(ChapterIssueKind.TooManyInstances) && row.InstanceCount > MaxRecommendedInstances)
-            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.TooManyInstances, Text = "实例数 " + row.InstanceCount + " 超过 " + MaxRecommendedInstances });
+            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.TooManyInstances, Text = "Instance count " + row.InstanceCount + " exceeds " + MaxRecommendedInstances });
 
         if (On(ChapterIssueKind.BadRoomSize) && (row.Width % 8 != 0 || row.Height % 8 != 0))
-            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.BadRoomSize, Text = "尺寸 " + row.Width + "×" + row.Height + " 不是 8 的倍数" });
+            row.Issues.Add(new ChapterIssue { Kind = ChapterIssueKind.BadRoomSize, Text = "Size " + row.Width + "×" + row.Height + " is not a multiple of 8" });
 
         if (On(ChapterIssueKind.InstanceOutside))
         {
@@ -194,7 +194,7 @@ public static class ChapterStats
                 row.Issues.Add(new ChapterIssue
                 {
                     Kind = ChapterIssueKind.InstanceOutside,
-                    Text = count + " 个实例坐标在房间外（例 " + sample + "）",
+                    Text = count + " instances have coordinates outside the room (e.g. " + sample + ")",
                 });
         }
 
@@ -211,7 +211,7 @@ public static class ChapterStats
                 row.Issues.Add(new ChapterIssue
                 {
                     Kind = ChapterIssueKind.DuplicateName,
-                    Text = "房间名重复（另有 " + same + " 个同名房间）",
+                    Text = "Duplicate room name (" + same + " other rooms share this name)",
                 });
         }
 
@@ -222,7 +222,7 @@ public static class ChapterStats
                 row.Issues.Add(new ChapterIssue
                 {
                     Kind = ChapterIssueKind.EmptyLayerType,
-                    Text = "空图层：" + string.Join("、", empty),
+                    Text = "Empty layers: " + string.Join(", ", empty),
                 });
         }
     }
@@ -278,16 +278,16 @@ public static class ChapterStats
     /// <summary>Chinese name of a layer type (empty string = this type does not take part in the empty-layer check, e.g. Path).</summary>
     public static string LayerTypeName(UndertaleRoom.LayerType type) => type switch
     {
-        UndertaleRoom.LayerType.Instances => "实例层",
-        UndertaleRoom.LayerType.Assets => "资产层",
-        UndertaleRoom.LayerType.Tiles => "瓦片层",
-        UndertaleRoom.LayerType.Background => "背景层",
+        UndertaleRoom.LayerType.Instances => "Instances",
+        UndertaleRoom.LayerType.Assets => "Assets",
+        UndertaleRoom.LayerType.Tiles => "Tiles",
+        UndertaleRoom.LayerType.Background => "Background",
         _ => "",
     };
 
     /// <summary>Text of the totals row at the bottom of the table.</summary>
     public static string Summary(int total, int flagged)
-        => "共 " + total + " 个房间，其中 " + flagged + " 个有标记";
+        => "Total " + total + " rooms, " + flagged + " flagged";
 
     /// <summary>Number of flagged rooms.</summary>
     public static int FlaggedCount(IEnumerable<ChapterStatsRow>? rows)

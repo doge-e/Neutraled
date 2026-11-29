@@ -69,7 +69,7 @@ public static class RoomDiff
             if (er == null) continue;
             var name = GameData.Name(er.Name);
             if (!editedNames.Add(name))
-                result.AddWarning("房间重名：" + name + "（后一个会在部署时被 roomPatches 忽略）");
+                result.AddWarning("duplicate room name: " + name + " (the later one is ignored by roomPatches on deploy)");
         }
 
         // Rename pairing: at the same index position an "old name disappears + new name appears", and the old name is not kept elsewhere -> treat it as a rename.
@@ -124,7 +124,7 @@ public static class RoomDiff
         {
             if (editedNames.Contains(kv.Key) || renamedOld.Contains(kv.Key)) continue;
             if (InRoomOrder(baseline, kv.Value)) result.Patches.Add(new RoomPatch { Name = kv.Key, RemoveFromOrder = true });
-            else result.AddWarning("原版房间 " + kv.Key + " 已删除：它本来就不在房间顺序里，无法表达（该改动不会进入 mod）");
+            else result.AddWarning("vanilla room " + kv.Key + " removed: it was not in the room order anyway, so this cannot be expressed (the change will not go into the mod)");
         }
 
         return result;
@@ -254,7 +254,7 @@ public static class RoomDiff
             if (inst == null) continue;
             if (map.ContainsKey(inst.InstanceID))
             {
-                result.AddWarning("房间 " + roomName + " 的实例 ID 重复：" + inst.InstanceID + "（后一个不会进差分）");
+                result.AddWarning("duplicate instance ID in room " + roomName + ": " + inst.InstanceID + " (the later one is not diffed)");
                 continue;
             }
             map[inst.InstanceID] = new InstEntry(inst, GameData.Name(layer.LayerName));
@@ -325,7 +325,7 @@ public static class RoomDiff
                 var n = GameData.Name(l.LayerName);
                 if (!editSet.Add(n))
                 {
-                    result.AddWarning("房间 " + name + " 的图层重名：" + n + "（后一个不会进差分）");
+                    result.AddWarning("duplicate layer name in room " + name + ": " + n + " (the later one is not diffed)");
                     continue;
                 }
                 editOrder.Add(n);
@@ -339,7 +339,7 @@ public static class RoomDiff
         {
             var keep = removed[removed.Count - 1];
             removed.RemoveAt(removed.Count - 1);
-            result.AddWarning("房间 " + name + " 的图层全被删除：至少保留一个图层，图层 " + keep + " 的删除不会进入 mod");
+            result.AddWarning("all layers of room " + name + " were deleted: keep at least one layer, so the deletion of layer " + keep + " will not go into the mod");
         }
 
         foreach (var n in removed) patch.LayersRemove.Add(n);
@@ -410,8 +410,8 @@ public static class RoomDiff
                 return spec;
             }
             default:
-                result.AddWarning("房间 " + roomName + " 的新增图层 " + name + " 类型为 " + layer.LayerType +
-                    "：roomPatches 只能新增 instances/tiles/assets 图层，该层内容不会进入 mod");
+                result.AddWarning("room " + roomName + " has a new layer " + name + " with type " + layer.LayerType +
+                    ": roomPatches can only add instances/tiles/assets layers, so this layer's content will not go into the mod");
                 return null;
         }
     }
@@ -423,8 +423,8 @@ public static class RoomDiff
         int n = (ad.Sprites?.Count ?? 0) + (ad.Sequences?.Count ?? 0) + (ad.NineSlices?.Count ?? 0)
                 + (ad.ParticleSystems?.Count ?? 0) + (ad.TextItems?.Count ?? 0);
         if (n > 0)
-            result.AddWarning("房间 " + roomName + " 的图层 " + layerName + " 含 " + n +
-                " 个精灵/序列/九宫格等资源实例：roomPatches 只能表达旧式瓦片，这些内容不会进入 mod");
+            result.AddWarning("room " + roomName + " layer " + layerName + " contains " + n +
+                " sprite/sequence/nine-slice resource instances: roomPatches can only express legacy tiles, so this content will not go into the mod");
     }
 
     private static RoomTileDef NewTileDef(UndertaleRoom.Tile t) => new()
@@ -458,8 +458,8 @@ public static class RoomDiff
             if (bRows == null || bRows.Length == 0) continue;         // The baseline has no tile layer of the same name: treat it as an added layer
             if (bl?.TilesData?.Background != null && el.TilesData?.Background != null
                 && !ReferenceEquals(bl.TilesData.Background, el.TilesData.Background))
-                result.AddWarning("房间 " + name + " 的瓦片层 " + layerName + " 换了 tileset：" +
-                    GameData.Name(el.TilesData.Background.Name) + "（roomPatches 不支持改 tileset，会沿用基线）");
+                result.AddWarning("room " + name + " tile layer " + layerName + " tileset " +
+                    GameData.Name(el.TilesData.Background.Name) + " (roomPatches cannot change the tileset, the baseline one is kept)");
             var cells = new List<RoomTileCell>();
             int oob = 0;
             for (int y = 0; y < rows.Length; y++)
@@ -484,8 +484,8 @@ public static class RoomDiff
                 }
             }
             if (oob > 0)
-                result.AddWarning("房间 " + name + " 的瓦片层 " + layerName + " 有 " + oob +
-                    " 格超出基线尺寸：请先恢复房间尺寸或重开工程（超出部分不会进入 mod）");
+                result.AddWarning("room " + name + " tile layer " + layerName + " has " + oob +
+                    " cells outside the baseline size: restore the room size or reopen the project first (the extra cells will not go into the mod)");
             if (cells.Count > 0) patch.TilesSet.Add(new RoomTileSet { Layer = layerName, Cells = cells });
         }
     }

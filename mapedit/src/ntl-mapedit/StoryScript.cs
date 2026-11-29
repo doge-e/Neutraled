@@ -180,13 +180,13 @@ public static class StoryScript
     /// <summary>Readable summary of the card stream (for self-test/logging).</summary>
     public static string Describe(IReadOnlyList<StoryCard>? cards)
     {
-        if (cards == null || cards.Count == 0) return "(空)";
+        if (cards == null || cards.Count == 0) return "(empty)";
         return string.Join(" ", cards.Select(c => c.Kind switch
         {
             StoryCardKind.Dialogue => "[" + (c.Speaker.Length > 0 ? c.Speaker : "?") + "] " +
                                       (c.Player.Length > 24 ? c.Player[..24] + "…" : c.Player),
-            StoryCardKind.Choice => "[选项] " + c.Player,
-            StoryCardKind.Wait => "[等 " + c.Args + "]",
+            StoryCardKind.Choice => "[choice] " + c.Player,
+            StoryCardKind.Wait => "[wait " + c.Args + "]",
             _ => "[" + c.Command + "]",
         }));
     }

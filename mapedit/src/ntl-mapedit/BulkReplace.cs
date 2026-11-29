@@ -38,11 +38,11 @@ public sealed class BulkReplaceRequest
 
     public string DescribeSource() => Kind == BulkReplaceKind.Tiles
         ? (SourceBackground != null ? GameData.Name(SourceBackground.Name) + " " : "") + "tile " + SourceTileId
-        : "对象 " + GameData.Name(SourceObject?.Name);
+        : "Object " + GameData.Name(SourceObject?.Name);
 
     public string DescribeTarget() => Kind == BulkReplaceKind.Tiles
-        ? "tile " + TargetTileId + (ClearTargetTileFlags ? "（清翻转/旋转位）" : "（保留翻转/旋转位）")
-        : "对象 " + GameData.Name(TargetObject?.Name);
+        ? "tile " + TargetTileId + (ClearTargetTileFlags ? " (clear flip/rotation bits)" : " (keep flip/rotation bits)")
+        : "Object " + GameData.Name(TargetObject?.Name);
 
     public string Describe() => DescribeSource() + " → " + DescribeTarget();
 }

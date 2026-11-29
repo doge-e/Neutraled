@@ -29,7 +29,7 @@ public static class RecentStore
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("[recent] 读取失败（忽略）: " + ex.Message);
+            Console.Error.WriteLine("[recent] load failed (ignored): " + ex.Message);
         }
         return null;
     }
@@ -52,7 +52,7 @@ public static class RecentStore
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("[recent] 写入失败（忽略）: " + ex.Message);
+            Console.Error.WriteLine("[recent] write failed (ignored): " + ex.Message);
             return false;
         }
     }

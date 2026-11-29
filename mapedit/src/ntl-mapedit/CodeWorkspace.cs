@@ -145,8 +145,8 @@ public sealed class CodeWorkspace : UserControl
         _logTimer.Start();
         PollLog();
         StatusChanged?.Invoke(_neutraledRoot == null
-            ? "代码工作区：未找到 Neutraled 目录（文件树为空）"
-            : $"代码工作区就绪：{_neutraledRoot}  ·  符号 {_symbols.Count} 个");
+            ? "Code workspace: Neutraled directory not found (file tree is empty)"
+            : $"Code workspace ready: {_neutraledRoot}  ·  {_symbols.Count} symbols");
     }
 
     /// <summary>
@@ -188,21 +188,21 @@ public sealed class CodeWorkspace : UserControl
             return b;
         }
 
-        Btn("新建", 52, NewFile, "新建一个空脚本（Ctrl+N）。保存时选择路径，默认落在 Neutraled\\live。");
-        Btn("打开", 52, OpenFileDialog, "打开 .ntl / .gml / .json / .txt（Ctrl+O）。");
-        Btn("保存", 52, () => Save(_currentFile), "保存当前文件（Ctrl+S，UTF-8 无 BOM）。");
+        Btn("New", 52, NewFile, "Create an empty script (Ctrl+N). Choose the path on save; it defaults to Neutraled\\live.");
+        Btn("Open", 52, OpenFileDialog, "Open .ntl / .gml / .json / .txt (Ctrl+O).");
+        Btn("Save", 52, () => Save(_currentFile), "Save the current file (Ctrl+S, UTF-8 without BOM).");
         flow.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 1, 6, 0) });
-        Btn("刷新", 52, ReloadTree, "重新扫描 live / mods / docs（外部新建或删除文件后用）。");
-        Btn("补全", 52, () => _editor.ShowCompletion(), "调出补全列表（Ctrl+Space）：内置函数 + api-registry 里的宿主函数与 mod 符号。");
+        Btn("Refresh", 52, ReloadTree, "Rescan live / mods / docs (use after creating or deleting files outside the editor).");
+        Btn("Complete", 52, () => _editor.ShowCompletion(), "Show the completion list (Ctrl+Space): built-in functions + host functions and mod symbols from api-registry.");
         flow.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 1, 6, 0) });
-        Btn("热重载", 68, RequestHotReload, "写 <Neutraled>\\reload.flag：游戏里执行下一帧时重载 live 脚本（改完 live 脚本用这个，不用重启游戏）。");
-        Btn("打开目录", 78, OpenNeutraledDir, "在资源管理器里打开 Neutraled 根目录（live / mods / docs 都在其下）。");
-        Btn("日志", 52, () => { LogVisible = !LogVisible; }, "显示 / 隐藏底部日志（读 %LOCALAPPDATA%\\DELTARUNE\\Neutraled\\dr-api.log 尾部）。");
+        Btn("Hot reload", 68, RequestHotReload, "Writes <Neutraled>\\reload.flag: the game reloads live scripts on the next frame (use this after editing live scripts; no game restart needed).");
+        Btn("Open folder", 78, OpenNeutraledDir, "Open the Neutraled root folder in Explorer (live / mods / docs are all under it).");
+        Btn("Log", 52, () => { LogVisible = !LogVisible; }, "Show / hide the bottom log (reads the tail of %LOCALAPPDATA%\\DELTARUNE\\Neutraled\\dr-api.log).");
         flow.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 1, 6, 0) });
-        Btn("导出原版", 68, ExportVanillaCode, "把当前 data.win 的全部代码反编译成一个只读文本树（%APPDATA%\\Neutraled\\mapedit\\vanilla\\ch<N>），后台跑，不影响编辑脚本。");
-        Btn("搜原版", 56, SearchVanillaContent, "拿过滤框里的关键字去扫原版代码全文（后台），结果显示在左树里，双击跳到那一行。");
+        Btn("Export vanilla", 68, ExportVanillaCode, "Decompile all code of the current data.win into a read-only text tree (%APPDATA%\\Neutraled\\mapedit\\vanilla\\ch<N>); it runs in the background and does not block the script editor.");
+        Btn("Search vanilla", 56, SearchVanillaContent, "Scan all vanilla code for the keyword in the filter box (in the background); results appear in the left tree, double-click to jump to that line.");
 
-        _fileLabel.Text = "未打开文件";
+        _fileLabel.Text = "No file open";
         _fileLabel.Dock = DockStyle.Right;
         _fileLabel.Width = 210;
         _fileLabel.AutoEllipsis = true;
@@ -245,7 +245,7 @@ public sealed class CodeWorkspace : UserControl
         _tree.BeforeExpand += (_, e) => EnsureVanillaDirLoaded(e.Node);
         _tree.AfterSelect += (_, e) => DescribeNode(e.Node);
         var tip = new ToolTip();
-        tip.SetToolTip(_tree, "原版代码（只读）= 当前 data.win 反编译出来的原版逻辑\nlive = 运行时脚本（游戏里热重载）\nmods = 编译期 mod\ndocs = 文档\n双击打开；原版代码只读，Ctrl+S 不会写盘");
+        tip.SetToolTip(_tree, "Vanilla code (read-only) = vanilla logic decompiled from the current data.win\nlive = runtime scripts (hot-reloaded in game)\nmods = compile-time mods\ndocs = documentation\nDouble-click to open; vanilla code is read-only, Ctrl+S does not write to disk");
 
         // A filter box above the file tree (filters vanilla code file names; together with the "Search vanilla" button it can search full text).
         _treeHost.Dock = DockStyle.Fill;
@@ -262,10 +262,10 @@ public sealed class CodeWorkspace : UserControl
         _filter.BackColor = Theme.Bg2;
         _filter.ForeColor = Theme.Text;
         _filter.Font = Theme.UI(9f);
-        _filter.PlaceholderText = "过滤原版代码（按文件名）";
+        _filter.PlaceholderText = "Filter vanilla code (by file name)";
         _filter.Margin = new Padding(0);
         _filter.TextChanged += (_, _) => { _filterTimer.Stop(); _filterTimer.Start(); };
-        _tips.SetToolTip(_filter, "输入文件名片段 → 只列命中的原版代码文件；输入关键字点「搜原版」→ 搜全文。");
+        _tips.SetToolTip(_filter, "Type a file name fragment → list only matching vanilla code files; type a keyword and click \"Search vanilla\" → search the full text.");
 
         _tree.Margin = new Padding(0);
         _treeHost.Controls.Add(_filter, 0, 0);
@@ -424,14 +424,14 @@ public sealed class CodeWorkspace : UserControl
 
             if (string.IsNullOrEmpty(_neutraledRoot) || !Directory.Exists(_neutraledRoot))
             {
-                _tree.Nodes.Add(new TreeNode("（未找到 Neutraled 目录）") { ForeColor = Theme.TextDim });
+                _tree.Nodes.Add(new TreeNode("(Neutraled directory not found)") { ForeColor = Theme.TextDim });
             }
             else
             {
-                AddRoot("live", Path.Combine(_neutraledRoot, "live"), "运行时脚本：改了写 reload.flag 热重载");
-                AddRoot("mods", Path.Combine(_neutraledRoot, "mods"), "编译期 mod");
-                AddRoot("docs", Path.Combine(_neutraledRoot, "docs"), "文档");
-                if (_tree.Nodes.Count <= 1) _tree.Nodes.Add(new TreeNode("（目录为空）") { ForeColor = Theme.TextDim });
+                AddRoot("live", Path.Combine(_neutraledRoot, "live"), "Runtime scripts: after editing, write reload.flag to hot-reload");
+                AddRoot("mods", Path.Combine(_neutraledRoot, "mods"), "Compile-time mods");
+                AddRoot("docs", Path.Combine(_neutraledRoot, "docs"), "Documentation");
+                if (_tree.Nodes.Count <= 1) _tree.Nodes.Add(new TreeNode("(directory is empty)") { ForeColor = Theme.TextDim });
             }
 
             // The script tree is fully expanded (few files); the vanilla tree expands only the root, and subdirectories are scanned when the user opens them (3000 files cannot be preloaded).
@@ -448,7 +448,7 @@ public sealed class CodeWorkspace : UserControl
     {
         var node = new TreeNode(label) { ForeColor = Theme.Text, ToolTipText = tip };
         if (Directory.Exists(dir)) FillNode(node, dir, 0);
-        else node.Nodes.Add(new TreeNode("（不存在）") { ForeColor = Theme.TextDim });
+        else node.Nodes.Add(new TreeNode("(does not exist)") { ForeColor = Theme.TextDim });
         _tree.Nodes.Add(node);
     }
 
@@ -491,7 +491,7 @@ public sealed class CodeWorkspace : UserControl
             TreeFileCount++;
             var size = 0L;
             try { size = new FileInfo(f).Length; } catch { }
-            var item = new TreeNode(Path.GetFileName(f)) { Tag = f, ToolTipText = f + "\n" + size + " 字节" };
+            var item = new TreeNode(Path.GetFileName(f)) { Tag = f, ToolTipText = f + "\n" + size + " bytes" };
             parent.Nodes.Add(item);
         }
     }
@@ -504,12 +504,12 @@ public sealed class CodeWorkspace : UserControl
         string stateNote = "";
         if (_vanillaDir == null)
         {
-            root = new TreeNode("原版代码（只读）· 未打开 data.win") { ForeColor = Theme.TextDim };
+            root = new TreeNode("Vanilla code (read-only) · no data.win open") { ForeColor = Theme.TextDim };
         }
         else if (!VanillaDirReady(_vanillaDir))
         {
-            root = new TreeNode("原版代码（只读）· ch" + _chapter + " · 未导出") { ForeColor = Theme.TextDim };
-            root.Nodes.Add(new TreeNode("（点工具栏「导出原版」把 data.win 反编译出来）") { ForeColor = Theme.TextDim });
+            root = new TreeNode("Vanilla code (read-only) · ch" + _chapter + " · not exported") { ForeColor = Theme.TextDim };
+            root.Nodes.Add(new TreeNode("(click \"Export vanilla\" in the toolbar to decompile data.win)") { ForeColor = Theme.TextDim });
         }
         else
         {
@@ -519,10 +519,10 @@ public sealed class CodeWorkspace : UserControl
             var vinfo = VanillaSource.Read(_vanillaDir);
             var vstate = VanillaSource.Compare(vinfo, _dataPath, out var vwhy);
 
-            var title = "原版代码（只读）· ch" + _chapter;
-            if (vstate == VanillaFreshness.Suspect) title += " · ⚠ 导出期间变化";
-            else if (vstate == VanillaFreshness.Stale) title += " · ⚠ 已过期";
-            else if (vstate == VanillaFreshness.Unknown) title += " · 未校验";
+            var title = "Vanilla code (read-only) · ch" + _chapter;
+            if (vstate == VanillaFreshness.Suspect) title += " · ⚠ changed during export";
+            else if (vstate == VanillaFreshness.Stale) title += " · ⚠ stale";
+            else if (vstate == VanillaFreshness.Unknown) title += " · unverified";
             root = new TreeNode(title)
             {
                 ForeColor = vstate == VanillaFreshness.Unknown ? Theme.TextDim
@@ -532,19 +532,19 @@ public sealed class CodeWorkspace : UserControl
             if (vstate == VanillaFreshness.Suspect)
             {
                 root.Nodes.Add(new TreeNode("⚠ " + vwhy) { ForeColor = Theme.Red });
-                root.Nodes.Add(new TreeNode("（不能当当前 data.win 的代码用；点工具栏「导出原版」重导一次）") { ForeColor = Theme.TextDim });
-                stateNote = "⚠ 这棵树生成时有变化：" + vwhy + "；建议重新导出";
+                root.Nodes.Add(new TreeNode("(cannot be used as code for the current data.win; click \"Export vanilla\" in the toolbar to export again)") { ForeColor = Theme.TextDim });
+                stateNote = "⚠ This tree changed while being generated: " + vwhy + "; re-export recommended";
             }
             else if (vstate == VanillaFreshness.Stale)
             {
-                root.Nodes.Add(new TreeNode("⚠ 已过期：" + vwhy) { ForeColor = Theme.Red });
-                root.Nodes.Add(new TreeNode("（点工具栏「导出原版」重跑一次即可更新；ch2 实测约 40 秒）") { ForeColor = Theme.TextDim });
-                stateNote = "⚠ 树里的代码不是当前 data.win 的：" + vwhy;
+                root.Nodes.Add(new TreeNode("⚠ Stale: " + vwhy) { ForeColor = Theme.Red });
+                root.Nodes.Add(new TreeNode("(click \"Export vanilla\" in the toolbar to update; ch2 takes about 40 seconds in practice)") { ForeColor = Theme.TextDim });
+                stateNote = "⚠ The code in this tree is not from the current data.win: " + vwhy;
             }
             else if (vstate == VanillaFreshness.Unknown)
             {
-                root.Nodes.Add(new TreeNode("（" + vwhy + "；点「导出原版」重跑会把来源记录补上）") { ForeColor = Theme.TextDim });
-                stateNote = "未校验：" + vwhy;
+                root.Nodes.Add(new TreeNode(" (" + vwhy + "; running \"Export vanilla\" again will fill in the source record)") { ForeColor = Theme.TextDim });
+                stateNote = "Unverified: " + vwhy;
             }
             foreach (var sub in new[] { "objects", "scripts", "rooms", "child", "orphan" })
             {
@@ -553,11 +553,11 @@ public sealed class CodeWorkspace : UserControl
                 root.Nodes.Add(MakeVanillaDirNode(sub, dir));
             }
             if (root.Nodes.Count == 0)
-                root.Nodes.Add(new TreeNode("（没有导出内容，点「导出原版」重跑一次）") { ForeColor = Theme.TextDim });
+                root.Nodes.Add(new TreeNode("(nothing exported yet; click \"Export vanilla\" to run it again)") { ForeColor = Theme.TextDim });
         }
         root.ToolTipText = _vanillaDir == null
-            ? "打开一个 data.win 之后就能把它的代码反编译出来读"
-            : "来源：" + (_dataPath ?? "?") + "\n缓存：" + _vanillaDir + "\n只读：Ctrl+S 不写盘，也不会改 data.win"
+            ? "Open a data.win to decompile its code and read it"
+            : "Source: " + (_dataPath ?? "?") + "\ncache: " + _vanillaDir + "\nread-only: Ctrl+S does not write to disk and does not modify data.win"
               + (stateNote.Length > 0 ? "\n" + stateNote : "");
         _tree.Nodes.Insert(0, root);
         _vanillaRoot = root;
@@ -593,7 +593,7 @@ public sealed class CodeWorkspace : UserControl
                 dirs = Directory.EnumerateDirectories(dir).OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase);
                 files = Directory.EnumerateFiles(dir, "*.gml").OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase);
             }
-            catch { parent.Nodes.Add(new TreeNode("（读取失败）") { ForeColor = Theme.TextDim }); return; }
+            catch { parent.Nodes.Add(new TreeNode("(read failed)") { ForeColor = Theme.TextDim }); return; }
 
             foreach (var d in dirs)
             {
@@ -604,7 +604,7 @@ public sealed class CodeWorkspace : UserControl
             foreach (var f in files)
                 parent.Nodes.Add(new TreeNode(Path.GetFileName(f)) { Tag = new VanillaFileRef(f), ToolTipText = f });
 
-            if (parent.Nodes.Count == 0) parent.Nodes.Add(new TreeNode("（空）") { ForeColor = Theme.TextDim });
+            if (parent.Nodes.Count == 0) parent.Nodes.Add(new TreeNode("(empty)") { ForeColor = Theme.TextDim });
         }
         finally { _tree.EndUpdate(); }
     }
@@ -670,29 +670,29 @@ public sealed class CodeWorkspace : UserControl
         _tree.BeginUpdate();
         try
         {
-            _vanillaRoot.Text = "原版代码（只读）· ch" + _chapter + " · 过滤「" + kw + "」→ " + files.Count + " 个文件";
+            _vanillaRoot.Text = "Vanilla code (read-only) · ch" + _chapter + " · filter \"" + kw + "\" → " + files.Count + " files";
             _vanillaRoot.ForeColor = files.Count > 0 ? Theme.Orange : Theme.TextDim;
             _vanillaRoot.Nodes.Clear();
             foreach (var rel in files)
                 _vanillaRoot.Nodes.Add(new TreeNode(rel) { Tag = new VanillaFileRef(Path.Combine(_vanillaDir, rel)), ToolTipText = Path.Combine(_vanillaDir, rel) });
             if (files.Count == 0)
-                _vanillaRoot.Nodes.Add(new TreeNode("（没有文件名命中；点「搜原版」可搜全文）") { ForeColor = Theme.TextDim });
+                _vanillaRoot.Nodes.Add(new TreeNode("(no file names match; click \"Search vanilla\" to search the full text)") { ForeColor = Theme.TextDim });
             _vanillaRoot.Expand();
         }
         finally { _tree.EndUpdate(); }
-        StatusChanged?.Invoke("原版代码按文件名过滤「" + kw + "」：" + files.Count + " 个文件");
+        StatusChanged?.Invoke("Vanilla code filtered by file name \"" + kw + "\": " + files.Count + " files");
     }
 
     private void SearchVanillaContent()
     {
-        if (_vanillaDir == null) { StatusChanged?.Invoke("原版代码：先打开一个 data.win"); return; }
-        if (!VanillaDirReady(_vanillaDir)) { StatusChanged?.Invoke("原版代码还没导出：点「导出原版」先跑一次"); return; }
+        if (_vanillaDir == null) { StatusChanged?.Invoke("Vanilla code: open a data.win first"); return; }
+        if (!VanillaDirReady(_vanillaDir)) { StatusChanged?.Invoke("Vanilla code has not been exported yet: click \"Export vanilla\" to run it once"); return; }
         var kw = _filter.Text.Trim();
-        if (kw.Length == 0) { StatusChanged?.Invoke("先在过滤框里输入关键字，再点「搜原版」"); return; }
-        if (_searching) { StatusChanged?.Invoke("上一次搜索还在跑…"); return; }
+        if (kw.Length == 0) { StatusChanged?.Invoke("Type a keyword in the filter box first, then click \"Search vanilla\""); return; }
+        if (_searching) { StatusChanged?.Invoke("The previous search is still running…"); return; }
 
         _searching = true;
-        StatusChanged?.Invoke("正在原版代码全文里搜「" + kw + "」…");
+        StatusChanged?.Invoke("Searching all vanilla code for \"" + kw + "\"…");
         var dir = _vanillaDir;
         var kwLocal = kw;
         Task.Run(() => SearchVanilla(dir, kwLocal, 800)).ContinueWith(t =>
@@ -710,19 +710,19 @@ public sealed class CodeWorkspace : UserControl
         _tree.BeginUpdate();
         try
         {
-            _vanillaRoot.Text = "原版代码搜索「" + keyword + "」→ " + hits.Count + " 处";
+            _vanillaRoot.Text = "Vanilla code search \"" + keyword + "\" → " + hits.Count + " hits";
             _vanillaRoot.ForeColor = hits.Count > 0 ? Theme.Orange : Theme.TextDim;
             _vanillaRoot.Nodes.Clear();
             foreach (var h in hits)
                 _vanillaRoot.Nodes.Add(new TreeNode(h.Rel + ":" + h.Line) { Tag = new VanillaHitRef(h.Path, h.Line), ToolTipText = h.Text });
             if (hits.Count == 0)
-                _vanillaRoot.Nodes.Add(new TreeNode("（没搜到；清空过滤框可恢复原版目录树）") { ForeColor = Theme.TextDim });
+                _vanillaRoot.Nodes.Add(new TreeNode("(no matches; clear the filter box to restore the vanilla directory tree)") { ForeColor = Theme.TextDim });
             _vanillaRoot.Expand();
         }
         finally { _tree.EndUpdate(); }
         StatusChanged?.Invoke(hits.Count == 0
-            ? "原版代码里没有「" + keyword + "」"
-            : "原版代码命中 " + hits.Count + " 处（双击跳到那一行，只读）");
+            ? "Vanilla code has no \"" + keyword + "\""
+            : "Vanilla code hits: " + hits.Count + " hits (double-click to jump to that line; read-only)");
     }
 
     // ------------------------------------------------------------------ Vanilla code export
@@ -734,9 +734,9 @@ public sealed class CodeWorkspace : UserControl
     /// </summary>
     private void ExportVanillaCode()
     {
-        if (string.IsNullOrEmpty(_dataPath)) { StatusChanged?.Invoke("先打开一个 data.win，再导出它的原版代码"); return; }
-        if (_vanillaDir == null) { StatusChanged?.Invoke("认不出这是第几章：路径里需要有 chapterN / ChapterN"); return; }
-        if (_exporting) { StatusChanged?.Invoke("原版代码正在导出，等它跑完（进度见状态栏）…"); return; }
+        if (string.IsNullOrEmpty(_dataPath)) { StatusChanged?.Invoke("Open a data.win first, then export its vanilla code"); return; }
+        if (_vanillaDir == null) { StatusChanged?.Invoke("Cannot tell which chapter this is: the path must contain chapterN / ChapterN"); return; }
+        if (_exporting) { StatusChanged?.Invoke("Vanilla code is being exported; wait for it to finish (see the status bar for progress)…"); return; }
 
         _exporting = true;
         try
@@ -768,8 +768,8 @@ public sealed class CodeWorkspace : UserControl
 
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             _exportProc = proc;
-            proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) PostStatus("原版导出 " + e.Data); };
-            proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) PostStatus("原版导出 " + e.Data); };
+            proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) PostStatus("Vanilla export " + e.Data); };
+            proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) PostStatus("Vanilla export " + e.Data); };
             proc.Exited += (_, _) =>
             {
                 int code = -1;
@@ -777,14 +777,14 @@ public sealed class CodeWorkspace : UserControl
                 _exporting = false;
                 _exportProc = null;
                 PostStatus(code == 0
-                    ? "原版代码导出完成：" + _vanillaDir + "（左侧「原版代码（只读）」已可浏览）"
-                    : "原版代码导出失败（exit " + code + "），看状态栏上一行错误");
+                    ? "Vanilla code export finished: " + _vanillaDir + " (the \"Vanilla code (read-only)\" tree on the left is now browsable)"
+                    : "Vanilla code export failed (exit " + code + "); see the previous error line in the status bar");
                 if (code == 0)
                 {
                     try { BeginInvoke(() => { if (_filter.Text.Trim().Length > 0) ApplyFilter(); else ReloadTree(); }); } catch { }
                 }
             };
-            StatusChanged?.Invoke("开始导出原版代码（后台）：" + _dataPath + " → " + _vanillaDir);
+            StatusChanged?.Invoke("Starting vanilla code export (background): " + _dataPath + " → " + _vanillaDir);
             proc.Start();
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
@@ -793,7 +793,7 @@ public sealed class CodeWorkspace : UserControl
         {
             _exporting = false;
             _exportProc = null;
-            StatusChanged?.Invoke("导出启动失败：" + ex.Message);
+            StatusChanged?.Invoke("Export failed to start: " + ex.Message);
         }
     }
 
@@ -832,16 +832,16 @@ public sealed class CodeWorkspace : UserControl
         switch (node?.Tag)
         {
             case VanillaFileRef f:
-                StatusChanged?.Invoke("原版代码（只读）：" + Path.GetFileName(f.Path) + "（双击打开；Ctrl+S 不写盘）  —  " + f.Path);
+                StatusChanged?.Invoke("Vanilla code (read-only): " + Path.GetFileName(f.Path) + " (double-click to open; Ctrl+S does not write to disk)  —  " + f.Path);
                 break;
             case VanillaHitRef h:
-                StatusChanged?.Invoke("原版代码命中第 " + h.Line + " 行（双击会跳到那一行，只读）  —  " + h.Path);
+                StatusChanged?.Invoke("Vanilla code hit at line " + h.Line + " (double-click to jump to that line; read-only)  —  " + h.Path);
                 break;
             case VanillaDirRef d:
-                StatusChanged?.Invoke("原版代码目录（展开时才加载）：" + d.Path);
+                StatusChanged?.Invoke("Vanilla code directory (loaded when expanded): " + d.Path);
                 break;
             case string path:
-                StatusChanged?.Invoke("选中脚本：" + Path.GetFileName(path) + "（双击打开）  —  " + path);
+                StatusChanged?.Invoke("Selected script: " + Path.GetFileName(path) + " (double-click to open)  —  " + path);
                 break;
         }
     }
@@ -888,7 +888,7 @@ public sealed class CodeWorkspace : UserControl
         _readOnlyPath = null;
         _editor.ReadOnly = false;
         _editor.Text = "";
-        StatusChanged?.Invoke("新建脚本（Ctrl+S 时询问保存位置）");
+        StatusChanged?.Invoke("New script (you will be asked where to save on Ctrl+S)");
         _editor.FocusEditor();
     }
 
@@ -897,8 +897,8 @@ public sealed class CodeWorkspace : UserControl
         if (!ConfirmDiscard(ParentForm)) return;
         using var dlg = new OpenFileDialog
         {
-            Title = "打开脚本",
-            Filter = "脚本 (*.ntl;*.gml;*.json;*.txt;*.md)|*.ntl;*.gml;*.json;*.txt;*.md|所有文件 (*.*)|*.*",
+            Title = "Open script",
+            Filter = "Scripts (*.ntl;*.gml;*.json;*.txt;*.md)|*.ntl;*.gml;*.json;*.txt;*.md|All files (*.*)|*.*",
             InitialDirectory = Directory.Exists(Path.Combine(_neutraledRoot ?? "", "live"))
                 ? Path.Combine(_neutraledRoot!, "live")
                 : _neutraledRoot ?? AppContext.BaseDirectory,
@@ -923,13 +923,13 @@ public sealed class CodeWorkspace : UserControl
             _readOnlyPath = readOnly ? path : null;
             if (goToLine > 0) _editor.GoToLine(goToLine);
             StatusChanged?.Invoke(readOnly
-                ? "已打开原版代码（只读，来自 data.win）：" + Path.GetFileName(path) + $"（{text.Length} 字符）"
-                : "已打开 " + path + $"（{text.Length} 字符）");
+                ? "Opened vanilla code (read-only, from data.win): " + Path.GetFileName(path) + $" ({text.Length} chars)"
+                : "Opened " + path + $" ({text.Length} chars)");
             _editor.FocusEditor();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ParentForm, "打开失败：\n" + ex.Message, "代码工作区", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ParentForm, "Open failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -938,15 +938,15 @@ public sealed class CodeWorkspace : UserControl
     {
         if (_editor.ReadOnly)
         {
-            StatusChanged?.Invoke("原版代码是只读的（来自 data.win）：Ctrl+S 没有写盘，也没有改 data.win");
+            StatusChanged?.Invoke("Vanilla code is read-only (from data.win): Ctrl+S did not write to disk and did not modify data.win");
             return false;
         }
         if (string.IsNullOrEmpty(path))
         {
             using var dlg = new SaveFileDialog
             {
-                Title = "保存脚本",
-                Filter = "NTL 脚本 (*.ntl)|*.ntl|GML 脚本 (*.gml)|*.gml|JSON (*.json)|*.json|所有文件 (*.*)|*.*",
+                Title = "Save script",
+                Filter = "NTL scripts (*.ntl)|*.ntl|GML scripts (*.gml)|*.gml|JSON (*.json)|*.json|All files (*.*)|*.*",
                 FileName = "script.ntl",
                 InitialDirectory = Directory.Exists(Path.Combine(_neutraledRoot ?? "", "live"))
                     ? Path.Combine(_neutraledRoot!, "live")
@@ -960,12 +960,12 @@ public sealed class CodeWorkspace : UserControl
             File.WriteAllText(path, _editor.Text, new UTF8Encoding(false));
             _currentFile = path;
             _editor.Dirty = false;
-            StatusChanged?.Invoke("已保存 " + path);
+            StatusChanged?.Invoke("Saved " + path);
             return true;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ParentForm, "保存失败：\n" + ex.Message, "代码工作区", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ParentForm, "Save failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -974,7 +974,7 @@ public sealed class CodeWorkspace : UserControl
     public bool ConfirmDiscard(IWin32Window? owner)
     {
         if (!_editor.Dirty) return true;
-        var r = MessageBox.Show(owner, "当前脚本有未保存的改动，要保存吗？", "代码工作区",
+        var r = MessageBox.Show(owner, "The current script has unsaved changes. Save them?", "Code workspace",
             MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (r == DialogResult.Cancel) return false;
         if (r == DialogResult.Yes) return Save(_currentFile);
@@ -987,18 +987,18 @@ public sealed class CodeWorkspace : UserControl
     {
         if (string.IsNullOrEmpty(_neutraledRoot))
         {
-            StatusChanged?.Invoke("热重载不可用：没找到 Neutraled 目录");
+            StatusChanged?.Invoke("Hot reload unavailable: Neutraled directory not found");
             return;
         }
         try
         {
             var flag = Path.Combine(_neutraledRoot, "reload.flag");
             File.WriteAllText(flag, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), new UTF8Encoding(false));
-            StatusChanged?.Invoke("已请求热重载（写了 " + flag + "）");
+            StatusChanged?.Invoke("Hot reload requested (wrote " + flag + ")");
         }
         catch (Exception ex)
         {
-            StatusChanged?.Invoke("热重载失败：" + ex.Message);
+            StatusChanged?.Invoke("Hot reload failed: " + ex.Message);
         }
     }
 
@@ -1007,7 +1007,7 @@ public sealed class CodeWorkspace : UserControl
         var dir = _neutraledRoot ?? _gameRoot;
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
         {
-            StatusChanged?.Invoke("目录不存在");
+            StatusChanged?.Invoke("Directory does not exist");
             return;
         }
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", '"' + dir + '"') { UseShellExecute = true }); }
@@ -1066,11 +1066,11 @@ public sealed class CodeWorkspace : UserControl
     {
         var shown = _currentFile ?? _readOnlyPath;
         _fileLabel.Text = shown == null
-            ? "未打开文件"
-            : (_readOnlyPath != null ? "原版 · " : "") + Path.GetFileName(shown);
+            ? "No file open"
+            : (_readOnlyPath != null ? "Vanilla · " : "") + Path.GetFileName(shown);
         _fileLabel.ForeColor = !_editor.ReadOnly && _editor.Dirty ? Theme.Orange : Theme.TextDim;
         _tips.SetToolTip(_fileLabel, _readOnlyPath != null
-            ? "原版代码（只读，来自 data.win）：" + _readOnlyPath
-            : _currentFile ?? "还没有打开脚本");
+            ? "Vanilla code (read-only, from data.win): " + _readOnlyPath
+            : _currentFile ?? "No script open yet");
     }
 }

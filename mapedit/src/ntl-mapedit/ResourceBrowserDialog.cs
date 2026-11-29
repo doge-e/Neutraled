@@ -23,7 +23,7 @@ internal sealed class ResourceBrowserDialog : Form
     public ResourceBrowserDialog(GameData gd)
     {
         _gd = gd;
-        Text = "资源浏览器（只读） — " + Path.GetFileName(gd.SourcePath);
+        Text = "Resource Browser (read-only) — " + Path.GetFileName(gd.SourcePath);
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -52,8 +52,8 @@ internal sealed class ResourceBrowserDialog : Form
         _list.BorderStyle = BorderStyle.None;
         _list.BackColor = Theme.Bg0;
         _list.ForeColor = Theme.Text;
-        _list.Columns.Add("名称", 320);
-        _list.Columns.Add("概要", 560);
+        _list.Columns.Add("Name", 320);
+        _list.Columns.Add("Summary", 560);
         _list.RetrieveVirtualItem += RetrieveItem;
         _list.SelectedIndexChanged += (s, e) => ShowDetail();
         _list.MultiSelect = false;
@@ -67,7 +67,7 @@ internal sealed class ResourceBrowserDialog : Form
         _detail.ForeColor = Theme.TextDim;
         _detail.BorderStyle = BorderStyle.None;
         _detail.Font = Theme.UI(9f);
-        _detail.Text = "选中左侧类别查看资源；本窗口只读，不写 data.win。";
+        _detail.Text = "Select a category on the left to browse its resources; this window is read-only and never writes data.win.";
 
         _summary.Dock = DockStyle.Bottom;
         _summary.Height = 28;
@@ -90,7 +90,7 @@ internal sealed class ResourceBrowserDialog : Form
         split.Panel2.Controls.Add(_detail);
 
         var buttons = new Panel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(10, 8, 10, 8), BackColor = Theme.Bg1 };
-        var close = new Button { Text = "关闭", Dock = DockStyle.Right, Width = 96, DialogResult = DialogResult.Cancel };
+        var close = new Button { Text = "Close", Dock = DockStyle.Right, Width = 96, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(close, true);
         buttons.Controls.Add(close);
 
@@ -126,16 +126,16 @@ internal sealed class ResourceBrowserDialog : Form
             _rows = rows;
             _list.VirtualListSize = rows.Count;
             _list.Invalidate();
-            _detail.Text = "（选中一行查看完整字段）";
+            _detail.Text = "(select a row to see all fields)";
             var cat = ResourceCatalog.Categories.FirstOrDefault(c => c.Key == key);
-            _summary.Text = $"{cat?.Label ?? key}: {rows.Count} 项（只读，来自 {Path.GetFileName(_gd.SourcePath)}）";
+            _summary.Text = $"{cat?.Label ?? key}: {rows.Count} items (read-only, from {Path.GetFileName(_gd.SourcePath)})";
         }
         catch (Exception ex)
         {
             _rows = new List<ResourceCatalog.Entry>();
             _list.VirtualListSize = 0;
-            _detail.Text = "[错误] 读取该类资源失败: " + ex.Message;
-            _summary.Text = "读取失败";
+            _detail.Text = "[error] failed to read resources for this category: " + ex.Message;
+            _summary.Text = "Read failed";
         }
         finally { UseWaitCursor = false; }
     }

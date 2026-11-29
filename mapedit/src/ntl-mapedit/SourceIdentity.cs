@@ -153,20 +153,20 @@ public static class SourceIdentity
     {
         entries = new List<FileEntry>();
         error = string.Empty;
-        if (string.IsNullOrEmpty(manifest)) { error = "清单为空"; return false; }
+        if (string.IsNullOrEmpty(manifest)) { error = "manifest is empty"; return false; }
         var lines = manifest.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         foreach (var line in lines)
         {
             if (line.Length == 0) continue;
             var parts = line.Split('|');
-            if (parts.Length != 3) { error = "行格式不对: " + line; return false; }
+            if (parts.Length != 3) { error = "bad line format: " + line; return false; }
             if (!long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var size))
-            { error = "字节数不是整数: " + line; return false; }
+            { error = "byte count is not an integer: " + line; return false; }
             var hash = parts[2].Trim();
-            if (hash.Length != 64) { error = "SHA-256 长度不对: " + line; return false; }
+            if (hash.Length != 64) { error = "bad SHA-256 length: " + line; return false; }
             entries.Add(new FileEntry(parts[0], size, hash.ToUpperInvariant()));
         }
-        if (entries.Count == 0) { error = "清单里没有任何文件"; return false; }
+        if (entries.Count == 0) { error = "manifest lists no files"; return false; }
         return true;
     }
 
@@ -185,23 +185,23 @@ public static class SourceIdentity
         diffs = list;
         if (current == null)
         {
-            detail = "从 " + ProjectRelDir + " 上溯没找到源码树，无法比较内容身份";
+            detail = "Starting from " + ProjectRelDir + ": no source tree found while walking up; cannot compare content identity";
             return ContentState.NoSourceTree;
         }
         if (string.IsNullOrWhiteSpace(embeddedHash) || string.IsNullOrWhiteSpace(embeddedManifest))
         {
-            detail = "程序集里没有内嵌源码清单（构建时生成步骤未生效）";
+            detail = "the assembly has no embedded source manifest (the build-time generation step did not run)";
             return ContentState.NoEmbedded;
         }
         if (string.Equals(embeddedHash, current.Hash, StringComparison.OrdinalIgnoreCase))
         {
-            detail = "源码内容与程序集内嵌清单一致（" + current.FileCount.ToString(CultureInfo.InvariantCulture) + " 个文件）";
+            detail = "source content matches the embedded manifest (" + current.FileCount.ToString(CultureInfo.InvariantCulture) + " files)";
             return ContentState.Match;
         }
 
         if (!TryParseManifest(embeddedManifest, out var embedded, out var perr))
         {
-            detail = "内嵌清单无法解析（" + perr + "），无法定位差异";
+            detail = "cannot parse the embedded manifest (" + perr + "); cannot locate the differences";
             return ContentState.Mismatch;
         }
         var oldMap = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
@@ -214,15 +214,15 @@ public static class SourceIdentity
             if (!oldMap.TryGetValue(pair.Key, out var old))
                 list.Add("added: " + pair.Key);
             else if (!string.Equals(old.Sha256, pair.Value.Sha256, StringComparison.OrdinalIgnoreCase))
-                list.Add("changed: " + pair.Key + "（" + old.Size + " → " + pair.Value.Size + " 字节）");
+                list.Add("changed: " + pair.Key + " (" + old.Size + " → " + pair.Value.Size + " bytes)");
         }
         foreach (var old in oldMap.Values.OrderBy(v => v.RelPath, StringComparer.Ordinal))
         {
             if (list.Count >= limit) break;
             if (!newMap.ContainsKey(old.RelPath)) list.Add("removed: " + old.RelPath);
         }
-        detail = "源码内容与程序集内嵌清单不一致：清单 " + embeddedHash + " → " + current.Hash
-            + "，差异 " + list.Count.ToString(CultureInfo.InvariantCulture) + " 处";
+        detail = "source content does not match the embedded manifest: manifest " + embeddedHash + " → " + current.Hash
+            + ", " + list.Count.ToString(CultureInfo.InvariantCulture) + " differences";
         return ContentState.Mismatch;
     }
 

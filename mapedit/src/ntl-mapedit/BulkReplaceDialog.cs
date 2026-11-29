@@ -56,7 +56,7 @@ internal sealed class BulkReplaceDialog : Form
     {
         _previewFn = previewFn;
 
-        Text = "批量替换";
+        Text = "Bulk Replace";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
@@ -69,13 +69,13 @@ internal sealed class BulkReplaceDialog : Form
 
         var caption = new Label
         {
-            Text = "把同一种图块（按 tile id）或同一个对象换成另一个。\r\n" +
-                   "当前房间：一条撤销，可以 Ctrl+Z 回退。全章节：先写一份 .bak 死亡备份，逐房间替换，不能撤销。",
+            Text = "Replace one kind of tile (by tile id) or one object with another.\r\n" +
+                   "Current room: one undo step, Ctrl+Z reverts it. All chapters: writes a .bak backup first, replaces room by room, and cannot be undone.",
         };
         caption.SetBounds(16, 12, 548, 44);
         Theme.StyleLabel(caption, Theme.TextDim);
 
-        var typeLabel = new Label { Text = "替换对象：" };
+        var typeLabel = new Label { Text = "Replace:" };
         typeLabel.SetBounds(16, 68, 66, 22);
         Theme.StyleLabel(typeLabel);
 
@@ -84,10 +84,10 @@ internal sealed class BulkReplaceDialog : Form
         _type.BackColor = Theme.Bg2;
         _type.ForeColor = Theme.Text;
         _type.FlatStyle = FlatStyle.Flat;
-        _type.Items.AddRange(new object[] { "图块（原生 tile id）", "实例（对象）" });
+        _type.Items.AddRange(new object[] { "Tile (native tile id)", "Instance (object)" });
         _type.SelectedIndexChanged += (s, e) => { UpdatePanels(); SchedulePreview(); };
 
-        var scopeLabel = new Label { Text = "范围：" };
+        var scopeLabel = new Label { Text = "Scope:" };
         scopeLabel.SetBounds(252, 68, 44, 22);
         Theme.StyleLabel(scopeLabel);
 
@@ -96,7 +96,7 @@ internal sealed class BulkReplaceDialog : Form
         _scope.BackColor = Theme.Bg2;
         _scope.ForeColor = Theme.Text;
         _scope.FlatStyle = FlatStyle.Flat;
-        _scope.Items.AddRange(new object[] { "当前房间", "全章节（先写备份，不可撤销）" });
+        _scope.Items.AddRange(new object[] { "Current room", "All chapters (writes a backup first, cannot be undone)" });
         _scope.SelectedIndexChanged += (s, e) => SchedulePreview();
 
         BuildTilesPanel();
@@ -107,18 +107,18 @@ internal sealed class BulkReplaceDialog : Form
 
         var hint = new Label
         {
-            Text = "图块只在同一个 tileset 内换 id（GMS2 的 tile 格子只有 id + 翻转/旋转位，没有说话权换 tileset）；" +
-                   "默认保留每格原来的翻转/旋转，勾选「同时清除」才会抹掉。\r\n实例只改对象引用，坐标 / 缩放 / 颜色 / InstanceID 都不动。",
+            Text = "Tiles only change id within the same tileset (a GMS2 tile cell holds only an id plus flip/rotate bits, so it has no way to switch tileset);" +
+                   "By default each cell keeps its original flip/rotate bits; they are wiped only when the clear option is checked.\r\nInstances only swap the object reference, leaving position / scale / color / InstanceID untouched.",
         };
         hint.SetBounds(16, 350, 548, 36);
         Theme.StyleLabel(hint, Theme.TextDim);
 
-        _ok.Text = "开始替换";
+        _ok.Text = "Start Replace";
         _ok.SetBounds(400, 392, 92, 30);
         Theme.StyleButton(_ok, true);
         _ok.Click += (s, e) => Confirm();
 
-        _cancel.Text = "取消";
+        _cancel.Text = "Cancel";
         _cancel.SetBounds(500, 392, 64, 30);
         Theme.StyleButton(_cancel);
         _cancel.DialogResult = DialogResult.Cancel;
@@ -147,7 +147,7 @@ internal sealed class BulkReplaceDialog : Form
         _tilesetLabel.SetBounds(0, 2, 548, 22);
         Theme.StyleLabel(_tilesetLabel, Theme.TextDim);
 
-        var sourceLabel = new Label { Text = "源 tile id：" };
+        var sourceLabel = new Label { Text = "Source tile id:" };
         sourceLabel.SetBounds(0, 30, 90, 22);
         Theme.StyleLabel(sourceLabel);
 
@@ -161,12 +161,12 @@ internal sealed class BulkReplaceDialog : Form
             if (!_syncing) _hasTileSource = true;   // the user typed an id, so a source is specified
             SchedulePreview();
         };
-        _tip.SetToolTip(_sourceId, "要替换掉的 tile id（0 是空格，不能当源）。数字与瓦片调色板里显示的一致。");
-        _tip.SetToolTip(_targetId, "替换成哪个 tile id。只在同一个 tileset 内换 id，跨 tileset 请分两次。");
-        _tip.SetToolTip(_matchFlags, "勾选后只替换翻转/旋转位也等于右侧位值的格子；不勾就替换该 id 的所有格子。");
-        _tip.SetToolTip(_clearFlags, "勾选后目标格子的翻转/旋转位清零；默认保留原来的翻转/旋转。");
+        _tip.SetToolTip(_sourceId, "The tile id to replace (0 is empty and cannot be a source). The number matches the one shown in the tile palette.");
+        _tip.SetToolTip(_targetId, "Which tile id to replace it with. Tiles only change id within the same tileset, so across tilesets run it twice.");
+        _tip.SetToolTip(_matchFlags, "When checked, only cells whose flip/rotate bits also equal the value on the right are replaced; unchecked replaces every cell with that id.");
+        _tip.SetToolTip(_clearFlags, "When checked, the target cell's flip/rotate bits are cleared; by default they are kept.");
 
-        var targetLabel = new Label { Text = "目标 tile id：" };
+        var targetLabel = new Label { Text = "Target tile id:" };
         targetLabel.SetBounds(204, 30, 90, 22);
         Theme.StyleLabel(targetLabel);
 
@@ -176,7 +176,7 @@ internal sealed class BulkReplaceDialog : Form
         StyleNumber(_targetId);
         _targetId.ValueChanged += (s, e) => SchedulePreview();
 
-        _matchFlags.Text = "只替换翻转/旋转位也相同的格子（位值 0–7）";
+        _matchFlags.Text = "Only replace cells whose flip/rotate bits also match (bits 0-7)";
         _matchFlags.SetBounds(0, 58, 320, 22);
         _matchFlags.ForeColor = Theme.Text;
         _matchFlags.CheckedChanged += (s, e) => { _matchFlagsValue.Enabled = _matchFlags.Checked; SchedulePreview(); };
@@ -188,14 +188,14 @@ internal sealed class BulkReplaceDialog : Form
         _matchFlagsValue.Enabled = false;
         _matchFlagsValue.ValueChanged += (s, e) => SchedulePreview();
 
-        _clearFlags.Text = "替换时同时清除目标的翻转/旋转位（默认保留）";
+        _clearFlags.Text = "Also clear the target's flip/rotate bits when replacing (kept by default)";
         _clearFlags.SetBounds(0, 88, 420, 22);
         _clearFlags.ForeColor = Theme.Text;
 
         var tileHint = new Label
         {
-            Text = "源 id / 目标 id 以调色板里显示的数字为准（0 = 空格，不能当源）。\r\n" +
-                   "同一个 id 在不同 tileset 里是不同图：跨 tileset 请分两次替换。",
+            Text = "Source / target ids follow the numbers shown in the palette (0 = empty and cannot be a source).\r\n" +
+                   "The same id is a different tile in another tileset, so across tilesets replace in two passes.",
         };
         tileHint.SetBounds(0, 118, 548, 36);
         Theme.StyleLabel(tileHint, Theme.TextDim);
@@ -211,7 +211,7 @@ internal sealed class BulkReplaceDialog : Form
         _instPanel.SetBounds(14, 100, 552, 196);
         _instPanel.BackColor = Theme.Bg1;
 
-        var sourceLabel = new Label { Text = "源对象：" };
+        var sourceLabel = new Label { Text = "Source object:" };
         sourceLabel.SetBounds(0, 26, 90, 22);
         Theme.StyleLabel(sourceLabel);
 
@@ -222,7 +222,7 @@ internal sealed class BulkReplaceDialog : Form
         _sourceObj.FlatStyle = FlatStyle.Flat;
         _sourceObj.SelectedIndexChanged += (s, e) => SchedulePreview();
 
-        var targetLabel = new Label { Text = "目标对象：" };
+        var targetLabel = new Label { Text = "Target object:" };
         targetLabel.SetBounds(0, 60, 90, 22);
         Theme.StyleLabel(targetLabel);
 
@@ -235,8 +235,8 @@ internal sealed class BulkReplaceDialog : Form
 
         var instHint = new Label
         {
-            Text = "只换 ObjectDefinition：实例的坐标、缩放、旋转、颜色、InstanceID、创建代码都保留。\r\n" +
-                   "换完之后图形/事件行为按新对象走 —— 尺寸差别大时实例可能看起来移位，那是对象自身 origin 不同。",
+            Text = "Only the ObjectDefinition is swapped: the instance's position, scale, rotation, color, InstanceID and creation code all stay.\r\n" +
+                   "Afterwards the sprite and events follow the new object - with very different sizes an instance may look shifted, because the objects have different origins.",
         };
         instHint.SetBounds(0, 100, 548, 40);
         Theme.StyleLabel(instHint, Theme.TextDim);
@@ -310,7 +310,7 @@ internal sealed class BulkReplaceDialog : Form
             _clearFlags.Checked = initial.ClearTargetTileFlags;
             _matchFlagsValue.Enabled = _matchFlags.Checked;
             if (initial.SourceBackground != null)
-                _tilesetLabel.Text = "tileset：" + GameData.Name(initial.SourceBackground.Name) + "（来自当前选择/笔刷）";
+                _tilesetLabel.Text = "tileset: " + GameData.Name(initial.SourceBackground.Name) + " (from the current selection/brush)";
         }
         else
         {
@@ -332,7 +332,7 @@ internal sealed class BulkReplaceDialog : Form
         bool tiles = _type.SelectedIndex != 1;
         _tilesPanel.Visible = tiles;
         _instPanel.Visible = !tiles;
-        if (_tilesetLabel.Text.Length == 0) _tilesetLabel.Text = "tileset：（按源 id 匹配所有原生图块层）";
+        if (_tilesetLabel.Text.Length == 0) _tilesetLabel.Text = "tileset: (match every native tile layer by source id)";
         RefreshPreview();
     }
 
@@ -357,17 +357,17 @@ internal sealed class BulkReplaceDialog : Form
         {
             var src = (_sourceObj.SelectedItem as ObjectItem)?.Obj;
             var dst = (_targetObj.SelectedItem as ObjectItem)?.Obj;
-            if (src == null || dst == null) { problem = "先选源对象和目标对象。"; return null; }
-            if (ReferenceEquals(src, dst)) { problem = "源对象和目标对象不能是同一个。"; return null; }
+            if (src == null || dst == null) { problem = "Choose a source and a target object first."; return null; }
+            if (ReferenceEquals(src, dst)) { problem = "The source and target object must be different."; return null; }
             var req = new BulkReplaceRequest { Kind = BulkReplaceKind.Instances, SourceObject = src, TargetObject = dst };
-            if (!req.IsValid) { problem = "请求无效：请检查源/目标对象。"; return null; }
+            if (!req.IsValid) { problem = "Invalid request: check the source/target object."; return null; }
             return req;
         }
         int srcId = (int)_sourceId.Value;
         int dstId = (int)_targetId.Value;
-        if (srcId <= 0) { problem = "源 tile id 必须大于 0（0 是空格）。"; return null; }
-        if (dstId <= 0) { problem = "目标 tile id 必须大于 0。"; return null; }
-        if (srcId == dstId) { problem = "源 tile id 和目标 tile id 相同，替换没有意义。"; return null; }
+        if (srcId <= 0) { problem = "Source tile id must be greater than 0 (0 is empty)."; return null; }
+        if (dstId <= 0) { problem = "Target tile id must be greater than 0."; return null; }
+        if (srcId == dstId) { problem = "Source and target tile ids are the same, so replacing has no effect."; return null; }
         var tileReq = new BulkReplaceRequest
         {
             Kind = BulkReplaceKind.Tiles,
@@ -377,7 +377,7 @@ internal sealed class BulkReplaceDialog : Form
             SourceTileFlags = (int)_matchFlagsValue.Value,
             ClearTargetTileFlags = _clearFlags.Checked,
         };
-        if (!tileReq.IsValid) { problem = "请求无效：请检查 tile id。"; return null; }
+        if (!tileReq.IsValid) { problem = "Invalid request: check the tile ids."; return null; }
         return tileReq;
     }
 
@@ -385,20 +385,20 @@ internal sealed class BulkReplaceDialog : Form
     private void SetOkEnabled(bool enabled, string reason)
     {
         _ok.Enabled = enabled;
-        _tip.SetToolTip(_ok, enabled ? "按当前设置执行替换。" : reason);
+        _tip.SetToolTip(_ok, enabled ? "Run the replacement with the current settings." : reason);
     }
 
     private void RefreshPreview()
     {
         bool allRooms = _scope.SelectedIndex == 1;
-        string scopeText = allRooms ? "全章节" : "当前房间";
+        string scopeText = allRooms ? "All chapters" : "Current room";
 
         // Item C: with no source tile selected, Start Replace stays disabled and the preview area plus button tooltip explain how to get a source.
         if (_type.SelectedIndex != 1 && !_hasTileSource)
         {
             const string noSource =
-                "没有可用的源图块：先在画布上用瓦片工具点一格原生图块（或在调色板里选一个格子）作为源。\r\n" +
-                "已经知道 id 的话，也可以直接在上面填「源 tile id」。";
+                "No usable source tile: first click a native tile on the canvas with the tile tool (or pick a cell in the palette) to use as the source.\r\n" +
+                "If you know the id already, you can also type it into Source tile id above.";
             _preview.Text = noSource;
             SetOkEnabled(false, noSource);
             return;
@@ -407,29 +407,29 @@ internal sealed class BulkReplaceDialog : Form
         var req = BuildRequest(out string problem);
         if (req == null)
         {
-            _preview.Text = problem + "\r\n范围：" + scopeText;
+            _preview.Text = problem + "\r\nScope: " + scopeText;
             SetOkEnabled(false, problem);
             return;
         }
         SetOkEnabled(true, "");
         if (_previewFn == null)
         {
-            _preview.Text = "范围：" + scopeText + "　·　" + req.Describe();
+            _preview.Text = "Scope: " + scopeText + " · " + req.Describe();
             SetOkEnabled(true, "");
             return;
         }
         try
         {
             var p = _previewFn(req);
-            string roomPart = "当前房间命中 " + p.RoomHits + " 处";
-            string allPart = "全章节命中 " + p.AllHits + " 处 / " + p.AllRooms + " 个房间";
+            string roomPart = "Current room hits: " + p.RoomHits + "";
+            string allPart = "All chapters hits: " + p.AllHits + " / " + p.AllRooms + " rooms";
             _preview.Text = (allRooms ? allPart : roomPart) + "\r\n" + req.Describe() +
-                            (!allRooms ? "　·　" + allPart : "　·　（全章节会先写 data.win.bak 死亡备份）");
+                            (!allRooms ? " · " + allPart : " · (the all-chapters scope writes a data.win.bak backup first)");
         }
         catch (Exception ex)
         {
-            _preview.Text = "预览失败：" + ex.Message;
-            SetOkEnabled(false, "预览失败，先把上面的问题修好再替换。");
+            _preview.Text = "Preview failed: " + ex.Message;
+            SetOkEnabled(false, "Preview failed; fix the problems above before replacing.");
         }
     }
 
@@ -438,7 +438,7 @@ internal sealed class BulkReplaceDialog : Form
         var req = BuildRequest(out string problem);
         if (req == null)
         {
-            MessageBox.Show(this, problem, "批量替换", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, problem, "Bulk Replace", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
             return;
         }

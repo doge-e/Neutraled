@@ -202,7 +202,7 @@ public sealed class EditorForm : Form
     public EditorForm(string? initialPath)
     {
         _brushThumbs = new BrushThumbCache(MakeBrushThumb);
-        Text = "Neutraled 地图编辑器";
+        Text = "Neutraled Map Editor";
         Size = new Size(1520, 940);
         MinimumSize = new Size(1080, 660);
         StartPosition = FormStartPosition.CenterScreen;
@@ -285,176 +285,176 @@ public sealed class EditorForm : Form
         };
         // P1-12: one-line descriptions of menu items are shown via ToolTipText (MenuHelp.Apply adds them uniformly at the end).
         ms.ShowItemToolTips = true;
-        var file = TopMenu("文件(&F)");
-        var openItem = Theme.Item("打开 data.win…", (s, e) => OpenDialog());
+        var file = TopMenu("File(&F)");
+        var openItem = Theme.Item("Open data.win...", (s, e) => OpenDialog());
         MenuShortcuts.Apply(openItem, EditorCommand.Open);
         file.DropDownItems.Add(openItem);
         file.DropDownItems.Add(BuildChapterMenu());
         file.DropDownItems.Add(BuildDefaultChapterMenu());
         // P1-3: recent files. Entries are rebuilt from the on-disk list in DropDownOpening, so external file changes show up immediately.
-        _miRecent = Theme.Item("最近打开");
-        _miRecent.ToolTipText = "最近成功打开的 data.win（最多 8 条）。列表存在 <游戏根>\\Neutraled\\editor\\recent.json；" +
-                                "条目打不开时会自动从列表移除并在状态栏说明，不弹窗。";
+        _miRecent = Theme.Item("Open Recent");
+        _miRecent.ToolTipText = "Recently opened data.win files (up to 8). The list lives in <game root>\\Neutraled\\editor\\recent.json;" +
+                                "Entries that fail to open are dropped from the list automatically with a status-bar note, no dialog is shown.";
         _miRecent.DropDownOpening += (s, e) => RebuildRecentMenu();
         file.DropDownItems.Add(_miRecent);
         file.DropDownItems.Add(new ToolStripSeparator());
-        var saveItem = Theme.Item("保存", (s, e) => Save(false));
+        var saveItem = Theme.Item("Save", (s, e) => Save(false));
         MenuShortcuts.Apply(saveItem, EditorCommand.Save);
         file.DropDownItems.Add(saveItem);
-        var saveAsItem = Theme.Item("另存为…", (s, e) => Save(true));
+        var saveAsItem = Theme.Item("Save As...", (s, e) => Save(true));
         MenuShortcuts.Apply(saveAsItem, EditorCommand.SaveAs);
         file.DropDownItems.Add(saveAsItem);
         file.DropDownItems.Add(new ToolStripSeparator());
-        file.DropDownItems.Add(Theme.Item("重新载入", (s, e) => { if (_doc != null) OpenPath(_doc.FilePath, true); }));
-        file.DropDownItems.Add(Theme.Item("退出", (s, e) => Close()));
+        file.DropDownItems.Add(Theme.Item("Reload", (s, e) => { if (_doc != null) OpenPath(_doc.FilePath, true); }));
+        file.DropDownItems.Add(Theme.Item("Exit", (s, e) => Close()));
 
-        var edit = TopMenu("编辑(&E)");
-        _miUndo = Theme.Item("撤销", (s, e) => DoUndo());
+        var edit = TopMenu("Edit(&E)");
+        _miUndo = Theme.Item("Undo", (s, e) => DoUndo());
         MenuShortcuts.Apply(_miUndo, EditorCommand.Undo);
         // The label changes with the most recent step ("Undo Place 12 tiles"), so the description is hard-coded here instead of in the MenuHelp table.
-        _miUndo.ToolTipText = "撤销最近一步编辑（会恢复图层显隐、坐标、图块与选择）。文字里带的是这一步做了什么、影响多少个。";
+        _miUndo.ToolTipText = "Undo the most recent edit (restores layer visibility, positions, tiles and the selection). The label says what this step did and how many items it touched.";
         edit.DropDownItems.Add(_miUndo);
-        _miRedo = Theme.Item("重做", (s, e) => DoRedo());
+        _miRedo = Theme.Item("Redo", (s, e) => DoRedo());
         MenuShortcuts.Apply(_miRedo, EditorCommand.Redo);
-        _miRedo.ToolTipText = "重做刚撤销的一步；做新的编辑后重做记录会被清空。";
+        _miRedo.ToolTipText = "Redo the step just undone; making a new edit clears the redo history.";
         edit.DropDownItems.Add(_miRedo);
         // Refreshes the label when the menu opens ("Undo Place 12 tiles"); otherwise enabled is managed by UpdateUndoState.
         edit.DropDownOpening += (s, e) => UpdateUndoState();
         edit.DropDownItems.Add(new ToolStripSeparator());
-        var delItem = Theme.Item("删除选中", (s, e) => DeleteSelection());
+        var delItem = Theme.Item("Delete Selection", (s, e) => DeleteSelection());
         MenuShortcuts.Apply(delItem, EditorCommand.Delete);
         edit.DropDownItems.Add(delItem);
-        var selectAllItem = Theme.Item("全选实例", (s, e) => SelectAllInstances());
+        var selectAllItem = Theme.Item("Select All Instances", (s, e) => SelectAllInstances());
         MenuShortcuts.Apply(selectAllItem, EditorCommand.SelectAll);
         edit.DropDownItems.Add(selectAllItem);
-        var invertItem = Theme.Item("反选实例", (s, e) => InvertSelection());
+        var invertItem = Theme.Item("Invert Instance Selection", (s, e) => InvertSelection());
         MenuShortcuts.Apply(invertItem, EditorCommand.InvertSelection);
         edit.DropDownItems.Add(invertItem);
-        var deselectItem = Theme.Item("取消选择", (s, e) => { _doc?.ClearSelection(); UpdateSelectionStatus(); UpdateStatus(); });
+        var deselectItem = Theme.Item("Deselect", (s, e) => { _doc?.ClearSelection(); UpdateSelectionStatus(); UpdateStatus(); });
         MenuShortcuts.Apply(deselectItem, EditorCommand.ClearSelection);
-        deselectItem.ToolTipText = "清空当前选择（实例与瓦片）。默认快捷键 Ctrl+Shift+A；Esc 也能用。";
+        deselectItem.ToolTipText = "Clear the current selection (instances and tiles). Default shortcut Ctrl+Shift+A; Esc also works.";
         edit.DropDownItems.Add(deselectItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
-        var cutItem = Theme.Item("剪切", (s, e) => CutSelection());
+        var cutItem = Theme.Item("Cut", (s, e) => CutSelection());
         MenuShortcuts.Apply(cutItem, EditorCommand.Cut);
         edit.DropDownItems.Add(cutItem);
-        var copyItem = Theme.Item("复制", (s, e) => CopySelection());
+        var copyItem = Theme.Item("Copy", (s, e) => CopySelection());
         MenuShortcuts.Apply(copyItem, EditorCommand.Copy);
         edit.DropDownItems.Add(copyItem);
-        var pasteItem = Theme.Item("粘贴", (s, e) => PasteClipboard());
+        var pasteItem = Theme.Item("Paste", (s, e) => PasteClipboard());
         MenuShortcuts.Apply(pasteItem, EditorCommand.Paste);
         edit.DropDownItems.Add(pasteItem);
-        var duplicateItem = Theme.Item("再制", (s, e) => DuplicateSelection());
+        var duplicateItem = Theme.Item("Duplicate", (s, e) => DuplicateSelection());
         MenuShortcuts.Apply(duplicateItem, EditorCommand.Duplicate);
         edit.DropDownItems.Add(duplicateItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
-        edit.DropDownItems.Add(Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
+        edit.DropDownItems.Add(Theme.Item("Edit This Room's Vanilla Dialogue (text overrides)...", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
         // Reverse entry point: get from "this line of dialogue in the game" back to the entity (the dialogue editor goes room→entity, this goes line→entity).
-        var dialogueSearchItem = Theme.Item("按台词搜索实体（原版对话反查）…", (s, e) => SearchVanillaDialogue());
-        dialogueSearchItem.ToolTipText = "输入游戏里看到的台词，反查出它出自哪个对象/事件/行，再跳到那个房间的实体上编辑。";
+        var dialogueSearchItem = Theme.Item("Search Entities by Dialogue Line (vanilla reverse lookup)...", (s, e) => SearchVanillaDialogue());
+        dialogueSearchItem.ToolTipText = "Type a line you saw in game to find out which object / event / line it comes from, then jump to that entity in its room and edit it.";
         MenuShortcuts.Apply(dialogueSearchItem, EditorCommand.DialogueSearch);
         edit.DropDownItems.Add(dialogueSearchItem);
         // Forward entry point: read through "a stretch of story", viewing consecutive lines as a card flow (switch across objects with the dropdown at the top left).
-        var storyScriptItem = Theme.Item("按剧本查看对话流（跨对象）…", (s, e) => ShowStoryScript());
-        storyScriptItem.ToolTipText = "把本房间各对象事件里的命令流（c_speaker / c_msgsetloc / c_walk…）按代码顺序展开成卡片：带头像、可直接通读一段剧情，双击卡片回到对话编辑器。";
+        var storyScriptItem = Theme.Item("View Dialogue Flow by Script (cross-object)...", (s, e) => ShowStoryScript());
+        storyScriptItem.ToolTipText = "Unfold the command flow (c_speaker / c_msgsetloc / c_walk...) in every object event of this room into cards in code order: with faces, so a story segment can be read straight through; double-click a card to return to the dialogue editor.";
         MenuShortcuts.Apply(storyScriptItem, EditorCommand.StoryView);
         edit.DropDownItems.Add(storyScriptItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
         // P0-5: visible entry for configurable key bindings. No default shortcut (otherwise "Settings" itself would take a letter).
-        edit.DropDownItems.Add(Theme.Item("快捷键设置…", (s, e) => ShowKeymapDialog()));
-        edit.DropDownItems.Add(Theme.Item("撤销上限…", (s, e) => ShowUndoLimitDialog()));
+        edit.DropDownItems.Add(Theme.Item("Keyboard Shortcuts...", (s, e) => ShowKeymapDialog()));
+        edit.DropDownItems.Add(Theme.Item("Undo Limit...", (s, e) => ShowUndoLimitDialog()));
 
-        var room = TopMenu("房间(&R)");
+        var room = TopMenu("Room(&R)");
         // P0-5: Ctrl+F has always worked but had no menu entry; added here (clicking moves focus to the room filter box on the left).
-        var findRoomItem = Theme.Item("查找房间（聚焦筛选框）…", (s, e) => FocusRoomFilter());
-        findRoomItem.ToolTipText = "把焦点移到左侧房间列表上方的筛选框：输入关键字即时过滤房间，Esc 取消选择。";
+        var findRoomItem = Theme.Item("Find Room (focus the filter box)...", (s, e) => FocusRoomFilter());
+        findRoomItem.ToolTipText = "Move focus to the filter box above the room list on the left: typing filters rooms instantly, Esc clears the selection.";
         MenuShortcuts.Apply(findRoomItem, EditorCommand.Find);
         room.DropDownItems.Add(findRoomItem);
         room.DropDownItems.Add(new ToolStripSeparator());
-        var newRoomItem = Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true));
+        var newRoomItem = Theme.Item("New Room (copy current)...", (s, e) => NewRoomDialog(true));
         MenuShortcuts.Apply(newRoomItem, EditorCommand.NewRoom);
         room.DropDownItems.Add(newRoomItem);
-        var newBlankRoomItem = Theme.Item("新建空白房间…", (s, e) => NewRoomDialog(false));
+        var newBlankRoomItem = Theme.Item("New Empty Room...", (s, e) => NewRoomDialog(false));
         MenuShortcuts.Apply(newBlankRoomItem, EditorCommand.NewRoomBlank);
         room.DropDownItems.Add(newBlankRoomItem);
-        var duplicateRoomItem = Theme.Item("复制当前房间", (s, e) => DuplicateRoomQuick());
+        var duplicateRoomItem = Theme.Item("Copy Current Room", (s, e) => DuplicateRoomQuick());
         MenuShortcuts.Apply(duplicateRoomItem, EditorCommand.DuplicateRoom);
         room.DropDownItems.Add(duplicateRoomItem);
         room.DropDownItems.Add(new ToolStripSeparator());
-        var renameRoomItem = Theme.Item("重命名房间…", (s, e) => RenameRoomDialog());
+        var renameRoomItem = Theme.Item("Rename Room...", (s, e) => RenameRoomDialog());
         MenuShortcuts.Apply(renameRoomItem, EditorCommand.RenameRoom);
         room.DropDownItems.Add(renameRoomItem);
-        var deleteRoomItem = Theme.Item("删除房间", (s, e) => DeleteRoomAction());
+        var deleteRoomItem = Theme.Item("Delete Room", (s, e) => DeleteRoomAction());
         MenuShortcuts.Apply(deleteRoomItem, EditorCommand.DeleteRoom);
         room.DropDownItems.Add(deleteRoomItem);
-        room.DropDownItems.Add(Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction()));
-        var sortRooms = Theme.Item("按名称排序房间", (s, e) => SortRoomsByNameAction());
-        sortRooms.ToolTipText = "按 data.win 里的房间资源名重排 ROOM 表（可 Ctrl+Z 撤销）。安全网：" +
-                                "room_goto(索引) 之类按序号引用的代码会受影响。";
+        room.DropDownItems.Add(Theme.Item("Restore Room to Flow Order", (s, e) => RestoreRoomOrderAction()));
+        var sortRooms = Theme.Item("Sort Rooms by Name", (s, e) => SortRoomsByNameAction());
+        sortRooms.ToolTipText = "Reorder the ROOM table by room resource name from data.win (Ctrl+Z to undo). Safety net:" +
+                                "code that references rooms by index, like room_goto(index), will be affected.";
         room.DropDownItems.Add(sortRooms);
-        var exportSelected = Theme.Item("导出选中房间图片…", (s, e) => ExportSelectedRooms());
-        exportSelected.ToolTipText = "把房间列表里选中的房间各导出一张 1× 干净 PNG（不含网格/辅助）；重名自动加 -2/-3。";
+        var exportSelected = Theme.Item("Export Selected Room Images...", (s, e) => ExportSelectedRooms());
+        exportSelected.ToolTipText = "Export each room selected in the room list as a clean 1× PNG (no grid / helpers); duplicate names get -2 / -3 appended.";
         room.DropDownItems.Add(exportSelected);
-        var exportOne = Theme.Item("导出房间图片…", (s, e) => ExportRoomImage());
-        exportOne.ToolTipText = "把当前房间导出为 1× 干净 PNG；可在对话框里勾选包含网格/辅助标记。";
+        var exportOne = Theme.Item("Export Room Image...", (s, e) => ExportRoomImage());
+        exportOne.ToolTipText = "Export the current room as a clean 1× PNG; the dialog lets you include the grid / helper markers.";
         room.DropDownItems.Add(exportOne);
-        var bulkReplace = Theme.Item("批量替换图块 / 实例…", (s, e) => ShowBulkReplaceDialog());
-        bulkReplace.ToolTipText = "把同一种 tile id 或同一个对象批量换成另一个：当前房间一条撤销；全章节会先写 data.win.bak，不可撤销。";
+        var bulkReplace = Theme.Item("Bulk Replace Tiles / Instances...", (s, e) => ShowBulkReplaceDialog());
+        bulkReplace.ToolTipText = "Replace one tile id or one object with another in bulk: a single undo in the current room; across the whole chapter a data.win.bak is written first and the change cannot be undone.";
         room.DropDownItems.Add(bulkReplace);
-        var chapterStats = Theme.Item("章节统计与质检…", (s, e) => ShowChapterStats());
-        chapterStats.ToolTipText = "列出整章每个房间的规模、实例分类分布与可疑数据（空房间、空图层、实例跑出房间、重名…）。" +
-                                   "只读，不修改任何数据；双击某行跳到那个房间。";
+        var chapterStats = Theme.Item("Chapter Stats & Inspection...", (s, e) => ShowChapterStats());
+        chapterStats.ToolTipText = "List each room's size, instance category mix and suspicious data for the whole chapter (empty rooms, empty layers, instances outside the room, duplicate names...)." +
+                                   "Read-only, no data is modified; double-click a row to jump to that room.";
         room.DropDownItems.Add(chapterStats);
         room.DropDownItems.Add(new ToolStripSeparator());
-        var layerMenu = Theme.Item("图层");
-        var addInstanceLayerItem = Theme.Item("新建实例层", (s, e) => AddLayerAction(false));
+        var layerMenu = Theme.Item("Layer");
+        var addInstanceLayerItem = Theme.Item("New Instance Layer", (s, e) => AddLayerAction(false));
         MenuShortcuts.Apply(addInstanceLayerItem, EditorCommand.AddInstanceLayer);
         layerMenu.DropDownItems.Add(addInstanceLayerItem);
-        var addTileLayerItem = Theme.Item("新建瓦片层", (s, e) => AddLayerAction(true));
+        var addTileLayerItem = Theme.Item("New Tile Layer", (s, e) => AddLayerAction(true));
         MenuShortcuts.Apply(addTileLayerItem, EditorCommand.AddTileLayer);
         layerMenu.DropDownItems.Add(addTileLayerItem);
         layerMenu.DropDownItems.Add(new ToolStripSeparator());
-        var renameLayerItem = Theme.Item("重命名图层…", (s, e) => RenameLayerDialog());
+        var renameLayerItem = Theme.Item("Rename Layer...", (s, e) => RenameLayerDialog());
         MenuShortcuts.Apply(renameLayerItem, EditorCommand.RenameLayer);
         layerMenu.DropDownItems.Add(renameLayerItem);
-        var moveLayerUpItem = Theme.Item("上移图层", (s, e) => MoveLayerAction(-1));
+        var moveLayerUpItem = Theme.Item("Move Layer Up", (s, e) => MoveLayerAction(-1));
         MenuShortcuts.Apply(moveLayerUpItem, EditorCommand.MoveLayerUp);
         layerMenu.DropDownItems.Add(moveLayerUpItem);
-        var moveLayerDownItem = Theme.Item("下移图层", (s, e) => MoveLayerAction(1));
+        var moveLayerDownItem = Theme.Item("Move Layer Down", (s, e) => MoveLayerAction(1));
         MenuShortcuts.Apply(moveLayerDownItem, EditorCommand.MoveLayerDown);
         layerMenu.DropDownItems.Add(moveLayerDownItem);
         layerMenu.DropDownItems.Add(new ToolStripSeparator());
-        layerMenu.DropDownItems.Add(Theme.Item("删除图层", (s, e) => DeleteLayerAction()));
+        layerMenu.DropDownItems.Add(Theme.Item("Delete Layer", (s, e) => DeleteLayerAction()));
         room.DropDownItems.Add(layerMenu);
 
-        var view = TopMenu("视图(&V)");
-        var fitItem = Theme.Item("适应窗口", (s, e) => _canvas.FitToView());
+        var view = TopMenu("View(&V)");
+        var fitItem = Theme.Item("Fit to Window", (s, e) => _canvas.FitToView());
         MenuShortcuts.Apply(fitItem, EditorCommand.ZoomFit);
         view.DropDownItems.Add(fitItem);
-        var zoomActualItem = Theme.Item("实际大小", (s, e) => _canvas.SetZoom(1f));
+        var zoomActualItem = Theme.Item("Actual Size", (s, e) => _canvas.SetZoom(1f));
         MenuShortcuts.Apply(zoomActualItem, EditorCommand.ZoomActual);
         view.DropDownItems.Add(zoomActualItem);
-        var zoomInItem = Theme.Item("放大", (s, e) => _canvas.ZoomBy(1.25f));
+        var zoomInItem = Theme.Item("Zoom In", (s, e) => _canvas.ZoomBy(1.25f));
         MenuShortcuts.Apply(zoomInItem, EditorCommand.ZoomIn);
         view.DropDownItems.Add(zoomInItem);
-        var zoomOutItem = Theme.Item("缩小", (s, e) => _canvas.ZoomBy(0.8f));
+        var zoomOutItem = Theme.Item("Zoom Out", (s, e) => _canvas.ZoomBy(0.8f));
         MenuShortcuts.Apply(zoomOutItem, EditorCommand.ZoomOut);
         view.DropDownItems.Add(zoomOutItem);
         view.DropDownItems.Add(new ToolStripSeparator());
-        _gridItem = Theme.Item("显示网格", (s, e) => { if (_gridItem != null) _canvas.ShowGrid = _gridItem.Checked; UpdateToolStatus(); });
+        _gridItem = Theme.Item("Show Grid", (s, e) => { if (_gridItem != null) _canvas.ShowGrid = _gridItem.Checked; UpdateToolStatus(); });
         _gridItem.Checked = true;
         MenuShortcuts.Apply(_gridItem, EditorCommand.ToggleGrid);
         view.DropDownItems.Add(_gridItem);
-        _snapItem = Theme.Item("吸附网格", (s, e) => { if (_snapItem != null) _canvas.SnapGrid = _snapItem.Checked; UpdateToolStatus(); });
+        _snapItem = Theme.Item("Snap to Grid", (s, e) => { if (_snapItem != null) _canvas.SnapGrid = _snapItem.Checked; UpdateToolStatus(); });
         view.DropDownItems.Add(_snapItem);
-        _helperItem = Theme.Item("显示辅助对象", (s, e) => { if (_helperItem != null) _canvas.ShowHelpers = _helperItem.Checked; UpdateToolStatus(); });
+        _helperItem = Theme.Item("Show Helpers", (s, e) => { if (_helperItem != null) _canvas.ShowHelpers = _helperItem.Checked; UpdateToolStatus(); });
         _helperItem.Checked = true;
         MenuShortcuts.Apply(_helperItem, EditorCommand.ToggleHelpers);
         view.DropDownItems.Add(_helperItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         // P0-6a tile auto-stitch: **off by default**. An empty rule table would do nothing anyway, but the player may have saved rules earlier,
         // so the map must not change without an explicit enable (docs/MER_Loenn_GAP.md §4.4).
-        _autoTileItem = Theme.Item("自动拼接（落笔后按规则补邻域空格）", (s, e) =>
+        _autoTileItem = Theme.Item("Autotile (fill neighboring empty cells by rule after a stroke)", (s, e) =>
         {
             if (_autoTileItem == null) return;
             _canvas.AutoTileEnabled = _autoTileItem.Checked;
@@ -462,43 +462,43 @@ public sealed class EditorForm : Form
         });
         _autoTileItem.CheckOnClick = true;
         _autoTileItem.Checked = false;
-        _autoTileItem.ToolTipText = "打开后：瓦片工具落笔（含拖动连续绘制）会把 8 邻域里仍是空格的格子补成规则要求的图块。" +
-                                    "规则在「瓦片调色板 → 设为拼接块…」里配；默认关闭，也不会覆盖任何已有图块。";
+        _autoTileItem.ToolTipText = "When enabled, strokes with the tile tool (including drag painting) fill cells that are still empty in the 8-neighborhood with the tiles the rules require." +
+                                    "Rules are set in \"Tile Palette → Set as Autotile...\"; off by default, and existing tiles are never overwritten.";
         view.DropDownItems.Add(_autoTileItem);
         // P0-6b: infer adjacency rules from the layout of the current room. This is the opposite direction of the toggle above: the toggle "uses" rules, this "learns" rules.
-        _learnAutoTileItem = Theme.Item("从选区学习自动拼接规则…", (s, e) => LearnAutoTileFromSelection());
-        _learnAutoTileItem.ToolTipText = "用当前房间的原生瓦片布局反推邻接规则：选中一块区域（不选 = 整层），只把出现频率达到阈值的邻接关系写成约束。";
+        _learnAutoTileItem = Theme.Item("Learn Autotile Rules from Selection...", (s, e) => LearnAutoTileFromSelection());
+        _learnAutoTileItem.ToolTipText = "Infer adjacency rules from the current room's native tile layout: select an area (nothing selected = the whole layer), and only adjacencies whose frequency reaches the threshold are written as constraints.";
         view.DropDownItems.Add(_learnAutoTileItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         // P1-2 bulk show/hide by type: the two items do not affect each other (each touches only layers of its own type) and do not change the lock state of P1-1.
         // Checked is derived from "are all layers of that type visible" and recomputed in DropDownOpening; one click toggles between "show all / hide all".
-        _miShowTileLayers = Theme.Item("显示全部图块层", (s, e) => ToggleLayerGroupVisibility(true));
-        _miShowTileLayers.ToolTipText = "勾选 = 当前房间所有图块层都可见。点击在「全部显示 / 全部隐藏」之间切换（只影响图块层，不锁层）。";
+        _miShowTileLayers = Theme.Item("Show All Tile Layers", (s, e) => ToggleLayerGroupVisibility(true));
+        _miShowTileLayers.ToolTipText = "Checked = every tile layer in the current room is visible. Clicking toggles between \"show all / hide all\" (tile layers only; layers are not locked).";
         view.DropDownItems.Add(_miShowTileLayers);
-        _miShowInstanceLayers = Theme.Item("显示全部实例层", (s, e) => ToggleLayerGroupVisibility(false));
-        _miShowInstanceLayers.ToolTipText = "勾选 = 当前房间所有实例层都可见。点击在「全部显示 / 全部隐藏」之间切换（只影响实例层，不锁层）。";
+        _miShowInstanceLayers = Theme.Item("Show All Instance Layers", (s, e) => ToggleLayerGroupVisibility(false));
+        _miShowInstanceLayers.ToolTipText = "Checked = every instance layer in the current room is visible. Clicking toggles between \"show all / hide all\" (instance layers only; layers are not locked).";
         view.DropDownItems.Add(_miShowInstanceLayers);
         view.DropDownItems.Add(new ToolStripSeparator());
         // P2-2 entity categories: coloring is a pure canvas overlay (only outlines and badges are drawn); only "show selected category only" affects rendering and picking.
         // Exported PNGs / room thumbnails never carry category colors, so neither item goes into data.win or affects saving.
-        _miCategoryColors = Theme.Item("按分类给实体上色（画布）", (s, e) => ToggleCategoryColors());
+        _miCategoryColors = Theme.Item("Color Entities by Category (canvas)", (s, e) => ToggleCategoryColors());
         _miCategoryColors.CheckOnClick = true;
-        _miCategoryColors.ToolTipText = "按 Collision / Battle / Dialogue / Cutscene / Trigger / Gimmick / Decor / Other 八类给画布上的实体描边并加左上角色块。" +
-                                        "只画在包围盒外侧，不填充、不盖住精灵；导出图片与房间缩略图不带这个上色。";
+        _miCategoryColors.ToolTipText = "Outline canvas entities and add a corner swatch by the eight categories Collision / Battle / Dialogue / Cutscene / Trigger / Gimmick / Decor / Other." +
+                                        "Drawn only outside the bounding box: no fill, sprites stay uncovered; exported images and room thumbnails do not include this coloring.";
         view.DropDownItems.Add(_miCategoryColors);
-        _miCategoryOnly = Theme.Item("只显示所选分类（其它分类不绘制）", (s, e) => ToggleCategoryOnly());
+        _miCategoryOnly = Theme.Item("Show Only the Selected Category (others are not drawn)", (s, e) => ToggleCategoryOnly());
         _miCategoryOnly.CheckOnClick = true;
-        _miCategoryOnly.ToolTipText = "让画布只渲染右侧对象列表「分类」下拉里选中的那一类实体：其它分类的实例直接不绘制，拾取与框选也只看这一类。" +
-                                      "下拉是「全部分类」时点它只会提示、不生效；导出图片不受影响（始终导出完整房间）。";
+        _miCategoryOnly.ToolTipText = "Render only the entity category selected in the \"Category\" dropdown of the object list on the right: instances of other categories are not drawn, and picking / box-select only see this category." +
+                                      "While the dropdown is \"All categories\" clicking it only shows a hint and has no effect; image export is unaffected (the full room is always exported).";
         view.DropDownItems.Add(_miCategoryOnly);
         view.DropDownItems.Add(new ToolStripSeparator());
         // P1-1 lock all layers: lock/unlock every layer of the current room at once. Locking is only editor session state (not part of undo, not written to data.win),
         // but a missed lock is far more dangerous than a missed unlock, so both items are always enabled and "Unlock all layers" is always clickable.
-        var lockAllItem = Theme.Item("锁定全部图层", (s, e) => SetAllLayersLocked(true));
-        lockAllItem.ToolTipText = "把当前房间所有图层都设为锁定：画布上不再响应选择 / 拖动 / 擦除 / 放置。不写 data.win，也不进撤销。";
+        var lockAllItem = Theme.Item("Lock All Layers", (s, e) => SetAllLayersLocked(true));
+        lockAllItem.ToolTipText = "Lock every layer in the current room: the canvas stops responding to select / drag / erase / place. Nothing is written to data.win and nothing enters undo.";
         view.DropDownItems.Add(lockAllItem);
-        var unlockAllItem = Theme.Item("解锁全部图层", (s, e) => SetAllLayersLocked(false));
-        unlockAllItem.ToolTipText = "解除当前房间所有图层的锁定（锁定时被摘掉的选中不会自动恢复）。";
+        var unlockAllItem = Theme.Item("Unlock All Layers", (s, e) => SetAllLayersLocked(false));
+        unlockAllItem.ToolTipText = "Unlock all layers in the current room (selections dropped while they were locked are not restored automatically).";
         view.DropDownItems.Add(unlockAllItem);
         view.DropDownOpening += (s, e) =>
         {
@@ -506,60 +506,60 @@ public sealed class EditorForm : Form
             SyncLearnAutoTileItem();
         };
         view.DropDownItems.Add(new ToolStripSeparator());
-        var rerenderItem = Theme.Item("重新渲染", (s, e) => _canvas.RefreshRoom());
+        var rerenderItem = Theme.Item("Re-render", (s, e) => _canvas.RefreshRoom());
         MenuShortcuts.Apply(rerenderItem, EditorCommand.RefreshRender);
         view.DropDownItems.Add(rerenderItem);
         view.DropDownItems.Add(new ToolStripSeparator());
-        _flowItem = Theme.Item("房间按剧情流程排序", (s, e) => ToggleFlowSort());
+        _flowItem = Theme.Item("Sort Rooms by Story Flow", (s, e) => ToggleFlowSort());
         _flowItem.Checked = _settings.SortRoomsByFlow;
         view.DropDownItems.Add(_flowItem);
         view.DropDownItems.Add(new ToolStripSeparator());
-        var resourceItem = Theme.Item("资源浏览器（只读）…", (s, e) => ShowResourceBrowser());
+        var resourceItem = Theme.Item("Resource Browser (read-only)...", (s, e) => ShowResourceBrowser());
         MenuShortcuts.Apply(resourceItem, EditorCommand.ResourceBrowser);
         view.DropDownItems.Add(resourceItem);
         // Code workspace: merges live script editing (the original studio) into the editor, toggled mutually exclusively with the map view.
-        _miCodeWorkspace = Theme.Item("代码工作区（live 脚本）", (s, e) => ToggleCodeWorkspace());
-        _miCodeWorkspace.ToolTipText = "左侧文件树（live / mods / docs）+ 语法着色编辑器 + dr-api.log 尾部日志；" +
-                                       "Ctrl+S 保存脚本（不写 data.win）、Ctrl+Space 补全、改完 live 脚本按「热重载」交给游戏。";
+        _miCodeWorkspace = Theme.Item("Code Workspace (live scripts)", (s, e) => ToggleCodeWorkspace());
+        _miCodeWorkspace.ToolTipText = "File tree on the left (live / mods / docs) + syntax-highlighted editor + dr-api.log tail;" +
+                                       "Ctrl+S saves the script (no write to data.win), Ctrl+Space completes, and after editing a live script press \"Hot Reload\" to hand it to the game.";
         MenuShortcuts.Apply(_miCodeWorkspace, EditorCommand.CodeWorkspace);
         view.DropDownItems.Add(_miCodeWorkspace);
         view.DropDownItems.Add(new ToolStripSeparator());
-        var fullscreenItem = Theme.Item("全屏", (s, e) => ToggleFullscreenMode());
-        fullscreenItem.ToolTipText = "隐藏边框并最大化；再按一次（或再点一次）恢复原来的窗口位置与大小。Esc 不参与进退全屏。";
+        var fullscreenItem = Theme.Item("Fullscreen", (s, e) => ToggleFullscreenMode());
+        fullscreenItem.ToolTipText = "Hide the border and maximize; press again (or click again) to restore the previous window position and size. Esc does not toggle fullscreen.";
         MenuShortcuts.Apply(fullscreenItem, EditorCommand.ToggleFullscreen);
         view.DropDownItems.Add(fullscreenItem);
 
-        var battleMenu = TopMenu("战斗(&B)");
-        _miBattleEdit = Theme.Item("编辑选中实体的战斗…", (s, e) => EditSelectedBattle(), Keys.Control | Keys.B);
+        var battleMenu = TopMenu("Battle(&B)");
+        _miBattleEdit = Theme.Item("Edit Selected Entity's Battle...", (s, e) => EditSelectedBattle(), Keys.Control | Keys.B);
         battleMenu.DropDownItems.Add(_miBattleEdit);
-        _miDialogueEdit = Theme.Item("编辑选中实体的对话…", (s, e) => EditSelectedDialogue(), Keys.Control | Keys.Shift | Keys.B);
+        _miDialogueEdit = Theme.Item("Edit Selected Entity's Dialogue...", (s, e) => EditSelectedDialogue(), Keys.Control | Keys.Shift | Keys.B);
         battleMenu.DropDownItems.Add(_miDialogueEdit);
-        _miCutsceneEdit = Theme.Item("编辑选中实体的剧情…", (s, e) => EditSelectedCutscene(), Keys.Control | Keys.Shift | Keys.K);
+        _miCutsceneEdit = Theme.Item("Edit Selected Entity's Cutscene...", (s, e) => EditSelectedCutscene(), Keys.Control | Keys.Shift | Keys.K);
         battleMenu.DropDownItems.Add(_miCutsceneEdit);
-        battleMenu.DropDownItems.Add(Theme.Item("编辑本房间原版对话…", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
+        battleMenu.DropDownItems.Add(Theme.Item("Edit This Room's Vanilla Dialogue...", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
         battleMenu.DropDownItems.Add(new ToolStripSeparator());
-        battleMenu.DropDownItems.Add(Theme.Item("全部战斗…", (s, e) => ShowBattleList()));
-        battleMenu.DropDownItems.Add(Theme.Item("全部对话…", (s, e) => ShowDialogueList()));
-        battleMenu.DropDownItems.Add(Theme.Item("全部剧情…", (s, e) => ShowCutsceneList()));
+        battleMenu.DropDownItems.Add(Theme.Item("All Battles...", (s, e) => ShowBattleList()));
+        battleMenu.DropDownItems.Add(Theme.Item("All Dialogues...", (s, e) => ShowDialogueList()));
+        battleMenu.DropDownItems.Add(Theme.Item("All Cutscenes...", (s, e) => ShowCutsceneList()));
         battleMenu.DropDownItems.Add(new ToolStripSeparator());
-        battleMenu.DropDownItems.Add(Theme.Item("Mod 设置项…", (s, e) => EditSettings()));
+        battleMenu.DropDownItems.Add(Theme.Item("Mod Settings...", (s, e) => EditSettings()));
         battleMenu.DropDownItems.Add(new ToolStripSeparator());
-        _autoGenItem = Theme.Item("保存时自动生成 Mod", (s, e) => ToggleAutoGenerate());
+        _autoGenItem = Theme.Item("Auto-generate Mod on Save", (s, e) => ToggleAutoGenerate());
         _autoGenItem.Checked = _settings.AutoGenerateMod;
         battleMenu.DropDownItems.Add(_autoGenItem);
-        battleMenu.DropDownItems.Add(Theme.Item("立即重新生成 Mod…", (s, e) => GenerateBattleMod()));
-        battleMenu.DropDownItems.Add(Theme.Item("mods 清单（mods.json）…", (s, e) => ShowModsManifest()));
+        battleMenu.DropDownItems.Add(Theme.Item("Regenerate Mod Now...", (s, e) => GenerateBattleMod()));
+        battleMenu.DropDownItems.Add(Theme.Item("Mods Manifest (mods.json)...", (s, e) => ShowModsManifest()));
         battleMenu.DropDownItems.Add(new ToolStripSeparator());
-        battleMenu.DropDownItems.Add(Theme.Item("保存战斗配置（仅写 sidecar）", (s, e) => SaveBattles(true)));
-        battleMenu.DropDownItems.Add(Theme.Item("导出 .ntlmod…", (s, e) => ExportNtlmod()));
-        battleMenu.DropDownItems.Add(Theme.Item("安装 .ntlmod 到 mods/…", (s, e) => InstallNtlmodFromFile()));
+        battleMenu.DropDownItems.Add(Theme.Item("Save Battle Config (sidecar only)", (s, e) => SaveBattles(true)));
+        battleMenu.DropDownItems.Add(Theme.Item("Export .ntlmod...", (s, e) => ExportNtlmod()));
+        battleMenu.DropDownItems.Add(Theme.Item("Install .ntlmod into mods/...", (s, e) => InstallNtlmodFromFile()));
         battleMenu.DropDownOpening += (s, e) => UpdateEntityEntryStates();
 
-        var help = TopMenu("帮助(&H)");
-        help.DropDownItems.Add(Theme.Item("快捷键…", (s, e) => ShowHelp()));
-        help.DropDownItems.Add(Theme.Item("关于", (s, e) => MessageBox.Show(this,
-            "Neutraled 地图编辑器\n\n仿 Loenn 的 DELTARUNE 房间编辑器：读取 data.win，编辑房间实例、图块与图层，整包写回。\n\n基于 UndertaleModTool 的 UndertaleModLib。",
-            "关于", MessageBoxButtons.OK, MessageBoxIcon.Information)));
+        var help = TopMenu("Help(&H)");
+        help.DropDownItems.Add(Theme.Item("Keyboard Shortcuts...", (s, e) => ShowHelp()));
+        help.DropDownItems.Add(Theme.Item("About", (s, e) => MessageBox.Show(this,
+            "Neutraled Map Editor\n\nA Loenn-inspired DELTARUNE room editor: reads data.win, edits room instances, tiles and layers, then writes the whole file back.\n\nBuilt on UndertaleModTool's UndertaleModLib.",
+            "About", MessageBoxButtons.OK, MessageBoxIcon.Information)));
 
         ms.Items.Add(file);
         ms.Items.Add(edit);
@@ -597,10 +597,10 @@ public sealed class EditorForm : Form
 
     private ToolStripMenuItem BuildChapterMenu()
     {
-        var root = Theme.Item("打开游戏章节");
+        var root = Theme.Item("Open Game Chapter");
         var gameRoot = FindGameRoot();
-        var live = Theme.Item("游戏文件（可保存）");
-        var baseline = Theme.Item("原版基线（只读）");
+        var live = Theme.Item("Game file (savable)");
+        var baseline = Theme.Item("Vanilla baseline (read-only)");
         for (int ch = 1; ch <= 5; ch++)
         {
             if (gameRoot != null)
@@ -609,44 +609,44 @@ public sealed class EditorForm : Form
                 if (File.Exists(d))
                 {
                     var liveItem = Theme.Item($"Chapter {ch}", (s, e) => OpenPath(d, false));
-                    liveItem.ToolTipText = $"打开 Chapter {ch} 的 data.win（可保存）。";
+                    liveItem.ToolTipText = $"Open the Chapter {ch} data.win (savable).";
                     live.DropDownItems.Add(liveItem);
                 }
                 string b = Path.Combine(gameRoot, "backup", $"chapter{ch}_windows", "data.win");
                 if (File.Exists(b))
                 {
                     var baseItem = Theme.Item($"Chapter {ch}", (s, e) => OpenPath(b, false));
-                    baseItem.ToolTipText = $"打开 Chapter {ch} 的原版基线 data.win（只读）。";
+                    baseItem.ToolTipText = $"Open the Chapter {ch} vanilla baseline data.win (read-only).";
                     baseline.DropDownItems.Add(baseItem);
                 }
             }
         }
-        live.ToolTipText = @"打开 chapterN_windows\data.win：可直接保存（保存前会轮转 .bak 备份）。";
-        baseline.ToolTipText = @"打开 backup\chapterN_windows\data.win：只读基线，改动不会写回它。";
+        live.ToolTipText = @"Open chapterN_windows\data.win: saving is allowed (a rotated .bak backup is written first).";
+        baseline.ToolTipText = @"Open backup\chapterN_windows\data.win: read-only baseline, changes are never written back to it.";
         // Editable live files come first: the default entry no longer leads to backup (C3a / A2).
         root.DropDownItems.Add(live);
         root.DropDownItems.Add(baseline);
-        if (gameRoot == null) root.DropDownItems.Add(Theme.Item("（未找到游戏目录：设置 DELTARUNE_DIR）"));
+        if (gameRoot == null) root.DropDownItems.Add(Theme.Item("(Game directory not found: set DELTARUNE_DIR)"));
         return root;
     }
 
     private ToolStripMenuItem BuildDefaultChapterMenu()
     {
-        var root = Theme.Item("默认启动章节（双击 exe 时打开）");
-        var auto = Theme.Item("自动（最近打开，其次 chapter1）");
-        auto.ToolTipText = "双击 exe 启动时先开最近打开的 data.win，没有记录就打开 Chapter 1。";
+        var root = Theme.Item("Default Startup Chapter (opened when the exe is double-clicked)");
+        var auto = Theme.Item("Auto (most recent, then chapter1)");
+        auto.ToolTipText = "On a double-click launch, open the most recently opened data.win first; with no record, open Chapter 1.";
         auto.Click += (s, e) => SetDefaultChapter("auto");
         root.DropDownItems.Add(auto);
         for (int ch = 1; ch <= 5; ch++)
         {
             int n = ch;
             var item = Theme.Item("Chapter " + n);
-            item.ToolTipText = $"双击 exe 启动时固定打开 Chapter {n}（不看最近打开记录）。";
+            item.ToolTipText = $"On a double-click launch, always open Chapter {n} (ignoring the recent-files list).";
             item.Click += (s, e) => SetDefaultChapter("chapter" + n);
             root.DropDownItems.Add(item);
         }
         root.DropDownItems.Add(new ToolStripSeparator());
-        var note = Theme.Item("说明: 双击 exe / 无参数启动时打开该章节；也可用 ntl-gui.exe mapedit default-chapter 设置");
+        var note = Theme.Item("Note: the chapter opened by a double-click exe / no-arg launch; you can also set it with ntl-gui.exe mapedit default-chapter");
         note.Enabled = true;
         root.DropDownItems.Add(note);
         root.DropDownOpening += (s, e) =>
@@ -671,11 +671,11 @@ public sealed class EditorForm : Form
             var st = StartupSettings.Load();
             st.DefaultChapter = StartupSettings.NormalizeChapter(chapter);
             st.Save();
-            _statusLeft.Text = "默认启动章节已设为 " + StartupSettings.Describe(st.DefaultChapter) + "（下次双击 / 无参数启动生效；设置文件 " + StartupSettings.DefaultFile + "）";
+            _statusLeft.Text = "Default startup chapter set to " + StartupSettings.Describe(st.DefaultChapter) + "(applies on the next double-click / no-arg launch; settings file " + StartupSettings.DefaultFile + ")";
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "保存默认启动章节失败：\n" + ex.Message, "设置失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Failed to save the default startup chapter: \n" + ex.Message, "Setting Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -689,7 +689,7 @@ public sealed class EditorForm : Form
         var left = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Bg1, WrapContents = false, Margin = new Padding(0) };
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 400, BackColor = Theme.Bg1, WrapContents = false, FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0) };
 
-        string[] tools = { "选择 (V)", "平移 (H)", "放置 (B)", "擦除 (X)", "瓦片 (T)", "矩形 (R)", "直线 (L)", "圆形 (C)", "椭圆 (E)", "油漆桶 (K)", "瓦片选择 (S)" };
+        string[] tools = { "Select (V)", "Pan (H)", "Place (B)", "Erase (X)", "Tile (T)", "Rect (R)", "Line (L)", "Circle (C)", "Ellipse (E)", "Fill (K)", "Tile Select (S)" };
         EditorTool[] toolIds = { EditorTool.Select, EditorTool.Pan, EditorTool.Place, EditorTool.Erase, EditorTool.Tile,
                                  EditorTool.TileRect, EditorTool.TileLine, EditorTool.TileCircle, EditorTool.TileEllipse,
                                  EditorTool.TileFill, EditorTool.TileSelect };
@@ -711,31 +711,31 @@ public sealed class EditorForm : Form
         var sep = new Panel { Width = 1, Height = 30, BackColor = Theme.Line, Margin = new Padding(8, 0, 8, 0) };
         left.Controls.Add(sep);
 
-        _undoBtn = new Button { Text = "撤销", Width = 58, Height = 30, Margin = new Padding(0, 0, 4, 0), Enabled = false };
+        _undoBtn = new Button { Text = "Undo", Width = 58, Height = 30, Margin = new Padding(0, 0, 4, 0), Enabled = false };
         Theme.StyleButton(_undoBtn);
         _undoBtn.Click += (s, e) => DoUndo();
         left.Controls.Add(_undoBtn);
-        _redoBtn = new Button { Text = "重做", Width = 58, Height = 30, Margin = new Padding(0, 0, 4, 0), Enabled = false };
+        _redoBtn = new Button { Text = "Redo", Width = 58, Height = 30, Margin = new Padding(0, 0, 4, 0), Enabled = false };
         Theme.StyleButton(_redoBtn);
         _redoBtn.Click += (s, e) => DoRedo();
         left.Controls.Add(_redoBtn);
 
-        var saveBtn = new Button { Text = "保存", Width = 74, Height = 30, Margin = new Padding(0, 0, 4, 0) };
+        var saveBtn = new Button { Text = "Save", Width = 74, Height = 30, Margin = new Padding(0, 0, 4, 0) };
         Theme.StyleButton(saveBtn, true);
         saveBtn.Click += (s, e) => Save(false);
         right.Controls.Add(saveBtn);
 
-        var fitBtn = new Button { Text = "适应", Width = 56, Height = 30, Margin = new Padding(4, 0, 0, 0) };
+        var fitBtn = new Button { Text = "Fit", Width = 56, Height = 30, Margin = new Padding(4, 0, 0, 0) };
         Theme.StyleButton(fitBtn);
         fitBtn.Click += (s, e) => _canvas.FitToView();
         right.Controls.Add(fitBtn);
         _zoomLabel = new Label { Text = "100%", Width = 56, Height = 30, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.TextDim, Margin = new Padding(4, 0, 0, 0) };
         right.Controls.Add(_zoomLabel);
-        var zoomIn = new Button { Text = "＋", Width = 34, Height = 30, Margin = new Padding(4, 0, 0, 0) };
+        var zoomIn = new Button { Text = "+", Width = 34, Height = 30, Margin = new Padding(4, 0, 0, 0) };
         Theme.StyleButton(zoomIn);
         zoomIn.Click += (s, e) => _canvas.ZoomBy(1.25f);
         right.Controls.Add(zoomIn);
-        var zoomOut = new Button { Text = "－", Width = 34, Height = 30, Margin = new Padding(4, 0, 0, 0) };
+        var zoomOut = new Button { Text = "-", Width = 34, Height = 30, Margin = new Padding(4, 0, 0, 0) };
         Theme.StyleButton(zoomOut);
         zoomOut.Click += (s, e) => _canvas.ZoomBy(0.8f);
         right.Controls.Add(zoomOut);
@@ -764,41 +764,41 @@ public sealed class EditorForm : Form
 
     private static string ToolDisplayName(EditorTool tool) => tool switch
     {
-        EditorTool.Select => "选择 (V)",
-        EditorTool.Pan => "平移 (H)",
-        EditorTool.Place => "放置 (B)",
-        EditorTool.Erase => "擦除 (X)",
-        EditorTool.Tile => "瓦片 (T)",
-        EditorTool.TileRect => "矩形 (R)",
-        EditorTool.TileLine => "直线 (L)",
-        EditorTool.TileCircle => "圆形 (C)",
-        EditorTool.TileEllipse => "椭圆 (E)",
-        EditorTool.TileFill => "油漆桶 (K)",
-        EditorTool.TileSelect => "瓦片选择 (S)",
+        EditorTool.Select => "Select (V)",
+        EditorTool.Pan => "Pan (H)",
+        EditorTool.Place => "Place (B)",
+        EditorTool.Erase => "Erase (X)",
+        EditorTool.Tile => "Tile (T)",
+        EditorTool.TileRect => "Rect (R)",
+        EditorTool.TileLine => "Line (L)",
+        EditorTool.TileCircle => "Circle (C)",
+        EditorTool.TileEllipse => "Ellipse (E)",
+        EditorTool.TileFill => "Fill (K)",
+        EditorTool.TileSelect => "Tile Select (S)",
         _ => tool.ToString(),
     };
 
     /// <summary>Hover descriptions of the tool buttons (shortcut + mouse conventions).</summary>
     private static string ToolHint(EditorTool tool) => tool switch
     {
-        EditorTool.Select => "选择 (V)：左键选中/拖动实例，框选多选，右键弹出快捷菜单（战斗/对话/剧情/文本覆盖）",
-        EditorTool.Pan => "平移 (H)：左键拖动视图（滚轮缩放，也可用空格临时平移）",
-        EditorTool.Place => "放置 (B)：左键在画布上放置选中的对象",
-        EditorTool.Erase => "擦除 (X)：左键删除点中的实例",
-        EditorTool.Tile => "瓦片 (T)：左键绘制 / 右键擦除 / Alt+左键拾取笔刷（先在本工具下选择图块来源）",
-        EditorTool.TileRect => "矩形填瓦片 (R)：按住左键拖出矩形，右键擦除同一矩形范围",
-        EditorTool.TileLine => "直线填瓦片 (L)：按住左键拖出直线，右键擦除",
-        EditorTool.TileCircle => "圆形填瓦片 (C)：按住左键拖出圆形，右键擦除",
-        EditorTool.TileEllipse => "椭圆填瓦片 (E)：按住左键拖出椭圆，右键擦除",
-        EditorTool.TileFill => "油漆桶 (K)：左键把连通区域填成当前图块，右键擦除",
-        EditorTool.TileSelect => "瓦片选择 (S)：左键框选一块瓦片区域当笔刷，右键擦除",
+        EditorTool.Select => "Select (V): left-click to select / drag instances, drag to box-select, right-click for the context menu (Battle / Dialogue / Cutscene / Text override)",
+        EditorTool.Pan => "Pan (H): drag with the left button to move the view (wheel zooms; Space pans temporarily)",
+        EditorTool.Place => "Place (B): left-click the canvas to place the selected object",
+        EditorTool.Erase => "Erase (X): left-click an instance to delete it",
+        EditorTool.Tile => "Tile (T): left-click paints / right-click erases / Alt+left-click picks a brush (choose a tile source under this tool first)",
+        EditorTool.TileRect => "Rect fill (R): hold the left button and drag out a rectangle; right-click erases the same rectangle",
+        EditorTool.TileLine => "Line fill (L): hold the left button and drag out a line; right-click erases",
+        EditorTool.TileCircle => "Circle fill (C): hold the left button and drag out a circle; right-click erases",
+        EditorTool.TileEllipse => "Ellipse fill (E): hold the left button and drag out an ellipse; right-click erases",
+        EditorTool.TileFill => "Fill (K): left-click floods the connected area with the current tile, right-click erases",
+        EditorTool.TileSelect => "Tile select (S): drag a box over a tile region to use it as the brush, right-click erases",
         _ => ToolDisplayName(tool),
     };
 
     /// <summary>The right side of the status bar shows the current tool and display toggles (readable state source for matrix MG-020/024/053..055).</summary>
     private void UpdateToolStatus()
     {
-        _statusTool.Text = $"工具：{ToolDisplayName(_canvas.Tool)} ｜ 网格 {(_canvas.ShowGrid ? "开" : "关")} ｜ 吸附 {(_canvas.SnapGrid ? "开" : "关")} ｜ 辅助 {(_canvas.ShowHelpers ? "开" : "关")}";
+        _statusTool.Text = $"Tool: {ToolDisplayName(_canvas.Tool)} | Grid {(_canvas.ShowGrid ? "On" : "Off")} | Snap {(_canvas.SnapGrid ? "On" : "Off")} | Helpers {(_canvas.ShowHelpers ? "On" : "Off")}";
     }
 
     // ------------------------------------------------------------ left panel
@@ -811,7 +811,7 @@ public sealed class EditorForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 240));
 
-        panel.Controls.Add(BuildFilterHeader("房间", _roomFilter, "筛选房间…"), 0, 0);
+        panel.Controls.Add(BuildFilterHeader("Room", _roomFilter, "Filter rooms..."), 0, 0);
 
         _roomList.Dock = DockStyle.Fill;
         _roomList.DrawMode = DrawMode.OwnerDrawFixed;
@@ -874,7 +874,7 @@ public sealed class EditorForm : Form
         _roomList.DragDrop += OnRoomListDragDrop;
         panel.Controls.Add(_roomList, 0, 1);
 
-        var layerHeader = Theme.Header("图层", 260);
+        var layerHeader = Theme.Header("Layer", 260);
         layerHeader.Dock = DockStyle.Fill;
         layerHeader.Margin = new Padding(0);
         panel.Controls.Add(layerHeader, 0, 2);
@@ -894,7 +894,7 @@ public sealed class EditorForm : Form
             int i = _layerList.SelectedIndex;
             if (i < 0 || i >= _layerRows.Count) return;
             _canvas.TargetLayer = _layerRows[i].Layer;
-            _statusLeft.Text = $"放置目标图层：{_layerRows[i].Name}";
+            _statusLeft.Text = $"Place target layer: {_layerRows[i].Name}";
             RebuildInspector();
         };
         _layerList.ContextMenuStrip = BuildLayerContextMenu();
@@ -1087,18 +1087,18 @@ public sealed class EditorForm : Form
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Bg1, WrapContents = false, Margin = new Padding(0) };
-        _viewMapBtn = new Button { Text = "地图", Width = 64, Height = 24, Margin = new Padding(0, 0, 4, 0) };
+        _viewMapBtn = new Button { Text = "Map", Width = 64, Height = 24, Margin = new Padding(0, 0, 4, 0) };
         Theme.StyleButton(_viewMapBtn);
         _viewMapBtn.Click += (_, _) => ToggleCodeWorkspace(false);
         flow.Controls.Add(_viewMapBtn);
-        _viewCodeBtn = new Button { Text = "代码", Width = 64, Height = 24, Margin = new Padding(0, 0, 4, 0) };
+        _viewCodeBtn = new Button { Text = "Code", Width = 64, Height = 24, Margin = new Padding(0, 0, 4, 0) };
         Theme.StyleButton(_viewCodeBtn);
         _viewCodeBtn.Click += (_, _) => ToggleCodeWorkspace(true);
         flow.Controls.Add(_viewCodeBtn);
 
         var hint = new Label
         {
-            Text = "F8 切换  ·  代码区里 Ctrl+S 存脚本（不是 data.win）",
+            Text = "F8 toggles  ·  Ctrl+S in the code pane saves scripts (not data.win)",
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleRight,
             ForeColor = Theme.TextDim,
@@ -1125,7 +1125,7 @@ public sealed class EditorForm : Form
         UpdateViewButtons();
         if (showCode) _codeWorkspace.Editor.FocusEditor();
         else _canvas.Focus();
-        _statusLeft.Text = showCode ? "已切到代码工作区（F8 切回地图）" : "已切回地图视图（F8 切到代码）";
+        _statusLeft.Text = showCode ? "Switched to the code workspace (F8 returns to the map)" : "Switched back to the map view (F8 opens the code workspace)";
     }
 
     private void UpdateViewButtons()
@@ -1203,7 +1203,7 @@ public sealed class EditorForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 92)); // P1-13: brush strip 30 + two buttons 30×2
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 22));
 
-        var insHeader = Theme.Header("属性", 344);
+        var insHeader = Theme.Header("Properties", 344);
         insHeader.Dock = DockStyle.Fill;
         insHeader.Margin = new Padding(0);
         // The three "New … for this entity" buttons used to sit at the end of the property grid; with many properties they were pushed out of the AutoScroll viewport (invisible without scrolling,
@@ -1223,20 +1223,20 @@ public sealed class EditorForm : Form
         };
         // "Selected only": users reported that the right property panel always starts with a full screen of room properties, so the entity info has to be searched for below.
         // When checked, nothing selected shows only action hints, and once something is selected only that entity's info remains (the branches below are already single-selection branches).
-        _onlySelectedInfo.Text = "只看选中";
+        _onlySelectedInfo.Text = "Selected only";
         _onlySelectedInfo.AutoSize = false;
         _onlySelectedInfo.Width = 96;
         _onlySelectedInfo.Height = 22;
         _onlySelectedInfo.ForeColor = Theme.Text;
         _onlySelectedInfo.BackColor = Theme.Bg1;
         _onlySelectedInfo.Margin = new Padding(0, 2, 4, 2);
-        _onlySelectedInfo.AccessibleName = "只看选中实体";
+        _onlySelectedInfo.AccessibleName = "Selected Instance Only";
         _onlySelectedInfo.CheckedChanged += (s, e) => RebuildInspector();
-        _entityTip.SetToolTip(_onlySelectedInfo, "勾选后：属性面板只在画布上选中实例/图块时显示信息，不再显示整个房间的属性。");
+        _entityTip.SetToolTip(_onlySelectedInfo, "When checked, the property panel only shows info while an instance / tile is selected on the canvas, and no longer shows room-wide properties.");
         insQuick.Controls.Add(_onlySelectedInfo);
-        _quickBattleBtn = MakeQuickButton("战斗", "为选中实体新建战斗（也可在画布右键 → 编辑此实体的战斗…）", () => EditSelectedBattle());
-        _quickDialogueBtn = MakeQuickButton("对话", "为选中实体新建纯对话（也可在画布右键 → 编辑此实体的对话…）", () => EditSelectedDialogue());
-        _quickCutsceneBtn = MakeQuickButton("剧情", "为选中实体新建剧情（也可在画布右键 → 编辑此实体的剧情…）", () => EditSelectedCutscene());
+        _quickBattleBtn = MakeQuickButton("Battle", "Create a battle for the selected entity (or right-click the canvas → Edit this entity's battle...)", () => EditSelectedBattle());
+        _quickDialogueBtn = MakeQuickButton("Dialogue", "Create dialogue-only content for the selected entity (or right-click the canvas → Edit this entity's dialogue...)", () => EditSelectedDialogue());
+        _quickCutsceneBtn = MakeQuickButton("Cutscene", "Create a cutscene for the selected entity (or right-click the canvas → Edit this entity's cutscene...)", () => EditSelectedCutscene());
         insQuick.Controls.Add(_quickBattleBtn);
         insQuick.Controls.Add(_quickDialogueBtn);
         insQuick.Controls.Add(_quickCutsceneBtn);
@@ -1261,26 +1261,26 @@ public sealed class EditorForm : Form
         _inspector.Controls.Add(_inspectorGrid);
         panel.Controls.Add(_inspector, 0, 1);
 
-        var objHeader = Theme.Header("对象", 344);
+        var objHeader = Theme.Header("Object", 344);
         objHeader.Dock = DockStyle.Fill;
         objHeader.Margin = new Padding(0);
         panel.Controls.Add(objHeader, 0, 2);
         // "This room only": most of the 353 objects are unrelated to the current room, so by default only objects used in this room are listed.
-        _onlyRoomObjects.Text = "仅本房间";
+        _onlyRoomObjects.Text = "This Room Only";
         _onlyRoomObjects.AutoSize = false;
         _onlyRoomObjects.Width = 96;
         _onlyRoomObjects.ForeColor = Theme.Text;
         _onlyRoomObjects.BackColor = Theme.Bg1;
         _onlyRoomObjects.CheckAlign = ContentAlignment.MiddleLeft;
         _onlyRoomObjects.Checked = true;
-        _onlyRoomObjects.AccessibleName = "对象只列本房间";
+        _onlyRoomObjects.AccessibleName = "List only this room's objects";
         _onlyRoomObjects.CheckedChanged += (s, e) =>
         {
             RebuildObjectList();
-            SetStatusLine(_onlyRoomObjects.Checked ? "对象列表：只显示本房间用到的对象" : "对象列表：显示全部对象");
+            SetStatusLine(_onlyRoomObjects.Checked ? "Object list: only objects used by this room" : "Object list: all objects");
         };
-        _entityTip.SetToolTip(_onlyRoomObjects, "只列出当前房间里实际用到的对象；取消勾选显示全部对象。");
-        panel.Controls.Add(BuildFilterHeader("", _objFilter, "筛选对象…", _onlyRoomObjects), 0, 3);
+        _entityTip.SetToolTip(_onlyRoomObjects, "Only list objects actually used in the current room; uncheck to show all objects.");
+        panel.Controls.Add(BuildFilterHeader("", _objFilter, "Filter objects...", _onlyRoomObjects), 0, 3);
 
         // P2-2: filter the object list by entity category (ANDed with the text filter above).
         var categoryRow = new TableLayoutPanel
@@ -1291,7 +1291,7 @@ public sealed class EditorForm : Form
         categoryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var categoryLabel = new Label
         {
-            Text = "分类：", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+            Text = "Category:", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Theme.TextDim, Margin = new Padding(8, 0, 0, 0),
         };
         categoryRow.Controls.Add(categoryLabel, 0, 0);
@@ -1301,13 +1301,13 @@ public sealed class EditorForm : Form
         _objCategoryCombo.BackColor = Theme.Bg2;
         _objCategoryCombo.ForeColor = Theme.Text;
         _objCategoryCombo.Margin = new Padding(0, 3, 8, 3);
-        _objCategoryCombo.AccessibleName = "实体分类筛选";
-        _objCategoryCombo.Items.Add("全部分类");
+        _objCategoryCombo.AccessibleName = "Entity category filter";
+        _objCategoryCombo.Items.Add("All categories");
         foreach (var category in ObjectCategoryInfo.All) _objCategoryCombo.Items.Add(ObjectCategoryInfo.DisplayName(category));
         _objCategoryCombo.SelectedIndex = 0;
         _objCategoryCombo.SelectedIndexChanged += (s, e) => OnCategoryFilterChanged();
         _entityTip.SetToolTip(_objCategoryCombo,
-            "按实体分类筛选对象列表（与文字筛选同时生效）。分类看对象名、父对象、事件类型与精灵，判定顺序 Collision → Battle → … → Other。");
+            "Filter the object list by entity category (works together with the text filter). The category looks at the object name, parent object, event types and sprite, checked in the order Collision → Battle → ... → Other.");
         categoryRow.Controls.Add(_objCategoryCombo, 1, 0);
         panel.Controls.Add(categoryRow, 0, 4);
 
@@ -1328,17 +1328,17 @@ public sealed class EditorForm : Form
             _canvas.PlaceObject = _objRows[i].Obj;
             SetTool(EditorTool.Place);
             var row = _objRows[i];
-            _statusLeft.Text = $"放置对象：{row.Name}（B 键回到放置工具）"
-                + (row.Dynamic.Length > 0 ? "  ★ 该对象在本房间是运行时动态创建的（" + row.Dynamic + "），画布上没有它的静态实例" : "")
+            _statusLeft.Text = $"Place object: {row.Name} (press B to return to the place tool)"
+                + (row.Dynamic.Length > 0 ? "  ★ This object is created dynamically at runtime in this room (" + row.Dynamic + "), and the canvas has no static instance of it" : "")
                 + DescribeObjectVanilla(row.Obj);
             _canvas.Invalidate();
         };
         var objMenu = new ContextMenuStrip { BackColor = Theme.Bg1, ForeColor = Theme.Text };
-        var objVanillaItem = new ToolStripMenuItem("查看原版交互 / 事件…");
+        var objVanillaItem = new ToolStripMenuItem("View Vanilla Interaction / Events...");
         objVanillaItem.Click += (s, e) => ShowObjectVanillaViewer(SelectedObjectRow()?.Obj);
         objMenu.Items.Add(objVanillaItem);
         // Dynamically created objects (with no instance on the canvas) must also go straight to dialogue editing — this is the entry for "align entity interactions with vanilla".
-        var objDialogueItem = new ToolStripMenuItem("编辑该对象的原版对话…");
+        var objDialogueItem = new ToolStripMenuItem("Edit This Object's Vanilla Dialogue...");
         objDialogueItem.Click += (s, e) =>
         {
             var rowObj = SelectedObjectRow()?.Obj;
@@ -1350,7 +1350,7 @@ public sealed class EditorForm : Form
         _objFilter.TextChanged += (s, e) => RebuildObjectList();
         panel.Controls.Add(_objList, 0, 5);
 
-        var tileHeader = Theme.Header("瓦片笔刷", 344);
+        var tileHeader = Theme.Header("Tile Brush", 344);
         tileHeader.Dock = DockStyle.Fill;
         tileHeader.Margin = new Padding(0);
         panel.Controls.Add(tileHeader, 0, 6);
@@ -1364,12 +1364,12 @@ public sealed class EditorForm : Form
         _brushBar.Margin = new Padding(6, 2, 6, 0);
         _brushBar.RecentClicked += i => ApplyBrushFromHistory(i);
         brushBtns.Controls.Add(_brushBar, 0, 0);
-        _pickTileSourceBtn.Text = "选择图块来源…（精灵帧内选区域）";
+        _pickTileSourceBtn.Text = "Choose Tile Source... (pick a region inside a sprite frame)";
         _pickTileSourceBtn.Dock = DockStyle.Fill;
         _pickTileSourceBtn.Margin = new Padding(8, 2, 8, 1);
         Theme.StyleButton(_pickTileSourceBtn);
         _pickTileSourceBtn.Click += (s, e) => PickTileSource();
-        _paletteBtn.Text = "瓦片调色板…（点格子选笔刷）";
+        _paletteBtn.Text = "Tile Palette... (click a cell to pick a brush)";
         _paletteBtn.Dock = DockStyle.Fill;
         _paletteBtn.Margin = new Padding(8, 1, 8, 2);
         Theme.StyleButton(_paletteBtn);
@@ -1387,7 +1387,7 @@ public sealed class EditorForm : Form
         _tileList.IntegralHeight = false;
         _tileList.Margin = new Padding(0);
         // Give an explicit accessible name: UIA guessed the name from the previous STATIC, which fails once two buttons are inserted above (GUI automation would not find this list)
-        _tileList.AccessibleName = "瓦片笔刷";
+        _tileList.AccessibleName = "Tile Brush";
         _tileList.DrawItem += DrawTileRow;
         _tileList.SelectedIndexChanged += (s, e) =>
         {
@@ -1528,7 +1528,7 @@ public sealed class EditorForm : Form
                     _tileRows.Add(new TileRow
                     {
                         Tile = tile,
-                        Name = string.IsNullOrEmpty(spr) ? "图块" : spr,
+                        Name = string.IsNullOrEmpty(spr) ? "Tiles" : spr,
                         Detail = "src " + tile.SourceX + "," + tile.SourceY + " · " + tile.Width + "×" + tile.Height,
                         Thumb = MakeTileThumb(tile),
                     });
@@ -1561,15 +1561,15 @@ public sealed class EditorForm : Form
         var target = TileEditLayer();
         if (target != null && NativeTiles.IsNative(target))
         {
-            _statusLeft.Text = "当前目标是原生 Tiles 图层：在瓦片调色板里选择原生 tileset 的 tile（尺寸随 tileset）";
+            _statusLeft.Text = "The current target is a native Tiles layer: pick a tile of the native tileset in the tile palette (the size follows the tileset)";
             OpenTilePalette();
             return;
         }
-        var spr = AssetPickerDialog.Show(this, _doc.Game, "选择图块来源（再框选帧内区域）");
+        var spr = AssetPickerDialog.Show(this, _doc.Game, "Choose a tile source (then box-select a region inside the frame)");
         if (spr == null) return;
         if (_doc.Game.Frame(spr, 0) == null)
         {
-            _statusLeft.Text = "该精灵没有可用的贴图帧";
+            _statusLeft.Text = "This sprite has no usable texture frames";
             return;
         }
         var rect = TileSourceDialog.Show(this, _doc.Game, spr);
@@ -1583,7 +1583,7 @@ public sealed class EditorForm : Form
         _tileList.ClearSelected();
         _canvas.SetLegacyBrush(tile); // fires BrushChanged → RememberCurrentBrush
         SetTool(EditorTool.Tile);
-        _statusLeft.Text = $"瓦片笔刷：{label}（左键拖动绘制 / 右键拖动擦除 / Alt 或中键点击拾取）";
+        _statusLeft.Text = $"Tile brush: {label} (drag left to paint / drag right to erase / Alt or middle-click to pick)";
         _canvas.Invalidate();
         RebuildInspector();
     }
@@ -1593,8 +1593,8 @@ public sealed class EditorForm : Form
     {
         if (_doc?.Game == null) return;
         var brush = RoomEdit.MakeTileBrush(_doc.Game.Data, spr, source);
-        ApplyLegacyBrush(brush, $"{GameData.Name(spr.Name)}（源 {brush.SourceX},{brush.SourceY} · {brush.Width}×{brush.Height}" +
-                                (fromPalette ? " · 调色板" : "") + "）");
+        ApplyLegacyBrush(brush, $"{GameData.Name(spr.Name)} (source {brush.SourceX},{brush.SourceY} · {brush.Width}×{brush.Height}" +
+                                (fromPalette ? " · palette" : "") + ")");
     }
 
     /// <summary>Sets one cell of a native tileset as the current native brush (shared by the palette / native source).</summary>
@@ -1603,8 +1603,8 @@ public sealed class EditorForm : Form
         _canvas.SetNativeBrush(brush); // fires BrushChanged → RememberCurrentBrush
         SetTool(EditorTool.Tile);
         _tileList.ClearSelected();
-        _statusLeft.Text = $"原生图块笔刷：id {brush.TileId} · flags {brush.Flags} · {brush.CellSize.W}×{brush.CellSize.H}" +
-                           (fromPalette ? " · 调色板" : "") + "（左键拖动绘制 / 右键拖动擦除 / Alt 或中键点击拾取）";
+        _statusLeft.Text = $"Native tile brush: id {brush.TileId} · flags {brush.Flags} · {brush.CellSize.W}×{brush.CellSize.H}" +
+                           (fromPalette ? " · palette" : "") + "(drag left to paint / drag right to erase / Alt or middle-click to pick)";
         _canvas.Invalidate();
         RebuildInspector();
     }
@@ -1614,7 +1614,7 @@ public sealed class EditorForm : Form
     {
         if (_canvas.NativeBrush is { } native)
         {
-            string label = $"原生 id {native.TileId} · flags {native.Flags} · {native.CellSize.W}×{native.CellSize.H}";
+            string label = $"Native id {native.TileId} · flags {native.Flags} · {native.CellSize.W}×{native.CellSize.H}";
             _brushHistory.Record(new BrushHistory.Entry(BrushHistory.KeyOf(native), label, true, native, null));
         }
         else if (_canvas.Brush is { } tile)
@@ -1628,13 +1628,13 @@ public sealed class EditorForm : Form
     /// <summary>P1-13: refreshes the "current brush" preview (a real image, not a text name) and the thumbnails of the 8 most recent cells.</summary>
     private void RefreshBrushBar()
     {
-        string currentLabel = "当前笔刷：（未选择）";
+        string currentLabel = "Current brush: (none selected)";
         Bitmap? current = null;
         try
         {
             if (_canvas.NativeBrush is { } native && _doc?.Game != null)
             {
-                currentLabel = $"原生 id {native.TileId} · flags {native.Flags} · {native.CellSize.W}×{native.CellSize.H}";
+                currentLabel = $"Native id {native.TileId} · flags {native.Flags} · {native.CellSize.W}×{native.CellSize.H}";
                 // GameData.Tile returns an internally cached bitmap (used elsewhere), so it must be copied before going into a control: the control disposes its preview image.
                 var shared = _doc.Game.Tile(native.Background, native.TileId, native.Flags);
                 if (shared != null) current = new Bitmap(shared);
@@ -1649,7 +1649,7 @@ public sealed class EditorForm : Form
         {
             current?.Dispose();
             current = null;
-            currentLabel = "当前笔刷：（预览不可用）";
+            currentLabel = "Current brush: (preview unavailable)";
         }
         _brushBar.SetCurrent(current, currentLabel);
         var recent = new List<(Bitmap?, string)>();
@@ -1736,14 +1736,14 @@ public sealed class EditorForm : Form
     private void PickBackgroundSprite(UndertaleRoom.Layer layer)
     {
         if (_doc?.Game == null || layer.BackgroundData == null) return;
-        var spr = AssetPickerDialog.Show(this, _doc.Game, "选择背景层精灵");
+        var spr = AssetPickerDialog.Show(this, _doc.Game, "Choose background layer sprite");
         if (spr == null) return;
         if (!_doc.SetBackgroundSprite(layer, spr)) return;
         _canvas.RefreshRoom();
         RebuildLayers();
         RebuildInspector();
         UpdateTitle();
-        _statusLeft.Text = $"背景精灵：{GameData.Name(spr.Name)}";
+        _statusLeft.Text = $"Background sprite: {GameData.Name(spr.Name)}";
     }
 
     // ------------------------------------------------------------- status bar
@@ -1751,7 +1751,7 @@ public sealed class EditorForm : Form
     private Panel BuildStatusBar()
     {
         var bar = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg1, Margin = new Padding(0) };
-        _statusLeft.Text = "就绪 — 文件 → 打开 data.win";
+        _statusLeft.Text = "Ready — File → Open data.win";
         _statusLeft.Dock = DockStyle.Fill;
         _statusLeft.TextAlign = ContentAlignment.MiddleLeft;
         _statusLeft.Padding = new Padding(10, 0, 0, 0);
@@ -1778,7 +1778,7 @@ public sealed class EditorForm : Form
         // so neither automation nor the user could tell which room was being edited → split into a standalone panel that is always shown.
         _statusRoom.Dock = DockStyle.Left;
         _statusRoom.Width = 330;
-        _statusRoom.Text = "未打开文件";
+        _statusRoom.Text = "No file open";
         _statusRoom.TextAlign = ContentAlignment.MiddleLeft;
         _statusRoom.Padding = new Padding(10, 0, 0, 0);
         _statusRoom.ForeColor = Theme.Text;
@@ -1786,7 +1786,7 @@ public sealed class EditorForm : Form
         // P1-11 persistent selection count: placed to the right of the room info (Dock=Left order makes it hug _statusRoom).
         _statusSel.Dock = DockStyle.Left;
         _statusSel.Width = 210;
-        _statusSel.Text = "已选 0 个实例 / 0 块瓦片";
+        _statusSel.Text = "0 instances / 0 tiles selected";
         _statusSel.TextAlign = ContentAlignment.MiddleLeft;
         _statusSel.Padding = new Padding(10, 0, 0, 0);
         _statusSel.ForeColor = Theme.TextDim;
@@ -1869,8 +1869,8 @@ public sealed class EditorForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "打开 data.win",
-            Filter = "GameMaker data.win|data.win;*.win|所有文件|*.*",
+            Title = "Open data.win",
+            Filter = "GameMaker data.win|data.win;*.win|All files|*.*",
             CheckFileExists = true,
         };
         if (_doc != null)
@@ -1892,18 +1892,18 @@ public sealed class EditorForm : Form
     {
         if (!File.Exists(path))
         {
-            if (silentFailure) { SetStatusLine("文件不存在：" + path); return OpenOutcome.Missing; }
-            MessageBox.Show(this, "文件不存在：\n" + path, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (silentFailure) { SetStatusLine("File not found:" + path); return OpenOutcome.Missing; }
+            MessageBox.Show(this, "File not found: \n" + path, "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return OpenOutcome.Missing;
         }
         if (!force && _doc?.Dirty == true)
         {
-            var r = MessageBox.Show(this, "当前文件有未保存的修改，仍要打开新文件吗？", "未保存的修改",
+            var r = MessageBox.Show(this, "The current file has unsaved changes. Open a new file anyway?", "Unsaved Changes",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return OpenOutcome.Cancelled;
         }
         Cursor = Cursors.WaitCursor;
-        _statusLeft.Text = "正在读取 " + path + " …";
+        _statusLeft.Text = "Reading " + path + " …";
         Application.DoEvents();
         try
         {
@@ -1955,10 +1955,10 @@ public sealed class EditorForm : Form
             UpdateTitle();
             UpdateUndoState();
             UpdateStatus();
-            string loaded = $"已加载 {Path.GetFileName(path)} — {_roomRows.Count} 个房间 / {_objects.Count} 个对象";
+            string loaded = $"Loaded {Path.GetFileName(path)} — {_roomRows.Count} rooms / {_objects.Count} objects";
             if (_startupNote.Length > 0) loaded += "  ·  " + _startupNote;
             if (_fileRole == FileKind.Baseline)
-                loaded += "  ·  " + FileRole.BaselineBadge + "（data.win 不改；改动存 Neutraled/editor 并生成 mod）";
+                loaded += "  ·  " + FileRole.BaselineBadge + "(data.win is left alone; changes are stored in Neutraled/editor and a mod is generated)";
             else if (FileRole.IsLive(_fileRole))
                 loaded += "  ·  " + FileRole.LiveBadge;
             // Details that do not fit on one line (the data.win absolute path) go into a ToolTip (QA experience #7).
@@ -1981,11 +1981,11 @@ public sealed class EditorForm : Form
             if (silentFailure)
             {
                 Console.Error.WriteLine("[open] failed: " + ex.Message);
-                SetStatusLine("打开失败：" + ex.Message);
+                SetStatusLine("Open failed:" + ex.Message);
                 return OpenOutcome.ReadFailed;
             }
-            MessageBox.Show(this, "读取 data.win 失败：\n" + ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            _statusLeft.Text = "打开失败";
+            MessageBox.Show(this, "Failed to read data.win: \n" + ex.Message, "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _statusLeft.Text = "Open Failed";
             return OpenOutcome.ReadFailed;
         }
         finally
@@ -2026,7 +2026,7 @@ public sealed class EditorForm : Form
                     Depth = searching ? 0 : ent.Depth,
                     Order = searching ? 0 : ent.Order,
                     // "Removed" takes precedence over the flow badge: the user sees at a glance that this room will not appear in a door chain.
-                    Tag = searching ? "" : (removed ? "已摘除" : ent.Tag),
+                    Tag = searching ? "" : (removed ? "Detached" : ent.Tag),
                     RemovedFromOrder = removed,
                 });
             }
@@ -2060,13 +2060,13 @@ public sealed class EditorForm : Form
     /// <summary>Whether drag reordering is allowed. Returns null = allowed; otherwise the rejection reason shown to the user.</summary>
     private string? RoomReorderBlockedReason()
     {
-        if (_doc?.Room == null) return "没有打开房间";
+        if (_doc?.Room == null) return "No room open";
         if (_roomFilter.Text.Trim().Length > 0)
-            return "先清空左侧房间筛选框：过滤后的列表被裁过，拖拽位置对应不到真实房序";
+            return "Clear the room filter box on the left first: a filtered list is trimmed, so the drop position cannot map to a real room order";
         if (_settings.SortRoomsByFlow)
-            return "当前是「按剧情流程排序」视图：流程顺序和 data.Rooms 顺序不是一回事，先在视图菜单里取消它";
+            return "The current view is \"Sort Rooms by Story Flow\": flow order is not the data.Rooms order, so turn it off in the View menu first";
         if (IsBaselineEdit())
-            return "基线编辑会话不能改房间资源顺序（会直接改动原版 data.win 的 ROOM 表，room_goto(索引) 会静默跳错房间）";
+            return "The baseline editing session cannot change the room resource order (that writes straight into the vanilla data.win ROOM table, and room_goto(index) would silently jump to the wrong room)";
         return null;
     }
 
@@ -2080,7 +2080,7 @@ public sealed class EditorForm : Form
         if (blocked != null)
         {
             _roomDragIndex = -1;
-            SetStatusLine("不能拖拽重排：" + blocked);
+            SetStatusLine("Cannot drag to reorder:" + blocked);
             return;
         }
         var row = _roomRows[_roomDragIndex];
@@ -2124,18 +2124,18 @@ public sealed class EditorForm : Form
         _syncingLists = false;
         var scan = EnsureRoomScan();
         string jumpHint = scan.RelativeJumpTotal > 0
-            ? $"另有 {scan.RelativeJumpTotal} 处相对跳转（{scan.RelativeJumpSummary(3)}）会跟着错位。"
+            ? $"{scan.RelativeJumpTotal} other relative jumps ({scan.RelativeJumpSummary(3)}) would be shifted along with it."
             : "";
         string indexHint = scan.DoorIndexReferences > 0
-            ? $"另有 {scan.DoorIndexReferences} 处数字房间索引（doorRoom = 数字 / room_goto(数字)）会指向别的房间。"
+            ? $"{scan.DoorIndexReferences} other numeric room indices (doorRoom = number / room_goto(number)) would point at another room."
             : "";
         string deadHint = scan.DeadNamedReferences.Count > 0
-            ? $"\n\nℹ 引用里还有 {scan.DeadNamedReferences.Count} 个 data.Rooms 里不存在的房间名（原版数据本来如此，不是这次操作造成的）：{scan.DeadNamedSummary(3)}。"
+            ? $"\n\nℹ The references also contain {scan.DeadNamedReferences.Count} room names that are not in data.Rooms (the vanilla data already was like this, it is not caused by this change): {scan.DeadNamedSummary(3)}."
             : "";
-        string msg = $"已重排房间：{GameData.Name(room.Name)} → 第 {RoomOrder.IndexOf(data, room) + 1} 位（Ctrl+Z 撤销）；" +
-                     "room_goto(索引) / room_next 之类按序号或顺位跳转的代码会受影响。" + jumpHint + indexHint;
+        string msg = $"Room reordered: {GameData.Name(room.Name)} → position {RoomOrder.IndexOf(data, room) + 1} (Ctrl+Z to undo);" +
+                     "code that jumps by index or by order, like room_goto(index) / room_next, will be affected." + jumpHint + indexHint;
         SetStatusLine(msg,
-            "房间资源下标 = room_goto(n) 的 n；room_next 取流程顺序里的下一个房间。重排只改 ROOM 表里的先后，不改房间内容。\n" +
+            "The room resource index is the n in room_goto(n); room_next takes the next room in flow order. Reordering only changes the order in the ROOM table, not room contents.\n" +
             RelativeJumpNote(scan).Trim() + deadHint);
         PushFeedback(msg);
         UpdateSelectionStatus();
@@ -2150,11 +2150,11 @@ public sealed class EditorForm : Form
             {
                 string kind = layer.LayerType switch
                 {
-                    UndertaleRoom.LayerType.Instances => "实例",
-                    UndertaleRoom.LayerType.Background => "背景",
-                    UndertaleRoom.LayerType.Assets => "图块",
-                    UndertaleRoom.LayerType.Tiles => "瓦片",
-                    UndertaleRoom.LayerType.Effect => "效果",
+                    UndertaleRoom.LayerType.Instances => "Instances",
+                    UndertaleRoom.LayerType.Background => "Background",
+                    UndertaleRoom.LayerType.Assets => "Tiles",
+                    UndertaleRoom.LayerType.Tiles => "Tiles",
+                    UndertaleRoom.LayerType.Effect => "Effects",
                     _ => layer.LayerType.ToString(),
                 };
                 _layerRows.Add(new LayerRow
@@ -2286,13 +2286,13 @@ public sealed class EditorForm : Form
                 if (!ObjectFilter.Matches(name, sprite, ObjectCategoryRules.Classify(obj), filter, category)) continue;
                 string dynamicInfo = "";
                 if (dynamicNote != null && dynamicNote.TryGetValue(obj, out var dn)) dynamicInfo = dn;
-                string meta = (string.IsNullOrEmpty(sprite) ? "（无 sprite）" : sprite)
+                string meta = (string.IsNullOrEmpty(sprite) ? "(no sprite)" : sprite)
                     + " · " + ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(obj))
-                    + " · 深度 " + obj.Depth
-                    + (obj.Visible ? "" : " · 不可见")
+                    + " · Depth " + obj.Depth
+                    + (obj.Visible ? "" : " · Invisible")
                     + (obj.Solid ? " · solid" : "")
                     + (obj.Persistent ? " · persistent" : "")
-                    + (dynamicInfo.Length > 0 ? "  ★ 动态创建 ← " + dynamicInfo : "");
+                    + (dynamicInfo.Length > 0 ? "  ★ created dynamically ← " + dynamicInfo : "");
                 _objRows.Add(new ObjectRow { Obj = obj, Name = name, Sprite = meta, Dynamic = dynamicInfo });
                 if (_objRows.Count >= 4000) break;   // defensive cap only; the total object count of ch1..ch5 is far below this
             }
@@ -2347,7 +2347,7 @@ public sealed class EditorForm : Form
             // The dropdown is still "all categories": checking has no meaning, so switch it back and tell the user how to use it.
             _miCategoryOnly.Checked = false;
             _canvas.CategoryFilter = null;
-            SetStatusLine("分类筛选：先在右侧对象列表上方的「分类」下拉里选一个分类，再勾「只显示所选分类」。");
+            SetStatusLine("Category filter: first pick a category in the \"Category\" dropdown above the object list on the right, then check \"Show only the selected category\".");
             return;
         }
         _canvas.CategoryFilter = category;
@@ -2357,11 +2357,11 @@ public sealed class EditorForm : Form
     private void UpdateCategoryStatus()
     {
         var category = SelectedObjectCategory();
-        string list = category == null ? "对象列表：全部分类" : "对象列表：仅 " + ObjectCategoryInfo.DisplayName(category.Value);
+        string list = category == null ? "Object list: all categories" : "Object list: only " + ObjectCategoryInfo.DisplayName(category.Value);
         string canvas = _canvas.FilterByCategory && _canvas.CategoryFilter != null
-            ? "画布只显示 " + ObjectCategoryInfo.DisplayName(_canvas.CategoryFilter.Value)
-            : (_canvas.ShowCategoryColors ? "画布按分类上色" : "画布正常");
-        SetStatusLine(list + " ｜ " + canvas);
+            ? "Canvas shows only " + ObjectCategoryInfo.DisplayName(_canvas.CategoryFilter.Value)
+            : (_canvas.ShowCategoryColors ? "Canvas colored by category" : "Canvas normal");
+        SetStatusLine(list + " | " + canvas);
     }
 
     // ------------------------------------------------------------- P2-8 chapter stats and QA check
@@ -2373,7 +2373,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null)
         {
-            SetStatusLine("先打开一个 data.win 才能做章节统计");
+            SetStatusLine("Open a data.win first to run chapter stats");
             return;
         }
         if (_statsDialog != null && !_statsDialog.IsDisposed)
@@ -2399,21 +2399,21 @@ public sealed class EditorForm : Form
         RebuildTileList();
         UpdateTitle();
         UpdateStatus();
-        SetStatusLine("跳到房间：" + GameData.Name(room.Name) + "（来自章节统计）");
+        SetStatusLine("Jump to room:" + GameData.Name(room.Name) + "(from chapter stats)");
     }
 
     private void UpdateStatus()
     {
         if (_doc?.Room == null)
         {
-            _statusRoom.Text = "未打开文件";
-            _statusLeft.Text = "就绪 — 文件 → 打开 data.win";
+            _statusRoom.Text = "No file open";
+            _statusLeft.Text = "Ready — File → Open data.win";
             SyncLearnAutoTileItem();
             return;
         }
         int instances = RoomEdit.AllInstances(_doc.Room).Count();
         int tiles = _doc.Room.Layers?.Sum(l => (l.AssetsData?.LegacyTiles?.Count ?? 0) + NativeTiles.CountNonZero(l)) ?? 0;
-        _statusRoom.Text = $"{_doc.RoomName()} · {_doc.Room.Width}×{_doc.Room.Height} · {instances} 实例 · {tiles} 图块" + (_doc.Dirty ? "  * 未保存" : "");
+        _statusRoom.Text = $"{_doc.RoomName()} · {_doc.Room.Width}×{_doc.Room.Height} · {instances} instances · {tiles} tiles" + (_doc.Dirty ? "  * unsaved" : "");
         UpdateSelectionStatus();
         // When the room content/layers change, the enabled state of "learn from selection" must change too (no need to wait for the user to open the menu).
         SyncLearnAutoTileItem();
@@ -2432,14 +2432,14 @@ public sealed class EditorForm : Form
     private string ModStatusSuffix(GenerateResult gen)
     {
         _statusTip.SetToolTip(_statusLeft, "mod: " + gen.ModDir);
-        return "；已生成 mod: " + Path.GetFileName(gen.ModDir.TrimEnd(Path.DirectorySeparatorChar));
+        return "; mod generated: " + Path.GetFileName(gen.ModDir.TrimEnd(Path.DirectorySeparatorChar));
     }
 
     private void UpdateTitle()
     {
         if (_doc == null)
         {
-            Text = "Neutraled 地图编辑器";
+            Text = "Neutraled Map Editor";
             return;
         }
         string name = Path.GetFileName(_doc.FilePath);
@@ -2461,13 +2461,13 @@ public sealed class EditorForm : Form
         {
             _miUndo.Enabled = canUndo;
             string label = MenuSafe(_doc?.UndoLabel);
-            _miUndo.Text = label.Length > 0 ? "撤销 " + label : "撤销";
+            _miUndo.Text = label.Length > 0 ? "Undo " + label : "Undo";
         }
         if (_miRedo != null)
         {
             _miRedo.Enabled = canRedo;
             string label = MenuSafe(_doc?.RedoLabel);
-            _miRedo.Text = label.Length > 0 ? "重做 " + label : "重做";
+            _miRedo.Text = label.Length > 0 ? "Redo " + label : "Redo";
         }
     }
 
@@ -2491,74 +2491,74 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null)
         {
             // This section used to hard-code letters/chords into the labels, which became untrue after rebinding; now they are computed from the keymap.
-            AddHint("打开 data.win 后，这里显示房间与实例属性。\n\n快捷键：" +
-                KeyHint(EditorCommand.ToolSelect) + " 选择 · " + KeyHint(EditorCommand.ToolPan) + " 平移 · " +
-                KeyHint(EditorCommand.ToolPlace) + " 放置 · " + KeyHint(EditorCommand.ToolErase) + " 擦除 · " +
-                KeyHint(EditorCommand.ToolTile) + " 瓦片 · " + KeyHint(EditorCommand.ToolTileRect) + " 矩形 · " +
-                KeyHint(EditorCommand.ToolTileLine) + " 直线 · " + KeyHint(EditorCommand.ToolTileCircle) + " 圆形 · " +
-                KeyHint(EditorCommand.ToolTileEllipse) + " 椭圆 · " + KeyHint(EditorCommand.ToolTileFill) + " 油漆桶 · " +
-                KeyHint(EditorCommand.ToolTileSelect) + " 瓦片选择\n" +
-                KeyHint(EditorCommand.ZoomFit) + " 适应 · " + KeyHint(EditorCommand.ToggleGrid) + " 网格 · " +
-                KeyHint(EditorCommand.Delete) + " 删除 · " + KeyHint(EditorCommand.Undo) + " 撤销\n" +
-                "（完整列表见「编辑 → 快捷键设置…」；菜单上显示的也是当前键位。）");
+            AddHint("Open a data.win to see room and instance properties here.\n\nShortcuts:" +
+                KeyHint(EditorCommand.ToolSelect) + " Select · " + KeyHint(EditorCommand.ToolPan) + " Pan · " +
+                KeyHint(EditorCommand.ToolPlace) + " Place · " + KeyHint(EditorCommand.ToolErase) + " Erase · " +
+                KeyHint(EditorCommand.ToolTile) + " Tile · " + KeyHint(EditorCommand.ToolTileRect) + " Rect · " +
+                KeyHint(EditorCommand.ToolTileLine) + " Line · " + KeyHint(EditorCommand.ToolTileCircle) + " Circle · " +
+                KeyHint(EditorCommand.ToolTileEllipse) + " Ellipse · " + KeyHint(EditorCommand.ToolTileFill) + " Fill · " +
+                KeyHint(EditorCommand.ToolTileSelect) + " Tile select\n" +
+                KeyHint(EditorCommand.ZoomFit) + " Fit · " + KeyHint(EditorCommand.ToggleGrid) + " Grid · " +
+                KeyHint(EditorCommand.Delete) + " Delete · " + KeyHint(EditorCommand.Undo) + " Undo\n" +
+                "(See \"Edit → Keyboard Shortcuts...\" for the full list; the menus also show the current key bindings.)");
             FitInspectorHeight();
             return;
         }
         if (_onlySelectedInfo.Checked && !HasAnySelection())
         {
-            AddSection("只看选中实体");
-            AddHint("已开启「只看选中实体」：在画布上点一个实例，这里只显示它的属性 / 原版交互 / Mod 内容。\n\n关掉属性标题行右侧的「只看选中」可以恢复成「没选中时显示房间属性」。");
+            AddSection("Selected Instance Only");
+            AddHint("\"Selected instance only\" is on: click an instance on the canvas and only its properties / vanilla interaction / Mod content are shown here.\n\nTurn off \"Selected only\" at the right of the property title row to go back to showing room properties when nothing is selected.");
             FitInspectorHeight();
             return;
         }
         if (_doc.SelectedTile != null)
         {
             var tile = _doc.SelectedTile;
-            AddSection("图块");
-            AddReadonly("精灵", GameData.Name(tile.SpriteDefinition?.Name));
+            AddSection("Tiles");
+            AddReadonly("Sprite", GameData.Name(tile.SpriteDefinition?.Name));
             var tileLayer = RoomEdit.LayerOfTile(_doc.Room, tile);
-            AddReadonly("图层", tileLayer == null ? "" : GameData.Name(tileLayer.LayerName));
+            AddReadonly("Layer", tileLayer == null ? "" : GameData.Name(tileLayer.LayerName));
             AddNumberField("X", tile.X, v => ApplyTile(t => t.X = v));
             AddNumberField("Y", tile.Y, v => ApplyTile(t => t.Y = v));
-            AddNumberField("宽度", (int)tile.Width, v => ApplyTile(t => t.Width = (uint)Math.Clamp(v, 1, 4096)));
-            AddNumberField("高度", (int)tile.Height, v => ApplyTile(t => t.Height = (uint)Math.Clamp(v, 1, 4096)));
-            AddNumberField("源 X", tile.SourceX, v => ApplyTile(t => t.SourceX = v));
-            AddNumberField("源 Y", tile.SourceY, v => ApplyTile(t => t.SourceY = v));
-            AddFloatField("缩放 X", tile.ScaleX, v => ApplyTile(t => t.ScaleX = v));
-            AddFloatField("缩放 Y", tile.ScaleY, v => ApplyTile(t => t.ScaleY = v));
-            AddColorField("颜色", tile.Color, v => ApplyTile(t => t.Color = v));
+            AddNumberField("Width", (int)tile.Width, v => ApplyTile(t => t.Width = (uint)Math.Clamp(v, 1, 4096)));
+            AddNumberField("Height", (int)tile.Height, v => ApplyTile(t => t.Height = (uint)Math.Clamp(v, 1, 4096)));
+            AddNumberField("Source X", tile.SourceX, v => ApplyTile(t => t.SourceX = v));
+            AddNumberField("Source Y", tile.SourceY, v => ApplyTile(t => t.SourceY = v));
+            AddFloatField("Scale X", tile.ScaleX, v => ApplyTile(t => t.ScaleX = v));
+            AddFloatField("Scale Y", tile.ScaleY, v => ApplyTile(t => t.ScaleY = v));
+            AddColorField("Color", tile.Color, v => ApplyTile(t => t.Color = v));
             AddReadonly("Tile ID", tile.InstanceID.ToString());
-            AddSection("操作");
-            var delTile = new Button { Text = "删除此图块 (Delete)", Height = 28 };
+            AddSection("Actions");
+            var delTile = new Button { Text = "Delete this tile (Delete)", Height = 28 };
             Theme.StyleButton(delTile);
             delTile.Click += (s, e) => DeleteSelection();
             AddSpan(delTile);
-            AddHint("Alt+点击画布可拾取图块；选中瓦片笔刷后左键拖动连续绘制、右键拖动连续擦除。\n矩形 (R)/直线 (L)/圆形 (C)/椭圆 (E) 拖出区域整片填充，右键为整片擦除；油漆桶 (K) 替换连通区域。\n「瓦片调色板…」可按单元格从整张 tileset 里点选笔刷（非模态，开着也能画）。");
+            AddHint("Alt+click the canvas to pick a tile; with a tile brush selected, drag left to paint continuously and drag right to erase continuously.\nRect (R) / Line (L) / Circle (C) / Ellipse (E) fill the whole dragged region and right-click erases the same region; Fill (K) replaces a connected area.\n\"Tile Palette...\" lets you click a cell of the whole tileset to pick a brush (modeless, you can keep painting while it is open).");
             FitInspectorHeight();
             return;
         }
         if (_doc.SelectedNativeTile != null)
         {
             var cell = _doc.SelectedNativeTile;
-            AddSection("原生图块 (GMS2 Tiles)");
-            AddReadonly("图层", GameData.Name(cell.Layer.LayerName));
-            AddReadonly("格子", $"[{cell.X}, {cell.Y}]  {cell.Rect.Width}×{cell.Rect.Height}");
+            AddSection("Native tiles (GMS2 Tiles)");
+            AddReadonly("Layer", GameData.Name(cell.Layer.LayerName));
+            AddReadonly("Cell", $"[{cell.X}, {cell.Y}]  {cell.Rect.Width}×{cell.Rect.Height}");
             AddReadonly("Tile ID", cell.TileId.ToString());
-            AddReadonly("Flags", $"{cell.Flags}（{TileFlags.Describe(cell.Flags)}）");
+            AddReadonly("Flags", $"{cell.Flags} ({TileFlags.Describe(cell.Flags)})");
             AddReadonly("Tileset", GameData.Name(cell.Layer.TilesData?.Background?.Name));
-            AddReadonly("源矩形", NativeTiles.DescribeSource(cell.Layer, cell.Value));
+            AddReadonly("Source rect", NativeTiles.DescribeSource(cell.Layer, cell.Value));
             if (_doc.NativeSelectionCount > 1)
-                AddReadonly("已选瓦片", $"{_doc.NativeSelectionCount} 格（下面的翻转/旋转与删除作用于全部选中格）");
-            AddSection("翻转 / 旋转");
-            AddButtonRow3("水平镜像 (Shift+V)", () => ApplyNativeTileFlags(TileFlags.Op.FlipHorizontal, "已水平镜像 {0} 个原生图块"),
-                          "垂直镜像 (Shift+H)", () => ApplyNativeTileFlags(TileFlags.Op.FlipVertical, "已垂直镜像 {0} 个原生图块"),
-                          "旋转 90° (Shift+R)", () => ApplyNativeTileFlags(TileFlags.Op.Rotate90, "已旋转 {0} 个原生图块 90°"));
-            AddSection("操作");
-            var delNative = new Button { Text = "删除此图块 (Delete)", Height = 28 };
+                AddReadonly("Selected Tiles", $"{_doc.NativeSelectionCount} cells (the flip / rotate and delete below apply to every selected cell)");
+            AddSection("Flip / Rotate");
+            AddButtonRow3("Flip Horizontal (Shift+V)", () => ApplyNativeTileFlags(TileFlags.Op.FlipHorizontal, "Flipped {0} native tiles horizontally"),
+                          "Flip Vertical (Shift+H)", () => ApplyNativeTileFlags(TileFlags.Op.FlipVertical, "Flipped {0} native tiles vertically"),
+                          "Rotate 90° (Shift+R)", () => ApplyNativeTileFlags(TileFlags.Op.Rotate90, "Rotated {0} native tiles by 90°"));
+            AddSection("Actions");
+            var delNative = new Button { Text = "Delete this tile (Delete)", Height = 28 };
             Theme.StyleButton(delNative);
             delNative.Click += (s, e) => DeleteSelection();
             AddSpan(delNative);
-            AddHint("原生 Tiles 层没有独立 Tile 对象，选中的是网格里的一个格子；删除即把该格 id 置 0（可撤销）。\n翻转/旋转只改高 4 位里的 3 个 flag 位（水平/垂直/顺时针 90°），用「瓦片选择 (S)」框选后可批量处理（Shift+V/H/R）。\n用「瓦片选择 (S)」右键点击也可直接擦除单格。");
+            AddHint("A native Tiles layer has no separate Tile objects; the selection is one cell in the grid, and deleting sets that cell's id to 0 (undoable).\nFlip / rotate only touches 3 flag bits in the high 4 bits (horizontal / vertical / clockwise 90°); box-select with \"Tile select (S)\" to batch them (Shift+V/H/R).\nRight-clicking a single cell with \"Tile select (S)\" also erases it directly.");
             FitInspectorHeight();
             return;
         }
@@ -2568,34 +2568,34 @@ public sealed class EditorForm : Form
             var siLayer = _doc.SelectedSpriteLayer;
             var spr = RoomRender.ResolveSprite(_doc.Game, si);
             bool nine = siLayer.AssetsData?.NineSlices?.Contains(si) == true;
-            AddSection(nine ? "九宫格精灵实例" : "精灵实例 (Assets)");
-            AddReadonly("精灵", GameData.Name(spr?.Name));
-            AddReadonly("图层", GameData.Name(siLayer.LayerName));
-            AddReadonly("帧", $"{si.WrappedFrameIndex} / {Math.Max(1, spr?.Textures?.Count ?? 1)}");
+            AddSection(nine ? "Nine-slice sprite instance" : "Sprite instance (Assets)");
+            AddReadonly("Sprite", GameData.Name(spr?.Name));
+            AddReadonly("Layer", GameData.Name(siLayer.LayerName));
+            AddReadonly("Frame", $"{si.WrappedFrameIndex} / {Math.Max(1, spr?.Textures?.Count ?? 1)}");
             AddNumberField("X", si.X, v => ApplySprite(s => s.X = v));
             AddNumberField("Y", si.Y, v => ApplySprite(s => s.Y = v));
-            AddFloatField("缩放 X", si.ScaleX, v => ApplySprite(s => s.ScaleX = v));
-            AddFloatField("缩放 Y", si.ScaleY, v => ApplySprite(s => s.ScaleY = v));
-            AddFloatField("旋转", si.Rotation, v => ApplySprite(s => s.Rotation = v));
-            AddFloatField("帧索引", si.FrameIndex, v => ApplySprite(s => s.FrameIndex = v));
-            AddColorField("颜色", si.Color, v => ApplySprite(s => s.Color = v));
-            AddSection("操作");
-            var delSprite = new Button { Text = "删除此精灵实例 (Delete)", Height = 28 };
+            AddFloatField("Scale X", si.ScaleX, v => ApplySprite(s => s.ScaleX = v));
+            AddFloatField("Scale Y", si.ScaleY, v => ApplySprite(s => s.ScaleY = v));
+            AddFloatField("Rotation", si.Rotation, v => ApplySprite(s => s.Rotation = v));
+            AddFloatField("Frame index", si.FrameIndex, v => ApplySprite(s => s.FrameIndex = v));
+            AddColorField("Color", si.Color, v => ApplySprite(s => s.Color = v));
+            AddSection("Actions");
+            var delSprite = new Button { Text = "Delete this sprite instance (Delete)", Height = 28 };
             Theme.StyleButton(delSprite);
             delSprite.Click += (s, e) => DeleteSelection();
             AddSpan(delSprite);
-            AddHint("Assets 层精灵按 x/y/scale/rotation/colour 渲染；编辑立即重绘，可 Ctrl+Z 撤销。");
+            AddHint("Assets-layer sprites render by x/y/scale/rotation/colour; edits repaint immediately and can be undone with Ctrl+Z.");
             FitInspectorHeight();
             return;
         }
         if (_doc.Selection.Count > 1)
         {
-            AddSection($"已选 {_doc.Selection.Count} 个实例");
-            var del = new Button { Text = "删除选中 (Delete)", Height = 28 };
+            AddSection($"{_doc.Selection.Count} instances selected");
+            var del = new Button { Text = "Delete selection (Delete)", Height = 28 };
             Theme.StyleButton(del);
             del.Click += (s, e) => DeleteSelection();
             AddSpan(del);
-            AddSection("批量调整");
+            AddSection("Bulk align");
             var alignGrid = new TableLayoutPanel
             {
                 ColumnCount = 4, RowCount = 2, AutoSize = true, Dock = DockStyle.Fill,
@@ -2609,52 +2609,52 @@ public sealed class EditorForm : Form
                 b.Click += (s, e) => ApplyAlign(mode, label);
                 alignGrid.Controls.Add(b);
             }
-            AlignBtn("左对齐", EditorDocument.AlignMode.Left, "左对齐");
-            AlignBtn("居中 X", EditorDocument.AlignMode.CenterX, "水平居中");
-            AlignBtn("右对齐", EditorDocument.AlignMode.Right, "右对齐");
-            AlignBtn("顶对齐", EditorDocument.AlignMode.Top, "顶对齐");
-            AlignBtn("居中 Y", EditorDocument.AlignMode.CenterY, "垂直居中");
-            AlignBtn("底对齐", EditorDocument.AlignMode.Bottom, "底对齐");
-            AlignBtn("分布 X", EditorDocument.AlignMode.DistributeX, "水平分布");
-            AlignBtn("分布 Y", EditorDocument.AlignMode.DistributeY, "垂直分布");
+            AlignBtn("Align left", EditorDocument.AlignMode.Left, "Align left");
+            AlignBtn("Center X", EditorDocument.AlignMode.CenterX, "Center horizontally");
+            AlignBtn("Align right", EditorDocument.AlignMode.Right, "Align right");
+            AlignBtn("Align top", EditorDocument.AlignMode.Top, "Align top");
+            AlignBtn("Center Y", EditorDocument.AlignMode.CenterY, "Center vertically");
+            AlignBtn("Align bottom", EditorDocument.AlignMode.Bottom, "Align bottom");
+            AlignBtn("Distribute X", EditorDocument.AlignMode.DistributeX, "Distribute horizontally");
+            AlignBtn("Distribute Y", EditorDocument.AlignMode.DistributeY, "Distribute vertically");
             AddSpan(alignGrid);
-            AddSection("批量属性");
-            AddBatchNumberField("X", i => i.X, (i, v) => i.X = v, "已设置 {0} 个实体的 X");
-            AddBatchNumberField("Y", i => i.Y, (i, v) => i.Y = v, "已设置 {0} 个实体的 Y");
-            AddBatchFloatField("缩放 X", i => i.ScaleX, (i, v) => i.ScaleX = v, "已设置 {0} 个实体的缩放 X");
-            AddBatchFloatField("缩放 Y", i => i.ScaleY, (i, v) => i.ScaleY = v, "已设置 {0} 个实体的缩放 Y");
-            AddBatchFloatField("旋转", i => i.Rotation, (i, v) => i.Rotation = v, "已设置 {0} 个实体的旋转");
-            AddBatchColorField("颜色", i => i.Color, (i, v) => i.Color = v, "已设置 {0} 个实体的颜色");
-            AddBatchLayerField("已移动 {0} 个实体到目标图层");
-            AddHint("批量属性只写你填过的那几个字段：全员相同就显示该值，不同则留空并显示「(多个值)」；\n空框（没动它）不会提交，所以改旋转不会顺手覆盖别人的坐标。每改一个字段 = 一条撤销。");
-            AddHint("拖动可整体移动；方向键微移（按住 Shift 每次 8px）。\n对齐/分布按「当前图像帧 × 缩放」估算的包围盒计算（有旋转时按绕中心的旋转外接矩形近似）。");
+            AddSection("Bulk properties");
+            AddBatchNumberField("X", i => i.X, (i, v) => i.X = v, "Set X on {0} instances");
+            AddBatchNumberField("Y", i => i.Y, (i, v) => i.Y = v, "Set Y on {0} instances");
+            AddBatchFloatField("Scale X", i => i.ScaleX, (i, v) => i.ScaleX = v, "Set scale X on {0} instances");
+            AddBatchFloatField("Scale Y", i => i.ScaleY, (i, v) => i.ScaleY = v, "Set scale Y on {0} instances");
+            AddBatchFloatField("Rotation", i => i.Rotation, (i, v) => i.Rotation = v, "Set rotation on {0} instances");
+            AddBatchColorField("Color", i => i.Color, (i, v) => i.Color = v, "Set color on {0} instances");
+            AddBatchLayerField("Moved {0} instances to the target layer");
+            AddHint("Bulk properties only writes the fields you filled in: a value shared by all is shown, differing values leave the box empty and show \"(multiple values)\";\nan empty box (left untouched) is never committed, so changing rotation does not overwrite anyone's position. Each field change = one undo.");
+            AddHint("Dragging moves the whole selection; arrow keys nudge it (hold Shift for 8px steps).\nAlign / distribute use the bounding box estimated from the current image frame × scale (with rotation, approximated by the rotated AABB around the center).");
             FitInspectorHeight();
             return;
         }
         if (_doc.Selection.Count == 1)
         {
             var inst = _doc.Selection[0];
-            AddSection("实例");
-            AddReadonly("对象", GameData.Name(inst.ObjectDefinition?.Name));
-            AddReadonly("实例 ID", inst.InstanceID.ToString());
+            AddSection("Instances");
+            AddReadonly("Object", GameData.Name(inst.ObjectDefinition?.Name));
+            AddReadonly("Instance ID", inst.InstanceID.ToString());
             AddVanillaSection(inst);
             var instCap = CapabilityOf(inst);
-            AddReadonly("能力判定", instCap.Summary);
-            AddSection("Mod 战斗（可编辑）");
+            AddReadonly("Ability", instCap.Summary);
+            AddSection("Mod battle (editable)");
             var instRoom = _doc.RoomName();
             var instBattle = _battles?.ForInstance(instRoom, inst.InstanceID);
             if (instBattle == null)
             {
-                AddReadonly("状态", "（未绑定）");
-                AddButtonRow("", "为此实体新建战斗…", () => EditSelectedBattle(),
+                AddReadonly("Status", "(Unbound)");
+                AddButtonRow("", "Create a battle for this entity...", () => EditSelectedBattle(),
                     instCap.CanBattle ? null : instCap.BattleBlockedReason);
             }
             else
             {
-                AddReadonly("状态", instBattle.Id + "（" + instBattle.Kind + (instBattle.Enabled ? "" : "，已禁用") + "）");
-                AddReadonly("规模", instBattle.Turns.Count + " 回合 / " + instBattle.Enemies.Count + " 敌人");
-                AddButtonRow("", "编辑战斗…", () => EditSelectedBattle());
-                AddButtonRow("", "解除绑定", () =>
+                AddReadonly("Status", instBattle.Id + "(" + instBattle.Kind + (instBattle.Enabled ? "" : ", disabled") + ")");
+                AddReadonly("Size", instBattle.Turns.Count + " rounds / " + instBattle.Enemies.Count + " enemies");
+                AddButtonRow("", "Edit battle...", () => EditSelectedBattle());
+                AddButtonRow("", "Unbind", () =>
                 {
                     if (_battles == null) return;
                     _battles.RemoveBattle(instRoom, inst.InstanceID);
@@ -2662,20 +2662,20 @@ public sealed class EditorForm : Form
                     RebuildInspector();
                 });
             }
-            AddSection("Mod 剧情（可编辑）");
+            AddSection("Mod cutscene (editable)");
             var instCutscene = _battles?.CutsceneForInstance(instRoom, inst.InstanceID);
             if (instCutscene == null)
             {
-                AddReadonly("状态", "（未绑定）");
-                AddButtonRow("", "为此实体新建剧情…", () => EditSelectedCutscene(),
+                AddReadonly("Status", "(Unbound)");
+                AddButtonRow("", "Create a cutscene for this entity...", () => EditSelectedCutscene(),
                     instCap.CanCutscene ? null : instCap.CutsceneBlockedReason);
             }
             else
             {
-                AddReadonly("状态", instCutscene.Id + "（" + instCutscene.Mode + (instCutscene.Enabled ? "" : "，已禁用") + "）");
-                AddReadonly("规模", instCutscene.Steps.Count + " 个步骤");
-                AddButtonRow("", "编辑剧情…", () => EditSelectedCutscene());
-                AddButtonRow("", "解除绑定", () =>
+                AddReadonly("Status", instCutscene.Id + "(" + instCutscene.Mode + (instCutscene.Enabled ? "" : ", disabled") + ")");
+                AddReadonly("Size", instCutscene.Steps.Count + " steps");
+                AddButtonRow("", "Edit cutscene...", () => EditSelectedCutscene());
+                AddButtonRow("", "Unbind", () =>
                 {
                     if (_battles == null) return;
                     _battles.RemoveCutscene(instRoom, inst.InstanceID);
@@ -2683,20 +2683,20 @@ public sealed class EditorForm : Form
                     RebuildInspector();
                 });
             }
-            AddSection("Mod 对话（可编辑）");
+            AddSection("Mod dialogue (editable)");
             var instDialogue = _battles?.DialogueForInstance(instRoom, inst.InstanceID);
             if (instDialogue == null)
             {
-                AddReadonly("状态", "（未绑定）");
-                AddButtonRow("", "为此实体新建纯对话…", () => EditSelectedDialogue(),
+                AddReadonly("Status", "(Unbound)");
+                AddButtonRow("", "Create dialogue-only content for this entity...", () => EditSelectedDialogue(),
                     instCap.CanDialogue ? null : instCap.DialogueBlockedReason);
             }
             else
             {
-                AddReadonly("状态", instDialogue.Id + (instDialogue.Enabled ? "" : "（已禁用）"));
-                AddReadonly("规模", instDialogue.Lines.Count + " 行文本");
-                AddButtonRow("", "编辑对话…", () => EditSelectedDialogue());
-                AddButtonRow("", "解除绑定", () =>
+                AddReadonly("Status", instDialogue.Id + (instDialogue.Enabled ? "" : "(disabled)"));
+                AddReadonly("Size", instDialogue.Lines.Count + " lines");
+                AddButtonRow("", "Edit dialogue...", () => EditSelectedDialogue());
+                AddButtonRow("", "Unbind", () =>
                 {
                     if (_battles == null) return;
                     _battles.RemoveDialogue(instRoom, inst.InstanceID);
@@ -2705,16 +2705,16 @@ public sealed class EditorForm : Form
                 });
             }
             var layer = RoomEdit.LayerOf(_doc.Room, inst);
-            AddReadonly("图层", layer == null ? "" : GameData.Name(layer.LayerName));
+            AddReadonly("Layer", layer == null ? "" : GameData.Name(layer.LayerName));
             AddNumberField("X", inst.X, v => ApplyInstance(inst, () => inst.X = v));
             AddNumberField("Y", inst.Y, v => ApplyInstance(inst, () => inst.Y = v));
-            AddFloatField("缩放 X", inst.ScaleX, v => ApplyInstance(inst, () => inst.ScaleX = v));
-            AddFloatField("缩放 Y", inst.ScaleY, v => ApplyInstance(inst, () => inst.ScaleY = v));
-            AddFloatField("旋转", inst.Rotation, v => ApplyInstance(inst, () => inst.Rotation = v));
-            AddNumberField("图像帧", inst.ImageIndex, v => ApplyInstance(inst, () => inst.ImageIndex = v));
-            AddColorField("颜色", inst.Color, v => ApplyInstance(inst, () => inst.Color = v));
-            AddSection("操作");
-            var del = new Button { Text = "删除此实例 (Delete)", Height = 28 };
+            AddFloatField("Scale X", inst.ScaleX, v => ApplyInstance(inst, () => inst.ScaleX = v));
+            AddFloatField("Scale Y", inst.ScaleY, v => ApplyInstance(inst, () => inst.ScaleY = v));
+            AddFloatField("Rotation", inst.Rotation, v => ApplyInstance(inst, () => inst.Rotation = v));
+            AddNumberField("Image frame", inst.ImageIndex, v => ApplyInstance(inst, () => inst.ImageIndex = v));
+            AddColorField("Color", inst.Color, v => ApplyInstance(inst, () => inst.Color = v));
+            AddSection("Actions");
+            var del = new Button { Text = "Delete this instance (Delete)", Height = 28 };
             Theme.StyleButton(del);
             del.Click += (s, e) => DeleteSelection();
             AddSpan(del);
@@ -2723,27 +2723,27 @@ public sealed class EditorForm : Form
         }
 
         var room = _doc.Room;
-        AddSection("房间");
-        AddReadonly("名称", GameData.Name(room.Name));
-        AddNumberField("宽度", (int)room.Width, v => ApplyRoomSize(v, null));
-        AddNumberField("高度", (int)room.Height, v => ApplyRoomSize(null, v));
-        AddColorField("背景色", room.BackgroundColor, v => ApplyRoom(r => r.BackgroundColor = v));
-        var cb = new CheckBox { Text = "绘制背景色", Checked = room.DrawBackgroundColor, ForeColor = Theme.Text, BackColor = Theme.Bg1, FlatStyle = FlatStyle.Flat };
+        AddSection("Room");
+        AddReadonly("Name", GameData.Name(room.Name));
+        AddNumberField("Width", (int)room.Width, v => ApplyRoomSize(v, null));
+        AddNumberField("Height", (int)room.Height, v => ApplyRoomSize(null, v));
+        AddColorField("Background color", room.BackgroundColor, v => ApplyRoom(r => r.BackgroundColor = v));
+        var cb = new CheckBox { Text = "Draw background color", Checked = room.DrawBackgroundColor, ForeColor = Theme.Text, BackColor = Theme.Bg1, FlatStyle = FlatStyle.Flat };
         cb.CheckedChanged += (s, e) => ApplyRoom(r => r.DrawBackgroundColor = cb.Checked);
         AddSpan(cb);
 
         var targetLayer = _canvas.TargetLayer ?? room.Layers?.FirstOrDefault();
         if (targetLayer != null)
         {
-            AddSection("目标图层");
-            AddReadonly("名称", GameData.Name(targetLayer.LayerName));
-            AddReadonly("类型", LayerKindText(targetLayer));
-            AddNumberField("深度", targetLayer.LayerDepth, v => ApplyLayerDepth(targetLayer, v));
-            AddFloatField("偏移 X", targetLayer.XOffset, v => ApplyLayerOffset(targetLayer, v, targetLayer.YOffset));
-            AddFloatField("偏移 Y", targetLayer.YOffset, v => ApplyLayerOffset(targetLayer, targetLayer.XOffset, v));
+            AddSection("Target layer");
+            AddReadonly("Name", GameData.Name(targetLayer.LayerName));
+            AddReadonly("Type", LayerKindText(targetLayer));
+            AddNumberField("Depth", targetLayer.LayerDepth, v => ApplyLayerDepth(targetLayer, v));
+            AddFloatField("Offset X", targetLayer.XOffset, v => ApplyLayerOffset(targetLayer, v, targetLayer.YOffset));
+            AddFloatField("Offset Y", targetLayer.YOffset, v => ApplyLayerOffset(targetLayer, targetLayer.XOffset, v));
             var layerVisible = new CheckBox
             {
-                Text = "图层可见", Checked = targetLayer.IsVisible, ForeColor = Theme.Text,
+                Text = "Layer visible", Checked = targetLayer.IsVisible, ForeColor = Theme.Text,
                 BackColor = Theme.Bg1, FlatStyle = FlatStyle.Flat,
             };
             layerVisible.CheckedChanged += (s, e) => ApplyLayerVisible(targetLayer, layerVisible.Checked);
@@ -2751,47 +2751,47 @@ public sealed class EditorForm : Form
             var bg = targetLayer.BackgroundData;
             if (bg != null)
             {
-                AddSection("背景层");
-                AddReadonly("精灵", bg.Sprite == null ? "（无）" : GameData.Name(bg.Sprite.Name));
-                AddButtonRow("", "选择背景精灵…", () => PickBackgroundSprite(targetLayer));
-                AddBackgroundToggle(targetLayer, "背景可见", bg.Visible, (b, v) => ApplyBackgroundProps(b, visible: v));
-                AddBackgroundToggle(targetLayer, "水平平铺", bg.TiledHorizontally, (b, v) => ApplyBackgroundProps(b, tiledH: v));
-                AddBackgroundToggle(targetLayer, "垂直平铺", bg.TiledVertically, (b, v) => ApplyBackgroundProps(b, tiledV: v));
-                AddBackgroundToggle(targetLayer, "拉伸铺满", bg.Stretch, (b, v) => ApplyBackgroundProps(b, stretch: v));
-                AddColorField("背景色", bg.Color, v => ApplyBackgroundProps(targetLayer, color: v));
+                AddSection("Background layer");
+                AddReadonly("Sprite", bg.Sprite == null ? "(none)" : GameData.Name(bg.Sprite.Name));
+                AddButtonRow("", "Choose background sprite...", () => PickBackgroundSprite(targetLayer));
+                AddBackgroundToggle(targetLayer, "Background visible", bg.Visible, (b, v) => ApplyBackgroundProps(b, visible: v));
+                AddBackgroundToggle(targetLayer, "Tile horizontally", bg.TiledHorizontally, (b, v) => ApplyBackgroundProps(b, tiledH: v));
+                AddBackgroundToggle(targetLayer, "Tile vertically", bg.TiledVertically, (b, v) => ApplyBackgroundProps(b, tiledV: v));
+                AddBackgroundToggle(targetLayer, "Stretch to fill", bg.Stretch, (b, v) => ApplyBackgroundProps(b, stretch: v));
+                AddColorField("Background color", bg.Color, v => ApplyBackgroundProps(targetLayer, color: v));
             }
         }
 
-        AddSection("原版房间");
+        AddSection("Vanilla room");
         if (_vanilla == null)
         {
-            AddReadonly("状态", "（未加载）");
+            AddReadonly("Status", "(not loaded)");
         }
         else
         {
             int pathLayers = room.Layers?.Count(l => l.LayerType is UndertaleRoom.LayerType.Path or UndertaleRoom.LayerType.Path2) ?? 0;
             int effectLayers = room.Layers?.Count(l => l.LayerType == UndertaleRoom.LayerType.Effect) ?? 0;
-            AddReadonly("原版属性", "speed=" + room.Speed + " · persistent=" + (room.Persistent ? "是" : "否") + " · flags=" + room.Flags
-                + " · views=" + (room.Views?.Count ?? 0) + " · 旧版背景=" + (room.Backgrounds?.Count ?? 0)
-                + " · 创建顺序=" + (room.InstanceCreationOrderIDs?.InstanceIDs?.Count ?? 0)
-                + " · 路径层=" + pathLayers + " · 效果层=" + effectLayers);
+            AddReadonly("Vanilla properties", "speed=" + room.Speed + " · persistent=" + (room.Persistent ? "Yes" : "No") + " · flags=" + room.Flags
+                + " · views=" + (room.Views?.Count ?? 0) + " · legacy background=" + (room.Backgrounds?.Count ?? 0)
+                + " · creation order=" + (room.InstanceCreationOrderIDs?.InstanceIDs?.Count ?? 0)
+                + " · path layer=" + pathLayers + " · effect layer=" + effectLayers);
             var roomCode = room.CreationCodeId;
-            AddReadonly("房间创建代码", roomCode == null ? "（无）" : "有（点下方按钮反编译查看）");
+            AddReadonly("Room creation code", roomCode == null ? "(none)" : "Yes (use the button below to decompile and view it)");
             if (roomCode != null)
             {
                 var codeRef = roomCode;
-                AddButtonRow("", "查看 / 改写房间创建代码…", () => VanillaCodeDialog.ShowCode(this, "房间创建代码 — " + _doc.RoomName(),
-                    _vanilla.Decompile(codeRef) ?? "（反编译不可用）", _battles, codeRef.Name?.Content, null, "Create", _doc.RoomName()));
+                AddButtonRow("", "View / Rewrite Room Creation Code...", () => VanillaCodeDialog.ShowCode(this, "Room creation code — " + _doc.RoomName(),
+                    _vanilla.Decompile(codeRef) ?? "(decompiler unavailable)", _battles, codeRef.Name?.Content, null, "Create", _doc.RoomName()));
             }
         }
 
-        AddSection("统计");
+        AddSection("Stats");
         int instances = RoomEdit.AllInstances(room).Count();
         int tiles = room.Layers?.Sum(l => (l.AssetsData?.LegacyTiles?.Count ?? 0) + NativeTiles.CountNonZero(l)) ?? 0;
-        AddReadonly("实例数", instances.ToString());
-        AddReadonly("图块数", tiles.ToString());
-        AddReadonly("图层数", (room.Layers?.Count ?? 0).ToString());
-        AddHint("提示：在左侧图层列表点圆点可切换图层显示；点对象列表选择要放置的对象。\n瓦片选择 (S)：拖框选图块，拖动移动，Ctrl+C/V 复制粘贴，Delete 删除。");
+        AddReadonly("Instances", instances.ToString());
+        AddReadonly("Tiles", tiles.ToString());
+        AddReadonly("Layers", (room.Layers?.Count ?? 0).ToString());
+        AddHint("Tip: click a dot in the layer list on the left to toggle layer visibility; pick an object in the object list to place it.\nTile select (S): drag a box over tiles, drag to move them, Ctrl+C/V to copy and paste, Delete to remove.");
         FitInspectorHeight();
     }
 
@@ -2830,18 +2830,18 @@ public sealed class EditorForm : Form
     private static string? FieldTip(string? label)
     {
         if (string.IsNullOrEmpty(label)) return null;
-        if (label.Contains("颜色", StringComparison.Ordinal))
-            return "颜色按 #RRGGBB 输入（也接受 0xAARRGGBB 的十六进制）。多选时留空表示「不修改这个字段」。";
-        if (label.Contains("旋转", StringComparison.Ordinal))
-            return "GameMaker 的 rotation：正数 = 顺时针（度），写 0–360 之外会自动归一。配合负缩放可以做「镜像后再转」。";
-        if (label.Contains("缩放", StringComparison.Ordinal))
-            return "ScaleX / ScaleY：负数表示水平 / 垂直翻转（-1 就是镜像），绝对值是倍数，0 按 1 处理。";
-        if (label.Contains("图层", StringComparison.Ordinal))
-            return "搬到另一个实例图层会保留 InstanceID；图层的 depth 决定遮挡顺序，depth 大的画在上面。";
-        if (label.Contains("深度", StringComparison.Ordinal))
-            return "LayerDepth：越大越靠前（后画、盖住别人）。背景层与图块层也用同一个数值排序。";
-        if (label.Contains("可见", StringComparison.Ordinal))
-            return "取消勾选后该图层不绘制、也不参与点选与框选；改动会随 data.win 一起保存，撤销可恢复。";
+        if (label.Contains("Color", StringComparison.Ordinal))
+            return "Colors are entered as #RRGGBB (0xAARRGGBB hex is accepted too). With multiple instances selected, an empty box means \"do not change this field\".";
+        if (label.Contains("Rotation", StringComparison.Ordinal))
+            return "GameMaker rotation: positive = clockwise (degrees); values outside 0–360 are normalized automatically. Combine with a negative scale for \"mirror, then rotate\".";
+        if (label.Contains("Scale", StringComparison.Ordinal))
+            return "ScaleX / ScaleY: negative values flip horizontally / vertically (-1 is a mirror), the absolute value is the factor, and 0 is treated as 1.";
+        if (label.Contains("Layer", StringComparison.Ordinal))
+            return "Moving an instance to another instance layer keeps its InstanceID; the layer depth decides overlap order, and a larger depth draws on top.";
+        if (label.Contains("Depth", StringComparison.Ordinal))
+            return "LayerDepth: larger values come forward (drawn later, covering others). Background and tile layers are sorted by the same value.";
+        if (label.Contains("Visible", StringComparison.Ordinal))
+            return "When unchecked the layer is not drawn and takes no part in picking or box-select; the change is saved with data.win and undo restores it.";
         return null;
     }
 
@@ -2893,7 +2893,7 @@ public sealed class EditorForm : Form
             }
             catch
             {
-                return "  ·  原版：扫描失败";
+                return "  ·  vanilla: scan failed";
             }
             _vanillaCache[key] = info;
         }
@@ -2903,15 +2903,15 @@ public sealed class EditorForm : Form
         int argCount = all.Count(l => l.RequiresArgs);
         bool truncated = info.Events.Any(e => e.Truncated);
         string inter;
-        if (info.InteractionEvent == null) inter = "无 Other_10";
-        else if (info.InteractionEvent.Inherited) inter = "交互 " + info.InteractionEvent.Name + "（继承自 " + info.InteractionEvent.OwnerObject + "）";
-        else inter = "交互 " + info.InteractionEvent.Name;
-        string inh = info.InheritedDialogueLineCount > 0 ? "，其中继承 " + info.InheritedDialogueLineCount + " 行" : "";
-        string extra = (mscCount > 0 ? "，msc " + mscCount + " 行" : "") + (argCount > 0 ? "，带参数 " + argCount + " 行" : "")
-                     + (truncated ? "，已截断" : "");
-        string props = " · 对象: 深度 " + obj.Depth + " · visible " + (obj.Visible ? "是" : "否") + " · solid " + (obj.Solid ? "是" : "否")
-                     + " · persistent " + (obj.Persistent ? "是" : "否") + (obj.ParentId != null ? " · 父 " + GameData.Name(obj.ParentId.Name) : "");
-        return $"  ·  原版：{inter}，对白 {info.DialogueLineCount} 行（可阅读 {info.DisplayableLineCount} 行；当前房间/坐标可达 {reach}{inh}{extra}）{props}";
+        if (info.InteractionEvent == null) inter = "No Other_10";
+        else if (info.InteractionEvent.Inherited) inter = "Interaction " + info.InteractionEvent.Name + "(inherited from " + info.InteractionEvent.OwnerObject + ")";
+        else inter = "Interaction " + info.InteractionEvent.Name;
+        string inh = info.InheritedDialogueLineCount > 0 ? ", of which inherited " + info.InheritedDialogueLineCount + " lines" : "";
+        string extra = (mscCount > 0 ? ", msc " + mscCount + " lines" : "") + (argCount > 0 ? ", with args " + argCount + " lines" : "")
+                     + (truncated ? ", truncated" : "");
+        string props = " · object: depth " + obj.Depth + " · visible " + (obj.Visible ? "Yes" : "No") + " · solid " + (obj.Solid ? "Yes" : "No")
+                     + " · persistent " + (obj.Persistent ? "Yes" : "No") + (obj.ParentId != null ? " · parent " + GameData.Name(obj.ParentId.Name) : "");
+        return $"  ·  vanilla: {inter}, {info.DialogueLineCount} dialogue lines ({info.DisplayableLineCount} readable; reachable in the current room / at these coordinates {reach}{inh}{extra}){props}";
     }
 
     private ObjectRow? SelectedObjectRow()
@@ -2930,7 +2930,7 @@ public sealed class EditorForm : Form
             try { info = _vanilla.ScanObject(obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN); }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "扫描该对象的原版事件失败：\n" + ex.Message, "扫描失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "Failed to scan this object's vanilla events: \n" + ex.Message, "Scan Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             _vanillaCache[key] = info;
@@ -2942,7 +2942,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "打开原版事件查看器失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -2960,7 +2960,7 @@ public sealed class EditorForm : Form
         }
         catch
         {
-            _vanillaCache[key] = new VanillaObjectInfo { ObjectName = GameData.Name(inst.ObjectDefinition.Name), Note = "扫描失败" };
+            _vanillaCache[key] = new VanillaObjectInfo { ObjectName = GameData.Name(inst.ObjectDefinition.Name), Note = "Scan Failed" };
             return _vanillaCache[key];
         }
     }
@@ -2974,16 +2974,16 @@ public sealed class EditorForm : Form
 
     private void AddVanillaSection(UndertaleRoom.GameObject inst)
     {
-        AddSection("原版交互");
+        AddSection("Vanilla interaction");
         if (_vanilla == null)
         {
-            AddReadonly("状态", "（未加载）");
+            AddReadonly("Status", "(not loaded)");
             return;
         }
         var info = GetVanillaInfo(inst);
         if (info == null)
         {
-            AddReadonly("状态", "（该实例没有对象定义）");
+            AddReadonly("Status", "(this instance has no object definition)");
             return;
         }
         var inter = info.InteractionEvent;
@@ -2993,7 +2993,7 @@ public sealed class EditorForm : Form
         int argTotal = allLines.Count(l => l.RequiresArgs);
         int unknownTotal = allLines.Count(l => l.Truth == TriTruth.Unknown);
         bool truncated = info.Events.Any(e => e.Truncated);
-        string inhNote = info.InheritedDialogueLineCount > 0 ? "；其中继承 " + info.InheritedDialogueLineCount + " 行" : "";
+        string inhNote = info.InheritedDialogueLineCount > 0 ? "; of which inherited " + info.InheritedDialogueLineCount + " lines" : "";
 
         // ---- One-line card: answers "what is this, will it talk to me, does it fight, can I change it" first ----
         var cap = CapabilityOf(inst);
@@ -3001,32 +3001,32 @@ public sealed class EditorForm : Form
         // Category names first describe "how it deals with the player" rather than the engine classification (obj_npc_room's parent chain puts it under "collision",
         // even though it clearly says 824 lines — a beginner seeing "collision" is only confused).
         string kind;
-        if (cap.CanBattle) kind = "战斗单位";
-        else if (info.DialogueLineCount > 0) kind = "可交互实体（会说话）";
+        if (cap.CanBattle) kind = "Battle unit";
+        else if (info.DialogueLineCount > 0) kind = "Interactive entity (talkable)";
         else
         {
             try { kind = ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(inst.ObjectDefinition)); }
-            catch { kind = "实体"; }
+            catch { kind = "Entity"; }
         }
         bits.Add(kind);
-        bits.Add(inter == null ? "不响应交互键" : HumanText.Event(inter.Name));
+        bits.Add(inter == null ? "Does not respond to the interaction key" : HumanText.Event(inter.Name));
         if (info.DialogueLineCount > 0)
-            bits.Add("有对白 " + info.DialogueLineCount + " 行（可阅读 " + info.DisplayableLineCount + " 行）");
+            bits.Add("Has dialogue " + info.DialogueLineCount + " lines (readable: " + info.DisplayableLineCount + " lines)");
         else
-            bits.Add("没有对白");
-        if (cap.CanBattle) bits.Add("可加战斗");
-        if (cap.CanDialogue) bits.Add("可加 Neutraled 对话");
-        if (cap.CanCutscene) bits.Add("可加 Neutraled 剧情");
-        AddHint("这是什么：" + string.Join(" · ", bits) + "。");
+            bits.Add("No dialogue");
+        if (cap.CanBattle) bits.Add("Battle can be added");
+        if (cap.CanDialogue) bits.Add("Neutraled dialogue can be added");
+        if (cap.CanCutscene) bits.Add("Neutraled cutscene can be added");
+        AddHint("What this is:" + string.Join(" · ", bits) + ".");
 
         string interText = inter == null
-            ? "（这个对象没有 Other_10，玩家按交互键不会有反应）"
+            ? "(this object has no Other_10, so pressing the interaction key does nothing)"
             : HumanText.Event(inter.Name)
-              + (inter.Inherited ? "（继承自 " + inter.OwnerObject + "）" : "")
+              + (inter.Inherited ? "(inherited from " + inter.OwnerObject + ")" : "")
               + "  ·  " + inter.Name;
-        AddReadonly("玩家怎么触发", interText);
+        AddReadonly("How the player triggers it", interText);
 
-        AddButtonRow("引擎概念", _showTech ? "技术细节 ▾" : "技术细节 ▸", () =>
+        AddButtonRow("Engine concept", _showTech ? "Technical details ▾" : "Technical details ▸", () =>
         {
             _showTech = !_showTech;
             RebuildInspector();
@@ -3034,28 +3034,28 @@ public sealed class EditorForm : Form
 
         if (_showTech)
         {
-            try { AddReadonly("引擎分类", ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(inst.ObjectDefinition))); }
+            try { AddReadonly("Engine category", ObjectCategoryInfo.DisplayName(ObjectCategoryRules.Classify(inst.ObjectDefinition))); }
             catch { }
-            if (info.ParentChain.Count > 0) AddReadonly("父对象链", string.Join(" → ", info.ParentChain));
-            AddReadonly("事件引擎原名", inter?.Name ?? "（无 Other_10）");
-            AddReadonly("文本来源", _vanilla.LangPath == null
-                ? "未找到 lang 文件（只显示 key）：" + _vanilla.LangStatus
-                : "lang: " + _vanilla.LangPath + "（" + _vanilla.LangEntryCount + " 条）");
+            if (info.ParentChain.Count > 0) AddReadonly("Parent chain", string.Join(" → ", info.ParentChain));
+            AddReadonly("Raw engine event name", inter?.Name ?? "(no Other_10)");
+            AddReadonly("Text source", _vanilla.LangPath == null
+                ? "No lang file found (showing keys only):" + _vanilla.LangStatus
+                : "lang: " + _vanilla.LangPath + "(" + _vanilla.LangEntryCount + " entries)");
         }
 
-        AddReadonly("对白行", info.DialogueLineCount + " 行（可阅读 " + info.DisplayableLineCount + " 行；运行期文本/控制码 " + info.RuntimeTextLineCount + " 行；当前房间/坐标可达 " + reachable + " 行" + inhNote + "）"
-            + (truncated ? "  ⚠ 超过 " + VanillaCode.MaxLines + " 行已截断" : ""));
+        AddReadonly("Dialogue lines", info.DialogueLineCount + " lines (readable: " + info.DisplayableLineCount + " lines; runtime text / control codes " + info.RuntimeTextLineCount + " lines; reachable in the current room / at these coordinates " + reachable + " lines" + inhNote + ")"
+            + (truncated ? "  ⚠ more than " + VanillaCode.MaxLines + " lines, truncated" : ""));
         if (_showTech)
-            AddReadonly("文本统计", "msc 旧式文本 " + mscTotal + " 行 · 含参数替换 " + argTotal + " 行 · 未知条件 " + unknownTotal + " 行");
+            AddReadonly("Text stats", "msc legacy text " + mscTotal + " lines · with parameter substitution " + argTotal + " lines · unknown conditions " + unknownTotal + " lines");
         if (!string.IsNullOrEmpty(info.Note)) AddHint(info.Note);
         var previews = allLines
             .Where(l => l.Truth != TriTruth.False && !l.RuntimeText && !string.IsNullOrWhiteSpace(l.DisplayText))
-            .Take(3).Select(l => "· " + (l.MscNo > 0 ? "[msc " + l.MscNo + "] " : "") + (l.RequiresArgs ? "[参数] " : "") + ShortOneLine(l.DisplayText, 46)).ToList();
-        if (previews.Count > 0) AddHint("当前条件下的对白预览（点下方按钮看全部）：\n" + string.Join("\n", previews));
-        else if (info.DialogueLineCount == 0) AddHint("没有解析到对白：交互事件可能只有非文本逻辑，或文本走未识别的函数（见下方「原版事件…」里的完整反编译代码）。");
-        AddButtonRow3("查看原版对话…", () => ShowVanillaViewer(inst, info),
-                     "原版事件…", () => ShowVanillaViewer(inst, info),
-                     "创建代码…", () => ShowInstanceCode(inst));
+            .Take(3).Select(l => "· " + (l.MscNo > 0 ? "[msc " + l.MscNo + "] " : "") + (l.RequiresArgs ? "[args] " : "") + ShortOneLine(l.DisplayText, 46)).ToList();
+        if (previews.Count > 0) AddHint("Dialogue preview under the current conditions (use the button below for all):\n" + string.Join("\n", previews));
+        else if (info.DialogueLineCount == 0) AddHint("No dialogue could be parsed: the interaction event may hold only non-text logic, or the text goes through an unrecognized function (see the full decompiled code under \"Vanilla Events...\" below).");
+        AddButtonRow3("View Vanilla Dialogue...", () => ShowVanillaViewer(inst, info),
+                     "Vanilla Events...", () => ShowVanillaViewer(inst, info),
+                     "Creation Code...", () => ShowInstanceCode(inst));
     }
 
     /// <summary>
@@ -3067,7 +3067,7 @@ public sealed class EditorForm : Form
         if (_vanilla == null || _doc?.Room == null) return;
         if (inst?.ObjectDefinition == null)
         {
-            MessageBox.Show(this, "这个实例没有对象定义。", "无法查看", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "This instance has no object definition.", "Cannot View", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         VanillaObjectInfo info;
@@ -3077,7 +3077,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "解析原版交互失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Failed to parse the vanilla interaction: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         ShowVanillaViewer(inst, info);
@@ -3093,7 +3093,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "打开原版事件查看器失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -3103,13 +3103,13 @@ public sealed class EditorForm : Form
         string objName = GameData.Name(inst.ObjectDefinition?.Name);
         if (inst.CreationCode != null)
         {
-            VanillaCodeDialog.ShowCode(this, "实例创建代码 — " + objName, _vanilla.Decompile(inst.CreationCode) ?? "（反编译不可用）",
+            VanillaCodeDialog.ShowCode(this, "Instance creation code — " + objName, _vanilla.Decompile(inst.CreationCode) ?? "(decompiler unavailable)",
                 _battles, inst.CreationCode.Name?.Content, objName, "Create", _doc?.RoomName());
             return;
         }
         if (inst.PreCreateCode != null)
         {
-            VanillaCodeDialog.ShowCode(this, "实例预创建代码 — " + objName, _vanilla.Decompile(inst.PreCreateCode) ?? "（反编译不可用）",
+            VanillaCodeDialog.ShowCode(this, "Instance pre-creation code — " + objName, _vanilla.Decompile(inst.PreCreateCode) ?? "(decompiler unavailable)",
                 _battles, inst.PreCreateCode.Name?.Content, objName, "PreCreate", _doc?.RoomName());
             return;
         }
@@ -3118,12 +3118,12 @@ public sealed class EditorForm : Form
             var rc = _doc.Room.CreationCodeId;
             if (rc != null)
             {
-                VanillaCodeDialog.ShowCode(this, "房间创建代码 — " + _doc.RoomName(), _vanilla.Decompile(rc) ?? "（反编译不可用）",
+                VanillaCodeDialog.ShowCode(this, "Room creation code — " + _doc.RoomName(), _vanilla.Decompile(rc) ?? "(decompiler unavailable)",
                     _battles, rc.Name?.Content, null, "Create", _doc.RoomName());
                 return;
             }
         }
-        MessageBox.Show(this, "此实例没有创建代码或预创建代码，房间也没有创建代码。", "创建代码", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show(this, "This instance has no creation code or pre-creation code, and the room has no creation code either.", "Creation code", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private static string ShortOneLine(string s, int max)
@@ -3219,7 +3219,7 @@ public sealed class EditorForm : Form
             // Capability limits: a disabled button explains the reason in a ToolTip (the button stays visible so the user understands why it cannot be clicked).
             b.Enabled = false;
             b.AccessibleDescription = disabledReason;
-            _entityTip.SetToolTip(b, "不可用：" + disabledReason);
+            _entityTip.SetToolTip(b, "Unavailable:" + disabledReason);
         }
         AddField(label, b);
     }
@@ -3281,7 +3281,7 @@ public sealed class EditorForm : Form
     {
         var tb = new TextBox { Text = text, AccessibleName = label };
         Theme.StyleTextBox(tb);
-        if (mixed) tb.PlaceholderText = "(多个值)";
+        if (mixed) tb.PlaceholderText = "(multiple values)";
         AddField(label, tb);
         return tb;
     }
@@ -3291,7 +3291,7 @@ public sealed class EditorForm : Form
     {
         if (uniform) { tb.Text = uniformText; return; }
         tb.Text = "";
-        tb.PlaceholderText = "(多个值)";
+        tb.PlaceholderText = "(multiple values)";
     }
 
     private void AddBatchNumberField(string label, Func<UndertaleRoom.GameObject, int> get,
@@ -3368,9 +3368,9 @@ public sealed class EditorForm : Form
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = Theme.Bg2,
             ForeColor = Theme.Text,
-            AccessibleName = "目标图层",
+            AccessibleName = "Target layer",
         };
-        combo.Items.Add("(保持不变)");
+        combo.Items.Add("(unchanged)");
         foreach (var l in layers) combo.Items.Add(GameData.Name(l.LayerName));
         combo.SelectedIndex = 0;
         combo.SelectedIndexChanged += (s, e) =>
@@ -3380,7 +3380,7 @@ public sealed class EditorForm : Form
             int n = _doc.MoveSelectionToLayer(layers[idx]);
             if (n == 0)
             {
-                _statusLeft.Text = "所选实例已经在这个图层里";
+                _statusLeft.Text = "The selected instances are already on this layer";
                 BeginInvoke(new Action(RebuildInspector));
                 return;
             }
@@ -3389,7 +3389,7 @@ public sealed class EditorForm : Form
             _statusLeft.Text = string.Format(messageFormat, n);
             BeginInvoke(new Action(RebuildInspector));
         };
-        AddField("目标图层", combo);
+        AddField("Target layer", combo);
     }
 
     /// <summary>Unified commit point for bulk fields: n==0 means all already have that value (no undo, no refresh).</summary>
@@ -3433,14 +3433,14 @@ public sealed class EditorForm : Form
         int moved = _doc.AlignSelection(mode);
         if (moved == 0)
         {
-            _statusLeft.Text = "对齐/分布：实例已在目标位置，没有移动";
+            _statusLeft.Text = "Align / distribute: the instances are already at the target position, nothing moved";
             RebuildInspector();
             return;
         }
         _canvas.RefreshRoom();
         RebuildInspector();
         UpdateTitle();
-        _statusLeft.Text = $"已{label} {moved} 个实例";
+        _statusLeft.Text = $"{label} {moved} instances";
     }
 
     /// <summary>
@@ -3491,39 +3491,39 @@ public sealed class EditorForm : Form
 
     private static string LayerKindText(UndertaleRoom.Layer layer) => layer.LayerType switch
     {
-        UndertaleRoom.LayerType.Instances => "实例",
-        UndertaleRoom.LayerType.Background => "背景",
-        UndertaleRoom.LayerType.Assets => "资源/图块",
-        UndertaleRoom.LayerType.Tiles => "瓦片(GMS2)",
-        UndertaleRoom.LayerType.Path => "路径",
-        UndertaleRoom.LayerType.Path2 => "路径2",
-        UndertaleRoom.LayerType.Effect => "效果",
+        UndertaleRoom.LayerType.Instances => "Instances",
+        UndertaleRoom.LayerType.Background => "Background",
+        UndertaleRoom.LayerType.Assets => "Assets / Tiles",
+        UndertaleRoom.LayerType.Tiles => "Tiles (GMS2)",
+        UndertaleRoom.LayerType.Path => "Path",
+        UndertaleRoom.LayerType.Path2 => "Path2",
+        UndertaleRoom.LayerType.Effect => "Effects",
         _ => layer.LayerType.ToString(),
     };
 
     private void ApplyLayerDepth(UndertaleRoom.Layer layer, int depth)
     {
         if (_doc?.SetLayerDepth(layer, depth) != true) return;
-        AfterLayerPropChanged($"图层深度：{GameData.Name(layer.LayerName)} -> {depth}");
+        AfterLayerPropChanged($"Layer depth: {GameData.Name(layer.LayerName)} -> {depth}");
     }
 
     private void ApplyLayerOffset(UndertaleRoom.Layer layer, float x, float y)
     {
         if (_doc?.SetLayerOffset(layer, x, y) != true) return;
-        AfterLayerPropChanged($"图层偏移：{GameData.Name(layer.LayerName)} ({x}, {y})");
+        AfterLayerPropChanged($"Layer offset: {GameData.Name(layer.LayerName)} ({x}, {y})");
     }
 
     private void ApplyLayerVisible(UndertaleRoom.Layer layer, bool visible)
     {
         if (_doc?.SetLayerVisible(layer, visible) != true) return;
-        AfterLayerPropChanged($"{GameData.Name(layer.LayerName)}：{(visible ? "显示" : "隐藏")}");
+        AfterLayerPropChanged($"{GameData.Name(layer.LayerName)}: {(visible ? "Visible" : "Hidden")}");
     }
 
     private void ApplyBackgroundProps(UndertaleRoom.Layer layer, bool? visible = null, bool? tiledH = null,
         bool? tiledV = null, bool? stretch = null, uint? color = null)
     {
         if (_doc?.SetBackgroundProps(layer, visible, tiledH, tiledV, stretch, color) != true) return;
-        AfterLayerPropChanged($"背景层属性：{GameData.Name(layer.LayerName)}");
+        AfterLayerPropChanged($"Background layer properties: {GameData.Name(layer.LayerName)}");
     }
 
     private void AddBackgroundToggle(UndertaleRoom.Layer layer, string text, bool value,
@@ -3559,7 +3559,7 @@ public sealed class EditorForm : Form
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
-            _statusLeft.Text = "已撤销";
+            _statusLeft.Text = "Undone";
         }
     }
 
@@ -3573,7 +3573,7 @@ public sealed class EditorForm : Form
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
-            _statusLeft.Text = "已重做";
+            _statusLeft.Text = "Redone";
         }
     }
 
@@ -3589,7 +3589,7 @@ public sealed class EditorForm : Form
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = removed > 0 ? $"已删除 {removed} 个图块" : "没有可删除的图块";
+            _statusLeft.Text = removed > 0 ? $"Deleted {removed} tiles" : "No tiles to delete";
             return;
         }
         if (_doc.NativeSelectionCount > 0)
@@ -3601,7 +3601,7 @@ public sealed class EditorForm : Form
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = removed > 0 ? $"已删除 {removed} 个原生图块" : "没有可删除的原生图块";
+            _statusLeft.Text = removed > 0 ? $"Deleted {removed} native tiles" : "No native tiles to delete";
             return;
         }
         if (_doc.SelectedNativeTile != null)
@@ -3612,7 +3612,7 @@ public sealed class EditorForm : Form
             RebuildInspector();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = removed > 0 ? "已删除原生图块" : "没有可删除的图块";
+            _statusLeft.Text = removed > 0 ? "Deleted native tile" : "No tiles to delete";
             return;
         }
         if (_doc.SelectedSprite != null)
@@ -3623,7 +3623,7 @@ public sealed class EditorForm : Form
             RebuildInspector();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = removed ? "已删除精灵实例" : "没有可删除的精灵实例";
+            _statusLeft.Text = removed ? "Deleted sprite instance" : "No sprite instance to delete";
             return;
         }
         if (_doc.SelectedTile != null)
@@ -3638,7 +3638,7 @@ public sealed class EditorForm : Form
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = "已删除图块";
+            _statusLeft.Text = "Deleted tile";
             return;
         }
         if (_doc.Selection.Count == 0) return;
@@ -3649,7 +3649,7 @@ public sealed class EditorForm : Form
         RebuildTileList();
         UpdateTitle();
         UpdateStatus();
-        _statusLeft.Text = n > 0 ? $"已删除 {n} 个实例" : "没有可删除的实例";
+        _statusLeft.Text = n > 0 ? $"Deleted {n} instances" : "No instances to delete";
     }
 
     private void SelectAllInstances()
@@ -3658,21 +3658,21 @@ public sealed class EditorForm : Form
         if (_canvas.Tool == EditorTool.TileSelect)
         {
             var layer = TileEditLayer();
-            if (layer == null) { _statusLeft.Text = "当前房间没有图块图层"; return; }
+            if (layer == null) { _statusLeft.Text = "The current room has no tile layers"; return; }
             if (NativeTiles.IsNative(layer))
             {
                 int nn = _doc.SelectAllNativeTiles(layer);
                 _canvas.Invalidate();
-                _statusLeft.Text = $"已全选 {nn} 个原生图块";
+                _statusLeft.Text = $"Selected all {nn} native tiles";
                 return;
             }
             int n = _doc.SelectAllTiles(layer);
             _canvas.Invalidate();
-            _statusLeft.Text = $"已全选 {n} 个图块";
+            _statusLeft.Text = $"Selected all {n} tiles";
             return;
         }
         _doc.SelectMany(RoomEdit.AllInstances(_doc.Room).Select(t => t.Inst), false);
-        _statusLeft.Text = $"已全选 {_doc.Selection.Count} 个实例";
+        _statusLeft.Text = $"Selected all {_doc.Selection.Count} instances";
     }
 
     /// <summary>Layer used for tile selection/editing: the target layer itself if it is a tile layer, otherwise the room's first tile layer.</summary>
@@ -3691,7 +3691,7 @@ public sealed class EditorForm : Form
         if (_canvas.Tool == EditorTool.TileSelect)
         {
             var layer = TileEditLayer();
-            if (layer == null) { _statusLeft.Text = "当前房间没有图块图层"; return; }
+            if (layer == null) { _statusLeft.Text = "The current room has no tile layers"; return; }
             if (NativeTiles.IsNative(layer))
             {
                 var refs = new List<NativeTileRef>();
@@ -3703,17 +3703,17 @@ public sealed class EditorForm : Form
                 }
                 _doc.SetNativeSelection(refs, false);
                 _canvas.Invalidate();
-                _statusLeft.Text = $"已反选，当前选中 {_doc.NativeSelectionCount} 个原生图块";
+                _statusLeft.Text = $"Inverted, {_doc.NativeSelectionCount} native tiles selected";
                 return;
             }
             var keep = _doc.TileSelection.Where(t => !RoomEdit.AllTilesInLayer(layer).Contains(t)).ToList();
             _doc.SetTileSelection(keep, false);
             _canvas.Invalidate();
-            _statusLeft.Text = $"已反选，当前选中 {_doc.TileSelectionCount} 个图块";
+            _statusLeft.Text = $"Inverted, {_doc.TileSelectionCount} tiles selected";
             return;
         }
         _doc.InvertSelection();
-        _statusLeft.Text = $"已反选，当前选中 {_doc.Selection.Count} 个实例";
+        _statusLeft.Text = $"Inverted, {_doc.Selection.Count} instances selected";
     }
 
     private void CopySelection()
@@ -3722,18 +3722,18 @@ public sealed class EditorForm : Form
         if (_doc.NativeSelectionCount > 0)
         {
             int nn = _doc.CopyNativeSelection();
-            _statusLeft.Text = nn > 0 ? $"已复制 {nn} 个原生图块" : "没有选中原生图块可复制";
+            _statusLeft.Text = nn > 0 ? $"Copied {nn} native tiles" : "No native tiles selected to copy";
             return;
         }
         if (_doc.TileSelectionCount > 0)
         {
             int tn = _doc.CopyTileSelection();
-            _statusLeft.Text = tn > 0 ? $"已复制 {tn} 个图块" : "没有选中图块可复制";
+            _statusLeft.Text = tn > 0 ? $"Copied {tn} tiles" : "No tiles selected to copy";
             return;
         }
         int n = _doc.CopySelection();
         _pasteSerial = 0;
-        _statusLeft.Text = n > 0 ? $"已复制 {n} 个实例" : "没有选中实例可复制";
+        _statusLeft.Text = n > 0 ? $"Copied {n} instances" : "No instances selected to copy";
     }
 
     private void CutSelection()
@@ -3742,39 +3742,39 @@ public sealed class EditorForm : Form
         if (_doc.NativeSelectionCount > 0)
         {
             int nn = _doc.CutNativeSelection();
-            if (nn == 0) { _statusLeft.Text = "没有选中原生图块可剪切"; return; }
+            if (nn == 0) { _statusLeft.Text = "No native tiles selected to cut"; return; }
             _canvas.RefreshRoom();
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = $"已剪切 {nn} 个原生图块";
+            _statusLeft.Text = $"Cut {nn} native tiles";
             return;
         }
         if (_doc.TileSelectionCount > 0)
         {
             int tn = _doc.CutTileSelection();
-            if (tn == 0) { _statusLeft.Text = "没有选中图块可剪切"; return; }
+            if (tn == 0) { _statusLeft.Text = "No tiles selected to cut"; return; }
             _canvas.RefreshRoom();
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = $"已剪切 {tn} 个图块";
+            _statusLeft.Text = $"Cut {tn} tiles";
             return;
         }
         int n = _doc.CutSelection();
         _pasteSerial = 0;
-        if (n == 0) { _statusLeft.Text = "没有选中实例可剪切"; return; }
+        if (n == 0) { _statusLeft.Text = "No instances selected to cut"; return; }
         _canvas.RefreshRoom();
         RebuildLayers();
         RebuildInspector();
         RebuildTileList();
         UpdateTitle();
         UpdateStatus();
-        _statusLeft.Text = $"已剪切 {n} 个实例";
+        _statusLeft.Text = $"Cut {n} instances";
     }
 
     private void PasteClipboard()
@@ -3785,54 +3785,54 @@ public sealed class EditorForm : Form
             var nlayer = TileEditLayer();
             if (nlayer == null || !NativeTiles.IsNative(nlayer))
             {
-                _statusLeft.Text = "原生图块只能粘贴到原生 Tiles 图层（先选中一个原生图层）";
+                _statusLeft.Text = "Native tiles can only be pasted into a native Tiles layer (select a native layer first)";
                 return;
             }
             if (!NativeTileEdit.SnapCell(nlayer, _canvas.LastWorld, out var ncell))
             {
-                _statusLeft.Text = "粘贴失败：光标不在该原生图层范围内";
+                _statusLeft.Text = "Paste failed: the cursor is outside that native layer";
                 return;
             }
             int ncx = ncell.X, ncy = ncell.Y;
             int pn = _doc.PasteNativeTiles(nlayer, ncx, ncy);
-            if (pn == 0) { _statusLeft.Text = "粘贴失败：原生图块剪贴板为空"; return; }
+            if (pn == 0) { _statusLeft.Text = "Paste failed: the native tile clipboard is empty"; return; }
             _canvas.RefreshRoom();
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = $"已粘贴 {pn} 个原生图块（{ncx}, {ncy}）";
+            _statusLeft.Text = $"Pasted {pn} native tiles ({ncx}, {ncy})";
             return;
         }
         if (_doc.TileClipboardCount > 0)
         {
             var layer = TileEditLayer();
-            if (layer == null) { _statusLeft.Text = "粘贴失败：当前房间没有图块图层"; return; }
+            if (layer == null) { _statusLeft.Text = "Paste failed: the current room has no tile layers"; return; }
             var cell = _doc.TileClipboardCellSize;
             var anchor = RoomEdit.SnapToTileCell(cell, _canvas.LastWorld);
             var pasted = _doc.PasteTiles(layer, anchor.X, anchor.Y);
-            if (pasted.Count == 0) { _statusLeft.Text = "粘贴失败：图块剪贴板为空"; return; }
+            if (pasted.Count == 0) { _statusLeft.Text = "Paste failed: the tile clipboard is empty"; return; }
             _canvas.RefreshRoom();
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = $"已粘贴 {pasted.Count} 个图块（{anchor.X}, {anchor.Y}）";
+            _statusLeft.Text = $"Pasted {pasted.Count} tiles ({anchor.X}, {anchor.Y})";
             return;
         }
-        if (_doc.ClipboardCount == 0) { _statusLeft.Text = "剪贴板为空（先 Ctrl+C 复制实例或图块）"; return; }
+        if (_doc.ClipboardCount == 0) { _statusLeft.Text = "The clipboard is empty (Ctrl+C to copy instances or tiles first)"; return; }
         int step = Math.Max(1, _canvas.GridSize);
         _pasteSerial++;
         var created = _doc.PasteClipboard(step * _pasteSerial, step * _pasteSerial);
-        if (created.Count == 0) { _statusLeft.Text = "粘贴失败：当前房间没有实例图层"; return; }
+        if (created.Count == 0) { _statusLeft.Text = "Paste failed: the current room has no instance layers"; return; }
         _canvas.RefreshRoom();
         RebuildLayers();
         RebuildInspector();
         UpdateTitle();
         UpdateStatus();
-        _statusLeft.Text = $"已粘贴 {created.Count} 个实例（偏移 {step * _pasteSerial}px）";
+        _statusLeft.Text = $"Pasted {created.Count} instances (offset {step * _pasteSerial}px)";
     }
 
     private void DuplicateSelection()
@@ -3843,48 +3843,48 @@ public sealed class EditorForm : Form
             var nlayer = _doc.NativeSelection[0].Layer;
             var first = _doc.NativeSelection[0];
             int cn = _doc.CopyNativeSelection();
-            if (cn == 0) { _statusLeft.Text = "没有选中原生图块可再制"; return; }
+            if (cn == 0) { _statusLeft.Text = "No native tiles selected to duplicate"; return; }
             int dn = _doc.PasteNativeTiles(nlayer, first.X + 1, first.Y + 1);
-            if (dn == 0) { _statusLeft.Text = "再制失败"; return; }
+            if (dn == 0) { _statusLeft.Text = "Duplicate Failed"; return; }
             _canvas.RefreshRoom();
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = $"已再制 {dn} 个原生图块";
+            _statusLeft.Text = $"Duplicated {dn} native tiles";
             return;
         }
         if (_doc.TileSelectionCount > 0)
         {
             var layer = TileEditLayer();
-            if (layer == null) { _statusLeft.Text = "当前房间没有图块图层"; return; }
+            if (layer == null) { _statusLeft.Text = "The current room has no tile layers"; return; }
             var cell = _doc.TileClipboardCellSize;
             int n = _doc.CopyTileSelection();
-            if (n == 0) { _statusLeft.Text = "没有选中图块可再制"; return; }
+            if (n == 0) { _statusLeft.Text = "No tiles selected to duplicate"; return; }
             // Duplicate offset by one tile size (the first tile's size) so the copy does not exactly overlap the original tile.
             var first = _doc.TileSelection[0];
             var dup = _doc.PasteTiles(layer, first.X + (int)MathF.Round(cell.Width), first.Y + (int)MathF.Round(cell.Height));
-            if (dup.Count == 0) { _statusLeft.Text = "再制失败"; return; }
+            if (dup.Count == 0) { _statusLeft.Text = "Duplicate Failed"; return; }
             _canvas.RefreshRoom();
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
             UpdateTitle();
             UpdateStatus();
-            _statusLeft.Text = $"已再制 {dup.Count} 个图块";
+            _statusLeft.Text = $"Duplicated {dup.Count} tiles";
             return;
         }
         int step = Math.Max(1, _canvas.GridSize);
         var createdInst = _doc.DuplicateSelection(step, step);
         var created = createdInst;
-        if (created.Count == 0) { _statusLeft.Text = "没有选中实例可再制"; return; }
+        if (created.Count == 0) { _statusLeft.Text = "No instances selected to duplicate"; return; }
         _canvas.RefreshRoom();
         RebuildLayers();
         RebuildInspector();
         UpdateTitle();
         UpdateStatus();
-        _statusLeft.Text = $"已再制 {created.Count} 个实例（偏移 {step}px）";
+        _statusLeft.Text = $"Duplicated {created.Count} instances (offset {step}px)";
     }
 
     private void Nudge(int dx, int dy)
@@ -3924,7 +3924,7 @@ public sealed class EditorForm : Form
         _canvas.RefreshRoom();
         RebuildLayers();
         RebuildInspector();
-        _statusLeft.Text = $"{GameData.Name(layer.LayerName)}：{(layer.IsVisible ? "显示" : "隐藏")}";
+        _statusLeft.Text = $"{GameData.Name(layer.LayerName)}: {(layer.IsVisible ? "Visible" : "Hidden")}";
     }
 
     // ------------------------------------------------ layer lock / batch visibility (P1-1/P1-2)
@@ -3939,8 +3939,8 @@ public sealed class EditorForm : Form
         RebuildInspector();
         UpdateSelectionStatus();
         SetStatusLine(locked
-            ? $"{GameData.Name(layer.LayerName)}：已锁定（该层不再响应选择 / 拖动 / 擦除 / 放置）"
-            : $"{GameData.Name(layer.LayerName)}：已解锁");
+            ? $"{GameData.Name(layer.LayerName)}: locked (the layer no longer responds to select / drag / erase / place)"
+            : $"{GameData.Name(layer.LayerName)}: unlocked");
     }
 
     /// <summary>
@@ -3954,7 +3954,7 @@ public sealed class EditorForm : Form
         if (room == null)
         {
             _learnAutoTileItem.Enabled = false;
-            _learnAutoTileItem.ToolTipText = "先打开一个 data.win 里的房间。";
+            _learnAutoTileItem.ToolTipText = "Open a room from a data.win first.";
             return;
         }
         int nativeLayers = 0, filledLayers = 0;
@@ -3968,12 +3968,12 @@ public sealed class EditorForm : Form
         }
         _learnAutoTileItem.Enabled = filledLayers > 0;
         _learnAutoTileItem.ToolTipText = filledLayers > 0
-            ? "用当前房间的原生瓦片布局反推邻接规则：选中一块区域（不选 = 整层），只把出现频率达到阈值的邻接关系写成约束。" +
-              "学到的规则写进 tileset 的规则 JSON，之后打开「自动拼接」才生效。"
+            ? "Infer adjacency rules from the current room's native tile layout: select an area (nothing selected = the whole layer), and only adjacencies whose frequency reaches the threshold are written as constraints." +
+              "The learned rules are written into the tileset's rule JSON and only take effect once \"Autotile\" is enabled."
             : nativeLayers == 0
-                ? "当前房间没有原生瓦片层（LayerType.Tiles）：自动拼接规则只能从 GMS2 tileset 图层学习。" +
-                  "先在「房间 → 图层 → 新建瓦片层」里加一层，并画上图块。"
-                : "当前房间的原生瓦片层还是空的：先画一小块图块（或粘贴一块布局），再回来学习。";
+                ? "The current room has no native tile layer (LayerType.Tiles): autotile rules can only be learned from a GMS2 tileset layer." +
+                  "Add a layer under \"Room → Layer → New Tile Layer\" and paint some tiles on it first."
+                : "The current room's native tile layer is still empty: paint a small patch of tiles (or paste a layout) and come back to learn.";
     }
 
     /// <summary>Whether a layer has at least one non-empty native tile (returns on the first hit instead of counting everything).</summary>
@@ -4002,7 +4002,7 @@ public sealed class EditorForm : Form
         var room = _doc?.Room;
         if (room == null)
         {
-            SetStatusLine("没有打开房间");
+            SetStatusLine("No room open");
             return;
         }
         // Primary tileset: if a native cell is selected, use the layer of that cell; otherwise take the first native tile layer with content.
@@ -4015,7 +4015,7 @@ public sealed class EditorForm : Form
         }
         if (main == null)
         {
-            SetStatusLine("当前房间没有原生瓦片层，无法学习自动拼接规则");
+            SetStatusLine("The current room has no native tile layer, cannot learn autotile rules");
             return;
         }
         var background = main.TilesData?.Background;
@@ -4025,7 +4025,7 @@ public sealed class EditorForm : Form
             .ToList();
         if (layers.Count == 0)
         {
-            SetStatusLine("没有可学习的原生瓦片层");
+            SetStatusLine("No native tile layer to learn from");
             return;
         }
         Rectangle? rect = null;
@@ -4049,8 +4049,8 @@ public sealed class EditorForm : Form
         // The rule file changed: the canvas's cached old rule table must be invalidated, otherwise the new rules are only picked up after a restart.
         _canvas.InvalidateAutoTileCache();
         string where = dlg.SavedPath ?? savePath;
-        SetStatusLine($"已保存 {dlg.SavedRuleCount} 条自动拼接规则：{where}",
-            $"规则文件：{where}\r\n勾选「视图 → 自动拼接（落笔后按规则补邻域空格）」后落笔生效。");
+        SetStatusLine($"Saved {dlg.SavedRuleCount} autotile rules: {where}",
+            $"Rule file: {where}\r\nCheck \"View → Autotile (fill neighboring empty cells by rule after a stroke)\" for it to apply to strokes.");
         UpdateToolStatus();
     }
 
@@ -4059,7 +4059,7 @@ public sealed class EditorForm : Form
     {
         if (_doc?.Room == null)
         {
-            SetStatusLine("没有打开房间");
+            SetStatusLine("No room open");
             return;
         }
         int changed = _doc.SetAllLayersLocked(locked);
@@ -4069,8 +4069,8 @@ public sealed class EditorForm : Form
         RebuildInspector();
         UpdateSelectionStatus();
         SetStatusLine(locked
-            ? $"已锁定 {changed} 个图层（画布上不再响应选择 / 拖动 / 擦除 / 放置）"
-            : changed > 0 ? $"已解锁 {changed} 个图层" : "没有锁定的图层");
+            ? $"Locked {changed} layers (the canvas no longer responds to select / drag / erase / place)"
+            : changed > 0 ? $"Unlocked {changed} layers" : "No locked layers");
         UpdateStatus();
     }
 
@@ -4079,14 +4079,14 @@ public sealed class EditorForm : Form
     {
         if (_doc?.Room == null)
         {
-            SetStatusLine("没有打开房间");
+            SetStatusLine("No room open");
             return;
         }
         Func<UndertaleRoom.Layer, bool> predicate = tileLayers ? EditorDocument.IsTileLayer : EditorDocument.IsInstanceLayer;
         var (total, hidden) = EditorDocument.CountLayerVisibility(_doc.Room, predicate);
         if (total == 0)
         {
-            SetStatusLine(tileLayers ? "当前房间没有图块层" : "当前房间没有实例层");
+            SetStatusLine(tileLayers ? "The current room has no tile layers" : "The current room has no instance layers");
             return;
         }
         bool makeVisible = hidden > 0;
@@ -4098,8 +4098,8 @@ public sealed class EditorForm : Form
             RebuildInspector();
         }
         SyncLayerVisibilityMenu();
-        SetStatusLine(string.Format("{0}：{1} {2} 个（共 {3} 个）",
-            tileLayers ? "图块层" : "实例层", makeVisible ? "已显示" : "已隐藏", changed, total));
+        SetStatusLine(string.Format("{0}: {1} {2} (of {3})",
+            tileLayers ? "Tile layer" : "Instance layer", makeVisible ? "Shown" : "Hidden", changed, total));
         UpdateStatus();
     }
 
@@ -4115,7 +4115,7 @@ public sealed class EditorForm : Form
             RebuildInspector();
         }
         SyncLayerVisibilityMenu();
-        SetStatusLine(visible ? $"已显示 {changed} 个图层" : $"已隐藏 {changed} 个图层");
+        SetStatusLine(visible ? $"Shown {changed} layers" : $"Hidden {changed} layers");
         UpdateStatus();
     }
 
@@ -4139,7 +4139,7 @@ public sealed class EditorForm : Form
         var multiRooms = SelectedRooms();
         if (multiRooms.Count > 1)
         {
-            _statusSel.Text = $"已选 {multiRooms.Count} 个房间（可批量删除 / 导出）";
+            _statusSel.Text = $"{multiRooms.Count} rooms selected (bulk delete / export available)";
             _statusSel.ForeColor = Theme.Text;
             return;
         }
@@ -4149,7 +4149,7 @@ public sealed class EditorForm : Form
         // to avoid a cell being visibly highlighted on the canvas while the status bar shows 0.
         if (_doc?.SelectedTile != null && _doc.TileSelectionCount == 0) tiles++;
         if (_doc?.SelectedNativeTile != null && _doc.NativeSelectionCount == 0) tiles++;
-        _statusSel.Text = $"已选 {inst} 个实例 / {tiles} 块瓦片";
+        _statusSel.Text = $"{inst} instances / {tiles} tiles selected";
         _statusSel.ForeColor = inst + tiles > 0 ? Theme.Text : Theme.TextDim;
     }
 
@@ -4189,42 +4189,42 @@ public sealed class EditorForm : Form
         targetLabel.Enabled = false;
         // P0-12: the property entry sits directly in the first-level menu — after right-clicking an entity there is no need to find it in the right panel first;
         // clicking here selects it, scrolls the property panel to the top and gives it focus.
-        var properties = Theme.Item("属性…", (s, e) => WithMenuTarget(inst => ShowInstanceProperties(inst)));
+        var properties = Theme.Item("Properties...", (s, e) => WithMenuTarget(inst => ShowInstanceProperties(inst)));
         // Vanilla vs Neutraled layering: the first item is always "how this entity is implemented in the vanilla game" (read-only),
         // and only the three below are Neutraled-authored sidecar content (absent from vanilla data), avoiding mistaking mod content for vanilla.
-        var vanillaInteraction = Theme.Item("编辑此实体的原版交互（代码 + 对白）…", (s, e) => WithMenuTarget(inst => ShowVanillaInteraction(inst)));
-        vanillaInteraction.ToolTipText = "打开原版事件查看器：这个实体在原版游戏里的事件反编译代码与全部对白，代码可直接改写（保存进 mod，部署后生效）。";
-        var battle = Theme.Item("Neutraled 附加战斗…", (s, e) => WithMenuTarget(inst => EditInstanceBattle(inst)));
-        battle.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一组自定义战斗。改原版实现请用上一项。";
-        var dialogue = Theme.Item("Neutraled 附加对话…", (s, e) => WithMenuTarget(inst => EditInstanceDialogue(inst)));
-        dialogue.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一段自定义对话。改原版对白请用上一项或「编辑本房间原版对话」。";
-        var cutscene = Theme.Item("Neutraled 附加剧情…", (s, e) => WithMenuTarget(inst => EditInstanceCutscene(inst)));
-        cutscene.ToolTipText = "Neutraled 侧车内容（原版数据里没有）：给这个实体加一段自定义剧情。改原版过场请用上一项。";
-        var vanillaTextThis = Theme.Item("编辑此实体的原版对话（文本覆盖）…", (s, e) => WithMenuTarget(inst =>
+        var vanillaInteraction = Theme.Item("Edit This Entity's Vanilla Interaction (code + dialogue)...", (s, e) => WithMenuTarget(inst => ShowVanillaInteraction(inst)));
+        vanillaInteraction.ToolTipText = "Open the vanilla event viewer: the decompiled code of this entity's events in the vanilla game plus all of its dialogue; the code can be edited in place (saved into the mod and applied after deploy).";
+        var battle = Theme.Item("Neutraled Extra Battle...", (s, e) => WithMenuTarget(inst => EditInstanceBattle(inst)));
+        battle.ToolTipText = "Neutraled sidecar content (not present in the vanilla data): add a custom battle set to this entity. To change the vanilla implementation, use the item above.";
+        var dialogue = Theme.Item("Neutraled Extra Dialogue...", (s, e) => WithMenuTarget(inst => EditInstanceDialogue(inst)));
+        dialogue.ToolTipText = "Neutraled sidecar content (not present in the vanilla data): add custom dialogue to this entity. To change the vanilla lines, use the item above or \"Edit This Room's Vanilla Dialogue\".";
+        var cutscene = Theme.Item("Neutraled Extra Cutscene...", (s, e) => WithMenuTarget(inst => EditInstanceCutscene(inst)));
+        cutscene.ToolTipText = "Neutraled sidecar content (not present in the vanilla data): add a custom cutscene to this entity. To change the vanilla cutscene, use the item above.";
+        var vanillaTextThis = Theme.Item("Edit This Entity's Vanilla Dialogue (text overrides)...", (s, e) => WithMenuTarget(inst =>
         {
             var objName = inst.ObjectDefinition != null ? GameData.Name(inst.ObjectDefinition.Name) : "";
             EditVanillaDialogue(objName.Length > 0 ? objName : null);
         }));
-        vanillaTextThis.ToolTipText = "只列这个实体说的原版对白（按对象名筛选，带房间坐标与「只看本房间」）。"
-            + "汉化时在画面上找到 NPC、右键它、用这项就能直接改它说的话。";
-        var vanillaText = Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue());
-        vanillaText.ToolTipText = "改本房间原版对话的文本（写到 Neutraled 的文本覆盖表，不改 data.win 本身）。";
+        vanillaTextThis.ToolTipText = "List only the vanilla dialogue this entity says (filtered by object name, with room coordinates and a \"this room only\" option)."
+            + "When localizing, find the NPC on screen, right-click it, and use this item to edit what it says directly.";
+        var vanillaText = Theme.Item("Edit This Room's Vanilla Dialogue (text overrides)...", (s, e) => EditVanillaDialogue());
+        vanillaText.ToolTipText = "Edit this room's vanilla dialogue text (written to Neutraled's text override table, data.win itself is not changed).";
         // Forced entries live only in the submenu and require confirming a warning after clicking — default paths are always disabled per capability.
-        var advanced = Theme.Item("高级（忽略能力限制）");
-        advanced.ToolTipText = "强制入口：跳过能力检查直接写。正常编辑用不到，强行写入可能让游戏读不到内容。";
-        var forceBattle = Theme.Item("强制添加战斗…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Battle, inst)));
-        forceBattle.ToolTipText = "忽略能力限制，强行给这个实体加战斗条目（点击后还会再弹一次确认警告）。";
-        var forceDialogue = Theme.Item("强制添加对话…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Dialogue, inst)));
-        forceDialogue.ToolTipText = "忽略能力限制，强行给这个实体加对话条目（点击后还会再弹一次确认警告）。";
-        var forceCutscene = Theme.Item("强制添加剧情…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Cutscene, inst)));
-        forceCutscene.ToolTipText = "忽略能力限制，强行给这个实体加剧情条目（点击后还会再弹一次确认警告）。";
+        var advanced = Theme.Item("Advanced (ignore ability checks)");
+        advanced.ToolTipText = "Force entry: skips the ability checks and writes directly. Normal editing never needs this; a forced write may leave the game unable to read the content.";
+        var forceBattle = Theme.Item("Force Add Battle...", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Battle, inst)));
+        forceBattle.ToolTipText = "Ignore the ability checks and force a battle entry onto this entity (a confirmation warning appears after clicking).";
+        var forceDialogue = Theme.Item("Force Add Dialogue...", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Dialogue, inst)));
+        forceDialogue.ToolTipText = "Ignore the ability checks and force a dialogue entry onto this entity (a confirmation warning appears after clicking).";
+        var forceCutscene = Theme.Item("Force Add Cutscene...", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Cutscene, inst)));
+        forceCutscene.ToolTipText = "Ignore the ability checks and force a cutscene entry onto this entity (a confirmation warning appears after clicking).";
         advanced.DropDownItems.Add(forceBattle);
         advanced.DropDownItems.Add(forceDialogue);
         advanced.DropDownItems.Add(forceCutscene);
-        var copy = Theme.Item("复制", (s, e) => CopySelection());
-        var paste = Theme.Item("粘贴", (s, e) => PasteClipboard());
-        paste.ToolTipText = "把剪贴板里的实体粘进当前房间（可反复粘贴，每次粘贴一条撤销）。";
-        var del = Theme.Item("删除", (s, e) => DeleteSelection());
+        var copy = Theme.Item("Copy", (s, e) => CopySelection());
+        var paste = Theme.Item("Paste", (s, e) => PasteClipboard());
+        paste.ToolTipText = "Paste the entities from the clipboard into the current room (repeatable, each paste is one undo).";
+        var del = Theme.Item("Delete", (s, e) => DeleteSelection());
         menu.Items.AddRange(new ToolStripItem[]
         {
             targetLabel,
@@ -4247,7 +4247,7 @@ public sealed class EditorForm : Form
             _menuTargetInstance = _canvasMenuTarget?.Resolve(_doc);
             var target = _menuTargetInstance;
             var targetName = target != null ? EntityTargetLabel(target) : "";
-            targetLabel.Text = target != null ? "目标：" + targetName : "（空白处：本房间级菜单）";
+            targetLabel.Text = target != null ? "Target:" + targetName : "(empty area: this room's menu)";
             bool hasSelection = _doc != null && _doc.Selection.Count > 0;
             vanillaText.Enabled = _doc?.Room != null;
             copy.Enabled = hasSelection;
@@ -4256,16 +4256,16 @@ public sealed class EditorForm : Form
             // Copy/delete are always batch actions "on the current selection": the tooltip states the scope,
             // so a right click on empty space is not mistaken for a menu that only affects the right-clicked object.
             var selectionTip = hasSelection
-                ? "作用于当前选中的 " + _doc!.Selection.Count + " 个实体"
-                : "当前没有选中的实体。";
+                ? "Applies to the currently selected " + _doc!.Selection.Count + " entities"
+                : "No entity is selected.";
             copy.ToolTipText = selectionTip;
             del.ToolTipText = selectionTip;
             advanced.Enabled = target != null;
             forceBattle.Enabled = forceDialogue.Enabled = forceCutscene.Enabled = target != null;
             properties.Enabled = target != null;
             properties.ToolTipText = target != null
-                ? "选中 " + targetName + "，并在右侧属性面板显示它的属性"
-                : "不可用：这里没有实体——右键要点在实体上。";
+                ? "Select " + targetName + ", and show its properties in the property panel on the right"
+                : "Unavailable: there is no entity here — right-click directly on an entity.";
 
             EntityCapability? cap = target != null ? CapabilityOf(target) : null;
             var roomName = _doc?.RoomName() ?? "";
@@ -4290,7 +4290,7 @@ public sealed class EditorForm : Form
         _menuTargetInstance = inst;
         if (inst == null)
         {
-            _statusLeft.Text = "右键目标已不存在（房间已切换或实体已删除）：请重新右键要编辑的实体。";
+            _statusLeft.Text = "The right-click target no longer exists (the room changed or the entity was deleted): right-click the entity you want to edit again.";
             return;
         }
         action(inst);
@@ -4308,14 +4308,14 @@ public sealed class EditorForm : Form
         RebuildInspector();
         _inspector.AutoScrollPosition = new Point(0, 0);
         _inspector.Focus();
-        _statusLeft.Text = "属性：" + EntityTargetLabel(inst);
+        _statusLeft.Text = "Properties:" + EntityTargetLabel(inst);
     }
 
     /// <summary>Entity display name in menu titles/tooltips: object name + instance ID.</summary>
     private static string EntityTargetLabel(UndertaleRoom.GameObject inst)
     {
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
-        return (objectName.Length > 0 ? objectName : "(无对象)") + " #" + inst.InstanceID;
+        return (objectName.Length > 0 ? objectName : "(no object)") + " #" + inst.InstanceID;
     }
 
     /// <summary>Battle/dialogue/cutscene items in the canvas context menu: disabled when there is no right-click target (clicked on empty space) or the capability does not allow it, with a hover reason.</summary>
@@ -4325,50 +4325,50 @@ public sealed class EditorForm : Form
         if (!hasTarget)
         {
             item.Enabled = false;
-            item.ToolTipText = "不可用：这里没有实体——右键要点在实体上。";
+            item.ToolTipText = "Unavailable: there is no entity here — right-click directly on an entity.";
             return;
         }
         if (cap == null || cap.Allows(ability) || bound)
         {
             item.Enabled = true;
-            item.ToolTipText = "目标：" + targetName;
+            item.ToolTipText = "Target:" + targetName;
             return;
         }
         item.Enabled = false;
-        item.ToolTipText = "不可用：" + (cap.BlockedReason(ability) ?? cap.Summary);
+        item.ToolTipText = "Unavailable:" + (cap.BlockedReason(ability) ?? cap.Summary);
     }
 
     private ContextMenuStrip BuildRoomContextMenu()
     {
         var m = Theme.CreateMenu();
-        var newFromCur = Theme.Item("新建房间（复制当前）…", (s, e) => NewRoomDialog(true));
-        newFromCur.ToolTipText = "以当前房间为模板新建一个房间（内容照抄，再改名字）。";
+        var newFromCur = Theme.Item("New Room (copy current)...", (s, e) => NewRoomDialog(true));
+        newFromCur.ToolTipText = "Create a new room from the current room as a template (contents copied, then rename it).";
         m.Items.Add(newFromCur);
-        var newBlank = Theme.Item("新建空白房间…", (s, e) => NewRoomDialog(false));
-        newBlank.ToolTipText = "新建一个空房间（只继承尺寸等基本设置）。";
+        var newBlank = Theme.Item("New Empty Room...", (s, e) => NewRoomDialog(false));
+        newBlank.ToolTipText = "Create an empty room (only basic settings such as size are inherited).";
         m.Items.Add(newBlank);
-        var dupRoom = Theme.Item("复制当前房间", (s, e) => DuplicateRoomQuick());
-        dupRoom.ToolTipText = "把当前房间整份复制成一个新房间（画布、图层、实例都带上）。";
+        var dupRoom = Theme.Item("Copy Current Room", (s, e) => DuplicateRoomQuick());
+        dupRoom.ToolTipText = "Copy the whole current room into a new room (canvas, layers and instances included).";
         m.Items.Add(dupRoom);
         m.Items.Add(new ToolStripSeparator());
-        var renameRoom = Theme.Item("重命名房间…", (s, e) => RenameRoomDialog());
-        renameRoom.ToolTipText = "改房间在 data.win 里的资源名；改名后门、门链和代码里仍指向旧名的地方会找不到这个房间。";
+        var renameRoom = Theme.Item("Rename Room...", (s, e) => RenameRoomDialog());
+        renameRoom.ToolTipText = "Change the room's resource name in data.win; after a rename, doors, door chains and code that still point at the old name cannot find this room.";
         m.Items.Add(renameRoom);
-        var delRoom = Theme.Item("删除房间", (s, e) => DeleteRoomAction());
-        delRoom.ToolTipText = "删掉这个房间；其他房间的 doorRoom 可能还指向它，删除前先确认门链。可用撤销恢复。";
+        var delRoom = Theme.Item("Delete Room", (s, e) => DeleteRoomAction());
+        delRoom.ToolTipText = "Delete this room; other rooms' doorRoom may still point at it, so check the door chain first. Undo can restore it.";
         m.Items.Add(delRoom);
-        var restoreOrder = Theme.Item("恢复房间到流程顺序", (s, e) => RestoreRoomOrderAction());
-        restoreOrder.ToolTipText = "按原版 RoomOrder 把流程顺序恢复回来（只动排序，不动房间内容）。";
+        var restoreOrder = Theme.Item("Restore Room to Flow Order", (s, e) => RestoreRoomOrderAction());
+        restoreOrder.ToolTipText = "Restore the flow order from the vanilla RoomOrder (only the ordering moves, room contents are untouched).";
         m.Items.Add(restoreOrder);
         m.Items.Add(new ToolStripSeparator());
-        var delBatch = Theme.Item("删除选中的房间…", (s, e) => DeleteRoomAction());
-        delBatch.ToolTipText = "多选时一次确认删掉全部选中房间（至少留一个）；会先列出代码里引用这些房间的位置。";
+        var delBatch = Theme.Item("Delete Selected Rooms...", (s, e) => DeleteRoomAction());
+        delBatch.ToolTipText = "With a multi-selection, confirm deleting every selected room at once (at least one is kept); the places in code that reference these rooms are listed first.";
         m.Items.Add(delBatch);
-        var exportSel = Theme.Item("导出选中房间图片…", (s, e) => ExportSelectedRooms());
-        exportSel.ToolTipText = "把选中的房间各导出一张 1× 干净 PNG（不含网格/辅助），重名自动加 -2/-3。";
+        var exportSel = Theme.Item("Export Selected Room Images...", (s, e) => ExportSelectedRooms());
+        exportSel.ToolTipText = "Export each selected room as a clean 1× PNG (no grid / helpers); duplicate names get -2 / -3 appended.";
         m.Items.Add(exportSel);
-        var bulk = Theme.Item("批量替换图块 / 实例…", (s, e) => ShowBulkReplaceDialog());
-        bulk.ToolTipText = "当前房间一条撤销；全章节先写 data.win.bak 死亡备份，逐房间替换且不可撤销。";
+        var bulk = Theme.Item("Bulk Replace Tiles / Instances...", (s, e) => ShowBulkReplaceDialog());
+        bulk.ToolTipText = "One undo in the current room; across the whole chapter a data.win.bak safety backup is written first, rooms are replaced one by one and it cannot be undone.";
         m.Items.Add(bulk);
         return m;
     }
@@ -4377,49 +4377,49 @@ public sealed class EditorForm : Form
     {
         var m = Theme.CreateMenu();
         // P1-12: the context menu also carries one-line descriptions (Theme.CreateMenu already enables ShowItemToolTips).
-        var addInst = Theme.Item("新建实例层", (s, e) => AddLayerAction(false));
-        addInst.ToolTipText = "加一个实例层（放对象实例）。新放置的实体默认进「放置目标图层」。";
+        var addInst = Theme.Item("New Instance Layer", (s, e) => AddLayerAction(false));
+        addInst.ToolTipText = "Add an instance layer (holds object instances). Newly placed entities go into the \"place target layer\" by default.";
         m.Items.Add(addInst);
-        var addTile = Theme.Item("新建瓦片层", (s, e) => AddLayerAction(true));
-        addTile.ToolTipText = "加一个 GMS2 原生瓦片层：可以直接画图块，也能参与自动拼接。";
+        var addTile = Theme.Item("New Tile Layer", (s, e) => AddLayerAction(true));
+        addTile.ToolTipText = "Add a native GMS2 tile layer: tiles can be painted directly and it takes part in autotiling.";
         m.Items.Add(addTile);
         m.Items.Add(new ToolStripSeparator());
-        var renameLayer = Theme.Item("重命名图层…", (s, e) => RenameLayerDialog());
-        renameLayer.ToolTipText = "改图层在 data.win 里的名字；引用旧层名的流程会找不到这一层。";
+        var renameLayer = Theme.Item("Rename Layer...", (s, e) => RenameLayerDialog());
+        renameLayer.ToolTipText = "Change the layer's name in data.win; flows that reference the old layer name cannot find this layer.";
         m.Items.Add(renameLayer);
-        var upLayer = Theme.Item("上移图层", (s, e) => MoveLayerAction(-1));
-        upLayer.ToolTipText = "在图层列表里往上挪一格，同时调整 LayerDepth（绘制顺序随之改变）。";
+        var upLayer = Theme.Item("Move Layer Up", (s, e) => MoveLayerAction(-1));
+        upLayer.ToolTipText = "Move the layer up one slot in the layer list and adjust its LayerDepth (the drawing order follows).";
         m.Items.Add(upLayer);
-        var downLayer = Theme.Item("下移图层", (s, e) => MoveLayerAction(1));
-        downLayer.ToolTipText = "在图层列表里往下挪一格，同时调整 LayerDepth（绘制顺序随之改变）。";
+        var downLayer = Theme.Item("Move Layer Down", (s, e) => MoveLayerAction(1));
+        downLayer.ToolTipText = "Move the layer down one slot in the layer list and adjust its LayerDepth (the drawing order follows).";
         m.Items.Add(downLayer);
         m.Items.Add(new ToolStripSeparator());
         // P1-1 lock (mutually exclusive wording: the same item switches between "Lock current layer / Unlock current layer").
-        var lockItem = Theme.Item("锁定当前图层", (s, e) =>
+        var lockItem = Theme.Item("Lock Current Layer", (s, e) =>
         {
             int i = _layerList.SelectedIndex;
             if (i < 0 || i >= _layerRows.Count) return;
             ToggleLayerLocked(_layerRows[i].Layer);
         });
-        lockItem.ToolTipText = "锁定后画布上不再响应这一层的选择 / 拖动 / 擦除 / 放置；锁定只是会话状态，不写 data.win。";
+        lockItem.ToolTipText = "Once locked, the canvas no longer responds to select / drag / erase / place on this layer; locking is session state only and is not written to data.win.";
         m.Items.Add(lockItem);
         // P1-2 layer-level bulk show/hide (equivalent to the two by-type switches in the View menu, but applied to all layers).
-        var showAll = Theme.Item("显示全部图层", (s, e) => SetAllLayersVisible(true));
-        showAll.ToolTipText = "把当前房间所有图层设为可见。";
+        var showAll = Theme.Item("Show All Layers", (s, e) => SetAllLayersVisible(true));
+        showAll.ToolTipText = "Make every layer in the current room visible.";
         m.Items.Add(showAll);
-        var hideAll = Theme.Item("隐藏全部图层", (s, e) => SetAllLayersVisible(false));
-        hideAll.ToolTipText = "把当前房间所有图层设为隐藏（只影响显示与选择，不动层里的内容）。";
+        var hideAll = Theme.Item("Hide All Layers", (s, e) => SetAllLayersVisible(false));
+        hideAll.ToolTipText = "Hide every layer in the current room (affects display and picking only, layer contents are untouched).";
         m.Items.Add(hideAll);
         m.Items.Add(new ToolStripSeparator());
-        var delLayer = Theme.Item("删除图层", (s, e) => DeleteLayerAction());
-        delLayer.ToolTipText = "删除这一层连同层里的实例 / 图块；可以用一次撤销恢复。";
+        var delLayer = Theme.Item("Delete Layer", (s, e) => DeleteLayerAction());
+        delLayer.ToolTipText = "Delete this layer along with its instances / tiles; a single undo restores it.";
         m.Items.Add(delLayer);
         m.Opening += (s, e) =>
         {
             int i = _layerList.SelectedIndex;
             bool has = i >= 0 && i < _layerRows.Count;
             lockItem.Enabled = has;
-            lockItem.Text = has && _doc?.IsLayerLocked(_layerRows[i].Layer) == true ? "解锁当前图层" : "锁定当前图层";
+            lockItem.Text = has && _doc?.IsLayerLocked(_layerRows[i].Layer) == true ? "Unlock Current Layer" : "Lock Current Layer";
         };
         return m;
     }
@@ -4456,17 +4456,17 @@ public sealed class EditorForm : Form
         name = name.Trim();
         if (name.Length == 0)
         {
-            error = "房间名不能为空。";
+            error = "The room name cannot be empty.";
             return false;
         }
         if (!IsValidRoomIdentifier(name))
         {
-            error = "房间名不合法：只能用字母、数字和下划线，且不能以数字开头（GML 资源名规则）。";
+            error = "Invalid room name: only letters, digits and underscores are allowed, and it cannot start with a digit (GML resource name rules).";
             return false;
         }
         if (RoomNameExists(name, except))
         {
-            error = "已有同名房间：" + name + "。请换一个名字。";
+            error = "A room with that name already exists:" + name + ". Please choose another name.";
             return false;
         }
         error = "";
@@ -4497,19 +4497,19 @@ public sealed class EditorForm : Form
             while (RoomNameExists(baseName + "_" + n)) n++;
             baseName = baseName + "_" + n;
         }
-        string? name = PromptDialog.Show(this, withContent ? "新建房间" : "新建空白房间",
-            withContent ? "新房间名称（会复制当前房间的图层与内容）：" : "新房间名称（只复制图层结构，内容为空）：", baseName);
+        string? name = PromptDialog.Show(this, withContent ? "New Room" : "New Empty Room",
+            withContent ? "New room name (the current room's layers and contents are copied):" : "New room name (only the layer structure is copied, contents are empty):", baseName);
         if (name == null) return;
         if (!ValidateRoomName(name, null, out string error))
         {
-            MessageBox.Show(this, error, "房间名不合法", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, error, "Invalid Room Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         name = name.Trim();
         var room = _doc.NewRoom(name, withContent);
         if (room == null) return;
         _canvas.FitToView();
-        _statusLeft.Text = $"已新建{(withContent ? "" : "空白")}房间：{_doc.RoomName(room)}";
+        _statusLeft.Text = $"Created new{(withContent ? "" : " empty")} room: {_doc.RoomName(room)}";
     }
 
     private void DuplicateRoomQuick()
@@ -4518,38 +4518,38 @@ public sealed class EditorForm : Form
         var room = _doc.DuplicateRoom(null);
         if (room == null) return;
         _canvas.FitToView();
-        _statusLeft.Text = $"已复制房间 → {_doc.RoomName(room)}";
+        _statusLeft.Text = $"Room copied → {_doc.RoomName(room)}";
     }
 
     private void RenameRoomDialog()
     {
         if (_doc?.Room == null) return;
         string old = _doc.RoomName();
-        string? name = PromptDialog.Show(this, "重命名房间", "房间名称：", old);
+        string? name = PromptDialog.Show(this, "Rename Room", "Room name:", old);
         if (name == null) return;
         name = name.Trim();
         if (string.Equals(name, old, StringComparison.Ordinal)) return;
         if (!ValidateRoomName(name, _doc.Room, out string error))
         {
-            MessageBox.Show(this, error, "房间名不合法", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, error, "Invalid Room Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (IsEngineRoom(old) || IsEngineRoom(name))
         {
             var warn = MessageBox.Show(this,
-                $"「{old}」是引擎特殊房间（章节初始化/测试用），原版靠固定名字找它。\n改名后原版流程可能找不到它，游戏可能无法启动。\n\n仍然要改名吗？",
-                "重命名房间", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                $"\"{old}\" is an engine-special room (used for chapter init / tests) and vanilla finds it by its fixed name.\nRenaming it may make the vanilla flow miss it and the game may fail to start.\n\nRename it anyway?",
+                "Rename Room", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (warn != DialogResult.Yes) return;
         }
         if (!_doc.RenameRoom(name)) return;
         // Room names in battle/dialogue/cutscene/text overrides must be renamed too: otherwise Validate reports "no room <old name> in data.win" and
         // saving looks successful while the mod can never be generated (observed in QA full10 S15).
         int refs = _battles?.File.RenameRoomReferences(old, name) ?? 0;
-        string refNote = refs > 0 ? $"；同步 {refs} 处触发/绑定房间名" : "";
+        string refNote = refs > 0 ? $"; also updated {refs} room-name references in triggers / bindings" : "";
         UpdateStatus();
         _statusLeft.Text = IsBaselineEdit()
-            ? $"已重命名房间：{old} → {name}（保存后写入 mod 的 roomPatches.rename；原版 data.win 不动；不可撤销）{refNote}"
-            : $"已重命名房间：{old} → {name}（不可撤销，Ctrl+Z 撤不回来）{refNote}";
+            ? $"Room renamed: {old} → {name} (written to the mod's roomPatches.rename on save; the vanilla data.win is untouched; cannot be undone){refNote}"
+            : $"Room renamed: {old} → {name} (cannot be undone, Ctrl+Z will not bring it back){refNote}";
     }
 
     private void DeleteRoomAction()
@@ -4565,20 +4565,20 @@ public sealed class EditorForm : Form
         string name = _doc.RoomName();
         if (_doc.Game.Rooms.Count() <= 1)
         {
-            MessageBox.Show(this, "至少要保留一个房间。", "删除房间", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "At least one room must be kept.", "Delete Room", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string engineWarn = IsEngineRoom(name)
             ? (IsBaselineEdit()
-                ? "\n\n⚠ 这是引擎特殊房间（章节初始化/测试用），从流程顺序摘除后游戏可能无法启动。"
-                : "\n\n⚠ 这是引擎特殊房间（章节初始化/测试用），删除后原版流程可能找不到它，游戏可能无法启动。")
+                ? "\n\n⚠ This is an engine-special room (used for chapter init / tests); removing it from the flow order may stop the game from starting."
+                : "\n\n⚠ This is an engine-special room (used for chapter init / tests); after deleting it the vanilla flow may not find it and the game may fail to start.")
             : "";
 
         // P1-6 addition: who references this room + whether there are relative transitions (doorRoom / room_next door chain).
         var scan = EnsureRoomScan();
         var refs = RoomReferences.ReferrersOf(scan.Sites, _doc.Room, 8);
         string refNote = refs.Count > 0
-            ? "\n\n代码里的房间引用（删除后这些位置会指向不存在的房间）：\n" +
+            ? "\n\nRoom references in code (after deleting, these places will point at a room that does not exist): \n" +
               string.Join("\n", refs.Select(s => s.CodeName).Distinct().Take(6).Select(c => "· " + c))
             : "";
         string jumpNote = RelativeJumpNote(scan);
@@ -4591,29 +4591,29 @@ public sealed class EditorForm : Form
         {
             if (_doc.IsRemovedFromOrder(_doc.Room))
             {
-                MessageBox.Show(this, $"房间「{name}」已经不在流程顺序里了。\n\n用「恢复房间到流程顺序」把它放回去。",
-                    "删除房间", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, $"Room \"{name}\" is no longer in the flow order.\n\nUse \"Restore Room to Flow Order\" to put it back.",
+                    "Delete Room", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             var rb = MessageBox.Show(this,
-                $"从流程顺序摘除房间「{name}」？\n\n" +
-                "原版房间编号 = ROOM 表下标，物理删除会让其后所有房间编号 -1（字节码里的房间常量不会被重写，会静默跳错房间）。\n" +
-                "所以这里只把它从 RoomOrder 里摘除：房间资源与编号保留，门链 room_goto_next 会跳过它。\n\n" +
-                "改动保存时写进 mod 的 removeFromOrder（原版 data.win 不动），可用「恢复房间到流程顺序」撤销。" + engineWarn + refNote + jumpNote + indexNote,
-                "删除房间（从流程顺序摘除）", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                $"Remove room \"{name}\" from the flow order?\n\n" +
+                "Vanilla room indices are ROOM table slots; physically deleting one shifts every later room index by -1 (room constants in bytecode are not rewritten, so doors silently jump to the wrong room).\n" +
+                "So it is only removed from RoomOrder here: the room resource and its index are kept, and room_goto_next door chains skip it.\n\n" +
+                "The change is written into the mod's removeFromOrder on save (the vanilla data.win is untouched) and can be reverted with \"Restore Room to Flow Order\"." + engineWarn + refNote + jumpNote + indexNote,
+                "Delete Room (remove from flow order)", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (rb != DialogResult.Yes) return;
             if (!_doc.SetRemovedFromOrder(_doc.Room, true)) return;
             UpdateStatus();
-            _statusLeft.Text = $"已从流程顺序摘除房间：{name}（保存后写入 mod 的 removeFromOrder；原版 data.win 不动）";
+            _statusLeft.Text = $"Removed room from the flow order: {name} (written to the mod's removeFromOrder on save; the vanilla data.win is untouched)";
             return;
         }
 
         var r = MessageBox.Show(this,
-            $"删除房间「{name}」？\n\n删除会同时从 RoomOrder 里移除它；这个操作不进撤销栈。\n保存后才会写回 data.win。" + engineWarn + refNote + jumpNote + indexNote,
-            "删除房间", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            $"Delete room \"{name}\"?\n\nDeleting also removes it from RoomOrder; this operation does not go on the undo stack.\nIt is written back to data.win only after saving." + engineWarn + refNote + jumpNote + indexNote,
+            "Delete Room", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (r != DialogResult.Yes) return;
         if (!_doc.DeleteRoom()) return;
-        _statusLeft.Text = $"已删除房间：{name}";
+        _statusLeft.Text = $"Room deleted: {name}";
     }
 
     /// <summary>P1-6 batch delete: one confirmation; before deleting, list referrers (doors / room transitions) by the room_xxx constants in code.
@@ -4625,12 +4625,12 @@ public sealed class EditorForm : Form
         int keep = Math.Max(1, total - targets.Count);
         if (targets.Count >= total)
         {
-            MessageBox.Show(this, "至少要保留一个房间：请少选几个。", "批量删除房间", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "At least one room must be kept: select fewer rooms.", "Bulk Delete Rooms", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var names = targets.Select(r => GameData.Name(r.Name)).ToList();
         string nameList = string.Join("\n", names.Take(12).Select(n => "· " + n));
-        if (names.Count > 12) nameList += $"\n· …另有 {names.Count - 12} 个";
+        if (names.Count > 12) nameList += $"\n· ...and {names.Count - 12} more";
 
         var scan = EnsureRoomScan();
         var refLines = new List<string>();
@@ -4640,48 +4640,48 @@ public sealed class EditorForm : Form
             if (refs.Count == 0) continue;
             // The same code segment may assign several times (doorRoom = room_x appears twice); dedupe by code name when displaying, then add the occurrence count.
             var codes = refs.Select(s => s.CodeName).Distinct().ToList();
-            string more = refs.Count > codes.Count ? $"（共 {refs.Count} 处）" : "";
-            refLines.Add($"· {GameData.Name(room.Name)}：{string.Join("、", codes.Take(4))}" +
-                         (codes.Count > 4 ? " 等" : "") + more);
+            string more = refs.Count > codes.Count ? $"({refs.Count} in total)" : "";
+            refLines.Add($"· {GameData.Name(room.Name)}: {string.Join(", ", codes.Take(4))}" +
+                         (codes.Count > 4 ? " etc." : "") + more);
         }
         string refNote = refLines.Count > 0
-            ? "\n\n代码里的房间引用（删除后这些位置会指向不存在的房间）：\n" + string.Join("\n", refLines.Take(10))
-            : "\n\n没有在这些房间的创建代码、对象事件或脚本里找到 room_xxx 引用。";
+            ? "\n\nRoom references in code (after deleting, these places will point at a room that does not exist): \n" + string.Join("\n", refLines.Take(10))
+            : "\n\nNo room_xxx references were found in these rooms' creation code, object events or scripts.";
         string jumpNote = RelativeJumpNote(scan);
         string indexNote = RoomIndexNote(scan);
 
         if (IsBaselineEdit())
         {
             var rb = MessageBox.Show(this,
-                $"从流程顺序摘除 {targets.Count} 个房间？\n\n{nameList}{refNote}\n\n" +
-                "基线编辑不物理删除原版房间（房间编号 = ROOM 表下标，删中间房间会让其后编号全体 -1）。" +
-                "这里只把它们从 RoomOrder 摘除，保存时写进 mod 的 removeFromOrder，原版 data.win 不动。" + jumpNote + indexNote,
-                "批量删除房间（从流程顺序摘除）", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                $"Remove {targets.Count} rooms from the flow order?\n\n{nameList}{refNote}\n\n" +
+                "Baseline editing does not physically delete vanilla rooms (room index = ROOM table slot; deleting a middle room shifts every later index by -1)." +
+                "They are only removed from RoomOrder here and written into the mod's removeFromOrder on save; the vanilla data.win is untouched." + jumpNote + indexNote,
+                "Bulk Delete Rooms (remove from flow order)", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (rb != DialogResult.Yes) return;
             int removed = 0;
             foreach (var room in targets)
                 if (_doc.SetRemovedFromOrder(room, true)) removed++;
             RebuildRoomList();
             UpdateStatus();
-            _statusLeft.Text = $"已从流程顺序摘除 {removed} 个房间（保存后写入 removeFromOrder；原版 data.win 不动）";
+            _statusLeft.Text = $"Removed {removed} rooms from the flow order (written to removeFromOrder on save; the vanilla data.win is untouched)";
             return;
         }
 
         var r = MessageBox.Show(this,
-            $"删除 {targets.Count} 个房间？\n\n{nameList}{refNote}\n\n" +
-            $"删除会同时从 RoomOrder 里移除；至少保留一个房间（删完剩 {keep} 个）。\n" +
-            "批量删除不进撤销栈，保存后才会写回 data.win。" + jumpNote + indexNote,
-            "批量删除房间", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            $"Delete {targets.Count} rooms?\n\n{nameList}{refNote}\n\n" +
+            $"Deleting also removes them from RoomOrder; at least one room is kept ({keep} would remain).\n" +
+            "Bulk deletes do not go on the undo stack and are written back to data.win only after saving." + jumpNote + indexNote,
+            "Bulk Delete Rooms", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (r != DialogResult.Yes) return;
         int deleted = _doc.DeleteRooms(targets);
         if (deleted <= 0)
         {
-            SetStatusLine("没有删除任何房间（可能都已经不在了）");
+            SetStatusLine("No rooms were deleted (they may all be gone already)");
             return;
         }
         RebuildRoomList();
         UpdateStatus();
-        _statusLeft.Text = $"已删除 {deleted} 个房间（不进撤销栈；保存后写回 data.win）";
+        _statusLeft.Text = $"Deleted {deleted} rooms (not on the undo stack; written back to data.win after saving)";
     }
 
     /// <summary>
@@ -4697,8 +4697,8 @@ public sealed class EditorForm : Form
         try
         {
             _roomRefScan = RoomReferences.ScanDetailed(_doc.Game.Data, _vanilla, maxCodes);
-            SetStatusLine("房间引用：" + _roomRefScan.Summary, _roomRefScan.Summary);
-            PushFeedback("房间引用：" + _roomRefScan.Summary);
+            SetStatusLine("Room references:" + _roomRefScan.Summary, _roomRefScan.Summary);
+            PushFeedback("Room references:" + _roomRefScan.Summary);
         }
         catch (Exception ex)
         {
@@ -4717,10 +4717,10 @@ public sealed class EditorForm : Form
     {
         if (scan.RelativeJumpTotal <= 0) return "";
         string sources = scan.RelativeJumpSummary(4);
-        string truncated = scan.BudgetExhausted ? "（扫描已达上限，可能还有更多）" : "";
-        return $"\n\n⚠ 代码里有 {scan.RelativeJumpTotal} 处相对跳转（room_next / room_previous 系列）{truncated}：{sources}。" +
-               "\n它们按「流程顺序里的下一个 / 上一个房间」跳转，删除或重排房间会让这类门链整体错位 ——" +
-               "静态算不出具体跨度，操作后请进游戏确认这些门。";
+        string truncated = scan.BudgetExhausted ? "(the scan hit its limit, there may be more)" : "";
+        return $"\n\n⚠ Code has {scan.RelativeJumpTotal} relative jumps (the room_next / room_previous family){truncated}: {sources}." +
+               "\nThey jump to the next / previous room in the flow order, so deleting or reordering rooms shifts these door chains as a whole —" +
+               "The exact offset cannot be computed statically, so check these doors in game after the change.";
     }
 
     /// <summary>
@@ -4733,18 +4733,18 @@ public sealed class EditorForm : Form
         string text = "";
         if (scan.DoorIndexReferences > 0 || scan.DoorIndexInvalid > 0)
         {
-            string truncated = scan.BudgetExhausted ? "（扫描已达上限，可能还有更多）" : "";
-            text += $"\n\n⚠ 代码里有 {scan.DoorIndexReferences} 处数字房间索引（doorRoom = 219 / room_goto(219) 这类写法）{truncated}";
-            if (scan.DoorIndexInvalid > 0) text += $"，其中 {scan.DoorIndexInvalid} 处越界（指向不存在的房间编号）";
-            text += "。";
+            string truncated = scan.BudgetExhausted ? "(the scan hit its limit, there may be more)" : "";
+            text += $"\n\n⚠ Code has {scan.DoorIndexReferences} numeric room indices (written like doorRoom = 219 / room_goto(219)){truncated}";
+            if (scan.DoorIndexInvalid > 0) text += $", of which {scan.DoorIndexInvalid} are out of range (pointing at a room index that does not exist)";
+            text += ".";
             string top = scan.DoorIndexSummary(3);
-            if (top.Length > 0) text += "\n引用最集中：" + top + "。";
-            text += "\n数字索引按 data.Rooms 下标指向房间 —— 删除或重排中间的房间，这些门会静默跳到别的房间。";
+            if (top.Length > 0) text += "\nMost referenced:" + top + ".";
+            text += "\nNumeric indices point at rooms by data.Rooms slot — deleting or reordering middle rooms makes these doors silently jump to another room.";
         }
         if (scan.DeadNamedReferences.Count > 0)
         {
-            text += $"\n\nℹ 另有 {scan.DeadNamedReferences.Count} 个名字被代码按名引用、但 data.Rooms 里没有（{scan.DeadNamedSummary(3)}）。";
-            text += "\n这是原版数据本来就这样（游戏里读成未定义变量），不是这次编辑造成的。";
+            text += $"\n\nℹ {scan.DeadNamedReferences.Count} more names are referenced by name in code but are missing from data.Rooms ({scan.DeadNamedSummary(3)}).";
+            text += "\nThis is how the vanilla data already was (the game reads it as an undefined variable), it was not caused by this edit.";
         }
         return text;
     }
@@ -4752,12 +4752,12 @@ public sealed class EditorForm : Form
     /// <summary>P1-6 batch export: one clean 1× PNG per selected room (no grid/guides, same as single export), with -2/-3 appended automatically on name clashes.</summary>
     private void ExportSelectedRooms()
     {
-        if (_doc == null) { SetStatusLine("没有打开文件，无法导出"); return; }
+        if (_doc == null) { SetStatusLine("No file is open, cannot export"); return; }
         var targets = SelectedRooms();
-        if (targets.Count == 0) { SetStatusLine("先在房间列表里选中要导出的房间"); return; }
+        if (targets.Count == 0) { SetStatusLine("Select the rooms to export in the room list first"); return; }
         using var dlg = new FolderBrowserDialog
         {
-            Description = $"选择导出目录（{targets.Count} 个房间，1× 尺寸 PNG）",
+            Description = $"Choose an export folder ({targets.Count} rooms, 1× size PNGs)",
             UseDescriptionForTitle = true,
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -4783,18 +4783,18 @@ public sealed class EditorForm : Form
                 }
                 catch (Exception ex)
                 {
-                    failures.Add(fileName + "：" + ex.Message);
+                    failures.Add(fileName + ":" + ex.Message);
                 }
             }
         }
         finally { Cursor = previous; }
-        string msg = $"已导出 {ok} 个房间图片 → {dir}";
-        if (failures.Count > 0) msg += $"；{failures.Count} 个失败";
-        SetStatusLine(msg, failures.Count > 0 ? "失败项：\n" + string.Join("\n", failures.Take(12)) : "目录: " + dir);
+        string msg = $"Exported {ok} room images → {dir}";
+        if (failures.Count > 0) msg += $"; {failures.Count} failed";
+        SetStatusLine(msg, failures.Count > 0 ? "Failed items: \n" + string.Join("\n", failures.Take(12)) : "Folder: " + dir);
         PushFeedback(msg);
         if (failures.Count > 0)
             MessageBox.Show(this, msg + "\n\n" + string.Join("\n", failures.Take(12)),
-                "批量导出", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                "Bulk Export", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     /// <summary>Reorders data.Rooms by resource name (undoable). Safety net: the status bar / feedback note that room_goto(index) calls are affected.</summary>
@@ -4804,23 +4804,23 @@ public sealed class EditorForm : Form
         int changed = _doc.SortRoomsByName();
         if (changed == 0)
         {
-            SetStatusLine("房间已经按名称排好序了");
+            SetStatusLine("The rooms are already sorted by name");
             return;
         }
         RebuildRoomList();
         UpdateStatus();
         var scan = EnsureRoomScan();
         string jumpHint = scan.RelativeJumpTotal > 0
-            ? $"另有 {scan.RelativeJumpTotal} 处相对跳转（{scan.RelativeJumpSummary(3)}）会跟着错位。"
+            ? $"{scan.RelativeJumpTotal} other relative jumps ({scan.RelativeJumpSummary(3)}) would be shifted along with it."
             : "";
         string indexHint = scan.DoorIndexReferences > 0
-            ? $"另有 {scan.DoorIndexReferences} 处数字房间索引（doorRoom = 数字 / room_goto(数字)）会指向别的房间。"
+            ? $"{scan.DoorIndexReferences} other numeric room indices (doorRoom = number / room_goto(number)) would point at another room."
             : "";
         string deadHint = scan.DeadNamedReferences.Count > 0
-            ? $"\n\nℹ 引用里还有 {scan.DeadNamedReferences.Count} 个 data.Rooms 里不存在的房间名（原版数据本来如此，不是这次操作造成的）：{scan.DeadNamedSummary(3)}。"
+            ? $"\n\nℹ The references also contain {scan.DeadNamedReferences.Count} room names that are not in data.Rooms (the vanilla data already was like this, it is not caused by this change): {scan.DeadNamedSummary(3)}."
             : "";
-        string msg = $"已按名称排序：{changed} 个房间位置变化（Ctrl+Z 撤销）；room_goto(索引) / room_next 之类按序号或顺位跳转的代码会受影响。" + jumpHint + indexHint;
-        SetStatusLine(msg, "只改 ROOM 表里的先后，不改房间内容与名字。\n" + RelativeJumpNote(scan).Trim() + deadHint);
+        string msg = $"Sorted by name: {changed} room positions changed (Ctrl+Z to undo); code that jumps by index or order, like room_goto(index) / room_next, will be affected." + jumpHint + indexHint;
+        SetStatusLine(msg, "Only the order in the ROOM table changes, not room contents or names.\n" + RelativeJumpNote(scan).Trim() + deadHint);
         PushFeedback(msg);
     }
 
@@ -4831,12 +4831,12 @@ public sealed class EditorForm : Form
         string name = _doc.RoomName();
         if (!_doc.IsRemovedFromOrder(_doc.Room))
         {
-            _statusLeft.Text = $"房间「{name}」本来就在流程顺序里。";
+            _statusLeft.Text = $"Room \"{name}\" is already in the flow order.";
             return;
         }
         if (!_doc.SetRemovedFromOrder(_doc.Room, false)) return;
         UpdateStatus();
-        _statusLeft.Text = $"已恢复房间到流程顺序：{name}（保存后不再写入 removeFromOrder）";
+        _statusLeft.Text = $"Room restored to the flow order: {name} (no longer written to removeFromOrder on save)";
     }
 
     /// <summary>Whether this is an "edit the vanilla baseline directly" session (never writes data.win; changes are distilled into the mod's roomPatches).
@@ -4853,7 +4853,7 @@ public sealed class EditorForm : Form
         _canvas.TargetLayer = layer;
         RebuildLayers();
         _canvas.RefreshRoom();
-        _statusLeft.Text = $"已添加{(tiles ? "瓦片" : "实例")}层：{GameData.Name(layer.LayerName)}";
+        _statusLeft.Text = $"Added {(tiles ? "Tiles" : "Instances")} layer: {GameData.Name(layer.LayerName)}";
     }
 
     private void RenameLayerDialog()
@@ -4861,11 +4861,11 @@ public sealed class EditorForm : Form
         var layer = TargetLayer;
         if (_doc?.Room == null || layer == null) return;
         string old = GameData.Name(layer.LayerName);
-        string? name = PromptDialog.Show(this, "重命名图层", "图层名称：", old);
+        string? name = PromptDialog.Show(this, "Rename Layer", "Layer name:", old);
         if (string.IsNullOrWhiteSpace(name)) return;
         if (!_doc.RenameLayer(layer, name!)) return;
         RebuildLayers();
-        _statusLeft.Text = $"已重命名图层：{old} → {name}";
+        _statusLeft.Text = $"Layer renamed: {old} → {name}";
     }
 
     private void MoveLayerAction(int delta)
@@ -4874,12 +4874,12 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null || layer == null) return;
         if (!_doc.MoveLayer(layer, delta))
         {
-            _statusLeft.Text = delta < 0 ? "已经是最前面的图层" : "已经是最后面的图层";
+            _statusLeft.Text = delta < 0 ? "This is already the front-most layer" : "This is already the back-most layer";
             return;
         }
         RebuildLayers();
         _canvas.RefreshRoom();
-        _statusLeft.Text = $"图层「{GameData.Name(layer.LayerName)}」已{(delta < 0 ? "上" : "下")}移";
+        _statusLeft.Text = $"Layer \"{GameData.Name(layer.LayerName)}\" moved {(delta < 0 ? "Up" : "Down")}";
     }
 
     private void DeleteLayerAction()
@@ -4891,18 +4891,18 @@ public sealed class EditorForm : Form
         if (content > 0)
         {
             var r = MessageBox.Show(this,
-                $"图层「{name}」里还有 {content} 个对象/图块，删除会连同内容一起删掉。仍要删除吗？",
-                "删除图层", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                $"Layer \"{name}\" still holds {content} objects / tiles; deleting removes its contents too. Delete anyway?",
+                "Delete Layer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return;
         }
         if (!_doc.RemoveLayer(layer))
         {
-            _statusLeft.Text = "至少要保留一个图层";
+            _statusLeft.Text = "At least one layer must be kept";
             return;
         }
         RebuildLayers();
         _canvas.RefreshRoom();
-        _statusLeft.Text = $"已删除图层：{name}";
+        _statusLeft.Text = $"Layer deleted: {name}";
     }
 
     /// <summary>Intercepts closing when there are unsaved changes: save / don't save / cancel (matrix MG-143 / MG-144).</summary>
@@ -4917,8 +4917,8 @@ public sealed class EditorForm : Form
         if (_doc?.Dirty != true) return;
         if (e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.TaskManagerClosing) return;
         var r = MessageBox.Show(this,
-            "当前文件有未保存的修改。\n\n退出前要保存吗？",
-            "未保存的修改", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+            "The current file has unsaved changes.\n\nSave before exiting?",
+            "Unsaved Changes", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (r == DialogResult.Cancel)
         {
             e.Cancel = true;
@@ -4937,8 +4937,8 @@ public sealed class EditorForm : Form
         {
             using var dlg = new SaveFileDialog
             {
-                Title = "另存为 data.win",
-                Filter = "data.win|*.win|所有文件|*.*",
+                Title = "Save data.win As",
+                Filter = "data.win|*.win|All files|*.*",
                 FileName = Path.GetFileName(path),
             };
             try { dlg.InitialDirectory = Path.GetDirectoryName(path); } catch { }
@@ -4951,7 +4951,7 @@ public sealed class EditorForm : Form
         if (targetKind == FileKind.Baseline && saveAs)
         {
             MessageBox.Show(this,
-                "目标仍在原版基线目录（backup/）里，已拒绝写入。请选择 backup 之外的位置。",
+                "The target is still inside the vanilla baseline folder (backup/) and the write was refused. Choose a location outside backup.",
                 FileRole.BaselineBadge, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -4964,13 +4964,13 @@ public sealed class EditorForm : Form
         if (writeData && FileRole.IsLive(targetKind) && !_warnedDeployed)
         {
             var r = MessageBox.Show(this,
-                "你正在覆盖 Neutraled 的部署产物。\n\nNeutraled 重新部署时会用原版备份 + mods 重建这个文件，这次修改会被覆盖。\n\n仍要保存吗？",
-                "保存到部署产物", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                "You are overwriting a Neutraled deploy artifact.\n\nThe next Neutraled deploy rebuilds this file from the vanilla backup + mods, so this change will be overwritten.\n\nSave anyway?",
+                "Save into Deploy Artifact", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return;
             _warnedDeployed = true;
         }
         Cursor = Cursors.WaitCursor;
-        _statusLeft.Text = writeData ? "正在写回 data.win …" : "正在写回编辑配置 …";
+        _statusLeft.Text = writeData ? "Writing data.win back..." : "Writing editor config back...";
         Application.DoEvents();
         try
         {
@@ -4979,9 +4979,9 @@ public sealed class EditorForm : Form
                 var saved = _doc.Save(path, false, root);
                 if (!saved.Ok)
                 {
-                    MessageBox.Show(this, saved.Error ?? "保存被拒绝。", "保存已拦截",
+                    MessageBox.Show(this, saved.Error ?? "Save refused.", "Save Blocked",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    _statusLeft.Text = "保存已拦截：" + (saved.Error ?? "");
+                    _statusLeft.Text = "Save blocked:" + (saved.Error ?? "");
                     return;
                 }
             }
@@ -4991,30 +4991,30 @@ public sealed class EditorForm : Form
             string sidecarPath = BattleProject.SidecarForEdit(path, root);
             var side = _battles?.Save(sidecarPath, true, root);
             if (side.HasValue && !side.Value.Ok)
-                throw new InvalidOperationException(side.Value.Error ?? "编辑配置保存被拒绝");
+                throw new InvalidOperationException(side.Value.Error ?? "Editor config save refused");
             // The vanilla baseline does not write data.win (writeData=false), so EditorDocument.Save never clears Dirty;
             // the room diffs and editor config are already in the sidecar at that point, so clear "* unsaved" explicitly, otherwise users think nothing was saved.
             if (!writeData) _doc.MarkSaved();
             _fileRole = FileRole.Classify(path, root);
-            string stats = $"战斗 {_battles?.File.Battles.Count ?? 0} 场 / 对话 {_battles?.File.Dialogues.Count ?? 0} 段 / 剧情 {_battles?.File.Cutscenes.Count ?? 0} 段 / 设置 {_battles?.File.Settings.Count ?? 0} 项 / 文本改写 {_battles?.File.TextOverrides.Count ?? 0} 条";
-            if (diff != null && diff.ChangeCount > 0) stats += $" / 地图改动 {diff.ChangeCount} 处（{diff.Patches.Count} 个房间）";
+            string stats = $"{_battles?.File.Battles.Count ?? 0} battles / {_battles?.File.Dialogues.Count ?? 0} dialogue sets / {_battles?.File.Cutscenes.Count ?? 0} cutscenes / {_battles?.File.Settings.Count ?? 0} settings / {_battles?.File.TextOverrides.Count ?? 0} text overrides";
+            if (diff != null && diff.ChangeCount > 0) stats += $" / {diff.ChangeCount} map changes ({diff.Patches.Count} rooms)";
             // Absolute paths make the single line overflow and get truncated (QA experience #7) → put only the file name in the main text and the full path in a ToolTip.
             string status = writeData
-                ? $"已保存 {Path.GetFileName(path)}（{stats}）"
-                : $"已保存编辑配置（原版 data.win 未改动；{stats}）· {Path.GetFileName(sidecarPath)}";
+                ? $"Saved {Path.GetFileName(path)} ({stats})"
+                : $"Editor config saved (vanilla data.win untouched; {stats}) · {Path.GetFileName(sidecarPath)}";
             // P0-11: tell the user where the previous version was backed up (after rotation it is .bak.1 and so on, not always a fixed .bak).
             string backupName = _doc.LastBackupPath != null ? Path.GetFileName(_doc.LastBackupPath) : "";
-            if (backupName.Length > 0) status += "；上一版备份 " + backupName;
+            if (backupName.Length > 0) status += "; previous backup " + backupName;
             string statusFull = (writeData ? "data.win: " + path + "\n" : "") + "sidecar: " + sidecarPath;
             if (_doc.LastBackupPath != null) statusFull += "\nbackup: " + _doc.LastBackupPath;
             if (diff != null && diff.ChangeCount > 0 && _battles != null && _settings.AutoGenerateMod)
-                status += "；地图改动已写入 mod 的 roomPatches";
+                status += "; map changes written to the mod's roomPatches";
             // P1-9: saving and backup rotation go into the feedback queue — the next message (auto mod generation etc.) easily overwrites the status bar.
             PushFeedback(writeData
-                ? "已保存 " + Path.GetFileName(path) + "（" + stats + "）"
-                : "已保存编辑配置（原版 data.win 未改动）");
+                ? "Saved " + Path.GetFileName(path) + "(" + stats + ")"
+                : "Editor config saved (vanilla data.win untouched)");
             if (backupName.Length > 0)
-                PushFeedback("已轮转备份：" + backupName + "（更旧的依次是 .bak.1 … .bak.10）");
+                PushFeedback("Backup rotated:" + backupName + "(older ones are .bak.1 ... .bak.10)");
             SetStatusLine(status, statusFull);
             UpdateTitle();
             // The persistent room panel ("current room · size · instances · tiles · * unsaved") is recomputed by UpdateStatus();
@@ -5026,7 +5026,7 @@ public sealed class EditorForm : Form
                 if (gen != null)
                 {
                     _statusTip.SetToolTip(_statusLeft, statusFull + "\nmod: " + gen.ModDir);
-                    SetStatusLine(status + $"；已生成 mod: {Path.GetFileName(gen.ModDir.TrimEnd(Path.DirectorySeparatorChar))}",
+                    SetStatusLine(status + $"; mod generated: {Path.GetFileName(gen.ModDir.TrimEnd(Path.DirectorySeparatorChar))}",
                         statusFull + "\nmod: " + gen.ModDir);
                 }
                 // gen == null: AutoGenerateModNow already wrote "config has N errors, mod not generated (see …)" plus an error detail ToolTip, so do not overwrite it
@@ -5034,8 +5034,8 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "保存失败：\n" + ex.Message, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            _statusLeft.Text = "保存失败：" + ex.Message;
+            MessageBox.Show(this, "Save failed: \n" + ex.Message, "Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _statusLeft.Text = "Save failed:" + ex.Message;
         }
         finally { Cursor = Cursors.Default; }
     }
@@ -5044,7 +5044,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null)
         {
-            MessageBox.Show(this, "请先打开一个 data.win（文件 → 打开 data.win，或文件 → 打开游戏章节）。", "资源浏览器", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Open a data.win first (File → Open data.win, or File → Open Game Chapter).", "Resource Browser", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dlg = new ResourceBrowserDialog(_doc.Game);
@@ -5054,37 +5054,37 @@ public sealed class EditorForm : Form
     private void ShowHelp()
     {
         MessageBox.Show(this,
-            "工具\n  V 选择 / 拖动实例\n  H 平移（也可中键拖动或按住空格）\n  B 放置：先在右侧对象列表选对象，再点画布\n  X 擦除：点谁删谁\n" +
-            "  T 瓦片：右「瓦片笔刷」选图块后，左键拖动连续绘制、右键拖动连续擦除、Alt+点击拾取\n" +
-          "  新房间/新瓦片层没有现成图块时，用「选择图块来源…」挑精灵并框选帧内区域当笔刷\n" +
-          "  「瓦片调色板…」把整张 tileset 按单元格切网格：点格子即设为笔刷（窗口非模态，可边看边画）\n" +
-          "  背景层属性里可用「选择背景精灵…」更换背景图\n" +
-            "  R 矩形：拖出矩形区域整片填充；右键拖出为整片擦除\n  L 直线：拖出直线填充；右键拖出为整片擦除\n" +
-            "  C 圆形：从圆心拖出半径（取两轴较大者）整片填充；右键为整片擦除\n" +
-            "  E 椭圆：拖出包围盒两角整片填充；右键为整片擦除\n" +
-            "  K 油漆桶：左键替换连通同图块区域，右键整片擦除（点空白处填满连通空白）\n\n" +
-            "视图\n  滚轮 以光标为中心缩放\n  F 适应窗口 · Ctrl+0 实际大小 · G 网格 · F5 重新渲染\n  F4 资源浏览器（只读：房间/对象/精灵/背景/字体/音效/脚本代码/着色器/序列/时间线/纹理页/路径）\n\n" +
-            "编辑\n  选择工具下右键画布：编辑此实体的原版交互（代码+对白，可改写）、Neutraled 附加战斗/对话/剧情、编辑本房间原版对话、复制/粘贴/删除\n  拖动 移动选中实例 · 方向键 微移 1px（Shift 8px）\n  框选 空白处拖出矩形 · Shift 加选 · Ctrl+A 全选 · Ctrl+I 反选\n  Delete 删除 · Ctrl+C/X/V 复制/剪切/粘贴 · Ctrl+D 再制\n  Ctrl+Z 撤销 · Ctrl+Y 重做\n" +
-            "  S 瓦片选择：拖框选图块（Shift 加选/反选）· 拖动已选图块移动 · 右键删单块\n     Ctrl+A/C/X/V/D 对图块同样有效（粘贴落在光标处）\n\n" +
-            "文件\n  Ctrl+O 打开 · Ctrl+S 保存（保存即自动生成 mod）· Ctrl+Shift+S 另存为\n" +
-            "  原版基线（backup/）也能直接编辑：data.win 不改，对话/战斗/剧情/文本改写存到 Neutraled/editor/ 并生成 mod\n\n" +
-            "原版内容直接编辑\n  打开原版 data.win（文件 → 打开游戏章节 → 原版基线）即可编辑，不需要先复制\n" +
-            "  对话：编辑菜单/战斗菜单 → 编辑本房间原版对话…（Ctrl+Shift+E，或右键画布）按 lang key 覆盖原版文本，保存后由生成的 mod 调 ntl_set_lang_string 生效\n" +
-            "  战斗：选中原版实体 → Ctrl+B 新建/编辑战斗（敌人/回合弹幕/胜负效果）\n" +
-            "  剧情：选中实体 → Ctrl+Shift+K；步骤=wait/move/face/action/dialogue/flag/message/sound/shake/waitinput\n" +
-            "  非简单剧情用代码引用：步骤类型 event / script —— event 在最近的该对象实例上执行原版事件，script 全局执行原版脚本\n" +
-            "    （剧情对话框工具条「插入原版代码…」可直接从当前房间的原版事件里挑）\n\n" +
-            "战斗\n  encounter = 进战斗界面；overworld = 地图上直接躲弹幕\n" +
-            "  弹幕 type 用目标章节原版 obj_dbulletcontroller 模板编号；跨章节最稳是 0（环形）与 1（上下边缘）\n" +
-            "  「保存时自动生成 Mod」默认开：Ctrl+S 存盘后立即刷新 mods/<id>/<author>/<leaf>\n" +
-            "  菜单 战斗 → 立即重新生成 Mod… / 保存战斗配置（仅写 sidecar）/ mods 清单（mods.json）…\n\n" +
-            "对话与 Mod 设置项\n  选中实例 → 属性面板「对话」→「为此实体新建纯对话…」（或 Ctrl+Shift+B）：多行文本 + 触发半径/flag + 结束 effects\n" +
-            "  菜单 战斗 → Mod 设置项…：注册进游戏内 Neutraled「Mod 设置」面板的项（bool/choice/int）\n" +
-            "  功能绑定 feature：battlesEnabled / overworldEnabled / dialoguesEnabled / cutscenesEnabled / barrageDamagePercent，切换后实时生效（存档持久化）\n\n" +
-            "房间列表\n  默认按剧情线性流程排序：主线 01..N，支线缩进跟在最近的前置主线后，测试/调试/占位/旧版集中置底\n" +
-            "  视图 → 房间按剧情流程排序 可切回 data.win 原始顺序（记在启动设置里）；筛选框搜索时平铺、不缩进\n\n" +
-            "左侧列表点图层圆点可显示/隐藏该图层。",
-            "快捷键与用法", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            "Tools\n  V select / drag instances\n  H pan (also middle-drag or hold Space)\n  B place: pick an object in the object list on the right, then click the canvas\n  X erase: click to delete\n" +
+            "  T tile: after picking a tile in \"Tile Brush\" on the right, drag left to paint continuously, drag right to erase continuously, Alt+click to pick\n" +
+          "  When a new room / new tile layer has no tiles yet, use \"Choose Tile Source...\" to pick a sprite and box-select a region inside the frame as the brush\n" +
+          "  \"Tile Palette...\" slices the whole tileset into a grid of cells: click a cell to set it as the brush (the window is modeless, you can keep painting)\n" +
+          "  In the background layer properties, \"Choose Background Sprite...\" replaces the background image\n" +
+            "  R rect: drag out a rectangle to fill it; drag with the right button to erase it\n  L line: drag out a line to fill it; drag with the right button to erase it\n" +
+            "  C circle: drag the radius out from the center (the larger of the two axes wins) to fill it; right-click erases the same region\n" +
+            "  E ellipse: drag out both corners of the bounding box to fill it; right-click erases the same region\n" +
+            "  K fill: left-click replaces the connected area of the same tile, right-click erases the whole region (clicking empty space fills the connected empty area)\n\n" +
+            "View\n  Wheel zooms around the cursor\n  F fit to window · Ctrl+0 actual size · G grid · F5 re-render\n  F4 resource browser (read-only: rooms / objects / sprites / backgrounds / fonts / sounds / script code / shaders / sequences / timelines / texture pages / paths)\n\n" +
+            "Edit\n  Right-click the canvas with the select tool: edit this entity's vanilla interaction (code + dialogue, editable), Neutraled extra battle / dialogue / cutscene, edit this room's vanilla dialogue, copy / paste / delete\n  Drag moves the selected instances · arrow keys nudge 1px (Shift 8px)\n  Box-select: drag out a rectangle on empty space · Shift adds · Ctrl+A select all · Ctrl+I invert\n  Delete removes · Ctrl+C/X/V copy / cut / paste · Ctrl+D duplicate\n  Ctrl+Z undo · Ctrl+Y redo\n" +
+            "  S tile select: drag a box over tiles (Shift adds / inverts) · drag the selected tiles to move them · right-click erases a single tile\n     Ctrl+A/C/X/V/D work on tiles too (paste lands at the cursor)\n\n" +
+            "File\n  Ctrl+O open · Ctrl+S save (saving auto-generates the mod) · Ctrl+Shift+S save as\n" +
+            "  The vanilla baseline (backup/) can be edited directly too: data.win is not changed, dialogue / battles / cutscenes / text overrides are stored in Neutraled/editor/ and a mod is generated\n\n" +
+            "Editing vanilla content directly\n  Just open the vanilla data.win (File → Open Game Chapter → Vanilla baseline) to edit it, no copying required first\n" +
+            "  Dialogue: Edit menu / Battle menu → Edit This Room's Vanilla Dialogue... (Ctrl+Shift+E, or right-click the canvas) overrides the vanilla text by lang key; the generated mod calls ntl_set_lang_string to apply it after saving\n" +
+            "  Battle: select a vanilla entity → Ctrl+B creates / edits a battle (enemies / per-turn barrages / win and loss effects)\n" +
+            "  Cutscene: select an entity → Ctrl+Shift+K; steps = wait / move / face / action / dialogue / flag / message / sound / shake / waitinput\n" +
+            "  For non-trivial cutscenes, reference code: step types event / script — event runs a vanilla event on the nearest instance of that object, script runs a vanilla script globally\n" +
+            "    (the \"Insert vanilla code...\" button in the cutscene dialog toolbar picks straight from the current room's vanilla events)\n\n" +
+            "Battle\n  encounter = enter the battle screen; overworld = dodge barrages right on the map\n" +
+            "  The barrage type uses the target chapter's vanilla obj_dbulletcontroller template index; across chapters 0 (ring) and 1 (top / bottom edge) are safest\n" +
+            "  \"Auto-generate Mod on Save\" is on by default: Ctrl+S refreshes mods/<id>/<author>/<leaf> right away\n" +
+            "  Menu Battle → Regenerate Mod Now... / Save Battle Config (sidecar only) / Mods Manifest (mods.json)...\n\n" +
+            "Dialogue and Mod settings\n  Select an instance → \"Dialogue\" in the property panel → \"Create dialogue-only content for this entity...\" (or Ctrl+Shift+B): multi-line text + trigger radius / flag + end effects\n" +
+            "  Menu Battle → Mod Settings...: items registered into the in-game Neutraled \"Mod Settings\" panel (bool / choice / int)\n" +
+            "  Feature bindings: battlesEnabled / overworldEnabled / dialoguesEnabled / cutscenesEnabled / barrageDamagePercent; toggling takes effect immediately (persisted in the save)\n\n" +
+            "Room list\n  Sorted by the linear story flow by default: mainline 01..N, side rooms indented after their nearest mainline predecessor, and test / debug / placeholder / legacy rooms grouped at the bottom\n" +
+            "  View → Sort Rooms by Story Flow switches back to the original data.win order (remembered in the startup settings); while filtering, the list is flat with no indentation\n\n" +
+            "In the list on the left, click a layer dot to show / hide that layer.",
+            "Shortcuts and Usage", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     // -------------------------------------------------------------- keyboard
@@ -5101,17 +5101,17 @@ public sealed class EditorForm : Form
                 OpenPath(target.Path, false);
                 if (_doc != null)
                 {
-                    _startupNote = target.FromDefault ? "默认启动: " + target.Source : "启动: " + target.Source;
+                    _startupNote = target.FromDefault ? "Default startup: " + target.Source : "Startup: " + target.Source;
                     if (_fileRole == FileKind.Baseline)
                         // When started with no arguments / by double-click, still show the user that something really loaded (QA experience #6): include room/object counts and the file name.
-                        SetStatusLine($"原版基线 — data.win 只读；已加载 {_roomRows.Count} 个房间 / {_objects.Count} 个对象；改动存 Neutraled/editor 并生成 mod",
-                            "data.win: " + target.Path + "（只读，保存只写 Neutraled/editor 并生成 mod）");
+                        SetStatusLine($"Vanilla baseline — data.win is read-only; loaded {_roomRows.Count} rooms / {_objects.Count} objects; changes are stored in Neutraled/editor and a mod is generated",
+                            "data.win: " + target.Path + "(read-only: saving only writes Neutraled/editor and generates a mod)");
                     else UpdateStatus();
                 }
             }
             else
             {
-                _statusLeft.Text = "就绪 — 文件 → 打开 data.win（也可从菜单打开游戏章节；默认启动章节见 文件 菜单）";
+                _statusLeft.Text = "Ready — File → Open data.win (Game Chapter can also be opened from the menu; the default startup chapter is in the File menu)";
             }
         }
     }
@@ -5265,7 +5265,7 @@ public sealed class EditorForm : Form
                 _canvas.ShowGrid = _gridItem.Checked;
                 _canvas.Invalidate();
                 UpdateToolStatus();
-                _statusLeft.Text = _gridItem.Checked ? "网格：显示" : "网格：隐藏";
+                _statusLeft.Text = _gridItem.Checked ? "Grid: shown" : "Grid: hidden";
                 return true;
             case EditorCommand.ToggleHelpers:
                 if (_helperItem == null) return false;
@@ -5273,7 +5273,7 @@ public sealed class EditorForm : Form
                 _canvas.ShowHelpers = _helperItem.Checked;
                 _canvas.Invalidate();
                 UpdateToolStatus();
-                _statusLeft.Text = _helperItem.Checked ? "辅助对象：显示" : "辅助对象：隐藏";
+                _statusLeft.Text = _helperItem.Checked ? "Helpers: shown" : "Helpers: hidden";
                 return true;
             // Return keyboard focus to the canvas after zooming: otherwise the focus stays on the menu/panel after Ctrl+= and arrow-key nudging does nothing.
             case EditorCommand.ZoomIn: _canvas.ZoomBy(1.25f); _canvas.Focus(); return true;
@@ -5283,25 +5283,25 @@ public sealed class EditorForm : Form
             case EditorCommand.ToggleFullscreen: return ToggleFullscreenMode();
 
             // Arrow-key nudging: step Ctrl 10 / Shift 8 / otherwise 1, semantics unchanged from before (Ctrl is the new coarse adjust).
-            case EditorCommand.NudgeLeft: return NudgeKeyboard(-KeyboardNudgeStep(), 0, "左");
-            case EditorCommand.NudgeRight: return NudgeKeyboard(KeyboardNudgeStep(), 0, "右");
-            case EditorCommand.NudgeUp: return NudgeKeyboard(0, -KeyboardNudgeStep(), "上");
-            case EditorCommand.NudgeDown: return NudgeKeyboard(0, KeyboardNudgeStep(), "下");
+            case EditorCommand.NudgeLeft: return NudgeKeyboard(-KeyboardNudgeStep(), 0, "Left");
+            case EditorCommand.NudgeRight: return NudgeKeyboard(KeyboardNudgeStep(), 0, "Right");
+            case EditorCommand.NudgeUp: return NudgeKeyboard(0, -KeyboardNudgeStep(), "Up");
+            case EditorCommand.NudgeDown: return NudgeKeyboard(0, KeyboardNudgeStep(), "Down");
 
-            case EditorCommand.TransformWidthDec: return TransformSelection(EditorDocument.SelectionTransform.WidthDec, "已收窄 {0} 个实体的宽度");
-            case EditorCommand.TransformWidthInc: return TransformSelection(EditorDocument.SelectionTransform.WidthInc, "已加宽 {0} 个实体的宽度");
-            case EditorCommand.TransformHeightDec: return TransformSelection(EditorDocument.SelectionTransform.HeightDec, "已压低 {0} 个实体的高度");
-            case EditorCommand.TransformHeightInc: return TransformSelection(EditorDocument.SelectionTransform.HeightInc, "已增高 {0} 个实体的高度");
-            case EditorCommand.RotateCCW: return TransformSelection(EditorDocument.SelectionTransform.RotateCCW, "已逆时针旋转 {0} 个实体 90°");
-            case EditorCommand.RotateCW: return TransformSelection(EditorDocument.SelectionTransform.RotateCW, "已顺时针旋转 {0} 个实体 90°");
-            case EditorCommand.FlipH: return TransformSelection(EditorDocument.SelectionTransform.FlipX, "已翻转 {0} 个实体的 X 轴（左右）");
-            case EditorCommand.FlipV: return TransformSelection(EditorDocument.SelectionTransform.FlipY, "已翻转 {0} 个实体的 Y 轴（上下）");
+            case EditorCommand.TransformWidthDec: return TransformSelection(EditorDocument.SelectionTransform.WidthDec, "Narrowed {0} instances");
+            case EditorCommand.TransformWidthInc: return TransformSelection(EditorDocument.SelectionTransform.WidthInc, "Widened {0} instances");
+            case EditorCommand.TransformHeightDec: return TransformSelection(EditorDocument.SelectionTransform.HeightDec, "Reduced the height of {0} instances");
+            case EditorCommand.TransformHeightInc: return TransformSelection(EditorDocument.SelectionTransform.HeightInc, "Increased the height of {0} instances");
+            case EditorCommand.RotateCCW: return TransformSelection(EditorDocument.SelectionTransform.RotateCCW, "Rotated {0} instances 90° counter-clockwise");
+            case EditorCommand.RotateCW: return TransformSelection(EditorDocument.SelectionTransform.RotateCW, "Rotated {0} instances 90° clockwise");
+            case EditorCommand.FlipH: return TransformSelection(EditorDocument.SelectionTransform.FlipX, "Flipped {0} instances on the X axis (left / right)");
+            case EditorCommand.FlipV: return TransformSelection(EditorDocument.SelectionTransform.FlipY, "Flipped {0} instances on the Y axis (up / down)");
             case EditorCommand.SelectSimilar: return SelectSimilarFromSelection();
 
             // Native tile flip/rotate (Shift+R/V/H): applies to the selected tile cells and does not interfere with entity transforms (bare R/V/H).
-            case EditorCommand.RotateTile90: return TransformTileFlags(TileFlags.Op.Rotate90, "已旋转 {0} 个原生图块 90°");
-            case EditorCommand.FlipTileX: return TransformTileFlags(TileFlags.Op.FlipHorizontal, "已水平镜像 {0} 个原生图块");
-            case EditorCommand.FlipTileY: return TransformTileFlags(TileFlags.Op.FlipVertical, "已垂直镜像 {0} 个原生图块");
+            case EditorCommand.RotateTile90: return TransformTileFlags(TileFlags.Op.Rotate90, "Rotated {0} native tiles by 90°");
+            case EditorCommand.FlipTileX: return TransformTileFlags(TileFlags.Op.FlipHorizontal, "Flipped {0} native tiles horizontally");
+            case EditorCommand.FlipTileY: return TransformTileFlags(TileFlags.Op.FlipVertical, "Flipped {0} native tiles vertically");
             default: return false;
         }
     }
@@ -5319,7 +5319,7 @@ public sealed class EditorForm : Form
         _canvas.RefreshRoom();
         if (_doc.Selection.Count == 1) RebuildInspector();
         UpdateTitle();
-        _statusLeft.Text = string.Format(messageFormat, n) + (proportional ? "（Shift 等比）" : "");
+        _statusLeft.Text = string.Format(messageFormat, n) + (proportional ? "(Shift keeps the aspect ratio)" : "");
         return true;
     }
 
@@ -5350,7 +5350,7 @@ public sealed class EditorForm : Form
         int n = _doc.ApplyTileFlags(op);
         if (n == 0)
         {
-            _statusLeft.Text = "没有可翻转的原生图块（空格子不处理）";
+            _statusLeft.Text = "No native tiles to flip (empty cells are skipped)";
             return;
         }
         _canvas.RefreshRoom();
@@ -5368,7 +5368,7 @@ public sealed class EditorForm : Form
         if (n == 0) return false;
         Nudge(dx, dy);
         int distance = Math.Abs(dx) + Math.Abs(dy);
-        _statusLeft.Text = $"已向{direction}移动 {n} 个{(tiles ? "瓦片" : "实体")} {distance}px";
+        _statusLeft.Text = $"Moved {direction} {n} {(tiles ? "Tiles" : "Entities")} by {distance}px";
         return true;
     }
 
@@ -5393,8 +5393,8 @@ public sealed class EditorForm : Form
         _doc.SelectMany(same, true); // Keep the current selection and add the same-kind ones
         _canvas.RefreshRoom();
         RebuildInspector();
-        var name = template.ObjectDefinition?.Name?.Content is { Length: > 0 } n ? n : "(无对象)";
-        _statusLeft.Text = $"已选中 {_doc.Selection.Count} 个实体（同类 {name}）";
+        var name = template.ObjectDefinition?.Name?.Content is { Length: > 0 } n ? n : "(no object)";
+        _statusLeft.Text = $"{_doc.Selection.Count} instances selected ({name} of the same kind)";
         return true;
     }
 
@@ -5403,7 +5403,7 @@ public sealed class EditorForm : Form
     {
         _roomFilter.Focus();
         _roomFilter.SelectAll();
-        _statusLeft.Text = "已聚焦房间筛选框：输入关键字过滤，Esc 取消选择";
+        _statusLeft.Text = "Room filter box focused: type to filter, Esc clears the selection";
         return true;
     }
 
@@ -5424,9 +5424,9 @@ public sealed class EditorForm : Form
             WindowState = FormWindowState.Maximized;
             // Keys can be rebound, so the hint does not hardcode F11: it takes the current binding and points at the menu when unbound.
             string exitKey = Keymap.Describe(EditorCommand.ToggleFullscreen);
-            SetStatusLine(exitKey.Length > 0 && exitKey != "未绑定"
-                ? $"已进入全屏（{exitKey} 退出；窗口位置与大小已记录）"
-                : "已进入全屏（用「视图 → 全屏」退出；窗口位置与大小已记录）");
+            SetStatusLine(exitKey.Length > 0 && exitKey != "Unbound"
+                ? $"Entered fullscreen ({exitKey} to exit; window position and size have been recorded)"
+                : "Entered fullscreen (exit with \"View → Fullscreen\"; window position and size have been recorded)");
         }
         else
         {
@@ -5436,7 +5436,7 @@ public sealed class EditorForm : Form
             if (_preFullscreenState == FormWindowState.Normal && _preFullscreenBounds.Width > 0 && _preFullscreenBounds.Height > 0)
                 Bounds = _preFullscreenBounds;
             _isFullscreen = false;
-            SetStatusLine("已退出全屏（窗口位置与大小已恢复）");
+            SetStatusLine("Left fullscreen (window position and size restored)");
         }
         return true;
     }
@@ -5464,8 +5464,8 @@ public sealed class EditorForm : Form
         if (_doc != null) _doc.UndoLimit = value;
         UpdateUndoState();
         SetStatusLine(
-            $"撤销上限已设为 {value} 步" + (saved ? "" : "（写设置文件失败，本次运行内有效）"),
-            "设置文件: " + EditorPrefs.FilePath);
+            $"Undo limit set to {value} steps" + (saved ? "" : "(writing the settings file failed; this applies to the current run only)"),
+            "Settings file: " + EditorPrefs.FilePath);
     }
 
     /// <summary>
@@ -5476,7 +5476,7 @@ public sealed class EditorForm : Form
     {
         if (_doc?.Room == null)
         {
-            SetStatusLine("没有打开房间，无法导出图片");
+            SetStatusLine("No room is open, cannot export an image");
             return;
         }
         string roomName = _doc.RoomName();
@@ -5491,8 +5491,8 @@ public sealed class EditorForm : Form
         var bmp = _canvas.RenderExport(dlg.IncludeGuides);
         if (bmp == null)
         {
-            SetStatusLine("导出失败：当前房间渲染不出图片");
-            MessageBox.Show(this, "导出失败：当前房间渲染不出图片。", "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            SetStatusLine("Export failed: the current room does not render to an image");
+            MessageBox.Show(this, "Export failed: the current room does not render to an image.", "Export Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         using (bmp)
@@ -5500,14 +5500,14 @@ public sealed class EditorForm : Form
             try
             {
                 bmp.Save(target, ImageFormat.Png);
-                SetStatusLine($"已导出房间图片：{Path.GetFileName(target)}（{bmp.Width}×{bmp.Height}）" + (dlg.IncludeGuides ? " · 含网格/辅助" : ""),
-                    "图片: " + target + "\n尺寸: " + bmp.Width + "×" + bmp.Height);
+                SetStatusLine($"Room image exported: {Path.GetFileName(target)} ({bmp.Width}×{bmp.Height})" + (dlg.IncludeGuides ? " · with grid / helpers" : ""),
+                    "Image: " + target + "\n size: " + bmp.Width + "×" + bmp.Height);
             }
             catch (Exception ex)
             {
                 Console.Error.WriteLine("[export] failed: " + ex.Message);
-                SetStatusLine("导出房间图片失败：" + ex.Message);
-                MessageBox.Show(this, "导出房间图片失败：\n" + ex.Message, "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SetStatusLine("Room image export failed:" + ex.Message);
+                MessageBox.Show(this, "Room image export failed: \n" + ex.Message, "Export Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }
@@ -5519,15 +5519,15 @@ public sealed class EditorForm : Form
     {
         if (_doc?.Room == null)
         {
-            SetStatusLine("先打开一个房间，再用批量替换");
+            SetStatusLine("Open a room first, then use bulk replace");
             return;
         }
         if (IsBaselineEdit())
         {
             MessageBox.Show(this,
-                "基线编辑会话不能批量替换：跨房间改动会直接落到原版 data.win。\n" +
-                "请先「文件 → 另存为」到一个工作文件，或改用游戏文件的章节打开。",
-                "批量替换", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "The baseline editing session cannot bulk replace: cross-room changes land directly in the vanilla data.win.\n" +
+                "Use \"File → Save As\" to a working file first, or open the chapter from the game file instead.",
+                "Bulk Replace", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var objects = _doc.Game.Data.GameObjects?.Where(o => o != null).ToList();
@@ -5577,13 +5577,13 @@ public sealed class EditorForm : Form
         int changed = _doc.ReplaceInRoom(request);
         if (changed <= 0)
         {
-            SetStatusLine("批量替换：当前房间没有命中任何格子 / 实例");
+            SetStatusLine("Bulk replace: nothing matched in the current room (cells / instances)");
             return;
         }
         _canvas.RefreshRoom();
         RebuildRoomList();
         UpdateTitle();
-        string msg = $"已替换 {changed} 处（{request.Describe()}）；可 Ctrl+Z 撤销。";
+        string msg = $"Replaced {changed} spots ({request.Describe()}); Ctrl+Z undoes it.";
         SetStatusLine(msg);
         PushFeedback(msg);
     }
@@ -5595,21 +5595,21 @@ public sealed class EditorForm : Form
         int count = BulkReplace.CountAll(rooms, request, out int roomsWithHits);
         if (count <= 0)
         {
-            SetStatusLine("批量替换：全章节没有命中任何格子 / 实例");
+            SetStatusLine("Bulk replace: nothing matched in the whole chapter (cells / instances)");
             return;
         }
         var confirm = MessageBox.Show(this,
-            $"全章节替换：命中 {count} 处 / {roomsWithHits} 个房间。\n\n" +
-            "会先把当前 data.win 复制成一份「死亡备份」（<文件名>.bak，并轮转旧备份），然后逐房间直接改内存里的房间数据。\n" +
-            "这个操作不能撤销：撤不回来只能用刚才的备份手动恢复。\n\n确定继续？",
-            "全章节批量替换", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            $"Chapter-wide replace: {count} matches / {roomsWithHits} rooms.\n\n" +
+            "The current data.win is first copied into a safety backup (<filename>.bak, older backups rotate), then the in-memory room data is changed room by room.\n" +
+            "This operation cannot be undone: the only way back is a manual restore from the backup just made.\n\nContinue?",
+            "Chapter-wide Bulk Replace", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (confirm != DialogResult.Yes) return;
         string? backup = EditorDocument.ForceBackup(_doc.FilePath);
         if (backup == null)
         {
-            MessageBox.Show(this, "死亡备份失败（磁盘满 / 无权限 / 路径不可写），已中止替换。",
-                "全章节批量替换", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            SetStatusLine("全章节替换已中止：死亡备份失败");
+            MessageBox.Show(this, "The safety backup failed (disk full / no permission / path not writable); the replace was aborted.",
+                "Chapter-wide Bulk Replace", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            SetStatusLine("Chapter-wide replace aborted: the safety backup failed");
             return;
         }
         int done = 0;
@@ -5628,7 +5628,7 @@ public sealed class EditorForm : Form
                 }
                 catch (Exception ex)
                 {
-                    failure = $"已完成 {done} 个房间，第 {done + 1} 个失败：{ex.Message}";
+                    failure = $"Done with {done} rooms, room {done + 1} failed: {ex.Message}";
                     Console.Error.WriteLine("[bulkreplace] " + failure);
                     break;
                 }
@@ -5642,14 +5642,14 @@ public sealed class EditorForm : Form
         UpdateStatus();
         if (failure != null)
         {
-            SetStatusLine("全章节替换中途停止：" + failure, "备份: " + backup);
-            PushFeedback("全章节替换中途停止：" + failure);
-            MessageBox.Show(this, "全章节替换中途停止。\n\n" + failure + "\n\n备份: " + backup,
-                "批量替换失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            SetStatusLine("Chapter-wide replace stopped:" + failure, "Backup: " + backup);
+            PushFeedback("Chapter-wide replace stopped:" + failure);
+            MessageBox.Show(this, "Chapter-wide replace stopped.\n\n" + failure + "\n\nBackup: " + backup,
+                "Bulk Replace Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
-        string msg = $"全章节替换完成：{totalChanged} 处 / {roomsWithHits} 个房间（扫了 {done} 个房间）；备份 {Path.GetFileName(backup)}";
-        SetStatusLine(msg, "备份: " + backup + "\n全章节替换不可撤销");
+        string msg = $"Chapter-wide replace done: {totalChanged} matches / {roomsWithHits} rooms (scanned {done} rooms); backup {Path.GetFileName(backup)}";
+        SetStatusLine(msg, "Backup: " + backup + "\nChapter-wide replace cannot be undone");
         PushFeedback(msg);
     }
 
@@ -5669,7 +5669,7 @@ public sealed class EditorForm : Form
         _miRecent.DropDownItems.Clear();
         if (_recent.Count == 0)
         {
-            var empty = Theme.Item("（还没有成功打开过文件）");
+            var empty = Theme.Item("(no file has been opened successfully yet)");
             empty.Enabled = false;
             _miRecent.DropDownItems.Add(empty);
             return;
@@ -5679,14 +5679,14 @@ public sealed class EditorForm : Form
             string path = _recent.Paths[i];
             var item = Theme.Item(MenuSafe((i + 1) + ". " + RecentFiles.Describe(path)));
             // P1-12: entry text is compacted (directory middle elided); the full path and "what clicking does" go into the description.
-            item.ToolTipText = path + "（文件被删或不是 data.win 时会自动从列表移除，不弹窗）";
+            item.ToolTipText = path + "(deleted files, or files that are not data.win, are dropped from the list automatically, no dialog is shown)";
             string captured = path;
             item.Click += (s, e) => OpenRecent(captured);
             _miRecent.DropDownItems.Add(item);
         }
         _miRecent.DropDownItems.Add(new ToolStripSeparator());
-        var clearRecent = Theme.Item("清除最近打开列表", (s, e) => ClearRecentFiles());
-        clearRecent.ToolTipText = "清空最近打开记录（只删列表文件，不影响任何 data.win）。";
+        var clearRecent = Theme.Item("Clear Recent Files", (s, e) => ClearRecentFiles());
+        clearRecent.ToolTipText = "Clear the recent-files list (only the list file is deleted, no data.win is affected).";
         _miRecent.DropDownItems.Add(clearRecent);
     }
 
@@ -5701,25 +5701,25 @@ public sealed class EditorForm : Form
             case OpenOutcome.Opened:
                 return;
             case OpenOutcome.Cancelled:
-                SetStatusLine("已取消打开：" + path);
+                SetStatusLine("Open cancelled:" + path);
                 return;
         }
         if (_recent.Remove(path)) _recent.Save(RecentFiles.FilePath(FindGameRoot()));
         RebuildRecentMenu();
-        SetStatusLine("最近打开失败，已从列表移除：" + path, "失效条目: " + path);
+        SetStatusLine("Failed to open a recent file, removed from the list:" + path, "Stale entries: " + path);
     }
 
     private void ClearRecentFiles()
     {
         if (_recent.Count == 0)
         {
-            SetStatusLine("最近打开列表已经是空的");
+            SetStatusLine("The recent-files list is already empty");
             return;
         }
         _recent.Clear();
         _recent.Save(RecentFiles.FilePath(FindGameRoot()));
         RebuildRecentMenu();
-        SetStatusLine("已清空最近打开列表");
+        SetStatusLine("Recent-files list cleared");
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -5777,9 +5777,9 @@ public sealed class EditorForm : Form
     {
         EntityCapability? cap = null;
         string commonReason;
-        if (_doc == null) commonReason = "先打开一个 data.win。";
-        else if (_doc.Selection.Count == 0) commonReason = "先在地图上选中一个实体。";
-        else if (_doc.Selection.Count > 1) commonReason = "已选中多个实体：编辑战斗/对话/剧情需要只选中一个实体。";
+        if (_doc == null) commonReason = "Open a data.win first.";
+        else if (_doc.Selection.Count == 0) commonReason = "Select an entity on the map first.";
+        else if (_doc.Selection.Count > 1) commonReason = "Multiple entities are selected: editing battles / dialogue / cutscenes needs exactly one entity.";
         else { cap = CapabilityOf(_doc.Selection[0]); commonReason = ""; }
 
         var roomName = _doc?.RoomName() ?? "";
@@ -5818,14 +5818,14 @@ public sealed class EditorForm : Form
         if (menuItem != null)
         {
             menuItem.Enabled = enabled;
-            menuItem.ToolTipText = enabled ? "" : "不可用：" + reason;
+            menuItem.ToolTipText = enabled ? "" : "Unavailable:" + reason;
             menuItem.AccessibleDescription = enabled ? "" : reason;
         }
         if (button != null)
         {
             button.Enabled = enabled;
             var normal = button.Tag as string ?? "";
-            _entityTip.SetToolTip(button, enabled ? normal : "不可用：" + reason);
+            _entityTip.SetToolTip(button, enabled ? normal : "Unavailable:" + reason);
             button.AccessibleDescription = enabled ? "" : reason;
         }
     }
@@ -5842,14 +5842,14 @@ public sealed class EditorForm : Form
         {
             if (_doc.Selection.Count != 1)
             {
-                MessageBox.Show(this, "请先在地图上只选中一个实体。", "高级", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Select exactly one entity on the map first.", "Advanced", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             inst = _doc.Selection[0];
         }
         if (!IsInCurrentRoom(inst))
         {
-            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的" + EntityLabel(ability) + "。";
+            _statusLeft.Text = "This entity is no longer in the current room, cannot edit its " + EntityLabel(ability) + ".";
             return;
         }
         var cap = CapabilityOf(inst);
@@ -5858,9 +5858,9 @@ public sealed class EditorForm : Form
         {
             var reason = cap.BlockedReason(ability) ?? cap.Summary;
             var answer = MessageBox.Show(this,
-                "这个实体默认不允许添加" + label + "：\n\n" + reason +
-                "\n\n仍然强制添加吗？生成的 mod 里可能出现「实体不响应 / 没有交互」的情况。",
-                "高级：强制添加" + label, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                "This entity does not allow adding by default" + label + ": \n\n" + reason +
+                "\n\nForce it in anyway? The generated mod may end up with an entity that does not respond / has no interaction.",
+                "Advanced: Force Add" + label, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (answer != DialogResult.Yes) return;
         }
         OpenEntityEntry(ability, force: true, inst);
@@ -5883,20 +5883,20 @@ public sealed class EditorForm : Form
 
     private static string EntityLabel(EntityAbility ability) => ability switch
     {
-        EntityAbility.Battle => "战斗",
-        EntityAbility.Dialogue => "对话",
-        _ => "剧情",
+        EntityAbility.Battle => "Battle",
+        EntityAbility.Dialogue => "Dialogue",
+        _ => "Cutscene",
     };
 
     private void ShowCapabilityBlocked(EntityCapability cap, EntityAbility ability)
     {
         var label = EntityLabel(ability);
         var reason = cap.BlockedReason(ability) ?? cap.Summary;
-        _statusLeft.Text = "不能添加" + label + "：" + reason;
+        _statusLeft.Text = "Cannot Add" + label + ":" + reason;
         MessageBox.Show(this,
-            "这个实体不适合添加" + label + "：\n\n" + reason +
-            "\n\n提示：画布右键 → 高级（忽略能力限制）可以强制添加（不推荐）。",
-            "无法添加" + label, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            "This entity is not suitable for adding" + label + ": \n\n" + reason +
+            "\n\nTip: right-click the canvas → Advanced (ignore ability checks) can force it in (not recommended).",
+            "Cannot Add" + label, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     // ---------------------------------------------------------------- battle binding
@@ -5907,12 +5907,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "战斗配置尚未加载。", "战斗", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The battle config is not loaded yet.", "Battle", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Selection.Count != 1)
         {
-            MessageBox.Show(this, "请先在地图上选中一个实体（实例），再编辑它的战斗。", "战斗",
+            MessageBox.Show(this, "Select an entity (instance) on the map first, then edit its battle.", "Battle",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -5925,12 +5925,12 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "战斗配置尚未加载。", "战斗", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The battle config is not loaded yet.", "Battle", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!IsInCurrentRoom(inst))
         {
-            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的战斗。";
+            _statusLeft.Text = "This entity is no longer in the current room, cannot edit its battle.";
             return;
         }
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
@@ -5954,7 +5954,7 @@ public sealed class EditorForm : Form
             {
                 _battles.Normalize();
                 SaveBattles(false);
-                _statusLeft.Text = "已保存战斗 " + battle.Id;
+                _statusLeft.Text = "Battle saved " + battle.Id;
                 if (_settings.AutoGenerateMod)
                 {
                     var gen = AutoGenerateModNow(false);
@@ -5979,13 +5979,13 @@ public sealed class EditorForm : Form
         var result = _battles.Save(sidecar, true, root);
         if (!result.Ok)
         {
-            _statusLeft.Text = "编辑配置未保存：" + (result.Error ?? "写入被拒绝");
+            _statusLeft.Text = "Editor config not saved:" + (result.Error ?? "Write refused");
             if (notify)
-                MessageBox.Show(this, result.Error ?? "编辑配置未保存。", "保存编辑配置",
+                MessageBox.Show(this, result.Error ?? "Editor config not saved.", "Save Editor Config",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (notify) SetStatusLine("已保存编辑配置 · " + Path.GetFileName(sidecar), "sidecar: " + sidecar);
+        if (notify) SetStatusLine("Editor config saved · " + Path.GetFileName(sidecar), "sidecar: " + sidecar);
     }
 
     /// <summary>Lists all battles; double-click jumps to the bound room and opens the editor.</summary>
@@ -5994,7 +5994,7 @@ public sealed class EditorForm : Form
         if (_battles == null) return;
         using var dlg = new Form
         {
-            Text = "全部战斗",
+            Text = "All Battles",
             Size = new Size(560, 520),
             StartPosition = FormStartPosition.CenterParent,
             BackColor = Theme.Bg0,
@@ -6004,11 +6004,11 @@ public sealed class EditorForm : Form
         var list = new ListBox { Dock = DockStyle.Fill, BackColor = Theme.Bg0, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, IntegralHeight = false };
         foreach (var b in _battles.File.Battles)
         {
-            var where = string.IsNullOrWhiteSpace(b.Room) ? "未绑定" : b.Room + " #" + b.InstanceId;
-            list.Items.Add(b.Id + "  [" + b.Kind + "]  " + where + "  ·  " + b.Turns.Count + " 回合 / " + b.Enemies.Count + " 敌人");
+            var where = string.IsNullOrWhiteSpace(b.Room) ? "Unbound" : b.Room + " #" + b.InstanceId;
+            list.Items.Add(b.Id + "  [" + b.Kind + "]  " + where + "  ·  " + b.Turns.Count + " rounds / " + b.Enemies.Count + " enemies");
         }
         dlg.Controls.Add(list);
-        var ok = new Button { Text = "编辑", Dock = DockStyle.Bottom, Height = 32 };
+        var ok = new Button { Text = "Edit", Dock = DockStyle.Bottom, Height = 32 };
         Theme.StyleButton(ok);
         ok.Click += (s, e) => { dlg.DialogResult = DialogResult.OK; };
         dlg.Controls.Add(ok);
@@ -6034,12 +6034,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "战斗/对话配置尚未加载。", "对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The battle / dialogue config is not loaded yet.", "Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Selection.Count != 1)
         {
-            MessageBox.Show(this, "请先在地图上选中一个实体（实例），再编辑它的对话。", "对话",
+            MessageBox.Show(this, "Select an entity (instance) on the map first, then edit its dialogue.", "Dialogue",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6052,12 +6052,12 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "战斗/对话配置尚未加载。", "对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The battle / dialogue config is not loaded yet.", "Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!IsInCurrentRoom(inst))
         {
-            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的对话。";
+            _statusLeft.Text = "This entity is no longer in the current room, cannot edit its dialogue.";
             return;
         }
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
@@ -6082,7 +6082,7 @@ public sealed class EditorForm : Form
                 dlg.SaveToDialogue();
                 _battles.Normalize();
                 SaveBattles(false);
-                _statusLeft.Text = "已保存对话 " + dialogue.Id;
+                _statusLeft.Text = "Dialogue saved " + dialogue.Id;
                 if (_settings.AutoGenerateMod)
                 {
                     var gen = AutoGenerateModNow(false);
@@ -6103,7 +6103,7 @@ public sealed class EditorForm : Form
         if (_battles == null) return;
         using var dlg = new Form
         {
-            Text = "全部对话",
+            Text = "All Dialogues",
             Size = new Size(560, 520),
             StartPosition = FormStartPosition.CenterParent,
             BackColor = Theme.Bg0,
@@ -6113,11 +6113,11 @@ public sealed class EditorForm : Form
         var list = new ListBox { Dock = DockStyle.Fill, BackColor = Theme.Bg0, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, IntegralHeight = false };
         foreach (var d in _battles.File.Dialogues)
         {
-            var where = string.IsNullOrWhiteSpace(d.Room) ? "未绑定" : d.Room + " #" + d.InstanceId;
-            list.Items.Add(d.Id + "  " + (d.Enabled ? "" : "[禁用] ") + where + "  ·  " + d.Lines.Count + " 行");
+            var where = string.IsNullOrWhiteSpace(d.Room) ? "Unbound" : d.Room + " #" + d.InstanceId;
+            list.Items.Add(d.Id + "  " + (d.Enabled ? "" : "[disabled] ") + where + "  ·  " + d.Lines.Count + " lines");
         }
         dlg.Controls.Add(list);
-        var ok = new Button { Text = "编辑", Dock = DockStyle.Bottom, Height = 32 };
+        var ok = new Button { Text = "Edit", Dock = DockStyle.Bottom, Height = 32 };
         Theme.StyleButton(ok);
         ok.Click += (s, e) => { dlg.DialogResult = DialogResult.OK; };
         dlg.Controls.Add(ok);
@@ -6143,12 +6143,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "战斗/对话/剧情配置尚未加载。", "剧情", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The battle / dialogue / cutscene config is not loaded yet.", "Cutscene", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Selection.Count != 1)
         {
-            MessageBox.Show(this, "请先在地图上选中一个实体（实例），再编辑它的剧情。", "剧情",
+            MessageBox.Show(this, "Select an entity (instance) on the map first, then edit its cutscene.", "Cutscene",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6161,12 +6161,12 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "战斗/对话/剧情配置尚未加载。", "剧情", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The battle / dialogue / cutscene config is not loaded yet.", "Cutscene", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!IsInCurrentRoom(inst))
         {
-            _statusLeft.Text = "这个实体已不在当前房间，无法编辑它的剧情。";
+            _statusLeft.Text = "This entity is no longer in the current room, cannot edit its cutscene.";
             return;
         }
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
@@ -6191,7 +6191,7 @@ public sealed class EditorForm : Form
                 dlg.SaveToCutscene();
                 _battles.Normalize();
                 SaveBattles(false);
-                _statusLeft.Text = "已保存剧情 " + cutscene.Id + "（" + cutscene.Steps.Count + " 步）";
+                _statusLeft.Text = "Cutscene saved " + cutscene.Id + "(" + cutscene.Steps.Count + " steps)";
                 if (_settings.AutoGenerateMod)
                 {
                     var gen = AutoGenerateModNow(false);
@@ -6212,7 +6212,7 @@ public sealed class EditorForm : Form
         if (_battles == null) return;
         using var dlg = new Form
         {
-            Text = "全部剧情",
+            Text = "All Cutscenes",
             Size = new Size(620, 520),
             StartPosition = FormStartPosition.CenterParent,
             BackColor = Theme.Bg0,
@@ -6222,11 +6222,11 @@ public sealed class EditorForm : Form
         var list = new ListBox { Dock = DockStyle.Fill, BackColor = Theme.Bg0, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, IntegralHeight = false };
         foreach (var c in _battles.File.Cutscenes)
         {
-            var where = string.IsNullOrWhiteSpace(c.Room) ? "未绑定" : c.Room + " #" + c.InstanceId;
-            list.Items.Add(c.Id + "  " + (c.Enabled ? "" : "[禁用] ") + "[" + c.Mode + "] " + where + "  ·  " + c.Steps.Count + " 步");
+            var where = string.IsNullOrWhiteSpace(c.Room) ? "Unbound" : c.Room + " #" + c.InstanceId;
+            list.Items.Add(c.Id + "  " + (c.Enabled ? "" : "[disabled] ") + "[" + c.Mode + "] " + where + "  ·  " + c.Steps.Count + " steps");
         }
         dlg.Controls.Add(list);
-        var ok = new Button { Text = "编辑", Dock = DockStyle.Bottom, Height = 32 };
+        var ok = new Button { Text = "Edit", Dock = DockStyle.Bottom, Height = 32 };
         Theme.StyleButton(ok);
         ok.Click += (s, e) => { dlg.DialogResult = DialogResult.OK; };
         dlg.Controls.Add(ok);
@@ -6251,7 +6251,7 @@ public sealed class EditorForm : Form
     {
         if (_battles == null)
         {
-            MessageBox.Show(this, "战斗/对话配置尚未加载。", "Mod 设置项", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The battle / dialogue config is not loaded yet.", "Mod Settings", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dlg = new SettingsEditDialog(_battles.File.Settings);
@@ -6259,9 +6259,9 @@ public sealed class EditorForm : Form
         _battles.File.Settings = dlg.Result;
         _battles.Normalize();
         SaveBattles(false);
-        _statusLeft.Text = "已保存 " + _battles.File.Settings.Count + " 个 Mod 设置项" +
+        _statusLeft.Text = "Saved " + _battles.File.Settings.Count + " mod settings items" +
             (_battles.File.Settings.Any(s => s.Feature != "none")
-                ? "，切换后实时影响战斗/对话/弹幕伤害"
+                ? ", toggling affects battles / dialogue / barrage damage immediately"
                 : "");
         RebuildInspector();
     }
@@ -6271,7 +6271,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null || _battles == null)
         {
-            MessageBox.Show(this, "请先打开一个 data.win。", "导出 .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Open a data.win first.", "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var gen = AutoGenerateModNow(false);
@@ -6280,10 +6280,10 @@ public sealed class EditorForm : Form
             // The most common cause of generation failure is a config validation error (for example a renamed room whose triggers still point at the old name) —
             // so do not just say "no content", otherwise users cannot see the real reason (observed in QA full10 S15.24).
             if (!string.IsNullOrEmpty(_lastGenerateError))
-                MessageBox.Show(this, "导出失败：\n\n" + _lastGenerateError, "导出 .ntlmod",
+                MessageBox.Show(this, "Export failed: \n\n" + _lastGenerateError, "Export .ntlmod",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else
-                MessageBox.Show(this, "还没有可导出的内容（战斗 / 对话 / 剧情 / 文本改写 / 地图改动都为空）。", "导出 .ntlmod",
+                MessageBox.Show(this, "Nothing to export yet (battles / dialogue / cutscenes / text overrides / map changes are all empty).", "Export .ntlmod",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6298,27 +6298,27 @@ public sealed class EditorForm : Form
             System.IO.Compression.ZipFile.CreateFromDirectory(gen.ModDir, dst,
                 System.IO.Compression.CompressionLevel.Optimal, false);
             long kb = new FileInfo(dst).Length / 1024;
-            string text = "已导出 mod 包：\n" + dst + "\n\n安装：把 .ntlmod 放进 Neutraled/mods/，或用 ntl-gui.exe --mod-install。";
+            string text = "Mod package exported: \n" + dst + "\n\nInstall: drop the .ntlmod into Neutraled/mods/, or use ntl-gui.exe --mod-install.";
             // Post "exported" to the status bar first: an install prompt follows, and scripts/users may read the status bar first (stuck here in QA full10 S14.3).
-            SetStatusLine($"已导出 .ntlmod：{Path.GetFileName(dst)}（{kb} KB）",
-            "mod 包: " + dst + "\n安装：把 .ntlmod 放进 Neutraled/mods/，或用 ntl-gui.exe --mod-install");
-            var install = MessageBox.Show(this, text + "\n\n现在同时安装到 Neutraled/mods/ 吗？（会替换同名 id 的旧安装）",
-                "导出 .ntlmod", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            SetStatusLine($"Exported .ntlmod: {Path.GetFileName(dst)} ({kb} KB)",
+            "Mod package: " + dst + "\nInstall: drop the .ntlmod into Neutraled/mods/, or use ntl-gui.exe --mod-install");
+            var install = MessageBox.Show(this, text + "\n\nInstall into Neutraled/mods/ as well? (this replaces an older install with the same id)",
+                "Export .ntlmod", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (install == DialogResult.Yes)
             {
                 var res = NtlmodInstaller.Install(GameRoot(), dst, leaf);
-                SetStatusLine(res.Ok ? "已导出并安装 .ntlmod：" + Path.GetFileName(dst) : "已导出 .ntlmod（安装失败：" + res.Message + "）",
-                    res.Ok ? "安装位置: " + res.Target : "安装失败: " + res.Message);
-                MessageBox.Show(this, res.Message, "安装 .ntlmod",
+                SetStatusLine(res.Ok ? "Exported and installed .ntlmod:" + Path.GetFileName(dst) : "Exported .ntlmod (install failed:" + res.Message + ")",
+                    res.Ok ? "Install location: " + res.Target : "Install failed: " + res.Message);
+                MessageBox.Show(this, res.Message, "Install .ntlmod",
                     MessageBoxButtons.OK, res.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
                 return;
             }
-            MessageBox.Show(this, text, "导出 .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, text, "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "导出失败：\n" + ex.Message, "导出 .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            _statusLeft.Text = "导出 .ntlmod 失败：" + ex.Message;
+            MessageBox.Show(this, "Export failed: \n" + ex.Message, "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _statusLeft.Text = "Exporting .ntlmod failed:" + ex.Message;
         }
     }
 
@@ -6327,16 +6327,16 @@ public sealed class EditorForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "安装 .ntlmod",
-            Filter = "Neutraled mod 包 (*.ntlmod)|*.ntlmod|所有文件 (*.*)|*.*",
+            Title = "Install .ntlmod",
+            Filter = "Neutraled mod package (*.ntlmod)|*.ntlmod|All files (*.*)|*.*",
             CheckFileExists = true,
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var res = NtlmodInstaller.Install(GameRoot(), dlg.FileName);
-        MessageBox.Show(this, res.Message, "安装 .ntlmod",
+        MessageBox.Show(this, res.Message, "Install .ntlmod",
             MessageBoxButtons.OK, res.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
-        SetStatusLine(res.Ok ? "已安装 .ntlmod：" + Path.GetFileName(dlg.FileName) : "安装失败：" + res.Message,
-            res.Ok ? "安装位置: " + res.Target : "安装失败: " + res.Message);
+        SetStatusLine(res.Ok ? "Installed .ntlmod:" + Path.GetFileName(dlg.FileName) : "Install failed:" + res.Message,
+            res.Ok ? "Install location: " + res.Target : "Install failed: " + res.Message);
     }
 
     /// <summary>Generates the config into a deployable Neutraled mod (under the mods/ directory); also called automatically when the document is saved.</summary>
@@ -6344,12 +6344,12 @@ public sealed class EditorForm : Form
     {
         if (_battles == null)
         {
-            MessageBox.Show(this, "编辑配置尚未加载。", "生成 Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The editor config is not loaded yet.", "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!HasAnyContent(_battles))
         {
-            MessageBox.Show(this, "还没有任何战斗、对话、剧情或文本改写。先在地图上选实体并新建，或用「编辑本房间原版对话…」。", "生成 Mod",
+            MessageBox.Show(this, "There are no battles, dialogue, cutscenes or text overrides yet. Select an entity on the map and create one, or use \"Edit This Room's Vanilla Dialogue...\".", "Generate Mod",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6360,12 +6360,12 @@ public sealed class EditorForm : Form
         {
             SaveBattles(false);
             var r = AutoGenerateModNow(true);
-            if (r != null) _statusLeft.Text = "已生成 Mod " + r.ModDir;
+            if (r != null) _statusLeft.Text = "Mod generated " + r.ModDir;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "生成失败：" + ex.Message, "生成 Mod", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            _statusLeft.Text = "生成失败：" + ex.Message;
+            MessageBox.Show(this, "Generation failed:" + ex.Message, "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _statusLeft.Text = "Generation failed:" + ex.Message;
         }
     }
 
@@ -6403,7 +6403,7 @@ public sealed class EditorForm : Form
         if (!isBaseline)
         {
             if (_battles.File.RoomPatches.Count > 0 || _battles.File.NewRooms.Count > 0)
-                _startupNote = "sidecar 里有地图差分，但本目标保存时直接把改动写回 data.win（地图改动只在编辑原版 data 时进 mod）";
+                _startupNote = "The sidecar holds map diffs, but this target writes changes straight back into data.win on save (map changes only go into the mod when editing vanilla data)";
             return;
         }
         if (_battles.File.RoomPatches.Count == 0 && _battles.File.NewRooms.Count == 0) return;
@@ -6411,13 +6411,13 @@ public sealed class EditorForm : Form
         {
             var applied = RoomPatchApply.Apply(_doc.Game.Data, _battles.File.RoomPatches, _battles.File.NewRooms);
             if (applied.RoomsPatched > 0 || applied.RoomsAdded > 0)
-                _startupNote = $"已回灌 {applied.Describe()}";
+                _startupNote = $"Applied {applied.Describe()}";
             if (applied.Warnings.Count > 0)
-                _startupNote = $"回灌地图改动有 {applied.Warnings.Count} 条警告（{applied.Warnings[0]}）";
+                _startupNote = $"Applying the map changes produced {applied.Warnings.Count} warnings ({applied.Warnings[0]})";
         }
         catch (Exception ex)
         {
-            _startupNote = "回灌地图改动失败：" + ex.Message;
+            _startupNote = "Applying the map changes failed:" + ex.Message;
         }
     }
 
@@ -6430,7 +6430,7 @@ public sealed class EditorForm : Form
         if (_doc == null || _battles == null) return null;
         if (string.IsNullOrEmpty(_diffBaseWin) || !File.Exists(_diffBaseWin))
         {
-            if (notify) _statusLeft.Text += "；没有房间差分基线，地图改动不会进 mod";
+            if (notify) _statusLeft.Text += "; there is no room diff baseline, so map changes will not go into the mod";
             return null;
         }
         try
@@ -6444,15 +6444,15 @@ public sealed class EditorForm : Form
             if (notify)
             {
                 _statusLeft.Text = diff.ChangeCount > 0
-                    ? $"房间差分：{diff.Patches.Count} 个房间 / {diff.ChangeCount} 处改动 / 新增房间 {diff.NewRooms.Count} 个"
-                    : "房间差分：没有地图改动";
-                if (diff.Warnings.Count > 0) _statusLeft.Text += $"；警告 {diff.Warnings.Count} 条";
+                    ? $"Room diff: {diff.Patches.Count} rooms / {diff.ChangeCount} changes / {diff.NewRooms.Count} new rooms"
+                    : "Room diff: no map changes";
+                if (diff.Warnings.Count > 0) _statusLeft.Text += $"; {diff.Warnings.Count} warnings";
             }
             return diff;
         }
         catch (Exception ex)
         {
-            _statusLeft.Text += "；计算房间差分失败：" + ex.Message;
+            _statusLeft.Text += "; computing the room diff failed:" + ex.Message;
             return null;
         }
     }
@@ -6467,11 +6467,11 @@ public sealed class EditorForm : Form
         _lastGenerateError = null;
         if (!HasAnyContent(_battles))
         {
-            _lastGenerateError = "还没有任何战斗 / 对话 / 剧情 / 文本改写 / 地图改动。";
+            _lastGenerateError = "There are no battles / dialogue / cutscenes / text overrides / map changes yet.";
             if (notify)
-                MessageBox.Show(this, "还没有任何战斗、对话、剧情或文本改写配置。", "生成 Mod",
+                MessageBox.Show(this, "There is no battle, dialogue, cutscene or text override config yet.", "Generate Mod",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
-            else _statusLeft.Text += "；没有可生成的配置，已跳过";
+            else _statusLeft.Text += "; nothing to generate, skipped";
             return null;
         }
         if (string.IsNullOrWhiteSpace(_battles.File.Mod.Leaf))
@@ -6490,15 +6490,15 @@ public sealed class EditorForm : Form
         if (errors.Count > 0)
         {
             string detail = string.Join("\n", errors.Select(i => "· " + i.Message));
-            _lastGenerateError = "配置有 " + errors.Count + " 个错误，未生成 mod：\n\n" + detail;
+            _lastGenerateError = "The config has " + errors.Count + " errors, mod not generated: \n\n" + detail;
             if (notify)
-                MessageBox.Show(this, "配置有错误，先修好：\n\n" + detail, "生成 Mod",
+                MessageBox.Show(this, "The config has errors, fix them first: \n\n" + detail, "Generate Mod",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else
             {
                 // Error details do not fit into the one-line status bar (they get truncated) → the main text points the way and the details go into a ToolTip (QA experience #3).
-                _statusLeft.Text += "；配置有 " + errors.Count + " 个错误，未生成 mod（详见 战斗 → 立即重新生成 Mod…；悬停看明细）";
-                _statusTip.SetToolTip(_statusLeft, "配置错误：\n" + detail);
+                _statusLeft.Text += "; the config has " + errors.Count + " errors, mod not generated (see Battle → Regenerate Mod Now...; hover for details)";
+                _statusTip.SetToolTip(_statusLeft, "Config error: \n" + detail);
             }
             return null;
         }
@@ -6506,13 +6506,13 @@ public sealed class EditorForm : Form
         if (notify)
         {
             var warns = issues.Where(i => !i.IsError).ToList();
-            var msg = "已生成 mod：\n" + r.ModDir + "\n\nGML " + r.GmlFiles + " 个 / 对象事件 " + r.ObjectFiles + " 个 / 数据 " + r.DataFiles + " 个"
-                + "\n战斗 " + _battles.File.Battles.Count + " 场 / 对话 " + _battles.File.Dialogues.Count + " 段 / 剧情 "
-                + _battles.File.Cutscenes.Count + " 段 / 设置项 " + _battles.File.Settings.Count + " 项 / 文本改写 "
-                + _battles.File.TextOverrides.Count + " 条 / 地图改动 " + (_lastRoomDiff?.ChangeCount ?? 0) + " 处（"
-                + _battles.File.RoomPatches.Count + " 个房间 / 新增 " + _battles.File.NewRooms.Count + " 个）";
-            if (warns.Count > 0) msg += "\n\n警告：\n" + string.Join("\n", warns.Select(i => "· " + i.Message));
-            MessageBox.Show(this, msg, "生成 Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            var msg = "Mod generated: \n" + r.ModDir + "\n\nGML " + r.GmlFiles + " / object events " + r.ObjectFiles + " / data " + r.DataFiles + ""
+                + "\nBattles: " + _battles.File.Battles.Count + " / Dialogue: " + _battles.File.Dialogues.Count + " / Cutscenes: "
+                + _battles.File.Cutscenes.Count + " / Settings: " + _battles.File.Settings.Count + " / Text overrides: "
+                + _battles.File.TextOverrides.Count + " / Map changes: " + (_lastRoomDiff?.ChangeCount ?? 0) + " ("
+                + _battles.File.RoomPatches.Count + " rooms / " + _battles.File.NewRooms.Count + " new)";
+            if (warns.Count > 0) msg += "\n\nWarning: \n" + string.Join("\n", warns.Select(i => "· " + i.Message));
+            MessageBox.Show(this, msg, "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         return r;
     }
@@ -6546,12 +6546,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null || _vanilla == null)
         {
-            MessageBox.Show(this, "编辑配置或原版扫描器尚未加载。", "原版对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The editor config or the vanilla scanner is not loaded yet.", "Vanilla Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Room == null)
         {
-            MessageBox.Show(this, "请先在左侧打开一个房间。", "原版对话", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Open a room on the left first.", "Vanilla Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects, LocateInstanceOnCanvas,
@@ -6561,7 +6561,7 @@ public sealed class EditorForm : Form
         SaveBattles(false);
         string room = _doc.RoomName();
         int mine = _battles.File.TextOverrides.Count(t => t.Room == room);
-        _statusLeft.Text = $"已保存原版对话文本改写（本房间 {mine} 条 / 全部 {_battles.File.TextOverrides.Count} 条）";
+        _statusLeft.Text = $"Vanilla dialogue text overrides saved ({mine} in this room / {_battles.File.TextOverrides.Count} in total)";
         if (_settings.AutoGenerateMod)
         {
             var gen = AutoGenerateModNow(false);
@@ -6590,7 +6590,7 @@ public sealed class EditorForm : Form
         _doc.SelectOnly(best);
         _canvas.FitToView();
         RebuildInspector();
-        _statusLeft.Text = string.Format("已定位：{0} ({1}, {2})", objName, best.X.ToString("0"), best.Y.ToString("0"));
+        _statusLeft.Text = string.Format("Located: {0} ({1}, {2})", objName, best.X.ToString("0"), best.Y.ToString("0"));
     }
 
     private FaceMap? _faceMapCache;
@@ -6621,7 +6621,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null || _vanilla == null)
         {
-            MessageBox.Show(this, "先打开一个 data.win（原版基线或编辑目标都行）再看剧本。", "按剧本查看对话流",
+            MessageBox.Show(this, "Open a data.win first (vanilla baseline or an edit target both work) to view the script.", "View Dialogue Flow by Script",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6687,8 +6687,8 @@ public sealed class EditorForm : Form
         if (events.Count == 0)
         {
             MessageBox.Show(this,
-                "本房间的对象事件里没有解析出可读的对话流。\n（没有 c_speaker / c_msgsetloc / global.msg[i] = stringsetloc 这类命令）",
-                "按剧本查看对话流", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "No readable dialogue flow could be parsed from this room's object events.\n(no c_speaker / c_msgsetloc / global.msg[i] = stringsetloc commands)",
+                "View Dialogue Flow by Script", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -6702,7 +6702,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null || _vanilla == null)
         {
-            MessageBox.Show(this, "先打开一个 data.win（原版基线或编辑目标都行）再搜台词。", "按台词搜索实体",
+            MessageBox.Show(this, "Open a data.win first (vanilla baseline or an edit target both work) to search dialogue.", "Search Entities by Dialogue Line",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6710,8 +6710,8 @@ public sealed class EditorForm : Form
         var langs = LoadChapterLangMaps(current);
         if (langs.Count == 0)
         {
-            MessageBox.Show(this, "没有找到任何章节的 lang 表（<游戏根>/chapterN_windows/lang/lang_zh.json 或 lang_en.json）。\n\n"
-                + "原版对话的文本都存在那里，缺了它就只能看到 lang key。", "按台词搜索实体",
+            MessageBox.Show(this, "No chapter's lang table was found (<game root>/chapterN_windows/lang/lang_zh.json or lang_en.json).\n\n"
+                + "The vanilla dialogue text lives there; without it you only see the lang key.", "Search Entities by Dialogue Line",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -6723,10 +6723,10 @@ public sealed class EditorForm : Form
         var hit = dlg.Selected;
         if (hit.Chapter != current)
         {
-            MessageBox.Show(this, "这条台词属于 chapter" + hit.Chapter + "：\n\n"
-                + hit.Owner + " · " + hit.Event + " 第 " + hit.Line + " 行\n" + hit.Text.Replace("\n", " ") + "\n\n"
-                + "当前打开的是 chapter" + current + "，先在「文件 → 打开游戏章节」切到那一章再搜。",
-                "按台词搜索实体", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "This line belongs to chapter" + hit.Chapter + ": \n\n"
+                + hit.Owner + " · " + hit.Event + " line " + hit.Line + "\n" + hit.Text.Replace("\n", " ") + "\n\n"
+                + "The open file is chapter" + current + ", switch to that chapter with \"File → Open Game Chapter\" and search again.",
+                "Search Entities by Dialogue Line", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         // Locate: first find the room of the static instance; if there is none, walk up the runtime creation chain (object → creator → creator's room).
@@ -6734,12 +6734,12 @@ public sealed class EditorForm : Form
         var ownerObj = FindObjectByName(hit.Owner);
         if (spot == null)
         {
-            MessageBox.Show(this, "找到了出处，但当前章节没有任何房间放置 " + hit.Owner
-                + " 的实例，也没有索引到它的运行时创建点：\n\n"
-                + hit.Event + " 第 " + hit.Line + " 行\n" + VanillaText.OneLine(hit.Text) + "\n\n"
-                + (ownerObj == null ? "这个对象在当前 data.win 里也找不到。" :
-                    "仍可以直接打开这个对象的原版代码与对白（不依附某个房间实例）。"),
-                "按台词搜索实体", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "The source was found, but no room in the current chapter places an instance of " + hit.Owner
+                + ", and its runtime creation site was not indexed either: \n\n"
+                + hit.Event + " line " + hit.Line + "\n" + VanillaText.OneLine(hit.Text) + "\n\n"
+                + (ownerObj == null ? "This object cannot be found in the current data.win either." :
+                    "You can still open this object's vanilla code and dialogue directly (independent of any room instance)."),
+                "Search Entities by Dialogue Line", MessageBoxButtons.OK, MessageBoxIcon.Information);
             if (ownerObj != null) ShowVanillaObject(ownerObj);
             return;
         }
@@ -6750,9 +6750,9 @@ public sealed class EditorForm : Form
         var extras = via == null || ownerObj == null ? null : new[] { ownerObj };
         if (via != null)
         {
-            _statusLeft.Text = "「" + VanillaText.OneLine(hit.Text) + "」来自 " + hit.Owner + "（" + hit.Event + " 第 "
-                + hit.Line + " 行），由 " + via + (string.IsNullOrEmpty(condition) ? "" : " 在「" + condition + "」时") 
-                + " 运行时创建 → 已跳到 " + roomName + " 并把该实体的对白并入列表";
+            _statusLeft.Text = "\"" + VanillaText.OneLine(hit.Text) + "\" comes from " + hit.Owner + "(" + hit.Event + " line "
+                + hit.Line + ", by " + via + (string.IsNullOrEmpty(condition) ? "" : " in \"" + condition + "\"")
+                + " created at runtime → jumped to " + roomName + " and merged this entity's dialogue into the list";
         }
         // The filter word uses the original object (the line the user is looking for belongs to it), and extras keep it in the list even when it is outside the room.
         EditVanillaDialogue(hit.Owner, extras);
@@ -6775,7 +6775,7 @@ public sealed class EditorForm : Form
         int chapter = _doc == null ? 0 : VanillaCode.GuessChapter(_doc.FilePath);
         if (chapter <= 0 || !SpawnIndex.HasData(chapter))
         {
-            DLog("locate[" + depth + "] 无索引: chapter=" + chapter);
+            DLog("locate[" + depth + "] no index: chapter=" + chapter);
             return null;
         }
         var creators = SpawnIndex.CreatorsOf(chapter, objName);
@@ -6812,7 +6812,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "解析原版交互失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Failed to parse the vanilla interaction: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         try
@@ -6822,7 +6822,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "打开原版事件查看器失败：\n" + ex.Message, "查看失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -6930,8 +6930,8 @@ public sealed class EditorForm : Form
         try { _settings.Save(); } catch { }
         RebuildRoomList();
         _statusLeft.Text = _settings.SortRoomsByFlow
-            ? "房间列表：按剧情流程排序（支线缩进跟在主线后，特殊/测试/旧版置底）"
-            : "房间列表：按 data.win 原始顺序";
+            ? "Room list: sorted by story flow (side rooms indented after the mainline, special / test / legacy rooms at the bottom)"
+            : "Room list: original data.win order";
     }
 
     private void ToggleAutoGenerate()
@@ -6940,8 +6940,8 @@ public sealed class EditorForm : Form
         if (_autoGenItem != null) _autoGenItem.Checked = _settings.AutoGenerateMod;
         try { _settings.Save(); } catch { }
         _statusLeft.Text = _settings.AutoGenerateMod
-            ? "保存时自动生成 Mod：开（保存文档即刷新 Neutraled mod）"
-            : "保存时自动生成 Mod：关（用 战斗 → 立即重新生成 Mod…）";
+            ? "Auto-generate Mod on Save: on (saving the document refreshes the Neutraled mod)"
+            : "Auto-generate Mod on Save: off (use Battle → Regenerate Mod Now...)";
     }
 
     /// <summary>Picks the deploy leaf before generation (root / chapter1..5); returns null on cancel.</summary>
@@ -6949,7 +6949,7 @@ public sealed class EditorForm : Form
     {
         using var dlg = new Form
         {
-            Text = "生成战斗 mod — 选择部署叶子",
+            Text = "Generate battle mod — choose a deploy leaf",
             StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(360, 132),
             BackColor = Theme.Bg1,
@@ -6961,7 +6961,7 @@ public sealed class EditorForm : Form
         };
         var label = new Label
         {
-            Text = "叶子名决定这个 mod 进哪个产物（mods/<id>/<author>/<leaf>/）。\n弹幕 type 必须按该章节填。",
+            Text = "The leaf name decides which artifact this mod goes into (mods/<id>/<author>/<leaf>/).\nThe barrage type must match that chapter.",
             AutoSize = false,
             Dock = DockStyle.Top,
             Height = 50,
@@ -6979,8 +6979,8 @@ public sealed class EditorForm : Form
         };
         combo.Items.AddRange(new object[] { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5" });
         combo.SelectedItem = combo.Items.Contains(current) ? current : "chapter1";
-        var ok = new Button { Text = "生成", DialogResult = DialogResult.OK, Left = 152, Top = 92, Width = 90, Height = 28 };
-        var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Left = 248, Top = 92, Width = 90, Height = 28 };
+        var ok = new Button { Text = "Generate", DialogResult = DialogResult.OK, Left = 152, Top = 92, Width = 90, Height = 28 };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 248, Top = 92, Width = 90, Height = 28 };
         Theme.StyleButton(ok, true);
         Theme.StyleButton(cancel);
         dlg.Controls.Add(label);
@@ -7022,7 +7022,7 @@ public sealed class EditorForm : Form
             && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
         if (row?.Room == null)
         {
-            DLog("OpenRoomByName 找不到房间: " + name);
+            DLog("OpenRoomByName: room not found: " + name);
             return;
         }
         int idx = _roomRows.IndexOf(row);

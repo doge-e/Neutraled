@@ -75,7 +75,7 @@ public sealed class BattleEditDialog : Form
         _objectName = objectName;
 
         // The title explicitly marks the mod layer: vanilla has no such thing as a "battle entry" on this entity, what the dialog edits is the Neutraled sidecar.
-        Text = "Neutraled 附加战斗 —— " + (string.IsNullOrEmpty(room) ? "未绑定房间" : room) + " / " + objectName + " #" + instanceId;
+        Text = "Neutraled extra battle -- " + (string.IsNullOrEmpty(room) ? "no room bound" : room) + " / " + objectName + " #" + instanceId;
         // The preview panel takes the right column, and the window is clamped to the screen working area so it stays usable on small screens.
         MinimumSize = new Size(1000, 640);
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -125,8 +125,8 @@ public sealed class BattleEditDialog : Form
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         bottom.Controls.Add(_error, 0, 0);
-        var cancel = new Button { Text = "取消", Dock = DockStyle.Fill, Height = 30 };
-        var ok = new Button { Text = "保存", Dock = DockStyle.Fill, Height = 30 };
+        var cancel = new Button { Text = "Cancel", Dock = DockStyle.Fill, Height = 30 };
+        var ok = new Button { Text = "Save", Dock = DockStyle.Fill, Height = 30 };
         Theme.StyleButton(cancel);
         Theme.StyleButton(ok, accent: true);
         cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
@@ -167,7 +167,7 @@ public sealed class BattleEditDialog : Form
 
         var head = new Label
         {
-            Text = "战斗预览（示意）", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+            Text = "Battle preview (schematic)", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Theme.TextDim, BackColor = Color.Transparent, Font = Theme.UI(9f, FontStyle.Bold),
             Margin = new Padding(0),
         };
@@ -180,9 +180,9 @@ public sealed class BattleEditDialog : Form
         _previewHint.ForeColor = Theme.TextDim;
         _previewHint.BackColor = Color.Transparent;
         _previewHint.Font = Theme.UI(8.25f);
-        _previewHint.Text = "实时预览（示意）：敌人数量/位置/HP、选中回合的弹幕与提示、行动按钮、队伍 HP。\r\n" +
-                           "敌人优先用 EnemyDef.Sprite 的精灵；没有精灵时画名字 + HP 方块。\r\n" +
-                           "队伍 HP：暂无 party 配置，默认显示主角 100/100（游戏内读 global.hp）。";
+        _previewHint.Text = "Live preview (schematic): enemy count/positions/HP, barrages and hint text of the selected turn, action buttons, party HP.\r\n" +
+                           "Enemies prefer the EnemyDef.Sprite sprite; without a sprite the name + an HP block are drawn.\r\n" +
+                           "Party HP: no party config yet, so the hero defaults to 100/100 (in game it reads global.hp).";
         _previewHint.Margin = new Padding(0);
 
         panel.Controls.Add(head, 0, 0);
@@ -238,7 +238,7 @@ public sealed class BattleEditDialog : Form
                 Name = _name.Text.Trim(),
                 Kind = CurrentKind(),
                 ObjectName = _objectName,
-                Problem = "预览生成失败：" + ex.Message,
+                Problem = "Preview generation failed: " + ex.Message,
             });
         }
     }
@@ -300,15 +300,15 @@ public sealed class BattleEditDialog : Form
         var warnings = new List<string>();
         if (CurrentKind() == "encounter")
         {
-            if (data.Enemies.Count == 0) data.Problem = "还没有敌人：encounter 战斗至少需要 1 个敌人。";
-            else if (data.Enemies.Count > 3) data.Problem = "敌人有 " + data.Enemies.Count + " 个：保存时会拒绝（最多 3 个）。";
-            else if (data.Turns.Count == 0) data.Problem = "还没有回合：encounter 战斗至少需要 1 个回合。";
+            if (data.Enemies.Count == 0) data.Problem = "No enemies yet: an encounter battle needs at least 1 enemy.";
+            else if (data.Enemies.Count > 3) data.Problem = "Enemies: " + data.Enemies.Count + " - save will be rejected (at most 3).";
+            else if (data.Turns.Count == 0) data.Problem = "No turns yet: an encounter battle needs at least 1 turn.";
         }
         else if (data.Overworld.Patterns.Count == 0)
         {
-            warnings.Add("地图弹幕战还没有配置弹幕模式。");
+            warnings.Add("The overworld barrage battle has no barrage patterns configured yet.");
         }
-        if (string.IsNullOrWhiteSpace(data.Id)) warnings.Add("战斗 ID 为空，保存会失败。");
+        if (string.IsNullOrWhiteSpace(data.Id)) warnings.Add("Battle ID is empty; saving will fail.");
         data.Warning = string.Join("  ", warnings);
         return data;
     }
@@ -474,30 +474,30 @@ public sealed class BattleEditDialog : Form
 
     private TabPage BuildBasicTab()
     {
-        var tab = NewTab("基本");
+        var tab = NewTab("Basic");
         var form = Form2(10);
-        AddRow(form, 0, "战斗 ID", Txt(_id));
-        AddRow(form, 1, "名称", Txt(_name));
+        AddRow(form, 0, "Battle ID", Txt(_id));
+        AddRow(form, 1, "Name", Txt(_name));
         _kind.Items.AddRange(new object[] { "encounter", "overworld" });
-        AddRow(form, 2, "类型（encounter/overworld）", Cmb(_kind));
-        _triggerMode.Items.AddRange(new object[] { "auto（进入房间 / 触发半径内自动开战）", "interact（玩家面对该实体按 Z/Enter 开战）" });
+        AddRow(form, 2, "Type (encounter/overworld)", Cmb(_kind));
+        _triggerMode.Items.AddRange(new object[] { "auto (start battle on room entry / inside the trigger radius)", "interact (player faces the entity and presses Z/Enter to start)" });
         _triggerMode.SelectedIndex = 0;
         Cmb(_triggerMode);
         _triggerMode.DropDownStyle = ComboBoxStyle.DropDownList;
-        AddRow(form, 3, "触发方式（auto/interact）", _triggerMode);
-        AddRow(form, 4, "启用", Chk(_enabled, "参与运行时触发/控制台列表"));
-        AddRow(form, 5, "开场文字", Txt(_startMessage));
-        AddRow(form, 6, "回合上限（0=不限）", Txt(_roundLimit));
-        AddRow(form, 7, "循环最后一回合", Chk(_loopLast, "回合数超过配置后重复最后一回合的弹幕"));
-        AddRow(form, 8, "初始紧张度", Txt(_tension));
-        AddRow(form, 9, "战斗前延迟（帧）", Txt(_preDelay));
+        AddRow(form, 3, "Trigger mode (auto/interact)", _triggerMode);
+        AddRow(form, 4, "Enabled", Chk(_enabled, "included in runtime triggers / console list"));
+        AddRow(form, 5, "Start message", Txt(_startMessage));
+        AddRow(form, 6, "Round limit (0 = unlimited)", Txt(_roundLimit));
+        AddRow(form, 7, "Loop the last turn", Chk(_loopLast, "after the configured turns, repeat the last turn's barrages"));
+        AddRow(form, 8, "Initial tension", Txt(_tension));
+        AddRow(form, 9, "Pre-battle delay (frames)", Txt(_preDelay));
         tab.Controls.Add(form);
         var hint = new Label
         {
             Dock = DockStyle.Bottom, Height = 84, ForeColor = Theme.TextDim, Font = Theme.UI(8.5f),
-            Text = "说明：encounter = 进入战斗界面的回合制战斗（配置敌人与每回合弹幕）；overworld = 在地图上直接躲弹幕。\r\n" +
-                   "这场战斗绑定在你选中的地图实体上：进入该房间（或走到触发半径内）就会按配置触发。\r\n" +
-                   "触发方式：auto = 进入房间 / 触发半径内自动开战；interact = 玩家面对实体按 Z/Enter 才开战。",
+            Text = "Note: encounter = a turn-based battle in the battle screen (configure enemies and per-turn barrages); overworld = dodge barrages directly on the map.\r\n" +
+                   "This battle is bound to the map entity you selected: entering that room (or walking into the trigger radius) triggers it as configured.\r\n" +
+                   "Trigger mode: auto = the battle starts on room entry / inside the trigger radius; interact = the player must face the entity and press Z/Enter.",
         };
         tab.Controls.Add(hint);
         return tab;
@@ -505,29 +505,29 @@ public sealed class BattleEditDialog : Form
 
     private TabPage BuildEnemyTab()
     {
-        var tab = NewTab("敌人");
+        var tab = NewTab("Enemies");
         ConfigureGrid(_enemyGrid);
-        _enemyGrid.Columns.Add(ComboCol("对象", 170));
-        _enemyGrid.Columns.Add(TextCol("名称", 110));
+        _enemyGrid.Columns.Add(ComboCol("Object", 170));
+        _enemyGrid.Columns.Add(TextCol("Name", 110));
         _enemyGrid.Columns.Add(TextCol("HP", 60));
         _enemyGrid.Columns.Add(TextCol("AT", 55));
         _enemyGrid.Columns.Add(TextCol("DF", 55));
         _enemyGrid.Columns.Add(TextCol("EXP", 55));
         _enemyGrid.Columns.Add(TextCol("Gold", 55));
-        _enemyGrid.Columns.Add(TextCol("宽恕值", 65));
-        _enemyGrid.Columns.Add(TextCol("宽恕上限", 70));
-        _enemyGrid.Columns.Add(TextCol("状态", 65));
-        _enemyGrid.Columns.Add(TextCol("评论", 130));
-        _enemyGrid.Columns.Add(TextCol("ACT（逗号分隔）", 130));
+        _enemyGrid.Columns.Add(TextCol("Spare value", 65));
+        _enemyGrid.Columns.Add(TextCol("Spare limit", 70));
+        _enemyGrid.Columns.Add(TextCol("State", 65));
+        _enemyGrid.Columns.Add(TextCol("Comment", 130));
+        _enemyGrid.Columns.Add(TextCol("ACT (comma-separated)", 130));
         _enemyGrid.Dock = DockStyle.Fill;
         var host = new Panel { Dock = DockStyle.Fill };
         host.Controls.Add(_enemyGrid);
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, FlowDirection = FlowDirection.LeftToRight };
-        var add = MakeBtn("添加敌人");
+        var add = MakeBtn("Add enemy");
         // Found in QA testing: a new battle already comes with 1 empty row, and clicking twice gives 3 identical default enemies (obj_bloxer_enemy / Enemy),
         // which looks like a bug. Changed to: duplicate objects automatically get a numbered name, and the encounter's limit of 3 is enforced.
         add.Click += (s, e) => AddEnemyRowClick();
-        var del = MakeBtn("删除选中");
+        var del = MakeBtn("Delete selected");
         del.Click += (s, e) => { foreach (DataGridViewRow r in _enemyGrid.SelectedRows) _enemyGrid.Rows.Remove(r); };
         bar.Controls.Add(add);
         bar.Controls.Add(del);
@@ -536,7 +536,7 @@ public sealed class BattleEditDialog : Form
         var top = new Label
         {
             Dock = DockStyle.Top, Height = 30, ForeColor = Theme.TextDim, Font = Theme.UI(8.5f),
-            Text = "encounter 战斗最多 3 个敌人；对象名来自 data.win（例如 obj_bloxer_enemy）。",
+            Text = "An encounter battle allows at most 3 enemies; object names come from data.win (e.g. obj_bloxer_enemy).",
         };
         tab.Controls.Add(top);
         return tab;
@@ -544,7 +544,7 @@ public sealed class BattleEditDialog : Form
 
     private TabPage BuildTurnTab()
     {
-        var tab = NewTab("回合 / 弹幕");
+        var tab = NewTab("Turns / barrages");
         _turnList.Dock = DockStyle.Fill;
         _turnList.BackColor = Theme.Bg1;
         _turnList.ForeColor = Theme.Text;
@@ -554,13 +554,13 @@ public sealed class BattleEditDialog : Form
 
         var left = new Panel { Dock = DockStyle.Left, Width = 190 };
         var leftBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34 };
-        var addTurn = MakeBtn("添加");
+        var addTurn = MakeBtn("Add");
         addTurn.Click += (s, e) => { FlushTurn(); var t = new TurnDef(); _turns.Add(t); RefreshTurnList(_turns.Count - 1); SelectTurn(); };
-        var delTurn = MakeBtn("删除");
+        var delTurn = MakeBtn("Delete");
         delTurn.Click += (s, e) => { if (_currentTurn == null) return; _turns.Remove(_currentTurn); RefreshTurnList(Math.Min(_turnList.Items.Count - 1, 0)); SelectTurn(); };
-        var up = MakeBtn("上移");
+        var up = MakeBtn("Move up");
         up.Click += (s, e) => MoveTurn(-1);
-        var down = MakeBtn("下移");
+        var down = MakeBtn("Move down");
         down.Click += (s, e) => MoveTurn(1);
         leftBar.Controls.Add(addTurn);
         leftBar.Controls.Add(delTurn);
@@ -575,35 +575,35 @@ public sealed class BattleEditDialog : Form
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         head.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         head.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-        head.Controls.Add(Lbl("回合文字"), 0, 0);
+        head.Controls.Add(Lbl("Turn text"), 0, 0);
         head.Controls.Add(Txt(_turnMessage), 1, 0);
-        head.Controls.Add(Lbl("持续帧数"), 0, 1);
+        head.Controls.Add(Lbl("Duration frames"), 0, 1);
         head.Controls.Add(Txt(_turnDuration), 1, 1);
 
         ConfigureGrid(_barrageGrid);
         _barrageGrid.Columns.Add(TextCol("type", 60));
-        _barrageGrid.Columns.Add(TextCol("数量", 55));
+        _barrageGrid.Columns.Add(TextCol("Count", 55));
         _barrageGrid.Columns.Add(TextCol("ratio", 60));
-        _barrageGrid.Columns.Add(TextCol("伤害(0=AT*5)", 85));
+        _barrageGrid.Columns.Add(TextCol("Damage (0=AT*5)", 85));
         _barrageGrid.Columns.Add(TextCol("timermax", 70));
         _barrageGrid.Columns.Add(TextCol("joker", 55));
         _barrageGrid.Columns.Add(TextCol("side", 55));
         _barrageGrid.Columns.Add(TextCol("graze", 55));
         _barrageGrid.Columns.Add(TextCol("time", 55));
-        _barrageGrid.Columns.Add(TextCol("随机 type（逗号）", 130));
-        _barrageGrid.Columns.Add(TextCol("ratio 浮动", 70));
-        _barrageGrid.Columns.Add(TextCol("延迟帧", 60));
+        _barrageGrid.Columns.Add(TextCol("Random types (comma-separated)", 130));
+        _barrageGrid.Columns.Add(TextCol("ratio jitter", 70));
+        _barrageGrid.Columns.Add(TextCol("Delay frames", 60));
         _barrageGrid.Dock = DockStyle.Fill;
         var gridBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34 };
-        var addB = MakeBtn("添加弹幕");
+        var addB = MakeBtn("Add barrage");
         addB.Click += (s, e) => AddBarrageRow(new BarrageDef());
-        var delB = MakeBtn("删除弹幕");
+        var delB = MakeBtn("Delete barrage");
         delB.Click += (s, e) => { foreach (DataGridViewRow r in _barrageGrid.SelectedRows) _barrageGrid.Rows.Remove(r); };
         gridBar.Controls.Add(addB);
         gridBar.Controls.Add(delB);
         // "Vanilla barrage info...": shows the obj_dbulletcontroller code and barrage assets that actually determine the meaning of type in this data.win
         // (read-only), so you do not have to guess type from memory.
-        var vanillaB = MakeBtn("原版弹幕信息…");
+        var vanillaB = MakeBtn("Vanilla barrage info…");
         vanillaB.Click += (s, e) =>
         {
             using var dlg = new VanillaBarrageDialog(_gd);
@@ -613,9 +613,9 @@ public sealed class BattleEditDialog : Form
         var hint = new Label
         {
             Dock = DockStyle.Bottom, Height = 64, ForeColor = Theme.TextDim, Font = Theme.UI(8.5f),
-            Text = "type 是原版 obj_dbulletcontroller 的弹幕模板编号，按目标章节（生成 mod 的 leaf）取该章编号；不同章节同号形状不同（例：章节2 的 26/27 是 Rouxls 专用攻击，别的章节用会崩）。\r\n" +
-                   "跨章节最稳的是 0（红心周围环形）与 1（上下边缘）；「随机 type」非空时每回合随机挑一个，ratio 浮动可给数量加随机。\r\n" +
-                   "右侧预览会按 type 画出示意形状（环形/上下边缘/放射/侧墙）；点「原版弹幕信息…」可看本 data.win 的控制器代码与弹幕素材。",
+            Text = "type is the barrage template number of the vanilla obj_dbulletcontroller, taken from the target chapter (the generated mod's leaf); the same number has a different shape per chapter (e.g. 26/27 in chapter 2 are Rouxls-only attacks and crash in other chapters).\r\n" +
+                   "The safest across chapters are 0 (ring around the soul) and 1 (top and bottom edges); when Random types is non-empty one is picked per turn, and ratio jitter adds randomness to the count.\r\n" +
+                   "The preview on the right draws a schematic shape per type (ring / top-bottom edges / radial / side walls); click Vanilla barrage info… to see this data.win's controller code and barrage assets.",
         };
 
         right.Controls.Add(_barrageGrid);
@@ -629,31 +629,31 @@ public sealed class BattleEditDialog : Form
 
     private TabPage BuildOverworldTab()
     {
-        var tab = NewTab("Overworld 弹幕");
+        var tab = NewTab("Overworld barrages");
         var form = Form2(5);
-        AddRow(form, 0, "模式（danmaku/encounter）", Txt(_owMode));
-        AddRow(form, 1, "持续帧数", Txt(_owDuration));
-        AddRow(form, 2, "接触伤害", Txt(_owDamage));
-        AddRow(form, 3, "敌人半径", Txt(_owRadius));
-        AddRow(form, 4, "敌人精灵（可空）", Txt(_owSprite));
+        AddRow(form, 0, "Mode (danmaku/encounter)", Txt(_owMode));
+        AddRow(form, 1, "Duration frames", Txt(_owDuration));
+        AddRow(form, 2, "Contact damage", Txt(_owDamage));
+        AddRow(form, 3, "Enemy radius", Txt(_owRadius));
+        AddRow(form, 4, "Enemy sprite (optional)", Txt(_owSprite));
         ConfigureGrid(_patternGrid);
         // This drop-down previously had no Items (only declared columns), so DataGridView treated any value as invalid and opening
         // the Overworld barrage page popped "DataGridViewComboBoxCell value is not valid". Added the 4 modes the generator supports.
         _patternGrid.Columns.Add(ComboCol("kind", 110, "rain", "ring", "aim", "wall"));
-        foreach (var (h, w) in new[] { ("interval", 70), ("count", 60), ("speed", 65), ("spread", 65), ("damage", 65), ("life", 60), ("angle", 60), ("随机角度", 70), ("随机数量", 70), ("随机速度", 70) })
+        foreach (var (h, w) in new[] { ("interval", 70), ("count", 60), ("speed", 65), ("spread", 65), ("damage", 65), ("life", 60), ("angle", 60), ("Random angle", 70), ("Random count", 70), ("Random speed", 70) })
             _patternGrid.Columns.Add(TextCol(h, w));
         _patternGrid.Dock = DockStyle.Fill;
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34 };
-        var add = MakeBtn("添加模式");
+        var add = MakeBtn("Add pattern");
         add.Click += (s, e) => AddPatternRow(new PatternDef());
-        var del = MakeBtn("删除选中");
+        var del = MakeBtn("Delete selected");
         del.Click += (s, e) => { foreach (DataGridViewRow r in _patternGrid.SelectedRows) _patternGrid.Rows.Remove(r); };
         bar.Controls.Add(add);
         bar.Controls.Add(del);
         var hint = new Label
         {
             Dock = DockStyle.Bottom, Height = 44, ForeColor = Theme.TextDim, Font = Theme.UI(8.5f),
-            Text = "kind：rain 从上方落 / ring 环形爆发 / aim 朝玩家 / wall 横向墙。\n每个模式按 interval 帧定时生成 count 发子弹。",
+            Text = "kind: rain falls from above / ring bursts in a ring / aim aims at the player / wall is a horizontal wall.\nEach pattern spawns count bullets every interval frames.",
         };
         tab.Controls.Add(_patternGrid);
         tab.Controls.Add(bar);
@@ -664,30 +664,30 @@ public sealed class BattleEditDialog : Form
 
     private TabPage BuildTriggerTab()
     {
-        var tab = NewTab("触发 / 结局");
+        var tab = NewTab("Trigger / ending");
         var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         var form = Form2(14);
-        AddRow(form, 0, "绑定房间", Lbl(_room));
-        AddRow(form, 1, "绑定实体", Lbl(_objectName + "  #" + _instanceId));
-        AddRow(form, 2, "需要 flag（0=不需要）", Txt(_trigFlag));
-        AddRow(form, 3, "触发半径（0=进房间即触发）", Txt(_trigRadius));
-        AddRow(form, 4, "只触发一次（本次游戏）", Chk(_trigOnce, "触发后本局不再重复（once）"));
-        AddRow(form, 5, "跨重启只触发一次", Chk(_persistOnce, "写进持久数据（mods-shared.json），重开游戏也不会再触发"));
-        AddRow(form, 6, "胜利时设置 flag", Txt(_vicFlags));
-        AddRow(form, 7, "胜利时清除 flag", Txt(_vicClear));
-        AddRow(form, 8, "胜利时回复队伍百分比", Txt(_vicHeal));
-        AddRow(form, 9, "胜利后去房间", Txt(_vicRoom));
-        AddRow(form, 10, "胜利后开始战斗 id", Txt(_vicBattle));
-        AddRow(form, 11, "胜利提示文字", Txt(_vicMsg));
-        AddRow(form, 12, "失败时设置 flag", Txt(_defFlags));
-        AddRow(form, 13, "失败后去房间", Txt(_defRoom));
+        AddRow(form, 0, "Bound room", Lbl(_room));
+        AddRow(form, 1, "Bound entity", Lbl(_objectName + "  #" + _instanceId));
+        AddRow(form, 2, "Required flag (0 = none)", Txt(_trigFlag));
+        AddRow(form, 3, "Trigger radius (0 = trigger on room entry)", Txt(_trigRadius));
+        AddRow(form, 4, "Trigger once (this session)", Chk(_trigOnce, "after triggering it never repeats this run (once)"));
+        AddRow(form, 5, "Trigger once across restarts", Chk(_persistOnce, "written to persistent data (mods-shared.json), so it never triggers again across restarts"));
+        AddRow(form, 6, "Set flags on victory", Txt(_vicFlags));
+        AddRow(form, 7, "Clear flags on victory", Txt(_vicClear));
+        AddRow(form, 8, "Heal party percent on victory", Txt(_vicHeal));
+        AddRow(form, 9, "Warp to room after victory", Txt(_vicRoom));
+        AddRow(form, 10, "Start battle id after victory", Txt(_vicBattle));
+        AddRow(form, 11, "Victory message text", Txt(_vicMsg));
+        AddRow(form, 12, "Set flags on defeat", Txt(_defFlags));
+        AddRow(form, 13, "Warp to room after defeat", Txt(_defRoom));
         scroll.Controls.Add(form);
         var hint = new Label
         {
             Dock = DockStyle.Bottom, Height = 76, ForeColor = Theme.TextDim, Font = Theme.UI(8.5f),
-            Text = "flag 列表用逗号分隔（例如 777,778）。胜利效果在战斗控制器销毁后应用；\r\n" +
-                   "失败默认交给原版 Game Over 流程，这里只额外做 flag/传送。\r\n" +
-                   "「跨重启只触发一次」写 Neutraled 的共享持久数据（mods-shared.json）；只勾「只触发一次」时重开游戏会重置。",
+            Text = "Flag lists are comma-separated (e.g. 777,778). Victory effects are applied after the battle controller is destroyed;\r\n" +
+                   "defeat goes through the vanilla Game Over flow by default, and only flags/warps are applied here.\r\n" +
+                   "Trigger once across restarts writes Neutraled's shared persistent data (mods-shared.json); checking only Trigger once resets on restart.",
         };
         tab.Controls.Add(scroll);
         tab.Controls.Add(hint);
@@ -745,14 +745,14 @@ public sealed class BattleEditDialog : Form
     private bool SaveToBattle()
     {
         var errors = new List<string>();
-        if (string.IsNullOrWhiteSpace(_id.Text)) errors.Add("战斗 ID 不能为空");
+        if (string.IsNullOrWhiteSpace(_id.Text)) errors.Add("Battle ID cannot be empty");
         var kind = _kind.Text.Trim().ToLowerInvariant();
-        if (kind != "encounter" && kind != "overworld") errors.Add("类型必须是 encounter 或 overworld");
+        if (kind != "encounter" && kind != "overworld") errors.Add("Type must be encounter or overworld");
         FlushTurn();
         var enemies = ReadEnemyGrid();
-        if (kind == "encounter" && enemies.Count == 0) errors.Add("encounter 战斗至少需要一个敌人");
-        if (enemies.Count > 3) errors.Add("最多 3 个敌人");
-        if (kind == "encounter" && _turns.Count == 0) errors.Add("encounter 战斗至少需要一个回合（用来发弹幕）");
+        if (kind == "encounter" && enemies.Count == 0) errors.Add("An encounter battle needs at least one enemy");
+        if (enemies.Count > 3) errors.Add("At most 3 enemies");
+        if (kind == "encounter" && _turns.Count == 0) errors.Add("An encounter battle needs at least one turn (to fire barrages)");
         if (errors.Count > 0)
         {
             _error.Text = string.Join("  |  ", errors);
@@ -878,8 +878,8 @@ public sealed class BattleEditDialog : Form
         var rows = _enemyGrid.Rows.Cast<DataGridViewRow>().Where(r => !r.IsNewRow).ToList();
         if (rows.Count >= 3)
         {
-            MessageBox.Show(this, "encounter 战斗最多 3 个敌人。要换成别的对象请直接改第一列；同种敌人多只时用第二列「名称」区分。",
-                "添加敌人", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "An encounter battle allows at most 3 enemies. To use another object edit the first column; to tell multiple enemies of the same kind apart use the Name column.",
+                "Add enemy", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var def = new EnemyDef();
@@ -1026,7 +1026,7 @@ public sealed class BattleEditDialog : Form
         for (int i = 0; i < _turns.Count; i++)
         {
             var t = _turns[i];
-            _turnList.Items.Add("回合 " + (i + 1) + "：" + (t.Barrages.Count == 0 ? "无弹幕" : t.Barrages.Count + " 组弹幕"));
+            _turnList.Items.Add("Turn " + (i + 1) + ": " + (t.Barrages.Count == 0 ? "no barrages" : t.Barrages.Count + " barrage sets"));
         }
         if (_turnList.Items.Count > 0)
         {

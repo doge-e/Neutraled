@@ -46,7 +46,7 @@ public sealed class CutsceneEditDialog : Form
         _room = room;
         _vanillaEvents = vanillaEvents ?? Array.Empty<VanillaEventInfo>();
         // The title explicitly marks the mod layer: vanilla has no such thing as a "cutscene entry" for this entity; what the dialog edits is the Neutraled sidecar.
-        Text = $"Neutraled 附加剧情 —— {room} / {objectName} #{instanceId}";
+        Text = $"Neutraled extra cutscene -- {room} / {objectName} #{instanceId}";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1720, 800);
         MinimumSize = new Size(1500, 700);
@@ -73,22 +73,22 @@ public sealed class CutsceneEditDialog : Form
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        AddPair(head, "剧情 ID", _id, "名称", _name);
+        AddPair(head, "Cutscene ID", _id, "Name", _name);
         _id.Text = cutscene.Id;
         _name.Text = cutscene.Name;
         _mode.DropDownStyle = ComboBoxStyle.DropDownList;
-        _mode.Items.AddRange(new object[] { "interact（靠近按 Z 触发）", "area（进入触发半径自动播放）" });
+        _mode.Items.AddRange(new object[] { "interact (press Z when close)", "area (autoplay when entering the trigger radius)" });
         _mode.SelectedIndex = cutscene.Mode == "area" ? 1 : 0;
         _mode.BackColor = Theme.Bg2;
         _mode.ForeColor = Theme.Text;
-        AddPair(head, "触发方式", _mode, "启用", _enabled);
+        AddPair(head, "Trigger mode", _mode, "Enabled", _enabled);
         _enabled.Checked = cutscene.Enabled;
         _flag.Text = (cutscene.Trigger?.RequiredFlag ?? 0).ToString();
         _radius.Text = (cutscene.Trigger?.Radius > 0 ? cutscene.Trigger.Radius : 64).ToString();
         _once.Checked = cutscene.Trigger?.Once ?? true;
         _persistOnce.Checked = cutscene.Trigger?.PersistOnce ?? false;
-        AddPair(head, "需要 flag（0=无）", _flag, "触发半径（像素）", _radius);
-        AddPair(head, "只触发一次", _once, "跨重启只触发一次", _persistOnce);
+        AddPair(head, "Required flag (0 = none)", _flag, "Trigger radius (px)", _radius);
+        AddPair(head, "Trigger once", _once, "Trigger once across restarts", _persistOnce);
 
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
         root.Controls.Add(head, 0, root.RowCount);
@@ -96,12 +96,12 @@ public sealed class CutsceneEditDialog : Form
 
         // ---------------- Step toolbar
         var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Bg1, Padding = new Padding(0, 4, 0, 4) };
-        var add = new Button { Text = "添加步骤", Width = 96, Height = 26 };
-        var del = new Button { Text = "删除选中", Width = 88, Height = 26 };
-        var up = new Button { Text = "上移", Width = 68, Height = 26 };
-        var down = new Button { Text = "下移", Width = 68, Height = 26 };
-        var vanilla = new Button { Text = "插入原版代码…", Width = 128, Height = 26 };
-        var record = new Button { Text = "导入游戏内录制…", Width = 136, Height = 26 };
+        var add = new Button { Text = "Add step", Width = 96, Height = 26 };
+        var del = new Button { Text = "Delete selected", Width = 88, Height = 26 };
+        var up = new Button { Text = "Move up", Width = 68, Height = 26 };
+        var down = new Button { Text = "Move down", Width = 68, Height = 26 };
+        var vanilla = new Button { Text = "Insert vanilla code…", Width = 128, Height = 26 };
+        var record = new Button { Text = "Import in-game recording…", Width = 136, Height = 26 };
         foreach (var b in new[] { add, del, up, down, vanilla, record }) { Theme.StyleButton(b); tools.Controls.Add(b); }
         vanilla.Enabled = _vanillaEvents.Count > 0;
         vanilla.Click += (_, _) => InsertVanillaCode();
@@ -112,8 +112,8 @@ public sealed class CutsceneEditDialog : Form
         down.Click += (_, _) => MoveRow(1);
         var tip = new Label
         {
-            Text = "  步骤按顺序播放；actor: player=玩家，trigger=本段剧情绑定的实体；对话行用 | 分隔；sound 填音效名、shake 用「帧数=持续 / X=强度」、waitinput 等玩家按 Z/Enter；"
-                   + "event/script = 执行原版事件/脚本（「插入原版代码…」按对象事件挑，帧数=执行后等待）",
+            Text = "  Steps play in order; actor: player = the hero, trigger = the entity this cutscene is bound to; dialogue lines are separated by |; sound takes a sound name, shake takes frames=duration / X=strength, waitinput waits for Z/Enter;"
+                   + "event/script = run vanilla event/script (pick one by object event with Insert vanilla code…; frames = wait after executing)",
             AutoSize = false,
             Height = 26,
             Width = 760,
@@ -136,7 +136,7 @@ public sealed class CutsceneEditDialog : Form
         // ---------------- End effects
         var endTitle = new Label
         {
-            Text = "── 结束效果（可选） ──",
+            Text = "-- End effects (optional) --",
             AutoSize = false,
             Height = 24,
             Dock = DockStyle.Fill,
@@ -150,11 +150,11 @@ public sealed class CutsceneEditDialog : Form
         var end = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 0, BackColor = Theme.Bg1 };
         end.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         end.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AddSimpleRow(end, "设置 flag（逗号）", _endSetFlags, Join(cutscene.End?.SetFlags));
-        AddSimpleRow(end, "清除 flag（逗号）", _endClearFlags, Join(cutscene.End?.ClearFlags));
-        AddSimpleRow(end, "治疗百分比", _endHeal, (cutscene.End?.HealPercent ?? 0).ToString());
-        AddSimpleRow(end, "传送到房间", _endGoto, cutscene.End?.GotoRoom ?? "");
-        AddSimpleRow(end, "结束提示文字", _endMessage, cutscene.End?.Message ?? "");
+        AddSimpleRow(end, "Set flags (comma-separated)", _endSetFlags, Join(cutscene.End?.SetFlags));
+        AddSimpleRow(end, "Clear flags (comma-separated)", _endClearFlags, Join(cutscene.End?.ClearFlags));
+        AddSimpleRow(end, "Heal percent", _endHeal, (cutscene.End?.HealPercent ?? 0).ToString());
+        AddSimpleRow(end, "Warp to room", _endGoto, cutscene.End?.GotoRoom ?? "");
+        AddSimpleRow(end, "End message text", _endMessage, cutscene.End?.Message ?? "");
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 142));
         root.Controls.Add(end, 0, root.RowCount);
         root.RowCount++;
@@ -174,8 +174,8 @@ public sealed class CutsceneEditDialog : Form
             Height = 34,
             Padding = new Padding(0, 4, 0, 0),
         };
-        var save = new Button { Text = "保存", Width = 90, Height = 28 };
-        var cancel = new Button { Text = "取消", Width = 90, Height = 28, DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = "Save", Width = 90, Height = 28 };
+        var cancel = new Button { Text = "Cancel", Width = 90, Height = 28, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(save, true);
         Theme.StyleButton(cancel);
         save.Click += (_, _) => { if (ValidateInput()) DialogResult = DialogResult.OK; else DialogResult = DialogResult.None; };
@@ -268,23 +268,23 @@ public sealed class CutsceneEditDialog : Form
         _grid.EnableHeadersVisualStyles = false;
         _grid.Font = Theme.UI(9f);
         GridSafety.Attach(_grid);
-        _grid.Columns.Add(ComboCol("kind", "步骤", 92, Kinds));
-        _grid.Columns.Add(ComboCol("actor", "角色", 74, Actors));
-        _grid.Columns.Add(TextCol("frames", "帧数", 56));
+        _grid.Columns.Add(ComboCol("kind", "Step", 92, Kinds));
+        _grid.Columns.Add(ComboCol("actor", "Actor", 74, Actors));
+        _grid.Columns.Add(TextCol("frames", "Frames", 56));
         _grid.Columns.Add(TextCol("x", "X", 58));
         _grid.Columns.Add(TextCol("y", "Y", 58));
-        _grid.Columns.Add(ComboCol("direction", "朝向", 68, Dirs));
-        _grid.Columns.Add(TextCol("sprite", "精灵（action）", 130));
-        _grid.Columns.Add(TextCol("imageIndex", "帧", 52));
-        _grid.Columns.Add(TextCol("imageSpeed", "动画速度", 72));
-        _grid.Columns.Add(TextCol("sound", "音效（sound）", 130));
-        _grid.Columns.Add(TextCol("gain", "增益（gain）", 60));
-        _grid.Columns.Add(TextCol("text", "文本（对话用 | 分隔；message 也写这里）", 300));
-        _grid.Columns.Add(TextCol("setFlags", "设置 flag", 90));
-        _grid.Columns.Add(TextCol("clearFlags", "清除 flag", 90));
-        _grid.Columns.Add(TextCol("evObject", "对象（event）", 150));
-        _grid.Columns.Add(TextCol("script", "原版脚本 / 事件", 230));
-        _grid.Columns.Add(TextCol("note", "说明", 150));
+        _grid.Columns.Add(ComboCol("direction", "Direction", 68, Dirs));
+        _grid.Columns.Add(TextCol("sprite", "Sprite (action)", 130));
+        _grid.Columns.Add(TextCol("imageIndex", "Frame", 52));
+        _grid.Columns.Add(TextCol("imageSpeed", "Animation speed", 72));
+        _grid.Columns.Add(TextCol("sound", "Sound", 130));
+        _grid.Columns.Add(TextCol("gain", "Gain", 60));
+        _grid.Columns.Add(TextCol("text", "Text (dialogue uses |; message goes here too)", 300));
+        _grid.Columns.Add(TextCol("setFlags", "Set flags", 90));
+        _grid.Columns.Add(TextCol("clearFlags", "Clear flags", 90));
+        _grid.Columns.Add(TextCol("evObject", "Object (event)", 150));
+        _grid.Columns.Add(TextCol("script", "Vanilla script / event", 230));
+        _grid.Columns.Add(TextCol("note", "Note", 150));
         _grid.CurrentCellDirtyStateChanged += (_, _) =>
         {
             // kind is a dropdown column: commit immediately on change so ApplyKindRules takes effect right away.
@@ -357,8 +357,8 @@ public sealed class CutsceneEditDialog : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "导入游戏内录制 —— 选择 Neutraled/logs/recorded-cutscene.txt",
-            Filter = "录制文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+            Title = "Import in-game recording -- select Neutraled/logs/recorded-cutscene.txt",
+            Filter = "Recording files (*.txt)|*.txt|All files (*.*)|*.*",
             CheckFileExists = true,
         };
         var def = CutsceneRecording.DefaultPath();
@@ -372,21 +372,21 @@ public sealed class CutsceneEditDialog : Form
             var res = CutsceneRecording.Parse(System.IO.File.ReadAllText(dlg.FileName));
             if (res.Steps.Count == 0)
             {
-                Fail("录制文件里没有可用步骤：" + dlg.FileName);
+                Fail("No usable steps in the recording: " + dlg.FileName);
                 return;
             }
             foreach (var st in res.Steps) AddRow(st);
-            var msg = $"已导入 {res.Steps.Count} 步";
+            var msg = $"Imported {res.Steps.Count} steps";
             if (res.Room.Length > 0 && !res.Room.Equals(_room, StringComparison.OrdinalIgnoreCase))
-                msg += $"（录制房间 {res.Room}，当前房间 {_room} —— 坐标可能需要调整）";
+                msg += $"(recorded in room {res.Room}, current room {_room} -- coordinates may need adjusting)";
             if (res.Warnings.Count > 0)
-                msg += "；" + res.Warnings.Count + " 行未识别（见日志）";
+                msg += "; " + res.Warnings.Count + " unrecognized lines (see log)";
             Fail(msg);
             _issues.ForeColor = Theme.TextDim;
         }
         catch (Exception ex)
         {
-            Fail("读取录制文件失败：" + ex.Message);
+            Fail("Failed to read recording file: " + ex.Message);
         }
     }
 
@@ -396,7 +396,7 @@ public sealed class CutsceneEditDialog : Form
         if (_vanillaEvents.Count == 0) return;
         using var dlg = new Form
         {
-            Text = "插入原版代码 —— 选择要执行的原版事件",
+            Text = "Insert vanilla code -- select the vanilla event to run",
             StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(860, 560),
             MinimumSize = new Size(640, 400),
@@ -418,7 +418,7 @@ public sealed class CutsceneEditDialog : Form
         };
         foreach (var ev in _vanillaEvents)
         {
-            var tag = ev.IsInteraction ? "（交互事件）" : ev.Inherited ? "（继承）" : "";
+            var tag = ev.IsInteraction ? "(interaction event)" : ev.Inherited ? "(inherited)" : "";
             list.Items.Add($"{ev.OwnerObject} · {ev.Friendly}{tag}    {ev.CodeName}");
         }
         if (list.Items.Count > 0) list.SelectedIndex = 0;
@@ -430,8 +430,8 @@ public sealed class CutsceneEditDialog : Form
             BackColor = Theme.Bg1,
             Padding = new Padding(0, 8, 10, 0),
         };
-        var cancel = new Button { Text = "取消", Width = 78, Height = 26, DialogResult = DialogResult.Cancel };
-        var ok = new Button { Text = "插入", Width = 78, Height = 26, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Width = 78, Height = 26, DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = "Insert", Width = 78, Height = 26, DialogResult = DialogResult.OK };
         Theme.StyleButton(ok, true);
         Theme.StyleButton(cancel);
         bottom.Controls.Add(cancel);
@@ -440,7 +440,7 @@ public sealed class CutsceneEditDialog : Form
         {
             Dock = DockStyle.Top,
             Height = 26,
-            Text = "  运行时会在最近的该对象实例上执行这条原版事件代码（剧情里也能触发原版对话/演出）。",
+            Text = "  At runtime this vanilla event code runs on the nearest instance of that object (cutscenes can also trigger vanilla dialogue/performances).",
             ForeColor = Theme.TextDim,
         };
         Theme.StyleLabel(hint, Theme.TextDim);
@@ -544,13 +544,13 @@ public sealed class CutsceneEditDialog : Form
     private bool ValidateInput()
     {
         string id = _id.Text.Trim();
-        if (id.Length == 0) { Fail("剧情 ID 不能为空"); return false; }
+        if (id.Length == 0) { Fail("Cutscene ID cannot be empty"); return false; }
         if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[A-Za-z0-9_.-]{1,64}$"))
         {
-            Fail("剧情 ID 只能用字母/数字/下划线/点/短横线（1-64 字符）");
+            Fail("Cutscene ID may only contain letters/digits/underscore/dot/hyphen (1-64 characters)");
             return false;
         }
-        if (_grid.Rows.Count == 0) { Fail("至少需要 1 个剧情步骤"); return false; }
+        if (_grid.Rows.Count == 0) { Fail("At least one cutscene step is required"); return false; }
         int rowNo = 0;
         foreach (DataGridViewRow row in _grid.Rows)
         {
@@ -559,20 +559,20 @@ public sealed class CutsceneEditDialog : Form
             var text = Cell(row, "text");
             if (kind == "dialogue" && text.Replace("|", "").Trim().Length == 0)
             {
-                FailAt(row, "text", rowNo, "对话步骤至少要写一行文本（多行用 | 分隔）");
+                FailAt(row, "text", rowNo, "A dialogue step needs at least one text line (separate lines with |)");
                 return false;
             }
             if (kind == "sound" && Cell(row, "sound").Trim().Length == 0)
             {
-                FailAt(row, "sound", rowNo, "sound 步骤需要在「音效」列填资源名（例如 snd_heal_c）");
+                FailAt(row, "sound", rowNo, "A sound step needs a resource name in the Sound column (e.g. snd_heal_c)");
                 return false;
             }
             if ((kind == "event" || kind == "script") && Cell(row, "script").Trim().Length == 0)
             {
-                FailAt(row, "script", rowNo, "event/script 步骤需要填「原版脚本 / 事件」（可用工具条的「插入原版代码…」挑选）");
+                FailAt(row, "script", rowNo, "An event/script step needs Vanilla script / event filled in (use Insert vanilla code… in the toolbar to pick one)");
                 return false;
             }
-            if (text.Contains('%')) { FailAt(row, "text", rowNo, "文本不能包含 %（原版对话分页符）"); return false; }
+            if (text.Contains('%')) { FailAt(row, "text", rowNo, "Text cannot contain % (vanilla dialogue page break)"); return false; }
         }
         Fail("");
         return true;
@@ -587,7 +587,7 @@ public sealed class CutsceneEditDialog : Form
     /// <summary>Reports an error and jumps to the specific step row + editable cell (on a failed save you need not hunt for the row yourself).</summary>
     private void FailAt(DataGridViewRow row, string col, int rowNo, string text)
     {
-        Fail("第 " + rowNo + " 行：" + text);
+        Fail("Row " + rowNo + ": " + text);
         try
         {
             _grid.ClearSelection();

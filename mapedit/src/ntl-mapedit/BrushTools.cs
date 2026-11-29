@@ -110,7 +110,7 @@ public sealed class BrushBar : Control
     public event Action<int>? RecentClicked;
 
     private Bitmap? _current;
-    private string _currentText = "当前笔刷：（未选择）";
+    private string _currentText = "Current brush: (none selected)";
     private readonly List<(Bitmap? Bmp, string Label)> _recent = new();
     private int _hoverSlot = -1;
 
@@ -139,7 +139,7 @@ public sealed class BrushBar : Control
             _current?.Dispose();
             _current = image;
         }
-        _currentText = string.IsNullOrEmpty(text) ? "当前笔刷：（未选择）" : text;
+        _currentText = string.IsNullOrEmpty(text) ? "Current brush: (none selected)" : text;
         Invalidate();
     }
 

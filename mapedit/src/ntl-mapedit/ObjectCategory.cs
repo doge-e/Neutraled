@@ -42,27 +42,27 @@ public static class ObjectCategoryInfo
     /// <summary>Chinese display name (shared by dropdown items, the stats table and the status bar).</summary>
     public static string DisplayName(ObjectCategory category) => category switch
     {
-        ObjectCategory.Collision => "碰撞",
-        ObjectCategory.Battle => "战斗",
-        ObjectCategory.Dialogue => "对话",
-        ObjectCategory.Cutscene => "过场",
-        ObjectCategory.Trigger => "触发器",
-        ObjectCategory.Gimmick => "机关",
-        ObjectCategory.Decor => "装饰",
-        _ => "其他",
+        ObjectCategory.Collision => "Collision",
+        ObjectCategory.Battle => "Battle",
+        ObjectCategory.Dialogue => "Dialogue",
+        ObjectCategory.Cutscene => "Cutscene",
+        ObjectCategory.Trigger => "Trigger",
+        ObjectCategory.Gimmick => "Gimmick",
+        ObjectCategory.Decor => "Decor",
+        _ => "Other",
     };
 
     /// <summary>One-line decision rationale (used for menu tooltips / stats-window hints).</summary>
     public static string RuleText(ObjectCategory category) => category switch
     {
-        ObjectCategory.Collision => "名字含 solid / block / collision / wall，或 sprite 是 spr_solid*",
-        ObjectCategory.Battle => "名字或父链含 enemy / monster / boss / battle / battletester，或事件里有战斗调用",
-        ObjectCategory.Dialogue => "名字含 npc / readable / dialog，或事件里写 global.msg / msgsetloc / scr_text",
-        ObjectCategory.Cutscene => "名字或父链含 cutscene / scene，或事件以 room_goto / scr_bg 为主",
-        ObjectCategory.Trigger => "名字含 trigger / marker / event，或只有 Other_10 交互事件",
-        ObjectCategory.Gimmick => "名字含 puzzle / switch / door / lever，或事件里 instance_create 同类",
-        ObjectCategory.Decor => "有 sprite，但没有 Step / Other 事件（不参与交互）",
-        _ => "以上都不匹配",
+        ObjectCategory.Collision => "name contains solid / block / collision / wall, or the sprite is spr_solid*",
+        ObjectCategory.Battle => "name or parent chain contains enemy / monster / boss / battle / battletester, or the events call battle code",
+        ObjectCategory.Dialogue => "name contains npc / readable / dialog, or the events use global.msg / msgsetloc / scr_text",
+        ObjectCategory.Cutscene => "name or parent chain contains cutscene / scene, or the events are mainly room_goto / scr_bg",
+        ObjectCategory.Trigger => "name contains trigger / marker / event, or it only has the Other_10 interaction event",
+        ObjectCategory.Gimmick => "name contains puzzle / switch / door / lever, or the events instance_create similar objects",
+        ObjectCategory.Decor => "has a sprite but no Step / Other events (does not participate in interaction)",
+        _ => "none of the above",
     };
 
     /// <summary>Category color for canvas coloring (all readable on the dark canvas; alpha is fully opaque, the caller decides transparency).</summary>
@@ -95,7 +95,7 @@ public static class ObjectCategoryInfo
         }
         if (parts.Count == 0) return "—";
         string text = string.Join(" · ", parts);
-        if (total > 0) text += "（共 " + total + "）";
+        if (total > 0) text += " (total " + total + ")";
         return text;
     }
 }

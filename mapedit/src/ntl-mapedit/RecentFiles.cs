@@ -119,10 +119,10 @@ public sealed class RecentFiles
     public static string Describe(string? path, int maxPathChars = 52)
     {
         string full = Normalize(path);
-        if (full.Length == 0) return "（未知路径）";
+        if (full.Length == 0) return "(unknown path)";
         int chapter = StartupSettings.GuessChapter(full);
-        string chapterText = chapter > 0 ? "Chapter " + chapter : "未识别章节";
-        string baseline = StartupSettings.IsBaselinePath(full) ? "（原版基线）" : string.Empty;
+        string chapterText = chapter > 0 ? "Chapter " + chapter : "Unknown chapter";
+        string baseline = StartupSettings.IsBaselinePath(full) ? " (vanilla baseline)" : string.Empty;
         string dir = Path.GetDirectoryName(full) ?? string.Empty;
         return chapterText + baseline + " · " + CompactMiddle(dir, maxPathChars);
     }

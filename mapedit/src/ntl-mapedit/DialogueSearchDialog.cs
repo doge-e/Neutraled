@@ -53,15 +53,15 @@ public sealed class DialogueSearchDialog : Form
             get
             {
                 if (RoomCount < 0) return "—";
-                if (RoomCount > 0) return RoomCount + " 个实例";
+                if (RoomCount > 0) return RoomCount + " instances";
                 if (Spawns.Count > 0)
                 {
                     var all = Spawns.Select(sp => sp.Where).Where(w => w.Length > 0).Distinct().ToList();
                     var parts = all.Take(2).Select(Short).ToList();
                     if (parts.Count > 0)
-                        return "动态 ← " + string.Join(" / ", parts) + (all.Count > parts.Count ? " 等 " + all.Count + " 处" : "");
+                        return "Dynamic ← " + string.Join(" / ", parts) + (all.Count > parts.Count ? " and " + all.Count + " more places" : "");
                 }
-                return SpawnIndexed ? "0（脚本创建）" : "0（未索引）";
+                return SpawnIndexed ? "0 (created by script)" : "0 (not indexed)";
             }
         }
         private static string Short(string s) => s.Length <= 34 ? s : s.Substring(0, 33) + "…";
@@ -104,7 +104,7 @@ public sealed class DialogueSearchDialog : Form
         _spawnLookup = spawnLookup;
         _spawnIndexed = spawnIndexed;
 
-        Text = "按台词搜索实体（原版对话反查）";
+        Text = "Search entities by dialogue text (vanilla dialogue lookup)";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1280, 720);
         MinimumSize = new Size(900, 520);
@@ -131,19 +131,19 @@ public sealed class DialogueSearchDialog : Form
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
-        var ql = new Label { Text = "台词", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+        var ql = new Label { Text = "Text", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
         Theme.StyleLabel(ql, Theme.TextDim);
         _search.Dock = DockStyle.Fill;
-        _search.PlaceholderText = "输入游戏里看到的台词片段（中文/英文都行，也接受 lang key 片段）…";
+        _search.PlaceholderText = "Type a line fragment you saw in the game (Chinese or English both work; lang key fragments also work)…";
         Theme.StyleTextBox(_search);
         _search.TextChanged += (_, _) => RunSearch();
-        _onlyCurrent.Text = "只搜当前章节";
+        _onlyCurrent.Text = "Current chapter only";
         _onlyCurrent.AutoSize = true;
         _onlyCurrent.ForeColor = Theme.Text;
         _onlyCurrent.Anchor = AnchorStyles.Left;
         _onlyCurrent.Checked = _current > 0;
         _onlyCurrent.CheckedChanged += (_, _) => RunSearch();
-        var clear = new Button { Text = "清空", Dock = DockStyle.Fill };
+        var clear = new Button { Text = "Clear", Dock = DockStyle.Fill };
         Theme.StyleButton(clear);
         clear.Click += (_, _) => { _search.Text = ""; _search.Focus(); };
         searchRow.Controls.Add(ql, 0, 0);
@@ -174,13 +174,13 @@ public sealed class DialogueSearchDialog : Form
         _hint.Dock = DockStyle.Fill;
         _hint.TextAlign = ContentAlignment.MiddleLeft;
         _hint.ForeColor = Theme.TextDim;
-        _hint.Text = "双击结果 = 打开那个房间、定位到该实体并预填对话筛选；「动态 ←」表示房间实例表里没有它，是运行时创建的分支专属实体，双击会跳到创建者所在房间。";
+        _hint.Text = "Double-click a result to open that room, select the entity and prefill the dialogue filter; Dynamic ← means the room instance table does not contain it: the entity is created at runtime for a branch, and double-clicking jumps to the room where it is created.";
         info.Controls.Add(_status, 0, 0);
         info.Controls.Add(_hint, 0, 1);
-        var open = new Button { Text = "打开并定位", Dock = DockStyle.Fill };
+        var open = new Button { Text = "Open and locate", Dock = DockStyle.Fill };
         Theme.StyleButton(open, true);
         open.Click += (_, _) => AcceptSelected();
-        var close = new Button { Text = "关闭", Dock = DockStyle.Fill, DialogResult = DialogResult.Cancel };
+        var close = new Button { Text = "Close", Dock = DockStyle.Fill, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(close);
         bottom.Controls.Add(info, 0, 0);
         bottom.Controls.Add(open, 1, 0);
@@ -199,9 +199,9 @@ public sealed class DialogueSearchDialog : Form
 
     private string LangSummary()
     {
-        if (_langs.Count == 0) return "  没有找到任何章节的 lang 表（lang/lang_zh.json / lang_en.json）—— 无法按文本反查。";
-        var parts = _langs.Select(l => "ch" + l.Chapter + " " + l.Map.Count + " 条").ToList();
-        return "  文本来源: " + string.Join(" / ", parts) + (_current > 0 ? "（当前章节 ch" + _current + "）" : "");
+        if (_langs.Count == 0) return "  No lang table found for any chapter (lang/lang_zh.json / lang_en.json) — cannot look up by text.";
+        var parts = _langs.Select(l => "ch" + l.Chapter + " " + l.Map.Count + " entries").ToList();
+        return "  Text source: " + string.Join(" / ", parts) + (_current > 0 ? " (current chapter ch" + _current + ")" : "");
     }
 
     private void BuildGrid()
@@ -226,12 +226,12 @@ public sealed class DialogueSearchDialog : Form
         _grid.EnableHeadersVisualStyles = false;
         _grid.Font = Theme.UI(9f);
         GridSafety.Attach(_grid);
-        _grid.Columns.Add(TextCol("chapter", "章节", 60));
-        _grid.Columns.Add(TextCol("text", "台词", 520));
-        _grid.Columns.Add(TextCol("owner", "对象（实体）", 240));
-        _grid.Columns.Add(TextCol("ev", "事件", 130));
-        _grid.Columns.Add(TextCol("line", "行", 56));
-        _grid.Columns.Add(TextCol("rooms", "出现位置（含触发条件）", 340));
+        _grid.Columns.Add(TextCol("chapter", "Chapter", 60));
+        _grid.Columns.Add(TextCol("text", "Text", 520));
+        _grid.Columns.Add(TextCol("owner", "Object (entity)", 240));
+        _grid.Columns.Add(TextCol("ev", "Event", 130));
+        _grid.Columns.Add(TextCol("line", "Line", 56));
+        _grid.Columns.Add(TextCol("rooms", "Where it appears (incl. trigger conditions)", 340));
         _grid.Columns.Add(TextCol("key", "lang key", 330));
         // Double-click takes the clicked row directly (CurrentRow would open the previous row because selection/current-cell updates arrive in a different order).
         _grid.CellDoubleClick += (_, e) =>
@@ -304,7 +304,7 @@ public sealed class DialogueSearchDialog : Form
             int i = _grid.Rows.Add(h.ChapterText, OneLine(h.Text), h.Owner, h.Event, h.Line.ToString(), h.RoomText, h.Key);
             _grid.Rows[i].Tag = h;
         }
-        _status.Text = "  " + _hits.Count + " 条命中" + (hitLimit ? "（已达上限 " + MaxHits + "，请缩小关键词）" : "") + " · 双击打开";
+        _status.Text = "  " + _hits.Count + " matches" + (hitLimit ? " (limit reached: " + MaxHits + ", narrow the keywords)" : "") + " · double-click to open";
     }
 
     /// <summary>Flattens a line containing newlines/control codes to one line for the table (renders by the vanilla typewriter rules first, then collapses whitespace).</summary>
@@ -340,7 +340,7 @@ public sealed class DialogueSearchDialog : Form
     {
         if (_grid.CurrentRow?.Tag is not Hit h)
         {
-            _status.Text = "  先选中一条结果";
+            _status.Text = "  Select a result first";
             return;
         }
         Selected = h;

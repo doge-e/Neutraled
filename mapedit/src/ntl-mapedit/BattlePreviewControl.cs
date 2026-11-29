@@ -62,7 +62,7 @@ public sealed class BattlePreviewPattern
 /// <summary>Party member snapshot for the preview (there is no party config yet, so only the protagonist is shown by default).</summary>
 public sealed class BattlePreviewPartyMember
 {
-    public string Name = "主角";
+    public string Name = "Hero";
     public int Hp = 100;
     public int MaxHp = 100;
 }
@@ -139,7 +139,7 @@ public sealed class BattlePreviewControl : Control
         DoubleBuffered = true;
         BackColor = Color.Black;
         TabStop = false;
-        AccessibleName = "战斗画面预览";
+        AccessibleName = "Battle preview";
     }
 
     public BattlePreviewData? Preview => _data;
@@ -203,7 +203,7 @@ public sealed class BattlePreviewControl : Control
             {
                 g.ResetClip();
                 using var br = new SolidBrush(Theme.Red);
-                g.DrawString("预览绘制失败：" + ex.Message, FSmall, br, new RectangleF(14, 200, 612, 90));
+                g.DrawString("Preview draw failed: " + ex.Message, FSmall, br, new RectangleF(14, 200, 612, 90));
             }
             catch { /* ignore */ }
         }
@@ -225,8 +225,8 @@ public sealed class BattlePreviewControl : Control
     {
         using var br = new SolidBrush(Color.FromArgb(60, 66, 80));
         g.FillRectangle(br, 0, 0, LogicalWidth, LogicalHeight);
-        DrawText(g, "（没有可预览的战斗）", new RectangleF(40, 200, 560, 30), FBody, Theme.TextDim, StringAlignment.Center);
-        DrawText(g, "在左侧填写敌人 / 回合后，这里会实时显示战斗画面示意。",
+        DrawText(g, "(No battle to preview)", new RectangleF(40, 200, 560, 30), FBody, Theme.TextDim, StringAlignment.Center);
+        DrawText(g, "Fill in enemies / turns on the left and a live battle preview appears here.",
             new RectangleF(40, 234, 560, 24), FTiny, Theme.TextDim, StringAlignment.Center);
     }
 
@@ -273,12 +273,12 @@ public sealed class BattlePreviewControl : Control
         }
         if (d.Enemies.Count > 3)
         {
-            DrawText(g, "还有 " + (d.Enemies.Count - 3) + " 个敌人未显示（战斗中只有前 3 个）",
+            DrawText(g, "and " + (d.Enemies.Count - 3) + " more enemies not shown (only the first 3 appear in battle)",
                 new RectangleF(168, 236, 400, 15), FMicro, Theme.Orange);
         }
         else if (shown == 0)
         {
-            DrawText(g, "（没有敌人：左侧「敌人」页添加）", new RectangleF(168, 200, 400, 18),
+            DrawText(g, "(No enemies: add them on the Enemies tab on the left)", new RectangleF(168, 200, 400, 18),
                 FSmall, Theme.Orange, StringAlignment.Center);
         }
 
@@ -288,11 +288,11 @@ public sealed class BattlePreviewControl : Control
         string msg = selTurn?.Message ?? "";
         if (d.Turns.Count == 0)
         {
-            DrawText(g, "*（还没有配置回合）", new RectangleF(152, 230, 416, 18), FSmall, Theme.Orange);
+            DrawText(g, "*(No turns configured yet)", new RectangleF(152, 230, 416, 18), FSmall, Theme.Orange);
         }
         else if (string.IsNullOrWhiteSpace(msg))
         {
-            DrawText(g, "*（本回合没有提示文字）", new RectangleF(152, 230, 416, 18), FSmall, Theme.TextDim);
+            DrawText(g, "*(No hint text for this turn)", new RectangleF(152, 230, 416, 18), FSmall, Theme.TextDim);
         }
         else
         {
@@ -316,7 +316,7 @@ public sealed class BattlePreviewControl : Control
 
     private static void DrawHeader(Graphics g, BattlePreviewData d)
     {
-        DrawText(g, string.IsNullOrWhiteSpace(d.Id) ? "（未设置 ID）" : d.Id,
+        DrawText(g, string.IsNullOrWhiteSpace(d.Id) ? "(ID not set)" : d.Id,
             new RectangleF(14, 7, 116, 19), FBody, Theme.Text);
         string sub = string.IsNullOrWhiteSpace(d.ObjectName) ? d.Name : d.Name + " · " + d.ObjectName;
         DrawText(g, sub, new RectangleF(14, 27, 116, 14), FMicro, Theme.TextDim);
@@ -324,7 +324,7 @@ public sealed class BattlePreviewControl : Control
         var mr = new RectangleF(134, 7, 330, 54);
         FillRound(g, mr, 8, Color.FromArgb(27, 29, 37), Theme.Line, 1.2f);
         bool empty = string.IsNullOrWhiteSpace(d.StartMessage);
-        DrawText(g, empty ? "（开场文字未设置：游戏内会退回敌人的 ACT 文本或 \"...\"）" : d.StartMessage,
+        DrawText(g, empty ? "(Start message not set: the game falls back to the enemy ACT text or \"...\")" : d.StartMessage,
             new RectangleF(mr.X + 10, mr.Y + 5, mr.Width - 20, mr.Height - 10),
             FSmall, empty ? Theme.TextDim : Theme.Text, StringAlignment.Near, StringAlignment.Center, wrap: true);
     }
@@ -332,16 +332,16 @@ public sealed class BattlePreviewControl : Control
     private static void DrawBadges(Graphics g, BattlePreviewData d)
     {
         float right = 628f;
-        string kind = string.Equals(d.Kind, "overworld", StringComparison.OrdinalIgnoreCase) ? "地图弹幕战" : "遭遇战";
+        string kind = string.Equals(d.Kind, "overworld", StringComparison.OrdinalIgnoreCase) ? "Overworld barrage" : "Encounter";
         BadgeRight(g, kind, right, 7, Color.White, Theme.AccentDim, FMicro);
         string trig = string.Equals(d.TriggerMode, "interact", StringComparison.OrdinalIgnoreCase)
-            ? "触发 interact（按 Z / Enter）" : "触发 auto（进房间 / 半径内）";
+            ? "trigger interact (press Z / Enter)" : "trigger auto (on room enter / inside radius)";
         BadgeRight(g, trig, right, 26, Theme.Text, Color.FromArgb(40, 45, 56), FMicro);
-        BadgeRight(g, d.Enabled ? "已启用" : "已禁用", right, 45,
+        BadgeRight(g, d.Enabled ? "Enabled" : "Disabled", right, 45,
             d.Enabled ? Theme.Green : Theme.Red, Color.FromArgb(40, 45, 56), FMicro);
         if (d.RoundLimit > 0)
         {
-            BadgeRight(g, "回合上限 " + d.RoundLimit, right, 64, Theme.TextDim, Color.FromArgb(40, 45, 56), FMicro);
+            BadgeRight(g, "Round limit " + d.RoundLimit, right, 64, Theme.TextDim, Color.FromArgb(40, 45, 56), FMicro);
         }
     }
 
@@ -349,7 +349,7 @@ public sealed class BattlePreviewControl : Control
     {
         var rail = new RectangleF(10, 86, 132, 158);
         FillRound(g, rail, 6, Color.FromArgb(21, 23, 29), Theme.Line, 1f);
-        DrawText(g, "回合（" + d.Turns.Count + "）", new RectangleF(rail.X + 8, rail.Y + 4, rail.Width - 16, 14),
+        DrawText(g, "Turns (" + d.Turns.Count + ")", new RectangleF(rail.X + 8, rail.Y + 4, rail.Width - 16, 14),
             FMicro, Theme.TextDim);
         float y = rail.Y + 21;
         int maxRows = 6;
@@ -357,7 +357,7 @@ public sealed class BattlePreviewControl : Control
         {
             var tr = new RectangleF(rail.X + 5, y, rail.Width - 10, 17);
             if (i == d.SelectedTurn) FillRound(g, tr, 3, Theme.AccentDim);
-            string count = d.Turns[i].Barrages.Count == 0 ? "无弹幕" : d.Turns[i].Barrages.Count + " 组";
+            string count = d.Turns[i].Barrages.Count == 0 ? "no barrages" : d.Turns[i].Barrages.Count + " sets";
             DrawText(g, (i + 1) + " · " + count + " · " + d.Turns[i].Duration + "f",
                 new RectangleF(tr.X + 4, tr.Y, tr.Width - 8, tr.Height), FMicro,
                 i == d.SelectedTurn ? Color.White : Theme.TextDim);
@@ -365,11 +365,11 @@ public sealed class BattlePreviewControl : Control
         }
         if (d.Turns.Count == 0)
         {
-            DrawText(g, "（无回合）", new RectangleF(rail.X + 8, y, rail.Width - 16, 16), FMicro, Theme.Orange);
+            DrawText(g, "(No turns)", new RectangleF(rail.X + 8, y, rail.Width - 16, 16), FMicro, Theme.Orange);
         }
         else if (d.Turns.Count > maxRows)
         {
-            DrawText(g, "… 还有 " + (d.Turns.Count - maxRows) + " 回合",
+            DrawText(g, "… " + (d.Turns.Count - maxRows) + " more turns",
                 new RectangleF(rail.X + 8, y, rail.Width - 16, 16), FMicro, Theme.TextDim);
         }
 
@@ -379,7 +379,7 @@ public sealed class BattlePreviewControl : Control
             totalHp += Math.Max(0, en.Hp);
             totalMax += Math.Max(1, en.MaxHp);
         }
-        DrawText(g, "敌人 " + d.Enemies.Count + " · HP " + totalHp + "/" + totalMax,
+        DrawText(g, "Enemies " + d.Enemies.Count + " · HP " + totalHp + "/" + totalMax,
             new RectangleF(rail.X + 8, rail.Bottom - 19, rail.Width - 16, 14), FMicro, Theme.TextDim);
     }
 
@@ -398,7 +398,7 @@ public sealed class BattlePreviewControl : Control
             string initial = string.IsNullOrWhiteSpace(e.Name) ? "?" : e.Name.Substring(0, 1).ToUpperInvariant();
             DrawText(g, initial, new RectangleF(r.X, r.Y + 2, r.Width, r.Height - 14), FBody, Color.White,
                 StringAlignment.Center);
-            DrawText(g, "无精灵", new RectangleF(r.X, r.Bottom - 13, r.Width, 11), FMicro,
+            DrawText(g, "No sprite", new RectangleF(r.X, r.Bottom - 13, r.Width, 11), FMicro,
                 Color.FromArgb(255, 220, 220), StringAlignment.Center);
         }
 
@@ -447,25 +447,25 @@ public sealed class BattlePreviewControl : Control
                 var b = turn.Barrages[gi];
                 string line = $"type {b.Type} ×{b.Count}"
                     + (b.Damage > 0 ? $"  dmg {(int)Math.Round(b.Damage)}" : "")
-                    + (b.Delay > 0 ? $"  延迟 {b.Delay}f" : "");
+                    + (b.Delay > 0 ? $"  delay {b.Delay}f" : "");
                 DrawText(g, line, new RectangleF(box.X + 10, ly, 190, 14), FMicro, BulletColor(b.Type));
                 ly += 13;
             }
             if (turn.Barrages.Count > shown)
             {
-                DrawText(g, $"… 还有 {turn.Barrages.Count - shown} 组",
+                DrawText(g, $"… {turn.Barrages.Count - shown} more",
                     new RectangleF(box.X + 10, ly, 190, 14), FMicro, Theme.TextDim);
             }
         }
         else if (turn != null)
         {
-            DrawText(g, "本回合没有弹幕：红色灵魂可在框内自由移动",
+            DrawText(g, "No barrages this turn: the red soul can move freely inside the box",
                 new RectangleF(box.X + 12, box.Y + 26, box.Width - 24, 18), FSmall, Theme.TextDim,
                 StringAlignment.Center);
         }
         else
         {
-            DrawText(g, "（还没有可预览的回合）", new RectangleF(box.X + 12, box.Y + 26, box.Width - 24, 18),
+            DrawText(g, "(No turn to preview yet)", new RectangleF(box.X + 12, box.Y + 26, box.Width - 24, 18),
                 FSmall, Theme.TextDim, StringAlignment.Center);
         }
 
@@ -473,7 +473,7 @@ public sealed class BattlePreviewControl : Control
 
         if (turn != null)
         {
-            DrawText(g, turn.Duration + " 帧 ≈ " + (turn.Duration / 60.0).ToString("0.0") + " 秒",
+            DrawText(g, turn.Duration + " frames ≈ " + (turn.Duration / 60.0).ToString("0.0") + " s",
                 new RectangleF(box.Right - 156, box.Y + 4, 144, 14), FMicro, Theme.TextDim, StringAlignment.Far);
         }
     }
@@ -561,7 +561,7 @@ public sealed class BattlePreviewControl : Control
 
     private static void DrawActionButtons(Graphics g)
     {
-        string[] labels = { "战斗", "行动", "物品", "仁慈" };
+        string[] labels = { "FIGHT", "ACT", "ITEM", "SPARE" };
         for (int i = 0; i < labels.Length; i++)
         {
             var r = new RectangleF(18 + i * 82, 428, 74, 42);
@@ -577,7 +577,7 @@ public sealed class BattlePreviewControl : Control
     {
         var members = d.Party.Count > 0
             ? d.Party
-            : new List<BattlePreviewPartyMember> { new() { Name = "主角", Hp = 100, MaxHp = 100 } };
+            : new List<BattlePreviewPartyMember> { new() { Name = "Hero", Hp = 100, MaxHp = 100 } };
         int n = Math.Min(3, members.Count);
         for (int i = 0; i < n; i++)
         {
@@ -597,7 +597,7 @@ public sealed class BattlePreviewControl : Control
         }
         if (d.Party.Count == 0)
         {
-            DrawText(g, "队伍 HP 预览默认 100/100", new RectangleF(358, 420 + n * 20, 264, 13),
+            DrawText(g, "Party HP preview defaults to 100/100", new RectangleF(358, 420 + n * 20, 264, 13),
                 FMicro, Theme.TextDim);
         }
     }
@@ -629,18 +629,18 @@ public sealed class BattlePreviewControl : Control
         }
 
         var ow = d.Overworld;
-        DrawText(g, "地图弹幕战（overworld）" + (string.IsNullOrWhiteSpace(d.Name) ? "" : " · " + d.Name),
+        DrawText(g, "Overworld barrage mode" + (string.IsNullOrWhiteSpace(d.Name) ? "" : " · " + d.Name),
             new RectangleF(20, 14, 340, 18), FBody, Theme.Text);
-        DrawText(g, "持续 " + ow.Duration + " 帧 ≈ " + (ow.Duration / 60.0).ToString("0.0") +
-                   " 秒   ·   接触伤害 " + ow.Damage + "   ·   敌人半径 " + ow.Radius,
+        DrawText(g, "Duration " + ow.Duration + " frames ≈ " + (ow.Duration / 60.0).ToString("0.0") +
+                   " s   ·   contact damage " + ow.Damage + "   ·   enemy radius " + ow.Radius,
             new RectangleF(20, 34, 430, 15), FMicro, Theme.TextDim);
 
         float listY = map.Bottom - 24 - Math.Min(4, ow.Patterns.Count) * 18;
-        DrawText(g, "弹幕模式（" + ow.Patterns.Count + "）", new RectangleF(20, listY - 18, 240, 14),
+        DrawText(g, "Barrage patterns (" + ow.Patterns.Count + ")", new RectangleF(20, listY - 18, 240, 14),
             FMicro, Theme.TextDim);
         if (ow.Patterns.Count == 0)
         {
-            DrawText(g, "（没有配置弹幕模式：战斗中不会生成弹幕）", new RectangleF(20, listY, 330, 16),
+            DrawText(g, "(No barrage patterns configured: no barrages will spawn in battle)", new RectangleF(20, listY, 330, 16),
                 FMicro, Theme.Orange);
         }
         else
@@ -648,7 +648,7 @@ public sealed class BattlePreviewControl : Control
             for (int i = 0; i < ow.Patterns.Count && i < 4; i++)
             {
                 var p = ow.Patterns[i];
-                DrawText(g, (i + 1) + ". " + p.Kind + "   ×" + p.Count + " / " + p.Interval + " 帧 / 伤害 " + p.Damage,
+                DrawText(g, (i + 1) + ". " + p.Kind + "   ×" + p.Count + " / " + p.Interval + " frames / damage " + p.Damage,
                     new RectangleF(20, listY + i * 18, 330, 16), FMicro, Theme.Text);
             }
         }
@@ -676,7 +676,7 @@ public sealed class BattlePreviewControl : Control
         var body = new RectangleF(p.X - 12, p.Y - 16, 24, 32);
         FillRound(g, body, 4, Color.FromArgb(240, 242, 248), Color.FromArgb(160, 168, 184), 1.2f);
         DrawHeart(g, p.X, p.Y + 2, 13f);
-        DrawText(g, "玩家", new RectangleF(p.X - 30, p.Y + 20, 60, 14), FMicro, Theme.TextDim,
+        DrawText(g, "Player", new RectangleF(p.X - 30, p.Y + 20, 60, 14), FMicro, Theme.TextDim,
             StringAlignment.Center);
     }
 
@@ -693,7 +693,7 @@ public sealed class BattlePreviewControl : Control
         {
             var r = new RectangleF(p.X - 30, p.Y - 30, 60, 60);
             FillRound(g, r, 8, Color.FromArgb(118, 52, 56), Color.FromArgb(196, 88, 94), 1.6f);
-            DrawText(g, "敌人", new RectangleF(r.X, r.Y + 20, r.Width, 18), FSmall, Color.White,
+            DrawText(g, "Enemy", new RectangleF(r.X, r.Y + 20, r.Width, 18), FSmall, Color.White,
                 StringAlignment.Center);
         }
 
@@ -703,10 +703,10 @@ public sealed class BattlePreviewControl : Control
             pen.DashStyle = DashStyle.Dash;
             g.DrawEllipse(pen, p.X - radius, p.Y - radius, radius * 2, radius * 2);
         }
-        DrawText(g, "接触伤害 " + ow.Damage + " · 半径 " + ow.Radius,
+        DrawText(g, "Contact damage " + ow.Damage + " · radius " + ow.Radius,
             new RectangleF(p.X - 100, p.Y + 52, 200, 14), FMicro, Color.FromArgb(255, 180, 180),
             StringAlignment.Center);
-        DrawText(g, string.IsNullOrWhiteSpace(ow.Sprite) ? "（overworld 敌人精灵未设置）" : ow.Sprite,
+        DrawText(g, string.IsNullOrWhiteSpace(ow.Sprite) ? "(overworld enemy sprite not set)" : ow.Sprite,
             new RectangleF(p.X - 100, p.Y - 66, 200, 14), FMicro, Theme.TextDim, StringAlignment.Center);
     }
 

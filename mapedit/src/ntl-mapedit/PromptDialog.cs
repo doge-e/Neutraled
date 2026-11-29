@@ -24,8 +24,8 @@ internal sealed class PromptDialog : Form
         Theme.StyleLabel(lbl, Theme.TextDim);
         _box = new TextBox { Left = 14, Top = 36, Width = 372, Text = initial };
         Theme.StyleTextBox(_box);
-        var ok = new Button { Text = "确定", Left = 226, Top = 78, Width = 78, Height = 28, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "取消", Left = 308, Top = 78, Width = 78, Height = 28, DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = "OK", Left = 226, Top = 78, Width = 78, Height = 28, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Left = 308, Top = 78, Width = 78, Height = 28, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(ok, true);
         Theme.StyleButton(cancel);
         Controls.AddRange(new Control[] { lbl, _box, ok, cancel });

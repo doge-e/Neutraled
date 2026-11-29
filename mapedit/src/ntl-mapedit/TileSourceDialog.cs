@@ -196,7 +196,7 @@ internal sealed class TileSourceDialog : Form
     {
         _spr = spr;
         _frame = gd.Frame(spr, 0);
-        Text = "选择图块来源区域（" + GameData.Name(spr.Name) + "）";
+        Text = "Select tile source region (" + GameData.Name(spr.Name) + ")";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -210,15 +210,15 @@ internal sealed class TileSourceDialog : Form
 
         var top = new Panel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(12, 7, 12, 4), BackColor = Theme.Bg1 };
         _info.Dock = DockStyle.Fill;
-        _info.Text = "拖动选择子区域（双击全选整帧）";
+        _info.Text = "Drag to select a sub-region (double-click to select the whole frame)";
         Theme.StyleLabel(_info, Theme.TextDim);
         top.Controls.Add(_info);
 
         _region = new RegionPanel(this) { Dock = DockStyle.Fill };
         var buttons = new Panel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(12, 8, 12, 10), BackColor = Theme.Bg1 };
-        _ok = new Button { Text = "确定", Dock = DockStyle.Right, Width = 96, Enabled = false };
-        var cancel = new Button { Text = "取消", Dock = DockStyle.Right, Width = 88, DialogResult = DialogResult.Cancel };
-        var whole = new Button { Text = "整帧", Dock = DockStyle.Left, Width = 88 };
+        _ok = new Button { Text = "OK", Dock = DockStyle.Right, Width = 96, Enabled = false };
+        var cancel = new Button { Text = "Cancel", Dock = DockStyle.Right, Width = 88, DialogResult = DialogResult.Cancel };
+        var whole = new Button { Text = "Whole frame", Dock = DockStyle.Left, Width = 88 };
         Theme.StyleButton(_ok, true);
         Theme.StyleButton(cancel);
         Theme.StyleButton(whole);
@@ -247,11 +247,11 @@ internal sealed class TileSourceDialog : Form
         int fw = _frame?.Width ?? 0, fh = _frame?.Height ?? 0;
         if (fw <= 0 || fh <= 0)
         {
-            _info.Text = "该精灵没有可用的贴图帧。";
+            _info.Text = "This sprite has no usable texture frames.";
             _ok.Enabled = false;
             return;
         }
-        _info.Text = "选区 " + r.X + "," + r.Y + " · " + r.Width + "×" + r.Height + " 像素    |    整帧 " + fw + "×" + fh + "    |    拖动框选 / 双击全选";
+        _info.Text = "Selection " + r.X + "," + r.Y + " · " + r.Width + "×" + r.Height + " px    |    Whole frame " + fw + "×" + fh + "    |    drag to select / double-click to select all";
         _ok.Enabled = r.Width > 0 && r.Height > 0;
     }
 

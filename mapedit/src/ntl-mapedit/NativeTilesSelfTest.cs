@@ -37,14 +37,14 @@ public static class NativeTilesSelfTest
         {
             if (!File.Exists(src))
             {
-                Console.WriteLine("FAIL 源 data.win 不存在: " + src);
+                Console.WriteLine("FAIL source data.win does not exist: " + src);
                 return 1;
             }
             var srcFull = Path.GetFullPath(src);
             var srcInfo = new FileInfo(srcFull);
             if (srcInfo.Length < 1024 * 1024)
             {
-                Console.WriteLine("FAIL 源 data.win 太小，疑似不是原版文件: " + srcFull);
+                Console.WriteLine("FAIL source data.win is too small; probably not a vanilla file: " + srcFull);
                 return 1;
             }
 
@@ -52,14 +52,14 @@ public static class NativeTilesSelfTest
             var gameRoot = FileRole.FindGameRoot();
             if (gameRoot != null && IsUnderPath(workFull, gameRoot))
             {
-                Console.WriteLine("FAIL workDir 位于真实游戏目录内，拒绝写入: " + workFull);
+                Console.WriteLine("FAIL workDir is inside the real game directory; refusing to write: " + workFull);
                 return 1;
             }
             if (gameRoot != null &&
                 (IsUnderPath(workFull, Path.Combine(gameRoot, "backup")) ||
                  IsUnderPath(workFull, Path.Combine(gameRoot, "Neutraled", "backup"))))
             {
-                Console.WriteLine("FAIL workDir 位于备份目录内，拒绝写入: " + workFull);
+                Console.WriteLine("FAIL workDir is inside the backup directory; refusing to write: " + workFull);
                 return 1;
             }
 
@@ -77,7 +77,7 @@ public static class NativeTilesSelfTest
             if (File.Exists(outWin + ".bak")) File.Delete(outWin + ".bak");
 
             string srcHashBefore = Sha256(srcFull);
-            Note("源: " + srcFull);
+            Note("Source: " + srcFull);
             Note("fixture: " + fixture);
             Note("out: " + outWin);
 
@@ -85,7 +85,7 @@ public static class NativeTilesSelfTest
             var candidate = FindCandidate(gd);
             if (candidate == null)
             {
-                Console.WriteLine("FAIL 没有找到同时满足「有原生非零 tile + 可用 tileset + 足够空白格」的房间/图层");
+                Console.WriteLine("FAIL no room/layer found with native non-zero tiles + a usable tileset + enough blank cells");
                 return 1;
             }
             var room = candidate.Room;
@@ -93,30 +93,30 @@ public static class NativeTilesSelfTest
             string roomName = GameData.Name(room.Name);
             string layerName = GameData.Name(layer.LayerName);
             var (cw, ch) = NativeTiles.CellSize(layer);
-            Note($"房间: {roomName}  图层: {layerName}  grid={layer.TilesData!.TilesX}x{layer.TilesData.TilesY}  单元格={cw}x{ch}  offset=({layer.XOffset},{layer.YOffset})");
+            Note($"Room: {roomName}  layer: {layerName}  grid={layer.TilesData!.TilesX}x{layer.TilesData.TilesY}  cell={cw}x{ch}  offset=({layer.XOffset},{layer.YOffset})");
             Note($"tileset: {GameData.Name(candidate.Background.Name)}  rows={candidate.Rows}  baseNativeTiles={NativeTiles.CountNonZero(layer)}");
 
             using var doc = new EditorDocument(gd, sourceWin);
             doc.OpenRoom(room);
             int baseCount = NativeTiles.CountNonZero(layer);
             string baseHash = Digest(layer);
-            Check(baseCount == NativeTiles.CountNonZero(layer) && baseCount > 0, "基线：目标原生图层有非零 tile");
+            Check(baseCount == NativeTiles.CountNonZero(layer) && baseCount > 0, "Baseline: target native layer has non-zero tiles");
 
             var brush = NativeTileBrush.FromValue(candidate.Background, candidate.SampleValue);
-            Check(brush.TileId > 0, $"笔刷来自原生 tileset（id={brush.TileId} flags={brush.Flags}）");
+            Check(brush.TileId > 0, $"Brush comes from the native tileset (id={brush.TileId} flags={brush.Flags})");
 
             // ---- Palette: enumerate native tilesets + generate thumbnails ----
             var tilesets = NativeTileEdit.EnumerateTilesets(gd, room);
             var info = tilesets.FirstOrDefault(t => ReferenceEquals(t.Background, candidate.Background));
             Check(tilesets.Count > 0 && info != null,
-                $"调色板：枚举到 {tilesets.Count} 个原生 tileset（含目标 tileset）");
+                $"Palette: enumerated {tilesets.Count} native tilesets (including the target tileset)");
             if (info != null)
             {
                 Check(info.TileWidth == cw && info.TileHeight == ch,
-                    $"调色板：tile 尺寸 {info.TileWidth}x{info.TileHeight} 与图层 {cw}x{ch} 一致");
+                    $"Palette: tile size {info.TileWidth}x{info.TileHeight} matches layer grid {cw}x{ch} exactly");
                 using var sheet = NativeTileEdit.BuildSheet(gd, info);
                 Check(sheet != null && sheet.Width > 0 && sheet.Height > 0,
-                    $"调色板：缩略图生成 {sheet?.Width}x{sheet?.Height}");
+                    $"Palette: thumbnail generated {sheet?.Width}x{sheet?.Height}");
             }
 
             // The shape helpers (RoomEdit.TileCellRect/TileCellLine) take "content coordinates": they round
@@ -137,38 +137,38 @@ public static class NativeTilesSelfTest
                     rectExpected.Add(new Point(xx, yy));
             var lineExpected = Enumerable.Range(0, 6)
                 .Select(i => new Point(candidate.LineX + i, candidate.LineY)).ToList();
-            Check(rectCells.Count == 12, "R：矩形格子数 4x3=12");
-            Check(lineCells.Count == 6, "L：直线格子数 6x1=6");
+            Check(rectCells.Count == 12, "R: rectangle cell count 4x3=12");
+            Check(lineCells.Count == 6, "L: line cell count 6x1=6");
             Check(rectCells.OrderBy(p => p.Y).ThenBy(p => p.X).SequenceEqual(rectExpected),
-                "R：矩形格子坐标与内容坐标一致（图层偏移不参与形状取整）");
+                "R: rectangle cell coordinates match content coordinates (layer offset does not affect shape rounding)");
             Check(lineCells.SequenceEqual(lineExpected),
-                "L：直线格子坐标与内容坐标一致（图层偏移不参与形状取整）");
+                "L: line cell coordinates match content coordinates (layer offset does not affect shape rounding)");
             var snapWorld = new PointF(candidate.Ox + candidate.RectX * cw + cw / 2f,
                 candidate.Oy + candidate.RectY * ch + ch / 2f);
             Check(NativeTileEdit.SnapCell(layer, snapWorld, out var snappedCell) &&
                   snappedCell == new Point(candidate.RectX, candidate.RectY),
-                $"偏移：SnapCell 把世界坐标还原到图层格 ({candidate.RectX},{candidate.RectY})（offset=({candidate.Ox},{candidate.Oy})）");
+                $"Offset: SnapCell maps world coordinates back to layer cell ({candidate.RectX},{candidate.RectY}) (offset=({candidate.Ox},{candidate.Oy}))");
 
             // ---- T: draw N single cells ----
             doc.PushUndo();
             int c1 = NativeTileEdit.PaintCells(layer, brush, candidate.Singles);
             int n1 = NativeTiles.CountNonZero(layer);
             Check(c1 == candidate.Singles.Count && n1 == baseCount + c1,
-                $"T：单格绘制 {candidate.Singles.Count} 个（changed={c1}, count {baseCount}->{n1}）");
+                $"T: single-cell paint {candidate.Singles.Count} (changed={c1}, count {baseCount}->{n1})");
 
             // ---- R: rectangle ----
             doc.PushUndo();
             int c2 = NativeTileEdit.PaintCells(layer, brush, rectCells);
             int n2 = NativeTiles.CountNonZero(layer);
             Check(c2 == rectCells.Count && n2 == n1 + c2,
-                $"R：矩形绘制 4x3（changed={c2}, count {n1}->{n2}）");
+                $"R: rectangle paint 4x3 (changed={c2}, count {n1}->{n2})");
 
             // ---- L: line ----
             doc.PushUndo();
             int c3 = NativeTileEdit.PaintCells(layer, brush, lineCells);
             int n3 = NativeTiles.CountNonZero(layer);
             Check(c3 == lineCells.Count && n3 == n2 + c3,
-                $"L：直线绘制 6x1（changed={c3}, count {n2}->{n3}）");
+                $"L: line paint 6x1 (changed={c3}, count {n2}->{n3})");
 
             string hash3 = Digest(layer);
 
@@ -180,61 +180,61 @@ public static class NativeTilesSelfTest
                 var right = occupied.FirstOrDefault(o => o.X == t.X + 1 && o.Y == t.Y);
                 if (right != null) { pair.Add(t); pair.Add(right); break; }
             }
-            Check(pair.Count == 2, "选区：找到两个相邻非零格");
+            Check(pair.Count == 2, "Selection: found two adjacent non-zero cells");
             if (pair.Count == 2)
             {
                 doc.SetNativeSelection(pair);
-                Check(doc.NativeSelectionCount == 2, "选区：设置 2 个原生格");
+                Check(doc.NativeSelectionCount == 2, "Selection: set 2 native cells");
                 int copied = doc.CopyNativeSelection();
                 Check(copied == 2 && doc.NativeClipboardCount == 2,
-                    $"复制：剪贴板 {copied} 格，格子 {doc.NativeClipboardCellSize.Width}x{doc.NativeClipboardCellSize.Height}");
+                    $"Copy: clipboard {copied} cells, cell size {doc.NativeClipboardCellSize.Width}x{doc.NativeClipboardCellSize.Height}");
 
                 bool zeroPair = FindZeroHorizontalPair(layer, out int px, out int py);
-                Check(zeroPair, "粘贴：找到 2x1 空白目标区");
+                Check(zeroPair, "Paste: found a 2x1 blank target area");
                 if (zeroPair)
                 {
                     int beforePaste = NativeTiles.CountNonZero(layer);
                     int pasted = doc.PasteNativeTiles(layer, px, py);
                     int afterPaste = NativeTiles.CountNonZero(layer);
                     Check(pasted == 2 && afterPaste == beforePaste + 2 && doc.NativeSelectionCount == 2,
-                        $"粘贴：写入 {pasted} 格到 ({px},{py})（count {beforePaste}->{afterPaste}）");
+                        $"Paste: wrote {pasted} cells at ({px},{py}) (count {beforePaste}->{afterPaste})");
                     Check(doc.Undo() && NativeTiles.CountNonZero(layer) == beforePaste && Digest(layer) == hash3,
-                        "粘贴：undo 恢复批量结果");
+                        "Paste: undo restores the batch result");
                     Check(doc.Redo() && NativeTiles.CountNonZero(layer) == beforePaste + 2,
-                        "粘贴：redo 恢复粘贴结果");
+                        "Paste: redo restores the paste result");
                     Check(doc.Undo() && NativeTiles.CountNonZero(layer) == beforePaste && Digest(layer) == hash3,
-                        "粘贴：再 undo 回到批量结果");
+                        "Paste: undo again returns to the batch result");
                 }
 
                 doc.SetNativeSelection(pair);
                 int cut = doc.CutNativeSelection();
                 Check(cut == 2 && NativeTiles.CountNonZero(layer) == n3 - 2 && doc.NativeClipboardCount == 2,
-                    $"剪切：{cut} 格（count {n3}->{NativeTiles.CountNonZero(layer)}）");
+                    $"Cut: {cut} cells (count {n3}->{NativeTiles.CountNonZero(layer)})");
                 Check(doc.Undo() && NativeTiles.CountNonZero(layer) == n3 && Digest(layer) == hash3,
-                    "剪切：undo 恢复");
+                    "Cut: undo restores");
 
                 doc.SetNativeSelection(pair);
                 int deleted = doc.DeleteNativeTileSelection();
                 Check(deleted == 2 && NativeTiles.CountNonZero(layer) == n3 - 2,
-                    $"删除：{deleted} 格（count {n3}->{NativeTiles.CountNonZero(layer)}）");
+                    $"Delete: {deleted} cells (count {n3}->{NativeTiles.CountNonZero(layer)})");
                 Check(doc.Undo() && NativeTiles.CountNonZero(layer) == n3 && Digest(layer) == hash3,
-                    "删除：undo 恢复");
+                    "Delete: undo restores");
             }
             // ---- K: paint bucket ----
             doc.PushUndo();
             int c4 = NativeTileEdit.FloodFill(layer, brush, new Point(candidate.FloodX, candidate.FloodY));
             int n4 = NativeTiles.CountNonZero(layer);
             Check(c4 > 0 && n4 == n3 + c4,
-                $"K：油漆桶（changed={c4}, count {n3}->{n4}）");
+                $"K: paint bucket (changed={c4}, count {n3}->{n4})");
             string finalHash = Digest(layer);
             // Right-click erase goes through FloodErase: it clears a whole connected region, and undo must restore the paint-bucket result.
             doc.PushUndo();
             int cErase = NativeTileEdit.FloodErase(layer, new Point(candidate.FloodX, candidate.FloodY));
             int nErase = NativeTiles.CountNonZero(layer);
             Check(cErase > 0 && nErase == n4 - cErase,
-                $"X：右键 FloodErase 连通区域（changed={cErase}, count {n4}->{nErase}）");
+                $"X: right-click FloodErase connected region (changed={cErase}, count {n4}->{nErase})");
             Check(doc.Undo() && NativeTiles.CountNonZero(layer) == n4 && Digest(layer) == finalHash,
-                "X：FloodErase undo 恢复油漆桶结果");
+                "X: FloodErase undo restores the paint-bucket result");
 
             // ---- undo restores everything ----
             bool undone = true;
@@ -242,7 +242,7 @@ public static class NativeTilesSelfTest
             int nu = NativeTiles.CountNonZero(layer);
             string hu = Digest(layer);
             Check(undone && nu == baseCount && hu == baseHash,
-                $"undo x4：恢复基线（count={nu}, hash {(hu == baseHash ? "一致" : "不一致")}）");
+                $"undo x4: restores baseline (count={nu}, hash {(hu == baseHash ? "match" : "mismatch")})");
 
             // ---- redo everything ----
             bool redone = true;
@@ -250,18 +250,18 @@ public static class NativeTilesSelfTest
             int nr = NativeTiles.CountNonZero(layer);
             string hr = Digest(layer);
             Check(redone && nr == n4 && hr == finalHash,
-                $"redo x4：恢复批量结果（count={nr}, hash {(hr == finalHash ? "一致" : "不一致")}）");
+                $"redo x4: restores the batch result (count={nr}, hash {(hr == finalHash ? "match" : "mismatch")})");
 
-            Check(doc.Undo(), "undo/redo 穿越：undo #1");
+            Check(doc.Undo(), "undo/redo traversal: undo #1");
             bool midDifferent = NativeTiles.CountNonZero(layer) != n4 || Digest(layer) != finalHash;
-            Check(midDifferent, "undo/redo 穿越：中间态确实不同");
+            Check(midDifferent, "undo/redo traversal: intermediate state is indeed different");
             Check(doc.Redo() && NativeTiles.CountNonZero(layer) == n4 && Digest(layer) == finalHash,
-                "undo/redo 穿越：redo #1 回到批量结果");
+                "undo/redo traversal: redo #1 returns to the batch result");
 
 
             // ---- save ----
             var save = doc.Save(outWin, false, fixture);
-            Check(save.Ok && File.Exists(outWin), "save：写入 out.win" + (save.Ok ? "" : "（" + save.Error + "）"));
+            Check(save.Ok && File.Exists(outWin), "save: wrote out.win" + (save.Ok ? "" : " (" + save.Error + ")"));
             if (save.Ok)
             {
                 Note($"out.win: {new FileInfo(outWin).Length} bytes");
@@ -271,35 +271,35 @@ public static class NativeTilesSelfTest
             // ---- Re-read GameData and compare ----
             using var gd2 = new GameData(outWin);
             var room2 = gd2.FindRoom(roomName);
-            Check(room2 != null, "reload：按房间名重新找到房间");
+            Check(room2 != null, "reload: found the room again by name");
             if (room2 != null)
             {
                 var layer2 = FindLayer(room2, layerName);
-                Check(layer2 != null, "reload：按图层名重新找到原生 Tiles 层");
+                Check(layer2 != null, "reload: found the native Tiles layer again by name");
                 if (layer2 != null)
                 {
                     int n5 = NativeTiles.CountNonZero(layer2);
                     string h5 = Digest(layer2);
                     Check(n5 == n4 && h5 == finalHash,
-                        $"reload：计数与内容一致（count={n5}, hash {(h5 == finalHash ? "一致" : "不一致")}）");
+                        $"reload: count and content match (count={n5}, hash {(h5 == finalHash ? "match" : "mismatch")})");
 
                     // ---- undo/redo traversal after reload (erase a single cell) ----
                     using var doc2 = new EditorDocument(gd2, outWin);
                     doc2.OpenRoom(room2);
                     var hit = FirstNonZero(layer2);
-                    Check(hit.HasValue, "reload：可找到非零格用于穿越测试");
+                    Check(hit.HasValue, "reload: found a non-zero cell for the traversal test");
                     if (hit.HasValue)
                     {
                         doc2.PushUndo();
                         int ce = NativeTileEdit.EraseCells(layer2, new[] { hit.Value });
                         int n6 = NativeTiles.CountNonZero(layer2);
-                        Check(ce == 1 && n6 == n4 - 1, $"reload 穿越：擦除 1 格（count {n4}->{n6}）");
+                        Check(ce == 1 && n6 == n4 - 1, $"reload traversal: erased 1 cell (count {n4}->{n6})");
                         Check(doc2.Undo() && NativeTiles.CountNonZero(layer2) == n4 && Digest(layer2) == finalHash,
-                            "reload 穿越：undo 恢复");
+                            "reload traversal: undo restores");
                         Check(doc2.Redo() && NativeTiles.CountNonZero(layer2) == n4 - 1,
-                            "reload 穿越：redo 擦除");
+                            "reload traversal: redo erases");
                         Check(doc2.Undo() && NativeTiles.CountNonZero(layer2) == n4 && Digest(layer2) == finalHash,
-                            "reload 穿越：再 undo 回到最终内容");
+                            "reload traversal: undo again returns to the final content");
                     }
                     doc2.Dispose();
                 }
@@ -312,7 +312,7 @@ public static class NativeTilesSelfTest
             using (var layerGd = new GameData(sourceWin))
             {
                 var layerRoom = layerGd.FindRoom(roomName);
-                Check(layerRoom != null, "AddTileLayer：按房间名找到目标房间");
+                Check(layerRoom != null, "AddTileLayer: found the target room by name");
                 if (layerRoom != null)
                 {
                     var preferred = layerRoom.Layers?.FirstOrDefault(NativeTiles.IsNative)?.TilesData?.Background;
@@ -320,21 +320,21 @@ public static class NativeTilesSelfTest
                     var added = RoomEdit.AddTileLayer(layerGd.Data, layerRoom, "C3c Native Added", -12345, preferred);
                     int afterLayers = layerRoom.Layers?.Count(NativeTiles.IsNative) ?? 0;
                     Check(added != null && NativeTiles.IsNative(added) && afterLayers == beforeLayers + 1,
-                        $"AddTileLayer：新建原生 Tiles 层（原生层 {beforeLayers}->{afterLayers}）");
+                        $"AddTileLayer: created a native Tiles layer (native layers {beforeLayers}->{afterLayers})");
                     if (added?.TilesData != null)
                     {
-                        Check(added.AssetsData?.LegacyTiles == null, "AddTileLayer：未创建 LegacyTiles 兼容层");
+                        Check(added.AssetsData?.LegacyTiles == null, "AddTileLayer: no LegacyTiles compatibility layer was created");
                         var td = added.TilesData;
                         Check(td.Background != null && td.TilesX > 0 && td.TilesY > 0,
-                            $"AddTileLayer：tileset={GameData.Name(td.Background?.Name)} grid={td.TilesX}x{td.TilesY}");
+                            $"AddTileLayer: tileset={GameData.Name(td.Background?.Name)} grid={td.TilesX}x{td.TilesY}");
                         int rows = NativeTiles.Rows(added);
                         bool shape = rows == (int)td.TilesY;
                         for (int y = 0; shape && y < rows; y++) shape = NativeTiles.Cols(added, y) == (int)td.TilesX;
-                        Check(shape, "AddTileLayer：每行长度严格等于 TilesX（满足 UTMT 序列化约束）");
+                        Check(shape, "AddTileLayer: every row length exactly equals TilesX (satisfies UTMT serialization constraint)");
                         var addedBrush = NativeTileBrush.FromValue(td.Background, candidate.SampleValue);
                         int painted = NativeTileEdit.PaintCells(added, addedBrush, new[] { new Point(0, 0) });
                         Check(painted == 1 && NativeTiles.CountNonZero(added) == 1,
-                            "AddTileLayer：在 (0,0) 写入 1 个原生 tile");
+                            "AddTileLayer: wrote 1 native tile at (0,0)");
                         string addedName = GameData.Name(added.LayerName);
                         using (var fs = File.Create(outLayerWin)) UndertaleIO.Write(fs, layerGd.Data, m => { });
                         using (var gd3 = new GameData(outLayerWin))
@@ -344,7 +344,7 @@ public static class NativeTilesSelfTest
                                 NativeTiles.IsNative(l) &&
                                 string.Equals(GameData.Name(l.LayerName), addedName, StringComparison.OrdinalIgnoreCase));
                             Check(added3 != null && NativeTiles.CountNonZero(added3) == 1,
-                                $"AddTileLayer：保存后重读，新层 {addedName} 仍有 1 个原生 tile");
+                                $"AddTileLayer: after save and reload, the new layer {addedName} still has 1 native tile");
                             Note($"out-layer.win: {new FileInfo(outLayerWin).Length} bytes");
                         }
                     }
@@ -352,17 +352,17 @@ public static class NativeTilesSelfTest
             }
 
             string srcHashAfter = Sha256(srcFull);
-            Check(srcHashAfter == srcHashBefore, "源文件只读：测试前后 SHA256 不变");
-            Check(srcHashBefore != Sha256(outWin), "out.win 与源文件不同（确实写入了内容）");
+            Check(srcHashAfter == srcHashBefore, "Source file read-only: SHA256 unchanged before and after the test");
+            Check(srcHashBefore != Sha256(outWin), "out.win differs from the source file (content was actually written)");
             Check(File.Exists(outLayerWin) && srcHashBefore != Sha256(outLayerWin),
-                "out-layer.win 已生成且与源文件不同");
+                "out-layer.win was created and differs from the source file");
 
-            Console.WriteLine(fails == 0 ? "RESULT PASS native-tiles-test" : $"RESULT FAIL native-tiles-test ({fails} 项失败)");
+            Console.WriteLine(fails == 0 ? "RESULT PASS native-tiles-test" : $"RESULT FAIL native-tiles-test ({fails} failures)");
             return fails == 0 ? 0 : 1;
         }
         catch (Exception ex)
         {
-            Console.WriteLine("FAIL 异常：" + ex);
+            Console.WriteLine("FAIL exception: " + ex);
             return 1;
         }
     }

@@ -751,8 +751,8 @@ public static class RoomEdit
             return layer;
         }
 
-        Console.Error.WriteLine("[mapedit] 房间 " + GameData.Name(room.Name) +
-            " 没有可用的原生 tileset（Texture 或 GMS2TileWidth/Height 缺失），退回 LegacyTiles Assets 层");
+        Console.Error.WriteLine("[mapedit] Room " + GameData.Name(room.Name) +
+            " has no usable native tileset (Texture or GMS2TileWidth/Height missing); falling back to the LegacyTiles Assets layer");
         var legacy = new UndertaleRoom.Layer
         {
             LayerName = data.Strings.MakeString(UniqueLayerName(room, name ?? "Assets")),

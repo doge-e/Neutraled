@@ -48,7 +48,7 @@ internal sealed class AutoTileLearnDialog : Form
         _set = existing ?? new AutoTileRuleSet();
         _savePath = savePath;
 
-        Text = "从选区学习自动拼接规则";
+        Text = "Learn Autotile Rules from Selection";
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
@@ -61,18 +61,18 @@ internal sealed class AutoTileLearnDialog : Form
         Font = Theme.UI(9f);
 
         string source = cellRect is { Width: > 0, Height: > 0 } r
-            ? $"选区 {r.Width}×{r.Height} 格（列 {r.X}、行 {r.Y}）"
-            : $"整层所有非空格（{_layers.Count} 个原生瓦片层）";
+            ? $"selection {r.Width}×{r.Height} cells (col {r.X}, row {r.Y})"
+            : $"all non-empty cells in the whole layer ({_layers.Count} native tile layers)";
         var caption = new Label
         {
-            Text = $"tileset：{tilesetKey}　·　来源：{source}\r\n" +
-                   "对选区里每个非空格，按中心 tile 统计它 8 邻域的取值；只有某方向出现频率达到阈值才写成约束。\r\n" +
-                   "规则会写进：" + savePath,
+            Text = $"tileset: {tilesetKey} · source: {source}\r\n" +
+                   "For every non-empty cell in the selection, count the values of its 8 neighbors around the center tile; a direction is written as a constraint only when its frequency reaches the threshold.\r\n" +
+                   "Rules will be written to: " + savePath,
         };
         caption.SetBounds(16, 12, 628, 52);
         Theme.StyleLabel(caption, Theme.TextDim);
 
-        var thresholdLabel = new Label { Text = "置信度阈值：" };
+        var thresholdLabel = new Label { Text = "Confidence threshold: " };
         thresholdLabel.SetBounds(16, 74, 84, 22);
         Theme.StyleLabel(thresholdLabel);
 
@@ -86,7 +86,7 @@ internal sealed class AutoTileLearnDialog : Form
         _threshold.ForeColor = Theme.Text;
         _threshold.BorderStyle = BorderStyle.FixedSingle;
 
-        _relearn.Text = "按此阈值重新学习";
+        _relearn.Text = "Re-learn with this threshold";
         _relearn.SetBounds(176, 71, 150, 26);
         Theme.StyleButton(_relearn);
         _relearn.Click += (s, e) => LearnNow();
@@ -100,10 +100,10 @@ internal sealed class AutoTileLearnDialog : Form
         _list.BackColor = Theme.Bg2;
         _list.ForeColor = Theme.Text;
         _list.BorderStyle = BorderStyle.FixedSingle;
-        _list.Columns.Add("启用", 48);
-        _list.Columns.Add("中心 tile", 96);
-        _list.Columns.Add("学到的方向约束（方向=邻接 tile id）", 380);
-        _list.Columns.Add("样本数", 72);
+        _list.Columns.Add("Enabled", 48);
+        _list.Columns.Add("Center tile", 96);
+        _list.Columns.Add("Learned direction constraints (direction=neighbor tile id)", 380);
+        _list.Columns.Add("Samples", 72);
         _list.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         _list.Resize += (s, e) => LayoutColumns();
 
@@ -112,18 +112,18 @@ internal sealed class AutoTileLearnDialog : Form
 
         var hint = new Label
         {
-            Text = "阈值越高越保守（只学几乎从不例外的方向）；取消勾选的行不会写进规则文件。\r\n" +
-                   "勾选「启用」的行按当前规则集同名替换（名字是「tile <中心 id>」）。",
+            Text = "A higher threshold is more conservative (only directions that almost never differ are learned); unchecked rows are not written to the rule file.\r\n" +
+                   "Checked rows replace same-named rules in the current rule set (named 'tile <center id>').",
         };
         hint.SetBounds(16, 376, 628, 40);
         Theme.StyleLabel(hint, Theme.TextDim);
 
-        _ok.Text = "保存规则";
+        _ok.Text = "Save Rules";
         _ok.SetBounds(472, 414, 84, 28);
         Theme.StyleButton(_ok, true);
         _ok.Click += (s, e) => Confirm();
 
-        _cancel.Text = "取消";
+        _cancel.Text = "Cancel";
         _cancel.SetBounds(560, 414, 84, 28);
         Theme.StyleButton(_cancel);
         _cancel.DialogResult = DialogResult.Cancel;
@@ -183,13 +183,13 @@ internal sealed class AutoTileLearnDialog : Form
         {
             string ids = string.Join(", ", _result.SkippedTileIds.Take(12));
             if (_result.SkippedTileIds.Count > 12) ids += " …";
-            skipped = "（样本 < " + AutoTileLearn.MinSamples + " 跳过：" + ids + "）";
+            skipped = " (samples < " + AutoTileLearn.MinSamples + ", skipped " + ids + ")";
         }
-        _stats.Text = $"扫描非空格 {_result.ScannedCells} / 生成规则 {_result.GeneratedRules} / 跳过 {_result.SkippedCenters} 个中心 tile{skipped}" +
-                      $"　·　阈值 {threshold:0.00}";
+        _stats.Text = $"Non-empty cells scanned: {_result.ScannedCells} / rules generated: {_result.GeneratedRules} / skipped {_result.SkippedCenters} center tiles{skipped}" +
+                      $" · threshold {threshold:0.00}";
         if (_result.ScannedCells == 0)
         {
-            _stats.Text = "选区内没有原生图块（空格不算样本）：先在这个图层上画好一小块再学习。";
+            _stats.Text = "No native tiles in the selection (empty cells are not samples): paint a small patch on this layer first, then learn.";
         }
     }
 
@@ -203,7 +203,7 @@ internal sealed class AutoTileLearnDialog : Form
         }
         if (rules.Count == 0)
         {
-            MessageBox.Show(this, "没有勾选任何规则：至少要勾一行，或者点「取消」。", "学习自动拼接规则",
+            MessageBox.Show(this, "No rules checked: check at least one row, or click Cancel.", "Learn Autotile Rules",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
             return;
@@ -216,7 +216,7 @@ internal sealed class AutoTileLearnDialog : Form
             // so the caller does not assume "merged already" while canvas behavior diverges from disk.
             _set.Rules.Clear();
             _set.Rules.AddRange(before);
-            MessageBox.Show(this, "规则保存失败（目录不可写或磁盘已满）：\n" + _savePath, "学习自动拼接规则",
+            MessageBox.Show(this, "Failed to save rules (directory not writable or disk full):\n" + _savePath, "Learn Autotile Rules",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             DialogResult = DialogResult.None;
             return;

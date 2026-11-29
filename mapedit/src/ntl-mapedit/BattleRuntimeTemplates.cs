@@ -110,18 +110,18 @@ function ntlb_find(_key)
     Files["ntlb_init"] = """
 function ntlb_init(_dataText)
 {
-    // 多个战斗/剧情 mod 共存（2026-11-10）：初始化只做一次，之后每个 mod 的 main 只合并自己的配置。
-    // 数据由**入口脚本**传入（生成器把 JSON 内嵌进 main.gml）：注入器只改入口脚本的名字
-    //（ntl_<id>_main），而 gml/ntlb_data.gml 这类同名脚本多个 mod 只会留下一个 ——
-    // 靠 main 自带数据，第二个 mod 才不会读到第一个 mod 的配置。旧 mod 不带参数调用时
-    // 仍回退到 ntlb_data_json()，保持兼容。
-    // 修前：第二个 mod 到这里直接 return 1，它的战斗/剧情/console 命令全部静默消失
-    //（实测 battle.demo 先加载时，battle.selftest 的 record 命令根本没注册）。
+    // Multiple battle/cutscene mods coexisting (2026-11-10): initialization runs only once; after that each mod's main only merges its own config.
+    // The data is passed in by the **entry script** (the generator embeds the JSON into main.gml): the injector only renames the entry script
+    //(ntl_<id>_main), and for same-named scripts such as gml/ntlb_data.gml only one copy remains when multiple mods are present --
+    // because main carries its own data, the second mod does not read the first mod's config. When an old mod is called without arguments
+    // it still falls back to ntlb_data_json(), staying compatible.
+    // Before the fix: the second mod hit this and returned 1, so all of its battle/cutscene/console commands silently vanished
+    //(measured: when battle.demo loaded first, battle.selftest's record command was never registered).
     var _first = 0;
-    // 旧版生成器（2026-11-10 之前）的 ntlb_init 不会创建 ntlb_set_val / ntlb_settings 等全局，
-    // 新版 mod 若在它之后加载，追加分支会 ds_map_replace(undefined, ...) 直接崩掉整局
-    //（实测：battle.demo 旧版先跑 + battle.selftest 新版 → 无 [就绪] 日志、进程退出）。
-    // 状态缺关键全局时视为首个 mod 重置，并在日志里提示重新生成旧 mod。
+    // ntlb_init from the old generator (before 2026-11-10) does not create globals such as ntlb_set_val / ntlb_settings,
+    // so if a new mod loads after it, the append branch calls ds_map_replace(undefined, ...) and crashes the whole run
+    //(measured: old battle.demo runs first + new battle.selftest -> no [ready] log, and the process exits).
+    // When key globals are missing from the state, treat it as the first mod and reset, and log a hint to regenerate the old mod.
     var _stale = 0;
     if (variable_global_exists("ntlb_ready") && global.ntlb_ready == 1)
     {
@@ -133,7 +133,7 @@ function ntlb_init(_dataText)
         }
     }
     if (_stale == 1) {
-        ntl_log("ntlb", "[警告] 检测到旧版战斗 mod 的初始化状态不完整，重置全局状态（旧版 mod 请用新版 MER 重新生成）");
+        ntl_log("ntlb", "[warn] incomplete init state from an older battle mod; resetting global state (regenerate the old mod with the new MER)");
     }
     if (!variable_global_exists("ntlb_ready") || global.ntlb_ready != 1 || _stale == 1)
     {
@@ -170,7 +170,7 @@ function ntlb_init(_dataText)
     global.ntlb_cut_actor = noone;
     global.ntlb_cut_sx = 0;
     global.ntlb_cut_sy = 0;
-    // 游戏内录制（剧情动作）：记录玩家移动/朝向/精灵与手写文本，导出为 MER 可导入的管道文本。
+    // In-game recording (cutscene actions): records player movement/facing/sprite and hand-written text, exported as pipe-delimited text that MER can import.
     global.ntlb_rec_active = 0;
     global.ntlb_rec_lines = [];
     global.ntlb_rec_room = "";
@@ -197,11 +197,11 @@ function ntlb_init(_dataText)
         _cfg = json_parse(_txt);
         if (is_struct(_cfg)) _ok = 1;
     } catch (e) {
-        ntl_log("ntlb", "[错误] 战斗配置解析失败: " + string(e));
+        ntl_log("ntlb", "[error] failed to parse battle config: " + string(e));
     }
-    if (_ok == 0) { ntl_log("ntlb", "[错误] 没有可用的战斗配置，模块不启用"); return 0; }
+    if (_ok == 0) { ntl_log("ntlb", "[error] no usable battle config; module disabled"); return 0; }
 
-    // 同一个 mod 的 main 可能被 on_init 重复广播调用：按 mod.id 去重。
+    // The same mod's main may be called repeatedly by the on_init broadcast: deduplicate by mod.id.
     var _mid = ntlb_str(ntlb_get(_cfg, "mod"), "id", "");
     if (_mid == "") _mid = "mod" + string(array_length(global.ntlb_mod_ids) + 1);
     for (var _mi = 0; _mi < array_length(global.ntlb_mod_ids); _mi += 1)
@@ -216,30 +216,30 @@ function ntlb_init(_dataText)
     for (var _i = 0; _i < array_length(_bs); _i += 1) {
         if (ntlb_bool(_bs[_i], "enabled", true)) { array_push(global.ntlb_battles, _bs[_i]); _bAdd += 1; }
     }
-    // _append 语义：1 = 不是第一个 mod，保留已有数据继续追加；0 = 第一个 mod，重置。
-    // 因此要传 1 - _first（修前传 _first 是反的：首个 mod 变成“追加”到未初始化的表 → 崩溃；
-    // 后续 mod 反而重置，抹掉前面 mod 的设置/对话/剧情）。
+    // _append semantics: 1 = not the first mod, keep the existing data and keep appending; 0 = the first mod, reset.
+    // So pass 1 - _first (before the fix passing _first was inverted: the first mod "appended" to an uninitialized map -> crash;
+    // and later mods reset instead, wiping out the settings/dialogues/cutscenes of the earlier mods).
     ntlb_settings_init(1 - _first);
     ntlb_dialogues_init(1 - _first);
     ntlb_cutscenes_init(1 - _first);
     global.ntlb_ready = 1;
-    // 帧钩子只挂一次（同一帧不能跑多遍），但控制台命令每个 mod 都要注册：
-    // 同名命令 ntl_console_register 内部是 ds_map_replace，后加载的 mod 覆盖同名前缀即可；
-    // 这样即便先加载的旧版本 mod 只挂了钩子，后面新生成的 mod 的 record 等命令也不会被吞掉。
+    // The frame hook is installed only once (it must not run multiple times per frame), but console commands must be registered by every mod:
+    // ntl_console_register uses ds_map_replace internally for same-named commands, so a later-loaded mod overriding the same prefix is enough;
+    // this way, even if an older mod loaded first only installed the hook, commands such as record from a newly generated mod are not swallowed.
     if (_first == 1)
     {
         ntl_hook("on_frame", ntlb_frame);
     }
-    ntl_console_register("battle", "Neutraled 战斗：列出/启动/停止配置的战斗", ntlb_cmd, "battle list|start <id>|ow <id>|stop|info", "action");
-    ntl_console_register("dialogue", "Neutraled 纯对话：列出/播放配置的对话", ntlb_cmd_dialogue, "dialogue list|start <id>|stop", "action");
-    ntl_console_register("cutscene", "Neutraled 简单剧情：列出/播放配置的剧情", ntlb_cmd_cutscene, "cutscene list|start <id>|stop", "action");
-    ntl_console_register("record", "Neutraled 游戏内录制：录制玩家动作并导出为 MER 可导入的剧情步骤", ntlb_cmd_record, "record start|stop|text <文本>|list|clear", "action");
-    ntl_console_register("setting", "Neutraled mod 设置项：列出/修改（实时生效）", ntlb_cmd_setting, "setting list|set <id> <值>|reset <id>", "action");
-    ntl_log("ntlb", "[就绪] " + _mid + ": 合并 " + string(_bAdd) + " 场战斗；累计 "
-        + string(array_length(global.ntlb_battles)) + " 场战斗、"
-        + string(array_length(global.ntlb_dialogues)) + " 段对话、"
-        + string(array_length(global.ntlb_cutscenes)) + " 段剧情、"
-        + string(array_length(global.ntlb_settings)) + " 个设置项（控制台: battle / dialogue / cutscene / record / setting）");
+    ntl_console_register("battle", "Neutraled battles: list / start / stop configured battles", ntlb_cmd, "battle list|start <id>|ow <id>|stop|info", "action");
+    ntl_console_register("dialogue", "Neutraled dialogue-only: list / play configured dialogues", ntlb_cmd_dialogue, "dialogue list|start <id>|stop", "action");
+    ntl_console_register("cutscene", "Neutraled cutscenes: list / play configured cutscenes", ntlb_cmd_cutscene, "cutscene list|start <id>|stop", "action");
+    ntl_console_register("record", "Neutraled in-game recording: record player actions and export them as MER-importable cutscene steps", ntlb_cmd_record, "record start|stop|text <text>|list|clear", "action");
+    ntl_console_register("setting", "Neutraled mod settings: list / modify (applied live)", ntlb_cmd_setting, "setting list|set <id> <value>|reset <id>", "action");
+    ntl_log("ntlb", "[ready] " + _mid + ": merged " + string(_bAdd) + " battles; total "
+        + string(array_length(global.ntlb_battles)) + " battles, "
+        + string(array_length(global.ntlb_dialogues)) + " dialogues, "
+        + string(array_length(global.ntlb_cutscenes)) + " cutscenes, "
+        + string(array_length(global.ntlb_settings)) + " settings (console: battle / dialogue / cutscene / record / setting)");
     return 1;
 }
 """;
@@ -250,7 +250,7 @@ function ntlb_frame(_args)
 {
     if (!variable_global_exists("ntlb_ready")) return 0;
     if (global.ntlb_ready != 1) return 0;
-    // 控制台可能在章节还在加载（还没有 obj_mainchara）时就被调用：先挂起，等玩家实例出现再开战。
+    // The console may be invoked while the chapter is still loading (obj_mainchara not created yet): hold the request and start the battle once the player instance appears.
     var _mc0 = asset_get_index("obj_mainchara");
     if (variable_global_exists("ntlb_wait_start") && is_struct(global.ntlb_wait_start))
     {
@@ -263,16 +263,16 @@ function ntlb_frame(_args)
         return 0;
     }
     if (!variable_global_exists("flag")) return 0;
-    // 战斗监督必须在「主角实例存在」守卫之前：玩家全灭会立刻进 GAME OVER，obj_mainchara 被销毁，
-    // 放在守卫之后则失败判定/失败效果永远不会执行（真机实测：画面已经 GAME OVER，但日志里没有判负行）。
+    // The battle supervisor must come before the "player instance exists" guard: a party wipe enters GAME OVER immediately and obj_mainchara is destroyed,
+    // so after the guard the defeat check/defeat effects would never run (verified on a real run: the screen was already GAME OVER, yet the log had no defeat line).
     if (global.ntlb_pending >= 0) { ntlb_battle_tick(); return 0; }
     var _mc = _mc0;
     if (_mc < 0 || !instance_exists(_mc)) return 0;
-    // 游戏内录制：不打断任何现有流程，只旁观玩家状态并在 stop 时导出。
+    // In-game recording: does not interrupt any existing flow, only observes player state and exports on stop.
     ntlb_record_tick();
-    // 剧情进行中：由剧情状态机接管（其中可能包含对话），播完才继续检查其它触发。
+    // Cutscene in progress: the cutscene state machine takes over (it may include dialogue); other triggers are only checked again after it finishes.
     if (global.ntlb_cut_active == 1) { ntlb_cutscene_tick(); return 0; }
-    // 纯对话进行中：等 obj_dialoguer 自己结束（结束后执行 end effects）。
+    // Pure dialogue in progress: wait for obj_dialoguer to end on its own (end effects are executed after it ends).
     if (global.ntlb_dialog_active == 1) { ntlb_dialogue_tick(); return 0; }
     if (global.ntlb_ow_active == 1) return 0;
     ntlb_check_cutscenes();
@@ -301,7 +301,7 @@ function ntlb_check_triggers()
         var _room = ntlb_str(_tr, "room", "");
         var _rf = ntlb_num(_tr, "requiredFlag", 0);
         var _r = ntlb_num(_tr, "radius", 0);
-        // 没有任何条件的战斗只能手动 battle start，不自动触发
+        // A battle with no conditions can only be started manually with battle start; it never triggers automatically
         if (_room == "" && _rf <= 0 && _r <= 0) continue;
         if (_room != "" && _room != _rm) continue;
         if (_rf > 0 && ntlb_flag(_rf) == 0) continue;
@@ -311,18 +311,18 @@ function ntlb_check_triggers()
         var _tx = ntlb_num(_tr, "x", 0);
         var _ty = ntlb_num(_tr, "y", 0);
         if (_r > 0 && point_distance(_px, _py, _tx, _ty) > _r) continue;
-        // auto = 进房间/进半径就开战；interact = 还要站进原版交互矩形并按 Z/Enter（obj_mainchara_Step 的四向矩形）。
+        // auto = start the battle on entering the room/radius; interact = additionally stand inside the vanilla interaction rectangle and press Z/Enter (the four-direction rectangles in obj_mainchara_Step).
         var _tm = ntlb_str(_b, "triggerMode", "auto");
         if (_tm == "interact") {
             if (!button1_p()) continue;
             if (!ntlb_in_interact_zone(_tx, _ty)) continue;
         }
         var _kind = ntlb_str(_b, "kind", "encounter");
-        // 实时读取设置项：关掉对应功能后不再自动触发。
+        // Reads the setting live: once the corresponding feature is disabled, it no longer triggers automatically.
         if (_kind == "overworld") { if (ntlb_feature("overworldEnabled", 1) == 0) continue; }
         else { if (ntlb_feature("battlesEnabled", 1) == 0) continue; }
         if (ntlb_bool(_tr, "once", true)) ntlb_once_mark(_key, _persist);
-        ntl_log("ntlb", "[触发] " + _key + "（房间 " + _rm + "）");
+        ntl_log("ntlb", "[trigger] " + _key + " (room " + _rm + ")");
         if (_kind == "overworld") ntlb_start_overworld(_b);
         else ntlb_start_encounter(_b);
         return 1;
@@ -339,8 +339,8 @@ function ntlb_setup_slots(_b)
     var _n = array_length(_en);
     var _vx = __view_get(0, 0);
     var _vy = __view_get(1, 0);
-    // 缺省敌人：优先用本 mod 生成的自定义敌人对象（任何章节都存在；原版 dummy 在章节 2 等版本里
-    // 缺少 recruitable 等父对象变量，直接拿它顶槽会在 scr_monster_makeinstance 的 event_user(15) 报错）。
+    // Default enemy: prefer the custom enemy object generated by this mod (it exists in every chapter; the vanilla dummy in chapter 2 and other versions
+    // lacks parent-object variables such as recruitable, and using it for the slot errors out in scr_monster_makeinstance's event_user(15)).
     var _dummy = asset_get_index("@@ENEMY_OBJ@@");
     if (_dummy < 0) _dummy = asset_get_index("obj_dummyenemy");
     for (var _i = 0; _i < 3; _i += 1) {
@@ -348,11 +348,11 @@ function ntlb_setup_slots(_b)
             var _e = _en[_i];
             var _obj = asset_get_index(ntlb_str(_e, "object", ""));
             if (_obj < 0) _obj = _dummy;
-            // monstertype 决定 scr_monstersetup() 走哪个 if 分支：它开头就 scr_monster_actreset(myself)
-            // 清空全部 act 字段，然后按 type 覆盖 name/hp/at/df/exp/gold/canact/actname…。
-            // 之前固定写 1 → 所有自定义敌人都被覆盖成 ch4 type 1（HP 130 / AT 7 / 4 个 act），
-            // MER 里配的 HP/AT/DF/act 全部失效。改为「本 mod 自己接管」的哨兵值 0：
-            // 0 不命中任何分支，scr_monstersetup 只会重置 act 表，随后由 ntlb_enemy_setup 写回 MER 的配置。
+            // monstertype decides which if branch scr_monstersetup() takes: it starts with scr_monster_actreset(myself)
+            // to clear all act fields, then overwrites name/hp/at/df/exp/gold/canact/actname... according to type.
+            // It used to be hard-coded to 1 -> all custom enemies were overwritten as ch4 type 1 (HP 130 / AT 7 / 4 acts),
+            // so every HP/AT/DF/act configured in the MER was discarded. Changed to the sentinel value 0 meaning "this mod handles it itself":
+            // 0 matches no branch, so scr_monstersetup only resets the act table, and ntlb_enemy_setup then writes the MER config back.
             global.monstertype[_i] = 0;
             global.monsterinstancetype[_i] = _obj;
             var _ex = ntlb_num(_e, "x", -1);
@@ -379,21 +379,21 @@ function ntlb_start_encounter(_b)
 {
     if (!is_struct(_b)) return 0;
     if (ntlb_feature("battlesEnabled", 1) == 0) {
-        ntl_log("ntlb", "[战斗] 已被 mod 设置项禁用（battlesEnabled），不启动");
+        ntl_log("ntlb", "[battle] disabled by the mod setting (battlesEnabled); not starting");
         return -1;
     }
     var _mc0 = asset_get_index("obj_mainchara");
     if (_mc0 < 0 || !instance_exists(_mc0))
     {
-        // 房间还没加载完：挂起，由 ntlb_frame 在玩家出现后重试（见 ntlb_init 里的 wait_start 初始化）。
+        // Room not loaded yet: hold, and ntlb_frame retries after the player appears (see the wait_start init in ntlb_init).
         global.ntlb_wait_start = _b;
-        ntl_log("ntlb", "[战斗] 玩家尚未就绪，已挂起开战请求");
+        ntl_log("ntlb", "[battle] player not ready yet; start request queued");
         return -1;
     }
     var _bc = asset_get_index("obj_battlecontroller");
-    if (_bc >= 0 && instance_exists(_bc)) { ntl_log("ntlb", "[战斗] 已有战斗在进行，忽略"); return 0; }
+    if (_bc >= 0 && instance_exists(_bc)) { ntl_log("ntlb", "[battle] a battle is already running; ignored"); return 0; }
     var _ec = asset_get_index("obj_encounterbasic");
-    if (_ec < 0) { ntl_log("ntlb", "[错误] 找不到 obj_encounterbasic"); return 0; }
+    if (_ec < 0) { ntl_log("ntlb", "[error] obj_encounterbasic not found"); return 0; }
     global.ntlb_pending_battle = _b;
     global.ntlb_pending = 1;
     global.ntlb_battle_frame = 0;
@@ -404,9 +404,9 @@ function ntlb_start_encounter(_b)
     global.ntlb_turn_last = -1;
     global.ntlb_defeat_done = 0;
     global.encounterno = 0;
-    // 原版 obj_encounterbasic_Create_0 无条件用 with (global.cinstance[0])：
-    // 只有大世界队伍跟随者（caterpillar）在跑时才存在这份数组；在普通房间手动开战会
-    // 直接 "trying to index a variable which is not an array" 崩掉，所以缺省补两个空槽。
+    // Vanilla obj_encounterbasic_Create_0 unconditionally uses with (global.cinstance[0]):
+    // that array only exists while the overworld party follower (caterpillar) is running; starting a battle manually in a normal room
+    // crashes with "trying to index a variable which is not an array", so fill in two empty slots by default.
     if (!variable_global_exists("cinstance") || !is_array(global.cinstance))
     {
         global.cinstance = [-4, -4];
@@ -416,7 +416,7 @@ function ntlb_start_encounter(_b)
     instance_create(0, 0, _ec);
     ntlb_setup_slots(_b);
     global.interact = 1;
-    ntl_log("ntlb", "[战斗] 开始遭遇战: " + ntlb_str(_b, "id", "?"));
+    ntl_log("ntlb", "[battle] starting encounter: " + ntlb_str(_b, "id", "?"));
     return 1;
 }
 """;
@@ -445,10 +445,10 @@ function ntlb_monstersetup()
     var _acts = ntlb_arr(_e, "acts");
     var _na = min(6, array_length(_acts));
     for (var _j = 0; _j < 6; _j += 1) {
-        // 原版 ch1–ch5 的反编译源码里**没有** global.act / global.acttype / global.actspell
-        // （对 agentmode\dump\ch4 的 4652 个 .gml 全扫 = 0 命中），写它们只会凭空造出
-        // 以实例 id 为下标的巨大稀疏数组。真正被 scr_actinfo_temp 读取的字段是
-        // canact / actname / actdesc / actcost / actactor / actsimul（ch4 命中 734/742/294/177/208/281）。
+        // The decompiled vanilla ch1-ch5 sources do **not** have global.act / global.acttype / global.actspell
+        // (a full scan of the 4652 .gml files in agentmode\dump\ch4 = 0 hits); writing them would only create
+        // huge sparse arrays indexed by instance id. The fields actually read by scr_actinfo_temp are
+        // canact / actname / actdesc / actcost / actactor / actsimul (ch4 hits: 734/742/294/177/208/281).
         global.actactor[myself][_j] = 1;
         global.actcost[myself][_j] = 0;
         global.actsimul[myself][_j] = 0;
@@ -461,7 +461,7 @@ function ntlb_monstersetup()
             global.actname[myself][_j] = " ";
         }
     }
-    ntl_log("ntlb", "[敌人] 槽 " + string(myself) + " = " + global.monstername[myself] + "（HP " + string(global.monsterhp[myself]) + "）");
+    ntl_log("ntlb", "[enemy] slot " + string(myself) + " = " + global.monstername[myself] + " (HP " + string(global.monsterhp[myself]) + ")");
     return 1;
 }
 """;
@@ -470,9 +470,9 @@ function ntlb_monstersetup()
 function ntlb_enemy_create()
 {
     myself = -1;
-    // 原版敌人对象在 Create 里调 scr_enemy_object_init() 定义这一批变量；战斗控制器/绘制代码会直接读它们
-    // （例如章节 2 的 obj_battlecontroller_Draw 会读/写 flash、becomeflash、fsiner、sactionboxx/y），
-    // 自定义敌人对象没有父对象，必须自己补齐，否则一开战就 "Variable ... not set before reading it"。
+    // Vanilla enemy objects call scr_enemy_object_init() in Create to define this batch of variables; the battle controller/draw code reads them directly
+    // (for example chapter 2's obj_battlecontroller_Draw reads/writes flash, becomeflash, fsiner, sactionboxx/y),
+    // and custom enemy objects have no parent object, so they must define them themselves; otherwise the battle immediately errors out with "Variable ... not set before reading it".
     becomeflash = 0;
     flash = 0;
     turnt = 0;
@@ -584,7 +584,7 @@ function ntlb_spawn_turn(_b)
             _inst.target = mytarget;
             var _dmg = ntlb_num(_g, "damage", 0);
             if (_dmg <= 0) _dmg = global.monsterat[myself] * 5;
-            // 实时读取「弹幕伤害 %」设置项：0 = 打不到人，100 = 原始伤害，200 = 双倍。
+            // Reads the "bullet damage %" setting live: 0 = cannot hit anything, 100 = original damage, 200 = double.
             var _pct = ntlb_feature("barrageDamagePercent", 100);
             if (_pct < 0) _pct = 0;
             if (_pct != 100) _dmg = round(_dmg * _pct / 100);
@@ -607,7 +607,7 @@ function ntlb_spawn_turn(_b)
     global.fc = 0;
     global.battlemsg[0] = ntlb_str(_t, "message", "");
     global.ntlb_turns += 1;
-    ntl_log("ntlb", "[弹幕] 第 " + string(global.ntlb_turns) + " 回合（" + string(array_length(_bars)) + " 组，持续 " + string(_dur) + " 帧）");
+    ntl_log("ntlb", "[barrage] turn " + string(global.ntlb_turns) + " (" + string(array_length(_bars)) + " sets, lasting " + string(_dur) + " frames)");
     return 1;
 }
 """;
@@ -626,7 +626,7 @@ function ntlb_enemy_step()
     var _en = ntlb_arr(_b, "enemies");
     var _e = undefined;
     if (myself < array_length(_en)) _e = _en[myself];
-    // ① 首次进入菜单：扔气泡文本（enemyblcon 是原版通用气泡）
+    // (1) First entry into the menu: show the bubble text (enemyblcon is the vanilla generic bubble)
     if (global.mnfight == 1 && talked == 0) {
         scr_randomtarget();
         global.msg[0] = ntlb_str(_b, "startMessage", "");
@@ -636,7 +636,7 @@ function ntlb_enemy_step()
         talked = 1;
         talktimer = 0;
     }
-    // ② 气泡结束 → 进入防御回合
+    // (2) Bubble ends -> enter the defending turn
     if (talked == 1 && global.mnfight == 1) {
         rtimer = 0;
         scr_blconskip(15);
@@ -646,7 +646,7 @@ function ntlb_enemy_step()
         }
         return 0;
     }
-    // ③ 防御回合：到点生成弹幕（多敌人时用全局去重，只生成一次）
+    // (3) Defending turn: spawn bullets when due (with multiple enemies, deduplicate globally so they spawn only once)
     if (global.mnfight == 2 && attacked == 0) {
         rtimer += 1;
         var _pre = max(1, ntlb_num(_b, "preTurnDelay", 24));
@@ -661,7 +661,7 @@ function ntlb_enemy_step()
         }
         return 0;
     }
-    // ④ ACT / SPARE 等非 FIGHT 路径：显示文本 → 进入防御
+    // (4) Paths other than FIGHT such as ACT / SPARE: show text -> enter defending
     if (global.myfight == 3) {
         if (actcon == 0) {
             actcon = 1;
@@ -689,8 +689,8 @@ function ntlb_battle_tick()
 {
     var _b = global.ntlb_pending_battle;
     if (!is_struct(_b)) { global.ntlb_pending = -1; return 0; }
-    // 队伍全灭：每帧都判，不依赖 battlecontroller —— 玩家全灭会立刻进 GAME OVER，
-    // controller 与 obj_mainchara 可能在同一帧被销毁，放在 controller 分支里永远等不到。
+    // Party wipe: checked every frame, not depending on battlecontroller -- a party wipe enters GAME OVER immediately,
+    // and the controller and obj_mainchara may be destroyed in the same frame, so code inside the controller branch would never see it.
     if (global.ntlb_defeat_done == 0 && variable_global_exists("hp") && variable_global_exists("char")) {
         var _alive = 0;
         for (var _ci = 0; _ci < 3; _ci += 1) {
@@ -702,10 +702,10 @@ function ntlb_battle_tick()
         if (_alive == 0) {
             global.ntlb_defeat_done = 1;
             global.ntlb_victory = 0;
-            ntl_log("ntlb", "[战斗] 队伍全灭，判定失败");
+            ntl_log("ntlb", "[battle] party wiped out; judged as defeat");
             var _deff = ntlb_get(_b, "defeat");
             if (is_struct(_deff)) ntlb_apply_effects(_deff);
-            // 立刻收尾：GAME OVER 会打断后续帧，等不到 controller 消失后的 45 帧宽限。
+            // Finish immediately: GAME OVER interrupts subsequent frames, so the 45-frame grace period after the controller disappears is never reached.
             ntlb_finish_battle();
             return 0;
         }
@@ -713,32 +713,32 @@ function ntlb_battle_tick()
     var _bc = asset_get_index("obj_battlecontroller");
     var _ctr = (_bc >= 0 && instance_exists(_bc));
     if (_ctr) {
-        // 启动等待期间（controller 还没出现）else 分支也会累加 ntlb_battle_frame，
-        // 所以 controller 出现的首帧帧号可能早已 >1 —— 直接写 ==1 会永远错过初始紧张度
-        // （真机实测：startingTension=50 但日志里没有「初始紧张度」这一行）。
-        // 修：controller 首次出现时把计数归零，保证下面的 ==1 必然成立。
+        // During the start-up wait (controller not present yet) the else branch also increments ntlb_battle_frame,
+        // so the frame number may already be >1 when the controller first appears -- writing ==1 would always miss the initial tension
+        // (verified on a real run: startingTension=50 but the log had no "initial tension" line).
+        // Fix: reset the counter to zero when the controller first appears, guaranteeing that the ==1 check below holds.
         if (global.ntlb_ctrl_seen == 0) global.ntlb_battle_frame = 0;
         global.ntlb_ctrl_seen = 1;
         global.ntlb_battle_frame += 1;
-        // 原版 obj_battlecontroller_Create_0.gml:26 会把 global.tension 清 0，等 controller 出现后再写初始紧张度。
+        // Vanilla obj_battlecontroller_Create_0.gml:26 clears global.tension to 0; the initial tension is written only after the controller appears.
         if (global.ntlb_battle_frame == 1) {
             var _st = ntlb_num(_b, "startingTension", 0);
             if (_st > 0) {
                 var _mt = 250;
                 if (variable_global_exists("maxtension")) _mt = global.maxtension;
                 global.tension = min(_mt, max(0, _st));
-                ntl_log("ntlb", "[战斗] 初始紧张度 = " + string(global.tension));
+                ntl_log("ntlb", "[battle] initial tension = " + string(global.tension));
             }
         }
         if (scr_monsterpop() == 0) global.ntlb_victory = 1;
         var _lim = ntlb_num(_b, "roundLimit", 0);
         if (_lim > 0 && global.ntlb_turns >= _lim && global.mnfight == 0 && global.ntlb_victory == 0) {
-            ntl_log("ntlb", "[战斗] 达到回合上限 " + string(_lim) + "，判定胜利");
+            ntl_log("ntlb", "[battle] round limit reached (" + string(_lim) + "); judged as victory");
             global.ntlb_victory = 1;
             scr_wincombat();
         }
         if (global.ntlb_battle_frame > 36000) {
-            ntl_log("ntlb", "[警告] 战斗超时（10 分钟），强制收尾");
+            ntl_log("ntlb", "[warn] battle timed out (10 minutes); forcing cleanup");
             global.ntlb_pending = -1;
             global.ntlb_pending_battle = undefined;
             global.interact = 0;
@@ -751,7 +751,7 @@ function ntlb_battle_tick()
     } else {
         global.ntlb_battle_frame += 1;
         if (global.ntlb_battle_frame > 600) {
-            ntl_log("ntlb", "[警告] 遭遇战启动失败（600 帧内没出现 battlecontroller），放弃");
+            ntl_log("ntlb", "[warn] encounter failed to start (no battlecontroller within 600 frames); giving up");
             global.ntlb_pending = -1;
             global.ntlb_pending_battle = undefined;
             global.interact = 0;
@@ -780,10 +780,10 @@ function ntlb_finish_battle()
     if (!is_struct(_b)) return 0;
     var _eff = ntlb_get(_b, "victory");
     if (!_win) _eff = ntlb_get(_b, "defeat");
-    // 全灭时已经立刻执行过失败效果（game over 会打断后续帧），这里避免重复执行。
+    // The defeat effects already ran immediately on the wipe (game over interrupts subsequent frames); avoid running them again here.
     if (is_struct(_eff) && (_win || global.ntlb_defeat_done == 0)) ntlb_apply_effects(_eff);
     global.ntlb_defeat_done = 0;
-    ntl_log("ntlb", "[战斗] 结束（" + (_win ? "胜利" : "失败") + "）");
+    ntl_log("ntlb", "[battle] finished (" + (_win ? "victory" : "defeat") + ")");
     return 1;
 }
 """;
@@ -807,7 +807,7 @@ function ntlb_apply_effects(_eff)
     }
     var _msg = ntlb_str(_eff, "message", "");
     if (_msg != "") {
-        ntl_log("ntlb", "[剧情] " + _msg);
+        ntl_log("ntlb", "[cutscene] " + _msg);
         ntlb_show_text(_msg, 150);
     }
     var _room = ntlb_str(_eff, "gotoRoom", "");
@@ -830,11 +830,11 @@ function ntlb_start_overworld(_b)
 {
     if (!is_struct(_b)) return 0;
     if (ntlb_feature("overworldEnabled", 1) == 0) {
-        ntl_log("ntlb", "[overworld] 已被 mod 设置项禁用（overworldEnabled），不启动");
+        ntl_log("ntlb", "[overworld] disabled by the mod setting (overworldEnabled); not starting");
         return 0;
     }
     var _ow = asset_get_index("@@OW_OBJ@@");
-    if (_ow < 0) { ntl_log("ntlb", "[错误] 找不到 overworld 控制器对象"); return 0; }
+    if (_ow < 0) { ntl_log("ntlb", "[error] overworld controller object not found"); return 0; }
     if (instance_exists(_ow)) return 0;
     var _mc = asset_get_index("obj_mainchara");
     if (_mc < 0 || !instance_exists(_mc)) return 0;
@@ -843,7 +843,7 @@ function ntlb_start_overworld(_b)
     global.ntlb_ow_frame = 0;
     instance_create(_mc.x + 120, _mc.y, _ow);
     global.interact = 1;
-    ntl_log("ntlb", "[overworld] 开始弹幕战: " + ntlb_str(_b, "id", "?"));
+    ntl_log("ntlb", "[overworld] starting barrage battle: " + ntlb_str(_b, "id", "?"));
     return 1;
 }
 """;
@@ -934,7 +934,7 @@ function ntlb_ow_step()
         global.interact = 0;
         var _eff = ntlb_get(_b, "victory");
         if (is_struct(_eff)) ntlb_apply_effects(_eff);
-        ntl_log("ntlb", "[overworld] 弹幕结束（" + string(_dur) + " 帧）");
+        ntl_log("ntlb", "[overworld] barrage finished (" + string(_dur) + " frames)");
         instance_destroy();
     }
     return 0;
@@ -1012,8 +1012,8 @@ function ntlb_setting_display(_i)
     if (!is_string(_v)) _v = string(_v);
     var _type = ntlb_str(_s, "type", "bool");
     if (_type == "bool") {
-        if (_v == "0") return "关";
-        return "开";
+        if (_v == "0") return "Off";
+        return "On";
     }
     if (_type == "choice") {
         var _op = ntlb_arr(_s, "options");
@@ -1040,7 +1040,7 @@ function ntlb_setting_value(_id, _def)
     Files["ntlb_feature"] = """
 function ntlb_feature(_name, _def)
 {
-    // 实时读取绑定了该 feature 的设置项；没有配置就返回默认值。
+    // Reads live the setting bound to this feature; returns the default value when nothing is configured.
     if (!variable_global_exists("ntlb_settings")) return _def;
     if (!is_array(global.ntlb_settings)) return _def;
     var _lname = string_lower(_name);
@@ -1075,7 +1075,7 @@ function ntlb_setting_apply(_i, _nv)
     ntl_mod_data_set("@@PREFIX@@.set." + _id, _nv);
     ntl_mod_data_save();
     ntl_menu_set_value("@@PREFIX@@." + _id, ntlb_setting_display(_i));
-    ntl_log("ntlb", "[设置] " + _id + " = " + _nv);
+    ntl_log("ntlb", "[setting] " + _id + " = " + _nv);
     return 1;
 }
 """;
@@ -1083,7 +1083,7 @@ function ntlb_setting_apply(_i, _nv)
     Files["ntlb_setting_cycle"] = """
 function ntlb_setting_cycle(_i)
 {
-    // 面板项动作：bool 取反 / choice 轮换下一项 / int 加 step（超过 max 回到 min）。
+    // Panel item action: bool toggles / choice cycles to the next item / int adds step (wraps back to min past max).
     if (!is_array(global.ntlb_settings)) return 0;
     if (_i < 0 || _i >= array_length(global.ntlb_settings)) return 0;
     var _s = global.ntlb_settings[_i];
@@ -1121,7 +1121,7 @@ function ntlb_setting_cycle(_i)
     Files["ntlb_settings_init"] = """
 function ntlb_settings_init(_append)
 {
-    // _append=1：本 mod 不是第一个加载的，保留已有设置表继续追加（多 mod 共存）
+    // _append=1: this mod is not the first loaded one, keep the existing settings map and keep appending (multiple mods coexisting)
     if (_append != 1)
     {
         global.ntlb_settings = [];
@@ -1129,7 +1129,7 @@ function ntlb_settings_init(_append)
     }
     else
     {
-        // 防御：旧版 mod 可能没建过这些全局（追加分支直接 ds_map_replace(undefined) 会崩）
+        // Guard: an old mod may never have created these globals (the append branch would crash on ds_map_replace(undefined))
         if (!variable_global_exists("ntlb_settings") || !is_array(global.ntlb_settings)) global.ntlb_settings = [];
         if (!variable_global_exists("ntlb_set_val") || !is_real(global.ntlb_set_val)) global.ntlb_set_val = ds_map_create();
     }
@@ -1147,9 +1147,9 @@ function ntlb_settings_init(_append)
         var _mid = "@@PREFIX@@." + _id;
         var _act = "@@PREFIX@@_setting_" + string(_i);
         ntl_menu_add(_mid, ntlb_str(_s, "label", _id), ntlb_setting_display(_i), _act, ntlb_str(_s, "description", ""));
-        ntl_log("ntlb", "[设置] 已注册面板项: " + _id + " = " + ntlb_setting_display(_i));
+        ntl_log("ntlb", "[setting] panel item registered: " + _id + " = " + ntlb_setting_display(_i));
     }
-    ntl_log("ntlb", "[设置] 共 " + string(array_length(global.ntlb_settings)) + " 项（控制台: setting list）");
+    ntl_log("ntlb", "[setting] total " + string(array_length(global.ntlb_settings)) + " items (console: setting list)");
     return array_length(global.ntlb_settings);
 }
 """;
@@ -1160,29 +1160,29 @@ function ntlb_cmd_setting(_rest)
     var _raw = string_trim(string(_rest));
     var _a = string_lower(_raw);
     if (_a == "" || _a == "list") {
-        ntl_console_log("[setting] 已注册 " + string(array_length(global.ntlb_settings)) + " 个 mod 设置项：");
+        ntl_console_log("[setting] registered " + string(array_length(global.ntlb_settings)) + " mod setting items:");
         for (var _i = 0; _i < array_length(global.ntlb_settings); _i += 1) {
             var _s = global.ntlb_settings[_i];
             ntl_console_log("  " + ntlb_str(_s, "id", "?") + " = " + ntlb_setting_display(_i)
                 + "（" + ntlb_str(_s, "label", "") + "，feature=" + ntlb_str(_s, "feature", "none") + "）");
         }
-        ntl_console_log("用法: setting set <id> <值> | setting reset <id> | setting list");
+        ntl_console_log("usage: setting set <id> <value> | setting reset <id> | setting list");
         return 0;
     }
     if (string_pos("set ", _a) == 1) {
         var _body = string_trim(string_delete(_raw, 1, 4));
         var _sp = string_pos(" ", _body);
-        if (_sp <= 0) { ntl_console_log("[setting] 用法: setting set <id> <值>"); return 0; }
+        if (_sp <= 0) { ntl_console_log("[setting] usage: setting set <id> <value>"); return 0; }
         var _id = string_trim(string_copy(_body, 1, _sp - 1));
         var _val = string_trim(string_copy(_body, _sp + 1, string_length(_body) - _sp));
         var _i = ntlb_setting_index(_id);
-        if (_i < 0) { ntl_console_log("[setting] 找不到: " + _id); return 0; }
+        if (_i < 0) { ntl_console_log("[setting] not found: " + _id); return 0; }
         var _s = global.ntlb_settings[_i];
         var _type = ntlb_str(_s, "type", "bool");
         if (_type == "bool") {
-            if (string_lower(_val) == "true" || _val == "开") _val = "1";
-            if (string_lower(_val) == "false" || _val == "关") _val = "0";
-            if (_val != "0" && _val != "1") { ntl_console_log("[setting] bool 只能是 0/1"); return 0; }
+            if (string_lower(_val) == "true" || _val == "on") _val = "1";
+            if (string_lower(_val) == "false" || _val == "off") _val = "0";
+            if (_val != "0" && _val != "1") { ntl_console_log("[setting] bool accepts only 0/1"); return 0; }
         } else if (_type == "choice") {
             var _op = ntlb_arr(_s, "options");
             var _found = 0;
@@ -1192,7 +1192,7 @@ function ntlb_cmd_setting(_rest)
                     _found = 1;
                 }
             }
-            if (_found == 0) { ntl_console_log("[setting] 选项不存在: " + _val); return 0; }
+            if (_found == 0) { ntl_console_log("[setting] option does not exist: " + _val); return 0; }
         } else {
             var _num = 0;
             try { _num = real(_val); } catch (e) { _num = ntlb_num(_s, "min", 0); }
@@ -1205,11 +1205,11 @@ function ntlb_cmd_setting(_rest)
     if (string_pos("reset ", _a) == 1) {
         var _id2 = string_trim(string_delete(_raw, 1, 6));
         var _i2 = ntlb_setting_index(_id2);
-        if (_i2 < 0) { ntl_console_log("[setting] 找不到: " + _id2); return 0; }
+        if (_i2 < 0) { ntl_console_log("[setting] not found: " + _id2); return 0; }
         ntlb_setting_apply(_i2, ntlb_str(global.ntlb_settings[_i2], "value", "0"));
         return 0;
     }
-    ntl_console_log("[setting] 未知子命令: " + _raw + "（list / set <id> <值> / reset <id>）");
+    ntl_console_log("[setting] unknown subcommand: " + _raw + " (list / set <id> <value> / reset <id>)");
     return 0;
 }
 """;
@@ -1233,8 +1233,8 @@ function ntlb_dialogue_find(_key)
     Files["ntlb_dialogue_build_msgs"] = """
 function ntlb_dialogue_build_msgs(_d)
 {
-    // 原版 obj_writer：行尾 "%" 翻到下一行，最后一行用 "/%"。文本里真正的 % 会被删掉，
-    // 否则会在半句话处提前翻页。
+    // Vanilla obj_writer: a trailing "%" wraps to the next line, and the last line uses "/%". A literal % in the text is removed,
+    // otherwise it would page-break in the middle of a sentence.
     var _lines = ntlb_arr(_d, "lines");
     var _n = array_length(_lines);
     var _sp = ntlb_str(_d, "speaker", "");
@@ -1245,15 +1245,15 @@ function ntlb_dialogue_build_msgs(_d)
         for (var _i = 0; _i < _n; _i += 1) {
             var _t = string(_lines[_i]);
             _t = string_replace_all(_t, "%", "");
-            // 原版对白框没有名字栏（obj_writer 只画正文），非空 Speaker 就写在第一行前面。
+            // The vanilla dialogue box has no name field (obj_writer draws only the body text), so a non-empty Speaker is written in front of the first line.
             if (_i == 0 && _sp != "") _t = _sp + "：" + _t;
             if (_i < _n - 1) _t = _t + "%";
             else _t = _t + "/%";
             array_push(global.msg, _t);
         }
     }
-    // obj_writer 的 Create 会无条件读 global.msg[0..99]（原版对话数组总是够长），
-    // 我们只有几行时补空串，否则 Push 越界直接崩。
+    // obj_writer's Create unconditionally reads global.msg[0..99] (the vanilla dialogue array is always long enough),
+    // so pad with empty strings when we have only a few lines; otherwise Push goes out of bounds and crashes.
     var _pad = array_length(global.msg);
     while (_pad < 100) { global.msg[_pad] = ""; _pad += 1; }
     return _n;
@@ -1265,12 +1265,12 @@ function ntlb_start_dialogue(_d, _manual)
 {
     if (!is_struct(_d)) return -1;
     if (!variable_global_exists("ntlb_dialogues")) return -1;
-    if (!variable_global_exists("flag")) { ntl_log("ntlb", "[对话] 还没进入章节，忽略"); return -1; }
+    if (!variable_global_exists("flag")) { ntl_log("ntlb", "[dialogue] not in a chapter yet; ignored"); return -1; }
     var _dg = asset_get_index("obj_dialoguer");
-    if (_dg < 0) { ntl_log("ntlb", "[错误] 找不到 obj_dialoguer"); return -1; }
+    if (_dg < 0) { ntl_log("ntlb", "[error] obj_dialoguer not found"); return -1; }
     var _mc = asset_get_index("obj_mainchara");
-    if (_mc < 0 || !instance_exists(_mc)) { ntl_log("ntlb", "[对话] 玩家尚未就绪，忽略"); return -1; }
-    if (global.interact != 0) { ntl_log("ntlb", "[对话] 当前有交互在进行（interact=" + string(global.interact) + "），忽略"); return -1; }
+    if (_mc < 0 || !instance_exists(_mc)) { ntl_log("ntlb", "[dialogue] player not ready yet; ignored"); return -1; }
+    if (global.interact != 0) { ntl_log("ntlb", "[dialogue] another interaction is running (interact=" + string(global.interact) + "); ignored"); return -1; }
     ntlb_dialogue_build_msgs(_d);
     global.msc = 0;
     global.typer = 5;
@@ -1282,7 +1282,7 @@ function ntlb_start_dialogue(_d, _manual)
     global.ntlb_dialog_cur = _d;
     global.ntlb_dialog_frames = 0;
     instance_create(0, 0, _dg);
-    ntl_log("ntlb", "[对话] 开始: " + ntlb_str(_d, "id", "?") + "（" + string(array_length(ntlb_arr(_d, "lines"))) + " 行）");
+    ntl_log("ntlb", "[dialogue] starting: " + ntlb_str(_d, "id", "?") + " (" + string(array_length(ntlb_arr(_d, "lines"))) + " lines)");
     return 1;
 }
 """;
@@ -1294,14 +1294,14 @@ function ntlb_dialogue_tick()
     global.ntlb_dialog_frames += 1;
     var _dg = asset_get_index("obj_dialoguer");
     if (_dg >= 0 && instance_exists(_dg)) return 0;
-    // obj_dialoguer 在 writer 消失后自己销毁 —— 到这里说明对话已经完全结束。
+    // obj_dialoguer destroys itself after the writer disappears -- reaching this point means the dialogue has fully ended.
     global.ntlb_dialog_active = 0;
     var _d = global.ntlb_dialog_cur;
     global.ntlb_dialog_cur = undefined;
     global.interact = 0;
     var _mc = asset_get_index("obj_mainchara");
     if (_mc >= 0 && instance_exists(_mc)) { with (_mc) onebuffer = 5; }
-    ntl_log("ntlb", "[对话] 结束");
+    ntl_log("ntlb", "[dialogue] finished");
     if (is_struct(_d)) {
         var _end = ntlb_get(_d, "end");
         if (is_struct(_end)) ntlb_apply_effects(_end);
@@ -1338,14 +1338,14 @@ function ntlb_check_dialogues()
         var _tx = ntlb_num(_tr, "x", _px);
         var _ty = ntlb_num(_tr, "y", _py);
         if (_r > 0 && point_distance(_px, _py, _tx, _ty) > _r) continue;
-        // area = 走进半径自动播；interact = 站进原版交互矩形并按 Z/Enter。
+        // area = plays automatically when walking into the radius; interact = stand inside the vanilla interaction rectangle and press Z/Enter.
         var _dm = ntlb_str(_d, "mode", "interact");
         if (_dm != "area") {
             if (!button1_p()) continue;
             if (!ntlb_in_interact_zone(_tx, _ty)) continue;
         }
         if (ntlb_bool(_tr, "once", true)) ntlb_once_mark(_key, _persist);
-        ntl_log("ntlb", "[触发] 对话 " + ntlb_str(_d, "id", "?") + "（房间 " + _rm + "）");
+        ntl_log("ntlb", "[trigger] dialogue " + ntlb_str(_d, "id", "?") + " (room " + _rm + ")");
         return ntlb_start_dialogue(_d, 0);
     }
     return 0;
@@ -1373,7 +1373,7 @@ function ntlb_dialogues_init(_append)
     for (var _i = 0; _i < array_length(_ds); _i += 1) {
         if (ntlb_bool(_ds[_i], "enabled", true)) array_push(global.ntlb_dialogues, _ds[_i]);
     }
-    ntl_log("ntlb", "[对话] 已加载 " + string(array_length(global.ntlb_dialogues)) + " 段纯对话（控制台: dialogue list）");
+    ntl_log("ntlb", "[dialogue] loaded " + string(array_length(global.ntlb_dialogues)) + " dialogue sets (console: dialogue list)");
     return array_length(global.ntlb_dialogues);
 }
 """;
@@ -1384,21 +1384,21 @@ function ntlb_cmd_dialogue(_rest)
     var _raw = string_trim(string(_rest));
     var _a = string_lower(_raw);
     if (_a == "" || _a == "list") {
-        ntl_console_log("[dialogue] 已加载 " + string(array_length(global.ntlb_dialogues)) + " 段对话：");
+        ntl_console_log("[dialogue] loaded " + string(array_length(global.ntlb_dialogues)) + " dialogue sets:");
         for (var _i = 0; _i < array_length(global.ntlb_dialogues); _i += 1) {
             var _d = global.ntlb_dialogues[_i];
             ntl_console_log("  " + string(_i) + ". " + ntlb_str(_d, "id", "?") + "  [" + ntlb_str(_d, "room", "") + "]  "
-                + string(array_length(ntlb_arr(_d, "lines"))) + " 行  " + ntlb_str(_d, "name", ""));
+                + string(array_length(ntlb_arr(_d, "lines"))) + " lines  " + ntlb_str(_d, "name", ""));
         }
-        ntl_console_log("用法: dialogue start <id> | dialogue stop | dialogue list");
+        ntl_console_log("usage: dialogue start <id> | dialogue stop | dialogue list");
         return 0;
     }
     if (string_pos("start ", _a) == 1) {
         var _k = string_trim(string_delete(_raw, 1, 6));
         var _d2 = ntlb_dialogue_find(_k);
-        if (!is_struct(_d2)) { ntl_console_log("[dialogue] 找不到: " + _k); return 0; }
+        if (!is_struct(_d2)) { ntl_console_log("[dialogue] not found: " + _k); return 0; }
         var _r = ntlb_start_dialogue(_d2, 1);
-        if (_r != 1) ntl_console_log("[dialogue] 启动失败（code " + string(_r) + "）");
+        if (_r != 1) ntl_console_log("[dialogue] start failed (code " + string(_r) + ")");
         return 0;
     }
     if (_a == "stop") {
@@ -1409,10 +1409,10 @@ function ntlb_cmd_dialogue(_rest)
         global.ntlb_dialog_active = 0;
         global.ntlb_dialog_cur = undefined;
         global.interact = 0;
-        ntl_console_log("[dialogue] 已停止");
+        ntl_console_log("[dialogue] stopped");
         return 0;
     }
-    ntl_console_log("[dialogue] 未知子命令: " + _raw + "（list / start <id> / stop）");
+    ntl_console_log("[dialogue] unknown subcommand: " + _raw + " (list / start <id> / stop)");
     return 0;
 }
 """;
@@ -1460,7 +1460,7 @@ function ntlb_record_start()
 {
     var _mc = asset_get_index("obj_mainchara");
     if (_mc < 0 || !instance_exists(_mc)) {
-        ntl_console_log("[record] 场景里还没有玩家，进房间后再试");
+        ntl_console_log("[record] no player in the room yet; try again after entering a room");
         return 0;
     }
     global.ntlb_rec_active = 1;
@@ -1471,8 +1471,8 @@ function ntlb_record_start()
     global.ntlb_rec_segf = 0;
     global.ntlb_rec_lastface = (variable_global_exists("facing")) ? global.facing : 0;
     global.ntlb_rec_lastspr = _mc.sprite_index;
-    ntl_console_log("[record] 开始录制（房间 " + global.ntlb_rec_room + "）");
-    ntl_console_log("[record] 走动会记 move；停下会记 face/action；record text <文本> 加台词；record stop 导出");
+    ntl_console_log("[record] recording started (room " + global.ntlb_rec_room + ")");
+    ntl_console_log("[record] walking records moves; stopping records face/action; record text <text> adds dialogue lines; record stop exports");
     return 1;
 }
 """;
@@ -1481,14 +1481,14 @@ function ntlb_record_start()
 function ntlb_record_stop()
 {
     if (global.ntlb_rec_active != 1) {
-        ntl_console_log("[record] 当前没有在录制");
+        ntl_console_log("[record] not recording right now");
         return 0;
     }
     ntlb_record_flush_move();
     global.ntlb_rec_active = 0;
     var _n = array_length(global.ntlb_rec_lines);
     if (_n <= 0) {
-        ntl_console_log("[record] 没有录到任何动作（没有移动/转向，也没有 text）");
+        ntl_console_log("[record] no actions recorded (no movement/face, and no text)");
         return 0;
     }
     var _out = "#ntlb-record 1" + chr(10) + "room|" + global.ntlb_rec_room + chr(10);
@@ -1504,13 +1504,13 @@ function ntlb_record_stop()
             _ok = 1;
         }
     } catch (e) {
-        ntl_console_log("[record] 导出失败: " + string(e));
+        ntl_console_log("[record] export failed: " + string(e));
     }
     if (_ok == 1) {
-        ntl_console_log("[record] 已导出 " + string(_n) + " 步 -> " + _path);
-        ntl_console_log("[record] 在 MER 剧情编辑器里点「导入游戏内录制…」即可");
+        ntl_console_log("[record] exported " + string(_n) + " steps -> " + _path);
+        ntl_console_log("[record] In the MER cutscene editor, click Import in-game recording… to load it");
     } else {
-        ntl_console_log("[record] 导出失败（文件不可写）: " + _path);
+        ntl_console_log("[record] export failed (file not writable): " + _path);
     }
     return _ok;
 }
@@ -1520,7 +1520,7 @@ function ntlb_record_stop()
 function ntlb_record_text(_msg)
 {
     if (global.ntlb_rec_active != 1) {
-        ntl_console_log("[record] 先 record start");
+        ntl_console_log("[record] run record start first");
         return 0;
     }
     var _t = string_trim(string(_msg));
@@ -1529,7 +1529,7 @@ function ntlb_record_text(_msg)
     _t = string_replace_all(_t, chr(13), "");
     _t = string_replace_all(_t, chr(10), string(chr(92)) + "n");
     ntlb_record_add("text|" + _t);
-    ntl_console_log("[record] 台词已加入（当前 " + string(array_length(global.ntlb_rec_lines)) + " 步）");
+    ntl_console_log("[record] line added (" + string(array_length(global.ntlb_rec_lines)) + " steps so far)");
     return 1;
 }
 """;
@@ -1574,15 +1574,15 @@ function ntlb_cmd_record(_rest)
     var _raw = string_trim(string(_rest));
     var _a = string_lower(_raw);
     if (_a == "" || _a == "help") {
-        ntl_console_log("record start | record stop | record text <文本> | record list | record clear");
-        ntl_console_log("导出位置: " + program_directory + "Neutraled/logs/recorded-cutscene.txt");
+        ntl_console_log("record start | record stop | record text <text> | record list | record clear");
+        ntl_console_log("Export location: " + program_directory + "Neutraled/logs/recorded-cutscene.txt");
         return 0;
     }
     if (_a == "start") { return ntlb_record_start(); }
     if (_a == "stop") { return ntlb_record_stop(); }
     if (string_pos("text ", _raw) == 1) { return ntlb_record_text(string_trim(string_delete(_raw, 1, 5))); }
     if (_a == "list") {
-        ntl_console_log("[record] 当前 " + string(array_length(global.ntlb_rec_lines)) + " 步：" + ((global.ntlb_rec_active == 1) ? "（录制中）" : ""));
+        ntl_console_log("[record] current " + string(array_length(global.ntlb_rec_lines)) + " steps: " + ((global.ntlb_rec_active == 1) ? " (recording)" : ""));
         for (var _i = 0; _i < array_length(global.ntlb_rec_lines); _i += 1) {
             ntl_console_log("  " + string(global.ntlb_rec_lines[_i]));
         }
@@ -1590,10 +1590,10 @@ function ntlb_cmd_record(_rest)
     }
     if (_a == "clear") {
         global.ntlb_rec_lines = [];
-        ntl_console_log("[record] 已清空");
+        ntl_console_log("[record] cleared");
         return 0;
     }
-    ntl_console_log("[record] 未知子命令: " + _raw + "（start / stop / text <文本> / list / clear）");
+    ntl_console_log("[record] unknown subcommand: " + _raw + " (start / stop / text <text> / list / clear)");
     return 0;
 }
 """;
@@ -1617,14 +1617,14 @@ function ntlb_cutscene_find(_key)
     Files["ntlb_cut_actor_inst"] = """
 function ntlb_cut_actor_inst(_c, _st)
 {
-    // 步骤里的 actor：player = 玩家角色；trigger = 本段剧情绑定的那个地图实体。
+    // The actor in a step: player = the player character; trigger = the map entity this cutscene is bound to.
     var _who = ntlb_str(_st, "actor", "player");
     var _mc = asset_get_index("obj_mainchara");
     if (_who == "player") {
         if (_mc >= 0 && instance_exists(_mc)) return _mc;
         return noone;
     }
-    // trigger：原版实例没有地图 InstanceID，只能按「对象名 + 地图坐标」找最近的那个。
+    // trigger: vanilla instances have no map InstanceID, so the nearest one must be found by "object name + map coordinates".
     var _on = ntlb_str(_c, "objectName", "");
     if (_on == "") return noone;
     var _oi = asset_get_index(_on);
@@ -1652,8 +1652,8 @@ function ntlb_cut_face(_inst, _dir)
     var _d = string_lower(_dir);
     var _mc = asset_get_index("obj_mainchara");
     if (_mc >= 0 && _inst.object_index == _mc) {
-        // 原版 obj_mainchara 的朝向走 global.facing（0=下 1=右 2=上 3=左），
-        // 四向精灵变量 dsprite/rsprite/usprite/lsprite 在 Create 里定义。
+        // Vanilla obj_mainchara facing goes through global.facing (0=down 1=right 2=up 3=left),
+        // and the four-direction sprite variables dsprite/rsprite/usprite/lsprite are defined in Create.
         if (_d == "down") global.facing = 0;
         else if (_d == "right") global.facing = 1;
         else if (_d == "up") global.facing = 2;
@@ -1668,7 +1668,7 @@ function ntlb_cut_face(_inst, _dir)
         if (_spr >= 0) _inst.sprite_index = _spr;
         return 1;
     }
-    // 普通实例没有四向精灵：用左右翻转表示朝向。
+    // Ordinary instances have no four-direction sprites: use left/right flipping to show facing.
     if (_d == "left") _inst.image_xscale = -abs(_inst.image_xscale);
     else if (_d == "right") _inst.image_xscale = abs(_inst.image_xscale);
     return 1;
@@ -1683,7 +1683,7 @@ function ntlb_cut_action(_inst, _st)
     if (_sn != "") {
         var _si = asset_get_index(_sn);
         if (_si >= 0) _inst.sprite_index = _si;
-        else ntl_log("ntlb", "[剧情] 找不到精灵: " + _sn);
+        else ntl_log("ntlb", "[cutscene] sprite not found: " + _sn);
     }
     _inst.image_index = ntlb_num(_st, "imageIndex", 0);
     var _sp = ntlb_num(_st, "imageSpeed", -1);
@@ -1747,7 +1747,7 @@ function ntlb_cutscene_finish()
     var _mc = asset_get_index("obj_mainchara");
     if (_mc >= 0 && instance_exists(_mc)) { with (_mc) onebuffer = 5; }
     if (is_struct(_c)) {
-        ntl_log("ntlb", "[剧情] 结束: " + ntlb_str(_c, "id", "?"));
+        ntl_log("ntlb", "[cutscene] finished: " + ntlb_str(_c, "id", "?"));
         var _end = ntlb_get(_c, "end");
         if (is_struct(_end)) ntlb_apply_effects(_end);
     }
@@ -1759,14 +1759,14 @@ function ntlb_cutscene_finish()
 function ntlb_start_cutscene(_c, _manual)
 {
     if (!is_struct(_c)) return -1;
-    if (!variable_global_exists("flag")) { ntl_log("ntlb", "[剧情] 还没进入章节，忽略"); return -1; }
+    if (!variable_global_exists("flag")) { ntl_log("ntlb", "[cutscene] not in a chapter yet; ignored"); return -1; }
     if (global.ntlb_cut_active == 1) return 0;
     if (global.ntlb_dialog_active == 1 || global.ntlb_pending >= 0 || global.ntlb_ow_active == 1 || global.interact != 0) {
-        if (is_real(_manual) && _manual == 1) ntl_log("ntlb", "[剧情] 当前有其他交互/战斗，忽略");
+        if (is_real(_manual) && _manual == 1) ntl_log("ntlb", "[cutscene] another interaction/battle is running; ignored");
         return -1;
     }
     var _mc = asset_get_index("obj_mainchara");
-    if (_mc < 0 || !instance_exists(_mc)) { ntl_log("ntlb", "[剧情] 玩家尚未就绪，忽略"); return -1; }
+    if (_mc < 0 || !instance_exists(_mc)) { ntl_log("ntlb", "[cutscene] player not ready yet; ignored"); return -1; }
     var _man = (is_real(_manual) && _manual == 1);
     if (!_man && ntlb_feature("cutscenesEnabled", 1) == 0) return 0;
     global.ntlb_cut_active = 1;
@@ -1778,7 +1778,7 @@ function ntlb_start_cutscene(_c, _manual)
     global.ntlb_cut_sx = 0;
     global.ntlb_cut_sy = 0;
     global.interact = 1;
-    ntl_log("ntlb", "[剧情] 开始: " + ntlb_str(_c, "id", "?") + "（" + string(array_length(ntlb_arr(_c, "steps"))) + " 步）");
+    ntl_log("ntlb", "[cutscene] starting: " + ntlb_str(_c, "id", "?") + " (" + string(array_length(ntlb_arr(_c, "steps"))) + " steps)");
     ntlb_cutscene_begin_step();
     return 1;
 }
@@ -1807,7 +1807,7 @@ function ntlb_cutscene_tick()
             var _dg = asset_get_index("obj_dialoguer");
             if (_dg >= 0) instance_create(0, 0, _dg);
             global.ntlb_cut_sub = 1;
-            ntl_log("ntlb", "[剧情] 对话 " + string(array_length(ntlb_arr(_st, "lines"))) + " 行");
+            ntl_log("ntlb", "[cutscene] dialogue " + string(array_length(ntlb_arr(_st, "lines"))) + " lines");
             return 0;
         }
         var _dg2 = asset_get_index("obj_dialoguer");
@@ -1818,24 +1818,24 @@ function ntlb_cutscene_tick()
     }
     global.ntlb_cut_frames += 1;
     if (_kind == "event" || _kind == "script") {
-        // 原版代码引用步骤：首帧执行一次原版脚本/对象事件，之后按 frames 等待。
+        // Vanilla code reference step: run the vanilla script/object event once on the first frame, then wait for frames.
         if (global.ntlb_cut_frames == 1) {
             var _scr = ntlb_str(_st, "script", "");
             var _si = -1;
             if (_scr != "") _si = asset_get_index(_scr);
             if (_si < 0) {
-                ntl_log("ntlb", "[剧情] [警告] 找不到原版脚本: " + _scr + "（步骤跳过）");
+                ntl_log("ntlb", "[cutscene] [warn] vanilla script not found: " + _scr + " (step skipped)");
             } else {
                 var _eobj = ntlb_str(_st, "evObject", "");
                 var _tgt = noone;
                 if (_eobj != "") {
                     var _oi = asset_get_index(_eobj);
                     if (_oi < 0) {
-                        ntl_log("ntlb", "[剧情] [警告] 找不到对象: " + _eobj + "，改为直接执行脚本");
+                        ntl_log("ntlb", "[cutscene] [warn] object not found: " + _eobj + "; executing the script directly instead");
                     } else {
                         var _pn = instance_number(_oi);
                         if (_pn <= 0) {
-                            ntl_log("ntlb", "[剧情] [警告] 场景里没有 " + _eobj + " 的实例，改为直接执行脚本");
+                            ntl_log("ntlb", "[cutscene] [warn] no instance of " + _eobj + " in the room; executing the script directly instead");
                         } else {
                             var _px = 0;
                             var _py = 0;
@@ -1858,10 +1858,10 @@ function ntlb_cutscene_tick()
                 }
                 if (_tgt != noone) {
                     with (_tgt) { script_execute(_si); }
-                    ntl_log("ntlb", "[剧情] 已执行原版代码 " + _scr + "（在对象实例上）");
+                    ntl_log("ntlb", "[cutscene] vanilla code executed " + _scr + " (on the object instance)");
                 } else {
                     script_execute(_si);
-                    ntl_log("ntlb", "[剧情] 已执行原版代码 " + _scr);
+                    ntl_log("ntlb", "[cutscene] vanilla code executed " + _scr);
                 }
             }
         }
@@ -1878,9 +1878,9 @@ function ntlb_cutscene_tick()
                 if (_gain <= 0) _gain = 1;
                 var _sinst = audio_play_sound(_si, 50, 0);
                 if (_sinst >= 0) audio_sound_gain(_sinst, _gain, 0);
-                ntl_log("ntlb", "[剧情] 音效 " + _snd + "（增益 " + string(_gain) + "）");
+                ntl_log("ntlb", "[cutscene] sound " + _snd + " (gain " + string(_gain) + ")");
             } else if (_snd != "") {
-                ntl_log("ntlb", "[剧情] [警告] 找不到音效: " + _snd);
+                ntl_log("ntlb", "[cutscene] [warn] sound not found: " + _snd);
             }
         }
         if (global.ntlb_cut_frames >= _fr) ntlb_cutscene_next();
@@ -1894,16 +1894,16 @@ function ntlb_cutscene_tick()
                 var _amp = ntlb_num(_st, "x", 4);
                 if (_amp <= 0) _amp = 4;
                 with (_sh) { shakex = _amp; shakey = _amp; }
-                ntl_log("ntlb", "[剧情] 震动 " + string(_amp) + " 像素（" + string(_fr) + " 帧）");
+                ntl_log("ntlb", "[cutscene] shake " + string(_amp) + " pixels (" + string(_fr) + " frames)");
             } else {
-                ntl_log("ntlb", "[剧情] [警告] 找不到 obj_shake，忽略震动");
+                ntl_log("ntlb", "[cutscene] [warn] obj_shake not found; shake ignored");
             }
         }
         if (global.ntlb_cut_frames >= _fr) ntlb_cutscene_next();
         return 0;
     }
     if (_kind == "waitinput") {
-        if (global.ntlb_cut_frames == 1) ntl_log("ntlb", "[剧情] 等待按键（Z/Enter）");
+        if (global.ntlb_cut_frames == 1) ntl_log("ntlb", "[cutscene] waiting for a key (Z/Enter)");
         if (global.ntlb_cut_frames > 2 && button1_p()) ntlb_cutscene_next();
         return 0;
     }
@@ -1939,7 +1939,7 @@ function ntlb_cutscene_tick()
     if (_kind == "message") {
         if (global.ntlb_cut_frames == 1) {
             var _msg = ntlb_str(_st, "message", "");
-            if (_msg != "") { ntl_log("ntlb", "[剧情] " + _msg); ntlb_show_text(_msg, 120); }
+            if (_msg != "") { ntl_log("ntlb", "[cutscene] " + _msg); ntlb_show_text(_msg, 120); }
         }
         if (global.ntlb_cut_frames >= _fr) ntlb_cutscene_next();
         return 0;
@@ -1978,13 +1978,13 @@ function ntlb_check_cutscenes()
         var _ty = ntlb_num(_tr, "y", _py);
         if (_r > 0 && point_distance(_px, _py, _tx, _ty) > _r) continue;
         var _mode = ntlb_str(_c, "mode", "interact");
-        // area = 走进半径就自动播放；interact = 站进原版交互矩形并按 Z/Enter。
+        // area = plays automatically when walking into the radius; interact = stand inside the vanilla interaction rectangle and press Z/Enter.
         if (_mode != "area") {
             if (!button1_p()) continue;
             if (!ntlb_in_interact_zone(_tx, _ty)) continue;
         }
         if (ntlb_bool(_tr, "once", true)) ntlb_once_mark(_key, _persist);
-        ntl_log("ntlb", "[触发] 剧情 " + ntlb_str(_c, "id", "?") + "（房间 " + _rm + "）");
+        ntl_log("ntlb", "[trigger] cutscene " + ntlb_str(_c, "id", "?") + " (room " + _rm + ")");
         return ntlb_start_cutscene(_c, 0);
     }
     return 0;
@@ -2022,7 +2022,7 @@ function ntlb_cutscenes_init(_append)
     for (var _i = 0; _i < array_length(_cs); _i += 1) {
         if (ntlb_bool(_cs[_i], "enabled", true)) array_push(global.ntlb_cutscenes, _cs[_i]);
     }
-    ntl_log("ntlb", "[剧情] 已加载 " + string(array_length(global.ntlb_cutscenes)) + " 段剧情（控制台: cutscene list）");
+    ntl_log("ntlb", "[cutscene] loaded " + string(array_length(global.ntlb_cutscenes)) + " cutscenes (console: cutscene list)");
     return array_length(global.ntlb_cutscenes);
 }
 """;
@@ -2033,20 +2033,20 @@ function ntlb_cmd_cutscene(_rest)
     var _raw = string_trim(string(_rest));
     var _a = string_lower(_raw);
     if (_a == "" || _a == "list") {
-        ntl_console_log("[cutscene] 已加载 " + string(array_length(global.ntlb_cutscenes)) + " 段剧情：");
+        ntl_console_log("[cutscene] loaded " + string(array_length(global.ntlb_cutscenes)) + " cutscenes:");
         for (var _i = 0; _i < array_length(global.ntlb_cutscenes); _i += 1) {
             var _c = global.ntlb_cutscenes[_i];
             ntl_console_log("  " + string(_i) + ". " + ntlb_str(_c, "id", "?") + "  [" + ntlb_str(_c, "mode", "interact") + "]  " + ntlb_str(_c, "name", ""));
         }
-        ntl_console_log("用法: cutscene start <id> | cutscene stop | cutscene list");
+        ntl_console_log("usage: cutscene start <id> | cutscene stop | cutscene list");
         return 0;
     }
     if (string_pos("start ", _a) == 1) {
         var _k = string_trim(string_delete(_raw, 1, 6));
         var _c2 = ntlb_cutscene_find(_k);
-        if (!is_struct(_c2)) { ntl_console_log("[cutscene] 找不到: " + _k); return 0; }
+        if (!is_struct(_c2)) { ntl_console_log("[cutscene] not found: " + _k); return 0; }
         var _r = ntlb_start_cutscene(_c2, 1);
-        if (_r != 1) ntl_console_log("[cutscene] 启动失败（code " + string(_r) + "）");
+        if (_r != 1) ntl_console_log("[cutscene] start failed (code " + string(_r) + ")");
         return 0;
     }
     if (_a == "stop") {
@@ -2057,10 +2057,10 @@ function ntlb_cmd_cutscene(_rest)
             if (_wr >= 0) { with (_wr) instance_destroy(); }
             ntlb_cutscene_finish();
         }
-        ntl_console_log("[cutscene] 已停止");
+        ntl_console_log("[cutscene] stopped");
         return 0;
     }
-    ntl_console_log("[cutscene] 未知子命令: " + _raw + "（list / start <id> / stop）");
+    ntl_console_log("[cutscene] unknown subcommand: " + _raw + " (list / start <id> / stop)");
     return 0;
 }
 """;
@@ -2072,18 +2072,18 @@ function ntlb_cmd(_rest)
     var _raw = string_trim(string(_rest));
     var _a = string_lower(_raw);
     if (_a == "" || _a == "list") {
-        ntl_console_log("[battle] 已加载 " + string(array_length(global.ntlb_battles)) + " 场战斗：");
+        ntl_console_log("[battle] loaded " + string(array_length(global.ntlb_battles)) + " battles:");
         for (var _i = 0; _i < array_length(global.ntlb_battles); _i += 1) {
             var _b = global.ntlb_battles[_i];
             ntl_console_log("  " + string(_i) + ". " + ntlb_str(_b, "id", "?") + "  [" + ntlb_str(_b, "kind", "encounter") + "]  " + ntlb_str(_b, "name", ""));
         }
-        ntl_console_log("用法: battle start <id> | battle ow <id> | battle info <id> | battle stop");
+        ntl_console_log("usage: battle start <id> | battle ow <id> | battle info <id> | battle stop");
         return 0;
     }
     if (string_pos("start ", _a) == 1) {
         var _k = string_trim(string_delete(_raw, 1, 6));
         var _b = ntlb_find(_k);
-        if (!is_struct(_b)) { ntl_console_log("[battle] 找不到: " + _k); return 0; }
+        if (!is_struct(_b)) { ntl_console_log("[battle] not found: " + _k); return 0; }
         if (ntlb_str(_b, "kind", "encounter") == "overworld") ntlb_start_overworld(_b);
         else ntlb_start_encounter(_b);
         return 0;
@@ -2091,17 +2091,17 @@ function ntlb_cmd(_rest)
     if (string_pos("ow ", _a) == 1) {
         var _k = string_trim(string_delete(_raw, 1, 3));
         var _b = ntlb_find(_k);
-        if (!is_struct(_b)) { ntl_console_log("[battle] 找不到: " + _k); return 0; }
+        if (!is_struct(_b)) { ntl_console_log("[battle] not found: " + _k); return 0; }
         ntlb_start_overworld(_b);
         return 0;
     }
     if (string_pos("info ", _a) == 1) {
         var _k = string_trim(string_delete(_raw, 1, 5));
         var _b = ntlb_find(_k);
-        if (!is_struct(_b)) { ntl_console_log("[battle] 找不到: " + _k); return 0; }
+        if (!is_struct(_b)) { ntl_console_log("[battle] not found: " + _k); return 0; }
         ntl_console_log("[battle] " + ntlb_str(_b, "id", "?") + " / " + ntlb_str(_b, "name", "") + " / kind=" + ntlb_str(_b, "kind", "encounter"));
-        ntl_console_log("  回合数: " + string(array_length(ntlb_arr(_b, "turns"))) + "，上限 " + string(ntlb_num(_b, "roundLimit", 0)));
-        ntl_console_log("  敌人: " + string(array_length(ntlb_arr(_b, "enemies"))) + "，进度: pending=" + string(global.ntlb_pending) + " turns=" + string(global.ntlb_turns));
+        ntl_console_log("  turns: " + string(array_length(ntlb_arr(_b, "turns"))) + ", limit " + string(ntlb_num(_b, "roundLimit", 0)));
+        ntl_console_log("  enemies: " + string(array_length(ntlb_arr(_b, "enemies"))) + ", progress: pending=" + string(global.ntlb_pending) + " turns=" + string(global.ntlb_turns));
         return 0;
     }
     if (_a == "stop") {
@@ -2110,10 +2110,10 @@ function ntlb_cmd(_rest)
         global.ntlb_ow_active = 0;
         global.ntlb_ow_battle = undefined;
         global.interact = 0;
-        ntl_console_log("[battle] 已停止（若战斗界面仍在，请继续操作结束它）");
+        ntl_console_log("[battle] stopped (if the battle screen is still up, finish it with further input)");
         return 0;
     }
-    ntl_console_log("[battle] 未知子命令: " + _raw + "（list / start <id> / ow <id> / info <id> / stop）");
+    ntl_console_log("[battle] unknown subcommand: " + _raw + " (list / start <id> / ow <id> / info <id> / stop)");
     return 0;
 }
 """;
@@ -2127,7 +2127,7 @@ function ntlb_once_seen(_key, _persist)
     if (!variable_global_exists("ntlb_once")) global.ntlb_once = ds_map_create();
     if (ds_map_exists(global.ntlb_once, _k)) return 1;
     if (_persist) {
-        // 跨重启一次性：写 Neutraled 的 mod 共享持久数据（mods-shared.json），重开游戏仍然记得。
+        // Once across restarts: writes Neutraled's mod-shared persistent data (mods-shared.json), so it is still remembered after relaunching the game.
         var _v = ntl_mod_data_get(_k);
         if (is_real(_v) && _v != 0) {
             ds_map_add(global.ntlb_once, _k, 1);
@@ -2150,9 +2150,9 @@ function ntlb_once_mark(_key, _persist)
     Files["ntlb_in_interact_zone"] = """
 function ntlb_in_interact_zone(_tx, _ty)
 {
-    // 近似原版交互判定：只有站在 obj_mainchara 面前的原版交互矩形内才算（见反编译
-    // obj_mainchara_Step_0.gml:475-617 的四向 collision_rectangle，这里换成等价的点判定）。
-    // 仍不校验「唯一交互对象」：多个可交互物重叠时可能选错，但比纯半径精确。
+    // Approximates the vanilla interaction check: it only counts when standing inside a vanilla interaction rectangle in front of obj_mainchara (see the decompiled
+    // four-direction collision_rectangle in obj_mainchara_Step_0.gml:475-617; here it is replaced with an equivalent point check).
+    // It still does not validate a "unique interactable": with multiple interactables overlapping it may pick the wrong one, but it is more precise than a pure radius.
     var _mo = asset_get_index("obj_mainchara");
     if (_mo < 0) return 0;
     var _mc = instance_find(_mo, 0);
@@ -2164,7 +2164,7 @@ function ntlb_in_interact_zone(_tx, _ty)
     var _y = _mc.y;
     var _sw = _mc.sprite_width;
     var _sh = _mc.sprite_height;
-    // global.facing：0=下 1=右 2=上 3=左（原版 mainchara 用它对 sprite）。
+    // global.facing: 0=down 1=right 2=up 3=left (vanilla mainchara uses it to select the sprite).
     if (global.facing == 1) return point_in_rectangle(_tx, _ty, _x + _sw / 2, _y + 6 * _d + _sh / 2, _x + _sw + 13 * _d, _y + _sh);
     if (global.facing == 3) return point_in_rectangle(_tx, _ty, _x - 13 * _d, _y + 6 * _d + _sh / 2, _x + _sw / 2, _y + _sh);
     if (global.facing == 0) return point_in_rectangle(_tx, _ty, _x + 4 * _d, _y + 28 * _d, _x + _sw - 4 * _d, _y + _sh + 15 * _d);
@@ -2176,11 +2176,11 @@ function ntlb_in_interact_zone(_tx, _ty)
     Files["ntlb_show_text"] = """
 function ntlb_show_text(_msg, _frames)
 {
-    // 屏幕文本提示：用一个独立对象（@@TEXT_OBJ@@）在画面上画一段时间；
-    // 用在战斗/剧情结束的 message 上（原版对白框只能显示 obj_writer 正文）。
+    // On-screen text prompt: use a standalone object (@@TEXT_OBJ@@) to draw on screen for a while;
+    // used for the message at the end of a battle/cutscene (the vanilla dialogue box can only display obj_writer body text).
     global.ntlb_text_msg = string(_msg);
     global.ntlb_text_life = max(30, _frames);
-    ntl_log("ntlb", "[文本] " + global.ntlb_text_msg);
+    ntl_log("ntlb", "[text] " + global.ntlb_text_msg);
     var _to = asset_get_index("@@TEXT_OBJ@@");
     if (_to < 0) return 0;
     if (global.ntlb_text_on != 1 || !instance_exists(global.ntlb_text_inst)) {
@@ -2194,7 +2194,7 @@ function ntlb_show_text(_msg, _frames)
     Files["ntlb_text_create"] = """
 function ntlb_text_create()
 {
-    // 文本对象本身不存状态（状态在 global.ntlb_text_*），Create 只占位。
+    // The text object itself stores no state (state lives in global.ntlb_text_*), and Create only acts as a placeholder.
     return 0;
 }
 """;

@@ -20,7 +20,7 @@ public static class CutsceneRecordingSelfTest
     public static int Run()
     {
         _fails = 0;
-        Console.WriteLine("RECORD-TEST: 游戏内录制导入");
+        Console.WriteLine("RECORD-TEST: in-game recording import");
         try
         {
             // Build a sample in the same format as runtime ntlb_record_stop output (with blank and comment lines).
@@ -34,40 +34,40 @@ public static class CutsceneRecordingSelfTest
             sb.AppendLine("face|player|LEFT");
             sb.AppendLine("face|player|sideways");
             sb.AppendLine("action|player|spr_krisr_1|2");
-            sb.AppendLine("text|第一行|第二行");
-            sb.AppendLine("text|转义\\n换行");
+            sb.AppendLine("text|first line|second line");
+            sb.AppendLine("text|escaped\\nline break");
             sb.AppendLine("wait|player|45");
             sb.AppendLine("mystery|player|1");
             sb.AppendLine("badline");
             var res = CutsceneRecording.Parse(sb.ToString());
 
-            Check(res.Room == "room_krisroom", "room 头解析");
-            Check(res.Steps.Count == 8, $"步骤数 = 8（实际 {res.Steps.Count}）");
+            Check(res.Room == "room_krisroom", "room header parse");
+            Check(res.Steps.Count == 8, $"step count = 8 (actual {res.Steps.Count})");
 
             Check(res.Steps.Count > 0 && res.Steps[0].Kind == "move" && res.Steps[0].Frames == 1,
-                "move 帧数下限钳制 0 → 1");
+                "move frame count clamped up from 0 to 1");
             Check(res.Steps.Count > 0 && Math.Abs(res.Steps[0].X - 120) < 0.001 && Math.Abs(res.Steps[0].Y - 240) < 0.001,
-                "move 坐标保留");
+                "move coordinates preserved");
             Check(res.Steps.Count > 1 && res.Steps[1].Frames == 600 && res.Steps[1].X < 0,
-                "move 帧数上限钳制 9999 → 600 / 负坐标保留");
+                "move frame count clamped from 9999 to 600 / negative coordinates preserved");
             Check(res.Steps.Count > 2 && res.Steps[2].Kind == "face" && res.Steps[2].Direction == "left",
-                "face 小写化 left");
+                "face lowercased to left");
             Check(res.Steps.Count > 3 && res.Steps[3].Direction == "down",
-                "face 非法方向退回 down");
+                "face invalid direction falls back to down");
             Check(res.Steps.Count > 4 && res.Steps[4].Kind == "action" && res.Steps[4].Sprite == "spr_krisr_1" &&
-                  res.Steps[4].ImageIndex == 2, "action 精灵/帧解析");
+                  res.Steps[4].ImageIndex == 2, "action sprite/frame parse");
             Check(res.Steps.Count > 5 && res.Steps[5].Kind == "dialogue" &&
-                  res.Steps[5].Lines.Count == 1 && res.Steps[5].Lines[0] == "第一行|第二行",
-                "text 的 | 转义还原为单个对话行");
-            Check(res.Steps.Count > 6 && res.Steps[6].Lines.Count == 2 && res.Steps[6].Lines[1] == "换行",
-                "text 的 \\n 拆成两行");
+                  res.Steps[5].Lines.Count == 1 && res.Steps[5].Lines[0] == "first line|second line",
+                "text | escape restored as a single dialogue line");
+            Check(res.Steps.Count > 6 && res.Steps[6].Lines.Count == 2 && res.Steps[6].Lines[1] == "line break",
+                "text \\n split into two lines");
             Check(res.Steps.Count > 7 && res.Steps[7].Kind == "wait" && res.Steps[7].Frames == 45,
-                "wait 帧数解析");
-            Check(res.Warnings.Count == 2, $"未知/畸形行产生 2 条警告（实际 {res.Warnings.Count}）");
+                "wait frame count parse");
+            Check(res.Warnings.Count == 2, $"unknown/malformed lines produce 2 warnings (actual {res.Warnings.Count})");
 
             // Header only: should not throw and should produce no steps.
             var empty = CutsceneRecording.Parse("#ntlb-record 1\nroom|room_a\n");
-            Check(empty.Room == "room_a" && empty.Steps.Count == 0, "只有头 → 0 步且房间正确");
+            Check(empty.Room == "room_a" && empty.Steps.Count == 0, "header only -> 0 steps and correct room");
 
             // DefaultPath only depends on probing the game root and must return safely either way.
             DefaultPathSafe();
@@ -87,11 +87,11 @@ public static class CutsceneRecordingSelfTest
         try
         {
             var p = CutsceneRecording.DefaultPath();
-            Check(p == null || File.Exists(p), "DefaultPath 返回值要么为空、要么文件存在");
+            Check(p == null || File.Exists(p), "DefaultPath returns either null or an existing file");
         }
         catch (Exception ex)
         {
-            Check(false, "DefaultPath 抛异常: " + ex.Message);
+            Check(false, "DefaultPath threw: " + ex.Message);
         }
     }
 }

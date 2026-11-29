@@ -484,8 +484,8 @@ public sealed class CanvasPanel : Control
 
     private void DrawEmpty(Graphics g)
     {
-        string title = "没有打开 data.win";
-        string hint = "文件 → 打开 data.win (Ctrl+O)";
+        string title = "No data.win open";
+        string hint = "File → Open data.win (Ctrl+O)";
         using var f1 = Theme.UI(14f, FontStyle.Bold);
         using var f2 = Theme.UI(9.5f);
         var c = new Rectangle(0, 0, Width, Height);
@@ -881,7 +881,7 @@ public sealed class CanvasPanel : Control
         if (NativeBrush != null || Brush != null) return true;
         PickTileAsBrush(world);
         if (NativeBrush != null || Brush != null) return true;
-        Hint?.Invoke("先在右侧「瓦片笔刷」选一个图块，或按住 Alt / 中键点击画布拾取");
+        Hint?.Invoke("Select a tile in the \"Tile brush\" panel on the right, or hold Alt / middle-click the canvas to pick one");
         return false;
     }
 
@@ -923,7 +923,7 @@ public sealed class CanvasPanel : Control
         // P1-1: locked layers refuse the stroke. The undo entry the caller already pushed is dropped at the end of the stroke because "this stroke changed nothing".
         if (LayerLocked(layer))
         {
-            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法在此绘制图块");
+            Hint?.Invoke($"Layer \"{GameData.Name(layer.LayerName)}\" is locked; cannot paint tiles here");
             return;
         }
         int changed;
@@ -953,12 +953,12 @@ public sealed class CanvasPanel : Control
         _doc.MarkDirty(_doc.RoomName());
         RefreshRoom();
         Edited?.Invoke();
-        string message = _tileErase ? $"已擦除 {changed} 个图块" : $"已绘制 {changed} 个图块";
-        if (autoFixed > 0) message += $"；自动拼接：已按规则修正 {autoFixed} 格";
+        string message = _tileErase ? $"Erased {changed} tiles" : $"Painted {changed} tiles";
+        if (autoFixed > 0) message += $"; autotile: fixed {autoFixed} cells by rule";
         // P1-8: the final count of a stroke is only known when it ends, so the description of the top undo entry is rewritten.
         _doc.UpdateLastUndoDescription(
-            (_tileErase ? "擦除 " : "放置 ") + _tileStrokeChanged + " 块瓦片" +
-            (autoFixed > 0 ? $"（自动拼接补 {autoFixed} 格）" : string.Empty));
+            (_tileErase ? "Erase " : "Place ") + _tileStrokeChanged + " tiles" +
+            (autoFixed > 0 ? $" (autotile filled {autoFixed} cells)" : string.Empty));
         Hint?.Invoke(message);
     }
 
@@ -969,13 +969,13 @@ public sealed class CanvasPanel : Control
         var layer = TileTargetLayer();
         if (layer == null)
         {
-            Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
+            Hint?.Invoke("The current room has no tile layer; cannot paint tiles");
             return;
         }
         // P1-1: all three tile stroke paths (brush / shape / bucket) refuse locked layers.
         if (LayerLocked(layer))
         {
-            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
+            Hint?.Invoke($"Layer \"{GameData.Name(layer.LayerName)}\" is locked; cannot paint tiles");
             return;
         }
         bool native = NativeTiles.IsNative(layer);
@@ -985,15 +985,15 @@ public sealed class CanvasPanel : Control
             if (native ? NativeBrush == null : Brush == null)
             {
                 Hint?.Invoke(native
-                    ? "原生图块图层需要在「瓦片调色板」选择原生 tileset 的图块（或 Alt 点击已有原生图块）"
-                    : "先在右侧「瓦片笔刷」选一个图块，或按住 Alt 点击画布拾取");
+                    ? "A native tile layer needs a tile from the native tileset in the \"Tile palette\" (or Alt-click an existing native tile)"
+                    : "Select a tile in the \"Tile brush\" panel on the right, or hold Alt and click the canvas to pick one");
                 return;
             }
         }
         _tileErase = erase;
         _tileLastCell = SnapBrushCell(layer, world);
         _tileStrokeChanged = 0;
-        _doc.PushUndo(_tileErase ? "擦除瓦片" : "放置瓦片");
+        _doc.PushUndo(_tileErase ? "Erase tiles" : "Place tiles");
         CommitTileCells(layer, new[] { _tileLastCell.Value });
         _drag = DragMode.TilePaint;
         Invalidate();
@@ -1020,13 +1020,13 @@ public sealed class CanvasPanel : Control
         var layer = TileTargetLayer();
         if (layer == null)
         {
-            Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
+            Hint?.Invoke("The current room has no tile layer; cannot paint tiles");
             return;
         }
         // P1-1: all three tile stroke paths (brush / shape / bucket) refuse locked layers.
         if (LayerLocked(layer))
         {
-            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
+            Hint?.Invoke($"Layer \"{GameData.Name(layer.LayerName)}\" is locked; cannot paint tiles");
             return;
         }
         bool native = NativeTiles.IsNative(layer);
@@ -1036,8 +1036,8 @@ public sealed class CanvasPanel : Control
             if (native ? NativeBrush == null : Brush == null)
             {
                 Hint?.Invoke(native
-                    ? "原生图块图层需要在「瓦片调色板」选择原生 tileset 的图块（或 Alt 点击已有原生图块）"
-                    : "先在右侧「瓦片笔刷」选一个图块，或按住 Alt 点击画布拾取");
+                    ? "A native tile layer needs a tile from the native tileset in the \"Tile palette\" (or Alt-click an existing native tile)"
+                    : "Select a tile in the \"Tile brush\" panel on the right, or hold Alt and click the canvas to pick one");
                 return;
             }
         }
@@ -1098,7 +1098,7 @@ public sealed class CanvasPanel : Control
         if (NativeTiles.IsNative(layer) ? NativeBrush == null : Brush == null) return;
         var cellSize = BrushCellSize(layer);
         var cells = ShapeCells(Tool, _tileShapeStartCell, _tileShapeEndCell, cellSize);
-        _doc.PushUndo(_tileErase ? "擦除瓦片" : "放置瓦片");
+        _doc.PushUndo(_tileErase ? "Erase tiles" : "Place tiles");
         _tileStrokeChanged = 0;
         CommitTileCells(layer, cells);
         if (_tileStrokeChanged == 0) _doc.DiscardLastUndo();
@@ -1111,13 +1111,13 @@ public sealed class CanvasPanel : Control
         var layer = TileTargetLayer();
         if (layer == null)
         {
-            Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
+            Hint?.Invoke("The current room has no tile layer; cannot paint tiles");
             return;
         }
         // P1-1: all three tile stroke paths (brush / shape / bucket) refuse locked layers.
         if (LayerLocked(layer))
         {
-            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
+            Hint?.Invoke($"Layer \"{GameData.Name(layer.LayerName)}\" is locked; cannot paint tiles");
             return;
         }
         bool native = NativeTiles.IsNative(layer);
@@ -1127,7 +1127,7 @@ public sealed class CanvasPanel : Control
         {
             if (!NativeTileEdit.SnapCell(layer, world, out var origin))
             {
-                Hint?.Invoke("光标不在原生图块图层范围内");
+                Hint?.Invoke("The cursor is outside the native tile layer");
                 return;
             }
             if (!erase && NativeBrush == null)
@@ -1135,11 +1135,11 @@ public sealed class CanvasPanel : Control
                 PickTileAsBrush(world);
                 if (NativeBrush == null)
                 {
-                    Hint?.Invoke("原生图块图层需要在「瓦片调色板」选择原生 tileset 的图块（或 Alt 点击已有原生图块）");
+                    Hint?.Invoke("A native tile layer needs a tile from the native tileset in the \"Tile palette\" (or Alt-click an existing native tile)");
                     return;
                 }
             }
-            _doc.PushUndo(erase ? "整片擦除瓦片" : "整片替换瓦片");
+            _doc.PushUndo(erase ? "Erase all tiles" : "Replace all tiles");
             // A bucket fill can change a large area at once: autotiling needs "every cell filled by this operation" as BFS seeds,
             // so a cell snapshot is taken before filling and diffed afterwards (cheaper than re-running the flood, and no drift from the actual changes).
             if (!erase) beforeRows = CloneTileRows(layer);
@@ -1150,7 +1150,7 @@ public sealed class CanvasPanel : Control
         else
         {
             if (!EnsureTileBrush(world)) return;
-            _doc.PushUndo(erase ? "整片擦除瓦片" : "整片替换瓦片");
+            _doc.PushUndo(erase ? "Erase all tiles" : "Replace all tiles");
             changed = erase
                 ? RoomEdit.FloodEraseTiles(_doc.Room, layer, world)
                 : RoomEdit.FloodFillTiles(_doc.Game.Data, _doc.Room, layer, Brush!, world);
@@ -1158,7 +1158,7 @@ public sealed class CanvasPanel : Control
         if (changed <= 0)
         {
             _doc.DiscardLastUndo();
-            Hint?.Invoke("这里没有可填充的连通区域");
+            Hint?.Invoke("No connected region to fill here");
             return;
         }
         int autoFixed = 0;
@@ -1169,13 +1169,13 @@ public sealed class CanvasPanel : Control
         _doc.MarkDirty(_doc.RoomName());
         RefreshRoom();
         Edited?.Invoke();
-        _doc.UpdateLastUndoDescription((erase ? "整片擦除 " : "整片替换 ") + changed + " 个图块" +
-                                        (autoFixed > 0 ? $"（自动拼接补 {autoFixed} 格）" : string.Empty));
+        _doc.UpdateLastUndoDescription((erase ? "Erase all " : "Replace all ") + changed + " tiles" +
+                                        (autoFixed > 0 ? $" (autotile filled {autoFixed} cells)" : string.Empty));
         Hint?.Invoke(erase
-            ? $"已整片擦除 {changed} 个图块"
+            ? $"Erased all {changed} tiles"
             : autoFixed > 0
-                ? $"已整片替换 {changed} 个图块；自动拼接：已按规则修正 {autoFixed} 格"
-                : $"已整片替换 {changed} 个图块");
+                ? $"Replaced all {changed} tiles; autotile: fixed {autoFixed} cells by rule"
+                : $"Replaced all {changed} tiles");
         Invalidate();
     }
 
@@ -1192,7 +1192,7 @@ public sealed class CanvasPanel : Control
             NativeBrush = picked;
             Brush = null;
             _doc.SelectNativeTile(cell);
-            Hint?.Invoke($"已拾取原生图块 id={cell.TileId} flags={cell.Flags}（{picked.CellSize.W}×{picked.CellSize.H}）");
+            Hint?.Invoke($"Picked native tile id={cell.TileId} flags={cell.Flags} ({picked.CellSize.W}×{picked.CellSize.H})");
             // Make the palette frame the same cell (P1-15); nobody subscribes while the palette is closed, so it is a pure no-op.
             NativeBrushPicked?.Invoke(picked);
             Invalidate();
@@ -1201,13 +1201,13 @@ public sealed class CanvasPanel : Control
         var tile = PickTile(world);
         if (tile == null)
         {
-            Hint?.Invoke("这里没有图块可拾取");
+            Hint?.Invoke("No tile to pick here");
             return;
         }
         Brush = tile;
         NativeBrush = null;
         _doc.SelectTile(tile);
-        Hint?.Invoke($"已拾取图块 {GameData.Name(tile.SpriteDefinition?.Name)}（{tile.Width}×{tile.Height}）");
+        Hint?.Invoke($"Picked tile {GameData.Name(tile.SpriteDefinition?.Name)} ({tile.Width}×{tile.Height})");
         Invalidate();
     }
 
@@ -1219,13 +1219,13 @@ public sealed class CanvasPanel : Control
         var layer = TileTargetLayer();
         if (layer == null)
         {
-            Hint?.Invoke("当前房间没有图块图层，无法选择图块");
+            Hint?.Invoke("The current room has no tile layer; cannot select tiles");
             return;
         }
         // P1-1: tiles on locked layers cannot be selected/deleted/dragged either (selection is the entry point of move/delete).
         if (LayerLocked(layer))
         {
-            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法选择图块");
+            Hint?.Invoke($"Layer \"{GameData.Name(layer.LayerName)}\" is locked; cannot select tiles");
             return;
         }
         bool shift = (ModifierKeys & Keys.Shift) != 0;
@@ -1236,27 +1236,27 @@ public sealed class CanvasPanel : Control
             if (erase)
             {
                 if (native == null || native.Value == 0) return;
-                _doc.PushUndo("删除原生图块");
+                _doc.PushUndo("Delete native tile");
                 if (!NativeTiles.Set(layer, nx, ny, 0)) { _doc.DiscardLastUndo(); return; }
                 _doc.SelectNativeTile(null);
                 _doc.MarkDirty(_doc.RoomName());
                 RefreshRoom();
                 Edited?.Invoke();
-                Hint?.Invoke("已删除 1 个原生图块");
+                Hint?.Invoke("Deleted 1 native tile");
                 Invalidate();
                 return;
             }
             if (shift && native != null && native.Value != 0)
             {
                 _doc.ToggleNativeSelection(native);
-                Hint?.Invoke($"已切换原生图块 {native.TileId}@ {nx},{ny}（共选 {_doc.NativeSelectionCount}）");
+                Hint?.Invoke($"Toggled native tile {native.TileId}@ {nx},{ny} ({_doc.NativeSelectionCount} selected)");
                 Invalidate();
                 return;
             }
             _tileRubberStartWorld = _dragStartWorld;
             _tileRubberEndWorld = _dragStartWorld;
             _drag = DragMode.TileRubber;
-            Hint?.Invoke("拖拽选择原生图块区域（Shift 追加）");
+            Hint?.Invoke("Drag to select a native tile region (Shift to add)");
             Invalidate();
             return;
         }
@@ -1264,13 +1264,13 @@ public sealed class CanvasPanel : Control
         if (erase)
         {
             if (hit == null) return;
-            _doc.PushUndo("删除图块");
+            _doc.PushUndo("Delete tile");
             int n = RoomEdit.RemoveTiles(layer, new[] { hit });
             if (n == 0) { _doc.DiscardLastUndo(); return; }
             _doc.MarkDirty(_doc.RoomName());
             RefreshRoom();
             Edited?.Invoke();
-            Hint?.Invoke("已删除 1 个图块");
+            Hint?.Invoke("Deleted 1 tile");
             Invalidate();
             return;
         }
@@ -1308,13 +1308,13 @@ public sealed class CanvasPanel : Control
                 .Where(c => NativeTiles.TileId(NativeTiles.Get(layer, c.X, c.Y)) != 0)
                 .Select(c => new NativeTileRef(layer, c.X, c.Y));
             _doc.SetNativeSelection(refs, shift);
-            Hint?.Invoke($"已选 {_doc.NativeSelectionCount} 个原生图块");
+            Hint?.Invoke($"Selected {_doc.NativeSelectionCount} native tiles");
             Invalidate();
             return;
         }
         var hits = RoomEdit.TilesInRect(layer, Normalize(_tileRubberStartWorld, _tileRubberEndWorld));
         _doc.SetTileSelection(hits, shift);
-        Hint?.Invoke($"已选 {_doc.TileSelectionCount} 个图块");
+        Hint?.Invoke($"Selected {_doc.TileSelectionCount} tiles");
         Invalidate();
     }
 
@@ -1334,14 +1334,14 @@ public sealed class CanvasPanel : Control
             dy = ny - _tileMoveOrig[0].Y;
         }
         if (dx == 0 && dy == 0) return;
-        if (!_tileMoveUndoPushed) { _doc.PushUndo($"移动 {_tileMoveOrig.Count} 块瓦片"); _tileMoveUndoPushed = true; }
+        if (!_tileMoveUndoPushed) { _doc.PushUndo($"Move {_tileMoveOrig.Count} tiles"); _tileMoveUndoPushed = true; }
         _tileMoveMoved = true;
         foreach (var (tile, ox, oy) in _tileMoveOrig)
         {
             tile.X = ox + dx;
             tile.Y = oy + dy;
         }
-        Hint?.Invoke($"移动图块 {dx:+#;-#;0} {dy:+#;-#;0}");
+        Hint?.Invoke($"Move tiles {dx:+#;-#;0} {dy:+#;-#;0}");
         Invalidate();
     }
 
@@ -1547,21 +1547,21 @@ public sealed class CanvasPanel : Control
         if (native != null && nativeDepth == top)
         {
             _doc!.SelectNativeTile(native);
-            Hint?.Invoke($"原生图块 {native.TileId}（flags {native.Flags}）在 {GameData.Name(native.Layer.LayerName)} [{native.X},{native.Y}]");
+            Hint?.Invoke($"Native tile {native.TileId} (flags {native.Flags}) at {GameData.Name(native.Layer.LayerName)} [{native.X},{native.Y}]");
             Invalidate();
             return;
         }
         if (sprite != null && spriteDepth == top)
         {
             _doc!.SelectSprite(sprite.Value.Layer, sprite.Value.Sprite);
-            Hint?.Invoke($"精灵实例 {GameData.Name(RoomRender.ResolveSprite(_doc.Game, sprite.Value.Sprite)?.Name)} 在 {GameData.Name(sprite.Value.Layer.LayerName)}");
+            Hint?.Invoke($"Sprite instance {GameData.Name(RoomRender.ResolveSprite(_doc.Game, sprite.Value.Sprite)?.Name)} at {GameData.Name(sprite.Value.Layer.LayerName)}");
             Invalidate();
             return;
         }
         if (hit != null)
         {
             if (_clickHits.Count > 1 && !shift)
-                Hint?.Invoke($"{_clickHits.Count} 个重叠实体：{EntityLabel(hit)}（再点一次循环到下一个）");
+                Hint?.Invoke($"{_clickHits.Count} overlapping entities: {EntityLabel(hit)} (click again to cycle to the next one)");
             if (shift) _doc!.ToggleSelection(hit);
             else if (!_doc!.IsSelected(hit)) _doc.SelectOnly(hit);
             if (_doc.IsSelected(hit))
@@ -1617,8 +1617,8 @@ public sealed class CanvasPanel : Control
         }
         var lockedLayer = RoomEdit.LayerOf(room, hits[0]);
         Hint?.Invoke(lockedLayer == null
-            ? "该图层已锁定：无法选择 / 拖动这里的实体"
-            : $"图层「{GameData.Name(lockedLayer.LayerName)}」已锁定：无法选择 / 拖动这里的实体（在左侧图层列表点锁图标解锁）");
+            ? "This layer is locked: cannot select / drag entities here"
+            : $"Layer \"{GameData.Name(lockedLayer.LayerName)}\" is locked: cannot select / drag entities here (click the lock icon in the layer list on the left to unlock)");
         return true;
     }
 
@@ -1633,8 +1633,8 @@ public sealed class CanvasPanel : Control
         var same = RoomEdit.SameObjectInstances(_doc.Room, hit);
         if (same.Count == 0) return false;
         _doc.SelectMany(same, false);
-        var name = hit.ObjectDefinition?.Name?.Content is { Length: > 0 } n ? n : "(无对象)";
-        Hint?.Invoke($"已选中 {same.Count} 个 {name}（同类）");
+        var name = hit.ObjectDefinition?.Name?.Content is { Length: > 0 } n ? n : "(no object)";
+        Hint?.Invoke($"Selected {same.Count} × {name} (similar)");
         Invalidate();
         return true;
     }
@@ -1651,7 +1651,7 @@ public sealed class CanvasPanel : Control
     private static string EntityLabel(UndertaleRoom.GameObject inst)
     {
         var name = GameData.Name(inst.ObjectDefinition?.Name);
-        return (string.IsNullOrEmpty(name) ? "(无对象)" : name) + " #" + inst.InstanceID;
+        return (string.IsNullOrEmpty(name) ? "(no object)" : name) + " #" + inst.InstanceID;
     }
 
     /// <summary>
@@ -1670,7 +1670,7 @@ public sealed class CanvasPanel : Control
         if (_doc.Selection.Count == 1 && ReferenceEquals(_doc.Selection[0], next)) return;
         _doc.SelectOnly(next);
         _hover = next;
-        Hint?.Invoke($"重叠 {hits.Count} 个 → 已切到 {hits.IndexOf(next) + 1}/{hits.Count}：{EntityLabel(next)}");
+        Hint?.Invoke($"Overlapping {hits.Count} → switched to {hits.IndexOf(next) + 1}/{hits.Count}: {EntityLabel(next)}");
         Invalidate();
     }
 
@@ -1686,12 +1686,12 @@ public sealed class CanvasPanel : Control
         var clone = _doc.CloneInstance(src);
         if (clone == null)
         {
-            Hint?.Invoke("中键克隆失败：该实例已不在当前房间的任何实例层里");
+            Hint?.Invoke("Middle-click clone failed: the instance is no longer in any instance layer of the current room");
             return;
         }
         _hover = clone;
         RefreshRoom();
-        Hint?.Invoke($"已克隆 {EntityLabel(clone)}（中键；同坐标，靠新 InstanceID 区分）");
+        Hint?.Invoke($"Cloned {EntityLabel(clone)} (middle-click; same coordinates, distinguished by the new InstanceID)");
         Edited?.Invoke();
         Invalidate();
     }
@@ -1774,7 +1774,7 @@ public sealed class CanvasPanel : Control
         if (dx == 0 && dy == 0) return;
         if (!_dragUndoPushed)
         {
-            _doc.PushUndo($"移动 {_dragOrig.Count} 个实体");
+            _doc.PushUndo($"Move {_dragOrig.Count} entities");
             _dragUndoPushed = true;
         }
         _dragMoved = true;
@@ -1811,7 +1811,7 @@ public sealed class CanvasPanel : Control
                 _doc.SelectMany(hits, shift);
                 // P1-9: entities blocked by a locked layer during rubber-band selection need an explicit hint, otherwise the user thinks the selection did nothing.
                 if (lockedSkipped > 0)
-                    Hint?.Invoke($"框选 {hits.Count} 个实例；{lockedSkipped} 个实体在锁定层，已跳过");
+                    Hint?.Invoke($"Marquee selected {hits.Count} instances; {lockedSkipped} entities are on locked layers and were skipped");
             }
             else if (_drag == DragMode.MoveInstances && _dragMoved)
             {
@@ -1920,7 +1920,7 @@ public sealed class CanvasPanel : Control
         if (_doc?.Room == null) return false;
         if (PlaceObject == null)
         {
-            Hint?.Invoke("先在右侧对象列表选择一个对象，再在画布上点击放置");
+            Hint?.Invoke("Select an object in the object list on the right, then click the canvas to place it");
             return false;
         }
         var layer = TargetLayer != null && TargetLayer.InstancesData?.Instances != null
@@ -1928,21 +1928,21 @@ public sealed class CanvasPanel : Control
             : RoomEdit.InstancesLayer(_doc.Room);
         if (layer == null)
         {
-            Hint?.Invoke("当前房间没有实例图层，无法放置");
+            Hint?.Invoke("The current room has no instance layer; cannot place");
             return false;
         }
         if (LayerLocked(layer))
         {
-            Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法放置实体");
+            Hint?.Invoke($"Layer \"{GameData.Name(layer.LayerName)}\" is locked; cannot place entities");
             return false;
         }
         var pt = SnapPoint(world);
-        if (pushUndo) _doc.PushUndo("放置实体");
+        if (pushUndo) _doc.PushUndo("Place entity");
         var inst = RoomEdit.AddInstance(_doc.Game.Data, _doc.Room, layer, PlaceObject, (int)MathF.Round(pt.X), (int)MathF.Round(pt.Y));
         _doc.SelectOnly(inst);
         _doc.MarkDirty(_doc.RoomName());
         RefreshRoom();
-        Hint?.Invoke($"已放置 {GameData.Name(PlaceObject.Name)} @ ({(int)pt.X}, {(int)pt.Y})");
+        Hint?.Invoke($"Placed {GameData.Name(PlaceObject.Name)} @ ({(int)pt.X}, {(int)pt.Y})");
         Edited?.Invoke();
         Invalidate();
         return true;
@@ -1965,14 +1965,14 @@ public sealed class CanvasPanel : Control
         // X erase picks the target by the top-most content: erase whichever of the native tile and the instance is on top; with no native tile the old instance behaviour is kept.
         if (native != null && nativeDepth <= instDepth)
         {
-            _doc.PushUndo("擦除原生图块");
+            _doc.PushUndo("Erase native tile");
             int changed = NativeTileEdit.EraseCells(native.Layer, new[] { new Point(native.X, native.Y) });
             if (changed > 0)
             {
                 _doc.SelectNativeTile(null);
                 _doc.MarkDirty(_doc.RoomName());
                 RefreshRoom();
-                Hint?.Invoke($"已擦除原生图块 {native.TileId}（flags {native.Flags}）在 {GameData.Name(native.Layer.LayerName)} [{native.X},{native.Y}]");
+                Hint?.Invoke($"Erased native tile {native.TileId} (flags {native.Flags}) at {GameData.Name(native.Layer.LayerName)} [{native.X},{native.Y}]");
                 Edited?.Invoke();
                 Invalidate();
                 return;
@@ -1984,12 +1984,12 @@ public sealed class CanvasPanel : Control
             HintLockedInstanceAt(world);
             return;
         }
-        _doc.PushUndo("删除实体");
+        _doc.PushUndo("Delete entity");
         RoomEdit.RemoveInstance(_doc.Room, hit);
         _doc.Selection.Remove(hit);
         _doc.MarkDirty(_doc.RoomName());
         RefreshRoom();
-        Hint?.Invoke($"已删除 {GameData.Name(hit.ObjectDefinition?.Name)} (ID {hit.InstanceID})");
+        Hint?.Invoke($"Deleted {GameData.Name(hit.ObjectDefinition?.Name)} (ID {hit.InstanceID})");
         Edited?.Invoke();
         Invalidate();
     }

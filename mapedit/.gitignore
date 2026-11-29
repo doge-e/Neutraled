@@ -1,6 +1,6 @@
-﻿# DRMapEditor —— 只收源码，不收测试/临时输出与大体积产物
+﻿# DRMapEditor - source only; test/temp output and large artifacts are not tracked
 
-# 构建产物 / 依赖二进制
+# Build output / dependency binaries
 **/bin/
 **/obj/
 *.exe
@@ -9,7 +9,7 @@
 *.deps.json
 *.runtimeconfig.json
 
-# 临时与测试输出（体积大、可重建）
+# Temporary and test output (large, rebuildable)
 tmp/
 audit/
 *.win
@@ -22,13 +22,13 @@ audit/
 *.tmp
 *.log
 
-# 第三方参考源码（Loenn，MIT；按需本地放置，不入本仓库）
+# Third-party reference source (Loenn, MIT; place it locally on demand, not committed here)
 ref/
 
-# 会话/环境元数据
+# Session / environment metadata
 SESSION.txt
 
-# 编辑器
+# Editor
 .vs/
 .vscode/
 .idea/

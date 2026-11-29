@@ -28,7 +28,7 @@ public sealed class SettingsEditDialog : Form
     public SettingsEditDialog(List<SettingDef>? settings)
     {
         _original = settings ?? new List<SettingDef>();
-        Text = "Mod 设置项（游戏内「Mod 设置」面板）";
+        Text = "Mod settings (in-game Mod Settings panel)";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1080, 600);
         MinimumSize = new Size(900, 480);
@@ -46,10 +46,10 @@ public sealed class SettingsEditDialog : Form
             Padding = new Padding(10, 8, 0, 0),
             BackColor = Theme.Bg1,
         };
-        var add = new Button { Text = "添加设置项", Width = 112, Height = 28 };
-        var del = new Button { Text = "删除选中", Width = 96, Height = 28 };
-        var up = new Button { Text = "上移", Width = 72, Height = 28 };
-        var down = new Button { Text = "下移", Width = 72, Height = 28 };
+        var add = new Button { Text = "Add setting", Width = 112, Height = 28 };
+        var del = new Button { Text = "Delete selected", Width = 96, Height = 28 };
+        var up = new Button { Text = "Move up", Width = 72, Height = 28 };
+        var down = new Button { Text = "Move down", Width = 72, Height = 28 };
         foreach (var b in new[] { add, del, up, down }) { Theme.StyleButton(b); top.Controls.Add(b); }
         add.Click += (_, _) => { _grid.Rows.Add(); if (_grid.Rows.Count > 0) _grid.CurrentCell = _grid.Rows[^1].Cells[0]; };
         del.Click += (_, _) => { if (_grid.CurrentRow != null) _grid.Rows.Remove(_grid.CurrentRow); };
@@ -64,8 +64,8 @@ public sealed class SettingsEditDialog : Form
             Width = 240,
             Padding = new Padding(0, 12, 10, 0),
         };
-        var save = new Button { Text = "保存", Width = 90, Height = 30 };
-        var cancel = new Button { Text = "取消", Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = "Save", Width = 90, Height = 30 };
+        var cancel = new Button { Text = "Cancel", Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(save, true);
         Theme.StyleButton(cancel);
         save.Click += (_, _) => { if (Commit()) { DialogResult = DialogResult.OK; } };
@@ -112,19 +112,19 @@ public sealed class SettingsEditDialog : Form
         _grid.Font = Theme.UI(9f);
         GridSafety.Attach(_grid);
         _grid.Columns.Add(TextCol("id", "id", 130));
-        _grid.Columns.Add(TextCol("label", "显示名", 110));
-        var type = new DataGridViewComboBoxColumn { HeaderText = "类型", Name = "type", Width = 76, FlatStyle = FlatStyle.Flat };
+        _grid.Columns.Add(TextCol("label", "Display name", 110));
+        var type = new DataGridViewComboBoxColumn { HeaderText = "Type", Name = "type", Width = 76, FlatStyle = FlatStyle.Flat };
         type.Items.AddRange(Types);
         _grid.Columns.Add(type);
-        _grid.Columns.Add(TextCol("value", "默认值", 84));
-        var feature = new DataGridViewComboBoxColumn { HeaderText = "功能绑定", Name = "feature", Width = 150, FlatStyle = FlatStyle.Flat };
+        _grid.Columns.Add(TextCol("value", "Default value", 84));
+        var feature = new DataGridViewComboBoxColumn { HeaderText = "Feature binding", Name = "feature", Width = 150, FlatStyle = FlatStyle.Flat };
         feature.Items.AddRange(Features);
         _grid.Columns.Add(feature);
-        _grid.Columns.Add(TextCol("options", "choice 选项（label=value,…）", 200));
+        _grid.Columns.Add(TextCol("options", "choice options (label=value,…)", 200));
         _grid.Columns.Add(TextCol("min", "min", 52));
         _grid.Columns.Add(TextCol("max", "max", 52));
         _grid.Columns.Add(TextCol("step", "step", 52));
-        _grid.Columns.Add(TextCol("description", "说明（面板里显示）", 220));
+        _grid.Columns.Add(TextCol("description", "Description (shown in the panel)", 220));
 
         foreach (var s in _original) AddRow(s);
         if (_grid.Rows.Count == 0) AddRow(new SettingDef());
@@ -189,10 +189,10 @@ public sealed class SettingsEditDialog : Form
             if (id.Length == 0) continue;
             if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[A-Za-z0-9_.-]{1,48}$"))
             {
-                issues.Add($"id 只能用字母/数字/下划线/点/短横线：{id}");
+                issues.Add($"id may only contain letters/digits/underscore/dot/hyphen: {id}");
                 continue;
             }
-            if (!seen.Add(id)) { issues.Add($"id 重复：{id}"); continue; }
+            if (!seen.Add(id)) { issues.Add($"duplicate id: {id}"); continue; }
             string type = Cell(row, "type");
             if (type != "bool" && type != "choice" && type != "int") type = "bool";
             var def = new SettingDef
@@ -216,7 +216,7 @@ public sealed class SettingsEditDialog : Form
                     if (eq <= 0 || eq >= part.Length - 1) continue;
                     def.Options.Add(new SettingOption { Label = part[..eq].Trim(), Value = part[(eq + 1)..].Trim() });
                 }
-                if (def.Options.Count < 2) issues.Add($"{id}：choice 类型至少需要 2 个选项（写成 普通=normal,困难=hard）");
+                if (def.Options.Count < 2) issues.Add($"{id}: a choice type needs at least 2 options (written as label=value,label=value)");
                 if (def.Options.Count > 0 && !def.Options.Any(o => o.Value == def.Value)) def.Value = def.Options[0].Value;
             }
             else if (type == "bool")
@@ -233,16 +233,16 @@ public sealed class SettingsEditDialog : Form
 
         var duplicatedFeatures = list.Where(s => s.Feature != FeatureNone).GroupBy(s => s.Feature)
             .Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-        if (duplicatedFeatures.Count > 0) issues.Add("同一功能被多个设置项绑定（运行时取第一个）：" + string.Join(",", duplicatedFeatures));
+        if (duplicatedFeatures.Count > 0) issues.Add("The same feature is bound by more than one setting (the first one wins at runtime): " + string.Join(",", duplicatedFeatures));
 
         if (issues.Count > 0)
         {
-            _issues.Text = string.Join("；", issues);
+            _issues.Text = string.Join("; ", issues);
             _issues.ForeColor = Theme.Red;
             return false;
         }
         Result = list;
-        _issues.Text = $"有效：{list.Count} 个设置项";
+        _issues.Text = $"Valid: {list.Count} settings";
         _issues.ForeColor = Theme.Green;
         return true;
     }

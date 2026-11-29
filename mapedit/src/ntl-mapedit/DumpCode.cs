@@ -46,14 +46,14 @@ public static class DumpCode
     private const string Usage = "dump-code <data.win> <outDir> [--only all|scripts|objects|rooms|meta] [--no-names]";
 
     /// <summary>Header comment for rewritten .gml files: tells the reader explicitly "the vanilla is not like this"; not added with --no-names.</summary>
-    private const string NamesNote = "// 资源索引已按 data.win 解析为名字（解析不到则保留数字）\n";
+    private const string NamesNote = "// Resource indexes were resolved to names from data.win (unresolved ones keep their numeric index)\n";
 
     public static int Run(string[] args)
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("用法: ntl-gui.exe mapedit " + Usage);
-            Console.Error.WriteLine("  把 data.win 里所有代码条目反编译成 .gml 文本树，供 grep/agent 使用（只读）。");
+            Console.Error.WriteLine("Usage: ntl-gui.exe mapedit " + Usage);
+            Console.Error.WriteLine("  Decompile every code entry in data.win into a .gml text tree for grep/agent use (read-only).");
             return 2;
         }
 
@@ -61,7 +61,7 @@ public static class DumpCode
         var outDir = Path.GetFullPath(args[2]);
         if (!File.Exists(src))
         {
-            Console.Error.WriteLine("[错误] data.win 不存在: " + src);
+            Console.Error.WriteLine("[error] data.win not found: " + src);
             return 2;
         }
 
@@ -71,8 +71,8 @@ public static class DumpCode
         {
             if (args[i] == "--only" && i + 1 < args.Length) { only = args[++i].ToLowerInvariant(); continue; }
             if (args[i] == "--no-names") { namesEnabled = false; continue; }
-            Console.Error.WriteLine("[错误] 未知参数: " + args[i]);
-            Console.Error.WriteLine("用法: ntl-gui.exe mapedit " + Usage);
+            Console.Error.WriteLine("[error] unknown argument: " + args[i]);
+            Console.Error.WriteLine("Usage: ntl-gui.exe mapedit " + Usage);
             return 2;
         }
 
@@ -89,7 +89,7 @@ public static class DumpCode
             srcSha1 = Convert.ToHexString(SHA1.HashData(fs));
         }
         catch { /* Leave it empty when the identity is unavailable; the reader treats it as "unverified" */ }
-        Console.WriteLine("[dump-code] 读取 " + src + " (" + (new FileInfo(src).Length / 1024) + " KB)");
+        Console.WriteLine("[dump-code] reading " + src + " (" + (new FileInfo(src).Length / 1024) + " KB)");
         GameData gd;
         try
         {
@@ -98,16 +98,16 @@ public static class DumpCode
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("[错误] 读取 data.win 失败: " + ex.GetType().Name + ": " + ex.Message);
+            Console.Error.WriteLine("[error] failed to read data.win: " + ex.GetType().Name + ": " + ex.Message);
             return 1;
         }
         var data = gd.Data;
-        Console.WriteLine($"[dump-code] 载入完成 {sw.ElapsedMilliseconds} ms: 代码 {data.Code?.Count ?? 0} / 脚本 {data.Scripts?.Count ?? 0} / 对象 {data.GameObjects?.Count ?? 0} / 房间 {data.Rooms?.Count ?? 0}");
+        Console.WriteLine($"[dump-code] loaded in {sw.ElapsedMilliseconds} ms: code {data.Code?.Count ?? 0} / scripts {data.Scripts?.Count ?? 0} / objects {data.GameObjects?.Count ?? 0} / rooms {data.Rooms?.Count ?? 0}");
 
         // Build the index -> name table regardless of the flag: assets.tsv is for agent lookups, --no-names just keeps names out of the .gml files.
         var names = new AssetNames(data);
-        Console.WriteLine("[dump-code] 名字解析" + (namesEnabled ? "开启" : "关闭 --no-names（保留数字索引）") +
-            $": 精灵 {names.SpriteCount} / 对象 {names.ObjectCount} / 声音 {names.SoundCount} / 字体 {names.FontCount} / 背景 {names.BackgroundCount} / 房间 {names.RoomCount}");
+        Console.WriteLine("[dump-code] name resolution " + (namesEnabled ? "on" : "off (--no-names, keeps numeric indexes)") +
+            $": sprites {names.SpriteCount} / objects {names.ObjectCount} / sounds {names.SoundCount} / fonts {names.FontCount} / backgrounds {names.BackgroundCount} / rooms {names.RoomCount}");
 
         var vc = new VanillaCode(data, src);
         foreach (var sub in new[] { "scripts", "objects", "rooms", "child", "orphan" })
@@ -169,8 +169,8 @@ public static class DumpCode
             var name = GameData.Name(code.Name);
             var rel = "child/" + Safe(name) + ".gml";
             var body = (hits > 0 ? NamesNote : "") +
-                       "// 子条目 " + name + "\n// 所属 root: " + GameData.Name(root.Name) +
-                       "\n// 下面是 root 的完整反编译（子函数体就在其中）\n\n" + text;
+                       "// child entry " + name + "\n// belongs to root: " + GameData.Name(root.Name) +
+                       "\n// the root's full decompilation follows (child function bodies are included)\n\n" + text;
             File.WriteAllText(Path.Combine(outDir, rel), body, Utf8);
             Emit("child", GameData.Name(root.Name), "", code, root, rel, body);
             return rel;
@@ -193,7 +193,7 @@ public static class DumpCode
                 Emit("script", name, "", s.Code, s.Code, rel, body);
                 n++;
             }
-            Console.WriteLine($"[dump-code] scripts: {n} 个（另有 {nc} 个子条目）");
+            Console.WriteLine($"[dump-code] scripts: {n} (plus {nc} child entries)");
         }
 
         // ---- objects ----
@@ -242,7 +242,7 @@ public static class DumpCode
                 foreach (var (evName, code, text) in pending) Emit("object", name, evName, code, code, rel, text);
                 n++;
             }
-            Console.WriteLine($"[dump-code] objects: {n} 个对象 / {evs} 个事件（另有 {nc} 个子条目）");
+            Console.WriteLine($"[dump-code] objects: {n} objects / {evs} events (plus {nc} child entries)");
         }
 
         // ---- rooms ----
@@ -269,7 +269,7 @@ public static class DumpCode
                     local++;
                 }
 
-                if (room.CreationCodeId != null) AddPart("房间创建代码", room.CreationCodeId);
+                if (room.CreationCodeId != null) AddPart("Room creation code", room.CreationCodeId);
 
                 if (room.Layers != null)
                 {
@@ -280,8 +280,8 @@ public static class DumpCode
                         foreach (var inst in insts)
                         {
                             var oname = GameData.Name(inst.ObjectDefinition?.Name);
-                            if (inst.CreationCode != null) AddPart("实例 #" + inst.InstanceID + " " + oname + " 创建", inst.CreationCode);
-                            if (inst.PreCreateCode != null) AddPart("实例 #" + inst.InstanceID + " " + oname + " PreCreate", inst.PreCreateCode);
+                            if (inst.CreationCode != null) AddPart("Instance #" + inst.InstanceID + " " + oname + " create", inst.CreationCode);
+                            if (inst.PreCreateCode != null) AddPart("Instance #" + inst.InstanceID + " " + oname + " PreCreate", inst.PreCreateCode);
                         }
                     }
                 }
@@ -294,7 +294,7 @@ public static class DumpCode
                 foreach (var (evName, code, text) in pending) Emit("room", name, evName, code, code, rel, text);
                 n++; parts += local;
             }
-            Console.WriteLine($"[dump-code] rooms: {n} 个房间 / {parts} 段代码");
+            Console.WriteLine($"[dump-code] rooms: {n} rooms / {parts} code sections");
         }
 
         // ---- orphan ----
@@ -318,7 +318,7 @@ public static class DumpCode
                 Emit("orphan", name, "", code, code, rel, body);
                 n++;
             }
-            Console.WriteLine($"[dump-code] orphan: {n} 个 root（另有 {nc} 个子条目）");
+            Console.WriteLine($"[dump-code] orphan: {n} roots (plus {nc} child entries)");
         }
 
         // ---- meta ----
@@ -364,7 +364,7 @@ public static class DumpCode
             if (now.Exists && (now.Length != srcLen || now.LastWriteTimeUtc.Ticks != srcTicks))
             {
                 summary.Append(VanillaSource.KeyChangedDuringExport).Append("\tyes\n");
-                Console.Error.WriteLine("[警告] 导出期间 data.win 被修改过（大小/修改时间变了），这棵树可能混了两个版本；建议重新导出");
+                Console.Error.WriteLine("[warning] data.win changed during export (size or modification time differs); this tree may mix two versions, so re-run the export");
             }
         }
         catch { }
@@ -381,10 +381,10 @@ public static class DumpCode
         summary.Append("elapsedMs\t").Append(sw.ElapsedMilliseconds).Append('\n');
         File.WriteAllText(Path.Combine(outDir, "summary.txt"), summary.ToString(), Utf8);
 
-        Console.WriteLine($"[dump-code] 完成: {total} 条 / {totalChars} 字符 / 失败 {failures.Count} / {sw.ElapsedMilliseconds} ms");
-        Console.WriteLine("[dump-code] 名字替换命中: " + names.HitSummary());
-        Console.WriteLine("[dump-code] 输出: " + outDir);
-        if (failures.Count > 0) Console.WriteLine("[dump-code] 失败明细: " + failPath);
+        Console.WriteLine($"[dump-code] done: {total} entries / {totalChars} chars / {failures.Count} failed / {sw.ElapsedMilliseconds} ms");
+        Console.WriteLine("[dump-code] name replacement hits: " + names.HitSummary());
+        Console.WriteLine("[dump-code] output: " + outDir);
+        if (failures.Count > 0) Console.WriteLine("[dump-code] failure details: " + failPath);
         gd.Dispose();
         return failures.Count > 20 ? 1 : 0;
     }
@@ -514,7 +514,7 @@ public static class DumpCode
             var parts = new List<string>(RuleNames.Length);
             for (int i = 0; i < RuleNames.Length; i++)
                 if (RuleHits[i] > 0) parts.Add(RuleNames[i] + "=" + RuleHits[i]);
-            return string.Join(" ", parts) + " 合计=" + TotalHits;
+            return string.Join(" ", parts) + " total=" + TotalHits;
         }
 
         private static void AppendTable(StringBuilder sb, string kind, string[] names)

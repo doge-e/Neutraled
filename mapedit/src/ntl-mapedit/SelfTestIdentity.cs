@@ -146,25 +146,25 @@ public static class SelfTestIdentity
     {
         if (!asm.HasFile)
         {
-            detail = "程序集没有文件路径（单文件发布或内存加载），无法与源码比对";
+            detail = "the assembly has no file path (single-file publish or in-memory load), cannot compare with the source tree";
             return Freshness.NoAssemblyFile;
         }
         if (src == null)
         {
-            detail = "找不到源码树（mapedit/src/ntl-mapedit/MapeditSelfTest.cs），无法判断是否过期";
+            detail = "source tree not found (mapedit/src/ntl-mapedit/MapeditSelfTest.cs), cannot tell whether it is stale";
             return Freshness.NoSourceTree;
         }
         var limit = asm.LastWriteUtc.AddSeconds(toleranceSeconds);
         if (src.NewestUtc > limit)
         {
-            detail = "源码比程序集新：" + src.NewestRelPath + " @ " + src.NewestUtc.ToString("o")
-                + " > 程序集 @ " + asm.LastWriteUtc.ToString("o")
-                + "（源码新 " + Math.Round((src.NewestUtc - asm.LastWriteUtc).TotalSeconds, 1)
-                + " s）→ 旧 DLL 会缺少新断言";
+            detail = "source is newer than the assembly: " + src.NewestRelPath + " @ " + src.NewestUtc.ToString("o")
+                + " > assembly @ " + asm.LastWriteUtc.ToString("o")
+                + " (source newer by " + Math.Round((src.NewestUtc - asm.LastWriteUtc).TotalSeconds, 1)
+                + " s) -> the old DLL lacks the new assertions";
             return Freshness.Stale;
         }
-        detail = "源码最新 " + src.NewestRelPath + " @ " + src.NewestUtc.ToString("o")
-            + " ≤ 程序集 @ " + asm.LastWriteUtc.ToString("o");
+        detail = "newest source " + src.NewestRelPath + " @ " + src.NewestUtc.ToString("o")
+            + " <= assembly @ " + asm.LastWriteUtc.ToString("o");
         return Freshness.Fresh;
     }
 
@@ -174,24 +174,24 @@ public static class SelfTestIdentity
     /// </summary>
     public static bool MatchesExpectation(string? actualLocation, string? expectPath, out string detail)
     {
-        if (string.IsNullOrWhiteSpace(expectPath)) { detail = "未声明期望程序集"; return true; }
+        if (string.IsNullOrWhiteSpace(expectPath)) { detail = "no expected assembly declared"; return true; }
         string expectFull;
         try { expectFull = Path.GetFullPath(expectPath); }
-        catch (Exception ex) { detail = "期望路径无效: " + ex.Message; return false; }
+        catch (Exception ex) { detail = "invalid expected path: " + ex.Message; return false; }
         if (string.IsNullOrWhiteSpace(actualLocation))
         {
-            detail = "实际程序集没有文件路径（单文件发布/内存加载），期望 " + expectFull;
+            detail = "the loaded assembly has no file path (single-file publish/in-memory load), expected " + expectFull;
             return false;
         }
         string actualFull;
         try { actualFull = Path.GetFullPath(actualLocation); }
-        catch (Exception ex) { detail = "实际路径无效: " + ex.Message; return false; }
+        catch (Exception ex) { detail = "invalid actual path: " + ex.Message; return false; }
         if (string.Equals(actualFull, expectFull, StringComparison.OrdinalIgnoreCase))
         {
-            detail = "一致: " + actualFull;
+            detail = "match: " + actualFull;
             return true;
         }
-        detail = "不一致：实际加载 " + actualFull + "，期望 " + expectFull;
+        detail = "mismatch: loaded " + actualFull + ", expected " + expectFull;
         return false;
     }
 

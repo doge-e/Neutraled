@@ -24,10 +24,10 @@ public sealed class RoomPatchApplyResult
                        + LegacyTilesWritten > 0;
 
     public string Describe() =>
-        $"回灌差分：新增房间 {RoomsAdded} / 改房间 {RoomsPatched} / 改名 {RoomsRenamed}" +
-        $" / 摘除房间 {RoomsRemovedFromOrder}" +
-        $" / 实例 +{InstancesAdded} -{InstancesRemoved} ~{InstancesModified} / 瓦片 {TilesWritten}" +
-        $" / 图层 +{LayersAdded} -{LayersRemoved} / 旧式瓦片 {LegacyTilesWritten}";
+        $"Apply diff: rooms added {RoomsAdded} / patched {RoomsPatched} / renamed {RoomsRenamed}" +
+        $" / rooms removed from order {RoomsRemovedFromOrder}" +
+        $" / instances +{InstancesAdded} -{InstancesRemoved} ~{InstancesModified} / tiles {TilesWritten}" +
+        $" / layers +{LayersAdded} -{LayersRemoved} / legacy tiles {LegacyTilesWritten}";
 }
 
 /// <summary>
@@ -51,7 +51,7 @@ public static class RoomPatchApply
             if (FindRoom(data, nr.Name) != null) continue;
             if (data.Rooms == null || data.Rooms.Count == 0)
             {
-                res.Warnings.Add("新增房间 " + nr.Name + " 无法回灌：data 里没有任何模板房间");
+                res.Warnings.Add("New room " + nr.Name + " cannot be applied: data has no template room");
                 continue;
             }
             var room = RoomEdit.CreateBlankRoom(data, data.Rooms[0], nr.Name);
@@ -78,7 +78,7 @@ public static class RoomPatchApply
             var room = FindRoom(data, p.Name);
             if (room == null)
             {
-                res.Warnings.Add("房间差分目标不存在：" + p.Name);
+                res.Warnings.Add("Room diff target not found: " + p.Name);
                 continue;
             }
             bool touched = false;
@@ -104,12 +104,12 @@ public static class RoomPatchApply
                 var layer = FindLayer(room, layerName.Trim());
                 if (layer == null)
                 {
-                    res.Warnings.Add("房间 " + p.Name + " 要删的图层不存在：" + layerName);
+                    res.Warnings.Add("Room " + p.Name + " has no such layer to delete: " + layerName);
                     continue;
                 }
                 if (!RoomEdit.RemoveLayer(room, layer))
                 {
-                    res.Warnings.Add("房间 " + p.Name + " 只剩一个图层，不能删 " + layerName);
+                    res.Warnings.Add("Room " + p.Name + " has only one layer; cannot delete " + layerName);
                     continue;
                 }
                 res.LayersRemoved++;
@@ -149,13 +149,13 @@ public static class RoomPatchApply
                 var obj = FindObject(data, ai.Object!);
                 if (obj == null)
                 {
-                    res.Warnings.Add("新增实例的对象不存在：" + ai.Object + "（房间 " + p.Name + "）");
+                    res.Warnings.Add("New instance refers to a missing object: " + ai.Object + " (room " + p.Name + ")");
                     continue;
                 }
                 var layer = string.IsNullOrWhiteSpace(ai.Layer) ? RoomEdit.InstancesLayer(room) : FindInstancesLayer(room, ai.Layer!);
                 if (layer?.InstancesData?.Instances == null)
                 {
-                    res.Warnings.Add("房间 " + p.Name + " 没有可用的实例图层");
+                    res.Warnings.Add("Room " + p.Name + " has no usable instance layer");
                     continue;
                 }
                 uint id = ai.InstanceId != 0 && !InstanceIdUsed(data, ai.InstanceId) ? ai.InstanceId : RoomEdit.NextInstanceId(data);
@@ -172,7 +172,7 @@ public static class RoomPatchApply
                     : FindLayer(room, lt.Layer!);
                 if (layer?.AssetsData?.LegacyTiles == null)
                 {
-                    res.Warnings.Add("房间里找不到旧式瓦片层：" + (lt.Layer ?? "") + "（房间 " + p.Name + "）");
+                    res.Warnings.Add("No legacy tile layer found in room: " + (lt.Layer ?? "") + " (room " + p.Name + ")");
                     continue;
                 }
                 int n = ReplaceLegacyTiles(data, room, layer, lt.Tiles, p.Name, res);
@@ -186,7 +186,7 @@ public static class RoomPatchApply
                     : FindLayer(room, ts.Layer!);
                 if (layer?.TilesData?.TileData == null)
                 {
-                    res.Warnings.Add("房间里找不到原生瓦片层：" + (ts.Layer ?? "") + "（房间 " + p.Name + "）");
+                    res.Warnings.Add("No native tile layer found in room: " + (ts.Layer ?? "") + " (room " + p.Name + ")");
                     continue;
                 }
                 int set = WriteTileCells(layer, ts.Cells, p.Name, res);
@@ -207,7 +207,7 @@ public static class RoomPatchApply
                                 && string.Equals(GameData.Name(r.Name), newName, StringComparison.Ordinal))
                             { taken = true; break; }
                     if (taken)
-                        res.Warnings.Add("房间改名目标已存在：" + oldName + " -> " + newName + "（跳过改名）");
+                        res.Warnings.Add("Room rename target already exists: " + oldName + " -> " + newName + " (rename skipped)");
                     else
                     {
                         room.Name = data.Strings.MakeString(newName);
@@ -230,7 +230,7 @@ public static class RoomPatchApply
                             removed++;
                         }
                 if (removed > 0) { res.RoomsRemovedFromOrder++; touched = true; }
-                else res.Warnings.Add("房间 " + p.Name + " 本来就不在房间顺序里（摘除无效果）");
+                else res.Warnings.Add("Room " + p.Name + " was not in the room order anyway (removal has no effect)");
             }
 
             if (touched) res.RoomsPatched++;
@@ -265,12 +265,12 @@ public static class RoomPatchApply
         var existing = FindLayer(room, layerName);
         if (existing != null)
         {
-            res.Warnings.Add("房间 " + roomName + " 已有图层 " + layerName + "，内容叠加到既有层（不重复建层）");
+            res.Warnings.Add("Room " + roomName + " already has layer " + layerName + "; content merged into the existing layer (no duplicate layer)");
             return existing;
         }
         if (room.Layers == null)
         {
-            res.Warnings.Add("房间 " + roomName + " 没有图层表（旧格式房间？），无法新增图层 " + layerName);
+            res.Warnings.Add("Room " + roomName + " has no layer table (old-format room?); cannot add layer " + layerName);
             return null;
         }
 
@@ -287,12 +287,12 @@ public static class RoomPatchApply
                 {
                     bg = FindBackground(data, spec.Tileset!.Trim());
                     if (bg == null)
-                        res.Warnings.Add("tileset 不存在或不可用：" + spec.Tileset + "（房间 " + roomName + "，改为自动挑选）");
+                        res.Warnings.Add("Tileset does not exist or is unusable: " + spec.Tileset + " (room " + roomName + ", choosing automatically)");
                 }
                 layer = RoomEdit.AddTileLayer(data, room, layerName, spec.Depth, bg);
                 if (layer.LayerType != UndertaleRoom.LayerType.Tiles)
                 {
-                    res.Warnings.Add("房间 " + roomName + " 找不到可用的原生 tileset，瓦片层 " + layerName + " 退回旧式瓦片层");
+                    res.Warnings.Add("Room " + roomName + " has no usable native tileset; tile layer " + layerName + " falls back to a legacy tile layer");
                 }
                 break;
             }
@@ -300,7 +300,7 @@ public static class RoomPatchApply
                 layer = RoomEdit.AddAssetsLayer(data, room, layerName, spec.Depth);
                 break;
             default:
-                res.Warnings.Add("房间 " + roomName + " 的图层 " + layerName + " 类型 " + spec.Type + " 无法表达（跳过）");
+                res.Warnings.Add("Room " + roomName + " layer " + layerName + " with type " + spec.Type + " cannot be expressed (skipped)");
                 return null;
         }
 
@@ -315,19 +315,19 @@ public static class RoomPatchApply
         if (spec.Instances.Count > 0)
         {
             if (layer.InstancesData?.Instances == null)
-                res.Warnings.Add("房间 " + roomName + " 的图层 " + spec.Name + " 不是实例图层，" + spec.Instances.Count + " 个实例跳过");
+                res.Warnings.Add("Room " + roomName + " layer " + spec.Name + " is not an instance layer; " + spec.Instances.Count + " instances skipped");
             else
                 foreach (var ai in spec.Instances)
                 {
                     if (string.IsNullOrWhiteSpace(ai.Object))
                     {
-                        res.Warnings.Add("新增实例缺 object（房间 " + roomName + "）");
+                        res.Warnings.Add("New instance is missing object (room " + roomName + ")");
                         continue;
                     }
                     var obj = FindObject(data, ai.Object!);
                     if (obj == null)
                     {
-                        res.Warnings.Add("新增实例的对象不存在：" + ai.Object + "（房间 " + roomName + "）");
+                        res.Warnings.Add("New instance refers to a missing object: " + ai.Object + " (room " + roomName + ")");
                         continue;
                     }
                     uint id = ai.InstanceId != 0 && !InstanceIdUsed(data, ai.InstanceId) ? ai.InstanceId : RoomEdit.NextInstanceId(data);
@@ -339,14 +339,14 @@ public static class RoomPatchApply
         if (spec.Tiles.Count > 0)
         {
             if (layer.TilesData?.TileData == null)
-                res.Warnings.Add("房间 " + roomName + " 的图层 " + spec.Name + " 不是原生瓦片层，" + spec.Tiles.Count + " 格瓦片跳过");
+                res.Warnings.Add("Room " + roomName + " layer " + spec.Name + " is not a native tile layer; " + spec.Tiles.Count + " tiles skipped");
             else
                 res.TilesWritten += WriteTileCells(layer, spec.Tiles, roomName, res);
         }
         if (spec.LegacyTiles.Count > 0)
         {
             if (layer.AssetsData?.LegacyTiles == null)
-                res.Warnings.Add("房间 " + roomName + " 的图层 " + spec.Name + " 不是旧式瓦片层，" + spec.LegacyTiles.Count + " 个瓦片跳过");
+                res.Warnings.Add("Room " + roomName + " layer " + spec.Name + " is not a legacy tile layer; " + spec.LegacyTiles.Count + " tiles skipped");
             else
                 foreach (var def in spec.LegacyTiles)
                     if (AddLegacyTile(data, layer, def, roomName, res)) res.LegacyTilesWritten++;
@@ -363,7 +363,7 @@ public static class RoomPatchApply
         {
             if (c.Y < 0 || c.Y >= rows.Length || rows[c.Y] == null || c.X < 0 || c.X >= rows[c.Y].Length)
             {
-                res.Warnings.Add("房间 " + roomName + " 的瓦片越界：(" + c.X + "," + c.Y + ")，已忽略");
+                res.Warnings.Add("Room " + roomName + " tile out of bounds: (" + c.X + "," + c.Y + "), ignored");
                 continue;
             }
             if (rows[c.Y][c.X] != c.Value) { rows[c.Y][c.X] = c.Value; set++; }
@@ -395,7 +395,7 @@ public static class RoomPatchApply
         {
             spr = FindSprite(data, def.Sprite!.Trim());
             if (spr == null)
-                res.Warnings.Add("旧式瓦片图源不存在：" + def.Sprite + "（房间 " + roomName + "）");
+                res.Warnings.Add("Legacy tile source sprite does not exist: " + def.Sprite + " (room " + roomName + ")");
         }
         if (spr == null && !string.IsNullOrWhiteSpace(def.Background))
             bg = FindBackground(data, def.Background!.Trim());
@@ -435,7 +435,7 @@ public static class RoomPatchApply
         {
             var target = FindInstancesLayer(room, mi.Layer!);
             if (target?.InstancesData?.Instances == null)
-                res.Warnings.Add("目标图层不存在或不是实例图层：" + mi.Layer + "（房间 " + roomName + "）");
+                res.Warnings.Add("Target layer does not exist or is not an instance layer: " + mi.Layer + " (room " + roomName + ")");
             else
             {
                 var cur = RoomEdit.LayerOf(room, inst);

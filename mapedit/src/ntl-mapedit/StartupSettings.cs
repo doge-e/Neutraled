@@ -119,7 +119,7 @@ public sealed class StartupSettings
     public static string Describe(string? normalized)
     {
         int n = ChapterNumber(normalized);
-        return n == 0 ? "自动（最近打开，其次 chapter1）" : "Chapter " + n;
+        return n == 0 ? "Auto (most recent first, then chapter1)" : "Chapter " + n;
     }
 
     public static string LivePath(string gameRoot, int chapter) =>
@@ -141,26 +141,26 @@ public sealed class StartupSettings
         if (preferred > 0)
         {
             var p = LivePath(gameRoot ?? "", preferred);
-            if (File.Exists(p)) return new TargetInfo(p, true, "默认章节 Chapter " + preferred, preferred, false);
+            if (File.Exists(p)) return new TargetInfo(p, true, "Default chapter: Chapter " + preferred, preferred, false);
             var b = BaselinePath(gameRoot ?? "", preferred);
-            if (File.Exists(b)) return new TargetInfo(b, true, "默认章节 Chapter " + preferred + "（原版基线，只读）", preferred, true);
-            notes.Add("Chapter " + preferred + " 的数据文件不存在");
+            if (File.Exists(b)) return new TargetInfo(b, true, "Default chapter: Chapter " + preferred + " (vanilla baseline, read-only)", preferred, true);
+            notes.Add("Chapter " + preferred + " data file does not exist");
         }
         if (!string.IsNullOrWhiteSpace(recentPath) && File.Exists(recentPath))
         {
             int rc = GuessChapter(recentPath!);
-            return new TargetInfo(recentPath!, false, "最近打开" + (notes.Count > 0 ? "（" + string.Join("；", notes) + "）" : ""), rc, IsBaselinePath(recentPath!));
+            return new TargetInfo(recentPath!, false, "Most recent" + (notes.Count > 0 ? " (" + string.Join("; ", notes) + ")" : ""), rc, IsBaselinePath(recentPath!));
         }
         var order = Enumerable.Range(MinChapter, MaxChapter).OrderBy(n => n == 1 ? 0 : n).ToList();
         foreach (int n in order)
         {
             var p = LivePath(gameRoot ?? "", n);
-            if (File.Exists(p)) return new TargetInfo(p, true, "自动：Chapter " + n + "（默认）", n, false);
+            if (File.Exists(p)) return new TargetInfo(p, true, "Auto: Chapter " + n + " (default)", n, false);
             var b = BaselinePath(gameRoot ?? "", n);
-            if (File.Exists(b)) return new TargetInfo(b, true, "自动：Chapter " + n + "（原版基线，只读）", n, true);
+            if (File.Exists(b)) return new TargetInfo(b, true, "Auto: Chapter " + n + " (vanilla baseline, read-only)", n, true);
         }
         var fallback = LivePath(gameRoot ?? "", MinChapter);
-        return new TargetInfo(fallback, true, "未找到任何章节数据（回退 Chapter 1，启动后会提示打开文件）", MinChapter, false);
+        return new TargetInfo(fallback, true, "No chapter data found (falling back to Chapter 1; you will be prompted to open a file on startup)", MinChapter, false);
     }
 
     public static int GuessChapter(string path)

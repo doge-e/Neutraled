@@ -133,14 +133,14 @@ public static class AutoTile
     {
         return direction switch
         {
-            AutoTileDirection.Up => "上",
-            AutoTileDirection.UpRight => "右上",
-            AutoTileDirection.Right => "右",
-            AutoTileDirection.DownRight => "右下",
-            AutoTileDirection.Down => "下",
-            AutoTileDirection.DownLeft => "左下",
-            AutoTileDirection.Left => "左",
-            AutoTileDirection.UpLeft => "左上",
+            AutoTileDirection.Up => "Up",
+            AutoTileDirection.UpRight => "UpRight",
+            AutoTileDirection.Right => "Right",
+            AutoTileDirection.DownRight => "DownRight",
+            AutoTileDirection.Down => "Down",
+            AutoTileDirection.DownLeft => "DownLeft",
+            AutoTileDirection.Left => "Left",
+            AutoTileDirection.UpLeft => "UpLeft",
             _ => direction.ToString(),
         };
     }

@@ -242,7 +242,7 @@ internal sealed class FeedbackLogDialog : Form
 
     public FeedbackLogDialog()
     {
-        Text = "操作记录";
+        Text = "Action log";
         ClientSize = new Size(520, 300);
         BackColor = Theme.Bg1;
         ForeColor = Theme.Text;
@@ -252,7 +252,7 @@ internal sealed class FeedbackLogDialog : Form
         ShowInTaskbar = false;
 
         _hint.SetBounds(12, 8, 496, 18);
-        _hint.Text = "最近的操作提示（新的在下面）。关闭这个窗口只是隐藏它，记录仍保留。";
+        _hint.Text = "Recent action hints (newest at the bottom). Closing this window only hides it; the log is preserved.";
         Controls.Add(_hint);
 
         _list.SetBounds(12, 30, 496, 220);
@@ -274,7 +274,7 @@ internal sealed class FeedbackLogDialog : Form
         Controls.Add(_list);
 
         _clearBtn.SetBounds(436, 260, 72, 26);
-        _clearBtn.Text = "清空";
+        _clearBtn.Text = "Clear";
         _clearBtn.DialogResult = DialogResult.None;
         Theme.StyleButton(_clearBtn);
         _clearBtn.Click += (s, e) => { _list.Items.Clear(); ClearRequested?.Invoke(); };

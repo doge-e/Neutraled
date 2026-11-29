@@ -229,7 +229,7 @@ internal sealed class TilePaletteDialog : Form
             if (_frame == null)
             {
                 using var f = Theme.UI(10f);
-                TextRenderer.DrawText(g, "先点上方「选择图集…」挑一张 tileset 精灵", f,
+                TextRenderer.DrawText(g, "Click Select atlas… above to pick a tileset sprite", f,
                     new Rectangle(0, 0, Width, Height), Theme.TextDim,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
@@ -339,7 +339,7 @@ internal sealed class TilePaletteDialog : Form
     {
         _gd = gd;
         _room = room;
-        Text = "瓦片调色板";
+        Text = "Tile palette";
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -357,7 +357,7 @@ internal sealed class TilePaletteDialog : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 7, 10, 0), BackColor = Theme.Bg1, WrapContents = false, Margin = new Padding(0) };
-        _assetBtn.Text = "选择图集…";
+        _assetBtn.Text = "Select atlas…";
         _assetBtn.Width = 96;
         _assetBtn.Height = 26;
         _assetBtn.Margin = new Padding(0, 0, 10, 0);
@@ -370,12 +370,12 @@ internal sealed class TilePaletteDialog : Form
         _nativeCombo.ForeColor = Theme.Text;
         _nativeCombo.Width = 190;
         _nativeCombo.Margin = new Padding(0, 1, 10, 0);
-        _nativeCombo.Items.Add("原生 tileset…");
+        _nativeCombo.Items.Add("Native tileset…");
         foreach (var info in NativeTileEdit.EnumerateTilesets(gd, room)) _nativeCombo.Items.Add(info);
         _nativeCombo.SelectedIndex = 0;
         _nativeCombo.SelectedIndexChanged += (s, e) => { if (_nativeCombo.SelectedItem is NativeTilesetInfo ni) SetNative(ni); };
         top.Controls.Add(_nativeCombo);
-        top.Controls.Add(MakeTopLabel("单元格", 48));
+        top.Controls.Add(MakeTopLabel("Cell", 48));
         _cellCombo.DropDownStyle = ComboBoxStyle.DropDownList;
         _cellCombo.FlatStyle = FlatStyle.Flat;
         _cellCombo.BackColor = Theme.Bg2;
@@ -386,20 +386,20 @@ internal sealed class TilePaletteDialog : Form
         _cellCombo.SelectedIndex = 1;
         _cellCombo.SelectedIndexChanged += (s, e) => ApplyCellSize();
         top.Controls.Add(_cellCombo);
-        top.Controls.Add(MakeTopLabel("缩放", 34));
+        top.Controls.Add(MakeTopLabel("Zoom", 34));
         _zoomCombo.DropDownStyle = ComboBoxStyle.DropDownList;
         _zoomCombo.FlatStyle = FlatStyle.Flat;
         _zoomCombo.BackColor = Theme.Bg2;
         _zoomCombo.ForeColor = Theme.Text;
         _zoomCombo.Width = 70;
         _zoomCombo.Margin = new Padding(0, 1, 10, 0);
-        foreach (var v in new[] { "适应", "1x", "2x", "4x" }) _zoomCombo.Items.Add(v);
+        foreach (var v in new[] { "Fit", "1x", "2x", "4x" }) _zoomCombo.Items.Add(v);
         _zoomCombo.SelectedIndex = 0;
         _zoomCombo.SelectedIndexChanged += (s, e) => ApplyZoom();
         top.Controls.Add(_zoomCombo);
 
         // P0-6a: the "Set as autotile…" entry point. Only enabled for native tilesets (legacy tiles have no stable tile id semantics).
-        _autoTileBtn.Text = "设为拼接块…";
+        _autoTileBtn.Text = "Set as autotile…";
         _autoTileBtn.Width = 112;
         _autoTileBtn.Height = 26;
         _autoTileBtn.Margin = new Padding(8, 0, 0, 0);
@@ -412,19 +412,19 @@ internal sealed class TilePaletteDialog : Form
         _info.Padding = new Padding(12, 0, 12, 0);
         _info.TextAlign = ContentAlignment.MiddleLeft;
         Theme.StyleLabel(_info, Theme.TextDim);
-        _info.Text = "先选择图集精灵；点格子即把该格设为当前瓦片笔刷";
+        _info.Text = "Select an atlas sprite first; clicking a cell makes it the current tile brush";
 
         _panel = new PalettePanel(this) { Dock = DockStyle.Fill };
 
         var bottom = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 7, 10, 10), BackColor = Theme.Bg1, Margin = new Padding(0) };
-        var close = new Button { Text = "关闭", Dock = DockStyle.Right, Width = 84 };
+        var close = new Button { Text = "Close", Dock = DockStyle.Right, Width = 84 };
         Theme.StyleButton(close);
         close.Click += (s, e) => Close();
         var hint = new Label
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
-            Text = "调色板非模态：点完格子可直接回主窗口绘制（不同格子 = 不同笔刷）；右键拖动可框出 3×3/4×4 拼接块",
+            Text = "The palette is modeless: after clicking a cell you can draw in the main window right away (different cells = different brushes); right-drag to frame a 3×3/4×4 autotile block",
         };
         Theme.StyleLabel(hint, Theme.TextDim);
         bottom.Controls.Add(hint);
@@ -458,7 +458,7 @@ internal sealed class TilePaletteDialog : Form
 
     private void PickAsset()
     {
-        var spr = AssetPickerDialog.Show(this, _gd, "选择调色板图集（整张 tileset 精灵）");
+        var spr = AssetPickerDialog.Show(this, _gd, "Select palette atlas (the whole tileset sprite)");
         if (spr != null) SetSprite(spr);
     }
 
@@ -467,7 +467,7 @@ internal sealed class TilePaletteDialog : Form
         var frame = _gd.Frame(spr, 0);
         if (frame == null)
         {
-            _info.Text = "该精灵没有可用的贴图帧";
+            _info.Text = "This sprite has no usable texture frame";
             return;
         }
         _native = null;
@@ -476,7 +476,7 @@ internal sealed class TilePaletteDialog : Form
         _region = Rectangle.Empty;
         _autoTileBtn.Enabled = false;
         _panel.SetFrame(_frame);
-        Text = "瓦片调色板（" + GameData.Name(spr.Name) + "）";
+        Text = "Tile palette (" + GameData.Name(spr.Name) + ")";
         ApplyCellSize();
         ApplyZoom();
     }
@@ -486,7 +486,7 @@ internal sealed class TilePaletteDialog : Form
         var sheet = NativeTileEdit.BuildSheet(_gd, info);
         if (sheet == null)
         {
-            _info.Text = "原生 tileset 没有可用贴图：" + info.Name;
+            _info.Text = "Native tileset has no usable texture: " + info.Name;
             return;
         }
         _spr = null;
@@ -496,7 +496,7 @@ internal sealed class TilePaletteDialog : Form
         _autoTileBtn.Enabled = true;
         _panel.SetFrame(sheet);
         _panel.SetCellSize(info.TileWidth, info.TileHeight);
-        Text = "瓦片调色板（原生 " + info.Name + "）";
+        Text = "Tile palette (native " + info.Name + ")";
         ApplyCellSize();
         ApplyZoom();
     }
@@ -509,8 +509,8 @@ internal sealed class TilePaletteDialog : Form
             var ni = _native;
             _panel.SetCellSize(ni.TileWidth, ni.TileHeight);
             int rows = (ni.TileCount + Math.Max(1, ni.Columns) - 1) / Math.Max(1, ni.Columns);
-            _info.Text = "原生 tileset " + ni.Name + "    |    tile " + ni.TileWidth + "×" + ni.TileHeight +
-                         " · " + ni.Columns + " 列 × " + rows + " 行 · 共 " + ni.TileCount + " tiles    |    点格子即设为笔刷";
+            _info.Text = "Native tileset " + ni.Name + "    |    tile " + ni.TileWidth + "×" + ni.TileHeight +
+                         " · " + ni.Columns + " cols × " + rows + " rows · " + ni.TileCount + " tiles    |    click a cell to set the brush";
             return;
         }
         _cellCombo.Enabled = true;
@@ -519,12 +519,12 @@ internal sealed class TilePaletteDialog : Form
         _panel.SetCellSize(v, v);
         if (_frame == null)
         {
-            _info.Text = "先选择图集精灵；点格子即把该格设为当前瓦片笔刷";
+            _info.Text = "Select an atlas sprite first; clicking a cell makes it the current tile brush";
             return;
         }
         var grid = RoomEdit.TilePaletteGrid(_frame.Width, _frame.Height, v, v);
-        _info.Text = "图集 " + GameData.Name(_spr?.Name) + "    |    整帧 " + _frame.Width + "×" + _frame.Height +
-                     " · 单元格 " + v + "×" + v + " · 网格 " + grid.Width + "×" + grid.Height + "    |    点格子即设为笔刷";
+        _info.Text = "Atlas " + GameData.Name(_spr?.Name) + "    |    whole frame " + _frame.Width + "×" + _frame.Height +
+                     " · cell " + v + "×" + v + " · grid " + grid.Width + "×" + grid.Height + "    |    click a cell to set the brush";
     }
 
     private void ApplyZoom()
@@ -540,17 +540,17 @@ internal sealed class TilePaletteDialog : Form
             int id = row * _native.Columns + col;
             if (id < 0 || id >= _native.TileCount)
             {
-                _info.Text = "格 (" + col + "," + row + ") 超出该 tileset 的 " + _native.TileCount + " 个 tile";
+                _info.Text = "cell (" + col + "," + row + ") is outside this tileset's " + _native.TileCount + " tiles";
                 return;
             }
             var brush = NativeTileBrush.FromValue(_native.Background, (uint)id);
-            _info.Text = "原生 tile " + id + " · " + _native.TileWidth + "×" + _native.TileHeight +
-                         "    |    tileset " + _native.Name + "    |    已设为当前原生图块笔刷";
+            _info.Text = "Native tile " + id + " · " + _native.TileWidth + "×" + _native.TileHeight +
+                         "    |    tileset " + _native.Name + "    |    set as the current native tile brush";
             PickedNative?.Invoke(brush);
             return;
         }
-        _info.Text = "格 (" + col + "," + row + ") · 源 " + source.X + "," + source.Y + " · " + source.Width + "×" + source.Height +
-                     "    |    整帧 " + (_frame?.Width ?? 0) + "×" + (_frame?.Height ?? 0) + "    |    已设为当前瓦片笔刷";
+        _info.Text = "cell (" + col + "," + row + ") · source " + source.X + "," + source.Y + " · " + source.Width + "×" + source.Height +
+                     "    |    whole frame " + (_frame?.Width ?? 0) + "×" + (_frame?.Height ?? 0) + "    |    set as the current tile brush";
         if (_spr != null) Picked?.Invoke(_spr, source);
     }
 
@@ -560,12 +560,12 @@ internal sealed class TilePaletteDialog : Form
         _region = cells;
         if (cells == Rectangle.Empty)
         {
-            _info.Text = "区域选择已清空";
+            _info.Text = "Region selection cleared";
             return;
         }
         bool ok = cells.Width == cells.Height && (cells.Width == 3 || cells.Width == 4);
-        _info.Text = "已框选 " + cells.Width + "×" + cells.Height + " 区域（列 " + cells.X + "、行 " + cells.Y + "）    |    " +
-                     (ok ? "点「设为拼接块…」登记自动拼接规则" : "自动拼接第一期只支持 3×3 或 4×4");
+        _info.Text = "Framed " + cells.Width + "×" + cells.Height + " region (column " + cells.X + ", row " + cells.Y + ")    |    " +
+                     (ok ? "Click Set as autotile… to register autotile rules" : "Autotile supports only 3×3 or 4×4");
     }
 
     /// <summary>
@@ -576,18 +576,18 @@ internal sealed class TilePaletteDialog : Form
     {
         if (_native == null)
         {
-            _info.Text = "自动拼接只支持原生 tileset：先在上方选一个原生 tileset";
+            _info.Text = "Autotile supports native tilesets only: pick a native tileset above first";
             return;
         }
         var region = _region;
         if (region == Rectangle.Empty)
         {
-            _info.Text = "先在调色板上用右键拖出 3×3 或 4×4 的一块拼接块区域";
+            _info.Text = "Right-drag a 3×3 or 4×4 autotile block on the palette first";
             return;
         }
         if (region.Width != region.Height || (region.Width != 3 && region.Width != 4))
         {
-            _info.Text = "框选区域是 " + region.Width + "×" + region.Height + "，自动拼接第一期只支持 3×3 或 4×4";
+            _info.Text = "The framed region is " + region.Width + "×" + region.Height + ", but autotile supports only 3×3 or 4×4";
             return;
         }
         var set = AutoTile.Load(AutoTile.TilesetKey(_native.Background), FileRole.FindGameRoot());
@@ -598,12 +598,12 @@ internal sealed class TilePaletteDialog : Form
         set.Rules.Add(dlg.ResultRule);
         if (!AutoTile.Save(set, FileRole.FindGameRoot()))
         {
-            _info.Text = "拼接规则保存失败（游戏根 / 本地目录都不可写？）";
+            _info.Text = "Failed to save autotile rules (game root / local directory not writable?)";
             return;
         }
         AutoTileRulesChanged?.Invoke();
-        _info.Text = "已保存拼接规则「" + name + "」：中心 tile " + dlg.ResultRule.CenterTileId +
-                     "，约束 " + dlg.ResultRule.ConstraintCount + " 个方向（该 tileset 共 " + set.Rules.Count + " 条规则）";
+        _info.Text = "Saved autotile rule " + name + ": center tile " + dlg.ResultRule.CenterTileId +
+                     ", constraints " + dlg.ResultRule.ConstraintCount + " directions (this tileset has " + set.Rules.Count + " rules)";
     }
 
     internal void NotifyHover(int col, int row)
@@ -617,14 +617,14 @@ internal sealed class TilePaletteDialog : Form
         if (_native != null)
         {
             int id = row * _native.Columns + col;
-            _info.Text = "悬停 格 (" + col + "," + row + ") · tile " + (id >= 0 && id < _native.TileCount ? id.ToString() : "越界") +
+            _info.Text = "Hover cell (" + col + "," + row + ") · tile " + (id >= 0 && id < _native.TileCount ? id.ToString() : "out of range") +
                          "    |    tileset " + _native.Name + " · " + _native.TileWidth + "×" + _native.TileHeight;
             return;
         }
         var r = RoomEdit.TilePaletteCellRect(_frame.Width, _frame.Height, CellSize(), CellSize(), col, row);
         if (r == Rectangle.Empty) return;
-        _info.Text = "悬停 格 (" + col + "," + row + ") · 源 " + r.X + "," + r.Y + " · " + r.Width + "×" + r.Height +
-                     "    |    整帧 " + _frame.Width + "×" + _frame.Height;
+        _info.Text = "Hover cell (" + col + "," + row + ") · source " + r.X + "," + r.Y + " · " + r.Width + "×" + r.Height +
+                     "    |    whole frame " + _frame.Width + "×" + _frame.Height;
     }
 
     private int CellSize()

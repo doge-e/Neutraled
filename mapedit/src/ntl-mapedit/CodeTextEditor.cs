@@ -107,8 +107,8 @@ public sealed class CodeTextEditor : UserControl
         _hl.Interval = 220;
         _hl.Tick += (_, _) => { _hl.Stop(); Highlight(); };
 
-        _tip.SetToolTip(_gutter, "行号（软换行时只标在逻辑行的第一行）");
-        _tip.SetToolTip(_box, "Ctrl+Space 补全 · Ctrl+滚轮缩放字号");
+        _tip.SetToolTip(_gutter, "Line numbers (with soft wrap, only the first visual line of a logical line is numbered)");
+        _tip.SetToolTip(_box, "Ctrl+Space completion · Ctrl+wheel to zoom the font");
 
         Controls.Add(_box);
         Controls.Add(_gutter);
@@ -188,7 +188,7 @@ public sealed class CodeTextEditor : UserControl
 
     public void ShowCompletion()
     {
-        if (_symbols.Count == 0) { StatusChanged?.Invoke("补全不可用：符号表为空（api-registry.json 未找到）"); return; }
+        if (_symbols.Count == 0) { StatusChanged?.Invoke("Completion unavailable: symbol table is empty (api-registry.json not found)"); return; }
         HideCompletion();
 
         var caret = _box.GetPositionFromCharIndex(_box.SelectionStart);
@@ -205,7 +205,7 @@ public sealed class CodeTextEditor : UserControl
             ? _symbols.Take(400).ToList()
             : _symbols.Where(s => s.StartsWith(word, StringComparison.OrdinalIgnoreCase)
                                || s.Contains(word, StringComparison.OrdinalIgnoreCase)).Take(400).ToList();
-        if (matches.Count == 0) { StatusChanged?.Invoke("没有匹配的符号：" + word); return; }
+        if (matches.Count == 0) { StatusChanged?.Invoke("No matching symbols: " + word); return; }
 
         _completion = new ListBox
         {
@@ -222,7 +222,7 @@ public sealed class CodeTextEditor : UserControl
         _completion.SelectedIndex = 0;
         _completion.DoubleClick += (_, _) => AcceptCompletion();
         _completion.Leave += (_, _) => HideCompletion();
-        StatusChanged?.Invoke($"补全候选 {matches.Count} 项（前缀 \"{word}\"）");
+        StatusChanged?.Invoke($"Completion candidates: {matches.Count} (prefix \"{word}\")");
         var host = Parent ?? this;
         host.Controls.Add(_completion);
         _completion.BringToFront();
@@ -360,7 +360,7 @@ public sealed class CodeTextEditor : UserControl
         if (_completion != null) return;   // Keep the candidate hint while completion is open
         int line = _box.GetLineFromCharIndex(_box.SelectionStart) + 1;
         int col = _box.SelectionStart - _box.GetFirstCharIndexFromLine(line - 1) + 1;
-        StatusChanged?.Invoke($"行 {line}, 列 {col}  |  字符 {_box.TextLength}");
+        StatusChanged?.Invoke($"Line {line}, Col {col}  |  Chars {_box.TextLength}");
     }
 
     private void UpdateGutterWidth()

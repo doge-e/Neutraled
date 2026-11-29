@@ -31,7 +31,7 @@ public sealed class DialogueEditDialog : Form
     {
         _target = dialogue;
         // The title marks the mod layer explicitly: the vanilla entity has no such thing as a "dialogue entry"; this dialog edits the Neutraled sidecar.
-        Text = $"Neutraled 附加对话 —— {room} / {objectName} #{instanceId}";
+        Text = $"Neutraled additional dialogue -- {room} / {objectName} #{instanceId}";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(760, 800);
         MinimumSize = new Size(680, 700);
@@ -58,7 +58,7 @@ public sealed class DialogueEditDialog : Form
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
-            Text = "Neutraled 附加内容 —— 原版游戏数据里没有这一项。要改原版实现，请用画布右键 →「编辑此实体的原版交互（代码 + 对白）」。",
+            Text = "Neutraled additional content -- this entry does not exist in the vanilla game data. To change the vanilla implementation, right-click on the canvas and choose Edit vanilla interaction (code + dialogue).",
         };
         Theme.StyleLabel(banner, Theme.Orange);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
@@ -66,16 +66,16 @@ public sealed class DialogueEditDialog : Form
         root.SetColumnSpan(banner, 2);
         root.RowCount = 1;
 
-        AddRow(root, "对话 ID", _id, dialogue.Id);
-        AddRow(root, "名称", _name, dialogue.Name);
-        AddRow(root, "启用", _enabled, null, dialogue.Enabled);
-        AddRow(root, "说话人（可空）", _speaker, dialogue.Speaker);
+        AddRow(root, "Dialogue ID", _id, dialogue.Id);
+        AddRow(root, "Name", _name, dialogue.Name);
+        AddRow(root, "Enabled", _enabled, null, dialogue.Enabled);
+        AddRow(root, "Speaker (optional)", _speaker, dialogue.Speaker);
         _mode.DropDownStyle = ComboBoxStyle.DropDownList;
-        _mode.Items.AddRange(new object[] { "interact（靠近后按 Z/Enter 触发）", "area（走进触发半径自动播放）" });
+        _mode.Items.AddRange(new object[] { "interact (press Z/Enter when close)", "area (autoplay when entering the radius)" });
         _mode.SelectedIndex = dialogue.Mode == "area" ? 1 : 0;
         _mode.BackColor = Theme.Bg2;
         _mode.ForeColor = Theme.Text;
-        AddRow(root, "触发方式", _mode, null);
+        AddRow(root, "Trigger mode", _mode, null);
 
         _lines.Multiline = true;
         _lines.ScrollBars = ScrollBars.Vertical;
@@ -85,7 +85,7 @@ public sealed class DialogueEditDialog : Form
         Theme.StyleTextBox(_lines);
         var linesLabel = new Label
         {
-            Text = "文本行（每行一句）\r\nZ 翻页，末行后自动结束",
+            Text = "Text lines (one sentence per line)\r\nZ advances; ends after the last line",
             AutoSize = false,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.TopLeft,
@@ -98,14 +98,14 @@ public sealed class DialogueEditDialog : Form
         root.Controls.Add(_lines, 1, root.RowCount);
         root.RowCount++;
 
-        AddRow(root, "需要 flag（0=无）", _flag, dialogue.Trigger?.RequiredFlag.ToString() ?? "0");
-        AddRow(root, "触发半径（像素）", _radius, (dialogue.Trigger?.Radius > 0 ? dialogue.Trigger!.Radius : 64).ToString());
-        AddRow(root, "只触发一次（本次游戏）", _once, null, dialogue.Trigger?.Once ?? true);
-        AddRow(root, "跨重启只触发一次", _persistOnce, null, dialogue.Trigger?.PersistOnce ?? false);
+        AddRow(root, "Required flag (0 = none)", _flag, dialogue.Trigger?.RequiredFlag.ToString() ?? "0");
+        AddRow(root, "Trigger radius (px)", _radius, (dialogue.Trigger?.Radius > 0 ? dialogue.Trigger!.Radius : 64).ToString());
+        AddRow(root, "Trigger once (this session)", _once, null, dialogue.Trigger?.Once ?? true);
+        AddRow(root, "Trigger once across restarts", _persistOnce, null, dialogue.Trigger?.PersistOnce ?? false);
 
         var sep = new Label
         {
-            Text = "── 结束效果（可选） ──",
+            Text = "-- End effects (optional) --",
             AutoSize = false,
             Height = 28,
             Dock = DockStyle.Fill,
@@ -118,16 +118,16 @@ public sealed class DialogueEditDialog : Form
         root.SetColumnSpan(sep, 2);
         root.RowCount++;
 
-        AddRow(root, "设置 flag（逗号）", _setFlags, Join(dialogue.End?.SetFlags));
-        AddRow(root, "清除 flag（逗号）", _clearFlags, Join(dialogue.End?.ClearFlags));
-        AddRow(root, "治疗百分比", _heal, (dialogue.End?.HealPercent ?? 0).ToString());
-        AddRow(root, "传送到房间", _goto, dialogue.End?.GotoRoom ?? "");
-        AddRow(root, "结束提示文字", _message, dialogue.End?.Message ?? "");
+        AddRow(root, "Set flags (comma-separated)", _setFlags, Join(dialogue.End?.SetFlags));
+        AddRow(root, "Clear flags (comma-separated)", _clearFlags, Join(dialogue.End?.ClearFlags));
+        AddRow(root, "Heal percent", _heal, (dialogue.End?.HealPercent ?? 0).ToString());
+        AddRow(root, "Warp to room", _goto, dialogue.End?.GotoRoom ?? "");
+        AddRow(root, "End message text", _message, dialogue.End?.Message ?? "");
 
         var hint = new Label
         {
-            Text = "提示：触发方式 interact = 进入半径后按 Z/Enter 开始；area = 进入半径自动播放（由生成的 mod 运行时检测）。\r\n" +
-                   "对话文本里不要出现 %（那是原版的分页符）。",
+            Text = "Note: trigger mode interact = press Z/Enter inside the radius; area = autoplay inside the radius (checked at runtime by the generated mod).\r\n" +
+                   "Do not put % in dialogue text (that is the vanilla page break).",
             AutoSize = false,
             Dock = DockStyle.Fill,
             Height = 56,
@@ -155,8 +155,8 @@ public sealed class DialogueEditDialog : Form
             Height = 34,
             Padding = new Padding(0, 4, 0, 0),
         };
-        var save = new Button { Text = "保存", Width = 90, Height = 28, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "取消", Width = 90, Height = 28, DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = "Save", Width = 90, Height = 28, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Width = 90, Height = 28, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(save, true);
         Theme.StyleButton(cancel);
         save.Click += (_, _) => { if (ValidateInput()) DialogResult = DialogResult.OK; else DialogResult = DialogResult.None; };
@@ -227,15 +227,15 @@ public sealed class DialogueEditDialog : Form
     private bool ValidateInput()
     {
         string id = _id.Text.Trim();
-        if (id.Length == 0) { Fail("对话 ID 不能为空"); return false; }
+        if (id.Length == 0) { Fail("Dialogue ID cannot be empty"); return false; }
         if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[A-Za-z0-9_.-]{1,64}$"))
         {
-            Fail("对话 ID 只能用字母/数字/下划线/点/短横线（1-64 字符）");
+            Fail("Dialogue ID may only contain letters/digits/underscore/dot/hyphen (1-64 characters)");
             return false;
         }
         var lines = _lines.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-        if (lines.Count == 0) { Fail("至少写一行文本"); return false; }
-        if (lines.Any(l => l.Contains('%'))) { Fail("文本不能包含 %（原版分页符）"); return false; }
+        if (lines.Count == 0) { Fail("Write at least one text line"); return false; }
+        if (lines.Any(l => l.Contains('%'))) { Fail("Text cannot contain % (vanilla page break)"); return false; }
         Fail("");
         return true;
     }

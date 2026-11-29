@@ -24,7 +24,7 @@ public sealed class KeymapDialog : Form
     {
         foreach (var pair in Keymap.Bindings) _backup[pair.Key] = pair.Value;
 
-        Text = "快捷键设置";
+        Text = "Keyboard Shortcuts";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable;
         ClientSize = new Size(620, 640);
@@ -34,7 +34,7 @@ public sealed class KeymapDialog : Form
         Font = Theme.UI(9f);
         KeyPreview = true;
 
-        _hint.Text = "双击一行即可重新绑定；Esc 取消捕获。格式：Ctrl+Shift+A。";
+        _hint.Text = "Double-click a row to rebind; Esc cancels capture. Format: Ctrl+Shift+A.";
         _hint.Dock = DockStyle.Top;
         _hint.Height = 30;
         _hint.Padding = new Padding(8, 8, 8, 0);
@@ -49,9 +49,9 @@ public sealed class KeymapDialog : Form
         _list.BackColor = Theme.Bg1;
         _list.ForeColor = Theme.Text;
         _list.Font = Theme.Mono(9f);
-        _list.Columns.Add("动作", 300);
-        _list.Columns.Add("快捷键", 130);
-        _list.Columns.Add("兼容键", 90);
+        _list.Columns.Add("Action", 300);
+        _list.Columns.Add("Shortcut", 130);
+        _list.Columns.Add("Compat keys", 90);
         _list.DoubleClick += (s, e) => CaptureSelected();
 
         var buttons = new FlowLayoutPanel
@@ -62,20 +62,20 @@ public sealed class KeymapDialog : Form
             Padding = new Padding(8, 10, 8, 0),
             BackColor = Theme.Bg1,
         };
-        _done.Text = "完成";
+        _done.Text = "Done";
         _done.Size = new Size(96, 28);
         Theme.StyleButton(_done, true);
         _done.Click += (s, e) => { Keymap.Save(); _saved = true; Close(); };
-        _reset.Text = "恢复默认";
+        _reset.Text = "Restore Defaults";
         _reset.Size = new Size(96, 28);
         Theme.StyleButton(_reset);
         _reset.Click += (s, e) =>
         {
             Keymap.ResetToDefaults();
             Fill();
-            _hint.Text = "已恢复默认绑定（点「完成」保存，取消则丢弃）。";
+            _hint.Text = "Default bindings restored (click Done to save; Cancel discards).";
         };
-        _cancel.Text = "取消";
+        _cancel.Text = "Cancel";
         _cancel.Size = new Size(96, 28);
         Theme.StyleButton(_cancel);
         _cancel.Click += (s, e) => Close();
@@ -128,7 +128,7 @@ public sealed class KeymapDialog : Form
         if (capture.ShowDialog(this) != DialogResult.OK || capture.Captured == Keys.None) return;
         Keymap.Set(command, capture.Captured);
         Fill();
-        _hint.Text = "已绑定：" + Keymap.DisplayName(command) + " → " + Keymap.Describe(command) + "（点「完成」保存）";
+        _hint.Text = "Bound: " + Keymap.DisplayName(command) + " → " + Keymap.Describe(command) + "(click Done to save)";
     }
 
     /// <summary>Small key-capture window: any non-modifier-only key confirms, Esc cancels.</summary>
@@ -138,7 +138,7 @@ public sealed class KeymapDialog : Form
 
         public CaptureKeyDialog(EditorCommand command)
         {
-            Text = "按键捕获";
+            Text = "Key capture";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -152,7 +152,7 @@ public sealed class KeymapDialog : Form
             {
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Text = "按下新快捷键：" + Keymap.DisplayName(command) + "\n（Esc 取消；只按修饰键不算）",
+                Text = "Press the new shortcut: " + Keymap.DisplayName(command) + "\n(Esc cancels; modifier keys alone do not count)",
             };
             Controls.Add(label);
         }

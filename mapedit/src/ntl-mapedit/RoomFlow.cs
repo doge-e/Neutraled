@@ -88,7 +88,7 @@ public static class RoomFlow
                     Name = name,
                     DataIndex = i,
                     Section = RoomFlowSection.Special,
-                    Tag = "特殊",
+                    Tag = "Special",
                 });
                 continue;
             }
@@ -105,7 +105,7 @@ public static class RoomFlow
                     Name = name,
                     DataIndex = i,
                     Depth = 1,
-                    Tag = "支线",
+                    Tag = "Side",
                     Section = RoomFlowSection.Side,
                     Order = lastMain >= 0 ? main[lastMain].Order : 0,
                 });
@@ -136,9 +136,9 @@ public static class RoomFlow
         {
             result.Add(new RoomFlowEntry
             {
-                Name = "特殊 / 测试 / 旧版（" + specials.Count + "）",
+                Name = "Special / test / legacy (" + specials.Count + ")",
                 Section = RoomFlowSection.Special,
-                Tag = "分组",
+                Tag = "Group",
             });
             result.AddRange(specials);
         }

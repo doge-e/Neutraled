@@ -23,7 +23,7 @@ public static class Program
 
     private static string[] _argv = Array.Empty<string>();
     private static string _command = "";
-    private const string UsageHint = "运行 ntl-gui.exe mapedit help 查看全部命令。";
+    private const string UsageHint = "Run ntl-gui.exe mapedit help to see all commands.";
 
     /// <summary>Argument/usage errors (exit code is always 2, no crash log written).</summary>
     private sealed class CliError : Exception
@@ -37,8 +37,8 @@ public static class Program
     {
         if (_argv.Length < minArgs)
         {
-            Console.Error.WriteLine("用法: ntl-gui.exe mapedit " + usage);
-            Console.Error.WriteLine("  " + (_command.Length > 0 ? _command : "命令") + " 参数不足（至少需要 " + (minArgs - 1) + " 个参数）。" + UsageHint);
+            Console.Error.WriteLine("Usage: ntl-gui.exe mapedit " + usage);
+            Console.Error.WriteLine("  " + (_command.Length > 0 ? _command : "command") + " has too few arguments (at least " + (minArgs - 1) + " required)." + UsageHint);
             throw new CliError(2);
         }
     }
@@ -48,8 +48,8 @@ public static class Program
     {
         if (_argv.Length > maxArgs)
         {
-            Console.Error.WriteLine("多余参数: " + string.Join(" ", _argv.Skip(maxArgs)));
-            Console.Error.WriteLine("用法: ntl-gui.exe mapedit " + usage);
+            Console.Error.WriteLine("Unexpected arguments: " + string.Join(" ", _argv.Skip(maxArgs)));
+            Console.Error.WriteLine("Usage: ntl-gui.exe mapedit " + usage);
             Console.Error.WriteLine("  " + UsageHint);
             throw new CliError(2);
         }
@@ -59,7 +59,7 @@ public static class Program
     private static string PrepareOutFile(string path)
     {
         var full = Path.GetFullPath(path);
-        if (Directory.Exists(full)) throw new CliError(2, "[错误] 输出路径是目录，请指定文件名: " + full);
+        if (Directory.Exists(full)) throw new CliError(2, "[ERROR] Output path is a directory, specify a file name: " + full);
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         return full;
@@ -69,7 +69,7 @@ public static class Program
     private static string PrepareOutDir(string path)
     {
         var full = Path.GetFullPath(path);
-        if (File.Exists(full)) throw new CliError(2, "[错误] 输出路径是文件，请指定目录名: " + full);
+        if (File.Exists(full)) throw new CliError(2, "[ERROR] Output path is a file, specify a directory name: " + full);
         Directory.CreateDirectory(full);
         return full;
     }
@@ -82,21 +82,21 @@ public static class Program
         if (exact != null) return exact;
         var matches = list.Where(r => GameData.Name(r.Name).Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
         if (matches.Count == 0)
-            throw new CliError(2, "[错误] 未找到房间: " + name + "（运行 ntl-gui.exe mapedit rooms <data.win> 查看全部房间名）");
+            throw new CliError(2, "[ERROR] Room not found: " + name + " (run ntl-gui.exe mapedit rooms <data.win> to list all room names)");
         if (matches.Count == 1)
         {
-            Console.Error.WriteLine("[提示] 未精确匹配，使用模糊匹配: " + name + " -> " + GameData.Name(matches[0].Name));
+            Console.Error.WriteLine("[INFO] No exact match, using fuzzy match: " + name + " -> " + GameData.Name(matches[0].Name));
             return matches[0];
         }
-        throw new CliError(2, "[错误] 房间名不唯一: " + name + "，候选: " +
-            string.Join(", ", matches.Take(12).Select(m => GameData.Name(m.Name))) + "（请使用完整房间名）");
+        throw new CliError(2, "[ERROR] Room name is ambiguous: " + name + ", candidates: " +
+            string.Join(", ", matches.Take(12).Select(m => GameData.Name(m.Name))) + " (use the full room name)");
     }
 
     /// <summary>Self-test suite input guard: the source must be an existing data.win file (not a directory).</summary>
     private static void CheckSuiteSource(string src, string label)
     {
-        if (Directory.Exists(src)) throw new CliError(2, label + " FAIL: 源是目录，需要 data.win 文件: " + src);
-        if (!File.Exists(src)) throw new CliError(2, label + " FAIL: 源 data.win 不存在: " + src);
+        if (Directory.Exists(src)) throw new CliError(2, label + " FAIL: source is a directory, expected a data.win file: " + src);
+        if (!File.Exists(src)) throw new CliError(2, label + " FAIL: source data.win does not exist: " + src);
     }
 
     /// <summary>Self-test suite workDir guard: must not be inside the real game root; must not be an existing file (both suites follow the same rule).</summary>
@@ -104,15 +104,15 @@ public static class Program
     {
         string full;
         try { full = Path.GetFullPath(workDir); }
-        catch (Exception ex) { throw new CliError(2, label + " FAIL: 无效 workDir: " + ex.Message); }
-        if (File.Exists(full)) throw new CliError(2, label + " FAIL: workDir 是文件而不是目录: " + full);
+        catch (Exception ex) { throw new CliError(2, label + " FAIL: invalid workDir: " + ex.Message); }
+        if (File.Exists(full)) throw new CliError(2, label + " FAIL: workDir is a file, not a directory: " + full);
         var root = FileRole.FindGameRoot();
         if (root == null) return;
         var r = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var f = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (string.Equals(f, r, StringComparison.OrdinalIgnoreCase) ||
             f.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new CliError(2, label + " FAIL: workDir 位于真实游戏根内，拒绝运行（fixture 只能放 tmp）: " + full);
+            throw new CliError(2, label + " FAIL: workDir is inside the real game root; refusing to run (fixtures may only live in tmp): " + full);
     }
 
     /// <summary>Maps common I/O exceptions to 2 (argument/environment error) and everything else to 1 (internal error).</summary>
@@ -126,12 +126,12 @@ public static class Program
 
     private static string Describe(Exception ex) => ex switch
     {
-        FileNotFoundException => "找不到文件（检查 data.win / 输出路径）: " + ex.Message,
-        DirectoryNotFoundException => "找不到目录（检查输出路径的父目录）: " + ex.Message,
-        UnauthorizedAccessException => "没有访问权限（文件只读、被占用或目标是目录）: " + ex.Message,
-        IOException => "读写失败（可能不是有效 data.win，或目标不是可写文件）: " + ex.Message,
-        System.Runtime.InteropServices.ExternalException => "图片保存失败（输出路径可能是目录或不可写）: " + ex.Message,
-        _ => "未处理异常: " + ex.Message,
+        FileNotFoundException => "File not found (check data.win / output path): " + ex.Message,
+        DirectoryNotFoundException => "Directory not found (check the parent directory of the output path): " + ex.Message,
+        UnauthorizedAccessException => "Access denied (file is read-only, in use, or the target is a directory): " + ex.Message,
+        IOException => "Read/write failed (possibly not a valid data.win, or the target is not a writable file): " + ex.Message,
+        System.Runtime.InteropServices.ExternalException => "Image save failed (the output path may be a directory or not writable): " + ex.Message,
+        _ => "Unhandled exception: " + ex.Message,
     };
 
     private static string? LogCrash(Exception? ex)
@@ -150,7 +150,7 @@ public static class Program
                 var file = Path.Combine(dir, "ntl-mapedit-crash.log");
                 var sb = new System.Text.StringBuilder();
                 sb.AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " cmd=" + _command + " argv=" + string.Join(" ", _argv));
-                sb.AppendLine("提示: Release 构建的堆栈行号仅供参考；请按命令名与异常类型定位（运行 ntl-gui.exe mapedit help 查看用法）。");
+                sb.AppendLine("Note: stack line numbers in Release builds are approximate; locate the issue by command name and exception type (run ntl-gui.exe mapedit help for usage).");
                 sb.AppendLine(ex?.ToString() ?? "(null)");
                 sb.AppendLine();
                 File.AppendAllText(file, sb.ToString());
@@ -166,14 +166,14 @@ public static class Program
     {
         string root = GameRootDir();
         int preferred = StartupSettings.ChapterNumber(StartupSettings.Load().DefaultChapter);
-        Console.WriteLine("游戏根: " + root);
+        Console.WriteLine("Game root: " + root);
         for (int n = StartupSettings.MinChapter; n <= StartupSettings.MaxChapter; n++)
         {
             string live = StartupSettings.LivePath(root, n);
             string baseline = StartupSettings.BaselinePath(root, n);
-            Console.WriteLine("  Chapter " + n + (preferred == n ? "  ← 默认" : ""));
-            Console.WriteLine("    游戏文件(可保存): " + (File.Exists(live) ? "OK   " + live : "缺失 " + live));
-            Console.WriteLine("    原版基线(只读)  : " + (File.Exists(baseline) ? "OK   " + baseline : "缺失"));
+            Console.WriteLine("  Chapter " + n + (preferred == n ? "  ← default" : ""));
+            Console.WriteLine("    Game file (writable): " + (File.Exists(live) ? "OK   " + live : "missing " + live));
+            Console.WriteLine("    Vanilla baseline (read-only): " + (File.Exists(baseline) ? "OK   " + baseline : "missing"));
         }
     }
 
@@ -181,17 +181,17 @@ public static class Program
     private static void PrintStartupState()
     {
         var st = StartupSettings.Load();
-        Console.WriteLine("默认启动章节: " + StartupSettings.Describe(st.DefaultChapter) + "（" + st.DefaultChapter + "）");
-        Console.WriteLine("设置文件: " + StartupSettings.DefaultFile + "（" + (File.Exists(StartupSettings.DefaultFile) ? "存在" : "尚未创建，按 auto 处理") + "）");
-        Console.WriteLine("最近打开: " + (RecentStore.LastPath ?? "(无)"));
+        Console.WriteLine("Default startup chapter: " + StartupSettings.Describe(st.DefaultChapter) + " (" + st.DefaultChapter + ")");
+        Console.WriteLine("Settings file: " + StartupSettings.DefaultFile + " (" + (File.Exists(StartupSettings.DefaultFile) ? "exists" : "not created yet, treated as auto") + ")");
+        Console.WriteLine("Most recent: " + (RecentStore.LastPath ?? "(none)"));
         Console.WriteLine();
         PrintChapterTable();
         var t = StartupSettings.ResolveTarget(GameRootDir(), RecentStore.LastPath);
         Console.WriteLine();
-        Console.WriteLine("下次双击 / 无参数启动将打开: " + t.Path);
-        Console.WriteLine("  来源: " + t.Source + (t.IsBaseline ? "（只读）" : ""));
+        Console.WriteLine("Next double-click / argument-less launch will open: " + t.Path);
+        Console.WriteLine("  Source: " + t.Source + (t.IsBaseline ? " (read-only)" : ""));
         Console.WriteLine();
-        Console.WriteLine("修改: ntl-gui.exe mapedit default-chapter auto|chapter1..chapter5");
+        Console.WriteLine("Set: ntl-gui.exe mapedit default-chapter auto|chapter1..chapter5");
     }
 
     private static int StartGui(string? path)
@@ -231,10 +231,10 @@ public static class Program
         catch (Exception ex)
         {
             int code = ClassifyError(ex);
-            Console.Error.WriteLine("[错误] " + Describe(ex) + "（命令: " + (_command.Length > 0 ? _command : "(无参数)") + "）");
+            Console.Error.WriteLine("[ERROR] " + Describe(ex) + " (command: " + (_command.Length > 0 ? _command : "(no arguments)") + ")");
             var logPath = LogCrash(ex);
             if (logPath != null)
-                Console.Error.WriteLine("  崩溃日志: " + logPath + "（堆栈行号仅供参考，请按命令与异常类型定位）");
+                Console.Error.WriteLine("  Crash log: " + logPath + " (stack line numbers are approximate; locate the issue by command and exception type)");
             return code;
         }
     }
@@ -258,10 +258,10 @@ public static class Program
                     string baseline = StartupSettings.BaselinePath(root, wantChapter);
                     if (File.Exists(baseline))
                     {
-                        Console.WriteLine("[提示] chapter" + wantChapter + " 游戏文件不存在，改打开原版基线（只读）: " + baseline);
+                        Console.WriteLine("[INFO] chapter" + wantChapter + " game file does not exist, opening the vanilla baseline instead (read-only): " + baseline);
                         return StartGui(baseline);
                     }
-                    throw new CliError(2, "[错误] chapter" + wantChapter + " 的数据文件不存在（已试: " + live + "、" + baseline + "）；运行 ntl-gui.exe mapedit chapters 查看可用章节");
+                    throw new CliError(2, "[ERROR] chapter" + wantChapter + " data file does not exist (tried: " + live + ", " + baseline + "); run ntl-gui.exe mapedit chapters to list available chapters");
                 }
                 return StartGui(args[1]);
             }
@@ -278,50 +278,50 @@ public static class Program
             {
                 NoExtra("help", 1);
             }
-            Console.WriteLine("GUI / 查看:");
-            Console.WriteLine("  ntl-gui.exe mapedit                            - 打开地图编辑器（GUI，等同 gui）");
-            Console.WriteLine("  ntl-gui.exe mapedit gui [data.win]              - 打开地图编辑器（GUI）");
-            Console.WriteLine("  ntl-gui.exe mapedit gui chapterN                - 直接打开第 N 章游戏文件（N=1..5；缺 live 自动退回原版基线）");
-            Console.WriteLine("  ntl-gui.exe mapedit default-chapter [auto|chapterN] - 查看/设置默认启动章节（双击 exe 或无参数启动时打开哪个章节）");
-            Console.WriteLine("  ntl-gui.exe mapedit chapters                    - 列出各章节 data.win 是否存在（游戏文件 / 原版基线）");
-            Console.WriteLine("  ntl-gui.exe mapedit rooms <data.win>            - 列出全部房间（名字/宽高）");
-            Console.WriteLine("  ntl-gui.exe mapedit inspect <data.win> <room>   - 逐层 dump 房间结构（实例/瓦片）");
-            Console.WriteLine("  ntl-gui.exe mapedit room-stat <data.win> <room> - 房间汇总：尺寸/图层/实例/图块/背景/瓦片来源");
-            Console.WriteLine("  ntl-gui.exe mapedit room-inst <data.win> <room> - 实例清单：id/x/y/spr/scale/color");
-            Console.WriteLine("  ntl-gui.exe mapedit render <data.win> <room> [scale] [out.png] - 把房间渲染成 PNG");
-            Console.WriteLine("  ntl-gui.exe mapedit render-stats <data.win> <room> [scale] [out.json] - 渲染覆盖统计（逐层绘制数/不支持项/黑像素占比）");
-            Console.WriteLine("  ntl-gui.exe mapedit asset-clone-test <data.win> <room> - 复制房间深拷贝自检（Assets Sprite/NineSlice/原生 Tiles）");
-            Console.WriteLine("  ntl-gui.exe mapedit sprite <data.win> [filter]   - 列出精灵帧布局（空纹理帧会跳过并告警）");
-            Console.WriteLine("  ntl-gui.exe mapedit object <data.win> [filter]   - 列出游戏对象定义");
-            Console.WriteLine("  ntl-gui.exe mapedit probe-room <data.win> <room> - 实例创建顺序/引用一致性探测");
-            Console.WriteLine("  ntl-gui.exe mapedit texture <data.win> <outDir>  - 导出前 8 张纹理页为 PNG");
-            Console.WriteLine("测试（离线，不碰游戏本体）:");
-            Console.WriteLine("  ntl-gui.exe mapedit document-test <src data.win> <dst data.win>  - 编辑模型全量测试（房间/图层/实例/瓦片/剪贴板/对齐）");
-            Console.WriteLine("  ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups] [--expect-assembly <dll>] [--allow-stale] [--print-contract]  - mer 写盘守卫自检（默认跑全部 21 组；先校验加载的 ntl-mapedit.dll 与源码是否同步）");
-            Console.WriteLine("  ntl-gui.exe mapedit native-tiles-test <src data.win> <workDir> - 原生 LayerTilesData 批量绘制/撤销/保存/重载闭环");
-            Console.WriteLine("  ntl-gui.exe mapedit structure-test <src data.win> <dst data.win> - 房间结构复制/删除/排序往返测试");
-            Console.WriteLine("  ntl-gui.exe mapedit resource-browser-test <data.win>          - 资源浏览器只读自检（12 类资源可枚举 + 源文件不变）");
-            Console.WriteLine("  ntl-gui.exe mapedit stress-test <src data.win> <dst data.win>    - 大房间（room_town_north）绘制/保存/重载冒烟");
+            Console.WriteLine("GUI / inspect:");
+            Console.WriteLine("  ntl-gui.exe mapedit                            - open the map editor (GUI, same as gui)");
+            Console.WriteLine("  ntl-gui.exe mapedit gui [data.win]              - open the map editor (GUI)");
+            Console.WriteLine("  ntl-gui.exe mapedit gui chapterN                - open chapter N's game file directly (N=1..5; falls back to the vanilla baseline when live is missing)");
+            Console.WriteLine("  ntl-gui.exe mapedit default-chapter [auto|chapterN] - show/set the default startup chapter (which chapter a double-click or argument-less launch opens)");
+            Console.WriteLine("  ntl-gui.exe mapedit chapters                    - list whether each chapter's data.win exists (game file / vanilla baseline)");
+            Console.WriteLine("  ntl-gui.exe mapedit rooms <data.win>            - list all rooms (name/width/height)");
+            Console.WriteLine("  ntl-gui.exe mapedit inspect <data.win> <room>   - dump the room structure layer by layer (instances/tiles)");
+            Console.WriteLine("  ntl-gui.exe mapedit room-stat <data.win> <room> - room summary: size/layers/instances/tiles/background/tile source");
+            Console.WriteLine("  ntl-gui.exe mapedit room-inst <data.win> <room> - instance list: id/x/y/spr/scale/color");
+            Console.WriteLine("  ntl-gui.exe mapedit render <data.win> <room> [scale] [out.png] - render the room to PNG");
+            Console.WriteLine("  ntl-gui.exe mapedit render-stats <data.win> <room> [scale] [out.json] - render coverage stats (draw count per layer/unsupported items/share of black pixels)");
+            Console.WriteLine("  ntl-gui.exe mapedit asset-clone-test <data.win> <room> - room copy deep-copy self-test (Assets Sprite/NineSlice/native Tiles)");
+            Console.WriteLine("  ntl-gui.exe mapedit sprite <data.win> [filter]   - list sprite frame layouts (empty texture frames are skipped with a warning)");
+            Console.WriteLine("  ntl-gui.exe mapedit object <data.win> [filter]   - list game object definitions");
+            Console.WriteLine("  ntl-gui.exe mapedit probe-room <data.win> <room> - probe instance creation order/reference consistency");
+            Console.WriteLine("  ntl-gui.exe mapedit texture <data.win> <outDir>  - export the first 8 texture pages as PNG");
+            Console.WriteLine("Tests (offline, does not touch the game itself):");
+            Console.WriteLine("  ntl-gui.exe mapedit document-test <src data.win> <dst data.win>  - full edit-model test (room/layer/instance/tile/clipboard/alignment)");
+            Console.WriteLine("  ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <group> | --list-groups] [--expect-assembly <dll>] [--allow-stale] [--print-contract]  - MER write-guard self-test (runs all 21 groups by default; first checks that the loaded ntl-mapedit.dll matches the source)");
+            Console.WriteLine("  ntl-gui.exe mapedit native-tiles-test <src data.win> <workDir> - native LayerTilesData bulk paint/undo/save/reload round trip");
+            Console.WriteLine("  ntl-gui.exe mapedit structure-test <src data.win> <dst data.win> - room structure copy/delete/order round-trip test");
+            Console.WriteLine("  ntl-gui.exe mapedit resource-browser-test <data.win>          - resource browser read-only self-test (12 resource kinds enumerable + source file unchanged)");
+            Console.WriteLine("  ntl-gui.exe mapedit stress-test <src data.win> <dst data.win>    - large room (room_town_north) paint/save/reload smoke test");
             Console.WriteLine("  ntl-gui.exe mapedit dump-code <data.win> <outDir> [--only all|scripts|objects|rooms|meta]");
-        Console.WriteLine("                                                                    - 全量反编译导出成可 grep 的 .gml 文本树 + index/strings/functions（只读）");
-        Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan-test <data.win> [outJson]       - 原版交互/对话扫描自检（反编译+条件三态+lang 解析）");
-            Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan <data.win> <object> [room] [x] [y] [outJson] - 扫描单个对象的原版交互/对白（只读；打印行摘要，可选导出 JSON 对账）");
-            Console.WriteLine("  ntl-gui.exe mapedit settings-test <workDir>                      - 默认启动章节设置自检（读写/坏文件自愈/解析优先级）");
-            Console.WriteLine("  ntl-gui.exe mapedit record-test                                  - 游戏内录制导入自检（解析/钳制/转义/警告）");
-            Console.WriteLine("  ntl-gui.exe mapedit roomflow [data.win]                          - 只读：打印房间流程分类（主线/支线/特殊）与顺序");
-            Console.WriteLine("  ntl-gui.exe mapedit battle-test [data.win] [outDir]              - 战斗配置校验/sidecar 往返/生成 mod 的自检");
-            Console.WriteLine("  ntl-gui.exe mapedit battle-demo [data.win] [modsDir]             - 生成可直接部署的示例战斗 mod（默认 Neutraled/mods）");
-            Console.WriteLine("  ntl-gui.exe mapedit room-probe <data.win> <roomName> [instId]   - 只读探针：房间宽高/图层/实例/瓦片数，给 instId 时打印该实例字段");
-            Console.WriteLine("  ntl-gui.exe mapedit manifest-test [modsDir] [outJson]            - mods.json 整包清单扫描/校验/保存重读自检");
-            Console.WriteLine("  ntl-gui.exe mapedit install-ntlmod <gameRoot> <pkg.ntlmod> [leaf] - 把 .ntlmod 装进 Neutraled/mods/<id>/<author>/<leaf>");
-            Console.WriteLine("  ntl-gui.exe mapedit edit-test | tile-test <src> <dst>            - 早期编辑/瓦片测试");
-            Console.WriteLine("  ntl-gui.exe mapedit save-roundtrip <src> <dst>                   - 经 EditorDocument 打开→不修改→Save，校验 SHA256 不变");
-            Console.WriteLine("  ntl-gui.exe mapedit roundtrip <src data.win> <dst data.win>      - data.win 读写往返");
-            Console.WriteLine("其它:");
-            Console.WriteLine("  ntl-gui.exe mapedit types [filter] | io | delegates              - 反射 UndertaleModLib 类型/接口");
-            Console.WriteLine("退出码: 0=成功  1=运行失败（业务判据未过）  2=用法/参数/路径错误");
-            Console.WriteLine("提示: 相对输出路径按当前目录解析；输出文件父目录会自动创建；Release 堆栈行号仅供参考。");
-            Console.WriteLine("崩溃日志: %LOCALAPPDATA%\\DRMapEditor\\logs\\ntl-mapedit-crash.log");
+        Console.WriteLine("                                                                    - fully decompile into a greppable .gml text tree + index/strings/functions (read-only)");
+        Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan-test <data.win> [outJson]       - vanilla interaction/dialogue scan self-test (decompile + three-state conditions + lang parsing)");
+            Console.WriteLine("  ntl-gui.exe mapedit vanilla-scan <data.win> <object> [room] [x] [y] [outJson] - scan one object's vanilla interactions/dialogue (read-only; prints a line summary, optionally exports JSON for reconciliation)");
+            Console.WriteLine("  ntl-gui.exe mapedit settings-test <workDir>                      - default startup chapter settings self-test (read/write/corrupt-file recovery/resolution priority)");
+            Console.WriteLine("  ntl-gui.exe mapedit record-test                                  - in-game recording import self-test (parsing/clamping/escaping/warnings)");
+            Console.WriteLine("  ntl-gui.exe mapedit roomflow [data.win]                          - read-only: print room flow categories (main/side/special) and order");
+            Console.WriteLine("  ntl-gui.exe mapedit battle-test [data.win] [outDir]              - self-test for battle config validation/sidecar round trip/mod generation");
+            Console.WriteLine("  ntl-gui.exe mapedit battle-demo [data.win] [modsDir]             - generate a ready-to-deploy sample battle mod (default Neutraled/mods)");
+            Console.WriteLine("  ntl-gui.exe mapedit room-probe <data.win> <roomName> [instId]   - read-only probe: room size/layers/instances/tile count; with instId prints that instance's fields");
+            Console.WriteLine("  ntl-gui.exe mapedit manifest-test [modsDir] [outJson]            - mods.json whole-pack manifest scan/validate/save-reload self-test");
+            Console.WriteLine("  ntl-gui.exe mapedit install-ntlmod <gameRoot> <pkg.ntlmod> [leaf] - install a .ntlmod into Neutraled/mods/<id>/<author>/<leaf>");
+            Console.WriteLine("  ntl-gui.exe mapedit edit-test | tile-test <src> <dst>            - legacy edit/tile test");
+            Console.WriteLine("  ntl-gui.exe mapedit save-roundtrip <src> <dst>                   - open via EditorDocument -> no edits -> Save, verify the SHA256 is unchanged");
+            Console.WriteLine("  ntl-gui.exe mapedit roundtrip <src data.win> <dst data.win>      - data.win read/write round trip");
+            Console.WriteLine("Other:");
+            Console.WriteLine("  ntl-gui.exe mapedit types [filter] | io | delegates              - reflect UndertaleModLib types/interfaces");
+            Console.WriteLine("Exit codes: 0=success  1=run failed (business criteria not met)  2=usage/argument/path error");
+            Console.WriteLine("Note: relative output paths resolve against the current directory; the output file's parent directory is created automatically; stack line numbers in Release builds are approximate.");
+            Console.WriteLine("Crash log: %LOCALAPPDATA%\\DRMapEditor\\logs\\ntl-mapedit-crash.log");
             return 0;
         }
         var asm = typeof(UndertaleData).Assembly;
@@ -439,7 +439,7 @@ public static class Program
                     var tp = f.Texture;
                     if (tp == null)
                     {
-                        Console.WriteLine($"  frame{fi++}: (空纹理帧，已跳过)");
+                        Console.WriteLine($"  frame{fi++}: (empty texture frame, skipped)");
                         continue;
                     }
                     Console.WriteLine($"  frame{fi++}: src=({tp.SourceX},{tp.SourceY},{tp.SourceWidth},{tp.SourceHeight}) target=({tp.TargetX},{tp.TargetY},{tp.TargetWidth},{tp.TargetHeight}) bound=({tp.BoundingWidth},{tp.BoundingHeight}) page={tp.TexturePage?.Name?.Content} pageSize={tp.TexturePage?.TextureWidth}x{tp.TexturePage?.TextureHeight}");
@@ -470,7 +470,7 @@ public static class Program
                     var tp = s.Textures[fi]?.Texture;
                     if (tp == null)
                     {
-                        Console.WriteLine($"   f{fi} (空纹理帧 Texture=null，已跳过)");
+                        Console.WriteLine($"   f{fi} (empty texture frame Texture=null, skipped)");
                         emptyFrames++;
                         continue;
                     }
@@ -481,7 +481,7 @@ public static class Program
             }
             if (emptyFrames > 0)
             {
-                Console.Error.WriteLine($"[警告] {emptyFrames} 个空纹理帧已跳过；{emptySprites} 个 sprite 无有效纹理帧（坏数据，建议修复/重导 data.win）");
+                Console.Error.WriteLine($"[WARN] {emptyFrames} empty texture frames skipped; {emptySprites} sprite(s) have no valid texture frame (bad data; repair or re-export data.win)");
                 return emptySprites > 0 ? 1 : 0;
             }
             return 0;
@@ -506,7 +506,7 @@ public static class Program
                 ? new List<UndertaleRoom.GameObject>()
                 : room.Layers.Where(l => l.InstancesData != null).SelectMany(l => l.InstancesData.Instances).ToList();
             var creationOrder = room.InstanceCreationOrderIDs?.InstanceIDs;
-            Console.WriteLine($"layerInstances={layerInsts.Count} legacyGameObjects={room.GameObjects?.Count} creationOrder={(creationOrder == null ? "(无 creationOrder)" : creationOrder.Count.ToString())}");
+            Console.WriteLine($"layerInstances={layerInsts.Count} legacyGameObjects={room.GameObjects?.Count} creationOrder={(creationOrder == null ? "(no creationOrder)" : creationOrder.Count.ToString())}");
             if (room.GameObjects != null && layerInsts.Count > 0 && room.GameObjects.Count > 0)
             {
                 var first = layerInsts[0];
@@ -518,7 +518,7 @@ public static class Program
                 if (creationOrder != null && creationOrder.Count > 0)
                     Console.WriteLine("orderIDs=" + string.Join(",", creationOrder.Take(8)));
                 else
-                    Console.WriteLine("orderIDs=(无 creationOrder，GMS2 房间可省略该表)");
+                    Console.WriteLine("orderIDs=(no creationOrder; GMS2 rooms may omit this table)");
             }
             return 0;
         }
@@ -1195,13 +1195,13 @@ public static class Program
                 }
                 if (args[i] == "--filter")
                 {
-                    if (i + 1 >= args.Length) throw new CliError(2, "--filter 缺少组名");
+                    if (i + 1 >= args.Length) throw new CliError(2, "--filter is missing the group name");
                     group = args[++i];
                     continue;
                 }
                 if (args[i] == "--expect-assembly")
                 {
-                    if (i + 1 >= args.Length) throw new CliError(2, "--expect-assembly 缺少路径");
+                    if (i + 1 >= args.Length) throw new CliError(2, "--expect-assembly is missing the path");
                     expectAssembly = args[++i];
                     continue;
                 }
@@ -1219,10 +1219,10 @@ public static class Program
             }
             if (pos.Count != 2)
             {
-                Console.Error.WriteLine("用法: ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <组> | --list-groups] [--expect-assembly <dll>] [--allow-stale] [--print-contract]");
+                Console.Error.WriteLine("Usage: ntl-gui.exe mapedit mapedit-test <src data.win> <workDir> [--filter <group> | --list-groups] [--expect-assembly <dll>] [--allow-stale] [--print-contract]");
                 throw new CliError(2);
             }
-            Console.WriteLine("  src 只读；fixture 只建在 workDir 下，workDir 不得位于真实游戏根内。");
+            Console.WriteLine("  src is read-only; fixtures are created only under workDir, which must not be inside the real game root.");
             CheckSuiteSource(pos[0], "MAPEDIT-TEST");
             CheckSuiteWorkDir(pos[1], "MAPEDIT-TEST");
             return MapeditSelfTest.Run(pos[0], pos[1], group, expectAssembly, allowStale, printContract);
@@ -1238,15 +1238,15 @@ public static class Program
                 bool valid = lower is "auto" or "default" or "last" || StartupSettings.NormalizeChapter(raw) != StartupSettings.AutoChapter;
                 if (!valid)
                 {
-                    throw new CliError(2, "[错误] 无法识别章节: " + raw + "（可用: auto 或 chapter1..chapter5）");
+                    throw new CliError(2, "[ERROR] Unrecognized chapter: " + raw + " (available: auto or chapter1..chapter5)");
                 }
                 var st = StartupSettings.Load(sfile);
                 st.DefaultChapter = StartupSettings.NormalizeChapter(raw);
                 st.Save(sfile);
-                Console.WriteLine("默认启动章节已设为: " + StartupSettings.Describe(st.DefaultChapter) + "（" + st.DefaultChapter + "）");
-                Console.WriteLine("设置文件: " + sfile);
+                Console.WriteLine("Default startup chapter set to: " + StartupSettings.Describe(st.DefaultChapter) + " (" + st.DefaultChapter + ")");
+                Console.WriteLine("Settings file: " + sfile);
                 var resolved = StartupSettings.ResolveTarget(GameRootDir(), RecentStore.LastPath);
-                Console.WriteLine("下次启动将打开: " + resolved.Path + "（来源: " + resolved.Source + (resolved.IsBaseline ? "，只读" : "") + "）");
+                Console.WriteLine("Next launch will open: " + resolved.Path + " (source: " + resolved.Source + (resolved.IsBaseline ? ", read-only" : "") + ")");
                 return 0;
             }
             PrintStartupState();
@@ -1258,7 +1258,7 @@ public static class Program
             PrintChapterTable();
             var resolved = StartupSettings.ResolveTarget(GameRootDir(), RecentStore.LastPath);
             Console.WriteLine();
-            Console.WriteLine("当前解析目标: " + resolved.Path + "（来源: " + resolved.Source + (resolved.IsBaseline ? "，只读" : "") + "）");
+            Console.WriteLine("Currently resolved target: " + resolved.Path + " (source: " + resolved.Source + (resolved.IsBaseline ? ", read-only" : "") + ")");
             return 0;
         }
         if (args[0] == "dump-code")
@@ -1270,7 +1270,7 @@ public static class Program
         {
             Need("vanilla-scan-test <data.win> [outJson]", 2);
             if (args.Length > 3) NoExtra("vanilla-scan-test <data.win> [outJson]", 3);
-            Console.WriteLine("  只读：反编译对象事件、抽 global.msg 对白行、做条件三态判定、解析 lang 文本。");
+            Console.WriteLine("  Read-only: decompile object events, extract global.msg dialogue lines, resolve three-state conditions, parse lang text.");
             CheckSuiteSource(args[1], "VANILLA-SCAN-TEST");
             return VanillaScanSelfTest.Run(args[1], args.Length > 2 ? args[2] : null);
         }
@@ -1283,7 +1283,7 @@ public static class Program
             var obj = gd.Data.GameObjects.FirstOrDefault(o => o?.Name?.Content == args[2]);
             if (obj == null)
             {
-                Console.WriteLine("对象不存在: " + args[2]);
+                Console.WriteLine("Object not found: " + args[2]);
                 return 2;
             }
             string roomName = args.Length > 3 ? args[3] : "room_krisroom";
@@ -1291,22 +1291,22 @@ public static class Program
             int roomIndex = room != null ? gd.Data.Rooms.IndexOf(room) : -1;
             float sx = float.NaN, sy = float.NaN;   // No coordinates given = unknown (x/y conditions stay ?)
             if (args.Length > 4 && !float.TryParse(args[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sx))
-                throw new CliError(2, "x 坐标不是数字: " + args[4]);
+                throw new CliError(2, "x coordinate is not a number: " + args[4]);
             if (args.Length > 5 && !float.TryParse(args[5], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sy))
-                throw new CliError(2, "y 坐标不是数字: " + args[5]);
+                throw new CliError(2, "y coordinate is not a number: " + args[5]);
             var vc = new VanillaCode(gd.Data, Path.GetFullPath(args[1]));
             var info = vc.ScanObject(obj, roomIndex, sx, sy);
-            string coordText = (float.IsNaN(sx) || float.IsNaN(sy)) ? "坐标未知" : $"{sx},{sy}";
+            string coordText = (float.IsNaN(sx) || float.IsNaN(sy)) ? "unknown position" : $"{sx},{sy}";
             Console.WriteLine($"VANILLA-SCAN {args[2]} @ {roomName}[{roomIndex}] ({coordText})");
             Console.WriteLine("  " + vc.LangStatus);
-            Console.WriteLine($"  事件={info.Events.Count} 有对白事件={info.DialogueEventCount} 对白行={info.DialogueLineCount}（可阅读 {info.DisplayableLineCount}；运行期文本/控制码 {info.RuntimeTextLineCount}） 截断={(info.Events.Any(e => e.Truncated) ? "是" : "否")} 继承行={info.InheritedDialogueLineCount}");
-            Console.WriteLine("  父对象: " + (info.ParentChain.Count > 0 ? string.Join(" → ", info.ParentChain) : "(无)"));
+            Console.WriteLine($"  events={info.Events.Count} dialogueEvents={info.DialogueEventCount} dialogueLines={info.DialogueLineCount} (readable {info.DisplayableLineCount}; runtime text/control codes {info.RuntimeTextLineCount}) truncated={(info.Events.Any(e => e.Truncated) ? "yes" : "no")} inheritedLines={info.InheritedDialogueLineCount}");
+            Console.WriteLine("  Parent object: " + (info.ParentChain.Count > 0 ? string.Join(" → ", info.ParentChain) : "(none)"));
             if (info.InteractionEvent != null)
-                Console.WriteLine($"  交互事件: {info.InteractionEvent.Name}{(info.InteractionEvent.Inherited ? "（继承自 " + info.InteractionEvent.OwnerObject + "）" : "")} 对白行={info.InteractionEvent.Lines.Count}");
+                Console.WriteLine($"  Interaction event: {info.InteractionEvent.Name}{(info.InteractionEvent.Inherited ? " (inherited from " + info.InteractionEvent.OwnerObject + ")" : "")} dialogueLines={info.InteractionEvent.Lines.Count}");
             int mscLines = info.Events.SelectMany(e => e.Lines).Count(l => l.MscNo > 0);
             int argLines = info.Events.SelectMany(e => e.Lines).Count(l => l.RequiresArgs);
             int unknownTruth = info.Events.SelectMany(e => e.Lines).Count(l => l.Truth == TriTruth.Unknown);
-            Console.WriteLine($"  msc 行={mscLines} 含参数行={argLines} 未知条件行={unknownTruth}");
+            Console.WriteLine($"  msc lines={mscLines} lines with args={argLines} unknown-condition lines={unknownTruth}");
             foreach (var l in info.Events.SelectMany(e => e.Lines).Where(l => l.Truth != TriTruth.False).Take(30))
             {
                 var shown = l.DisplayText;
@@ -1320,7 +1320,7 @@ public static class Program
                 var dir = Path.GetDirectoryName(outPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 File.WriteAllText(outPath, json + Environment.NewLine, new UTF8Encoding(false));
-                Console.WriteLine("  JSON: " + outPath + " (" + json.Length + " 字符)");
+                Console.WriteLine("  JSON: " + outPath + " (" + json.Length + " chars)");
             }
             return 0;
         }
@@ -1343,7 +1343,7 @@ public static class Program
             string? data = args.Length > 1 ? args[1] : DefaultBattleDataWin();
             if (string.IsNullOrEmpty(data) || !File.Exists(data))
             {
-                Console.Error.WriteLine("[roomflow] data.win 不存在: " + (data ?? "(默认 backup 未找到)"));
+                Console.Error.WriteLine("[roomflow] data.win does not exist: " + (data ?? "(default backup not found)"));
                 return 1;
             }
             using var gd = new GameData(data);
@@ -1352,11 +1352,11 @@ public static class Program
             int mains = flow.Count(e => e.Section == RoomFlowSection.Main);
             int sides = flow.Count(e => e.Section == RoomFlowSection.Side);
             int specials = flow.Count(e => e.Section == RoomFlowSection.Special && !e.IsHeader);
-            Console.WriteLine($"[roomflow] {Path.GetFileName(data)}  房间 {rooms.Count}：主线 {mains} / 支线 {sides} / 特殊 {specials}");
+            Console.WriteLine($"[roomflow] {Path.GetFileName(data)}  rooms {rooms.Count}: main {mains} / side {sides} / special {specials}");
             foreach (var e in flow)
             {
                 if (e.IsHeader) { Console.WriteLine("[----] " + e.Name); continue; }
-                string sec = e.Section == RoomFlowSection.Main ? "主线" : e.Section == RoomFlowSection.Side ? "支线" : "特殊";
+                string sec = e.Section == RoomFlowSection.Main ? "main" : e.Section == RoomFlowSection.Side ? "side" : "special";
                 Console.WriteLine($"[{sec}] order={e.Order:000} depth={e.Depth} data={e.DataIndex:000}  {e.Name}");
             }
             return 0;
@@ -1365,7 +1365,7 @@ public static class Program
         {
             Need("native-tiles-test <src data.win> <workDir>", 3);
             NoExtra("native-tiles-test <src data.win> <workDir>", 3);
-            Console.WriteLine("  src 只读；fixture 只建在 workDir 下，workDir 不得位于真实游戏根内。");
+            Console.WriteLine("  src is read-only; fixtures are created only under workDir, which must not be inside the real game root.");
             CheckSuiteSource(args[1], "NATIVE-TILES-TEST");
             CheckSuiteWorkDir(args[2], "NATIVE-TILES-TEST");
             return NativeTilesSelfTest.Run(args[1], args[2]);
@@ -1374,7 +1374,7 @@ public static class Program
         {
             Need("resource-browser-test <data.win>", 2);
             NoExtra("resource-browser-test <data.win>", 2);
-            Console.WriteLine("  只读：验证资源浏览器能列出全部资源类别（房间/对象/精灵/背景/字体/音效/脚本代码/着色器/序列/时间线/纹理页/路径）。");
+            Console.WriteLine("  Read-only: verify the resource browser can list every resource kind (rooms/objects/sprites/backgrounds/fonts/sounds/script code/shaders/sequences/timelines/texture pages/paths).");
             CheckSuiteSource(args[1], "RESOURCE-BROWSER-TEST");
             return ResourceBrowserSelfTest.Run(args[1]);
         }
@@ -1481,7 +1481,7 @@ public static class Program
             var room = gd.FindRoom(roomName);
             if (room == null)
             {
-                Console.WriteLine("STRESS-TEST FAIL: room '" + roomName + "' not found（可用 rooms 命令查看房间名）");
+                Console.WriteLine("STRESS-TEST FAIL: room '" + roomName + "' not found (use the rooms command to list room names)");
                 gd.Dispose();
                 return 1;
             }
@@ -1500,7 +1500,7 @@ public static class Program
             var seed = RoomEdit.AllTiles(room).Select(t => t.Tile).FirstOrDefault();
             bool canPaint = layer != null && seed != null;
             if (canPaint) Console.WriteLine("PASS found tile layer and seed tile");
-            else Console.WriteLine("SKIP 房间没有 legacy 瓦片层/种子瓦片，跳过瓦片绘制与擦除检查（按 SKIP 计，不计失败）");
+            else Console.WriteLine("SKIP room has no legacy tile layer/seed tiles, skipping tile paint and erase checks (counted as SKIP, not a failure)");
             UndertaleRoom.Tile? brush = canPaint ? RoomEdit.CloneTile(seed!) : null;
             int tiles1 = tiles0, tiles2 = tiles0, painted = 0, erased = 0;
             if (canPaint)
@@ -1569,7 +1569,7 @@ public static class Program
             string? data = args.Length > 1 ? args[1] : DefaultBattleDataWin();
             if (args.Length > 1 && !File.Exists(args[1]))
             {
-                Console.Error.WriteLine("[battle-demo] data.win 不存在: " + args[1] + "（不传参数会自动查找原版 backup）");
+                Console.Error.WriteLine("[battle-demo] data.win does not exist: " + args[1] + " (without arguments it looks for the vanilla backup automatically)");
                 return 1;
             }
             string modsDir = args.Length > 2 ? args[2] : Path.Combine(Directory.GetCurrentDirectory(), "battle-demo-mods");
@@ -1600,12 +1600,12 @@ public static class Program
             NoExtra("index-export <data.win> <out.json> [--with-code]", 4);
             if (args.Length < 3)
             {
-                Console.Error.WriteLine("用法: ntl-gui.exe mapedit index-export <data.win> <out.json> [--with-code]");
+                Console.Error.WriteLine("Usage: ntl-gui.exe mapedit index-export <data.win> <out.json> [--with-code]");
                 return 2;
             }
             if (!File.Exists(args[1]))
             {
-                Console.Error.WriteLine("[index-export] data.win 不存在: " + args[1]);
+                Console.Error.WriteLine("[index-export] data.win does not exist: " + args[1]);
                 return 2;
             }
             using var gdExp = new GameData(args[1]);
@@ -1641,11 +1641,11 @@ public static class Program
                         {
                             var t = vcx!.Decompile(inst.CreationCode);
                             if (!string.IsNullOrEmpty(t))
-                                codeText = t!.Length > 3000 ? t.Substring(0, 3000) + "\n…（截断）" : t;
+                                codeText = t!.Length > 3000 ? t.Substring(0, 3000) + "\n… (truncated)" : t;
                         }
                         catch (Exception ex)
                         {
-                            codeText = "（反编译失败: " + ex.Message + "）";
+                            codeText = "(decompile failed: " + ex.Message + ")";
                         }
                     }
                     insts.Add(new
@@ -1699,12 +1699,12 @@ public static class Program
             NoExtra("room-probe <data.win> <roomName> [instanceId]", 4);
             if (args.Length < 3)
             {
-                Console.Error.WriteLine("用法: ntl-gui.exe mapedit room-probe <data.win> <roomName>");
+                Console.Error.WriteLine("Usage: ntl-gui.exe mapedit room-probe <data.win> <roomName>");
                 return 2;
             }
             if (!File.Exists(args[1]))
             {
-                Console.Error.WriteLine("[room-probe] data.win 不存在: " + args[1]);
+                Console.Error.WriteLine("[room-probe] data.win does not exist: " + args[1]);
                 return 2;
             }
             using var probe = new GameData(args[1]);
@@ -1769,7 +1769,7 @@ public static class Program
             {
                 if (!File.Exists(args[1]))
                 {
-                    Console.Error.WriteLine("[battle-test] data.win 不存在: " + args[1] + "（不传参数会自动查找原版 backup）");
+                    Console.Error.WriteLine("[battle-test] data.win does not exist: " + args[1] + " (without arguments it looks for the vanilla backup automatically)");
                     return 1;
                 }
                 data = args[1];
@@ -1791,20 +1791,20 @@ public static class Program
                 if (!ok) fails++;
             }
             var scanned = ModsManifestDialog.ScanMods(modsDir);
-            Check(scanned.Mods.Count > 0, $"scan: 从 {modsDir} 扫描到 {scanned.Mods.Count} 个 mod");
+            Check(scanned.Mods.Count > 0, $"scan: scanned {modsDir} and found {scanned.Mods.Count} mods");
             var ids = scanned.Mods.Select(m => m.Id).ToList();
-            Check(ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() == ids.Count, "scan: 扫描结果 id 唯一");
+            Check(ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() == ids.Count, "scan: scan results have unique ids");
             var errors = ModsManifestDialog.Validate(scanned);
-            Check(errors.Count == 0, $"validate: 真实 mods 目录清单无错误（{errors.Count}）");
+            Check(errors.Count == 0, $"validate: manifest of the real mods directory has no errors ({errors.Count})");
             try
             {
                 ModsManifestDialog.SaveTo(scanned, outJson);
-                Check(File.Exists(outJson), "save: 清单已写盘");
+                Check(File.Exists(outJson), "save: manifest written to disk");
                 var reload = ModsManifestDialog.LoadFromFile(outJson);
-                Check(reload.Mods.Count == scanned.Mods.Count, $"reload: 条目数一致（{reload.Mods.Count}/{scanned.Mods.Count}）");
-                Check(reload.Mods.Any(m => !string.IsNullOrWhiteSpace(m.Id) && m.Dependencies != null), "reload: 依赖列表不为 null");
+                Check(reload.Mods.Count == scanned.Mods.Count, $"reload: entry count matches ({reload.Mods.Count}/{scanned.Mods.Count})");
+                Check(reload.Mods.Any(m => !string.IsNullOrWhiteSpace(m.Id) && m.Dependencies != null), "reload: dependency list is not null");
                 ModsManifestDialog.SaveTo(scanned, outJson);
-                Check(File.Exists(outJson + ".bak"), "save: 二次保存生成 .bak 备份");
+                Check(File.Exists(outJson + ".bak"), "save: second save creates a .bak backup");
                 var dup = new ModsManifestDialog.ManifestFile
                 {
                     Mods =
@@ -1815,7 +1815,7 @@ public static class Program
                     },
                 };
                 var dupErrors = ModsManifestDialog.Validate(dup);
-                Check(dupErrors.Count >= 2, $"validate: 重复 id / 缺 id 被检出（{dupErrors.Count} 条）");
+                Check(dupErrors.Count >= 2, $"validate: duplicate id / missing id detected ({dupErrors.Count} entries)");
             }
             finally
             {
@@ -1970,12 +1970,12 @@ public static class Program
             {
                 if (!int.TryParse(args[3], out scale))
                 {
-                    Console.Error.WriteLine("[错误] scale 需要整数（例如 1 / 2 / 4）：" + args[3]);
+                    Console.Error.WriteLine("[ERROR] scale must be an integer (e.g. 1 / 2 / 4): " + args[3]);
                     return 2;
                 }
                 int clamped = Math.Clamp(scale, 1, 8);
                 if (clamped != scale)
-                    Console.Error.WriteLine("[提示] scale " + scale + " 超出范围 1..8，已按 " + clamped + " 渲染");
+                    Console.Error.WriteLine("[INFO] scale " + scale + " is out of range 1..8, rendering with " + clamped + "");
                 scale = clamped;
             }
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -2084,7 +2084,7 @@ public static class Program
             int scale = 1;
             if (args.Length > 3 && !int.TryParse(args[3], out scale))
             {
-                Console.Error.WriteLine("[错误] scale 需要整数（例如 1 / 2 / 4）：" + args[3]);
+                Console.Error.WriteLine("[ERROR] scale must be an integer (e.g. 1 / 2 / 4): " + args[3]);
                 return 2;
             }
             scale = Math.Clamp(scale, 1, 8);
@@ -2163,7 +2163,7 @@ public static class Program
             }
             return 0;
         }
-        Console.Error.WriteLine("[错误] 未知命令: " + args[0]);
+        Console.Error.WriteLine("[ERROR] Unknown command: " + args[0]);
         Console.Error.WriteLine("  " + UsageHint);
         return 2;
     }
