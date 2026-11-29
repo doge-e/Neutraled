@@ -254,7 +254,7 @@ public static class Profiles
         var p = Load(gameRoot, DefaultId);
         if (p != null) return p;
         Paths.Log(L("[配置档] 首次使用：按当前实际状态生成默认配置档"));
-        p = new Profile { Id = DefaultId, Name = "默认", Created = Now() };
+        p = new Profile { Id = DefaultId, Name = "Default", Created = Now() };
         CaptureInto(gameRoot, p);
         Save(gameRoot, p);
         return p;

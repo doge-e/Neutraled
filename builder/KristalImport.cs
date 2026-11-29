@@ -168,35 +168,35 @@ public static class KristalImport
 
         // 5) Conversion report
         var report = new StringBuilder();
-        report.AppendLine("===== Kristal → Neutraled 转换报告 =====");
-        report.AppendLine($"来源: {kristalDir}");
-        report.AppendLine($"输出: {modDir}");
+        report.AppendLine("===== Kristal → Neutraled Conversion Report =====");
+        report.AppendLine($"Source: {kristalDir}");
+        report.AppendLine($"Output: {modDir}");
         report.AppendLine();
-        report.AppendLine($"[元数据] 名称={modName}  作者={author}  版本={version}");
-        report.AppendLine($"[章节]   声明为 {chapterSpec}");
-        report.AppendLine($"         含义: {(timeline ? "第 " + chapterOrder + " 章的平行时间线（玩家可独立进入）" : "修改第 " + chapterOrder + " 章")}");
-        if (!string.IsNullOrEmpty(startMap)) report.AppendLine($"[起始地图] {startMap}（Kristal 地图需手工迁移到 GML 房间）");
+        report.AppendLine($"[Metadata] name={modName}  author={author}  version={version}");
+        report.AppendLine($"[Chapter]   declared as {chapterSpec}");
+        report.AppendLine($"         meaning: {(timeline ? "parallel timeline of chapter " + chapterOrder + " (players can enter it independently)" : "modifies chapter " + chapterOrder)}");
+        if (!string.IsNullOrEmpty(startMap)) report.AppendLine($"[Start Map] {startMap} (Kristal maps must be migrated to GML rooms manually)");
         report.AppendLine();
-        report.AppendLine($"[资源] 精灵 {spriteCount} 个 / 声音 {soundCount} 个 / 其它文件 {fileCount} 个");
+        report.AppendLine($"[Assets] sprites: {spriteCount} / sounds: {soundCount} / other files: {fileCount}");
         if (!hasOwnData)
         {
             report.AppendLine();
-            report.AppendLine("[未启用] 该转化产物**没有自带 data.win**（Kristal 主引擎未移植 → 无法作为独立章节运行）。");
-            report.AppendLine("         已把 mod.json 的 enabled 设为 false，避免每次部署报「平行时间线缺少自带 data」。");
-            report.AppendLine("         资源已经转换好了：可以把它当作资源包叠加到别的基底上，或补一份自带 data 后再启用。");
+            report.AppendLine("[Disabled] This conversion output **has no bundled data.win** (the Kristal main engine is not ported → it cannot run as a standalone chapter).");
+            report.AppendLine("         The enabled flag in mod.json was set to false so that each deployment no longer reports that the parallel timeline is missing its bundled data.");
+            report.AppendLine("         The assets have already been converted: you can stack them onto another base as an asset pack, or add a bundled data.win and then enable it.");
         }
         report.AppendLine();
-        report.AppendLine("[需要手工迁移的部分]");
+        report.AppendLine("[Parts that need manual migration]");
         foreach (var lua in Directory.Exists(Path.Combine(kristalDir, "scripts"))
                      ? Directory.GetFiles(Path.Combine(kristalDir, "scripts"), "*.lua", SearchOption.AllDirectories)
                      : Array.Empty<string>())
             report.AppendLine("  - " + Path.GetRelativePath(kristalDir, lua));
-        if (File.Exists(Path.Combine(kristalDir, "mod.lua"))) report.AppendLine("  - mod.lua（入口）");
+        if (File.Exists(Path.Combine(kristalDir, "mod.lua"))) report.AppendLine("  - mod.lua (entry point)");
         report.AppendLine();
-        report.AppendLine("Lua 脚本无法自动转换为 GML/NTL Script（语言不同）。建议：");
-        report.AppendLine("  1. 阅读脚本逻辑，用 Neutraled 的 live 脚本（.ntl）重写等价行为");
-        report.AppendLine("  2. 数据类内容（角色/物品/地图）可用 JSON 数据驱动");
-        report.AppendLine("  3. 资源（精灵/声音）已自动转换，可直接在游戏里使用");
+        report.AppendLine("Lua scripts cannot be converted to GML/NTL Script automatically (different languages). Suggestions:");
+        report.AppendLine("  1. Read the script logic and reimplement the same behavior with Neutraled live scripts (.ntl)");
+        report.AppendLine("  2. Data-like content (characters/items/maps) can be driven by JSON data");
+        report.AppendLine("  3. Assets (sprites/sounds) are already converted and can be used in the game directly");
         File.WriteAllText(Path.Combine(modDir, "CONVERSION.txt"), report.ToString(), Encoding.UTF8);
 
         Paths.Log(L("  已生成 Neutraled mod: {0}", modDir));

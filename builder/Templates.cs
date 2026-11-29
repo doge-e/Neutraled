@@ -8,12 +8,12 @@ public static class Templates
 
     public static readonly Template[] All = new[]
     {
-        new Template("basic",    "基础 mod", "最小可运行骨架"),
-        new Template("dialogue", "对话 mod", "在游戏里显示自定义对话"),
-        new Template("battle",   "战斗 mod", "自定义敌人与弹幕"),
-        new Template("map",      "地图 mod", "加载 Kristal 转换的地图并可走动"),
-        new Template("skin",     "换皮 mod", "运行时替换精灵图片"),
-        new Template("interop",  "联动 mod", "导出 API 供其他 mod 调用 + 监听事件"),
+        new Template("basic",    "Basic mod", "Minimal runnable skeleton"),
+        new Template("dialogue", "Dialogue mod", "Show custom dialogue in-game"),
+        new Template("battle",   "Battle mod", "Custom enemies and bullet patterns"),
+        new Template("map",      "Map mod", "Load a Kristal-converted map and walk around"),
+        new Template("skin",     "Skin mod", "Replace sprite images at runtime"),
+        new Template("interop",  "Interop mod", "Export an API for other mods + listen for events"),
     };
 
     public static int Create(string gameRoot, string modName, string author, string chapter, string template)
@@ -83,89 +83,89 @@ public static class Templates
         var L = new List<string>();
         if (tpl == "dialogue")
         {
-            L.Add("-- " + name + " -- 对话 mod");
-            L.Add("print(\"[" + name + "] 对话 mod 已加载\")");
+            L.Add("-- " + name + " -- dialogue mod");
+            L.Add("print(\"[" + name + "] dialogue mod loaded\")");
             L.Add("");
             L.Add("function say(who, text)");
             L.Add("    local line = who .. \": \" .. text");
-            L.Add("    ntl_console_log(\"[对话] \" .. line)");
-            L.Add("    print(\"[对话] \" .. line)");
+            L.Add("    ntl_console_log(\"[dialogue] \" .. line)");
+            L.Add("    print(\"[dialogue] \" .. line)");
             L.Add("    set_global(\"ntl_say_text\", line)");
             L.Add("    set_global(\"ntl_say_frames\", 300)");
             L.Add("end");
             L.Add("");
-            L.Add("say(\"Kris\", \"这是我用 Neutraled 写的对话。\")");
-            L.Add("say(\"Susie\", \"看起来能跑。\")");
+            L.Add("say(\"Kris\", \"This is a dialogue I wrote with Neutraled.\")");
+            L.Add("say(\"Susie\", \"Looks like it works.\")");
         }
         else if (tpl == "battle")
         {
-            L.Add("-- " + name + " -- 战斗 mod");
-            L.Add("print(\"[" + name + "] 战斗 mod 已加载\")");
+            L.Add("-- " + name + " -- battle mod");
+            L.Add("print(\"[" + name + "] battle mod loaded\")");
             L.Add("");
             L.Add("local Snowman, super = Class(EnemyBattler)");
             L.Add("function Snowman:init()");
             L.Add("    super.init(self)");
-            L.Add("    self.name = \"雪人\"");
+            L.Add("    self.name = \"Snowman\"");
             L.Add("    self.max_health = 500");
             L.Add("    self.health = 500");
             L.Add("    self.attack = 12");
             L.Add("end");
             L.Add("");
             L.Add("local e = Snowman()");
-            L.Add("print(\"  敌人 \" .. e.name .. \" HP=\" .. e.health)");
+            L.Add("print(\"  enemy \" .. e.name .. \" HP=\" .. e.health)");
         }
         else if (tpl == "map")
         {
-            L.Add("-- " + name + " -- 地图 mod");
-            L.Add("print(\"[" + name + "] 地图 mod 已加载\")");
+            L.Add("-- " + name + " -- map mod");
+            L.Add("print(\"[" + name + "] map mod loaded\")");
             L.Add("");
             L.Add("local ok = pcall(function() ntl_player_test(\"before_palace\") end)");
-            L.Add("print(\"  地图加载: \" .. tostring(ok))");
-            L.Add("print(\"  方向键移动 / E 交互 / F2 控制台\")");
+            L.Add("print(\"  map load: \" .. tostring(ok))");
+            L.Add("print(\"  arrow keys to move / E to interact / F2 console\")");
         }
         else if (tpl == "skin")
         {
-            L.Add("-- " + name + " -- 换皮 mod");
-            L.Add("print(\"[" + name + "] 换皮 mod 已加载\")");
+            L.Add("-- " + name + " -- skin mod");
+            L.Add("print(\"[" + name + "] skin mod loaded\")");
             L.Add("");
-            L.Add("-- 把 PNG 放到 mod 目录，然后运行时替换精灵");
+            L.Add("-- put a PNG in the mod directory, then replace the sprite at runtime");
             L.Add("-- ntl_sprite_replace(\"spr_kris_overworld\", __mod_dir .. \"/my_kris.png\")");
         }
         else if (tpl == "interop")
         {
-            L.Add("-- " + name + " -- 联动 mod");
-            L.Add("print(\"[" + name + "] 联动 mod 已加载\")");
+            L.Add("-- " + name + " -- interop mod");
+            L.Add("print(\"[" + name + "] interop mod loaded\")");
             L.Add("");
-            L.Add("-- 1) 导出 API");
+            L.Add("-- 1) Export an API");
             L.Add("function give_item(item, count)");
-            L.Add("    print(\"[" + name + "] 给出 \" .. item .. \" x\" .. count)");
+            L.Add("    print(\"[" + name + "] gave \" .. item .. \" x\" .. count)");
             L.Add("    return true");
             L.Add("end");
             L.Add("ntl_mod_export(\"give_item\", give_item)");
             L.Add("ntl_mod_export(\"VERSION\", \"1.0.0\")");
             L.Add("");
-            L.Add("-- 2) 广播事件");
+            L.Add("-- 2) Broadcast an event");
             L.Add("ntl_mod_emit(\"" + name + ":ready\", { version = \"1.0.0\" })");
             L.Add("");
-            L.Add("-- 3) 共享总线");
+            L.Add("-- 3) Shared bus");
             L.Add("ntl_shared_set(\"" + name + ":state\", \"running\")");
             L.Add("");
-            L.Add("-- 4) 调用别的 mod");
+            L.Add("-- 4) Call another mod");
             L.Add("local other = ntl_mod_require(\"other.mod.id\")");
             L.Add("if other ~= nil then");
-            L.Add("    print(\"  找到联动目标\")");
+            L.Add("    print(\"  found interop target\")");
             L.Add("end");
             L.Add("");
-            L.Add("-- 5) 监听事件");
+            L.Add("-- 5) Listen for events");
             L.Add("ntl_mod_on(\"other.mod:event\", function(data)");
-            L.Add("    print(\"  收到: \" .. tostring(data))");
+            L.Add("    print(\"  received: \" .. tostring(data))");
             L.Add("end)");
         }
         else
         {
-            L.Add("-- " + name + " -- 入口脚本");
-            L.Add("print(\"[" + name + "] 你好，Neutraled！\")");
-            L.Add("print(\"  进游戏后按 F2 打开控制台，输入 help\")");
+            L.Add("-- " + name + " -- entry script");
+            L.Add("print(\"[" + name + "] Hello, Neutraled!\")");
+            L.Add("print(\"  press F2 in-game to open the console, then type help\")");
         }
         return string.Join("\n", L) + "\n";
     }
@@ -175,32 +175,32 @@ public static class Templates
         var L = new List<string>();
         L.Add("# " + name);
         L.Add("");
-        L.Add("模板：" + tpl.Name + " -- " + tpl.Desc);
+        L.Add("Template: " + tpl.Name + " -- " + tpl.Desc);
         L.Add("");
-        L.Add("## 目录");
+        L.Add("## Layout");
         L.Add("");
-        L.Add("- mod.json  元数据 + 事件声明");
-        L.Add("- main.lua  入口脚本（改完重启游戏即生效）");
-        L.Add("- hooks/    函数 Hook");
-        L.Add("- raw/      完全替换某段代码（文件名 = 代码块名）");
+        L.Add("- mod.json  metadata + event declarations");
+        L.Add("- main.lua  entry script (changes take effect after restarting the game)");
+        L.Add("- hooks/    function hooks");
+        L.Add("- raw/      fully replace a code block (filename = code block name)");
         L.Add("");
-        L.Add("## 运行");
+        L.Add("## Running");
         L.Add("");
-        L.Add("    cd <DELTARUNE 的 Neutraled 目录>");
-        L.Add("    .\\launch.ps1                 # 默认 root；-Chapter chapter1 指定章节；-NoCache 先清缓存");
-        L.Add("    （游戏运行中 --launch 会报占用错误；请先自己关掉游戏）");
+        L.Add("    cd <the Neutraled directory under DELTARUNE>");
+        L.Add("    .\\launch.ps1                 # root by default; -Chapter chapter1 selects a chapter; -NoCache clears the cache first");
+        L.Add("    (if the game is running, --launch reports a lock error; close the game first)");
         L.Add("");
-        L.Add("## 调试（游戏内按 F2）");
+        L.Add("## Debugging (press F2 in-game)");
         L.Add("");
         L.Add("    help / eval 1+2 / vars / profile / mods / api snd");
         L.Add("");
-        L.Add("## mod 联动");
+        L.Add("## Mod interop");
         L.Add("");
-        L.Add("    ntl_mod_export(\"my_func\", my_func)          导出给别人用");
-        L.Add("    local o = ntl_mod_require(\"other.mod\")       调用别人");
-        L.Add("    ntl_mod_emit(\"myevent\", { a = 1 })          广播事件");
-        L.Add("    ntl_mod_on(\"myevent\", function(d) end)      监听事件");
-        L.Add("    ntl_shared_set(\"key\", 123)                  共享状态");
+        L.Add("    ntl_mod_export(\"my_func\", my_func)          export for others");
+        L.Add("    local o = ntl_mod_require(\"other.mod\")       call another mod");
+        L.Add("    ntl_mod_emit(\"myevent\", { a = 1 })          broadcast an event");
+        L.Add("    ntl_mod_on(\"myevent\", function(d) end)      listen for an event");
+        L.Add("    ntl_shared_set(\"key\", 123)                  shared state");
         return string.Join("\n", L) + "\n";
     }
 
@@ -215,10 +215,10 @@ public static class Templates
             tasks.Add("{");
             tasks.Add("  \"version\": \"2.0.0\",");
             tasks.Add("  \"tasks\": [");
-            tasks.Add("    { \"label\": \"Neutraled: 部署并启动\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/launch.ps1\" },");
-            tasks.Add("    { \"label\": \"Neutraled: 静态检查\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/gui/bin/Release/net9.0-windows/ntl-gui.exe\", \"args\": [\"--lint\"] },");
-            tasks.Add("    { \"label\": \"Neutraled: 自检\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/gui/bin/Release/net9.0-windows/ntl-gui.exe\", \"args\": [\"--selftest\", \"--no-launch\"] },");
-            tasks.Add("    { \"label\": \"Neutraled: 可用模板\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/gui/bin/Release/net9.0-windows/ntl-gui.exe\", \"args\": [\"--templates\"] }");
+            tasks.Add("    { \"label\": \"Neutraled: Deploy and launch\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/launch.ps1\" },");
+            tasks.Add("    { \"label\": \"Neutraled: Lint\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/gui/bin/Release/net9.0-windows/ntl-gui.exe\", \"args\": [\"--lint\"] },");
+            tasks.Add("    { \"label\": \"Neutraled: Self-test\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/gui/bin/Release/net9.0-windows/ntl-gui.exe\", \"args\": [\"--selftest\", \"--no-launch\"] },");
+            tasks.Add("    { \"label\": \"Neutraled: Available templates\", \"type\": \"shell\", \"command\": \"${workspaceFolder}/gui/bin/Release/net9.0-windows/ntl-gui.exe\", \"args\": [\"--templates\"] }");
             tasks.Add("  ]");
             tasks.Add("}");
             File.WriteAllText(Path.Combine(vsc, "tasks.json"), string.Join("\n", tasks));
@@ -255,54 +255,54 @@ public static class Templates
     private static string ApiStub()
     {
         var L = new List<string>();
-        L.Add("--- Neutraled API 类型定义（供编辑器补全，不参与运行）");
+        L.Add("--- Neutraled API type definitions (editor completion only, not used at runtime)");
         L.Add("");
-        L.Add("--- 取得另一个 mod 的导出表（跨 mod 调用）");
-        L.Add("--- @param modId string 目标 mod 的 id");
+        L.Add("--- Get another mod's export table (cross-mod calls)");
+        L.Add("--- @param modId string target mod id");
         L.Add("--- @return table|nil");
         L.Add("function ntl_mod_require(modId) end");
         L.Add("");
-        L.Add("--- 导出函数/常量给其他 mod 使用");
+        L.Add("--- Export a function/constant for other mods");
         L.Add("function ntl_mod_export(name, value) end");
         L.Add("");
-        L.Add("--- 广播跨 mod 事件");
+        L.Add("--- Broadcast a cross-mod event");
         L.Add("function ntl_mod_emit(eventName, data) end");
         L.Add("");
-        L.Add("--- 监听跨 mod 事件");
+        L.Add("--- Listen for cross-mod events");
         L.Add("function ntl_mod_on(eventName, fn) end");
         L.Add("");
-        L.Add("--- 列出所有可联动的 mod");
+        L.Add("--- List all mods that support interop");
         L.Add("function ntl_mod_list() end");
         L.Add("");
-        L.Add("--- 跨 mod 共享状态（写 / 读）");
+        L.Add("--- Cross-mod shared state (write / read)");
         L.Add("function ntl_shared_set(key, value) end");
         L.Add("function ntl_shared_get(key) end");
         L.Add("");
-        L.Add("--- 运行时创建任意对象的实例");
+        L.Add("--- Create an instance of any object at runtime");
         L.Add("function ntl_inst_create(objName, x, y, depth) end");
         L.Add("");
-        L.Add("--- 销毁任意实例");
+        L.Add("--- Destroy any instance");
         L.Add("function ntl_inst_destroy(inst) end");
         L.Add("");
-        L.Add("--- 设置/读取任意实例的任意变量（完全支配）");
+        L.Add("--- Set/read any variable on any instance (full control)");
         L.Add("function ntl_inst_set(inst, varName, value) end");
         L.Add("function ntl_inst_get(inst, varName) end");
         L.Add("");
-        L.Add("--- 找对象的所有实例 / 列出房间所有对象名");
+        L.Add("--- Find all instances of an object / list all object names in the room");
         L.Add("function ntl_inst_find(objName) end");
         L.Add("function ntl_inst_all_objs() end");
         L.Add("");
-        L.Add("--- 运行时替换精灵 / 从 PNG 创建精灵");
+        L.Add("--- Replace a sprite at runtime / create a sprite from a PNG");
         L.Add("function ntl_sprite_replace(targetSpriteName, pngPath) end");
         L.Add("function ntl_sprite_from_file(path) end");
         L.Add("");
-        L.Add("--- 接管主循环（phase: step / draw）");
+        L.Add("--- Hook the main loop (phase: step / draw)");
         L.Add("function ntl_loop_hook(phase, handler) end");
         L.Add("");
-        L.Add("--- 载入 Kristal 地图并放置玩家");
+        L.Add("--- Load a Kristal map and place the player");
         L.Add("function ntl_player_test(mapId) end");
         L.Add("");
-        L.Add("--- 写一行到游戏内控制台");
+        L.Add("--- Write a line to the in-game console");
         L.Add("function ntl_console_log(text) end");
         return string.Join("\n", L) + "\n";
     }

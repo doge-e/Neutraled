@@ -59,7 +59,7 @@ public static class ContentCheck
         /// <summary>pass / warning / failure / skipped</summary>
         public string Verdict { get; set; } = "";
         public string Detail { get; set; } = "";
-        public bool Ok => Verdict == "通过";
+        public bool Ok => Verdict == "pass";
     }
 
     // ------------------------------------------------------------------ Entry point
@@ -80,12 +80,12 @@ public static class ContentCheck
                 rootUiOnly: string.Equals(chapter, "root", StringComparison.OrdinalIgnoreCase)); }
             catch (Exception ex)
             {
-                rep = new Report { Chapter = chapter, Verdict = "失败", Detail = L("自检本身抛异常 —— ") + Describe(ex) };
+                rep = new Report { Chapter = chapter, Verdict = "failure", Detail = L("自检本身抛异常 —— ") + Describe(ex) };
                 Console.WriteLine("[" + chapter + L("] 失败: ") + rep.Detail);
             }
             reports.Add(rep);
-            if (rep.Verdict == "失败") fails++;
-            else if (rep.Verdict == "警告") warns++;
+            if (rep.Verdict == "failure") fails++;
+            else if (rep.Verdict == "warning") warns++;
         }
 
         Console.WriteLine(L("结果: ") + (fails == 0
@@ -114,7 +114,7 @@ public static class ContentCheck
 
         if (!File.Exists(win))
         {
-            rep.Verdict = "跳过";
+            rep.Verdict = "skipped";
             rep.Detail = L("产物不存在");
             if (verbose) Console.WriteLine("[" + chapter + L("] 跳过 —— 产物不存在: ") + win);
             return rep;
@@ -128,7 +128,7 @@ public static class ContentCheck
         rep.NeedCjk = need.Count(IsCjk);
         if (need.Count == 0)
         {
-            rep.Verdict = "跳过";
+            rep.Verdict = "skipped";
             rep.Detail = L("取不到需要渲染的文本（") + source + L("）");
             if (verbose) Console.WriteLine("[" + chapter + L("] 跳过 —— ") + rep.Detail);
             return rep;
@@ -196,20 +196,20 @@ public static class ContentCheck
         // The criterion is based on the **main font**: in-game text (legends / save UI / menus) is drawn with fnt_main.
         // Looking only at the "best font" would let false passes through (fnt_main is ASCII and some miscellaneous font happens to cover the text).
         bool mainOk = rep.MainGlyphs > 0 && rep.MainCoverage >= PassCoverage;
-        if (mainOk) rep.Verdict = "通过";
-        else if (rep.BestCoverage >= WarnCoverage) rep.Verdict = "警告";
-        else rep.Verdict = "失败";
+        if (mainOk) rep.Verdict = "pass";
+        else if (rep.BestCoverage >= WarnCoverage) rep.Verdict = "warning";
+        else rep.Verdict = "failure";
         if (!mainOk && rep.MainGlyphs > 0 && rep.MainCoverage < WarnCoverage && rep.BestCoverage >= PassCoverage)
             // "Main font insufficient but a substitute exists" counts as a warning only when **the substitute is itself a font used for in-game text**
             // (ja's fnt_ja_*, the fnt_main swapped to CJK in translation packs, …). Otherwise in-game text still cannot draw a single character,
             // so record "failure" — this matches the deployment self-check's criterion (we hit this: running --content-check for chapter1 alone reported "warning",
             // while the same item in --deploy-all's self-check was [failure] exit 1 — the two verdict systems contradicted each other).
-            rep.Verdict = IsGameTextFont(rep.BestFont) ? "警告" : "失败";
+            rep.Verdict = IsGameTextFont(rep.BestFont) ? "warning" : "failure";
         // root is our own chapter selector: every character it draws (api/ntl_i18n_*.gml + lang/lang_*.json) goes through
         // the ntl_font_* fonts and has nothing to do with the game's own fnt_main; and in the synthesized base fnt_main has only 96 ASCII glyphs
         // (translated text brings its own fonts), so the verdict here is based on "our font coverage"; otherwise every deployment would falsely fail with exit 1.
         if (rootUiOnly && !string.IsNullOrEmpty(rep.BestFont) && rep.BestFont.StartsWith("ntl_font_") && rep.BestCoverage >= PassCoverage)
-            rep.Verdict = "通过";
+            rep.Verdict = "pass";
 
         rep.Detail = L("需要 ") + rep.NeedChars + L(" 个字符（CJK ") + rep.NeedCjk + L("）；fnt_main 覆盖 ") + Pct(rep.MainCoverage)
                      + L("（") + rep.MainGlyphs + L(" 字形）")
@@ -239,7 +239,7 @@ public static class ContentCheck
         }
         if (rep.MissingCount > 0)
             Console.WriteLine(L("  渲染不出来的样例（") + Math.Min(rep.MissingCount, SampleMax) + "/" + rep.MissingCount + L("）: ") + rep.MissingSample);
-        Console.WriteLine(L("  判定: ") + (rep.Verdict == "通过" ? L("通过") : rep.Verdict == "警告" ? L("警告") : rep.Verdict == "跳过" ? L("跳过") : L("失败")) + " —— " + rep.Detail);
+        Console.WriteLine(L("  判定: ") + (rep.Verdict == "pass" ? L("通过") : rep.Verdict == "warning" ? L("警告") : rep.Verdict == "skipped" ? L("跳过") : L("失败")) + " —— " + rep.Detail);
     }
 
     // ------------------------------------------------------------------ Text source
@@ -328,7 +328,7 @@ public static class ContentCheck
                     foreach (var c in m.Groups[1].Value) if (!char.IsWhiteSpace(c)) { into.Add(c); n++; }
             }
         }
-        if (n > 0) src.Add("api/**.gml 界面文案");
+        if (n > 0) src.Add("api/**.gml UI strings");
         // ★ The mod's own UI texts (string literals in mods/<mod>/<author>/<chapter>/gml/*.gml):
         //   when a mod author adds items to Neutraled's "Mod settings" panel (api/ntl_menu_add.gml), they write their own texts,
         //   and those characters are drawn with the game font too ⇒ unless they are merged into the character set, a Chinese mod UI shows holes on real hardware.
@@ -350,7 +350,7 @@ public static class ContentCheck
                                 foreach (var c in m.Groups[1].Value) if (!char.IsWhiteSpace(c)) { into.Add(c); mn++; }
                         }
                     }
-            if (mn > 0) src.Add("mods/**/gml/*.gml mod 文案");
+            if (mn > 0) src.Add("mods/**/gml/*.gml mod strings");
         }
         var packDir = Path.Combine(root, "lang");
         if (Directory.Exists(packDir))
@@ -360,7 +360,7 @@ public static class ContentCheck
             if (packs.Length > 0) src.Add("lang/lang_*.json (" + packs.Length + ")");
         }
         var cj = Path.Combine(root, "chapters.json");
-        if (File.Exists(cj)) { AddJsonStrings(into, cj); src.Add("chapters.json 的章节名"); }
+        if (File.Exists(cj)) { AddJsonStrings(into, cj); src.Add("chapters.json chapter names"); }
     }
 
     /// <summary>Double-quoted string literals in GML source (allowing \" escapes).</summary>

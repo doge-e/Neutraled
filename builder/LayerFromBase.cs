@@ -104,13 +104,13 @@ public static class LayerFromBase
             string src;
             try { src = Decompile(gctxMod, modCode); }
             catch (Exception ex) { failed.Add((nm, Short(ex.Message))); continue; }
-            if (string.IsNullOrWhiteSpace(src)) { failed.Add((nm, "反编译结果为空")); continue; }
+            if (string.IsNullOrWhiteSpace(src)) { failed.Add((nm, "decompile result is empty")); continue; }
 
             if (baseCode == null) { real.Add((nm, src)); continue; }   // New object: a real change to begin with
 
             string baseSrc;
             try { baseSrc = Decompile(gctxBase, baseCode); }
-            catch (Exception ex) { failed.Add((nm, "基线反编译失败: " + Short(ex.Message))); continue; }
+            catch (Exception ex) { failed.Add((nm, "baseline decompile failed: " + Short(ex.Message))); continue; }
 
             var ns = Normalize(src); var nb = Normalize(baseSrc);
             if (ns != nb)
@@ -142,7 +142,7 @@ public static class LayerFromBase
             bool hasCode = r.CreationCodeId != null;
             if (inst > 0 || tiles > 0 || layers > 0 || bgOn > 0 || hasCode)
             {
-                roomRich.Add($"  {rn}  实例 {inst} / 图块 {tiles} / 层 {layers} / 启用背景 {bgOn} / 创建代码 {(hasCode ? "有" : "无")}");
+                roomRich.Add($"  {rn}  instances {inst} / tiles {tiles} / layers {layers} / backgrounds enabled {bgOn} / creation code {(hasCode ? "yes" : "no")}");
                 continue;
             }
             var rd = new Dictionary<string, object?>
@@ -277,11 +277,11 @@ public static class LayerFromBase
                             // resource gap: sprites/parent objects/masks referenced by the new object are missing from the baseline
                             // => this layer must ship its own sprites/ pack (--export-packs), otherwise the object "exists but cannot be drawn".
                             if (!string.IsNullOrEmpty(spName) && baseData.Sprites.ByName(spName!) == null)
-                                missingRefs.Add(ownerName + " 的精灵 " + spName);
+                                missingRefs.Add(ownerName + ": missing sprite " + spName);
                             if (!string.IsNullOrEmpty(paName) && baseData.GameObjects.ByName(paName!) == null)
-                                missingRefs.Add(ownerName + " 的父对象 " + paName);
+                                missingRefs.Add(ownerName + ": missing parent object " + paName);
                             if (!string.IsNullOrEmpty(mkName) && baseData.Sprites.ByName(mkName!) == null)
-                                missingRefs.Add(ownerName + " 的遮罩 " + mkName);
+                                missingRefs.Add(ownerName + ": missing mask " + mkName);
                         }
                     }
                     else if (headChecked.Add(ownerName))
@@ -294,12 +294,12 @@ public static class LayerFromBase
                         if (mo.Persistent != baseObj.Persistent) diffs.Add($"persistent {baseObj.Persistent}→{mo.Persistent}");
                         if (mo.Depth != baseObj.Depth) diffs.Add($"depth {baseObj.Depth}→{mo.Depth}");
                         var s1 = mo.Sprite?.Name?.Content; var s0 = baseObj.Sprite?.Name?.Content;
-                        if (!string.Equals(s1, s0, StringComparison.Ordinal)) diffs.Add($"sprite {s0 ?? "(无)"}→{s1 ?? "(无)"}");
+                        if (!string.Equals(s1, s0, StringComparison.Ordinal)) diffs.Add($"sprite {s0 ?? "(none)"}→{s1 ?? "(none)"}");
                         var p1 = mo.ParentId?.Name?.Content; var p0 = baseObj.ParentId?.Name?.Content;
-                        if (!string.Equals(p1, p0, StringComparison.Ordinal)) diffs.Add($"parent {p0 ?? "(无)"}→{p1 ?? "(无)"}");
+                        if (!string.Equals(p1, p0, StringComparison.Ordinal)) diffs.Add($"parent {p0 ?? "(none)"}→{p1 ?? "(none)"}");
                         var m1 = mo.TextureMaskId?.Name?.Content; var m0 = baseObj.TextureMaskId?.Name?.Content;
-                        if (!string.Equals(m1, m0, StringComparison.Ordinal)) diffs.Add($"mask {m0 ?? "(无)"}→{m1 ?? "(无)"}");
-                        if (diffs.Count > 0) headDiffs.Add(ownerName + "：" + string.Join("，", diffs));
+                        if (!string.Equals(m1, m0, StringComparison.Ordinal)) diffs.Add($"mask {m0 ?? "(none)"}→{m1 ?? "(none)"}");
+                        if (diffs.Count > 0) headDiffs.Add(ownerName + ": " + string.Join(", ", diffs));
                     }
                     continue;
                 }
@@ -328,10 +328,10 @@ public static class LayerFromBase
             ["author"] = layerAuthor,
             ["version"] = "1.0.0",
             ["enabled"] = true,
-            ["description"] = $"源码级差异层：由 {Path.GetFileName(sourceWin)} 相对官方基线反编译提取（改动 {patches.Count} 个对象 → patches；新增脚本 {newScripts.Count} 个 → gml/"
-                + (objByName.Count > 0 ? $"；新增对象 {objByName.Count} 个 / 事件 {objEventCount} 个 → objects/" : "")
-                + (roomDecls.Count > 0 ? $"；新增房间 {roomDecls.Count} 个 → rooms" : "")
-                + (conflicts.Count > 0 ? $"；{conflicts.Count} 个目标与 Neutraled 内置补丁撞车 → patch_skip" : ""),
+            ["description"] = $"Source-level diff layer: extracted by decompiling {Path.GetFileName(sourceWin)} against the official baseline (changed {patches.Count} objects → patches; new scripts {newScripts.Count} → gml/"
+                + (objByName.Count > 0 ? $"; new objects {objByName.Count} / events {objEventCount} → objects/" : "")
+                + (roomDecls.Count > 0 ? $"; new rooms {roomDecls.Count} → rooms" : "")
+                + (conflicts.Count > 0 ? $"; {conflicts.Count} targets collide with Neutraled built-in patches → patch_skip" : ""),
             ["patches"] = patches
         };
         if (conflicts.Count > 0) modJson["patch_skip"] = conflicts;
@@ -342,30 +342,30 @@ public static class LayerFromBase
         File.WriteAllText(Path.Combine(modRoot, "mod.json"), JsonSerializer.Serialize(modJson, JsonOpts));
 
         var report = new System.Text.StringBuilder();
-        report.AppendLine("===== 源码级差异层报告 =====");
-        report.AppendLine("源:      " + sourceWin);
-        report.AppendLine("基线:    " + baselinePath);
-        report.AppendLine("章节:    " + chapter);
-        report.AppendLine("指令级候选: 改动 " + changedCount + " / 新增 " + addedCount + "（已排除 " + metaOnly + " 个纯元数据差异）");
-        report.AppendLine("源码级过滤: 真实改动 " + real.Count + " / 索引噪声 " + noise + " / 失败 " + failed.Count);
+        report.AppendLine("===== Source-Level Diff Layer Report =====");
+        report.AppendLine("Source:      " + sourceWin);
+        report.AppendLine("Baseline:    " + baselinePath);
+        report.AppendLine("Chapter:     " + chapter);
+        report.AppendLine("Instruction-level candidates: changed " + changedCount + " / added " + addedCount + " (excluded " + metaOnly + " metadata-only differences)");
+        report.AppendLine("Source-level filter: real changes " + real.Count + " / index noise " + noise + " / failed " + failed.Count);
         report.AppendLine();
         if (samples.Count > 0)
         {
-            report.AppendLine("--- 改动样例（基线 → 改后，各取第一处差异行）---");
+            report.AppendLine("--- Change samples (baseline → modified, first differing line of each) ---");
             foreach (var (nm, d) in samples) { report.AppendLine("  " + nm); report.AppendLine("    " + d); }
             report.AppendLine();
         }
         if (objByName.Count > 0)
         {
-            report.AppendLine("--- 新增对象 / 新事件（已写入 mod.json 的 objects 段；Injector 2.6 段据此新建对象或补挂事件）---");
+            report.AppendLine("--- New objects / new events (written to the objects section of mod.json; Injector 2.6 creates the object or attaches the event) ---");
             foreach (var (on, decl) in objByName.OrderBy(x => x.Key, StringComparer.Ordinal))
             {
                 report.AppendLine("  " + on
-                    + (decl.ContainsKey("sprite") ? "  精灵 " + decl["sprite"] : "")
-                    + (decl.ContainsKey("parent") ? "  父对象 " + decl["parent"] : "")
+                    + (decl.ContainsKey("sprite") ? "  sprite " + decl["sprite"] : "")
+                    + (decl.ContainsKey("parent") ? "  parent " + decl["parent"] : "")
                     + (decl.ContainsKey("visible")
-                        ? "  [新建] visible=" + decl["visible"] + " solid=" + decl["solid"] + " persistent=" + decl["persistent"] + " depth=" + decl["depth"]
-                        : "  [基线已有该对象，只补事件]"));
+                        ? "  [new] visible=" + decl["visible"] + " solid=" + decl["solid"] + " persistent=" + decl["persistent"] + " depth=" + decl["depth"]
+                        : "  [object already in baseline, only adding events]"));
                 foreach (var ev in (List<Dictionary<string, object?>>)decl["events"]!)
                     report.AppendLine("    " + ev["type"] + "(" + ev["subtype"] + ") ← " + ev["file"]);
             }
@@ -373,70 +373,70 @@ public static class LayerFromBase
         }
         if (roomDecls.Count > 0)
         {
-            report.AppendLine("--- 新增房间（已写入 mod.json 的 rooms 段；Injector 2.7 段建空房间并追加到 RoomOrder 末尾）---");
-            report.AppendLine("    房间在指令级 diff 里不出现（ROOM 段资源，不是代码条目）⇒ 早先版本会漏掉它，");
-            report.AppendLine("    而入口型 mod（dojo 的 room_goto(147)）必须靠它落地。索引 = 它在 RoomOrder 里的下标。");
+            report.AppendLine("--- New rooms (written to the rooms section of mod.json; Injector 2.7 creates empty rooms and appends them to the end of RoomOrder) ---");
+            report.AppendLine("    Rooms do not appear in the instruction-level diff (ROOM-section resources, not code entries) ⇒ earlier versions missed them,");
+            report.AppendLine("    yet entry-type mods (dojo's room_goto(147)) depend on them. Index = its position in RoomOrder.");
             foreach (var rd in roomDecls)
                 report.AppendLine("  " + rd["name"] + "  " + rd["width"] + "x" + rd["height"]
-                    + "  速度 " + rd["speed"] + "  持久 " + rd["persistent"] + "  标志 " + rd["flags"]
-                    + ((rd.ContainsKey("views") ? "  启用视图 " + ((List<Dictionary<string, object?>>)rd["views"]!).Count + " 个" : "")));
+                    + "  speed " + rd["speed"] + "  persistent " + rd["persistent"] + "  flags " + rd["flags"]
+                    + ((rd.ContainsKey("views") ? "  views enabled: " + ((List<Dictionary<string, object?>>)rd["views"]!).Count : "")));
             report.AppendLine();
         }
         if (roomRich.Count > 0)
         {
-            report.AppendLine("--- 新增房间（有内容，层暂时表达不了）---");
-            report.AppendLine("    层只会建**空房间**：有实例/图块/层/创建代码/启用背景的房间需要完整的房间序列化，");
-            report.AppendLine("    目前只能靠整包基底表达。下面这些房间在部署后**不存在**（room_goto 会失败）。");
+            report.AppendLine("--- New rooms with content (the layer cannot express these yet) ---");
+            report.AppendLine("    The layer only creates **empty rooms**: rooms with instances/tiles/layers/creation code/enabled backgrounds need full room serialization,");
+            report.AppendLine("    so for now they can only be expressed by a full-package base. The rooms below **do not exist** after deployment (room_goto will fail).");
             foreach (var x in roomRich) report.AppendLine(x);
             report.AppendLine();
         }
         if (missingRefs.Count > 0)
         {
-            report.AppendLine("--- 资源缺口（新对象引用了基线里没有的资源）---");
-            report.AppendLine("    这些对象在部署后会是「存在但画不出来/找不到父对象」的状态；");
-            report.AppendLine("    该层需要自带资源包（Neutraled\\builder --export-packs 导出 sprites/），或确认基底里确实有这些名字。");
+            report.AppendLine("--- Missing resources (new objects reference resources absent from the baseline) ---");
+            report.AppendLine("    After deployment these objects will exist but cannot be drawn / cannot find their parent objects;");
+            report.AppendLine("    this layer needs to bundle its own asset pack (export sprites/ with Neutraled\\builder --export-packs), or make sure the base really contains these names.");
             foreach (var x in missingRefs) report.AppendLine("  " + x);
             report.AppendLine();
         }
         if (headDiffs.Count > 0)
         {
-            report.AppendLine("--- 头部差异（已存在对象的头部改动，层表达不了）---");
-            report.AppendLine("    层只给已存在的对象补事件，不会改它的 visible/solid/persistent/depth/精灵/父对象/遮罩；");
-            report.AppendLine("    下面这些字段在部署后会保持**基底**的值（= 该改动丢失）。要紧的话请把该对象放进整包基底 mod。");
+            report.AppendLine("--- Header differences (header changes of existing objects; the layer cannot express them) ---");
+            report.AppendLine("    The layer only adds events to existing objects; it does not change their visible/solid/persistent/depth/sprite/parent/mask;");
+            report.AppendLine("    after deployment these fields keep the **base** values (= the change is lost). If it matters, put the object into a full-package base mod.");
             foreach (var x in headDiffs) report.AppendLine("  " + x);
             report.AppendLine();
         }
         if (unexpressible.Count > 0)
         {
-            report.AppendLine("--- 无法表达的新增条目（前 100）---");
-            report.AppendLine("    这些是 mod 新增的、且不是 gml_Script_*/gml_GlobalScript_*、也不属于任何**已知对象**的条目");
-            report.AppendLine("    （例如新增房间、序列、别的资源表）。patch 需要目标已存在、gml/ 只能加脚本、objects 段只管对象事件");
-            report.AppendLine("    → 目前只能靠整包基底表达。");
+            report.AppendLine("--- New entries that cannot be expressed (first 100) ---");
+            report.AppendLine("    These are entries added by the mod that are not gml_Script_*/gml_GlobalScript_* and do not belong to any **known object**");
+            report.AppendLine("    (for example new rooms, sequences, other resource tables). patch needs an existing target, gml/ only adds scripts, the objects section only handles object events");
+            report.AppendLine("    → so for now they can only be expressed by a full-package base.");
             foreach (var n in unexpressible.Take(100)) report.AppendLine("  " + n);
-            if (unexpressible.Count > 100) report.AppendLine("  ...（其余 " + (unexpressible.Count - 100) + " 个省略）");
+            if (unexpressible.Count > 100) report.AppendLine("  ... (" + (unexpressible.Count - 100) + " more omitted)");
             report.AppendLine();
         }
         if (conflicts.Count > 0)
         {
-            report.AppendLine("--- 与 Neutraled 内置补丁撞车（已写入 mod.json 的 patch_skip，这部分改动**不生效**）---");
-            report.AppendLine("    Neutraled 自己会 find/replace 这些代码对象（设置菜单「Mod 设置」行 / 取模 / 按键分派、");
-            report.AppendLine("    存档菜单循环、音频钩子…）。整脚本覆盖会把那些注入点一起冲掉（真机事故：设置菜单里");
-            report.AppendLine("    「Mod 设置」行与「Return to Title」叠在同一个 y）⇒ 层主动放弃这些目标的改动。");
+            report.AppendLine("--- Collisions with Neutraled built-in patches (written to patch_skip in mod.json; these changes **do not take effect**) ---");
+            report.AppendLine("    Neutraled itself find/replaces these code objects (the Mod Settings row in the settings menu / modulo / key dispatch,");
+            report.AppendLine("    the save-menu loop, audio hooks...). A whole-script overwrite would wipe out those injection points too (real incident: in the settings menu");
+            report.AppendLine("    the Mod Settings row and Return to Title overlapped at the same y) ⇒ the layer gives up on these targets.");
             foreach (var n in conflicts.OrderBy(x => x, StringComparer.Ordinal)) report.AppendLine("  " + n);
             report.AppendLine();
         }
-        report.AppendLine("--- 真实改动对象（已生成 patch）---");
-        foreach (var (nm, src) in real.OrderBy(x => x.name)) report.AppendLine("  " + nm + "  (" + src.Length + " 字符)");
+        report.AppendLine("--- Real changed objects (patch generated) ---");
+        foreach (var (nm, src) in real.OrderBy(x => x.name)) report.AppendLine("  " + nm + "  (" + src.Length + " chars)");
         if (failed.Count > 0)
         {
             report.AppendLine();
-            report.AppendLine("--- 反编译失败（这些对象的改动**不会**生效，需要单独处理）---");
+            report.AppendLine("--- Decompile failures (these changes **do not take effect** and need separate handling) ---");
             foreach (var (nm, rs) in failed.Take(200)) report.AppendLine("  " + nm + "  ← " + rs);
-            if (failed.Count > 200) report.AppendLine("  ...（其余 " + (failed.Count - 200) + " 个省略）");
+            if (failed.Count > 200) report.AppendLine("  ... (" + (failed.Count - 200) + " more omitted)");
         }
         report.AppendLine();
-        report.AppendLine("说明：本层不含 references.assets，因此**不参与基底竞争**，可叠加在任意基底上。");
-        report.AppendLine("      若与别的 mod 改同一对象，部署时的冲突报告会指出；必要时用 patch_skip 排除。");
+        report.AppendLine("Note: this layer has no references.assets, so it **does not compete as a base** and can be stacked on any base.");
+        report.AppendLine("      If another mod changes the same object, the deployment conflict report will point it out; exclude it with patch_skip when needed.");
         File.WriteAllText(Path.Combine(modRoot, "LAYER_REPORT.txt"), report.ToString());
 
         Console.WriteLine(L("  产物: ") + modRoot);
@@ -509,8 +509,8 @@ public static class LayerFromBase
         var la = a.Split('\n'); var lb = b.Split('\n');
         int n = Math.Min(la.Length, lb.Length);
         for (int i = 0; i < n; i++)
-            if (la[i] != lb[i]) return $"第 {i + 1} 行: 基线「{Clip(la[i])}」 → 改后「{Clip(lb[i])}」";
-        return $"行数不同: 基线 {la.Length} 行 / 改后 {lb.Length} 行";
+            if (la[i] != lb[i]) return $"line {i + 1}: baseline '{Clip(la[i])}' → modified '{Clip(lb[i])}'";
+        return $"line count differs: baseline {la.Length} lines / modified {lb.Length} lines";
     }
 
     private static string Clip(string s) { s = s.Trim(); return s.Length <= 90 ? s : s[..90] + "..."; }

@@ -137,7 +137,7 @@ public static class FontNative
             if (kind.Equals("game", StringComparison.OrdinalIgnoreCase))
             {
                 // ★ the data currently being patched (already in memory): no extra file parsing, and **exactly the glyphs on this user's machine**
-                from = "(当前 data.win)";
+                from = "(current data.win)";
                 CjkFont.FromFont(dir, data, fontName, name);
             }
             else if (kind.Equals("base-mod", StringComparison.OrdinalIgnoreCase))
@@ -149,7 +149,7 @@ public static class FontNative
                 {
                     // ★ cache hit: localized pixel glyphs are still available even if the baseline mod was deleted or renamed
                     dir = cacheDir;
-                    from = win != null ? win + "（缓存）" : L("(缓存；源 data.win 已不可用)");
+                    from = win != null ? win + " (cached)" : L("(缓存；源 data.win 已不可用)");
                     if (verbose) Paths.Log(L("  [缓存] base-mod 字形: {0}", cacheDir));
                 }
                 else if (win != null)
@@ -280,13 +280,13 @@ public static class FontNative
             if (!nativeSheets.Contains(gl.Sheet)) fallback.Add((r.Name, gl.Char));
         }
         var sb = new StringBuilder();
-        sb.AppendLine("# 部署期字形来源（本机 data.win）");
-        sb.AppendLine("# 生成时间: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        sb.AppendLine("# 章节: " + scope + "    字体包: " + packDef.Name + "    EmSize=" + packDef.EmSize + " LineHeight=" + packDef.LineHeight + " Ascender=" + packDef.Ascender);
-        sb.AppendLine("# 本机覆盖: " + string.Join("  ", picked));
-        sb.AppendLine("# 回退字形（本机没有 → 用包里的 OFL Noto 字形）: " + fallback.Count + " 个");
+        sb.AppendLine("# Deployment glyph sources (this machine's data.win)");
+        sb.AppendLine("# Generated at: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+        sb.AppendLine("# Chapter: " + scope + "    Font pack: " + packDef.Name + "    EmSize=" + packDef.EmSize + " LineHeight=" + packDef.LineHeight + " Ascender=" + packDef.Ascender);
+        sb.AppendLine("# Local overrides: " + string.Join("  ", picked));
+        sb.AppendLine("# Fallback glyphs (missing locally -> OFL Noto glyphs from the pack): " + fallback.Count + " glyph(s)");
         foreach (var g in fallback.GroupBy(x => x.region))
-            sb.AppendLine("#   " + g.Key + ": " + g.Count() + " 个");
+            sb.AppendLine("#   " + g.Key + ": " + g.Count() + " glyph(s)");
         sb.AppendLine();
         foreach (var g in fallback)
             sb.AppendLine(string.Format("U+{0:X4}	{1}", g.cp, g.cp >= 32 && g.cp < 0x110000 ? char.ConvertFromUtf32(g.cp) : ""));

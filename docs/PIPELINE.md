@@ -556,7 +556,7 @@ while 60fps itself is still there (`room_speed = 60`, `fps_scale`, `scr_fps_lerp
 may already carry them (`layer.bossrushlayer.primestrat`'s chapter5 overrode `gml_Object_obj_darkcontroller_Draw_0` / `_Step_0` wholesale, ~60-70 KB each).
 That case now switches to a **three-way merge**: `BasePatchMerger.TryCreate(..., extraTargets)` brings "the reserved targets the layer actually touched" into the merge set
 (base = official baseline / ours = the current output (already containing Neutraled's built-in injection) / theirs = the layer patch); conflicts still conservatively take ours ⇒
-**the built-in injection points survive and the layer's own changes go in too**, log: `[merge] {mod}: {target} is a built-in Neutraled patch target, switched to three-way merge (built-in injection points preserved)`.
+**the built-in injection points survive and the layer's own changes go in too**, log: `[Merge] {mod}: {target} is a built-in Neutraled patch target, switched to three-way merge (built-in injection points preserved)`.
 (without `gameRoot` / `chapter`, or with the official baseline backup missing, it falls back to the old whole-script override + `[warning] … use patch_skip instead`.)
 
 Source-level verification of the output (2026-09-27, chapter5, `sdump <data.win> --code <entry name> [keyword]`):
@@ -583,7 +583,7 @@ dojo's `dj_open()` menu entry and 60fps's `global.fps_scale` are gone (pressing 
 1. **Bring contested targets into the three-way merge**: stage 2.5 of `Injector.cs` first counts how many layers change each patch target (`patchOwners`),
    and adds the targets with `owner > 1` to the `BasePatchMerger.TryCreate(..., extraTargets)` set;
    log `inter-layer contention: {N} objects patched by several layers, all switched to three-way merge` + one line per target
-   `[merge] {K} layers all change {target}, switched to three-way merge (so a later layer does not override an earlier one wholesale)`.
+   `[Merge] {K} layers all change {target}, switched to three-way merge (so a later layer does not override an earlier one wholesale)`.
 2. **Chained merging (the key part)**: patches are written **queued** via `group.QueueReplace(...)`, and the queued text is not yet visible in `data.Code`
    — so when the second layer merges, `ours` is still the old text "before the first layer", the merge result lacks the previous layer's changes,
    and the last layer to queue still swallows everything before it. `BasePatchMerger` now keeps its own `_pending[target] = the text this pass will write`,
@@ -635,7 +635,7 @@ Three pass-through cases (these use the patch as-is, with no merge):
 - the normalised base / ours / theirs texts are identical.
 
 Log and report: one deployment-log line `three-way merge: N objects (M conflicts) / K failures`, with per-object detail written to
-`Neutraled\cache\merge-<chapter>.txt` (`[merge] … N change hunks, no conflicts` / `[conflict] … (base version conservatively kept)`).
+`Neutraled\cache\merge-<chapter>.txt` (`[Merge] … N change hunks, no conflicts` / `[Conflict] … (base version conservatively kept)`) [prefixes capitalised in the 2026-11-29 builder English round; older logs use `[merge]` / `[conflict]`].
 
 Measured (2026-09-27, Chinese localisation as the base, all six chapters with 0 conflicts and 0 failures):
 

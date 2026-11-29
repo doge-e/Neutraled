@@ -119,7 +119,7 @@ public static class ModScanner
                 // JSON output must keep stdout pure JSON: collect warnings into the payload (warnings) instead of mixing them into stdout.
                 var msg = L("跳过无法解析的 mod.json: {0}（{1}）", mj, ex.Message);
                 if (warnings != null) warnings.Add(msg);
-                else Paths.Log("  [警告] " + msg);
+                else Paths.Log("  [Warning] " + msg);
             }
         }
         list.Sort((a, b) =>

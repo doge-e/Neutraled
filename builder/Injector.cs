@@ -57,7 +57,7 @@ public static class Injector
                     modId, od.Name, od.Sprite!));
             else if (isNew) o.Sprite = sp;
             else if (!ReferenceEquals(o.Sprite, sp))
-                Paths.Log(L("    [注意] {0}: 对象 {1} 已存在且精灵不同（声明 {2} / 现状 {3}），保持现状", modId, od.Name, od.Sprite!, o.Sprite?.Name?.Content ?? "(无)"));
+                Paths.Log(L("    [注意] {0}: 对象 {1} 已存在且精灵不同（声明 {2} / 现状 {3}），保持现状", modId, od.Name, od.Sprite!, o.Sprite?.Name?.Content ?? "(none)"));
         }
         if (!string.IsNullOrWhiteSpace(od.Parent))
         {
@@ -65,7 +65,7 @@ public static class Injector
             if (pa == null) Paths.Log(L("    [警告] {0}: 对象 {1} 的父对象不存在: {2}", modId, od.Name, od.Parent!));
             else if (isNew) o.ParentId = pa;
             else if (!ReferenceEquals(o.ParentId, pa))
-                Paths.Log(L("    [注意] {0}: 对象 {1} 已存在且父对象不同（声明 {2} / 现状 {3}），保持现状", modId, od.Name, od.Parent!, o.ParentId?.Name?.Content ?? "(无)"));
+                Paths.Log(L("    [注意] {0}: 对象 {1} 已存在且父对象不同（声明 {2} / 现状 {3}），保持现状", modId, od.Name, od.Parent!, o.ParentId?.Name?.Content ?? "(none)"));
         }
         if (!string.IsNullOrWhiteSpace(od.Mask))
         {
@@ -295,7 +295,7 @@ public static class Injector
             if (ntlFonts > 0) Paths.Log(L("    内置字体包: {0} 个（中文等）", ntlFonts));
         }
 
-        PhaseTimer.Mark("0-2.41 预扫描 + api/mod 脚本 + 精灵/音效/字体包");
+        PhaseTimer.Mark("0-2.41 pre-scan + api/mod scripts + sprite/sound/font packs");
 
         // ---------- 2.42) shader pack import (shaders/*.json) ----------
         //   ★ A layer carries code only, no assets: sprites/sounds/fonts go through --export-packs, shaders used to have no channel,
@@ -311,7 +311,7 @@ public static class Injector
         }
         if (shaderTotal > 0) Paths.Log(L("  着色器导入合计: {0}", shaderTotal));
 
-        PhaseTimer.Mark("2.42 着色器资源包");
+        PhaseTimer.Mark("2.42 shader resource pack");
 
         // ---------- 2.45) references bytecode copy (copy code objects from the mod's ref/data.win) ----------
         var refCopiedTargets = new HashSet<string>(StringComparer.Ordinal);
@@ -346,7 +346,7 @@ public static class Injector
             foreach (var c in toCopy) refCopiedTargets.Add(c);
         }
 
-        PhaseTimer.Mark("2.45 references 复制");
+        PhaseTimer.Mark("2.45 references copy");
 
         // ---------- 2.5) mod patches (whole-script replacement / local text replace) ----------
         //   When the base is not vanilla (a full-pack mod used as base): a patch also wipes out the base's changes to the same object
@@ -425,7 +425,7 @@ public static class Injector
         Paths.Log(L("  mod patches: {0} 覆盖 / {1} 局部替换 / {2} 跳过", patchCount, frCount, skipCount));
         merger?.WriteSummary(Paths.NeutraledRoot(gameRoot!), chapter!);
 
-        PhaseTimer.Mark("2.5 patches + 三方合并");
+        PhaseTimer.Mark("2.5 patches + three-way merge");
 
         // ---------- 2.6) new objects + events (the objects section of mod.json) ----------
         //   ★ Why this section is needed: mods whose entry is a **new object** (DOJO's obj_dojo / obj_dojo_act_projectile /
@@ -498,7 +498,7 @@ public static class Injector
         if (objNew + objReuse > 0 || objEvt > 0)
             Paths.Log(L("  新增对象合计: 新建 {0} / 已存在 {1} / 事件 {2} / 跳过 {3}", objNew, objReuse, objEvt, objBad));
 
-        PhaseTimer.Mark("2.6 新增对象 + 事件");
+        PhaseTimer.Mark("2.6 new objects + events");
 
         // ---------- 2.7) new rooms (the rooms section of mod.json) ----------
         //   * Why this section is needed: rooms belong to no code entry — patches (need the target to exist), gml/ (function scripts only)
@@ -578,7 +578,7 @@ public static class Injector
         if (roomNew + roomSkip > 0)
             Paths.Log(L("  新增房间合计: 新建 {0} / 已存在 {1} / 异常 {2}", roomNew, roomSkip, roomBad2));
 
-        PhaseTimer.Mark("2.7 新增房间");
+        PhaseTimer.Mark("2.7 new rooms");
 
         // ---------- 2.7b) diff patches for existing rooms (the room_patches section of mod.json) ----------
         //   * Generated when the map editor saves "edit the vanilla data directly": room header fields / instance add-remove-modify / native tiles written cell by cell.
@@ -586,7 +586,7 @@ public static class Injector
         //     placed before 2.8 so the resource-name guard can check object references introduced by patches.
         RoomPatches.Apply(data, mods);
 
-        PhaseTimer.Mark("2.7b 房间差分");
+        PhaseTimer.Mark("2.7b room diff");
 
         // ---------- 2.7c) vanilla code entry overrides (the codeOverrides section of mod.json) ----------
         //   * Why it is needed: the map editor must be able to edit vanilla entities (dialogue/battle/story/room creation code) just like its own code,
@@ -604,7 +604,7 @@ public static class Injector
         // which makes it the right baseline for "does this name exist": a layer carries code but no assets, and string references just silently return -1 at runtime.
         AssetNameGuard.Run(data, mods);
 
-        PhaseTimer.Mark("2.8 资源名守卫");
+        PhaseTimer.Mark("2.8 asset name guards");
 
         // ---------- 3) controller event code ----------
         var eventsDir = Path.Combine(apiDir, "events");
@@ -635,7 +635,7 @@ public static class Injector
         catch (Exception ex) { Paths.Log(L("  [警告] hook 包装失败: {0}", ex.Message)); }
 
         // ---------- 4) compile ----------
-        PhaseTimer.Mark("3+3.9 控制器事件 + 函数 hook 包装");
+        PhaseTimer.Mark("3+3.9 controller events + function hook wrappers");
         var result = group.Import(true);
         if (!result.Successful)
         {
@@ -644,7 +644,7 @@ public static class Injector
             throw new InvalidOperationException(L("Neutraled 核心编译失败"));
         }
         Paths.Log(L("  编译成功"));
-        PhaseTimer.Mark("4 首次编译 (Import #1)");
+        PhaseTimer.Mark("4 first compile (Import #1)");
 
         // ---------- 5) controller object ----------
         var coreName = "obj_ntl_core";
@@ -701,14 +701,14 @@ public static class Injector
         // Redirect all input-reading functions to wrapper functions carrying the console guard.
         // [WARN] This step decompiles a large number of code blocks and is the main reason deploy is slow.
         //    Use --fast-deploy to skip it (in-chapter console input blocking stops working, but deploy is much faster).
-        PhaseTimer.Mark("5.x 控制器对象 + 内置补丁 + 音频守卫");
+        PhaseTimer.Mark("5.x controller objects + builtin patches + audio guards");
         if (!FastDeploy)
 
             RedirectInputFunctions(group, data,
 
                 Path.Combine(Path.GetDirectoryName(apiDir) ?? ".", "cache"));
 
-        PhaseTimer.Mark("5.34 输入函数重定向");
+        PhaseTimer.Mark("5.34 input function redirection");
         // ---------- 5.35) console input blocking patch ----------
         // The game reads input with keyboard_check_direct, which cannot be cleared from the GM side;
         // the only workable way is to patch the game's own input manager: skip directly while the console is open.
@@ -734,7 +734,7 @@ public static class Injector
         group.QueuePrepend(boot, "scr_ntl_init();\n");
         Paths.Log(L("  引导注入 -> {0}", bootCodeName));
 
-        PhaseTimer.Mark("5.35-6 控制台屏蔽 + 增强补丁 + 引导注入");
+        PhaseTimer.Mark("5.35-6 console blocking + enhance patches + bootstrap injection");
         // ---------- 7) second compile (with event bindings and boot) ----------
         var result2 = group.Import(true);
         if (!result2.Successful)
@@ -745,7 +745,7 @@ public static class Injector
         }
         LastRefSources = refSources;
         Paths.Log(L("  注入完成"));
-        PhaseTimer.Mark("7 二次编译 (Import #2)");
+        PhaseTimer.Mark("7 second compile (Import #2)");
     }
 
     /// <summary>Reference sources used by the most recent injection (for repairs before writing to disk).</summary>
@@ -800,15 +800,15 @@ public static class Injector
 
         // 1) generic menu wrap navigation (obj_custommenu default edge behavior 0=clamp -> 1=wrap)
         FR("gml_Object_obj_custommenu_Create_0",
-           "menuVEdgeBehavior[i] = 0;", "menuVEdgeBehavior[i] = 1;", "菜单竖直循环");
+           "menuVEdgeBehavior[i] = 0;", "menuVEdgeBehavior[i] = 1;", "menu vertical loop");
         FR("gml_Object_obj_custommenu_Create_0",
-           "menuHEdgeBehavior[i] = 0;", "menuHEdgeBehavior[i] = 1;", "菜单横向循环");
+           "menuHEdgeBehavior[i] = 0;", "menuHEdgeBehavior[i] = 1;", "menu horizontal loop");
 
         // 2) save menu wrap (mpos clamp -> wrap)
         FR("gml_Object_obj_savemenu_Draw_0",
            "mpos = clamp(mpos, 0, 3);",
            "if (mpos < 0) { mpos = 3; } else if (mpos > 3) { mpos = 0; }",
-           "存档菜单循环");
+           "save menu loop");
 
         // 2.5) settings menu / key-binding screen wrap navigation (modulo: the clamp branch never triggers)
         // [WARN] the modulo divisor = the menu's **item count**. Vanilla is 7; after installing a mod that adds an item to the settings menu (e.g. Mod Settings) it is 8,
@@ -817,21 +817,21 @@ public static class Injector
         FR("gml_Object_obj_darkcontroller_Step_0",
            "global.submenucoord[30] -= 1;",
            $"global.submenucoord[30] = (global.submenucoord[30] + {SettingsEntries - 1}) % {SettingsEntries};",
-           $"设置菜单竖直循环(上, {SettingsEntries} 项)");
+           $"settings menu vertical loop (up, {SettingsEntries} entries)");
         FR("gml_Object_obj_darkcontroller_Step_0",
            "global.submenucoord[30] += 1;",
            $"global.submenucoord[30] = (global.submenucoord[30] + 1) % {SettingsEntries};",
-           $"设置菜单竖直循环(下, {SettingsEntries} 项)");
+           $"settings menu vertical loop (down, {SettingsEntries} entries)");
         // * The modulo is applied only in the "down/up" pair; this clamp block is still vanilla's "clamp back to 6 above 6" => the 8th item is clamped away and can never be selected.
         //   [WARN] This patch was once deleted along with the 2.6 rewrite (the deploy log had no "unclamp" lines = we stepped in it again). Do not delete it again.
         FR("gml_Object_obj_darkcontroller_Step_0",
            "if (global.submenucoord[30] > 6)",
            "if (global.submenucoord[30] > 7)",
-           "设置菜单第 8 项(解夹-判断)");
+           "settings menu entry 8 (unfold-check)");
         FR("gml_Object_obj_darkcontroller_Step_0",
            "global.submenucoord[30] = 6;",
            "global.submenucoord[30] = 7;",
-           "设置菜单第 8 项(解夹-赋值)");
+           "settings menu entry 8 (unfold-assign)");
 
         // 2.6) insert a "Mod Settings" row into the settings menu (coord 5) — following the game's own style exactly
         // * Reference implementation: mods/deltarune_60_fps (BadArtAdventure's "Mod Settings", whose mod.json description says
@@ -841,9 +841,9 @@ public static class Injector
         //   3) draw the new page with the official layout (row height 35 / heart sprite 3695 / scroll triangles / description row).
         //   We do the same; the submenu id is 51 (vanilla uses 1-7 / 10-14 / 20-22 / 30-36, 60fps uses 50).
         // ** Variant-independent anchors (lesson of 2026-09-27): each chapter's obj_darkcontroller_Draw_0 **is not the same code**!
-        //   chapter4：label = draw_text(_xPos, yy + 325, string_hash_to_newline(stringsetloc("Return to Title", "…")));
+        //   chapter4: label = draw_text(_xPos, yy + 325, string_hash_to_newline(stringsetloc("Return to Title", "…")));
         //             heart = draw_sprite(3695, 0, _heartXPos, ...), box height = var lang_off = langopt([90, 410, 420], [85, 412, 422]);
-        //   chapter1：label = draw_text(_xPos, yy + 325, string_hash_to_newline(scr_84_get_lang_string("obj_darkcontroller_slash_Draw_0_gml_95_0")));
+        //   chapter1: label = draw_text(_xPos, yy + 325, string_hash_to_newline(scr_84_get_lang_string("obj_darkcontroller_slash_Draw_0_gml_95_0")));
         //             heart = draw_sprite(922, 0, _heartXPos, ...), box height = inline literal draw_rectangle(xx + 60, yy + 90, xx + 580, yy + 410, false)
         //   => the old long searches (with stringsetloc / back_text / heart sprite 3695 / langopt) hit **nothing at all** on chapter1,
         //     and "enhance: {label}" is printed unconditionally => invisible in the log (yet another silent failure; only --dump caught it).
@@ -857,19 +857,19 @@ public static class Injector
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 360,",
            "draw_text(_xPos, yy + 395,",
-           "设置菜单行下移(Back)");
+           "settings menu row shift down (Back)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 325,",
            "draw_text(_xPos, yy + 360,",
-           "设置菜单行下移(Return to Title)");
+           "settings menu row shift down (Return to Title)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 395,",
            "ntl_cfg_row(7); draw_text(_xPos, (yy + 395) - _ntl_cfg_off,",
-           "设置菜单滚动(第 8 行 Back)");
+           "settings menu scroll (row 8 Back)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 360,",
            "ntl_cfg_row(6); draw_text(_xPos, (yy + 360) - _ntl_cfg_off,",
-           "设置菜单滚动(第 7 行 回标题)");
+           "settings menu scroll (row 7 Return to Title)");
         // * This row's label must be drawn inside the **game's Draw**: Neutraled's UI lives entirely on the Draw GUI layer (window coordinates),
         //   while the settings menu uses room coordinates (xx/yy) => the GUI layer cannot align. The heart needs no drawing from us (the official formula lands exactly at y+10 of this row for coord 5).
         //   * The heart formula is also changed to "follow the scroll window", and the scrollbar is drawn after this row too (console/PC branches share the text => both get appended,
@@ -877,7 +877,7 @@ public static class Injector
         FR("gml_Object_obj_darkcontroller_Draw_0",
            ", 0, _heartXPos, yy + 160 + (global.submenucoord[30] * 35));",
            ", 0, _heartXPos, yy + 160 + ((global.submenucoord[30] - ntl_cfg_scroll()) * 35)); ntl_cfg_row(5); ntl_settings_row_draw(_xPos, _selectXPos, (yy + 325) - _ntl_cfg_off); draw_set_alpha(1); ntl_cfg_scrollbar_draw(xx, yy);",
-           "设置菜单第 6 行绘制(Mod 设置)+红心跟随滚动+滚动条");
+           "settings menu row 6 draw (Mod settings) + heart follows scroll + scrollbar");
 
         // * Drawing of the panel page (submenu 51): the anchor is the **empty block** `if (global.submenu == 34)` in Draw (the control-settings page placeholder,
         //   after the menuno==5 block => the panel draws on top of all official rows). It appears exactly once in chapter1/chapter4/the vanilla backup (verified).
@@ -888,7 +888,7 @@ public static class Injector
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "if (global.submenu == 34)",
            "draw_set_alpha(1); if (global.submenu == 51) { draw_set_alpha(1); ntl_modmenu_page_draw(xx, yy); } if (global.submenu == 34)",
-           "Mod 设置面板绘制(submenu 51)");
+           "Mod settings panel draw (submenu 51)");
 
         // 2.7) key dispatch for the settings menu: coord 5 = open panel / 6 = Return to Title / 7 = Back
         // * Vanilla binds "Return to Title"/"Back" to coord 5 / 6 in the button1 branch (one copy for console
@@ -898,28 +898,28 @@ public static class Injector
         FR("gml_Object_obj_darkcontroller_Step_0",
            "if (global.submenucoord[30] == 5)",
            "if (global.submenucoord[30] == 105)",
-           "设置菜单第 6 行按键(改由 Neutraled 分派)");
+           "settings menu row 6 keys (now dispatched by Neutraled)");
         FR("gml_Object_obj_darkcontroller_Step_0",
            "if (global.submenucoord[30] == 6)",
            "if (global.submenucoord[30] == 106)",
-           "设置菜单第 7 行按键(改由 Neutraled 分派)");
+           "settings menu row 7 keys (now dispatched by Neutraled)");
         FR("gml_Object_obj_darkcontroller_Step_0",
            "if (global.submenucoord[30] == 0)",
            "if (ntl_settings_row_press()) { } if (global.submenucoord[30] == 0)",
-           "设置菜单第 6/7/8 行按键接管");
+           "settings menu rows 6/7/8 key takeover");
         // Input of the panel page (submenu 51): inserted before the per-frame block for submenu==34 in Step (inside the menuno==5 block)
         FR("gml_Object_obj_darkcontroller_Step_0",
            "if (global.submenu == 34)",
            "if (global.submenu == 51) { ntl_modmenu_page_step(); } if (global.submenu == 34)",
-           "Mod 设置面板输入(submenu 51)");
+           "Mod settings panel input (submenu 51)");
         FR("gml_Object_obj_darkcontroller_Step_0",
            "global.submenucoord[35] += 1;",
            "global.submenucoord[35] = (global.submenucoord[35] + 1) % 9;",
-           "绑键界面循环(下)");
+           "key binding screen loop (down)");
         FR("gml_Object_obj_darkcontroller_Step_0",
            "global.submenucoord[35] -= 1;",
            "global.submenucoord[35] = (global.submenucoord[35] + 8) % 9;",
-           "绑键界面循环(上)");
+           "key binding screen loop (up)");
 
         // 2.8) dialogue text advance (obj_writer) -- **letter spacing** for CJK characters
         // * vanilla writer does not lay out glyphs by their width: `hspace = 8` in Create, and `wx += hspace;` for every character in Draw,
@@ -939,11 +939,11 @@ public static class Injector
         FR("gml_Object_obj_writer_Draw_0",
            "        wx += hspace;",
            "        wx += hspace; if (global.lang != \"ja\" && ord(mychar) > 255) { var _ntlw = (string_width(mychar) * max(textscale, 1)) + 2; if (hspace < _ntlw) { wx += (_ntlw - hspace); } }",
-           "文本字距(CJK 按实际字宽推进)");
+           "text kerning (CJK advances by actual glyph width)");
         FR("gml_Object_obj_writer_Draw_0",
            "var _hspace = (global.darkzone == 1) ? 16 : 8;",
            "var _hspace = (global.darkzone == 1) ? 16 : 8; if (global.lang != \"ja\" && ord(mychar) > 255) { _hspace = 0; }",
-           "文本字距(宽字符不吃 jpused 的额外补量)");
+           "text kerning (wide chars skip jpused extra padding)");
         // 2.9) make the settings menu hold an 8th row: do **not stretch the window**, use scrolling instead
         // * The user's own words: "the Mod Settings entry and its submenu font is too small; don't stretch the settings window, a scrollbar can hold more content"
         //   1) font: the entry row and the panel switch to the game's own mainbig (EmSize 24, CJK glyphs already merged at deploy time by FontMerge) --
@@ -964,51 +964,51 @@ public static class Injector
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "var _xPos = (global.lang == \"en\") ? (xx + 170) : (xx + 150);",
            "var _xPos = (global.lang == \"en\") ? (xx + 170) : (xx + 150); var _ntl_cfg_off = ntl_cfg_scroll() * 35;",
-           "设置菜单滚动偏移(_ntl_cfg_off)");
+           "settings menu scroll offset (_ntl_cfg_off)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 150,",
            "ntl_cfg_row(0); draw_text(_xPos, (yy + 150) - _ntl_cfg_off,",
-           "设置菜单滚动(第 1 行 主音量)");
+           "settings menu scroll (row 1 master volume)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_selectXPos, yy + 150,",
            "draw_text(_selectXPos, (yy + 150) - _ntl_cfg_off,",
-           "设置菜单滚动(第 1 行 数值)");
+           "settings menu scroll (row 1 value)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 185,",
            "ntl_cfg_row(1); draw_text(_xPos, (yy + 185) - _ntl_cfg_off,",
-           "设置菜单滚动(第 2 行 按键)");
+           "settings menu scroll (row 2 keys)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 220,",
            "ntl_cfg_row(2); draw_text(_xPos, (yy + 220) - _ntl_cfg_off,",
-           "设置菜单滚动(第 3 行 简化特效)");
+           "settings menu scroll (row 3 simplified effects)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_selectXPos, yy + 220,",
            "draw_text(_selectXPos, (yy + 220) - _ntl_cfg_off,",
-           "设置菜单滚动(第 3 行 数值)");
+           "settings menu scroll (row 3 value)");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 255,",
            "ntl_cfg_row(3); draw_text(_xPos, (yy + 255) - _ntl_cfg_off,",
-           "设置菜单滚动(第 4 行 全屏·自动奔跑(主机))");
+           "settings menu scroll (row 4 fullscreen / auto-run (console))");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_selectXPos, yy + 255,",
            "draw_text(_selectXPos, (yy + 255) - _ntl_cfg_off,",
-           "设置菜单滚动(第 4 行 数值(主机))");
+           "settings menu scroll (row 4 value (console))");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(xx + 430, yy + 255,",
            "draw_text(xx + 430, (yy + 255) - _ntl_cfg_off,",
-           "设置菜单滚动(第 4 行 数值(全屏))");
+           "settings menu scroll (row 4 value (fullscreen))");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_xPos, yy + 290,",
            "ntl_cfg_row(4); draw_text(_xPos, (yy + 290) - _ntl_cfg_off,",
-           "设置菜单滚动(第 5 行 自动奔跑·边框(主机))");
+           "settings menu scroll (row 5 auto-run / border (console))");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(_selectXPos, yy + 290,",
            "draw_text(_selectXPos, (yy + 290) - _ntl_cfg_off,",
-           "设置菜单滚动(第 5 行 数值(主机))");
+           "settings menu scroll (row 5 value (console))");
         FR("gml_Object_obj_darkcontroller_Draw_0",
            "draw_text(xx + 430, yy + 290,",
            "draw_text(xx + 430, (yy + 290) - _ntl_cfg_off,",
-           "设置菜单滚动(第 5 行 数值)");
+           "settings menu scroll (row 5 value)");
         // * The scrollbar drawing is deliberately **not** here: it lives in the replace of 2.6's "Mod Settings" row FR (written inside that same replace).
         //   Measured lesson: putting it here and searching for text inserted by 2.6 **silently misses** (not "the prefix does not exist" -- those two
         //   chained Back 360->395 replacements do hit; the cause is unknown, suspected UTMT's FindReplace does not guarantee seeing each other's
@@ -1017,12 +1017,12 @@ public static class Injector
         // 3) key-rebinding enhancement: a key already used by another action -> reject (vanilla silently swaps); F2 is kept
         FR("gml_Object_obj_darkcontroller_Step_0",
            "global.input_k[dupe] = global.input_k[global.submenucoord[35]];",
-           "/* Neutraled: 同键拒绝（不交换） */",
-           "改键去重（拒绝重复绑定）");
+           "/* Neutraled: same key rejected (no swap) */",
+           "key rebind dedupe (reject duplicate binding)");
         FR("gml_Object_obj_darkcontroller_Step_0",
            "global.input_k[global.submenucoord[35]] = new_key;",
            "if (dupe < 0 && new_key != 113) { global.input_k[global.submenucoord[35]] = new_key; }",
-           "改键保护（F2 不可绑定）");
+           "key rebind guard (F2 cannot be bound)");
 
         // 4) full-width letter-spacing compensation (only when a font pack with wide glyphs is loaded, e.g. a Chinese mod)
         bool fullwidth = HasWideGlyphs(data, mods);
@@ -1032,17 +1032,17 @@ public static class Injector
             FR("gml_GlobalScript_scr_texttype",
                "if (font_set && global.lang == \"ja\")",
                "if (font_set && (global.lang == \"ja\" || (variable_global_exists(\"ntl_fullwidth\") && global.ntl_fullwidth)))",
-               "全角字距条件扩展");
+               "fullwidth kerning condition extension");
 
             // fold the Chinese font index into the letter-spacing branch (handled the same way as the Japanese font)
             var fMain = IndexOfFont(data, "fnt_main");
             var fBig = IndexOfFont(data, "fnt_mainbig");
             if (fMain >= 0)
                 FR("gml_GlobalScript_scr_texttype",
-                   "if (myfont == 16)", $"if (myfont == 16 || myfont == {fMain})", $"主字体字距(main={fMain})");
+                   "if (myfont == 16)", $"if (myfont == 16 || myfont == {fMain})", $"main font kerning (main={fMain})");
             if (fBig >= 0)
                 FR("gml_GlobalScript_scr_texttype",
-                   "else if (myfont == 13)", $"else if (myfont == 13 || myfont == {fBig})", $"大字体字距(mainbig={fBig})");
+                   "else if (myfont == 13)", $"else if (myfont == 13 || myfont == {fBig})", $"large font kerning (mainbig={fBig})");
 
             Paths.Log(L("    全角字距补偿: 已启用（检测到宽字形字体包）"));
         }

@@ -11,7 +11,7 @@ namespace Neutraled.Builder;
 /// as a "function definition" and creates an extra empty-shell script to hold the function binding (measured: the output gains
 /// gml_Script_dj_path_gml_Script_dj_path with 0 instructions). A runtime call by name dj_path(...) then returns 0
 /// —— this is the real culprit of the chapter1 Code Error: ini_open(0) fails silently, and the following ini_read_* reports
-/// "Trying to read from undefined INI file"。
+/// "Trying to read from undefined INI file".
 ///
 /// Fix: split function definitions before injection, one standalone script per function (script name = function name), source = function body +
 /// at the start bind argument0..N to same-named local variables (a GML script body has no named parameters). Scripts with a bare function body (Neutraled's
@@ -56,17 +56,17 @@ public static class ScriptUnwrap
         foreach (var d in defs) result.Add((d.Name, BuildBody(text, d)));
 
         int nested = defs.Sum(d => d.NestedFunctions);
-        note = $"函数 {defs.Count} 个 → 独立脚本{(pure ? "" : " + 顶层代码")}" + (nested > 0 ? $"（★ {nested} 个嵌套函数定义未拆）" : "");
+        note = $"{defs.Count} function(s) -> standalone scripts{(pure ? "" : " + top-level code")}" + (nested > 0 ? $" (★ {nested} nested function definitions not unwrapped)" : "");
         return result;
     }
 
     private static string BuildBody(string text, FuncDef d)
     {
         var sb = new StringBuilder();
-        sb.Append("// [Neutraled] 剥壳自函数定义：function ").Append(d.Name).Append('(')
+        sb.Append("// [Neutraled] unwrapped from function definition: function ").Append(d.Name).Append('(')
           .Append(string.Join(", ", d.Params.Select(p => p.Default == null ? p.Name : p.Name + " = " + p.Default)))
           .Append(")\r\n");
-        sb.Append("// GML 脚本体没有具名参数，这里把 argument<i> 接到同名局部变量。\r\n");
+        sb.Append("// A GML script body has no named parameters, so bind argument<i> to same-named locals here.\r\n");
         for (int i = 0; i < d.Params.Count; i++)
             sb.Append("var ").Append(d.Params[i].Name).Append(" = argument").Append(i).Append(";\r\n");
         for (int i = 0; i < d.Params.Count; i++)

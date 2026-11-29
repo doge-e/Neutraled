@@ -33,18 +33,18 @@ public static class BSide
     /// <summary>ch2's B-side progress table (from the assignment points in each object; the order is the story order).</summary>
     public static readonly PhaseInfo[] Phases =
     [
-        new(1,    "room_dw_city_intro",         "B 面起点：city 入口，Kris 带 Noelle 走向错路"),
-        new(1.5,  "room_dw_city_big_1",         "city 街区：第一段遭遇全部完成"),
-        new(2,    "room_dw_city_big_2",         "city 街区：第二段遭遇全部完成"),
-        new(3,    "room_dw_city_big_2",         "Addison 剧情之后（拿到武器）"),
-        new(4,    "room_dw_city_big_2",         "city 主街区（商店之后）"),
-        new(5,    "room_dw_city_mice2",         "老鼠谜题（Noelle 施法），此时 plot = 77"),
-        new(6,    "room_dw_city_berdly",        "Berdly 战胜利"),
-        new(7,    "room_dw_city_mansion_front", "进入豪宅（entrance = 24）"),
-        new(8,    "room_dw_mansion_entrance",   "豪宅大厅"),
-        new(9,    "room_dw_mansion_east_4f_b",  "东塔 4F-B（Noelle 房间）"),
-        new(19,   "room_hospital_rudy",         "医院 Rudy 病房"),
-        new(20,   "room_hospital_hallway",      "医院走廊（ch2 B 面结局）"),
+        new(1,    "room_dw_city_intro",         "B-side start: city entrance, Kris leads Noelle down the wrong path"),
+        new(1.5,  "room_dw_city_big_1",         "City block: first encounter section completed"),
+        new(2,    "room_dw_city_big_2",         "City block: second encounter section completed"),
+        new(3,    "room_dw_city_big_2",         "After the Addison scene (weapon acquired)"),
+        new(4,    "room_dw_city_big_2",         "City main street (after the shop)"),
+        new(5,    "room_dw_city_mice2",         "Mouse puzzle (Noelle casts), plot = 77 at this point"),
+        new(6,    "room_dw_city_berdly",        "Berdly fight won"),
+        new(7,    "room_dw_city_mansion_front", "Enter the mansion (entrance = 24)"),
+        new(8,    "room_dw_mansion_entrance",   "Mansion hall"),
+        new(9,    "room_dw_mansion_east_4f_b",  "East tower 4F-B (Noelle's room)"),
+        new(19,   "room_hospital_rudy",         "Hospital: Rudy's room"),
+        new(20,   "room_hospital_hallway",      "Hospital hallway (ch2 B-side ending)"),
     ];
 
     /// <summary>The 19 A-side encounter flags checked by scr_sideb_checkencounters(): the value may only be 0 or 6.

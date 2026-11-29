@@ -56,7 +56,7 @@ public static class ApiDoc
             {
                 // No comment → mark it as an internal API
                 a.IsPublic = false;
-                a.Summary = "（无文档）";
+                a.Summary = "(no documentation)";
             }
             else
             {
@@ -92,17 +92,17 @@ public static class ApiDoc
 
         // Generate Markdown
         var sb = new StringBuilder();
-        sb.AppendLine("# Neutraled API 参考");
+        sb.AppendLine("# Neutraled API Reference");
         sb.AppendLine();
-        sb.AppendLine($"> 自动生成于 {DateTime.Now:yyyy-MM-dd HH:mm}（从 api/*.gml 的注释块提取）");
-        sb.AppendLine($"> 共 {apis.Count} 个脚本，其中 {apis.Count(x => x.IsPublic)} 个有文档");
+        sb.AppendLine($"> Auto-generated on {DateTime.Now:yyyy-MM-dd HH:mm} (extracted from the comment blocks in api/*.gml)");
+        sb.AppendLine($"> {apis.Count} scripts in total, {apis.Count(x => x.IsPublic)} documented");
         sb.AppendLine();
         sb.AppendLine("---");
         sb.AppendLine();
 
         foreach (var grp in apis.Where(x => x.IsPublic).GroupBy(x => x.Group).OrderByDescending(g => g.Count()))
         {
-            sb.AppendLine($"## {grp.Key}（{grp.Count()}）");
+            sb.AppendLine($"## {grp.Key} ({grp.Count()})");
             sb.AppendLine();
             foreach (var a in grp.OrderBy(x => x.Name))
             {
@@ -134,12 +134,12 @@ public static class ApiDoc
         var undocumented = apis.Where(x => !x.IsPublic).ToList();
         if (undocumented.Count > 0)
         {
-            sb.AppendLine($"## 附录：无文档脚本（{undocumented.Count}）");
+            sb.AppendLine($"## Appendix: Undocumented Scripts ({undocumented.Count})");
             sb.AppendLine();
-            sb.AppendLine("这些是内部实现，一般不直接调用：");
+            sb.AppendLine("These are internal implementations and are normally not called directly:");
             sb.AppendLine();
             foreach (var grp in undocumented.GroupBy(x => x.Group).OrderBy(g => g.Key))
-                sb.AppendLine($"- **{grp.Key}**：{grp.Count()} 个 — {string.Join(", ", grp.Take(8).Select(x => x.Name))}{(grp.Count() > 8 ? " ..." : "")}");
+                sb.AppendLine($"- **{grp.Key}**: {grp.Count()} — {string.Join(", ", grp.Take(8).Select(x => x.Name))}{(grp.Count() > 8 ? " ..." : "")}");
             sb.AppendLine();
         }
 
@@ -162,24 +162,24 @@ public static class ApiDoc
 
     private static string GroupOf(string name)
     {
-        if (name.StartsWith("ntl_lua_")) return "Lua 解释器";
-        if (name.StartsWith("ntl_kristal_")) return "Kristal 兼容";
-        if (name.StartsWith("ntl_love_")) return "LOVE2D 桥接";
-        if (name.StartsWith("ntl_map_")) return "地图";
-        if (name.StartsWith("ntl_player_")) return "玩家";
-        if (name.StartsWith("ntl_obj_")) return "对象";
-        if (name.StartsWith("ntl_console_")) return "控制台";
-        if (name.StartsWith("ntl_hook_") || name.StartsWith("ntl_bh_") || name.StartsWith("ntl_oev_")) return "Hook 系统";
-        if (name.StartsWith("ntl_mod_") || name.StartsWith("ntl_shared_") || name.StartsWith("ntl_asset_")) return "mod 互操作";
-        if (name.StartsWith("ntl_inst_")) return "实例操作";
-        if (name.StartsWith("ntl_sprite_")) return "资源操作";
-        if (name.StartsWith("ntl_loop_")) return "主循环";
-        if (name.StartsWith("ntl_perf_") || name.StartsWith("ntl_res_")) return "性能/资源";
-        if (name.StartsWith("ntl_i18n") || name.StartsWith("ntl_t") || name.StartsWith("ntl_lang")) return "国际化";
-        if (name.StartsWith("ntl_json_") || name.StartsWith("ntl_string_") || name.StartsWith("ntl_dir_") || name.StartsWith("ntl_file_") || name.StartsWith("ntl_ensure_")) return "工具函数";
-        if (name.StartsWith("ntl_live_")) return "live 运行时";
-        if (name.StartsWith("ntl_ns_")) return "命名空间";
-        if (name.StartsWith("ntl_err_")) return "错误处理";
-        return "其他";
+        if (name.StartsWith("ntl_lua_")) return "Lua Interpreter";
+        if (name.StartsWith("ntl_kristal_")) return "Kristal Compatibility";
+        if (name.StartsWith("ntl_love_")) return "LOVE2D Bridge";
+        if (name.StartsWith("ntl_map_")) return "Maps";
+        if (name.StartsWith("ntl_player_")) return "Player";
+        if (name.StartsWith("ntl_obj_")) return "Objects";
+        if (name.StartsWith("ntl_console_")) return "Console";
+        if (name.StartsWith("ntl_hook_") || name.StartsWith("ntl_bh_") || name.StartsWith("ntl_oev_")) return "Hook System";
+        if (name.StartsWith("ntl_mod_") || name.StartsWith("ntl_shared_") || name.StartsWith("ntl_asset_")) return "mod Interop";
+        if (name.StartsWith("ntl_inst_")) return "Instance Ops";
+        if (name.StartsWith("ntl_sprite_")) return "Asset Ops";
+        if (name.StartsWith("ntl_loop_")) return "Main Loop";
+        if (name.StartsWith("ntl_perf_") || name.StartsWith("ntl_res_")) return "Perf/Resources";
+        if (name.StartsWith("ntl_i18n") || name.StartsWith("ntl_t") || name.StartsWith("ntl_lang")) return "i18n";
+        if (name.StartsWith("ntl_json_") || name.StartsWith("ntl_string_") || name.StartsWith("ntl_dir_") || name.StartsWith("ntl_file_") || name.StartsWith("ntl_ensure_")) return "Utilities";
+        if (name.StartsWith("ntl_live_")) return "live Runtime";
+        if (name.StartsWith("ntl_ns_")) return "Namespaces";
+        if (name.StartsWith("ntl_err_")) return "Error Handling";
+        return "Other";
     }
 }

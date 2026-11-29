@@ -38,7 +38,7 @@ public static class Scaffold
   ""author"": ""{author}"",
   ""version"": ""1.0.0"",
   ""enabled"": true,
-  ""description"": ""我的第一个 Neutraled mod"",
+  ""description"": ""My first Neutraled mod"",
   ""chapters"": [""{chDecl}""],
   ""hooks"": []
 }}";
@@ -46,37 +46,37 @@ public static class Scaffold
 
         // ---------- main.lua ----------
         var mainLua = "-- ============================================================\n" +
-                      "--  " + safe + " —— mod 入口脚本\n" +
-                      "--  改完保存、重启游戏即可看到效果（不需要重新部署！）\n" +
+                      "--  " + safe + " — mod entry script\n" +
+                      "--  Save and restart the game to see the changes (no redeploy needed!)\n" +
                       "-- ============================================================\n" +
                       "\n" +
-                      "print(\"[" + safe + "] 你好，Neutraled！\")\n" +
+                      "print(\"[" + safe + "] Hello, Neutraled!\")\n" +
                       "\n" +
-                      "-- 打印一些游戏信息，确认 mod 已被加载\n" +
-                      "print(\"  Kristal 兼容层: \" .. type(Kristal))\n" +
-                      "print(\"  love 桥接: \" .. type(love))\n" +
+                      "-- Print some game info to confirm the mod is loaded\n" +
+                      "print(\"  Kristal compat layer: \" .. type(Kristal))\n" +
+                      "print(\"  love bridge: \" .. type(love))\n" +
                       "\n" +
-                      "-- ============ 试着改这里 ============\n" +
-                      "-- 把下面的文字改成你自己的，重启游戏后看日志\n" +
-                      "print(\"  我的 mod 正在运行！\")\n" +
+                      "-- ============ Try editing here ============\n" +
+                      "-- Change the text below to your own, then restart the game and check the log\n" +
+                      "print(\"  My mod is running!\")\n" +
                       "\n" +
-                      "-- 提示：进游戏后按 F2 打开控制台，输入 help 看可用命令\n";
+                      "-- Tip: in game, press F2 to open the console and type help to see available commands\n";
         File.WriteAllText(Path.Combine(modDir, "main.lua"), mainLua);
 
         // ---------- on_frame.lua ----------
-        var frameLua = "-- 每帧执行（arg 是帧号）\n" +
-                       "-- 注意：live mod 的 scripts 里声明 \"on_frame\": \"on_frame.lua\" 才会调用\n" +
+        var frameLua = "-- Runs every frame (arg is the frame number)\n" +
+                       "-- Note: only called if the live mod declares \"on_frame\": \"on_frame.lua\" in scripts\n" +
                        "if arg % 300 == 0 then\n" +
-                       "    print(\"[" + safe + "] 第 \" .. arg .. \" 帧\")\n" +
+                       "    print(\"[" + safe + "] frame \" .. arg)\n" +
                        "end\n";
         File.WriteAllText(Path.Combine(modDir, "on_frame.lua"), frameLua);
 
         // ---------- hooks/example.lua ----------
-        var hookLua = "-- Hook 示例：拦截游戏的 snd_play（播放音效时）\n" +
-                      "-- 在 mod.json 的 hooks 里声明后生效：\n" +
+        var hookLua = "-- Hook example: intercept the game's snd_play (when a sound effect plays)\n" +
+                      "-- Takes effect once declared in mod.json hooks:\n" +
                       "--   { \"script\": \"snd_play\", \"mode\": \"pre\", \"handler\": \"hooks/example.lua\" }\n" +
                       "--\n" +
-                      "-- args[1] 是声音资源 ID；返回 nil = 不接管，继续执行原函数\n" +
+                      "-- args[1] is the sound asset ID; return nil = don't take over, keep calling the original function\n" +
                       "\n" +
                       "print(\"[hook] snd_play -> \" .. tostring(args[1]))\n" +
                       "return nil\n";
@@ -84,35 +84,35 @@ public static class Scaffold
 
         // ---------- README.md ----------
         var readme = "# " + safe + "\n\n" +
-                     "你的第一个 Neutraled mod。\n\n" +
-                     "## 文件说明\n\n" +
-                     "| 文件 | 作用 |\n|---|---|\n" +
-                     "| `mod.json` | 元数据。`id`/`name`/`author` 必填；`hooks` 声明要拦截的游戏函数 |\n" +
-                     "| `main.lua` | 入口脚本，启动时执行一次 |\n" +
-                     "| `on_frame.lua` | 每帧执行（需在 mod.json 的 scripts 里声明） |\n" +
-                     "| `gml/` | （可选）要注入的 GML 脚本，**文件名必须等于函数名** |\n" +
-                     "| `patches/` | （可选）要替换的游戏函数 |\n\n" +
-                     "## 怎么跑\n\n" +
+                     "Your first Neutraled mod.\n\n" +
+                     "## Files\n\n" +
+                     "| File | Purpose |\n|---|---|\n" +
+                     "| `mod.json` | Metadata. `id`/`name`/`author` are required; `hooks` declares the game functions to intercept |\n" +
+                     "| `main.lua` | Entry script, runs once at startup |\n" +
+                     "| `on_frame.lua` | Runs every frame (must be declared in mod.json scripts) |\n" +
+                     "| `gml/` | (Optional) GML scripts to inject; **the file name must equal the function name** |\n" +
+                     "| `patches/` | (Optional) game functions to replace |\n\n" +
+                     "## How to run\n\n" +
                      "```powershell\n" +
-                     "# 先自己关掉游戏（--launch 检测到占用会报错，不会替你杀进程）\n" +
-                     "（先自己关掉游戏）\n\n" +
-                     "# 在 Neutraled 目录部署并启动（默认 root；-Chapter chapter1 指定章节）\n" +
+                     "# Close the game yourself first (--launch errors out if the game is in use and will not kill the process for you)\n" +
+                     "(close the game yourself first)\n\n" +
+                     "# Deploy and launch from the Neutraled directory (default root; -Chapter chapter1 picks a chapter)\n" +
                      ".\\launch.ps1\n" +
                      "```\n\n" +
-                     "## 怎么改\n\n" +
-                     "**改 Lua 脚本不需要重新部署** —— 直接改 `main.lua`，重启游戏就生效。\n\n" +
-                     "看效果：\n" +
-                     "1. 日志 `%LOCALAPPDATA%\\DELTARUNE\\Neutraled\\dr-api.log`（搜 `[" + safe + "]`）\n" +
-                     "2. 游戏内按 **F2** 打开控制台，输入 `help` / `mods` / `version`\n\n" +
-                     "## 常用 API\n\n" +
+                     "## How to edit\n\n" +
+                     "**Editing Lua scripts needs no redeploy** — just edit `main.lua` and restart the game.\n\n" +
+                     "See the result:\n" +
+                     "1. Log `%LOCALAPPDATA%\\DELTARUNE\\Neutraled\\dr-api.log` (search for `[" + safe + "]`)\n" +
+                     "2. In game press **F2** to open the console and type `help` / `mods` / `version`\n\n" +
+                     "## Common API\n\n" +
                      "```lua\n" +
-                     "Kristal.getFlag(\"my_flag\")          -- 读 flag\n" +
-                     "Kristal.setFlag(\"my_flag\", 1)       -- 写 flag\n" +
-                     "Kristal.playSound(\"snd_xxx\")         -- 播音效\n" +
-                     "print(\"你好\")                        -- 写日志\n" +
-                     "local lib = require(\"lib.mylib\")     -- 加载模块\n" +
+                     "Kristal.getFlag(\"my_flag\")          -- read flag\n" +
+                     "Kristal.setFlag(\"my_flag\", 1)       -- write flag\n" +
+                     "Kristal.playSound(\"snd_xxx\")         -- play a sound\n" +
+                     "print(\"hello\")                        -- write to the log\n" +
+                     "local lib = require(\"lib.mylib\")     -- load a module\n" +
                      "```\n\n" +
-                     "更多见 `Neutraled/docs/SCRIPTING.md`。\n";
+                     "See `Neutraled/docs/SCRIPTING.md` for more.\n";
         File.WriteAllText(Path.Combine(modDir, "README.md"), readme);
 
         Console.WriteLine(L("===== mod 骨架已生成 ====="));

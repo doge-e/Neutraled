@@ -393,19 +393,19 @@ public sealed class BasePatchMerger
             Conflicts += conflicts;
             if (conflicts > 0)
             {
-                Report.Add("  [冲突] " + target + L("：冲突 {0} 处 / 改动块 {1} 处（已保守保留基底版本）", conflicts, hunks));
+                Report.Add("  [Conflict] " + target + L("：冲突 {0} 处 / 改动块 {1} 处（已保守保留基底版本）", conflicts, hunks));
                 Paths.Log(L("    [合并冲突] {0}: {1} 处（保留基底版本）", target, conflicts));
             }
             else
             {
-                Report.Add("  [合并] " + target + L("：改动块 {0} 处，无冲突", hunks));
+                Report.Add("  [Merge] " + target + L("：改动块 {0} 处，无冲突", hunks));
             }
             return merged;
         }
         catch (System.Exception ex)
         {
             Failed++;
-            Report.Add("  [失败] " + target + " ← " + ex.Message);
+            Report.Add("  [Failed] " + target + " ← " + ex.Message);
             return patchText;
         }
     }
@@ -419,11 +419,11 @@ public sealed class BasePatchMerger
             var dir = System.IO.Path.Combine(neutraledRoot, "cache");
             System.IO.Directory.CreateDirectory(dir);
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine("===== patch 三方合并报告（" + chapter + "）=====");
-            sb.AppendLine("基底: 非官方基线（整包 mod 当基底）");
-            sb.AppendLine("合并对象: " + MergedObjects + " 个 / 冲突: " + Conflicts + " 处 / 失败: " + Failed + " 个");
-            sb.AppendLine("说明: base=官方基线源码, ours=基底源码, theirs=patch 源码；");
-            sb.AppendLine("      两边改不同位置自动合并；同一位置冲突时保守保留 ours（基底）。");
+            sb.AppendLine("===== patch three-way merge report (" + chapter + ") =====");
+            sb.AppendLine("Base: non-official baseline (whole-package mod used as the base)");
+            sb.AppendLine("Merged objects: " + MergedObjects + " / conflicts: " + Conflicts + " / failures: " + Failed + "");
+            sb.AppendLine("Note: base = official baseline sources, ours = base sources, theirs = patch sources;");
+            sb.AppendLine("      Changes at different places merge automatically; on a same-point conflict ours (the base) is kept conservatively.");
             sb.AppendLine();
             foreach (var l in Report) sb.AppendLine(l);
             System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "merge-" + chapter + ".txt"), sb.ToString());

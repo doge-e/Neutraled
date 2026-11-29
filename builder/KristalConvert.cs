@@ -19,24 +19,24 @@ public static class KristalConvert
     // 关键词 -> 说明（用 Contains 检测，避免正则转义问题）
     private static readonly string[,] ManualPatterns = new[,]
     {
-        { "require(", "require 路径：Kristal 用 scripts.xxx，NTL 需改成 mod 相对路径" },
-        { "love.graphics.", "LOVE2D 图形：只有基础绘制被桥接，图像/字体/画布需改用 GM 精灵" },
-        { "love.audio.", "LOVE2D 音频：改用 Kristal.playSound / Music.play" },
-        { "Assets.", "资源加载：需先把素材转成 NTL 资源包" },
-        { "Registry.", "Kristal Registry：部分桥接，复杂用法需确认" },
-        { "Stage(", "Stage 对象：未桥接" },
-        { "Textbox", "Textbox：未桥接（改用 DELTARUNE 对话框）" },
-        { "Game.world:addChild", "world:addChild 已桥接" },
-        { "Game.battle", "battle 字段：部分桥接" },
+        { "require(", "require path: Kristal uses scripts.xxx; NTL needs a mod-relative path" },
+        { "love.graphics.", "LOVE2D graphics: only basic drawing is bridged; images/fonts/canvases must use GM sprites" },
+        { "love.audio.", "LOVE2D audio: use Kristal.playSound / Music.play instead" },
+        { "Assets.", "Asset loading: convert the assets into an NTL asset pack first" },
+        { "Registry.", "Kristal Registry: partially bridged; verify complex usages" },
+        { "Stage(", "Stage object: not bridged" },
+        { "Textbox", "Textbox: not bridged (use DELTARUNE dialogue boxes instead)" },
+        { "Game.world:addChild", "world:addChild is bridged" },
+        { "Game.battle", "battle field: partially bridged" },
     };
 
     private static readonly string[,] UnsupportedPatterns = new[,]
     {
-        { "love.window.", "窗口操作：NTL 运行在 GM 里，无窗口控制" },
-        { "love.event.", "LOVE 事件系统：改用 NTL 的 on_* 事件" },
-        { "love.thread.", "线程：不支持" },
-        { "os.execute", "外部进程：出于安全不支持" },
-        { "io.popen", "外部进程：出于安全不支持" },
+        { "love.window.", "Window operations: NTL runs inside GM, so there is no window control" },
+        { "love.event.", "LOVE event system: use NTL on_* events instead" },
+        { "love.thread.", "Threads: not supported" },
+        { "os.execute", "External processes: not supported for security reasons" },
+        { "io.popen", "External processes: not supported for security reasons" },
     };
 
     public static Report Convert(string srcDir, string outDir)
@@ -74,36 +74,36 @@ public static class KristalConvert
             var outParent = Path.GetDirectoryName(outPath);
             if (outParent != null) Directory.CreateDirectory(outParent);
             var nl = Environment.NewLine;
-            var header = "-- 由 Neutraled KristalConvert 转换（原文件: " + rel + "）" + nl +
-                         "-- 转换时间: " + DateTime.Now.ToString("s") + nl +
-                         "-- 需要人工检查的地方见 CONVERSION.md" + nl + nl;
+            var header = "-- Converted by Neutraled KristalConvert (original file: " + rel + ")" + nl +
+                         "-- Converted at: " + DateTime.Now.ToString("s") + nl +
+                         "-- See CONVERSION.md for the places that need manual review" + nl + nl;
             File.WriteAllText(outPath, header + src);
             if (src != orig) rep.Converted++;
         }
 
         var sb = new StringBuilder();
         var br = Environment.NewLine;
-        sb.Append("# Kristal -> Neutraled 转换报告" + br + br);
-        sb.Append("- 扫描文件: " + rep.Files + br);
-        sb.Append("- 自动改写: " + rep.Converted + br);
-        sb.Append("- 需人工确认: " + rep.Manual.Count + br);
-        sb.Append("- 不支持: " + rep.Unsupported.Count + br + br);
+        sb.Append("# Kristal -> Neutraled Conversion Report" + br + br);
+        sb.Append("- Files scanned: " + rep.Files + br);
+        sb.Append("- Auto-rewritten: " + rep.Converted + br);
+        sb.Append("- Needs manual review: " + rep.Manual.Count + br);
+        sb.Append("- Unsupported: " + rep.Unsupported.Count + br + br);
 
         if (rep.Mechanical.Count > 0)
         {
-            sb.Append("## 已自动改写" + br);
+            sb.Append("## Auto-rewritten" + br);
             foreach (var m in rep.Mechanical.Distinct().Take(50)) sb.Append("- " + m + br);
             sb.Append(br);
         }
         if (rep.Manual.Count > 0)
         {
-            sb.Append("## 需人工确认（重要）" + br);
+            sb.Append("## Needs manual review (important)" + br);
             foreach (var m in rep.Manual.Distinct().Take(80)) sb.Append("- " + m + br);
             sb.Append(br);
         }
         if (rep.Unsupported.Count > 0)
         {
-            sb.Append("## 不支持（需要重写）" + br);
+            sb.Append("## Unsupported (needs rewriting)" + br);
             foreach (var m in rep.Unsupported.Distinct().Take(50)) sb.Append("- " + m + br);
             sb.Append(br);
         }

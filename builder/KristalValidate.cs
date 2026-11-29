@@ -145,17 +145,17 @@ public static class KristalValidate
 
         // Write the report file
         var sb = new StringBuilder();
-        sb.AppendLine("# Kristal 批量验证报告");
+        sb.AppendLine("# Kristal Batch Validation Report");
         sb.AppendLine();
-        sb.AppendLine($"- 文件总数: {rep.Files}");
-        sb.AppendLine($"- 语法通过: {rep.SyntaxOk}");
-        sb.AppendLine($"- 语法可疑: {rep.SyntaxFail}");
+        sb.AppendLine($"- Total files: {rep.Files}");
+        sb.AppendLine($"- Syntax OK: {rep.SyntaxOk}");
+        sb.AppendLine($"- Syntax suspicious: {rep.SyntaxFail}");
         sb.AppendLine();
-        sb.AppendLine("## 未实现的 API");
+        sb.AppendLine("## Unimplemented APIs");
         foreach (var kv in rep.Unsupported.OrderByDescending(x => x.Value))
-            sb.AppendLine($"- {kv.Key} : {kv.Value} 次");
+            sb.AppendLine($"- {kv.Key} : {kv.Value} uses");
         sb.AppendLine();
-        sb.AppendLine("## 风险最高的脚本");
+        sb.AppendLine("## Highest-risk scripts");
         foreach (var (file, risk, reason) in rep.Risky.Take(50))
             sb.AppendLine($"- [{risk}] {file} {reason}");
 

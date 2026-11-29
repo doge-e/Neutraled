@@ -134,14 +134,14 @@ public static class KristalMerge
             int hostFiles = 0;
             CopyTree(projectDir, stage, L("宿主项目"), _ => hostFiles++, owned, conflicts);
             Paths.Log(L("    宿主文件: {0} 个", hostFiles));
-            report.AppendLine($"宿主项目: {projectDir}");
-            report.AppendLine($"  名称={hostName}  作者={hostAuthor}  章节={hostChapter}  起始地图={(string.IsNullOrEmpty(hostMap) ? "(未声明)" : hostMap)}");
-            report.AppendLine($"  文件数={hostFiles}");
-            report.AppendLine($"  暂存目录={stage}");
+            report.AppendLine($"Host project: {projectDir}");
+            report.AppendLine($"  name={hostName}  author={hostAuthor}  chapter={hostChapter}  start map={(string.IsNullOrEmpty(hostMap) ? "(not declared)" : hostMap)}");
+            report.AppendLine($"  files={hostFiles}");
+            report.AppendLine($"  staging dir={stage}");
 
             // ── 2) Per plugin: resolve root → assign name → copy → lift assets ──
             report.AppendLine();
-            report.AppendLine("===== 插件合并清单 =====");
+            report.AppendLine("===== Plugin Merge List =====");
             var stageMods = Path.Combine(stage, "mods");
             Directory.CreateDirectory(stageMods);
 
@@ -255,15 +255,15 @@ public static class KristalMerge
 
                 report.AppendLine();
                 report.AppendLine($"[{i + 1}] {dispName}");
-                report.AppendLine($"    来源: {resolved}{(string.Equals(resolved, pluginRoot, StringComparison.OrdinalIgnoreCase) ? "" : "   (由 " + pluginRoot + " 下钻)")}");
-                report.AppendLine($"    合并到: mods/{unique}/{(plan.Renamed ? "   [目录名冲突，已去重]" : "")}");
-                report.AppendLine($"    scripts {plan.ScriptFiles} 个（.lua {plan.ScriptLua}）/ assets {plan.AssetFiles} 个 / 其它 {plan.OtherFiles} 个");
-                report.AppendLine($"    mod.json: {(plan.HasModJson ? "有" : "无（插件型）")}   mod.lua: {(plan.HasModLua ? "有" : "无")}");
-                report.AppendLine($"    资源上提: sprites {plan.LiftedSprites} / sounds {plan.LiftedSounds}");
+                report.AppendLine($"    source: {resolved}{(string.Equals(resolved, pluginRoot, StringComparison.OrdinalIgnoreCase) ? "" : "   (descended from " + pluginRoot + ")")}");
+                report.AppendLine($"    merged into: mods/{unique}/{(plan.Renamed ? "   [directory name conflict, deduplicated]" : "")}");
+                report.AppendLine($"    scripts {plan.ScriptFiles} (.lua {plan.ScriptLua}) / assets {plan.AssetFiles} / other {plan.OtherFiles}");
+                report.AppendLine($"    mod.json: {(plan.HasModJson ? "yes" : "no (plugin type)")}   mod.lua: {(plan.HasModLua ? "yes" : "no")}");
+                report.AppendLine($"    assets hoisted: sprites {plan.LiftedSprites} / sounds {plan.LiftedSounds}");
                 if (plan.LuaFiles.Count > 0)
                 {
                     plan.LuaFiles.Sort(StringComparer.OrdinalIgnoreCase);
-                    report.AppendLine($"    [需手工迁移的插件 Lua 脚本 {plan.LuaFiles.Count} 个]（语言不同，无法自动转 GML）");
+                    report.AppendLine($"    [plugin Lua scripts needing manual migration: {plan.LuaFiles.Count}] (different language, cannot auto-convert to GML)");
                     foreach (var l in plan.LuaFiles) report.AppendLine("      " + l);
                 }
             }
@@ -283,7 +283,7 @@ public static class KristalMerge
                 foreach (var s in skippedPlugins) Paths.Log("      " + s);
                 Paths.Log(L("      若这是无意的，请修正路径后重跑；本次仍会继续转换已合并的插件。"));
                 report.AppendLine();
-                report.AppendLine($"===== 未合并的插件 {skippedPlugins.Count} 个（产物缺少其内容）=====");
+                report.AppendLine($"===== Unmerged plugins: {skippedPlugins.Count} (their content is missing from the output) =====");
                 foreach (var s in skippedPlugins) report.AppendLine("  " + s);
             }
 
@@ -307,9 +307,9 @@ public static class KristalMerge
                                       Mods.Sanitize(outAuthor), "chapter" + hostChapter);
 
             report.AppendLine();
-            report.AppendLine("===== 合并结果 =====");
-            report.AppendLine($"插件数={plans.Count}   转换产物={outDir}");
-            report.AppendLine($"插件清单: {string.Join(", ", plans.Select(p => p.Name))}");
+            report.AppendLine("===== Merge Result =====");
+            report.AppendLine($"plugins={plans.Count}   output={outDir}");
+            report.AppendLine($"plugin list: {string.Join(", ", plans.Select(p => p.Name))}");
 
             if (conflicts.Count > 0)
             {
@@ -317,14 +317,14 @@ public static class KristalMerge
                 Paths.Log("");
                 Paths.Log(L("  [冲突] {0} 处同名文件 —— 保留先到者，丢弃后到者（未静默覆盖）:", conflicts.Count));
                 report.AppendLine();
-                report.AppendLine($"===== 同名文件冲突 {conflicts.Count} 处（保留先到者）=====");
+                report.AppendLine($"===== Same-name file conflicts: {conflicts.Count} (first one kept) =====");
                 foreach (var c in conflicts)
                 {
                     Paths.Log("      " + c);
                     report.AppendLine("  " + c);
                 }
                 Paths.Log(L("      多个插件提供同名资源时，后到者被丢弃；若顺序不对，请调整命令行里的插件先后顺序。"));
-                report.AppendLine("  多个插件提供同名资源时，后到者被丢弃；调整插件先后顺序即可改变优先级。");
+                report.AppendLine("  When several plugins provide the same asset, the later one is dropped; reorder the plugins to change priority.");
             }
 
             int totalScripts = plans.Sum(p => p.ScriptFiles);
@@ -337,8 +337,8 @@ public static class KristalMerge
                 try
                 {
                     var head = new StringBuilder();
-                    head.AppendLine("===== Kristal 宿主合并清单 =====");
-                    head.AppendLine($"宿主: {hostName}    插件: {plans.Count} 个");
+                    head.AppendLine("===== Kristal Host Merge List =====");
+                    head.AppendLine($"host: {hostName}    plugins: {plans.Count}");
                     head.AppendLine();
                     head.Append(report);
                     File.WriteAllText(Path.Combine(outDir, "KRISTAL-MERGE.txt"), head.ToString(), Encoding.UTF8);

@@ -69,7 +69,7 @@ public static class RoomPatches
         int n = 0;
         foreach (var spec in rd.Layers)
         {
-            var layer = EnsureLayer(data, m, room, spec, "新房间 " + rd.Name);
+            var layer = EnsureLayer(data, m, room, spec, "New room " + rd.Name);
             if (layer == null) continue;
             n++;
         }

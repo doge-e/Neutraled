@@ -492,10 +492,14 @@ can temporarily override a single string (written to `global.ntl_lang_overrides`
 |---|---|
 | `ntl_log(...)` → `dr-api.log` | developer-facing log; the three test suites (`_test/fulltest-*.ps1`) and troubleshooting depend on the Chinese markers in it |
 | the artifact code and comments injected into `data.win` | machine output, not interface text |
-| generated reports / documents | `LAYER_REPORT.txt`, `CONVERSION.txt`, `KRISTAL-MERGE.txt`, the Kristal conversion/validation reports, the API docs, the `new-chapter` scaffold templates, the description in `mod.json` |
-| `ContentCheck.Report.Verdict` | an internal data sentinel (`"通过"/"警告"/"跳过"/"失败"`), compared by value by `report.json` and `DeploySelfCheck.cs:191`; it is only mapped to English at the printing point `ContentCheck.cs:232` |
 | the user's own `mods/*` | user content, which the project does not rewrite |
 | `_test/*.ps1` | Windows PowerShell 5.1 reads UTF-8 without BOM as ANSI, so the scripts must be ASCII-only |
+
+> Note (2026-11-29, builder English round): builder-side generated reports and scaffold text are now English —
+> `LAYER_REPORT.txt` / `CONVERSION.txt` / `KRISTAL-MERGE.txt` / Kristal reports / API docs output / `new-chapter`
+> templates / the `mod.json` description. `ContentCheck.Report.Verdict` now uses the English sentinels
+> `"pass"` / `"warning"` / `"skipped"` / `"failure"` (`pass` means OK); `report.json` and `DeploySelfCheck.cs`
+> compare it by value, so a `report.json` written by an older build reads as `Ok == false` until regenerated.
 
 ---
 

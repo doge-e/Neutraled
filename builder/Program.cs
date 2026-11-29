@@ -215,7 +215,7 @@ public static class Program
             string srcArg = "";
             string saveName = "";
             string backupFrom = "";         // Trusted sources for --repair-backup: mirror|live|file:<path>
-            string baselineSub = "";        // --baseline verify|repair|restore|status（C4 P1-4）
+            string baselineSub = "";        // --baseline verify|repair|restore|status (C4 P1-4)
             string configArg = "";          // --config-get <key> / --config-set <key=value> (C4 P1-8)
             bool jsonOut = false;           // --deploy-state --json: machine-readable output (for the GUI / scripts)
             bool genDocsCheck = false;      // --gen-docs --check: only compares whether the docs are stale, does not write to disk (C4 P1-1)
@@ -251,9 +251,9 @@ public static class Program
             string? installUrl = null;      // C4 P1-3: direct link for --install-url
             string? routeProbe = null;      // C4 P1-3: local path for --route-probe
             string? asKind = null;          // C4 P1-3: package type forced by --as
-            int? perPage = null;            // C4 P1-2：--per-page（1..100）
+            int? perPage = null;            // C4 P1-2: --per-page (1..100)
             int? fileIndex = null;          // C4 P1-3: 1-based sequence number for --file
-            bool noBlocklist = false;       // C4 P1-2：--no-blocklist
+            bool noBlocklist = false;       // C4 P1-2: --no-blocklist
             bool asDelta = false;           // C4 P1-3: --as-delta keeps the old delta behavior
             string? spriteQuery = null;
             string? findPattern = null;
@@ -2327,7 +2327,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 // ★ Race in parallel deployment: root and the per-chapter workers write the same files/ overlay at the same time
                 //   (measured: chapter2_windows/lang/lang_en.json was held by another worker:
-                //    "The process cannot access the file ... because it is being used by another process"，
+                //    "The process cannot access the file ... because it is being used by another process",
                 //    this made the whole root deployment fail, 5/6) → retry with backoff when the target is busy, using the same strategy as Paths.SafeWrite.
                 for (var _try = 0; ; _try++)
                 {
@@ -2898,7 +2898,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 if (!sigSame && SigDebug)
                 {
                     Console.WriteLine(L("[签名调试] {0}: 记录 {1} / 本次 {2}", sigLabel,
-                        recSig.Length > 0 ? recSig : "(无)", Cache.SigShort(sig)));
+                        recSig.Length > 0 ? recSig : "(none)", Cache.SigShort(sig)));
                     Console.WriteLine(L("[签名原文·检查] {0}: {1}", sigLabel, DeploySignature(true)));
                 }
                 if (sigSame && missing == null)
@@ -2917,7 +2917,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 if (sigSame)
                     Console.WriteLine(L("[重做] {0} 内容未变（签名 {1}），但产物缺失（{2}）—— 必须重新部署才能生成", sigLabel, Cache.SigShort(sig), missing));
                 else if (inputSame && !outSame)
-                    Console.WriteLine(L("[重做] {0} 输入未变（签名 {1}），但产物内容对不上（记录 {2} / 当前 {3}）—— 产物被还原或替换过，必须重新部署", sigLabel, Cache.SigShort(sig), recOut.Length > 0 ? recOut : "(无)", curOut));
+                    Console.WriteLine(L("[重做] {0} 输入未变（签名 {1}），但产物内容对不上（记录 {2} / 当前 {3}）—— 产物被还原或替换过，必须重新部署", sigLabel, Cache.SigShort(sig), recOut.Length > 0 ? recOut : "(none)", curOut));
             }
             catch (Exception ex) { if (SigDebug) Console.WriteLine(L("[签名调试] 异常: {0}", ex.Message)); }
         }
@@ -3002,7 +3002,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         // 2.2) Dependency ordering (load_after / load_before / resource-type bases first)
         mods = Mods.SortByDependencies(mods);
 
-        PhaseTimer.Mark("1/5 备份 + 扫描/排序 mods");
+        PhaseTimer.Mark("1/5 backup + scan/sort mods");
         // 2.5) Base selection: external override > the mod's inherit declaration > original backup
         var basePath = backup;
         // The full-package base actually used by this run (null = use the original backup): written into deploy-state.json after a successful deployment,
@@ -3086,7 +3086,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             }
         }
         var data = Injector.Load(basePath);
-        PhaseTimer.Mark("2/5 选基底 + 加载基底 data.win");
+        PhaseTimer.Mark("2/5 pick base + load base data.win");
 
         // Separate saves: GM's game_save_id = %LOCALAPPDATA%\<GeneralInfo.FileName>\
         // parallel timelines / referenced chapters only need to change the file name to get their own save directory, without polluting each other
@@ -3162,12 +3162,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             }
         }
 
-        PhaseTimer.Mark("3.5/5 计算基底改动集合");
+        PhaseTimer.Mark("3.5/5 compute base change set");
         // 4) Injection
         Console.WriteLine(L("[4/5] 注入核心..."));
         Injector.InjectCore(data, apiDir, mods, BootCodeName(chapter), baseModified, gameRoot, chapter);
 
-        PhaseTimer.Mark("注入核心收尾（3-7 段）");
+        PhaseTimer.Mark("injection core wrap-up (phases 3-7)");
         // 4.4b) Apply the mod's files/ (external file overrides such as lang json / vid)
         var filesBackupRoot = Path.Combine(neutraled, ".backup_files", chapter);
         int fileOverrides = 0;
@@ -3196,7 +3196,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         if (fileOverrides > 0) Console.WriteLine(L("  外部文件覆盖: {0} 个（已备份到 .backup_files/{1}）", fileOverrides, chapter));
 
-        PhaseTimer.Mark("4.4b 应用 mod 的 files/");
+        PhaseTimer.Mark("4.4b apply mod files/");
         // 4.5) Pre-write repairs (three mandatory ones)
         Console.WriteLine(L("[4.5/5] 写盘前修复..."));
         PreWriteRepairs.DedupeCodeLocals(data);
@@ -3204,7 +3204,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         if (Injector.LastRefSources.Count > 0)
             PreWriteRepairs.RepairMissingChildFunctions(data, Injector.LastRefSources);
 
-        PhaseTimer.Mark("4.5/5 写盘前修复");
+        PhaseTimer.Mark("4.5/5 pre-write fixes");
         // 5) Write to disk
         Console.WriteLine(L("[5/5] 写入 data.win..."));
         // C2: if live was modified externally after the last deployment (e.g. the map editor edited the live product directly), archive it first, then overwrite (invariant I5)
@@ -3236,7 +3236,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             new { version = 1, target = chapter },
             new System.Text.Json.JsonSerializerOptions(Paths.Json) { WriteIndented = true }));
 
-        PhaseTimer.Mark("5/5 写入 data.win + 清单");
+        PhaseTimer.Mark("5/5 write data.win + manifest");
         PhaseTimer.Summary(chapter);
         Console.WriteLine(L("部署完成 ✓  {0}  ({1} MB)", win, new FileInfo(win).Length / 1024 / 1024));
         try
@@ -4040,7 +4040,7 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         {
             var crep = ContentCheck.CheckTarget(gameRoot, chapter, data, verbose: true,
                         rootUiOnly: string.Equals(chapter, "root", StringComparison.OrdinalIgnoreCase));
-            if (crep.Verdict == "失败") contentFail = 1;
+            if (crep.Verdict == "failure") contentFail = 1;
         }
         catch (Exception cex) { Console.WriteLine(L("  内容级自检抛异常: ") + cex.GetType().Name + ": " + cex.Message); contentFail = 1; }
 

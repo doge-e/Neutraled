@@ -136,7 +136,7 @@ public static class CliFeatures
                 case "profile-new":
                 {
                     var t = Tail(args, "--profile-new");
-                    if (t.Count < 1) return Usage("--profile-new <id> [--name 显示名] [--from 已有档id]");
+                    if (t.Count < 1) return Usage("--profile-new <id> [--name <display name>] [--from <existing profile id>]");
                     var dup = Profiles.Load(gameRoot, t[0]) != null;   // name already exists: Profiles.Create does not overwrite and returns the old profile as-is
                     var p = Profiles.Create(gameRoot, t[0], Opt(args, "--name"), Opt(args, "--from"), Opt(args, "--desc"));
                     // the success line is printed by Profiles.Create itself ("[profile] created ..."), so do not repeat it here;
@@ -156,13 +156,13 @@ public static class CliFeatures
                 case "profile-copy":
                 {
                     var t = Tail(args, "--profile-copy");
-                    if (t.Count < 2) return Usage("--profile-copy <源id> <目标id> [--name 显示名]");
+                    if (t.Count < 2) return Usage("--profile-copy <source id> <target id> [--name <display name>]");
                     return Profiles.Copy(gameRoot, t[0], t[1], Opt(args, "--name")) ? 0 : 1;
                 }
                 case "profile-rename":
                 {
                     var t = Tail(args, "--profile-rename");
-                    if (t.Count < 2) return Usage("--profile-rename <旧id> <新id>");
+                    if (t.Count < 2) return Usage("--profile-rename <old id> <new id>");
                     return Profiles.Rename(gameRoot, t[0], t[1]) ? 0 : 1;
                 }
                 case "profile-delete":
@@ -175,7 +175,7 @@ public static class CliFeatures
                 case "profile-export":
                 {
                     var t = Tail(args, "--profile-export");
-                    if (t.Count < 1) return Usage("--profile-export <id> [--out 文件]");
+                    if (t.Count < 1) return Usage("--profile-export <id> [--out <file>]");
                     var text = Profiles.Export(gameRoot, t[0]);
                     if (text.Length == 0) return 2;   // the profile cannot be found
                     var outPath = Opt(args, "--out") ?? Path.Combine(gameRoot, "Neutraled", "profiles", t[0] + ".export.json");
@@ -186,7 +186,7 @@ public static class CliFeatures
                 case "profile-import":
                 {
                     var t = Tail(args, "--profile-import");
-                    if (t.Count < 1) return Usage("--profile-import <文件> [--force]");
+                    if (t.Count < 1) return Usage("--profile-import <file> [--force]");
                     if (!File.Exists(t[0])) { Paths.Log(L("[配置档] 找不到配置档 {0}", t[0])); return 2; }
                     var n = Profiles.Import(gameRoot, File.ReadAllText(t[0]), Flag(args, "--force"));
                     if (n <= 0) return 2;   // 0 = profile id conflict and no --force was given
@@ -199,7 +199,7 @@ public static class CliFeatures
                 case "snapshot-create":
                 {
                     var t = Tail(args, "--snapshot-create");
-                    if (t.Count < 1) return Usage("--snapshot-create <modId> [--version 版本] [--note 备注]");
+                    if (t.Count < 1) return Usage("--snapshot-create <modId> [--version <version>] [--note <note>]");
                     Snapshots.Create(gameRoot, t[0], Opt(args, "--version"), "live", Opt(args, "--note"));
                     // the success line is printed by Snapshots itself ("[snapshot] saved {0} @ {1}: N files"), so do not repeat it here
                     return 0;
@@ -207,7 +207,7 @@ public static class CliFeatures
                 case "snapshot-use":
                 {
                     var t = Tail(args, "--snapshot-use");
-                    if (t.Count < 2) return Usage("--snapshot-use <modId> <版本> [--force]");
+                    if (t.Count < 2) return Usage("--snapshot-use <modId> <version> [--force]");
                     var n = Snapshots.Use(gameRoot, t[0], t[1], Flag(args, "--force"));
                     if (n < 0) return 2;   // -1 = snapshot does not exist
                     Console.WriteLine(L("[快照] 已切回 {0} @ {1}（{2} 个文件）", t[0], t[1], n));
@@ -216,7 +216,7 @@ public static class CliFeatures
                 case "snapshot-import":
                 {
                     var t = Tail(args, "--snapshot-import");
-                    if (t.Count < 2) return Usage("--snapshot-import <modId> <目录或zip> [--version 版本]");
+                    if (t.Count < 2) return Usage("--snapshot-import <modId> <dir or zip> [--version <version>]");
                     var s = Snapshots.Import(gameRoot, t[0], t[1], Opt(args, "--version"));
                     Console.WriteLine(L("[快照] 已导入 {0} @ {1}", t[0], s.Version));
                     return 0;
@@ -224,7 +224,7 @@ public static class CliFeatures
                 case "snapshot-delete":
                 {
                     var t = Tail(args, "--snapshot-delete");
-                    if (t.Count < 2) return Usage("--snapshot-delete <modId> <版本> [--force]");
+                    if (t.Count < 2) return Usage("--snapshot-delete <modId> <version> [--force]");
                     return Snapshots.Delete(gameRoot, t[0], t[1], Flag(args, "--force")) ? 0 : 2;
                 }
                 case "snapshot-auto":
@@ -257,7 +257,7 @@ public static class CliFeatures
                 case "restore-export":
                 {
                     var t = Tail(args, "--restore-export");
-                    if (t.Count < 2) return Usage("--restore-export <id> <输出.ntlrestore>");
+                    if (t.Count < 2) return Usage("--restore-export <id> <output.ntlrestore>");
                     var f = RestorePoints.Export(gameRoot, t[0], t[1]);
                     Console.WriteLine(L("[恢复点] 已导出 → {0}", f));
                     return 0;
@@ -265,7 +265,7 @@ public static class CliFeatures
                 case "restore-import":
                 {
                     var t = Tail(args, "--restore-import");
-                    if (t.Count < 1) return Usage("--restore-import <文件.ntlrestore> [--force]");
+                    if (t.Count < 1) return Usage("--restore-import <file.ntlrestore> [--force]");
                     var p = RestorePoints.Import(gameRoot, t[0], Flag(args, "--force"));
                     if (string.IsNullOrEmpty(p.Id)) return 2;   // name already exists and no --force ⇒ nothing was imported; on failure a Point with an empty Id is returned, not null
                     Console.WriteLine(L("[恢复点] 已导入 {0}", p.Id));
@@ -283,7 +283,7 @@ public static class CliFeatures
                 case "block-add":
                 {
                     var t = Tail(args, "--block-add");
-                    if (t.Count < 1) return Usage("--block-add <值> [--kind id|name|category] [--note 备注]");
+                    if (t.Count < 1) return Usage("--block-add <value> [--kind id|name|category] [--note <note>]");
                     var kind = Opt(args, "--kind") ?? "id";
                     Blacklist.Add(gameRoot, t[0], kind, Opt(args, "--note"));
                     // Blacklist.Add returns void and on failure only prints the reason ⇒ must query back after adding, otherwise an invalid value would also be reported as success
@@ -297,7 +297,7 @@ public static class CliFeatures
                 case "block-remove":
                 {
                     var t = Tail(args, "--block-remove");
-                    if (t.Count < 1) return Usage("--block-remove <值> [--kind id|name|category]");
+                    if (t.Count < 1) return Usage("--block-remove <value> [--kind id|name|category]");
                     return Blacklist.Remove(gameRoot, t[0], Opt(args, "--kind") ?? "id") ? 0 : 2;
                 }
 
@@ -332,7 +332,7 @@ public static class CliFeatures
                 case "gb-install":
                 {
                     var t = Tail(args, "--gb-install");
-                    if (t.Count < 1 || !int.TryParse(t[0], out var id)) return Usage("--gb-install <modId> [--file N] [--chapter 章节] [--force]");
+                    if (t.Count < 1 || !int.TryParse(t[0], out var id)) return Usage("--gb-install <modId> [--file N] [--chapter <chapter>] [--force]");
                     int? fileIndex = null;
                     var fs = Opt(args, "--file");
                     if (fs != null)
@@ -366,7 +366,7 @@ public static class CliFeatures
                 case "queue-add":
                 {
                     var t = Tail(args, "--queue-add");
-                    if (t.Count < 1 || !int.TryParse(t[0], out var gid)) return Usage("--queue-add <modId> [--name 名] [--file N] [--url 地址] [--size 字节] [--gb-type Mod]");
+                    if (t.Count < 1 || !int.TryParse(t[0], out var gid)) return Usage("--queue-add <modId> [--name <name>] [--file N] [--url <url>] [--size <bytes>] [--gb-type Mod]");
                     var it = DownloadQueue.Enqueue(gameRoot, gid, Opt(args, "--name") ?? ("GameBanana #" + gid),
                         Opt(args, "--file") is string qf && int.TryParse(qf, out var qid) ? qid : null,
                         Opt(args, "--url"),
@@ -379,7 +379,7 @@ public static class CliFeatures
                 case "queue-remove":
                 {
                     var t = Tail(args, "--queue-remove");
-                    if (t.Count < 1) return Usage("--queue-remove <条目id> [--delete-file]");
+                    if (t.Count < 1) return Usage("--queue-remove <entry id> [--delete-file]");
                     return DownloadQueue.Remove(gameRoot, t[0], Flag(args, "--delete-file")) ? 0 : 3;
                 }
                 case "queue-run":
@@ -396,31 +396,31 @@ public static class CliFeatures
                 case "plugin-enable":
                 {
                     var t = Tail(args, "--plugin-enable");
-                    if (t.Count < 1) return Usage("--plugin-enable <插件id>");
+                    if (t.Count < 1) return Usage("--plugin-enable <plugin id>");
                     return Plugins.Enable(gameRoot, t[0]);
                 }
                 case "plugin-disable":
                 {
                     var t = Tail(args, "--plugin-disable");
-                    if (t.Count < 1) return Usage("--plugin-disable <插件id>");
+                    if (t.Count < 1) return Usage("--plugin-disable <plugin id>");
                     return Plugins.Disable(gameRoot, t[0]);
                 }
                 case "plugin-info":
                 {
                     var t = Tail(args, "--plugin-info");
-                    if (t.Count < 1) return Usage("--plugin-info <插件id>");
+                    if (t.Count < 1) return Usage("--plugin-info <plugin id>");
                     return Plugins.Info(gameRoot, t[0]);
                 }
                 case "plugin-install":
                 {
                     var t = Tail(args, "--plugin-install");
-                    if (t.Count < 1) return Usage("--plugin-install <目录或.ntlplugin> [--force]");
+                    if (t.Count < 1) return Usage("--plugin-install <dir or .ntlplugin> [--force]");
                     return Plugins.Install(gameRoot, t[0], Flag(args, "--force"));
                 }
                 case "plugin-remove":
                 {
                     var t = Tail(args, "--plugin-remove");
-                    if (t.Count < 1) return Usage("--plugin-remove <插件id> [--force]");
+                    if (t.Count < 1) return Usage("--plugin-remove <plugin id> [--force]");
                     return Plugins.Remove(gameRoot, t[0], Flag(args, "--force")) ? 0 : 2;
                 }
                 case "plugin-hooks":
@@ -437,7 +437,7 @@ public static class CliFeatures
                 case "theme-use":
                 {
                     var t = Tail(args, "--theme-use");
-                    if (t.Count < 1) return Usage("--theme-use <主题id>");
+                    if (t.Count < 1) return Usage("--theme-use <theme id>");
                     // Themes.Use already writes config.json and calls ApplyToGameConsole to generate console-theme.json internally,
                     // so it must not be called again here (would write to disk twice + print twice).
                     var rc = Themes.Use(gameRoot, t[0]);
@@ -447,14 +447,14 @@ public static class CliFeatures
                 case "theme-show":
                 {
                     var t = Tail(args, "--theme-show");
-                    if (t.Count < 1) return Usage("--theme-show <主题id>");
+                    if (t.Count < 1) return Usage("--theme-show <theme id>");
                     Console.WriteLine(Themes.Export(gameRoot, t[0]));
                     return 0;
                 }
                 case "theme-import":
                 {
                     var t = Tail(args, "--theme-import");
-                    if (t.Count < 1) return Usage("--theme-import <主题.json> [--force]");
+                    if (t.Count < 1) return Usage("--theme-import <theme.json> [--force]");
                     return Themes.Import(gameRoot, File.ReadAllText(t[0]), Flag(args, "--force"));
                 }
 
@@ -463,7 +463,7 @@ public static class CliFeatures
                 case "lang-use":
                 {
                     var t = Tail(args, "--lang-use");
-                    if (t.Count < 1) return Usage("--lang-use <语言码 zh|en|ja|ko|ru|es|de|fr|zh-TW>");
+                    if (t.Count < 1) return Usage("--lang-use <language code zh|en|ja|ko|ru|es|de|fr|zh-TW>");
                     var code = t[0].Trim().ToLowerInvariant();
                     // builder-cli-007: previously a missing language pack also exited 0 and wrote the invalid code into config.json
                     // (only the next command would discover that the language fell back to Chinese). Now the available list is validated first; on failure exit 1 and do not write the config.
@@ -489,7 +489,7 @@ public static class CliFeatures
                 case "lang-template":
                 {
                     var t = Tail(args, "--lang-template");
-                    if (t.Count < 1) return Usage("--lang-template <语言码> [--out 文件]");
+                    if (t.Count < 1) return Usage("--lang-template <language code> [--out <file>]");
                     var outPath = Opt(args, "--out") ?? Path.Combine(Paths.LangRoot(gameRoot), "template_" + t[0] + ".json");
                     LangPacks.ExportTemplate(gameRoot, t[0], outPath);
                     Console.WriteLine(L("[语言] 模板已导出 → {0}", outPath));

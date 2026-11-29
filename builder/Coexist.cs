@@ -194,9 +194,9 @@ public static class Coexist
             foreach (var raw in File.ReadLines(report, Encoding.UTF8).Take(12))
             {
                 var line = raw.Trim();
-                if (line.StartsWith("源:", StringComparison.Ordinal) ||
-                    line.StartsWith("源：", StringComparison.Ordinal))
-                    return line.Substring(2).Trim();
+                if (line.StartsWith("Source:", StringComparison.Ordinal) ||
+                    line.StartsWith("source:", StringComparison.Ordinal))
+                    return line.Substring("Source:".Length).Trim();
             }
         }
         catch { }

@@ -271,8 +271,8 @@ public static class DeploySelfCheck
                     rootUiOnly: string.Equals(chapter, "root", StringComparison.OrdinalIgnoreCase));
                     // Aligned with ContentCheck's semantics: only "fail" blocks the deploy; "warn" = the main font is insufficient,
                     // but some font the game text actually uses (fnt_main / fnt_ja_* …) covers it, so the product is still usable.
-                    bool cwarn = crep.Verdict == "警告";
-                    bool cok = crep.Verdict == "通过" || crep.Verdict == "跳过" || cwarn;
+                    bool cwarn = crep.Verdict == "warning";
+                    bool cok = crep.Verdict == "pass" || crep.Verdict == "skipped" || cwarn;
                     Check("(f)", L("内容级：文本 × 字体字形覆盖"), cok,
                         (cwarn ? L("[警告 主字体覆盖不足，但游戏会用到的字体覆盖得住] ") : "")
                         + crep.Detail + (crep.MissingCount > 0 ? L("；渲染不出样例: ") + crep.MissingSample : ""));

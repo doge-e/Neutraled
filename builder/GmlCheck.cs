@@ -52,7 +52,7 @@ public static class GmlCheck
             if (dirs.Length > 1) Console.WriteLine(L("  + {0}: 排入 {1} 条", meta.Id, got.Count));
         }
         Console.WriteLine(L("  待编译: {0} 条（新脚本 {1} / patch {2} / 对象事件 {3}）",
-            items.Count, items.Count(x => x.What == "新脚本"), nPatch, nEvt));
+            items.Count, items.Count(x => x.What == "new script"), nPatch, nEvt));
 
         // First pass: exactly like deployment (lay everything into one group)
         var bad = new List<string>();
@@ -110,14 +110,14 @@ public static class GmlCheck
                 var sn = stem;
                 if (used.Contains(sn)) sn = "ntl_" + safeId + "_" + stem;
                 used.Add(sn);
-                items.Add(((opt.Global ? "gml_GlobalScript_" : "gml_Script_") + sn, f, "新脚本"));
+                items.Add(((opt.Global ? "gml_GlobalScript_" : "gml_Script_") + sn, f, "new script"));
             }
         }
         foreach (var p in meta.Patches)
             items.Add((p.Target, Path.Combine(modDir, p.File), "patch"));
         foreach (var o in meta.Objects)
             foreach (var e in o.Events)
-                items.Add((ObjectEvents.CodeName(o.Name, e.Type, e.Subtype), Path.Combine(modDir, e.File), "对象事件 " + o.Name));
+                items.Add((ObjectEvents.CodeName(o.Name, e.Type, e.Subtype), Path.Combine(modDir, e.File), "object event " + o.Name));
         return items;
     }
 
@@ -166,7 +166,7 @@ public static class GmlCheck
         var code = opt.Dup
             ? UndertaleCode.CreateEmptyEntry(data, codeName)
             : (data.Code.ByName(codeName) ?? UndertaleCode.CreateEmptyEntry(data, codeName));
-        if (opt.Asset && what.StartsWith("新脚本", StringComparison.Ordinal))
+        if (opt.Asset && what.StartsWith("new script", StringComparison.Ordinal))
         {
             var asset = AssetName(codeName);
             if (asset != null && !data.Scripts.Any(s => string.Equals(s.Name?.Content, asset, StringComparison.Ordinal)))
@@ -206,7 +206,7 @@ public static class GmlCheck
                     case "res": o.Sprites = true; o.Sounds = true; break;
                     case "sprites": o.Sprites = true; break;
                     case "sounds": o.Sounds = true; break;
-                    default: throw new ArgumentException("未知模式: " + t + "（可用: check / asset / dup / global / deploy / res / sprites / sounds，逗号组合）");
+                    default: throw new ArgumentException("unknown mode: " + t + " (available: check / asset / dup / global / deploy / res / sprites / sounds, comma-separated)");
                 }
             return o;
         }

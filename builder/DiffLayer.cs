@@ -215,7 +215,7 @@ public static class DiffLayer
             ["author"] = layerAuthor,
             ["version"] = "1.0.0",
             ["enabled"] = true,
-            ["description"] = $"差异层：由 {Path.GetFileName(modified)} 相对官方基线的 {codes.Count} 个字节码改动提取（改动 {changed.Count} / 新增 {added.Count}）",
+            ["description"] = $"Diff layer: extracted from {codes.Count} bytecode changes in {Path.GetFileName(modified)} relative to the official baseline (changed {changed.Count} / added {added.Count})",
             ["references"] = references
         };
         File.WriteAllText(Path.Combine(modRoot, "mod.json"), JsonSerializer.Serialize(modJson, JsonOpts));

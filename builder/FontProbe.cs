@@ -34,7 +34,7 @@ public static class FontProbe
                 Console.WriteLine($"      TEX {tex0.Name?.Content} {tex0.TextureWidth}x{tex0.TextureHeight} Scaled={tex0.Scaled} Mips={tex0.GeneratedMips} External={tex0.TextureExternal}");
             var im0 = tex0?.TextureData?.Image;
             if (im0 != null)
-                Console.WriteLine($"      IMG 存储位图 {im0.Width}x{im0.Height}（声明 {tex0!.TextureWidth}x{tex0.TextureHeight}；比值 {tex0.TextureWidth / (double)Math.Max(1, im0.Width):0.###}）");
+                Console.WriteLine($"      IMG stored bitmap {im0.Width}x{im0.Height} (declared {tex0!.TextureWidth}x{tex0.TextureHeight}; ratio {tex0.TextureWidth / (double)Math.Max(1, im0.Width):0.###})");
         }
         foreach (var f in data.Fonts)
         {
@@ -71,14 +71,14 @@ public static class FontProbe
                 prevCh = g.Character;
                 if (!seenCh.Add(g.Character)) dupChars.Add(g.Character);
             }
-            Console.WriteLine($"  [自检] {nm}: 字形 {f.Glyphs.Count} 逆序对 {inversions} 重复Char {dupChars.Count}" +
-                              (dupChars.Count > 0 ? " 例: " + string.Join(",", dupChars.Take(8).Select(c => "U+" + c.ToString("X4"))) : ""));
+            Console.WriteLine($"  [self-check] {nm}: glyphs {f.Glyphs.Count} inversions {inversions} duplicate chars {dupChars.Count}" +
+                              (dupChars.Count > 0 ? " e.g.: " + string.Join(",", dupChars.Take(8).Select(c => "U+" + c.ToString("X4"))) : ""));
             bool interesting = f.Glyphs.Any(x => x.Character == 0xE4 || x.Character == 0x416 || x.Character == 0x8FD9);
             if (!nm.StartsWith("ntl_font") && !interesting) continue;
             foreach (var cp in new int[] { 0x41, 0x75, 0x67, 0xE4, 0xFC, 0xDF, 0x430, 0x432, 0x7BC0, 0x8FD9, 0x662F, 0x4F46, 0x82E5, 0x5E73, 0x8861, 0x88AB })
             {
                 var gl = f.Glyphs.FirstOrDefault(x => x.Character == cp);
-                if (gl == null) { Console.WriteLine($"        缺失 U+{cp:X4}"); continue; }
+                if (gl == null) { Console.WriteLine($"        missing U+{cp:X4}"); continue; }
                 Console.WriteLine($"        U+{cp:X4} -> {gl.SourceWidth}x{gl.SourceHeight} @({gl.SourceX},{gl.SourceY}) Shift={gl.Shift} Offset={gl.Offset}");
             }
         }

@@ -45,7 +45,7 @@ public static class ObjectProbe
             }
             Console.WriteLine(L("房间 {0}: {1} x {2}  速度 {3}  持久 {4}  标志 {5}", rn, room.Width, room.Height, room.Speed, room.Persistent, room.Flags));
             Console.WriteLine(L("  创建代码 {0}  视图 {1}  背景 {2}  实例 {3}  图块 {4}  层 {5}",
-                room.CreationCodeId?.Name?.Content ?? "(无)", room.Views?.Count ?? 0, room.Backgrounds?.Count ?? 0,
+                room.CreationCodeId?.Name?.Content ?? "(none)", room.Views?.Count ?? 0, room.Backgrounds?.Count ?? 0,
                 room.GameObjects?.Count ?? 0, room.Tiles?.Count ?? 0, room.Layers?.Count ?? 0));
             foreach (var g in room.GameObjects ?? new UndertalePointerList<UndertaleRoom.GameObject>())
                 Console.WriteLine(L("  实例 {0} @ ({1},{2}) 缩放 ({3},{4}) 创建代码 {5}", g.ObjectDefinition?.Name?.Content ?? "?",
@@ -64,14 +64,14 @@ public static class ObjectProbe
         if (objectName == "apicheck")
         {
             var t = data.GeneralInfo.RoomOrder.GetType();
-            Console.WriteLine("类型: " + t.FullName);
+            Console.WriteLine("Type: " + t.FullName);
             foreach (var m in t.GetMethods().Where(m => m.Name is "Add" or "Insert" && m.IsPublic))
                 Console.WriteLine("  " + m.ReturnType.Name + " " + m.Name + "(" + string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name)) + ")");
             foreach (var c in typeof(UndertaleResourceById<UndertaleRoom, UndertaleChunkROOM>).GetConstructors())
                 Console.WriteLine("  ctor UndertaleResourceById(" + string.Join(", ", c.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name)) + ")");
             foreach (var tp in new[] { typeof(UndertaleRoom), typeof(UndertaleRoom.View), typeof(UndertaleRoom.Background), typeof(UndertaleRoom.GameObject) })
             {
-                Console.WriteLine("== " + tp.Name + " 属性类型");
+                Console.WriteLine("== " + tp.Name + " property types");
                 foreach (var p in tp.GetProperties().OrderBy(p => p.Name))
                     Console.WriteLine("   " + p.PropertyType.Name + " " + p.Name);
             }
@@ -89,7 +89,7 @@ public static class ObjectProbe
             // Room order = the n in room_goto(n): a layer cannot change rooms, so the room tables of the base and of the mod must match item by item
             Console.WriteLine(L("RoomOrder: {0} 条  类型 {1}", data.GeneralInfo.RoomOrder.Count, data.GeneralInfo.RoomOrder.GetType().FullName));
             foreach (var e in data.GeneralInfo.RoomOrder.Skip(Math.Max(0, data.GeneralInfo.RoomOrder.Count - 3)))
-                Console.WriteLine("  末位 " + (e.Resource?.Name?.Content ?? "?"));
+                Console.WriteLine("  last " + (e.Resource?.Name?.Content ?? "?"));
             for (int i = 0; i < data.Rooms.Count; i++)
                 Console.WriteLine(i.ToString().PadLeft(4) + "  " + (data.Rooms[i].Name?.Content ?? "?"));
             return 0;
