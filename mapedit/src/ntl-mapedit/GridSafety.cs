@@ -5,27 +5,27 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// DataGridView 的防御层。
+/// Defensive layer for DataGridView.
 ///
-/// 背景（真机缺陷，2026-11-10）：战斗编辑里敌人表的「对象」是 DataGridViewComboBoxColumn，
-/// 如果单元格值是下拉列表里不存在的字符串（旧 sidecar 里存了别的章节的对象名、或自检故意写的
-/// obj_definitely_not_in_data_win），DataGridView 会抛 System.ArgumentException: DataGridViewComboBoxCell 值无效，
-/// 且没有 DataError 处理器 → 弹 WinForms 默认错误框，整场战斗都编辑不了。
+/// Background (real-device defect, 2026-11-10): the enemy table's "object" column in battle editing is a DataGridViewComboBoxColumn,
+/// and if a cell value is a string not in the drop-down list (an old sidecar storing another chapter's object name, or the self-test deliberately writing
+/// obj_definitely_not_in_data_win), DataGridView throws System.ArgumentException: DataGridViewComboBoxCell value is not valid,
+/// and with no DataError handler → WinForms pops its default error dialog and the whole battle becomes uneditable.
 ///
-/// 处理原则：
-///  1) 所有表格都挂 DataError：不弹默认框、不抛异常，把错误写进 Debug（--selftest 时能看到）。
-///  2) 给下拉单元格写值时，值不在 Items 里就补进去（保留原值，不让用户的数据被静默改写）。
+/// Principles:
+///  1) Every grid gets a DataError handler: no default dialog, no exception, the error goes to Debug (visible with --selftest).
+///  2) When writing a value to a combo cell, add it to Items if missing (keep the value, never silently rewrite user data).
 /// </summary>
 internal static class GridSafety
 {
-    /// <summary>给表格挂上 DataError 处理器，避免默认错误对话框打断编辑。</summary>
+    /// <summary>Attaches a DataError handler to a grid so the default error dialog cannot interrupt editing.</summary>
     public static void Attach(DataGridView? grid)
     {
         if (grid == null) return;
         grid.DataError += (_, e) =>
         {
-            // ThrowException=false 是官方推荐的"替换默认对话框"方式；Value 保留在单元格里，
-            // 用户仍能看到原值，只是下拉列表里没有对应项（下一次 SetComboValue 会补进去）。
+            // ThrowException=false is the documented way to replace the default dialog; the Value stays in the cell,
+            // so users still see the original value, it is just absent from the list (the next SetComboValue adds it).
             e.ThrowException = false;
             System.Diagnostics.Debug.WriteLine(
                 $"[grid] {e.Context}: {e.Exception?.GetType().Name}: {e.Exception?.Message}");
@@ -33,8 +33,8 @@ internal static class GridSafety
     }
 
     /// <summary>
-    /// 给 ComboBox 单元格写值：值不存在时先补进 Items，再赋值。
-    /// 用于加载 sidecar / 导入数据，保证旧数据或跨章节对象名不会让表格崩掉。
+    /// Writes a value to a ComboBox cell: adds it to Items first if missing, then assigns.
+    /// Used when loading sidecars / importing data, so old data or cross-chapter object names cannot break the grid.
     /// </summary>
     public static void SetComboValue(DataGridViewRow? row, int columnIndex, string? value)
     {
@@ -48,7 +48,7 @@ internal static class GridSafety
         row.Cells[columnIndex].Value = value;
     }
 
-    /// <summary>按列名写 ComboBox 值（列名不存在时退化为普通赋值）。</summary>
+    /// <summary>Writes a ComboBox value by column name (falls back to a plain assignment if the column is missing).</summary>
     public static void SetComboValue(DataGridViewRow? row, string columnName, string? value)
     {
         if (row?.DataGridView == null) return;

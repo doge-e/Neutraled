@@ -5,13 +5,13 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 原版事件 / 代码窗口：左边是事件清单与解析出的对白行（含条件/三态），右边是**可编辑**的反编译代码。
+/// Vanilla event / code window: the left side lists events and parsed dialogue lines (conditions/three-state), the right side is **editable** decompiled code.
 ///
-/// 「可编辑」的落点（与 MER 其它编辑一致的三层链路）：
-///   编辑 → 记进 sidecar 的 codeOverrides → 生成 mod 的 objects/code/&lt;条目&gt;.gml
-///   → `ntl-gui --deploy` 时由 builder 用 CodeImportGroup 重新编译进 data.win。
-/// 这里点「保存代码改写」**不碰 data.win**，只记录；界面会如实标「已记录待部署」。
-/// 真正编译发生部署期，语法错误会在部署日志里报出来（这里不做假校验）。
+/// Where "editable" lands (the same three-step chain as other MER edits):
+///   edit → recorded into the sidecar's codeOverrides → generates the mod's objects/code/&lt;entry&gt;.gml
+///   → on `ntl-gui --deploy` the builder recompiles it into data.win with CodeImportGroup.
+/// Clicking "Save code override" here **does not touch data.win**, it only records; the UI honestly marks "recorded, pending deploy".
+/// The real compilation happens at deploy time; syntax errors show up in the deploy log (no fake validation here).
 /// </summary>
 public sealed class VanillaCodeDialog : Form
 {
@@ -55,8 +55,8 @@ public sealed class VanillaCodeDialog : Form
         _roomName = roomName ?? "";
 
         Text = "原版事件 / 代码 — " + GameData.Name(obj.Name);
-        // 代码是这窗口的主内容：默认给足空间（1718×918 的屏幕上几乎占满可用区域），
-        // 左栏只留事件/对白列表的窄条，按 F11 还能把左栏整个折叠掉。
+        // Code is the main content of this window: give it plenty of space by default (nearly fills the usable area on a 1718×918 screen),
+        // keep the left pane as a narrow strip for the event/dialogue list; F11 can collapse the left pane entirely.
         Size = new Size(1500, 872);
         MinimumSize = new Size(1080, 640);
         StartPosition = FormStartPosition.CenterParent;
@@ -77,8 +77,8 @@ public sealed class VanillaCodeDialog : Form
             Orientation = Orientation.Vertical,
             SplitterWidth = 6,
             BackColor = Theme.Bg0,
-            // 顺序很重要：WinForms 的 PanelNMinSize setter 会立刻校验 SplitterDistance，
-            // 在默认 150 宽上设 300/420 会抛 "SplitterDistance must be between Panel1MinSize and Width - Panel2MinSize"。
+            // Order matters: WinForms' PanelNMinSize setter validates SplitterDistance immediately,
+            // setting 300/420 on the default 150 width throws "SplitterDistance must be between Panel1MinSize and Width - Panel2MinSize".
             Size = new Size(1060, 540),
             SplitterDistance = 420,
             Panel1MinSize = 240,
@@ -115,7 +115,7 @@ public sealed class VanillaCodeDialog : Form
         _lineList.SelectedIndexChanged += (s, e) => ShowSelectedLineCode();
         left.Controls.Add(_lineList);
 
-        // ---- 右侧：可编辑代码 ----
+        // ---- right side: editable code ----
         bool canSave = _battles != null;
         _codeLabel.Dock = DockStyle.Top;
         _codeLabel.Height = 40;
@@ -174,15 +174,15 @@ public sealed class VanillaCodeDialog : Form
         toolbar.Controls.Add(_revertBtn);
 
         _code.ReadOnly2 = false;
-        // 默认折行：长语句（stringsetloc 的 key、长条件）不折行就只能横向拖着读，
-        // 看起来像「一行挤成一坨」。要对齐 UTMT 的逐行视图时取消勾选「自动换行」。
+        // word wrap by default: long statements (stringsetloc keys, long conditions) would otherwise only be readable by dragging horizontally,
+        // looking like "one line crammed into a blob". Uncheck "Word wrap" to match UTMT's per-line view.
         _code.WordWrap = true;
-        // 必须显式 Dock=Fill：CodeEditor 是 UserControl，默认尺寸 150×100，
-        // 少了这行就变成「一条窄竖条贴在右栏左上角」（2026-11-19 用户实测报的 bug）。
+        // Dock=Fill must be set explicitly: CodeEditor is a UserControl with a default size of 150×100,
+        // without this line it becomes "a narrow vertical strip stuck in the top-left of the right pane" (bug reported by real use on 2026-11-19).
         _code.Dock = DockStyle.Fill;
 
-        // 元数据条（对齐 UTMT 的代码属性：Name / Locals / Arguments / Offset）。
-        // Dock=Top 的排版规则是「后添加的更靠上」，所以先加它、再加 _codeLabel，它就显示在标题行下方。
+        // metadata strip (matching UTMT's code properties: Name / Locals / Arguments / Offset).
+        // Dock=Top lays out "last added goes topmost", so add it first and then _codeLabel to show it below the title row.
         _metaLabel.Dock = DockStyle.Top;
         _metaLabel.Height = 22;
         _metaLabel.Padding = new Padding(0, 2, 0, 0);
@@ -241,7 +241,7 @@ public sealed class VanillaCodeDialog : Form
         RefreshEvents();
     }
 
-    /// <summary>折叠/展开左栏（事件 + 对白列表），让代码区铺满整窗。</summary>
+    /// <summary>Collapses/expands the left pane (events + dialogue list) so the code area fills the whole window.</summary>
     private void ToggleZoom()
     {
         _split.Panel1Collapsed = !_split.Panel1Collapsed;
@@ -295,7 +295,7 @@ public sealed class VanillaCodeDialog : Form
             string inh = ev.Inherited ? "（继承自 " + ev.OwnerObject + "）" : "";
             bool over = _battles?.CodeOverrideFor(ev.CodeName) != null;
             string mark = over ? "  ✎已改写" : "";
-            // 人话在前、引擎名在后（对照 UTMT 时仍能一眼认出原名）
+            // plain language first, engine name after (so the original name is still recognizable when checking against UTMT)
             _eventList.Items.Add(new EventRow(ev, $"{HumanText.Event(ev.Name)}  ({ev.Name}){inh}  ·  {ev.Lines.Count} 行（可达 {reach}）{mark}"));
         }
         if (_instanceCode != null)
@@ -323,7 +323,7 @@ public sealed class VanillaCodeDialog : Form
 
     private VanillaEventInfo? SelectedEvent => (_eventList.SelectedItem as EventRow)?.Ev;
 
-    /// <summary>当前代码框对应的 code 条目：名称、事件名、data.win 里的反编译原文（= 未改写时的基线）。</summary>
+    /// <summary>The code entry the current code box corresponds to: name, event name, decompiled original text in data.win (= baseline when not overridden).</summary>
     private (string Name, string EventName, string? Original)? CurrentEntry()
     {
         if (_eventList.SelectedItem is not EventRow row) return null;
@@ -360,7 +360,7 @@ public sealed class VanillaCodeDialog : Form
         if (_lineList.Items.Count > 0) _lineList.SelectedIndex = 0;
     }
 
-    /// <summary>把某个 code 条目载入编辑框：优先显示已记录的改写，否则显示 data.win 里的反编译结果。</summary>
+    /// <summary>Loads a code entry into the editor: shows the recorded override if any, otherwise the decompiled result from data.win.</summary>
     private void LoadCode(UndertaleCode? code)
     {
         var nm = code?.Name?.Content;
@@ -373,8 +373,8 @@ public sealed class VanillaCodeDialog : Form
     }
 
     /// <summary>
-    /// 代码元数据条：条目名 + 指令数/局部变量/参数/字节数 + 「属于哪个对象、哪个事件（人话）」。
-    /// 对应 UTMT 代码视图右上角那几条 Name / Locals count / Arguments count / Offset。
+    /// Code metadata strip: entry name + instruction count/locals/arguments/byte size + "which object, which event (in plain language)".
+    /// Corresponds to the Name / Locals count / Arguments count / Offset shown at the top right of UTMT's code view.
     /// </summary>
     private void UpdateMeta(UndertaleCode? code)
     {
@@ -537,8 +537,8 @@ public sealed class VanillaCodeDialog : Form
     }
 
     /// <summary>
-    /// 代码查看器（实例创建代码 / 预创建代码 / 房间创建代码）。
-    /// 传了 <paramref name="battles"/> 与 <paramref name="codeName"/> 时同样可以改写并保存进 mod。
+    /// Code viewer (instance creation code / pre-create code / room creation code).
+    /// When <paramref name="battles"/> and <paramref name="codeName"/> are passed, the code can likewise be overridden and saved into the mod.
     /// </summary>
     public static void ShowCode(Form owner, string title, string? code, BattleProject? battles = null,
         string? codeName = null, string? objectName = null, string? eventName = null, string? roomName = null)

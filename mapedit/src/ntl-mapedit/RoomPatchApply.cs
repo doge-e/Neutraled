@@ -3,7 +3,7 @@ using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
 
-/// <summary>把 sidecar 里的房间差分回灌进内存 data（打开原版基线时看到上次保存的改动）。</summary>
+/// <summary>Replay the room diff from the sidecar into the in-memory data (so opening a vanilla baseline shows the last saved changes).</summary>
 public sealed class RoomPatchApplyResult
 {
     public int RoomsAdded;
@@ -31,11 +31,11 @@ public sealed class RoomPatchApplyResult
 }
 
 /// <summary>
-/// RoomPatch / NewRoomDef 的运行时应用器（与 builder/RoomPatches.cs 的语义保持一致）。
-/// 同一份实现给 GUI 打开工程时回灌、给 CLI 自检做差分回环（diff → apply → 再 diff 应为空）。
+/// Runtime applier for RoomPatch / NewRoomDef (semantics kept in sync with builder/RoomPatches.cs).
+/// The same implementation replays when the GUI opens a project and round-trips the diff for the CLI self-test (diff → apply → diff again should be empty).
 ///
-/// 应用顺序（镜像 builder）：房间头 → 删图层 → 加图层 → 删实例 → 改实例 → 加实例 →
-/// 旧式瓦片整层替换 → 原生瓦片逐格写入 → 房间改名（最后）。
+/// Apply order (mirrors the builder): room header → delete layers → add layers → delete instances → edit instances → add instances →
+/// legacy tile whole-layer replace → native tile per-cell writes → room rename (last).
 /// </summary>
 public static class RoomPatchApply
 {
@@ -64,8 +64,8 @@ public static class RoomPatchApply
             room.DrawBackgroundColor = nr.DrawBackgroundColor;
             if (nr.Layers.Count > 0)
             {
-                // 模板房间的图层结构不一定等于 mod 声明的内容：清掉再用声明的图层重建，
-                // 这样 diff → apply → 再 diff 才能收敛为空。
+                // A template room's layer structure need not match what the mod declares: clear it and rebuild from the declared layers,
+                // so diff → apply → diff again converges to empty.
                 RoomEdit.ClearLayers(room);
                 FillLayers(data, room, nr.Layers, nr.Name, res);
             }
@@ -193,7 +193,7 @@ public static class RoomPatchApply
                 if (set > 0) { res.TilesWritten += set; touched = true; }
             }
 
-            // 改名最后做：其它字段仍按旧名定位房间
+            // Rename last: the other fields still locate the room by its old name
             if (!string.IsNullOrWhiteSpace(p.Rename))
             {
                 string newName = p.Rename!.Trim();
@@ -217,7 +217,7 @@ public static class RoomPatchApply
                 }
             }
 
-            // 删除房间的安全表达：从房间顺序摘除（保留资源与编号），最后做
+            // Safe way to delete a room: remove it from the room order (keeping the resource and index), done last
             if (p.RemoveFromOrder == true)
             {
                 var order = data.GeneralInfo?.RoomOrder;
@@ -239,7 +239,7 @@ public static class RoomPatchApply
         return res;
     }
 
-    // ------------------------------------------------------------------ 图层
+    // ------------------------------------------------------------------ Layers
 
     private static void FillLayers(UndertaleData data, UndertaleRoom room, IReadOnlyList<RoomLayer> specs,
         string roomName, RoomPatchApplyResult res)
@@ -254,7 +254,7 @@ public static class RoomPatchApply
         }
     }
 
-    /// <summary>按规格建图层：同名已存在就复用（不重复建层），否则按 type 新建。</summary>
+    /// <summary>Build layers per spec: reuse an existing same-name layer (never create duplicates), otherwise create by type.</summary>
     private static UndertaleRoom.Layer? EnsureLayer(UndertaleData data, UndertaleRoom room, RoomLayer spec,
         string roomName, RoomPatchApplyResult res)
     {
@@ -425,7 +425,7 @@ public static class RoomPatchApply
         return true;
     }
 
-    // ------------------------------------------------------------------ 实例字段
+    // ------------------------------------------------------------------ Instance fields
 
     private static int ApplyFields(UndertaleData data, UndertaleRoom room, UndertaleRoom.GameObject inst,
         RoomInstancePatch mi, string roomName, RoomPatchApplyResult res)
@@ -464,7 +464,7 @@ public static class RoomPatchApply
         return n;
     }
 
-    // ------------------------------------------------------------------ 查找
+    // ------------------------------------------------------------------ Lookup
 
     public static UndertaleRoom? FindRoom(UndertaleData data, string name)
     {

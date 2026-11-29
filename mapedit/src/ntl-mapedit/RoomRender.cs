@@ -32,7 +32,7 @@ public static class RoomRender
 
     /// <summary>
     /// Same as <see cref="RenderScaled(GameData, UndertaleRoom, float, bool)"/> but draws only the instances for
-    /// which <paramref name="instanceFilter"/> returns true (P2-2「只显示所选分类」). A null filter draws everything,
+    /// which <paramref name="instanceFilter"/> returns true (P2-2 "show only the selected categories"). A null filter draws everything,
     /// so every existing caller (export, room-list thumbnails) keeps producing a complete image **without** any
     /// category colouring: colour is a canvas-only overlay, never baked into the exported PNG.
     /// </summary>

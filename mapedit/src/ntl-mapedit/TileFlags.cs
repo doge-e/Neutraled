@@ -3,26 +3,26 @@ using System.Drawing;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 原生 GMS2 tile 的翻转/旋转位（P0-7）。
+/// Native GMS2 tile flip/rotate bits (P0-7).
 ///
-/// 位定义必须和 <see cref="GameData.FlagsToRotateFlip"/> 严格一致，否则编辑器里看到的
-/// 和游戏运行时渲染出来的会不一样：
-///   bit0 (1) = 水平镜像，bit1 (2) = 垂直镜像，bit2 (4) = 顺时针 90°。
+/// The bit definitions must match <see cref="GameData.FlagsToRotateFlip"/> exactly, otherwise what the editor shows
+/// and what the game renders at runtime will differ:
+///   bit0 (1) = horizontal mirror, bit1 (2) = vertical mirror, bit2 (4) = 90 deg clockwise.
 ///
-/// 为什么用 XOR：这三个操作都是自身的逆运算，而且彼此可交换，正好构成 GF(2)^3 的 8 元素群。
-/// 于是「再翻一次」就是同一个位再异或一次，任意顺序组合的结果都一致（flags=3 即 180°，
-/// 连续四次旋转 90° 回到 0），不需要维护变换矩阵，也不会出现越界值。
+/// Why XOR: all three operations are their own inverse and commute with one another, exactly forming the 8-element group GF(2)^3.
+/// So "flip once more" is just XORing the same bit again, and any combination in any order gives the same result (flags=3 means 180 deg,
+/// four consecutive 90 deg rotations return to 0) - no transform matrix to maintain, and no out-of-range value can appear.
 /// </summary>
 public static class TileFlags
 {
-    /// <summary>合法的位掩码（GMS2 只用了低 3 位）。</summary>
+    /// <summary>Legal bit mask (GMS2 only uses the low 3 bits).</summary>
     public const int Mask = 0b111;
 
     public const int HorizontalBit = 1;
     public const int VerticalBit = 2;
     public const int Rotate90Bit = 4;
 
-    /// <summary>一次翻转/旋转动作。写进 Inspector 的三个按钮和 Keymap 的三条命令共用。</summary>
+    /// <summary>One flip/rotate action. Shared by the three Inspector buttons and the three Keymap commands.</summary>
     public enum Op
     {
         FlipHorizontal,
@@ -30,7 +30,7 @@ public static class TileFlags
         Rotate90,
     }
 
-    /// <summary>动作对应的位（互斥的单一生成元）。</summary>
+    /// <summary>The bit for the action (a single mutually exclusive generator).</summary>
     public static int BitOf(Op op) => op switch
     {
         Op.FlipHorizontal => HorizontalBit,
@@ -40,17 +40,17 @@ public static class TileFlags
     };
 
     /// <summary>
-    /// 在已有 flags 上叠加一次动作，返回新的 flags（保留在低 3 位）。
-    /// 对任意 8 种输入与 3 种动作，连续做两次同一动作都会回到原值 —— 自测按这个不变量断言。
+    /// Applies one action on top of the existing flags and returns the new flags (kept within the low 3 bits).
+    /// For every one of the 8 inputs and 3 actions, applying the same action twice returns to the original value - the self-test asserts this invariant.
     /// </summary>
     public static int Toggle(int flags, Op op) => (flags & Mask) ^ BitOf(op);
 
-    /// <summary>该 flags 是否含某个位（Inspector 显示当前状态用）。</summary>
+    /// <summary>Whether the flags contain a given bit (used by the Inspector to show the current state).</summary>
     public static bool Has(int flags, Op op) => (flags & BitOf(op)) != 0;
 
     /// <summary>
-    /// 人类可读描述，用中文列出当前位（属性面板里代替原来的「翻转/旋转位」占位文字）。
-    /// 只描述实际设置过的位，不在心里把 水平+垂直 化简成 180° 之外的东西 —— 位是原样存盘的。
+    /// Human-readable description listing the current bits in Chinese (replaces the old "flip/rotate bits" placeholder text in the property panel).
+    /// Describes only the bits actually set, without silently simplifying horizontal+vertical into 180 deg or anything else - the bits are stored as they are.
     /// </summary>
     public static string Describe(int flags)
     {

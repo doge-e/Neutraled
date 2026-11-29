@@ -3,33 +3,33 @@ using System.Drawing;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 放置工具的拖动连续放置去重器（P0-9）。
+/// Deduplicator for continuous placement while dragging with the place tool (P0-9).
 ///
-/// 需求是「按住左键拖过一片区域就沿路各放一个」：按下时先放光标下那一个，之后光标每进入
-/// 一个还没放过的格子再放一个；同一格来回拖动不重复放（否则一次拖动会堆出几十个重复实例，
-/// 撤起来也很痛苦）。抬起时清空，下一次拖动重新计数。
+/// The requirement is "hold the left button and drag across an area to place one along the path": on press, place the one under the cursor first, then each time the cursor enters
+/// a cell not yet placed in this drag, place another one; dragging back and forth over the same cell does not re-place (otherwise one drag would pile up dozens of duplicate instances,
+/// and undoing that is painful too). Cleared on release; the next drag starts counting afresh.
 ///
-/// 这里做成不依赖 WinForms / 文档的纯逻辑，自测就能直接模拟一串鼠标世界坐标，
-/// 断言「落点数 + 去重」而不是靠人去拖窗口。
+/// This is kept as pure logic independent of WinForms / the document, so the self-test can feed a series of mouse world coordinates directly
+/// and assert "placement count + dedup" instead of relying on someone dragging the window.
 /// </summary>
 public sealed class PlaceDragTracker
 {
     private readonly HashSet<(int X, int Y)> _placed = new();
 
-    /// <summary>本次拖动是否处于按住状态（Begin 之后、End 之前）。</summary>
+    /// <summary>Whether this drag is currently pressed (after Begin, before End).</summary>
     public bool Active { get; private set; }
 
-    /// <summary>本次拖动已经放置过的格子数（去重后）。</summary>
+    /// <summary>Number of cells already placed in this drag (after dedup).</summary>
     public int Count => _placed.Count;
 
-    /// <summary>按下时调用：重置记录并进入按下状态。</summary>
+    /// <summary>Called on press: resets the record and enters the pressed state.</summary>
     public void Begin()
     {
         Active = true;
         _placed.Clear();
     }
 
-    /// <summary>抬起时调用：退出按下状态并丢弃记录。</summary>
+    /// <summary>Called on release: leaves the pressed state and discards the record.</summary>
     public void End()
     {
         Active = false;
@@ -37,8 +37,8 @@ public sealed class PlaceDragTracker
     }
 
     /// <summary>
-    /// 该格是不是本次拖动里第一次到达：是则记账并返回 true（调用方去放置），
-    /// 否则返回 false（同一格重复经过 / 还没按下，都不放置）。
+    /// Whether this cell is first reached in this drag: if so, record it and return true (the caller places the instance),
+    /// otherwise return false (re-entering the same cell / not pressed yet both mean no placement).
     /// </summary>
     public bool ShouldPlace(int cellX, int cellY)
     {
@@ -49,9 +49,9 @@ public sealed class PlaceDragTracker
     public bool Contains(int cellX, int cellY) => _placed.Contains((cellX, cellY));
 
     /// <summary>
-    /// 世界坐标 → 放置格。用 Round 而不是 Floor：和 <c>CanvasPanel.SnapPoint</c> 的吸附规则一致，
-    /// 于是「进入新格子」与「吸附后落点变化」是同一个事件，不会出现光标没变而落点跳格。
-    /// 负坐标（房间外）也对称处理；网格尺寸非法时退化成 1px。
+    /// World coordinates → placement cell. Uses Round, not Floor, to match <c>CanvasPanel.SnapPoint</c>'s snapping rule,
+    /// so "entered a new cell" and "snapped landing point changed" are the same event; the landing cell cannot jump while the cursor stays put.
+    /// Negative coordinates (outside the room) are handled symmetrically too; an invalid grid size degrades to 1px.
     /// </summary>
     public static (int X, int Y) CellOf(PointF world, int gridSize)
     {

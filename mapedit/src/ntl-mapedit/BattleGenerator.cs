@@ -11,10 +11,10 @@ public sealed class GenerateResult
     public int DataFiles { get; set; }
 }
 
-/// <summary>把工程生成成一个可直接放进 Neutraled/mods 的 mod 目录。</summary>
+/// <summary>Generates the project into a mod directory that can be dropped straight into Neutraled/mods.</summary>
 public static class BattleGenerator
 {
-    /// <summary>生成器为该 mod 建的自定义敌人对象名（配置里可直接引用，任何章节都存在）。</summary>
+    /// <summary>Name of the custom enemy object the generator creates for this mod (can be referenced directly in config; it exists in every chapter).</summary>
     public static string EnemyObjectName(string modId) => "ntlb_" + Safe(modId) + "_enemy";
 
 
@@ -44,7 +44,7 @@ public static class BattleGenerator
 
         var result = new GenerateResult { ModDir = modDir };
 
-        // 绑定到地图实体的战斗：触发条件直接取地图上的房间/坐标（用户只在地图上选中实体，不必手填房间）
+        // Battles bound to map entities: the trigger takes the room/coordinates straight from the map (the user just selects the entity on the map, no need to type the room by hand)
         foreach (var b in file.Battles)
         {
             if (string.IsNullOrWhiteSpace(b.Trigger.Room)) b.Trigger.Room = b.Room;
@@ -77,9 +77,9 @@ public static class BattleGenerator
             }
         }
 
-        // 1) 数据：内嵌一份（不依赖 files 路径），同时写一份人可读的到 files/
-        //    代码覆盖的 GML 源码不进运行期 JSON：它们体积大、原样塞进 GML 字符串要多层转义，
-        //    而且运行期（ntlb_init）根本用不到 —— 由部署器直接编译进 data.win。
+        // 1) Data: embed a copy (no dependence on files paths), and also write a human-readable one to files/
+        //    GML sources covered by code overrides do not go into the runtime JSON: they are large, embedding them verbatim into a GML string needs several levels of escaping,
+        //    and the runtime (ntlb_init) does not need them at all - the deployer compiles them straight into data.win.
         var savedCodeOverrides = file.CodeOverrides;
         string json;
         try
@@ -94,7 +94,7 @@ public static class BattleGenerator
         File.WriteAllText(Path.Combine(gmlDir, "ntlb_data.gml"), dataGml, new UTF8Encoding(false));
         result.GmlFiles++;
 
-        // 1.5) 原版文本改写：按 lang key 覆盖，不改 data.win。
+        // 1.5) Vanilla text rewrites: overridden by lang key, without modifying data.win.
         var ov = new StringBuilder();
         ov.AppendLine("/// 由 ntl-battle 生成：原版文本改写（覆盖 global.lang_map，不改 data.win）。");
         ov.AppendLine("/// 每一条对应编辑器里「编辑本房间原版对话」保存的文本；返回覆盖条数。");
@@ -109,7 +109,7 @@ public static class BattleGenerator
         File.WriteAllText(Path.Combine(gmlDir, "ntlb_apply_text_overrides.gml"), ov.ToString(), new UTF8Encoding(false));
         result.GmlFiles++;
 
-        // 2) 运行时 GML
+        // 2) Runtime GML
         foreach (var kv in RuntimeTemplates.Files)
         {
             var text = kv.Value
@@ -122,7 +122,7 @@ public static class BattleGenerator
             result.GmlFiles++;
         }
 
-        // 2.5) 每个 mod 设置项一个面板动作脚本（ntl_menu_add 的 action 按脚本名查找，文件名必须等于脚本名）。
+        // 2.5) One panel action script per mod setting (ntl_menu_add looks the action up by script name, so the file name must equal the script name).
         for (int i = 0; i < file.Settings.Count; i++)
         {
             var actName = prefix + "_setting_" + i.ToString();
@@ -132,7 +132,7 @@ public static class BattleGenerator
             result.GmlFiles++;
         }
 
-        // 3) 入口
+        // 3) Entry point
         var main = new StringBuilder();
         main.AppendLine("/// 由 ntl-battle 生成的战斗 mod 入口：Neutraled 在启动时执行一次。");
         main.AppendLine("/// 配置内嵌在本入口脚本里（注入器只会给入口脚本改名，同一 mod 的其它脚本名是模板公共名）。");
@@ -142,7 +142,7 @@ public static class BattleGenerator
         main.AppendLine("if (_ntlb_text_n > 0) ntl_log(\"ntlb\", \"[文本] 原版文本改写 \" + string(_ntlb_text_n) + \" 条（lang key 覆盖）\");");
         File.WriteAllText(Path.Combine(gmlDir, "main.gml"), main.ToString(), new UTF8Encoding(false));
 
-        // 4) 对象事件
+        // 4) Object events
         var ev = new List<(string path, string body)>
         {
             ("objects/gml_Object_" + enemyObj + "_Create_0.gml", "ntlb_enemy_create();\n"),
@@ -167,7 +167,7 @@ public static class BattleGenerator
             result.ObjectFiles++;
         }
 
-        // 4.5) 原版代码覆盖：每一条一个 GML 文件，部署器按 codeOverrides 段编译替换。
+        // 4.5) Vanilla code overrides: one GML file each, which the deployer compiles and substitutes per the codeOverrides section.
         foreach (var co in file.CodeOverrides)
         {
             var rel = "objects/code/" + SafeFileName(co.CodeName) + ".gml";
@@ -181,7 +181,7 @@ public static class BattleGenerator
         var modJson = BuildModJson(file, enemyObj, bulletObj, owObj, textObj);
         File.WriteAllText(Path.Combine(modDir, "mod.json"), modJson, new UTF8Encoding(false));
 
-        // 6) files/ 给人看的副本（与运行期同款，同样不含代码覆盖源码）
+        // 6) files/ copies for humans (same as the runtime ones, likewise without the code-override sources)
         string readable;
         try
         {
@@ -224,7 +224,7 @@ public static class BattleGenerator
         return s;
     }
 
-    /// <summary>代码条目名转安全文件名（只留字母数字与 _ . -，其余换成 _）。</summary>
+    /// <summary>Turns a code entry name into a safe file name (keep only letters, digits and _ . -, replace the rest with _).</summary>
     private static string SafeFileName(string name)
     {
         var sb = new StringBuilder();
@@ -248,7 +248,7 @@ public static class BattleGenerator
         sb.AppendLine("  \"version\": " + JsonStr(string.IsNullOrWhiteSpace(mod.Version) ? "1.0.0" : mod.Version) + ",");
         sb.AppendLine("  \"enabled\": " + (mod.Enabled ? "true" : "false") + ",");
         sb.AppendLine("  \"description\": " + JsonStr(string.IsNullOrWhiteSpace(mod.Description) ? "由 ntl-battle 生成的战斗 mod" : mod.Description) + ",");
-        // 入口脚本名：gml/main.gml 由注入器的 ScriptUnwrap 拆成脚本 main，显式声明避免依赖隐式判定。
+        // Entry script name: gml/main.gml is split into a script named main by the injector's ScriptUnwrap; declare it explicitly to avoid relying on implicit detection.
         sb.AppendLine("  \"main\": \"main\",");
         sb.AppendLine("  \"objects\": [");
         AppendObject(sb, enemyObj, new[]
@@ -280,8 +280,8 @@ public static class BattleGenerator
             ("Draw", 0, "objects/gml_Object_" + owObj + "_Draw_0.gml"),
         });
         sb.Append("  ]");
-        // 房间差分 / 新增房间：由部署器（builder/RoomPatches.cs）从 mod.json 读取并注入产物。
-        // 只在有内容时输出这两个键，保持旧的 mod.json 形状不变。
+        // Room diff / added rooms: read and injected by the deployer (builder/RoomPatches.cs) from mod.json.
+        // Only emit these two keys when there is content, keeping the old mod.json shape unchanged.
         var extra = new List<string>();
         if (file.CodeOverrides.Count > 0)
         {
@@ -314,7 +314,7 @@ public static class BattleGenerator
         return sb.ToString();
     }
 
-    /// <summary>把一段 JSON 按行缩进，用于嵌进手写的 mod.json。</summary>
+    /// <summary>Indents a JSON blob line by line, for embedding into the hand-written mod.json.</summary>
     private static string IndentJson(string json, int spaces)
     {
         var pad = new string(' ', spaces);

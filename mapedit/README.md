@@ -1,35 +1,35 @@
 # DRMapEditor / ntl-mapedit
 
-DELTARUNE（GameMaker 2023.6 / data.win）的房间编辑器：GUI + 命令行。用于查看与修改房间、图层、实例、瓦片、背景层属性，并把改动写回 data.win；同时支持**直接打开原版 data.win 编辑对话/战斗/剧情**（保存即生成 Neutraled mod，不改原版文件）、左侧房间列表按剧情流程排序，以及编辑整包 mods.json 清单。参考实现是 Celeste 的 Loenn，按 DELTARUNE 的数据模型重做（DR 没有 Celeste 的 map 级 bin，也没有 autotile 元数据）。
+A room editor for DELTARUNE (GameMaker 2023.6 / data.win): GUI + command line. It is used to view and modify rooms, layers, instances, tiles, and background-layer properties, and to write the changes back into data.win; it also supports **opening the vanilla data.win directly to edit dialogue/battle/story** (saving generates a Neutraled mod and leaves the original file untouched), ordering the room list on the left by story flow, and editing a whole-pack mods.json manifest. The reference implementation is Loenn for Celeste, redone against DELTARUNE's data model (DR has no Celeste-style map-level bin, and no autotile metadata either).
 
-> **仓库位置（2026-11-04 起）**：本目录已并入 **Neutraled** 仓库（`git subtree add --prefix=mapedit`，保留 DRMapEditor 的全部提交历史）。
-> 权威源码 = `Neutraled/mapedit/`（即本目录）；`E:\aiwork\out\DRMapEditor` 保留为历史工作副本（Round1–Round3 的证据与截图在它的 `tmp/` 里）。
-> 下文出现的 `E:/aiwork/out/DRMapEditor/...` 绝对路径属于历史证据位置，**源码路径一律以本目录为准**。
+> **Repository location (since 2026-11-04)**: this directory has been merged into the **Neutraled** repository (`git subtree add --prefix=mapedit`, keeping the full commit history of DRMapEditor).
+> The authoritative source = `Neutraled/mapedit/` (i.e. this directory); `E:\aiwork\out\DRMapEditor` is kept as a historical working copy (the evidence and screenshots for Round1–Round3 are in its `tmp/`).
+> The `E:/aiwork/out/DRMapEditor/...` absolute paths below are historical evidence locations; **all source paths are relative to this directory**.
 >
-> **唯一入口（1.1.0 起）**：编辑器已作为**库**合并进 `ntl-gui.exe` —— 打开窗口用 `ntl-gui.exe mapedit`，
-> 命令行用 `ntl-gui.exe mapedit <命令>`（原 `ntl-mapedit.exe <命令>`）。不再产出独立的 `ntl-mapedit.exe`。
+> **Single entry point (since 1.1.0)**: the editor has been merged into `ntl-gui.exe` as a **library** — open the window with `ntl-gui.exe mapedit`,
+> and use the command line as `ntl-gui.exe mapedit <command>` (formerly `ntl-mapedit.exe <command>`). A standalone `ntl-mapedit.exe` is no longer produced.
 
-- 工程目录：`E:/steam/steamapps/common/DELTARUNE/Neutraled/mapedit/`
-- 源码：`src/ntl-mapedit/`
-- 参考：`ref/loenn-src/`（Loenn 的 tools/*.lua，只读参考；只在历史工作副本里）
-- 产物/测试输出：编辑器本身编进 `gui/bin/Release/net9.0-windows/`（`src/ntl-mapedit/bin/`、`obj/` 只是中间产物，已被 .gitignore 忽略）；测试输出建议放 `E:/aiwork/out/Neutraled2/mapedit/work/`
-- 依赖：.NET 9（`ntl-mapedit.csproj` 为 `net9.0-windows`，WinForms），UTMT 依赖 DLL（默认读 `<游戏根>\UTMT\`，可用环境变量 `NTL_UTMT_DIR` 指到别处）
+- Project directory: `E:/steam/steamapps/common/DELTARUNE/Neutraled/mapedit/`
+- Source: `src/ntl-mapedit/`
+- Reference: `ref/loenn-src/` (Loenn's tools/*.lua, read-only reference; only present in the historical working copy)
+- Artifacts/test output: the editor itself compiles into `gui/bin/Release/net9.0-windows/` (`src/ntl-mapedit/bin/`, `obj/` are only intermediate artifacts and are already ignored by .gitignore); test output is best placed in `E:/aiwork/out/Neutraled2/mapedit/work/`
+- Dependencies: .NET 9 (`ntl-mapedit.csproj` targets `net9.0-windows`, WinForms), UTMT dependency DLLs (read by default from `<game root>\UTMT\`, can be pointed elsewhere with the `NTL_UTMT_DIR` environment variable)
 
-## 构建 / 运行
+## Build / Run
 
 ```powershell
-# 构建唯一入口 ntl-gui.exe（会一并编译 mapedit/；也可用 scripts/build-mapedit.ps1）
+# Build the single entry point ntl-gui.exe (also compiles mapedit/; scripts/build-mapedit.ps1 works too)
 $N = 'E:/steam/steamapps/common/DELTARUNE/Neutraled'
 & "C:/Program Files/dotnet/dotnet.exe" build "$N/gui/Neutraled.Gui.csproj" -c Release
 $exe = "$N/gui/bin/Release/net9.0-windows/ntl-gui.exe"
 
-# 打开编辑器窗口（相当于原来的 ntl-mapedit.exe gui <data.win>）
+# Open the editor window (equivalent to the old ntl-mapedit.exe gui <data.win>)
 & $exe mapedit 'E:/steam/steamapps/common/DELTARUNE/backup/chapter1_windows/data.win'
 ```
 
-> 构建前先 `Get-Process ntl-gui | Stop-Process -Force`：GUI / 守候进程会锁住 exe，导致 MSB3021/MSB3027。
+> Run `Get-Process ntl-gui | Stop-Process -Force` before building: the GUI / watch process locks the exe and causes MSB3021/MSB3027.
 
-测试统一用离线副本，**不要指向游戏正在用的 data.win**：
+Tests always use an offline copy — **do not point them at the data.win the game is currently using**:
 
 ```powershell
 $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
@@ -40,363 +40,363 @@ $W = 'E:/aiwork/out/Neutraled2/mapedit/work'
 & $exe mapedit manifest-test
 ```
 
-### 1.2.0 新增（2026-11-18，对齐 Lönn）
+### New in 1.2.0 (2026-11-18, aligned with Lönn)
 
-按 `docs/MER_Loenn_GAP.md` 的差距清单逐项补齐：**P0 十一项、P1 十五项全部落地**（P1-6 房间列表多选/拖拽排序在后续两批补齐），**P2 已做三项**（批量替换 / 分类过滤与上色 / 章节统计与质检，见下）。`mapedit mapedit-test` 的自测基线从 89 PASS 增到 **734 PASS**。
+Working through the gap list in `docs/MER_Loenn_GAP.md` item by item: **all eleven P0 items and all fifteen P1 items have landed** (P1-6, room-list multi-select and drag reordering, was completed in the next two batches), **three P2 items are done** (batch replace / category filtering and coloring / chapter statistics and QC, see below). The `mapedit mapedit-test` self-test baseline rose from 89 PASS to **734 PASS**.
 
-- **可自定义键位**（P0-8）：`编辑 → 快捷键设置…`，双击改键、`Esc` 整批回滚、一键恢复默认；存 `%APPDATA%\Neutraled\mapedit-keys.json`。旧字母工具键仍可用（兼容）。
-- **选中即变换**（P0-1）：`Q/E` 改宽、`A/D` 改高、`L/R` 旋转 90°、`V/H` 翻转、按住 `Shift` 等比、方向键微移（默认 1px / `Shift` 8px / `Ctrl` 10px）。
-- **中键克隆**（P0-2）：中键点实体复制一份并选中；按住拖动仍是平移（位移 <3px 才算克隆）。
-- **重叠对象循环选中**（P0-3）：同一位置再点一次选下一层，状态栏提示「第 2/3 个重叠对象」；右键同理——以前视觉上看到的对象可能永远选不中。
-- **选同类**（P0-4）：`Shift`+双击选中原对象的所有同类；`Ctrl+Shift+I` 把同类追加进当前选择。
-- **多选批量属性**（P0-5）：X/Y/缩放X/缩放Y/旋转/颜色/目标图层七项，值相同才显示、不同显示「(多个值)」，只写用户实际改过的字段，每字段一条撤销。
-- **自动拼接**（P0-6）：`视图 → 自动拼接（落笔后按规则补邻域空格）`；规则可在 `瓦片调色板 → 设为拼接块…` 手工配 8 邻接，或 `视图 → 从选区学习自动拼接规则…` 从现有地图按频次自动学（默认阈值 0.85、样本 <8 跳过）。刷子/形状/桶填充都接。
-- **瓦片翻转/旋转**（P0-7）：`Shift+R/V/H` 切换原生 tileset 的 mirror/flip/rotate 标志位（与渲染侧反向映射一致）。
-- **拖动连续放置**（P0-9）：放置工具按住拖动即连续摆，同一格不重复，整次拖动一条撤销。
-- **右键「属性…」与目标锁定**（P0-10）：画布右键菜单首行显示「目标：obj_x #id」，各项一定作用于你右键的那个实体（不再回落成「当前选中」）；空白处右键是本房间级菜单且**不会清空选择**。
-- **自动备份轮转**（P0-11）：`.bak` 每 300 秒最多轮转一次，保留最近 10 份。
-- **图层锁定 / 批量显隐**（P1-1/P1-2）：图层列表每行有锁图标；锁定层拒绝拾取/框选/放置/擦除/拖动；视图菜单有「显示全部图块层 / 实例层」。
-- **最近打开 / 全屏 / 缩放键 / 撤销历史**（P1-3/4/5/8）：`文件 → 最近打开`（8 条）；`F11`；`Ctrl+=`、`Ctrl+-`；撤销栈默认 100 条可设 10–1000，撤销/重做菜单显示具体命令。
-- **导出房间图片**（P1-10）：`房间 → 导出房间图片…` PNG，**默认只导出干净图片**（网格与辅助标记需显式勾选）。
-- **选择集反馈**（P1-11）：状态栏「已选 N 个实例 / M 块瓦片」，`Ctrl+Shift+A` 清空。
-- **适应窗口按内容**（P1-14）、**瓦片中键吸管**（P1-15，仅瓦片工具；其它工具中键仍是平移/克隆）。
-- **操作反馈队列**（P1-9）：画布底部浮层保留最近几条提示（同文本合并、到时淡出），点开是「操作记录」窗口；自动拼接「修正 N 格」、备份轮转、锁定层跳过这类批量结果不再被下一条冲掉。
-- **房间列表缩略图**（P1-7）：每行 32×32，按房间内容 hash 懒渲染（只渲染正在绘制的行，300+ 房间不卡）。
-- **菜单/字段 tooltip**（P1-12）：主菜单、房间/图层/画布三个右键菜单、Inspector 复杂字段都有说明；破坏性操作写明后果（重命名房间改的是 data.win 资源名、删除房间会影响其它房间的 doorRoom 引用）。
-- **笔刷预览与最近 8 个**（P1-13）：右栏「瓦片笔刷」区显示当前笔刷真图 + 最近 8 格可点历史。
-- **房间列表多选 / 拖拽重排 / 批量删除导出**（P1-6）：`Shift`/`Ctrl` 多选；上下拖动改 data.win 房间顺序、右键「按名称排序」「导出选中房间图片…」「删除选中房间…」（删除前列出被引用情况，至少保留一个房间）；筛选状态、按剧情流程排序、基线会话下禁用重排并说明原因。
-- **批量替换**（P2-7）：`房间 → 批量替换图块 / 实例…`，图块或实例可只换当前房间、也可换整个章节；输入时实时预览「当前房间 X 处 / 全章节 Y 处 · Z 个房间」。图块替换默认保留目标 flags（可选清除、或只匹配同 flags 的源）。**全章节替换不可撤销**，执行前会强制写一份 `.bak` 并把备份路径告诉你。没选中源图块时「开始替换」按钮是禁用的（按钮的 tooltip 会说明怎么取得源）。
-- **房间引用扫描覆盖全代码**：删除/重排房间时列出的「谁引用了它」，现在覆盖房间创建代码、房间 PreCreate（`gml_RoomCC_*`）、实例 CreationCode/PreCreateCode、对象全部事件（含继承）、脚本、以及孤儿代码资源。以前只扫房间创建代码，ch4 那种把门写进实例 PreCreate 的数据一个都看不到。
-- **数字房间索引与死引用**：DELTARUNE 的门大量写成 `doorRoom = <数字>`（ch4 实测 408 处，占门的 96%；ch1 98 处全是 `room_goto(数字)`），以前完全扫不到 —— 拖拽重排房间会让这些门**静默指向别的房间**，现在会统计并按房间聚合，删除/重排时提示「另有 N 处数字房间索引会指向别的房间」。
-- **相对跳转提醒**：`room_next/room_previous` 这类门（ch1 的 obj_doorC/D/E/F 是三层嵌套）无法换算成绝对跨度，现在只统计处数与来源并在删除/重排时提醒「回游戏验证门口」。
-- **死引用分档**：按名引用了 data.win 里不存在的房间（ch4 实测 13 个名字 / 23 处，例如 `room_dw_church_bookshelf_npcroom`）单独列为「原版数据本来如此」，不当成这次编辑造成的错误。
-- **键位表成为单一真相源**：菜单右侧显示的快捷键现在跟着键位表算（以前是写死的，`重做` 显示 `Ctrl+Y` 而实际默认是 `Ctrl+Shift+Z`）；**改绑后旧键立刻失效**（以前新旧两套同时生效）。`Ctrl+小键盘 +/−` 与主键盘等价；`Ctrl+Y` / `Esc` 只在对应命令仍是默认绑定时兼容。顺带补了两个以前只有快捷键没入口的菜单项：「查找房间（聚焦筛选框）…」`Ctrl+F`、「全屏」`F11`。
-- **按分类过滤与上色**（P2-2）：对象按「碰撞 / 战斗 / 对话 / 过场 / 触发器 / 机关 / 装饰 / 其他」八类划分（判定顺序即优先级，否定前缀如 `nonsolid` 不判碰撞）。右栏对象列表加「分类」下拉（与名称筛选叠加）；`视图 → 按分类上色` 在实例包围盒上描边 + 角落色标（不遮精灵），`视图 → 只显示所选分类` 把其它分类直接不绘制（拾取与框选一起过滤）。导出 PNG 与房间缩略图始终完整，不受过滤影响。
-- **章节统计与数据质检**（P2-8）：`房间 → 章节统计与质检…` 列出每个房间的尺寸 / 实例数 / 图块数 / 图层数 / 分类分布，按七条规则标出可疑项（空房间、有图层但实例 0、实例 >500、尺寸非 8 倍数、实例坐标越界、房间重名、空图层），列头可排序、双击跳房间，只读不改数据。
+- **Customizable key bindings** (P0-8): `Edit → Key Bindings…`, double-click to rebind, `Esc` rolls back the whole batch, one click restores the defaults; stored in `%APPDATA%\Neutraled\mapedit-keys.json`. The old letter tool keys still work (for compatibility).
+- **Transform on selection** (P0-1): `Q/E` change width, `A/D` change height, `L/R` rotate 90°, `V/H` flip, hold `Shift` for uniform scaling, arrow keys nudge (1 px by default / `Shift` 8 px / `Ctrl` 10 px).
+- **Middle-click clone** (P0-2): middle-clicking an entity duplicates it and selects the copy; holding and dragging still pans (a movement of <3 px counts as a clone).
+- **Cycling through overlapping objects** (P0-3): click the same spot again to select the next one down, and the status bar says "overlapping object 2/3"; right-click behaves the same way — objects you could see but never select are now reachable.
+- **Select same kind** (P0-4): `Shift`+double-click selects all objects of the same kind as the original; `Ctrl+Shift+I` appends them to the current selection.
+- **Batch properties for multi-selection** (P0-5): seven fields — X/Y/scale X/scale Y/rotation/color/target layer; a value is shown only when all selections agree, otherwise "(multiple values)"; only fields the user actually changed are written, one undo entry per field.
+- **Autotile** (P0-6): `View → Autotile (fill neighboring empty cells by rule after each stroke)`; the rule can be configured by hand as 8-neighbor adjacency in `Tile Palette → Set as Autotile Piece…`, or learned automatically by frequency from the existing map via `View → Learn Autotile Rules from Selection…` (default threshold 0.85, skipped when samples <8). Brush, shapes, and bucket fill all use it.
+- **Tile flip/rotate** (P0-7): `Shift+R/V/H` toggles the native tileset's mirror/flip/rotate flag bits (consistent with the render-side reverse mapping).
+- **Drag for continuous placement** (P0-9): hold and drag with the place tool to place continuously, no duplicates in the same cell, the whole drag is one undo entry.
+- **Right-click "Properties…" and target locking** (P0-10): the first line of the canvas context menu shows "Target: obj_x #id", and every entry applies to the entity you right-clicked (no fallback to "current selection"); right-clicking empty space opens this room's menu and **does not clear the selection**.
+- **Automatic backup rotation** (P0-11): `.bak` rotates at most once every 300 seconds, keeping the 10 most recent.
+- **Layer lock / batch show-hide** (P1-1/P1-2): every layer-list row has a lock icon; a locked layer refuses picking/box-select/placement/erase/drag; the View menu has "Show All Tile Layers / Instance Layers".
+- **Recent files / fullscreen / zoom keys / undo history** (P1-3/4/5/8): `File → Recent` (8 entries); `F11`; `Ctrl+=`, `Ctrl+-`; the undo stack defaults to 100 entries and is configurable from 10 to 1000; the undo/redo menu items show the specific command.
+- **Export room image** (P1-10): `Room → Export Room Image…` to PNG, **only a clean image by default** (grid and helper markers must be ticked explicitly).
+- **Selection feedback** (P1-11): the status bar shows "N instances / M tiles selected", `Ctrl+Shift+A` clears it.
+- **Fit window to content** (P1-14), **middle-click tile eyedropper** (P1-15, tile tools only; with other tools the middle button still pans/clones).
+- **Action feedback queue** (P1-9): an overlay at the bottom of the canvas keeps the most recent messages (identical text merged, fading out after a while); clicking it opens the "Action Log" window. Batch results such as autotile "N cells fixed", backup rotation, and locked-layer skips are no longer overwritten by the next message.
+- **Room-list thumbnails** (P1-7): 32×32 per row, lazily rendered from a hash of the room contents (only rows being drawn are rendered, so 300+ rooms stay smooth).
+- **Menu/field tooltips** (P1-12): the main menu, the three context menus (room/layer/canvas), and complex Inspector fields all have explanations; destructive actions spell out the consequences (renaming a room changes the data.win resource name, deleting a room affects other rooms' doorRoom references).
+- **Brush preview and the 8 most recent** (P1-13): the "Tile Brushes" area in the right column shows the actual image of the current brush plus the last 8 clickable history cells.
+- **Room-list multi-select / drag reordering / batch delete and export** (P1-6): `Shift`/`Ctrl` for multi-select; drag up and down to change the data.win room order; right-click "Sort by Name", "Export Selected Room Images…", "Delete Selected Rooms…" (references are listed before deletion, and at least one room is kept); while filtering, while sorted by story flow, and in baseline sessions, reordering is disabled with an explanation.
+- **Batch replace** (P2-7): `Room → Batch Replace Tiles / Instances…`; tiles or instances can be replaced in the current room only or across the whole chapter; a live preview while typing shows "X places in the current room / Y places across the chapter · Z rooms". Tile replacement keeps the target flags by default (optionally clears them, or matches only sources with the same flags). **Whole-chapter replacement cannot be undone**; a `.bak` is forced before it runs and the backup path is reported. When no source tile is selected, the "Start Replace" button is disabled (its tooltip explains how to obtain a source).
+- **Room-reference scan covers all code**: the "who references it" list produced when deleting/reordering rooms now covers room creation code, room PreCreate (`gml_RoomCC_*`), instance CreationCode/PreCreateCode, all object events (including inherited ones), scripts, and orphaned code resources. Previously only room creation code was scanned, so data such as ch4's, where doors are written into instance PreCreate, was completely invisible.
+- **Numeric room indices and dead references**: DELTARUNE writes many doors as `doorRoom = <number>` (408 occurrences measured in ch4, 96% of doors; all 98 in ch1 are `room_goto(number)`), which used to be missed entirely — drag-reordering rooms made those doors **silently point at a different room**. They are now counted and aggregated per room, and deleting/reordering warns "N more numeric room indices will point at a different room".
+- **Relative-jump reminder**: doors such as `room_next/room_previous` (ch1's obj_doorC/D/E/F are three levels of nesting) cannot be converted into an absolute span, so only their count and sources are reported, and deleting/reordering reminds you to "verify the doorways in-game".
+- **Dead references bucketed**: names that reference rooms absent from data.win (13 names / 23 occurrences measured in ch4, e.g. `room_dw_church_bookshelf_npcroom`) are listed separately as "the vanilla data was already like this", not as an error caused by this edit.
+- **The key table is the single source of truth**: the shortcuts shown at the right of menus are now computed from the key table (they used to be hardcoded — `Redo` showed `Ctrl+Y` while the actual default is `Ctrl+Shift+Z`); **after rebinding, the old key stops working immediately** (previously both were live at once). `Ctrl+numpad +/-` is equivalent to the main keyboard; `Ctrl+Y` / `Esc` are honored only while the corresponding command is still at its default binding. Two menu items that previously had only a shortcut and no entry were added along the way: "Find Room (focus the filter box)…" `Ctrl+F` and "Fullscreen" `F11`.
+- **Category filtering and coloring** (P2-2): objects fall into eight categories — collision / battle / dialogue / cutscene / trigger / mechanism / decoration / other (the check order is the priority; objects with a negating prefix such as `nonsolid` are not treated as collision). The object list in the right column gains a "Category" dropdown (stacked with the name filter); `View → Color by Category` outlines instance bounding boxes plus a corner color tag (without covering the sprite), and `View → Show Only Selected Category` simply does not draw other categories (picking and box-select are filtered too). Exported PNGs and room thumbnails always stay complete and are unaffected by filtering.
+- **Chapter statistics and data QC** (P2-8): `Room → Chapter Statistics & QC…` lists each room's size / instance count / tile count / layer count / category distribution and flags suspicious items by seven rules (empty room, layers but 0 instances, more than 500 instances, size not a multiple of 8, instance coordinates out of bounds, duplicate room name, empty layer); headers are sortable, double-click jumps to the room, and it is read-only and does not modify data.
 
-### 1.1.1 新增（2026-11-10，用户反馈驱动）
+### New in 1.1.1 (2026-11-10, driven by user feedback)
 
-- **右侧「只看选中」**：「属性」标题行右侧的复选框。勾选后，没选中任何东西时属性面板只显示一句操作提示（不再把房间属性 / 目标图层 / 对象列表全铺开）；在画布上点一个实例后只显示该实体的「原版交互（只读）」「Mod 战斗/对话/剧情」「变换属性」。配合下面的「仅本房间」，右侧不再需要长篇滚动。
-- **对象列表「仅本房间」**（默认勾选）：只列**当前房间实例真正引用到的对象**（外加当前选中实例的对象），room_krisroom 从 353 个降到 4–6 个；取消勾选回到全量对象列表。切换房间会自动重建；在画布上选中实例时列表会自动滚到对应对象。上方还有「分类」下拉（八类：碰撞/战斗/对话/过场/触发器/机关/装饰/其他），与名称筛选叠加生效；分类是启发式词表（看名字、父链、事件名、精灵名），不反编译事件代码，所以没有关键词的对象会落到「其他」。
-- **战斗预览可视化弹幕**：战斗编辑右侧的「战斗预览（示意）」现在按弹幕 `type` 画出四种示意形状（0 环形绕灵魂 / 1 上下边缘 / 2 放射 / 3 左右侧墙），数量 1–24 个、`delay>0` 半透明、`damage>0` 加外圈，左上角图例 `type N ×数量 dmg 延迟f`（超过 6 组显示「… 还有 N 组」）。
-- **「原版弹幕信息…」**：「回合 / 弹幕」页新增按钮，两个页签——① 控制器代码：obj_dbulletcontroller 等对象的事件列表 + 反编译代码（只读）；② 原版弹幕素材：名字含 bullet/dbullet/danmaku 的精灵 + 首帧预览 + 尺寸/帧数。用来对着原版形状设计 `type`。
-- **新 CLI `ntl-gui.exe mapedit roomflow [data.win]`**：打印房间流程分类（主线 123 / 支线 10 / 特殊 14）与每条的 order/depth/data 序号，房间排序规则可以离线核对，不必开 GUI。
-- **下拉列不再弹「DataGridView 默认错误」**：新增 `GridSafety`（`mapedit/src/ntl-mapedit/GridSafety.cs`）——所有表格统一挂 `DataError` 兜底（只记日志、不弹框），写下拉列值时未知值自动补进 `Items`（不静默改数据）。战斗编辑器 Overworld 弹幕的 type 列原来根本没填 `Items`，打开该页必崩，已修；`battle-test` 里加了 STA 回归用例（`grid: 下拉列遇到未知值时自动补进 Items`）。
+- **"Show Only Selected" on the right**: the checkbox at the right of the "Properties" header. When ticked, the properties panel shows just a one-line hint while nothing is selected (instead of spreading out room properties / target layer / object list); after clicking an instance on the canvas it shows only that entity's "Vanilla Interaction (read-only)", "Mod Battle/Dialogue/Story", and "Transform" properties. Together with "This Room Only" below, the right column no longer needs long scrolling.
+- **"This Room Only" in the object list** (ticked by default): lists only **the objects actually referenced by instances in the current room** (plus the object of the currently selected instance), taking room_krisroom from 353 down to 4–6; unticking restores the full object list. Switching rooms rebuilds it automatically; selecting an instance on the canvas scrolls the list to the corresponding object. Above it there is also a "Category" dropdown (eight categories: collision/battle/dialogue/cutscene/trigger/mechanism/decoration/other) that works together with the name filter; categories are a heuristic word list (looking at names, parent chains, event names, sprite names) and do not decompile event code, so objects without matching keywords end up in "other".
+- **Battle preview with visualized bullets**: "Battle Preview (schematic)" on the right of the battle editor now draws four schematic shapes by bullet `type` (0 ring around the soul / 1 top and bottom edges / 2 radial / 3 left and right walls), 1–24 of them, semi-transparent when `delay>0`, with an extra outer ring when `damage>0`, and a legend at the top left `type N ×count dmg delay f` (more than 6 groups shows "… plus N more groups").
+- **"Vanilla Bullet Info…"**: a new button on the "Turns / Bullets" page, with two tabs — ① controller code: the event list of objects such as obj_dbulletcontroller plus decompiled code (read-only); ② vanilla bullet assets: sprites whose names contain bullet/dbullet/danmaku, with first-frame preview plus size/frame count. Use it to design `type` against the vanilla shapes.
+- **New CLI `ntl-gui.exe mapedit roomflow [data.win]`**: prints the room-flow classification (mainline 123 / side 10 / special 14) and each entry's order/depth/data index, so the room-ordering rules can be verified offline without opening the GUI.
+- **Dropdown columns no longer raise "DataGridView default error"**: new `GridSafety` (`mapedit/src/ntl-mapedit/GridSafety.cs`) — all grids share a `DataError` fallback (log only, no dialog), and when writing a value into a dropdown column an unknown value is appended to `Items` automatically (without silently changing the data). The battle editor's Overworld bullet type column never populated `Items` at all, so opening that page was guaranteed to crash; fixed, and an STA regression case was added to `battle-test` (`grid: unknown value in a dropdown column is appended to Items`).
 
-## GUI 功能
+## GUI features
 
-- 底部状态栏：左侧常驻「当前房间 · 尺寸 · 实例数 · 图块数」（有未保存改动时追加 `* 未保存`），其后是操作提示区（放置/拖拽/保存/撤销等消息只覆盖提示区，不会再冲掉房间信息）；右侧是坐标 / 缩放 / 当前工具。提示区单行放不下的完整内容（sidecar / 生成 mod / data.win 的绝对路径、校验错误明细）挂**悬停 ToolTip**，不必再去菜单里翻。状态栏上方还有一条**操作反馈浮层**：最近几条提示在这里保留并淡出（同一文本合并计数），自动拼接「修正 N 格」、备份轮转、锁定层跳过这类批量结果不会被下一条冲掉，点一下打开「操作记录」窗口。
-- 左侧：房间列表（每行带 **32×32 缩略图**，按房间内容 hash 懒渲染，只渲染正在绘制的行；`Shift`/`Ctrl` 多选、拖动可重排 data.win 房间顺序、右键有「按名称排序 / 导出选中房间图片… / 删除选中房间…」；默认**按剧情线性流程排序**：主线编号「01/02/…」、支线紧跟其前置主线并缩进并标「支线」、测试/旧版房间收进底部「特殊 / 测试 / 旧版」分组；视图 → 「房间按剧情流程排序」可切回 data.win 原始顺序；筛选框中输入关键词时平铺为原始顺序）、图层列表（点眼睛图标切换可见性）。
-- 中间：画布（滚轮缩放、`F` 适应窗口、拖拽平移、网格/辅助线显示开关、`V/H` 等工具）。
-- 右侧：「属性」标题行右侧常驻三个快捷按钮「战斗 / 对话 / 剧情」——选中实体后不必滚动属性面板，直接为它新建战斗/对话/剧情（等价于画布右键菜单里的同名项）。下面是可滚动的属性面板，按当前选择切换：
-  - **房间**：名称、宽度/高度（16–10000，提交后左侧列表/标题/状态栏同步）、背景色、绘制背景色；「原版房间（只读）」段显示有无房间创建代码 + 「查看房间创建代码…」。
-  - **目标图层**：名称/类型只读、深度（改完自动按深度重排图层）、偏移 X/Y、图层可见。
-  - **背景层**：精灵只读 + 「选择背景精灵…」、背景可见/水平平铺/垂直平铺/拉伸铺满、背景色。
-  - **图块**（用瓦片工具画/替换后，或 Alt+点击拾取）：X/Y、宽/高、源 X/Y、缩放 X/Y、颜色、Tile ID。
-  - **单选实例**：顶部依次「原版交互（只读）」段（交互事件 / 对白行数 / 文本来源 + 「查看原版对话…」「原版事件…」「创建代码…」三按钮）、「Mod 战斗（可编辑）」段（未绑定 →「为此实体新建战斗…」；已绑定 →「编辑战斗…」「解除绑定」）、「Mod 对话（可编辑）」段（「为此实体新建纯对话…」/「编辑对话…」「解除绑定」）、「Mod 剧情（可编辑）」段（「为此实体新建剧情…」/「编辑剧情…」「解除绑定」），然后是 X/Y、缩放 X/Y、旋转、图像帧、颜色（可编辑）。
-  - **多选实例**：批量删除、「对齐 / 分布」8 个按钮（左/中X/右/顶/中Y/底/分布X/分布Y）。
-  - **底部**：瓦片笔刷列表 + 「选择图块来源…（精灵帧内选区域）」+「瓦片调色板…（点格子选笔刷）」+ 对象列表（选择后进入放置工具）。
-- **资源浏览器（只读，`F4`）**：视图 → 资源浏览器…，左侧 12 类资源（房间 / 对象 / 精灵 / 背景瓦片集 / 字体 / 音效 / 脚本代码 / 着色器 / 序列 / 时间线 / 纹理页 / 路径），右侧列表 + 底部完整字段。之前这些资源（尤其字体、音效、数万段代码、着色器、路径）完全没有入口；现在可以查名字、数量、尺寸、EmSize/字形数、文件/音量、代码字节/指令数、着色器各语言源码长度等，方便复制 id 或判断资源是否存在。只读：不写 data.win。`resource-browser-test` 用同一套 `ResourceCatalog` 做无 GUI 自检。
+- Bottom status bar: on the left, a permanent "current room · size · instance count · tile count" (with `* unsaved` appended when there are unsaved changes), followed by the hint area (placement/drag/save/undo messages overwrite only the hint area and no longer wipe the room info); on the right, coordinates / zoom / current tool. Content that does not fit on the single hint line (absolute paths of the sidecar / generated mod / data.win, validation error details) is available as a **hover ToolTip**, so there is no need to dig through menus. Above the status bar there is also an **action feedback overlay**: the latest messages are kept there and fade out (identical text merged and counted), so batch results such as autotile "N cells fixed", backup rotation, and locked-layer skips are not overwritten by the next message; click it to open the "Action Log" window.
+- Left: the room list (each row has a **32×32 thumbnail**, lazily rendered from a hash of the room contents, rendering only the rows being drawn; `Shift`/`Ctrl` multi-select, drag to reorder the data.win rooms, right-click for "Sort by Name / Export Selected Room Images… / Delete Selected Rooms…"; by default it is **sorted by linear story flow**: mainline entries numbered "01/02/…", side content following its prerequisite mainline entry, indented and labeled "side", and test/legacy rooms collected at the bottom in a "special / test / legacy" group; View → "Sort Rooms by Story Flow" switches back to the original data.win order; typing a keyword into the filter box flattens everything to the original order), and the layer list (click the eye icon to toggle visibility).
+- Center: the canvas (wheel zoom, `F` fit to window, drag to pan, grid/guide display toggles, `V/H` and other tools).
+- Right: three shortcut buttons "Battle / Dialogue / Story" permanently at the right of the "Properties" header — with an entity selected you can create a battle/dialogue/story for it directly without scrolling through the properties panel (equivalent to the same-named items in the canvas context menu). Below is the scrollable properties panel, which switches with the current selection:
+  - **Room**: name, width/height (16–10000, the room list on the left, the title, and the status bar update after commit), background color, draw background color; the "Vanilla Room (read-only)" section shows whether room creation code exists plus "View Room Creation Code…".
+  - **Target layer**: name/type read-only, depth (changing it automatically re-sorts the layers by depth), offset X/Y, layer visibility.
+  - **Background layer**: sprite read-only plus "Choose Background Sprite…", background visible/horizontal tile/vertical tile/stretch to fill, background color.
+  - **Tile** (after drawing/replacing with a tile tool, or Alt+click picking): X/Y, width/height, source X/Y, scale X/Y, color, Tile ID.
+  - **Single instance**: from the top, the "Vanilla Interaction (read-only)" section (interaction event / dialogue line count / text source plus the three buttons "View Vanilla Dialogue…", "Vanilla Events…", "Creation Code…"), the "Mod Battle (editable)" section (unbound → "New Battle for This Entity…"; bound → "Edit Battle…", "Unbind"), the "Mod Dialogue (editable)" section ("New Plain Dialogue for This Entity…" / "Edit Dialogue…", "Unbind"), the "Mod Story (editable)" section ("New Story for This Entity…" / "Edit Story…", "Unbind"), then X/Y, scale X/Y, rotation, image frame, color (editable).
+  - **Multiple instances**: batch delete, 8 "Align / Distribute" buttons (left / center X / right / top / center Y / bottom / distribute X / distribute Y).
+  - **Bottom**: tile brush list + "Choose Tile Source… (pick a region inside a sprite frame)" + "Tile Palette… (click a cell to pick a brush)" + object list (selecting an object enters the place tool).
+- **Resource browser (read-only, `F4`)**: View → Resource Browser…, with 12 resource classes on the left (room / object / sprite / background tileset / font / sound / script code / shader / sequence / timeline / texture page / path), and a list on the right plus full fields at the bottom. Previously these resources (especially fonts, sounds, tens of thousands of code chunks, shaders, paths) had no entry point whatsoever; now you can look up names, counts, sizes, EmSize/glyph count, file/volume, code bytes/instruction count, per-language shader source length, etc., which makes it easy to copy an id or decide whether a resource exists. Read-only: it does not write data.win. `resource-browser-test` runs a GUI-less self-check with the same `ResourceCatalog`.
 
-### 原版交互 / 对话显示（只读）
+### Vanilla interaction / dialogue display (read-only)
 
-编辑器会把原版 GML 也读出来，帮你判断「这个实体交互后会发生什么」，但**不改原版代码**（改 GML 需要编译器，见限制 A）。
+The editor also reads the vanilla GML to help you work out "what happens when this entity is interacted with", but **it does not modify the vanilla code** (changing GML requires a compiler, see limitation A).
 
-- 选中实例 → 右侧「原版交互（只读）」段：交互事件（`Other_10` 用户事件，继承来的会标「继承自 <父对象>」+ 父对象链）、对白行数（共 N 行 = **可阅读 X 行 + 运行期文本/控制码 Y 行**，当前房间/当前坐标条件下可达 M 行，其中继承 K 行）、文本统计（msc 旧式文本 N 行 · 含参数替换 M 行 · 未知条件 K 行）、文本来源（完整 lang 路径 + 条数；无 lang 时给出回退搜索过的目录）、最多 3 条对白预览（带 `[msc N]`/`[参数]` 前缀；**运行期文本/控制码行不进预览**）。超过 4000 行会明确标「已截断」。
-  - ⚠「可达」是**坐标相关**的：同一对象不同位置可达行数完全不同（例：ch1 `obj_readable_room1` 在 room_krisroom (196,99) 只有 11 行可达，因为 x>220 的床/msc 402 分支和其它房间分支都不可达）。不要把它当固定值。
-  - 对象列表右键查看器**没有实例坐标**时，`x`/`y` 条件显示为 `?`（未知），摘要写「坐标未知：确定可达 N 条、待定 ? M 条」。
-- 三按钮：`查看原版对话…` / `原版事件…`（事件查看器：左侧事件列表 + 对白行列表，右侧反编译代码；可「扫描全部事件（较慢）」「复制事件摘要 / 对白摘要 / 代码」）/ `创建代码…`（实例 CreationCode → PreCreateCode → 房间创建代码，有哪个看哪个）。
-- 房间属性（没选实例时）有「原版房间（只读）」段：「原版属性」行（`speed= · persistent= · flags= · views= · 旧版背景= · 创建顺序= · 路径层= · 效果层=`）+ 有没有房间创建代码 + 「查看房间创建代码…」。
-- 对象列表点选对象时，状态栏追加 `· 原版：交互 Other_10，对白 N 行（当前房间/坐标可达 M）· 对象: 深度 D · visible · solid · persistent · 父对象`。
-- 对象列表**右键 → 查看原版交互 / 事件…**：对象级事件查看器（不需要先放实例），坐标未知时条件按 Unknown 显示（宁可多显示）。
-- 实现：`VanillaCode.cs` 懒反编译（反射调 `CodeImportGroup.DecompileExistingCode`）+ 行级条件判定（三态 True/False/Unknown）；`room == N` 用 `data.Rooms` 索引求值，也支持把 `room_xxx` 标识符换成索引；`global.*` 按 Unknown；`x`/`y` 在**有实例坐标**时按数值求值，无坐标（NaN）时 Unknown。
-- 条件帧按反编译器的真实排版解析：条件行下一行的 `{ … }` 才是块体（**反编译输出从不写单语句 if**，实测 7558 个 .gml 中花括号换行 58485 次、无花括号 0 次）；`else`/`else if` 与外层条件合成三态（`else` 可取反成 False/True）；`with` 体内条件按 Unknown。
-- 两代消息链都解析：直接消息 `global.msg[n] = scr_84_get_lang_string(key)` / `stringsetloc` / `msgsetloc` / `msgnextloc` / `msgsetsubloc` / `msgnextsubloc`；旧式 `global.msc = N; scr_text(N)` 会展开 `scr_text` 里对应 `case` 的文本，并把 **`global.msc = N` 赋值点的条件**和 `scr_text()` **调用点的条件**合并（例 `room == 2 && x > 220 && global.tempflag[10] == 1 && global.plot < 10`），msc 多候选（if 分支里再赋值 msc）会全部展开。
-- 文本清理：`\M*`/`\E*`/`\c*`/`~N`/`\C2` 等控制码剥离（未知转义先保留反斜杠再整体剥除，不再出现 `C2`/`C3`/`F0` 这种残字），换行显示 ` / `，参数模板 `%`→`{0}…` 并标「含参数替换」。清洗后正文为空的纯控制码行**保留但单列**为「运行期文本/控制码」，不计入可阅读正文。
-- **文本来源覆盖两代写法**：① 直接 `global.msg[n] = scr_84_get_lang_string("key")` / 字符串字面量；② 章节 2 的 `msgsetloc / msgset / msgnextloc / msgnext / msgsetsubloc / msgnextsubloc` 与 `stringsetloc`；③ 旧式 `global.msc = N; scr_text()` —— 直接从 `scr_text` 脚本的 `case N:` 里展开，条件与调用点条件叠加（`msc 行` 计数可核对）；④ `scr_84_get_subst_string` 等带参数文本标 `[参数]`（`%s/%d` 显示成 `{0}`/`{1}` 占位）。
-- **lang 回退顺序**：data.win 同目录及最多 4 层祖先的 `lang/lang_{zh,en,ja}.json` → 按章节推断 `游戏根/chapterN_windows/lang/*` → `游戏根/backup/chapterN_windows/lang/*`；都没有时只显示 key 并在「文本来源」里说明。汉化包把 `lang_en.json` 换成中文，显示的就是汉化文本。
-- 文本清理：去掉 `\M0`/`\m0`、`\E4`/`\e4`、`\c*`、`^N`、`~` 等控制码与 `%%`；换行显示成 ` ⏎ `；`global.msc = 0` 的重置不再产生假对白行。
-- 事件名用 UTMT 的 `EventSubtype`（不是内层列表位置），`Other_10` 标「· 交互」、其它 `Other_*` 标「· 非交互事件」；对象事件按父链继承（深度 ≤ 12、防环），子对象定义的同名事件覆盖父事件。
-- 自检：`vanilla-scan-test <data.win> [out.json]` —— ch1 副本断言 obj_readable_room1 有 Other_10、对白行 ≥400（大修后实测 **428 = 可阅读 405 + 运行期 23**，多出的 26 行是 msc 多候选展开，合法）、实例坐标下可达 ≥5、msc 展开行带调用点条件（实测 80 条）、`scr_text` 文本非占位、未知条件保留 `?`、非交互 `Other_*` 标注、章节推断、继承事件（47/353 对象）；ch2 断言 ≥700（实测 **722 = 689 + 33**）、含参数行；另断言 else 三态与 False 分支存在、`可阅读 + 运行期 = 总行数` 守恒、控制码清洗后无 `C2`/`F0` 残字。
-- 单对象排查：`vanilla-scan <data.win> <object> [room] [x] [y] [outJson]` —— 打印该对象的 lang 来源、事件/行数/截断/继承、父对象、交互事件、msc/含参数/未知条件计数与前 30 条可达对白（`truth=` / `cond=` 便于核对原版分支）；给 `outJson` 时导出逐行 JSON（`msg/msc/key/text/condition/truth/requiresArgs/runtimeText` + 顶层 `displayableLines/runtimeTextLines`），便于与基线 TSV 做 key 级对账。**不给 x/y = 坐标未知**（带 x/y 的条件显示 `?`，不会误判 False）。
+- Select an instance → the "Vanilla Interaction (read-only)" section on the right: interaction event (`Other_10` user event; inherited ones are marked "inherited from <parent object>" plus the parent chain), dialogue line count (N lines total = **X readable lines + Y runtime-text/control-code lines**, M lines reachable under the current room/current coordinates, of which K are inherited), text statistics (msc legacy text N lines · with parameter substitution M lines · unknown condition K lines), text source (full lang path + entry count; when there is no lang, the directories searched as fallbacks are given), up to 3 dialogue previews (with `[msc N]`/`[parameter]` prefixes; **runtime-text/control-code lines do not enter the preview**). Beyond 4000 lines it is explicitly marked "truncated".
+  - ⚠ "Reachable" is **coordinate-dependent**: the same object has completely different reachable line counts at different positions (e.g. ch1 `obj_readable_room1` has only 11 reachable lines in room_krisroom (196,99), because the bed/msc 402 branch at x>220 and the other room branches are unreachable). Do not treat it as a fixed value.
+  - When the object-list right-click viewer has **no instance coordinates**, `x`/`y` conditions display as `?` (unknown) and the summary reads "coordinates unknown: N confirmed reachable, ? M undetermined".
+- Three buttons: `View Vanilla Dialogue…` / `Vanilla Events…` (event viewer: event list plus dialogue line list on the left, decompiled code on the right; supports "Scan All Events (slower)" and "Copy Event Summary / Dialogue Summary / Code") / `Creation Code…` (instance CreationCode → PreCreateCode → room creation code, showing whichever exists).
+- Room properties (when no instance is selected) have a "Vanilla Room (read-only)" section: the "vanilla properties" line (`speed= · persistent= · flags= · views= · legacy background= · creation order= · path layer= · effect layer=`) plus whether there is room creation code and "View Room Creation Code…".
+- When you click an object in the object list, the status bar appends `· vanilla: interaction Other_10, N dialogue lines (M reachable in the current room/coordinates) · object: depth D · visible · solid · persistent · parent object`.
+- Object list **right-click → View Vanilla Interaction / Events…**: an object-level event viewer (no instance needs to be placed first); when the coordinates are unknown, conditions are shown as Unknown (better to show too much).
+- Implementation: `VanillaCode.cs` lazy decompilation (reflection call to `CodeImportGroup.DecompileExistingCode`) + line-level condition evaluation (three states True/False/Unknown); `room == N` is evaluated through the `data.Rooms` index, and substituting an index for a `room_xxx` identifier is also supported; `global.*` is Unknown; `x`/`y` are evaluated numerically when **instance coordinates exist**, and are Unknown without coordinates (NaN).
+- Condition frames are parsed according to the decompiler's actual layout: only the `{ … }` on the line after a condition line is the block body (**decompiled output never writes a single-statement if**; measured across 7558 .gml files, the brace is on its own next line 58485 times and a brace-less if occurs 0 times); `else`/`else if` combine with the outer condition into a three-state value (`else` can be negated into False/True); conditions inside a `with` body are Unknown.
+- Both generations of message chains are parsed: direct messages `global.msg[n] = scr_84_get_lang_string(key)` / `stringsetloc` / `msgsetloc` / `msgnextloc` / `msgsetsubloc` / `msgnextsubloc`; legacy `global.msc = N; scr_text(N)` expands the text of the matching `case` inside `scr_text` and merges **the condition at the `global.msc = N` assignment site** with **the condition at the `scr_text()` call site** (e.g. `room == 2 && x > 220 && global.tempflag[10] == 1 && global.plot < 10`); multiple msc candidates (an msc assigned again inside an if branch) are all expanded.
+- Text cleanup: control codes such as `\M*`/`\E*`/`\c*`/`~N`/`\C2` are stripped (unknown escapes keep the backslash first and are then stripped as a whole, so leftover characters like `C2`/`C3`/`F0` no longer appear), line breaks are shown as ` / `, the parameter template `%` becomes `{0}…` and is marked "contains parameter substitution". Lines that are pure control codes and therefore have empty text after cleanup are **kept but listed separately** as "runtime text/control code" and are not counted as readable body text.
+- **Text sources cover both generations of syntax**: ① direct `global.msg[n] = scr_84_get_lang_string("key")` / string literals; ② chapter 2's `msgsetloc / msgset / msgnextloc / msgnext / msgsetsubloc / msgnextsubloc` and `stringsetloc`; ③ legacy `global.msc = N; scr_text()` — expanded straight from `case N:` in the `scr_text` script, with the call-site condition stacked on top (the `msc line` count can be cross-checked); ④ parameterized text such as `scr_84_get_subst_string` is marked `[parameter]` (`%s/%d` shown as `{0}`/`{1}` placeholders).
+- **lang fallback order**: `lang/lang_{zh,en,ja}.json` in the same directory as data.win and up to 4 ancestor levels → the chapter-inferred `game root/chapterN_windows/lang/*` → `game root/backup/chapterN_windows/lang/*`; when none is present, only the key is shown and the "text source" explains that. A Chinese localization pack that replaces `lang_en.json` with Chinese text will display the localized text.
+- Text cleanup: strips control codes and `%%` such as `\M0`/`\m0`, `\E4`/`\e4`, `\c*`, `^N`, `~`; line breaks are shown as ` ⏎ `; resetting with `global.msc = 0` no longer produces phantom dialogue lines.
+- Event names use UTMT's `EventSubtype` (not the inner list position); `Other_10` is marked "· interaction" and other `Other_*` are marked "· non-interaction event"; object events are inherited along the parent chain (depth ≤ 12, cycle-safe), and an event of the same name defined on the child object overrides the parent's.
+- Self-test: `vanilla-scan-test <data.win> [out.json]` — against the ch1 copy it asserts that obj_readable_room1 has Other_10, dialogue lines ≥400 (measured **428 = 405 readable + 23 runtime** after the overhaul; the extra 26 lines come from multi-candidate msc expansion and are legitimate), reachable ≥5 under instance coordinates, msc-expanded lines carrying the call-site condition (80 measured), `scr_text` text not being a placeholder, unknown conditions keeping `?`, non-interaction `Other_*` labeling, chapter inference, and inherited events (47/353 objects); against ch2 it asserts ≥700 (measured **722 = 689 + 33**) and parameterized lines; it also asserts that the else three-state and the False branch exist, that `readable + runtime = total lines` is conserved, and that no `C2`/`F0` residue remains after control-code cleanup.
+- Single-object investigation: `vanilla-scan <data.win> <object> [room] [x] [y] [outJson]` — prints the object's lang source, events/line counts/truncation/inheritance, parent object, interaction event, msc/parameterized/unknown-condition counts, and the first 30 reachable dialogue lines (`truth=` / `cond=` make it easy to check vanilla branches); with `outJson` it exports per-line JSON (`msg/msc/key/text/condition/truth/requiresArgs/runtimeText` plus top-level `displayableLines/runtimeTextLines`), which makes key-level reconciliation against the baseline TSV easy. **Omitting x/y = coordinates unknown** (conditions involving x/y show `?` and are never misjudged as False).
 
-### 画布工具
+### Canvas tools
 
-| 工具 | 按键 | 行为 |
+| Tool | Key | Behavior |
 |---|---|---|
-| 选择 | `V` | 点选/框选实例；拖动移动；方向键微移（Shift = 8px）；同一位置再点 = 循环选中重叠的下一个；中键点实体 = 克隆；**右键画布 = 实体上下文菜单**（首行显示「目标：obj_x #id」，然后属性/战斗/对话/剧情/文本覆盖/复制粘贴删除） |
-| 平移 | `H` | 拖动画布（空格临时平移） |
-| 放置 | `B` | 把对象列表里选中的对象放到房间；**按住拖动 = 连续放置**（同格不重复，整次拖动一条撤销） |
-| 擦除 | `X` | 点/框选删除实例 |
-| 瓦片 | `T` | 左键拖动连续绘制、右键连续擦除、`Alt+点击` 或**中键**拾取图块 |
-| 矩形 | `R` | 拖出矩形整片填充；右键整片擦除 |
-| 直线 | `L` | 拖出直线整片填充；右键整片擦除 |
-| 圆形 | `C` | 圆心拖出半径（取两轴较大者）整片填充；右键擦除 |
-| 椭圆 | `E` | 拖出包围盒整片填充；右键擦除 |
-| 油漆桶 | `K` | 连通区域整片替换；右键整片擦除 |
-| 瓦片选择 | `S` | 点选/框选图块、拖动移动、`Ctrl+C/X/V` 复制粘贴、`Delete` 删除 |
+| Select | `V` | Click/box-select instances; drag to move; arrow keys nudge (Shift = 8px); clicking the same spot again = cycle to the next overlapping object; middle-click an entity = clone; **right-click the canvas = entity context menu** (the first line shows "Target: obj_x #id", then properties/battle/dialogue/story/text override/copy-paste-delete) |
+| Pan | `H` | Drag the canvas (space temporarily pans) |
+| Place | `B` | Places the object selected in the object list into the room; **hold and drag = continuous placement** (no duplicates in the same cell, the whole drag is one undo entry) |
+| Erase | `X` | Click/box-select to delete instances |
+| Tile | `T` | Left-drag to draw continuously, right-drag to erase continuously, `Alt+click` or **middle-click** to pick a tile |
+| Rectangle | `R` | Drag out a rectangle and fill the whole area; right-click erases the whole area |
+| Line | `L` | Drag out a line and fill the whole area; right-click erases the whole area |
+| Circle | `C` | Drag out a radius from the center (the larger of the two axes) and fill the whole area; right-click erases |
+| Ellipse | `E` | Drag out a bounding box and fill the whole area; right-click erases |
+| Bucket | `K` | Replace a whole connected region; right-click erases the whole region |
+| Tile Select | `S` | Click/box-select tiles, drag to move, `Ctrl+C/X/V` copy and paste, `Delete` to delete |
 
-瓦片笔刷：整帧精灵、帧内任意矩形子区域、或调色板里某个格；调色板是非模态窗口，点格子即换笔刷，可边看边画。右栏「瓦片笔刷」区显示**当前笔刷真图 + 最近 8 格历史**，点历史格即切回去。
+Tile brushes: a whole sprite frame, an arbitrary rectangular sub-region inside a frame, or a cell in the palette; the palette is a modeless window, so clicking a cell switches the brush and you can paint while watching. The "Tile Brushes" area in the right column shows **the actual image of the current brush + the last 8 history cells**; click a history cell to switch back.
 
-> 上表按键都是**默认值**，可在 `编辑 → 快捷键设置…` 改（会存到 `%APPDATA%\Neutraled\mapedit-keys.json`）；瓦片工具下 `V/H` 仍保留为工具字母，避免与翻转换键。
+> All keys in the table above are **defaults** and can be changed in `Edit → Key Bindings…` (stored in `%APPDATA%\Neutraled\mapedit-keys.json`); under tile tools `V/H` remain tool letters to avoid clashing with the flip keys.
 
-**自动拼接**：视图 → 自动拼接（落笔后按规则补邻域空格）。规则来源两种——`瓦片调色板 → 设为拼接块…` 手工指定中心格与 8 邻接；或 `视图 → 从选区学习自动拼接规则…` 从现有地图统计（默认阈值 0.85、样本少于 8 的中心 tile 跳过，低置信方向标记为不约束）。自动拼接**只补空格、不覆盖已有内容**，整次落笔（含桶填充）共用一条撤销。
+**Autotiling**: View → Autotile (fill neighboring empty cells by rule after each stroke). Rules come from two sources — `Tile Palette → Set as Autotile Piece…` to specify the center cell and its 8 neighbours by hand; or `View → Learn Autotile Rules from Selection…` to gather statistics from the existing map (default threshold 0.85; center tiles with fewer than 8 samples are skipped; low-confidence directions are marked as unconstrained). Autotiling **only fills empty cells and never overwrites existing content**, and one whole stroke (including bucket fill) shares a single undo entry.
 
-### 快捷键（完整）
+### Keyboard shortcuts (complete)
 
-> 以下是**默认键位**；`编辑 → 快捷键设置…` 可逐条改（双击改键、`Esc` 整批回滚、可恢复默认），存 `%APPDATA%\Neutraled\mapedit-keys.json`。改完之后**菜单右侧显示的键会跟着变，旧键立刻失效**（不再出现「改了键但旧键还能用」）。
+> The following are the **default keys**; `Edit → Key Bindings…` lets you change them one by one (double-click to rebind, `Esc` rolls back the whole batch, defaults can be restored), stored in `%APPDATA%\Neutraled\mapedit-keys.json`. After a change **the keys shown at the right of menus follow along and the old key stops working immediately** (no more "I changed the key but the old one still works").
 
-- 文件/编辑：`Ctrl+O` 打开、`Ctrl+S` 保存、`Ctrl+Shift+S` 另存、`Ctrl+Z` 撤销、`Ctrl+Y`/`Ctrl+Shift+Z` 重做、`F11` 全屏。
-- 选择：`Ctrl+A` 全选（瓦片选择工具下是「全选图块」）、`Ctrl+I` 反选、`Ctrl+Shift+A` 清空选择、`Ctrl+C/X/V/D` 复制/剪切/粘贴/克隆、`Shift`+双击选同类、`Ctrl+Shift+I` 追加同类、`Delete` 删除选中、`Esc` 清空选择。
-- 变换（选中实例后）：`Q`/`E` 改宽、`A`/`D` 改高、`L`/`R` 旋转 90°、`V`/`H` 翻转、按住 `Shift` 等比、方向键微移（默认 1px / `Shift` 8px / `Ctrl` 10px）。
-- 房间：`Ctrl+N` 新建（复制当前房间）、`Ctrl+Shift+N` 新建空白房间、`Ctrl+Shift+D` 直接复制房间、`F2` 重命名、`Ctrl+Delete` 删除房间。
-- 图层：`Ctrl+Shift+L` 新建实例层、`Ctrl+Shift+T` 新建瓦片层、`F3` 重命名、`Ctrl+Shift+↑/↓` 上移/下移图层。
-- 视图：滚轮缩放、`Ctrl+0` 1:1、`Ctrl+=`/`Ctrl+-` 放大/缩小、`F` 适应（按内容包围盒）、`G` 网格、`F5` 重绘、`F4` 资源浏览器（只读）。
-- 工具：`V H B X T R L C E K S`（同上表）。
-- 瓦片标志（选中原生图块后）：`Shift+R` 旋转 90°、`Shift+V` 水平镜像、`Shift+H` 垂直镜像（多选即批量）。
-- 实体脚本：`Ctrl+B` 战斗、`Ctrl+Shift+B` 纯对话、`Ctrl+Shift+K` 简单剧情、`Ctrl+Shift+E` 编辑本房间原版对话文本（前三个都要先选中一个实例；`Ctrl+Shift+E` 按当前房间扫描）。
-- 右键：选择工具下右键画布 → 上下文菜单（编辑此实体的战斗/对话/剧情…、编辑本房间原版对话（文本覆盖）…、复制/粘贴/删除）；瓦片类工具的右键仍是擦除/删块。
+- File/Edit: `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+Z` undo, `Ctrl+Y`/`Ctrl+Shift+Z` redo, `F11` fullscreen.
+- Selection: `Ctrl+A` select all (with the tile select tool it means "select all tiles"), `Ctrl+I` invert, `Ctrl+Shift+A` clear selection, `Ctrl+C/X/V/D` copy/cut/paste/clone, `Shift`+double-click select same kind, `Ctrl+Shift+I` append same kind, `Delete` delete selected, `Esc` clear selection.
+- Transform (with instances selected): `Q`/`E` change width, `A`/`D` change height, `L`/`R` rotate 90°, `V`/`H` flip, hold `Shift` for uniform scaling, arrow keys nudge (1px by default / `Shift` 8px / `Ctrl` 10px).
+- Room: `Ctrl+N` new (duplicate the current room), `Ctrl+Shift+N` new blank room, `Ctrl+Shift+D` duplicate room directly, `F2` rename, `Ctrl+Delete` delete room.
+- Layer: `Ctrl+Shift+L` new instance layer, `Ctrl+Shift+T` new tile layer, `F3` rename, `Ctrl+Shift+↑/↓` move layer up/down.
+- View: wheel zoom, `Ctrl+0` 1:1, `Ctrl+=`/`Ctrl+-` zoom in/out, `F` fit (to the content bounding box), `G` grid, `F5` redraw, `F4` resource browser (read-only).
+- Tools: `V H B X T R L C E K S` (as in the table above).
+- Tile flags (with native tiles selected): `Shift+R` rotate 90°, `Shift+V` mirror horizontally, `Shift+H` mirror vertically (multi-select applies to the batch).
+- Entity scripts: `Ctrl+B` battle, `Ctrl+Shift+B` plain dialogue, `Ctrl+Shift+K` simple story, `Ctrl+Shift+E` edit this room's vanilla dialogue text (the first three require one instance to be selected; `Ctrl+Shift+E` scans the current room).
+- Right-click: with the select tool, right-click the canvas → context menu (edit this entity's battle/dialogue/story…, edit this room's vanilla dialogue (text override)…, copy/paste/delete); the right button of tile tools still erases/deletes cells.
 
-### 启动方式与默认章节
+### Launch modes and default chapter
 
-- **双击 exe（无参数）= 直接开 GUI**，并自动打开「默认启动章节」的 data.win；命令行帮助是 `help` / `-h` / `--help`。
-- 文件 → **默认启动章节（双击 exe 时打开）**：自动（最近打开，其次 chapter1）/ Chapter 1..5；存到 `%LOCALAPPDATA%\DRMapEditor\settings.json`（`defaultChapter`）。
-- 解析顺序：显式打开（命令行/文件菜单/最近文件）→ 默认章节 → 最近打开 → chapter1。默认章节优先打开**游戏文件**（可保存）；该章游戏文件不存在时退回 `backup/<chapter>_windows/data.win`（只读，状态栏提示，Ctrl+S 被拦截）。
-- CLI：`default-chapter [auto|chapter1..chapter5]`（无参打印当前解析目标）、`chapters`（章节表：游戏文件/原版基线是否存在、哪章是默认）、`gui chapterN`（按章节打开，不用记路径）、`settings-test <workDir>`（25 项启动解析自检）。
+- **Double-clicking the exe (no arguments) = opens the GUI directly**, and automatically opens the data.win of the "default launch chapter"; command-line help is `help` / `-h` / `--help`.
+- File → **Default launch chapter (opened when the exe is double-clicked)**: auto (most recently opened, otherwise chapter1) / Chapter 1..5; stored in `%LOCALAPPDATA%\DRMapEditor\settings.json` (`defaultChapter`).
+- Resolution order: explicit open (command line / File menu / recent files) → default chapter → most recently opened → chapter1. The default chapter opens the **game file** first (savable); when that chapter's game file does not exist it falls back to `backup/<chapter>_windows/data.win` (read-only, noted in the status bar, Ctrl+S is intercepted).
+- CLI: `default-chapter [auto|chapter1..chapter5]` (with no argument it prints the current resolution target), `chapters` (chapter table: whether the game file / vanilla baseline exists, which chapter is the default), `gui chapterN` (open by chapter without remembering paths), `settings-test <workDir>` (25-item launch resolution self-test).
 
-## 直接编辑原版 data（推荐用法）
+## Editing vanilla data directly (recommended usage)
 
-**打开原版基线也能编辑内容**：文件 → 打开游戏章节 → 原版基线（只读），或直接 `gui <backup/chapterN_windows/data.win>`。data.win 本身仍然不被改写（原版文件与 Steam 校验安全），但**房间/地图、对话、战斗、剧情、设置项、文本改写**都可以直接编辑并保存：
+**Opening the vanilla baseline still lets you edit content**: File → Open game chapter → Vanilla baseline (read-only), or directly `gui <backup/chapterN_windows/data.win>`. data.win itself is still never rewritten (the vanilla file and Steam verification stay safe), but **rooms/maps, dialogue, battles, cutscenes, settings entries and text overrides** can all be edited and saved directly:
 
-- 编辑配置写到 **`游戏根/Neutraled/editor/baseline_<leaf>.ntlbattle.json`**（原版基线）或 **`<data.win>.ntlbattle.json`**（游戏文件），不会写进 `backup/`。
-- **地图/房间改动也进 mod**：保存时把当前编辑结果与「打开时的基线」逐项比对（房间宽高/speed/persistent/flags/背景色、**房间改名**、实例增删与 x/y/缩放/旋转/颜色/图层、原生瓦片逐格 set/erase、**图层增删**、**旧式 LegacyTiles 整层替换**、新增房间），差分成 `roomPatches` / `rooms` 写进 sidecar 与生成的 `mod.json`；Neutraled 部署时由 `builder/RoomPatches.cs` 应用到产物 data.win。字段与语义的权威口径见 **[docs/ROOM_PATCHES.md](../docs/ROOM_PATCHES.md)**。**保存不会再提示「另存 data.win」**，编辑一律落 sidecar + mod。
-- **删除原版房间 = 从流程顺序摘除（可逆）**：房间编号 = ROOM 资源表下标，物理删除会让其后所有房间编号 -1，而原版字节码里的房间常量是裸 int、不会被重写（会静默跳错房间）。所以基线编辑里「删除房间」只把房间从 `RoomOrder` 摘除：房间资源与编号保留，门链 `room_goto_next/previous` 会跳过它，保存时写进 `removeFromOrder`；列表里该房间用灰字 + 「已摘除」角标标出，随时可用「房间 → 恢复房间到流程顺序」放回。静态 `room_goto(编号)` 仍能进这间房（这是文档写明的边界，不是 bug）。
-- **新增房间可带内容**（`rooms[].layers`：实例 / 原生瓦片 / 旧式瓦片），编号追加在 ROOM 表末尾（ch1 第一个新房间 = 147，dojo 那类 `room_goto(147)` 约定不变）。保存前校验「新房间是否与已有房间重名」是拿**打开时的基线**比，不是拿编辑中的数据比——否则新房间在内存里必然存在，会被误判成「已有同名房间」而永远生成失败（QA 全量测试抓到，已修 + 回归断言）。
-- **改名/删除引擎特殊房间会二次确认**：名字以 `ROOM_` 开头（`ROOM_INITIALIZE` / `ROOM_TEST` …）是原版靠固定名字找的初始化/测试房间，改名或摘除可能导致游戏无法启动；弹窗点「是」才继续。
-- **房间改名不进撤销栈**（`Ctrl+Z` 撤不回来），改名后状态栏会提示「（不可撤销）」；基线编辑时改名保存进 mod 的 `roomPatches.rename`（原版 data.win 不动），要撤销只能手动改回原名。
-- **改名会自动同步已有绑定的房间名**：战斗 / 对话 / 剧情里指向旧房名的`绑定房间`与`触发房间`（含结束效果的「传送到房间」）以及文本覆盖的来源房间，全部改写成新名，状态栏追加「；同步 N 处触发/绑定房间名」。不做这一步的话，改名后校验会报「data.win 里没有房间 <旧名>」并把 mod 生成整段拦掉（保存看着成功、mod 一直不更新）。读入旧 sidecar 时也会自动补一次迁移，历史配置照常能生成。
-- **保存（Ctrl+S）即自动生成 Mod**：保存配置后立即导出到 `游戏根/Neutraled/mods/battle.demo/<author>/<leaf>/`（可在「战斗 → 保存时自动生成 Mod」关掉，或「立即重新生成 Mod…」手动触发）。生成的 mod 默认 `enabled: true`，重新部署/启动后生效。
-- **导出 / 安装 `.ntlmod`**：战斗菜单「导出 .ntlmod…」把生成目录打成 `游戏根/Neutraled/editor/export/<id>-<leaf>.ntlmod`（与 `ntl-gui.exe --pack` 同格式的 zip；不写进 `mods/`，避免被扫描成第二个 mod）；导出成功后会问「现在同时安装到 Neutraled/mods/ 吗？」，或走「战斗 → 安装 .ntlmod 到 mods/…」/ CLI `install-ntlmod <游戏根> <包> [leaf]`。叶子按 显式参数 → 包名后缀（`<id>-chapterN.ntlmod`）→ `mod.json` 的 chapter 决定，落到 `mods/<id>/<author>/<leaf>`（重复安装整体替换，不留旧文件）。
-- **原版对话文本改写（Ctrl+Shift+E）**：列出当前房间里所有原版对话行（对象 / 事件 / 条件 / lang key / 原文），只改「改写文本」列即可。不改 GML，而是按 lang key 用 Neutraled 的 `ntl_set_lang_string` 覆盖（生成 mod 的 `ntlb_apply_text_overrides`，游戏就绪后生效）。清空某行 = 恢复原文。限制：只能改**有 lang key** 的行（运行期拼出来的文本没有 key，改不了）；文本里不能含 `%`（原版 `obj_writer` 分页符）。
-- **非简单剧情用代码引用**：剧情步骤新增 `event`（在指定原版对象的最近实例上执行它的某个事件，如 `obj_readable` 的 `Other_10`）与 `script`（直接执行原版脚本，如 `gml_Script_scr_sideb_active`）。剧情编辑器工具条「插入原版代码…」会列出当前房间所有实例对象的原版事件（含继承与事件号），点选即插入一步，不需要自己记脚本名。保存时如果有步骤参数没填（例如 `dialogue` 步骤没写文本），红字会带「第 N 行」并自动选中那一行、进入对应单元格编辑，不用自己找。
-- **右键直达**：选择工具下右键画布上的实体，菜单里直接有「编辑此实体的战斗/对话/剧情…」与「编辑本房间原版对话（文本覆盖）…」，不用先去菜单栏找。
-- 状态栏会显示「原版基线 · 只读（data.win 不改；对话/战斗/剧情/地图保存到 Neutraled/editor 并生成 mod）」，提示的只读仅指 data.win 本体。
+- Edit configuration is written to **`<game root>/Neutraled/editor/baseline_<leaf>.ntlbattle.json`** (vanilla baseline) or **`<data.win>.ntlbattle.json`** (game file), never into `backup/`.
+- **Map/room changes also go into the mod**: on save, the current edit result is compared item by item against the "baseline as opened" (room width/height / speed / persistent / flags / background color, **room renames**, instance add/remove and x/y/scale/rotation/color/layer, native tile per-cell set/erase, **layer add/remove**, **whole-layer replacement of legacy tile layers (LegacyTiles)**, newly added rooms), and the difference is written as `roomPatches` / `rooms` into the sidecar and the generated `mod.json`; at deploy time Neutraled applies it to the output data.win via `builder/RoomPatches.cs`. The authoritative specification of fields and semantics is in **[docs/ROOM_PATCHES.md](../docs/ROOM_PATCHES.md)**. **Saving no longer prompts to "save data.win as"**; edits always land in the sidecar + mod.
+- **Deleting a vanilla room = removing it from the flow order (reversible)**: a room number is the index into the ROOM resource table, so physically deleting one shifts every later room number down by 1, while room constants in vanilla bytecode are bare ints and will not be rewritten (silently jumping to the wrong room). Therefore "delete room" in baseline editing only removes the room from `RoomOrder`: the room resource and number are kept, the door chain `room_goto_next/previous` skips it, and the removal is written to `removeFromOrder` on save; the list marks that room in grey with a "removed" badge, and "Room → Restore room to flow order" puts it back at any time. A static `room_goto(number)` can still enter that room (this is a boundary documented here, not a bug).
+- **New rooms can carry content** (`rooms[].layers`: instances / native tiles / legacy tiles), and their numbers are appended at the end of the ROOM table (the first new room in ch1 = 147, so dojo-style `room_goto(147)` conventions stay unchanged). The pre-save check "does the new room share a name with an existing room" compares against the **baseline as opened**, not against the data being edited — otherwise the new room necessarily exists in memory and would be misjudged as an "existing room with the same name", so generation would fail forever (caught by the full QA test run, fixed + regression assertion).
+- **Renaming/deleting engine special rooms asks for confirmation**: names starting with `ROOM_` (`ROOM_INITIALIZE` / `ROOM_TEST` …) are initialization/test rooms that vanilla finds by fixed name, so renaming or removing one may keep the game from starting; the dialog continues only when you click "Yes".
+- **Room renames do not enter the undo stack** (`Ctrl+Z` cannot undo them), and the status bar says "(not undoable)" after a rename; in baseline editing the rename is saved into the mod's `roomPatches.rename` (the vanilla data.win is untouched), so undoing it means manually changing the name back.
+- **A rename automatically syncs already-bound room names**: the `bound room` and `trigger room` fields in battles / dialogues / cutscenes that point at the old room name (including the end effect's "warp to room"), plus the source rooms of text overrides, are all rewritten to the new name, and the status bar appends "; synced N trigger/bound room names". Without this step, validation after a rename reports "no room <old name> in data.win" and blocks mod generation entirely (saving looks successful but the mod never updates). Loading an old sidecar also runs the migration automatically, so historical configurations keep generating as usual.
+- **Saving (Ctrl+S) generates the Mod automatically**: after the configuration is saved it is exported immediately to `<game root>/Neutraled/mods/battle.demo/<author>/<leaf>/` (can be turned off in "Battle → Generate Mod on save", or triggered manually with "Regenerate Mod now…"). Generated mods default to `enabled: true` and take effect after a redeploy/restart.
+- **Exporting / installing `.ntlmod`**: the battle menu "Export .ntlmod…" packs the generated directory into `<game root>/Neutraled/editor/export/<id>-<leaf>.ntlmod` (a zip in the same format as `ntl-gui.exe --pack`; it is not written into `mods/`, so it is not scanned as a second mod); after a successful export it asks "Also install to Neutraled/mods/ now?", or use "Battle → Install .ntlmod into mods/…" / the CLI `install-ntlmod <game root> <package> [leaf]`. The leaf is decided by explicit argument → package name suffix (`<id>-chapterN.ntlmod`) → the chapter in `mod.json`, and it lands in `mods/<id>/<author>/<leaf>` (reinstalling replaces the whole thing and leaves no stale files).
+- **Vanilla dialogue text overrides (Ctrl+Shift+E)**: lists every vanilla dialogue line in the current room (object / event / condition / lang key / original text); you only edit the "override text" column. It does not change GML; instead it overrides by lang key through Neutraled's `ntl_set_lang_string` (the generated mod's `ntlb_apply_text_overrides`, effective once the game is ready). Clearing a row = restoring the original text. Limitations: only rows **with a lang key** can be changed (text assembled at runtime has no key and cannot be changed); the text must not contain `%` (the vanilla `obj_writer` page-break character).
+- **Use code references for non-trivial cutscenes**: cutscene steps add `event` (run one of a given vanilla object's events on its nearest instance, e.g. `Other_10` of `obj_readable`) and `script` (run a vanilla script directly, e.g. `gml_Script_scr_sideb_active`). The cutscene editor toolbar's "Insert vanilla code…" lists the vanilla events of every instance object in the current room (including inheritance and event numbers); click one to insert a step, so you do not have to remember script names. If a step parameter is left empty on save (for example a `dialogue` step with no text), the red message includes "line N" and automatically selects that row, entering the corresponding cell for editing, so you do not have to hunt for it.
+- **Right-click shortcuts**: with the select tool, right-click an entity on the canvas and the menu directly offers "Edit this entity's battle/dialogue/cutscene…" and "Edit this room's vanilla dialogue (text override)…", with no need to look in the menu bar first.
+- The status bar shows "Vanilla baseline · read-only (data.win is not modified; dialogue/battle/cutscene/map are saved to Neutraled/editor and generate a mod)"; the read-only note refers only to data.win itself.
 
-## 战斗编辑（绑定地图实体）
+## Battle editing (bound to map entities)
 
-战斗不是单独工具，而是地图实体属性：在地图上选中一个实例 → 右侧属性面板顶部「战斗」→「为此实体新建战斗…」（等价快捷键 `Ctrl+B`）。触发房间/坐标直接取自该实体（保存时写入 sidecar），不用手填。
+A battle is not a separate tool but a property of a map entity: select an instance on the map → "Battle" at the top of the right-hand properties panel → "Create a new battle for this entity…" (equivalent to the `Ctrl+B` shortcut). The trigger room/coordinates are taken directly from that entity (written into the sidecar on save), so you do not fill them in by hand.
 
-- **右侧常驻「战斗预览（示意）」**：对话框右侧实时绘制一个近似游戏内战斗画面——敌人数量/位置/HP（优先用敌人的 `Sprite`，没有精灵时画名字 + HP 方块）、开场文字、选中回合的弹幕组与提示、底部「战斗 / 行动 / 物品 / 仁慈」按钮、队伍 HP，右上角标出触发方式与类型；overworld 则画地图弹幕示意（玩家/敌人半径/4 种 pattern）。表格或文本框改动后 200ms 内自动刷新，不需要点按钮。队伍 HP 暂无 party 配置时默认显示「主角 100/100」（游戏内读 `global.hp`），仅作布局示意。
-- **不是所有实体都能加战斗/对话/剧情**：属性面板快捷按钮、右键菜单与 `Ctrl+B` / `Ctrl+Shift+B` / `Ctrl+Shift+K` 会先判定实体能力，不允许的入口直接置灰，并在工具提示 / 状态栏给出原因。规则：对象名或父链含 `enemy/monster/boss`（或事件代码里有战斗标记）→ 只给战斗；有原版交互事件 `Other_10`，或对象名/父链含 `interactable/npc/sign/door/shop/choicer/savepoint/readable` 等 → 只给对话/剧情；墙、装饰等普通实体全禁。已经绑定过的战斗/对话/剧情不受能力限制影响，仍可继续编辑或解除绑定。确实需要时，画布右键 →「高级（忽略能力限制）」可以强制添加（先弹警告，生成 mod 里可能出现「实体不响应 / 没有交互」）。
-- 战斗编辑对话框分页：
-  - **基本**：id、名称、类型（`encounter` = 进原版战斗界面 / `overworld` = 地图上直接躲弹幕）、启用、开场文字、回合上限（0 = 不限，达到后判胜利）、循环最后一回合、初始紧张度、战斗前延迟帧数。
-  - **敌人**（encounter）：最多 3 个敌人；对象（data.win 里的敌人对象或生成的 `ntlb_*` 自定义敌人）、名称、HP/AT/DF/EXP/Gold、宽恕值/上限、状态、评论、ACT（逗号分隔）。「添加敌人」遇到同对象行会自动给序号名（Enemy 2 / Enemy 3），第 4 行会提示上限，不再出现多行一模一样的默认敌人。
-  - **回合 / 弹幕**：回合列表（增删/上下移），每回合有文字、持续帧数、弹幕组（type / 数量 / ratio / 伤害(0 = AT×5) / timermax / joker / side / graze / time / 随机 type 列表 / ratio 浮动 / 延迟）。随机 type 非空时每回合从列表里随机挑一个模板。
-  - **Overworld 弹幕**：模式（danmaku / encounter）、持续帧数、接触伤害、敌人半径、敌人精灵，以及弹幕 pattern 列表（kind `rain|ring|aim|wall` / interval / count / speed / spread / damage / life / angle / 随机角度/数量/速度）。
-  - **触发 / 结局**：绑定房间/实例（只读）、需要 flag、触发半径（0 = 进房间即触发）、只触发一次；胜利与失败的 setFlags / clearFlags / healPercent / gotoRoom / startBattle / message。
-- 「触发 / 结局」页还有：**触发方式**（`auto` = 条件满足自动开战；`interact` = 还要按 Z/Enter，并用原版 `obj_mainchara` 四向交互矩形判定）、**跨重启只触发一次**（`persistOnce`，写 Neutraled 的 mods-shared.json，重启游戏也不重复）；**初始紧张度**运行时在战斗首帧写入 `global.tension`（上限 250）；**开局文字**会作为屏幕文本提示显示；**队伍全灭判失败**并执行 defeat effects（同时交给原版 game over）；结束 effects 的 `message` 现在也会以屏幕文本显示（约 150 帧）。
-- 保存主文档时，战斗/对话/剧情/设置/文本改写配置写到 sidecar（游戏文件 = `<data.win>.ntlbattle.json`；原版基线 = `Neutraled/editor/baseline_<leaf>.ntlbattle.json`），不污染 data.win。**保存会自动生成 Mod**（见上一节）。
-- 菜单 **战斗 → 立即重新生成 Mod…**：先弹窗选部署叶子（root/chapter1..5），再把全部配置导出成可部署的 Neutraled mod（默认写到 `游戏根/Neutraled/mods/battle.demo/<author>/<leaf>/`），包含 `mod.json`、`gml/`（战斗/弹幕/overworld/对话/剧情/设置/控制台命令的运行时函数 + 内嵌数据 `ntlb_data.gml` + `main.gml`）、`objects/`（敌人/子弹/overworld 控制器事件文件）、`files/Neutraled/ntl_battle/battles.json`、README。
-- 生成 mod 的运行时：`ntl_hook("on_frame", ...)` 检查触发器（房间 + flag + 半径 + 触发方式，一次性走 `ntlb_once_seen/mark`：进程内 ds_map + 可选跨重启持久化）→ 设 `global.monster*` 后创建原版 `obj_encounterbasic` + `obj_battleback` 走完整原版战斗；每回合按配置创建原版 `obj_dbulletcontroller` 并设置 type/ratio/timermax/damage 等；回合上限/全灭判胜利 → 应用剧情 effects（flag/heal/传送/接下一场战斗/消息）。overworld 模式则生成自己的控制器与子弹对象，命中调 `scr_damage_all_overworld()`，计时/HP 结束。
-- 命令行：`ntl-gui.exe --deploy --chapter <N> --self-check` 即可把生成的 mod 编译进对应章节产物。
-- **弹幕 type 是「目标章节」原版 `obj_dbulletcontroller` 的模板编号**：不同章节同号形状不同（章节 2 的 26/27 是 Rouxls 专用，别的章节用会崩）。跨章节最稳是 `0`（红心周围环形）与 `1`（上下边缘）；章节专用模板按该章反编译挑选。
-- 自定义敌人对象由生成器提供（`ntlb_<modid>_enemy`，含标准敌人变量与 `Other_22` 事件），不依赖原版敌人；原版敌人也可直接填对象名（需该章节产物里存在）。
+- **A permanent "battle preview (schematic)" on the right**: the right side of the dialog draws a live approximation of the in-game battle screen — enemy count/positions/HP (preferring the enemy's `Sprite`; with no sprite it draws the name + HP boxes), intro text, the selected turn's barrage groups and prompt, the bottom "Fight / Act / Item / Mercy" buttons, and party HP, with the trigger mode and type marked in the top-right corner; for overworld it draws a schematic of the map barrage (player / enemy radius / 4 patterns). It refreshes automatically within 200 ms of a table or text-box change, with no button to press. When no party configuration exists yet, party HP defaults to "Hero 100/100" (read from `global.hp` in-game) and is only a layout placeholder.
+- **Not every entity can take a battle/dialogue/cutscene**: the properties-panel shortcut buttons, the right-click menu and `Ctrl+B` / `Ctrl+Shift+B` / `Ctrl+Shift+K` first evaluate the entity's capabilities, greying out entry points that are not allowed and giving the reason in a tooltip / the status bar. Rules: if the object name or parent chain contains `enemy/monster/boss` (or the event code has a battle marker) → battle only; if it has the vanilla interaction event `Other_10`, or the object name/parent chain contains `interactable/npc/sign/door/shop/choicer/savepoint/readable` etc. → dialogue/cutscene only; plain entities such as walls and decorations are all disabled. Battles/dialogues/cutscenes already bound are unaffected by the capability limits and can still be edited or unbound. When you really need it, canvas right-click → "Advanced (ignore capability limits)" forces it (a warning appears first; the generated mod may show "entity does not respond / has no interaction").
+- The battle editing dialog is split into pages:
+  - **Basic**: id, name, type (`encounter` = enters the vanilla battle screen / `overworld` = dodges barrages directly on the map), enabled, intro text, turn limit (0 = unlimited; reaching it counts as a win), loop the last turn, initial tension, delay frames before the battle.
+  - **Enemies** (encounter): at most 3 enemies; object (an enemy object in data.win or a generated `ntlb_*` custom enemy), name, HP/AT/DF/EXP/Gold, spare value/limit, status, comment, ACT (comma-separated). When "Add enemy" meets a row with the same object it automatically appends a numbered name (Enemy 2 / Enemy 3), the 4th row reports the limit, and identical default enemy rows no longer appear.
+  - **Turns / barrage**: turn list (add/remove/move up/down); each turn has text, duration in frames, and barrage groups (type / count / ratio / damage (0 = AT×5) / timermax / joker / side / graze / time / random type list / ratio jitter / delay). When the random type is non-empty, each turn picks a template at random from the list.
+  - **Overworld barrage**: mode (danmaku / encounter), duration in frames, contact damage, enemy radius, enemy sprite, and the barrage pattern list (kind `rain|ring|aim|wall` / interval / count / speed / spread / damage / life / angle / random angle/count/speed).
+  - **Trigger / outcome**: bound room/instance (read-only), required flag, trigger radius (0 = trigger on entering the room), trigger only once; victory and defeat setFlags / clearFlags / healPercent / gotoRoom / startBattle / message.
+- The "Trigger / outcome" page also has: **trigger mode** (`auto` = start the battle automatically when conditions are met; `interact` = also requires pressing Z/Enter, judged with the vanilla `obj_mainchara` four-direction interaction rectangle), **trigger only once across restarts** (`persistOnce`, written to Neutraled's mods-shared.json, so it does not repeat after a game restart); **initial tension** is written to `global.tension` on the battle's first frame at runtime (capped at 250); **intro text** is shown as an on-screen text prompt; **a total party wipe counts as a loss** and runs the defeat effects (also handed to the vanilla game over); the end effects' `message` is now also shown as on-screen text (about 150 frames).
+- When the main document is saved, battle/dialogue/cutscene/settings/text-override configuration is written to the sidecar (game file = `<data.win>.ntlbattle.json`; vanilla baseline = `Neutraled/editor/baseline_<leaf>.ntlbattle.json`), leaving data.win untouched. **Saving generates the Mod automatically** (see the previous section).
+- Menu **Battle → Regenerate Mod now…**: a dialog first selects the deploy leaf (root/chapter1..5), then all configuration is exported as a deployable Neutraled mod (written by default to `<game root>/Neutraled/mods/battle.demo/<author>/<leaf>/`), containing `mod.json`, `gml/` (runtime functions for battles/barrage/overworld/dialogue/cutscenes/settings/console commands + embedded data `ntlb_data.gml` + `main.gml`), `objects/` (event files for enemies/bullets/overworld controllers), `files/Neutraled/ntl_battle/battles.json`, and a README.
+- The generated mod's runtime: `ntl_hook("on_frame", ...)` checks triggers (room + flag + radius + trigger mode; the one-shot path uses `ntlb_once_seen/mark`: an in-process ds_map + optional cross-restart persistence) → after setting `global.monster*` it creates the vanilla `obj_encounterbasic` + `obj_battleback` to run the full vanilla battle; each turn creates a vanilla `obj_dbulletcontroller` as configured and sets type/ratio/timermax/damage etc.; turn limit / total wipe counts as a win → applies cutscene effects (flag/heal/warp/start the next battle/message). In overworld mode it instead generates its own controller and bullet objects, calls `scr_damage_all_overworld()` on a hit, and ends on timer/HP.
+- Command line: `ntl-gui.exe --deploy --chapter <N> --self-check` compiles the generated mod into that chapter's output.
+- **A barrage type is a template number of the vanilla `obj_dbulletcontroller` in the "target chapter"**: the same number has a different shape in different chapters (26/27 in chapter 2 are Rouxls-specific and crash in other chapters). Across chapters the safest are `0` (a ring around the red heart) and `1` (top and bottom edges); chapter-specific templates should be picked from that chapter's decompilation.
+- Custom enemy objects are provided by the generator (`ntlb_<modid>_enemy`, with the standard enemy variables and the `Other_22` event) and do not depend on vanilla enemies; for a vanilla enemy you can also just enter the object name (it must exist in that chapter's output).
 
-## 纯对话编辑（绑定地图实体）
+## Dialogue-only editing (bound to map entities)
 
-和战斗一样，交互后纯对话也是地图实体属性：选中实例 → 属性面板「对话」段 →「为此实体新建纯对话…」，或 `Ctrl+Shift+B`。触发房间/坐标取自实体，运行时由生成 mod 在玩家进入半径（或走到触发点）时创建原版 `obj_dialoguer`（位置由它自己按视角算）并逐行翻页。
+Like battles, interaction-triggered dialogue-only content is a property of a map entity: select an instance → the "Dialogue" section of the properties panel → "Create new dialogue-only content for this entity…", or `Ctrl+Shift+B`. The trigger room/coordinates come from the entity; at runtime, when the player enters the radius (or reaches the trigger point) the generated mod creates the vanilla `obj_dialoguer` (which computes its own position from the camera) and pages through the lines one by one.
 
-- 对话编辑对话框字段：对话 ID/名称/启用、**触发方式**（`interact` = 靠近按 Z；`area` = 进半径自动播放）、说话人、文本行（多行，每行一句，Z 翻页，末行后自动结束）、需要 flag、触发半径（默认 64）、只触发一次、**跨重启只触发一次**、结束效果（设置/清除 flag、治疗百分比、传送到房间、结束提示文字；结束提示现在会上屏）。
-- **说话人**：原版对白框没有名字栏，生成 mod 把 `说话人：` 前缀拼在第一行正文前；留空则只显示正文。
-- `interact` 模式现在用原版 `obj_mainchara` 的四向交互矩形近似判定（见 `ntlb_in_interact_zone`），比纯半径更贴近原版手感。
-- 文本行不能含 `%`（原版 `obj_writer` 的分页符）；ID 只允许字母/数字/下划线/点/短横线。
-- 菜单「战斗 → 全部对话…」可列出并跳转。运行时控制台：`dialogue list` / `dialogue start <id>` / `dialogue stop`。
-- **真机坑**：原版 `obj_writer` Create 会无条件读 `global.msg[0..99]`，生成器必须把消息数组补到 100 行，否则 `Variable Index [3] out of range` 崩（已在 `ntlb_dialogue_build_msgs` 修好）。
+- Dialogue editing dialog fields: dialogue ID/name/enabled, **trigger mode** (`interact` = get close and press Z; `area` = play automatically on entering the radius), speaker, text lines (multiple lines, one sentence each, Z to page, ends automatically after the last line), required flag, trigger radius (default 64), trigger only once, **trigger only once across restarts**, end effects (set/clear flag, heal percentage, warp to room, end prompt text; the end prompt is now shown on screen).
+- **Speaker**: the vanilla dialogue box has no name field, so the generated mod prepends a `Speaker: ` prefix to the first line's body text; leave it empty to show only the body.
+- `interact` mode now approximates the judgement with the vanilla `obj_mainchara` four-direction interaction rectangle (see `ntlb_in_interact_zone`), which feels closer to vanilla than a plain radius.
+- Text lines must not contain `%` (the vanilla `obj_writer` page break); IDs may contain only letters/digits/underscore/dot/hyphen.
+- The menu "Battle → All dialogues…" lists them and jumps to them. Runtime console: `dialogue list` / `dialogue start <id>` / `dialogue stop`.
+- **Real-machine pitfall**: the vanilla `obj_writer` Create event unconditionally reads `global.msg[0..99]`, so the generator must pad the message array to 100 rows, otherwise it crashes with `Variable Index [3] out of range` (already fixed in `ntlb_dialogue_build_msgs`).
 
-## 简单剧情编辑（绑定地图实体）
+## Simple cutscene editing (bound to map entities)
 
-选中实例 → 属性面板「剧情」段 →「为此实体新建剧情…」，或 `Ctrl+Shift+K`。适合「进入区域/交互实体后，让人物移动、转向、定时换动作，并穿插对话」这类脚本化演出。新建剧情默认给「转向 + 等待 30 帧」两条步骤（不是空文本对话），打开后直接保存不会再被必填校验拦下。
+Select an instance → the "Cutscene" section of the properties panel → "Create a new cutscene for this entity…", or `Ctrl+Shift+K`. It suits scripted performances such as "after entering an area / interacting with an entity, make characters move, turn and change actions on a timer, with dialogue interspersed". A new cutscene comes with two steps by default ("turn + wait 30 frames", not an empty-text dialogue), so opening one and saving directly is no longer blocked by required-field validation.
 
-- 触发方式：`interact`（靠近后按 Z/Enter，用原版四向交互矩形判定）或 `area`（进入触发半径自动播放）；触发房间/坐标取自绑定实体，另有需要 flag、半径、只触发一次、**跨重启只触发一次**。
-- 步骤（`steps`，按顺序播放，共 12 种）：`wait` 等待帧数 / `move` 移动到 X,Y（按帧数线性插值）/ `face` 转向（down/right/up/left）/ `action` 换成指定精灵帧与动画速度 / `dialogue` 显示多行对话（Z 翻页）/ `flag` 设置或清除 flag / `message` 显示一行提示文字（日志 + 屏幕文本）/ **`sound` 播放音效**（音效资源名 + 增益 0..4，`frames` 当前未用）/ **`shake` 屏幕震动**（`frames` = 持续帧数，`X` = 强度，默认 20 帧 / 4 像素）/ **`waitinput` 等待玩家按键**（`frames` 之后接受 Z/Enter）/ **`event` 执行原版对象事件**（`evObject` = 对象名，`script` = 事件脚本名；在离玩家最近的该对象实例上 `script_execute`；工具条「插入原版代码…」可直接选）/ **`script` 执行原版脚本**（不绑对象，直接 `script_execute`）。后两种的 `frames` = 执行后等待帧数（0 = 立即继续），可用来跑原版演出代码而不必在编辑器里重写。
-- 角色（`actor`）：`player` = 玩家（obj_mainchara，用原版朝向精灵），`trigger` = 本段剧情绑定的那个实体（按坐标找最近实例，转向用 image_xscale 镜像）。
-- 结束效果：setFlags / clearFlags / healPercent / gotoRoom / message（与战斗、对话共用 `ntlb_apply_effects`）。
-- 运行时：`ntlb_cutscene_tick` 每帧推进（移动用 lerp，对话等 `obj_dialoguer` 消失再继续），播放期间 `global.interact = 1` 屏蔽其他交互；控制台 `cutscene list` / `cutscene start <id>` / `cutscene stop`。
-- 真机验证：章节 2 用控制台手动开演（5 步：转向 → 移动 → 换精灵 → 2 行对话 → 设 flag 904）与「进入 room_dw_city_hacker 自动触发」两条路径都跑通，日志见 `[ntlb] [触发] 剧情 …` / `[ntlb] [剧情] 开始/结束`，截图 `tmp/cut-live-*.png`、`tmp/cut-area-trigger.png`。
+- Trigger mode: `interact` (get close and press Z/Enter, judged with the vanilla four-direction interaction rectangle) or `area` (play automatically on entering the trigger radius); the trigger room/coordinates come from the bound entity, plus required flag, radius, trigger only once, **trigger only once across restarts**.
+- Steps (`steps`, played in order, 12 kinds in total): `wait` wait N frames / `move` move to X,Y (linear interpolation over the frame count) / `face` turn (down/right/up/left) / `action` switch to a given sprite frame and animation speed / `dialogue` show multi-line dialogue (Z to page) / `flag` set or clear a flag / `message` show one line of prompt text (log + on-screen text) / **`sound` play a sound effect** (sound resource name + gain 0..4; `frames` is currently unused) / **`shake` screen shake** (`frames` = duration in frames, `X` = strength, default 20 frames / 4 pixels) / **`waitinput` wait for a player key** (accepts Z/Enter after `frames`) / **`event` run a vanilla object event** (`evObject` = object name, `script` = event script name; `script_execute` on the nearest instance of that object to the player; the toolbar's "Insert vanilla code…" lets you pick it directly) / **`script` run a vanilla script** (no object binding, direct `script_execute`). For the last two, `frames` = frames to wait after execution (0 = continue immediately); they let you run vanilla performance code without rewriting it in the editor.
+- Actor (`actor`): `player` = the player (obj_mainchara, using the vanilla facing sprites), `trigger` = the entity this cutscene is bound to (nearest instance by coordinates; turning is mirrored with image_xscale).
+- End effects: setFlags / clearFlags / healPercent / gotoRoom / message (shared with battles and dialogues via `ntlb_apply_effects`).
+- Runtime: `ntlb_cutscene_tick` advances every frame (movement uses lerp; a dialogue waits until `obj_dialoguer` disappears before continuing), and `global.interact = 1` blocks other interactions during playback; console `cutscene list` / `cutscene start <id>` / `cutscene stop`.
+- Real-machine verification: in chapter 2 both paths ran successfully — starting playback manually from the console (5 steps: turn → move → change sprite → 2 lines of dialogue → set flag 904) and "automatically triggered on entering room_dw_city_hacker"; see the logs `[ntlb] [trigger] cutscene …` / `[ntlb] [cutscene] start/end` and the screenshots `tmp/cut-live-*.png`, `tmp/cut-area-trigger.png`.
 
-## 游戏内录制 → 导入剧情（端到端已实测）
+## In-game recording → import into a cutscene (end-to-end tested)
 
-想让「原版房间里实际走一遍」直接变成剧情步骤：用游戏内 `record` 命令录制，再让编辑器导入。
+To turn "actually walking through a vanilla room" straight into cutscene steps: record with the in-game `record` command, then import in the editor.
 
-1. 产物里启用任意一个战斗/剧情 mod（它会注册控制台命令），进游戏后按 **F2** 打开控制台。
-2. `record start` 开始录制（会记录房间、移动、停留后的朝向/精灵）。
-3. 关掉控制台，用方向键走位；需要台词时打开控制台 `record text <一句话>`。
-4. `record stop` 导出到 `<程序目录>/Neutraled/logs/recorded-cutscene.txt`（管道文本：`#ntlb-record 1`、`room|`、`move|player|帧|x|y`、`face|player|right`、`action|player|spr_krisr_dark|1`、`text|…`）。
-5. 编辑器里选中该实体 →「编辑此实体的剧情…」→ 工具条 **「导入游戏内录制…」** → 选该文件 → 状态栏「已导入 N 步」，表格直接出现 move/face/action/text 步骤；保存写 sidecar，按设置自动生成 mod。
+1. Enable any battle/cutscene mod in the output (it registers console commands), then press **F2** in-game to open the console.
+2. `record start` begins recording (it records the room, movement, and the facing/sprite after staying put).
+3. Close the console and move with the arrow keys; when you need a line, open the console and run `record text <one sentence>`.
+4. `record stop` exports to `<program directory>/Neutraled/logs/recorded-cutscene.txt` (pipe-delimited text: `#ntlb-record 1`, `room|`, `move|player|frame|x|y`, `face|player|right`, `action|player|spr_krisr_dark|1`, `text|…`).
+5. In the editor, select that entity → "Edit this entity's cutscene…" → toolbar **"Import in-game recording…"** → pick the file → the status bar shows "imported N steps", and move/face/action/text steps appear in the table; saving writes the sidecar and, depending on settings, generates the mod automatically.
 
-实测（章节 2，真实存档）：在 room_dw_city_shopcar 开始录制 → 走到 room_dw_city_hacker → 加一句台词 → 导出 16 步 → 导入编辑器变成 18 步（含 2 个默认步骤）→ sidecar `cutscene_0_103067 room=room_dw_city_hacker inst=103067 steps=18` → 生成 mod 的 `gml/ntlb_data.gml` 含 `"id":"cutscene_0_103067"` 与导入台词。证据：`round7/evidence/recorded-cutscene.txt`、`ch2-sidecar.ntlbattle.json`、`gen-ntlb_data.gml`，截图 `round7/r9-record-*.png`、`r9-mer-imported2.png`。
+Measured (chapter 2, real save file): started recording in room_dw_city_shopcar → walked to room_dw_city_hacker → added one line → exported 16 steps → importing into the editor became 18 steps (including the 2 default steps) → sidecar `cutscene_0_103067 room=room_dw_city_hacker inst=103067 steps=18` → the generated mod's `gml/ntlb_data.gml` contains `"id":"cutscene_0_103067"` and the imported line. Evidence: `round7/evidence/recorded-cutscene.txt`, `ch2-sidecar.ntlbattle.json`, `gen-ntlb_data.gml`, screenshots `round7/r9-record-*.png`, `r9-mer-imported2.png`.
 
-## 多个战斗/剧情 mod 共存（机制与限制）
+## Multiple battle/cutscene mods coexisting (mechanics and limits)
 
-- 每个 mod 的入口脚本被注入器改名（`ntl_<id>_main`），**配置 JSON 由生成器内嵌进入口**（`ntlb_init("<json>")`），多个 mod 各带自己的数据；同名辅助脚本按 mod 前缀改名，并**改写本 mod 内部的调用点**（部署日志 `[脚本调用改写] <id>: N 个脚本名`）。
-- 运行时：第一个加载的 mod 建全局状态，后续 mod 追加自己的战斗/对话/剧情/设置项，控制台命令每个 mod 都注册（同名后加载者覆盖）；日志形如 `[就绪] <modid>: 合并 2 场战斗；累计 4 场战斗、2 段对话…`。
-- **旧版 mod 必须重新生成**：2026-11-10 之前生成的 mod 入口不带参数，也不建 `ntlb_set_val`/`ntlb_mod_ids` 等新全局。新版运行时会检测到状态不完整，打 `[警告] 检测到旧版战斗 mod 的初始化状态不完整，重置全局状态（旧版 mod 请用新版 MER 重新生成）` 后继续（不崩，但那个旧 mod 先前的数据会被清掉）。实测三 mod 混用：旧 demo → 警告+重置，两个新版 mod 累计 4 场战斗 / 2 段对话 / 2 段剧情 / 8 个设置项。
+- Each mod's entry script is renamed by the injector (`ntl_<id>_main`), and **the configuration JSON is embedded into the entry by the generator** (`ntlb_init("<json>")`), so several mods each carry their own data; helper scripts with the same name are renamed with the mod prefix, and **call sites inside that mod are rewritten** (deploy log `[script call rewrite] <id>: N script names`).
+- Runtime: the first mod loaded creates the global state, later mods append their own battles/dialogues/cutscenes/settings entries, and console commands are registered by every mod (a later loader overrides the same name); the log looks like `[ready] <modid>: merged 2 battles; 4 battles, 2 dialogues total…`.
+- **Older mods must be regenerated**: mod entries generated before 2026-11-10 take no arguments and do not create new globals such as `ntlb_set_val`/`ntlb_mod_ids`. The new runtime detects the incomplete state, prints `[warning] incomplete initialization state of an older battle mod detected, resetting global state (please regenerate older mods with the new MER)` and continues (no crash, but that old mod's previous data is cleared). Measured with three mods mixed: old demo → warning + reset, the two new mods totalling 4 battles / 2 dialogues / 2 cutscenes / 8 settings entries.
 
-## Mod 设置项（游戏内「Mod 设置」面板）
+## Mod settings entries (in-game "Mod Settings" panel)
 
-菜单 **战斗 → Mod 设置项…** 编辑生成 mod 的设置项，部署后出现在游戏内「设置 → Mod 设置」面板，并可在控制台用 `setting list` / `setting set <id> <value>` 操作；值持久化在 `mods-shared.json`（`ntl_mod_data_set/save`），重启后读回。
+Menu **Battle → Mod settings entries…** edits the generated mod's settings entries; after deploying they appear in the in-game "Settings → Mod Settings" panel and can be operated from the console with `setting list` / `setting set <id> <value>`; values persist in `mods-shared.json` (`ntl_mod_data_set/save`) and are read back after a restart.
 
-- 每项字段：id（`^[A-Za-z0-9_.-]{1,48}`）、显示名、类型（`bool` / `choice` / `int`）、默认值、功能绑定（`none` / `battlesEnabled` / `overworldEnabled` / `dialoguesEnabled` / `cutscenesEnabled` / `barrageDamagePercent`）、choice 选项（`label=value`，逗号分隔）、min/max/step、面板里显示的说明。
-- **功能绑定实时生效**：`battlesEnabled=false` 时 `battle start` 直接拒绝（日志 `已被 mod 设置项禁用（battlesEnabled），不启动`）；`overworldEnabled` / `dialoguesEnabled` / `cutscenesEnabled` 同理；`barrageDamagePercent` 按百分比缩放弹幕伤害。同一个 feature 被多项绑定时取第一个并给警告。
-- 生成器会为每个设置项生成 `gml/ntlb_<modid>_setting_<i>.gml` 面板动作，并内嵌进 `ntlb_data.gml`；设置项也写进 `files/Neutraled/ntl_battle/battles.json` 方便人编辑。
+- Fields per entry: id (`^[A-Za-z0-9_.-]{1,48}`), display name, type (`bool` / `choice` / `int`), default value, feature binding (`none` / `battlesEnabled` / `overworldEnabled` / `dialoguesEnabled` / `cutscenesEnabled` / `barrageDamagePercent`), choice options (`label=value`, comma-separated), min/max/step, and the description shown in the panel.
+- **Feature bindings take effect immediately**: with `battlesEnabled=false`, `battle start` is refused outright (log `disabled by a mod settings entry (battlesEnabled), not starting`); the same goes for `overworldEnabled` / `dialoguesEnabled` / `cutscenesEnabled`; `barrageDamagePercent` scales barrage damage by percentage. When the same feature is bound by several entries, the first is used and a warning is given.
+- The generator produces a `gml/ntlb_<modid>_setting_<i>.gml` panel action for each settings entry and embeds it into `ntlb_data.gml`; settings entries are also written into `files/Neutraled/ntl_battle/battles.json` for convenient human editing.
 
-## mods 清单（mods.json，类似 Everest.yaml）
+## mods manifest (mods.json, similar to Everest.yaml)
 
-菜单 **战斗 → mods 清单（mods.json）…** 打开整包清单编辑器：
+Menu **Battle → mods manifest (mods.json)…** opens the whole-package manifest editor:
 
-- 表格列：启用、id、名称、作者、版本、章节、路径、依赖（逗号）、加载在其后、加载在其前、说明；支持添加/删除/上移/下移。
-- 「从 mods 目录导入…」扫描 `Neutraled/mods/**/mod.json` 把 id/name/author/version/enabled/chapter 拉进清单（已在清单里的 id 跳过），路径用相对 mods 目录的 `/` 分隔。
-- 打开… / 保存 / 另存为…；保存前自动备份 `<清单>.bak`；底部实时校验（重复 id / 缺 id = 红色错误，依赖指向清单外 = 橙色警告）。
-- 默认路径 = `游戏根/Neutraled/mods.json`。注意：部署时 builder 会重写运行期的产物清单，这份是**源侧整包清单**（元信息/启停/依赖/加载顺序），与部署产物里的 `mods.json` 不是同一层。
+- Table columns: enabled, id, name, author, version, chapter, path, dependencies (comma), load after, load before, description; add/remove/move up/move down are supported.
+- "Import from mods directory…" scans `Neutraled/mods/**/mod.json` and pulls id/name/author/version/enabled/chapter into the manifest (ids already in the manifest are skipped); paths use `/` separators relative to the mods directory.
+- Open… / Save / Save as…; a `<manifest>.bak` backup is made automatically before saving; live validation at the bottom (duplicate id / missing id = red error, a dependency pointing outside the manifest = orange warning).
+- Default path = `<game root>/Neutraled/mods.json`. Note: at deploy time the builder rewrites the runtime manifest in the output; this one is the **source-side whole-package manifest** (metadata/enable state/dependencies/load order) and is not the same layer as the `mods.json` in the deployed output.
 
-## CLI 命令
+## CLI commands
 
-| 命令 | 说明 |
+| Command | Description |
 |---|---|
-| `gui [data.win|chapterN]` | 打开编辑器；给章节名时自动找该章游戏文件（找不到退回原版基线只读） |
-| `default-chapter [auto|chapter1..chapter5]` | 设置/查看「双击 exe 默认打开哪章」（settings.json 的 defaultChapter；无参打印当前解析目标与章节表） |
-| `chapters` | 章节表：chapter1..5 的游戏文件/原版基线是否存在、默认章节 |
-| `vanilla-scan-test <data.win> [out.json]` | 原版交互/对白扫描自检（Other_10、对白行/可达行、msc 文本与调用点条件、else 三态、lang 回退、条件求值、继承） |
-| `vanilla-scan <data.win> <object> [room] [x] [y] [outJson]` | 单对象原版对白排查：lang 来源、事件/行数/截断/继承、msc/参数/未知计数 + 前 30 条可达对白；给 outJson 导出逐行 JSON（对账用） |
-| `settings-test <workDir>` | 默认章节/启动解析自检（25 项：归一化/坏文件自愈/优先级/GuessChapter/IsBaselinePath） |
-| `rooms <data.win>` | 列出房间 |
-| `inspect <data.win> <room>` | 逐层 dump 房间结构 |
-| `room-stat <data.win> <room>` | 房间汇总：`size=WxH layers=.. instances=.. tiles=..`、`instColor[#RRGGBB:n]`、逐层 `depth/offset/visible`、背景层 `sprite/visible/tiledH/tiledV/stretch/color`、瓦片 `tiles=N src[名字:数] last[w= h= sx= sy= color= scale=]` |
-| `room-inst <data.win> <room>` | 实例清单：`id= x= y= spr= scale= color=`（GUI e2e 用它断言对齐/颜色写盘） |
-| `render <data.win> <room> [scale] [out.png]` | 渲染房间为 PNG |
-| `document-test <src> <dst>` | 编辑模型全量测试（房间/图层/实例/瓦片画笔/剪贴板/图层属性/子区域/调色板/圆椭圆/对齐分布/房间尺寸/保存重载）；基线层数/实例数按当章实测（不再写死），ch1..ch5 每章 **194 PASS / 0 FAIL** |
-| `structure-test <src> <dst>` | 房间结构复制/删除/排序往返，当前 PASS |
-| `stress-test <src> <dst>` | 大房间冒烟：room_town_north 1800×240 / 1506 图块渲染 + 绘制 270 格 + 擦除 135 + 保存 + 重载校验 |
-| `roundtrip <src> <dst>` | data.win 读写往返 |
-| `edit-test` / `tile-test` | 早期编辑/瓦片测试 |
-| `types` / `io` / `delegates` | 反射 UndertaleModLib API（排障用） |
-| `battle-test [data.win] [outDir]` | 战斗/对话/剧情/设置项/文本改写/地图差分自检（**140 项**，含多 mod 共存：入口内嵌配置、初始化追加语义、脚本调用改写）：示例工程（encounter 3 回合 + 随机弹幕 / overworld 3 种 pattern / 1 段纯对话 / 1 段 9 步剧情含 sound·shake·waitinput·event / 4 个设置项 / 1 条文本改写 / 1 组 roomPatches + 1 个新房间）、sidecar 往返（含 triggerMode/persistOnce/mode/sound gain、roomPatches/rooms）、Validate（新步骤类型、音效参数、房间差分校验、新增房间必须以基线比对否则误报）、choice 缺选项报错、生成 mod 的 gml/objects/data 数量（对象事件 13 个含文本对象）、`ntlb_*` 新函数、main.gml 调用文本覆盖、设置面板动作文件数、内嵌 JSON、mod.json 含 `roomPatches`/`rooms` 且 `files/Neutraled/editor/roomPatches.json` 存在、README 含地图段落、JSON 可反解析 |
-| `battle-demo [data.win] [modsDir] [leaf]` | 生成演示用战斗+对话+剧情+设置+地图差分 mod（默认 leaf=chapter1，真机验证用 chapter2），可直接 deploy |
-| `room-probe <data.win> <roomName> [instId]` | 只读探针：打印房间 width/height/speed/layers/instances/tiles；给 instId 时打印该实例 object/x/y/scale/rotation/color/layer（验证 roomPatches 真的进了产物） |
-| `mapedit mapedit-test <data.win> <workDir>`（下表命令都经 `ntl-gui.exe mapedit <命令>` 调用） | 编辑器数据层自检：编辑模型/基线闸门/房间流程排序（147=主线+支线+分组）/roomdiff 闭环（diff→apply→再 diff 为空）/启动默认目标 |
-| `manifest-test [modsDir] [outJson]` | mods 清单逻辑自检（8 项）：扫描真实 mods、id 唯一、校验、写盘/重读、.bak、重复与缺 id 检出 |
-| `resource-browser-test <data.win>` | 资源浏览器只读自检：12 类资源逐类计数 + 抽样名称/概要/详情非空 + 源文件 SHA256 不变（ch1 537 项 PASS、ch2 645、ch5 714） |
-| `render-stats <data.win> <room> [scale] [out.json]` | 渲染覆盖统计（逐层绘制数/unsupported/黑像素占比）；ch5 room_town_north 黑像素 1.06%、ch4 room_dw_castle_town 48.96%（残黑是 TILES 层真实美术，覆盖 70.00%、unsupported 0） |
+| `gui [data.win|chapterN]` | Opens the editor; when given a chapter name it finds that chapter's game file automatically (falling back to the read-only vanilla baseline if not found) |
+| `default-chapter [auto|chapter1..chapter5]` | Sets/shows "which chapter opens by default when the exe is double-clicked" (defaultChapter in settings.json; with no argument it prints the current resolution target and the chapter table) |
+| `chapters` | Chapter table: whether the game file / vanilla baseline exists for chapter1..5, and the default chapter |
+| `vanilla-scan-test <data.win> [out.json]` | Vanilla interaction/dialogue scan self-test (Other_10, dialogue lines/reachable lines, msc text and call-site conditions, else three-state, lang fallback, condition evaluation, inheritance) |
+| `vanilla-scan <data.win> <object> [room] [x] [y] [outJson]` | Single-object vanilla dialogue diagnosis: lang source, events/line counts/truncation/inheritance, msc/argument/unknown counts + the first 30 reachable dialogue lines; with outJson it exports per-line JSON (for reconciliation) |
+| `settings-test <workDir>` | Default chapter / launch resolution self-test (25 items: normalization / bad file self-healing / priority / GuessChapter / IsBaselinePath) |
+| `rooms <data.win>` | Lists rooms |
+| `inspect <data.win> <room>` | Dumps the room structure layer by layer |
+| `room-stat <data.win> <room>` | Room summary: `size=WxH layers=.. instances=.. tiles=..`, `instColor[#RRGGBB:n]`, per-layer `depth/offset/visible`, background layer `sprite/visible/tiledH/tiledV/stretch/color`, tiles `tiles=N src[name:count] last[w= h= sx= sy= color= scale=]` |
+| `room-inst <data.win> <room>` | Instance listing: `id= x= y= spr= scale= color=` (the GUI e2e uses it to assert alignment/color writes) |
+| `render <data.win> <room> [scale] [out.png]` | Renders a room to PNG |
+| `document-test <src> <dst>` | Full edit-model test (rooms/layers/instances/tile brush/clipboard/layer properties/sub-regions/palette/circle and ellipse/align and distribute/room size/save and reload); baseline layer/instance counts are measured per chapter (no longer hard-coded), **194 PASS / 0 FAIL** for each of ch1..ch5 |
+| `structure-test <src> <dst>` | Room structure copy/delete/reorder round trip, currently PASS |
+| `stress-test <src> <dst>` | Large-room smoke test: room_town_north 1800×240 / 1506 tiles rendered + 270 cells drawn + 135 erased + save + reload verification |
+| `roundtrip <src> <dst>` | data.win read/write round trip |
+| `edit-test` / `tile-test` | Early editing/tile tests |
+| `types` / `io` / `delegates` | Reflects the UndertaleModLib API (for troubleshooting) |
+| `battle-test [data.win] [outDir]` | Battle/dialogue/cutscene/settings entries/text overrides/map diff self-test (**140 items**, including multi-mod coexistence: configuration embedded in the entry, append semantics of initialization, script call rewriting): sample project (encounter with 3 turns + random barrage / overworld with 3 patterns / 1 dialogue-only segment / 1 nine-step cutscene with sound·shake·waitinput·event / 4 settings entries / 1 text override / 1 roomPatches group + 1 new room), sidecar round trip (including triggerMode/persistOnce/mode/sound gain, roomPatches/rooms), Validate (new step types, sound parameters, room diff validation, new rooms must be compared against the baseline or they are falsely reported), error for a choice with missing options, counts of gml/objects/data in the generated mod (13 object events including text objects), new `ntlb_*` functions, main.gml calling text overrides, number of settings-panel action files, embedded JSON, mod.json containing `roomPatches`/`rooms` with `files/Neutraled/editor/roomPatches.json` present, README containing the map section, JSON re-parseable |
+| `battle-demo [data.win] [modsDir] [leaf]` | Generates a demo battle+dialogue+cutscene+settings+map-diff mod (default leaf=chapter1; chapter2 was used for real-machine verification), ready to deploy |
+| `room-probe <data.win> <roomName> [instId]` | Read-only probe: prints the room's width/height/speed/layers/instances/tiles; with instId it prints that instance's object/x/y/scale/rotation/color/layer (to verify roomPatches really reached the output) |
+| `mapedit mapedit-test <data.win> <workDir>` (the commands below are all invoked via `ntl-gui.exe mapedit <command>`) | Editor data-layer self-test: edit model / baseline gate / room flow ordering (147 = main + side + grouped) / roomdiff closed loop (diff→apply→diff again is empty) / launch default target |
+| `manifest-test [modsDir] [outJson]` | mods manifest logic self-test (8 items): scanning real mods, id uniqueness, validation, write/re-read, .bak, duplicate and missing id detection |
+| `resource-browser-test <data.win>` | Resource browser read-only self-test: per-category counts for 12 resource types + sampled names/summaries/details non-empty + source file SHA256 unchanged (ch1 537 PASS, ch2 645, ch5 714) |
+| `render-stats <data.win> <room> [scale] [out.json]` | Render coverage statistics (per-layer draw counts/unsupported/black pixel ratio); ch5 room_town_north black pixels 1.06%, ch4 room_dw_castle_town 48.96% (leftover black is real art in the TILES layer; coverage 70.00%, unsupported 0) |
 
-## 测试与证据
+## Tests and Evidence
 
-- `document-test`：ch1..ch5 每章 **194 PASS / 0 FAIL**（A2 修复后由 lead 独立复跑；日志 `tmp/lead-verify-doctest`）。
-- `resource-browser-test`：ch1 **537** / ch2 **645** / ch5 **714** 项全 PASS，测试前后源 data.win SHA256 与大小不变。
-- `battle-test`：**140 PASS / 0 FAIL**（含剧情 `event`/`script` 步骤、文本改写往返、对话绑定房间/触发器、新增房间基线比对回归、多 mod 共存断言：`main.gml` 内嵌本 mod 配置、`ntlb_init(_dataText)` 无参回退 `ntlb_data_json()`、初始化追加语义 `(1 - _first)`）。
-- `mapedit-test`：**955 PASS / 0 FAIL / 0 SKIP**（1.2.0 基线 89 → 734 → 921 → 939 → 955；21 组；启动前校验实际加载的 `ntl-mapedit.dll`：既看身份标记，也把**源码内容清单（manifest-sha256-v1）**与 dll 内嵌清单逐字节比对 —— 旧构建或源码内容变了就**拒绝运行并返回 3**，只改文件时间戳不再误报或误放行，见 `docs/MAPEDIT_TEST_ASSEMBLY_IDENTITY.md` 与 `docs/MAPEDIT_TEST_CONTENT_IDENTITY.md`；含原版基线可直接编辑：sidecar 落到 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`、data.win SHA 不变；房间流程排序 147/147、支线紧随前置主线；Lönn 对齐各批的断言见 §1.2.0）。
-- `manifest-test`：8 项 PASS（真实 mods 目录扫到 38 个 mod、校验 0 错误、重读 38/38、重复 id 检出 2 条；日志 `tmp/manifest-test.log`）。
-- `vanilla-scan-test`：PASS（ch1 副本 `tmp/round2/vst-final4-ch1.json`；ch2 live `tmp/round2/vst-final4-ch2.json`）：ch1 obj_readable_room1 对白 **428 行 = 可阅读 405 + 运行期 23**（msc 80、实例坐标 196,99 下可达 11、未知 4）、ch1 obj_npc_room 510 行（msc 98）、ch2 obj_readable_room1 **722 行 = 689 + 33**（msc 88）、ch2 obj_npc_room **824 行**（msc 164、含参数 3）；控制码残字 0；`room == 2` 判定 True、`global.filechoice` Unknown、`scr_text` 文本含调用点条件、else 行 truth=False、非交互 `Other_*` 标注、章节推断 1/2、继承事件 47/353 对象（ch2 有继承交互事件 `obj_npc_butler ← obj_npc_room`）。
-  行数比旧基线多（402→428、505→510、819→824）的原因已逐条核实：msc 多候选展开与 msgnextsubloc/msgsetsubloc 带参数行，均为真实对白；独立审计在 `tmp/round2/mer-display-audit.md`。
-- `settings-test`：25/25 PASS（默认章节归一化/缺省 auto/保存回读/坏文件加载 auto+备份 .bad-* /解析优先级/GuessChapter/IsBaselinePath）。
-- Round3 GUI e2e（`tmp/round3/scripts/r3-e2e.ps1`，证据 `tmp/round3/evidence/`，结果 `tmp/round3/results/results-r3-e2e.txt`）：**21/21 PASS** —— 沙箱基线打开 + 只读徽标、房间流程排序（首项 `room_krisroom` / 分组标题在第 133 项 / 关掉开关回到 data 顺序 147 项）、原版对话文本改写（打开→改写→保存→sidecar key 断言）、保存即生成 mod、焦点在筛选框时 Ctrl+S 仍保存、剧情步骤插入原版代码（ID 预填）、画布右键菜单、`data.win` SHA256 前后不变（`82C2BB61B8D78CD2`）。
-- Round2 UIA（`tmp/round2/`，脚本 `tmp/round2/scripts/`，证据 `tmp/round2/evidence/`）：**31/31 PASS** —— scenario1 inspector 10/10（原版交互段 + 三按钮同排 + 对白预览）、scenario2 对话框 12/12（三个按钮各开一次；曾因 SplitContainer 初始化顺序崩溃，已修）、scenario3 默认章节菜单 5/5、scenario4 无参数启动 4/4；继承版复测见 `tmp/round2/results/REPORT-round2.md`。解析器大修（花括号帧/msc 条件合并/else 三态/NaN 坐标）后的最终 dll 复测见 `tmp/round2/results/r2-display-verify.txt` 与 REPORT 追加节。
-- Round7 真机链路（证据 `round7/`）：① 游戏内录制 → 导出 16 步 → 编辑器「导入游戏内录制…」→ 18 步 → 保存 sidecar → 生成 mod（`r9-*.png`、`evidence/recorded-cutscene.txt`）；② 三个战斗 mod 共存（旧 demo 触发兼容警告并重置，两个新版累计 4 场战斗 / 2 段对话 / 2 段剧情 / 8 个设置项，`r11-coexist3.png`）；③ 在线获取可用（`--search "Deltarune"` 返回 9 条 `[GB] 序号 | id | 名称 | 作者 | 下载数`，GUI 按钮按同一格式解析，见 `gui/MainForm.cs` 的 `OnlineAsync`）。
-- `structure-test`：PASS，输出 `tmp/gui-test/ch1-struct-test.win` = 13,075,564 B，147 房间。
-- `stress-test`：PASS（日志 `tmp/stress-test.log`）：渲染 1665 ms（首次，含贴图缓存预热）→ 编辑后 118 ms，绘制 270 格 3 ms，擦除 2 ms，保存 597 ms，重载 300 ms，图块数/实例数/图层数/房间数全部一致。
-- GUI 端到端（真写盘，磁盘 `room-stat` / `room-inst` / sidecar 断言）脚本在 `tmp/`：
-  - `gui-tile-e2e.ps1` 矩形；`gui-tile-tools-e2e.ps1` T/L/K；`gui-tile-sel-e2e.ps1` 瓦片选择/复制；`gui-asset-e2e.ps1` 图块来源/背景精灵；`gui-region-e2e.ps1` 子区域；`gui-palette-e2e.ps1` 调色板；`gui-circle-e2e.ps1` 圆/椭圆；`gui-resize-e2e.ps1` 房间尺寸；`gui-edit-e2e.ps1` 图块颜色/缩放 + 实例颜色 + 多选左对齐/撤销。
-  - `gui-battle-e2e.ps1`：选房间 → 选对象 → 画布放置实例 → 属性面板「为此实体新建战斗…」→ 类型改 overworld → 保存 → 主窗口保存 → 断言 sidecar `room/instanceId/kind/trigger`（**PASS**）。
-  - `gui-manifest-e2e.ps1`：沙箱 `DELTARUNE_DIR` → 打开 mods 清单 → 断言表格 3 行（预置 1 + 扫描 2）→ 保存 → 断言 JSON 含 3 个 id + `.bak`（**PASS**）。
-  - `gui-generate-e2e.ps1`（新流程）：沙箱下菜单「生成战斗 mod…」→ 弹「选择部署叶子」对话框（ComboBox 选 chapter2）→ 点「生成」→ 读结果 MessageBox → 断言产物 `mods/battle.demo/doge-e/chapter2`：80 文件 / gml 64 / mod.json main=main / battles.json 1 场（**PASS**）。
-  - `gui-battle2-e2e.ps1`：改触发方式 interact + 勾「跨重启只触发一次」→ 断言 sidecar `triggerMode=interact`、`persistOnce=True`（**PASS**）。
-  - `gui-dialogue2-e2e.ps1`：写三行文本 + 触发方式 area + Speaker + 跨重启 once → 断言 sidecar `mode=area`、`speaker=Susie`、`persistOnce=True`（**PASS**）。
-  - `gui-cutscene2-e2e.ps1`：四步 dialogue/sound/shake/waitinput + 半径/结束 flag/跨重启 once → 断言 sidecar `steps=4`、`mode=area`、`radius=80`、`endFlags=905`、`persistOnce=True`（**PASS**）。
-  - `gui-manifest-leaf-e2e.ps1`：清单表格新增「部署叶子」列 → 改 pre.mod=chapter2、导入的 demoA/B=chapter3（从路径推断）→ 保存 → 断言 JSON `leaf` 字段 + `.bak`（**PASS**）。
-  - `gui-dialogue-e2e.ps1`：放置实例 → `Ctrl+Shift+B` → UIA 按 Edit 索引写 id/名称/三行文本 → 保存 → 断言 sidecar `dialogues[0]` 的 room/instanceId/lines/trigger（**PASS**）。
-  - `gui-settings-e2e.ps1`：菜单「Mod 设置项…」→ DataGridView 改 id/显示名 → 保存 → 主窗口保存 → 断言 sidecar `settings[0].id`（**PASS**）。
-  - `gui-cutscene-e2e.ps1`：放置实例 → `Ctrl+Shift+K` → UIA 写 id/名称/半径/结束 flag + 表格里填 dialogue 行文本 → 触发方式改 area → 保存 → 断言 sidecar `cutscenes[0]` 的 room/instanceId/mode/steps/trigger/endFlags（**PASS**）。
-- 战斗引擎真机验证（章节 2，真实存档）：按键驱动进入战斗 → 日志 `[ntlb] [战斗] 开始遭遇战: selftest_encounter`、`[ntlb] [敌人] 槽 0 = Bloxer（HP 80）`、`槽 1 = Hathy（HP 60）` → 逐回合 `[ntlb] [弹幕] 第 1/2/3 回合` → `[ntlb] [战斗] 达到回合上限 3，判定胜利` → `[ntlb] [剧情] 自检胜利` → `[ntlb] [战斗] 结束（胜利）`，全程无 Code Error；截图见 `tmp/battle-live-*.png`、`tmp/battle-after-victory.png`。overworld 弹幕同轮验证（420 帧结束、英雄掉血）。
-- 设置项/对话真机验证（章节 2，真实存档）：`[ntlb] [设置] 已注册面板项: battle.enabled = 开` 等 4 项；`setting set battle.enabled 0` 后 `battle start` 被拒（`已被 mod 设置项禁用（battlesEnabled）`），改回 1 后正常开战；重启后 `barrage.damage = 50` 被持久化读回；纯对话 `[ntlb] [对话] 开始: selftest_dialogue（3 行）` → 翻页 → `[对话] 结束` + `[剧情] 自检对话结束`。截图 `tmp/battle-settings-live.png`、`tmp/battle-dialogue-live2.png`、`tmp/battle-dialogue-end2.png`。
-- 战斗触发/初始紧张度/胜利链路（章节 2，真实存档）：进入房间触发 `[ntlb] [触发] 战斗 selftest_encounter` → `[战斗] 开始遭遇战` → `[战斗] 初始紧张度 = 50`（首帧 controller 存在时写入）→ 逐回合 `[弹幕] 第 1/2 回合` → `[战斗] 达到回合上限 2，判定胜利` → `[剧情] 自检胜利` + `[文本] 自检胜利` → `[战斗] 结束（胜利）`；截图 `tmp/live-a3.png` 起、`tmp/live-c3.png`（FIGHT 菜单）。
-- 全灭判负（章节 2）：`[战斗] 队伍全灭，判定失败` → `[剧情] 自检失败` → `[文本] 自检失败` → `[战斗] 结束（失败）` → 原版 GAME OVER（截图 `tmp/live-c4.png` 黑屏白字「自检失败」）。
-- 跨重启 once（章节 2）：对话 `persistOnce` 后 `mods-shared.json` 出现 `ntlb.dlg:selftest_dialogue=1`；下一进程再进房间 area 对话不再触发（`count-dialogue-trigger=0`）。
-- 剧情 steps 真机（章节 2）：`[剧情] 音效 snd_text（增益 0.50）` → `[剧情] 震动 4 像素（20 帧）` → `[剧情] 等待按键（Z/Enter）` → `[剧情] 结束`，8 步完整播出（截图 `tmp/live-d1.png`、`tmp/live-d2.png`）。
-- 剧情真机验证（章节 2）：控制台 `cutscene start selftest_cutscene` → `[ntlb] [剧情] 开始: selftest_cutscene（5 步）` → `[剧情] 对话 2 行` → Z 翻页 → `[剧情] 结束` + `[剧情] 自检剧情结束`（截图 `tmp/cut-live-start.png`、`tmp/cut-live-round2.png`）；把剧情触发改绑到 `room_dw_city_hacker`、mode=area、半径 9999 后重部署，进存档即自动 `[ntlb] [触发] 剧情 selftest_cutscene（房间 room_dw_city_hacker）` → `[ntlb] [剧情] 开始`（截图 `tmp/cut-area-trigger.png`）⇒ 交互触发与区域自动触发两条路径都跑通。
-- GUI 自动化注意事项（写 e2e 时踩过）：
-  - 抢前台只能用 `SwitchToThisWindow(hwnd, true)`（`AttachThreadInput+SetForegroundWindow` 在本机常被 `GameInputServiceWindow` 挡住）。
-  - 每个脚本开头先杀残留 `ntl-gui` 进程（编辑器和主 GUI 现在是同一个 exe）。
-  - WinForms ListBox 在窗口非前台时不响应注入点击 → 先抢前台或 `SetFocus()` + `SendKeys`。
-  - 不要用 `SendKeys '^a'` 清输入框（主窗口把它当「全选实例」，重建属性面板会销毁输入框）→ 用 `ValuePattern.SetValue` + `{TAB}` 触发 Leave 提交。
-  - 会弹模态对话框的按钮用 UIA `InvokePattern` 可能阻塞 → 改用鼠标点按钮 bounding rect 中心。
-  - DataGridView 单元格没有 UIA ValuePattern → 鼠标点单元格（EditOnEnter 单击即编辑）后 SendKeys；中文输入会触发 IME 吞字符 → 先 `CTRL+SPACE` 切英文，e2e 只用 ASCII。
-  - 对话框「保存」按钮首次点击可能只提交正在编辑的单元格 → 点 2–3 次并复检窗口是否关闭。
-  - 「生成战斗 mod…」现在会先弹**第二个窗体**（选择部署叶子）→ 按标题 `选择部署叶子` 找到它，ComboBox 用 UIA `SetFocus()` + `{DOWN}` 改值，再点「生成」。
-  - DataGridView 的 ComboBox 单元格（部署叶子列）不暴露 DataItem → 用相邻两列（章节/路径）DataItem 矩形中点定位列 x，行中心取 `Row N` 的 Custom rect。
-  - `CutsceneEditDialog` 网格列宽固定（92/74/56/58/58/68/130/52/72/130/60/300/90/90）→ 取单元格必须用 UIA Name（如 `帧数 Row 3`）拿矩形，自己按列宽推算会偏数百像素。
+- `document-test`: **194 PASS / 0 FAIL** for every chapter ch1..ch5 (independently re-run by the lead after the A2 fix; log `tmp/lead-verify-doctest`).
+- `resource-browser-test`: all **537** items in ch1 / **645** in ch2 / **714** in ch5 PASS; the source data.win SHA256 and size are unchanged before and after the test.
+- `battle-test`: **140 PASS / 0 FAIL** (covering the cutscene `event`/`script` steps, text-rewrite round-trips, dialogue binding to rooms/triggers, baseline comparison regression for newly added rooms, and multi-mod coexistence assertions: this mod's config embedded in `main.gml`, `ntlb_init(_dataText)` falling back to `ntlb_data_json()` when called with no arguments, and the append semantics of initialization `(1 - _first)`).
+- `mapedit-test`: **955 PASS / 0 FAIL / 0 SKIP** (1.2.0 baseline 89 → 734 → 921 → 939 → 955; 21 groups; before startup it verifies the `ntl-mapedit.dll` that was actually loaded: it checks the identity marker and also compares the **source content manifest (manifest-sha256-v1)** byte for byte against the manifest embedded in the dll — a stale build or changed source content means it **refuses to run and returns 3**, and merely touching a file timestamp no longer causes a false alarm or a false pass, see `docs/MAPEDIT_TEST_ASSEMBLY_IDENTITY.md` and `docs/MAPEDIT_TEST_CONTENT_IDENTITY.md`; covers editing the vanilla baseline directly: the sidecar lands at `Neutraled/editor/baseline_<leaf>.ntlbattle.json` and the data.win SHA is unchanged; room flow ordering 147/147, with side content immediately following its prerequisite mainline; assertions for the Lönn alignment batches are in §1.2.0).
+- `manifest-test`: 8 items PASS (a scan of a real mods directory found 38 mods, 0 validation errors, re-read 38/38, 2 duplicate ids detected; log `tmp/manifest-test.log`).
+- `vanilla-scan-test`: PASS (ch1 copy `tmp/round2/vst-final4-ch1.json`; ch2 live `tmp/round2/vst-final4-ch2.json`): ch1 obj_readable_room1 dialogue **428 lines = 405 readable + 23 runtime** (msc 80, 11 reachable at instance coordinates 196,99, 4 unknown), ch1 obj_npc_room 510 lines (msc 98), ch2 obj_readable_room1 **722 lines = 689 + 33** (msc 88), ch2 obj_npc_room **824 lines** (msc 164, 3 of them with arguments); 0 leftover control-code characters; `room == 2` evaluates True, `global.filechoice` Unknown, `scr_text` text carries call-site conditions, else lines truth=False, non-interactive `Other_*` annotations, chapter inference 1/2, inherited events 47/353 objects (ch2 has an inherited interactive event `obj_npc_butler ← obj_npc_room`).
+  The reasons the line counts are higher than the old baseline (402→428, 505→510, 819→824) have been verified one by one: msc multi-candidate expansion and msgnextsubloc/msgsetsubloc lines with arguments, all of which are real dialogue; the independent audit is in `tmp/round2/mer-display-audit.md`.
+- `settings-test`: 25/25 PASS (default chapter normalization / default auto / save and read back / loading a bad file as auto plus .bad-* backup / parse precedence / GuessChapter / IsBaselinePath).
+- Round3 GUI e2e (`tmp/round3/scripts/r3-e2e.ps1`, evidence `tmp/round3/evidence/`, results `tmp/round3/results/results-r3-e2e.txt`): **21/21 PASS** — sandbox baseline opening plus read-only badge, room flow ordering (first item `room_krisroom` / group header at item 133 / turning the toggle off returns to data order with 147 items), vanilla dialogue text rewrite (open → rewrite → save → sidecar key assertion), generating a mod on save, Ctrl+S still saving while focus is in the filter box, inserting vanilla code as cutscene steps (ID prefilled), canvas context menu, and `data.win` SHA256 unchanged before and after (`82C2BB61B8D78CD2`).
+- Round2 UIA (`tmp/round2/`, scripts `tmp/round2/scripts/`, evidence `tmp/round2/evidence/`): **31/31 PASS** — scenario1 inspector 10/10 (vanilla interaction segment + three buttons in one row + dialogue preview), scenario2 dialog 12/12 (each of the three buttons opened once; it used to crash because of SplitContainer initialization order, now fixed), scenario3 default chapter menu 5/5, scenario4 launching with no arguments 4/4; the retest on the inherited build is in `tmp/round2/results/REPORT-round2.md`. The final dll retest after the parser overhaul (brace frames / msc condition merging / else tri-state / NaN coordinates) is in `tmp/round2/results/r2-display-verify.txt` and the addendum section of the REPORT.
+- Round7 real-machine chain (evidence `round7/`): ① in-game recording → export 16 steps → the editor's "Import in-game recording…" → 18 steps → save the sidecar → generate the mod (`r9-*.png`, `evidence/recorded-cutscene.txt`); ② three battle mods coexisting (the old demo triggers a compatibility warning and is reset, the two new ones accumulate 4 battles / 2 dialogues / 2 cutscenes / 8 settings items, `r11-coexist3.png`); ③ online fetching works (`--search "Deltarune"` returns 9 entries in the form `[GB] index | id | name | author | downloads`, and the GUI button parses the same format, see `OnlineAsync` in `gui/MainForm.cs`).
+- `structure-test`: PASS, output `tmp/gui-test/ch1-struct-test.win` = 13,075,564 B, 147 rooms.
+- `stress-test`: PASS (log `tmp/stress-test.log`): render 1665 ms (first run, including texture cache warm-up) → 118 ms after edits, drawing 270 cells 3 ms, erase 2 ms, save 597 ms, reload 300 ms; tile count / instance count / layer count / room count all consistent.
+- GUI end-to-end (real disk writes, asserting the on-disk `room-stat` / `room-inst` / sidecar) scripts live in `tmp/`:
+  - `gui-tile-e2e.ps1` rectangle; `gui-tile-tools-e2e.ps1` T/L/K; `gui-tile-sel-e2e.ps1` tile selection/copy; `gui-asset-e2e.ps1` tile sources/background sprites; `gui-region-e2e.ps1` sub-region; `gui-palette-e2e.ps1` palette; `gui-circle-e2e.ps1` circle/ellipse; `gui-resize-e2e.ps1` room size; `gui-edit-e2e.ps1` tile color/scale + instance color + multi-select left align/undo.
+  - `gui-battle-e2e.ps1`: pick a room → pick an object → place an instance on the canvas → "Create battle for this entity…" in the property panel → change type to overworld → save → save in the main window → assert sidecar `room/instanceId/kind/trigger` (**PASS**).
+  - `gui-manifest-e2e.ps1`: sandbox `DELTARUNE_DIR` → open the mods manifest → assert the table has 3 rows (1 preloaded + 2 scanned) → save → assert the JSON contains 3 ids + `.bak` (**PASS**).
+  - `gui-generate-e2e.ps1` (new flow): in the sandbox, the menu "Generate battle mod…" → the "Select deploy leaf" dialog pops up (ComboBox set to chapter2) → click "Generate" → read the result MessageBox → assert the output under `mods/battle.demo/doge-e/chapter2`: 80 files / gml 64 / mod.json main=main / battles.json 1 battle (**PASS**).
+  - `gui-battle2-e2e.ps1`: change the trigger mode to interact + check "trigger only once across restarts" → assert sidecar `triggerMode=interact`, `persistOnce=True` (**PASS**).
+  - `gui-dialogue2-e2e.ps1`: write three lines of text + trigger mode area + Speaker + once across restarts → assert sidecar `mode=area`, `speaker=Susie`, `persistOnce=True` (**PASS**).
+  - `gui-cutscene2-e2e.ps1`: four steps dialogue/sound/shake/waitinput + radius/end flag/once across restarts → assert sidecar `steps=4`, `mode=area`, `radius=80`, `endFlags=905`, `persistOnce=True` (**PASS**).
+  - `gui-manifest-leaf-e2e.ps1`: a new "deploy leaf" column in the manifest table → set pre.mod=chapter2, the imported demoA/B=chapter3 (inferred from the path) → save → assert the JSON `leaf` field + `.bak` (**PASS**).
+  - `gui-dialogue-e2e.ps1`: place an instance → `Ctrl+Shift+B` → UIA writes id/name/three lines of text by Edit index → save → assert `dialogues[0]`'s room/instanceId/lines/trigger in the sidecar (**PASS**).
+  - `gui-settings-e2e.ps1`: the menu "Mod settings…" → edit id/display name in the DataGridView → save → save in the main window → assert sidecar `settings[0].id` (**PASS**).
+  - `gui-cutscene-e2e.ps1`: place an instance → `Ctrl+Shift+K` → UIA writes id/name/radius/end flag + fills dialogue row text in the grid → change the trigger mode to area → save → assert `cutscenes[0]`'s room/instanceId/mode/steps/trigger/endFlags in the sidecar (**PASS**).
+- Battle engine live verification (chapter 2, real save file): driven by key presses into battle → log `[ntlb] [Battle] start encounter: selftest_encounter`, `[ntlb] [Enemy] slot 0 = Bloxer (HP 80)`, `slot 1 = Hathy (HP 60)` → turn by turn `[ntlb] [Barrage] turn 1/2/3` → `[ntlb] [Battle] reached the turn limit of 3, judged a win` → `[ntlb] [Story] self-test victory` → `[ntlb] [Battle] end (victory)`, with no Code Error throughout; screenshots in `tmp/battle-live-*.png`, `tmp/battle-after-victory.png`. The overworld barrage was verified in the same round (ends after 420 frames, the hero loses HP).
+- Settings/dialogue live verification (chapter 2, real save file): 4 items in total, e.g. `[ntlb] [Settings] registered panel item: battle.enabled = on`; after `setting set battle.enabled 0`, `battle start` is rejected (`disabled by mod setting (battlesEnabled)`), and switching it back to 1 lets battles start normally; after a restart `barrage.damage = 50` is read back from persistence; pure dialogue `[ntlb] [Dialogue] start: selftest_dialogue (3 lines)` → page through → `[Dialogue] end` + `[Story] self-test dialogue end`. Screenshots `tmp/battle-settings-live.png`, `tmp/battle-dialogue-live2.png`, `tmp/battle-dialogue-end2.png`.
+- Battle trigger / initial tension / victory chain (chapter 2, real save file): entering the room triggers `[ntlb] [Trigger] battle selftest_encounter` → `[Battle] start encounter` → `[Battle] initial tension = 50` (written on the first frame where the controller exists) → turn by turn `[Barrage] turn 1/2` → `[Battle] reached the turn limit of 2, judged a win` → `[Story] self-test victory` + `[Text] self-test victory` → `[Battle] end (victory)`; screenshots start at `tmp/live-a3.png`, `tmp/live-c3.png` (the FIGHT menu).
+- Total party wipe judged a loss (chapter 2): `[Battle] party wiped out, judged a loss` → `[Story] self-test failure` → `[Text] self-test failure` → `[Battle] end (defeat)` → the vanilla GAME OVER (screenshot `tmp/live-c4.png`, white text on a black screen reading "self-test failure").
+- Once across restarts (chapter 2): after a dialogue with `persistOnce`, `mods-shared.json` contains `ntlb.dlg:selftest_dialogue=1`; re-entering the room in the next process no longer triggers the area dialogue (`count-dialogue-trigger=0`).
+- Cutscene steps live (chapter 2): `[Story] sound snd_text (gain 0.50)` → `[Story] shake 4 pixels (20 frames)` → `[Story] wait for key (Z/Enter)` → `[Story] end`, all 8 steps play in full (screenshots `tmp/live-d1.png`, `tmp/live-d2.png`).
+- Cutscene live verification (chapter 2): console `cutscene start selftest_cutscene` → `[ntlb] [Story] start: selftest_cutscene (5 steps)` → `[Story] dialogue 2 lines` → Z to page → `[Story] end` + `[Story] self-test cutscene end` (screenshots `tmp/cut-live-start.png`, `tmp/cut-live-round2.png`); after rebinding the cutscene trigger to `room_dw_city_hacker`, mode=area, radius 9999 and redeploying, loading the save triggers it automatically: `[ntlb] [Trigger] cutscene selftest_cutscene (room room_dw_city_hacker)` → `[ntlb] [Story] start` (screenshot `tmp/cut-area-trigger.png`) ⇒ both the interaction-triggered and the area-triggered paths work.
+- GUI automation gotchas (hit while writing the e2e scripts):
+  - Grabbing the foreground only works with `SwitchToThisWindow(hwnd, true)` (`AttachThreadInput+SetForegroundWindow` is usually blocked by `GameInputServiceWindow` on this machine).
+  - Kill leftover `ntl-gui` processes at the start of every script (the editor and the main GUI are now the same exe).
+  - A WinForms ListBox does not respond to injected clicks while its window is not in the foreground → grab the foreground first, or use `SetFocus()` + `SendKeys`.
+  - Do not use `SendKeys '^a'` to clear an input box (the main window treats it as "select all instances", and rebuilding the property panel destroys the input box) → use `ValuePattern.SetValue` + `{TAB}` to fire the Leave commit.
+  - Calling UIA `InvokePattern` on a button that opens a modal dialog may block → click the center of the button's bounding rect with the mouse instead.
+  - DataGridView cells have no UIA ValuePattern → click the cell with the mouse (EditOnEnter edits on a single click) and then SendKeys; Chinese input triggers the IME and swallows characters → press `CTRL+SPACE` to switch to English first, and the e2e scripts use ASCII only.
+  - The first click on a dialog's "Save" button may only commit the cell being edited → click 2–3 times and re-check whether the window closed.
+  - "Generate battle mod…" now pops a **second form** first (select the deploy leaf) → find it by the title `Select Deploy Leaf`, change the ComboBox value with UIA `SetFocus()` + `{DOWN}`, then click "Generate".
+  - A DataGridView ComboBox cell (the deploy leaf column) does not expose a DataItem → locate the column x from the midpoints of the DataItem rects of the two neighbouring columns (chapter/path), and take the row center from the Custom rect of `Row N`.
+  - The `CutsceneEditDialog` grid has fixed column widths (92/74/56/58/58/68/130/52/72/130/60/300/90/90) → you must get a cell's rect via its UIA Name (e.g. `Frame count Row 3`); computing it yourself from the column widths is off by hundreds of pixels.
 
-## 已知限制（分清「硬限制」与「当前取舍」）
+## Known Limitations (Separating Hard Limits from Current Trade-offs)
 
-### A. 引擎 / 数据模型硬限制（做不到，不是没做）
+### A. Engine / Data Model Hard Limits (cannot be done, not merely left undone)
 
-- **不能编辑 GML 代码**：对象事件、脚本、CreationCode 都是 `UndertaleCode` 资源；改它们需要 GML→bytecode 编译器。所以实例只能改位置/缩放/旋转/图像帧/颜色等内置字段，不能改/加自定义实例变量，也没有 entity 属性编辑页。
-- **没有官方 autotile 元数据**：DR 的 data.win 不含 GameMaker IDE 的 autotile 邻接表，无法「还原」官方语义。MER 改用**用户自定义规则 + 从现有地图学习规则**（视图 → 自动拼接、视图 → 从选区学习自动拼接规则…）：结果是启发式而非引擎语义，质量取决于样本；学习忽略图块的翻转/旋转位（同 TileId 归一类）。
-- **Celeste 式 map 级 bin / 房间摆放**：DR 房间各自独立加载，Loenn 的 `tools/room.lua`（地图画布 + filler）语义不适用。
-- **资源只读**：精灵/对象/声音/背景/字体/路径只能引用 data.win 里已有的，不能新建；能新建的只有房间、图层、实例、瓦片。
-- **资源浏览只读**：`F4` 资源浏览器能看全部 12 类资源（含字体/音效/脚本代码/着色器/序列/时间线/纹理页/路径），但不支持编辑这些资源本身（改字体贴图、换音效文件、改 GML 代码都不行，原因见上一条「不能编辑 GML 代码」）。
-- **图层类型有限**：渲染与编辑覆盖实例层 / 图块层（Assets）/ 背景层 / 原生 GMS2 Tiles 层（含翻转旋转、单格拾取/删除/批量画笔）；路径层只画占位框（UTMT 不保存 PathData 点集，无法还原真实走向），效果层（Effect）不渲染也不可编辑。
-- 瓦片编辑基于 DR 现有兼容层瓦片列表（`UndertaleRoom.Tile`），不生成 GameMaker 2.3 的新版 tilemap 图层数据。
-- **战斗弹幕受原版模板限制**：type 是目标章节 `obj_dbulletcontroller` 的模板编号，形状/运动由原版分支写死，不能自定义轨迹；章节 2 的 26/27 引用 Rouxls 实例、在别章会崩，跨章节安全的是 0（环形）/1（上下边缘）。原版敌人对象必须在该章产物里存在，跨章请用生成器自带的 `ntlb_*` 敌人。
-- **原版战斗流程不可替换**：FIGHT/ACT/ITEM/SPARE 菜单与结算动画仍是原版；mod 只替换敌人槽位、属性、每回合弹幕、回合上限与结束 effects。
+- **GML code cannot be edited**: object events, scripts and CreationCode are all `UndertaleCode` resources; changing them requires a GML→bytecode compiler. Instances can therefore only change built-in fields such as position/scale/rotation/image frame/color; custom instance variables cannot be changed or added, and there is no entity property page.
+- **No official autotile metadata**: DR's data.win does not contain the GameMaker IDE's autotile adjacency tables, so the official semantics cannot be "restored". MER uses **user-defined rules plus rule learning from existing maps** instead (View → Auto-tile, View → Learn auto-tile rules from selection…): the results are heuristic rather than engine semantics, and quality depends on the samples; learning ignores the flip/rotate bits of tiles (the same TileId counts as one class).
+- **Celeste-style map-level bin / room placement**: DR rooms load independently, so the semantics of Loenn's `tools/room.lua` (map canvas + filler) do not apply.
+- **Assets are read-only**: sprites/objects/sounds/backgrounds/fonts/paths can only reference what already exists in data.win and cannot be created; the only things that can be created are rooms, layers, instances and tiles.
+- **Asset browsing is read-only**: the `F4` asset browser can view all 12 asset types (including fonts/sound effects/script code/shaders/sequences/timelines/texture pages/paths), but it does not support editing those assets themselves (changing font texture pages, swapping sound files and editing GML code are all impossible, for the reason given in the previous item "GML code cannot be edited").
+- **Limited layer types**: rendering and editing cover instance layers / tile layers (Assets) / background layers / native GMS2 Tiles layers (including flip and rotate, single-cell pick/delete/batch brush); path layers only draw a placeholder box (UTMT does not save the PathData point set, so the real course cannot be restored), and effect layers are neither rendered nor editable.
+- Tile editing is based on DR's existing compatibility-layer tile list (`UndertaleRoom.Tile`) and does not generate GameMaker 2.3's new-style tilemap layer data.
+- **Battle barrage is limited by the vanilla templates**: type is the template number of the target chapter's `obj_dbulletcontroller`, and shape/motion are hard-coded by the vanilla branches, so trajectories cannot be customized; types 26/27 in chapter 2 reference Rouxls instances and crash in other chapters, while the cross-chapter-safe ones are 0 (ring) / 1 (top and bottom edges). The vanilla enemy object must exist in that chapter's output; for cross-chapter use, use the generator's own `ntlb_*` enemies.
+- **The vanilla battle flow cannot be replaced**: the FIGHT/ACT/ITEM/SPARE menus and the resolution animation remain vanilla; the mod only replaces enemy slots, stats, per-turn barrage, the turn limit and the ending effects.
 
-### B. 当前实现的取舍（能补，但要改代码 / 接线）
+### B. Current Implementation Trade-offs (fixable, but requires code / wiring changes)
 
-- **生成 mod 绑一个章节叶子（leaf）**：`mods/<id>/<author>/<leaf>/`，默认 `chapter1`；「战斗 → 生成战斗 mod…」会先弹窗选 `root/chapter1..chapter5`（写回 sidecar 的 `mod.leaf`；CLI 用 `battle-demo <data.win> <modsDir> <leaf>`）。弹幕 type 必须按该 leaf 章节填。
-- **生成 mod 是快照**：编辑只写 sidecar（游戏文件 `<data.win>.ntlbattle.json` / 原版基线 `Neutraled/editor/baseline_<leaf>.ntlbattle.json`），地图改动以 `roomPatches` 写在同一个 sidecar；保存时会按「保存时自动生成 Mod」自动导出（默认开），导出的仍是快照，必须让 Neutraled 重新部署才进游戏。非原版目标（游戏文件）以「打开时快照」为差分基线，其地图改动只写回 data.win（推荐直接编辑原版 data，等同走 mod）。
-- **战斗敌人最多 3 个**（原版 3 个怪物槽）；**ACT 只能设名字（最多 6 个）**，行为仍是原版默认，不能给单个 ACT 配自定义效果；**初始紧张度**在战斗首帧写入 `global.tension`（按 `scr_gamestart` 的 250 上限 clamp）。
-- **effects 的 `message`** 同时写 `dr-api.log` 与屏幕文本（约 150 帧，`ntlb_show_text`）；`healPercent` 只作用于 3 名队员；`gotoRoom` 是 `room_goto`（无过渡特效）；`startBattle` 在当前房间直接再开一场；**队伍全灭会判失败并执行 defeat effects**（随后仍走原版 game over）。
-- **overworld 弹幕是自建子弹**：只有 rain/ring/aim/wall 4 种简易模式，直线移动 + `point_distance<14` 判命中，没有墙体碰撞/寻路，也不接管原版 overworld 敌人。
-- **对话**：`Speaker`（说话人）以「名字：」前缀拼进正文第一行（原版对白框没有名字栏，不会画在单独的名字区）；文本里 `%` 会被当翻页符删掉；只有文本行 + 结束 effects，没有立绘/表情/选项。
-- **剧情共 12 种步骤**（wait/move/face/action/dialogue/flag/message/sound/shake/waitinput/event/script）：`event`/`script` 可直接执行原版对象事件或脚本（工具条「插入原版代码…」点选插入），但原版事件的参数、返回值与副作用不在编辑器可见范围内；仍没有相机/音乐控制（`sound` 只播单个音效）、表情、选项、条件分支、并行分支；`move` 是两点线性插值、会穿墙；`action` 改了精灵不会自动恢复；`message` 日志 + 屏幕文本；`shake` 依赖原版 `obj_shake`；剧情期间只设 `global.interact=1` 拦交互，**不锁玩家输入**。
-- **触发判定是「房间 + flag + 半径 + 按键」+ 原版交互矩形近似**：`interact` 模式现在会按玩家 `global.facing` 用原版 `obj_mainchara` 的四向交互矩形判定（`ntlb_in_interact_zone`），但**仍不校验玩家真的和绑定对象交互**；附近有原版可交互物时可能同时触发。`area` 模式在 `global.interact != 0`（菜单/战斗/其它对话/剧情）时整个跳过。
-- **战斗触发**：房间名匹配 + flag + 距离（radius=0 表示进房间即触发）；`auto` 条件满足就自动开战，`interact` 还需按 Z/Enter 且在交互矩形内。
-- **「只触发一次」有两层**：`once` 默认只在进程内有效（`global.ntlb_once` ds_map，重启复位）；勾选**跨重启只触发一次**（`persistOnce`）会写进 Neutraled 的 `mods-shared.json`，重启游戏后仍然记得（依赖共享数据机制，清理共享数据会复位）。战斗/对话/剧情的一次性键共用 `ntlb.<id>` 前缀。
-- **mods 清单编辑器写的是源侧清单**（类似 Everest.yaml 的元信息/校验文档）：Neutraled builder 部署时**不读它**，排序/启停读各 mod 自己的 `mod.json`（`LoadAfter`/`LoadBefore`）；产物里的 `Neutraled/mods.json` 是 builder 生成的运行时清单，不要手改。
-- **Mod 设置项只有 bool/choice/int 3 类**、6 种 feature 绑定（none/battlesEnabled/overworldEnabled/dialoguesEnabled/cutscenesEnabled/barrageDamagePercent）；同一 feature 多项绑定只取第一个（编辑器给警告）；值持久化 key 含 mod 前缀，改 mod id 会丢已保存值。
-- **地图编辑是直接改 data.win**：没有工程文件，撤销栈只在内存（关掉就没了；上限默认 100 条，`编辑 → 撤销历史上限…` 可改 10–1000）；保存整份重写 data.win（`.bak` 按 300 秒节流轮转、保留最近 10 份）；一次只开一个 data.win / 一个房间；撤销快照是整房间，超大房间编辑成本高。
-- **拖拽重排改的是 data.win 的房间顺序**：原版 GML 里有 `room_goto(<数字>)`、`room_next()/room_previous()` 这类按顺序或按索引的跳转（DR 的门大量使用相对跳转与数字索引），重排后它们会指向别的房间。编辑器会在重排提示与删除确认里列出「按名引用者」「相对跳转处数及来源」「数字房间索引处数」，但**不改写原版代码**，重排/删除后必须回游戏验证门口。
-- **引用扫描是静态启发式，且有扫描预算**：识别的是 7 个约定变量名（`doorRoom`/`roomRoom`/`roomTarget`/`targetRoom`/`nextRoom`/`prevRoom`/`gotoRoom`）的赋值与 `room_goto(<数字>)`，自定义变量名（`doorIndex = 5`）与动态拼接的名字（`"room_" + x`）扫不到；单次扫描上限 6000 段代码，ch4 会在这里耗尽（它的实例 PreCreate 有 4366 段），所以 ch4 报出的数字索引数是**下界**。首次扫描需要几秒（UI 线程同步执行，大章节会短暂卡顿），结果按文档缓存。
-- **「死引用」≠ 我们弄坏了数据**：按名引用了 data.win 里不存在的房间（ch4 实测 13 个名字 / 23 处），这是原版数据本身的状态（分章后引用留在代码里），编辑器只如实列出，不当成错误。
-- **全章节批量替换没有撤销**：只有执行前强制的 `.bak`（并把路径写在状态栏）；替换会写整份 data.win，文件上百 MB 时保存要等几秒。图块替换只在同一个 tileset 内换 id，实例替换只换对象引用（不动位置/缩放）。
-- **对齐/分布的包围盒**按「当前图像帧 × 缩放」估算；**有旋转时按绕中心的旋转外接矩形近似**（原版旋转绕 sprite origin，origin 不一定是中心，所以是近似值）。
-- 属性面板只覆盖编辑器认识的字段（实例：位置/缩放/旋转/帧/颜色；图块：位置/尺寸/源/缩放/颜色；背景：可见/平铺/拉伸/颜色/精灵）；对象的其它属性（父对象、mask、物理、事件等）只读。
-- **原版交互/对白显示是只读反编译推断**：事件继承只沿对象 ParentId 父链（不模拟代码级 event_inherited）；条件求值只覆盖常见子集（数字/字符串/room/x/y/比较/逻辑/四则/三目），其它一律 ?；with 体内条件按 ?；global.msc 只有 scr_text 里能找到对应 case 时才展开（找不到保留「(msc N)」占位）；对象级查看器没有实例坐标时 x/y 条件为 ?。
-- Path/Effect 层只统计数量、不渲染也不编辑（Path 点集 UTMT 不保存）；InstanceCreationOrderIDs 只显示条数，没有编辑入口；Viewport 预览未实现；对象列表第二行只显示精灵/深度/不可见/solid/persistent，不含父对象名（状态栏里有）；房间 speed/views 等原版字段在画布渲染时未参与。
-- vanilla-scan 的 JSON 字段随版本可能增减，跨版本对账时先看自检输出与 README。
+- **A generated mod is bound to one chapter leaf**: `mods/<id>/<author>/<leaf>/`, default `chapter1`; "Battle → Generate battle mod…" first pops a dialog to choose `root/chapter1..chapter5` (written back to the sidecar's `mod.leaf`; the CLI takes `battle-demo <data.win> <modsDir> <leaf>`). The barrage type must be filled in for that leaf's chapter.
+- **A generated mod is a snapshot**: editing only writes the sidecar (game file `<data.win>.ntlbattle.json` / vanilla baseline `Neutraled/editor/baseline_<leaf>.ntlbattle.json`), and map changes are stored as `roomPatches` in that same sidecar; on save it exports automatically according to "auto-generate Mod on save" (on by default), but the export is still a snapshot and Neutraled must redeploy it before it reaches the game. Non-vanilla targets (game files) use the "snapshot at open time" as the diff baseline, and their map changes are written back to data.win only (editing the vanilla data directly is recommended, which is equivalent to going through a mod).
+- **At most 3 battle enemies** (the vanilla 3 monster slots); **ACT can only set names (at most 6)**, and behavior is still the vanilla default, so a single ACT cannot be given custom effects; **initial tension** is written to `global.tension` on the battle's first frame (clamped to the 250 cap in `scr_gamestart`).
+- **The effects' `message`** writes both `dr-api.log` and on-screen text (about 150 frames, `ntlb_show_text`); `healPercent` only affects the 3 party members; `gotoRoom` is a `room_goto` (no transition effect); `startBattle` starts another battle right in the current room; **a total party wipe is judged a loss and runs the defeat effects** (the vanilla game over then follows).
+- **Overworld barrage uses self-built bullets**: only 4 simple modes, rain/ring/aim/wall, moving in straight lines with a `point_distance<14` hit test; there is no wall collision or pathfinding, and it does not take over the vanilla overworld enemies.
+- **Dialogue**: `Speaker` is prefixed into the first line of the body as "name: " (the vanilla dialogue box has no name field, so it is not drawn in a separate name area); a `%` in the text is dropped as a page-break marker; there are only text lines plus ending effects — no portraits/expressions/choices.
+- **A cutscene has 12 step types** (wait/move/face/action/dialogue/flag/message/sound/shake/waitinput/event/script): `event`/`script` can directly run vanilla object events or scripts (picked and inserted with the toolbar's "Insert vanilla code…"), but the parameters, return values and side effects of vanilla events are outside what the editor can see; there is still no camera/music control (`sound` plays a single sound effect only), no expressions, choices, conditional branches or parallel branches; `move` is a linear two-point interpolation that walks through walls; `action` changes the sprite without restoring it afterwards; `message` writes the log plus on-screen text; `shake` relies on the vanilla `obj_shake`; during a cutscene only `global.interact=1` is set to block interaction, and **player input is not locked**.
+- **Trigger checks are "room + flag + radius + key press" plus an approximation of the vanilla interaction rect**: `interact` mode now tests with the vanilla `obj_mainchara`'s four-directional interaction rect according to the player's `global.facing` (`ntlb_in_interact_zone`), but **it still does not verify that the player actually interacted with the bound object**; when a vanilla interactable is nearby, both may trigger. `area` mode is skipped entirely while `global.interact != 0` (menu/battle/other dialogue/cutscene).
+- **Battle trigger**: room name match + flag + distance (radius=0 means it triggers on entering the room); `auto` starts the battle as soon as the conditions hold, while `interact` additionally requires pressing Z/Enter while inside the interaction rect.
+- **"Trigger only once" has two levels**: `once` by default only holds within the process (`global.ntlb_once` ds_map, reset on restart); checking **trigger only once across restarts** (`persistOnce`) writes into Neutraled's `mods-shared.json`, so it is still remembered after restarting the game (it relies on the shared data mechanism, and clearing the shared data resets it). The one-shot keys for battles/dialogues/cutscenes all share the `ntlb.<id>` prefix.
+- **The mods manifest editor writes the source-side manifest** (a metadata/verification document similar to Everest.yaml): the Neutraled builder **does not read it** when deploying; ordering/enabling reads each mod's own `mod.json` (`LoadAfter`/`LoadBefore`); the `Neutraled/mods.json` in the output is the runtime manifest generated by the builder — do not edit it by hand.
+- **Mod settings only support 3 types, bool/choice/int**, and 6 feature bindings (none/battlesEnabled/overworldEnabled/dialoguesEnabled/cutscenesEnabled/barrageDamagePercent); when several items bind the same feature, only the first is used (the editor warns); persisted value keys include the mod prefix, so changing the mod id loses the saved values.
+- **Map editing modifies data.win directly**: there is no project file and the undo stack lives in memory only (gone once closed; the limit defaults to 100 entries and `Edit → Undo history limit…` allows 10–1000); saving rewrites all of data.win (`.bak` files rotate with 300-second throttling, keeping the 10 most recent); only one data.win / one room is open at a time; an undo snapshot is a whole room, so editing very large rooms is costly.
+- **Drag-to-reorder changes the room order in data.win**: vanilla GML contains jumps by order or by index such as `room_goto(<number>)` and `room_next()/room_previous()` (DR doors make heavy use of relative jumps and numeric indices), and after reordering they point at other rooms. The editor lists "referrers by name", "count and origin of relative jumps" and "count of numeric room indices" in the reorder hint and the delete confirmation, but it **does not rewrite vanilla code**, so after reordering/deleting you must verify the doors back in the game.
+- **Reference scanning is a static heuristic with a scan budget**: it recognizes assignments to 7 conventional variable names (`doorRoom`/`roomRoom`/`roomTarget`/`targetRoom`/`nextRoom`/`prevRoom`/`gotoRoom`) and `room_goto(<number>)`; custom variable names (`doorIndex = 5`) and dynamically built names (`"room_" + x`) are not found; a single scan is capped at 6000 code chunks and ch4 exhausts it here (its instance PreCreate has 4366 chunks), so the numeric index count reported for ch4 is a **lower bound**. The first scan takes a few seconds (it runs synchronously on the UI thread and briefly stalls large chapters); results are cached per document.
+- **"Dead references" ≠ we broke the data**: rooms referenced by name that do not exist in data.win (13 names / 23 sites measured in ch4) are the state of the vanilla data itself (after the chapter split the references stay in the code); the editor merely lists them truthfully and does not treat them as errors.
+- **Whole-chapter batch replace has no undo**: only the `.bak` forced before it runs (with the path written to the status bar); replacing rewrites all of data.win, so saving a file of a few hundred MB takes a few seconds. Tile replacement only swaps ids within the same tileset, and instance replacement only swaps the object reference (position/scale untouched).
+- **Alignment/distribution bounding boxes** are estimated from "current image frame × scale"; **with rotation they are approximated by the rotated bounding rect around the center** (vanilla rotation is around the sprite origin, and the origin is not necessarily the center, hence an approximation).
+- The property panel only covers the fields the editor understands (instance: position/scale/rotation/frame/color; tile: position/size/source/scale/color; background: visible/tiled/stretch/color/sprite); other object properties (parent object, mask, physics, events, etc.) are read-only.
+- **Vanilla interaction/dialogue display is read-only decompiler inference**: event inheritance only follows the object ParentId chain (code-level event_inherited is not simulated); condition evaluation only covers a common subset (numbers/strings/room/x/y/comparisons/logic/arithmetic/ternary), and everything else is ?; conditions inside a with body are ?; global.msc is only expanded when a matching case can be found in scr_text (otherwise the "(msc N)" placeholder is kept); in the object-level viewer, x/y conditions are ? when no instance coordinates are available.
+- Path/Effect layers only report counts; they are neither rendered nor editable (UTMT does not save Path point sets); InstanceCreationOrderIDs only shows the count and has no editing entry point; viewport preview is not implemented; the second line of the object list only shows sprite/depth/invisible/solid/persistent and omits the parent object name (it is in the status bar); vanilla fields such as room speed/views do not participate in canvas rendering.
+- The JSON fields of vanilla-scan may be added or removed between versions; when reconciling across versions, check the self-test output and the README first.
 
-### C. 运行 / 部署环境限制
+### C. Runtime / Deployment Environment Limits
 
-- **战斗/对话/剧情运行时只在章节进程有效**（root 章节选择器里没有 `obj_mainchara`/`global.flag` 等）；手动开战/开演前必须已有玩家实例（读档进房间之后），且 `global.interact == 0`（菜单关掉）。
-- 触发检测跑在 `ntl_hook("on_frame")` 上，依赖 Neutraled 的 API 与 `global.flag`；单独跑原版 data.win 时这些机制都不存在。
-- **Mod 设置项面板依赖 Neutraled 的设置菜单补丁**（部署自检 (g) 项验证 7 个标记）；单独跑原版 data.win 时设置面板不存在（控制台 `setting` 仍可用）。
-- 设置项持久化用 `ntl_mod_data_*`（mods-shared.json），依赖 Neutraled 的共享数据机制。
-- 编辑器是 Windows WinForms / .NET 9 + UTMT DLL；必须打开真实 data.win，不能新建空白工程。
+- **The battle/dialogue/cutscene runtime only works inside a chapter process** (the root chapter selector has no `obj_mainchara`/`global.flag`, etc.); before starting a battle/cutscene manually, a player instance must already exist (after loading a save into a room), and `global.interact == 0` (menus closed).
+- Trigger detection runs on `ntl_hook("on_frame")` and depends on Neutraled's API and `global.flag`; none of these mechanisms exist when running a vanilla data.win on its own.
+- **The mod settings panel depends on Neutraled's settings menu patch** (deploy self-test item (g) verifies 7 markers); the settings panel does not exist when running a vanilla data.win on its own (the console `setting` command still works).
+- Settings persistence uses `ntl_mod_data_*` (mods-shared.json) and depends on Neutraled's shared data mechanism.
+- The editor is Windows WinForms / .NET 9 + the UTMT DLL; it must open a real data.win and cannot create a blank project.
 
-## 代码结构（src/ntl-mapedit）
+## Code Structure (src/ntl-mapedit)
 
-| 文件 | 职责 |
+| File | Responsibility |
 |---|---|
-| `EditorForm.cs` | 主窗口：工具栏/菜单/左右面板/属性面板/快捷键/文件对话框/对齐分布/战斗·对话·剧情·设置接线、原版交互段与默认启动章节菜单 |
-| `VanillaCode.cs` | 原版 GML 只读扫描：懒反编译 + 事件/对白/条件三态求值 + lang 文本解析 |
-| `VanillaCodeDialog.cs` | 原版事件/对话查看器（事件+对白列表 + 反编译代码 + 复制/全量扫描） |
-| `StartupSettings.cs` | 默认启动章节/启动目标解析（settings.json、最近文件、章节 live/baseline 路径、GuessChapter/IsBaselinePath） |
-| `CanvasPanel.cs` | 画布：缩放平移、工具输入状态机（DragMode）、实例/瓦片绘制、框选、拖拽、预览 |
-| `EditorDocument.cs` | 文档模型：选区（实例/图块）、撤销栈、剪贴板、对齐分布、房间/图层/瓦片/实例编辑入口、保存 |
-| `RoomEdit.cs` | 与 UndertaleModLib 打交道的纯函数：房间/图层结构操作、瓦片画笔（矩形/直线/圆/椭圆/油漆桶/调色板格）、克隆 |
-| `RoomRender.cs` | 离屏渲染（图层排序、瓦片、实例、背景平铺/拉伸/色调） |
-| `GameData.cs` | 打开/保存 data.win、帧位图缓存、`SetupRooms()` 补父子链 |
-| `TileSourceDialog.cs` | 帧内矩形选区对话框（瓦片子区域） |
-| `TilePaletteDialog.cs` | 非模态瓦片调色板（按单元格切图集） |
-| `AssetPickerDialog.cs` | 精灵/背景资源选择器 |
-| `BattleData.cs` | 侧车配置模型（battles + dialogues + cutscenes + settings 的 schema/Normalize/Validate）+ sidecar 路径/按实例查找 |
-| `BattleEditDialog.cs` | 战斗编辑对话框（基本/敌人/回合弹幕/overworld/触发结局 5 页） |
-| `DialogueEditDialog.cs` | 纯对话编辑对话框（多行文本/触发半径 flag/结束 effects） |
+| `EditorForm.cs` | Main window: toolbar/menus/left and right panels/property panel/shortcuts/file dialogs/align and distribute/battle·dialogue·cutscene·settings wiring, the vanilla interaction segment and the default startup chapter menu |
+| `VanillaCode.cs` | Read-only vanilla GML scanning: lazy decompilation + event/dialogue/condition tri-state evaluation + lang text parsing |
+| `VanillaCodeDialog.cs` | Vanilla event/dialogue viewer (event + dialogue list + decompiled code + copy/full scan) |
+| `StartupSettings.cs` | Default startup chapter / startup target resolution (settings.json, recent files, chapter live/baseline paths, GuessChapter/IsBaselinePath) |
+| `CanvasPanel.cs` | Canvas: zoom and pan, tool input state machine (DragMode), instance/tile drawing, marquee selection, dragging, preview |
+| `EditorDocument.cs` | Document model: selection (instances/tiles), undo stack, clipboard, align and distribute, room/layer/tile/instance editing entry points, saving |
+| `RoomEdit.cs` | Pure functions that talk to UndertaleModLib: room/layer structure operations, tile brushes (rectangle/line/circle/ellipse/paint bucket/palette cell), cloning |
+| `RoomRender.cs` | Off-screen rendering (layer ordering, tiles, instances, background tiling/stretching/tinting) |
+| `GameData.cs` | Opening/saving data.win, frame bitmap cache, `SetupRooms()` rebuilding the parent-child chains |
+| `TileSourceDialog.cs` | In-frame rectangle selection dialog (tile sub-region) |
+| `TilePaletteDialog.cs` | Non-modal tile palette (slicing the atlas by cell) |
+| `AssetPickerDialog.cs` | Sprite/background asset picker |
+| `BattleData.cs` | Sidecar config model (battle + dialogue + cutscene + settings schema/Normalize/Validate) + sidecar paths/lookup by instance |
+| `BattleEditDialog.cs` | Battle edit dialog (5 pages: basic/enemies/turn barrage/overworld/trigger endings) |
+| `DialogueEditDialog.cs` | Pure dialogue edit dialog (multi-line text/trigger radius flag/ending effects) |

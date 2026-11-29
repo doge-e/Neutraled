@@ -3,7 +3,7 @@ using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
 
-/// <summary>房间差分的构建结果：mod.json 的 roomPatches / rooms 两段 + 无法表达项的警告。</summary>
+/// <summary>The result of building the room diff: the roomPatches / rooms sections of mod.json + warnings for items that cannot be expressed.</summary>
 public sealed class RoomDiffResult
 {
     public List<RoomPatch> Patches { get; } = new();
@@ -11,8 +11,8 @@ public sealed class RoomDiffResult
     public List<string> Warnings { get; } = new();
 
     /// <summary>
-    /// 差异条目总数：房间头算 1 条 + 改名算 1 条 + 每个实例/瓦片格/图层增删算 1 处 +
-    /// 每组旧式瓦片替换按瓦片数算 + 每个新增房间算 1 条。
+    /// Total number of diff entries: a room header counts as 1 + a rename counts as 1 + each instance/tile cell/layer add or remove counts as 1 +
+    /// each group of legacy tile replacements counts per tile + each added room counts as 1.
     /// </summary>
     public int ChangeCount
     {
@@ -42,11 +42,11 @@ public sealed class RoomDiffResult
 }
 
 /// <summary>
-/// 把「编辑后的 data」与「原版基线 data」比较，产出 Neutraled 的 roomPatches / rooms 两段。
-/// ★ 为什么不复用 EditorDocument 的 undo 快照：它是「打开之后」的状态，不是原版基线；
-///   而且 undo 快照不含 Flags（见 EditorDocument.RoomSnapshot）。这里直接与基线逐字段比。
-/// ★ 能表达的：房间头、实例增删改、原生瓦片逐格、图层增删（带初始内容）、房间改名、
-///   旧式（LegacyTiles）瓦片整层替换、新增房间（带初始图层）。房间删除不支持（响亮报告）。
+/// Compares "the edited data" against "the vanilla baseline data" and produces Neutraled's roomPatches / rooms sections.
+/// * Why not reuse EditorDocument's undo snapshot: that is the state "after opening", not the vanilla baseline;
+///   and the undo snapshot does not contain Flags (see EditorDocument.RoomSnapshot). Here we compare directly against the baseline, field by field.
+/// * What can be expressed: room header, instance add/remove/change, native tiles cell by cell, layer add/remove (with initial content), room rename,
+///   whole-layer replacement of legacy (LegacyTiles) tiles, added rooms (with initial layers). Room deletion is not supported (reported loudly).
 /// </summary>
 public static class RoomDiff
 {
@@ -72,21 +72,21 @@ public static class RoomDiff
                 result.AddWarning("房间重名：" + name + "（后一个会在部署时被 roomPatches 忽略）");
         }
 
-        // 改名配对：同一索引位置上「旧名消失 + 新名出现」，且旧名没有在别处保留 → 视为改名。
-        // builder 侧没有房间位置信息，只能靠这种索引配对表达（见 RoomPatch.Rename 文档）。
-        var renames = new Dictionary<string, string>(StringComparer.Ordinal); // 新名 -> 旧名
+        // Rename pairing: at the same index position an "old name disappears + new name appears", and the old name is not kept elsewhere -> treat it as a rename.
+        // The builder side has no room position information, so this index pairing is the only way to express it (see the RoomPatch.Rename docs).
+        var renames = new Dictionary<string, string>(StringComparer.Ordinal); // new name -> old name
         var renamedOld = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < edited.Rooms.Count; i++)
         {
             var er = edited.Rooms[i];
             if (er == null) continue;
             var name = GameData.Name(er.Name);
-            if (baseByName.ContainsKey(name)) continue;           // 这个名字本来就在 = 不是改名
+            if (baseByName.ContainsKey(name)) continue;           // This name already existed = not a rename
             if (i >= baseline.Rooms.Count) continue;
             var br = baseline.Rooms[i];
             if (br == null) continue;
             var oldName = GameData.Name(br.Name);
-            if (editedNames.Contains(oldName)) continue;          // 旧名还被别的房间占着 = 不是改名
+            if (editedNames.Contains(oldName)) continue;          // The old name is still taken by another room = not a rename
             if (renamedOld.Contains(oldName)) continue;
             if (!baseByName.TryGetValue(oldName, out var owner) || !ReferenceEquals(owner, br)) continue;
             renames[name] = oldName;
@@ -98,7 +98,7 @@ public static class RoomDiff
         {
             if (er == null) continue;
             var name = GameData.Name(er.Name);
-            if (!seen.Add(name)) continue;                        // 重名：只处理第一个
+            if (!seen.Add(name)) continue;                        // Duplicate name: only handle the first
             if (baseByName.TryGetValue(name, out var br))
             {
                 var patch = DiffRoom(br, er, name, result);
@@ -113,13 +113,13 @@ public static class RoomDiff
                 patch.Name = oldName2;
                 patch.Rename = name;
                 ApplyOrderRemoval(baseline, edited, br2, er, patch);
-                result.Patches.Add(patch);                        // 改名本身就算一条改动
+                result.Patches.Add(patch);                        // The rename itself counts as one change
                 continue;
             }
             result.NewRooms.Add(NewRoomFrom(er, name, result));
         }
 
-        // 原版房间被删除：不能物理删（编号 = ROOM 表下标），表达为「从房间顺序摘除」。
+        // A vanilla room was deleted: it cannot be physically deleted (the number = ROOM table index), so express it as "removed from the room order".
         foreach (var kv in baseByName)
         {
             if (editedNames.Contains(kv.Key) || renamedOld.Contains(kv.Key)) continue;
@@ -130,21 +130,21 @@ public static class RoomDiff
         return result;
     }
 
-    /// <summary>房间是否仍在 GeneralInfo.RoomOrder 里（删除表达为摘除；已摘除的不再重复产出）。</summary>
+    /// <summary>Whether the room is still in GeneralInfo.RoomOrder (deletion is expressed as removal; already-removed rooms are not emitted again).</summary>
     private static bool InRoomOrder(UndertaleData data, UndertaleRoom room)
     {
         var order = data.GeneralInfo?.RoomOrder;
-        if (order == null) return true;                       // 没有顺序表（旧格式？）→ 保守当作仍在
+        if (order == null) return true;                       // No order table (old format?) -> conservatively assume it is still there
         foreach (var e in order)
             if (e != null && ReferenceEquals(e.Resource, room)) return true;
         return false;
     }
 
     /// <summary>
-    /// 「房间还在、但被从 RoomOrder 摘除」（编辑器里删除原版房间的可逆表达）：
-    /// baseline 顺序里有、edited 顺序里没有 ⇒ 产出 removeFromOrder，且与其它差分字段并存。
-    /// 这样「保存 → 重开（RoomPatchApply 把房间从顺序里摘掉）→ 再保存」时补丁会再次产出，
-    /// 不会把房间悄悄放回顺序。
+    /// "The room still exists but was removed from RoomOrder" (the reversible expression of deleting a vanilla room in the editor):
+    /// present in the baseline order but absent from the edited order => emit removeFromOrder, coexisting with the other diff fields.
+    /// That way "save -> reopen (RoomPatchApply takes the room out of the order) -> save again" emits the patch again,
+    /// and never quietly puts the room back into the order.
     /// </summary>
     private static void ApplyOrderRemoval(UndertaleData baseline, UndertaleData edited, UndertaleRoom br,
         UndertaleRoom er, RoomPatch patch)
@@ -196,12 +196,12 @@ public static class RoomDiff
 
         var (addedLayers, removedLayers) = DiffLayers(br, er, name, result, patch);
 
-        // 实例差分：新图层的初始实例由 LayersAdd 承载；被删图层里的实例随图层一起删。
+        // Instance diff: a new layer's initial instances are carried by LayersAdd; instances in a removed layer are deleted together with the layer.
         var carriedByAdd = new HashSet<uint>();
         foreach (var kv in baseInst)
         {
             if (editInst.ContainsKey(kv.Key)) continue;
-            if (removedLayers.Contains(kv.Value.Layer)) continue;     // 随图层删除
+            if (removedLayers.Contains(kv.Value.Layer)) continue;     // Deleted together with the layer
             patch.InstancesRemove.Add(new RoomInstanceRef { InstanceId = kv.Key });
         }
 
@@ -212,7 +212,7 @@ public static class RoomDiff
             {
                 if (addedLayers.Contains(e.Layer))
                 {
-                    carriedByAdd.Add(kv.Key);                          // 新图层里的全新实例
+                    carriedByAdd.Add(kv.Key);                          // Brand-new instance in a new layer
                     continue;
                 }
                 patch.InstancesAdd.Add(NewInstancePatch(e));
@@ -221,14 +221,14 @@ public static class RoomDiff
             if (!string.Equals(b.Layer, e.Layer, StringComparison.Ordinal)
                 && addedLayers.Contains(e.Layer) && removedLayers.Contains(b.Layer))
             {
-                carriedByAdd.Add(kv.Key);                              // 图层整体重建：新层承载实例
+                carriedByAdd.Add(kv.Key);                              // Layer rebuilt as a whole: the new layer carries the instances
                 continue;
             }
             var mod = DiffInstance(b, e);
             if (mod != null) patch.InstancesModify.Add(mod);
         }
 
-        // 新增图层的初始内容（在实例差分之后，才能知道哪些实例由图层承载）
+        // Initial content of added layers (done after the instance diff, so we know which instances are carried by a layer)
         if (er.Layers != null)
             foreach (var layer in er.Layers)
             {
@@ -303,7 +303,7 @@ public static class RoomDiff
         return any ? mod : null;
     }
 
-    /// <summary>比较两侧图层名集合，产出 LayersRemove；返回新增图层名集合（内容稍后填充）。</summary>
+    /// <summary>Compares the two sides' layer-name sets and emits LayersRemove; returns the set of added layer names (content is filled in later).</summary>
     private static (HashSet<string> Added, HashSet<string> Removed) DiffLayers(
         UndertaleRoom br, UndertaleRoom er, string name, RoomDiffResult result, RoomPatch patch)
     {
@@ -334,7 +334,7 @@ public static class RoomDiff
         var added = new HashSet<string>(editOrder.Where(n => !baseSet.Contains(n)), StringComparer.Ordinal);
         var removed = baseOrder.Where(n => !editSet.Contains(n)).ToList();
 
-        // 至少保留一个图层：最后一个删除不能表达
+        // Keep at least one layer: deleting the last one cannot be expressed
         if (removed.Count >= baseOrder.Count && baseOrder.Count > 0)
         {
             var keep = removed[removed.Count - 1];
@@ -346,7 +346,7 @@ public static class RoomDiff
         return (added, new HashSet<string>(removed, StringComparer.Ordinal));
     }
 
-    /// <summary>把一个图层转成 roomPatches 的图层规格（新增图层 / 新房间初始图层共用）。</summary>
+    /// <summary>Turns a layer into a roomPatches layer spec (shared by added layers / a new room's initial layers).</summary>
     private static RoomLayer? LayerSpec(UndertaleRoom.Layer layer, string roomName, HashSet<uint> includeInstanceIds,
         RoomDiffResult result)
     {
@@ -452,10 +452,10 @@ public static class RoomDiff
             var rows = el.TilesData?.TileData;
             if (rows == null || rows.Length == 0) continue;
             string layerName = GameData.Name(el.LayerName);
-            if (addedLayers.Contains(layerName)) continue;            // 内容由 LayersAdd 承载
+            if (addedLayers.Contains(layerName)) continue;            // Content is carried by LayersAdd
             var bl = FindLayer(br, layerName);
             var bRows = bl?.TilesData?.TileData;
-            if (bRows == null || bRows.Length == 0) continue;         // 基线没有同名瓦片层：按新增图层处理
+            if (bRows == null || bRows.Length == 0) continue;         // The baseline has no tile layer of the same name: treat it as an added layer
             if (bl?.TilesData?.Background != null && el.TilesData?.Background != null
                 && !ReferenceEquals(bl.TilesData.Background, el.TilesData.Background))
                 result.AddWarning("房间 " + name + " 的瓦片层 " + layerName + " 换了 tileset：" +
@@ -490,7 +490,7 @@ public static class RoomDiff
         }
     }
 
-    /// <summary>逐图层比较旧式瓦片（按 TileKey 集合），有变化就整层替换。</summary>
+    /// <summary>Compares legacy tiles layer by layer (by TileKey set); replaces the whole layer when anything changed.</summary>
     private static void DiffLegacyTiles(UndertaleRoom br, UndertaleRoom er, string name, RoomPatch patch,
         RoomDiffResult result, HashSet<string> addedLayers)
     {
@@ -499,9 +499,9 @@ public static class RoomDiff
         {
             if (el.LayerType != UndertaleRoom.LayerType.Assets) continue;
             string layerName = GameData.Name(el.LayerName);
-            if (addedLayers.Contains(layerName)) continue;            // 内容由 LayersAdd 承载
+            if (addedLayers.Contains(layerName)) continue;            // Content is carried by LayersAdd
             var bl = FindLayer(br, layerName);
-            if (bl?.AssetsData?.LegacyTiles == null) continue;        // 基线没有同名旧式瓦片层
+            if (bl?.AssetsData?.LegacyTiles == null) continue;        // The baseline has no legacy tile layer of the same name
             var a = bl.AssetsData.LegacyTiles.Where(t => t != null).Select(TileKey).OrderBy(s => s, StringComparer.Ordinal).ToList();
             var b = el.AssetsData!.LegacyTiles!.Where(t => t != null).Select(TileKey).OrderBy(s => s, StringComparer.Ordinal).ToList();
             if (a.SequenceEqual(b)) continue;

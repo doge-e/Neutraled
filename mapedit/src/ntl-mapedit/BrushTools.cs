@@ -8,17 +8,17 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// P1-13 的「最近用过的 8 个笔刷」——纯内存状态（退出不保留，任务描述要求如此）。
+/// P1-13's "last 8 brushes used" — pure in-memory state (not kept on exit, as the task description requires).
 ///
-/// 历史项存的是笔刷本身（原生 = <see cref="NativeTileBrush"/>，旧式精灵图块 = <see cref="UndertaleRoom.Tile"/> 副本），
-/// 所以点一下就能直接切回去，不需要再走一遍调色板。缩略图由界面层缓存（这里只管逻辑）。
+/// History entries store the brush itself (native = <see cref="NativeTileBrush"/>, legacy sprite tile = a <see cref="UndertaleRoom.Tile"/> copy),
+/// so a single click switches straight back without going through the palette again. Thumbnails are cached by the UI layer (this class only handles the logic).
 /// </summary>
 public sealed class BrushHistory
 {
-    /// <summary>历史上限。</summary>
+    /// <summary>History limit.</summary>
     public const int Limit = 8;
 
-    /// <summary>一个历史项。</summary>
+    /// <summary>One history entry.</summary>
     public sealed class Entry
     {
         public Entry(string key, string label, bool native, NativeTileBrush? nativeBrush, UndertaleRoom.Tile? tile)
@@ -30,13 +30,13 @@ public sealed class BrushHistory
             Tile = tile;
         }
 
-        /// <summary>去重键（同一格 / 同一精灵区域视为同一笔刷）。</summary>
+        /// <summary>Dedup key (the same cell / the same sprite region counts as the same brush).</summary>
         public string Key { get; }
 
-        /// <summary>给人看的一行说明。</summary>
+        /// <summary>One-line label for humans.</summary>
         public string Label { get; }
 
-        /// <summary>true = 原生瓦片笔刷；false = 旧式精灵图块笔刷。</summary>
+        /// <summary>true = native tile brush; false = legacy sprite-tile brush.</summary>
         public bool Native { get; }
 
         public NativeTileBrush? NativeBrush { get; }
@@ -45,13 +45,13 @@ public sealed class BrushHistory
 
     private readonly List<Entry> _items = new();
 
-    /// <summary>历史（最新在前）。</summary>
+    /// <summary>History (newest first).</summary>
     public IReadOnlyList<Entry> Items => _items;
 
     public int Count => _items.Count;
 
     /// <summary>
-    /// 记录一次使用：已在首位返回 false（无变化）；已存在则移到首位；否则插入首位并截断到 <see cref="Limit"/>。
+    /// Records one use: returns false when it is already first (no change); moves an existing entry to the front; otherwise inserts at the front and truncates to <see cref="Limit"/>.
     /// </summary>
     public bool Record(Entry? entry)
     {
@@ -79,14 +79,14 @@ public sealed class BrushHistory
 
     public void Clear() => _items.Clear();
 
-    /// <summary>原生笔刷的去重键（tileset + tile id + 三个翻转位）。</summary>
+    /// <summary>Dedup key for a native brush (tileset + tile id + the three flip bits).</summary>
     public static string KeyOf(NativeTileBrush? brush)
     {
         if (brush == null) return string.Empty;
         return $"n:{GameData.Name(brush.Background?.Name)}:{brush.TileId}:{brush.Flags}";
     }
 
-    /// <summary>旧式精灵图块笔刷的去重键（精灵名 + 源矩形）。</summary>
+    /// <summary>Dedup key for a legacy sprite-tile brush (sprite name + source rectangle).</summary>
     public static string KeyOf(UndertaleRoom.Tile? tile)
     {
         if (tile == null) return string.Empty;
@@ -95,18 +95,18 @@ public sealed class BrushHistory
 }
 
 /// <summary>
-/// P1-13 的笔刷条：左侧显示当前笔刷的实际图像 + 文字说明，右侧 8 个可点的小格子 = 最近用过的笔刷。
-/// 文字名不够用（同名图块很多），所以当前笔刷必须画真图；最近格子点一下就切回去。
+/// P1-13's brush bar: the left side shows the current brush's actual image + text label, the right side has 8 clickable small cells = the recently used brushes.
+/// Text alone is not enough (many tiles share a name), so the current brush must draw the real image; clicking a recent cell switches straight back.
 /// </summary>
 public sealed class BrushBar : Control
 {
-    /// <summary>最近格子数量（与 <see cref="BrushHistory.Limit"/> 对齐）。</summary>
+    /// <summary>Number of recent cells (aligned with <see cref="BrushHistory.Limit"/>).</summary>
     public const int SlotCount = BrushHistory.Limit;
 
-    /// <summary>单个格子边长（含内边距共 22px）。</summary>
+    /// <summary>Side length of one cell (22px including padding).</summary>
     public const int SlotSize = 20;
 
-    /// <summary>点了第 i 个最近格子（0 = 最近一个）。</summary>
+    /// <summary>The i-th recent cell was clicked (0 = the most recent one).</summary>
     public event Action<int>? RecentClicked;
 
     private Bitmap? _current;
@@ -124,10 +124,10 @@ public sealed class BrushBar : Control
         Height = 30;
     }
 
-    /// <summary>当前笔刷的预览图（null = 没有笔刷）。</summary>
+    /// <summary>Preview image of the current brush (null = no brush).</summary>
     public Bitmap? CurrentImage => _current;
 
-    /// <summary>当前笔刷的一行说明。</summary>
+    /// <summary>One-line label for the current brush.</summary>
     public string CurrentText => _currentText;
 
     public int RecentCount => _recent.Count;
@@ -143,7 +143,7 @@ public sealed class BrushBar : Control
         Invalidate();
     }
 
-    /// <summary>设置最近笔刷列表（index 0 = 最近）。只借用位图，不接管所有权（由调用方缓存）。</summary>
+    /// <summary>Sets the recent brush list (index 0 = most recent). Bitmaps are only borrowed, not owned (cached by the caller).</summary>
     public void SetRecent(IReadOnlyList<(Bitmap? Bmp, string Label)> items)
     {
         _recent.Clear();
@@ -151,10 +151,10 @@ public sealed class BrushBar : Control
         Invalidate();
     }
 
-    /// <summary>当前笔刷预览框（自测与命中测试共用）。</summary>
+    /// <summary>Preview box for the current brush (shared by self-tests and hit testing).</summary>
     public Rectangle CurrentRect => new(2, 2, Height - 4, Height - 4);
 
-    /// <summary>第 i 个最近格子（0 = 最右 = 最近）。</summary>
+    /// <summary>The i-th recent cell (0 = rightmost = most recent).</summary>
     public Rectangle SlotRect(int index)
     {
         int size = SlotSize;

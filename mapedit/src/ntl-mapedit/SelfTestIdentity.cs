@@ -5,16 +5,16 @@ using System.Security.Cryptography;
 namespace NtlMapEdit;
 
 /// <summary>
-/// （task 10）自测程序集身份与构建新鲜度：只读工具，不写盘、不改时间戳。
+/// (task 10) Self-test assembly identity and build freshness: a read-only tool, writes nothing and touches no timestamps.
 ///
-/// 背景：mapedit 自测跑在 ntl-gui.exe 里，实际加载的是 <see href="gui/bin/**/ntl-mapedit.dll"/>。
-/// 改了 mapedit 源码却只构建 ntl-mapedit.csproj 时，GUI 目录里的旧 DLL 会被静默加载：
-/// 新断言一条不执行，命令仍输出 MAPEDIT-TEST PASS。这里提供可机械解析的身份行，
-/// 并在「源码比程序集新」时让自测拒绝运行，而不是打印一个看似正常的 PASS。
+/// Background: the mapedit self-test runs inside ntl-gui.exe and actually loads <see href="gui/bin/**/ntl-mapedit.dll"/>.
+/// When mapedit sources change but only ntl-mapedit.csproj is built, the stale DLL in the GUI directory is loaded silently:
+/// no new assertion runs, yet the command still prints MAPEDIT-TEST PASS. This provides machine-parseable identity lines
+/// and makes the self-test refuse to run when "sources are newer than the assembly", instead of printing a seemingly normal PASS.
 /// </summary>
 public static class SelfTestIdentity
 {
-    /// <summary>程序集自身在文件系统上的身份（路径是唯一权威，时间与大小只作诊断）。</summary>
+    /// <summary>The assembly's own identity on the filesystem (path is the only authority; time and size are diagnostics).</summary>
     public sealed record AssemblyIdentity(
         bool HasFile,
         string Location,
@@ -24,7 +24,7 @@ public static class SelfTestIdentity
         string FileVersion,
         string ProductVersion)
     {
-        /// <summary>单行 ASSEMBLY 诊断（字段固定顺序，供脚本解析）。</summary>
+        /// <summary>Single-line ASSEMBLY diagnostic (fixed field order, for script parsing).</summary>
         public string ToLine()
         {
             if (!HasFile) return "ASSEMBLY file=none";
@@ -37,7 +37,7 @@ public static class SelfTestIdentity
         }
     }
 
-    /// <summary>源码树里最新一个参与构建的源文件（相对仓库根）。</summary>
+    /// <summary>The newest build-participating source file in the source tree (relative to the repo root).</summary>
     public sealed record SourceFreshness(string Root, string NewestRelPath, DateTime NewestUtc, int FileCount)
     {
         public string ToLine() =>
@@ -46,20 +46,20 @@ public static class SelfTestIdentity
             + " newest=" + NewestRelPath + "@" + NewestUtc.ToString("o");
     }
 
-    /// <summary>新鲜度判定结果（区分「没文件」「没源码树」与「确实过期」）。</summary>
+    /// <summary>Freshness verdict (distinguishes "no file" and "no source tree" from "genuinely stale").</summary>
     public enum Freshness
     {
-        /// <summary>源码不新于程序集，可用。</summary>
+        /// <summary>Sources are not newer than the assembly; usable.</summary>
         Fresh,
-        /// <summary>源码比程序集新 → 程序集不含当前源码的断言，必须拒绝运行。</summary>
+        /// <summary>Sources newer than the assembly → the assembly lacks the current sources' assertions; must refuse to run.</summary>
         Stale,
-        /// <summary>找不到源码树（例如发布目录里运行），无法判断，降级为诊断。</summary>
+        /// <summary>No source tree found (e.g. running from a release directory); cannot tell, degrade to diagnostics.</summary>
         NoSourceTree,
-        /// <summary>程序集没有文件路径（单文件发布 / 内存加载），无法比对。</summary>
+        /// <summary>The assembly has no file path (single-file publish / in-memory load); cannot compare.</summary>
         NoAssemblyFile,
     }
 
-    /// <summary>当前进程里实际加载的 ntl-mapedit 程序集身份。</summary>
+    /// <summary>Identity of the ntl-mapedit assembly actually loaded in the current process.</summary>
     public static AssemblyIdentity DescribeAssembly(Assembly? asm = null)
     {
         asm ??= typeof(SelfTestIdentity).Assembly;
@@ -82,8 +82,8 @@ public static class SelfTestIdentity
     }
 
     /// <summary>
-    /// 从 startDir 向上最多 8 层找仓库根（以 mapedit/src/ntl-mapedit/MapeditSelfTest.cs 为标记）。
-    /// 找不到返回 null —— 调用方必须把它与「过期」区分开。
+    /// Walk up at most 8 levels from startDir to find the repo root (marked by mapedit/src/ntl-mapedit/MapeditSelfTest.cs).
+    /// Returns null when not found — callers must distinguish it from "stale".
     /// </summary>
     public static string? FindSourceRoot(string? startDir)
     {
@@ -105,8 +105,8 @@ public static class SelfTestIdentity
     }
 
     /// <summary>
-    /// 扫 <paramref name="repoRoot"/>/mapedit/src/ntl-mapedit 下的 *.cs 与 *.csproj，返回最新一个。
-    /// 排除 bin/ 与 obj/（构建产物不是输入）。
+    /// Scan *.cs and *.csproj under <paramref name="repoRoot"/>/mapedit/src/ntl-mapedit and return the newest one.
+    /// Excludes bin/ and obj/ (build outputs are not inputs).
     /// </summary>
     public static SourceFreshness? NewestSource(string repoRoot)
     {
@@ -139,8 +139,8 @@ public static class SelfTestIdentity
     }
 
     /// <summary>
-    /// 判定新鲜度。<paramref name="toleranceSeconds"/> 只吸收文件系统时间精度差异（NTFS 100ns，FAT 2s）；
-    /// 真实构建里 DLL 一定晚于源码写出，所以正常不会误判 Stale。
+    /// Decide freshness. <paramref name="toleranceSeconds"/> only absorbs filesystem timestamp granularity (NTFS 100ns, FAT 2s);
+    /// in a real build the DLL is always written after the sources, so Stale should not be reported by mistake.
     /// </summary>
     public static Freshness Evaluate(AssemblyIdentity asm, SourceFreshness? src, out string detail, int toleranceSeconds = 2)
     {
@@ -169,8 +169,8 @@ public static class SelfTestIdentity
     }
 
     /// <summary>
-    /// 比对「实际加载的程序集」与调用方声明的期望产物（--expect-assembly）。
-    /// 只比路径全名（忽略大小写）——路径是身份的唯一权威；不比较时间。
+    /// Compare "the assembly actually loaded" with the expected artifact declared by the caller (--expect-assembly).
+    /// Compares only the full path (case-insensitive) — path is the sole authority for identity; time is not compared.
     /// </summary>
     public static bool MatchesExpectation(string? actualLocation, string? expectPath, out string detail)
     {

@@ -8,10 +8,10 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// P0-6b「从选区学习自动拼接规则…」的确认对话框。
-/// 流程：按当前阈值扫描 → 表格列出「中心 tile / 各方向约束 / 样本数」→ 用户取消勾选不想要的 →
-/// 确定时把勾选的规则并进规则集、写到 &lt;tileset&gt;.json。
-/// 阈值与每条规则的样本数会随规则一起写进 JSON（AutoTileRule.Confidence / SampleCount）。
+/// Confirmation dialog for P0-6b "Learn autotile rules from selection…".
+/// Flow: scan with the current threshold → the table lists "center tile / per-direction constraints / sample count" → the user unchecks unwanted rules →
+/// on OK the checked rules are merged into the rule set and written to &lt;tileset&gt;.json.
+/// The threshold and each rule's sample count are written into the JSON with the rule (AutoTileRule.Confidence / SampleCount).
 /// </summary>
 internal sealed class AutoTileLearnDialog : Form
 {
@@ -29,10 +29,10 @@ internal sealed class AutoTileLearnDialog : Form
     private readonly HashSet<string> _unchecked = new(StringComparer.Ordinal);
     private AutoTileLearnResult _result = new();
 
-    /// <summary>本次写进规则集的条数（确定后有效）。</summary>
+    /// <summary>Number of rules written into the rule set this time (valid after OK).</summary>
     public int SavedRuleCount { get; private set; }
 
-    /// <summary>规则文件路径（确定后有效；写盘失败时为 null）。</summary>
+    /// <summary>Rule file path (valid after OK; null if writing to disk failed).</summary>
     public string? SavedPath { get; private set; }
 
     public AutoTileLearnDialog(
@@ -149,7 +149,7 @@ internal sealed class AutoTileLearnDialog : Form
         _list.Columns[2].Width = Math.Max(160, rest);
     }
 
-    /// <summary>按当前阈值重新扫描并重建表格（保留用户已取消勾选的行）。</summary>
+    /// <summary>Rescans with the current threshold and rebuilds the table (keeping rows the user unchecked).</summary>
     private void LearnNow()
     {
         float threshold = (float)_threshold.Value;
@@ -212,8 +212,8 @@ internal sealed class AutoTileLearnDialog : Form
         int merged = AutoTileLearn.Merge(_set, rules);
         if (!AutoTile.Save(_set, gameRoot: null, path: _savePath))
         {
-            // 权限/磁盘问题必须让用户看见，不能假装成功；同时把内存里的规则集回滚，
-            // 避免调用方以为「已经合并好了」然后画布行为跟磁盘不一致。
+            // permission/disk errors must be visible to the user, not passed off as success; also roll back the in-memory rule set
+            // so the caller does not assume "merged already" while canvas behavior diverges from disk.
             _set.Rules.Clear();
             _set.Rules.AddRange(before);
             MessageBox.Show(this, "规则保存失败（目录不可写或磁盘已满）：\n" + _savePath, "学习自动拼接规则",

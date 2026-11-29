@@ -40,22 +40,22 @@ public sealed class CanvasPanel : Control
     /// <summary>Native GMS2 tile brush. Mutually exclusive with <see cref="Brush"/> (legacy tiles).</summary>
     public NativeTileBrush? NativeBrush { get; set; }
     /// <summary>
-    /// 吸管拾到原生图块笔刷后触发（P1-15）。主窗口用它把瓦片调色板的选中格对齐到刚拾取的图块，
-    /// 免得「画布上已经换了笔刷、调色板还框着旧格子」。
+    /// Fired after the eyedropper picked a native tile brush (P1-15). The main window uses it to align the tile palette's selected cell to the freshly picked tile,
+    /// so the palette does not keep framing the old cell after the canvas already switched brushes.
     /// </summary>
     public Action<NativeTileBrush>? NativeBrushPicked;
     /// <summary>
-    /// 当前瓦片笔刷变了（P1-13）：调色板、瓦片列表、画布 Alt/中键吸管、笔刷历史格子都会走这里，
-    /// 主窗口据此刷新「当前笔刷」预览与最近 8 个历史。
+    /// The current tile brush changed (P1-13): the palette, the tile list, the canvas Alt/middle-button eyedropper and the brush history cells all come through here,
+    /// and the main window refreshes the "current brush" preview and the last 8 history entries from it.
     /// </summary>
     public event Action? BrushChanged;
 
-    /// <summary>图层是否被锁定（P1-1）：锁定层不参与拾取、框选、擦除、放置与瓦片绘制。</summary>
+    /// <summary>Whether a layer is locked (P1-1): locked layers are excluded from picking, rubber-band selection, erasing, placing and tile painting.</summary>
     private bool LayerLocked(UndertaleRoom.Layer layer) => _doc?.IsLayerLocked(layer) == true;
 
     /// <summary>
-    /// 按分类给实体上色（P2-2）。**纯画布叠加**：只画外框和小角标，不填充、不盖住精灵图；
-    /// 导出 PNG / 房间缩略图都不带分类色。
+    /// Colour entities by category (P2-2). **Canvas overlay only**: draws just the outline and a small corner badge, no fill, never covering the sprite;
+    /// PNG export / room thumbnails do not carry category colours.
     /// </summary>
     public bool ShowCategoryColors { get; set; }
 
@@ -66,8 +66,8 @@ public sealed class CanvasPanel : Control
     private ObjectCategory? _categoryBitmapFilter;
 
     /// <summary>
-    /// 只显示某个分类的实体（null = 全部）。同时作用于渲染、拾取和框选，免得「看不看得见」与
-    /// 「能不能点中」不一致；导出 PNG 与房间缩略图不受影响。
+    /// Show only the entities of one category (null = all). It applies to rendering, picking and rubber-band selection alike, so "visible or not" and
+    /// "clickable or not" never disagree; PNG export and room thumbnails are unaffected.
     /// </summary>
     public ObjectCategory? CategoryFilter
     {
@@ -81,7 +81,7 @@ public sealed class CanvasPanel : Control
         }
     }
 
-    /// <summary>当前分类过滤是否生效（视图菜单勾选状态用）。</summary>
+    /// <summary>Whether the category filter is currently in effect (for the View menu's checked state).</summary>
     public bool FilterByCategory => _categoryFilter != null;
 
     private bool CategoryVisible(UndertaleRoom.GameObject? inst)
@@ -90,8 +90,8 @@ public sealed class CanvasPanel : Control
     public bool SpaceHeld { get; set; }
 
     /// <summary>
-    /// 瓦片自动拼接开关（P0-6a，**默认关闭**）。关闭时落笔行为与以前完全一致。
-    /// 打开后也只对规则表里确认过的 tile 生效，并且只补空格（见 <see cref="AutoTile"/>）。
+    /// Tile autotiling switch (P0-6a, **off by default**). When off, painting behaviour is exactly as before.
+    /// When on, it only applies to tiles confirmed in the rule table, and only fills empty cells (see <see cref="AutoTile"/>).
     /// </summary>
     public bool AutoTileEnabled { get; set; }
 
@@ -100,16 +100,16 @@ public sealed class CanvasPanel : Control
     public event Action? ZoomChanged;
     public event Action<string>? Hint;
     /// <summary>
-    /// 实体工具（选择/放置/擦除等，不含瓦片工具）下的右键菜单请求。
-    /// 参数：光标下命中的实例（空白处为 null），屏幕坐标。命中的是谁，菜单就只作用于谁。
+    /// Right-click menu request under the entity tools (select/place/erase etc., excluding the tile tools).
+    /// Arguments: the instance hit under the cursor (null on empty space), and the screen coordinates. Whichever one is hit is the only one the menu acts on.
     /// </summary>
     public event Action<UndertaleRoom.GameObject?, Point>? ContextRequested;
 
     private enum DragMode { None, Pan, MoveInstances, Rubber, TilePaint, TileShape, TileRubber, MoveTiles }
 
     private DragMode _drag = DragMode.None;
-    // 右键菜单延迟到抬起时再弹：在 MouseDown 里同步 Show 会被紧随其后的 WM_RBUTTONUP
-    // 当作"点击外部"立刻关掉（实测第一次右键只有选择变化、菜单不出现）。
+    // Defer the right-click menu to button-up: showing it synchronously in MouseDown gets closed immediately by the following WM_RBUTTONUP
+    // as a "click outside" (in practice the first right-click only changed the selection, the menu never appeared).
     private bool _menuPending;
     private UndertaleRoom.GameObject? _menuPendingHit;
     private Point _menuPendingScreen;
@@ -119,19 +119,19 @@ public sealed class CanvasPanel : Control
     private List<(UndertaleRoom.GameObject Inst, int X, int Y)> _dragOrig = new();
     private bool _dragMoved;
     private bool _dragUndoPushed;
-    // P0-9 重叠对象循环选中：按下时固定「命中整摞（拾取顺序）+ 按下前的选择」，抬起时若是纯点击
-    // （没有拖动）才切到下一个。循环放在抬起而不是按下，是因为按下即改选会抢走拖动：
-    // 选中顶层后一按一拖就变成拖下一层了。
+    // P0-9 overlapping-object cycling: on button-down we freeze "the whole hit stack (pick order) + the selection before pressing", and on button-up,
+    // only a pure click (no drag) advances to the next one. The cycling happens on button-up rather than button-down because changing the selection on press
+    // would steal the drag: after selecting the top layer, press-and-drag would drag the layer below instead.
     private List<UndertaleRoom.GameObject>? _clickHits;
     private List<UndertaleRoom.GameObject> _clickPrevSelection = new();
-    // P0-10 中键克隆：中键照旧进入 Pan（拖动/平移行为不变），抬起时位移 < 3px 才当作克隆点击。
+    // P0-10 middle-click clone: the middle button still enters Pan (drag/pan behaviour unchanged); only a movement < 3px on button-up counts as a clone click.
     private UndertaleRoom.GameObject? _middlePick;
-    // P0-9 放置工具拖动连续放置：按住左键拖过一片区域，每进入一个新格子放一个（同一格只放一次）。
+    // P0-9 continuous placing with the place tool while dragging: hold the left button and drag over an area, placing one instance per new cell (once per cell).
     private readonly PlaceDragTracker _placeTracker = new();
-    // IME 解绑后保存的输入上下文（见 ImmInput）；IntPtr.Zero = 本控件原本没有 IME 关联。
+    // Saved input context after unbinding the IME (see ImmInput); IntPtr.Zero = this control had no IME association originally.
     private IntPtr _savedHimc;
     private bool _imeDetached;
-    // 自动拼接规则缓存：key = tileset 文件名（AutoTile.TilesetKey），值 null/空表 = 该 tileset 没有规则。
+    // Autotile rule cache: key = tileset file name (AutoTile.TilesetKey), value null/empty table = that tileset has no rules.
     private readonly Dictionary<string, AutoTileRuleSet?> _autoTileRuleCache = new(StringComparer.OrdinalIgnoreCase);
     private PointF _rubberEndWorld;
     private UndertaleRoom.GameObject? _hover;
@@ -158,7 +158,7 @@ public sealed class CanvasPanel : Control
 
     public float Zoom => _zoom;
     public EditorDocument? Document => _doc;
-    /// <summary>最近一次鼠标移动的世界坐标（粘贴图块等操作用它当锚点）。</summary>
+    /// <summary>World coordinates of the last mouse move (used as the anchor by operations such as pasting tiles).</summary>
     public PointF LastWorld => _lastWorld;
     public bool IsTileTool => Tool is EditorTool.Tile or EditorTool.TileRect or EditorTool.TileLine
         or EditorTool.TileCircle or EditorTool.TileEllipse or EditorTool.TileFill;
@@ -214,13 +214,13 @@ public sealed class CanvasPanel : Control
 
     // -------------------------------------------------------- auto tiling (P0-6a)
 
-    /// <summary>规则表被改过之后调用：下一次落笔重新从磁盘读规则（缓存按 tileset 名分）。</summary>
+    /// <summary>Called after the rule table was edited: the next stroke re-reads the rules from disk (the cache is keyed by tileset name).</summary>
     public void InvalidateAutoTileCache() => _autoTileRuleCache.Clear();
 
     /// <summary>
-    /// 当前图层的自动拼接规则：开关关闭、非原生图块层、或该 tileset 没有规则文件时返回 null。
-    /// 规则按 tileset 名缓存（同一 tileset 的多个图层共用一份），改动规则后由
-    /// <see cref="InvalidateAutoTileCache"/> 失效。
+    /// Autotile rules for the current layer: returns null when the switch is off, the layer is not a native tile layer, or the tileset has no rule file.
+    /// Rules are cached by tileset name (layers sharing a tileset share one copy); after editing rules,
+    /// <see cref="InvalidateAutoTileCache"/> invalidates it.
     /// </summary>
     private AutoTileRuleSet? ResolveAutoTileRules(UndertaleRoom.Layer layer)
     {
@@ -235,8 +235,8 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// 落笔后做自动拼接修正，返回补上的格数（0 = 没动作 / 开关关 / 规则表空）。
-    /// 擦除不补；补出来的空格与本次落笔共用调用方已经压好的那条 undo。
+    /// Applies autotile fixes after a stroke, returns the number of cells filled (0 = nothing to do / switch off / empty rule table).
+    /// Erasing does not fill; the filled cells share the undo entry the caller already pushed for this stroke.
     /// </summary>
     private int ApplyAutoTile(UndertaleRoom.Layer layer, IReadOnlyList<Point> cells)
     {
@@ -246,7 +246,7 @@ public sealed class CanvasPanel : Control
         return _doc?.FixAutoTileNeighbors(layer, cells, rules) ?? 0;
     }
 
-    /// <summary>整层格子快照（桶填充前后做差异用；下标与 NativeTiles 的 x/y 一致）。</summary>
+    /// <summary>Snapshot of all cells of a layer (used to diff before/after the bucket fill; indexes match NativeTiles' x/y).</summary>
     private static uint[][] CloneTileRows(UndertaleRoom.Layer layer)
     {
         var data = layer.TilesData?.TileData;
@@ -260,7 +260,7 @@ public sealed class CanvasPanel : Control
         return copy;
     }
 
-    /// <summary>与快照比较，返回本次改动过的格子（层空间坐标）。</summary>
+    /// <summary>Compares against the snapshot and returns the cells changed by this operation (in layer space).</summary>
     private static List<Point> ChangedCells(UndertaleRoom.Layer layer, uint[][] before)
     {
         var cells = new List<Point>();
@@ -296,8 +296,8 @@ public sealed class CanvasPanel : Control
             Invalidate();
             return;
         }
-        // P1-14：按内容包围盒取景（可见图层的实例 ∪ 图块 ∪ 房间矩形），四周再留 8px 余量。
-        // 空房间 / 内容全在房间内时 ContentBounds 就等于房间矩形，行为与旧的「整间房兜底」一致。
+        // P1-14: frame by the content bounds (instances of visible layers ∪ tiles ∪ the room rect), with an 8px margin on each side.
+        // For an empty room / when everything is inside the room, ContentBounds equals the room rect, matching the old "fall back to the whole room" behaviour.
         var content = RoomGeometry.ContentBounds(_doc.Room, ShowHelpers);
         if (content.Width <= 0f || content.Height <= 0f)
             content = new RectangleF(0f, 0f, Math.Max(1f, _doc.Room.Width), Math.Max(1f, _doc.Room.Height));
@@ -316,10 +316,10 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// P1-10 导出房间图片：按房间原尺寸 1× 渲染（不乘界面缩放）。图层显隐由 RoomRender 决定。
-    /// 默认导出「干净图片」：网格线 / 辅助对象虚线框是编辑时的脚手架，不属于产出物，只有
-    /// includeGuides = true 才叠加（导出对话框里「包含网格与辅助标记」默认不勾）。
-    /// 失败（没房间 / 渲染不出位图）返回 null，由调用方给出明确提示。
+    /// P1-10 export room image: renders at the room's original size 1× (without the UI zoom). Layer visibility is decided by RoomRender.
+    /// Exports a "clean image" by default: grid lines / guide-object dashed frames are editing scaffolding, not part of the output; only
+    /// includeGuides = true overlays them (the export dialog's "include grid and guide marks" is unchecked by default).
+    /// Returns null on failure (no room / cannot render a bitmap), and the caller shows an explicit message.
     /// </summary>
     public Bitmap? RenderExport(bool includeGuides = false)
     {
@@ -412,8 +412,8 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// 画布底图：默认用文档缓存的那张渲染图；开启「只显示所选分类」时另做一份只含该分类的位图。
-    /// 缓存键 = 文档渲染图引用 + 房间名 + 分类，所以文档一改（InvalidateRender 换新位图）就自动重算。
+    /// Canvas backdrop: uses the render bitmap cached by the document by default; when "show only the selected category" is on, a separate bitmap containing only that category is made.
+    /// Cache key = document render bitmap reference + room name + category, so any document change (InvalidateRender swapping in a new bitmap) recomputes automatically.
     /// </summary>
     private Bitmap? RoomBitmapFor(UndertaleRoom room)
     {
@@ -449,8 +449,8 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// 分类上色（P2-2）：只画在实体包围盒外侧 1px 的细框 + 左上角 4×4 角标。
-    /// 故意不填充整块包围盒——实体精灵本身必须保持原样可读，导出 PNG 也不带这个叠加。
+    /// Category colouring (P2-2): draws only a thin 1px frame just outside the entity's bounding box + a 4×4 badge in the top-left corner.
+    /// Deliberately not filling the whole bounding box - the entity sprite itself must stay readable, and PNG export does not carry this overlay.
     /// </summary>
     private void DrawCategoryOverlays(Graphics g)
     {
@@ -506,7 +506,7 @@ public sealed class CanvasPanel : Control
 
     private void DrawGrid(Graphics g, RectangleF dest) => DrawGridLines(g, dest, GridSize * _zoom);
 
-    /// <summary>按给定间距（屏幕像素）画网格线。导出 PNG 是 1× 缩放，所以间距必须能从外面传进来。</summary>
+    /// <summary>Draws grid lines at the given spacing (in screen pixels). PNG export is 1× zoom, so the spacing must be passed in from outside.</summary>
     private static void DrawGridLines(Graphics g, RectangleF dest, float step)
     {
         if (step < 5f) return;
@@ -523,7 +523,7 @@ public sealed class CanvasPanel : Control
 
     private void DrawHelperMarkers(Graphics g) => DrawHelperMarkers(g, _zoom, new PointF(_offset.X, _offset.Y));
 
-    /// <summary>辅助对象标记。zoom / origin 显式传入，导出 PNG（1×、原点 0）复用同一套画法。</summary>
+    /// <summary>Guide-object marks. zoom / origin are passed in explicitly so PNG export (1×, origin 0) reuses the same drawing code.</summary>
     private void DrawHelperMarkers(Graphics g, float zoom, PointF origin)
     {
         if (_doc?.Room == null) return;
@@ -706,9 +706,9 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// 精灵实例在局部坐标里的可点范围。九宫格缩放的最终外框仍是 frame * scale：四角在设备像素上
-    /// 保持源大小，中段吸收剩余空间（DrawNineSlice 的 lw + cw + rw 恒等于 frame.Width）。因此逆变换
-    /// 回局部空间后命中框就是整帧，不需要按边框重算。
+    /// Clickable extent of a sprite instance in local coordinates. The final nine-slice frame is still frame * scale: the four corners
+    /// keep their source size in device pixels while the middle absorbs the remaining space (DrawNineSlice's lw + cw + rw always equals frame.Width). So after the inverse
+    /// transform back to local space, the hit box is the whole frame and does not need recomputing from the borders.
     /// </summary>
     private static SizeF SpriteLocalSize(UndertaleSprite spr, Bitmap frame, float scaleX, float scaleY)
     {
@@ -916,11 +916,11 @@ public sealed class CanvasPanel : Control
         return new SizeF(8f, 8f);
     }
 
-    /// <summary>把一批格子提交到房间（绘制或擦除），有改动时刷新渲染并累加本笔计数。</summary>
+    /// <summary>Commits a batch of cells to the room (paint or erase); on any change, refreshes the render and adds to this stroke's count.</summary>
     private void CommitTileCells(UndertaleRoom.Layer layer, IReadOnlyList<Point> cells)
     {
         if (_doc?.Room == null) return;
-        // P1-1：锁定层拒绝落笔。调用方已压的那条 undo 会在收笔时因「本笔没有改变」被丢弃。
+        // P1-1: locked layers refuse the stroke. The undo entry the caller already pushed is dropped at the end of the stroke because "this stroke changed nothing".
         if (LayerLocked(layer))
         {
             Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法在此绘制图块");
@@ -945,8 +945,8 @@ public sealed class CanvasPanel : Control
         if (changed <= 0) return;
         _tileStrokeChanged += changed;
 
-        // P0-6a 自动拼接：只对原生图块的「绘制」补空格（擦除不补），
-        // 与本次落笔共用同一条撤销（PushUndo 在 BeginTilePaint / CommitTileShape 里）。
+        // P0-6a autotiling: only "painting" on native tiles fills cells (erasing does not),
+        // sharing the stroke's undo entry (PushUndo happens in BeginTilePaint / CommitTileShape).
         int autoFixed = ApplyAutoTile(layer, cells);
         if (autoFixed > 0) _tileStrokeChanged += autoFixed;
 
@@ -955,14 +955,14 @@ public sealed class CanvasPanel : Control
         Edited?.Invoke();
         string message = _tileErase ? $"已擦除 {changed} 个图块" : $"已绘制 {changed} 个图块";
         if (autoFixed > 0) message += $"；自动拼接：已按规则修正 {autoFixed} 格";
-        // P1-8：落笔的最终数量要等这一笔结束才知道，补写栈顶那条描述。
+        // P1-8: the final count of a stroke is only known when it ends, so the description of the top undo entry is rewritten.
         _doc.UpdateLastUndoDescription(
             (_tileErase ? "擦除 " : "放置 ") + _tileStrokeChanged + " 块瓦片" +
             (autoFixed > 0 ? $"（自动拼接补 {autoFixed} 格）" : string.Empty));
         Hint?.Invoke(message);
     }
 
-    /// <summary>瓦片工具：按下开始一笔连续绘制（右键为连续擦除）。</summary>
+    /// <summary>Tile tools: button-down starts one continuous paint stroke (right button = continuous erase).</summary>
     private void BeginTilePaint(PointF world, bool erase)
     {
         if (_doc?.Room == null) return;
@@ -972,7 +972,7 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
             return;
         }
-        // P1-1：三条瓦片落笔路径（笔刷 / 形状 / 油漆桶）都拒绝锁定层。
+        // P1-1: all three tile stroke paths (brush / shape / bucket) refuse locked layers.
         if (LayerLocked(layer))
         {
             Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
@@ -999,7 +999,7 @@ public sealed class CanvasPanel : Control
         Invalidate();
     }
 
-    /// <summary>连续拖拽：上一格到当前格用 Bresenham 补格，快速拖动也不漏。</summary>
+    /// <summary>Continuous dragging: fills cells from the previous cell to the current one with Bresenham, so even fast drags do not skip.</summary>
     private void TilePaintDrag(PointF world)
     {
         if (_doc?.Room == null || _tileLastCell == null) return;
@@ -1013,7 +1013,7 @@ public sealed class CanvasPanel : Control
         Invalidate();
     }
 
-    /// <summary>矩形/直线工具：按下记起点，拖动实时预览，松开时一次提交（一次撤销）。</summary>
+    /// <summary>Rectangle/line tools: button-down records the start, dragging previews live, button-up commits once (one undo).</summary>
     private void BeginTileShape(PointF world, bool erase)
     {
         if (_doc?.Room == null) return;
@@ -1023,7 +1023,7 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
             return;
         }
-        // P1-1：三条瓦片落笔路径（笔刷 / 形状 / 油漆桶）都拒绝锁定层。
+        // P1-1: all three tile stroke paths (brush / shape / bucket) refuse locked layers.
         if (LayerLocked(layer))
         {
             Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
@@ -1050,9 +1050,9 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// 矩形/直线/圆/椭圆的格子集合（四个工具共用一套提交与预览逻辑）。原生图层的格子坐标
-    /// 以图层偏移为原点，而 RoomEdit 的纯函数按世界原点取模；这里先把两点归零再还原，
-    /// 否则非零 XOffset/YOffset 的原生图层上直线会整体错位。
+    /// Cell set of a rectangle/line/circle/ellipse (the four tools share one commit and preview path). Cell coordinates of native layers
+    /// are relative to the layer offset, while RoomEdit's pure functions take the modulo of the world origin; here both points are zeroed and then restored,
+    /// otherwise lines come out shifted on native layers with a non-zero XOffset/YOffset.
     /// </summary>
     private List<Point> ShapeCells(EditorTool tool, Point start, Point end, SizeF cell)
     {
@@ -1080,7 +1080,7 @@ public sealed class CanvasPanel : Control
         };
     }
 
-    /// <summary>拖拽补格：原生图层同上，先把像素点归零到图层原点。</summary>
+    /// <summary>Drag fill: same for native layers, zero the pixel points relative to the layer origin first.</summary>
     private List<Point> TileLineCells(UndertaleRoom.Layer layer, Point a, Point b)
     {
         var size = BrushCellSize(layer);
@@ -1104,7 +1104,7 @@ public sealed class CanvasPanel : Control
         if (_tileStrokeChanged == 0) _doc.DiscardLastUndo();
     }
 
-    /// <summary>油漆桶：左键替换连通区域，右键整片擦除。</summary>
+    /// <summary>Bucket: left button replaces the connected region, right button erases the whole region.</summary>
     private void BeginTileFill(PointF world, bool erase)
     {
         if (_doc?.Room == null) return;
@@ -1114,7 +1114,7 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("当前房间没有图块图层，无法绘制图块");
             return;
         }
-        // P1-1：三条瓦片落笔路径（笔刷 / 形状 / 油漆桶）都拒绝锁定层。
+        // P1-1: all three tile stroke paths (brush / shape / bucket) refuse locked layers.
         if (LayerLocked(layer))
         {
             Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法绘制图块");
@@ -1140,8 +1140,8 @@ public sealed class CanvasPanel : Control
                 }
             }
             _doc.PushUndo(erase ? "整片擦除瓦片" : "整片替换瓦片");
-            // 桶填充能一次改一大片：自动拼接要拿「这次被填的每一格」当 BFS 起点，
-            // 所以在填充前留一份格子快照，填完做差异（比重新走一遍 flood 便宜，也不会和实际改动偏差）。
+            // A bucket fill can change a large area at once: autotiling needs "every cell filled by this operation" as BFS seeds,
+            // so a cell snapshot is taken before filling and diffed afterwards (cheaper than re-running the flood, and no drift from the actual changes).
             if (!erase) beforeRows = CloneTileRows(layer);
             changed = erase
                 ? NativeTileEdit.FloodErase(layer, origin)
@@ -1193,7 +1193,7 @@ public sealed class CanvasPanel : Control
             Brush = null;
             _doc.SelectNativeTile(cell);
             Hint?.Invoke($"已拾取原生图块 id={cell.TileId} flags={cell.Flags}（{picked.CellSize.W}×{picked.CellSize.H}）");
-            // 让调色板跟着框到同一格（P1-15）；调色板没开时没人订阅，纯 no-op。
+            // Make the palette frame the same cell (P1-15); nobody subscribes while the palette is closed, so it is a pure no-op.
             NativeBrushPicked?.Invoke(picked);
             Invalidate();
             return;
@@ -1222,7 +1222,7 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke("当前房间没有图块图层，无法选择图块");
             return;
         }
-        // P1-1：锁定层上的瓦片也不许选中/删除/拖动（选择即移动/删除的入口）。
+        // P1-1: tiles on locked layers cannot be selected/deleted/dragged either (selection is the entry point of move/delete).
         if (LayerLocked(layer))
         {
             Hint?.Invoke($"图层「{GameData.Name(layer.LayerName)}」已锁定，无法选择图块");
@@ -1434,11 +1434,11 @@ public sealed class CanvasPanel : Control
         _dragStartScreen = e.Location;
         _dragStartWorld = ScreenToWorld(e.Location);
         _lastWorld = _dragStartWorld;
-        _clickHits = null;   // 上一次点击的命中摞作废（选择工具会在 StartSelect 里重填）
-        // 中键按下先记住光标下的实例：抬起时若几乎没动就克隆它（拖动则照旧平移）。
+        _clickHits = null;   // The hit stack from the previous click is voided (the select tool refills it in StartSelect)
+        // On middle-button down, remember the instance under the cursor: if it barely moved on button-up, clone it (a drag still pans as before).
         _middlePick = e.Button == MouseButtons.Middle ? Pick(_dragStartWorld) : null;
-        // Shift+双击（P0-7）：选中光标下实例的全部同类。要抢在下面的单击/拖动与平移分支之前处理，
-        // 否则第二下会被当成一次新的「选中并准备拖动」；不加 Shift 的双击行为完全不变。
+        // Shift+double-click (P0-7): select all instances of the same kind under the cursor. It must be handled before the single-click/drag and pan branches below,
+        // otherwise the second click would count as a new "select and prepare to drag"; a double-click without Shift behaves exactly as before.
         if (e.Button == MouseButtons.Left && e.Clicks >= 2 && Tool == EditorTool.Select &&
             (ModifierKeys & Keys.Shift) != 0)
         {
@@ -1446,11 +1446,11 @@ public sealed class CanvasPanel : Control
             return;
         }
 
-        // P1-15：瓦片工具下中键 = 吸管（取该格图块当笔刷）。必须抢在下面的平移分支之前，
-        // 否则中键会先被 Pan 吃掉；其它工具的中键仍是「平移 + 没动就克隆」（P0-4/P0-9）。
+        // P1-15: with a tile tool, the middle button = eyedropper (take that cell's tile as the brush). It must come before the pan branch below,
+        // otherwise the middle button is eaten by Pan; with other tools the middle button is still "pan, and clone if it did not move" (P0-4/P0-9).
         if (e.Button == MouseButtons.Middle && IsTileTool)
         {
-            _middlePick = null;   // 瓦片工具下中键不克隆实体，清掉免得抬起时走克隆分支
+            _middlePick = null;   // With a tile tool the middle button does not clone entities; clear it so the button-up does not take the clone branch
             PickTileAsBrush(_dragStartWorld);
             return;
         }
@@ -1493,15 +1493,15 @@ public sealed class CanvasPanel : Control
             }
             return;
         }
-        // 瓦片工具的右键（擦除/反向绘制）已在上面处理；这里覆盖其余所有实体工具：
-        // 右键 = 针对光标下那个实体开属性菜单，而不是针对「当时碰巧选中」的实体。
+        // The tile tools' right button (erase / reverse paint) is handled above; this covers all remaining entity tools:
+        // right button = open the property menu for the entity under the cursor, not for the entity that "happened to be selected".
         if (e.Button == MouseButtons.Right)
         {
             var hitRight = Pick(_dragStartWorld);
-            // 命中未选中的实体才改选择；已选中（含多选里的一员）保持不动，菜单目标由右键单独锁定。
+            // Only change the selection when an unselected entity is hit; an already selected one (including a member of a multi-selection) stays put, and the menu target is locked to the right-click separately.
             if (hitRight != null && _doc != null && !_doc.IsSelected(hitRight)) _doc.SelectOnly(hitRight);
             else if (hitRight == null) HintLockedInstanceAt(_dragStartWorld);
-            // 空白处不再清空选择：清空会让后续菜单动作落到别处，也违背「右键点空不等于取消选择」。
+            // Empty space no longer clears the selection: clearing it would let later menu actions land elsewhere, and it would contradict "right-clicking empty space is not deselecting".
             Invalidate();
             _menuPending = true;
             _menuPendingHit = hitRight;
@@ -1516,9 +1516,9 @@ public sealed class CanvasPanel : Control
                 StartSelect();
                 break;
             case EditorTool.Place:
-                // P0-9：按下先放光标下这一个，并开始记录本次拖动已经放过的格子；
-                // 之后鼠标每进入一个新格子再放一个（同一格来回拖不重复放）。
-                // 成功才记账：没选对象/没图层的失败提示不该把格子标成"已放"。
+                // P0-9: on button-down place this one under the cursor and start recording the cells this drag has already placed;
+                // then place one more each time the mouse enters a new cell (dragging back and forth over the same cell does not place again).
+                // Only record on success: a failure notice (no object selected / no layer) must not mark cells as "already placed".
                 _placeTracker.Begin();
                 if (PlaceAt(_dragStartWorld)) RecordPlacedCell(_dragStartWorld);
                 break;
@@ -1530,9 +1530,9 @@ public sealed class CanvasPanel : Control
 
     private void StartSelect()
     {
-        // P0-9：整摞命中 + 按下前的选择，供抬起时做重叠循环。选择快照必须取在下面改选择之前。
+        // P0-9: the whole hit stack + the selection before pressing, for the overlap cycling on button-up. The selection snapshot must be taken before the selection changes below.
         _clickHits = RoomGeometry.PickAll(_doc?.Room, _dragStartWorld, ShowHelpers, LayerLocked);
-        // P2-2：分类过滤开启时，看不见的实体也不该被点中/拖走。
+        // P2-2: with the category filter on, entities that are not visible must not be clickable/draggable either.
         if (_categoryFilter != null) _clickHits = _clickHits.Where(CategoryVisible).ToList();
         _clickPrevSelection = _doc != null ? new List<UndertaleRoom.GameObject>(_doc.Selection) : new();
         var hit = _clickHits.Count > 0 ? _clickHits[0] : null;
@@ -1567,7 +1567,7 @@ public sealed class CanvasPanel : Control
             if (_doc.IsSelected(hit))
             {
                 _drag = DragMode.MoveInstances;
-                // P1-1：拖动快照排除锁定层实例——锁定的层不该被拖动，也不该画移动 ghost。
+                // P1-1: the drag snapshot excludes instances on locked layers - locked layers must not be dragged, nor draw a move ghost.
                 _dragOrig = _doc.Selection
                     .Where(i =>
                     {
@@ -1582,7 +1582,7 @@ public sealed class CanvasPanel : Control
         }
         else
         {
-            // 空白（或只有锁定层里的实体）：给一行提示，再进入框选。
+            // Blank space (or only entities on locked layers): give a hint line, then enter rubber-band selection.
             HintLockedInstanceAt(_dragStartWorld);
             if (!shift) _doc!.ClearSelection();
             _drag = DragMode.Rubber;
@@ -1591,7 +1591,7 @@ public sealed class CanvasPanel : Control
         Invalidate();
     }
 
-    /// <summary>光标下的实例（与右键菜单共用 RoomGeometry.PickInstance，保证「菜单目标 == 看起来的实体」）。</summary>
+    /// <summary>Instance under the cursor (shares RoomGeometry.PickInstance with the right-click menu, so "menu target == the entity you see").</summary>
     public UndertaleRoom.GameObject? Pick(PointF world)
     {
         if (_doc?.Room == null) return null;
@@ -1601,8 +1601,8 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// P1-1：光标下只有锁定层里的实体时，给状态栏一行提示（返回 true = 确实被锁定层挡住）。
-    /// 用不过滤锁定的 PickAll 反查 —— 否则「点了锁定层没反应」会被当成命中失败，用户会反复点。
+    /// P1-1: when only entities on locked layers are under the cursor, give the status bar a hint line (returns true = really blocked by a locked layer).
+    /// The reverse lookup uses the unfiltered PickAll - otherwise "clicking a locked layer does nothing" looks like a failed hit and the user keeps clicking.
     /// </summary>
     private bool HintLockedInstanceAt(PointF world)
     {
@@ -1613,7 +1613,7 @@ public sealed class CanvasPanel : Control
         foreach (var inst in hits)
         {
             var layer = RoomEdit.LayerOf(room, inst);
-            if (layer == null || !LayerLocked(layer)) return false;   // 有未锁定的命中 → 不算被挡住
+            if (layer == null || !LayerLocked(layer)) return false;   // There is an unlocked hit -> not blocked
         }
         var lockedLayer = RoomEdit.LayerOf(room, hits[0]);
         Hint?.Invoke(lockedLayer == null
@@ -1623,8 +1623,8 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// Shift+双击选同类（P0-7）：把光标下实例同一 ObjectDefinition 的所有实例（跨图层）一次选中。
-    /// 命中空白或该实例没有对象定义时不动选择（返回 false），交给调用方决定是否继续原有逻辑。
+    /// Shift+double-click to select the same kind (P0-7): selects all instances (across layers) under the cursor with the same ObjectDefinition in one go.
+    /// On empty space, or when the instance has no object definition, the selection is left alone (returns false) and the caller decides whether to run the original logic.
     /// </summary>
     public bool SelectSimilarUnderCursor()
     {
@@ -1639,7 +1639,7 @@ public sealed class CanvasPanel : Control
         return true;
     }
 
-    /// <summary>按下点到抬起点的位移 < 3px（中键克隆与「纯点击」判定共用）。</summary>
+    /// <summary>Displacement from button-down to button-up < 3px (shared by middle-click cloning and the "pure click" test).</summary>
     private bool ClickNotMoved(Point up)
     {
         int dx = up.X - _dragStartScreen.X;
@@ -1647,7 +1647,7 @@ public sealed class CanvasPanel : Control
         return dx * dx + dy * dy < 9;
     }
 
-    /// <summary>状态栏用的实例标识：「对象名 #InstanceID」（与右键菜单的「目标：」同一读法）。</summary>
+    /// <summary>Instance identifier for the status bar: "object name #InstanceID" (same reading as the right-click menu's "Target:").</summary>
     private static string EntityLabel(UndertaleRoom.GameObject inst)
     {
         var name = GameData.Name(inst.ObjectDefinition?.Name);
@@ -1655,16 +1655,16 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// 重叠循环选中（P0-9）：同一处叠了多个实例时，连点在同一摞里转圈
-    /// （顶层 → 第二层 → … → 顶层），不用先挪走/删掉上面那个才选得到下面被盖住的。
-    /// 只在纯点击（按下-抬起没拖动）时触发；拖动仍然是拖当前选中的那些。
+    /// Overlap cycling selection (P0-9): when several instances are stacked in one place, repeated clicks cycle through the stack
+    /// (top -> second -> ... -> top), so you do not have to move/delete the one above to select the one underneath.
+    /// Triggered only on a pure click (button-down to button-up without dragging); dragging still drags what is currently selected.
     /// </summary>
     private void CycleOverlappingPick()
     {
         var hits = _clickHits;
         _clickHits = null;
         if (hits == null || hits.Count < 2 || _doc?.Room == null) return;
-        if ((ModifierKeys & Keys.Shift) != 0) return;   // Shift 是加/减选，不是循环
+        if ((ModifierKeys & Keys.Shift) != 0) return;   // Shift adds/removes the selection, it does not cycle
         var next = RoomGeometry.NextInCycle(hits, _clickPrevSelection);
         if (next == null) return;
         if (_doc.Selection.Count == 1 && ReferenceEquals(_doc.Selection[0], next)) return;
@@ -1675,8 +1675,8 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>
-    /// 中键克隆（P0-10）：中键点一下就原地复制一个（同坐标、新 InstanceID），
-    /// 不用再走「复制 → 粘贴」两步。中键拖动仍是平移：位移 ≥ 3px 就不复制。
+    /// Middle-click clone (P0-10): one middle click duplicates in place (same coordinates, new InstanceID),
+    /// with no "copy -> paste" two-step. Middle-button dragging still pans: a displacement >= 3px does not clone.
     /// </summary>
     private void CloneMiddlePick()
     {
@@ -1707,9 +1707,9 @@ public sealed class CanvasPanel : Control
         {
             case DragMode.None:
                 UpdateHover(world);
-                // P0-9：放置工具按住左键拖动 = 沿路连续放置（每个新格子一个，同一格只放一次）。
-                // 整次拖动共用一条 undo（首次放置时压栈，后续传 pushUndo:false），
-                // 否则按住拖过 20 格后要按 20 次 Ctrl+Z 才能退回去。
+                // P0-9: with the place tool, holding the left button and dragging = place continuously along the path (one per new cell, once per cell).
+                // The whole drag shares one undo entry (pushed on the first placement, then pushUndo:false),
+                // otherwise dragging over 20 cells would need 20 Ctrl+Z presses to undo.
                 if (Tool == EditorTool.Place && _placeTracker.Active)
                 {
                     var cell = PlaceDragTracker.CellOf(world, GridSize);
@@ -1799,17 +1799,17 @@ public sealed class CanvasPanel : Control
                 int lockedSkipped = 0;
                 foreach (var (layer, inst) in RoomEdit.AllInstances(_doc.Room))
                 {
-                    // 框选同样受「隐藏层 / 锁定层」约束（P1-1）。隐藏层以前其实也会被框到，
-                    // 这里顺带修正成和其它拾取路径一致。
+                    // Rubber-band selection is bound by "hidden layer / locked layer" too (P1-1). Hidden layers used to be selected as well;
+                    // this fixes them to match every other picking path.
                     if (!layer.IsVisible) continue;
                     if (LayerLocked(layer)) { lockedSkipped++; continue; }
                     if (inst.Nonexistent) continue;
                     if (RoomGeometry.IsHelper(inst) && !ShowHelpers) continue;
-                    if (!CategoryVisible(inst)) continue;   // P2-2：分类过滤开启时框不到看不见的实体
+                    if (!CategoryVisible(inst)) continue;   // P2-2: with the category filter on, invisible entities cannot be rubber-band selected
                     if (RoomGeometry.Bounds(inst).IntersectsWith(rect)) hits.Add(inst);
                 }
                 _doc.SelectMany(hits, shift);
-                // P1-9：框选时被锁定层挡掉的实体要给明确提示，否则用户会以为框选没生效。
+                // P1-9: entities blocked by a locked layer during rubber-band selection need an explicit hint, otherwise the user thinks the selection did nothing.
                 if (lockedSkipped > 0)
                     Hint?.Invoke($"框选 {hits.Count} 个实例；{lockedSkipped} 个实体在锁定层，已跳过");
             }
@@ -1819,9 +1819,9 @@ public sealed class CanvasPanel : Control
                 RefreshRoom();
                 Edited?.Invoke();
             }
-            // 纯点击（没有拖动）：同一处叠了多个实例时循环选中（P0-9）。
+            // Pure click (no drag): when several instances are stacked in one place, cycle the selection (P0-9).
             else if (_drag == DragMode.MoveInstances && !_dragMoved) CycleOverlappingPick();
-            // 中键抬起且几乎没动 = 克隆光标下的实例（P0-10）；拖过 3px 以上就是普通平移。
+            // Middle-button up with barely any movement = clone the instance under the cursor (P0-10); dragging more than 3px is a normal pan.
             else if (_drag == DragMode.Pan && e.Button == MouseButtons.Middle &&
                      _middlePick != null && ClickNotMoved(e.Location))
                 CloneMiddlePick();
@@ -1848,17 +1848,17 @@ public sealed class CanvasPanel : Control
         _tileMoveUndoPushed = false;
         _tileMoveMoved = false;
         Invalidate();
-        // 右键抬起后才弹菜单（见 _menuPending 注释）。放在状态清理之后，菜单的嵌套消息循环
-        // 就不会和拖动状态互相干扰。
+        // The menu only pops after the right button is released (see the _menuPending comment). Putting it after the state cleanup keeps the menu's nested message loop
+        // from interfering with the drag state.
         if (_menuPending && e.Button == MouseButtons.Right)
         {
             _menuPending = false;
             var hit = _menuPendingHit;
             var screen = _menuPendingScreen;
             _menuPendingHit = null;
-            // 画布原先没有焦点时，Focus() 触发的 WM_SETFOCUS 尚在消息队列里；此时同步 Show 菜单，
-            // 紧随其后的焦点切换会把菜单当"失去激活"直接关掉（实测第一次右键只有选择变化、
-            // 菜单一闪即没）。投递到队列末尾，等焦点切换处理完再弹。
+            // When the canvas did not have focus, the WM_SETFOCUS triggered by Focus() is still in the message queue; showing the menu synchronously then lets
+            // the focus change that follows treat the menu as "deactivated" and close it immediately (in practice the first right-click only changed the selection and
+            // the menu flashed and vanished). Post it to the end of the queue, so it pops after the focus change is handled.
             BeginInvoke(new Action(() =>
             {
                 if (!IsDisposed && IsHandleCreated) ContextRequested?.Invoke(hit, screen);
@@ -1873,13 +1873,13 @@ public sealed class CanvasPanel : Control
         ZoomBy(factor, e.Location);
     }
 
-    // 画布拿到焦点就解绑 IME：否则中文输入法会先吃掉 R/V/H 这些字母快捷键（见 ImmInput）。
-    // 只影响画布这一个控件，失焦时把原来的输入上下文装回去。
+    // As soon as the canvas gets focus, unbind the IME: otherwise a Chinese IME swallows letters such as R/V/H before the shortcuts see them (see ImmInput).
+    // It only affects this one control; on losing focus the original input context is reinstalled.
     protected override void OnGotFocus(EventArgs e)
     {
         base.OnGotFocus(e);
-        // 只有第一次进入才保存：控件已经解绑过时 ImmAssociateContext 会返回 Zero，
-        // 若每次都覆盖 _savedHimc，第一次拿到的真 HIMC 就丢了、之后再也装不回去。
+        // Save only on the first entry: ImmAssociateContext returns Zero once the control has been unbound,
+        // so overwriting _savedHimc every time would lose the real HIMC obtained the first time and it could never be reinstalled.
         if (!_imeDetached)
         {
             _savedHimc = ImmInput.Detach(this);
@@ -1911,9 +1911,9 @@ public sealed class CanvasPanel : Control
     // ----------------------------------------------------------- tool actions
 
     /// <summary>
-    /// 在 world 处放一个实例。返回是否真的放下（没选对象/没图层 → false），
-    /// 拖动连续放置要靠这个返回值决定是否记账，避免把失败的格子当成"已放"。
-    /// pushUndo=false 用于拖动中的第 2..N 个：整次拖动只在第一个实例前压一条 undo。
+    /// Places an instance at world. Returns whether it was really placed (no object selected / no layer -> false),
+    /// which dragging continuous placement uses to decide whether to record, so failed cells are not treated as "already placed".
+    /// pushUndo=false is used for the 2nd..Nth placement of a drag: the whole drag pushes only one undo entry before the first instance.
     /// </summary>
     private bool PlaceAt(PointF world, bool pushUndo = true)
     {
@@ -1948,7 +1948,7 @@ public sealed class CanvasPanel : Control
         return true;
     }
 
-    /// <summary>把 world 所在格记为「本次拖动已放」，按下时的第一次放置也走这里。</summary>
+    /// <summary>Marks the cell containing world as "already placed by this drag"; the first placement on button-down goes through here too.</summary>
     private void RecordPlacedCell(PointF world)
     {
         var cell = PlaceDragTracker.CellOf(world, GridSize);
@@ -1962,7 +1962,7 @@ public sealed class CanvasPanel : Control
         var native = PickNativeTile(world);
         int instDepth = hit != null ? RoomEdit.LayerOf(_doc.Room, hit)?.LayerDepth ?? int.MaxValue : int.MaxValue;
         int nativeDepth = native?.Layer.LayerDepth ?? int.MaxValue;
-        // X 擦除按最上层内容决定目标：原生 tile 与实例谁在上擦谁；没有原生 tile 时保持旧的实例行为。
+        // X erase picks the target by the top-most content: erase whichever of the native tile and the instance is on top; with no native tile the old instance behaviour is kept.
         if (native != null && nativeDepth <= instDepth)
         {
             _doc.PushUndo("擦除原生图块");

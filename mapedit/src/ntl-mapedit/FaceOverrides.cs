@@ -4,30 +4,30 @@ using System.Text.Json.Nodes;
 
 namespace NtlMapEdit;
 
-/// <summary>index.json 里的一条换图记录：某张 sprite 的某一帧用哪个 PNG 代替。</summary>
+/// <summary>One swap record in index.json: which PNG replaces a given frame of a given sprite.</summary>
 public sealed class FaceSwapEntry
 {
     public string Sprite = "";
-    /// <summary>-1 = 整张 sprite（所有 sub）；&gt;=0 = 只换那一帧。</summary>
+    /// <summary>-1 = the whole sprite (all subs); &gt;=0 = replace only that frame.</summary>
     public int Sub = -1;
     public string File = "";
 }
 
 /// <summary>
-/// 自定义头像图的登记表 —— 游戏里 <c>Neutraled\faces\index.json</c>。
+/// Registry of custom face images — <c>Neutraled\faces\index.json</c> in the game.
 ///
-/// 运行期读它的是 <c>api/ntl_face_scan.gml</c>：进游戏时把每条记录对应的 PNG 读成 sprite，
-/// 登记进 <c>global.ntl_face_swap</c>（键是 <c>"spr索引#sub"</c>），之后 obj_face 的绘制被
-/// <c>builder/Injector.cs</c> 的 RedirectFaceDraw 重定向到 <c>ntl_face_draw</c> 时就会取这张图。
-/// 所以：换图只需改 index.json + 放 PNG，**重启游戏就生效，不用重新部署**。
+/// At runtime it is read by <c>api/ntl_face_scan.gml</c>: on entering the game each record's PNG is loaded as a sprite
+/// and registered into <c>global.ntl_face_swap</c> (key is <c>"sprindex#sub"</c>); afterwards, when obj_face drawing is
+/// redirected to <c>ntl_face_draw</c> by <c>builder/Injector.cs</c>'s RedirectFaceDraw, that image is used.
+/// So swapping an image only needs an index.json edit + a PNG dropped in, **effective on game restart, no redeploy**.
 ///
-/// 这里只负责读写这个文件（MER 侧），不参与运行期逻辑。
+/// This code only reads and writes that file (MER side); it takes no part in runtime logic.
 /// </summary>
 public sealed class FaceOverrides
 {
     public const int CurrentVersion = 1;
 
-    /// <summary>&lt;游戏根&gt;\Neutraled\faces</summary>
+    /// <summary>&lt;game root&gt;\Neutraled\faces</summary>
     public string Dir { get; }
     public string IndexPath => Path.Combine(Dir, "index.json");
 
@@ -35,7 +35,7 @@ public sealed class FaceOverrides
 
     private FaceOverrides(string dir) { Dir = dir; }
 
-    /// <summary>从 data.win 路径推游戏根（&lt;根&gt;\chapterN_windows\data.win），并读出现有登记。</summary>
+    /// <summary>Derives the game root from the data.win path (&lt;root&gt;\chapterN_windows\data.win) and reads the existing registry.</summary>
     public static FaceOverrides ForGame(string? dataWinPath)
     {
         var dir = FacesDirOf(dataWinPath);
@@ -44,11 +44,11 @@ public sealed class FaceOverrides
         return fo;
     }
 
-    /// <summary>data.win 路径 → &lt;游戏根&gt;\Neutraled\faces；推不出游戏根时退回到 data.win 所在目录。</summary>
+    /// <summary>data.win path → &lt;game root&gt;\Neutraled\faces; falls back to data.win's own directory when the game root cannot be derived.</summary>
     public static string FacesDirOf(string? dataWinPath)
     {
         string win = string.IsNullOrWhiteSpace(dataWinPath) ? "" : Path.GetFullPath(dataWinPath);
-        // <根>chapterN_windowsdata.win → 上两级才是游戏根
+        // <root>chapterN_windowsdata.win → the game root is two levels up
         var dir = string.IsNullOrEmpty(win) ? "" : Path.GetDirectoryName(win) ?? "";
         var up = string.IsNullOrEmpty(dir) ? "" : Path.GetDirectoryName(dir) ?? "";
         if (!string.IsNullOrEmpty(up) && Path.GetFileName(dir).StartsWith("chapter", StringComparison.OrdinalIgnoreCase))
@@ -60,7 +60,7 @@ public sealed class FaceOverrides
         return Path.Combine(AppContext.BaseDirectory, "Neutraled", "faces");
     }
 
-    /// <summary>测试用：直接指定目录。</summary>
+    /// <summary>For tests: specify the directory directly.</summary>
     internal static FaceOverrides At(string dir)
     {
         var fo = new FaceOverrides(dir);
@@ -90,7 +90,7 @@ public sealed class FaceOverrides
         }
         catch
         {
-            // index.json 坏了不该让编辑器崩：当成没有自定义图
+            // A broken index.json must not crash the editor: treat it as no custom images
             Swaps.Clear();
         }
     }
@@ -116,7 +116,7 @@ public sealed class FaceOverrides
         File.WriteAllText(IndexPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
     }
 
-    /// <summary>登记一条（同 sprite+sub 会被覆盖）。只改内存，调用方决定何时 <see cref="Save"/>。</summary>
+    /// <summary>Registers one entry (the same sprite+sub is overwritten). Memory only; the caller decides when to <see cref="Save"/>.</summary>
     public void Set(string sprite, int sub, string file)
     {
         Remove(sprite, sub);
@@ -128,13 +128,13 @@ public sealed class FaceOverrides
         Swaps.RemoveAll(e => string.Equals(e.Sprite, sprite, StringComparison.Ordinal) && e.Sub == sub);
     }
 
-    /// <summary>这个 sprite 的所有登记（含整张与单帧）。</summary>
+    /// <summary>All registrations for this sprite (whole-sprite and single-frame).</summary>
     public void RemoveSprite(string sprite)
     {
         Swaps.RemoveAll(e => string.Equals(e.Sprite, sprite, StringComparison.Ordinal));
     }
 
-    /// <summary>该 sprite（该帧）当前登记的文件名；没有返回空。精确 sub 优先于整张。</summary>
+    /// <summary>Currently registered file name for that sprite (that frame); empty when none. An exact sub takes precedence over the whole sprite.</summary>
     public string FileOf(string sprite, int sub)
     {
         var exact = Swaps.FirstOrDefault(e => string.Equals(e.Sprite, sprite, StringComparison.Ordinal) && e.Sub == sub);
@@ -145,7 +145,7 @@ public sealed class FaceOverrides
 
     public bool IsCustom(string sprite, int sub) => FileOf(sprite, sub).Length > 0;
 
-    /// <summary>把 <paramref name="sourcePng"/> 复制进 faces 目录并登记；返回落盘文件名。</summary>
+    /// <summary>Copies <paramref name="sourcePng"/> into the faces directory and registers it; returns the written file name.</summary>
     public string Import(string sprite, int sub, string sourcePng)
     {
         Directory.CreateDirectory(Dir);

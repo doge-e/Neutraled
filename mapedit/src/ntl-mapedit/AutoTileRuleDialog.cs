@@ -4,18 +4,18 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 「设为拼接块…」对话框（P0-6a 第一期）。
+/// "Set as autotile block…" dialog (P0-6a, phase 1).
 ///
-/// 输入是瓦片调色板里右键框出的一块 3×3 / 4×4 区域，按相对位置把区域里的 tile id 映射到 8 个方向：
-/// - 3×3：中间格就是中心，四角四边直接对应 <see cref="AutoTileDirection"/>；
-/// - 4×4：中心可在四个中间格里选，**只取紧邻中心的那一圈**，更外圈忽略
-///   （第一期保守策略：4×4 的角映射在 DELTARUNE 的 tileset 上没有通用规律，猜错会改坏原版美术）。
-/// 每个方向都可以勾「忽略」= 该方向不约束（区域里本来就是空格的方向默认勾上且不可改）。
-/// 本对话框只产出规则对象，写盘与缓存刷新由调用方（TilePaletteDialog）负责。
+/// Input is a 3×3 / 4×4 region rubber-banded with the right button in the tile palette; tile ids in the region map to 8 directions by relative position:
+/// - 3×3: the middle cell is the center, and the four corners and four edges map directly to <see cref="AutoTileDirection"/>;
+/// - 4×4: the center can be any of the four middle cells; **only the ring immediately around the center is used**, outer rings are ignored
+///   (phase-1 conservative policy: 4×4 corner mapping has no general rule in DELTARUNE tilesets, and guessing wrong would damage vanilla art).
+/// Each direction can be checked "Ignore" = unconstrained (directions that are empty in the region are checked by default and locked).
+/// This dialog only produces the rule object; the caller (TilePaletteDialog) handles writing to disk and refreshing caches.
 /// </summary>
 internal sealed class AutoTileRuleDialog : Form
 {
-    /// <summary>点「确定」后产出的规则；取消时为 null。</summary>
+    /// <summary>Rule produced after OK; null when cancelled.</summary>
     public AutoTileRule? ResultRule { get; private set; }
 
     private readonly NativeTilesetInfo _info;
@@ -38,7 +38,7 @@ internal sealed class AutoTileRuleDialog : Form
         _size = region.Width;
         _regionIds = new int[_size * _size];
 
-        // 区域里每一格 → tileset 的 tile id（id = 行 * 列数 + 列，与调色板 NotifyPicked 一致）。
+        // Every cell in the region → tileset tile id (id = row * columnCount + column, matching the palette's NotifyPicked).
         int columns = Math.Max(1, info.Columns);
         for (int row = 0; row < _size; row++)
         {
@@ -131,7 +131,7 @@ internal sealed class AutoTileRuleDialog : Form
             Controls.Add(cb);
         }
 
-        // 摘要行：把「将约束几个方向」和 4×4 的角格说明写在按钮上方，避免用户以为 4×4 四角也参与映射。
+        // Summary row: shows "how many directions will be constrained" and the 4×4 corner note above the buttons, so users do not assume 4×4 corners also take part in the mapping.
         _summaryHint.SetBounds(12, 324, 462, 52);
         Theme.StyleLabel(_summaryHint, Theme.TextDim);
         Controls.Add(_summaryHint);
@@ -183,7 +183,7 @@ internal sealed class AutoTileRuleDialog : Form
         RefreshDirections();
     }
 
-    /// <summary>按当前中心重算 8 个方向的预览；区域里是空格的方向强制「忽略」且不可改。</summary>
+    /// <summary>Recomputes the 8-direction preview for the current center; directions that are empty in the region are forced to "Ignore" and locked.</summary>
     private void RefreshDirections()
     {
         _refreshing = true;
@@ -222,7 +222,7 @@ internal sealed class AutoTileRuleDialog : Form
         _summaryHint.Text = text;
     }
 
-    /// <summary>当前中心的 tile id（区域数据里取）。</summary>
+    /// <summary>Tile id of the current center (taken from the region data).</summary>
     private int CenterTileId()
     {
         if (_centerCol < 0 || _centerCol >= _size || _centerRow < 0 || _centerRow >= _size) return 0;

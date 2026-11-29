@@ -3,14 +3,14 @@ using System.Globalization;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 解析游戏内录制导出的管道文本（由生成的 mod 里 record stop 写出）：
+/// Parses the pipe-delimited text exported by in-game recording (written by record stop in the generated mod):
 ///   #ntlb-record 1
 ///   room|room_krisroom
 ///   move|player|24|120|240
 ///   face|player|down
 ///   action|player|spr_kris_d|0
-///   text|一句台词
-/// 每行一步；MER 的剧情编辑器用「导入游戏内录制…」把它追加成 CutsceneStep。
+///   text|<one line of dialogue>
+/// One step per line; MER's cutscene editor appends it as a CutsceneStep via the "import in-game recording..." menu item.
 /// </summary>
 public static class CutsceneRecording
 {
@@ -21,7 +21,7 @@ public static class CutsceneRecording
         public List<string> Warnings { get; set; } = new();
     }
 
-    /// <summary>生成的 mod 默认导出位置（program_directory = 游戏根）。</summary>
+    /// <summary>Default export location for the generated mod (program_directory = game root).</summary>
     public static string? DefaultPath()
     {
         var root = FileRole.FindGameRoot();

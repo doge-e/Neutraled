@@ -1,6 +1,6 @@
 namespace NtlMapEdit;
 
-/// <summary>可以绑定到地图实体上的三类 Mod 内容。</summary>
+/// <summary>The three kinds of Mod content that can be bound to a map entity.</summary>
 public enum EntityAbility
 {
     Battle,
@@ -8,20 +8,20 @@ public enum EntityAbility
     Cutscene,
 }
 
-/// <summary>实体的类型（决定它能加什么 Mod 内容）。</summary>
+/// <summary>Entity kind (decides which Mod content it can take).</summary>
 public enum EntityKind
 {
-    /// <summary>敌人：名字/父链含 enemy、monster、boss，或事件里有战斗标记。</summary>
+    /// <summary>Enemy: the name/parent chain contains enemy, monster or boss, or the events carry battle markers.</summary>
     Enemy,
-    /// <summary>可交互实体：NPC/标牌/门/商店等，或有 Other_10 交互事件。</summary>
+    /// <summary>Interactive entity: NPC/sign/door/shop and the like, or it has an Other_10 interact event.</summary>
     Interactive,
-    /// <summary>墙、装饰、纯触发器之类的普通实体。</summary>
+    /// <summary>Plain entity such as a wall, decoration or pure trigger.</summary>
     Other,
 }
 
 /// <summary>
-/// 单个实体的能力判定结果。UI 只拿它决定按钮/菜单项的 Enabled 与提示文字，
-/// 不改任何保存数据——已经绑定的战斗/对话/剧情始终允许继续编辑。
+/// Capability verdict for a single entity. The UI uses it only to set a button/menu item's Enabled and hint text;
+/// it never changes saved data — battle/dialogue/cutscene content that is already bound can always keep being edited.
 /// </summary>
 public sealed class EntityCapability
 {
@@ -29,7 +29,7 @@ public sealed class EntityCapability
     public EntityKind Kind = EntityKind.Other;
     public bool HasInteractionEvent;
     public bool HasBattleMarker;
-    /// <summary>对象事件里有 mydmg / myself 赋值（原版敌人的实例字段特征）。</summary>
+    /// <summary>The object's events assign mydmg / myself (an instance-field trait of vanilla enemies).</summary>
     public bool HasBattleFields;
 
     public bool CanBattle;
@@ -63,7 +63,7 @@ public sealed class EntityCapability
         _ => CutsceneBlockedReason,
     };
 
-    /// <summary>一句话概括（状态栏 / 属性面板用）。</summary>
+    /// <summary>One-sentence summary (used by the status bar / properties panel).</summary>
     public string Summary
     {
         get
@@ -78,31 +78,31 @@ public sealed class EntityCapability
 }
 
 /// <summary>
-/// 实体能力判定：不是所有实体都能加战斗/对话/剧情。
-/// 规则（保守，宁可禁用也不放行）：
-///   * 敌人（名字或父链含 enemy / monster / boss，或事件代码里有战斗标记）→ 只能加战斗；
-///   * 可交互实体（名字/父链含 interactable / npc / sign / door / shop / choicer / savepoint 等，
-///     或对象事件里有 Other_10 交互事件）→ 只能加对话 / 剧情；
-///   * 其余（墙、装饰、纯触发器……）→ 三者都禁用；
-/// 需要强加时只能走「高级（忽略能力限制）」二级菜单并确认警告。
+/// Entity capability rules: not every entity can take battle/dialogue/cutscene content.
+/// Rules (conservative: prefer disabling over letting through):
+///   * Enemy (name or parent chain contains enemy / monster / boss, or the event code has battle markers) → battle only;
+///   * Interactive entity (name/parent chain contains interactable / npc / sign / door / shop / choicer / savepoint etc.,
+///     or the object's events have an Other_10 interact event) → dialogue / cutscene only;
+///   * Everything else (wall, decoration, pure trigger...) → all three disabled;
+/// Forcing content is only possible through the "Advanced (ignore capability limits)" submenu, confirming the warning.
 /// </summary>
 public static class EntityCapabilities
 {
-    /// <summary>名字兜底：只有在拿不到任何原版机制证据时才用它（会漏判，见 docs/ENTITY_ALIGNMENT.md）。</summary>
+    /// <summary>Name fallback: used only when no vanilla-mechanism evidence is available (it misses cases; see docs/ENTITY_ALIGNMENT.md).</summary>
     private static readonly string[] EnemyTokens =
     {
         "enemy", "monster", "boss",
     };
 
-    /// <summary>原版敌人的父类（dump ch1..ch5 里敌人对象都挂在这些基类下）。ObjectCategory 也复用这份名单。</summary>
+    /// <summary>Parent classes of vanilla enemies (in the ch1..ch5 dumps all enemy objects hang under these bases). ObjectCategory reuses this list too.</summary>
     public static readonly string[] EnemyBaseClasses =
     {
         "obj_enemy", "obj_darkener", "obj_monster",
     };
 
     /// <summary>
-    /// 会写 mydmg/myself 但不是敌人的战斗基础设施（ObjectCategory 也复用这份名单）。obj_battlecontroller 自己也有 myself 字段（战斗槽位号），
-    /// 不排除的话会被判成"敌人"。
+    /// Battle infrastructure that writes mydmg/myself but is not an enemy (ObjectCategory reuses this list too). obj_battlecontroller itself has a myself field (battle slot number),
+    /// and without excluding it, it would be judged an enemy.
     /// </summary>
     public static readonly string[] BattleInfrastructure =
     {
@@ -117,13 +117,13 @@ public static class EntityCapabilities
     };
 
     /// <summary>
-    /// 判定一个对象实例能加什么。
+    /// Decides what an object instance can take.
     /// </summary>
-    /// <param name="objectName">对象名（如 obj_bloxer_enemy）。</param>
-    /// <param name="parentChain">父对象链（VanillaObjectInfo.ParentChain；可为空）。</param>
-    /// <param name="hasInteractionEvent">是否有 Other_10 交互事件（含继承）。</param>
-    /// <param name="hasBattleMarker">事件代码里是否出现战斗相关标记（见 <see cref="LooksLikeBattleCode"/>）。</param>
-    /// <param name="hasBattleFields">对象自己的事件里是否给 mydmg / myself 赋值（见 <see cref="LooksLikeBattleFields"/>）。</param>
+    /// <param name="objectName">Object name (e.g. obj_bloxer_enemy).</param>
+    /// <param name="parentChain">Parent object chain (VanillaObjectInfo.ParentChain; may be null).</param>
+    /// <param name="hasInteractionEvent">Whether there is an Other_10 interact event (inheritance included).</param>
+    /// <param name="hasBattleMarker">Whether battle-related markers appear in the event code (see <see cref="LooksLikeBattleCode"/>).</param>
+    /// <param name="hasBattleFields">Whether the object's own events assign mydmg / myself (see <see cref="LooksLikeBattleFields"/>).</param>
     public static EntityCapability Evaluate(string objectName, IReadOnlyList<string>? parentChain,
         bool hasInteractionEvent, bool hasBattleMarker, bool hasBattleFields = false)
     {
@@ -138,7 +138,7 @@ public static class EntityCapabilities
         string chain = ((objectName ?? "") + " " + string.Join(" ", parentChain ?? Array.Empty<string>()))
             .ToLowerInvariant();
 
-        // 原版机制优先：父类 + 实例战斗字段；名字 token 只作兜底（dump ch1 实测会漏 obj_headhathy / obj_joker / obj_rudinnranger）。
+        // Vanilla mechanisms first: parent classes + instance battle fields; name tokens are only a fallback (measurements on the ch1 dump miss obj_headhathy / obj_joker / obj_rudinnranger).
         bool heroChain = parentChain != null && parentChain.Any(p => string.Equals(p, "obj_heroparent", StringComparison.OrdinalIgnoreCase));
         bool enemy = HasAnyToken(chain, EnemyBaseClasses)
                      || (hasBattleFields && !heroChain && !HasAnyToken(chain, BattleInfrastructure))
@@ -179,8 +179,8 @@ public static class EntityCapabilities
             cap.CutsceneBlockedReason = why;
         }
 
-        // 战斗标记：事件代码里出现战斗流程（global.fighting / mnfight / scr_battle…）。
-        // 战斗基础设施（控制器 / 主角基类）不因这条放行 —— 它们自己也引用战斗流程。
+        // Battle markers: the event code references battle flow (global.fighting / mnfight / scr_battle...).
+        // Battle infrastructure (controllers / hero base classes) is not allowed through by this rule — they reference battle flow themselves.
         bool infrastructure = HasAnyToken(chain, BattleInfrastructure);
         if (hasBattleMarker && !infrastructure && !cap.CanBattle)
         {
@@ -193,10 +193,10 @@ public static class EntityCapabilities
     }
 
     /// <summary>
-    /// 对象事件里是否给敌人实例字段赋值（mydmg / myself）。这是原版敌人的真实特征：
-    /// ch1 的 obj_headhathy / obj_joker / obj_rudinnranger 名字里没有 enemy/boss/monster，
-    /// 但都有 <c>mydmg = …</c> / <c>myself = …</c>；而 global.myfight / global.monsterinstance[i].myself
-    /// 属于战斗控制器，行首带 global.，不会命中。
+    /// Whether the object's events assign the enemy instance fields (mydmg / myself). This is a real trait of vanilla enemies:
+    /// ch1's obj_headhathy / obj_joker / obj_rudinnranger have no enemy/boss/monster in their names,
+    /// but all have <c>mydmg = …</c> / <c>myself = …</c>; while global.myfight / global.monsterinstance[i].myself
+    /// belong to the battle controller and start with global., so they do not match.
     /// </summary>
     public static bool LooksLikeBattleFields(string? code)
     {
@@ -204,7 +204,7 @@ public static class EntityCapabilities
         return System.Text.RegularExpressions.Regex.IsMatch(code, @"(?m)^[ \t]*(mydmg|myself)[ \t]*=");
     }
 
-    /// <summary>事件代码是否像「战斗流程」代码（用于允许给带战斗标记的对象加战斗）。</summary>
+    /// <summary>Whether the event code looks like "battle flow" code (used to allow battle content on objects with battle markers).</summary>
     public static bool LooksLikeBattleCode(string? code)
     {
         if (string.IsNullOrEmpty(code)) return false;

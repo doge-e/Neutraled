@@ -4,8 +4,8 @@ using System.Globalization;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 头像选择器：把某一行对白的「说话人 + 表情」挑出来，生成原版控制码前缀（\F&lt;chr&gt;\E&lt;chr&gt;），
-/// 由调用方拼进覆盖文本。数据全部来自 data.win：说话人表来自 scr_speaker，表情表来自 obj_face。
+/// Face picker: selects the "speaker + expression" for a dialogue line and generates the vanilla control-code prefix (\F&lt;chr&gt;\E&lt;chr&gt;),
+/// which the caller prepends to the override text. All data comes from data.win: the speaker table from scr_speaker, the expression table from obj_face.
 /// </summary>
 public sealed class FacePickerDialog : Form
 {
@@ -23,16 +23,16 @@ public sealed class FacePickerDialog : Form
     private Button _revertLayerBtn = null!;
     private Label _layerHint = null!;
     private FaceOverrides? _ov;
-    /// <summary>图层列表每行对应的 (sprite 索引, sub)；sub=-1 表示整张 sprite。</summary>
+    /// <summary>The (sprite index, sub) behind each layer-list row; sub=-1 means the whole sprite.</summary>
     private readonly List<(int Sprite, int Sub)> _layerRows = new();
     private int _fc;
     private int _fe = -1;
-    /// <summary>说话人列表每一行对应的 fc（列表按名字排序，不能拿 FcList 的索引去对）。</summary>
+    /// <summary>The fc behind each speaker-list row (the list is sorted by name, so FcList indices cannot be used directly).</summary>
     private readonly List<int> _shownFc = new();
 
-    /// <summary>选中的 global.fc；0 表示不显示头像。</summary>
+    /// <summary>Selected global.fc; 0 means no portrait.</summary>
     public int SelectedFc => _fc;
-    /// <summary>选中的 global.fe；-1 表示只给说话人不指定表情。</summary>
+    /// <summary>Selected global.fe; -1 means speaker only, without an expression.</summary>
     public int SelectedFe => _fe;
 
     public FacePickerDialog(FaceMap? faces, GameData? gd, int fc, int fe, string? speakerHint)
@@ -271,7 +271,7 @@ public sealed class FacePickerDialog : Form
             : nm + (_fe >= 0 ? "   \\E" + FaceMap.ECharForFe(_fe) : "");
     }
 
-    /// <summary>从 data.win 取某个 (fc, fe) 的头像图；取不到返回 null。</summary>
+    /// <summary>Gets the portrait image for an (fc, fe) from data.win; returns null if unavailable.</summary>
     public Image? FaceImage(int fc, int fe)
     {
         if (_gd == null || _faces == null || fc <= 0) return null;
@@ -310,11 +310,11 @@ public sealed class FacePickerDialog : Form
         g.DrawImage(src, new Rectangle((size - w) / 2, (size - h) / 2, w, h));
         return bmp;
     }
-    // ---------------- 图层（逐层换图） ----------------
+    // ---------------- Layers (per-layer replacement) ----------------
 
     /// <summary>
-    /// 列出这一说话人画头像时会用到的所有 sprite：主脸（当前表情那一帧）+ obj_face 里
-    /// 另外画的附加层（例如 Toriel 的身体 spr_face_tbody）。换图粒度就是 sprite + 帧。
+    /// Lists every sprite used when drawing this speaker's portrait: the main face (the current expression's frame) + the
+    /// additional layers obj_face draws (e.g. Toriel's body spr_face_tbody). Replacement granularity is sprite + frame.
     /// </summary>
     private void FillLayers()
     {

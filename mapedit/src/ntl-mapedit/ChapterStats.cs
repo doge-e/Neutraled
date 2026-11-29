@@ -3,26 +3,26 @@ using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
 
-/// <summary>章节统计里的一条质检规则（P2-8）。每条规则都能单独开关。</summary>
+/// <summary>One quality-check rule in chapter stats (P2-8). Each rule can be toggled individually.</summary>
 public enum ChapterIssueKind
 {
-    /// <summary>空房间：实例 0 且图块 0。</summary>
+    /// <summary>Empty room: 0 instances and 0 tiles.</summary>
     EmptyRoom = 0,
-    /// <summary>有图层但没有实例：常见于「复制房间后清空内容」留下的空壳。</summary>
+    /// <summary>Has layers but no instances: often the empty shell left after "duplicate room then clear contents".</summary>
     LayersWithoutInstances = 1,
-    /// <summary>实例数过多：超过 <see cref="ChapterStats.MaxRecommendedInstances"/>。</summary>
+    /// <summary>Too many instances: more than <see cref="ChapterStats.MaxRecommendedInstances"/>.</summary>
     TooManyInstances = 2,
-    /// <summary>房间尺寸不是 8 的倍数（网格吸附对不齐）。</summary>
+    /// <summary>Room size is not a multiple of 8 (grid snapping will not line up).</summary>
     BadRoomSize = 3,
-    /// <summary>有实例坐标落在房间矩形之外（看不到，但游戏里仍然生效）。</summary>
+    /// <summary>Some instance coordinates fall outside the room rectangle (invisible, but still active in game).</summary>
     InstanceOutside = 4,
-    /// <summary>房间名重复：保存时会让其中一个被改名/覆盖，先修再用。</summary>
+    /// <summary>Duplicate room names: saving will rename/overwrite one of them, fix before use.</summary>
     DuplicateName = 5,
-    /// <summary>空图层类型：房间里有某类图层，但这类层一条内容都没有。</summary>
+    /// <summary>Empty layer type: the room has layers of a type, but no layer of that type has any content.</summary>
     EmptyLayerType = 6,
 }
 
-/// <summary>一条质检命中（<see cref="Kind"/> 供规则筛选与自测，<see cref="Text"/> 是给人看的中文说明）。</summary>
+/// <summary>One quality-check hit (<see cref="Kind"/> for rule filtering and self-tests, <see cref="Text"/> is the Chinese explanation shown to people).</summary>
 public sealed class ChapterIssue
 {
     public ChapterIssueKind Kind { get; init; }
@@ -31,13 +31,13 @@ public sealed class ChapterIssue
     public override string ToString() => Text;
 }
 
-/// <summary>章节统计表格的一行（只读快照；窗口不修改任何数据）。</summary>
+/// <summary>One row of the chapter stats table (read-only snapshot; the window modifies no data).</summary>
 public sealed class ChapterStatsRow
 {
-    /// <summary>1 起的显示序号（= 在 data.Rooms 里的位置）。</summary>
+    /// <summary>1-based display number (= position in data.Rooms).</summary>
     public int Index { get; set; }
 
-    /// <summary>房间引用（双击跳转用）。</summary>
+    /// <summary>Room reference (used for double-click jump).</summary>
     public UndertaleRoom Room { get; set; } = null!;
 
     public string Name { get; set; } = "";
@@ -47,10 +47,10 @@ public sealed class ChapterStatsRow
     public int TileCount { get; set; }
     public int LayerCount { get; set; }
 
-    /// <summary>按 <see cref="ObjectCategoryInfo.All"/> 顺序的 8 个分类计数；总和 = 实例数。</summary>
+    /// <summary>Counts of the 8 categories in <see cref="ObjectCategoryInfo.All"/> order; the total = instance count.</summary>
     public int[] CategoryCounts { get; set; } = new int[8];
 
-    /// <summary>本行命中的质检规则（按 <see cref="ChapterStats.Evaluate"/> 的固定顺序）。</summary>
+    /// <summary>Quality-check rules hit by this row (in <see cref="ChapterStats.Evaluate"/>'s fixed order).</summary>
     public List<ChapterIssue> Issues { get; } = new();
 
     public bool Flagged => Issues.Count > 0;
@@ -59,7 +59,7 @@ public sealed class ChapterStatsRow
 
     public string CategoryText => ObjectCategoryInfo.DescribeDistribution(CategoryCounts);
 
-    /// <summary>标记列：命中规则的中文短说明（多条用「；」分隔，最多 3 条，其余折叠成「…另 N 条」）。</summary>
+    /// <summary>Flag column: short Chinese descriptions of the hit rules (separated by ";" at most 3, the rest collapsed into "…plus N more").</summary>
     public string MarkerText
     {
         get
@@ -72,16 +72,16 @@ public sealed class ChapterStatsRow
 }
 
 /// <summary>
-/// 章节统计与数据质检（P2-8）的纯逻辑部分：统计每个房间的规模/分类分布、跑可开关的质检规则、
-/// 排序与汇总。窗口（<see cref="ChapterStatsDialog"/>）只负责展示，因此这里的每条规则都能在自测里
-/// 直接断言，不需要真的弹出窗口。**只读**：不修改任何房间数据。
+/// Pure-logic part of chapter stats and data quality checks (P2-8): size/category distribution per room, toggleable quality-check rules,
+/// sorting and totals. The window (<see cref="ChapterStatsDialog"/>) only displays, so every rule here can be asserted directly
+/// in self-tests without actually opening a window. **Read-only**: modifies no room data.
 /// </summary>
 public static class ChapterStats
 {
-    /// <summary>实例数超过这个值就标「疑似堆积」（对标 MER 用户反馈里「房间被复制粘贴搞爆」的场景）。</summary>
+    /// <summary>Above this instance count a room is flagged "possibly bloated" (mirrors MER user reports of "rooms blown up by copy-paste").</summary>
     public const int MaxRecommendedInstances = 500;
 
-    /// <summary>表格列（顺序与 <see cref="SortRows"/> 的 column 参数一致）。</summary>
+    /// <summary>Table columns (order matches <see cref="SortRows"/>'s column argument).</summary>
     public static readonly string[] ColumnTitles = { "序号", "房间名", "宽×高", "实例数", "图块数", "图层数", "分类分布", "标记" };
 
     public static readonly ChapterIssueKind[] AllIssueKinds =
@@ -91,7 +91,7 @@ public static class ChapterStats
         ChapterIssueKind.EmptyLayerType,
     };
 
-    /// <summary>规则的中文短名（复选框文字）。</summary>
+    /// <summary>Short Chinese name of a rule (check-box text).</summary>
     public static string IssueName(ChapterIssueKind kind) => kind switch
     {
         ChapterIssueKind.EmptyRoom => "空房间（无实例、无图块）",
@@ -104,7 +104,7 @@ public static class ChapterStats
         _ => kind.ToString(),
     };
 
-    /// <summary>规则的一行说明（复选框 tooltip）。</summary>
+    /// <summary>One-line description of a rule (check-box tooltip).</summary>
     public static string IssueDescription(ChapterIssueKind kind) => kind switch
     {
         ChapterIssueKind.EmptyRoom => "实例数为 0 且图块数也为 0：通常是没做完或复制后清空的房间。",
@@ -118,8 +118,8 @@ public static class ChapterStats
     };
 
     /// <summary>
-    /// 统计整章房间并跑质检。返回的行顺序 = <c>data.Rooms</c> 的资源顺序（与「房间列表」一致）。
-    /// <paramref name="rules"/> 为 null 表示 7 条规则全开；传空集合表示只统计不质检。
+    /// Gathers stats for all chapter rooms and runs the checks. Returned row order = <c>data.Rooms</c> asset order (same as the room list).
+    /// <paramref name="rules"/> null means all 7 rules enabled; an empty set means stats only, no checks.
     /// </summary>
     public static List<ChapterStatsRow> Build(UndertaleData? data, IReadOnlyCollection<ChapterIssueKind>? rules = null)
     {
@@ -151,7 +151,7 @@ public static class ChapterStats
         return rows;
     }
 
-    /// <summary>图块数（与状态栏口径一致）：Assets 层里的旧式 tile + 原生瓦片格里非空的格子。</summary>
+    /// <summary>Tile count (same measure as the status bar): old-style tiles in Assets layers + non-empty cells in native tile grids.</summary>
     public static int CountTiles(UndertaleRoom? room)
     {
         if (room?.Layers == null) return 0;
@@ -165,8 +165,8 @@ public static class ChapterStats
     }
 
     /// <summary>
-    /// 对一行跑质检规则（先清空旧命中）。<paramref name="all"/> 用于「房间名重复」这类需要全表的规则。
-    /// 自测可以直接构造一行来验证单条规则，不必依赖真实数据里恰好存在这种房间。
+    /// Runs the quality-check rules on one row (clears old hits first). <paramref name="all"/> serves table-wide rules like "duplicate room names".
+    /// Self-tests can construct a row directly to verify a single rule, without relying on such a room existing in real data.
     /// </summary>
     public static void Evaluate(ChapterStatsRow? row, IReadOnlyList<ChapterStatsRow>? all,
         IReadOnlyCollection<ChapterIssueKind>? rules = null)
@@ -227,7 +227,7 @@ public static class ChapterStats
         }
     }
 
-    /// <summary>坐标（不是包围盒）落在房间外的实例数，以及第一个样本的可读描述。</summary>
+    /// <summary>Number of instances whose coordinates (not bounding box) fall outside the room, plus a readable description of the first sample.</summary>
     public static (int Count, string Sample) CountOutsideInstances(UndertaleRoom? room, int width, int height)
     {
         int count = 0;
@@ -244,7 +244,7 @@ public static class ChapterStats
         return (count, sample);
     }
 
-    /// <summary>房间里有、但该类型所有层都没有内容的图层类型名（空壳层）。</summary>
+    /// <summary>Names of layer types present in the room but with no content in any layer of that type (empty shell layers).</summary>
     public static List<string> EmptyLayerTypes(UndertaleRoom? room)
     {
         var result = new List<string>();
@@ -265,17 +265,17 @@ public static class ChapterStats
         return result;
     }
 
-    /// <summary>层的「有内容」计数：实例 / 资产 / 原生瓦片 / 背景精灵。</summary>
+    /// <summary>"Has content" count for a layer: instances / assets / native tiles / background sprite.</summary>
     public static int LayerContentCount(UndertaleRoom.Layer? layer)
     {
         if (layer == null) return 0;
         int n = NativeTiles.CountContent(layer);
         if (layer.LayerType == UndertaleRoom.LayerType.Background && layer.BackgroundData != null)
-            n += layer.BackgroundData.Sprite != null ? 1 : 1;   // 背景层有数据就算有内容（纯色背景也算）
+            n += layer.BackgroundData.Sprite != null ? 1 : 1;   // a background layer with data counts as having content (a solid-color background counts too)
         return n;
     }
 
-    /// <summary>图层类型的中文名（空串 = 这个类型不参与「空图层」判定，例如 Path）。</summary>
+    /// <summary>Chinese name of a layer type (empty string = this type does not take part in the empty-layer check, e.g. Path).</summary>
     public static string LayerTypeName(UndertaleRoom.LayerType type) => type switch
     {
         UndertaleRoom.LayerType.Instances => "实例层",
@@ -285,11 +285,11 @@ public static class ChapterStats
         _ => "",
     };
 
-    /// <summary>表格底部汇总行的文字。</summary>
+    /// <summary>Text of the totals row at the bottom of the table.</summary>
     public static string Summary(int total, int flagged)
         => "共 " + total + " 个房间，其中 " + flagged + " 个有标记";
 
-    /// <summary>有标记的房间数。</summary>
+    /// <summary>Number of flagged rooms.</summary>
     public static int FlaggedCount(IEnumerable<ChapterStatsRow>? rows)
     {
         if (rows == null) return 0;
@@ -302,8 +302,8 @@ public static class ChapterStats
     }
 
     /// <summary>
-    /// 按表格列排序（0 序号 / 1 房间名 / 2 宽高面积 / 3 实例数 / 4 图块数 / 5 图层数 / 6 分类总数 / 7 标记数）。
-    /// 相等时保持原 <see cref="ChapterStatsRow.Index"/> 顺序（稳定排序，点两次列头不会乱跳）。
+    /// Sorts by table column (0 index / 1 room name / 2 width-height-area / 3 instances / 4 tiles / 5 layers / 6 category total / 7 flag count).
+    /// Keeps the original <see cref="ChapterStatsRow.Index"/> order on ties (stable sort, clicking a header twice does not reshuffle).
     /// </summary>
     public static List<ChapterStatsRow> SortRows(IEnumerable<ChapterStatsRow>? rows, int column, bool ascending)
     {
@@ -332,7 +332,7 @@ public static class ChapterStats
         return string.Compare(a?.ToString() ?? "", b?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
     });
 
-    /// <summary>在统计行里按引用找某房间的下标（-1 = 不在表里）；对话框双击跳转与自测共用。</summary>
+    /// <summary>Finds the index of a room by reference among stats rows (-1 = not in the table); shared by the dialog's double-click jump and self-tests.</summary>
     public static int IndexOfRoom(IReadOnlyList<ChapterStatsRow>? rows, UndertaleRoom? room)
     {
         if (rows == null || room == null) return -1;
@@ -344,8 +344,8 @@ public static class ChapterStats
     }
 
     /// <summary>
-    /// 双击行的跳转语义（与 GUI 无关的纯逻辑，自测可以断言回调收到的房间）：
-    /// 行有效且带房间时调用 <paramref name="activate"/>，返回是否触发。
+    /// Jump semantics for double-clicking a row (pure logic independent of the GUI, self-tests can assert the room the callback receives):
+    /// Calls <paramref name="activate"/> when the row is valid and carries a room, returning whether it fired.
     /// </summary>
     public static bool ActivateRow(ChapterStatsRow? row, Action<UndertaleRoom>? activate)
     {

@@ -4,13 +4,13 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 把 GameMaker 的引擎名词翻译成「零基础用户能懂」的说法。
+/// Translates GameMaker engine terms into wording a complete beginner can understand.
 ///
-/// 只做**呈现**：不参与条件求值、不改变反编译结果、不写回 data.win。
-/// 事件名形如 `Other_10` / `Create_0` / `Draw_0` / `KeyPress_90` / `Collision_obj_x`。
+/// **Presentation** only: takes no part in condition evaluation, does not change decompiled output, and never writes back to data.win.
+/// Event names look like `Other_10` / `Create_0` / `Draw_0` / `KeyPress_90` / `Collision_obj_x`.
 ///
-/// 约定（DELTARUNE 的用法，不是 GM 规范）：`Other_10` 是「玩家按交互键（Z）」，
-/// 所以它单独译成「玩家按交互键时」，其余 Other_* 保留 GM 编号含义。
+/// Convention (DELTARUNE's usage, not a GM rule): `Other_10` means "the player presses the interact key (Z)",
+/// so it is translated separately as "when the player presses the interact key"; all other Other_* keep their GM numbered meaning.
 /// </summary>
 public static class HumanText
 {
@@ -26,7 +26,7 @@ public static class HumanText
         [7] = "血量耗尽时",
         [8] = "动画播完时",
         [9] = "走到路径终点时",
-        [10] = "玩家按交互键时",       // DELTARUNE 约定：Other_10 = 交互（Z）
+        [10] = "玩家按交互键时",       // DELTARUNE convention: Other_10 = interact (Z)
         [11] = "玩家拾取/使用时",
         [12] = "用户事件 2（对象自定义）",
         [13] = "用户事件 3（对象自定义）",
@@ -34,7 +34,7 @@ public static class HumanText
         [15] = "用户事件 5（对象自定义）",
     };
 
-    /// <summary>引擎事件名 → 人话。认不出时原样返回（绝不返回空）。</summary>
+    /// <summary>Engine event name → plain words. Returns the input unchanged when unrecognized (never returns empty).</summary>
     public static string Event(string? engineName)
     {
         if (string.IsNullOrWhiteSpace(engineName)) return "";
@@ -91,7 +91,7 @@ public static class HumanText
         }
     }
 
-    /// <summary>短版（列表里空间不够时用）。</summary>
+    /// <summary>Short form (used when there is not enough room in a list).</summary>
     public static string EventShort(string? engineName)
     {
         string full = Event(engineName);
@@ -99,21 +99,21 @@ public static class HumanText
         return p > 0 ? full[..p] : full;
     }
 
-    /// <summary>虚拟键编号 → 键名（KeyPress_90 → Z）。</summary>
+    /// <summary>Virtual key code → key name (KeyPress_90 → Z).</summary>
     public static string KeyName(string vk)
     {
         if (!int.TryParse(vk, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)) return "键 " + vk;
         try { return ((Keys)n).ToString(); } catch { return "键 " + vk; }
     }
 
-    /// <summary>深度 → 人话（GM 里越小的 depth 越靠前）。</summary>
+    /// <summary>Depth → plain words (in GM, a smaller depth draws in front).</summary>
     public static string Depth(int depth)
         => depth == 0 ? "0（默认层）" : depth.ToString() + (depth < 0 ? "（越负越靠前）" : "（越正越靠后）");
 
-    /// <summary>对象类别的人话名（复用 ObjectCategory 的分类结果）。</summary>
+    /// <summary>Plain-word name of an object category (reuses ObjectCategory's classification).</summary>
     public static string ObjectKind(ObjectCategory category) => ObjectCategoryInfo.DisplayName(category);
 
-    /// <summary>把对象名简化显示：obj_npc_room → npc_room（保留前缀区分脚本对象）。</summary>
+    /// <summary>Simplifies an object name for display: obj_npc_room → npc_room (prefix kept so script objects stay distinguishable).</summary>
     public static string ObjectShort(string? objName)
     {
         if (string.IsNullOrWhiteSpace(objName)) return "";

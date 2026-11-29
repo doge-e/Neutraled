@@ -6,9 +6,9 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 无 UI 的 mer 编辑安全自检：FileRole 四类、baseline/live 的 data.win 与 sidecar 写盘、
-/// 启动默认目标。fixture 只建在调用者给的临时目录里，不读写真实 backup。
-/// 用法：ntl-gui.exe mapedit mapedit-test &lt;src data.win&gt; &lt;workDir&gt;
+/// UI-less mer edit-safety self-test: the four FileRole classes, data.win and sidecar writes for baseline/live,
+/// startup default target. Fixtures are created only in the temp directory the caller passes; the real backup is never read or written.
+/// Usage: ntl-gui.exe mapedit mapedit-test &lt;src data.win&gt; &lt;workDir&gt;
 /// </summary>
 public static class MapeditSelfTest
 {
@@ -16,12 +16,12 @@ public static class MapeditSelfTest
 
     public static int Run(string src, string workDir, string? filter) => Run(src, workDir, filter, null, false, false);
 
-    /// <param name="expectAssembly">--expect-assembly：调用方声明应当加载的 ntl-mapedit.dll；路径不一致即拒绝运行。</param>
-    /// <param name="allowStale">--allow-stale：源码比程序集新时仍运行（显式降级，日志带 STALE-OVERRIDE）。</param>
-    /// <param name="printContract">--print-contract：打印每组实际断言数与契约下限。</param>
+    /// <param name="expectAssembly">--expect-assembly: the caller declares which ntl-mapedit.dll should be loaded; a mismatched path refuses to run.</param>
+    /// <param name="allowStale">--allow-stale: keep running when the source is newer than the assembly (explicit downgrade; the log carries STALE-OVERRIDE).</param>
+    /// <param name="printContract">--print-contract: prints each group's actual assertion count and the contract floor.</param>
     public static int Run(string src, string workDir, string? filter, string? expectAssembly, bool allowStale, bool printContract)
     {
-        // 程序集身份校验必须最先做：旧 DLL 里连断言都没有，跑下去只会得到一个假 PASS。
+        // Assembly identity must be checked first: an old DLL does not even have the assertions, so running would only yield a false PASS.
         int identityExit = CheckAssemblyIdentity(expectAssembly, allowStale);
         if (identityExit != 0) return identityExit;
 
@@ -30,7 +30,7 @@ public static class MapeditSelfTest
         var groupChecks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         string? curGroup = null;
         int curStart = 0;
-        // 每组开头都会调用 Want(id)：在这里结算上一组的断言数，不必在 20 个组块里各插一对计数器。
+        // Every group starts by calling Want(id): the previous group's assertion count is settled here, so no per-block counter pairs are needed in the twenty group blocks.
         void SettleGroup()
         {
             if (curGroup == null) return;
@@ -83,7 +83,7 @@ public static class MapeditSelfTest
                 return 2;
             }
 
-            // 安全闸：fixture 绝不能落在真实游戏目录（尤其 backup）里。
+            // Safety gate: a fixture must never land in the real game directory (especially backup).
             var realRoot = FileRole.FindGameRoot();
             if (realRoot != null && IsUnder(fullWork, realRoot))
             {
@@ -104,8 +104,8 @@ public static class MapeditSelfTest
 
             File.Copy(src, liveWin);
             File.Copy(src, baselineWin);
-            // File.Copy 会继承原版 backup 的 ReadOnly 属性；这里主动清掉，
-            // 确保 baseline 被拒是 FileRole 守卫的结果，而不是操作系统的只读权限。
+            // File.Copy inherits the ReadOnly attribute of the vanilla backup; it is cleared here on purpose,
+            // so that baseline being rejected is the result of the FileRole guard, not the OS read-only permission.
             File.SetAttributes(liveWin, FileAttributes.Normal);
             File.SetAttributes(baselineWin, FileAttributes.Normal);
             Console.WriteLine("FIXTURE " + fixture);
@@ -115,7 +115,7 @@ public static class MapeditSelfTest
             // [group: file-safety]
             if (Want("file-safety"))
             {
-            // ---------------- FileRole.Classify 四类 ----------------
+            // ---------------- FileRole.Classify: the four classes ----------------
             Check(FileRole.Classify(Path.Combine(game, "data.win"), game) == FileKind.LiveRoot,
                 "classify: <gameRoot>\\data.win -> LiveRoot");
             Check(FileRole.Classify(liveWin, game) == FileKind.LiveChapter,
@@ -150,7 +150,7 @@ public static class MapeditSelfTest
             }
             else Note("SKIP classify(real)：未找到游戏根");
 
-            // ---------------- baseline data.win：拒绝写盘且字节/目录不变 ----------------
+            // ---------------- baseline data.win: writes refused, bytes/directory unchanged ----------------
             var baselineHashBefore = Sha256(baselineWin);
             long baselineLenBefore = new FileInfo(baselineWin).Length;
             using (var gd = new GameData(baselineWin))
@@ -162,7 +162,7 @@ public static class MapeditSelfTest
                 Check((res.Error ?? "").Contains("原版基线", StringComparison.Ordinal) &&
                       (res.Error ?? "").Contains("只读", StringComparison.Ordinal),
                     "baseline: 返回明确「原版基线 · 只读」错误");
-                var res2 = doc.Save(baselineWin); // 不传 gameRoot，走自动探测 + backup 结构兜底
+                var res2 = doc.Save(baselineWin); // gameRoot is omitted: automatic detection + backup layout fallback
                 Check(!res2.Ok, "baseline: 默认 gameRoot 路径也拒绝（不依赖游戏根探测）");
             }
             Check(Sha256(baselineWin) == baselineHashBefore, "baseline: data.win 字节不变（SHA256）");
@@ -170,8 +170,8 @@ public static class MapeditSelfTest
             Check(!File.Exists(baselineWin + ".bak"), "baseline: 未创建 data.win.bak");
             Check(!File.Exists(baselineWin + ".ntlsave.tmp"), "baseline: 未留下 .ntlsave.tmp");
 
-            // ---------------- baseline 编辑：sidecar 改道 Neutraled/editor（data.win 不动）----------------
-            // Round3 语义：打开原版基线就能直接编辑对话/战斗/剧情；编辑数据写 Neutraled/editor/，不碰 backup。
+            // ---------------- baseline edit: sidecar rerouted to Neutraled/editor (data.win untouched) ----------------
+            // Round 3 semantics: opening the vanilla baseline allows editing dialogue/battle/story directly; edit data goes to Neutraled/editor/, never touching backup.
             var editSidecar = BattleProject.SidecarForEdit(baselineWin, game);
             Check(editSidecar.Contains(Path.Combine("Neutraled", "editor"), StringComparison.OrdinalIgnoreCase),
                 "baseline 编辑 sidecar: 落在 Neutraled/editor");
@@ -196,7 +196,7 @@ public static class MapeditSelfTest
             Check(BattleProject.Load(editSidecar).File.Battles.Count == 1, "baseline 编辑 sidecar: 重读内容正确");
             Check(Sha256(baselineWin) == baselineHashBefore, "baseline 编辑: 原版 data.win 仍未被改动");
 
-            // backup 内的 sidecar 仍受基线闸门保护（显式 allow 才会写）。
+            // Sidecars inside backup stay protected by the baseline gate (written only with an explicit allow).
             var baselineSidecar = BattleProject.SidecarFor(baselineWin);
             File.WriteAllText(baselineSidecar, "{\"sentinel\":\"untouched\"}");
             var sideHashBefore = Sha256(baselineSidecar);
@@ -216,7 +216,7 @@ public static class MapeditSelfTest
             // [group: doc-roundtrip]
             if (Want("doc-roundtrip"))
             {
-            // ---------------- 房间流程排序：每房一次、主线编号递增、支线紧随前置主线 ----------------
+            // ---------------- Room flow ordering: each room once, mainline numbering increasing, side quests right after their prerequisite mainline ----------------
             using (var gdFlow = new GameData(liveWin))
             {
                 var rooms = gdFlow.Rooms.ToList();
@@ -239,7 +239,7 @@ public static class MapeditSelfTest
                         if (flow[i].Order != 0) sideFollows = false;
                         continue;
                     }
-                    // 同一前置主线下的多条支线会连续排在一起：前一行可以是主线，也可以是同编号的支线。
+                    // Several side quests under the same prerequisite mainline are placed consecutively: the preceding line may be the mainline or another side quest of the same number.
                     bool prevOk = (flow[i - 1].Section == RoomFlowSection.Main && flow[i - 1].Order == flow[i].Order)
                                   || (flow[i - 1].Section == RoomFlowSection.Side && flow[i - 1].Order == flow[i].Order
                                       && flow[i - 1].Depth == flow[i].Depth);
@@ -252,7 +252,7 @@ public static class MapeditSelfTest
                     "roomflow: 原始顺序模式保持 data.win 顺序");
             }
 
-            // ---------------- 文本改写 / 原版代码步骤：sidecar 往返 ----------------
+            // ---------------- Text rewrite / vanilla code steps: sidecar round trip ----------------
             var roundtripPath = Path.Combine(fixture, "roundtrip.ntlbattle.json");
             var rp = BattleProject.LoadOrNew(roundtripPath);
             rp.File.TextOverrides.Add(new TextOverrideDef
@@ -288,7 +288,7 @@ public static class MapeditSelfTest
             Check(rtSteps.Count == 2 && rtSteps[1].Kind == "script" && rtSteps[1].EvObject == "",
                 "roundtrip: script 步骤保留且不绑定对象");
 
-            // ---------------- 原版代码改写：记录 / 归一 / 撤销 / sidecar 往返 ----------------
+            // ---------------- Vanilla code rewrite: record / normalize / undo / sidecar round trip ----------------
             var coPath = Path.Combine(fixture, "code-override.ntlbattle.json");
             var co = BattleProject.LoadOrNew(coPath);
             Check(co.CodeOverrideFor("gml_Object_obj_door_Draw_0") == null, "codeover: 初始为空");
@@ -315,7 +315,7 @@ public static class MapeditSelfTest
             // [group: live-save]
             if (Want("live-save"))
             {
-            // ---------------- live data.win：允许原地保存并真正落盘 ----------------
+            // ---------------- live data.win: in-place save allowed and actually written ----------------
             var liveHashBefore = Sha256(liveWin);
             uint oldWidth = 0, newWidth = 0;
             using (var gd = new GameData(liveWin))
@@ -338,7 +338,7 @@ public static class MapeditSelfTest
                     $"live: 重载后宽度 {oldWidth} -> {newWidth} 生效");
             }
 
-            // ---------------- live sidecar：允许写并重读 ----------------
+            // ---------------- live sidecar: write allowed and read back ----------------
             var liveSidecar = BattleProject.SidecarFor(liveWin);
             var lp = BattleProject.LoadOrNew(liveSidecar);
             lp.File.Battles.Add(new BattleDef
@@ -357,7 +357,7 @@ public static class MapeditSelfTest
                   liveSideReloaded.File.Battles[0].Id == "fixture-live",
                 "live sidecar: 重读内容正确");
 
-            // ---------------- 房间差分：diff -> RoomPatchApply -> 再 diff 为空（地图改动进 mod，data.win 只是中间量）----------------
+            // ---------------- Room diff: diff -> RoomPatchApply -> diff again is empty (map changes go into the mod; data.win is only an intermediate) ----------------
             var editedWin = Path.Combine(fixture, "edited_chapter1.win");
             File.Copy(baselineWin, editedWin);
             RoomDiffResult roomDiff;
@@ -380,7 +380,7 @@ public static class MapeditSelfTest
             using (var baseGd = new GameData(baselineWin))
             using (var editGd = new GameData(editedWin))
             {
-                // 内存里重放同一份编辑（editedWin 只是磁盘副本，编辑本身没写盘），再验证回灌闭环。
+                // Replays the same edits in memory (editedWin is only a disk copy; the edits themselves were not written), then verifies the write-back loop.
                 editGd.Rooms.First().Width += 16;
                 RoomEdit.CreateBlankRoom(editGd.Data, editGd.Data.Rooms[0], "room_ntl_diff_new");
                 var applied = RoomPatchApply.Apply(baseGd.Data, roomDiff.Patches, roomDiff.NewRooms);
@@ -397,7 +397,7 @@ public static class MapeditSelfTest
             // [group: mod-startup]
             if (Want("mod-startup"))
             {
-            // ---------------- .ntlmod 装机闭环：导出包 -> Neutraled/mods/<id>/<author>/<leaf> ----------------
+            // ---------------- .ntlmod install loop: exported package -> Neutraled/mods/<id>/<author>/<leaf> ----------------
             string pkgDir = Path.Combine(fixture, "packages");
             Directory.CreateDirectory(pkgDir);
             string mkPkg(string fileName, string json, params (string Name, string Content)[] files)
@@ -437,7 +437,7 @@ public static class MapeditSelfTest
                 && NtlmodInstaller.LeafFromFileName("pkg-root.ntlmod") == "root"
                 && NtlmodInstaller.LeafFromFileName("plain.ntlmod") == "", "ntlmod: 包名后缀解析叶子");
 
-            // ---------------- 启动默认目标：最近文件 -> live chapter1，绝不 backup ----------------
+            // ---------------- Startup default target: most recent file -> live chapter1, never backup ----------------
             var recentFile = Path.Combine(fixture, "recent.json");
             Check(RecentStore.WriteLast(recentFile, baselineWin), "recent: 写出成功");
             Check(string.Equals(RecentStore.ReadLast(recentFile), Path.GetFullPath(baselineWin), StringComparison.OrdinalIgnoreCase),
@@ -462,7 +462,7 @@ public static class MapeditSelfTest
             // [group: canvas-target]
             if (Want("canvas-target"))
             {
-            // ---------------- 画布右键目标锁定：菜单必须作用于光标下那个实体，而不是当时的 Selection ----------------
+            // ---------------- Canvas right-click target locking: the menu must act on the entity under the cursor, not on the current Selection ----------------
             {
                 using var gdTarget = new GameData(liveWin);
                 using var docTarget = new EditorDocument(gdTarget, liveWin);
@@ -493,7 +493,7 @@ public static class MapeditSelfTest
                     UndertaleRoom.GameObject a = instA;
                     UndertaleRoom.GameObject b = instB;
                     docTarget.OpenRoom(roomInst);
-                    // 拾取：把 A 挪到空旷处，光标下命中的必须就是它。
+                    // Pick: move A to an empty spot; the hit under the cursor must be exactly it.
                     a.X = 100000;
                     a.Y = 100000;
                     var hit = RoomGeometry.PickInstance(roomInst, new PointF(100000f, 100000f), true);
@@ -502,7 +502,7 @@ public static class MapeditSelfTest
                     Check(far == null || !ReferenceEquals(far, a),
                         "rightclick: PickInstance 在远处不误命中该实例");
 
-                    // 右键那一刻锁定 A；之后选择怎么变都不影响菜单目标。
+                    // A is locked at the moment of the right click; later changes to the selection do not affect the menu target.
                     var target = CanvasMenuTarget.Capture(docTarget, a);
                     Check(target.IsInstance && target.InstanceId == a.InstanceID,
                         "rightclick: Capture 固化右键实例与其 InstanceID");
@@ -517,7 +517,7 @@ public static class MapeditSelfTest
                     Check(ReferenceEquals(target.Resolve(docTarget), a),
                         "rightclick: 多选时菜单目标锁定右键命中的成员");
 
-                    // 目标被删：解析失败，绝不退回到别的实体（旧 bug 会去编辑 B）。
+                    // Target deleted: resolution fails and never falls back to another entity (an old bug edited B).
                     docTarget.PushUndo();
                     RoomEdit.RemoveInstance(roomInst, a);
                     Check(target.Resolve(docTarget) == null,
@@ -527,13 +527,13 @@ public static class MapeditSelfTest
                     Check(gone == null && !ReferenceEquals(gone, b),
                         "rightclick: 目标删除 + 选中别的实体时也不会误编辑 B");
 
-                    // 撤销会整体 Clone 房间实例（引用失效、InstanceID 不变）：按 ID 找回同一个实体。
+                    // Undo clones the room instances wholesale (references go stale, InstanceID stays): find the same entity back by ID.
                     Check(docTarget.Undo(), "rightclick: Undo 生效（恢复被删实例）");
                     var restored = target.Resolve(docTarget);
                     Check(restored != null && restored.InstanceID == a.InstanceID && !ReferenceEquals(restored, a),
                         "rightclick: Undo 重建实例后按 InstanceID 找回同一实体（引用已换）");
 
-                    // 换房间：旧右键目标作废，不会指向新房间里的同 ID 实体。
+                    // Room switch: the old right-click target is invalidated and does not point at a same-ID entity in the new room.
                     var otherRoom = gdTarget.Rooms.FirstOrDefault(r => !ReferenceEquals(r, roomInst));
                     if (otherRoom != null)
                     {
@@ -543,13 +543,13 @@ public static class MapeditSelfTest
                     }
                     else Note("SKIP rightclick: fixture 只有一个房间，跳过换房间断言");
 
-                    // 空白处右键：房间级菜单，没有实体目标。
+                    // Right-click on empty space: a room-level menu with no entity target.
                     docTarget.OpenRoom(roomInst);
                     var blank = CanvasMenuTarget.Capture(docTarget, null);
                     Check(!blank.IsInstance && blank.Resolve(docTarget) == null,
                         "rightclick: 空白处右键是房间级菜单（无实体目标）");
 
-                    // 跨房间实例：不能照抄 InstanceID 去当前房间，避免撞上同 ID 的别的实体。
+                    // Cross-room instance: copying InstanceID into the current room is wrong; avoid colliding with a different entity of the same ID.
                     var foreignInst = gdTarget.Rooms
                         .Where(r => !ReferenceEquals(r, roomInst))
                         .SelectMany(r => RoomEdit.AllInstances(r).Select(t => t.Inst))
@@ -564,7 +564,7 @@ public static class MapeditSelfTest
                 }
             }
 
-            // ---------------- P0 重叠对象循环选中：PickAll 整摞命中顺序 + NextInCycle 循环决策 ----------------
+            // ---------------- P0 overlapping-object cycle selection: PickAll stack hit order + NextInCycle decisions ----------------
             {
                 using var gdPick = new GameData(liveWin);
                 var roomPick = RoomEdit.CreateBlankRoom(gdPick.Data, gdPick.Rooms.First(), "room_p0_overlap");
@@ -605,7 +605,7 @@ public static class MapeditSelfTest
                     Check(noGhost.Count == 3 && !noGhost.Contains(back2), "p0pick: Nonexistent 实例被跳过");
                     back2.Nonexistent = false;
 
-                    var helperObj = new UndertaleGameObject();   // 无 sprite → RoomGeometry.IsHelper 认定为辅助标记
+                    var helperObj = new UndertaleGameObject();   // No sprite -> RoomGeometry.IsHelper treats it as a helper marker
                     var helper = RoomEdit.AddInstance(gdPick.Data, roomPick, nearLayer, helperObj,
                         (int)world.X, (int)world.Y);
                     var withHelper = RoomGeometry.PickAll(roomPick, world, true);
@@ -626,7 +626,7 @@ public static class MapeditSelfTest
                     Check(RoomGeometry.PickAll(null, world, true).Count == 0,
                         "p0pick: room=null 时返回空表（不抛异常）");
 
-                    // NextInCycle：唯一选中在整摞里 → 下一个；末尾回到第 0 个；否则给最靠前的。
+                    // NextInCycle: single selection inside the stack -> next; past the end wraps to item 0; otherwise the frontmost.
                     var stack = new List<UndertaleRoom.GameObject> { front, back3, back2, back1 };
                     Check(RoomGeometry.NextInCycle(stack, Array.Empty<UndertaleRoom.GameObject>()) == front,
                         "cycle: 没有选中时给最靠前的命中");
@@ -652,7 +652,7 @@ public static class MapeditSelfTest
             // [group: backup-rotate]
             if (Want("backup-rotate"))
             {
-            // ---------------- P0 备份轮转：.bak → .bak.1 … → .bak.10，5 分钟内节流，旧编号备份清理 ----------------
+            // ---------------- P0 backup rotation: .bak → .bak.1 … → .bak.10, throttled within 5 minutes, stale numbered backups cleaned up ----------------
             {
                 var bakDir = Path.Combine(fixture, "backup-rotate");
                 Directory.CreateDirectory(bakDir);
@@ -709,7 +709,7 @@ public static class MapeditSelfTest
             // [group: clone-instance]
             if (Want("clone-instance"))
             {
-            // ---------------- P0 中键克隆：CloneInstance 实例级复制（新 ID、原实例不动、可撤销） ----------------
+            // ---------------- P0 middle-click clone: CloneInstance duplicates at instance level (new ID, original untouched, undoable) ----------------
             {
                 using var gdClone = new GameData(liveWin);
                 using var docClone = new EditorDocument(gdClone, liveWin);
@@ -784,7 +784,7 @@ public static class MapeditSelfTest
             // [group: backup-save]
             if (Want("backup-save"))
             {
-            // ---------------- P0 保存备份接线：Save 真的生出 .bak，且 5 分钟内第二次保存不自刷 ----------------
+            // ---------------- P0 save-backup wiring: Save really produces .bak, and a second save within 5 minutes does not rotate again ----------------
             {
                 var saveDir = Path.Combine(fixture, "save-rotate");
                 Directory.CreateDirectory(saveDir);
@@ -813,7 +813,7 @@ public static class MapeditSelfTest
             // [group: keymap-transform]
             if (Want("keymap-transform"))
             {
-            // ---------------- task-5 键位表：默认表、情境优先级（V 翻转 vs 选择工具）、显示与存取 ----------------
+            // ---------------- task-5 keymap: defaults, context priority (V flip vs select tool), display and persistence ----------------
             {
                 Keymap.ResetToDefaults();
                 Keys ctrlZ = Keys.Control | Keys.Z;
@@ -929,7 +929,7 @@ public static class MapeditSelfTest
                     "keymap: 用户配置路径在 APPDATA\\Neutraled 下");
             }
 
-            // ---------------- task-5 键盘变换：ScaleX/ScaleY/Rotation 语义、等比、下限、翻转与多选撤销 ----------------
+            // ---------------- task-5 keyboard transform: ScaleX/ScaleY/Rotation semantics, uniform scale, lower bound, flip and multi-select undo ----------------
             {
                 using var gdXf = new GameData(liveWin);
                 using var docXf = new EditorDocument(gdXf, liveWin);
@@ -1044,7 +1044,7 @@ public static class MapeditSelfTest
                 }
             }
 
-            // ---------------- task-5 Shift+双击选中同类：RoomEdit.SameObjectInstances 跨层收集同一对象 ----------------
+            // ---------------- task-5 Shift+double-click selects same kind: RoomEdit.SameObjectInstances collects the same object across layers ----------------
             {
                 using var gdSame = new GameData(liveWin);
                 var roomSame = RoomEdit.CreateBlankRoom(gdSame.Data, gdSame.Rooms.First(), "room_task5_similar");
@@ -1087,7 +1087,7 @@ public static class MapeditSelfTest
             // [group: tiles-place]
             if (Want("tiles-place"))
             {
-            // ---------------- task-6 A 原生瓦片翻转/旋转：TileFlags 位语义 + ApplyTileFlags 写回/撤销 ----------------
+            // ---------------- task-6 A native tile flip/rotate: TileFlags bit semantics + ApplyTileFlags write-back/undo ----------------
             {
                 Check(TileFlags.Mask == 0b111, "tileflags: 只碰 flags 的低 3 位（mask=0b111，与 GameData.FlagsToRotateFlip 一致）");
                 Check(TileFlags.Toggle(0, TileFlags.Op.FlipHorizontal) == 1
@@ -1165,7 +1165,7 @@ public static class MapeditSelfTest
                 }
             }
 
-            // ---------------- task-6 B 放置工具拖动连续放置：PlaceDragTracker 去重与栅格换算 ----------------
+            // ---------------- task-6 B place-tool drag placement: PlaceDragTracker dedup and grid conversion ----------------
             {
                 var cell1 = PlaceDragTracker.CellOf(new PointF(20, 30), 16);
                 Check(cell1.X == 1 && cell1.Y == 2, "place: 世界坐标按 16px 栅格取格（20,30 → 1,2，与 SnapPoint 一致用 Round）");
@@ -1196,7 +1196,7 @@ public static class MapeditSelfTest
                 tracker.End();
             }
 
-            // ---------------- task-6 C 多选批量属性：TryGetUniform / SetAll / MoveSelectionToLayer ----------------
+            // ---------------- task-6 C multi-select batch properties: TryGetUniform / SetAll / MoveSelectionToLayer ----------------
             {
                 using var gdBatch = new GameData(liveWin);
                 using var docBatch = new EditorDocument(gdBatch, liveWin);
@@ -1274,7 +1274,7 @@ public static class MapeditSelfTest
             // [group: autotile]
             if (Want("autotile"))
             {
-            // ---------------------------------------------------------- task-7 D: 自动拼接规则（纯逻辑 + JSON）
+            // ---------------------------------------------------------- task-7 D: autotile rules (pure logic + JSON)
             {
                 var ids3 = new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
                 var r3 = AutoTile.FromRegion("草地中心", 3, 1, 1, ids3);
@@ -1361,11 +1361,11 @@ public static class MapeditSelfTest
                     "autotile: 候选路径 = 游戏根/本地/APPDATA 三条（去重后）");
             }
 
-            // ---------------------------------------------------------- task-7 E: 落笔后邻域修正（FixNeighbors）
+            // ---------------------------------------------------------- task-7 E: neighbor fix-up after a stroke (FixNeighbors)
             {
                 using var gdAt = new GameData(liveWin);
                 var roomAt = RoomEdit.CreateBlankRoom(gdAt.Data, gdAt.Rooms.First(), "room_task7_autotile");
-                roomAt.Width = 640;   // 模板房间只有 17×12 格（16px tileset），放大到 40×40 才能测到 (14,14)
+                roomAt.Width = 640;   // The template room is only 17×12 cells (16px tileset); it must be enlarged to 40×40 to reach (14,14)
                 roomAt.Height = 640;
                 var layerAt = RoomEdit.AddTileLayer(gdAt.Data, roomAt, "AutoTileLayer", 0);
                 bool nativeAt = layerAt.LayerType == UndertaleRoom.LayerType.Tiles && layerAt.TilesData?.TileData != null;
@@ -1446,7 +1446,7 @@ public static class MapeditSelfTest
             // [group: layers]
             if (Want("layers"))
             {
-            // ---------------- P1-1 图层锁定 / P1-2 批量显隐 / P1-14 内容包围盒 ----------------
+            // ---------------- P1-1 layer lock / P1-2 batch visibility / P1-14 content bounding box ----------------
             {
                 using var gdLock = new GameData(liveWin);
                 using var docLock = new EditorDocument(gdLock, liveWin);
@@ -1532,7 +1532,7 @@ public static class MapeditSelfTest
                     var empty = RoomGeometry.ContentBounds(null, true);
                     Check(empty.Width == 0f && empty.Height == 0f, "task8-fit: room=null 返回空矩形（不抛）");
 
-                    // 搬层：锁定层不接受搬入；撤销后实例回到原层（InstanceID 不变）
+                    // Layer move: a locked layer accepts no moves in; after undo the instance is back on its original layer (InstanceID unchanged)
                     docLock.SelectOnly(nearInst);
                     Check(docLock.Selection.Count == 1, "task8-lock: 搬层前选中近层实例");
                     uint nearId = nearInst.InstanceID;
@@ -1550,7 +1550,7 @@ public static class MapeditSelfTest
                           !farLayer.InstancesData.Instances.Any(i => i.InstanceID == nearId),
                         "task8-lock: 搬层可撤销（实例回到原图层，InstanceID 不变）");
 
-                    // 撤销重建选择时也要摘掉锁定层里的实例（否则锁了能靠撤销恢复选中）
+                    // Undo rebuilding the selection must also drop instances on locked layers (otherwise locking could be bypassed via undo)
                     var curNear = nearLayer.InstancesData!.Instances.First(i => i.InstanceID == nearId);
                     docLock.SelectOnly(curNear);
                     docLock.SetLayerVisible(farLayer, false);
@@ -1601,7 +1601,7 @@ public static class MapeditSelfTest
                     Check(docLock.LockedLayerCount == 1, "task8-vis: 撤销后锁定层计数仍为 1");
                     docLock.SetLayerLocked(farLayer, false);
 
-                    // 全层锁定（视图菜单「锁定全部图层 / 解锁全部图层」）
+                    // Lock all layers (View menu "Lock All Layers / Unlock All Layers")
                     docLock.SelectOnly(nearLayer.InstancesData!.Instances.First());
                     int lockAll = docLock.SetAllLayersLocked(true);
                     Check(lockAll == roomLock.Layers.Count && docLock.LockedLayerCount == lockAll,
@@ -1612,7 +1612,7 @@ public static class MapeditSelfTest
                     Check(docLock.SetAllLayersLocked(false) == lockAll && docLock.LockedLayerCount == 0,
                         "task8-lock: 解锁全部图层清空锁定计数");
 
-                    // 锁定层的实例也不该被「删除」带走（对象列表 / 巡览等入口可以绕过选择过滤）
+                    // Instances on locked layers must not be swept away by "Delete" either (object list / navigator entries can bypass the selection filter)
                     var lockedTarget = nearLayer.InstancesData!.Instances.First();
                     var freeTarget = farLayer.InstancesData!.Instances.First();
                     uint freeTargetId = freeTarget.InstanceID;
@@ -1638,7 +1638,7 @@ public static class MapeditSelfTest
             // [group: pipette]
             if (Want("pipette"))
             {
-            // ---------------- P1-15 瓦片吸管取格链路 ----------------
+            // ---------------- P1-15 tile eyedropper cell pipeline ----------------
             {
                 using var gdHit = new GameData(liveWin);
                 using var docHit = new EditorDocument(gdHit, liveWin);
@@ -1703,7 +1703,7 @@ public static class MapeditSelfTest
             // [group: editor-files]
             if (Want("editor-files"))
             {
-            // ---------------- task-9 A61 最近打开（RecentFiles） ----------------
+            // ---------------- task-9 A61 recent files (RecentFiles) ----------------
             string recentPath = Path.Combine(fixture, "recent-test.json");
             var rec = new RecentFiles();
             Check(rec.Count == 0, "recent: 新列表为空");
@@ -1736,7 +1736,7 @@ public static class MapeditSelfTest
             Check(RecentFiles.FilePath(null).EndsWith("recent-files.json", StringComparison.OrdinalIgnoreCase),
                 "recent: 没有游戏根时退回本地应用数据");
 
-            // ---------------- task-9 D68 撤销上限与命令描述 ----------------
+            // ---------------- task-9 D68 undo limit and command descriptions ----------------
             string prefsPath = Path.Combine(fixture, "settings-test.json");
             if (File.Exists(prefsPath)) File.Delete(prefsPath);
             Check(EditorPrefs.DefaultUndoLimit == 100, "settings: 默认撤销上限 100");
@@ -1753,7 +1753,7 @@ public static class MapeditSelfTest
             Check(EditorPrefs.FilePath.EndsWith(Path.Combine("Neutraled", "settings.json"), StringComparison.OrdinalIgnoreCase),
                 "settings: 路径是 %APPDATA%\\Neutraled\\settings.json");
 
-            // 撤销栈：超过上限丢最旧 + 命令描述 + 补写/丢弃
+            // Undo stack: drop the oldest past the limit + command descriptions + backfill/discard
             using (var gdUndo = new GameData(liveWin))
             {
                 using var docUndo = new EditorDocument(gdUndo, liveWin);
@@ -1789,7 +1789,7 @@ public static class MapeditSelfTest
                 }
             }
 
-            // ---------------- task-9 E72 / task-10 导出房间图片（1× 渲染；默认不画脚手架） ----------------
+            // ---------------- task-9 E72 / task-10 room image export (1× render; scaffolding off by default) ----------------
             using (var gdExp = new GameData(liveWin))
             {
                 using var docExp = new EditorDocument(gdExp, liveWin);
@@ -1806,7 +1806,7 @@ public static class MapeditSelfTest
                     "export: 导出位图是房间原尺寸（不乘界面缩放）");
                 if (bmpPlain != null)
                 {
-                    // 空白房间整幅都是背景色：默认导出里网格线位置不该出现任何线条像素（x=16 是网格间隔位）。
+                    // An empty room is background color everywhere: in the default export no line pixel may appear at grid line positions (x=16 is a grid interval position).
                     var onLine = bmpPlain.GetPixel(16, 8);
                     var offLine = bmpPlain.GetPixel(20, 8);
                     Check(onLine.ToArgb() == offLine.ToArgb(), "export: 默认导出不画网格线（网格线位置与空白像素同色）");
@@ -1835,7 +1835,7 @@ public static class MapeditSelfTest
             // [group: selection-learn]
             if (Want("selection-learn"))
             {
-            // ---------------- task-10 P0-6b 从选区学习自动拼接规则 ----------------
+            // ---------------- task-10 P0-6b learn autotile rules from a selection ----------------
             using (var gdLearn = new GameData(liveWin))
             {
                 using var docLearn = new EditorDocument(gdLearn, liveWin);
@@ -1847,8 +1847,8 @@ public static class MapeditSelfTest
                 Check(learnOk, "learn: 原生瓦片层可用于学习");
                 if (learnOk)
                 {
-                    // 中心 tile 6 按 3 格间隔排成 4×4 = 16 个样本（8 邻域互不重叠），
-                    // 每个中心的 8 邻域都用同一模板 → 学习后每个方向应当 100% 一致。
+                    // Center tile 6 is laid out with 3-cell spacing in 4×4 = 16 samples (8-neighborhoods do not overlap),
+                    // each center's 8-neighborhood follows the same template → after learning every direction should be 100% consistent.
                     int[] template = { 2, 3, 4, 5, 7, 9, 11, 13 };
                     var centers = new List<Point>();
                     for (int cy = 2; cy <= 11; cy += 3)
@@ -1883,8 +1883,8 @@ public static class MapeditSelfTest
                             "learn: 约束描述用中文方向名");
                     }
 
-                    // 端到端（lead 指定的硬要求）：拿学到的规则，在只有中心格的空图层上补邻域，
-                    // 结果必须和源布局逐方向一致。
+                    // End to end (a hard requirement from lead): take the learned rules and fill the neighborhood on an empty layer that has only the center cells,
+                    // the result must match the source layout direction by direction.
                     var setE2E = new AutoTileRuleSet { Tileset = "task10_learn" };
                     setE2E.Rules.AddRange(learned.Rules);
                     var layerE2E = RoomEdit.AddTileLayer(gdLearn.Data, roomLearn, "LearnE2E", 1);
@@ -1899,8 +1899,8 @@ public static class MapeditSelfTest
                     }
                     Check(e2eMatch, "learn: 端到端补出的邻域与源布局一致（逐方向）");
 
-                    // 阈值：16 个样本里 3 个 Up 方向换成 tile 8 → 13/16 = 0.8125。
-                    // 默认 0.85 下这一方向不约束；阈值调到 0.8 又成为约束。
+                    // Threshold: 3 of the 16 samples switch Up to tile 8 → 13/16 = 0.8125.
+                    // At the default 0.85 this direction is unconstrained; at a 0.8 threshold it becomes a constraint again.
                     var layerNoise = RoomEdit.AddTileLayer(gdLearn.Data, roomLearn, "LearnNoise", 2);
                     int noiseLeft = 3;
                     foreach (var c in centers)
@@ -1930,9 +1930,9 @@ public static class MapeditSelfTest
                     Check(ruleNoisyLow != null && !ruleNoisyLow.IgnoredDirections[0] && ruleNoisyLow.NeighborTileIds[0] == template[0],
                         "learn: 阈值调到 0.8 后同一方向重新成为约束（阈值可配）");
 
-                    // 样本不足：单个 tile 99 中心 → 不生成规则，但记进 skipped。
+                    // Too few samples: a single tile 99 center → no rule is generated, but it is recorded in skipped.
                     var layerFew = RoomEdit.AddTileLayer(gdLearn.Data, roomLearn, "LearnFew", 3);
-                    // 用 (5,5) 而不是大坐标：tileset 的 tile 高可能是 32 → 640 高只有 20 行，写越界会静默失败。
+                    // Uses (5,5) rather than large coordinates: tileset tile height may be 32 → a 640-high room has only 20 rows, and out-of-range writes fail silently.
                     NativeTiles.Set(layerFew, 5, 5, NativeTiles.Value(99, 0));
                     var few = AutoTileLearn.Learn(new[] { layerFew }, null);
                     Check(few.Rules.Count == 0 && few.ScannedCells == 1, "learn: 样本不足的 tile 不生成规则");
@@ -1941,7 +1941,7 @@ public static class MapeditSelfTest
                     Check(AutoTileLearn.Learn(new UndertaleRoom.Layer?[] { null }, null).Rules.Count == 0,
                         "learn: 空层集合返回空结果（不抛）");
 
-                    // JSON 往返：置信度/样本数必须一起落盘，读回后 8 方向约束不变。
+                    // JSON round trip: confidence/sample counts must be persisted too; after reading back, the 8-direction constraints are unchanged.
                     var setSer = new AutoTileRuleSet { Tileset = "task10_roundtrip" };
                     if (ruleL != null) setSer.Rules.Add(ruleL);
                     string ruleJson = Path.Combine(fixture, "autotile-learn.json");
@@ -1980,7 +1980,7 @@ public static class MapeditSelfTest
             // [group: ui-feedback]
             if (Want("ui-feedback"))
             {
-            // ------------------------------------------------- task-11 A（P1-12）：菜单说明
+            // ------------------------------------------------- task-11 A (P1-12): menu descriptions
             Note("task-11：菜单 tooltip / 反馈队列 / 房间缩略图 / 笔刷历史");
             Check(MenuHelp.Count >= 70, $"menuhelp: 说明表覆盖 {MenuHelp.Count} 个菜单项（≥70）");
             Check(MenuHelp.Normalize("文件(&F)") == "文件(F)", "menuhelp: Normalize 去掉加速键 &");
@@ -2011,7 +2011,7 @@ public static class MapeditSelfTest
                 Note("SKIP menuhelp: 构造菜单失败（" + ex.GetType().Name + "）");
             }
 
-            // ------------------------------------------------- task-11 B（P1-9）：操作反馈队列
+            // ------------------------------------------------- task-11 B (P1-9): action feedback queue
             try
             {
                 using var bar = new FeedbackBar();
@@ -2040,7 +2040,7 @@ public static class MapeditSelfTest
                 Note("SKIP feedback: 无消息循环下构造控件失败（" + ex.GetType().Name + "）");
             }
 
-            // ------------------------------------------------- task-11 C（P1-7）：房间缩略图渲染
+            // ------------------------------------------------- task-11 C (P1-7): room thumbnail rendering
             using (var gdThumb = new GameData(liveWin))
             {
                 var roomThumb = RoomEdit.CreateBlankRoom(gdThumb.Data, gdThumb.Rooms.First(), "room_task11_thumb");
@@ -2059,7 +2059,7 @@ public static class MapeditSelfTest
                 Check(bigBmp.Width == 320 && bigBmp.Height == 160, "thumb: 缩略图绝不放大超过原尺寸");
             }
 
-            // ------------------------------------------------- task-04 A（P1-7）：房间缩略图缓存行为（RoomThumbCache）
+            // ------------------------------------------------- task-04 A (P1-7): room thumbnail cache behavior (RoomThumbCache)
             using (var gdCache = new GameData(liveWin))
             {
                 var roomA = RoomEdit.CreateBlankRoom(gdCache.Data, gdCache.Rooms.First(), "room_task04_cache_a");
@@ -2120,7 +2120,7 @@ public static class MapeditSelfTest
                 Check(cache.Count == 0 && Freed(lastBmp), "thumbcache: Dispose 释放全部位图且可重复调用");
             }
 
-            // ------------------------------------------------- task-11 D（P1-13）：笔刷历史与键
+            // ------------------------------------------------- task-11 D (P1-13): brush history and keys
             using (var gdBrush = new GameData(liveWin))
             {
                 var roomBrush = RoomEdit.CreateBlankRoom(gdBrush.Data, gdBrush.Rooms.First(), "room_task11_brush");
@@ -2152,7 +2152,7 @@ public static class MapeditSelfTest
                     Check(history.Count == 0 && history.Find(keyA) == null, "brush: Clear 清空历史");
                 }
             }
-            // ------------------------------------------------- task-04 B（P1-13）：笔刷缩略图缓存行为（BrushThumbCache）
+            // ------------------------------------------------- task-04 B (P1-13): brush thumbnail cache behavior (BrushThumbCache)
             {
                 static bool Freed(Bitmap? bmp)
                 {
@@ -2189,7 +2189,7 @@ public static class MapeditSelfTest
                 Check(brushCache.Count == 0, "brushcache: Dispose 可重复调用");
             }
 
-            // ------------------------------------------------- task-06：操作记录窗口落点夹取（FeedbackLogPlacement）
+            // ------------------------------------------------- task-06: feedback log window placement clamping (FeedbackLogPlacement)
             {
                 var waStd = new Rectangle(0, 0, 1920, 1040);
                 var popupStd = new Size(536, 339);
@@ -2303,18 +2303,18 @@ public static class MapeditSelfTest
                 Check(invariant, "placement: 任意输入都落在工作区留白内（窗口超大时退化为左上）");
             }
 
-            // ------------------------------------------------- task-08：瓦片调色板落点（TilePalettePlacement）
+            // ------------------------------------------------- task-08: tile palette placement (TilePalettePlacement)
             {
                 var waP = new Rectangle(0, 0, 1920, 1040);
-                var ownerP = new Rectangle(100, 60, 1000, 800);   // Right=1100、Top=60
+                var ownerP = new Rectangle(100, 60, 1000, 800);   // Right=1100, Top=60
                 var popP = new Size(536, 379);
 
-                // —— X：右侧充足 → 贴右叠 24
+                // —— X: enough room on the right → flush right, offset 24
                 var fitP = TilePalettePlacement.Compute(ownerP, popP, waP);
                 Check(fitP.X == ownerP.Right - popP.Width - TilePalettePlacement.OverlapRight,
                     "paletteplace: 右侧放得下时贴编辑器右缘并往左叠 24px");
 
-                // —— X：候选恰好等于右界（放得下的临界）与超出 1px
+                // —— X: candidate exactly at the right bound (the fitting limit) and 1px beyond
                 var exactEdgeP = new Rectangle(0, 60, waP.Width + 16, 800);   // Right = 1936 = wa.Right+16
                 var overEdgeP = new Rectangle(0, 60, waP.Width + 17, 800);    // Right = 1937
                 Check(TilePalettePlacement.Compute(exactEdgeP, popP, waP).X == waP.Right - popP.Width - TilePalettePlacement.Margin,
@@ -2322,61 +2322,61 @@ public static class MapeditSelfTest
                 Check(TilePalettePlacement.Compute(overEdgeP, popP, waP).X == waP.Right - popP.Width - TilePalettePlacement.Margin,
                     "paletteplace: 候选超出工作区右界 1px 时夹到右界");
 
-                // —— X：编辑器太窄/靠左 → 夹到左留白（不翻到屏幕左侧外）
+                // —— X: editor too narrow / too far left → clamped to the left margin (never flips outside the screen's left side)
                 var narrowP = new Rectangle(0, 60, 400, 800);
                 Check(TilePalettePlacement.Compute(narrowP, popP, waP).X == waP.Left + TilePalettePlacement.Margin,
                     "paletteplace: 编辑器太窄/靠左时夹到工作区左留白（实测无左右翻转）");
 
-                // —— X：编辑器本身超出工作区右缘 → 上界生效
+                // —— X: the editor itself exceeds the work area's right edge → upper bound applies
                 var beyondP = new Rectangle(1600, 60, 800, 800);   // Right = 2400 > 1920
                 Check(TilePalettePlacement.Compute(beyondP, popP, waP).X == waP.Right - popP.Width - TilePalettePlacement.Margin,
                     "paletteplace: 编辑器超出工作区右缘时夹到工作区右留白");
 
-                // —— X：左右都不足（窗口比工作区宽）→ 右对齐、左溢出
+                // —— X: not enough room on either side (window wider than the work area) → right-aligned, overflows left
                 var widePopP = new Size(waP.Width + 200, 300);
                 var overP = TilePalettePlacement.Compute(ownerP, widePopP, waP);
                 Check(overP.X == waP.Right - widePopP.Width - TilePalettePlacement.Margin && overP.X < waP.Left,
                     "paletteplace: 窗口比工作区宽时右对齐、左侧溢出（既有退化策略）");
 
-                // —— X：与工作区等宽 → 左溢出 8（右对齐策略的边界）
+                // —— X: same width as the work area → overflows left by 8 (boundary of the right-align strategy)
                 Check(TilePalettePlacement.Compute(ownerP, new Size(waP.Width, 300), waP).X == waP.Left - TilePalettePlacement.Margin,
                     "paletteplace: 窗口与工作区等宽时左溢出 8px");
 
-                // —— Y：编辑器顶边下移 90
+                // —— Y: editor top edge moved down 90
                 Check(fitP.Y == ownerP.Top + TilePalettePlacement.OwnerTopOffset,
                     "paletteplace: 垂直方向按编辑器顶边下移 90px");
 
-                // —— Y 下限：编辑器上沿在屏外
+                // —— Y lower bound: editor top edge off-screen
                 var aboveP = new Rectangle(100, -200, 1000, 800);
                 Check(TilePalettePlacement.Compute(aboveP, popP, waP).Y == waP.Top + TilePalettePlacement.Margin,
                     "paletteplace: 编辑器上沿在屏外时夹到工作区顶部留白");
 
-                // —— Y 上界：编辑器很靠下
+                // —— Y upper bound: editor far down
                 var lowP = new Rectangle(100, 700, 1000, 300);
                 Check(TilePalettePlacement.Compute(lowP, popP, waP).Y == waP.Bottom - popP.Height - TilePalettePlacement.Margin,
                     "paletteplace: 编辑器靠下时夹到工作区底部留白");
 
-                // —— Y：窗口比工作区高 → 下对齐、上溢出
+                // —— Y: window taller than the work area → bottom-aligned, overflows up
                 var tallPopP = new Size(400, waP.Height + 120);
                 var tallP = TilePalettePlacement.Compute(ownerP, tallPopP, waP);
                 Check(tallP.Y == waP.Bottom - tallPopP.Height - TilePalettePlacement.Margin && tallP.Y < waP.Top,
                     "paletteplace: 窗口比工作区高时下对齐、上溢出");
 
-                // —— 负坐标工作区（副屏在主屏左侧）
+                // —— negative-coordinate work area (secondary monitor left of the primary)
                 var waNegP = new Rectangle(-1920, -200, 1920, 1040);
-                var ownerNegP = new Rectangle(-1700, -100, 900, 700);   // Right=-800、Top=-100
+                var ownerNegP = new Rectangle(-1700, -100, 900, 700);   // Right=-800, Top=-100
                 var negP = TilePalettePlacement.Compute(ownerNegP, popP, waNegP);
                 Check(negP.X == ownerNegP.Right - popP.Width - TilePalettePlacement.OverlapRight && negP.X < 0 &&
                       negP.Y == ownerNegP.Top + TilePalettePlacement.OwnerTopOffset,
                     "paletteplace: 负坐标副屏内按同一策略定位（结果保持负坐标）");
 
-                // —— 零尺寸窗口不抛异常，结果仍落在工作区留白内
+                // —— a zero-size window throws no exception and the result still lands inside the work area's margins
                 var zeroP = TilePalettePlacement.Compute(ownerP, Size.Empty, waP);
                 Check(zeroP.X >= waP.Left + TilePalettePlacement.Margin && zeroP.X <= waP.Right - TilePalettePlacement.Margin &&
                       zeroP.Y >= waP.Top + TilePalettePlacement.Margin && zeroP.Y <= waP.Bottom - TilePalettePlacement.Margin,
                     "paletteplace: 零尺寸窗口不抛异常且落在工作区留白内");
 
-                // —— 单调性：编辑器右缘增大时落点非递减（不会左右反复翻转）
+                // —— monotonicity: as the editor's right edge grows the landing point is non-decreasing (no back-and-forth flipping)
                 bool monotonic = true;
                 int prevX = int.MinValue;
                 for (int ow = 0; ow <= 4000; ow += 50)
@@ -2387,7 +2387,7 @@ public static class MapeditSelfTest
                 }
                 Check(monotonic, "paletteplace: 编辑器右缘增大时 X 单调不减（无反复翻转）");
 
-                // —— 逐位等价：与提取前的内联公式（同一组输入）
+                // —— bit-for-bit equivalence with the pre-extraction inline formula (same inputs)
                 static Point LegacyPalette(Rectangle o, Size p, Rectangle a)
                 {
                     int lx = Math.Min(Math.Max(a.Left + 8, o.Right - p.Width - 24), a.Right - p.Width - 8);
@@ -2412,7 +2412,7 @@ public static class MapeditSelfTest
                     legacySameP &= TilePalettePlacement.Compute(sc.O, sc.P, sc.A) == LegacyPalette(sc.O, sc.P, sc.A);
                 Check(legacySameP, "paletteplace: 与提取前的内联公式逐位等价（行为未变）");
 
-                // —— 不变量：窗口不宽于工作区时，落点必在工作区留白内
+                // —— invariant: when the window is no wider than the work area, the landing point is always inside the work area's margins
                 bool invariantP = true;
                 var probesP = new (Rectangle O, Size P, Rectangle A)[]
                 {
@@ -2434,57 +2434,57 @@ public static class MapeditSelfTest
                 }
                 Check(invariantP, "paletteplace: 窗口不宽于工作区时 X 必落在左右留白之间");
 
-                // —— 同一输入重复调用结果一致（已有调色板再次打开走 Show/BringToFront、不重算位置，那部分在 OpenTilePalette 里）
+                // —— repeated calls with the same input give the same result (reopening an existing palette goes through Show/BringToFront without recomputing the position; that part lives in OpenTilePalette)
                 Check(TilePalettePlacement.Compute(ownerP, popP, waP) == fitP,
                     "paletteplace: 同一输入重复调用结果一致（纯函数无隐藏状态）");
             }
 
-            // ------------------------------------------------- task-09：窗口越界回收（WindowPlacementClamp）
+            // ------------------------------------------------- task-09: off-screen window recovery (WindowPlacementClamp)
             {
                 var waD = new Rectangle(0, 0, 1920, 1040);
 
-                // —— 已在工作区内：原样返回（不重排、不吸附到任何理想锚点）
+                // —— already inside the work area: returned as is (no rearrangement, no snapping to any ideal anchor)
                 var inD = new Rectangle(300, 200, 536, 379);
                 Check(WindowPlacementClamp.ClampInto(inD, waD) == inD,
                     "dpiplace: 完全在工作区内时原样返回（不改位置也不改尺寸）");
 
-                // —— 右越界 → 左移；下越界 → 上移
+                // —— past the right edge → move left; past the bottom edge → move up
                 Check(WindowPlacementClamp.ClampInto(new Rectangle(1700, 200, 536, 379), waD).X == waD.Right - 536,
                     "dpiplace: 右侧越界时左边移到工作区右缘内侧");
                 Check(WindowPlacementClamp.ClampInto(new Rectangle(300, 900, 536, 379), waD).Y == waD.Bottom - 379,
                     "dpiplace: 下侧越界时上边移到工作区下缘内侧");
 
-                // —— 左侧/上侧越界（用户把窗口拖到屏幕外）→ 拉回
+                // —— past the left/top edge (user dragged the window off-screen) → pulled back
                 Check(WindowPlacementClamp.ClampInto(new Rectangle(-200, -150, 536, 379), waD) == new Rectangle(0, 0, 536, 379),
                     "dpiplace: 左/上越界时拉回工作区左上角");
 
-                // —— 窗口比工作区大：物理放不下 → 退化为左上对齐，尺寸不变
+                // —— window larger than the work area: physically impossible → degrades to top-left alignment, size unchanged
                 var hugeD = new Rectangle(500, 500, 2400, 1600);
                 Check(WindowPlacementClamp.ClampInto(hugeD, waD) == new Rectangle(0, 0, 2400, 1600),
                     "dpiplace: 窗口比工作区大时退化为左上对齐（尺寸不变、标题栏仍可见）");
 
-                // —— 负坐标工作区（副屏在主屏左侧）
+                // —— negative-coordinate work area (secondary monitor left of the primary)
                 var waNegD = new Rectangle(-1920, 0, 1920, 1040);
-                // 窗口 (-100..436) 的右缘越过工作区右缘 0 ⇒ 左移到 -536 让右缘贴合工作区右界
+                // Window (-100..436) right edge passes the work area's right edge 0 ⇒ moved left to -536 so the right edge meets the work area's right bound
                 Check(WindowPlacementClamp.ClampInto(new Rectangle(-100, 300, 536, 379), waNegD) == new Rectangle(-536, 300, 536, 379),
                     "dpiplace: 负坐标工作区（左侧副屏）按同一规则夹取");
                 Check(WindowPlacementClamp.ClampInto(new Rectangle(-900, 300, 536, 379), waNegD) == new Rectangle(-900, 300, 536, 379),
                     "dpiplace: 负坐标工作区内未越界时原样返回（副屏正常摆放不受影响）");
 
-                // —— 工作区变小（换屏 / 任务栏变高）：原位置变成越界 → 夹回
+                // —— work area shrinks (monitor change / taller taskbar): the old position becomes out of bounds → clamped back
                 var waSmallD = new Rectangle(0, 0, 1280, 720);
-                // 原本 (300,200) 在 1280x720 里仍放得下 ⇒ 不动；换成右侧/下方都越界的 (900,500)
+                // (300,200) still fits in 1280x720 ⇒ unchanged; switch to (900,500), which is out of bounds on the right and bottom
                 Check(WindowPlacementClamp.ClampInto(inD, waSmallD) == inD,
                     "dpiplace: 工作区变小后仍然放得下的窗口不动");
                 Check(WindowPlacementClamp.ClampInto(new Rectangle(900, 500, 536, 379), waSmallD) == new Rectangle(1280 - 536, 720 - 379, 536, 379),
                     "dpiplace: 工作区变小后原位置越界，夹回新的右下边界");
 
-                // —— DPI 放大：WinForms 建议矩形把窗口撑到 804x569，越界后夹回（模拟探针实测场景）
+                // —— DPI scaling: the WinForms suggested rectangle inflates the window to 804x569, then it is clamped back (reproduces the probe scenario)
                 var scaledD = new Rectangle(1618, 770, 804, 569);
                 Check(WindowPlacementClamp.ClampInto(scaledD, new Rectangle(0, 0, 1718, 870)) == new Rectangle(1718 - 804, 870 - 569, 804, 569),
                     "dpiplace: 144DPI 建议矩形 804x569 越界后夹回（探针实测场景）");
 
-                // —— 尺寸永不变 + 幂等
+                // —— size never changes + idempotent
                 Check(WindowPlacementClamp.ClampInto(scaledD, waD).Size == scaledD.Size &&
                       WindowPlacementClamp.ClampInto(hugeD, waD).Size == hugeD.Size,
                     "dpiplace: 夹取永不改变窗口尺寸（只移动左上角）");
@@ -2492,7 +2492,7 @@ public static class MapeditSelfTest
                 Check(WindowPlacementClamp.ClampInto(onceD, waD) == onceD,
                     "dpiplace: 夹取幂等（连续两次结果相同，可在 DpiChanged 里安全重复调用）");
 
-                // —— IsFullyInside：边界恰好贴合算在内（避免「贴边被当越界」而反复移动）
+                // —— IsFullyInside: an exact flush fit counts as inside (so flush windows are not treated as out of bounds and moved repeatedly)
                 Check(WindowPlacementClamp.IsFullyInside(new Rectangle(1920 - 536, 1040 - 379, 536, 379), waD),
                     "dpiplace: 右/下边缘恰好贴合工作区算完全在内");
                 Check(!WindowPlacementClamp.IsFullyInside(new Rectangle(1920 - 535, 0, 536, 379), waD),
@@ -2508,7 +2508,7 @@ public static class MapeditSelfTest
             // [group: roomrefs]
             if (Want("roomrefs"))
             {
-            // ------------------------------------------------- task-12 A（P1-6）：房间顺序 / 引用扫描
+            // ------------------------------------------------- task-12 A (P1-6): room order / reference scan
             using (var gdOrder12 = new GameData(liveWin))
             {
                 var dataOrder12 = gdOrder12.Data;
@@ -2529,10 +2529,10 @@ public static class MapeditSelfTest
                     "roomorder: DistinctRooms 去重并保持顺序");
                 Check(RoomOrder.MoveTo(dataOrder12, r012, 3) == 3 && ReferenceEquals(dataOrder12.Rooms[3], r012),
                     "roomorder: MoveTo 把首房间移到下标 3");
-                // 此刻 [r1, r2, r3, r0, r4]
+                // now [r1, r2, r3, r0, r4]
                 Check(RoomOrder.MoveBefore(dataOrder12, r012, r312) == 2 && ReferenceEquals(dataOrder12.Rooms[2], r012),
                     "roomorder: 往前拖（MoveBefore）落在目标行上");
-                // 此刻 [r1, r2, r0, r3, r4]
+                // now [r1, r2, r0, r3, r4]
                 Check(RoomOrder.MoveBefore(dataOrder12, r012, r412) == 3 && ReferenceEquals(dataOrder12.Rooms[3], r012),
                     "roomorder: 往后拖（MoveBefore）修正偏移，落在目标行上");
                 Check(RoomOrder.MoveBefore(dataOrder12, r012, null) == roomCount12 - 1 &&
@@ -2561,7 +2561,7 @@ public static class MapeditSelfTest
                 Check(RoomOrder.SortByName(dataOrder12) == 0, "roomorder: 已经有序时 SortByName 返回 0（幂等）");
                 Check(RoomOrder.RestoreNames(dataOrder12, beforeSort12), "roomorder: 从排序结果恢复原顺序");
 
-                // 文档层：重排压一条可撤销记录，撤销后顺序回到原样
+                // Document layer: reordering pushes one undoable record; undo restores the original order
                 docOrder12.OpenRoom(r012);
                 while (docOrder12.CanUndo) docOrder12.Undo();
                 Check(!docOrder12.ReorderRoomBefore(r012, r112), "roomorder: 原地不动返回 false");
@@ -2594,7 +2594,7 @@ public static class MapeditSelfTest
                     Note("SKIP roomorder: data.win 原始顺序恰好已经是字典序，跳过排序撤销断言");
                 }
 
-                // 引用：模拟 doorRoom 站点（Target 是房间对象引用），重排资源下标后仍解析同一房间
+                // References: mimics a doorRoom site (Target is a room object reference); after reindexing it still resolves to the same room
                 var site12 = new RoomReferenceSite
                 {
                     CodeName = "房间 " + GameData.Name(r212.Name) + " 的创建代码",
@@ -2631,7 +2631,7 @@ public static class MapeditSelfTest
                 }
             }
 
-            // ------------------------------------------------- task-12 B（P2-7）：批量替换
+            // ------------------------------------------------- task-12 B (P2-7): bulk replace
             using (var gdReplace12 = new GameData(liveWin))
             using (var docReplace12 = new EditorDocument(gdReplace12, liveWin))
             {
@@ -2743,7 +2743,7 @@ public static class MapeditSelfTest
                 Check(!docReplace12.CanUndo, "replace: 无命中的替换不留撤销记录");
             }
 
-            // ------------------------------------------------- task-12 A：批量删除房间
+            // ------------------------------------------------- task-12 A: bulk room delete
             using (var gdDelete12 = new GameData(liveWin))
             using (var docDelete12 = new EditorDocument(gdDelete12, liveWin))
             {
@@ -2762,7 +2762,7 @@ public static class MapeditSelfTest
                 Check(dataDelete12.Rooms.Count == 1, "rooms: 房间表最后剩 1 个");
             }
 
-            // ------------------------------------------------- task-12 B：全章节替换的死亡备份（ForceBackup 不节流）
+            // ------------------------------------------------- task-12 B: death backup for whole-chapter replacement (ForceBackup, not throttled)
             {
                 string backupDir12 = Path.Combine(fixture, "backup-rotate");
                 Directory.CreateDirectory(backupDir12);
@@ -2788,23 +2788,23 @@ public static class MapeditSelfTest
                     "backup: ForceBackup 不节流，紧接着调用仍写备份");
             }
 
-                // ------------------------------------------------- task-14 A/B（P1-6 第三批）：数字房间索引 + 死引用
+                // ------------------------------------------------- task-14 A/B (P1-6 third batch): numeric room index + dead references
                 {
                     string fakeGml14 = string.Join("\n", new[]
                     {
-                        "doorRoom = 0;",              // 有效，下标 0
-                        "TargetRoom = 3;",            // 有效，大小写不敏感
-                        "nextRoom := 2;",             // 有效，:= 赋值
-                        "room_goto(4);",              // 有效，函数形式
-                        "room_goto_next();",          // 相对跳转，不算数字索引
-                        "room_goto_previous();",      // 同上
-                        "doorRoom = 9999;",           // 越界
-                        "room_goto(77);",             // 越界
-                        "// doorRoom = 5;",           // 注释里，不算
-                        "/* doorRoom = 4; */",        // 块注释里，不算
-                        "var s = \"doorRoom = 1\";",  // 字符串里，不算
-                        "var t = 'room_goto(2)';",    // 单引号字符串里，不算
-                        "doorRoom = room_dw_foo;",    // 按名，不是数字索引
+                        "doorRoom = 0;",              // valid, index 0
+                        "TargetRoom = 3;",            // valid, case-insensitive
+                        "nextRoom := 2;",             // valid, := assignment
+                        "room_goto(4);",              // valid, function form
+                        "room_goto_next();",          // relative jump, not a numeric index
+                        "room_goto_previous();",      // same as above
+                        "doorRoom = 9999;",           // out of range
+                        "room_goto(77);",             // out of range
+                        "// doorRoom = 5;",           // inside a comment, not counted
+                        "/* doorRoom = 4; */",        // inside a block comment, not counted
+                        "var s = \"doorRoom = 1\";",  // inside a string, not counted
+                        "var t = 'room_goto(2)';",    // inside a single-quoted string, not counted
+                        "doorRoom = room_dw_foo;",    // by name, not a numeric index
                     });
                     var hits14 = RoomReferences.FindDoorIndexReferences(fakeGml14, 5);
                     Check(hits14.Count == 6, $"roomref14: 假 GML 只认 6 处数字索引（实际 {hits14.Count}）：注释/字符串/按名都不算");
@@ -2824,10 +2824,10 @@ public static class MapeditSelfTest
                         "roomref14: room_goto 等内置名不当作房间名，room_dw_* 不是内置名");
                 }
 
-            // ------------------------------------------------- task-13 A/B（P1-6 补全）：引用扫描覆盖面 + 相对跳转
+            // ------------------------------------------------- task-13 A/B (P1-6 completion): reference scan coverage + relative jumps
             using (var gdRef13 = new GameData(liveWin))
             {
-                // ch1 的按名引用 = 0 是数据事实：ch1 的门全用 room_goto_next / room_next(room_next(room)) 这类相对跳转。
+                // Zero by-name references in ch1 is a data fact: ch1 doors all use relative jumps such as room_goto_next / room_next(room_next(room)).
                 var scan13 = RoomReferences.ScanDetailed(gdRef13.Data, null, 4000);
                 Note("roomref13 ch1: " + scan13.Summary);
                 Check(scan13.CodesScanned > 0, "roomref13: ch1 至少反编译到一段代码（扫描真的跑了）");
@@ -2844,7 +2844,7 @@ public static class MapeditSelfTest
                     Note("roomref14 ch1 idx site: " + sIx14.CodeName);
                 foreach (var d14 in scan13.DeadNamedReferences.Take(8))
                     Note($"roomref14 ch1 dead: {d14.Name} x{d14.Count}");
-                // ch1 实测：doorRoom = 数字 一处都没有，但剧情脚本里有 room_goto(数字)（98 处，全部有效）。
+                // Measured on ch1: not one doorRoom = number, but story scripts contain room_goto(number) (98 sites, all valid).
                 Check(scan13.DoorIndexReferences > 0, "roomref14: ch1 的 room_goto(数字) 形式被扫到（窄口径②）");
                 Check(scan13.Sites.Where(s => s.IsIndexed).All(s => s.Form == "room_goto"),
                     "roomref14: ch1 的数字索引全部是 room_goto(数字)，没有 doorRoom = 数字 的写法");
@@ -2871,7 +2871,7 @@ public static class MapeditSelfTest
                 Check(scan13.Sites.Any(s => s.CodeName.StartsWith("脚本 ", StringComparison.Ordinal)),
                     "roomref13: ch1 按名引用来源含脚本");
 
-                // ch4（可选）：真实存在 doorRoom = room_xxx 的章节，验证覆盖对象/PreCreate/脚本后能扫到。
+                // ch4 (optional): the chapter that really has doorRoom = room_xxx; verifies they are found once objects/PreCreate/scripts are covered.
                 string? realRoot13 = Path.GetDirectoryName(Path.GetDirectoryName(src));
                 string ch4Path13 = Environment.GetEnvironmentVariable("MAPEDIT_TEST_CH4") ?? "";
                 if (ch4Path13.Length == 0 && !string.IsNullOrEmpty(realRoot13))
@@ -2919,12 +2919,12 @@ public static class MapeditSelfTest
                     bool hasBookshelfRoom13 = gdCh4Ref13.Rooms.Any(
                         r => GameData.Name(r.Name) == "room_dw_church_bookshelf_npcroom");
                     Note("roomref13 ch4: 存在 room_dw_church_bookshelf_npcroom = " + hasBookshelfRoom13);
-                    // 按名阈值断言只在 data.Rooms 里真的存在该房间时执行；不存在就是死引用，
-                    // 由下面的 task-14 死引用断言覆盖（不重复、也不让「数据里没有这个名字」变成假 FAIL）。
+                    // The by-name threshold assertion runs only when the room really exists in data.Rooms; otherwise it is a dead reference,
+                    // covered by the task-14 dead-reference assertions below (no duplication, and "the name is not in the data" does not become a false FAIL).
                     if (!hasBookshelfRoom13)
                     {
-                        // 本机 ch4 的房间名是 bookshelf_puzzle1 / bookshelf_puzzle2 一类，没有 *_npcroom 版本：
-                        // 这个名字在代码里被引用但 data.Rooms 里不存在 = 原版死引用（task-14 已单独断言 4 处）。
+                        // On this machine ch4's room names are like bookshelf_puzzle1 / bookshelf_puzzle2, with no *_npcroom versions:
+                        // the name is referenced in code but missing from data.Rooms = a vanilla dead reference (task-14 already asserts 4 of them separately).
                         Note("roomref13 ch4: room_dw_church_bookshelf_npcroom 不在 data.Rooms 里 → 属死引用，"
                              + "改由 task-14 的死引用断言覆盖（4 处），这里不再重复按名阈值断言");
                     }
@@ -2942,7 +2942,7 @@ public static class MapeditSelfTest
                         Check(RoomReferences.ReferrerCount(scanCh4.Sites, roomCh4Target13) >= 3,
                             "roomref13 ch4: ReferrerCount 与 ReferrersOf 口径一致");
                     }
-                    // task-14：数字房间索引（ch4 的门 96% 写成 doorRoom = 数字）+ 死引用分档。
+                    // task-14: numeric room index (96% of ch4 doors are written as doorRoom = number) + dead-reference tiers.
                     Note("roomref14 ch4 lantern 房间：" + string.Join("、", gdCh4Ref13.Rooms.Select(r => GameData.Name(r.Name))
                         .Where(n => n.Contains("lantern", StringComparison.OrdinalIgnoreCase)).Take(12)));
                     Check(scanCh4.DoorIndexReferences >= 300,
@@ -2970,7 +2970,7 @@ public static class MapeditSelfTest
                             "roomref14 ch4: 数字索引换算成房间后 ReferrerCount 能找到 darkbell 的引用");
                     }
 
-                    // ---- 房间条件解析：把 room == N 换成房间名（汉化组靠这个认出场景） ----
+                    // ---- Room condition parsing: turns room == N into a room name (translators rely on this to recognize scenes) ----
                     Check(VanillaDialogueEditDialog.RoomConstraintOf("room == 45 && x > 140") == 45,
                         "room: 条件里的 room == N 解析出索引");
                     Check(VanillaDialogueEditDialog.RoomConstraintOf("room==7") == 7,
@@ -2988,8 +2988,8 @@ public static class MapeditSelfTest
                     Check(vcRoom.RoomNameOf(-1) == null && vcRoom.RoomNameOf(int.MaxValue) == null,
                         "room: 越界/负数返回 null 不抛");
 
-                    // 上下文：每条对白都记录自己在事件代码里的行号 —— UI 靠它把「一段剧情/战斗」的句子按代码顺序排出来，
-                    // 翻译才看得出前一句/后一句是什么。
+                    // Context: every dialogue line records its line number in the event code — the UI uses it to order the sentences of "a story/battle" in code order,
+                    // which is what lets translators see the previous/next sentence.
                     UndertaleGameObject? ctxObj = null;
                     VanillaObjectInfo? ctxInfo = null;
                     foreach (var cand in gdCh4Ref13.Data.GameObjects)
@@ -3007,7 +3007,7 @@ public static class MapeditSelfTest
                             "context: 解析顺序与代码行号顺序一致（对话流可按行号还原）");
                     }
 
-                    // 与版本无关的强断言：ch4 的按名引用确实被扫到，而且每条都解析到了真实的房间对象。
+                    // Version-independent strong assertion: ch4's by-name references are really found, and each resolves to a real room object.
                     Check(scanCh4.CodesScanned > 0, "roomref13 ch4: 扫描了 >0 段代码");
                     Check(scanCh4.Sites.Count > 0, "roomref13 ch4: 扫到按名引用（对象事件/脚本路径生效）");
                     Check(scanCh4.Sites.All(s => s.Target != null), "roomref13 ch4: 每条按名引用都解析到了房间对象");
@@ -3023,11 +3023,11 @@ public static class MapeditSelfTest
             // [group: shortcuts]
             if (Want("shortcuts"))
             {
-            // ===== task-15 A/B：菜单快捷键文案跟随键位表 + 统一 ResolveCommand =====
+            // ===== task-15 A/B: menu shortcut text follows the keymap + unified ResolveCommand =====
             {
                 Keymap.ResetToDefaults();
 
-                // A 项：菜单不再写死 ShortcutKeys，而是把 Keymap 的绑定渲染成 ShortcutKeyDisplayString。
+                // Item A: menus no longer hard-code ShortcutKeys; the Keymap binding is rendered into ShortcutKeyDisplayString.
                 var t15MenuUndo = new System.Windows.Forms.ToolStripMenuItem("撤销");
                 var t15MenuRedo = new System.Windows.Forms.ToolStripMenuItem("重做");
                 var t15MenuSave = new System.Windows.Forms.ToolStripMenuItem("保存");
@@ -3053,7 +3053,7 @@ public static class MapeditSelfTest
                 Check(t15MenuDelete.ShortcutKeyDisplayString == Keymap.Describe(Keymap.Get(EditorCommand.Delete)),
                     "menu: 删除显示文案 == Keymap.Describe(Delete)");
 
-                // 全部命令：Apply 之后文案与键位表一致（覆盖任务要求的 32 项清单与其余命令）。
+                // All commands: after Apply the text matches the keymap (covers the 32-item list from the task plus the remaining commands).
                 int t15Applied = 0;
                 int t15Mismatch = 0;
                 foreach (var t15Cmd in Keymap.Commands)
@@ -3066,7 +3066,7 @@ public static class MapeditSelfTest
                 Check(t15Applied >= 50, "menu: 遍历到的命令数 >= 50（清单覆盖检查有实际意义）");
                 Check(t15Mismatch == 0, "menu: 所有命令 Apply 后的文案都等于键位表当前绑定");
 
-                // 改绑之后：Refresh 让已存在的菜单项立刻换成新键位文案；恢复默认再换回来。
+                // After rebinding: Refresh makes existing menu items show the new key text immediately; restoring defaults switches it back.
                 Keymap.Set(EditorCommand.Undo, Keys.Control | Keys.U);
                 Check(MenuShortcuts.Describe(EditorCommand.Undo) == "Ctrl+U", "menu: 改绑后 Describe 反映新键位");
                 Check(MenuShortcuts.Refresh(t15MenuUndo), "menu: 已注册的菜单项能被 Refresh 刷新");
@@ -3076,14 +3076,14 @@ public static class MapeditSelfTest
                 MenuShortcuts.Refresh(t15MenuUndo);
                 Check(t15MenuUndo.ShortcutKeyDisplayString == "Ctrl+Z", "menu: 恢复默认后菜单文案回到 Ctrl+Z");
 
-                // 无绑定时显示空串（菜单不显示任何键位）。
+                // With no binding an empty string is shown (the menu displays no key at all).
                 Keymap.Set(EditorCommand.Save, Keys.None);
                 var t15MenuNoKey = new System.Windows.Forms.ToolStripMenuItem("保存");
                 MenuShortcuts.Apply(t15MenuNoKey, EditorCommand.Save);
                 Check(t15MenuNoKey.ShortcutKeyDisplayString == "", "menu: 命令没有绑定时不显示任何快捷键");
                 Keymap.ResetToDefaults();
 
-                // 递归刷新：父菜单展开时子项文案一起重算（EditorForm 用它挂 DropDownOpening）。
+                // Recursive refresh: opening a parent menu recomputes its children's text too (EditorForm hooks DropDownOpening for this).
                 var t15Parent = new System.Windows.Forms.ToolStripMenuItem("父");
                 var t15Child1 = new System.Windows.Forms.ToolStripMenuItem("子1");
                 var t15Child2 = new System.Windows.Forms.ToolStripMenuItem("子2");
@@ -3099,7 +3099,7 @@ public static class MapeditSelfTest
                     "menu: RefreshAll 递归刷新子菜单文案");
                 Keymap.ResetToDefaults();
 
-                // B 项：统一解析。不再需要画布焦点也能用全局动作，画布专属动作仍受焦点限制。
+                // Item B: unified resolution. Global actions work without canvas focus now; canvas-only actions are still focus-restricted.
                 Check(Keymap.ResolveCommand(Keys.Control | Keys.Z, false, true) == EditorCommand.Undo,
                     "key: Ctrl+Z → 撤销");
                 Check(Keymap.ResolveCommand(Keys.Control | Keys.Shift | Keys.Z, false, true) == EditorCommand.Redo,
@@ -3123,7 +3123,7 @@ public static class MapeditSelfTest
                 Check(Keymap.ResolveCommand(Keys.V, true, true) == EditorCommand.FlipH,
                     "key: 画布焦点 + 选中集非空时裸 V = 水平翻转（情境优先）");
 
-                // 改绑之后旧键必须立刻失效（这正是原来硬编码 switch 的缺陷所在）。
+                // After rebinding the old key must stop working immediately (exactly the flaw of the former hard-coded switch).
                 Keymap.Set(EditorCommand.Redo, Keys.Control | Keys.Shift | Keys.Y);
                 Check(Keymap.ResolveCommand(Keys.Control | Keys.Y, false, true) == null,
                     "key: 改绑后旧的 Ctrl+Y 立刻失效");
@@ -3133,7 +3133,7 @@ public static class MapeditSelfTest
                     "key: 改绑后的新键 Ctrl+Shift+Y → 重做");
                 Keymap.ResetToDefaults();
 
-                // 文本框焦点：只放行保存/另存/打开/全屏/缩放，字母与选择键留给文本框。
+                // Text-box focus: only save/save as/open/fullscreen/zoom pass through; letters and selection keys stay with the text box.
                 Check(Keymap.ResolveCommand(Keys.Control | Keys.A, false, true, textInput: true) == null,
                     "key: 文本框焦点下 Ctrl+A 不解析为全选实例（留给文本框全选）");
                 Check(Keymap.ResolveCommand(Keys.Control | Keys.S, false, true, textInput: true) == EditorCommand.Save,
@@ -3141,7 +3141,7 @@ public static class MapeditSelfTest
                 Check(Keymap.ResolveCommand(Keys.Control | Keys.Z, false, true, textInput: true) == null,
                     "key: 文本框焦点下 Ctrl+Z 留给文本框自己的撤销");
 
-                // Ctrl+= / Ctrl+- 与数字键盘等价（任务 B 要求四键都能触发）。
+                // Ctrl+= / Ctrl+- are equivalent to the numeric keypad (task B requires all four keys to trigger).
                 Check(Keymap.ResolveCommand(Keys.Control | (Keys)187, false, true) == EditorCommand.ZoomIn,
                     "key: Ctrl+= 放大");
                 Check(Keymap.ResolveCommand(Keys.Control | Keys.Add, false, true) == EditorCommand.ZoomIn,
@@ -3164,7 +3164,7 @@ public static class MapeditSelfTest
             // [group: catalog-static]
             if (Want("catalog-static"))
             {
-            // ---- task-16 A：共用分类器（P2-2）与对象过滤 ----
+            // ---- task-16 A: shared classifier (P2-2) and object filtering ----
             {
                 Check(ObjectCategoryInfo.All.Length == 8, "category: 8 类齐全");
                 Check(ObjectCategoryInfo.All[0] == ObjectCategory.Collision
@@ -3269,7 +3269,7 @@ public static class MapeditSelfTest
                     && ObjectFilter.CountMatches(filterItems, "sign", null) == 1,
                     "filter: 分类与文字条件按 AND 叠加计数");
 
-                // ---- 实体能力判定：按原版机制（父类 + 实例战斗字段），名字 token 只作兜底 ----
+                // ---- Entity capability detection: by vanilla mechanics (parent class + instance battle fields); name tokens are only a fallback ----
                 Check(EntityCapabilities.LooksLikeBattleFields("mydmg = 10;\nmyself = 2;"),
                     "cap: 行首 mydmg/myself 赋值算敌人字段");
                 Check(!EntityCapabilities.LooksLikeBattleFields("global.myfight = 0;"),
@@ -3299,7 +3299,7 @@ public static class MapeditSelfTest
                 Check(capNpc.Kind == EntityKind.Interactive && capNpc.CanDialogue,
                     "cap: 有 Other_10 交互事件的对象可加对话");
 
-                // ---- 动态创建索引（SpawnIndex）：房间实例表里没有的实体，靠创建点两跳定位 ----
+                // ---- Dynamic spawn index (SpawnIndex): entities absent from the room instance table are located via two hops through their spawn point ----
                 var spawnSite = new SpawnSite
                 {
                     Spawned = "obj_a",
@@ -3328,7 +3328,7 @@ public static class MapeditSelfTest
                     Check(true, "spawn: ch5 没有创建索引缓存，跳过真实数据断言");
                 }
 
-                // ---- 汉化组视角：这句是不是还没翻译（lang 表已译行是中文，未译行还是英文） ----
+                // ---- Translator's view: is this line still untranslated (in the lang table translated lines are Chinese, untranslated lines still English) ----
                 Check(VanillaText.LooksUntranslated("Hello there!"), "trans: 纯英文句子算待译");
                 Check(!VanillaText.LooksUntranslated("你好，世界"), "trans: 中文句子算已译");
                 Check(!VanillaText.LooksUntranslated("Gerson Boom 签名"), "trans: 中文里夹英文人名仍算已译");
@@ -3338,7 +3338,7 @@ public static class MapeditSelfTest
                 Check(VanillaText.HasCjk("アイスクリーム"), "trans: 日文假名也算已译（汉化包的日文行不动）");
                 Check(VanillaText.OneLine("Hello&there/%") == "Hello ⏎ there", "trans: OneLine 把换行压成 ⏎");
 
-                // ---- 对话头像：由文本控制码 / 命令流静态还原（obj_face + scr_speaker） ----
+                // ---- Dialogue face: statically reconstructed from text control codes / the command stream (obj_face + scr_speaker) ----
                 {
                     int fc = 0, fe = 0;
                     FaceCodes.Scan("\\FS \\EB hi", ref fc, ref fe);
@@ -3373,7 +3373,7 @@ public static class MapeditSelfTest
                         Check(fm.Speakers.Count == 0, "face: ch1 没有 scr_speaker，名字表为空且不抛");
                         Check(fm.FcOf("susie") == 0 && fm.FcOf(null) == 0, "face: 未知说话人回退为 0");
                         Check(FaceMap.Load(vcFace, 99).Slots.Count > 0, "face: chapter 越界只影响分支求值、不抛");
-                        // 改头像：fc/fe ↔ 控制码字符必须能双向还原（F 与 E 的映射是 obj_writer 里两套不同的表）。
+                        // Face change: fc/fe ↔ control-code characters must round-trip (F and E map through two different tables in obj_writer).
                         Check(FaceMap.FCharForFc(1) == 'S' && FaceMap.FCharForFc(6) == 's' && FaceMap.FCharForFc(20) == 'K',
                             "face: fc → \\F 字符 1/6/20 → S/s/K");
                         Check(FaceMap.ECharForFe(0) == '0' && FaceMap.ECharForFe(11) == 'B' && FaceMap.ECharForFe(36) == 'a',
@@ -3384,7 +3384,7 @@ public static class MapeditSelfTest
                     }
                 }
 
-                // ---- 剧本视图：事件代码 → 卡片流（跨对象通读一段剧情用） ----
+                // ---- Script view: event code → card flow (for reading a whole story segment across objects) ----
                 {
                     var flow = StoryScript.Parse(
                         "c_speaker(\"susie\");\n" +
@@ -3418,7 +3418,7 @@ public static class MapeditSelfTest
                     Check(StoryScript.Parse("var x = 1;\nfoo();", null).Count == 0, "story: 普通代码不产卡");
                     Check(StoryScript.Describe(flow).Contains("susie"), "story: Describe 摘要里带说话人");
 
-                    // ---- 人话映射（HumanText）：只做呈现，必须覆盖 DELTARUNE 最常用的事件 ----
+                    // ---- Human-readable mapping (HumanText): presentation only, must cover DELTARUNE's most common events ----
                     Check(HumanText.Event("Other_10") == "玩家按交互键时", "human: Other_10 = 玩家按交互键时");
                     Check(HumanText.Event("Create_0") == "实例被创建时", "human: Create_0 = 实例被创建时");
                     Check(HumanText.Event("Step_0").Contains("每帧"), "human: Step_0 = 每帧");
@@ -3432,7 +3432,7 @@ public static class MapeditSelfTest
                     Check(HumanText.Depth(0).Contains("默认"), "human: depth 0 说成默认层");
                 }
 
-                // ---- 头像：附加图层与自定义图登记表 ----
+                // ---- Faces: overlay layers and the custom image registry ----
                 {
                     var fmL = new FaceMap();
                     fmL.ParseForTest("if (global.fc == 4)\n{\n  draw_sprite_ext(642, 0, x, y, 1, 1, 0, 16777215, 1);\n  draw_sprite_ext(face, 0, x, y, 1, 1, 0, 16777215, 1);\n  face = 561;\n}", 2);
@@ -3473,7 +3473,7 @@ public static class MapeditSelfTest
                     }
                 }
 
-                // ---- 分类判定复用同一份机制名单（原版优先，名字兜底） ----
+                // ---- Classification reuses the same mechanic list (vanilla first, names as fallback) ----
                 Check(ObjectCategoryRules.ClassifyCore("obj_headhathy", new[] { "obj_darkener" }, null, null,
                         new[] { "mydmg = 7;" }) == ObjectCategory.Battle,
                     "cat: obj_headhathy 按战斗字段归战斗");
@@ -3486,7 +3486,7 @@ public static class MapeditSelfTest
                         new[] { "myself = 0;" }) != ObjectCategory.Battle,
                     "cat: 主角系不因 myself 归战斗");
 
-                // ---- task-16 C：章节统计与数据质检（P2-8） ----
+                // ---- task-16 C: chapter statistics and data QA (P2-8) ----
                 Check(ChapterStats.Build(null).Count == 0, "stats: null 数据返回空表");
                 Check(ChapterStats.AllIssueKinds.Length == 7, "stats: 7 条质检规则齐备");
                 Check(ChapterStats.AllIssueKinds.All(k => ChapterStats.IssueName(k).Length > 0
@@ -3621,7 +3621,7 @@ public static class MapeditSelfTest
             var fakeOther = Path.Combine(fakeProj, "Other.cs");
             File.WriteAllText(fakeEntry, "// fake entry\n");
             File.WriteAllText(fakeOther, "// fake other\n");
-            // bin/ 下的生成物不是构建输入，必须被新鲜度扫描忽略。
+            // Generated files under bin/ are not build inputs and must be ignored by the freshness scan.
             var fakeBin = Path.Combine(fakeProj, "bin", "Release");
             Directory.CreateDirectory(fakeBin);
             var fakeGenerated = Path.Combine(fakeBin, "Generated.cs");
@@ -3676,9 +3676,9 @@ public static class MapeditSelfTest
             Check(Groups.Any(g => string.Equals(g.Id, "identity", StringComparison.OrdinalIgnoreCase)),
                 "identity: 契约表包含 identity 自身");
 
-            // ---- 任务 11：源码内容身份（manifest-sha256-v1）----
-            // mtime 既能被「改完内容再把时间戳改回去」绕过，也会把「只 touch / 换行风格不同」误报成过期；
-            // 这里验证内容判据本身：收集规则、排序、行尾归一、以及构建期与运行期算出同一个哈希。
+            // ---- Task 11: source content identity (manifest-sha256-v1) ----
+            // mtime can be bypassed by "edit the content, then set the timestamp back", and it also reports "touch only / different line endings" as stale;
+            // this verifies the content criterion itself: collection rules, ordering, line-ending normalization, and build-time and run-time computing the same hash.
             var contentRoot = Path.Combine(fixture, "identity", "content");
             var contentProj = Path.Combine(contentRoot, "mapedit", "src", "ntl-mapedit");
             Directory.CreateDirectory(Path.Combine(contentProj, "bin", "Release"));
@@ -3743,7 +3743,7 @@ public static class MapeditSelfTest
             // [group: codews]
             if (Want("codews"))
             {
-            // ---------------- 代码工作区（studio 合并）----------------
+            // ---------------- Code workspace (studio merge) ----------------
             try
             {
                 var rules = CodeSyntax.Build();
@@ -3774,14 +3774,14 @@ public static class MapeditSelfTest
                 Check(CodeWorkspace.LogPath.EndsWith("dr-api.log", StringComparison.OrdinalIgnoreCase), "codews: 日志路径指向 dr-api.log");
                 Check(CodeWorkspace.ReadLogTail(5) is not null, "codews: 读日志尾部不抛异常");
 
-                // ---- 原版代码（只读）----
+                // ---- Vanilla code (read-only) ----
                 var vdir2 = CodeWorkspace.VanillaDirFor(2);
                 Check(Path.IsPathRooted(vdir2) && vdir2.EndsWith(Path.Combine("vanilla", "ch2"), StringComparison.OrdinalIgnoreCase),
                     "codews: 原版代码缓存目录按章隔离（vanilla\\ch2）");
                 Check(CodeWorkspace.VanillaDirFor(0).EndsWith("ch1", StringComparison.OrdinalIgnoreCase),
                     "codews: 章号不认识时兜底 ch1");
-                // 不能用 vdir2（ch2）做「未导出」断言：这台机器上开发者可能已经真的导出过 ch2，
-                // 断言会随环境漂移。改用一个必然不存在的临时目录。
+                // vdir2 (ch2) cannot be used for the "not exported" assertion: on this machine the developer may really have exported ch2,
+                // which would make the assertion drift with the environment. Use a temp directory that is guaranteed not to exist.
                 var vmissing = Path.Combine(Path.GetTempPath(), "ntl-vanilla-missing-" + Guid.NewGuid().ToString("N"));
                 Check(!CodeWorkspace.VanillaDirReady(null) && !CodeWorkspace.VanillaDirReady(vmissing),
                     "codews: 没导出时 VanillaDirReady=false");
@@ -3811,8 +3811,8 @@ public static class MapeditSelfTest
                     try { Directory.Delete(vtmp, true); } catch { }
                 }
 
-                // ---- 原版代码树的来源身份 / 过期检测 ----
-                // 背景：每次部署都会重写 data.win，树里还是上一次导出的代码；界面不提示就是静默错误。
+                // ---- Vanilla code tree source identity / staleness detection ----
+                // Background: every deployment rewrites data.win while the tree still holds the previous export; without a UI warning this is a silent error.
                 var vsrc = Path.Combine(Path.GetTempPath(), "ntl-vsrc-" + Guid.NewGuid().ToString("N") + ".win");
                 var vsrcOther = Path.Combine(Path.GetTempPath(), "ntl-vsrc-other-" + Guid.NewGuid().ToString("N") + ".win");
                 var vdirSrc = Path.Combine(Path.GetTempPath(), "ntl-vsrc-tree-" + Guid.NewGuid().ToString("N"));
@@ -3836,7 +3836,7 @@ public static class MapeditSelfTest
                         + "outDir\t" + vdirSrc + "\n");
 
                     var vsInfo = VanillaSource.Read(vdirSrc);
-                    // Read 返回可空；断言里仍要检查「读到了」，这里补一个非空占位让后续比较不必到处写 !
+                    // Read returns nullable; the assertion still checks "it was read", and this non-null placeholder saves writing ! everywhere in later comparisons
                     if (vsInfo == null) vsInfo = new VanillaSourceInfo("(none)", -1, -1, null);
                     Check(vsInfo.SourcePath != "(none)" && vsInfo.Length == vsFile.Length
                           && vsInfo.MtimeUtcTicks == vsFile.LastWriteTimeUtc.Ticks
@@ -3859,7 +3859,7 @@ public static class MapeditSelfTest
                     Check(VanillaSource.Compare(vsInfo, vsrcOther, out var vsWhyOther) == VanillaFreshness.Stale && vsWhyOther.Contains("导出自"),
                         "vanilla: 换成另一个 data.win -> Stale 且说明导出自哪个文件");
 
-                    // 先算 Compare 再断言：写在 && 右侧的话 out 变量在短路时未赋值，CS0165。
+                    // Compute Compare before asserting: on the right of && the out variable is unassigned when short-circuited, CS0165.
                     var vsNoneState = VanillaSource.Compare(null, vsrc, out var vsWhyNone);
                     Check(VanillaSource.Read(vmissing) == null && vsNoneState == VanillaFreshness.Unknown,
                         "vanilla: 没有 summary.txt -> 读不到记录判为 Unknown（" + vsWhyNone + "）");
@@ -3878,9 +3878,9 @@ public static class MapeditSelfTest
                         "vanilla: 路径比较忽略大小写与尾部分隔符");
                     Check(!VanillaSource.SamePath(vsrc, vsrcOther), "vanilla: 不同文件不算同一来源");
 
-                    // ---- 导出期间源被改过（任务 14）：不得判 Fresh，也不得降级成「没有记录」 ----
-                    // summary.txt 由 dump-code 写；这里直接构造各种标记值。vsrc 此刻大小/时间都与记录一致，
-                    // 所以除了标记本身，没有任何别的理由判 Stale —— 断言能钉住「只看标记就变 Suspect」。
+                    // ---- Source changed during export (task 14): must not be judged Fresh, nor degrade to "no record" ----
+                    // summary.txt is written by dump-code; various marker values are constructed directly here. vsrc's size/time match the record at this point,
+                    // so there is no reason besides the marker itself to judge Stale — the assertion pins down that the marker alone yields Suspect.
                     Func<string?, string> vcSummary = marker =>
                         VanillaSource.KeySource + "\t" + vsrc + "\n"
                         + VanillaSource.KeyLength + "\t" + new FileInfo(vsrc).Length + "\n"
@@ -3931,9 +3931,9 @@ public static class MapeditSelfTest
                     try { Directory.Delete(vdirChanged, true); } catch { }
                 }
 
-                // ---- 树的自绘颜色（任务 14 界面验证发现）----
-                // OwnerDrawText 下早期实现写死「有子节点=亮、叶子=灰」，把节点上的 ForeColor
-                // （过期/未校验/导出期间变化）全吞了 —— 界面看不出树已经旧了。
+                // ---- Tree owner-draw colors (found by the task 14 UI verification) ----
+                // With OwnerDrawText the early implementation hard-coded "has children = bright, leaf = gray", swallowing the nodes' ForeColor
+                // (stale / unverified / changed during export) — the UI could not show the tree was outdated.
                 var tcRed = new TreeNode("x") { ForeColor = Theme.Red };
                 tcRed.Nodes.Add(new TreeNode("child"));
                 Check(CodeWorkspace.TreeTextColor(tcRed) == Theme.Red,
@@ -3966,8 +3966,8 @@ public static class MapeditSelfTest
             if (printContract)
                 foreach (var kv in groupChecks.OrderBy(k => k.Key, StringComparer.Ordinal))
                     Console.WriteLine("CONTRACT-ACTUAL " + kv.Key + "=" + kv.Value);
-            // 契约下限：抓「组块执行了、但断言被跳过 / 该组断言在旧版程序集里还不存在」。
-            // 这是进程内一致性检查，对「实现本机制之前构建的旧 DLL」无效——那种情况由运行前的源码新鲜度判定拦下。
+            // Contract floor: catches "the block ran but its assertions were skipped / the group's assertions do not exist in an old assembly".
+            // This is an in-process consistency check and does nothing for "an old DLL built before this mechanism" — that case is stopped by the pre-run source freshness check.
             foreach (var g in Groups)
             {
                 bool ran = wantAll || string.Equals(filter, g.Id, StringComparison.OrdinalIgnoreCase);
@@ -3989,7 +3989,7 @@ public static class MapeditSelfTest
         }
     }
 
-    /// <summary>自测分组：每组对应源码里一段连续测试区，--filter 只跑其中一组。</summary>
+    /// <summary>Self-test groups: each group is one contiguous test section of the source; --filter runs just one of them.</summary>
     public sealed record GroupSpec(string Id, string Title, int MinChecks);
 
     public static IReadOnlyList<GroupSpec> Groups { get; } = new GroupSpec[]
@@ -4017,7 +4017,7 @@ public static class MapeditSelfTest
         new("identity",        "自测程序集身份 / 源码内容校验 / 断言契约", 27),
     };
 
-    /// <summary>打印全部测试组（mapedit-test --list-groups）。</summary>
+    /// <summary>Prints all test groups (mapedit-test --list-groups).</summary>
     public static void ListGroups()
     {
         Console.WriteLine("MER 自测分组（mapedit-test --filter <组>；默认跑全部）：");
@@ -4027,27 +4027,27 @@ public static class MapeditSelfTest
     }
 
     /// <summary>
-    /// 打印程序集身份，并把「这份 dll 是否由当前源码构建」用**内容**判据核实：
-    /// 构建时生成的 SourceIdentityInfo 里内嵌了源码清单哈希，这里重新采集并比较。
-    /// 返回 0 = 可以继续；3 = 身份不满足（独立退出码，和断言失败 1、参数错误 2 区分开）。
+    /// Prints the assembly identity and verifies "was this dll built from the current source" with a **content** criterion:
+    /// The build-time SourceIdentityInfo embeds the source manifest hash; it is collected again here and compared.
+    /// Returns 0 = may continue; 3 = identity not satisfied (a distinct exit code, kept apart from assertion failure 1 and bad arguments 2).
     ///
-    /// 为什么不再用 mtime 阻塞：时间戳只能说明「文件被动过」，既会被「改了内容再把时间戳改回去」绕过，
-    /// 也会把「只 touch / 换行风格不同」误报成过期。内容一致才是真的同源。
-    /// mtime 结论仍然打印（MTIME 行）作为诊断，但不再是放行判据。
+    /// Why mtime no longer blocks: a timestamp only shows "the file was touched", it can be bypassed by "edit the content, then set the timestamp back",
+    /// and it reports "touch only / different line endings" as stale. Identical content is the only real proof of the same source.
+    /// The mtime verdict is still printed (MTIME line) as a diagnostic, but it no longer decides.
     /// </summary>
     private static int CheckAssemblyIdentity(string? expectAssembly, bool allowStale)
     {
         var asm = SelfTestIdentity.DescribeAssembly();
         Console.WriteLine(asm.ToLine());
 
-        // 内嵌清单由 ntl-mapedit.csproj 的 GenerateSourceIdentity 目标在编译前生成。
+        // The embedded manifest is generated before compilation by the GenerateSourceIdentity target in ntl-mapedit.csproj.
         Console.WriteLine("CONTENT algorithm=" + SourceIdentityInfo.Algorithm
             + " embedded-files=" + SourceIdentityInfo.FileCount
             + " embedded-hash=" + (string.IsNullOrEmpty(SourceIdentityInfo.ManifestHash) ? "-" : SourceIdentityInfo.ManifestHash));
 
-        // 只从程序集所在目录上溯找源码树：源码树是「这份 DLL 的来源」的语义。
-        // 不回退到 Environment.CurrentDirectory —— 隔离 harness 里 cwd 常常仍指向真实仓库，
-        // 那样「仓库外/发布目录运行」会被误判成 stale（回归脚本实测到过这个误报）。
+        // Search for the source tree upward only from the assembly's directory: the source tree is "where this DLL came from".
+        // No fallback to Environment.CurrentDirectory — in isolated harnesses the cwd often still points at the real repository,
+        // which would misjudge "running outside the repo / from the release directory" as stale (the regression script actually hit this).
         string? root = SelfTestIdentity.FindSourceRoot(AppContext.BaseDirectory);
         var current = root == null ? null : SourceIdentity.Capture(root);
         if (current != null)
@@ -4073,8 +4073,8 @@ public static class MapeditSelfTest
 
         if (state == SourceIdentity.ContentState.NoEmbedded)
         {
-            // 程序集里没有清单 = 构建流程被绕过（手工拷贝/旧构建）。这条不允许 --allow-stale 放行：
-            // 允许放行等于允许「身份不明的 dll 跑测试并输出 PASS」。
+            // No manifest in the assembly = the build was bypassed (manual copy / old build). --allow-stale must not let this through:
+            // allowing it would mean an unidentified dll can run the tests and print PASS.
             Console.WriteLine("MAPEDIT-TEST FAIL: 程序集里没有内嵌源码清单，无法证明它由当前源码构建，拒绝运行");
             Console.WriteLine("  修法：dotnet build gui/Neutraled.Gui.csproj -c Release（生成目标在 ntl-mapedit.csproj 里，只构建 mapedit 不会更新 gui/bin 下的副本）");
             return 3;

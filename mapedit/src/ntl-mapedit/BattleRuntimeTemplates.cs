@@ -2,20 +2,20 @@
 namespace NtlMapEdit;
 
 /// <summary>
-/// 运行时 GML 模板。每个条目 = 一个 gml/&lt;名&gt;.gml（文件名必须等于函数名，Neutraled 的 Injector 会把
-/// function 外壳剥掉生成同名脚本）。对象事件模板另行生成，见 <see cref="Events"/>。
-/// 占位符：@@ENEMY_OBJ@@ / @@BULLET_OBJ@@ / @@OW_OBJ@@ / @@PREFIX@@，由 BattleGenerator 替换。
+/// Runtime GML templates. Each entry = one gml/&lt;name&gt;.gml (the file name must equal the function name; Neutraled's Injector strips the
+/// function shell and generates a script of the same name). Object event templates are generated separately, see <see cref="Events"/>.
+/// Placeholders: @@ENEMY_OBJ@@ / @@BULLET_OBJ@@ / @@OW_OBJ@@ / @@PREFIX@@, replaced by BattleGenerator.
 /// </summary>
 public static class RuntimeTemplates
 {
     public static readonly Dictionary<string, string> Files = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>对象事件文件（相对 mod 叶子的路径 → GML 事件体）。</summary>
+    /// <summary>Object event files (path relative to the mod leaf -> GML event body).</summary>
     public static readonly Dictionary<string, string> Events = new(StringComparer.OrdinalIgnoreCase);
 
     static RuntimeTemplates()
     {
-    // ---------------------------------------------------------------- 通用小工具
+    // ---------------------------------------------------------------- common utilities
     Files["ntlb_get"] = """
 function ntlb_get(_s, _k)
 {
@@ -106,7 +106,7 @@ function ntlb_find(_key)
 }
 """;
 
-    // ---------------------------------------------------------------- 初始化
+    // ---------------------------------------------------------------- init
     Files["ntlb_init"] = """
 function ntlb_init(_dataText)
 {
@@ -244,7 +244,7 @@ function ntlb_init(_dataText)
 }
 """;
 
-    // ---------------------------------------------------------------- 每帧
+    // ---------------------------------------------------------------- per frame
     Files["ntlb_frame"] = """
 function ntlb_frame(_args)
 {
@@ -331,7 +331,7 @@ function ntlb_check_triggers()
 }
 """;
 
-    // ---------------------------------------------------------------- 遭遇战启动 / 槽位
+    // ---------------------------------------------------------------- encounter start / slots
     Files["ntlb_setup_slots"] = """
 function ntlb_setup_slots(_b)
 {
@@ -421,7 +421,7 @@ function ntlb_start_encounter(_b)
 }
 """;
 
-    // ---------------------------------------------------------------- 敌人
+    // ---------------------------------------------------------------- enemies
     Files["ntlb_monstersetup"] = """
 function ntlb_monstersetup()
 {
@@ -683,7 +683,7 @@ function ntlb_enemy_step()
 }
 """;
 
-    // ---------------------------------------------------------------- 战斗监督 / 收尾
+    // ---------------------------------------------------------------- battle director / wrap-up
     Files["ntlb_battle_tick"] = """
 function ntlb_battle_tick()
 {
@@ -989,7 +989,7 @@ function ntlb_bullet_draw()
 }
 """;
 
-    // ---------------------------------------------------------------- Mod 设置项（游戏内 ntl Mod 设置面板）
+    // ---------------------------------------------------------------- Mod settings (in-game ntl Mod settings panel)
     Files["ntlb_setting_index"] = """
 function ntlb_setting_index(_id)
 {
@@ -1214,7 +1214,7 @@ function ntlb_cmd_setting(_rest)
 }
 """;
 
-    // ---------------------------------------------------------------- 纯对话（原版 global.msg + obj_dialoguer）
+    // ---------------------------------------------------------------- plain dialogue (vanilla global.msg + obj_dialoguer)
     Files["ntlb_dialogue_find"] = """
 function ntlb_dialogue_find(_key)
 {
@@ -1417,10 +1417,10 @@ function ntlb_cmd_dialogue(_rest)
 }
 """;
 
-    // ---------------------------------------------------------------- 游戏内录制（剧情动作）
-    // MER 的剧情编辑器可以从「游戏内录制」导入：在游戏里按 F2 打开控制台，record start，
-    // 走动/转向/停下，record text 写一句台词，record stop 导出到
-    // <program_directory>/Neutraled/logs/recorded-cutscene.txt（一行一步的管道文本）。
+    // ---------------------------------------------------------------- in-game recording (cutscene actions)
+    // MER's cutscene editor can import from "in-game recording": open the console with F2 in game, record start,
+    // walk/turn/stop, record text to write a line of dialogue, record stop exports to
+    // <program_directory>/Neutraled/logs/recorded-cutscene.txt (pipe-separated text, one step per line).
     Files["ntlb_record_facing"] = """
 function ntlb_record_facing()
 {
@@ -1598,7 +1598,7 @@ function ntlb_cmd_record(_rest)
 }
 """;
 
-    // ---------------------------------------------------------------- 简单剧情（cutscene）
+    // ---------------------------------------------------------------- simple cutscene
     Files["ntlb_cutscene_find"] = """
 function ntlb_cutscene_find(_key)
 {
@@ -2065,7 +2065,7 @@ function ntlb_cmd_cutscene(_rest)
 }
 """;
 
-    // ---------------------------------------------------------------- 控制台命令
+    // ---------------------------------------------------------------- console commands
     Files["ntlb_cmd"] = """
 function ntlb_cmd(_rest)
 {
@@ -2118,7 +2118,7 @@ function ntlb_cmd(_rest)
 }
 """;
 
-    // ---------------------------------------------------------------- 补齐批：持久 once / 原版交互几何 / 屏幕文本
+    // ---------------------------------------------------------------- follow-up batch: persistent once / vanilla interaction geometry / screen text
 
     Files["ntlb_once"] = """
 function ntlb_once_seen(_key, _persist)

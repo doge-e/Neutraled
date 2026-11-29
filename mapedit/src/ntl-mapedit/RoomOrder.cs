@@ -4,15 +4,15 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// P1-6：房间资源顺序（data.Rooms = ROOM 资源表；room_goto(索引) 用的就是这张表的下标）。
-/// 这里只重排 data.Rooms 的次序，不动房间对象、名字，也不动 GeneralInfo.RoomOrder（玩家流程顺序）。
-/// 所有按引用/名字解析的路径（doorRoom 赋值、obj_room_*、字节码里的 UndertaleRoom 引用）都指向
-/// 房间对象本身，重排后仍解析到同一个房间；变的是**资源下标**，所以硬编码 room_goto(数字) 会受影响。
-/// 纯静态 + 显式参数，方便自测不建窗口地断言。
+/// P1-6: room resource order (data.Rooms = the ROOM resource table; room_goto(index) uses this table's index).
+/// Only the order of data.Rooms is rearranged; room objects and names are untouched, as is GeneralInfo.RoomOrder (the player's flow order).
+/// Every reference/name-based resolution path (doorRoom assignment, obj_room_*, UndertaleRoom references in bytecode) points at
+/// the room object itself, so it still resolves to the same room after a reorder; what changes is the **resource index**, so hard-coded room_goto(number) is affected.
+/// Purely static with explicit parameters, so self-tests can assert without creating a window.
 /// </summary>
 public static class RoomOrder
 {
-    /// <summary>房间在 ROOM 资源表里的下标（= room_goto(索引) 的索引）；不在表里返回 -1。</summary>
+    /// <summary>The room's index in the ROOM resource table (= the index for room_goto); -1 when it is not in the table.</summary>
     public static int IndexOf(UndertaleData? data, UndertaleRoom? room)
     {
         if (data?.Rooms == null || room == null) return -1;
@@ -21,7 +21,7 @@ public static class RoomOrder
         return -1;
     }
 
-    /// <summary>按当前资源顺序记录房间名（撤销顺序快照用）。名字重复也保留（恢复时按队列配对）。</summary>
+    /// <summary>Records room names in current resource order (for an undo order snapshot). Duplicate names are kept (paired by queue when restoring).</summary>
     public static List<string> SnapshotNames(UndertaleData? data)
     {
         var names = new List<string>();
@@ -30,7 +30,7 @@ public static class RoomOrder
         return names;
     }
 
-    /// <summary>去重并丢掉 null，保持传入顺序（房间列表多选集合用）。</summary>
+    /// <summary>Deduplicates and drops nulls, keeping the input order (for the room list's multi-selection).</summary>
     public static List<UndertaleRoom> DistinctRooms(IEnumerable<UndertaleRoom?>? rooms)
     {
         var list = new List<UndertaleRoom>();
@@ -44,7 +44,7 @@ public static class RoomOrder
         return list;
     }
 
-    /// <summary>把 room 移到 beforeRoom 之前（beforeRoom = null → 移到末尾）。返回移动后的下标；失败 -1。</summary>
+    /// <summary>Moves room before beforeRoom (beforeRoom = null → move to the end). Returns the index after the move; -1 on failure.</summary>
     public static int MoveBefore(UndertaleData? data, UndertaleRoom? room, UndertaleRoom? beforeRoom)
     {
         int from = IndexOf(data, room);
@@ -53,13 +53,13 @@ public static class RoomOrder
         int before = IndexOf(data, beforeRoom);
         if (before < 0) return -1;
         if (ReferenceEquals(room, beforeRoom)) return from;
-        // 拖拽时用户的心智模型是「插到目标行上方」。往前拖（before < from）时 RemoveAt 不影响 before，
-        // 往后拖（before > from）时 RemoveAt 让 before 前移一格 —— 不修正就会稳定错开一行。
+        // When dragging, the user's mental model is "insert above the target row". Dragging forward (before < from) leaves before unaffected by RemoveAt,
+        // while dragging backward (before > from) makes RemoveAt shift before one slot earlier — uncorrected, the insert is consistently one row off.
         int insert = before > from ? before - 1 : before;
         return MoveTo(data, room, insert);
     }
 
-    /// <summary>把 room 移到「最终下标 insertIndex」（0..Count-1）。返回最终下标；失败 -1。</summary>
+    /// <summary>Moves room to the "final index insertIndex" (0..Count-1). Returns the final index; -1 on failure.</summary>
     public static int MoveTo(UndertaleData? data, UndertaleRoom? room, int insertIndex)
     {
         int from = IndexOf(data, room);
@@ -71,7 +71,7 @@ public static class RoomOrder
         return to;
     }
 
-    /// <summary>按资源名排序（忽略大小写，稳定）。返回对调过位置的房间数。</summary>
+    /// <summary>Sorts by resource name (case-insensitive, stable). Returns the number of rooms whose position changed.</summary>
     public static int SortByName(UndertaleData? data)
     {
         if (data?.Rooms == null) return 0;
@@ -84,8 +84,8 @@ public static class RoomOrder
         return ApplyOrder(data, ordered);
     }
 
-    /// <summary>按名字快照恢复资源顺序（顺序撤销用）。名字重复时按先进先出配对。
-    /// 返回是否真的改了顺序；快照与当前房间集合不一致时返回 false 且不动任何东西。</summary>
+    /// <summary>Restores resource order from a name snapshot (for order undo). Duplicate names are paired first-in-first-out.
+    /// Returns whether the order actually changed; when the snapshot and the current room set disagree it returns false and changes nothing.</summary>
     public static bool RestoreNames(UndertaleData? data, IReadOnlyList<string>? names)
     {
         if (data?.Rooms == null || names == null || names.Count != data.Rooms.Count) return false;
@@ -110,7 +110,7 @@ public static class RoomOrder
         return ApplyOrder(data, rebuilt) > 0;
     }
 
-    /// <summary>把 data.Rooms 原地重排成 targetOrder（只动位置，不新增/删除对象）。返回位置变化数。</summary>
+    /// <summary>Rearranges data.Rooms in place into targetOrder (positions only; no objects added or removed). Returns the number of position changes.</summary>
     private static int ApplyOrder(UndertaleData data, IReadOnlyList<UndertaleRoom> targetOrder)
     {
         int moved = 0;

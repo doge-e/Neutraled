@@ -6,20 +6,20 @@ using System.Text.Json.Serialization;
 namespace NtlMapEdit;
 
 /// <summary>
-/// Whole-pack mod list editor (mods.json). 用户在 m35081 明确：mods.json 指整个 mod 集合的
-/// 信息整合文件，类似 Everest 的 Everest.yaml（id / name / author / version / enabled /
-/// 依赖与加载顺序），不是 builder 部署时生成的运行时清单。
+/// Whole-pack mod list editor (mods.json). The user stated in m35081: mods.json is the integrated
+/// information file for the whole mod set, like Everest's Everest.yaml (id / name / author / version / enabled /
+/// dependencies and load order), not the runtime manifest the builder generates at deploy time.
 /// </summary>
 public sealed class ModsManifestDialog : Form
 {
-    /// <summary>一份清单文件：{ "version": 1, "mods": [ ... ] }。</summary>
+    /// <summary>One manifest file: { "version": 1, "mods": [ ... ] }.</summary>
     public sealed class ManifestFile
     {
         public int Version { get; set; } = 1;
         public List<ManifestMod> Mods { get; set; } = new();
     }
 
-    /// <summary>单个 mod 的条目；字段与 Neutraled 的 mod.json 对齐并额外带依赖/顺序。</summary>
+    /// <summary>One mod's entry; fields match Neutraled's mod.json plus dependencies/order.</summary>
     public sealed class ManifestMod
     {
         public bool Enabled { get; set; } = true;
@@ -28,16 +28,16 @@ public sealed class ModsManifestDialog : Form
         public string Author { get; set; } = "";
         public string Version { get; set; } = "1.0.0";
         public string Chapter { get; set; } = "";
-        /// <summary>部署叶子：生成的 mod 进哪个产物（root / chapter1..chapter5）。</summary>
+        /// <summary>Deploy leaf: which artifact the generated mod goes into (root / chapter1..chapter5).</summary>
         public string Leaf { get; set; } = "chapter1";
         public string Description { get; set; } = "";
-        /// <summary>相对 Neutraled/ 的 mod 目录（扫描导入时填）。</summary>
+        /// <summary>Mod directory relative to Neutraled/ (filled in when importing a scan).</summary>
         public string Path { get; set; } = "";
         public List<string> Dependencies { get; set; } = new();
         public List<string> LoadAfter { get; set; } = new();
         public List<string> LoadBefore { get; set; } = new();
 
-        // 表格里的逗号文本框（不进 JSON，加载/保存时用 List 字段）。
+        // Comma text box in the grid (not part of the JSON; the List field is used on load/save).
         [JsonIgnore] public string DependenciesText => string.Join(", ", Dependencies);
         [JsonIgnore] public string LoadAfterText => string.Join(", ", LoadAfter);
         [JsonIgnore] public string LoadBeforeText => string.Join(", ", LoadBefore);
@@ -52,10 +52,10 @@ public sealed class ModsManifestDialog : Form
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>部署叶子选项：生成器用 mod 目录的叶子决定目标产物。</summary>
+    /// <summary>Deploy leaf options: the generator uses the mod directory's leaf to pick the target artifact.</summary>
     private static readonly string[] LeafChoices = { "root", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5" };
 
-    /// <summary>把任意 leaf 值归一成合法选项；空/非法时从 Path 末段推断，再退回 chapter1。</summary>
+    /// <summary>Normalise any leaf value into a valid option; when empty/invalid infer from the last Path segment, then fall back to chapter1.</summary>
     public static string NormalizeLeaf(string? leaf, string? path = null)
     {
         string v = (leaf ?? "").Trim();
@@ -195,7 +195,7 @@ public sealed class ModsManifestDialog : Form
         _grid.CellEndEdit += (s, e) => { CommitTextColumns(); ValidateAndShow(); };
         _grid.CurrentCellDirtyStateChanged += (s, e) =>
         {
-            // 复选框/部署叶子下拉要立刻提交，否则保存时还是旧值。
+            // Check box / deploy leaf dropdown must commit immediately, otherwise saving writes the old value.
             if (!_grid.IsCurrentCellDirty) return;
             if (_grid.CurrentCell is DataGridViewCheckBoxCell || _grid.CurrentCell is DataGridViewComboBoxCell)
                 _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
@@ -222,7 +222,7 @@ public sealed class ModsManifestDialog : Form
         _grid.Columns.Add(col);
     }
 
-    /// <summary>列表字段在表格里用逗号文本编辑；提交时拆回 List。</summary>
+    /// <summary>List fields are edited as comma text in the grid and split back into a List on commit.</summary>
     private void CommitTextColumns()
     {
         if (_grid.CurrentRow?.DataBoundItem is not ManifestMod row) return;
@@ -363,9 +363,9 @@ public sealed class ModsManifestDialog : Form
 
     // ------------------------------------------------------------- mods scan
 
-    // ------------------------------------------------- 可复用的静态逻辑（CLI 测试用）
+    // ------------------------------------------------- Reusable static logic (for CLI tests)
 
-    /// <summary>扫描目录下的 mod.json，返回一份新清单（不依赖 GUI）。</summary>
+    /// <summary>Scan a directory's mod.json files and return a fresh manifest (no GUI dependency).</summary>
     public static ManifestFile ScanMods(string modsDir)
     {
         var file = new ManifestFile();
@@ -397,13 +397,13 @@ public sealed class ModsManifestDialog : Form
             }
             catch
             {
-                // 单个坏 mod.json 不阻塞整包导入。
+                // A single broken mod.json must not block importing the whole pack.
             }
         }
         return file;
     }
 
-    /// <summary>校验清单：返回错误（id 缺失/重复）。</summary>
+    /// <summary>Validate a manifest: returns errors (missing/duplicate id).</summary>
     public static List<string> Validate(ManifestFile file)
     {
         var errors = new List<string>();
@@ -418,7 +418,7 @@ public sealed class ModsManifestDialog : Form
         return errors;
     }
 
-    /// <summary>保存清单（.bak 备份 + 建目录 + UTF-8，不依赖 GUI）。</summary>
+    /// <summary>Save a manifest (.bak backup + create directory + UTF-8, no GUI dependency).</summary>
     public static void SaveTo(ManifestFile file, string path)
     {
         var full = Path.GetFullPath(path);
@@ -429,7 +429,7 @@ public sealed class ModsManifestDialog : Form
         File.WriteAllText(full, JsonSerializer.Serialize(file, JsonOptions));
     }
 
-    /// <summary>读取清单（不存在返回空清单）。</summary>
+    /// <summary>Read a manifest (missing file returns an empty manifest).</summary>
     public static ManifestFile LoadFromFile(string path)
     {
         if (!File.Exists(path)) return new ManifestFile();
@@ -445,7 +445,7 @@ public sealed class ModsManifestDialog : Form
         return file;
     }
 
-    /// <summary>扫描 Neutraled/mods 下的 mod.json，把还没进清单的 mod 追加进来。</summary>
+    /// <summary>Scan mod.json under Neutraled/mods and append the mods not yet in the manifest.</summary>
     public int ScanModsDir(string modsDir)
     {
         if (!Directory.Exists(modsDir)) return 0;
@@ -479,7 +479,7 @@ public sealed class ModsManifestDialog : Form
             }
             catch
             {
-                // 单个坏 mod.json 不阻塞整包导入。
+                // A single broken mod.json must not block importing the whole pack.
             }
         }
         if (added > 0) RefreshGrid();

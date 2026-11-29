@@ -7,8 +7,8 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// native-tiles-test：在真实 data.win 的工作副本上跑原生 LayerTilesData 的批量编辑闭环。
-/// 源文件只读；所有写入都落在 workDir（调用方传 tmp 目录）下。
+/// native-tiles-test: runs the native LayerTilesData batch-editing loop on a working copy of the real data.win.
+/// The source file is read-only; all writes go under workDir (the caller passes a tmp directory).
 /// </summary>
 public static class NativeTilesSelfTest
 {
@@ -69,7 +69,7 @@ public static class NativeTilesSelfTest
             Directory.CreateDirectory(fixture);
             var sourceWin = Path.Combine(fixture, "data.win");
             File.Copy(srcFull, sourceWin, true);
-            // File.Copy 会继承原版 backup 的只读属性；副本必须可写。
+            // File.Copy inherits the read-only attribute of the vanilla backup; the copy must be writable.
             File.SetAttributes(sourceWin, FileAttributes.Normal);
 
             var outWin = Path.Combine(workFull, "out.win");
@@ -105,7 +105,7 @@ public static class NativeTilesSelfTest
             var brush = NativeTileBrush.FromValue(candidate.Background, candidate.SampleValue);
             Check(brush.TileId > 0, $"笔刷来自原生 tileset（id={brush.TileId} flags={brush.Flags}）");
 
-            // ---- 调色板：枚举原生 tileset + 生成缩略图 ----
+            // ---- Palette: enumerate native tilesets + generate thumbnails ----
             var tilesets = NativeTileEdit.EnumerateTilesets(gd, room);
             var info = tilesets.FirstOrDefault(t => ReferenceEquals(t.Background, candidate.Background));
             Check(tilesets.Count > 0 && info != null,
@@ -119,10 +119,10 @@ public static class NativeTilesSelfTest
                     $"调色板：缩略图生成 {sheet?.Width}x{sheet?.Height}");
             }
 
-            // 形状助手（RoomEdit.TileCellRect/TileCellLine）吃的是「内容坐标」：它们自己按
-            // 单元格大小取整，不认识图层 XOffset/YOffset。测试因此不能把图层偏移加进端点，
-            // 否则会被助手再除一次，整块形状偏移一格（ch4 offset=(0,-5) 时实测直线 changed=0）。
-            // 偏移换算单独由 NativeTileEdit.SnapCell 覆盖（见下方“偏移”断言）。
+            // The shape helpers (RoomEdit.TileCellRect/TileCellLine) take "content coordinates": they round
+            // by cell size themselves and do not know the layer's XOffset/YOffset. The test therefore must
+            // not add layer offsets to the endpoints, or the helpers would divide again and shift the whole
+            // shape by one cell (with ch4 offset=(0,-5) straight-line changed=0). Offset conversion is handled by NativeTileEdit.SnapCell alone (see the "offset" assertions below).
             Point ContentPx(int x, int y) => new(x * cw, y * ch);
             Point CellOf(Point p) => new(p.X / cw, p.Y / ch);
             var rectCells = RoomEdit.TileCellRect(ContentPx(candidate.RectX, candidate.RectY),
@@ -149,21 +149,21 @@ public static class NativeTilesSelfTest
                   snappedCell == new Point(candidate.RectX, candidate.RectY),
                 $"偏移：SnapCell 把世界坐标还原到图层格 ({candidate.RectX},{candidate.RectY})（offset=({candidate.Ox},{candidate.Oy})）");
 
-            // ---- T: 单格绘制 N 个 ----
+            // ---- T: draw N single cells ----
             doc.PushUndo();
             int c1 = NativeTileEdit.PaintCells(layer, brush, candidate.Singles);
             int n1 = NativeTiles.CountNonZero(layer);
             Check(c1 == candidate.Singles.Count && n1 == baseCount + c1,
                 $"T：单格绘制 {candidate.Singles.Count} 个（changed={c1}, count {baseCount}->{n1}）");
 
-            // ---- R: 矩形 ----
+            // ---- R: rectangle ----
             doc.PushUndo();
             int c2 = NativeTileEdit.PaintCells(layer, brush, rectCells);
             int n2 = NativeTiles.CountNonZero(layer);
             Check(c2 == rectCells.Count && n2 == n1 + c2,
                 $"R：矩形绘制 4x3（changed={c2}, count {n1}->{n2}）");
 
-            // ---- L: 直线 ----
+            // ---- L: line ----
             doc.PushUndo();
             int c3 = NativeTileEdit.PaintCells(layer, brush, lineCells);
             int n3 = NativeTiles.CountNonZero(layer);
@@ -172,7 +172,7 @@ public static class NativeTilesSelfTest
 
             string hash3 = Digest(layer);
 
-            // ---- 区域选择 + 复制 / 粘贴 / 剪切 / 删除 ----
+            // ---- Region selection + copy / paste / cut / delete ----
             var occupied = NativeTiles.Cells(layer).Select(c => new NativeTileRef(layer, c.X, c.Y)).ToList();
             var pair = new List<NativeTileRef>();
             foreach (var t in occupied)
@@ -220,14 +220,14 @@ public static class NativeTilesSelfTest
                 Check(doc.Undo() && NativeTiles.CountNonZero(layer) == n3 && Digest(layer) == hash3,
                     "删除：undo 恢复");
             }
-            // ---- K: 油漆桶 ----
+            // ---- K: paint bucket ----
             doc.PushUndo();
             int c4 = NativeTileEdit.FloodFill(layer, brush, new Point(candidate.FloodX, candidate.FloodY));
             int n4 = NativeTiles.CountNonZero(layer);
             Check(c4 > 0 && n4 == n3 + c4,
                 $"K：油漆桶（changed={c4}, count {n3}->{n4}）");
             string finalHash = Digest(layer);
-            // 右键擦除走 FloodErase：在同一片连通区域上整片清空，undo 必须恢复油漆桶结果。
+            // Right-click erase goes through FloodErase: it clears a whole connected region, and undo must restore the paint-bucket result.
             doc.PushUndo();
             int cErase = NativeTileEdit.FloodErase(layer, new Point(candidate.FloodX, candidate.FloodY));
             int nErase = NativeTiles.CountNonZero(layer);
@@ -236,7 +236,7 @@ public static class NativeTilesSelfTest
             Check(doc.Undo() && NativeTiles.CountNonZero(layer) == n4 && Digest(layer) == finalHash,
                 "X：FloodErase undo 恢复油漆桶结果");
 
-            // ---- undo 全部恢复 ----
+            // ---- undo restores everything ----
             bool undone = true;
             for (int i = 0; i < 4; i++) undone &= doc.Undo();
             int nu = NativeTiles.CountNonZero(layer);
@@ -244,7 +244,7 @@ public static class NativeTilesSelfTest
             Check(undone && nu == baseCount && hu == baseHash,
                 $"undo x4：恢复基线（count={nu}, hash {(hu == baseHash ? "一致" : "不一致")}）");
 
-            // ---- redo 全部 ----
+            // ---- redo everything ----
             bool redone = true;
             for (int i = 0; i < 4; i++) redone &= doc.Redo();
             int nr = NativeTiles.CountNonZero(layer);
@@ -268,7 +268,7 @@ public static class NativeTilesSelfTest
             }
             doc.Dispose();
 
-            // ---- 重新 GameData 读取并比较 ----
+            // ---- Re-read GameData and compare ----
             using var gd2 = new GameData(outWin);
             var room2 = gd2.FindRoom(roomName);
             Check(room2 != null, "reload：按房间名重新找到房间");
@@ -283,7 +283,7 @@ public static class NativeTilesSelfTest
                     Check(n5 == n4 && h5 == finalHash,
                         $"reload：计数与内容一致（count={n5}, hash {(h5 == finalHash ? "一致" : "不一致")}）");
 
-                    // ---- reload 后 undo/redo 穿越（擦除单格） ----
+                    // ---- undo/redo traversal after reload (erase a single cell) ----
                     using var doc2 = new EditorDocument(gd2, outWin);
                     doc2.OpenRoom(room2);
                     var hit = FirstNonZero(layer2);
@@ -305,7 +305,7 @@ public static class NativeTilesSelfTest
                 }
             }
 
-            // ---- AddTileLayer：优先创建原生 LayerTilesData ----
+            // ---- AddTileLayer: prefers creating a native LayerTilesData ----
             string outLayerWin = Path.Combine(workFull, "out-layer.win");
             if (File.Exists(outLayerWin)) File.Delete(outLayerWin);
             if (File.Exists(outLayerWin + ".bak")) File.Delete(outLayerWin + ".bak");
@@ -560,7 +560,7 @@ public static class NativeTilesSelfTest
         return false;
     }
 
-    /// <summary>稳定内容摘要：图层名/尺寸/背景 + 每个 uint（含 0），不与对象身份绑定。</summary>
+    /// <summary>Stable content digest: layer names/sizes/background + every uint (including 0), not tied to object identity.</summary>
     private static string Digest(UndertaleRoom.Layer layer)
     {
         ulong h = 1469598103934665603UL;

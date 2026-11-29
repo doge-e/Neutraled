@@ -4,32 +4,32 @@ using System.Drawing;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 窗口「越界回收」：把已经越出工作区的窗口矩形拉回工作区内。
+/// Window "off-screen reclaim": pulls a window rectangle that has left the working area back into it.
 ///
-/// 与 <see cref="FeedbackLogPlacement"/> / <see cref="TilePalettePlacement"/> 的区别（因此不能复用它们）：
-/// 那两个算的是「首次打开时的理想锚点」—— 只要调用就会把窗口挪回锚点，会覆盖用户手动摆放；
-/// 本函数算的是「窗口已经开着、位置由用户决定，只在它越出工作区时拉回来」，
-/// 落在工作区内时**原样返回**，因此可以幂等地重复调用。
+/// Difference from <see cref="FeedbackLogPlacement"/> / <see cref="TilePalettePlacement"/> (which is why they cannot be reused):
+/// those two compute the "ideal anchor for first opening" — calling them always moves the window back to the anchor and would override the user's manual placement;
+/// this function computes "the window is already open, the position is the user's choice, pull it back only when it leaves the working area",
+/// and **returns it unchanged** when it lies inside the working area, so it can be called repeatedly and idempotently.
 ///
-/// 退化策略：窗口比工作区还大时物理上放不下，此时**左/上对齐**（保证标题栏可见、仍可拖动），
-/// 与 <see cref="FeedbackLogPlacement"/> 一致；<see cref="TilePalettePlacement"/> 的首次打开策略是
-/// 右/下对齐，两者不同，属于各自的既有取舍，不在本函数统一。
+/// Degenerate case: a window larger than the working area cannot physically fit, so it is **aligned left/top** (keeping the title bar visible and still draggable),
+/// matching <see cref="FeedbackLogPlacement"/>; <see cref="TilePalettePlacement"/>'s first-open policy is
+/// right/bottom aligned — the two differ, which is each one's existing tradeoff and is not unified here.
 ///
-/// 单位：与调用方一致（本仓实测 Bounds / WorkingArea 同为物理像素，见 docs/FEEDBACK_LOG_DPI_REVIEW.md）。
+/// Units: same as the caller (measured in this repo, Bounds / WorkingArea are both physical pixels; see docs/FEEDBACK_LOG_DPI_REVIEW.md).
 /// </summary>
 public static class WindowPlacementClamp
 {
-    /// <summary>窗口是否完整落在工作区内（右/下边缘恰好贴合算在内，与 <see cref="Rectangle.Contains(Rectangle)"/> 一致）。</summary>
+    /// <summary>Whether the window lies fully inside the working area (exactly touching the right/bottom edge counts, matching <see cref="Rectangle.Contains(Rectangle)"/>).</summary>
     public static bool IsFullyInside(Rectangle bounds, Rectangle workingArea)
         => workingArea.Contains(bounds);
 
     /// <summary>
-    /// 把 <paramref name="bounds"/> 夹进 <paramref name="workingArea"/>：尺寸不变，只移动左上角；
-    /// 已在工作区内时原样返回（不重排、不吸附）。
+    /// Clamps <paramref name="bounds"/> into <paramref name="workingArea"/>: size unchanged, only the top-left corner moves;
+    /// returns it unchanged when already inside (no reordering, no snapping).
     /// </summary>
     public static Rectangle ClampInto(Rectangle bounds, Rectangle workingArea)
     {
-        // 窗口比工作区大时上界会算到下界左边，外层再 Max 一次即可退化为工作区左上角。
+        // When the window is larger than the working area the upper bound lands left of the lower bound; one more Max outside degrades it to the working area's top-left corner.
         int maxX = Math.Max(workingArea.Left, workingArea.Right - bounds.Width);
         int maxY = Math.Max(workingArea.Top, workingArea.Bottom - bounds.Height);
         int x = Math.Min(Math.Max(workingArea.Left, bounds.Left), maxX);

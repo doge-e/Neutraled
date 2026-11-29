@@ -7,53 +7,53 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 从房间选区学习自动拼接规则的统计结果。对话框底部的「扫描非空格 N / 生成规则 M / 跳过 K」
-/// 全部来自这里；跳过的是样本数不足 <see cref="AutoTileLearn.MinSamples"/> 的中心 tile。
+/// Statistics from learning autotile rules from a room selection. The dialog's bottom line "scanned non-empty cells N / rules generated M / skipped K"
+/// all come from here; the skipped ones are center tiles with too few samples (<see cref="AutoTileLearn.MinSamples"/>).
 /// </summary>
 public sealed class AutoTileLearnResult
 {
     public List<AutoTileRule> Rules { get; } = new();
     public int GeneratedRules => Rules.Count;
 
-    /// <summary>扫描到的非空格数（选区内，跨所有参与学习的层）。</summary>
+    /// <summary>Number of scanned non-empty cells (within the selection, across all layers taking part in learning).</summary>
     public int ScannedCells { get; set; }
 
-    /// <summary>出现的不同中心 tile 数。</summary>
+    /// <summary>Number of distinct center tiles seen.</summary>
     public int TotalCenters { get; set; }
 
-    /// <summary>因样本数不足被跳过的中心 tile 数。</summary>
+    /// <summary>Number of center tiles skipped for too few samples.</summary>
     public int SkippedCenters { get; set; }
 
-    /// <summary>被跳过的中心 tile id（按升序）。</summary>
+    /// <summary>Skipped center tile ids (ascending).</summary>
     public List<int> SkippedTileIds { get; } = new();
 }
 
 /// <summary>
-/// P0-6b 自动拼接规则学习：把「已经画好的房间区域」反过来变成规则表。
+/// P0-6b autotile rule learning: turns an "already-drawn room region" back into a rule table.
 ///
-/// 语义（保守优先）：
-/// - 样本 = 选区内每个**非空**格 (x,y)，中心 tile T = TileId(tile(x,y))，再读它 8 邻域（<see cref="AutoTile.ReadNeighbors"/>）。
-/// - 按 T 分组；T 的样本数 &lt; <see cref="MinSamples"/> 的直接跳过（低置信，不生成规则）。
-/// - 每个 T × 每个方向 d 统计邻域值频次：只有当最高频值非 0、没有并列、且频率 ≥ threshold
-///   时才写成约束；否则该方向置 0 + IgnoredDirections[d] = true（= 不约束）。
-/// - 每个方向单独判定，所以「上边必须是 A、左边不限制」这类半规则也能学出来。
+/// Semantics (conservative first):
+/// - Sample = each **non-empty** cell (x,y) in the selection, center tile T = TileId(tile(x,y)), then read its 8-neighborhood (<see cref="AutoTile.ReadNeighbors"/>).
+/// - Group by T; skip any T whose sample count &lt; <see cref="MinSamples"/> (low confidence, no rule generated).
+/// - For each T × direction d, count neighbor-value frequencies: a constraint is written only when the most frequent value is non-zero, untied, and its frequency is ≥ threshold
+///   otherwise that direction is set to 0 + IgnoredDirections[d] = true (= unconstrained).
+/// - Each direction is decided independently, so half-rules like "top must be A, left unconstrained" can also be learned.
 ///
-/// 学出来的规则还带 <see cref="AutoTileRule.Confidence"/>（本次阈值）与
-/// <see cref="AutoTileRule.SampleCount"/>，写进 JSON，日后回看能知道这条规则是几成把握学的。
+/// The learned rule also carries <see cref="AutoTileRule.Confidence"/> (this run's threshold) and
+/// <see cref="AutoTileRule.SampleCount"/>, written into the JSON so a later look shows how confident the rule was when learned.
 /// </summary>
 public static class AutoTileLearn
 {
-    /// <summary>生成规则所需的最少样本数（中心 tile 出现次数）。</summary>
+    /// <summary>Minimum samples needed to generate a rule (number of occurrences of the center tile).</summary>
     public const int MinSamples = 8;
 
-    /// <summary>默认置信度阈值（可配）。</summary>
+    /// <summary>Default confidence threshold (configurable).</summary>
     public const float DefaultThreshold = 0.85f;
     public const float MinThreshold = 0.5f;
     public const float MaxThreshold = 1f;
 
     /// <summary>
-    /// 学习规则。<paramref name="cellRect"/> 为 null 时退化为「这些层里所有非空格」。
-    /// 多个层可以一起参与（跨层同类 tile 合并成同一份样本），这样「无选区」时可以扫全房间。
+    /// Learns rules. When <paramref name="cellRect"/> is null this degrades to "all non-empty cells in these layers".
+    /// Several layers can take part together (same tile type across layers merges into one sample set), so with no selection the whole room can be scanned.
     /// </summary>
     public static AutoTileLearnResult Learn(
         IEnumerable<UndertaleRoom.Layer?>? layers,
@@ -67,7 +67,7 @@ public static class AutoTileLearn
         float conf = Math.Clamp(threshold, MinThreshold, MaxThreshold);
         if (minSamples < 1) minSamples = 1;
 
-        // 中心 tile → 样本位置（同一 tile 在不同层上的样本合并）
+        // Center tile → sample positions (samples of the same tile on different layers are merged)
         var samples = new Dictionary<int, List<(UndertaleRoom.Layer Layer, int X, int Y)>>();
         foreach (var layer in layers)
         {
@@ -139,7 +139,7 @@ public static class AutoTileLearn
                 }
                 else
                 {
-                    // 低频、并列、或主导值是 0（邻格空）→ 都不约束；宁可不补，也不乱补。
+                    // Low frequency, a tie, or a dominant value of 0 (empty neighbor) → no constraint; better to leave a gap than patch wrongly.
                     rule.NeighborTileIds[d] = 0;
                     rule.IgnoredDirections[d] = true;
                 }
@@ -150,7 +150,7 @@ public static class AutoTileLearn
         return result;
     }
 
-    /// <summary>一条规则里「哪些方向有约束」的中文摘要（对话框表格用）。</summary>
+    /// <summary>Chinese-language summary of "which directions are constrained" for one rule (used by the dialog table).</summary>
     public static string DescribeConstraints(AutoTileRule? rule)
     {
         if (rule == null) return "";
@@ -165,7 +165,7 @@ public static class AutoTileLearn
         return parts.Count == 0 ? "（无约束，不参与补格）" : string.Join("，", parts);
     }
 
-    /// <summary>把学到的规则并进现有规则集：同名（「tile N」）替换，其余保留。返回合并条数。</summary>
+    /// <summary>Merges learned rules into the existing rule set: same-name ("tile N") entries are replaced, the rest kept. Returns the number merged.</summary>
     public static int Merge(AutoTileRuleSet? set, IEnumerable<AutoTileRule>? rules)
     {
         if (set == null || rules == null) return 0;

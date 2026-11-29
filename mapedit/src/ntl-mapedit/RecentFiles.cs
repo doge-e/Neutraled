@@ -3,15 +3,15 @@ using System.Text.Json;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 「文件 → 最近打开」的持久列表（P1-3）。最多 <see cref="Limit"/> 条，最新的在最前。
+/// Persistent list for File → Recent (P1-3). At most <see cref="Limit"/> entries, newest first.
 ///
-/// 为什么单独一个类：EditorForm 只该管「显示菜单 / 打开失败就删一条」，
-/// 读写 JSON、去重、压缩路径这些琐事放这里，自测也能脱离窗体直接跑。
+/// Why a separate class: EditorForm should only handle "show the menu / drop an entry when opening fails",
+/// while JSON IO, deduplication and path compaction live here, and self-tests can run without a form.
 ///
-/// 位置固定在 &lt;gameRoot&gt;\Neutraled\editor\recent.json（和自动拼接规则共用 editor 目录，
-/// 不往游戏根散文件）；拿不到游戏根（未打开过任何文件）时退回
-/// %LOCALAPPDATA%\DRMapEditor\recent-files.json，避免往只读目录写。
-/// 所有 IO 失败都当成「没有历史」处理，绝不阻塞打开流程。
+/// Location is fixed at &lt;gameRoot&gt;\Neutraled\editor\recent.json (shares the editor directory with the auto-stitch rules
+/// so no stray files in the game root); when the game root is unknown (no file opened yet) it falls back to
+/// %LOCALAPPDATA%\DRMapEditor\recent-files.json, avoiding writes to a read-only directory.
+/// Every IO failure is treated as "no history" and never blocks the open flow.
 /// </summary>
 public sealed class RecentFiles
 {
@@ -22,13 +22,13 @@ public sealed class RecentFiles
     public IReadOnlyList<string> Paths => _paths;
     public int Count => _paths.Count;
 
-    /// <summary>最近文件记录的位置：优先进游戏根下的 editor 目录，其次用户本地应用数据。</summary>
+    /// <summary>Where recent files are recorded: prefer the editor directory under the game root, then the user's local app data.</summary>
     public static string FilePath(string? gameRoot) => string.IsNullOrWhiteSpace(gameRoot)
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DRMapEditor", "recent-files.json")
         : Path.Combine(gameRoot!, "Neutraled", "editor", "recent.json");
 
-    /// <summary>统一成绝对路径（失败就保留原始输入），保证去重与菜单显示看到的同一条。</summary>
+    /// <summary>Normalizes to an absolute path (keeps the original input on failure) so dedup and the menu show the same entry.</summary>
     public static string Normalize(string? path)
     {
         string text = (path ?? string.Empty).Trim();
@@ -40,7 +40,7 @@ public sealed class RecentFiles
         }
     }
 
-    /// <summary>记录一次成功打开（移到首位）。返回 true 表示这条是新出现/被提前的。</summary>
+    /// <summary>Records a successful open (moves it to the front). Returns true when the entry is new or was moved up.</summary>
     public bool Record(string? path)
     {
         string full = Normalize(path);
@@ -52,7 +52,7 @@ public sealed class RecentFiles
         return !wasFirst;
     }
 
-    /// <summary>把一条从列表里删掉（打开失败时用）。返回是否真的存在。</summary>
+    /// <summary>Removes one entry from the list (used when opening fails). Returns whether it existed.</summary>
     public bool Remove(string? path)
     {
         string full = Normalize(path);
@@ -67,7 +67,7 @@ public sealed class RecentFiles
         while (_paths.Count > Limit) _paths.RemoveAt(_paths.Count - 1);
     }
 
-    /// <summary>读列表。文件不存在/损坏一律返回空表，不抛异常。</summary>
+    /// <summary>Reads the list. Missing/corrupt file always yields an empty list, never an exception.</summary>
     public static RecentFiles Load(string? path)
     {
         var list = new RecentFiles();
@@ -94,7 +94,7 @@ public sealed class RecentFiles
         return list;
     }
 
-    /// <summary>写列表（先写 .tmp 再整体替换，半截写入不会毁掉旧列表）。失败返回 false 并打日志。</summary>
+    /// <summary>Writes the list (write .tmp then replace the whole file, so a partial write cannot destroy the old list). Returns false and logs on failure.</summary>
     public bool Save(string? path)
     {
         string file = string.IsNullOrWhiteSpace(path) ? FilePath(null) : path!;
@@ -115,7 +115,7 @@ public sealed class RecentFiles
         }
     }
 
-    /// <summary>菜单里的一行文字：章节（+ 原版标记）+ 中间省略的目录。</summary>
+    /// <summary>One line of menu text: chapter (+ vanilla marker) + middle-elided directory.</summary>
     public static string Describe(string? path, int maxPathChars = 52)
     {
         string full = Normalize(path);
@@ -127,7 +127,7 @@ public sealed class RecentFiles
         return chapterText + baseline + " · " + CompactMiddle(dir, maxPathChars);
     }
 
-    /// <summary>超长路径中间省略：保留头尾，中间用 ... 代替（tooltip 里始终给完整路径）。</summary>
+    /// <summary>Middle-elides very long paths: keep head and tail, replace the middle with ... (tooltips always show the full path).</summary>
     public static string CompactMiddle(string? text, int maxChars)
     {
         string s = text ?? string.Empty;

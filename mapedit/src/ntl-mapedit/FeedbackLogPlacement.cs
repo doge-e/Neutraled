@@ -4,29 +4,29 @@ using System.Drawing;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 「操作记录」窗口（<see cref="FeedbackLogDialog"/>）的落点计算：把「画布右下角再让进一圈」的
-/// 理想位置夹进可用工作区。纯函数、不碰任何 UI 状态，因此可以脱离窗口在自测里断言边界。
+/// Placement math for the "activity log" window (<see cref="FeedbackLogDialog"/>): clamps the
+/// ideal position — inset from the canvas's bottom-right corner — into the available work area. A pure function that touches no UI state, so self-tests can assert its bounds without a window.
 ///
-/// 单位：调用方必须传入同一单位。当前调用点传 <c>PointToScreen</c>、<c>Control.Size</c> 与
-/// <c>Screen.WorkingArea</c>；实测（本机 96 DPI 与伪造 WM_DPICHANGED 的 144 DPI 两种状态下）
-/// <c>Control.Size</c> 恒等于 <c>GetWindowRect</c>、<c>PointToScreen</c> 恒等于 <c>ClientToScreen</c>，
-/// 三者同为物理像素，不存在 DPI 下的单位混用。证据与验证边界见 docs/FEEDBACK_LOG_DPI_REVIEW.md。
+/// Units: the caller must pass everything in the same unit. The current call sites pass <c>PointToScreen</c>, <c>Control.Size</c> and
+/// <c>Screen.WorkingArea</c>; measured (in both this machine's 96 DPI and a faked WM_DPICHANGED 144 DPI state)
+/// that <c>Control.Size</c> always equals <c>GetWindowRect</c> and <c>PointToScreen</c> always equals <c>ClientToScreen</c>,
+/// so all three are physical pixels and no unit mixing occurs under DPI. See docs/FEEDBACK_LOG_DPI_REVIEW.md for the evidence and the verification boundary.
 /// </summary>
 public static class FeedbackLogPlacement
 {
-    /// <summary>距工作区四边的最小留白。</summary>
+    /// <summary>Minimum padding from each edge of the work area.</summary>
     public const int Margin = 8;
 
-    /// <summary>理想位置：相对画布右边缘再让进的距离。</summary>
+    /// <summary>Ideal position: how far to step in from the canvas's right edge.</summary>
     public const int RightInset = 16;
 
-    /// <summary>理想位置：相对画布底边再让进的距离（给底部反馈贴条留位）。</summary>
+    /// <summary>Ideal position: how far to step in from the canvas's bottom edge (leaves room for the bottom feedback strip).</summary>
     public const int BottomInset = 40;
 
     /// <summary>
-    /// 把窗口落在「画布右下角内侧」，再夹进 <paramref name="workingArea"/>。
-    /// 窗口比工作区还大时上界会跑到下界左边，此时退化为紧贴工作区左上角的<see cref="Margin"/>内——
-    /// 也就是保证左上角可见，不保证右下角（物理上做不到）。
+    /// Puts the window just inside the canvas's bottom-right corner, then clamps it into <paramref name="workingArea"/>.
+    /// When the window is larger than the work area the upper bound lands left of the lower bound; it then degrades to hugging the work area's top-left corner within <see cref="Margin"/> —
+    /// that is, the top-left corner is guaranteed visible and the bottom-right is not (physically impossible).
     /// </summary>
     public static Point Clamp(Point canvasOrigin, Size canvasSize, Size popupSize, Rectangle workingArea)
     {

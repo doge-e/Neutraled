@@ -6,9 +6,9 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 瓦片调色板（Loenn tileset 面板的简化版）：把整张 tileset 精灵按固定单元格切成网格，
-/// 点哪一格就把「那一格的帧内子矩形」设为当前瓦片笔刷。窗口是非模态的，
-/// 开着调色板也能回主窗口继续绘制；连续点不同格子即可来回换笔刷。
+/// Tile palette (a simplified version of Loenn's tileset panel): slices the whole tileset sprite into a grid of fixed cells,
+/// and clicking a cell sets "that cell's sub-rectangle inside the frame" as the current tile brush. The window is modeless,
+/// so you can keep drawing in the main window with the palette open; click different cells in a row to switch brushes back and forth.
 /// </summary>
 internal sealed class TilePaletteDialog : Form
 {
@@ -23,13 +23,13 @@ internal sealed class TilePaletteDialog : Form
         private PointF _origin;
         private Rectangle _sel = Rectangle.Empty;
         private Point _hover = new(-1, -1);
-        // P0-6a 自动拼接：右键拖出一块 N×N 区域（3×3 或 4×4），作为手工规则表的采样模板。
-        // 左键仍然是「设为笔刷」，两套手势互不干扰。
+        // P0-6a autotile: right-drag an N×N area (3×3 or 4×4) to sample a template for the manual rule table.
+        // Left-click still means "set as brush"; the two gestures do not interfere.
         private Point _regionStart = new(-1, -1);
         private Point _regionEnd = new(-1, -1);
         private bool _regionDragging;
 
-        /// <summary>框选区域的单元格矩形（列,行,宽,高）；没有框选时为空。</summary>
+        /// <summary>Selected area in cells (column,row,width,height); empty when nothing is selected.</summary>
         public Rectangle RegionCellRect
         {
             get
@@ -72,7 +72,7 @@ internal sealed class TilePaletteDialog : Form
             Invalidate();
         }
 
-        /// <summary>auto=true 时按面板大小取整数倍缩放；否则用指定倍率（左上对齐，便于放大看细节）。</summary>
+        /// <summary>auto=true scales by an integer factor that fits the panel; otherwise the given factor (top-left aligned, so zooming in shows pixel detail).</summary>
         public void SetZoom(bool auto, float manual)
         {
             _autoZoom = auto;
@@ -94,7 +94,7 @@ internal sealed class TilePaletteDialog : Form
             if (_frame == null) return;
             float fit = Math.Min((Width - 24f) / _frame.Width, (Height - 24f) / _frame.Height);
             if (fit < 0.25f) fit = 0.25f;
-            if (fit >= 1f) fit = MathF.Floor(fit);   // 放大时取整数倍，像素清晰、格子边界可预测
+            if (fit >= 1f) fit = MathF.Floor(fit);   // integer factors when zooming in: crisp pixels and predictable cell boundaries
             _zoom = _autoZoom ? fit : _manualZoom;
             _origin = new PointF((Width - _frame.Width * _zoom) / 2f, (Height - _frame.Height * _zoom) / 2f);
             if (_origin.X < 0) _origin.X = 0;
@@ -122,7 +122,7 @@ internal sealed class TilePaletteDialog : Form
             return RoomEdit.TilePaletteCellRect(_frame.Width, _frame.Height, _cellW, _cellH, col, row);
         }
 
-        /// <summary>客户端坐标 → 单元格（列,行）；不在图内返回 (-1,-1)。</summary>
+        /// <summary>Client coordinates → cell (column,row); returns (-1,-1) when outside the image.</summary>
         private Point CellAt(Point client)
         {
             if (_frame == null || !Inside(client)) return new Point(-1, -1);
@@ -242,7 +242,7 @@ internal sealed class TilePaletteDialog : Form
                 Math.Max(1, (int)MathF.Round(_frame.Width * _zoom)), Math.Max(1, (int)MathF.Round(_frame.Height * _zoom)));
             g.DrawImage(_frame, dest);
 
-            // 单元格网格线
+            // cell grid lines
             using (var gp = new Pen(Color.FromArgb(80, Theme.Line)))
             {
                 var grid = RoomEdit.TilePaletteGrid(_frame.Width, _frame.Height, _cellW, _cellH);
@@ -279,7 +279,7 @@ internal sealed class TilePaletteDialog : Form
                 g.DrawRectangle(pen, sr.X, sr.Y, sr.Width - 1, sr.Height - 1);
             }
 
-            // P0-6a：右键框选的拼接块区域（虚线 + 淡填充）。
+            // P0-6a: the right-dragged autotile area (dashed outline + light fill).
             var region = RegionCellRect;
             if (region.Width > 0 && region.Height > 0 && region.Width * region.Height > 1)
             {
@@ -310,22 +310,22 @@ internal sealed class TilePaletteDialog : Form
     private UndertaleSprite? _spr;
     private NativeTilesetInfo? _native;
     private Bitmap? _frame;
-    /// <summary>右键框选的单元格区域（列,行,宽,高）；空 = 没框。</summary>
+    /// <summary>Right-dragged area in cells (column,row,width,height); empty = no selection.</summary>
     private Rectangle _region = Rectangle.Empty;
 
-    /// <summary>点了某格：图集精灵 + 该格的帧内源矩形（可直接喂 RoomEdit.MakeTileBrush）。</summary>
+    /// <summary>A cell was clicked: atlas sprite + that cell's source rectangle inside the frame (can be fed straight into RoomEdit.MakeTileBrush).</summary>
     public Action<UndertaleSprite, Rectangle>? Picked;
 
-    /// <summary>点了原生 tileset 的某格：直接给出原生笔刷。</summary>
+    /// <summary>A cell of the native tileset was clicked: provides the native brush directly.</summary>
     public Action<NativeTileBrush>? PickedNative;
 
-    /// <summary>自动拼接规则被保存后触发（主窗口用它清掉规则缓存）。</summary>
+    /// <summary>Fires after autotile rules were saved (the main window uses it to clear the rule cache).</summary>
     public Action? AutoTileRulesChanged;
 
     /// <summary>
-    /// P1-15：画布吸管（Alt 左键 / 瓦片工具下中键）拾到原生图块后，把调色板的选中框对齐到同一格，
-    /// 免得出现「画布上笔刷已经换了、调色板还框着旧格子」的错觉。
-    /// 只在同一个 tileset 时生效 —— 换 tileset 要重建整张帧图（走 SetNative），不属于吸管的职责。
+    /// P1-15: after the canvas eyedropper (Alt+left click / middle click with the tile tool) picks a native tile, align the palette's selection box to the same cell,
+    /// avoiding the illusion that "the canvas brush already changed while the palette still frames the old cell".
+    /// Only applies to the same tileset — switching tilesets rebuilds the whole frame image (via SetNative) and is not the eyedropper's job.
     /// </summary>
     public void SelectNativeCell(NativeTileBrush brush)
     {
@@ -398,7 +398,7 @@ internal sealed class TilePaletteDialog : Form
         _zoomCombo.SelectedIndexChanged += (s, e) => ApplyZoom();
         top.Controls.Add(_zoomCombo);
 
-        // P0-6a：「设为拼接块…」入口。只有原生 tileset 才启用（legacy 图块没有稳定的 tile id 语义）。
+        // P0-6a: the "Set as autotile…" entry point. Only enabled for native tilesets (legacy tiles have no stable tile id semantics).
         _autoTileBtn.Text = "设为拼接块…";
         _autoTileBtn.Width = 112;
         _autoTileBtn.Height = 26;
@@ -554,7 +554,7 @@ internal sealed class TilePaletteDialog : Form
         if (_spr != null) Picked?.Invoke(_spr, source);
     }
 
-    /// <summary>右键框选结束：记下区域，供「设为拼接块…」使用。</summary>
+    /// <summary>Right-drag selection finished: remembers the area for "Set as autotile…".</summary>
     internal void NotifyRegionChanged(Rectangle cells)
     {
         _region = cells;
@@ -569,8 +569,8 @@ internal sealed class TilePaletteDialog : Form
     }
 
     /// <summary>
-    /// 打开「设为拼接块…」对话框：把框选区域转成 8 方向规则（可选名称、可勾选忽略方向），
-    /// 保存到该 tileset 的规则表。注意规则默认**不生效**——主窗口的「视图 → 自动拼接」要另外打开。
+    /// Opens the "Set as autotile…" dialog: converts the selected area into 8-direction rules (optional name, optional ignore of directions),
+    /// saved to that tileset's rule table. Note the rules are **inactive by default** — "View → Autotile" in the main window must be turned on separately.
     /// </summary>
     private void OpenAutoTileRuleDialog()
     {
@@ -635,14 +635,14 @@ internal sealed class TilePaletteDialog : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
-        // 帧位图由 GameData 缓存并负责释放（Frame() 返回的是共享缓存），这里不能 Dispose。
+        // The frame bitmap is cached and owned by GameData (Frame() returns a shared cache), so it must not be disposed here.
         _frame = null;
         base.OnFormClosed(e);
     }
     /// <summary>
-    /// PER-MONITOR V2：跨屏/改缩放后 WinForms 会按系统建议矩形重设窗口尺寸与位置（base 里完成），
-    /// 建议矩形可能越出工作区（尤其窗口比新屏工作区还大时）。这里只在越界时拉回来，
-    /// 不越界就保持用户拖出来的位置 —— 调色板是用户可能挪到副屏的窗口，不能被强制吸回编辑器右侧。
+    /// PER-MONITOR V2: when crossing screens or changing scale, WinForms resizes and repositions the window from the system-suggested rectangle (done in base),
+    /// which may go past the working area (especially when the window is larger than the new screen's working area). Here we only pull it back when out of bounds,
+    /// and keep the position the user dragged it to otherwise — the palette is a window users may move to a second monitor and must not be forced back to the editor's right side.
     /// </summary>
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
@@ -652,11 +652,11 @@ internal sealed class TilePaletteDialog : Form
         if (target.Location != Location) Location = target.Location;
     }
 
-    /// <summary>创建调色板窗口（非模态；由调用方 Show(owner)）。</summary>
+    /// <summary>Creates the palette window (modeless; the caller Show(owner)s it).</summary>
     public static TilePaletteDialog Create(GameData gd, UndertaleSprite? initial)
         => new(gd, null, initial);
 
-    /// <summary>创建调色板窗口；同时枚举该房间的原生 tileset（每个带 tile 尺寸与列数）。</summary>
+    /// <summary>Creates the palette window; also enumerates the room's native tilesets (each with tile size and column count).</summary>
     public static TilePaletteDialog Create(GameData gd, UndertaleRoom? room, UndertaleSprite? initial)
         => new(gd, room, initial);
 }

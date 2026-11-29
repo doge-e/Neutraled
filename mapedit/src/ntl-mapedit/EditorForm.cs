@@ -19,67 +19,67 @@ public sealed class EditorForm : Form
     private readonly ListBox _layerList = new();
     private readonly ListBox _objList = new();
     private readonly ListBox _tileList = new();
-    /// <summary>P1-9：画布底部的操作反馈队列（状态栏只有一行，批量结果会被下一条冲掉）。</summary>
+    /// <summary>P1-9: operation feedback queue at the bottom of the canvas (the status bar has only one line, so batch results would be overwritten by the next message).</summary>
     private readonly FeedbackBar _feedbackBar = new();
     private FeedbackLogDialog? _feedbackLog;
-    /// <summary>P1-13：当前瓦片笔刷预览 + 最近用过的 8 个（内存态）。</summary>
+    /// <summary>P1-13: preview of the current tile brush plus the 8 most recently used ones (in memory).</summary>
     private readonly BrushBar _brushBar = new();
     private readonly BrushHistory _brushHistory = new();
-    /// <summary>笔刷历史缩略图缓存（按 <see cref="BrushHistory"/> 的 key）；控件只借用，不接管所有权。</summary>
+    /// <summary>Brush history thumbnail cache (keyed by <see cref="BrushHistory"/> keys); the control only borrows it and never takes ownership.</summary>
     private readonly BrushThumbCache _brushThumbs;
-    /// <summary>P1-7：房间列表缩略图缓存（懒渲染 + 内容 hash 判等 + 容量淘汰，见 <see cref="RoomThumbCache"/>）。</summary>
+    /// <summary>P1-7: room list thumbnail cache (lazy rendering + equality by content hash + capacity eviction, see <see cref="RoomThumbCache"/>).</summary>
     private readonly RoomThumbCache _roomThumbs = new(RoomThumbSize);
-    /// <summary>房间列表缩略图的最大边长（行高 36，留边距）。</summary>
+    /// <summary>Maximum edge length of a room list thumbnail (row height is 36, leaving a margin).</summary>
     private const int RoomThumbSize = 32;
     private readonly TextBox _roomFilter = new();
     private readonly TextBox _objFilter = new();
-    /// <summary>对象列表旁的「仅本房间」开关：只列出当前房间里实际用到的对象（默认开，353 个全量对象太难找）。</summary>
+    /// <summary>"This room only" toggle next to the object list: list only the objects actually used in the current room (on by default; 353 total objects are too hard to find).</summary>
     private readonly CheckBox _onlyRoomObjects = new();
-    /// <summary>属性标题行的「只看选中」开关：勾上后没选中实体/图块时不显示整房间属性。</summary>
+    /// <summary>"Selected only" toggle in the property header row: when checked, room-wide properties are not shown while no entity/tile is selected.</summary>
     private readonly CheckBox _onlySelectedInfo = new();
     private readonly Panel _inspector = new();
     private readonly TableLayoutPanel _inspectorGrid = new();
     private readonly Label _statusLeft = new();
-    /// <summary>状态栏常驻段（P1-11）：选中实例/瓦片数。选择变化时刷新，不会被操作提示冲掉。</summary>
+    /// <summary>Persistent status bar segment (P1-11): number of selected instances/tiles. Refreshed when the selection changes and never overwritten by action hints.</summary>
     private readonly Label _statusSel = new();
     private readonly Label _statusCoords = new();
     private readonly Label _statusZoom = new();
     private readonly Label _statusTool = new();
-    /// <summary>状态栏常驻区：当前房间 / 尺寸 / 实例数。操作提示写在 _statusLeft，不会把这条覆盖掉。</summary>
+    /// <summary>Persistent status area: current room / size / instance count. Action hints are written to _statusLeft and never overwrite this line.</summary>
     private readonly Label _statusRoom = new();
-    /// <summary>状态栏左栏的完整文本（含 sidecar / mod / data.win 绝对路径）：窄窗口下会截断，悬停可见。</summary>
+    /// <summary>Full text of the status bar's left section (including the absolute paths of sidecar / mod / data.win): truncated in narrow windows, visible on hover.</summary>
     private readonly ToolTip _statusTip = new() { AutoPopDelay = 30000, InitialDelay = 350, ReshowDelay = 100 };
     private readonly Button _pickTileSourceBtn = new();
     private readonly Button _paletteBtn = new();
     private TilePaletteDialog? _palette;
     private ContextMenuStrip? _canvasMenu;
-    /// <summary>画布右键目标快照：右键那一刻锁定，菜单打开期间的选择变化不影响它。</summary>
+    /// <summary>Canvas right-click target snapshot: locked at the moment of the right click; selection changes while the menu is open do not affect it.</summary>
     private CanvasMenuTarget? _canvasMenuTarget;
-    /// <summary>菜单 Opening 时解析出的目标实例（供菜单项可用性与标题使用），不会回落到 _doc.Selection。</summary>
+    /// <summary>Target instance resolved when the menu opens (used for item enablement and titles); never falls back to _doc.Selection.</summary>
     private UndertaleRoom.GameObject? _menuTargetInstance;
-    /// <summary>与当前 data.win 同目录的战斗配置（&lt;win&gt;.ntlbattle.json）。</summary>
+    /// <summary>Battle config in the same directory as the current data.win (&lt;win&gt;.ntlbattle.json).</summary>
     private BattleProject? _battles;
-    /// <summary>算地图/房间差分的基线 data.win：原版基线用原文件本身；其它目标用打开时的快照（多次保存都相对原版累计差分）。</summary>
+    /// <summary>Baseline data.win for map/room diffs: for the vanilla baseline the original file itself is used; other targets use a snapshot taken when the file was opened (repeated saves accumulate diffs against the vanilla baseline).</summary>
     private string? _diffBaseWin;
-    /// <summary>最近一次算出的房间差分（保存/生成时复用，避免重复读 data.win）。</summary>
+    /// <summary>Most recently computed room diff (reused on save/generate to avoid re-reading data.win).</summary>
     private RoomDiffResult? _lastRoomDiff;
-    /// <summary>差分基线（打开时的原版 data.win）加载出来的游戏数据：生成前校验「新增房间」要拿它比对——</summary>
-    /// <remarks>不能拿当前编辑中的数据比：新增房间本来就存在于内存里，比出来永远是「已有同名房间」= 永远生成失败。</remarks>
+    /// <summary>Game data loaded from the diff baseline (the vanilla data.win at open time): the pre-generation "new room" validation compares against it—</summary>
+    /// <remarks>the data being edited must not be used for the comparison: a newly added room already exists in memory, so the result is always "a room with that name already exists" = generation always fails.</remarks>
     private GameData? _baselineGame;
-    /// <summary>最近一次自动生成 mod 失败的原因（校验错误明细等）；导出/生成时用来给用户看真原因。</summary>
+    /// <summary>Reason the most recent automatic mod generation failed (validation error details, etc.); used on export/generate to show the user the real cause.</summary>
     private string? _lastGenerateError;
-    /// <summary>当前 data.win 的原版代码扫描器（懒反编译，只读）。</summary>
+    /// <summary>Vanilla code scanner for the current data.win (lazy decompilation, read-only).</summary>
     private VanillaCode? _vanilla;
     private readonly Dictionary<string, VanillaObjectInfo> _vanillaCache = new();
-    /// <summary>按对象名缓存能力判定（父链/交互事件/战斗标记都是对象级静态信息，与坐标无关）。</summary>
+    /// <summary>Capability verdicts cached by object name (parent chain / interaction events / battle markers are all static object-level info, independent of coordinates).</summary>
     private readonly Dictionary<string, EntityCapability> _capabilityCache = new(StringComparer.Ordinal);
-    /// <summary>无参数/双击启动时的来源说明（显示在状态栏）。</summary>
+    /// <summary>Source description for a launch without arguments / by double-click (shown in the status bar).</summary>
     private string _startupNote = "";
 
     private readonly List<UndertaleGameObject> _objects = new();
     private readonly Dictionary<UndertaleGameObject, Bitmap?> _thumbs = new();
     private readonly List<RoomRow> _roomRows = new();
-    /// <summary>上次真正打开的房间里对应的 _roomRows 下标（用于跳过流程分组标题行）。</summary>
+    /// <summary>_roomRows index of the last room actually opened (used to skip flow group header rows).</summary>
     private int _lastRoomIndex = -1;
     private readonly List<LayerRow> _layerRows = new();
     private int _pasteSerial;
@@ -92,17 +92,17 @@ public sealed class EditorForm : Form
     private ToolStripMenuItem? _helperItem;
     private ToolStripMenuItem? _flowItem;
     private ToolStripMenuItem? _autoTileItem;
-    /// <summary>P0-6b「从选区学习自动拼接规则…」；没有非空原生瓦片层时禁用（在 DropDownOpening 里同步）。</summary>
+    /// <summary>P0-6b "Learn auto-stitch rules from selection…"; disabled when there is no non-empty native tile layer (synced in DropDownOpening).</summary>
     private ToolStripMenuItem? _learnAutoTileItem;
-    /// <summary>视图菜单里的按类型批量显隐（P1-2）：勾选状态由当前房间该类层是否全可见推导。</summary>
+    /// <summary>Bulk show/hide by type in the View menu (P1-2): the checked state is derived from whether all layers of that type in the current room are visible.</summary>
     private ToolStripMenuItem? _miShowTileLayers;
     private ToolStripMenuItem? _miShowInstanceLayers;
-    /// <summary>P2-2：P2 批次的实体分类过滤/上色入口（视图菜单两项 + 右侧对象列表的分类下拉）。</summary>
+    /// <summary>P2-2: entry points of the P2 batch for entity category filtering/coloring (two View menu items plus the category dropdown of the object list on the right).</summary>
     private ToolStripMenuItem? _miCategoryColors;
     private ToolStripMenuItem? _miCategoryOnly;
     private readonly ComboBox _objCategoryCombo = new();
     private ToolStripMenuItem? _autoGenItem;
-    // 实体能力限制：战斗/对话/剧情入口在顶栏菜单与属性快捷按钮上的共享引用。
+    // Entity capability restrictions: shared references to the battle/dialogue/cutscene entries in the top bar menu and the property shortcut buttons.
     private ToolStripMenuItem? _miBattleEdit;
     private ToolStripMenuItem? _miDialogueEdit;
     private ToolStripMenuItem? _miCutsceneEdit;
@@ -110,43 +110,43 @@ public sealed class EditorForm : Form
     private Button? _quickDialogueBtn;
     private Button? _quickCutsceneBtn;
     private readonly ToolTip _entityTip = new() { AutoPopDelay = 20000, InitialDelay = 300, ReshowDelay = 100 };
-    /// <summary>启动/行为设置（房间流程排序、保存时自动生成 mod…）。</summary>
+    /// <summary>Startup/behavior settings (room flow sorting, auto-generate mod on save…).</summary>
     private readonly StartupSettings _settings = StartupSettings.Load();
     private Button? _undoBtn;
     private Button? _redoBtn;
     private Label? _zoomLabel;
 
     // ------------------------------------------------------- P1-3 / P1-4 / P1-8
-    /// <summary>「文件 → 最近打开」的持久列表（最多 8 条；路径见 <see cref="RecentFiles.FilePath"/>）。</summary>
+    /// <summary>Persistent list for "File → Recent" (at most 8 entries; paths, see <see cref="RecentFiles.FilePath"/>).</summary>
     private RecentFiles _recent = new();
     private ToolStripMenuItem? _miRecent;
-    /// <summary>编辑菜单的撤销/重做项：文案带具体操作（「撤销 移动 3 个实例」），菜单打开时刷新。</summary>
+    /// <summary>Undo/redo items of the Edit menu: labels name the concrete action ("Undo Move 3 instances"); refreshed when the menu opens.</summary>
     private ToolStripMenuItem? _miUndo;
     private ToolStripMenuItem? _miRedo;
-    /// <summary>主菜单：快捷键对话框保存后整体刷新一次菜单上的快捷键文案（P0-5/P1-5）。</summary>
+    /// <summary>Main menu: refreshes all shortcut labels on the menu once after the keymap dialog is saved (P0-5/P1-5).</summary>
     private MenuStrip? _mainMenu;
-    /// <summary>F11 进入全屏前的窗口边框/状态/矩形，退出时原样恢复（全屏不该弄丢窗口位置与大小）。</summary>
+    /// <summary>Window border/state/rect saved before F11 enters fullscreen and restored as-is on exit (fullscreen must not lose the window position and size).</summary>
     private FormBorderStyle _preFullscreenBorder = FormBorderStyle.Sizable;
     private FormWindowState _preFullscreenState = FormWindowState.Normal;
     private Rectangle _preFullscreenBounds;
     private bool _isFullscreen;
 
-    // ------------------------------------------------------- 代码工作区（F8）
-    /// <summary>「代码」区块（原 studio 的 live 脚本编辑器并进来）。懒加载：第一次切过去才扫盘。</summary>
+    // ------------------------------------------------------- Code workspace (F8)
+    /// <summary>"Code" section (the live script editor from the original studio, merged in). Lazy loading: the disk is scanned only when first switched to.</summary>
     private readonly CodeWorkspace _codeWorkspace = new() { Visible = false, Dock = DockStyle.Fill, Margin = new Padding(0) };
-    /// <summary>中间区域：画布宿主（地图视图）。与 <see cref="_codeWorkspace"/> 互斥显示。</summary>
+    /// <summary>Center area: canvas host (map view). Shown mutually exclusively with <see cref="_codeWorkspace"/>.</summary>
     private Panel? _canvasHost;
-    /// <summary>中间区顶部的「地图 | 代码」切换条按钮。</summary>
+    /// <summary>"Map | Code" switcher buttons at the top of the center area.</summary>
     private Button? _viewMapBtn;
     private Button? _viewCodeBtn;
-    /// <summary>视图菜单里的「代码工作区」勾选项。</summary>
+    /// <summary>"Code workspace" check item in the View menu.</summary>
     private ToolStripMenuItem? _miCodeWorkspace;
 
     // ------------------------------------------------------- P1-6 / P2-7
-    /// <summary>房间列表拖拽重排：左键按下时的行下标与屏幕点（超过系统拖拽阈值才真正开始拖）。</summary>
+    /// <summary>Room list drag reordering: row index and screen point at left-button-down (the drag really starts only after the system drag threshold).</summary>
     private int _roomDragIndex = -1;
     private Point _roomDragStart;
-    /// <summary>房间引用扫描结果缓存（按名引用 + 相对跳转；删除/重排提示用）。换文件/重新载入时清空。</summary>
+    /// <summary>Cache of the room reference scan results (by-name references + relative jumps; used for delete/reorder hints). Cleared when switching files or reloading.</summary>
     private RoomReferenceScan? _roomRefScan;
 
     private static readonly Font RowFont = Theme.UI(8.5f);
@@ -159,15 +159,15 @@ public sealed class EditorForm : Form
         public UndertaleRoom Room = null!;
         public string Name = "";
         public string SizeText = "";
-        /// <summary>流程排序时的分组标题行（不是房间；选中它不切房间）。</summary>
+        /// <summary>Group header row in flow sorting (not a room; selecting it does not switch rooms).</summary>
         public bool IsHeader;
-        /// <summary>支线缩进层级（0=主线，1=支线）。</summary>
+        /// <summary>Side-branch indent level (0 = main line, 1 = side branch).</summary>
         public int Depth;
-        /// <summary>流程序号（主线 1..N；支线跟随前置主线）。</summary>
+        /// <summary>Flow number (main line 1..N; a side branch follows the main-line room before it).</summary>
         public int Order;
-        /// <summary>"支线" / "分组" / "已摘除" 等角标。</summary>
+        /// <summary>Corner badges such as "side branch" / "group" / "removed".</summary>
         public string Tag = "";
-        /// <summary>已从 RoomOrder（玩家流程顺序）摘除（基线编辑时表达「删除房间」，保存进 mod 的 removeFromOrder）。</summary>
+        /// <summary>Removed from RoomOrder (the player flow order); in baseline editing this expresses "delete room" and is saved into the mod's removeFromOrder.</summary>
         public bool RemovedFromOrder;
         public override string ToString() => Name;
     }
@@ -185,7 +185,7 @@ public sealed class EditorForm : Form
         public UndertaleGameObject Obj = null!;
         public string Name = "";
         public string Sprite = "";
-        /// <summary>非空 = 这个对象在本房间里不是静态摆的，而是运行时由脚本创建（内容 = 创建者 · 条件）。</summary>
+        /// <summary>Non-empty = this object is not placed statically in this room but created at runtime by a script (content = creator · condition).</summary>
         public string Dynamic = "";
         public override string ToString() => Name;
     }
@@ -240,9 +240,9 @@ public sealed class EditorForm : Form
             _statusZoom.Text = $"{_canvas.Zoom * 100:0}%";
         };
         _canvas.Edited += () => { RebuildLayers(); RebuildInspector(); UpdateTitle(); UpdateUndoState(); };
-        // P1-13：任何入口（瓦片列表 / 调色板 / Alt 或中键吸管）换了笔刷都记进历史并刷新预览。
+        // P1-13: whichever entry point changes the brush (tile list / palette / Alt- or middle-click eyedropper) records it in the history and refreshes the preview.
         _canvas.BrushChanged += () => RememberCurrentBrush();
-        // 画布的提示同时进状态栏与底部反馈队列：批量结果（自动拼接修正 N 格等）不会被下一条冲掉。
+        // Canvas hints go to both the status bar and the bottom feedback queue: batch results (e.g. auto-stitch fixed N cells) are not overwritten by the next message.
         _canvas.Hint += msg =>
         {
             _statusLeft.Text = msg;
@@ -251,10 +251,10 @@ public sealed class EditorForm : Form
         };
         _canvas.ContextRequested += (inst, screen) =>
         {
-            // 先锁定目标再弹菜单：菜单是复用的同一个对象，打开期间选择/房间变化都不能改写「右键的是谁」。
+            // Lock the target before showing the menu: the menu is the same reused object, so selection/room changes while it is open must not rewrite "who was right-clicked".
             _canvasMenuTarget = CanvasMenuTarget.Capture(_doc, inst);
             _canvasMenu ??= BuildCanvasContextMenu();
-            // 触发时机已经是右键抬起之后（CanvasPanel._menuPending），这里可以同步 Show。
+            // The trigger already fires after the right button is released (CanvasPanel._menuPending), so Show can be called synchronously here.
             _canvasMenu.Show(_canvas, _canvas.PointToClient(screen));
         };
 
@@ -262,7 +262,7 @@ public sealed class EditorForm : Form
         FormClosing += OnEditorFormClosing;
 
         UpdateToolStatus();
-        // P1-3：最近打开列表读盘失败一律当空表（RecentFiles.Load 自己吞异常），绝不阻塞启动。
+        // P1-3: if the recent list fails to load from disk, treat it as empty (RecentFiles.Load swallows the exception); never block startup.
         _recent = RecentFiles.Load(RecentFiles.FilePath(FindGameRoot()));
         RebuildRecentMenu();
         if (!string.IsNullOrEmpty(initialPath)) OpenPath(initialPath!, false);
@@ -283,7 +283,7 @@ public sealed class EditorForm : Form
             Font = Theme.UI(9f),
             Margin = new Padding(0),
         };
-        // P1-12：菜单项的一行说明靠 ToolTipText 呈现（MenuHelp.Apply 在末尾统一补）。
+        // P1-12: one-line descriptions of menu items are shown via ToolTipText (MenuHelp.Apply adds them uniformly at the end).
         ms.ShowItemToolTips = true;
         var file = TopMenu("文件(&F)");
         var openItem = Theme.Item("打开 data.win…", (s, e) => OpenDialog());
@@ -291,7 +291,7 @@ public sealed class EditorForm : Form
         file.DropDownItems.Add(openItem);
         file.DropDownItems.Add(BuildChapterMenu());
         file.DropDownItems.Add(BuildDefaultChapterMenu());
-        // P1-3：最近打开。条目在 DropDownOpening 里按磁盘列表重建，所以外部改文件也能立刻反映。
+        // P1-3: recent files. Entries are rebuilt from the on-disk list in DropDownOpening, so external file changes show up immediately.
         _miRecent = Theme.Item("最近打开");
         _miRecent.ToolTipText = "最近成功打开的 data.win（最多 8 条）。列表存在 <游戏根>\\Neutraled\\editor\\recent.json；" +
                                 "条目打不开时会自动从列表移除并在状态栏说明，不弹窗。";
@@ -311,14 +311,14 @@ public sealed class EditorForm : Form
         var edit = TopMenu("编辑(&E)");
         _miUndo = Theme.Item("撤销", (s, e) => DoUndo());
         MenuShortcuts.Apply(_miUndo, EditorCommand.Undo);
-        // 文案随最近一步变化（「撤销 放置 12 块瓦片」），所以说明写死在这里而不是 MenuHelp 表里。
+        // The label changes with the most recent step ("Undo Place 12 tiles"), so the description is hard-coded here instead of in the MenuHelp table.
         _miUndo.ToolTipText = "撤销最近一步编辑（会恢复图层显隐、坐标、图块与选择）。文字里带的是这一步做了什么、影响多少个。";
         edit.DropDownItems.Add(_miUndo);
         _miRedo = Theme.Item("重做", (s, e) => DoRedo());
         MenuShortcuts.Apply(_miRedo, EditorCommand.Redo);
         _miRedo.ToolTipText = "重做刚撤销的一步；做新的编辑后重做记录会被清空。";
         edit.DropDownItems.Add(_miRedo);
-        // 菜单打开那一刻刷新文案（「撤销 放置 12 块瓦片」）；平时由 UpdateUndoState 管 enabled。
+        // Refreshes the label when the menu opens ("Undo Place 12 tiles"); otherwise enabled is managed by UpdateUndoState.
         edit.DropDownOpening += (s, e) => UpdateUndoState();
         edit.DropDownItems.Add(new ToolStripSeparator());
         var delItem = Theme.Item("删除选中", (s, e) => DeleteSelection());
@@ -349,23 +349,23 @@ public sealed class EditorForm : Form
         edit.DropDownItems.Add(duplicateItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
         edit.DropDownItems.Add(Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue(), Keys.Control | Keys.Shift | Keys.E));
-        // 反向入口：从「游戏里的这一句台词」找回到实体（对话编辑器是本房间→实体，这里是台词→实体）。
+        // Reverse entry point: get from "this line of dialogue in the game" back to the entity (the dialogue editor goes room→entity, this goes line→entity).
         var dialogueSearchItem = Theme.Item("按台词搜索实体（原版对话反查）…", (s, e) => SearchVanillaDialogue());
         dialogueSearchItem.ToolTipText = "输入游戏里看到的台词，反查出它出自哪个对象/事件/行，再跳到那个房间的实体上编辑。";
         MenuShortcuts.Apply(dialogueSearchItem, EditorCommand.DialogueSearch);
         edit.DropDownItems.Add(dialogueSearchItem);
-        // 正向入口：按「一段剧情」通读，卡片流里连着看多句台词（跨对象用左上角下拉切换）。
+        // Forward entry point: read through "a stretch of story", viewing consecutive lines as a card flow (switch across objects with the dropdown at the top left).
         var storyScriptItem = Theme.Item("按剧本查看对话流（跨对象）…", (s, e) => ShowStoryScript());
         storyScriptItem.ToolTipText = "把本房间各对象事件里的命令流（c_speaker / c_msgsetloc / c_walk…）按代码顺序展开成卡片：带头像、可直接通读一段剧情，双击卡片回到对话编辑器。";
         MenuShortcuts.Apply(storyScriptItem, EditorCommand.StoryView);
         edit.DropDownItems.Add(storyScriptItem);
         edit.DropDownItems.Add(new ToolStripSeparator());
-        // P0-5：键位可配置的可见入口。不给默认快捷键（否则「设置」本身也抢一个字母）。
+        // P0-5: visible entry for configurable key bindings. No default shortcut (otherwise "Settings" itself would take a letter).
         edit.DropDownItems.Add(Theme.Item("快捷键设置…", (s, e) => ShowKeymapDialog()));
         edit.DropDownItems.Add(Theme.Item("撤销上限…", (s, e) => ShowUndoLimitDialog()));
 
         var room = TopMenu("房间(&R)");
-        // P0-5：Ctrl+F 一直可用但没有菜单入口，这里补上（点击后焦点移到左侧房间筛选框）。
+        // P0-5: Ctrl+F has always worked but had no menu entry; added here (clicking moves focus to the room filter box on the left).
         var findRoomItem = Theme.Item("查找房间（聚焦筛选框）…", (s, e) => FocusRoomFilter());
         findRoomItem.ToolTipText = "把焦点移到左侧房间列表上方的筛选框：输入关键字即时过滤房间，Esc 取消选择。";
         MenuShortcuts.Apply(findRoomItem, EditorCommand.Find);
@@ -452,8 +452,8 @@ public sealed class EditorForm : Form
         MenuShortcuts.Apply(_helperItem, EditorCommand.ToggleHelpers);
         view.DropDownItems.Add(_helperItem);
         view.DropDownItems.Add(new ToolStripSeparator());
-        // P0-6a 瓦片自动拼接：**默认关闭**。规则表为空时本来就不会动作，但玩家可能以前存过规则，
-        // 不该在没主动打开的情况下改地图（docs/MER_Loenn_GAP.md §4.4）。
+        // P0-6a tile auto-stitch: **off by default**. An empty rule table would do nothing anyway, but the player may have saved rules earlier,
+        // so the map must not change without an explicit enable (docs/MER_Loenn_GAP.md §4.4).
         _autoTileItem = Theme.Item("自动拼接（落笔后按规则补邻域空格）", (s, e) =>
         {
             if (_autoTileItem == null) return;
@@ -465,13 +465,13 @@ public sealed class EditorForm : Form
         _autoTileItem.ToolTipText = "打开后：瓦片工具落笔（含拖动连续绘制）会把 8 邻域里仍是空格的格子补成规则要求的图块。" +
                                     "规则在「瓦片调色板 → 设为拼接块…」里配；默认关闭，也不会覆盖任何已有图块。";
         view.DropDownItems.Add(_autoTileItem);
-        // P0-6b：从当前房间的布局反推邻接规则。与上面的开关是两个方向：开关「用」规则，这里「学」规则。
+        // P0-6b: infer adjacency rules from the layout of the current room. This is the opposite direction of the toggle above: the toggle "uses" rules, this "learns" rules.
         _learnAutoTileItem = Theme.Item("从选区学习自动拼接规则…", (s, e) => LearnAutoTileFromSelection());
         _learnAutoTileItem.ToolTipText = "用当前房间的原生瓦片布局反推邻接规则：选中一块区域（不选 = 整层），只把出现频率达到阈值的邻接关系写成约束。";
         view.DropDownItems.Add(_learnAutoTileItem);
         view.DropDownItems.Add(new ToolStripSeparator());
-        // P1-2 按类型批量显隐：两项互不影响（各自只碰自己那类层），也不会动 P1-1 的锁定状态。
-        // Checked 由「该类层是否全部可见」推导，在 DropDownOpening 里重算，点一下 = 在「全显示/全隐藏」间切换。
+        // P1-2 bulk show/hide by type: the two items do not affect each other (each touches only layers of its own type) and do not change the lock state of P1-1.
+        // Checked is derived from "are all layers of that type visible" and recomputed in DropDownOpening; one click toggles between "show all / hide all".
         _miShowTileLayers = Theme.Item("显示全部图块层", (s, e) => ToggleLayerGroupVisibility(true));
         _miShowTileLayers.ToolTipText = "勾选 = 当前房间所有图块层都可见。点击在「全部显示 / 全部隐藏」之间切换（只影响图块层，不锁层）。";
         view.DropDownItems.Add(_miShowTileLayers);
@@ -479,8 +479,8 @@ public sealed class EditorForm : Form
         _miShowInstanceLayers.ToolTipText = "勾选 = 当前房间所有实例层都可见。点击在「全部显示 / 全部隐藏」之间切换（只影响实例层，不锁层）。";
         view.DropDownItems.Add(_miShowInstanceLayers);
         view.DropDownItems.Add(new ToolStripSeparator());
-        // P2-2 实体分类：上色是纯画布叠加（只画外框和角标），「只显示所选分类」才影响渲染与拾取。
-        // 导出 PNG / 房间缩略图永远不带分类色，所以这两项都不进 data.win、也不影响保存。
+        // P2-2 entity categories: coloring is a pure canvas overlay (only outlines and badges are drawn); only "show selected category only" affects rendering and picking.
+        // Exported PNGs / room thumbnails never carry category colors, so neither item goes into data.win or affects saving.
         _miCategoryColors = Theme.Item("按分类给实体上色（画布）", (s, e) => ToggleCategoryColors());
         _miCategoryColors.CheckOnClick = true;
         _miCategoryColors.ToolTipText = "按 Collision / Battle / Dialogue / Cutscene / Trigger / Gimmick / Decor / Other 八类给画布上的实体描边并加左上角色块。" +
@@ -492,8 +492,8 @@ public sealed class EditorForm : Form
                                       "下拉是「全部分类」时点它只会提示、不生效；导出图片不受影响（始终导出完整房间）。";
         view.DropDownItems.Add(_miCategoryOnly);
         view.DropDownItems.Add(new ToolStripSeparator());
-        // P1-1 全层锁定：一次锁/解锁当前房间所有层。锁定只是编辑器会话状态（不进撤销、不写 data.win），
-        // 但「漏锁」比「漏解锁」危险得多，所以两项都常开、「解锁全部图层」永远可点。
+        // P1-1 lock all layers: lock/unlock every layer of the current room at once. Locking is only editor session state (not part of undo, not written to data.win),
+        // but a missed lock is far more dangerous than a missed unlock, so both items are always enabled and "Unlock all layers" is always clickable.
         var lockAllItem = Theme.Item("锁定全部图层", (s, e) => SetAllLayersLocked(true));
         lockAllItem.ToolTipText = "把当前房间所有图层都设为锁定：画布上不再响应选择 / 拖动 / 擦除 / 放置。不写 data.win，也不进撤销。";
         view.DropDownItems.Add(lockAllItem);
@@ -517,7 +517,7 @@ public sealed class EditorForm : Form
         var resourceItem = Theme.Item("资源浏览器（只读）…", (s, e) => ShowResourceBrowser());
         MenuShortcuts.Apply(resourceItem, EditorCommand.ResourceBrowser);
         view.DropDownItems.Add(resourceItem);
-        // 代码工作区：把 live 脚本编辑（原 studio）并进编辑器，与地图视图互斥切换。
+        // Code workspace: merges live script editing (the original studio) into the editor, toggled mutually exclusively with the map view.
         _miCodeWorkspace = Theme.Item("代码工作区（live 脚本）", (s, e) => ToggleCodeWorkspace());
         _miCodeWorkspace.ToolTipText = "左侧文件树（live / mods / docs）+ 语法着色编辑器 + dr-api.log 尾部日志；" +
                                        "Ctrl+S 保存脚本（不写 data.win）、Ctrl+Space 补全、改完 live 脚本按「热重载」交给游戏。";
@@ -567,17 +567,17 @@ public sealed class EditorForm : Form
         ms.Items.Add(battleMenu);
         ms.Items.Add(view);
         ms.Items.Add(help);
-        // P1-12：给还没有说明的菜单项补一行「做什么 / 什么时候用」；已有 ToolTipText 的不会被覆盖。
+        // P1-12: add a one-line "what it does / when to use it" to menu items that have no description yet; existing ToolTipText is not overwritten.
         MenuHelp.Apply(ms.Items);
-        // P0-5/P1-5：菜单上的快捷键文案必须来自键位表。每次展开下拉都重算一次 ——
-        // 用户在「快捷键设置…」里改绑后，打开菜单看到的就已经是新键位，不会残留旧文字。
+        // P0-5/P1-5: shortcut labels on the menu must come from the keymap table. Recomputed on every dropdown open —
+        // after the user rebinds keys in "Key Bindings…", the menu already shows the new keys instead of stale text.
         _mainMenu = ms;
         AttachShortcutRefresh(ms.Items);
         MenuShortcuts.RefreshAll(ms.Items);
         return ms;
     }
 
-    /// <summary>给每个下拉菜单挂「展开时刷新快捷键文案」。</summary>
+    /// <summary>Hooks "refresh shortcut labels on open" onto every dropdown menu.</summary>
     private static void AttachShortcutRefresh(ToolStripItemCollection items)
     {
         foreach (ToolStripItem item in items)
@@ -623,7 +623,7 @@ public sealed class EditorForm : Form
         }
         live.ToolTipText = @"打开 chapterN_windows\data.win：可直接保存（保存前会轮转 .bak 备份）。";
         baseline.ToolTipText = @"打开 backup\chapterN_windows\data.win：只读基线，改动不会写回它。";
-        // 可编辑的 live 放前面：默认入口不再导向 backup（C3a / A2）。
+        // Editable live files come first: the default entry no longer leads to backup (C3a / A2).
         root.DropDownItems.Add(live);
         root.DropDownItems.Add(baseline);
         if (gameRoot == null) root.DropDownItems.Add(Theme.Item("（未找到游戏目录：设置 DELTARUNE_DIR）"));
@@ -696,12 +696,12 @@ public sealed class EditorForm : Form
         var toolTips = new ToolTip { AutoPopDelay = 15000, InitialDelay = 400 };
         for (int i = 0; i < tools.Length; i++)
         {
-            // 工具变多后按钮要稍窄一点，否则 1520 宽下右半会被 FlowLayoutPanel 裁掉
+            // With more tools the buttons must be a bit narrower, otherwise the right half gets clipped by the FlowLayoutPanel at 1520 width
             int w = i == tools.Length - 1 ? 96 : 78;
             var btn = new Button { Text = tools[i], Width = w, Height = 30, Margin = new Padding(0, 0, 4, 0) };
             Theme.StyleButton(btn);
             var tool = toolIds[i];
-            // 右键擦除 / Alt 拾取笔刷只写在文档里，新人不一定发现（QA 体验 #9）→ 每个工具都给一条悬停说明。
+            // Right-click erase / Alt pick brush is only in the docs and newcomers may miss it (QA experience #9) → give every tool a hover description.
             toolTips.SetToolTip(btn, ToolHint(tool));
             btn.Click += (s, e) => SetTool(tool);
             _toolButtons.Add(btn);
@@ -778,7 +778,7 @@ public sealed class EditorForm : Form
         _ => tool.ToString(),
     };
 
-    /// <summary>工具按钮的悬停说明（快捷键 + 鼠标约定）。</summary>
+    /// <summary>Hover descriptions of the tool buttons (shortcut + mouse conventions).</summary>
     private static string ToolHint(EditorTool tool) => tool switch
     {
         EditorTool.Select => "选择 (V)：左键选中/拖动实例，框选多选，右键弹出快捷菜单（战斗/对话/剧情/文本覆盖）",
@@ -795,7 +795,7 @@ public sealed class EditorForm : Form
         _ => ToolDisplayName(tool),
     };
 
-    /// <summary>状态栏右侧显示当前工具与显示开关（矩阵 MG-020/024/053..055 的可读状态来源）。</summary>
+    /// <summary>The right side of the status bar shows the current tool and display toggles (readable state source for matrix MG-020/024/053..055).</summary>
     private void UpdateToolStatus()
     {
         _statusTool.Text = $"工具：{ToolDisplayName(_canvas.Tool)} ｜ 网格 {(_canvas.ShowGrid ? "开" : "关")} ｜ 吸附 {(_canvas.SnapGrid ? "开" : "关")} ｜ 辅助 {(_canvas.ShowHelpers ? "开" : "关")}";
@@ -815,21 +815,21 @@ public sealed class EditorForm : Form
 
         _roomList.Dock = DockStyle.Fill;
         _roomList.DrawMode = DrawMode.OwnerDrawFixed;
-        _roomList.ItemHeight = 36; // P1-7：高度给 32×32 缩略图留位置
+        _roomList.ItemHeight = 36; // P1-7: height leaves room for 32×32 thumbnails
         _roomList.BorderStyle = BorderStyle.None;
         _roomList.BackColor = Theme.Bg1;
         _roomList.ForeColor = Theme.Text;
         _roomList.IntegralHeight = false;
         _roomList.Margin = new Padding(0);
         _roomList.DrawItem += DrawRoomRow;
-        // P1-6：多选（Ctrl/Shift 点选）用于批量删除 / 批量导出；拖拽（DragDrop）用于重排 data.Rooms。
+        // P1-6: multi-select (Ctrl/Shift click) is used for batch delete / batch export; drag and drop (DragDrop) reorders data.Rooms.
         _roomList.SelectionMode = SelectionMode.MultiExtended;
         _roomList.AllowDrop = true;
         _roomList.SelectedIndexChanged += (s, e) =>
         {
             if (_syncingLists || _doc == null) return;
-            // 多选只是「选中一批房间」，不切换当前编辑房间：否则 Ctrl 点第二个房间会把画布切走，
-            // 批量操作的心智模型就断了。退回单选时才真正打开。
+            // Multi-select only "selects a batch of rooms" and does not switch the room being edited: otherwise Ctrl-clicking a second room would move the canvas away,
+            // breaking the mental model of batch operations. Only when the selection drops back to a single room is it really opened.
             if (_roomList.SelectedIndices.Count > 1)
             {
                 UpdateSelectionStatus();
@@ -839,7 +839,7 @@ public sealed class EditorForm : Form
             if (i < 0 || i >= _roomRows.Count) return;
             if (_roomRows[i].IsHeader)
             {
-                // 分组标题只是视觉分隔：选中它不切房间，直接回退到上一个真实房间。
+                // Group headers are purely visual separators: selecting one does not switch rooms and falls back to the previous real room.
                 _syncingLists = true;
                 _roomList.SelectedIndex = (_lastRoomIndex >= 0 && _lastRoomIndex < _roomRows.Count) ? _lastRoomIndex : -1;
                 _syncingLists = false;
@@ -848,7 +848,7 @@ public sealed class EditorForm : Form
             _lastRoomIndex = i;
             _doc.OpenRoom(_roomRows[i].Room);
             _canvas.FitToView();
-            // 对象列表开了「仅本房间」时必须跟着换房间重算，否则还列着上一个房间的对象。
+            // With "this room only" on, the object list must be recomputed on room switch, otherwise it still lists the previous room's objects.
             RebuildObjectList();
             UpdateSelectionStatus();
         };
@@ -859,7 +859,7 @@ public sealed class EditorForm : Form
             int idx = _roomList.IndexFromPoint(e.Location);
             if (e.Button == MouseButtons.Right)
             {
-                // 右键点在多选集合里时不要塌缩选择：批量操作（删除 / 导出）就是从这里进的。
+                // A right click on a member of a multi-selection must not collapse the selection: batch operations (delete / export) are entered from here.
                 if (idx >= 0 && idx < _roomRows.Count && !_roomList.GetSelected(idx)) _roomList.SelectedIndex = idx;
                 return;
             }
@@ -908,7 +908,7 @@ public sealed class EditorForm : Form
                 return;
             }
             if (e.X <= 26) { ToggleLayerVisible(_layerRows[idx].Layer); return; }
-            // P1-1：第 2 个图标区（x 27..40）点锁。列表本身仍可点行切目标层。
+            // P1-1: the second icon zone (x 27..40) toggles the lock. Rows of the list itself can still be clicked to switch target layers.
             if (e.X <= 42) ToggleLayerLocked(_layerRows[idx].Layer);
         };
         panel.Controls.Add(_layerList, 0, 3);
@@ -925,7 +925,7 @@ public sealed class EditorForm : Form
         headerHost.Controls.Add(header);
         if (trailing != null)
         {
-            // 尾随开关（例如「仅本房间」）贴在标题行右侧：不额外占高度、不会把过滤框挤窄。
+            // Trailing toggles (e.g. "This room only") sit on the right of the header row: they add no height and do not squeeze the filter box.
             trailing.Dock = DockStyle.Right;
             trailing.Margin = new Padding(0);
             headerHost.Controls.Add(trailing);
@@ -950,7 +950,7 @@ public sealed class EditorForm : Form
         bool sel = (e.State & DrawItemState.Selected) != 0;
         if (row.IsHeader)
         {
-            // 分组标题：更深一点的底 + 粗体小号字，不可选中。
+            // Group header: slightly darker background + bold small font, not selectable.
             using var hbg = new SolidBrush(Theme.Bg2);
             e.Graphics.FillRectangle(hbg, e.Bounds);
             TextRenderer.DrawText(e.Graphics, row.Name, SectionFont,
@@ -966,7 +966,7 @@ public sealed class EditorForm : Form
             e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y + 2, 3, e.Bounds.Height - 4);
         }
         int textX = e.Bounds.X + 10 + row.Depth * 14;
-        // P1-7：行内缩略图（懒渲染：只为正在绘制的行取图）。列表太窄时不画，否则文字挤成省略号。
+        // P1-7: inline thumbnail (lazy rendering: an image is fetched only for the row being painted). Skipped when the list is too narrow, otherwise the text is crushed into an ellipsis.
         if (_roomList.Width >= 150)
         {
             var thumb = RoomThumbFor(row.Room);
@@ -989,10 +989,10 @@ public sealed class EditorForm : Form
             textX = e.Bounds.X + 40 + row.Depth * 14;
         }
         string prefix = row.Order > 0 ? row.Order.ToString("00") + "  " : "";
-        // 右侧要给「支线」角标 + 尺寸留位，否则长房间名会压到角标上（实测 room_flowershop）。
+        // Leave space on the right for the "side branch" badge + size, otherwise long room names overlap the badge (observed with room_flowershop).
         int rightReserve = row.Tag.Length > 0 ? 116 : 72;
         int nameWidth = Math.Max(20, e.Bounds.Right - rightReserve - textX);
-        // 已摘除的房间在流程里已经不存在（门链会跳过），用灰字让它在列表里明显"退到后面"。
+        // A removed room no longer exists in the flow (door chains skip it); grey text makes it visibly "step back" in the list.
         Color nameColor = row.RemovedFromOrder ? Theme.TextDim : Theme.Text;
         TextRenderer.DrawText(e.Graphics, prefix + row.Name, RowFont,
             new Rectangle(textX, e.Bounds.Y, nameWidth, e.Bounds.Height),
@@ -1025,7 +1025,7 @@ public sealed class EditorForm : Form
             using var p = new Pen(Theme.TextDim);
             e.Graphics.DrawEllipse(p, dot);
         }
-        // P1-1 锁图标（第 2 个可点区域，x 22..40）：锁定时橙色实心，未锁定是暗色空心。
+        // P1-1 lock icon (second clickable zone, x 22..40): solid orange when locked, dark outline when unlocked.
         DrawLayerLockIcon(e.Graphics, e.Bounds.X + 22, e.Bounds.Y + e.Bounds.Height / 2, _doc?.IsLayerLocked(row.Layer) == true);
         TextRenderer.DrawText(e.Graphics, row.Name, RowFont,
             new Rectangle(e.Bounds.X + 44, e.Bounds.Y, e.Bounds.Width - 128, e.Bounds.Height),
@@ -1047,8 +1047,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P1-9：画布宿主。反馈浮层贴在画布底部（Dock=Bottom，不挤压画布内容，也不进状态栏）。
-    /// 单独包一层 Panel 是为了让浮层只覆盖画布宽度，不压到左右两侧的列表。
+    /// P1-9: canvas host. The feedback overlay sticks to the bottom of the canvas (Dock=Bottom; it does not squeeze the canvas content and does not go into the status bar).
+    /// The extra wrapping Panel exists so the overlay covers only the canvas width and does not cover the lists on either side.
     /// </summary>
     private Control BuildCanvasHost()
     {
@@ -1065,10 +1065,10 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 中间区域：顶部一条「地图 | 代码」切换条，下面两个互斥的 Fill 面板（画布 / 代码工作区）。
+    /// Center area: a "Map | Code" switcher bar on top and two mutually exclusive Fill panels below (canvas / code workspace).
     ///
-    /// 为什么不用 TabControl：深色主题下 TabPage 的选中态、边框、背景都要自己重画，而这里只需要
-    /// 两个视图二选一，一条按钮条更贴合现有 Theme，也不影响画布自己的鼠标与键盘处理。
+    /// Why not a TabControl: under the dark theme the selected state, border and background of TabPage all have to be repainted by hand, while here only
+    /// one of two views is needed; a button bar fits the existing Theme better and does not interfere with the canvas's own mouse and keyboard handling.
     /// </summary>
     private Control BuildCenterArea()
     {
@@ -1115,7 +1115,7 @@ public sealed class EditorForm : Form
         return host;
     }
 
-    /// <summary>切换「地图 / 代码」视图（<paramref name="code"/>=null 时取反）。第一次进代码区才加载文件树。</summary>
+    /// <summary>Switches the "map / code" view (toggles when <paramref name="code"/>=null). The file tree is loaded only on the first switch to the code area.</summary>
     private void ToggleCodeWorkspace(bool? code = null)
     {
         bool showCode = code ?? !_codeWorkspace.Visible;
@@ -1140,18 +1140,18 @@ public sealed class EditorForm : Form
         if (_miCodeWorkspace != null) _miCodeWorkspace.Checked = code;
     }
 
-    /// <summary>P1-9：把一条提示同时留在底部反馈队列里（状态栏那行会被下一条覆盖）。</summary>
+    /// <summary>P1-9: also leaves a hint in the bottom feedback queue (the status bar line is overwritten by the next one).</summary>
     private void PushFeedback(string? message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         _feedbackBar.Push(message);
     }
 
-    /// <summary>P1-9：点反馈浮层 → 非模态「操作记录」窗口（展示完整历史，关掉只是隐藏）。</summary>
+    /// <summary>P1-9: clicking the feedback overlay → modeless "Action Log" window (shows the full history; closing just hides it).</summary>
     private void OpenFeedbackLog()
     {
         _feedbackLog ??= new FeedbackLogDialog();
-        // 窗口复用：只挂一次「清空」回调，避免多次打开后重复触发。
+        // Window reuse: hook the "clear" callback only once so reopening does not trigger it repeatedly.
         if (_feedbackLog.Tag == null)
         {
             _feedbackLog.Tag = "wired";
@@ -1166,7 +1166,7 @@ public sealed class EditorForm : Form
         }
         catch
         {
-            // 窗口还没创建句柄时 PointToScreen 可能抛；让 WinForms 自己挑位置即可。
+            // PointToScreen may throw while the window has no handle yet; just let WinForms pick the position.
         }
         if (!_feedbackLog.Visible) _feedbackLog.Show(this);
         _feedbackLog.BringToFront();
@@ -1174,9 +1174,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P1-7：取房间缩略图（懒渲染 + 内容 hash 缓存）。只会为「正在绘制的行」调用，
-    /// 300+ 房间时不会一次性渲染所有房间；hash 变了才重画。
-    /// 位图的生命周期（重画/释放/超上限淘汰）由 <see cref="RoomThumbCache"/> 负责，这里只做「有没有当前文件」的短路。
+    /// P1-7: get a room thumbnail (lazy rendering + content-hash cache). Only called for "the row being painted",
+    /// so with 300+ rooms not all rooms are rendered at once; repainting happens only when the hash changes.
+    /// The bitmap lifecycle (repaint / dispose / over-cap eviction) is handled by <see cref="RoomThumbCache"/>; here only a short-circuit for "is there a current file" is done.
     /// </summary>
     private Bitmap? RoomThumbFor(UndertaleRoom? room)
     {
@@ -1184,7 +1184,7 @@ public sealed class EditorForm : Form
         return _roomThumbs.Get(_doc.Game, room, RoomThumbAliveRooms);
     }
 
-    /// <summary>淘汰时用来判断「仍挂在线上的房间」：当前房间列表里所有行。</summary>
+    /// <summary>Used on eviction to tell which rooms are "still referenced": all rows of the current room list.</summary>
     private IEnumerable<UndertaleRoom?> RoomThumbAliveRooms()
     {
         foreach (var row in _roomRows) yield return row.Room;
@@ -1197,17 +1197,17 @@ public sealed class EditorForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); // P2-2：实体分类过滤下拉
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); // P2-2: entity category filter dropdown
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 92)); // P1-13：笔刷条 30 + 两个按钮 30×2
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 92)); // P1-13: brush strip 30 + two buttons 30×2
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 22));
 
         var insHeader = Theme.Header("属性", 344);
         insHeader.Dock = DockStyle.Fill;
         insHeader.Margin = new Padding(0);
-        // 三个「为此实体新建…」按钮原来排在属性网格末尾，属性一多就被挤出 AutoScroll 视口（要滚动才能看见，
-        // UIA 也会按滚动外坐标点到别处）。改成标题行右侧的常驻快捷按钮，选中实体后随时可点。
+        // The three "New … for this entity" buttons used to sit at the end of the property grid; with many properties they were pushed out of the AutoScroll viewport (invisible without scrolling,
+        // and UIA also clicked elsewhere using out-of-viewport coordinates). Now they are always-visible shortcut buttons on the right of the header row, clickable whenever an entity is selected.
         var insTop = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), BackColor = Theme.Bg1,
@@ -1221,8 +1221,8 @@ public sealed class EditorForm : Form
             WrapContents = false, AutoSize = false, BackColor = Theme.Bg1, Margin = new Padding(0),
             Padding = new Padding(0, 2, 4, 2),
         };
-        // 「只看选中」：用户反馈右侧属性面板总是先铺一整屏房间属性，选中实体后还要往下找。
-        // 勾上后没选中任何东西时只显示操作提示，选中后自然只剩该实体的信息（下面各分支本来就是单选分支）。
+        // "Selected only": users reported that the right property panel always starts with a full screen of room properties, so the entity info has to be searched for below.
+        // When checked, nothing selected shows only action hints, and once something is selected only that entity's info remains (the branches below are already single-selection branches).
         _onlySelectedInfo.Text = "只看选中";
         _onlySelectedInfo.AutoSize = false;
         _onlySelectedInfo.Width = 96;
@@ -1248,9 +1248,9 @@ public sealed class EditorForm : Form
         _inspector.AutoScroll = true;
         _inspector.BackColor = Theme.Bg1;
         _inspector.Margin = new Padding(0);
-        // AutoSize=false + 显式高度：Dock=Top + AutoSize 在 AutoScroll 面板里高度会随父行伸缩，
-        // 内容超出时既不撑高也不出滚动条（图层属性面板被裁掉）。改为每次 RebuildInspector 后按
-        // 内容首选高度写死高度，AutoScroll 才能看见剩余行。
+        // AutoSize=false + explicit height: Dock=Top + AutoSize stretches the height with the parent row inside an AutoScroll panel,
+        // and when the content overflows it neither grows nor shows a scrollbar (the layer property panel got clipped). Now the height is set to the
+        // content's preferred height after every RebuildInspector, so AutoScroll can show the remaining rows.
         _inspectorGrid.Dock = DockStyle.Top;
         _inspectorGrid.AutoSize = false;
         _inspectorGrid.ColumnCount = 2;
@@ -1265,7 +1265,7 @@ public sealed class EditorForm : Form
         objHeader.Dock = DockStyle.Fill;
         objHeader.Margin = new Padding(0);
         panel.Controls.Add(objHeader, 0, 2);
-        // 「仅本房间」：353 个对象里绝大多数和当前房间无关，默认只列本房间用到的对象。
+        // "This room only": most of the 353 objects are unrelated to the current room, so by default only objects used in this room are listed.
         _onlyRoomObjects.Text = "仅本房间";
         _onlyRoomObjects.AutoSize = false;
         _onlyRoomObjects.Width = 96;
@@ -1282,7 +1282,7 @@ public sealed class EditorForm : Form
         _entityTip.SetToolTip(_onlyRoomObjects, "只列出当前房间里实际用到的对象；取消勾选显示全部对象。");
         panel.Controls.Add(BuildFilterHeader("", _objFilter, "筛选对象…", _onlyRoomObjects), 0, 3);
 
-        // P2-2：按实体分类筛选对象列表（与上面的文字筛选是 AND 关系）。
+        // P2-2: filter the object list by entity category (ANDed with the text filter above).
         var categoryRow = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.Bg1, Margin = new Padding(0),
@@ -1337,7 +1337,7 @@ public sealed class EditorForm : Form
         var objVanillaItem = new ToolStripMenuItem("查看原版交互 / 事件…");
         objVanillaItem.Click += (s, e) => ShowObjectVanillaViewer(SelectedObjectRow()?.Obj);
         objMenu.Items.Add(objVanillaItem);
-        // 动态创建的对象（画布上没有实例）也要能直接进对白编辑——这是「实体交互与原版对齐」的入口。
+        // Dynamically created objects (with no instance on the canvas) must also go straight to dialogue editing — this is the entry for "align entity interactions with vanilla".
         var objDialogueItem = new ToolStripMenuItem("编辑该对象的原版对话…");
         objDialogueItem.Click += (s, e) =>
         {
@@ -1359,7 +1359,7 @@ public sealed class EditorForm : Form
         brushBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         brushBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         brushBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        // P1-13：当前笔刷画真图（文字名对同名图块没区分度）+ 最近 8 个可点格子。
+        // P1-13: the current brush draws a real image (text names do not distinguish tiles with the same name) + 8 clickable cells for the most recent ones.
         _brushBar.Dock = DockStyle.Fill;
         _brushBar.Margin = new Padding(6, 2, 6, 0);
         _brushBar.RecentClicked += i => ApplyBrushFromHistory(i);
@@ -1386,7 +1386,7 @@ public sealed class EditorForm : Form
         _tileList.ForeColor = Theme.Text;
         _tileList.IntegralHeight = false;
         _tileList.Margin = new Padding(0);
-        // 显式给无障碍名：UIA 靠前一个 STATIC 猜名字，上面插了两个按钮后就猜不到了（GUI 自动化会找不到这个列表）
+        // Give an explicit accessible name: UIA guessed the name from the previous STATIC, which fails once two buttons are inserted above (GUI automation would not find this list)
         _tileList.AccessibleName = "瓦片笔刷";
         _tileList.DrawItem += DrawTileRow;
         _tileList.SelectedIndexChanged += (s, e) =>
@@ -1440,8 +1440,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 释放并清空对象缩略图。换 data.win（<see cref="LoadDocument"/>）与关闭窗口时共用这一个入口，
-    /// 顺序必须是「先 Dispose 再 Clear」——反向顺序会先清空字典、让释放循环拿不到任何位图。
+    /// Dispose and clear the object thumbnails. The single entry point shared by switching data.win (<see cref="LoadDocument"/>) and closing the window;
+    /// the order must be "Dispose first, then Clear" — the reverse would clear the dictionary first, leaving the dispose loop without any bitmaps.
     /// </summary>
     private void DropObjectThumbs()
     {
@@ -1550,14 +1550,14 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 给瓦片笔刷挑一个任意精灵资源，并在弹出的区域框里切出帧内子矩形：
-    /// 大 tileset 只取其中一格，新房间/新瓦片层没有现成图块时也能从零画。
+    /// Pick an arbitrary sprite resource for the tile brush and cut a sub-rectangle inside the frame in the dialog:
+    /// a large tileset contributes only one cell, so a new room / new tile layer with no ready-made tiles can still be painted from scratch.
     /// </summary>
     private void PickTileSource()
     {
         if (_doc?.Game == null) return;
-        // 原生 Tiles 图层的“来源”是一整张 tileset 里的等尺寸 tile，不是精灵帧内任意矩形：
-        // 直接转到瓦片调色板（它已枚举原生 tileset、显示 tile 尺寸，并用 tile id 生成笔刷）。
+        // The "source" of a native Tiles layer is an equal-sized tile inside a whole tileset, not an arbitrary rectangle inside a sprite frame:
+        // so switch straight to the tile palette (it already enumerates native tilesets, shows tile sizes and builds brushes from tile ids).
         var target = TileEditLayer();
         if (target != null && NativeTiles.IsNative(target))
         {
@@ -1577,18 +1577,18 @@ public sealed class EditorForm : Form
         ApplyTileBrush(spr, rect.Value);
     }
 
-    /// <summary>P1-13：设置旧式精灵图块笔刷（瓦片列表 / 调色板 / 笔刷历史格子共用入口）。</summary>
+    /// <summary>P1-13: sets a legacy sprite tile brush (shared entry for the tile list / palette / brush history cells).</summary>
     private void ApplyLegacyBrush(UndertaleRoom.Tile tile, string label)
     {
         _tileList.ClearSelected();
-        _canvas.SetLegacyBrush(tile); // 触发 BrushChanged → RememberCurrentBrush
+        _canvas.SetLegacyBrush(tile); // fires BrushChanged → RememberCurrentBrush
         SetTool(EditorTool.Tile);
         _statusLeft.Text = $"瓦片笔刷：{label}（左键拖动绘制 / 右键拖动擦除 / Alt 或中键点击拾取）";
         _canvas.Invalidate();
         RebuildInspector();
     }
 
-    /// <summary>把「图集精灵 + 帧内源矩形」设成当前瓦片笔刷（选来源/调色板共用）。</summary>
+    /// <summary>Sets "atlas sprite + source rectangle inside the frame" as the current tile brush (shared by choosing a source / the palette).</summary>
     private void ApplyTileBrush(UndertaleSprite spr, Rectangle source, bool fromPalette = false)
     {
         if (_doc?.Game == null) return;
@@ -1597,10 +1597,10 @@ public sealed class EditorForm : Form
                                 (fromPalette ? " · 调色板" : "") + "）");
     }
 
-    /// <summary>把原生 tileset 的某格设为当前原生笔刷（调色板/原生来源共用）。</summary>
+    /// <summary>Sets one cell of a native tileset as the current native brush (shared by the palette / native source).</summary>
     private void ApplyNativeBrush(NativeTileBrush brush, bool fromPalette = false)
     {
-        _canvas.SetNativeBrush(brush); // 触发 BrushChanged → RememberCurrentBrush
+        _canvas.SetNativeBrush(brush); // fires BrushChanged → RememberCurrentBrush
         SetTool(EditorTool.Tile);
         _tileList.ClearSelected();
         _statusLeft.Text = $"原生图块笔刷：id {brush.TileId} · flags {brush.Flags} · {brush.CellSize.W}×{brush.CellSize.H}" +
@@ -1609,7 +1609,7 @@ public sealed class EditorForm : Form
         RebuildInspector();
     }
 
-    /// <summary>P1-13：把画布当前瓦片笔刷记进「最近 8 个」并刷新笔刷条（所有切换路径共用）。</summary>
+    /// <summary>P1-13: records the canvas's current tile brush in the "8 most recent" and refreshes the brush strip (shared by all switching paths).</summary>
     private void RememberCurrentBrush()
     {
         if (_canvas.NativeBrush is { } native)
@@ -1625,7 +1625,7 @@ public sealed class EditorForm : Form
         RefreshBrushBar();
     }
 
-    /// <summary>P1-13：刷新「当前笔刷」预览（画真图，不是文字名）与最近 8 格缩略图。</summary>
+    /// <summary>P1-13: refreshes the "current brush" preview (a real image, not a text name) and the thumbnails of the 8 most recent cells.</summary>
     private void RefreshBrushBar()
     {
         string currentLabel = "当前笔刷：（未选择）";
@@ -1635,7 +1635,7 @@ public sealed class EditorForm : Form
             if (_canvas.NativeBrush is { } native && _doc?.Game != null)
             {
                 currentLabel = $"原生 id {native.TileId} · flags {native.Flags} · {native.CellSize.W}×{native.CellSize.H}";
-                // GameData.Tile 返回的是内部缓存位图（别处在用），进控件前必须复制：控件会 Dispose 预览图。
+                // GameData.Tile returns an internally cached bitmap (used elsewhere), so it must be copied before going into a control: the control disposes its preview image.
                 var shared = _doc.Game.Tile(native.Background, native.TileId, native.Flags);
                 if (shared != null) current = new Bitmap(shared);
             }
@@ -1657,17 +1657,17 @@ public sealed class EditorForm : Form
         _brushBar.SetRecent(recent);
     }
 
-    /// <summary>P1-13：笔刷历史某项的缩略图（按 key 缓存；控件只借用，不 Dispose）。</summary>
+    /// <summary>P1-13: thumbnail of one brush history entry (cached by key; the control only borrows it and does not dispose it).</summary>
     private Bitmap? BrushThumb(BrushHistory.Entry entry) => _brushThumbs.Get(entry, key => _brushHistory.Find(key) != null);
 
-    /// <summary>P1-13：把历史项画成 26×26 缩略图（原生瓦片位图复制 / 旧式精灵图块裁剪）。</summary>
+    /// <summary>P1-13: renders a history entry as a 26×26 thumbnail (copying a native tile bitmap / cropping a legacy sprite tile).</summary>
     private Bitmap? MakeBrushThumb(BrushHistory.Entry entry)
     {
         try
         {
             if (entry.Native && entry.NativeBrush != null && _doc?.Game != null)
             {
-                // GameData.Tile 返回的是内部缓存位图（别处在用），缓存前必须复制：缓存会 Dispose 自己那份。
+                // GameData.Tile returns an internally cached bitmap (used elsewhere), so it must be copied before caching: the cache disposes its own copy.
                 var shared = _doc.Game.Tile(entry.NativeBrush.Background, entry.NativeBrush.TileId, entry.NativeBrush.Flags);
                 if (shared != null) return new Bitmap(shared);
             }
@@ -1680,7 +1680,7 @@ public sealed class EditorForm : Form
         return null;
     }
 
-    /// <summary>P1-13：点「最近用过的」格子 → 切回那个笔刷（原生/旧式自动分辨）。</summary>
+    /// <summary>P1-13: clicking a "recently used" cell → switches back to that brush (native / legacy is detected automatically).</summary>
     private void ApplyBrushFromHistory(int index)
     {
         if (index < 0 || index >= _brushHistory.Items.Count) return;
@@ -1689,7 +1689,7 @@ public sealed class EditorForm : Form
         else if (entry.Tile != null) ApplyLegacyBrush(entry.Tile, entry.Label);
     }
 
-    /// <summary>P1-13：换文件时清空笔刷历史（跨 data.win 的引用于新文件无效）。</summary>
+    /// <summary>P1-13: clears the brush history when switching files (references from another data.win are invalid in the new file).</summary>
     private void DisposeBrushThumbs()
     {
         _brushThumbs.Clear();
@@ -1699,8 +1699,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 打开非模态「瓦片调色板」：把一张 tileset 精灵按单元格切网格，点格子即设为笔刷。
-    /// 调色板开着也能回主窗口绘制，连续点不同格子可来回换笔刷。
+    /// Open the modeless "Tile Palette": it slices a tileset sprite into a grid by cell; clicking a cell sets it as the brush.
+    /// Drawing in the main window still works while the palette is open, and clicking different cells in a row switches the brush back and forth.
     /// </summary>
     private void OpenTilePalette()
     {
@@ -1716,23 +1716,23 @@ public sealed class EditorForm : Form
         var pal = TilePaletteDialog.Create(_doc.Game, _doc.Room, initial);
         pal.Picked = (spr, rect) => ApplyTileBrush(spr, rect, true);
         pal.PickedNative = brush => ApplyNativeBrush(brush, true);
-        // 调色板里登记/改了拼接规则 → 画布缓存的规则表失效，否则要重启一次才生效。
+        // Rules registered/changed in the palette invalidate the canvas's cached rule table; otherwise they would only take effect after a restart.
         pal.AutoTileRulesChanged = () => _canvas.InvalidateAutoTileCache();
-        // P1-15：画布上用 Alt/中键吸走一格图块时，调色板跟着把选中框对齐到同一格。
+        // P1-15: when Alt/middle click picks a cell on the canvas, the palette also moves its selection box to that cell.
         _canvas.NativeBrushPicked = pal.SelectNativeCell;
         pal.FormClosed += (s, e) =>
         {
             if (ReferenceEquals(_palette, pal)) _palette = null;
-            // 调色板关掉后别再让画布的吸管回调打到已释放的窗口。
+            // Once the palette is closed, the canvas's eyedropper callback must not hit the disposed window anymore.
             _canvas.NativeBrushPicked = null;
         };
         _palette = pal;
         pal.Show(this);
-        // 落点：贴编辑器右缘再叠 24px，整体夹进主窗口所在屏的工作区（算法与边界见 TilePalettePlacement）。
+        // Placement: flush with the editor's right edge plus 24px, clamped as a whole into the working area of the monitor holding the main window (algorithm and bounds, see TilePalettePlacement).
         pal.Location = TilePalettePlacement.Compute(Bounds, pal.Size, Screen.FromControl(this).WorkingArea);
     }
 
-    /// <summary>更换背景层的精灵。</summary>
+    /// <summary>Changes the sprite of the background layer.</summary>
     private void PickBackgroundSprite(UndertaleRoom.Layer layer)
     {
         if (_doc?.Game == null || layer.BackgroundData == null) return;
@@ -1774,8 +1774,8 @@ public sealed class EditorForm : Form
         _statusTool.TextAlign = ContentAlignment.MiddleRight;
         _statusTool.ForeColor = Theme.TextDim;
         _statusTool.Font = Theme.UI(8.5f);
-        // 常驻「当前房间」条：原来房间信息写在 _statusLeft，任何操作提示（拖拽/放置/保存）都会把它冲掉，
-        // 自动化与用户都无法据此判断当前在编辑哪个房间 → 拆成独立面板常驻显示。
+        // Persistent "current room" bar: room info used to be written to _statusLeft, where any action hint (drag / place / save) overwrote it,
+        // so neither automation nor the user could tell which room was being edited → split into a standalone panel that is always shown.
         _statusRoom.Dock = DockStyle.Left;
         _statusRoom.Width = 330;
         _statusRoom.Text = "未打开文件";
@@ -1783,7 +1783,7 @@ public sealed class EditorForm : Form
         _statusRoom.Padding = new Padding(10, 0, 0, 0);
         _statusRoom.ForeColor = Theme.Text;
         _statusRoom.Font = Theme.Mono(8.5f);
-        // P1-11 常驻选中计数：放在房间信息右侧（Dock=Left 的次序决定它紧贴 _statusRoom）。
+        // P1-11 persistent selection count: placed to the right of the room info (Dock=Left order makes it hug _statusRoom).
         _statusSel.Dock = DockStyle.Left;
         _statusSel.Width = 210;
         _statusSel.Text = "已选 0 个实例 / 0 块瓦片";
@@ -1831,7 +1831,7 @@ public sealed class EditorForm : Form
         };
     }
 
-    /// <summary>整窗接受把 data.win / *.win 拖进来直接打开（矩阵 MG-006）。</summary>
+    /// <summary>The whole window accepts dropping data.win / *.win to open it directly (matrix MG-006).</summary>
     private void WireFileDrop(Control root)
     {
         root.AllowDrop = true;
@@ -1881,11 +1881,11 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 打开 data.win。返回结果的唯一用途是「最近打开」入口：
-    /// 那一条打不开时要把它从列表里删掉，而 silentFailure = true 让失败只写状态栏、不弹模态框
-    /// （用户点一条旧记录不该被一个对话框拦住）。
+    /// Opens data.win. The return value is only used by the "recent files" entry:
+    /// when that entry cannot be opened it must be removed from the list, and silentFailure = true makes failures only write to the status bar instead of showing a modal box
+    /// (clicking an old entry should not be blocked by a dialog).
     /// </summary>
-    /// <summary>打开 data.win 的结果。只有「最近打开」入口关心细分原因：文件没了 / 读不出来要从列表里摘掉，用户主动取消则保留。</summary>
+    /// <summary>Result of opening data.win. Only the "recent files" entry cares about the detailed cause: a missing / unreadable file is dropped from the list, while an explicit user cancel keeps it.</summary>
     private enum OpenOutcome { Opened, Missing, ReadFailed, Cancelled }
 
     private OpenOutcome OpenPath(string path, bool force, bool silentFailure = false)
@@ -1912,27 +1912,27 @@ public sealed class EditorForm : Form
             var game = new GameData(path);
             _doc?.Dispose();
             _doc = new EditorDocument(game, path);
-            // 原版基线：sidecar 写到 Neutraled/editor/（不碰 backup），因此「打开原版 data 就能直接编辑对话/战斗/剧情」。
+            // Vanilla baseline: sidecars are written to Neutraled/editor/ (backup is not touched), so "opening the vanilla data allows editing dialogue / battle / cutscene directly".
             var gameRootForSidecar = FindGameRoot();
             string sidecarPath = BattleProject.SidecarForEdit(path, gameRootForSidecar);
             bool sidecarFresh = !File.Exists(sidecarPath);
             _battles = BattleProject.LoadOrNew(sidecarPath);
             if (sidecarFresh) _battles.File.Mod.Leaf = BattleProject.ChapterLeaf(path);
             _vanilla = new VanillaCode(game.Data, path);
-            // 代码工作区里的「原版代码（只读）」树跟着当前 data.win 走（按章缓存，导出一次可反复读）。
+            // The "vanilla code (read-only)" tree in the code workspace follows the current data.win (cached per chapter; one export is reused for repeated reads).
             _codeWorkspace.SetVanillaSource(path, VanillaCode.GuessChapter(path));
             _vanillaCache.Clear();
             _capabilityCache.Clear();
             _startupNote = "";
             _objects.Clear();
             _objects.AddRange(game.Data.GameObjects);
-            DropObjectThumbs();   // 释放上一个文档的对象缩略图（先 Dispose 再 Clear）
+            DropObjectThumbs();   // Dispose the object thumbnails of the previous document (Dispose first, then Clear)
             WireDocument();
             _canvas.Attach(_doc);
             _fileRole = FileRole.Classify(path, FindGameRoot());
             _warnedDeployed = false;
-            // 原版 data 直接编辑：sidecar 里的地图/房间差分回灌到内存（继续编辑可见）；
-            // 差分基线：原版基线用原文件本身，其它目标用打开时的快照。
+            // Direct editing of vanilla data: the map/room diff from the sidecar is fed back into memory (subsequent edits see it);
+            // diff baseline: the vanilla baseline uses the original file itself, other targets use a snapshot taken at open time.
             _lastRoomDiff = null;
             _baselineGame = null;
             _diffBaseWin = CaptureDiffBase(path, gameRootForSidecar);
@@ -1961,18 +1961,18 @@ public sealed class EditorForm : Form
                 loaded += "  ·  " + FileRole.BaselineBadge + "（data.win 不改；改动存 Neutraled/editor 并生成 mod）";
             else if (FileRole.IsLive(_fileRole))
                 loaded += "  ·  " + FileRole.LiveBadge;
-            // 单行放不下的细节（data.win 绝对路径）挂 ToolTip（QA 体验 #7）。
+            // Details that do not fit on one line (the data.win absolute path) go into a ToolTip (QA experience #7).
             SetStatusLine(loaded, "data.win: " + path + "\n" + loaded);
             RecentStore.Record(path);
-            // P1-3：成功打开才写「最近打开」；写盘失败（只读目录等）不影响本次打开。
+            // P1-3: "recent files" is written only after a successful open; a write failure (read-only directory etc.) does not affect this open.
             if (_recent.Record(path)) _recent.Save(RecentFiles.FilePath(FindGameRoot()));
             RebuildRecentMenu();
-            // 换到另一个 data.win 后，旧文件里的图块/笔刷引用与房间缩略图都不再有效。
+            // After switching to another data.win, tile/brush references and room thumbnails from the old file are no longer valid.
             DisposeBrushThumbs();
             _roomThumbs.Clear();
-            // 反编译出来的 room_xxx 引用属于旧文件，下一次删除/重排时重扫。
+            // room_xxx references from decompilation belong to the old file; they are rescanned on the next delete/reorder.
             _roomRefScan = null;
-            // 对象定义换了文件，按对象定义缓存的分类结果必须作废（P2-2）。
+            // The object definitions changed file, so the category verdicts cached by object definition must be invalidated (P2-2).
             ObjectCategoryRules.InvalidateCache();
             return OpenOutcome.Opened;
         }
@@ -2011,7 +2011,7 @@ public sealed class EditorForm : Form
             {
                 if (ent.IsHeader)
                 {
-                    if (searching) continue; // 搜索时平铺，不显示分组标题
+                    if (searching) continue; // Flat while searching, group headers are not shown
                     _roomRows.Add(new RoomRow { IsHeader = true, Name = ent.Name, SizeText = "", Tag = ent.Tag });
                     continue;
                 }
@@ -2025,7 +2025,7 @@ public sealed class EditorForm : Form
                     SizeText = $"{room.Width}×{room.Height}",
                     Depth = searching ? 0 : ent.Depth,
                     Order = searching ? 0 : ent.Order,
-                    // 「已摘除」优先于流程角标：让用户一眼看出这间房不会出现在门链里。
+                    // "Removed" takes precedence over the flow badge: the user sees at a glance that this room will not appear in a door chain.
                     Tag = searching ? "" : (removed ? "已摘除" : ent.Tag),
                     RemovedFromOrder = removed,
                 });
@@ -2044,9 +2044,9 @@ public sealed class EditorForm : Form
         finally { _syncingLists = false; }
     }
 
-    // ------------------------------------------- P1-6 房间列表多选 / 拖拽重排
+    // ------------------------------------------- P1-6 room list multi-select / drag reordering
 
-    /// <summary>房间列表里用户选中的房间（跳过分组标题；多选按列表顺序）。没有真实选中时退回当前房间。</summary>
+    /// <summary>Rooms selected by the user in the room list (group headers skipped; multi-selection in list order). Falls back to the current room when there is no real selection.</summary>
     private List<UndertaleRoom> SelectedRooms()
     {
         var picked = new List<UndertaleRoom>();
@@ -2057,7 +2057,7 @@ public sealed class EditorForm : Form
         return distinct;
     }
 
-    /// <summary>拖拽重排是否允许。返回 null = 允许，否则是给用户看的拒绝原因。</summary>
+    /// <summary>Whether drag reordering is allowed. Returns null = allowed; otherwise the rejection reason shown to the user.</summary>
     private string? RoomReorderBlockedReason()
     {
         if (_doc?.Room == null) return "没有打开房间";
@@ -2097,13 +2097,13 @@ public sealed class EditorForm : Form
         UndertaleRoom? before = null;
         if (idx >= 0 && idx < _roomRows.Count)
         {
-            // 目标行的上半 → 插到它前面；下半 → 插到它后面（= 下一行之前）。
+            // Upper half of the target row → insert before it; lower half → insert after it (= before the next row).
             var rect = _roomList.GetItemRectangle(idx);
             int insert = pt.Y < rect.Top + rect.Height / 2 ? idx : idx + 1;
             if (insert < _roomRows.Count) before = _roomRows[insert].Room;
         }
         var room = dragged.Room;
-        // DoDragDrop 期间不能重建列表：拖放结束后再真正改顺序（RoomsChanged 会重建房间列表）。
+        // The list must not be rebuilt during DoDragDrop: the real reorder happens after the drop (RoomsChanged rebuilds the room list).
         BeginInvoke(new Action(() => ApplyRoomDrop(room, before)));
     }
 
@@ -2114,10 +2114,10 @@ public sealed class EditorForm : Form
         int from = RoomOrder.IndexOf(data, room);
         if (from < 0) return;
         int beforeIndex = before == null ? data.Rooms.Count : RoomOrder.IndexOf(data, before);
-        if (before == null && from == data.Rooms.Count - 1) return; // 已经在末尾
-        if (before != null && (beforeIndex == from || beforeIndex == from + 1)) return; // 原地
+        if (before == null && from == data.Rooms.Count - 1) return; // already at the end
+        if (before != null && (beforeIndex == from || beforeIndex == from + 1)) return; // no move
         if (!_doc.ReorderRoomBefore(room, before)) return;
-        // 重排会重建列表：把被拖的房间重新选中，用户才看得出落到哪了。
+        // Reordering rebuilds the list: reselect the dragged room so the user can see where it landed.
         _syncingLists = true;
         int idx = _roomRows.FindIndex(r => !r.IsHeader && ReferenceEquals(r.Room, room));
         if (idx >= 0) _roomList.SelectedIndex = idx;
@@ -2184,7 +2184,7 @@ public sealed class EditorForm : Form
         finally { _syncingLists = false; }
     }
 
-    /// <summary>画布上当前是否选中了任何东西（实例 / 图块 / 原生图块 / 精灵实例）。</summary>
+    /// <summary>Whether anything is currently selected on the canvas (instance / tile / native tile / sprite instance).</summary>
     private bool HasAnySelection()
     {
         if (_doc == null) return false;
@@ -2196,7 +2196,7 @@ public sealed class EditorForm : Form
             || _doc.NativeSelectionCount > 0;
     }
 
-    /// <summary>在画布上选中实例时，把右侧对象列表滚到并高亮对应对象（不切换放置工具）。</summary>
+    /// <summary>When an instance is selected on the canvas, scroll the object list on the right to the matching object and highlight it (without switching the placement tool).</summary>
     private void SyncObjectListToSelection()
     {
         if (_doc == null || _doc.Selection.Count == 0) return;
@@ -2210,7 +2210,7 @@ public sealed class EditorForm : Form
             try
             {
                 _objList.SelectedIndex = i;
-                // ListBox 没有 EnsureVisible：把 TopIndex 调到能看到选中项（上下留 3 行余量）。
+                // ListBox has no EnsureVisible: adjust TopIndex so the selected item is visible (3 rows of margin above and below).
                 int visible = Math.Max(1, _objList.ClientSize.Height / Math.Max(1, _objList.ItemHeight));
                 if (i < _objList.TopIndex || i >= _objList.TopIndex + visible)
                     _objList.TopIndex = Math.Max(0, i - 3);
@@ -2224,16 +2224,16 @@ public sealed class EditorForm : Form
     {
         if (_doc == null) return;
         string filter = _objFilter.Text.Trim();
-        // P2-2：分类筛选与文字筛选是 AND 关系（分类为 null = 全部分类）。
+        // P2-2: the category filter and the text filter are ANDed (category null = all categories).
         ObjectCategory? category = SelectedObjectCategory();
-        // 「仅本房间」：只列当前房间实例用到的对象定义（保持 data.win 里的对象顺序）；选中实例的对象一定包含。
+        // "This room only": list only the object definitions used by instances of the current room (keeping the object order in data.win); the selected instance's object is always included.
         HashSet<UndertaleGameObject>? roomObjs = null;
         Dictionary<UndertaleGameObject, string>? dynamicNote = null;
         if (_onlyRoomObjects.Checked && _doc.Room != null)
         {
             roomObjs = new HashSet<UndertaleGameObject>(ReferenceEqualityComparer.Instance);
             dynamicNote = new Dictionary<UndertaleGameObject, string>(ReferenceEqualityComparer.Instance);
-            // 种子：本房间实例用到的对象 + 房间自己的名字（房间创建代码也能 instance_create）。
+            // Seeds: the objects used by instances of this room + the room's own name (room creation code can also instance_create).
             var seeds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _doc.RoomName() };
             foreach (var hit in RoomEdit.AllInstances(_doc.Room))
             {
@@ -2247,7 +2247,7 @@ public sealed class EditorForm : Form
                 roomObjs.Add(sel.ObjectDefinition);
                 seeds.Add(GameData.Name(sel.ObjectDefinition.Name));
             }
-            // 两跳扩散：房间控制器对象按剧情创建的实体（它们没有静态实例，用户在画布上永远找不到）。
+            // Two-hop expansion: entities created by the story through room controller objects (they have no static instance and can never be found on the canvas).
             int chapter = VanillaCode.GuessChapter(_doc.FilePath);
             if (chapter > 0 && SpawnIndex.HasData(chapter))
             {
@@ -2294,7 +2294,7 @@ public sealed class EditorForm : Form
                     + (obj.Persistent ? " · persistent" : "")
                     + (dynamicInfo.Length > 0 ? "  ★ 动态创建 ← " + dynamicInfo : "");
                 _objRows.Add(new ObjectRow { Obj = obj, Name = name, Sprite = meta, Dynamic = dynamicInfo });
-                if (_objRows.Count >= 4000) break;   // 只是防御性上限；ch1..ch5 的对象总数都远低于此
+                if (_objRows.Count >= 4000) break;   // defensive cap only; the total object count of ch1..ch5 is far below this
             }
             _objList.BeginUpdate();
             _objList.Items.Clear();
@@ -2305,9 +2305,9 @@ public sealed class EditorForm : Form
         finally { _syncingLists = false; }
     }
 
-    // ------------------------------------------------------------- P2-2 实体分类
+    // ------------------------------------------------------------- P2-2 entity categories
 
-    /// <summary>对象列表「分类」下拉当前选中的分类（null = 全部分类）。</summary>
+    /// <summary>Category currently selected in the object list's "Category" dropdown (null = all categories).</summary>
     private ObjectCategory? SelectedObjectCategory()
     {
         int index = _objCategoryCombo.SelectedIndex;
@@ -2320,7 +2320,7 @@ public sealed class EditorForm : Form
     private void OnCategoryFilterChanged()
     {
         var category = SelectedObjectCategory();
-        // 勾着「只显示所选分类」时，下拉换一格画布立刻跟着换；没勾就只影响对象列表。
+        // With "show selected category only" checked, changing the dropdown immediately changes the canvas too; unchecked, it only affects the object list.
         if (_miCategoryOnly?.Checked == true) _canvas.CategoryFilter = category;
         RebuildObjectList();
         UpdateCategoryStatus();
@@ -2344,7 +2344,7 @@ public sealed class EditorForm : Form
         var category = SelectedObjectCategory();
         if (category == null)
         {
-            // 下拉还是「全部分类」：勾上没有意义，直接弹回去并告诉用户怎么用。
+            // The dropdown is still "all categories": checking has no meaning, so switch it back and tell the user how to use it.
             _miCategoryOnly.Checked = false;
             _canvas.CategoryFilter = null;
             SetStatusLine("分类筛选：先在右侧对象列表上方的「分类」下拉里选一个分类，再勾「只显示所选分类」。");
@@ -2364,11 +2364,11 @@ public sealed class EditorForm : Form
         SetStatusLine(list + " ｜ " + canvas);
     }
 
-    // ------------------------------------------------------------- P2-8 章节统计与质检
+    // ------------------------------------------------------------- P2-8 chapter stats and QA check
 
     private ChapterStatsDialog? _statsDialog;
 
-    /// <summary>房间 → 章节统计与质检…（非模态：双击某行跳房间后能直接接着看画布）。</summary>
+    /// <summary>Room → Chapter Stats and QA Check… (modeless: after double-clicking a row to jump to a room, the canvas can be inspected right away).</summary>
     private void ShowChapterStats()
     {
         if (_doc == null)
@@ -2415,20 +2415,20 @@ public sealed class EditorForm : Form
         int tiles = _doc.Room.Layers?.Sum(l => (l.AssetsData?.LegacyTiles?.Count ?? 0) + NativeTiles.CountNonZero(l)) ?? 0;
         _statusRoom.Text = $"{_doc.RoomName()} · {_doc.Room.Width}×{_doc.Room.Height} · {instances} 实例 · {tiles} 图块" + (_doc.Dirty ? "  * 未保存" : "");
         UpdateSelectionStatus();
-        // 房间内容/图层变了，「从选区学习」的可点状态也要跟着变（不必等用户展开菜单才刷新）。
+        // When the room content/layers change, the enabled state of "learn from selection" must change too (no need to wait for the user to open the menu).
         SyncLearnAutoTileItem();
-        // 启动说明/回灌提示只在打开流程写一次（OpenPath 的「已加载 … · 启动: …」、OnShown 的基线说明）。
-        // 这里再写一次的话，保存后的「已保存编辑配置 …」会被启动说明冲掉（QA 体验：操作结果看不到）。
+        // The startup note / fed-back hint is written only once during the open flow (OpenPath's "loaded … · startup: …", OnShown's baseline note).
+        // Writing it again here would let the startup note overwrite the post-save "saved editor config …" (QA experience: the result of the action is invisible).
     }
 
-    /// <summary>写状态栏左栏。窗口不宽时单行必然被截断，完整文本（含 sidecar / mod / data.win 绝对路径）挂 ToolTip。</summary>
+    /// <summary>Writes the left status section. In a narrow window a single line is necessarily truncated, so the full text (including absolute paths of sidecar / mod / data.win) goes into a ToolTip.</summary>
     private void SetStatusLine(string text, string? full = null)
     {
         _statusLeft.Text = text;
         _statusTip.SetToolTip(_statusLeft, string.IsNullOrEmpty(full) ? text : full);
     }
 
-    /// <summary>生成 mod 的状态栏后缀：只写 mod 目录名，完整路径挂 ToolTip（单行放不下必然截断）。</summary>
+    /// <summary>Status bar suffix for mod generation: only the mod directory name is written; the full path goes into a ToolTip (it never fits on one line).</summary>
     private string ModStatusSuffix(GenerateResult gen)
     {
         _statusTip.SetToolTip(_statusLeft, "mod: " + gen.ModDir);
@@ -2455,8 +2455,8 @@ public sealed class EditorForm : Form
         bool canRedo = _doc?.CanRedo == true;
         if (_undoBtn != null) _undoBtn.Enabled = canUndo;
         if (_redoBtn != null) _redoBtn.Enabled = canRedo;
-        // P1-8：菜单项直接写清这一步是什么操作（「撤销 移动 3 个实例」）。
-        // 没有描述的历史项（理论上不该出现）就只显示动词，不会留一串空白。
+        // P1-8: menu items spell out exactly which operation this step is ("Undo Move 3 instances").
+        // A history entry without a description (should not come up) shows only the verb instead of a run of blanks.
         if (_miUndo != null)
         {
             _miUndo.Enabled = canUndo;
@@ -2471,10 +2471,10 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>菜单文字里 &amp; 是助记符前缀；命令描述（房间名、图层名）里出现时必须转义成 &amp;&amp;。</summary>
+    /// <summary>In menu text &amp; is the mnemonic prefix; when it appears in a command description (room name, layer name) it must be escaped as &amp;&amp;.</summary>
     private static string MenuSafe(string? text) => (text ?? string.Empty).Trim().Replace("&", "&&");
 
-    /// <summary>提示文案里的快捷键：工具类优先显示旧版兼容字母（V/H/B…），其余用主绑定；未绑定返回空串。</summary>
+    /// <summary>Shortcut in hint text: tool shortcuts prefer the legacy-compatible letter (V/H/B…), everything else uses the primary binding; unbound returns an empty string.</summary>
     private static string KeyHint(EditorCommand command)
     {
         string legacy = Keymap.DescribeLegacy(command);
@@ -2485,12 +2485,12 @@ public sealed class EditorForm : Form
 
     private void RebuildInspector()
     {
-        // 三个 Mod 内容入口的可用性只由选中实例决定，放在这里统一刷新（所有调用点都会经过）。
+        // The availability of the three Mod content entries depends only on the selected instance; refreshed uniformly here (every call site goes through it).
         UpdateEntityEntryStates();
         ClearInspector();
         if (_doc?.Room == null)
         {
-            // 这一段以前把字母/组合键写死在文案里，改绑后就会和事实不符；现在从键位表现算。
+            // This section used to hard-code letters/chords into the labels, which became untrue after rebinding; now they are computed from the keymap.
             AddHint("打开 data.win 后，这里显示房间与实例属性。\n\n快捷键：" +
                 KeyHint(EditorCommand.ToolSelect) + " 选择 · " + KeyHint(EditorCommand.ToolPan) + " 平移 · " +
                 KeyHint(EditorCommand.ToolPlace) + " 放置 · " + KeyHint(EditorCommand.ToolErase) + " 擦除 · " +
@@ -2795,7 +2795,7 @@ public sealed class EditorForm : Form
         FitInspectorHeight();
     }
 
-    /// <summary>内容高度写进 grid.Height，外部 _inspector 的 AutoScroll 才会出现滚动条。</summary>
+    /// <summary>The content height is written into grid.Height so that the outer _inspector's AutoScroll shows a scrollbar.</summary>
     private void FitInspectorHeight()
     {
         _inspectorGrid.PerformLayout();
@@ -2824,8 +2824,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P1-12：属性面板里语义不直观的字段挂一行说明（颜色 / 旋转 / 缩放 / 图层 / 深度 / 可见）。
-    /// 命中的是显示用的 label 文本，所以单选、多选批量、按钮行都会自动带上。
+    /// P1-12: attach a one-line description to fields in the property panel whose meaning is not obvious (color / rotation / scale / layer / depth / visible).
+    /// The match is on the display label text, so single selection, multi-select bulk edits and button rows all get it automatically.
     /// </summary>
     private static string? FieldTip(string? label)
     {
@@ -2868,7 +2868,7 @@ public sealed class EditorForm : Form
             _inspectorGrid.Controls.Remove(field);
             _inspectorGrid.Controls.Add(field, 1, row);
         }
-        // P1-12：字段与它的标签都挂同一条说明，鼠标停哪都能看到。
+        // P1-12: the field and its label carry the same description, so hovering either shows it.
         string? tip = FieldTip(label);
         if (tip != null)
         {
@@ -2949,7 +2949,7 @@ public sealed class EditorForm : Form
     private VanillaObjectInfo? GetVanillaInfo(UndertaleRoom.GameObject inst)
     {
         if (_vanilla == null || _doc?.Room == null || inst.ObjectDefinition == null) return null;
-        // 坐标进 key：可达对白行是按当前坐标判定条件算的，实例一移动缓存就得失效。
+        // Coordinates are part of the key: reachable dialogue lines are computed from conditions evaluated at the current coordinates, so the cache must be invalidated as soon as the instance moves.
         string key = _doc.RoomName() + "#" + inst.InstanceID + "@" + inst.X + "," + inst.Y;
         if (_vanillaCache.TryGetValue(key, out var cached)) return cached;
         try
@@ -2966,9 +2966,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 属性面板是否展开「技术细节」：父对象链、事件引擎原名、lang 来源、msc 统计等。
-    /// 零基础用户默认看不到这些（他们只需要「这是谁、怎么触发、说什么」），
-    /// 但专业用户要对照 UTMT 时必须能一键看到，所以做成可展开而不是删掉。
+    /// Whether the property panel expands "technical details": parent object chain, original event engine names, lang source, msc stats, etc.
+    /// Beginners do not see these by default (they only need "who is this, how it triggers, what it says"),
+    /// but experts comparing against UTMT must be able to see them with one click, so they are collapsible instead of being removed.
     /// </summary>
     private bool _showTech;
 
@@ -2995,11 +2995,11 @@ public sealed class EditorForm : Form
         bool truncated = info.Events.Any(e => e.Truncated);
         string inhNote = info.InheritedDialogueLineCount > 0 ? "；其中继承 " + info.InheritedDialogueLineCount + " 行" : "";
 
-        // ---- 一句话卡：先回答「这是什么、会不会跟我说话、打不打、我能不能改」----
+        // ---- One-line card: answers "what is this, will it talk to me, does it fight, can I change it" first ----
         var cap = CapabilityOf(inst);
         var bits = new List<string>();
-        // 类别名优先说「它跟玩家怎么打交道」，而不是引擎分类（obj_npc_room 的父链让它归到「碰撞」，
-        // 但它明明会说 824 行话——零基础用户看到「碰撞」只会困惑）。
+        // Category names first describe "how it deals with the player" rather than the engine classification (obj_npc_room's parent chain puts it under "collision",
+        // even though it clearly says 824 lines — a beginner seeing "collision" is only confused).
         string kind;
         if (cap.CanBattle) kind = "战斗单位";
         else if (info.DialogueLineCount > 0) kind = "可交互实体（会说话）";
@@ -3059,8 +3059,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 右键菜单「编辑此实体的原版交互」：直接打开原版事件查看器（反编译代码 + 对白）。
-    /// 这是「实体交互与原版对齐」的入口——先让用户看到原版怎么做的，再决定要不要加 Neutraled 侧车内容。
+    /// Context menu "Edit this entity's vanilla interactions": opens the vanilla event viewer directly (decompiled code + dialogue).
+    /// This is the entry for "align entity interactions with vanilla" — let the user see how vanilla does it before deciding whether to add Neutraled sidecar content.
     /// </summary>
     private void ShowVanillaInteraction(UndertaleRoom.GameObject inst)
     {
@@ -3216,7 +3216,7 @@ public sealed class EditorForm : Form
         b.Click += (s, e) => onClick();
         if (!string.IsNullOrWhiteSpace(disabledReason))
         {
-            // 能力限制：禁用按钮用 ToolTip 说明原因（按钮本身仍可见，方便用户理解为什么不能点）。
+            // Capability limits: a disabled button explains the reason in a ToolTip (the button stays visible so the user understands why it cannot be clicked).
             b.Enabled = false;
             b.AccessibleDescription = disabledReason;
             _entityTip.SetToolTip(b, "不可用：" + disabledReason);
@@ -3224,7 +3224,7 @@ public sealed class EditorForm : Form
         AddField(label, b);
     }
 
-    /// <summary>把三个按钮放进同一行（属性面板窄，三行按钮会把后两个挤到 AutoScroll 之下）。</summary>
+    /// <summary>Put the three buttons on one row (the property panel is narrow; three stacked rows would push the last two below the AutoScroll area).</summary>
     private void AddButtonRow3(string t1, Action a1, string t2, Action a2, string t3, Action a3)
     {
         var row = new TableLayoutPanel
@@ -3271,11 +3271,11 @@ public sealed class EditorForm : Form
         AddField(label, tb);
     }
 
-    // ------------------------------------------------ 多选批量属性（P0-5）
-    // 多选时属性面板原本只能看不能改。这里给 X/Y/缩放/旋转/颜色/图层 各一个输入框：
-    //  · 全员值相同 → 预填该值；不同 → 留空 + 占位「(多个值)」，空框失焦不提交（用户没动这个字段）。
-    //  · 每次提交走 EditorDocument.SetAll：只写这一个字段、只压一条 undo，不会顺手覆盖别的字段。
-    //  · RebuildInspector 必须 BeginInvoke 延后——Leave 事件里同步销毁正在失焦的输入框会抛。
+    // ------------------------------------------------ multi-select bulk properties (P0-5)
+    // In a multi-selection the property panel used to be read-only. Here X/Y/scale/rotation/color/layer each get an input box:
+    //  · all values equal → prefill that value; different → leave empty + placeholder "(multiple values)"; an empty box on blur is not committed (the user did not touch this field).
+    //  · every commit goes through EditorDocument.SetAll: writes only this field and pushes only one undo, without incidentally overwriting other fields.
+    //  · RebuildInspector must be deferred with BeginInvoke — destroying the losing-focus input box synchronously inside the Leave event throws.
 
     private TextBox AddBatchTextBox(string label, string text, bool mixed)
     {
@@ -3286,7 +3286,7 @@ public sealed class EditorForm : Form
         return tb;
     }
 
-    /// <summary>把批量输入框恢复成「没动过」的样子（混合值 → 清空并恢复占位提示）。</summary>
+    /// <summary>Restores a bulk input box to "untouched" (mixed values → cleared and the placeholder restored).</summary>
     private static void RevertBatchText(TextBox tb, bool uniform, string uniformText)
     {
         if (uniform) { tb.Text = uniformText; return; }
@@ -3297,7 +3297,7 @@ public sealed class EditorForm : Form
     private void AddBatchNumberField(string label, Func<UndertaleRoom.GameObject, int> get,
         Action<UndertaleRoom.GameObject, int> set, string messageFormat)
     {
-        // 快照：面板可能在选择集变化后才失焦（重建/切换选择），那时不能把值写到新选择上。
+        // Snapshot: the panel may lose focus after the selection changed (rebuild / selection switch); at that point the value must not be written to the new selection.
         var selection = _doc!.Selection.ToList();
         bool uniform = EditorDocument.TryGetUniform(selection, get, out int value);
         string display = value.ToString();
@@ -3305,9 +3305,9 @@ public sealed class EditorForm : Form
         tb.Leave += (s, e) =>
         {
             string text = tb.Text.Trim();
-            if (text.Length == 0) { if (uniform) tb.Text = display; return; }   // 混合值 + 空框 = 不提交
+            if (text.Length == 0) { if (uniform) tb.Text = display; return; }   // mixed values + empty box = no commit
             if (!int.TryParse(text, out int v)) { RevertBatchText(tb, uniform, display); return; }
-            if (uniform && v == value) return;                                  // 没变就不压 undo
+            if (uniform && v == value) return;                                  // no change, no undo entry
             CommitBatchEdit(() => _doc.SetAll(selection, get, set, v), messageFormat);
         };
         tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
@@ -3316,7 +3316,7 @@ public sealed class EditorForm : Form
     private void AddBatchFloatField(string label, Func<UndertaleRoom.GameObject, float> get,
         Action<UndertaleRoom.GameObject, float> set, string messageFormat)
     {
-        var selection = _doc!.Selection.ToList();   // 快照，理由同 AddBatchNumberField
+        var selection = _doc!.Selection.ToList();   // snapshot, same rationale as AddBatchNumberField
         bool uniform = EditorDocument.TryGetUniform(selection, get, out float value);
         string display = value.ToString("0.###");
         var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
@@ -3331,11 +3331,11 @@ public sealed class EditorForm : Form
         tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
     }
 
-    /// <summary>颜色按 #RRGGBB 输入（也接受不带 #），透明通道统一补 FF——和单选时的颜色选择器一致。</summary>
+    /// <summary>Colors are entered as #RRGGBB (without # is also accepted); the alpha channel is always filled with FF — consistent with the color picker for single selection.</summary>
     private void AddBatchColorField(string label, Func<UndertaleRoom.GameObject, uint> get,
         Action<UndertaleRoom.GameObject, uint> set, string messageFormat)
     {
-        var selection = _doc!.Selection.ToList();   // 快照，理由同 AddBatchNumberField
+        var selection = _doc!.Selection.ToList();   // snapshot, same rationale as AddBatchNumberField
         bool uniform = EditorDocument.TryGetUniform(selection, get, out uint value);
         string display = $"#{value & 0xFFFFFF:X6}";
         var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
@@ -3356,8 +3356,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 批量搬层：把选中实例整体移到某个实例层（保留 InstanceID，和 RoomPatchApply 的搬层语义一致）。
-    /// 下拉首项「(保持不变)」确保面板重建后不会误触发搬层。
+    /// Bulk layer move: move all selected instances to one instance layer (keeping InstanceID, matching the layer-move semantics of RoomPatchApply).
+    /// The first dropdown item "(unchanged)" ensures a panel rebuild does not accidentally trigger a layer move.
     /// </summary>
     private void AddBatchLayerField(string messageFormat)
     {
@@ -3392,7 +3392,7 @@ public sealed class EditorForm : Form
         AddField("目标图层", combo);
     }
 
-    /// <summary>批量字段的统一提交口：n==0 表示全员已是该值（不压 undo、不刷新）。</summary>
+    /// <summary>Unified commit point for bulk fields: n==0 means all already have that value (no undo, no refresh).</summary>
     private void CommitBatchEdit(Func<int> apply, string messageFormat)
     {
         if (_doc?.Room == null) return;
@@ -3426,7 +3426,7 @@ public sealed class EditorForm : Form
         UpdateTitle();
     }
 
-    /// <summary>多选实例的对齐/分布（包围盒估算在 EditorDocument 里，这里只负责刷新与状态栏）。</summary>
+    /// <summary>Align/distribute of selected instances (the bounding box is computed in EditorDocument; here only the refresh and the status bar are handled).</summary>
     private void ApplyAlign(EditorDocument.AlignMode mode, string label)
     {
         if (_doc?.Room == null) return;
@@ -3444,9 +3444,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 房间尺寸。以前走 ApplyRoom 直接改 room.Width/Height：撤销/脏标记有了，但左侧房间列表
-    /// 的「320×240」、状态栏与属性面板不会跟着变，玩家会以为没改成功。改为统一走
-    /// EditorDocument.SetRoomSize 并刷新这三处。
+    /// Room size. It used to go through ApplyRoom and change room.Width/Height directly: undo/dirty flags were updated, but the "320×240" of the room list on the left,
+    /// the status bar and the property panel did not follow, so users thought the change had failed. Now everything goes through
+    /// EditorDocument.SetRoomSize and those three places are refreshed.
     /// </summary>
     private void ApplyRoomSize(int? width, int? height)
     {
@@ -3456,8 +3456,8 @@ public sealed class EditorForm : Form
         uint h = height.HasValue ? (uint)Math.Clamp(height.Value, 16, 10000) : room.Height;
         if (!_doc.SetRoomSize(w, h))
         {
-            // 没变（或非法输入）：把输入框恢复成真实值。
-            // Leave 事件里不能立刻销毁正在失焦的文本框，所以延后重建属性面板。
+            // No change (or invalid input): restore the box to the real value.
+            // The losing-focus text box cannot be destroyed immediately inside the Leave event, so the property panel rebuild is deferred.
             if (IsHandleCreated) BeginInvoke((Action)RebuildInspector);
             return;
         }
@@ -3554,7 +3554,7 @@ public sealed class EditorForm : Form
         if (_doc?.Undo() == true)
         {
             _canvas.RefreshRoom();
-            RebuildRoomList();   // 撤销可能改回房间尺寸/名字，左侧列表的「320×240」要跟着回来
+            RebuildRoomList();   // Undo may restore the room size/name, so the "320×240" in the left list must come back with it
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
@@ -3568,7 +3568,7 @@ public sealed class EditorForm : Form
         if (_doc?.Redo() == true)
         {
             _canvas.RefreshRoom();
-            RebuildRoomList();   // 重做同样可能改房间尺寸/名字
+            RebuildRoomList();   // Redo may likewise change the room size/name
             RebuildLayers();
             RebuildInspector();
             RebuildTileList();
@@ -3675,7 +3675,7 @@ public sealed class EditorForm : Form
         _statusLeft.Text = $"已全选 {_doc.Selection.Count} 个实例";
     }
 
-    /// <summary>瓦片选择/编辑用的图层：目标图层本身是瓦片层就用它，否则房间第一个瓦片层。</summary>
+    /// <summary>Layer used for tile selection/editing: the target layer itself if it is a tile layer, otherwise the room's first tile layer.</summary>
     private UndertaleRoom.Layer? TileEditLayer()
     {
         var target = _canvas.TargetLayer;
@@ -3862,7 +3862,7 @@ public sealed class EditorForm : Form
             var cell = _doc.TileClipboardCellSize;
             int n = _doc.CopyTileSelection();
             if (n == 0) { _statusLeft.Text = "没有选中图块可再制"; return; }
-            // 再制偏移一个图块尺寸（首块尺寸），避免与原图块完全重叠。
+            // Duplicate offset by one tile size (the first tile's size) so the copy does not exactly overlap the original tile.
             var first = _doc.TileSelection[0];
             var dup = _doc.PasteTiles(layer, first.X + (int)MathF.Round(cell.Width), first.Y + (int)MathF.Round(cell.Height));
             if (dup.Count == 0) { _statusLeft.Text = "再制失败"; return; }
@@ -3933,8 +3933,8 @@ public sealed class EditorForm : Form
     {
         if (_doc?.Room == null) return;
         bool locked = _doc.ToggleLayerLocked(layer);
-        // 锁定会把该层已有的选中项摘掉（见 EditorDocument.PruneSelectionInLayer），
-        // 所以列表/属性面板/状态栏都要跟着刷新，不能只重画图标。
+        // Locking prunes the existing selection on that layer (see EditorDocument.PruneSelectionInLayer),
+        // so the list / property panel / status bar must all be refreshed, not just the icon repainted.
         _layerList.Invalidate();
         RebuildInspector();
         UpdateSelectionStatus();
@@ -3944,8 +3944,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P0-6b：「从选区学习自动拼接规则…」的可点状态。没有原生瓦片层、或层上还是空的时禁用并说明原因，
-    /// 否则用户点了没反应会以为功能坏了。
+    /// P0-6b: enabled state of "Learn auto-stitch rules from selection…". Disabled, with the reason explained, when there is no native tile layer or the layer is still empty;
+    /// otherwise a click that does nothing makes users think the feature is broken.
     /// </summary>
     private void SyncLearnAutoTileItem()
     {
@@ -3962,8 +3962,8 @@ public sealed class EditorForm : Form
         {
             if (!NativeTiles.IsNative(layer)) continue;
             nativeLayers++;
-            // 只要「有内容」这一个布尔，用早退扫描：大房间里 CountNonZero 会把每层每格都数一遍，
-            // 而本方法挂在 UpdateStatus 上（每次选择变化都会跑）。
+            // Only the "has content" boolean is needed, so scan with early exit: CountNonZero in a large room would count every cell of every layer,
+            // and this method hangs off UpdateStatus (it runs on every selection change).
             if (LayerHasAnyTile(layer)) filledLayers++;
         }
         _learnAutoTileItem.Enabled = filledLayers > 0;
@@ -3976,7 +3976,7 @@ public sealed class EditorForm : Form
                 : "当前房间的原生瓦片层还是空的：先画一小块图块（或粘贴一块布局），再回来学习。";
     }
 
-    /// <summary>图层上是否至少有一个非空原生图块（找到第一个就返回，不数总数）。</summary>
+    /// <summary>Whether a layer has at least one non-empty native tile (returns on the first hit instead of counting everything).</summary>
     private static bool LayerHasAnyTile(UndertaleRoom.Layer layer)
     {
         var rows = layer.TilesData?.TileData;
@@ -3993,9 +3993,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P0-6b：把当前房间（同一 tileset 的层）当成样本，反推「中心 tile → 8 邻域约束」规则。
-    /// 选区来自原生瓦片选择（多格包围盒）；没有选中就扫整层。学习阈值在对话框里可调，
-    /// 每条规则的置信度与样本数会写进 JSON。
+    /// P0-6b: treat the current room (layers of the same tileset) as samples and infer "center tile → 8-neighborhood constraints" rules.
+    /// The selection comes from the native tile selection (bounding box of multiple cells); with nothing selected the whole layer is scanned. Learning thresholds are adjustable in the dialog,
+    /// and each rule's confidence and sample count are written into the JSON.
     /// </summary>
     private void LearnAutoTileFromSelection()
     {
@@ -4005,7 +4005,7 @@ public sealed class EditorForm : Form
             SetStatusLine("没有打开房间");
             return;
         }
-        // 主 tileset：选了原生格就以选中格所在层为准，否则取第一个有内容的原生瓦片层。
+        // Primary tileset: if a native cell is selected, use the layer of that cell; otherwise take the first native tile layer with content.
         UndertaleRoom.Layer? main = null;
         if (_doc!.NativeSelectionCount > 0) main = _doc.NativeSelection[0].Layer;
         if (main == null || !NativeTiles.IsNative(main))
@@ -4019,7 +4019,7 @@ public sealed class EditorForm : Form
             return;
         }
         var background = main.TilesData?.Background;
-        // 一个房间可能有多套 tileset：规则是按 tileset 存的，所以只从同一套 tileset 的层里学。
+        // A room may contain several tilesets: rules are stored per tileset, so learning uses only layers of the same tileset.
         var layers = room.Layers
             .Where(l => NativeTiles.IsNative(l) && ReferenceEquals(l.TilesData!.Background, background))
             .ToList();
@@ -4046,7 +4046,7 @@ public sealed class EditorForm : Form
         var set = AutoTile.Load(key, FileRole.FindGameRoot());
         using var dlg = new AutoTileLearnDialog(layers, rect, key, set, savePath);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        // 规则文件变了：画布缓存的旧规则表必须失效，否则要重启才会用上新规则。
+        // The rule file changed: the canvas's cached old rule table must be invalidated, otherwise the new rules are only picked up after a restart.
         _canvas.InvalidateAutoTileCache();
         string where = dlg.SavedPath ?? savePath;
         SetStatusLine($"已保存 {dlg.SavedRuleCount} 条自动拼接规则：{where}",
@@ -4054,7 +4054,7 @@ public sealed class EditorForm : Form
         UpdateToolStatus();
     }
 
-    /// <summary>视图菜单「锁定全部图层 / 解锁全部图层」：整房间批量锁定，只影响编辑器交互，不改 data.win。</summary>
+    /// <summary>View menu "Lock all layers / Unlock all layers": batch locking for the whole room; only affects editor interaction, never changes data.win.</summary>
     private void SetAllLayersLocked(bool locked)
     {
         if (_doc?.Room == null)
@@ -4063,8 +4063,8 @@ public sealed class EditorForm : Form
             return;
         }
         int changed = _doc.SetAllLayersLocked(locked);
-        // 锁定会摘掉这些层上的选中项（EditorDocument.SetAllLayersLocked → PruneSelectionInLayer），
-        // 所以列表图标、属性面板、状态栏都要刷新。
+        // Locking prunes the selection on those layers (EditorDocument.SetAllLayersLocked → PruneSelectionInLayer),
+        // so the list icons, property panel and status bar must all be refreshed.
         _layerList.Invalidate();
         RebuildInspector();
         UpdateSelectionStatus();
@@ -4074,7 +4074,7 @@ public sealed class EditorForm : Form
         UpdateStatus();
     }
 
-    /// <summary>视图菜单「显示全部图块层 / 显示全部实例层」的点击：全可见则全隐藏，否则全显示。</summary>
+    /// <summary>Clicking "Show all tile layers / Show all instance layers" in the View menu: all visible → hide all, otherwise show all.</summary>
     private void ToggleLayerGroupVisibility(bool tileLayers)
     {
         if (_doc?.Room == null)
@@ -4103,7 +4103,7 @@ public sealed class EditorForm : Form
         UpdateStatus();
     }
 
-    /// <summary>图层列表右键「显示全部图层 / 隐藏全部图层」：不动锁定状态，只批量改 IsVisible。</summary>
+    /// <summary>Layer list context menu "Show all layers / Hide all layers": leaves lock state alone, only bulk-changes IsVisible.</summary>
     private void SetAllLayersVisible(bool visible)
     {
         if (_doc?.Room == null) return;
@@ -4119,7 +4119,7 @@ public sealed class EditorForm : Form
         UpdateStatus();
     }
 
-    /// <summary>按「该类层是否全部可见」同步两个复选菜单的勾选与可用性（每次打开视图菜单重算）。</summary>
+    /// <summary>Syncs the check state and availability of the two checkbox menu items from "are all layers of that type visible" (recomputed whenever the View menu opens).</summary>
     private void SyncLayerVisibilityMenu()
     {
         if (_miShowTileLayers == null || _miShowInstanceLayers == null) return;
@@ -4132,10 +4132,10 @@ public sealed class EditorForm : Form
         _miShowInstanceLayers.Enabled = room != null && inst.Total > 0;
     }
 
-    /// <summary>P1-11 状态栏常驻段：实例 / 瓦片选中数（单选也计入）。</summary>
+    /// <summary>P1-11 persistent status segment: number of selected instances / tiles (single selections count too).</summary>
     private void UpdateSelectionStatus()
     {
-        // P1-6：房间列表多选时优先显示「已选 N 个房间」，否则实例/瓦片计数会被误读成房间数。
+        // P1-6: in a room list multi-selection, prefer showing "N rooms selected", otherwise the instance/tile count is misread as a room count.
         var multiRooms = SelectedRooms();
         if (multiRooms.Count > 1)
         {
@@ -4145,15 +4145,15 @@ public sealed class EditorForm : Form
         }
         int inst = _doc?.Selection.Count ?? 0;
         int tiles = (_doc?.TileSelectionCount ?? 0) + (_doc?.NativeSelectionCount ?? 0);
-        // SelectedTile / SelectedNativeTile 是「单选指针」，不一定同时在集合里，单独补一次，
-        // 免得画布上明明显式高亮了一格、状态栏却写 0。
+        // SelectedTile / SelectedNativeTile are "single-selection pointers" that are not necessarily in the collection at the same time, so add them separately
+        // to avoid a cell being visibly highlighted on the canvas while the status bar shows 0.
         if (_doc?.SelectedTile != null && _doc.TileSelectionCount == 0) tiles++;
         if (_doc?.SelectedNativeTile != null && _doc.NativeSelectionCount == 0) tiles++;
         _statusSel.Text = $"已选 {inst} 个实例 / {tiles} 块瓦片";
         _statusSel.ForeColor = inst + tiles > 0 ? Theme.Text : Theme.TextDim;
     }
 
-    /// <summary>图层行上的小锁图标：锁定时实心（橙色），未锁定时空心（暗灰）。centerY 是行中线。</summary>
+    /// <summary>Small lock icon on layer rows: solid (orange) when locked, hollow (dark grey) when unlocked. centerY is the row's center line.</summary>
     private static void DrawLayerLockIcon(Graphics g, int x, int centerY, bool locked)
     {
         var color = locked ? Theme.Orange : Theme.TextDim;
@@ -4167,7 +4167,7 @@ public sealed class EditorForm : Form
             g.FillRectangle(brush, body);
         }
         g.DrawRectangle(pen, body);
-        // 锁梁：开口朝下的半圆（从 180° 画到 360°）。
+        // Shackle: a downward-opening semicircle (drawn from 180° to 360°).
         g.DrawArc(pen, x + 2, centerY - 7, 6, 8, 180, 180);
     }
 
@@ -4177,9 +4177,9 @@ public sealed class EditorForm : Form
     private UndertaleRoom.Layer? TargetLayer => _canvas.TargetLayer ?? (_layerRows.Count > 0 ? _layerRows[0].Layer : null);
 
     /// <summary>
-    /// 画布右键：菜单只作用于「右键点到的那个实体」（_canvasMenuTarget 快照），而不是当时的 _doc.Selection。
-    /// 空白处右键 → 房间级菜单（实体项禁用，原版对话覆盖等房间级动作照常可用）。
-    /// 多选时右键其中一员：实体动作锁定这一员；复制/删除仍按 Loenn 语义作用于整组选择。
+    /// Canvas right click: the menu acts only on "the entity that was right-clicked" (the _canvasMenuTarget snapshot), not on _doc.Selection at that moment.
+    /// Right click on empty space → room-level menu (entity items disabled; room-level actions such as vanilla dialogue overrides remain available).
+    /// Right-clicking one member of a multi-selection: entity actions lock onto that member; copy/delete still act on the whole selection per Loenn semantics.
     /// </summary>
     private ContextMenuStrip BuildCanvasContextMenu()
     {
@@ -4187,11 +4187,11 @@ public sealed class EditorForm : Form
         menu.ShowItemToolTips = true;
         var targetLabel = Theme.Item("");
         targetLabel.Enabled = false;
-        // P0-12：属性入口直接放在一级菜单 —— 右键某个实体后不用先去右侧面板里找它，
-        // 点这里就选中它、把属性面板滚到顶并给焦点。
+        // P0-12: the property entry sits directly in the first-level menu — after right-clicking an entity there is no need to find it in the right panel first;
+        // clicking here selects it, scrolls the property panel to the top and gives it focus.
         var properties = Theme.Item("属性…", (s, e) => WithMenuTarget(inst => ShowInstanceProperties(inst)));
-        // 原版 vs Neutraled 分层：第一项永远是「该实体在原版游戏里怎么实现的」（只读），
-        // 下面三项才是 Neutraled 自造的侧车内容（原版数据里不存在），避免把 mod 内容误当成原版。
+        // Vanilla vs Neutraled layering: the first item is always "how this entity is implemented in the vanilla game" (read-only),
+        // and only the three below are Neutraled-authored sidecar content (absent from vanilla data), avoiding mistaking mod content for vanilla.
         var vanillaInteraction = Theme.Item("编辑此实体的原版交互（代码 + 对白）…", (s, e) => WithMenuTarget(inst => ShowVanillaInteraction(inst)));
         vanillaInteraction.ToolTipText = "打开原版事件查看器：这个实体在原版游戏里的事件反编译代码与全部对白，代码可直接改写（保存进 mod，部署后生效）。";
         var battle = Theme.Item("Neutraled 附加战斗…", (s, e) => WithMenuTarget(inst => EditInstanceBattle(inst)));
@@ -4209,7 +4209,7 @@ public sealed class EditorForm : Form
             + "汉化时在画面上找到 NPC、右键它、用这项就能直接改它说的话。";
         var vanillaText = Theme.Item("编辑本房间原版对话（文本覆盖）…", (s, e) => EditVanillaDialogue());
         vanillaText.ToolTipText = "改本房间原版对话的文本（写到 Neutraled 的文本覆盖表，不改 data.win 本身）。";
-        // 强制入口只放在二级菜单里，并且点击后还要确认警告——默认路径一律按能力禁用。
+        // Forced entries live only in the submenu and require confirming a warning after clicking — default paths are always disabled per capability.
         var advanced = Theme.Item("高级（忽略能力限制）");
         advanced.ToolTipText = "强制入口：跳过能力检查直接写。正常编辑用不到，强行写入可能让游戏读不到内容。";
         var forceBattle = Theme.Item("强制添加战斗…", (s, e) => WithMenuTarget(inst => ForceEntityEntry(EntityAbility.Battle, inst)));
@@ -4243,7 +4243,7 @@ public sealed class EditorForm : Form
         });
         menu.Opening += (s, e) =>
         {
-            // 每次打开都按右键快照重新解析目标：菜单对象只构造一次，目标却每次都不同。
+            // The target is re-resolved from the right-click snapshot every time: the menu object is constructed only once, but the target differs each time.
             _menuTargetInstance = _canvasMenuTarget?.Resolve(_doc);
             var target = _menuTargetInstance;
             var targetName = target != null ? EntityTargetLabel(target) : "";
@@ -4253,8 +4253,8 @@ public sealed class EditorForm : Form
             copy.Enabled = hasSelection;
             paste.Enabled = _doc?.Room != null;
             del.Enabled = hasSelection;
-            // 复制/删除始终是「对当前选择」的批量动作：tooltip 写明作用范围，
-            // 避免在空白处右键后误以为菜单只动右键点到的对象。
+            // Copy/delete are always batch actions "on the current selection": the tooltip states the scope,
+            // so a right click on empty space is not mistaken for a menu that only affects the right-clicked object.
             var selectionTip = hasSelection
                 ? "作用于当前选中的 " + _doc!.Selection.Count + " 个实体"
                 : "当前没有选中的实体。";
@@ -4281,8 +4281,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 画布右键菜单动作的统一入口：作用对象是右键锁定的目标（_canvasMenuTarget），
-    /// 不是点击那一刻的 _doc.Selection —— 菜单打开期间选择变化也不会改错实体。
+    /// Unified entry for canvas context menu actions: the target is the entity locked by the right click (_canvasMenuTarget),
+    /// not _doc.Selection at click time — selection changes while the menu is open cannot affect the wrong entity.
     /// </summary>
     private void WithMenuTarget(Action<UndertaleRoom.GameObject> action)
     {
@@ -4297,8 +4297,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 画布右键「属性…」（P0-12）：把右键那个实体变成当前选择、重建属性面板并滚到顶 + 给焦点，
-    /// 这样用户不用先去右侧列表里找它，也不用自己把面板滚回去。
+    /// Canvas right click "Properties…" (P0-12): makes the right-clicked entity the current selection, rebuilds the property panel, scrolls to the top and gives it focus,
+    /// so the user neither has to find it in the right list first nor scroll the panel back by hand.
     /// </summary>
     private void ShowInstanceProperties(UndertaleRoom.GameObject inst)
     {
@@ -4311,14 +4311,14 @@ public sealed class EditorForm : Form
         _statusLeft.Text = "属性：" + EntityTargetLabel(inst);
     }
 
-    /// <summary>菜单标题/tooltip 里的实体显示名：对象名 + 实例 ID。</summary>
+    /// <summary>Entity display name in menu titles/tooltips: object name + instance ID.</summary>
     private static string EntityTargetLabel(UndertaleRoom.GameObject inst)
     {
         var objectName = GameData.Name(inst.ObjectDefinition?.Name);
         return (objectName.Length > 0 ? objectName : "(无对象)") + " #" + inst.InstanceID;
     }
 
-    /// <summary>画布右键里的战斗/对话/剧情项：没有右键目标（点在空白处）或能力不允许都禁用，并给悬停原因。</summary>
+    /// <summary>Battle/dialogue/cutscene items in the canvas context menu: disabled when there is no right-click target (clicked on empty space) or the capability does not allow it, with a hover reason.</summary>
     private static void ApplyCanvasEntry(ToolStripMenuItem item, EntityAbility ability, EntityCapability? cap,
         bool hasTarget, bool bound, string targetName)
     {
@@ -4376,7 +4376,7 @@ public sealed class EditorForm : Form
     private ContextMenuStrip BuildLayerContextMenu()
     {
         var m = Theme.CreateMenu();
-        // P1-12：右键菜单也带一行说明（Theme.CreateMenu 已开 ShowItemToolTips）。
+        // P1-12: the context menu also carries one-line descriptions (Theme.CreateMenu already enables ShowItemToolTips).
         var addInst = Theme.Item("新建实例层", (s, e) => AddLayerAction(false));
         addInst.ToolTipText = "加一个实例层（放对象实例）。新放置的实体默认进「放置目标图层」。";
         m.Items.Add(addInst);
@@ -4394,7 +4394,7 @@ public sealed class EditorForm : Form
         downLayer.ToolTipText = "在图层列表里往下挪一格，同时调整 LayerDepth（绘制顺序随之改变）。";
         m.Items.Add(downLayer);
         m.Items.Add(new ToolStripSeparator());
-        // P1-1 锁定（互斥语义：同一项在「锁定当前图层 / 解锁当前图层」之间切换文案）。
+        // P1-1 lock (mutually exclusive wording: the same item switches between "Lock current layer / Unlock current layer").
         var lockItem = Theme.Item("锁定当前图层", (s, e) =>
         {
             int i = _layerList.SelectedIndex;
@@ -4403,7 +4403,7 @@ public sealed class EditorForm : Form
         });
         lockItem.ToolTipText = "锁定后画布上不再响应这一层的选择 / 拖动 / 擦除 / 放置；锁定只是会话状态，不写 data.win。";
         m.Items.Add(lockItem);
-        // P1-2 图层级的批量显隐（与视图菜单里按类型的两个开关等价，但作用于全部层）。
+        // P1-2 layer-level bulk show/hide (equivalent to the two by-type switches in the View menu, but applied to all layers).
         var showAll = Theme.Item("显示全部图层", (s, e) => SetAllLayersVisible(true));
         showAll.ToolTipText = "把当前房间所有图层设为可见。";
         m.Items.Add(showAll);
@@ -4424,7 +4424,7 @@ public sealed class EditorForm : Form
         return m;
     }
 
-    /// <summary>房间名必须是合法 GML 资源名（字母/数字/下划线，不以数字开头），且不与现有房间重名。</summary>
+    /// <summary>A room name must be a valid GML resource name (letters/digits/underscore, not starting with a digit) and must not duplicate an existing room.</summary>
     private static bool IsValidRoomIdentifier(string name)
     {
         if (name.Length == 0) return false;
@@ -4450,7 +4450,7 @@ public sealed class EditorForm : Form
         return false;
     }
 
-    /// <summary>矩阵 MG-105：非法/重复/空房间名要弹提示且不写入。</summary>
+    /// <summary>Matrix MG-105: illegal/duplicate/empty room names show a message and are not written.</summary>
     private bool ValidateRoomName(string name, UndertaleRoom? except, out string error)
     {
         name = name.Trim();
@@ -4474,15 +4474,15 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 引擎特殊房间（ROOM_INITIALIZE / ROOM_TEST…）：原版靠固定名字找它们，改名/删除会让游戏启动或流程崩。
-    /// 只是提醒，不硬拦——改完马上改回去也可能是有意操作。
+    /// Engine special rooms (ROOM_INITIALIZE / ROOM_TEST…): vanilla finds them by fixed names, so renaming/deleting them breaks game startup or the flow.
+    /// This is only a warning, not a hard block — changing it back right away can also be intentional.
     /// </summary>
     internal static bool IsEngineRoom(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         name = name.Trim();
-        // ★ 必须区分大小写：原版普通房间全是 room_xxx（小写），只有引擎房是 ROOM_ 大写。
-        // 用 OrdinalIgnoreCase 会把 room_krisroom 之类全部误判成引擎房（QA 全量测试抓到）。
+        // ★ Case must be distinguished: vanilla normal rooms are all room_xxx (lowercase); only engine rooms are uppercase ROOM_.
+        // OrdinalIgnoreCase would misclassify everything like room_krisroom as an engine room (caught by the QA full test).
         return name.StartsWith("ROOM_", StringComparison.Ordinal);
     }
 
@@ -4492,7 +4492,7 @@ public sealed class EditorForm : Form
         string baseName = _doc.RoomName() + (withContent ? "_copy" : "_new");
         if (RoomNameExists(baseName))
         {
-            // 默认名也可能已被占用（连续新建）：先找个空的默认名。
+            // The default name may already be taken (repeated new rooms): find a free default name first.
             int n = 2;
             while (RoomNameExists(baseName + "_" + n)) n++;
             baseName = baseName + "_" + n;
@@ -4542,8 +4542,8 @@ public sealed class EditorForm : Form
             if (warn != DialogResult.Yes) return;
         }
         if (!_doc.RenameRoom(name)) return;
-        // 战斗/对话/剧情/文本覆盖里的房间名也要一起改：否则 Validate 报「data.win 里没有房间 <旧名>」，
-        // 保存看起来成功、mod 却永远生成不了（QA full10 S15 实测）。
+        // Room names in battle/dialogue/cutscene/text overrides must be renamed too: otherwise Validate reports "no room <old name> in data.win" and
+        // saving looks successful while the mod can never be generated (observed in QA full10 S15).
         int refs = _battles?.File.RenameRoomReferences(old, name) ?? 0;
         string refNote = refs > 0 ? $"；同步 {refs} 处触发/绑定房间名" : "";
         UpdateStatus();
@@ -4555,7 +4555,7 @@ public sealed class EditorForm : Form
     private void DeleteRoomAction()
     {
         if (_doc?.Room == null) return;
-        // P1-6：房间列表多选时走批量删除（一次确认 + 按 room_xxx 引用列出受影响位置）。
+        // P1-6: a room list multi-selection goes through batch delete (one confirmation + affected places listed by room_xxx references).
         var batch = SelectedRooms();
         if (batch.Count > 1)
         {
@@ -4574,7 +4574,7 @@ public sealed class EditorForm : Form
                 : "\n\n⚠ 这是引擎特殊房间（章节初始化/测试用），删除后原版流程可能找不到它，游戏可能无法启动。")
             : "";
 
-        // P1-6 补全：谁引用了这个房间 + 有没有相对跳转（doorRoom / room_next 门链）。
+        // P1-6 addition: who references this room + whether there are relative transitions (doorRoom / room_next door chain).
         var scan = EnsureRoomScan();
         var refs = RoomReferences.ReferrersOf(scan.Sites, _doc.Room, 8);
         string refNote = refs.Count > 0
@@ -4584,9 +4584,9 @@ public sealed class EditorForm : Form
         string jumpNote = RelativeJumpNote(scan);
         string indexNote = RoomIndexNote(scan);
 
-        // ★ 基线编辑一律不物理删原版房间：房间编号 = ROOM 表下标，删中间房间会让其后编号全体 -1，
-        //   而原版字节码里的房间常量是裸 int、不会被重写（会静默跳错房间）。
-        //   所以「删除」= 从 RoomOrder 摘除，保存时写进 mod 的 removeFromOrder（可逆、data.win 不动）。
+        // ★ Baseline editing never physically deletes vanilla rooms: the room index = the ROOM table index, so deleting a middle room shifts every later index by -1,
+        //   while room constants in the vanilla bytecode are bare ints that are never rewritten (silently jumping to the wrong room).
+        //   So "delete" means removing from RoomOrder and writing removeFromOrder into the mod on save (reversible, data.win untouched).
         if (IsBaselineEdit())
         {
             if (_doc.IsRemovedFromOrder(_doc.Room))
@@ -4616,8 +4616,8 @@ public sealed class EditorForm : Form
         _statusLeft.Text = $"已删除房间：{name}";
     }
 
-    /// <summary>P1-6 批量删除：一次确认，删前按代码里的 room_xxx 常量列出引用者（门 / 房间跳转）。
-    /// 基线编辑会话下退化成「从流程顺序摘除」（与单房间删除同一套安全策略）。</summary>
+    /// <summary>P1-6 batch delete: one confirmation; before deleting, list referrers (doors / room transitions) by the room_xxx constants in code.
+    /// In a baseline editing session this degrades to "remove from flow order" (the same safety policy as single-room delete).</summary>
     private void DeleteRoomsBatch(List<UndertaleRoom> targets)
     {
         if (_doc == null) return;
@@ -4638,7 +4638,7 @@ public sealed class EditorForm : Form
         {
             var refs = RoomReferences.ReferrersOf(scan.Sites, room, 32);
             if (refs.Count == 0) continue;
-            // 同一段代码里可能有多处赋值（doorRoom = room_x 出现两次），显示时按代码名去重，再补处数。
+            // The same code segment may assign several times (doorRoom = room_x appears twice); dedupe by code name when displaying, then add the occurrence count.
             var codes = refs.Select(s => s.CodeName).Distinct().ToList();
             string more = refs.Count > codes.Count ? $"（共 {refs.Count} 处）" : "";
             refLines.Add($"· {GameData.Name(room.Name)}：{string.Join("、", codes.Take(4))}" +
@@ -4685,8 +4685,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 房间引用扫描结果（按名引用 + 相对跳转；反编译房间创建代码、对象事件与脚本，结果带缓存）。
-    /// 首次调用要反编译上千段代码，所以带 scan 上限免得 ch4 那种 137MB 文件把界面卡太久。
+    /// Room reference scan result (by-name references + relative transitions; decompiles room creation code, object events and scripts, results are cached).
+    /// The first call has to decompile thousands of code segments, so there is a scan cap to keep a 137MB file like ch4's from freezing the UI for too long.
     /// </summary>
     private RoomReferenceScan EnsureRoomScan(int maxCodes = 6000)
     {
@@ -4710,8 +4710,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 相对跳转（room_next / room_previous / room_goto_next / room_goto_previous）的存在性提醒。
-    /// 它们按「流程顺序里的下一个 / 上一个房间」跳，静态算不出跨度，所以只提醒不推算。
+    /// Existence warning for relative transitions (room_next / room_previous / room_goto_next / room_goto_previous).
+    /// They jump to "the next / previous room in flow order", whose span cannot be computed statically, so this only warns and does not infer.
     /// </summary>
     private string RelativeJumpNote(RoomReferenceScan scan)
     {
@@ -4724,9 +4724,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 数字房间索引（doorRoom = 219 / room_goto(219)）的存在性提醒：ch4 的门 96% 是这种写法，
-    /// 删除或重排房间会让它们静默指向别的房间（房间编号 = data.Rooms 下标）。死引用单独一条，
-    /// 说明是原版数据本来如此、不是这次编辑造成的。
+    /// Existence warning for numeric room indices (doorRoom = 219 / room_goto(219)): 96% of ch4 doors are written this way,
+    /// and deleting or reordering rooms makes them silently point at other rooms (room index = data.Rooms index). Dead references get their own entry,
+    /// stating that the vanilla data was already like this and the current edit did not cause it.
     /// </summary>
     private string RoomIndexNote(RoomReferenceScan scan)
     {
@@ -4749,7 +4749,7 @@ public sealed class EditorForm : Form
         return text;
     }
 
-    /// <summary>P1-6 批量导出：选中房间各出一张 1× 干净 PNG（不含网格/辅助，与单张导出一致），重名自动加 -2/-3。</summary>
+    /// <summary>P1-6 batch export: one clean 1× PNG per selected room (no grid/guides, same as single export), with -2/-3 appended automatically on name clashes.</summary>
     private void ExportSelectedRooms()
     {
         if (_doc == null) { SetStatusLine("没有打开文件，无法导出"); return; }
@@ -4797,7 +4797,7 @@ public sealed class EditorForm : Form
                 "批量导出", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
-    /// <summary>按资源名重排 data.Rooms（可撤销）。安全网：状态栏/反馈提示 room_goto(索引) 受影响。</summary>
+    /// <summary>Reorders data.Rooms by resource name (undoable). Safety net: the status bar / feedback note that room_goto(index) calls are affected.</summary>
     private void SortRoomsByNameAction()
     {
         if (_doc == null) return;
@@ -4824,7 +4824,7 @@ public sealed class EditorForm : Form
         PushFeedback(msg);
     }
 
-    /// <summary>把当前房间放回流程顺序（撤销基线编辑里的「删除房间」）。</summary>
+    /// <summary>Puts the current room back into flow order (undoes "delete room" in baseline editing).</summary>
     private void RestoreRoomOrderAction()
     {
         if (_doc?.Room == null) return;
@@ -4839,8 +4839,8 @@ public sealed class EditorForm : Form
         _statusLeft.Text = $"已恢复房间到流程顺序：{name}（保存后不再写入 removeFromOrder）";
     }
 
-    /// <summary>当前是不是「直接编辑原版基线」会话（不写 data.win，改动蒸馏成 mod 的 roomPatches）。
-    /// 与 AutoGenerateModNow/ApplyRoomDiff 的口径一致：有 diff 基线 = 基线编辑。</summary>
+    /// <summary>Whether this is an "edit the vanilla baseline directly" session (never writes data.win; changes are distilled into the mod's roomPatches).
+    /// Consistent with AutoGenerateModNow/ApplyRoomDiff: having a diff baseline = baseline editing.</summary>
     private bool IsBaselineEdit() => !string.IsNullOrEmpty(_diffBaseWin);
 
     private void AddLayerAction(bool tiles)
@@ -4905,10 +4905,10 @@ public sealed class EditorForm : Form
         _statusLeft.Text = $"已删除图层：{name}";
     }
 
-    /// <summary>有未保存修改时拦截关闭：保存/不保存/取消（矩阵 MG-143 / MG-144）。</summary>
+    /// <summary>Intercepts closing when there are unsaved changes: save / don't save / cancel (matrix MG-143 / MG-144).</summary>
     private void OnEditorFormClosing(object? sender, FormClosingEventArgs e)
     {
-        // 代码区里可能有没保存的脚本（与 data.win 的 dirty 是两套状态，要分别问）。
+        // The code area may hold unsaved scripts (a separate dirty state from data.win's, so both must be asked about separately).
         if (!_codeWorkspace.ConfirmDiscard(this))
         {
             e.Cancel = true;
@@ -4956,8 +4956,8 @@ public sealed class EditorForm : Form
             return;
         }
 
-        // 所有保存都产出 Neutraled mod：原版基线 data.win 只读，地图/房间改动做差分写进 sidecar 的
-        // roomPatches / rooms 段，再生成 mod；其它目标是可写的中间量，地图改动直接写回 data.win（不做差分，避免叠加）。
+        // Every save produces a Neutraled mod: the vanilla baseline data.win is read-only, so map/room changes are diffed into the sidecar's
+        // roomPatches / rooms sections and then the mod is generated; other targets are writable intermediates where map changes go straight back into data.win (no diffing, to avoid stacking).
         bool writeData = true;
         if (targetKind == FileKind.Baseline) writeData = false;
 
@@ -4985,31 +4985,31 @@ public sealed class EditorForm : Form
                     return;
                 }
             }
-            // 地图/房间改动一律变成 roomPatches / rooms 差分写进 sidecar（data.win 只是中间量）。
+            // Map/room changes always become roomPatches / rooms diffs written into the sidecar (data.win is only an intermediate).
             var diff = (_doc.Dirty || _lastRoomDiff == null) ? ApplyRoomDiff(false) : _lastRoomDiff;
-            // sidecar：原版基线写 Neutraled/editor/baseline_<leaf>.ntlbattle.json（不碰 backup），其余写在 data.win 旁边。
+            // sidecar: the vanilla baseline writes Neutraled/editor/baseline_<leaf>.ntlbattle.json (backup untouched); everything else goes next to data.win.
             string sidecarPath = BattleProject.SidecarForEdit(path, root);
             var side = _battles?.Save(sidecarPath, true, root);
             if (side.HasValue && !side.Value.Ok)
                 throw new InvalidOperationException(side.Value.Error ?? "编辑配置保存被拒绝");
-            // 原版基线不写 data.win（writeData=false），Dirty 不会由 EditorDocument.Save 清掉；
-            // 房间差分与编辑配置此时都已落到 sidecar，显式清掉「* 未保存」，否则用户会以为没保存。
+            // The vanilla baseline does not write data.win (writeData=false), so EditorDocument.Save never clears Dirty;
+            // the room diffs and editor config are already in the sidecar at that point, so clear "* unsaved" explicitly, otherwise users think nothing was saved.
             if (!writeData) _doc.MarkSaved();
             _fileRole = FileRole.Classify(path, root);
             string stats = $"战斗 {_battles?.File.Battles.Count ?? 0} 场 / 对话 {_battles?.File.Dialogues.Count ?? 0} 段 / 剧情 {_battles?.File.Cutscenes.Count ?? 0} 段 / 设置 {_battles?.File.Settings.Count ?? 0} 项 / 文本改写 {_battles?.File.TextOverrides.Count ?? 0} 条";
             if (diff != null && diff.ChangeCount > 0) stats += $" / 地图改动 {diff.ChangeCount} 处（{diff.Patches.Count} 个房间）";
-            // 绝对路径会让单行超长被截断（QA 体验 #7）→ 主文本只放文件名，完整路径挂 ToolTip。
+            // Absolute paths make the single line overflow and get truncated (QA experience #7) → put only the file name in the main text and the full path in a ToolTip.
             string status = writeData
                 ? $"已保存 {Path.GetFileName(path)}（{stats}）"
                 : $"已保存编辑配置（原版 data.win 未改动；{stats}）· {Path.GetFileName(sidecarPath)}";
-            // P0-11：告诉用户上一版被备份到哪了（轮转后是 .bak.1 之类，不是固定 .bak）。
+            // P0-11: tell the user where the previous version was backed up (after rotation it is .bak.1 and so on, not always a fixed .bak).
             string backupName = _doc.LastBackupPath != null ? Path.GetFileName(_doc.LastBackupPath) : "";
             if (backupName.Length > 0) status += "；上一版备份 " + backupName;
             string statusFull = (writeData ? "data.win: " + path + "\n" : "") + "sidecar: " + sidecarPath;
             if (_doc.LastBackupPath != null) statusFull += "\nbackup: " + _doc.LastBackupPath;
             if (diff != null && diff.ChangeCount > 0 && _battles != null && _settings.AutoGenerateMod)
                 status += "；地图改动已写入 mod 的 roomPatches";
-            // P1-9：保存与备份轮转进反馈队列——下一句提示（自动生成 mod 等）很容易把状态栏冲掉。
+            // P1-9: saving and backup rotation go into the feedback queue — the next message (auto mod generation etc.) easily overwrites the status bar.
             PushFeedback(writeData
                 ? "已保存 " + Path.GetFileName(path) + "（" + stats + "）"
                 : "已保存编辑配置（原版 data.win 未改动）");
@@ -5017,8 +5017,8 @@ public sealed class EditorForm : Form
                 PushFeedback("已轮转备份：" + backupName + "（更旧的依次是 .bak.1 … .bak.10）");
             SetStatusLine(status, statusFull);
             UpdateTitle();
-            // 常驻房间面板（"当前房间 · 尺寸 · 实例 · 图块 · * 未保存"）由 UpdateStatus() 重算；
-            // 保存成功后不刷新，面板会一直挂着已经失效的「* 未保存」（QA S10.20 实测）。
+            // The persistent room panel ("current room · size · instances · tiles · * unsaved") is recomputed by UpdateStatus();
+            // if it is not refreshed after a successful save, the panel keeps showing a stale "* unsaved" (observed in QA S10.20).
             UpdateStatus();
             if (_settings.AutoGenerateMod)
             {
@@ -5029,7 +5029,7 @@ public sealed class EditorForm : Form
                     SetStatusLine(status + $"；已生成 mod: {Path.GetFileName(gen.ModDir.TrimEnd(Path.DirectorySeparatorChar))}",
                         statusFull + "\nmod: " + gen.ModDir);
                 }
-                // gen == null：AutoGenerateModNow 已经写好「配置有 N 个错误，未生成 mod（详见 …）」+ 错误明细 ToolTip，别覆盖
+                // gen == null: AutoGenerateModNow already wrote "config has N errors, mod not generated (see …)" plus an error detail ToolTip, so do not overwrite it
             }
         }
         catch (Exception ex)
@@ -5103,7 +5103,7 @@ public sealed class EditorForm : Form
                 {
                     _startupNote = target.FromDefault ? "默认启动: " + target.Source : "启动: " + target.Source;
                     if (_fileRole == FileKind.Baseline)
-                        // 无参数/双击启动时也要让用户看到「确实加载了」（QA 体验 #6）：带上房间/对象数与文件名。
+                        // When started with no arguments / by double-click, still show the user that something really loaded (QA experience #6): include room/object counts and the file name.
                         SetStatusLine($"原版基线 — data.win 只读；已加载 {_roomRows.Count} 个房间 / {_objects.Count} 个对象；改动存 Neutraled/editor 并生成 mod",
                             "data.win: " + target.Path + "（只读，保存只写 Neutraled/editor 并生成 mod）");
                     else UpdateStatus();
@@ -5116,11 +5116,11 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>逐层展开 <see cref="ContainerControl.ActiveControl"/>，返回真正持有焦点的控件；没有则返回自身。</summary>
+    /// <summary>Walks down <see cref="ContainerControl.ActiveControl"/> layer by layer and returns the control that really holds the focus; returns itself when there is none.</summary>
     private Control FocusedLeaf()
     {
         Control cur = this;
-        // 上限 16 层：容器嵌套不会更深，同时避免异常状态下死循环。
+        // Depth cap of 16: container nesting never goes deeper, and this also avoids an endless loop in abnormal states.
         for (int i = 0; i < 16; i++)
         {
             if (cur is ContainerControl cc && cc.ActiveControl is { } next && next != cur) cur = next;
@@ -5131,15 +5131,15 @@ public sealed class EditorForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        // 代码工作区优先处理：编辑器内部是 RichTextBox（TextBoxBase），若走到下面的编辑分支，
-        // Ctrl+S 会被当成「保存 data.win」。这里先让代码区吃掉自己的快捷键，再让 F8 切换视图。
+        // The code workspace is handled first: the editor inside is a RichTextBox (TextBoxBase), and if control reached the edit branch below,
+        // Ctrl+S would be treated as "save data.win". Here the code area consumes its own shortcuts first, then F8 switches views.
         if (_codeWorkspace.Visible)
         {
             if (keyData == Keymap.Get(EditorCommand.CodeWorkspace)) { ToggleCodeWorkspace(false); return true; }
             if (_codeWorkspace.HandleShortcut(keyData)) return true;
-            // 焦点在代码工作区里（过滤框 / 树 / 编辑器）时，其余按键一律交给控件自己处理。
-            // 否则会掉进下面的全局键位表：Ctrl+A 变成「全选实例」、Delete 变成「删除选中实体」，
-            // 在「过滤原版代码」框里打字就会误删房间实例并让 data.win 变脏（真实踩过的坑）。
+            // When the focus is inside the code workspace (filter box / tree / editor), every other key is left to the control itself.
+            // Otherwise keys fall into the global key table below: Ctrl+A becomes "select all instances", Delete becomes "delete selected entity",
+            // and typing in the "filter vanilla code" box would delete room instances and dirty data.win (a pitfall actually hit before).
             if (_codeWorkspace.ContainsFocus) return base.ProcessCmdKey(ref msg, keyData);
         }
         else if (keyData == Keymap.Get(EditorCommand.CodeWorkspace))
@@ -5148,12 +5148,12 @@ public sealed class EditorForm : Form
             return true;
         }
 
-        // 不能只看 ActiveControl：属性面板 / 代码区里的文本框都嵌在容器里，直接子控件是容器，
-        // 于是 Ctrl+A / Delete 会被下面的全局键位表抢走（编辑框里删字符变成删实体）。递归找真正的焦点控件。
+        // Cannot just look at ActiveControl: the text boxes in the property panel / code area are nested inside containers, and the direct child is the container,
+        // Otherwise Ctrl+A / Delete are stolen by the global key table below (deleting a character in an edit box becomes deleting an entity). Find the real focus control recursively.
         bool editingText = FocusedLeaf() is TextBoxBase;
         if (editingText)
         {
-            // 文本框焦点：这几个组合键与输入无关、也不在键位表里（Ctrl+B 等是战斗编辑器入口），保持硬编码。
+            // Text box focus: these key combinations are unrelated to input and absent from the key table (Ctrl+B etc. open the battle editor), so keep them hardcoded.
             switch (keyData)
             {
                 case Keys.Control | Keys.B: EditSelectedBattle(); return true;
@@ -5161,7 +5161,7 @@ public sealed class EditorForm : Form
                 case Keys.Control | Keys.Shift | Keys.K: EditSelectedCutscene(); return true;
                 case Keys.Control | Keys.Shift | Keys.E: EditVanillaDialogue(); return true;
             }
-            // 文本框里仍放行保存/另存/打开与 F11 / Ctrl+= / Ctrl+-（旧实现同样在文本框判断之前处理）。
+            // Save/save as/open plus F11 / Ctrl+= / Ctrl+- still pass through in text boxes (the old implementation also handled them before the text box check).
             if (Keymap.ResolveCommand(keyData, false, canvasFocused: false, textInput: true) is { } textCommand
                 && ExecuteEditorCommand(textCommand))
                 return true;
@@ -5169,7 +5169,7 @@ public sealed class EditorForm : Form
         }
         if (_doc != null)
         {
-            // 不在键位表里的实体编辑组合键：保持原样（快捷键设置对话框不提供这些动作）。
+            // Entity editing key combinations absent from the key table: left unchanged (the shortcut settings dialog does not offer these actions).
             switch (keyData)
             {
                 case Keys.Control | Keys.B: EditSelectedBattle(); return true;
@@ -5178,17 +5178,17 @@ public sealed class EditorForm : Form
                 case Keys.Control | Keys.Shift | Keys.E: EditVanillaDialogue(); return true;
             }
             bool canvasFocused = ActiveControl == _canvas;
-            // 情境优先级（见 Keymap 类注释）：工具是选择且选中集非空时，Q/E/A/D/L/R/V/H 解释为变换。
+            // Contextual priority (see the Keymap class comment): when the tool is select and the selection is non-empty, Q/E/A/D/L/R/V/H are interpreted as transforms.
             bool transformContext = canvasFocused && _canvas.Tool == EditorTool.Select && _doc.Selection.Count > 0;
-            // P0-5/P1-5：不再保留第二套硬编码快捷键。所有键位表里的动作统一由 Keymap 解析 + 派发，
-            // 所以改绑之后旧键不会「偷偷」继续生效。解析结果与画布焦点无关（房间列表/图层面板里按
-            // Ctrl+Z / Ctrl+S / Delete 照样能用），只有工具切换、微移、变换这些画布专属动作要求画布焦点。
+            // P0-5/P1-5: no second set of hardcoded shortcuts is kept any more. Every action in the key table is resolved + dispatched by Keymap,
+            // so old keys no longer keep working "secretly" after a rebind. The resolution result is independent of canvas focus (pressing
+            // Ctrl+Z / Ctrl+S / Delete in the room list/layer panel still works), and only canvas-only actions such as tool switching, nudging and transforms require canvas focus.
             if (Keymap.ResolveCommand(keyData, transformContext, canvasFocused) is { } command
                 && ExecuteEditorCommand(command))
                 return true;
             return base.ProcessCmdKey(ref msg, keyData);
         }
-        // 没有打开文件时，F11 / Ctrl+= / Ctrl+- 仍然可用（旧实现把这三组放在文本框判断之前）。
+        // With no file open, F11 / Ctrl+= / Ctrl+- still work (the old implementation put these three before the text box check).
         if (Keymap.ResolveCommand(keyData, false, canvasFocused: false, textInput: true) is { } idleCommand
             && idleCommand is EditorCommand.ToggleFullscreen or EditorCommand.ZoomIn or EditorCommand.ZoomOut
             && ExecuteEditorCommand(idleCommand))
@@ -5199,18 +5199,18 @@ public sealed class EditorForm : Form
     // ------------------------------------------------------------- keymap (P0-5)
 
     /// <summary>
-    /// 键位表命中的动作在这里派发。返回 false = 该动作在当前状态下不适用（例如没有选中却按了变换键），
-    /// 让按键继续走 base，避免「按键被吃掉但界面毫无反应」。
-    /// 会改选中实体的动作都走 <see cref="TransformSelection"/> 或 <see cref="NudgeKeyboard"/>：
-    /// 由它们负责一次按键一条 undo、刷新画布/属性面板，并在状态栏说明刚才发生了什么。
-    /// 情境优先级让同一个字母在不同状态下含义不同（选中时 V = 水平翻转，未选中时 V = 选择工具），
-    /// 状态栏这句提示就是让用户知道「刚才按的那下被解释成了哪个动作」。
+    /// Actions hit in the key table are dispatched here. Returning false = the action does not apply in the current state (for example pressing a transform key with nothing selected),
+    /// letting the key fall through to base and avoiding "the key was swallowed but the UI did nothing".
+    /// Every action that modifies the selected entities goes through <see cref="TransformSelection"/> or <see cref="NudgeKeyboard"/>:
+    /// they are responsible for one undo entry per keypress, refreshing the canvas/property panel and stating in the status bar what just happened.
+    /// Contextual priority makes the same letter mean different things in different states (V = flip horizontally when selected, V = select tool when not),
+    /// and this status bar message tells the user "which action the last keypress was interpreted as".
     /// </summary>
     private bool ExecuteEditorCommand(EditorCommand command)
     {
         switch (command)
         {
-            // 工具：数字键任何时候都能切；字母兼容键能不能走到这里由 Keymap 的情境规则决定。
+            // Tools: digit keys switch at any time; whether the letter compatibility keys reach here is decided by Keymap's context rules.
             case EditorCommand.ToolSelect: SetTool(EditorTool.Select); return true;
             case EditorCommand.ToolPan: SetTool(EditorTool.Pan); return true;
             case EditorCommand.ToolPlace: SetTool(EditorTool.Place); return true;
@@ -5226,7 +5226,7 @@ public sealed class EditorForm : Form
             case EditorCommand.SelectAll: SelectAllInstances(); return true;
             case EditorCommand.InvertSelection: InvertSelection(); return true;
             case EditorCommand.ClearSelection:
-                // 即使当前没有选中也吞掉按键：否则空选中时按 Esc 会被系统当成「取消」发出提示音。
+                // Swallow the key even with an empty selection: otherwise pressing Esc with nothing selected is treated by the system as "cancel" and beeps.
                 if (_doc == null) return false;
                 _doc.ClearSelection();
                 UpdateSelectionStatus();
@@ -5275,14 +5275,14 @@ public sealed class EditorForm : Form
                 UpdateToolStatus();
                 _statusLeft.Text = _helperItem.Checked ? "辅助对象：显示" : "辅助对象：隐藏";
                 return true;
-            // 缩放后把键盘焦点还给画布：否则用 Ctrl+= 放大之后焦点留在菜单/面板上，方向键微移就没反应。
+            // Return keyboard focus to the canvas after zooming: otherwise the focus stays on the menu/panel after Ctrl+= and arrow-key nudging does nothing.
             case EditorCommand.ZoomIn: _canvas.ZoomBy(1.25f); _canvas.Focus(); return true;
             case EditorCommand.ZoomOut: _canvas.ZoomBy(0.8f); _canvas.Focus(); return true;
             case EditorCommand.ZoomActual: _canvas.SetZoom(1f); _canvas.Focus(); return true;
             case EditorCommand.ZoomFit: _canvas.FitToView(); _canvas.Focus(); return true;
             case EditorCommand.ToggleFullscreen: return ToggleFullscreenMode();
 
-            // 方向键微移：步长 Ctrl 10 / Shift 8 / 否则 1，语义与改造前一致（Ctrl 是新增的粗调）。
+            // Arrow-key nudging: step Ctrl 10 / Shift 8 / otherwise 1, semantics unchanged from before (Ctrl is the new coarse adjust).
             case EditorCommand.NudgeLeft: return NudgeKeyboard(-KeyboardNudgeStep(), 0, "左");
             case EditorCommand.NudgeRight: return NudgeKeyboard(KeyboardNudgeStep(), 0, "右");
             case EditorCommand.NudgeUp: return NudgeKeyboard(0, -KeyboardNudgeStep(), "上");
@@ -5298,7 +5298,7 @@ public sealed class EditorForm : Form
             case EditorCommand.FlipV: return TransformSelection(EditorDocument.SelectionTransform.FlipY, "已翻转 {0} 个实体的 Y 轴（上下）");
             case EditorCommand.SelectSimilar: return SelectSimilarFromSelection();
 
-            // 原生瓦片翻转/旋转（Shift+R/V/H）：作用于选中的瓦片格，和实体变换（裸 R/V/H）互不干扰。
+            // Native tile flip/rotate (Shift+R/V/H): applies to the selected tile cells and does not interfere with entity transforms (bare R/V/H).
             case EditorCommand.RotateTile90: return TransformTileFlags(TileFlags.Op.Rotate90, "已旋转 {0} 个原生图块 90°");
             case EditorCommand.FlipTileX: return TransformTileFlags(TileFlags.Op.FlipHorizontal, "已水平镜像 {0} 个原生图块");
             case EditorCommand.FlipTileY: return TransformTileFlags(TileFlags.Op.FlipVertical, "已垂直镜像 {0} 个原生图块");
@@ -5307,8 +5307,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 应用一次键盘变换并给出状态提示。Shift = 等比（Lönn 的锁比例），否则只改一个轴。
-    /// 没有选中时返回 false（不吞键），这样用户能看清「这个键现在没做事」而不是界面毫无反应。
+    /// Applies one keyboard transform and shows a status message. Shift = proportional (Lönn's lock ratio), otherwise only one axis changes.
+    /// Returns false when nothing is selected (key not swallowed), so users can tell "this key does nothing right now" instead of the UI simply not reacting.
     /// </summary>
     private bool TransformSelection(EditorDocument.SelectionTransform op, string messageFormat)
     {
@@ -5324,9 +5324,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 原生 tile 的翻转/旋转（P0-7 的键盘入口，默认 Shift+R/V/H）。
-    /// 目标由 EditorDocument.ApplyTileFlags 决定：优先瓦片多选，否则属性面板里选中的单格。
-    /// 没有可改的格子时返回 false（不吞键），避免用户以为按键没反应。
+    /// Native tile flip/rotate (P0-7's keyboard entry, Shift+R/V/H by default).
+    /// The target is decided by EditorDocument.ApplyTileFlags: the tile multi-selection first, otherwise the single cell selected in the property panel.
+    /// Returns false when there is no cell to change (key not swallowed), so users do not think the key did nothing.
     /// </summary>
     private bool TransformTileFlags(TileFlags.Op op, string messageFormat)
     {
@@ -5335,14 +5335,14 @@ public sealed class EditorForm : Form
         if (n == 0) return false;
         _canvas.RefreshRoom();
         UpdateTitle();
-        RebuildInspector();   // 面板里的 Flags 行要跟着变（键盘触发时焦点不在面板，直接重建安全）
+        RebuildInspector();   // The Flags row in the panel must follow (when triggered from the keyboard the focus is not on the panel, so a direct rebuild is safe)
         _statusLeft.Text = string.Format(messageFormat, n);
         return true;
     }
 
     /// <summary>
-    /// 属性面板按钮触发的原生瓦片翻转/旋转。与键盘入口（TransformTileFlags 不吞键）的区别：
-    /// 这里是用户明确点的按钮，所以哪怕一格都没改也要给一句状态说明。
+    /// Native tile flip/rotate triggered by the property panel button. The difference from the keyboard entry (TransformTileFlags does not swallow the key):
+    /// here the user explicitly clicked a button, so a status message is given even when no cell changed.
     /// </summary>
     private void ApplyNativeTileFlags(TileFlags.Op op, string messageFormat)
     {
@@ -5356,10 +5356,10 @@ public sealed class EditorForm : Form
         _canvas.RefreshRoom();
         UpdateTitle();
         _statusLeft.Text = string.Format(messageFormat, n);
-        BeginInvoke(new Action(RebuildInspector));   // 面板里的 Flags 行要跟着更新
+        BeginInvoke(new Action(RebuildInspector));   // The Flags row in the panel must be updated as well
     }
 
-    /// <summary>方向键微移，带状态提示（原 Nudge 只改数据不吭声，用户不知道到底动没动）。</summary>
+    /// <summary>Arrow-key nudging with a status message (the old Nudge only changed data silently, so users could not tell whether anything moved).</summary>
     private bool NudgeKeyboard(int dx, int dy, string direction)
     {
         if (_doc?.Room == null) return false;
@@ -5372,7 +5372,7 @@ public sealed class EditorForm : Form
         return true;
     }
 
-    /// <summary>方向键步长：Ctrl 10px（粗调）/ Shift 8px（原行为，网格一整格）/ 否则 1px。</summary>
+    /// <summary>Arrow-key step: Ctrl 10px (coarse) / Shift 8px (old behaviour, one full grid cell) / otherwise 1px.</summary>
     private int KeyboardNudgeStep()
     {
         if ((ModifierKeys & Keys.Control) != 0) return 10;
@@ -5381,8 +5381,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 键盘版「选同类」（P0-7）：以选中集里第一个实体为模板，把所有同 ObjectDefinition 的实例加进选择。
-    /// Shift+双击是图形入口，Ctrl+Shift+I 是键盘入口（见 Keymap 默认表）。
+    /// Keyboard "select same kind" (P0-7): uses the first entity in the selection as the template and adds every instance with the same ObjectDefinition to the selection.
+    /// Shift+double-click is the graphical entry, Ctrl+Shift+I the keyboard entry (see the Keymap default table).
     /// </summary>
     private bool SelectSimilarFromSelection()
     {
@@ -5390,7 +5390,7 @@ public sealed class EditorForm : Form
         var template = _doc.Selection[0];
         var same = RoomEdit.SameObjectInstances(_doc.Room, template);
         if (same.Count == 0) return false;
-        _doc.SelectMany(same, true); // 保留当前选择，把同类加进来
+        _doc.SelectMany(same, true); // Keep the current selection and add the same-kind ones
         _canvas.RefreshRoom();
         RebuildInspector();
         var name = template.ObjectDefinition?.Name?.Content is { Length: > 0 } n ? n : "(无对象)";
@@ -5398,7 +5398,7 @@ public sealed class EditorForm : Form
         return true;
     }
 
-    /// <summary>聚焦房间筛选框（对应 Keymap.Find）；Ctrl+F 原本没有任何行为。</summary>
+    /// <summary>Focuses the room filter box (corresponds to Keymap.Find); Ctrl+F previously had no behaviour at all.</summary>
     private bool FocusRoomFilter()
     {
         _roomFilter.Focus();
@@ -5408,9 +5408,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// F11 全屏：隐藏边框 + 最大化。P1-4：进入前记下边框样式 / 窗口状态 / 矩形，退出时原样还回去 ——
-    /// 旧实现固定恢复成「常规 + 可调大小」，于是从最大化状态进全屏、退出后会变成一个小窗口（窗口位置也丢了）。
-    /// Esc 不参与进退全屏（避免与「取消选择」抢键），退出只认 F11。
+    /// F11 fullscreen: hide the border + maximize. P1-4: record the border style / window state / rectangle before entering and restore them exactly on exit —
+    /// the old implementation always restored to "normal + sizable", so entering fullscreen from the maximized state and exiting left a small window (the window position was lost too).
+    /// Esc does not enter/leave fullscreen (to avoid competing with "clear selection"); only F11 exits.
     /// </summary>
     private bool ToggleFullscreenMode()
     {
@@ -5422,7 +5422,7 @@ public sealed class EditorForm : Form
             _isFullscreen = true;
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
-            // 键位可以改绑，所以提示里不写死 F11：取当前绑定，没绑定就指向菜单。
+            // Keys can be rebound, so the hint does not hardcode F11: it takes the current binding and points at the menu when unbound.
             string exitKey = Keymap.Describe(EditorCommand.ToggleFullscreen);
             SetStatusLine(exitKey.Length > 0 && exitKey != "未绑定"
                 ? $"已进入全屏（{exitKey} 退出；窗口位置与大小已记录）"
@@ -5432,7 +5432,7 @@ public sealed class EditorForm : Form
         {
             FormBorderStyle = _preFullscreenBorder;
             WindowState = _preFullscreenState;
-            // 恢复正常状态时把矩形写回去：Maximized→Normal 的切换会让 Windows 自己挑一个尺寸。
+            // Write the rectangle back when restoring the normal state: switching Maximized→Normal makes Windows pick a size on its own.
             if (_preFullscreenState == FormWindowState.Normal && _preFullscreenBounds.Width > 0 && _preFullscreenBounds.Height > 0)
                 Bounds = _preFullscreenBounds;
             _isFullscreen = false;
@@ -5441,19 +5441,19 @@ public sealed class EditorForm : Form
         return true;
     }
 
-    /// <summary>打开快捷键设置对话框（P0-5）：对话框自己负责捕获与 Keymap.Save()。</summary>
+    /// <summary>Opens the shortcut settings dialog (P0-5): the dialog handles capturing and Keymap.Save() itself.</summary>
     private void ShowKeymapDialog()
     {
         using var dialog = new KeymapDialog();
         dialog.ShowDialog(this);
-        // 对话框点「完成」会直接写 Keymap 并持久化；取消则已由对话框回滚。两种情况下菜单都重算一次最省心。
+        // Clicking "Done" in the dialog writes Keymap directly and persists it; cancel has already been rolled back by the dialog. In both cases recomputing the menu once is the safest.
         if (_mainMenu != null) MenuShortcuts.RefreshAll(_mainMenu.Items);
         UpdateStatus();
     }
 
     // ------------------------------------------------- P1-3 / P1-8 / P1-10
 
-    /// <summary>P1-8 撤销上限：值存 %APPDATA%\Neutraled\settings.json（与 mapedit-keys.json 同目录），改完立刻对当前文档生效。</summary>
+    /// <summary>P1-8 undo limit: the value is stored in %APPDATA%\Neutraled\settings.json (same directory as mapedit-keys.json) and applies to the current document immediately after the change.</summary>
     private void ShowUndoLimitDialog()
     {
         int current = _doc?.UndoLimit ?? EditorPrefs.LoadUndoLimit();
@@ -5469,8 +5469,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P1-10 导出当前房间为 PNG（1× 原尺寸，图层显隐/网格/辅助按画布当前状态）。
-    /// 导出失败（磁盘满 / 无写权限 / 路径非法）必须让用户看得见：状态栏 + 对话框双通道，绝不静默。
+    /// P1-10 export the current room as PNG (1× native size; layer visibility/grid/guides follow the canvas' current state).
+    /// Export failures (disk full / no write permission / illegal path) must be visible to the user: both the status bar and a dialog, never silent.
     /// </summary>
     private void ExportRoomImage()
     {
@@ -5512,9 +5512,9 @@ public sealed class EditorForm : Form
         }
     }
 
-    // ------------------------------------------------------- P2-7 批量替换
+    // ------------------------------------------------------- P2-7 batch replace
 
-    /// <summary>P2-7：批量替换图块 / 实例。当前房间 = 一条撤销；全章节 = 先写死亡备份、逐房间替换、不可撤销。</summary>
+    /// <summary>P2-7: batch replace tiles / instances. Current room = one undo entry; whole chapter = death backup first, then room-by-room replace, not undoable.</summary>
     private void ShowBulkReplaceDialog()
     {
         if (_doc?.Room == null)
@@ -5538,7 +5538,7 @@ public sealed class EditorForm : Form
         else RunBulkReplaceCurrentRoom(req);
     }
 
-    /// <summary>预填：选中实例都指向同一个对象 → 当源对象；否则当前原生笔刷 → 当源 tile id。</summary>
+    /// <summary>Prefill: if all selected instances point to the same object → use it as the source object; otherwise use the current native brush as the source tile id.</summary>
     private BulkReplaceRequest? BuildBulkReplaceInitial()
     {
         if (_doc == null) return null;
@@ -5653,7 +5653,7 @@ public sealed class EditorForm : Form
         PushFeedback(msg);
     }
 
-    /// <summary>把房间名变成合法文件名（房间名可能含 / : * 之类，Windows 下直接当文件名会抛异常）。</summary>
+    /// <summary>Turns a room name into a legal file name (room names may contain / : * etc., which throw when used directly as a file name on Windows).</summary>
     private static string SanitizeFileName(string? name)
     {
         string text = (name ?? string.Empty).Trim();
@@ -5662,7 +5662,7 @@ public sealed class EditorForm : Form
         return text;
     }
 
-    /// <summary>重建「最近打开」子菜单：条目 = 章节 + 中间省略的目录，悬停显示完整路径，末尾一条清空。</summary>
+    /// <summary>Rebuilds the "Recent" submenu: entries = chapter + middle-elided directory, hover shows the full path, and a final entry clears the list.</summary>
     private void RebuildRecentMenu()
     {
         if (_miRecent == null) return;
@@ -5678,7 +5678,7 @@ public sealed class EditorForm : Form
         {
             string path = _recent.Paths[i];
             var item = Theme.Item(MenuSafe((i + 1) + ". " + RecentFiles.Describe(path)));
-            // P1-12：条目文本是压缩过的（目录中段省略），完整路径与「点开会怎样」放说明里。
+            // P1-12: entry text is compacted (directory middle elided); the full path and "what clicking does" go into the description.
             item.ToolTipText = path + "（文件被删或不是 data.win 时会自动从列表移除，不弹窗）";
             string captured = path;
             item.Click += (s, e) => OpenRecent(captured);
@@ -5691,8 +5691,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// P1-3 从「最近打开」打开一条。打不开（文件被删 / 不是 data.win）→ 从列表移除 + 状态栏说明，
-    /// 不弹模态框；用户自己在「未保存修改」提示里点了取消则保留这条记录。
+    /// P1-3 open one entry from "Recent". If it cannot be opened (file deleted / not a data.win) → remove it from the list + explain in the status bar,
+    /// without a modal dialog; if the user cancelled in the "unsaved changes" prompt the entry is kept.
     /// </summary>
     private void OpenRecent(string path)
     {
@@ -5741,9 +5741,9 @@ public sealed class EditorForm : Form
     // -------------------------------------------------------- entity capabilities
 
     /// <summary>
-    /// 判定一个实例能加什么 Mod 内容：敌人（名字/父链 enemy|monster|boss 或事件里有战斗标记）→ 只能战斗；
-    /// 可交互实体（Other_10 或 npc|sign|door|shop…）→ 只能对话/剧情；其余普通实体 → 都禁用。
-    /// 只是 UI 层限制，不改任何保存数据。
+    /// Decides what Mod content can be attached to an instance: enemies (name/parent chain enemy|monster|boss, or a battle marker in the events) → battle only;
+    /// interactable entities (Other_10 or npc|sign|door|shop…) → dialogue/cutscene only; all other ordinary entities → all disabled.
+    /// This is a UI-level restriction only; no saved data is changed.
     /// </summary>
     private EntityCapability CapabilityOf(UndertaleRoom.GameObject inst)
     {
@@ -5752,7 +5752,7 @@ public sealed class EditorForm : Form
 
         var info = GetVanillaInfo(inst);
         bool interaction = info?.InteractionEvent != null;
-        // 战斗标记要读事件代码文本：VanillaCode.Decompile 内部按 UndertaleCode 缓存，重复调用很便宜。
+        // The battle marker must read the event code text: VanillaCode.Decompile caches by UndertaleCode internally, so repeated calls are cheap.
         bool battleMarker = false;
         bool battleFields = false;
         if (info?.Events != null && _vanilla != null)
@@ -5760,7 +5760,7 @@ public sealed class EditorForm : Form
             foreach (var ev in info.Events)
             {
                 if (ev.Code == null) continue;
-                // 同一份反编译文本同时判断两种证据：普通战斗流程标记 + 敌人实例字段（mydmg/myself）。
+                // The same decompiled text is used for both kinds of evidence: ordinary battle flow markers + enemy instance fields (mydmg/myself).
                 var text = _vanilla.Decompile(ev.Code);
                 if (!battleMarker && EntityCapabilities.LooksLikeBattleCode(text)) battleMarker = true;
                 if (!battleFields && EntityCapabilities.LooksLikeBattleFields(text)) battleFields = true;
@@ -5772,7 +5772,7 @@ public sealed class EditorForm : Form
         return cap;
     }
 
-    /// <summary>刷新顶栏菜单 + 属性面板快捷按钮的可用性与悬停原因。</summary>
+    /// <summary>Refreshes the availability and hover reasons of the top bar menu + the property panel shortcut buttons.</summary>
     private void UpdateEntityEntryStates()
     {
         EntityCapability? cap = null;
@@ -5805,7 +5805,7 @@ public sealed class EditorForm : Form
         }
         else if (cap.Allows(ability) || bound)
         {
-            // 已经绑定过的内容永远可以继续编辑/解除绑定：能力判定只拦「新建」。
+            // Content that is already bound can always be edited/unbound further: the capability check only blocks "new" creation.
             enabled = true;
             reason = "";
         }
@@ -5831,8 +5831,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 「高级（忽略能力限制）」入口：先警告，确认后才带 force 打开编辑。
-    /// target 为空时沿用顶栏/快捷键的单选语义；画布右键会显式传右键锁定到的实例。
+    /// "Advanced (ignore capability limits)" entry: warn first, and only open the editor with force after confirmation.
+    /// When target is null, the single-selection semantics of the top bar/shortcut apply; the canvas context menu explicitly passes the instance locked by the right click.
     /// </summary>
     private void ForceEntityEntry(EntityAbility ability, UndertaleRoom.GameObject? target = null)
     {
@@ -5876,7 +5876,7 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>实例此刻是否属于当前房间（层实例或房间 GameObjects 里）——菜单目标可能是旧快照。</summary>
+    /// <summary>Whether the instance currently belongs to the current room (in a layer instance list or the room's GameObjects) — the menu target may be a stale snapshot.</summary>
     private bool IsInCurrentRoom(UndertaleRoom.GameObject inst)
         => _doc?.Room != null &&
            (RoomEdit.LayerOf(_doc.Room, inst) != null || (_doc.Room.GameObjects?.Contains(inst) ?? false));
@@ -5901,7 +5901,7 @@ public sealed class EditorForm : Form
 
     // ---------------------------------------------------------------- battle binding
 
-    /// <summary>编辑（或新建）当前单选实例绑定的战斗（顶栏菜单/快捷键入口）。</summary>
+    /// <summary>Edits (or creates) the battle bound to the current single selected instance (top bar menu/shortcut entry).</summary>
     private void EditSelectedBattle(bool force = false)
     {
         if (_doc == null) return;
@@ -5919,7 +5919,7 @@ public sealed class EditorForm : Form
         EditInstanceBattle(_doc.Selection[0], force);
     }
 
-    /// <summary>编辑（或新建）指定实例绑定的战斗。画布右键菜单直接传右键目标，不再读 Selection。</summary>
+    /// <summary>Edits (or creates) the battle bound to the given instance. The canvas context menu passes the right-click target directly and no longer reads Selection.</summary>
     private void EditInstanceBattle(UndertaleRoom.GameObject inst, bool force = false)
     {
         if (_doc?.Room == null) return;
@@ -5973,8 +5973,8 @@ public sealed class EditorForm : Form
     {
         if (_battles == null || _doc == null) return;
         var root = FindGameRoot();
-        // 原版基线的编辑数据写到 Neutraled/editor/（不碰 backup），所以 sidecar 永远允许写；
-        // 真正被保护的只有 data.win 本身（EditorDocument.Save 的基线闸门）。
+        // Vanilla baseline editing data is written to Neutraled/editor/ (backup untouched), so the sidecar is always writable;
+        // only data.win itself is really protected (the baseline gate in EditorDocument.Save).
         var sidecar = BattleProject.SidecarForEdit(_doc.FilePath, root);
         var result = _battles.Save(sidecar, true, root);
         if (!result.Ok)
@@ -5988,7 +5988,7 @@ public sealed class EditorForm : Form
         if (notify) SetStatusLine("已保存编辑配置 · " + Path.GetFileName(sidecar), "sidecar: " + sidecar);
     }
 
-    /// <summary>列出全部战斗；双击跳到绑定房间并进入编辑。</summary>
+    /// <summary>Lists all battles; double-click jumps to the bound room and opens the editor.</summary>
     private void ShowBattleList()
     {
         if (_battles == null) return;
@@ -6028,7 +6028,7 @@ public sealed class EditorForm : Form
         EditSelectedBattle();
     }
 
-    /// <summary>编辑（或新建）当前单选实例绑定的纯对话（顶栏菜单/快捷键入口）。</summary>
+    /// <summary>Edits (or creates) the pure dialogue bound to the current single selected instance (top bar menu/shortcut entry).</summary>
     private void EditSelectedDialogue(bool force = false)
     {
         if (_doc == null) return;
@@ -6046,7 +6046,7 @@ public sealed class EditorForm : Form
         EditInstanceDialogue(_doc.Selection[0], force);
     }
 
-    /// <summary>编辑（或新建）指定实例绑定的纯对话。画布右键菜单直接传右键目标，不再读 Selection。</summary>
+    /// <summary>Edits (or creates) the pure dialogue bound to the given instance. The canvas context menu passes the right-click target directly and no longer reads Selection.</summary>
     private void EditInstanceDialogue(UndertaleRoom.GameObject inst, bool force = false)
     {
         if (_doc?.Room == null) return;
@@ -6097,7 +6097,7 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>列出全部纯对话；双击跳到绑定房间并进入编辑。</summary>
+    /// <summary>Lists all pure dialogues; double-click jumps to the bound room and opens the editor.</summary>
     private void ShowDialogueList()
     {
         if (_battles == null) return;
@@ -6137,7 +6137,7 @@ public sealed class EditorForm : Form
         EditSelectedDialogue();
     }
 
-    /// <summary>编辑（或新建）当前单选实例绑定的简单剧情（顶栏菜单/快捷键入口）。</summary>
+    /// <summary>Edits (or creates) the simple cutscene bound to the current single selected instance (top bar menu/shortcut entry).</summary>
     private void EditSelectedCutscene(bool force = false)
     {
         if (_doc == null) return;
@@ -6155,7 +6155,7 @@ public sealed class EditorForm : Form
         EditInstanceCutscene(_doc.Selection[0], force);
     }
 
-    /// <summary>编辑（或新建）指定实例绑定的简单剧情。画布右键菜单直接传右键目标，不再读 Selection。</summary>
+    /// <summary>Edits (or creates) the simple cutscene bound to the given instance. The canvas context menu passes the right-click target directly and no longer reads Selection.</summary>
     private void EditInstanceCutscene(UndertaleRoom.GameObject inst, bool force = false)
     {
         if (_doc?.Room == null) return;
@@ -6206,7 +6206,7 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>列出全部剧情；双击跳到绑定房间并进入编辑。</summary>
+    /// <summary>Lists all cutscenes; double-click jumps to the bound room and opens the editor.</summary>
     private void ShowCutsceneList()
     {
         if (_battles == null) return;
@@ -6246,7 +6246,7 @@ public sealed class EditorForm : Form
         EditSelectedCutscene();
     }
 
-    /// <summary>编辑 Mod 设置项（游戏内 Neutraled「Mod 设置」面板的项）。</summary>
+    /// <summary>Edits Mod settings entries (the entries of the in-game Neutraled "Mod settings" panel).</summary>
     private void EditSettings()
     {
         if (_battles == null)
@@ -6266,7 +6266,7 @@ public sealed class EditorForm : Form
         RebuildInspector();
     }
 
-    /// <summary>把当前内容打包成 .ntlmod（Neutraled 的 mod 安装包 = 叶子目录的 zip，丢进 mods/ 或 --mod-install 安装）。</summary>
+    /// <summary>Packs the current content into a .ntlmod (Neutraled's mod installer = a zip of the deploy leaf directory, dropped into mods/ or installed via --mod-install).</summary>
     private void ExportNtlmod()
     {
         if (_doc == null || _battles == null)
@@ -6277,8 +6277,8 @@ public sealed class EditorForm : Form
         var gen = AutoGenerateModNow(false);
         if (gen == null)
         {
-            // 生成失败最常见的原因是配置校验错误（例如改了房间名但触发还指向旧名）——
-            // 不能一律说「没有内容」，否则用户看不出真原因（QA full10 S15.24 实测）。
+            // The most common cause of generation failure is a config validation error (for example a renamed room whose triggers still point at the old name) —
+            // so do not just say "no content", otherwise users cannot see the real reason (observed in QA full10 S15.24).
             if (!string.IsNullOrEmpty(_lastGenerateError))
                 MessageBox.Show(this, "导出失败：\n\n" + _lastGenerateError, "导出 .ntlmod",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -6299,7 +6299,7 @@ public sealed class EditorForm : Form
                 System.IO.Compression.CompressionLevel.Optimal, false);
             long kb = new FileInfo(dst).Length / 1024;
             string text = "已导出 mod 包：\n" + dst + "\n\n安装：把 .ntlmod 放进 Neutraled/mods/，或用 ntl-gui.exe --mod-install。";
-            // 状态栏先落「已导出」：后面还有安装询问框，脚本/用户可能先读状态栏（QA full10 S14.3 卡在这）。
+            // Post "exported" to the status bar first: an install prompt follows, and scripts/users may read the status bar first (stuck here in QA full10 S14.3).
             SetStatusLine($"已导出 .ntlmod：{Path.GetFileName(dst)}（{kb} KB）",
             "mod 包: " + dst + "\n安装：把 .ntlmod 放进 Neutraled/mods/，或用 ntl-gui.exe --mod-install");
             var install = MessageBox.Show(this, text + "\n\n现在同时安装到 Neutraled/mods/ 吗？（会替换同名 id 的旧安装）",
@@ -6322,7 +6322,7 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>选一个 .ntlmod 装进 Neutraled/mods/（编辑器自己完成安装，不依赖命令行）。</summary>
+    /// <summary>Picks a .ntlmod and installs it into Neutraled/mods/ (the editor performs the install itself, without relying on the command line).</summary>
     private void InstallNtlmodFromFile()
     {
         using var dlg = new OpenFileDialog
@@ -6339,7 +6339,7 @@ public sealed class EditorForm : Form
             res.Ok ? "安装位置: " + res.Target : "安装失败: " + res.Message);
     }
 
-    /// <summary>把配置生成成可部署的 Neutraled mod（mods/ 目录下）；保存文档时也会自动调用。</summary>
+    /// <summary>Generates the config into a deployable Neutraled mod (under the mods/ directory); also called automatically when the document is saved.</summary>
     private void GenerateBattleMod()
     {
         if (_battles == null)
@@ -6354,7 +6354,7 @@ public sealed class EditorForm : Form
             return;
         }
         var leaf = PromptLeaf(_battles.File.Mod.Leaf);
-        if (leaf == null) return; // 取消生成
+        if (leaf == null) return; // Generation cancelled
         _battles.File.Mod.Leaf = leaf;
         try
         {
@@ -6375,9 +6375,9 @@ public sealed class EditorForm : Form
         || battles.File.RoomPatches.Count > 0 || battles.File.NewRooms.Count > 0;
 
     /// <summary>
-    /// 地图/房间差分的基线 data.win：只有原版基线才做差分（原文件当基线，改动以 roomPatches 进 mod）。
-    /// 其它目标（游戏文件/部署产物）保存时直接把改动写回 data.win，不做差分——否则同一份改动会
-    /// 「写进 data.win + 再进 mod 的 roomPatches」，部署后叠加两次（实例重复创建）。
+    /// Baseline data.win for map/room diffing: only the vanilla baseline is diffed (the original file is the baseline and changes go into the mod as roomPatches).
+    /// Other targets (game files / deploy artifacts) write changes straight back into data.win on save, without diffing — otherwise the same change would
+    /// "written into data.win + also into the mod's roomPatches", so it stacks twice after deployment (instances created twice).
     /// </summary>
     private string? CaptureDiffBase(string path, string? root)
     {
@@ -6393,8 +6393,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 打开文件时回灌 sidecar 里的地图/房间差分。原版基线：改到内存里，保存时再按「原版 vs 内存」重算；
-    /// 其它目标：以打开时文件为基线，若 sidecar 已有旧差分则不动它（数据.win 照常写回，避免差分叠加）。
+    /// Reapplies the map/room diffs from the sidecar when a file is opened. Vanilla baseline: apply into memory and recompute on save from "vanilla vs memory";
+    /// other targets: use the file as it was opened as the baseline and leave an existing old sidecar diff alone (data.win is written back as usual, avoiding stacked diffs).
     /// </summary>
     private void RestoreRoomPatchState(string path, string? root)
     {
@@ -6422,8 +6422,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 用「打开时的基线 data.win」与当前内存房间对比，得到 roomPatches / rooms 差分并写进编辑配置。
-    /// 保存与生成 mod 前都会调用（这样 data.win 只是中间量，地图改动也能进 mod）。
+    /// Compares the "baseline data.win as opened" with the current in-memory rooms to produce the roomPatches / rooms diff and writes it into the editor config.
+    /// Called before saving and before mod generation (so data.win is only an intermediate and map changes also reach the mod).
     /// </summary>
     private RoomDiffResult? ApplyRoomDiff(bool notify)
     {
@@ -6458,8 +6458,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 按当前 sidecar 重新生成 Neutraled mod（不弹叶子选择，用 Mod.Leaf；未设置时按打开的章节推断）。
-    /// notify=false 时只写状态栏，不打断保存流程。
+    /// Regenerates the Neutraled mod from the current sidecar (no deploy leaf prompt; uses Mod.Leaf, inferred from the opened chapter when unset).
+    /// With notify=false it only writes the status bar and does not interrupt the save flow.
     /// </summary>
     private GenerateResult? AutoGenerateModNow(bool notify)
     {
@@ -6476,15 +6476,15 @@ public sealed class EditorForm : Form
         }
         if (string.IsNullOrWhiteSpace(_battles.File.Mod.Leaf))
             _battles.File.Mod.Leaf = BattleProject.ChapterLeaf(_doc.FilePath);
-        // 生成前把最新的地图/房间差分写进配置（保存文档、单独点「立即重新生成」时都能带上）。
+        // Writes the latest map/room diff into the config before generating (so both saving the document and clicking "regenerate now" carry it).
         if (_doc.Dirty || _lastRoomDiff == null) ApplyRoomDiff(false);
-        // 非原版基线：地图改动直接写回 data.win，不该再进 mod（否则部署后实例重复）；清掉可能残留的差分。
+        // Non-vanilla baseline: map changes go straight back into data.win and must not reach the mod again (otherwise instances duplicate after deployment); clear any leftover diff.
         if (string.IsNullOrEmpty(_diffBaseWin))
         {
             _battles.File.RoomPatches.Clear();
             _battles.File.NewRooms.Clear();
         }
-        // 基线（原版 data.win）用于「新增房间是否真的不存在」这类判断；没有基线时退回当前数据。
+        // The baseline (vanilla data.win) is used for judgements such as "does the added room really not exist"; falls back to the current data when there is no baseline.
         var issues = _battles.Validate(_doc.Game, _baselineGame);
         var errors = issues.Where(i => i.IsError).ToList();
         if (errors.Count > 0)
@@ -6496,7 +6496,7 @@ public sealed class EditorForm : Form
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else
             {
-                // 错误明细不适合塞进单行状态栏（会被截断）→ 主文本指路，明细挂 ToolTip（QA 体验 #3）。
+                // Error details do not fit into the one-line status bar (they get truncated) → the main text points the way and the details go into a ToolTip (QA experience #3).
                 _statusLeft.Text += "；配置有 " + errors.Count + " 个错误，未生成 mod（详见 战斗 → 立即重新生成 Mod…；悬停看明细）";
                 _statusTip.SetToolTip(_statusLeft, "配置错误：\n" + detail);
             }
@@ -6517,7 +6517,7 @@ public sealed class EditorForm : Form
         return r;
     }
 
-    /// <summary>当前房间内所有实例对象的原版事件（供剧情步骤「插入原版代码…」/ 对话文本编辑用）。</summary>
+    /// <summary>Vanilla events of every instance object in the current room (used by the cutscene step "insert vanilla code…" / dialogue text editing).</summary>
     private List<VanillaEventInfo> CurrentRoomVanillaEvents()
     {
         var list = new List<VanillaEventInfo>();
@@ -6538,9 +6538,9 @@ public sealed class EditorForm : Form
         return list;
     }
 
-    /// <summary>编辑当前房间原版对话文本（按 lang key 覆盖，不改 data.win；保存后写进 sidecar 并生成 mod）。</summary>
-    /// <param name="focus">预填筛选词，落到那个实体上。</param>
-    /// <param name="extraObjects">房间外的对象（动态创建的分支实体），也一并列出来供编辑。</param>
+    /// <summary>Edits the current room's vanilla dialogue text (overridden by lang key, data.win untouched; on save it goes into the sidecar and the mod is generated).</summary>
+    /// <param name="focus">Prefilled filter word that lands on that entity.</param>
+    /// <param name="extraObjects">Objects outside the room (dynamically created branch entities), also listed for editing.</param>
     private void EditVanillaDialogue(string? focus = null, IReadOnlyList<UndertaleGameObject>? extraObjects = null)
     {
         if (_doc == null) return;
@@ -6571,8 +6571,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 在画布上选中「房间里 (x, y) 处的该对象实例」并缩放到看得见的位置。
-    /// 汉化组只知道「谁、在哪个房间哪个位置」，用坐标把对话行落回到画面上。
+    /// Selects "the instance of that object at (x, y) in the room" on the canvas and zooms so it is visible.
+    /// The localization team only knows "who, in which room at which position", so the coordinates bring the dialogue line back onto the screen.
     /// </summary>
     private void LocateInstanceOnCanvas(string objName, float x, float y)
     {
@@ -6596,7 +6596,7 @@ public sealed class EditorForm : Form
     private FaceMap? _faceMapCache;
     private int _faceMapChapter = -99;
 
-    /// <summary>按章节缓存头像表（obj_face 的 fc 分支 + scr_speaker 的名字表），换章或换 data.win 时重建。</summary>
+    /// <summary>Caches the portrait table per chapter (obj_face's fc branches + scr_speaker's name table), rebuilt when the chapter or data.win changes.</summary>
     private FaceMap GetFaceMap(int chapter)
     {
         if (_faceMapCache != null && _faceMapChapter == chapter) return _faceMapCache;
@@ -6613,9 +6613,9 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 剧本视图：把本房间每个对象事件里的命令流按代码顺序展开成卡片（类似 Celeste 的对话编辑器）。
-    /// 起点除了静态实例，还包含「房间控制器运行时创建的对象」——ch5 的很多剧情实体（如 obj_town_mid_sans_w）
-    /// 根本没有静态实例，不去扩两跳用户就永远看不到那段剧情。
+    /// Story view: expands the command stream of every object event in this room into cards in code order (similar to Celeste's dialogue editor).
+    /// Besides static instances, the roots also include "objects created at runtime by the room controller" — many ch5 story entities (e.g. obj_town_mid_sans_w)
+    /// have no static instance at all, so without expanding two hops the user would never see that cutscene.
     /// </summary>
     private void ShowStoryScript()
     {
@@ -6629,7 +6629,7 @@ public sealed class EditorForm : Form
         int chapter = VanillaCode.GuessChapter(_doc.FilePath);
         var faces = GetFaceMap(chapter);
 
-        // 1) 参与展开的对象：本房间实例 + 选中实例 + 房间自己 + 两跳动态创建。
+        // 1) Objects that take part: instances of this room + selected instances + the room itself + two hops of dynamic creation.
         var picked = new List<UndertaleGameObject>();
         var seenObj = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seeds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _doc.RoomName() };
@@ -6667,7 +6667,7 @@ public sealed class EditorForm : Form
             }
         }
 
-        // 2) 逐个事件解析命令流。
+        // 2) Parse the command stream event by event.
         var events = new List<StoryEvent>();
         foreach (var obj in picked)
         {
@@ -6697,7 +6697,7 @@ public sealed class EditorForm : Form
         dlg.ShowDialog(this);
     }
 
-    /// <summary>按台词反查实体：把「游戏里的一句话」映射回 对象/事件/行 → 房间实例 → 对话编辑器。</summary>
+    /// <summary>Reverse-lookup by dialogue line: maps "a sentence in the game" back to object/event/line → room instance → dialogue editor.</summary>
     private void SearchVanillaDialogue()
     {
         if (_doc == null || _vanilla == null)
@@ -6729,7 +6729,7 @@ public sealed class EditorForm : Form
                 "按台词搜索实体", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        // 定位：先找静态实例所在房间；静态没有就沿运行时创建链往上追（对象 → 创建者 → 创建者所在房间）。
+        // Locate: first find the room of the static instance; if there is none, walk up the runtime creation chain (object → creator → creator's room).
         var spot = LocateOwnerChain(hit.Owner);
         var ownerObj = FindObjectByName(hit.Owner);
         if (spot == null)
@@ -6746,7 +6746,7 @@ public sealed class EditorForm : Form
         var (roomName, _, via, condition) = spot.Value;
         DLog("hit=" + hit.Owner + " room=" + roomName + " via=" + (via ?? "-") + " cond=" + (condition ?? "-"));
         OpenRoomByName(roomName);
-        // 房间外的动态实体：把「它」也塞进对话列表，否则这句台词在当前房间里看不到。
+        // Dynamic entities outside the room: also put "it" into the dialogue list, otherwise this line is not visible from the current room.
         var extras = via == null || ownerObj == null ? null : new[] { ownerObj };
         if (via != null)
         {
@@ -6754,13 +6754,13 @@ public sealed class EditorForm : Form
                 + hit.Line + " 行），由 " + via + (string.IsNullOrEmpty(condition) ? "" : " 在「" + condition + "」时") 
                 + " 运行时创建 → 已跳到 " + roomName + " 并把该实体的对白并入列表";
         }
-        // 筛选词用原对象（用户要找的那句属于它），extras 保证它即使在房间外也在列表里。
+        // The filter word uses the original object (the line the user is looking for belongs to it), and extras keep it in the list even when it is outside the room.
         EditVanillaDialogue(hit.Owner, extras);
     }
 
     /// <summary>
-    /// 找「在哪个房间能改到这个对象」：静态实例优先；否则沿运行时创建链往上追（最多 3 跳，防止环）。
-    /// 返回 (房间名, 预填筛选用的对象名, 动态创建者 or null, 创建条件)。
+    /// Finds "in which room this object can be edited": static instances first; otherwise walk up the runtime creation chain (at most 3 hops, to avoid cycles).
+    /// Returns (room name, object name for the prefill filter, dynamic creator or null, creation condition).
     /// </summary>
     private (string Room, string Focus, string? Via, string? Condition)? LocateOwnerChain(string objName)
         => LocateOwnerChain(objName, 0, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
@@ -6789,7 +6789,7 @@ public sealed class EditorForm : Form
         return null;
     }
 
-    /// <summary>按对象名在当前 data.win 里找对象定义（不区分大小写）。</summary>
+    /// <summary>Finds an object definition by name in the current data.win (case-insensitive).</summary>
     private UndertaleGameObject? FindObjectByName(string objName)
     {
         if (string.IsNullOrWhiteSpace(objName)) return null;
@@ -6801,7 +6801,7 @@ public sealed class EditorForm : Form
         return found;
     }
 
-    /// <summary>直接打开某个对象的原版代码/对白查看器（不要求它在当前房间有实例）。</summary>
+    /// <summary>Opens an object's vanilla code/dialogue viewer directly (no instance in the current room required).</summary>
     private void ShowVanillaObject(UndertaleGameObject obj)
     {
         if (_vanilla == null || _doc?.Room == null || obj == null) return;
@@ -6826,7 +6826,7 @@ public sealed class EditorForm : Form
         }
     }
 
-    /// <summary>读所有章节的 lang 表（当前章节优先用已加载的那份，避免与 VanillaCode 里的解析结果不一致）。</summary>
+    /// <summary>Reads the lang tables of all chapters (the current chapter prefers the already loaded copy, avoiding a mismatch with the parse results in VanillaCode).</summary>
     private List<DialogueSearchDialog.ChapterLang> LoadChapterLangMaps(int current)
     {
         var list = new List<DialogueSearchDialog.ChapterLang>();
@@ -6877,7 +6877,7 @@ public sealed class EditorForm : Form
         return map;
     }
 
-    /// <summary>当前章节里放置了该对象实例的房间数（0 = 只在脚本里被创建）。</summary>
+    /// <summary>Number of rooms in the current chapter that place an instance of this object (0 = created only in scripts).</summary>
     private int CountRoomsWithObject(string objectName)
     {
         if (string.IsNullOrEmpty(objectName) || _doc?.Game?.Data == null) return 0;
@@ -6897,7 +6897,7 @@ public sealed class EditorForm : Form
         return n;
     }
 
-    /// <summary>第一个放置了该对象实例的房间名（优先当前已打开的房间）；null = 没有。</summary>
+    /// <summary>Name of the first room that places an instance of this object (preferring the currently open room); null = none.</summary>
     private string? FindFirstRoomWithObject(string objectName)
     {
         if (string.IsNullOrEmpty(objectName) || _doc?.Game?.Data == null) return null;
@@ -6944,7 +6944,7 @@ public sealed class EditorForm : Form
             : "保存时自动生成 Mod：关（用 战斗 → 立即重新生成 Mod…）";
     }
 
-    /// <summary>生成前选部署叶子（root / chapter1..5）；取消返回 null。</summary>
+    /// <summary>Picks the deploy leaf before generation (root / chapter1..5); returns null on cancel.</summary>
     private string? PromptLeaf(string current)
     {
         using var dlg = new Form
@@ -7012,8 +7012,8 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// 打开指定名字的房间（忽略大小写）。不依赖 <c>SelectedIndexChanged</c>：
-    /// 那个事件在「多选残留」或「同步中」时会被跳过，导致程序化跳转静默失败。
+    /// Opens the room with the given name (case-insensitive). Does not rely on <c>SelectedIndexChanged</c>:
+    /// that event is skipped when a multi-selection is left over or while syncing, making programmatic jumps fail silently.
     /// </summary>
     private void OpenRoomByName(string name)
     {
@@ -7044,7 +7044,7 @@ public sealed class EditorForm : Form
         DLog("OpenRoomByName ok: " + name + " -> " + _doc.RoomName());
     }
 
-    /// <summary>临时诊断日志（按台词反查的定位链路），写在 %TEMP%\ntl-dsearch.log。</summary>
+    /// <summary>Temporary diagnostic log (the locate chain of the dialogue reverse lookup), written to %TEMP%\ntl-dsearch.log.</summary>
     internal static void DLog(string msg)
     {
         try

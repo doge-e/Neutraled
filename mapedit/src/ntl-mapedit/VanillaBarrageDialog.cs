@@ -3,9 +3,9 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 只读：本 data.win 里的「原版弹幕信息」。
-/// 弹幕 type 的语义来自目标章节的 obj_dbulletcontroller（各章同号形状不同），
-/// 所以这里直接把控制器对象的事件反编译出来 + 列出原版弹幕素材（精灵），编 type 时可对照。
+/// Read-only: the "vanilla barrage info" contained in this data.win.
+/// The semantics of barrage type come from the target chapter's obj_dbulletcontroller (same number, different shape per chapter),
+/// so this decompiles the controller object's events directly and lists the vanilla barrage assets (sprites) for reference when editing a type.
 /// </summary>
 public sealed class VanillaBarrageDialog : Form
 {
@@ -128,7 +128,7 @@ public sealed class VanillaBarrageDialog : Form
                          n.Contains("danmaku", StringComparison.OrdinalIgnoreCase)))
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        // 控制器排最前（默认就选中它）
+        // the controller comes first (selected by default)
         objs = objs.OrderBy(n => n.Equals("obj_dbulletcontroller", StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
         _objCombo.Items.Clear();
         foreach (var n in objs) _objCombo.Items.Add(n);

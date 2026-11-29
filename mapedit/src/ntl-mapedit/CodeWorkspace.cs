@@ -6,13 +6,13 @@ using System.Text.Json;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 「代码」区块：把原来的 studio（live 脚本小编辑器）并进地图编辑器。
+/// The "Code" pane: merges the former studio (a small live-script editor) into the map editor.
 ///
-/// 布局照 studio：左文件树（live / mods / docs）→ 中编辑器（着色 + 行号 + 补全）→ 下日志（dr-api.log 尾部）。
-/// 与 studio 的差别：
-///  · 不再有自己的「部署 / 启动游戏」按钮 —— 那两件事归 builder 与用户，MER 只编辑脚本；
-///  · 保留「热重载」（写 reload.flag），因为改 live 脚本后确实要在游戏里生效；
-///  · 文件树按需加载（第一次切到代码区才扫盘），打开 data.win 不因此变慢。
+/// Layout follows studio: file tree on the left (live / mods / docs) → editor in the middle (coloring + line numbers + completion) → log at the bottom (tail of dr-api.log).
+/// Differences from studio:
+///  · no separate "deploy / launch game" buttons — those belong to the builder and the user; MER only edits scripts;
+///  · keeps "hot reload" (writes reload.flag), because live-script edits do need to take effect in the game;
+///  · the file tree loads lazily (disk scan only on the first switch to the code pane), so opening data.win is not slowed down.
 /// </summary>
 public sealed class CodeWorkspace : UserControl
 {
@@ -33,13 +33,13 @@ public sealed class CodeWorkspace : UserControl
     private string? _gameRoot;
     private string? _neutraledRoot;
     private string? _currentFile;
-    /// <summary>当前打开的是原版代码时为它的文件路径（只读；<see cref="_currentFile"/> 保持 null，免得被当成可保存脚本）。</summary>
+    /// <summary>Path of the vanilla code file when one is open (read-only; <see cref="_currentFile"/> stays null so it is not treated as a saveable script).</summary>
     private string? _readOnlyPath;
     private string _logText = "";
     private bool _loaded;
     private bool _logVisible = true;
 
-    // ---- 原版代码（从 data.win 反编译导出，只读）----
+    // ---- Vanilla code (decompiled from data.win, read-only) ----
     private string? _dataPath;
     private int _chapter;
     private string? _vanillaDir;
@@ -48,7 +48,7 @@ public sealed class CodeWorkspace : UserControl
     private bool _searching;
     private Process? _exportProc;
 
-    /// <summary>状态栏文字（切换区、保存结果、日志路径等）。</summary>
+    /// <summary>Status bar text (pane switches, save results, log path, etc.).</summary>
     public event Action<string>? StatusChanged;
 
     public CodeWorkspace()
@@ -76,48 +76,48 @@ public sealed class CodeWorkspace : UserControl
         _logTimer.Interval = 2000;
         _logTimer.Tick += (_, _) => PollLog();
 
-        // 过滤框 260ms 防抖：每敲一个字都重扫 3000 个文件名会顿。
+        // 260 ms debounce on the filter box: rescanning 3000 file names on every keystroke would stutter.
         _filterTimer.Interval = 260;
         _filterTimer.Tick += (_, _) => { _filterTimer.Stop(); ApplyFilter(); };
     }
 
-    /// <summary>编辑器本体（自检与外部聚焦用）。</summary>
+    /// <summary>The editor itself (used by self-tests and for external focusing).</summary>
     public CodeTextEditor Editor => _editor;
 
-    /// <summary>当前打开的脚本路径（未打开为 null）。</summary>
+    /// <summary>Path of the currently open script (null when none).</summary>
     public string? CurrentFile => _currentFile;
 
-    /// <summary>有未保存改动。原版代码是只读的，永不参与 dirty。</summary>
+    /// <summary>There are unsaved changes. Vanilla code is read-only and never counts as dirty.</summary>
     public bool IsDirty => _editor.Dirty && !_editor.ReadOnly;
 
-    /// <summary>当前打开的是原版代码（只读）。</summary>
+    /// <summary>The currently open file is vanilla code (read-only).</summary>
     public bool IsReadOnlyOpen => _editor.ReadOnly;
 
-    /// <summary>原版代码缓存目录（没打开 data.win 时为 null）。</summary>
+    /// <summary>Vanilla code cache directory (null when no data.win is open).</summary>
     public string? VanillaDirectory => _vanillaDir;
 
-    /// <summary>原版代码对应的章号（1–5；识别不出为 0）。</summary>
+    /// <summary>Chapter number of the vanilla code (1–5; 0 if unrecognized).</summary>
     public int VanillaChapter => _chapter;
 
-    /// <summary>已打开 data.win 的路径（导出原版代码用）。</summary>
+    /// <summary>Path of the opened data.win (used to export vanilla code).</summary>
     public string? DataPath => _dataPath;
 
-    /// <summary>原版代码缓存目录：%APPDATA%\Neutraled\mapedit\vanilla\ch&lt;N&gt;（按章隔离，五章互不覆盖）。</summary>
+    /// <summary>Vanilla code cache directory: %APPDATA%\Neutraled\mapedit\vanilla\ch&lt;N&gt; (per-chapter, the five chapters never overwrite each other).</summary>
     public static string VanillaDirFor(int chapter) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Neutraled", "mapedit", "vanilla", "ch" + Math.Max(1, chapter));
 
-    /// <summary>导出是否完成（dump-code 会写 index.tsv，以它为准）。</summary>
+    /// <summary>Whether the export is complete (dump-code writes index.tsv; that file is authoritative).</summary>
     public static bool VanillaDirReady(string? dir) =>
         !string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir!, "index.tsv"));
 
-    /// <summary>符号表条数（自检用）。</summary>
+    /// <summary>Symbol table entry count (for self-tests).</summary>
     public int SymbolCount => _symbols.Count;
 
-    /// <summary>文件树里列出的脚本数（自检用）。</summary>
+    /// <summary>Number of scripts listed in the file tree (for self-tests).</summary>
     public int TreeFileCount { get; private set; }
 
-    /// <summary>日志面板是否可见（撑满时点「日志」按钮切换）。</summary>
+    /// <summary>Whether the log panel is visible (toggled by the "Log" button when the pane is maximized).</summary>
     public bool LogVisible
     {
         get => _logVisible;
@@ -128,7 +128,7 @@ public sealed class CodeWorkspace : UserControl
         }
     }
 
-    /// <summary>第一次显示时加载：探测游戏根、读符号表、扫文件树、开日志轮询。重复调用无副作用。</summary>
+    /// <summary>Loads on first display: detects the game root, reads the symbol table, scans the file tree, starts log polling. Repeated calls have no effect.</summary>
     public void EnsureLoaded()
     {
         if (_loaded) return;
@@ -150,8 +150,8 @@ public sealed class CodeWorkspace : UserControl
     }
 
     /// <summary>
-    /// 告诉代码工作区「当前 data.win 是哪个」：原版代码（只读）树据此定位缓存目录。
-    /// 由 EditorForm 在打开 data.win 之后调用；代码区还没加载时只记下来，等 EnsureLoaded 再建树。
+    /// Tells the code workspace "which data.win is current": the vanilla code (read-only) tree uses it to locate the cache directory.
+    /// Called by EditorForm after opening data.win; if the code pane is not loaded yet, it is only recorded and the tree is built later in EnsureLoaded.
     /// </summary>
     public void SetVanillaSource(string? dataPath, int chapter)
     {
@@ -161,7 +161,7 @@ public sealed class CodeWorkspace : UserControl
         if (_loaded) RebuildVanillaRoot();
     }
 
-    /// <summary>data.win 换了（或刚导出完）：重建整棵树；有过滤词时再套一次过滤。</summary>
+    /// <summary>data.win changed (or an export just finished): rebuilds the whole tree; reapplies the filter if one is set.</summary>
     private void RebuildVanillaRoot()
     {
         ReloadTree();
@@ -247,7 +247,7 @@ public sealed class CodeWorkspace : UserControl
         var tip = new ToolTip();
         tip.SetToolTip(_tree, "原版代码（只读）= 当前 data.win 反编译出来的原版逻辑\nlive = 运行时脚本（游戏里热重载）\nmods = 编译期 mod\ndocs = 文档\n双击打开；原版代码只读，Ctrl+S 不会写盘");
 
-        // 文件树上方一条过滤框（过滤原版代码的文件名；配合「搜原版」按钮还能搜全文）。
+        // A filter box above the file tree (filters vanilla code file names; together with the "Search vanilla" button it can search full text).
         _treeHost.Dock = DockStyle.Fill;
         _treeHost.ColumnCount = 1;
         _treeHost.RowCount = 2;
@@ -299,16 +299,16 @@ public sealed class CodeWorkspace : UserControl
 
         _split.Dock = DockStyle.Fill;
         _grid.Controls.Add(_split, 1, 1);
-        // Dock 顺序：先 Fill、后 Top/Left（否则 Fill 会盖住工具栏）。实际布局由 z-order 决定，
-        // Controls.Add 的调用顺序这里已经在 BuildToolbar/BuildTree/这里排好：最后加的 _split 先 dock。
+        // Dock order: Fill first, then Top/Left (otherwise Fill covers the toolbar). The actual layout is decided by z-order,
+        // and the Controls.Add order is already arranged in BuildToolbar/BuildTree/here: _split is added last so it docks first.
         _split.BringToFront();
     }
 
     // ------------------------------------------------------------------ game root / symbols
 
     /// <summary>
-    /// 找 DELTARUNE 根目录：从 exe 所在目录向上 12 层找「DELTARUNE.exe + chapter1_windows」，
-    /// 找不到再退一步找目录名 Neutraled 的父目录（源码运行 / 自定义布局都能命中）。
+    /// Finds the DELTARUNE root: searches up to 12 levels above the exe's directory for "DELTARUNE.exe + chapter1_windows",
+    /// and if not found, falls back to the parent directory of a directory named Neutraled (covers running from source / custom layouts).
     /// </summary>
     public static string? DetectGameRoot()
     {
@@ -329,11 +329,11 @@ public sealed class CodeWorkspace : UserControl
                     return dir.Parent?.FullName;
             }
         }
-        catch { /* 探测失败按时无游戏根处理 */ }
+        catch { /* Detection failures are treated as no game root */ }
         return null;
     }
 
-    /// <summary>Neutraled 目录：优先 &lt;游戏根&gt;\Neutraled，其次当前工作目录下的 Neutraled，最后向上找。</summary>
+    /// <summary>The Neutraled directory: prefers &lt;game root&gt;\Neutraled, then Neutraled under the current working directory, and finally searches upward.</summary>
     public static string? DetectNeutraledRoot(string? gameRoot)
     {
         try
@@ -352,8 +352,8 @@ public sealed class CodeWorkspace : UserControl
     }
 
     /// <summary>
-    /// 符号表 = api-registry.json 里的宿主函数 / 对象 + 各 mod 的「命名空间.函数」+ NTL 内置函数。
-    /// 读不到就只给内置函数（补全仍然可用，只是少了宿主 API）。
+    /// Symbol table = host functions / objects in api-registry.json + each mod's "namespace.function" + NTL built-in functions.
+    /// If it cannot be read, only built-ins are provided (completion still works, just without the host API).
     /// </summary>
     public static List<string> LoadSymbols(string? neutraledRoot)
     {
@@ -394,7 +394,7 @@ public sealed class CodeWorkspace : UserControl
                 }
             }
         }
-        catch { /* registry 坏了：只用内置函数 */ }
+        catch { /* registry is broken: use built-ins only */ }
         return set.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -411,7 +411,7 @@ public sealed class CodeWorkspace : UserControl
 
     // ------------------------------------------------------------------ file tree
 
-    /// <summary>重扫 live / mods / docs 三个根（只收 .ntl / .gml / .json / .txt / .md），外加只读的原版代码根。</summary>
+    /// <summary>Rescans the three roots live / mods / docs (only .ntl / .gml / .json / .txt / .md), plus the read-only vanilla code root.</summary>
     public void ReloadTree()
     {
         _tree.BeginUpdate();
@@ -434,7 +434,7 @@ public sealed class CodeWorkspace : UserControl
                 if (_tree.Nodes.Count <= 1) _tree.Nodes.Add(new TreeNode("（目录为空）") { ForeColor = Theme.TextDim });
             }
 
-            // 脚本树全展开（文件少）；原版树只展开根、子目录等用户点开再扫（三千个文件不能预加载）。
+            // The script tree is fully expanded (few files); the vanilla tree expands only the root, and subdirectories are scanned when the user opens them (3000 files cannot be preloaded).
             foreach (TreeNode n in _tree.Nodes)
             {
                 if (_vanillaRoot != null && ReferenceEquals(n, _vanillaRoot)) n.Expand();
@@ -453,9 +453,9 @@ public sealed class CodeWorkspace : UserControl
     }
 
     /// <summary>
-    /// 树节点文字色。OwnerDrawText 下必须自己算 —— 早期版本直接写死「有子节点=亮、叶子=灰」，
-    /// 把节点上的 ForeColor（过期/未校验/导出期间变化的告警色）全吞了，界面看不出树已经旧了。
-    /// 规则：选中优先；显式设置的告警色（红/橙）优先于默认规则；其余沿用原观感。
+    /// Tree node text color. With OwnerDrawText it must be computed here — early versions hard-coded "has children = bright, leaf = gray",
+    /// which swallowed the node's ForeColor (the warning colors for stale / unverified / changed-during-export), so the UI could not show the tree was outdated.
+    /// Rule: selection first; explicitly set warning colors (red/orange) take precedence over the default rule; the rest keep the original look.
     /// </summary>
     internal static Color TreeTextColor(TreeNode node)
     {
@@ -496,7 +496,7 @@ public sealed class CodeWorkspace : UserControl
         }
     }
 
-    // ------------------------------------------------------------------ 原版代码（只读）
+    // ------------------------------------------------------------------ Vanilla code (read-only)
 
     private void AddVanillaRoot()
     {
@@ -513,9 +513,9 @@ public sealed class CodeWorkspace : UserControl
         }
         else
         {
-            // 导出记录 vs 当前 data.win。每次部署都会重写 data.win，树里还是上一次导出的代码；
-            // 不提示的话用户会拿旧代码对照原版行为、照抄旧资源索引 —— 静默错，比报错更难发现。
-            // 判据用「来源路径 + 大小 + 修改时间」，打开 MER 时不需要为 68 MB 的文件重算哈希。
+            // Export record vs current data.win. Every deployment rewrites data.win, while the tree still holds the previous export;
+            // without a warning the user would compare vanilla behavior against old code or copy old resource indices — silent errors that are harder to spot than failures.
+            // The test uses "source path + size + modification time"; opening MER does not need to rehash a 68 MB file.
             var vinfo = VanillaSource.Read(_vanillaDir);
             var vstate = VanillaSource.Compare(vinfo, _dataPath, out var vwhy);
 
@@ -572,7 +572,7 @@ public sealed class CodeWorkspace : UserControl
 
     private const string LazyMark = "…";
 
-    /// <summary>展开时才扫目录：原版代码一章三千多个文件，不能一次性建节点。</summary>
+    /// <summary>Scans a directory only when expanded: one chapter's vanilla code has 3000+ files, so nodes cannot all be created at once.</summary>
     private void EnsureVanillaDirLoaded(TreeNode? node)
     {
         if (node?.Tag is not VanillaDirRef dir) return;
@@ -609,7 +609,7 @@ public sealed class CodeWorkspace : UserControl
         finally { _tree.EndUpdate(); }
     }
 
-    /// <summary>按文件名过滤原版代码（含子目录），返回相对路径。</summary>
+    /// <summary>Filters vanilla code by file name (including subdirectories); returns relative paths.</summary>
     public static List<string> FilterVanillaFiles(string dir, string keyword)
     {
         var result = new List<string>();
@@ -629,10 +629,10 @@ public sealed class CodeWorkspace : UserControl
         return result;
     }
 
-    /// <summary>一处原版代码命中：文件、相对路径、行号、该行文本。</summary>
+    /// <summary>One vanilla code hit: file, relative path, line number, and the line's text.</summary>
     public sealed record VanillaHit(string Path, string Rel, int Line, string Text);
 
-    /// <summary>原版代码全文搜索（逐行）。给「搜原版」按钮用；结果上限 <paramref name="max"/>。</summary>
+    /// <summary>Full-text search of vanilla code (line by line). Used by the "Search vanilla" button; results capped at <paramref name="max"/>.</summary>
     public static List<VanillaHit> SearchVanilla(string dir, string keyword, int max = 800)
     {
         var hits = new List<VanillaHit>();
@@ -653,7 +653,7 @@ public sealed class CodeWorkspace : UserControl
                         if (hits.Count >= max) return hits;
                     }
                 }
-                catch { /* 单个文件读失败跳过 */ }
+                catch { /* Skip files that fail to read */ }
             }
         }
         catch { }
@@ -725,12 +725,12 @@ public sealed class CodeWorkspace : UserControl
             : "原版代码命中 " + hits.Count + " 处（双击跳到那一行，只读）");
     }
 
-    // ------------------------------------------------------------------ 原版代码导出
+    // ------------------------------------------------------------------ Vanilla code export
 
     /// <summary>
-    /// 把当前 data.win 全量反编译成只读文本树：调自己的 mapedit dump-code 子命令（后台进程，界面不卡）。
-    /// 输出 = %APPDATA%\Neutraled\mapedit\vanilla\ch&lt;N&gt;\{objects,scripts,rooms,child,orphan} + index.tsv。
-    /// dump-code 默认把资源索引解析成名字（可读性），只读 data.win，不写回。
+    /// Fully decompiles the current data.win into a read-only text tree: calls its own mapedit dump-code subcommand (background process, UI stays responsive).
+    /// Output = %APPDATA%\Neutraled\mapedit\vanilla\ch&lt;N&gt;\{objects,scripts,rooms,child,orphan} + index.tsv.
+    /// dump-code resolves resource indices to names by default (for readability), reads data.win only, and never writes back.
     /// </summary>
     private void ExportVanillaCode()
     {
@@ -797,15 +797,15 @@ public sealed class CodeWorkspace : UserControl
         }
     }
 
-    /// <summary>后台线程 → UI 线程的状态栏更新（Label 不是跨线程安全的）。</summary>
+    /// <summary>Status-bar update from a background thread → UI thread (Label is not thread-safe).</summary>
     private void PostStatus(string msg)
     {
         try { BeginInvoke(() => StatusChanged?.Invoke(msg)); } catch { }
     }
 
-    // ------------------------------------------------------------------ 树节点与只读打开
+    // ------------------------------------------------------------------ Tree nodes and read-only opening
 
-    /// <summary>双击 / Enter：按节点类型分派（原版代码只读打开，脚本可写打开）。返回是否处理了。</summary>
+    /// <summary>Double-click / Enter: dispatches by node type (vanilla code opens read-only, scripts open writable). Returns whether it was handled.</summary>
     private bool OpenNode(TreeNode? node)
     {
         switch (node?.Tag)
@@ -867,7 +867,7 @@ public sealed class CodeWorkspace : UserControl
 
     // ------------------------------------------------------------------ actions
 
-    /// <summary>Ctrl+S / Ctrl+O / Ctrl+N / Ctrl+Space / F6 的集中入口（宿主 ProcessCmdKey 调）。</summary>
+    /// <summary>Central entry for Ctrl+S / Ctrl+O / Ctrl+N / Ctrl+Space / F6 (called by the host's ProcessCmdKey).</summary>
     public bool HandleShortcut(Keys keyData)
     {
         bool ctrl = (keyData & Keys.Control) != 0;
@@ -908,8 +908,8 @@ public sealed class CodeWorkspace : UserControl
     }
 
     /// <summary>
-    /// 打开一个具体文件（双击文件树 / Ctrl+O 都用它）。
-    /// <paramref name="readOnly"/>=true 打开原版代码：编辑器只读、不参与脚本 dirty、Ctrl+S 拒绝写盘。
+    /// Opens a specific file (used by both file-tree double-click and Ctrl+O).
+    /// <paramref name="readOnly"/>=true opens vanilla code: the editor is read-only, it does not take part in script dirty state, and Ctrl+S refuses to write.
     /// </summary>
     public void OpenPath(string path, bool readOnly = false, int goToLine = 0)
     {
@@ -933,7 +933,7 @@ public sealed class CodeWorkspace : UserControl
         }
     }
 
-    /// <summary>保存到指定路径；path 为空时弹另存为。返回是否真的写盘。原版代码（只读）一律拒绝。</summary>
+    /// <summary>Saves to the given path; with an empty path, shows Save As. Returns whether it actually wrote. Vanilla code (read-only) is always refused.</summary>
     public bool Save(string? path)
     {
         if (_editor.ReadOnly)
@@ -970,7 +970,7 @@ public sealed class CodeWorkspace : UserControl
         }
     }
 
-    /// <summary>有未保存改动时问一句。返回 false = 用户取消（调用方应中止）。</summary>
+    /// <summary>Asks once when there are unsaved changes. Returns false = user cancelled (the caller should abort).</summary>
     public bool ConfirmDiscard(IWin32Window? owner)
     {
         if (!_editor.Dirty) return true;
@@ -982,7 +982,7 @@ public sealed class CodeWorkspace : UserControl
         return true;
     }
 
-    /// <summary>热重载：与 studio 一样写 &lt;Neutraled&gt;\reload.flag，游戏下一帧重载 live 脚本。</summary>
+    /// <summary>Hot reload: writes &lt;Neutraled&gt;\reload.flag as studio did; the game reloads live scripts on its next frame.</summary>
     public void RequestHotReload()
     {
         if (string.IsNullOrEmpty(_neutraledRoot))
@@ -1016,12 +1016,12 @@ public sealed class CodeWorkspace : UserControl
 
     // ------------------------------------------------------------------ log
 
-    /// <summary>dr-api.log 的路径（游戏侧日志，和 studio 一致）。</summary>
+    /// <summary>Path of dr-api.log (the game-side log, same as studio).</summary>
     public static string LogPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "DELTARUNE", "Neutraled", "dr-api.log");
 
-    /// <summary>读日志尾部（最后 maxLines 行）；文件不存在返回空串。</summary>
+    /// <summary>Reads the log tail (last maxLines lines); returns an empty string if the file does not exist.</summary>
     public static string ReadLogTail(int maxLines = 300)
     {
         try
@@ -1046,7 +1046,7 @@ public sealed class CodeWorkspace : UserControl
         var text = ReadLogTail();
         if (text == _logText) return;
         _logText = text;
-        // 用户往上翻着看时不要打断：只有滚动条在底部才自动滚到底。
+        // Do not interrupt the user scrolling up: auto-scroll to the bottom only when the scrollbar is already at the bottom.
         bool atBottom = _log.TextLength == 0 || IsLogAtBottom();
         _log.Text = text;
         if (atBottom && _log.Visible) _log.SelectionStart = _log.TextLength;

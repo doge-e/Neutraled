@@ -1,20 +1,20 @@
 namespace NtlMapEdit;
 
 /// <summary>
-/// 房间差分的数据模型 —— 字段名/类型与 Neutraled builder 的 ModRoomPatch 一一对应
-/// （builder/Mods.cs:100-216），生成的 mod.json 由部署器应用。
+/// Data model for room diffs — field names/types map one-to-one to Neutraled builder's ModRoomPatch
+/// (builder/Mods.cs:100-216); the generated mod.json is applied by the deployer.
 ///
-/// 语义：只带「相对原版基线的差异」。房间头字段为 null 表示不改；实例按 InstanceId 定位；
-/// 原生瓦片逐格写入（0 = 擦除）；旧式（LegacyTiles）瓦片没有网格索引，只能按图层整层替换；
-/// 图层可以增删（新增图层可带初始实例/瓦片/旧式瓦片）；房间可以改名（最后应用，重名会被拒绝）；
-/// 新增房间走 rooms 段，可带初始图层内容（实例 / 原生瓦片 / 旧式瓦片）。
+/// Semantics: carries only the "difference from the vanilla baseline". A null room-header field means unchanged; instances are located by InstanceId;
+/// native tiles are written cell by cell (0 = erase); legacy (LegacyTiles) tiles have no grid index, so a whole layer can only be replaced at once;
+/// layers can be added and removed (an added layer may carry initial instances/tiles/legacy tiles); a room can be renamed (applied last; a duplicate name is rejected);
+/// new rooms go through the rooms section and may carry initial layer content (instances / native tiles / legacy tiles).
 /// </summary>
 public sealed class RoomPatch
 {
-    /// <summary>目标房间名（原版 data 里已有的房间；改名时这里是<b>旧名</b>）。</summary>
+    /// <summary>Target room name (a room that already exists in the vanilla data; when renaming, this is the <b>old name</b>).</summary>
     public string Name { get; set; } = "";
 
-    // ---- 房间头字段（null = 不改） ----
+    // ---- Room header fields (null = unchanged) ----
     public uint? Width { get; set; }
     public uint? Height { get; set; }
     public uint? Speed { get; set; }
@@ -28,23 +28,23 @@ public sealed class RoomPatch
     public List<RoomInstanceRef> InstancesRemove { get; set; } = new();
     public List<RoomTileSet> TilesSet { get; set; } = new();
 
-    /// <summary>房间改名（旧名 = <see cref="Name"/>，新名 = 这里）。最后应用；重名会被拒绝。</summary>
+    /// <summary>Room rename (old name = <see cref="Name"/>, new name = this). Applied last; a duplicate name is rejected.</summary>
     public string? Rename { get; set; }
 
-    /// <summary>新增图层（可带初始内容：实例 / 原生瓦片 / 旧式瓦片）；同名已存在则复用并警告。</summary>
+    /// <summary>Layers to add (may carry initial content: instances / native tiles / legacy tiles); if a layer of the same name exists it is reused with a warning.</summary>
     public List<RoomLayer> LayersAdd { get; set; } = new();
 
-    /// <summary>删除图层（按名字；连同层内实例/旧式瓦片一起删；最后一个图层不删）。</summary>
+    /// <summary>Layers to remove (by name; the layer's instances/legacy tiles are removed with it; the last layer is not removed).</summary>
     public List<string> LayersRemove { get; set; } = new();
 
-    /// <summary>整层替换旧式（LegacyTiles）瓦片：先清空该层再按列表重建。</summary>
+    /// <summary>Whole-layer replacement of legacy (LegacyTiles) tiles: clear the layer first, then rebuild from the list.</summary>
     public List<RoomLegacyTiles> LegacyTilesSet { get; set; } = new();
 
     /// <summary>
-    /// 把这间房从房间顺序（GeneralInfo.RoomOrder）里摘除：保留房间资源与编号，
-    /// 静态 room_goto(编号) 仍能进，但 room_goto_next/previous 的门链会跳过它。
-    /// 物理删除原版房间不可行（房间编号 = ROOM 表下标，删中间房间会让其后编号全体 -1，
-    /// 而原版 bytecode 里的房间常量是裸 int、不会被重写）——所以「删除房间」在产品里一律表达为这个字段。
+    /// Removes this room from the room order (GeneralInfo.RoomOrder): the room resource and its number are kept,
+    /// static room_goto(number) still enters it, but door chains using room_goto_next/previous skip it.
+    /// Physically deleting a vanilla room is not viable (the room number is the ROOM table index; deleting a middle room shifts every later number by -1,
+    /// and room constants in the vanilla bytecode are bare ints that are never rewritten) — so "delete room" is always expressed as this field in the product.
     /// </summary>
     public bool? RemoveFromOrder { get; set; }
 
@@ -56,15 +56,15 @@ public sealed class RoomPatch
         && RemoveFromOrder != true;
 }
 
-/// <summary>房间实例字段集合：add 时全字段写入，modify 时只写改动字段。</summary>
+/// <summary>Set of room instance fields: add writes all fields, modify writes only the changed ones.</summary>
 public sealed class RoomInstancePatch
 {
     public uint InstanceId { get; set; }
-    /// <summary>对象名（add 必填；modify 时可换对象）。</summary>
+    /// <summary>Object name (required for add; modify may switch the object).</summary>
     public string? Object { get; set; }
     public int? X { get; set; }
     public int? Y { get; set; }
-    /// <summary>所在实例图层名（缺省第一层）。</summary>
+    /// <summary>Name of the instance layer it lives on (defaults to the first layer).</summary>
     public string? Layer { get; set; }
     public float? ScaleX { get; set; }
     public float? ScaleY { get; set; }
@@ -75,20 +75,20 @@ public sealed class RoomInstancePatch
     public bool? Nonexistent { get; set; }
 }
 
-/// <summary>按 InstanceId 引用一个已有实例。</summary>
+/// <summary>References an existing instance by InstanceId.</summary>
 public sealed class RoomInstanceRef
 {
     public uint InstanceId { get; set; }
 }
 
-/// <summary>一组瓦片写入（同一图层）。</summary>
+/// <summary>A group of tile writes (on the same layer).</summary>
 public sealed class RoomTileSet
 {
     public string? Layer { get; set; }
     public List<RoomTileCell> Cells { get; set; } = new();
 }
 
-/// <summary>一个瓦片格：Value 低 28 位 tileId、高 4 位 flags（与 UTMT 房间编辑器一致，0=空）。</summary>
+/// <summary>One tile cell: the low 28 bits of Value are the tileId, the high 4 bits are flags (same as the UTMT room editor; 0 = empty).</summary>
 public sealed class RoomTileCell
 {
     public int X { get; set; }
@@ -96,8 +96,8 @@ public sealed class RoomTileCell
     public uint Value { get; set; }
 }
 
-/// <summary>一个图层规格（新增图层 / 新房间初始图层共用；对应 builder 的 ModRoomLayer）。
-/// type = instances（实例层）/ tiles（原生瓦片层）/ assets（旧式瓦片层）；内容按 type 取对应字段。</summary>
+/// <summary>One layer spec (shared by added layers / a new room's initial layers; corresponds to builder's ModRoomLayer).
+/// type = instances (instance layer) / tiles (native tile layer) / assets (legacy tile layer); the content uses the field matching type.</summary>
 public sealed class RoomLayer
 {
     public string Name { get; set; } = "";
@@ -105,18 +105,18 @@ public sealed class RoomLayer
     public string Type { get; set; } = "instances";
     public int Depth { get; set; }
     public bool? Visible { get; set; }
-    /// <summary>tiles 层用的 tileset（background 资源名）；缺省自动挑一个可用的。</summary>
+    /// <summary>Tileset used by tiles layers (a background resource name); defaults to automatically picking a usable one.</summary>
     public string? Tileset { get; set; }
-    /// <summary>instances 层的初始实例。</summary>
+    /// <summary>Initial instances of an instances layer.</summary>
     public List<RoomInstancePatch> Instances { get; set; } = new();
-    /// <summary>tiles 层的初始原生瓦片格（0 = 空）。</summary>
+    /// <summary>Initial native tile cells of a tiles layer (0 = empty).</summary>
     public List<RoomTileCell> Tiles { get; set; } = new();
-    /// <summary>assets 层的初始旧式瓦片。</summary>
+    /// <summary>Initial legacy tiles of an assets layer.</summary>
     public List<RoomTileDef> LegacyTiles { get; set; } = new();
 }
 
-/// <summary>旧式瓦片（UndertaleRoom.Tile）的可移植字段：图源与几何，不含对象引用。
-/// Sprite / Background 二选一；InstanceId 保留以便差分/回灌对齐（冲突时由部署器另分配）。</summary>
+/// <summary>Portable fields of a legacy tile (UndertaleRoom.Tile): image source and geometry, with no object references.
+/// Sprite / Background, one of the two; InstanceId is kept so diffs/back-fills can align (the deployer reassigns it on conflict).</summary>
 public sealed class RoomTileDef
 {
     public int? InstanceId { get; set; }
@@ -133,14 +133,14 @@ public sealed class RoomTileDef
     public uint? Color { get; set; }
 }
 
-/// <summary>整层旧式瓦片替换（旧式瓦片没有网格索引，只能按层整体重建）。</summary>
+/// <summary>Whole-layer legacy tile replacement (legacy tiles have no grid index, so a layer can only be rebuilt as a whole).</summary>
 public sealed class RoomLegacyTiles
 {
     public string? Layer { get; set; }
     public List<RoomTileDef> Tiles { get; set; } = new();
 }
 
-/// <summary>新增房间（写入 mod.json 的 rooms 段；头字段 + 初始图层/实例/瓦片）。</summary>
+/// <summary>New room (written to the rooms section of mod.json; header fields + initial layers/instances/tiles).</summary>
 public sealed class NewRoomDef
 {
     public string Name { get; set; } = "";
@@ -151,6 +151,6 @@ public sealed class NewRoomDef
     public int Flags { get; set; }
     public long BackgroundColor { get; set; }
     public bool DrawBackgroundColor { get; set; } = true;
-    /// <summary>新房间的初始图层（含实例 / 原生瓦片 / 旧式瓦片）；空 = 沿用模板房间的图层结构。</summary>
+    /// <summary>Initial layers of the new room (with instances / native tiles / legacy tiles); empty = keep the template room's layer structure.</summary>
     public List<RoomLayer> Layers { get; set; } = new();
 }

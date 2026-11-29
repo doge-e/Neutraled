@@ -3,9 +3,9 @@ using System.Text;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 「游戏内录制 → 剧情步骤」导入自检：解析 record stop 写出的管道文本，
-/// 验证房间头、move 帧数钳制、face 白名单、action 精灵/帧、text 的 | 与 \n 转义、未知行警告。
-/// 纯内存解析，不读真实游戏目录，也不依赖 data.win。
+/// Self-test for the "in-game recording → cutscene steps" import: parses the pipe-delimited text written by record stop,
+/// checking the room header, move frame clamping, the face whitelist, action sprite/frame, | and \n escapes in text, and unknown-line warnings.
+/// Pure in-memory parsing, no real game directory reads, no dependency on data.win.
 /// </summary>
 public static class CutsceneRecordingSelfTest
 {
@@ -23,8 +23,8 @@ public static class CutsceneRecordingSelfTest
         Console.WriteLine("RECORD-TEST: 游戏内录制导入");
         try
         {
-            // 构造一份与运行时 ntlb_record_stop 输出同格式的样本（带空行与注释行）。
-            // record stop 用 file_text_write_string 写盘，换行是 CRLF；解析器同时容忍 LF / CR。
+            // Build a sample in the same format as runtime ntlb_record_stop output (with blank and comment lines).
+            // record stop writes with file_text_write_string, so newlines are CRLF; the parser tolerates both LF / CR.
             var sb = new StringBuilder();
             sb.AppendLine("#ntlb-record 1");
             sb.AppendLine();
@@ -65,11 +65,11 @@ public static class CutsceneRecordingSelfTest
                 "wait 帧数解析");
             Check(res.Warnings.Count == 2, $"未知/畸形行产生 2 条警告（实际 {res.Warnings.Count}）");
 
-            // 只有头：不应抛异常，也不应产生步骤。
+            // Header only: should not throw and should produce no steps.
             var empty = CutsceneRecording.Parse("#ntlb-record 1\nroom|room_a\n");
             Check(empty.Room == "room_a" && empty.Steps.Count == 0, "只有头 → 0 步且房间正确");
 
-            // DefaultPath 只依赖探测游戏根，存在与否都要能安全返回。
+            // DefaultPath only depends on probing the game root and must return safely either way.
             DefaultPathSafe();
 
             Console.WriteLine(_fails == 0 ? "RECORD-TEST PASS" : $"RECORD-TEST FAIL ({_fails})");

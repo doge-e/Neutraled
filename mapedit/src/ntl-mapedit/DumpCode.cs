@@ -9,29 +9,29 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 全量反编译导出（agent 模式的静态层）：data.win -> 可 grep 的 .gml 文本树 + 元数据。
+/// Full decompile export (the static layer of agent mode): data.win -> a grep-able .gml text tree + metadata.
 ///
-/// 产出结构（outDir 下）：
-///   scripts/&lt;name&gt;.gml        脚本资源（root 条目）
-///   objects/&lt;name&gt;.gml        对象事件，内部按 // ======== Event_N ======== 分段
-///   rooms/&lt;name&gt;.gml          房间创建代码 + 实例创建/预创建代码
-///   child/&lt;name&gt;.gml          子条目（匿名函数 / 协程包装）：内容 = 所属 root 的完整反编译
-///   orphan/&lt;name&gt;.gml        未被上面几类引用的 root 代码条目（兜底）
-///   index.tsv                 每条代码一行：kind owner event codeName rootName relpath chars sha1
+/// Output layout (under outDir):
+///   scripts/&lt;name&gt;.gml        script resources (root entries)
+///   objects/&lt;name&gt;.gml        object events, split internally by // ======== Event_N ========
+///   rooms/&lt;name&gt;.gml          room creation code + instance create / pre-create code
+///   child/&lt;name&gt;.gml          child entries (anonymous functions / coroutine wrappers): content = the owning root's full decompile
+///   orphan/&lt;name&gt;.gml         root code entries not referenced by any of the above (fallback)
+///   index.tsv                 one line per code entry: kind owner event codeName rootName relpath chars sha1
 ///   strings.txt / functions.txt / globals.txt
 ///   summary.txt / failures.txt
-///   assets.tsv                索引 -> 名字反查表（sprite / object / sound / font / background / room）
+///   assets.tsv                index -> name lookup table (sprite / object / sound / font / background / room)
 ///
-/// 关键点：Underanalyzer 只能反编译 root 条目（ParentEntry == null），子条目必须追溯到 root，
-/// 否则一律抛 "Expected code entry to be root level"。子条目的函数体本来就在 root 文本里，
-/// 所以 child/ 里存 root 全文 + 头注释，保证单文件自包含。
+/// Key point: Underanalyzer can only decompile root entries (ParentEntry == null); child entries must be traced back to a root,
+/// otherwise it always throws "Expected code entry to be root level". A child entry's function body is already in the root text,
+/// so child/ stores the full root text + a header comment, keeping each file self-contained.
 ///
-/// 名字解析（默认开启，--no-names 关闭）：反编译文本里的资源引用全是数字索引（with (351) /
-/// sprite_index = 121），agent 读不懂，抄进 mod 还会因为部署后资源索引变化指错资源。这里按 data.win
-/// 的资产表在这些「语法上确定取资源索引」的位置换成名字。硬约束：绝不做全局数字替换
-/// （depth / image_index / room_speed / 数组下标 / 循环计数器一律保留数字），查不到名字也保留数字。
+/// Name resolution (on by default, --no-names disables it): resource references in the decompiled text are all numeric indexes (with (351) /
+/// sprite_index = 121), which an agent cannot read, and copying them into a mod points at the wrong resources once indexes shift after deployment. Here,
+/// using data.win's asset tables, we swap in names at the positions that "syntactically definitely take a resource index". Hard constraint: never do a global numeric
+/// replacement (depth / image_index / room_speed / array indexes / loop counters all keep their numbers), and keep the number when no name is found.
 ///
-/// 只读 data.win，不写回。
+/// Reads data.win only, never writes back.
 /// </summary>
 public static class DumpCode
 {
@@ -45,7 +45,7 @@ public static class DumpCode
 
     private const string Usage = "dump-code <data.win> <outDir> [--only all|scripts|objects|rooms|meta] [--no-names]";
 
-    /// <summary>被改写过的 .gml 文件头注释：明确告诉读的人「原版不是这样」，--no-names 时不加。</summary>
+    /// <summary>Header comment for rewritten .gml files: tells the reader explicitly "the vanilla is not like this"; not added with --no-names.</summary>
     private const string NamesNote = "// 资源索引已按 data.win 解析为名字（解析不到则保留数字）\n";
 
     public static int Run(string[] args)
@@ -66,7 +66,7 @@ public static class DumpCode
         }
 
         string only = "all";
-        bool namesEnabled = true;   // 默认把资源索引解析成名字；--no-names 只用于对比原始输出
+        bool namesEnabled = true;   // Resolve resource indexes to names by default; --no-names is only for comparing against the raw output
         for (int i = 3; i < args.Length; i++)
         {
             if (args[i] == "--only" && i + 1 < args.Length) { only = args[++i].ToLowerInvariant(); continue; }
@@ -77,7 +77,7 @@ public static class DumpCode
         }
 
         var sw = Stopwatch.StartNew();
-        // 来源身份：MER 据此判断缓存树是否还对应当前 data.win（每次部署都会重写 data.win）。
+        // Source identity: MER uses it to tell whether the cached tree still matches the current data.win (every deploy rewrites data.win).
         long srcLen = 0, srcTicks = 0;
         string srcSha1 = "";
         try
@@ -88,12 +88,12 @@ public static class DumpCode
             using var fs = File.OpenRead(src);
             srcSha1 = Convert.ToHexString(SHA1.HashData(fs));
         }
-        catch { /* 拿不到身份就留空，读取方按「未校验」处理 */ }
+        catch { /* Leave it empty when the identity is unavailable; the reader treats it as "unverified" */ }
         Console.WriteLine("[dump-code] 读取 " + src + " (" + (new FileInfo(src).Length / 1024) + " KB)");
         GameData gd;
         try
         {
-            // 用 GameData 而不是裸 UndertaleData：它内部调用 room.SetupRoom()，房间层/实例代码才会就位。
+            // Use GameData rather than raw UndertaleData: it calls room.SetupRoom() internally, so room/layer/instance code is in place.
             gd = new GameData(src);
         }
         catch (Exception ex)
@@ -104,7 +104,7 @@ public static class DumpCode
         var data = gd.Data;
         Console.WriteLine($"[dump-code] 载入完成 {sw.ElapsedMilliseconds} ms: 代码 {data.Code?.Count ?? 0} / 脚本 {data.Scripts?.Count ?? 0} / 对象 {data.GameObjects?.Count ?? 0} / 房间 {data.Rooms?.Count ?? 0}");
 
-        // 索引 -> 名字表无论开关都建：assets.tsv 要给 agent 反查，--no-names 只是不往 .gml 里写名字。
+        // Build the index -> name table regardless of the flag: assets.tsv is for agent lookups, --no-names just keeps names out of the .gml files.
         var names = new AssetNames(data);
         Console.WriteLine("[dump-code] 名字解析" + (namesEnabled ? "开启" : "关闭 --no-names（保留数字索引）") +
             $": 精灵 {names.SpriteCount} / 对象 {names.ObjectCount} / 声音 {names.SoundCount} / 字体 {names.FontCount} / 背景 {names.BackgroundCount} / 房间 {names.RoomCount}");
@@ -114,11 +114,11 @@ public static class DumpCode
             Directory.CreateDirectory(Path.Combine(outDir, sub));
 
         var index = new StringBuilder("kind\towner\tevent\tcodeName\trootCodeName\trelpath\tchars\tsha1\r\n");
-        var done = new HashSet<UndertaleCode>();     // 已产出文本的 root 条目
+        var done = new HashSet<UndertaleCode>();     // Root entries whose text has already been produced
         var failures = new HashSet<string>(StringComparer.Ordinal);
         int total = 0, totalChars = 0, empty = 0;
 
-        // 子条目 -> root（Underanalyzer 只认 root）
+        // Child entry -> root (Underanalyzer only accepts roots)
         UndertaleCode Root(UndertaleCode c)
         {
             int guard = 0;
@@ -126,11 +126,11 @@ public static class DumpCode
             return c;
         }
 
-        // 名字解析后的文本按 root 缓存：同一个 root 会被 root / child / orphan 多处复用，
-        // 不缓存的话同一份几万字的脚本要重复跑 8 遍正则。
+        // Cache name-resolved text per root: the same root is reused by root / child / orphan,
+        // so without caching the same script of tens of thousands of characters would run the regexes 8 times over.
         var named = new Dictionary<UndertaleCode, (string? Text, int Hits)>();
 
-        // 返回（按需解析成名字的）文本；hits = 本段文本里成功替换的资源引用数（0 = 一个字都没动）。
+        // Returns the (optionally name-resolved) text; hits = number of resource references successfully replaced in this text (0 = not a single character changed).
         string? Text(UndertaleCode code, string where, out int hits)
         {
             var root = Root(code);
@@ -162,7 +162,7 @@ public static class DumpCode
             if (text.Trim().Length == 0) empty++;
         }
 
-        // 子条目单独落盘（内容 = root 全文），返回相对路径；root 条目本身不在这里写。
+        // Dump a child entry separately (content = full root text), returns the relative path; root entries themselves are not written here.
         string? WriteChild(UndertaleCode code, UndertaleCode root, string text, int hits)
         {
             if (code == root) return null;
@@ -237,7 +237,7 @@ public static class DumpCode
                 if (pending.Count == 0) continue;
                 var rel = "objects/" + Safe(name) + ".gml";
                 var body = sb.ToString();
-                if (fileHits > 0) body = NamesNote + body;   // 只有真改过名字的文件才加说明行
+                if (fileHits > 0) body = NamesNote + body;   // Only add the note line to files that were really renamed
                 File.WriteAllText(Path.Combine(outDir, rel), body, Utf8);
                 foreach (var (evName, code, text) in pending) Emit("object", name, evName, code, code, rel, text);
                 n++;
@@ -343,8 +343,8 @@ public static class DumpCode
             File.WriteAllText(Path.Combine(outDir, "globals.txt"), sb.ToString(), Utf8);
         }
 
-        // 六类资产的索引 -> 名字反查表（纯元数据，--no-names 也全量写：它是给 agent 反查用的，
-        // 和 .gml 里换不换名字无关）。
+        // Index -> name lookup table for the six asset kinds (pure metadata, written in full even with --no-names: it is for agent lookups,
+        // regardless of whether names are swapped into the .gml).
         File.WriteAllText(Path.Combine(outDir, "assets.tsv"), names.AssetsTsv(), Utf8);
 
         File.WriteAllText(Path.Combine(outDir, "index.tsv"), index.ToString(), Utf8);
@@ -357,7 +357,7 @@ public static class DumpCode
         summary.Append(VanillaSource.KeyLength).Append('\t').Append(srcLen).Append('\n');
         summary.Append(VanillaSource.KeyMtime).Append('\t').Append(srcTicks).Append('\n');
         summary.Append(VanillaSource.KeySha1).Append('\t').Append(srcSha1).Append('\n');
-        // 导出期间 data.win 被换掉（例如同时在部署）：这棵树可能是两版混合，明确标出来，别让它冒充一致版本。
+        // data.win was swapped during the export (e.g. a concurrent deploy): this tree may mix two versions, so mark it explicitly instead of passing it off as one consistent version.
         try
         {
             var now = new FileInfo(src);
@@ -390,15 +390,15 @@ public static class DumpCode
     }
 
     /// <summary>
-    /// 索引 -> 名字表 + 上下文限定的替换器。data.win 里 with / sprite_index / room 等后面的数字
-    /// 是资源表下标；直接抄进 mod 会在重新部署后指错资源（资源索引会变），所以落盘前换成名字。
-    /// 只替换下面 8 种写死的上下文（RuleNames 的顺序），绝不全局替换数字 —— depth / image_index /
-    /// room_speed / 数组下标 / 循环计数器都不能碰。查不到名字、或名字不是合法标识符时保留原数字
-    /// （宁可少换，不可错换）。
+    /// Index -> name table + a context-limited rewriter. In data.win the numbers after with / sprite_index / room etc.
+    /// are asset table indexes; copying them into a mod points at the wrong resources after a redeploy (resource indexes shift), so swap in names before writing to disk.
+    /// Only the 8 hardcoded contexts below are rewritten (the order of RuleNames), never numbers globally - depth / image_index /
+    /// room_speed / array indexes / loop counters must not be touched. When no name is found, or the name is not a valid identifier, keep the original number
+    /// (better to rewrite too little than to rewrite wrongly).
     /// </summary>
     private sealed class AssetNames
     {
-        /// <summary>替换规则名，顺序与内部规则表一致；用来出统计。</summary>
+        /// <summary>Rule names, in the same order as the internal rule table; used for statistics.</summary>
         public static readonly string[] RuleNames =
         {
             "with", "sprite_index", "object_index", "room",
@@ -408,8 +408,8 @@ public static class DumpCode
         private sealed class Rule
         {
             public readonly Regex Re;
-            public readonly int Group;       // 要替换成名字的捕获组（就是那个数字）
-            public readonly string[] Table;  // 该规则对应的资产表（越界即查不到）
+            public readonly int Group;       // The capture group to replace with the name (the number itself)
+            public readonly string[] Table;  // The asset table this rule corresponds to (out of range = not found)
             public Rule(Regex re, int group, string[] table) { Re = re; Group = group; Table = table; }
         }
 
@@ -423,9 +423,9 @@ public static class DumpCode
         public int BackgroundCount => _backgrounds.Length;
         public int RoomCount => _rooms.Length;
 
-        /// <summary>各规则的累计命中数（下标同 RuleNames）。</summary>
+        /// <summary>Cumulative hit count per rule (index matches RuleNames).</summary>
         public int[] RuleHits { get; } = new int[RuleNames.Length];
-        /// <summary>全部规则累计命中数（= 被改写的资源引用数）。</summary>
+        /// <summary>Cumulative hit count over all rules (= number of rewritten resource references).</summary>
         public int TotalHits { get; private set; }
 
         public AssetNames(UndertaleData data)
@@ -444,8 +444,8 @@ public static class DumpCode
             _backgrounds = Build(backgrounds.Count, i => backgrounds[i].Name);
             _rooms = Build(rooms.Count, i => rooms[i].Name);
 
-            // 前缀 lookbehind 防止 my_sprite_index / c_audio_play_sound 之类误伤；
-            // 每条规则只认它那一个明确上下文，其余数字引用一概不动。
+            // The prefix lookbehind keeps things like my_sprite_index / c_audio_play_sound from being hit by mistake;
+            // each rule only accepts its own explicit context, every other numeric reference is left alone.
             _rules = new[]
             {
                 new Rule(new Regex(@"(?<![A-Za-z0-9_.])with\s*\(\s*([0-9]+)\s*\)"), 1, _objects),
@@ -459,13 +459,13 @@ public static class DumpCode
             };
         }
 
-        /// <summary>把整段反编译文本里允许换的地方从索引换成名字；hits = 成功替换数。</summary>
+        /// <summary>Rewrites the allowed spots of a whole decompiled text from index to name; hits = number of successful replacements.</summary>
         public string Apply(string text, out int hits)
         {
             hits = 0;
             if (text.Length == 0) return text;
             var cur = text;
-            string? mask = null;   // 字符串/注释遮罩，文本没变时可复用
+            string? mask = null;   // String/comment mask; reusable when the text is unchanged
             for (int r = 0; r < _rules.Length; r++)
             {
                 var rule = _rules[r];
@@ -478,7 +478,7 @@ public static class DumpCode
                 {
                     var g = m.Groups[rule.Group];
                     var name = Lookup(rule.Table, g.Value);
-                    if (name == null) continue;   // 查不到就原样保留
+                    if (name == null) continue;   // Not found: keep it as is
                     sb.Append(cur, pos, g.Index - pos).Append(name);
                     pos = g.Index + g.Length;
                     n++;
@@ -488,13 +488,13 @@ public static class DumpCode
                 cur = sb.ToString();
                 hits += n;
                 RuleHits[r] += n;
-                mask = null;   // 文本改过了，后面的规则要重新遮罩
+                mask = null;   // The text changed, so later rules need a fresh mask
             }
             TotalHits += hits;
             return cur;
         }
 
-        /// <summary>assets.tsv 全文：kind / index / name，六类资产全列（含空名行，供 agent 反查）。</summary>
+        /// <summary>Full assets.tsv: kind / index / name, listing all six asset kinds (including empty-name rows, for agent lookups).</summary>
         public string AssetsTsv()
         {
             var sb = new StringBuilder(64 * 1024);
@@ -508,7 +508,7 @@ public static class DumpCode
             return sb.ToString();
         }
 
-        /// <summary>控制台用的一行统计，例如 "with=806 sprite_index=944 ... 合计=2352"。</summary>
+        /// <summary>One-line statistics for the console, e.g. "with=806 sprite_index=944 ... total=2352".</summary>
         public string HitSummary()
         {
             var parts = new List<string>(RuleNames.Length);
@@ -531,8 +531,8 @@ public static class DumpCode
         }
 
         /// <summary>
-        /// 把字符串字面量和注释整段遮成等长的 U+0001。遮罩长度与原文一致，所以匹配下标可以直接
-        /// 映射回原文；这样 "sprite_index = 12" 这种出现在字符串/注释里的文字绝不会被改。
+        /// Masks string literals and comments wholesale into an equal-length U+0001. The mask length equals the original, so match indexes can be
+        /// mapped straight back to the original; that way text such as "sprite_index = 12" inside strings/comments is never changed.
         /// </summary>
         private static string Mask(string s)
         {
@@ -546,7 +546,7 @@ public static class DumpCode
                     int j = i + 1;
                     while (j < n && a[j] != ch)
                     {
-                        if (a[j] == '\\') { j++; if (j >= n) break; }   // 支持 \" 之类的转义
+                        if (a[j] == '\\') { j++; if (j >= n) break; }   // Supports escapes such as \"
                         j++;
                     }
                     j = Math.Min(n, j + 1);
@@ -573,7 +573,7 @@ public static class DumpCode
             return new string(a);
         }
 
-        /// <summary>索引 -> 名字；越界、空名、或名字不能直接当 GML 标识符时返回 null（保留数字）。</summary>
+        /// <summary>Index -> name; returns null (keep the number) when out of range, the name is empty, or the name is not directly usable as a GML identifier.</summary>
         private static string? Lookup(string[] table, string digits)
         {
             if (digits.Length == 0 || digits.Length > 9) return null;
@@ -585,7 +585,7 @@ public static class DumpCode
             return IsGmlIdent(name) ? name : null;
         }
 
-        // 资产名偶尔会有空格/中文之类，直接塞进代码会变成语法错误 —— 这种就不换。
+        // Asset names occasionally contain spaces/Chinese, which would be a syntax error once pasted into code - those are not rewritten.
         private static bool IsGmlIdent(string? s)
         {
             if (string.IsNullOrEmpty(s)) return false;
@@ -602,9 +602,9 @@ public static class DumpCode
     }
 
     /// <summary>
-    /// 文件名安全化。除了替换非法字符，还必须限制长度：ch5 里存在嵌套匿名函数名
-    /// （gml_Script_anon_anon_... 长达 300+ 字符），直接当文件名会撞 Windows MAX_PATH。
-    /// 超长时保留前 90 字符 + 10 位内容哈希，保证唯一且可复现；完整 codeName 在 index.tsv 里。
+    /// File-name sanitizing. Besides replacing illegal characters it must also cap the length: ch5 contains nested anonymous function names
+    /// (gml_Script_anon_anon_... up to 300+ characters) that would hit Windows MAX_PATH if used as file names directly.
+    /// When too long, keep the first 90 characters + a 10-digit content hash, which stays unique and reproducible; the full codeName is in index.tsv.
     /// </summary>
     private static string Safe(string name)
     {

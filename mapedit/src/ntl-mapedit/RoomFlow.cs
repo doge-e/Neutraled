@@ -9,13 +9,13 @@ public enum RoomFlowSection
     Special,
 }
 
-/// <summary>左侧房间列表的一行：Room=null 表示分组标题行（不可选中、不会打开房间）。</summary>
+/// <summary>One row of the room list on the left: Room=null means a group header row (not selectable, does not open a room).</summary>
 public sealed class RoomFlowEntry
 {
     public UndertaleRoom? Room { get; init; }
     public string Name { get; init; } = "";
     public int DataIndex { get; init; } = -1;
-    /// <summary>主线顺序号（从 1 开始）；支线沿用其前置主线的编号。</summary>
+    /// <summary>Mainline order number (starts at 1); a side room reuses the number of the mainline room in front of it.</summary>
     public int Order { get; init; }
     public int Depth { get; init; }
     public string Tag { get; init; } = "";
@@ -24,14 +24,14 @@ public sealed class RoomFlowEntry
 }
 
 /// <summary>
-/// 把 data.win 的原始房间顺序整理成「玩家实际流程顺序」：
-/// 主线按数据顺序编号；支线（商店/隐藏/支线房）紧跟在它前面的主线房之后并缩进；
-/// 测试/调试/占位/旧版/开场演示等房间集中放到底部「特殊 / 测试 / 旧版」分组。
-/// 纯确定性规则（不反编译），因此自检可以断言顺序；无法识别的房间一律按主线处理（宁可少分组，不乱排）。
+/// Turns data.win's raw room order into "the order the player actually goes through":
+/// mainline rooms numbered in data order; side rooms (shops/hidden/side rooms) right after the mainline room in front of them, indented;
+/// test/debug/placeholder/legacy/intro-demo rooms collected into a bottom "Special / Test / Legacy" group.
+/// Purely deterministic rules (no decompiling), so the self-test can assert the order; any unrecognized room is treated as mainline (prefer fewer groups over a scrambled order).
 /// </summary>
 public static class RoomFlow
 {
-    // 名字里出现这些片段 → 放到最底部（测试/调试/占位/旧版/开场演示/特殊流程）。
+    // Name contains any of these fragments -> put it at the very bottom (test/debug/placeholder/legacy/intro-demo/special flow).
     private static readonly string[] SpecialTokens =
     {
         "test", "debug", "placeholder", "unused", "splashscreen", "splash_screen",
@@ -42,7 +42,7 @@ public static class RoomFlow
         "_old", "_original", "_og", "_backup", "_bak", "_copy", "_disabled",
     };
 
-    // 名字里出现这些片段 → 视为支线（放在前置主线旁边，缩进一层）。
+    // Name contains any of these fragments -> treat it as a side room (placed next to the mainline room in front of it, indented one level).
     private static readonly string[] SideTokens =
     {
         "secret", "hidden", "deadend", "dead_end", "bonus", "side", "shop",
@@ -66,7 +66,7 @@ public static class RoomFlow
     }
 
     /// <summary>
-    /// 生成左侧列表的行。includeSpecial=false 时省略底部特殊分组（搜索过滤时用）。
+    /// Builds the rows of the list on the left. With includeSpecial=false the bottom special group is omitted (used while filtering by search).
     /// </summary>
     public static List<RoomFlowEntry> Build(IReadOnlyList<UndertaleRoom> rooms, bool includeSpecial = true)
     {
@@ -126,7 +126,7 @@ public static class RoomFlow
         var result = new List<RoomFlowEntry>(main.Count + specials.Count + 4);
         for (int i = -1; i < main.Count; i++)
         {
-            // 主线在前、支线紧跟在它后面（「支线放在主线旁/下面」）；没有前置主线时支线排最前。
+            // Mainline first, side rooms directly after it ("side rooms beside/below their mainline"); side rooms with no preceding mainline go first.
             if (i >= 0) result.Add(main[i]);
             if (sideAfter.TryGetValue(i, out var sides))
                 result.AddRange(sides);
@@ -145,7 +145,7 @@ public static class RoomFlow
         return result;
     }
 
-    /// <summary>没有流程排序时用的原始顺序（保持旧行为，也方便对照）。</summary>
+    /// <summary>Raw order used when there is no flow sort (keeps the old behavior, also handy for comparison).</summary>
     public static List<RoomFlowEntry> BuildDataOrder(IReadOnlyList<UndertaleRoom> rooms)
     {
         var list = new List<RoomFlowEntry>(rooms.Count);

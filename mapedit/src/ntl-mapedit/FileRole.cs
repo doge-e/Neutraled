@@ -2,20 +2,20 @@ using System.Text.RegularExpressions;
 
 namespace NtlMapEdit;
 
-/// <summary>文件相对 DELTARUNE 游戏根的角色。</summary>
+/// <summary>Role of a file relative to the DELTARUNE game root.</summary>
 public enum FileKind
 {
-    /// <summary>游戏根之外的文件（普通工作副本、mod 的 ref/data.win 等）。</summary>
+    /// <summary>Files outside the game root (ordinary working copies, a Mod's ref/data.win, etc.).</summary>
     Other = 0,
-    /// <summary>原版基线：&lt;gameRoot&gt;\backup\ 或 &lt;gameRoot&gt;\Neutraled\backup\。</summary>
+    /// <summary>Vanilla baseline: &lt;gameRoot&gt;\backup\ or &lt;gameRoot&gt;\Neutraled\backup\.</summary>
     Baseline = 1,
-    /// <summary>游戏根 data.win（root 部署目标）。</summary>
+    /// <summary>Game root data.win (the root deploy target).</summary>
     LiveRoot = 2,
-    /// <summary>&lt;gameRoot&gt;\chapterN_windows\data.win（章节部署目标）。</summary>
+    /// <summary>&lt;gameRoot&gt;\chapterN_windows\data.win (the chapter deploy target).</summary>
     LiveChapter = 3,
 }
 
-/// <summary>写盘结果；失败时 Error 是可直接展示给用户的原因。</summary>
+/// <summary>Write result; on failure Error is a reason that can be shown to the user directly.</summary>
 public readonly record struct SaveResult(bool Ok, string? Error, string? Path)
 {
     public static SaveResult Success(string path) => new(true, null, path);
@@ -23,8 +23,8 @@ public readonly record struct SaveResult(bool Ok, string? Error, string? Path)
 }
 
 /// <summary>
-/// 文件角色判定。反斜杠/大小写/末尾分隔符统一处理；分类只看路径，不要求文件存在
-/// （启动参数、另存为目标、审计工具都可能先判角色再决定是否触碰磁盘）。
+/// File role decision. Backslashes/case/trailing separators are normalized; classification only looks at the path, the file need not exist
+/// (startup arguments, Save As targets and audit tools may all decide the role before touching disk).
 /// </summary>
 public static class FileRole
 {
@@ -36,7 +36,7 @@ public static class FileRole
         @"^chapter\d+_windows[\\/]data\.win$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// <summary>与 EditorForm / Program 相同的游戏根探测顺序。</summary>
+    /// <summary>Same game root probing order as EditorForm / Program.</summary>
     public static string? FindGameRoot()
     {
         var candidates = new List<string>();
@@ -52,7 +52,7 @@ public static class FileRole
                 if (!string.IsNullOrWhiteSpace(c) && File.Exists(Path.Combine(c, "DELTARUNE.exe")))
                     return Path.GetFullPath(c);
             }
-            catch { /* 无效路径继续找 */ }
+            catch { /* invalid path, keep looking */ }
         }
         return null;
     }
@@ -73,8 +73,8 @@ public static class FileRole
             if (rel != null && ChapterLive.IsMatch(rel)) return FileKind.LiveChapter;
             if (IsUnder(full, root)) return FileKind.Other;
         }
-        // 游戏根未知（或文件在游戏根之外）时仍按目录结构拦截 backup：
-        // 否则「没找到游戏目录」就成了覆盖原版基线的绕过口（A2 污染链的根因之一）。
+        // When the game root is unknown (or the file is outside it), backup is still blocked by directory structure:
+        // otherwise "game directory not found" becomes a bypass hole for overwriting the vanilla baseline (one root cause of the A2 contamination chain).
         if (HasDirectorySegment(full, "backup")) return FileKind.Baseline;
         return FileKind.Other;
     }
@@ -88,7 +88,7 @@ public static class FileRole
         _ => OtherBadge,
     };
 
-    /// <summary>拒绝写原版基线时的统一错误文本。</summary>
+    /// <summary>Shared error text for refusing to write the vanilla baseline.</summary>
     public static string BaselineError(string path) =>
         "原版基线 · 只读：拒绝写入 " + path +
         "（未生成 .bak、未写 sidecar、原文件未改动）。请用「另存为」保存到 backup 之外，或从「文件 → 打开游戏章节 → 游戏文件（可保存）」打开 live data.win。";

@@ -4,21 +4,21 @@ using System.Text.RegularExpressions;
 namespace NtlMapEdit;
 
 /// <summary>
-/// NTL Script / GML 的语法着色规则（深色主题专用）。
+/// Syntax colouring rules for NTL Script / GML (dark theme only).
 ///
-/// 顺序即优先级：注释和字符串必须排在最前，否则字符串里的 `if`、数字、`a.b` 会被二次上色，
-/// 出现「一句话里三种颜色」的花屏。`ns.func` 排在关键字之后、数字之前 —— 它更像「限定名」，
-/// 让 `global.flag` 这种读起来和普通单词区分开。
+/// Order is priority: comments and strings must come first, otherwise `if`, numbers and `a.b` inside a string get recoloured,
+/// producing the "three colours in one sentence" mess. `ns.func` comes after keywords and before numbers — it reads more like a "qualified name",
+/// which keeps `global.flag` distinguishable from a plain word.
 /// </summary>
 public static class CodeSyntax
 {
-    /// <summary>GML + NTL Script 的关键字（两者取并集：MER 代码区既编辑 .gml 也编辑 .ntl）。</summary>
+    /// <summary>Keywords of GML + NTL Script (union of both: the MER code pane edits both .gml and .ntl).</summary>
     public const string Keywords =
         "if|else|elif|while|do|until|repeat|for|switch|case|default|break|continue|return|exit|with|try|catch|throw|" +
         "var|globalvar|function|new|delete|static|enum|constructor|begin|end|then|and|or|not|xor|div|mod|" +
         "true|false|undefined|noone|other|all|self|global|local|argument|arguments|let|const";
 
-    /// <summary>NTL Script 的内置函数（与 studio 的 Syntax.Builtins 保持一致）。</summary>
+    /// <summary>NTL Script built-in functions (kept in sync with studio's Syntax.Builtins).</summary>
     public static readonly string[] Builtins =
     {
         "log", "debug_on", "debug_off", "version",
@@ -40,7 +40,7 @@ public static class CodeSyntax
         public bool Bold;
     }
 
-    /// <summary>按优先级排列的高亮规则（先匹配者优先）。颜色取 VS Code Dark+ 的近似值。</summary>
+    /// <summary>Highlight rules in priority order (first match wins). Colours approximate VS Code Dark+.</summary>
     public static List<Rule> Build()
     {
         var kw = "\\b(?:" + Keywords + ")\\b";

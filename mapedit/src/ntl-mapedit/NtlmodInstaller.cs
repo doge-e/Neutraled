@@ -4,18 +4,18 @@ using System.Text.Json;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 把 .ntlmod（Neutraled 的 mod 安装包 = 叶子目录的 zip）安装到
-/// <c>Neutraled/mods/&lt;id&gt;/&lt;author&gt;/&lt;leaf&gt;/</c>，布局与 <c>ntl-gui.exe --mod-install</c> 一致。
-/// ★ 为什么编辑器自己要会安装：编辑器的承诺是「所有编辑一律产出 ntl mod」——
-///   导出到 editor/export 只是备份，玩家还要去命令行装一次才算闭环；这里让「导出 → 安装」
-///   在 GUI / CLI 内一次完成，导出的包也能直接交给别人装。
-/// leaf 取值顺序：显式参数 &gt; 包文件名后缀（&lt;id&gt;-chapterN.ntlmod） &gt; mod.json 的 chapter 字段 &gt; 报错。
+/// Installs a .ntlmod (Neutraled's Mod package = a zip of a leaf directory) into
+/// <c>Neutraled/mods/&lt;id&gt;/&lt;author&gt;/&lt;leaf&gt;/</c>, with a layout identical to <c>ntl-gui.exe --mod-install</c>.
+/// ★ Why the editor must be able to install by itself: the editor promises that "every edit produces an ntl mod" —
+///   exporting to editor/export is only a backup, and players still have to install once from the command line to close the loop; here "export → install"
+///   is done in one step inside the GUI / CLI, and the exported package can also be handed to someone else to install.
+/// leaf resolution order: explicit parameter &gt; package filename suffix (&lt;id&gt;-chapterN.ntlmod) &gt; the chapter field in mod.json &gt; error.
 /// </summary>
 public static class NtlmodInstaller
 {
     public sealed record Result(bool Ok, string Message, string Target);
 
-    /// <summary>安装一个 .ntlmod；已存在同名叶子会整体替换（先删后解，避免旧文件残留）。</summary>
+    /// <summary>Installs one .ntlmod; an existing leaf of the same name is replaced wholesale (delete first, then extract, so no old files linger).</summary>
     public static Result Install(string gameRoot, string packagePath, string? leafHint = null)
     {
         try
@@ -50,7 +50,7 @@ public static class NtlmodInstaller
             Directory.CreateDirectory(modsRoot);
             if (Directory.Exists(target))
             {
-                // 已经装过：整体替换（旧版本文件不能残留，否则会覆盖新包里的同名脚本/数据）。
+                // Already installed: replace wholesale (old-version files must not linger, or they would override same-named scripts/data from the new package).
                 foreach (var f in Directory.GetFiles(target, "*", SearchOption.AllDirectories))
                     try { File.SetAttributes(f, FileAttributes.Normal); } catch { }
                 Directory.Delete(target, true);
@@ -72,7 +72,7 @@ public static class NtlmodInstaller
         return "";
     }
 
-    /// <summary>从包名尾部取叶子：battle.demo-chapter1.ntlmod → chapter1；取不到返回空。</summary>
+    /// <summary>Takes the leaf from the end of the package name: battle.demo-chapter1.ntlmod → chapter1; returns empty when it cannot.</summary>
     internal static string LeafFromFileName(string packagePath)
     {
         string name = Path.GetFileNameWithoutExtension(packagePath);
@@ -85,7 +85,7 @@ public static class NtlmodInstaller
     internal static bool IsLeaf(string leaf) =>
         System.Text.RegularExpressions.Regex.IsMatch(leaf ?? "", "^(root|chapter[1-7])$");
 
-    /// <summary>只允许单段目录名（防 ../ 或绝对路径借 mod.json 跳出 mods/）。</summary>
+    /// <summary>Allows a single-segment directory name only (so ../ or an absolute path cannot escape mods/ via mod.json).</summary>
     private static string SafeSegment(string s)
     {
         s = (s ?? "").Trim();

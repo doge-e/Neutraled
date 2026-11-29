@@ -3,8 +3,8 @@ using System.Text;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 「默认启动章节」设置自检：设置读写/归一化、坏文件自愈、启动目标解析优先级（显式章节 → 最近打开 → auto → 回退）。
-/// 全部在 workDir 下的临时目录里造，不碰真实游戏目录与真实设置文件。
+/// Self-test for the "default startup chapter" setting: setting read/write/normalization, corrupt-file recovery, and startup target resolution priority (explicit chapter → most recent → auto → fallback).
+/// Everything is built in a temp directory under workDir; the real game directory and the real settings file are never touched.
 /// </summary>
 public static class StartupSettingsSelfTest
 {
@@ -24,7 +24,7 @@ public static class StartupSettingsSelfTest
         Directory.CreateDirectory(root);
         try
         {
-            // 1) 归一化
+            // 1) Normalization
             Check(StartupSettings.NormalizeChapter(null) == "auto", "null → auto");
             Check(StartupSettings.NormalizeChapter("") == "auto", "空 → auto");
             Check(StartupSettings.NormalizeChapter("default") == "auto", "default → auto");
@@ -37,7 +37,7 @@ public static class StartupSettingsSelfTest
             Check(StartupSettings.ChapterNumber("chapter5") == 5, "ChapterNumber(chapter5)=5");
             Check(StartupSettings.ChapterNumber("auto") == 0, "ChapterNumber(auto)=0");
 
-            // 2) 缺省加载 + 保存/回读
+            // 2) Default load + save/read-back
             string sfile = Path.Combine(root, "settings.json");
             var s0 = StartupSettings.Load(sfile);
             Check(s0.DefaultChapter == "auto", "缺省设置 → auto");
@@ -47,7 +47,7 @@ public static class StartupSettingsSelfTest
             var s1 = StartupSettings.Load(sfile);
             Check(s1.DefaultChapter == "chapter4", "回读 = chapter4");
 
-            // 3) 坏文件自愈：加载回 auto，保存时备份 .bad-*
+            // 3) Corrupt-file recovery: loads back as auto, backs up .bad-* on save
             File.WriteAllText(sfile, "这不是 json\n");
             var sBad = StartupSettings.Load(sfile);
             Check(sBad.DefaultChapter == "auto", "坏文件加载 → auto（不抛）");
@@ -56,7 +56,7 @@ public static class StartupSettingsSelfTest
             Check(Directory.GetFiles(root, "settings.json.bad-*").Length == 1, "坏文件保存时备份 .bad-*");
             Check(StartupSettings.Load(sfile).DefaultChapter == "chapter2", "自愈后回读 = chapter2");
 
-            // 4) 启动目标解析优先级
+            // 4) Startup target resolution priority
             string gameRoot = Path.Combine(root, "game");
             void Fake(string rel)
             {
@@ -69,7 +69,7 @@ public static class StartupSettingsSelfTest
             string recent = Path.Combine(gameRoot, "chapter2_windows", "data.win");
 
             string cfgA = Path.Combine(root, "a.json");
-            var a = new StartupSettings { DefaultChapter = "chapter4" }; a.Save(cfgA); // ch4 不存在 → 最近打开
+            var a = new StartupSettings { DefaultChapter = "chapter4" }; a.Save(cfgA); // ch4 does not exist → most recent
             var ta = StartupSettings.ResolveTarget(gameRoot, recent, cfgA);
             Check(ta.Path == recent && !ta.FromDefault, "ch4 缺失 → 回退最近打开");
             Check(ta.Source.Contains("最近打开"), "回退来源标注为最近打开");

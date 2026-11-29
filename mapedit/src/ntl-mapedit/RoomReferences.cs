@@ -5,25 +5,25 @@ using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
 
-/// <summary>一条「某段代码引用了某个房间」的记录（room_goto(房间常量)、doorRoom = room_x 之类）。</summary>
+/// <summary>A record of "some piece of code references some room" (room_goto(room constant), doorRoom = room_x, etc.).</summary>
 public sealed class RoomReferenceSite
 {
     public string CodeName = "";
     public string TargetRoomName = "";
     public UndertaleRoom? Target;
 
-    /// <summary>引用形式：空 = 按名（room_xxx）；否则是数字索引的写法（doorRoom / targetRoom / room_goto …）。</summary>
+    /// <summary>Reference form: empty = by name (room_xxx); otherwise the numeric-index spelling (doorRoom / targetRoom / room_goto ...).</summary>
     public string Form = "";
 
-    /// <summary>true 表示这是「数字房间索引」引用（doorRoom = 219 之类），不是按名常量。</summary>
+    /// <summary>true means this is a "numeric room index" reference (doorRoom = 219 etc.), not a by-name constant.</summary>
     public bool IsIndexed => Form.Length > 0;
 
     public override string ToString() => CodeName + " → " + TargetRoomName;
 }
 
-/// <summary>一处相对跳转（room_next / room_previous / room_goto_next / room_goto_previous）。
-/// DELTARUNE 的门大多靠这种「相对当前房间的前进/后退」写法，删除或重排房间时它会整体错位，但具体跳到哪
-/// 取决于运行期当前房间，静态算不准 —— 所以只做「存在性提醒」，不假装能推算跨度。</summary>
+/// <summary>A relative jump site (room_next / room_previous / room_goto_next / room_goto_previous).
+/// Most DELTARUNE doors rely on this "advance/back from the current room" spelling; deleting or reordering rooms shifts it as a whole, but where it actually jumps
+/// depends on the current room at run time and cannot be computed statically - so we only give an "existence reminder" and do not pretend to know the span.</summary>
 public sealed class RelativeJumpSite
 {
     public string CodeName = "";
@@ -33,18 +33,18 @@ public sealed class RelativeJumpSite
     public override string ToString() => CodeName + " · " + Function + " ×" + Count;
 }
 
-/// <summary>按名引用但 data.Rooms 里不存在的名字（原版数据里的死引用，游戏里会读成未定义变量）。</summary>
+/// <summary>Names referenced by name but missing from data.Rooms (dead references in the vanilla data; the game reads them as undefined variables).</summary>
 public sealed class DeadNamedReference
 {
     public string Name = "";
     public int Count;
-    /// <summary>来源样本（最多 3 条，够用户在确认框里定位）。</summary>
+    /// <summary>Source samples (at most 3, enough for the user to locate them in the confirmation box).</summary>
     public List<string> Sources = new();
 
     public override string ToString() => Name + " ×" + Count;
 }
 
-/// <summary>一处数字房间索引引用（doorRoom = 219 / room_goto(219) 之类）。</summary>
+/// <summary>A numeric room index reference (doorRoom = 219 / room_goto(219) etc.).</summary>
 public sealed class DoorIndexHit
 {
     public string Form = "";
@@ -54,30 +54,30 @@ public sealed class DoorIndexHit
     public override string ToString() => Form + " = " + Index + (Valid ? "" : "（越界）");
 }
 
-/// <summary>一次引用扫描的完整结果（按名引用 + 数字索引引用 + 死引用 + 相对跳转 + 规模统计）。</summary>
+/// <summary>Complete result of one reference scan (by-name references + numeric index references + dead references + relative jumps + size statistics).</summary>
 public sealed class RoomReferenceScan
 {
     public List<RoomReferenceSite> Sites = new();
     public List<RelativeJumpSite> RelativeJumps = new();
     public int RelativeJumpTotal;
     public int CodesScanned;
-    /// <summary>其中来自「房间 PreCreate / gml_RoomCC_*」独立代码条目的段数（覆盖面证据）。</summary>
+    /// <summary>How many of the hits came from separate "room PreCreate / gml_RoomCC_*" code entries (coverage evidence).</summary>
     public int PreCreateCodesScanned;
     public int CodesFailed;
     public bool BudgetExhausted;
 
-    /// <summary>数字房间索引引用（doorRoom = 219 / room_goto(219)）的有效处数。</summary>
+    /// <summary>Number of valid numeric room index references (doorRoom = 219 / room_goto(219)).</summary>
     public int DoorIndexReferences;
-    /// <summary>数字房间索引越界（不在 [0, Rooms.Count)）的处数。</summary>
+    /// <summary>Number of numeric room indexes out of range (not in [0, Rooms.Count)).</summary>
     public int DoorIndexInvalid;
-    /// <summary>数字索引引用的目标房间分布（按处数降序，最多 12 条）。</summary>
+    /// <summary>Distribution of target rooms of numeric index references (by hit count descending, at most 12).</summary>
     public List<(string RoomName, int Count)> DoorIndexByRoom = new();
-    /// <summary>按名引用但 data.Rooms 里不存在的名字（原版死引用，按名字合并）。</summary>
+    /// <summary>Names referenced by name but missing from data.Rooms (vanilla dead references, merged by name).</summary>
     public List<DeadNamedReference> DeadNamedReferences = new();
-    /// <summary>死引用的总处数（同一名字出现多次算多出处）。</summary>
+    /// <summary>Total hits of dead references (the same name appearing several times counts several times).</summary>
     public int DeadNamedTotal;
 
-    /// <summary>按名（room_xxx 常量）引用的处数；数字索引引用不算在这里。</summary>
+    /// <summary>Hits referenced by name (room_xxx constants); numeric index references are not counted here.</summary>
     public int NamedReferenceCount => Sites.Count(s => !s.IsIndexed);
 
     public string Summary =>
@@ -89,7 +89,7 @@ public sealed class RoomReferenceScan
         "，相对跳转 " + RelativeJumpTotal + " 处" +
         (BudgetExhausted ? "（已达扫描上限）" : "");
 
-    /// <summary>数字索引门的中文摘要（最多 max 个目标房间，用于确认框）。</summary>
+    /// <summary>Short summary of numeric index doors (at most max target rooms, for the confirmation box).</summary>
     public string DoorIndexSummary(int max = 3)
     {
         if (DoorIndexReferences == 0 && DoorIndexInvalid == 0) return "";
@@ -105,7 +105,7 @@ public sealed class RoomReferenceScan
              + roomPart;
     }
 
-    /// <summary>死引用的中文摘要（按处数降序取前 max 个名字）。</summary>
+    /// <summary>Short summary of dead references (the first max names by hit count descending).</summary>
     public string DeadNamedSummary(int max = 4)
     {
         if (DeadNamedReferences.Count == 0) return "";
@@ -119,7 +119,7 @@ public sealed class RoomReferenceScan
              + string.Join("、", names) + (DeadNamedReferences.Count > names.Count ? " 等" : "");
     }
 
-    /// <summary>相对跳转来源的中文摘要（最多 max 条，用于确认框/状态栏）。</summary>
+    /// <summary>Short summary of relative jump sources (at most max lines, for the confirmation box / status bar).</summary>
     public string RelativeJumpSummary(int max = 4)
     {
         if (RelativeJumps.Count == 0) return "";
@@ -136,30 +136,30 @@ public sealed class RoomReferenceScan
 }
 
 /// <summary>
-/// P1-6：找「谁引用了这个房间」。删除 / 重排房间时用来提醒哪些门、代码会受影响。
+/// P1-6: find "who references this room". Used when deleting / reordering rooms to warn which doors and code are affected.
 ///
-/// ★ 为什么反编译而不是扫字节码：UTMT 这版的 <c>UndertaleInstruction</c> 把资源引用摊平成
-///   <c>ValueInt</c> 之类的裸数字（没有 <c>Reference&lt;T&gt;</c> 可以直接比对的类型），
-///   GMS2.3+ 的资源 id 还带类型位，按整数猜引用会误报一片。反编译出来的 GML 里房间常量就是
-///   <c>room_xxx</c> 名字，直接按名字对照 data.Rooms 最稳。反编译带缓存（同一个 UndertaleCode
-///   只解一次），所以反复开删除确认框不会重复付代价。
+/// * Why decompile instead of scanning bytecode: this version of UTMT flattens resource references in <c>UndertaleInstruction</c>
+///   into bare numbers such as <c>ValueInt</c> (there is no <c>Reference&lt;T&gt;</c> type that could be compared directly),
+///   and GMS2.3+ resource ids also carry type bits, so guessing references from integers reports a lot of false positives. In decompiled GML a room constant is just
+///   the <c>room_xxx</c> name, so comparing names against data.Rooms directly is the most reliable. Decompilation is cached (the same UndertaleCode
+///   is only decoded once), so reopening the delete confirmation box repeatedly does not pay the cost again.
 ///
-/// ★ 扫描覆盖面（P1-6 补全）：房间创建代码 + 房间内实例 CreationCode/PreCreateCode +
-///   <c>gml_RoomCC_*</c> 这类房间 PreCreate 条目 + 全部对象事件（含继承）+ 全部脚本 +
-///   data.Code 里剩下的孤儿代码条目。只反编译 root 条目（子条目内容在 root 里）。
+/// * Scan coverage (completed in P1-6): room creation code + CreationCode/PreCreateCode of the instances in the room +
+///   room PreCreate entries such as <c>gml_RoomCC_*</c> + all object events (including inherited) + all scripts +
+///   the remaining orphan code entries in data.Code. Only root entries are decompiled (child entry content lives in the root).
 ///
-/// ★ 数字房间索引（P1-6 第二批）：ch4 的门 96% 写成 <c>doorRoom = 219</c>（数字下标）而不是
-///   <c>room_xxx</c>，只扫名字会全漏。窄口径只认：①<see cref="DoorIndexVariableNames"/> 里列出的
-///   房间语义变量赋值（doorRoom / targetRoom / nextRoom …）；②<see cref="FindDoorIndexReferencesInClean"/>
-///   的 <c>room_goto(数字)</c>。数字落在 [0, Rooms.Count) 才算有效，越界记 <see cref="RoomReferenceScan.DoorIndexInvalid"/>；
-///   注释与字符串里的数字先被 <see cref="StripCommentsAndStrings"/> 抹掉，不会误报。
+/// * Numeric room indexes (second batch of P1-6): 96% of ch4's doors are written as <c>doorRoom = 219</c> (a numeric index) rather than
+///   <c>room_xxx</c>, so scanning names alone would miss all of them. The narrow criterion only accepts: ① assignments to the room-semantic
+///   variables listed in <see cref="DoorIndexVariableNames"/> (doorRoom / targetRoom / nextRoom ...); ② the <c>room_goto(number)</c> calls of
+///   <see cref="FindDoorIndexReferencesInClean"/>. A number only counts as valid in [0, Rooms.Count); out of range is counted in <see cref="RoomReferenceScan.DoorIndexInvalid"/>;
+///   numbers inside comments and strings are blanked by <see cref="StripCommentsAndStrings"/> first, so they cannot cause false positives.
 ///
-/// ★ 死引用：按名 <c>room_xxx</c> 但 data.Rooms 里没有的名字（ch4 有 4 个，原版数据如此）单独记入
-///   <see cref="RoomReferenceScan.DeadNamedReferences"/>，不混进正常引用，也不当错误。
+/// * Dead references: names written as <c>room_xxx</c> but absent from data.Rooms (ch4 has 4 of them, that is how the vanilla data is) go into
+///   <see cref="RoomReferenceScan.DeadNamedReferences"/> separately; they are not mixed into normal references and not treated as errors.
 ///
-/// ★ 相对跳转：<c>room_next / room_previous / room_goto_next / room_goto_previous</c> 才是
-///   DELTARUNE 门的主流写法（ch1 的 obj_doorC..F）。它引用的是「流程顺序里的邻居」而不是具体房间，
-///   所以单列成 <see cref="RelativeJumpSite"/>，只在删除 / 重排时给存在性提醒。
+/// * Relative jumps: <c>room_next / room_previous / room_goto_next / room_goto_previous</c> are the
+///   mainstream spelling of DELTARUNE doors (ch1's obj_doorC..F). They reference "the neighbour in the flow order", not a specific room,
+///   so they are listed separately as <see cref="RelativeJumpSite"/> and only get an existence reminder on delete / reorder.
 /// </summary>
 public static class RoomReferences
 {
@@ -168,24 +168,24 @@ public static class RoomReferences
     private static readonly Regex RelativeJumpToken = new(
         @"\broom_(?:goto_)?(?:next|previous)\s*\(", RegexOptions.Compiled);
 
-    /// <summary>相对跳转来源列表最多留多少条（够了：UI 只显示前几条，剩下的靠总数提示）。</summary>
+    /// <summary>How many relative jump sources to keep at most (enough: the UI shows the first few and hints at the rest via the total).</summary>
     public const int MaxRelativeJumpSources = 20;
 
-    /// <summary>数字索引门：「房间语义变量 = 数字」的赋值（不区分大小写）。</summary>
+    /// <summary>Numeric index doors: assignments "room-semantic variable = number" (case-insensitive).</summary>
     private static readonly Regex RoomIndexAssign = new(
         @"\b([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(-?[0-9]{1,9})\b", RegexOptions.Compiled);
 
-    /// <summary>数字索引门：<c>room_goto(219)</c>（room_goto_next / room_goto_previous 不算）。</summary>
+    /// <summary>Numeric index doors: <c>room_goto(219)</c> (room_goto_next / room_goto_previous do not count).</summary>
     private static readonly Regex RoomGotoIndexCall = new(
         @"\broom_goto\s*\(\s*(-?[0-9]{1,9})\s*\)", RegexOptions.Compiled);
 
-    /// <summary>认定为「房间索引语义」的变量名（窄口径：只认这些名字，宁可少报）。</summary>
+    /// <summary>Variable names recognised as "room index semantics" (narrow criterion: only these names, better to under-report).</summary>
     private static readonly HashSet<string> DoorIndexVariableNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "doorRoom", "roomRoom", "roomTarget", "targetRoom", "nextRoom", "prevRoom", "gotoRoom",
     };
 
-    /// <summary>GML 内置的 room_* 函数/变量名：它们长得像房间名但不是资源名，不能算按名引用或死引用。</summary>
+    /// <summary>GML's built-in room_* function/variable names: they look like room names but are not resource names, so they must not count as by-name references or dead references.</summary>
     private static readonly HashSet<string> BuiltinRoomNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "room_next", "room_previous", "room_goto", "room_goto_next", "room_goto_previous",
@@ -196,8 +196,8 @@ public static class RoomReferences
     };
 
     /// <summary>
-    /// 常见「名字带 room_ 前缀但其实不是房间资源」的局部变量（DELTARUNE 的对象里大量使用）。
-    /// 死引用分档时排除它们，否则用户会把 room_id / room_index 看成「不存在的房间」。
+    /// Common local variables that carry a room_ prefix but are not room resources (used heavily in DELTARUNE's objects).
+    /// They are excluded when ranking dead references, otherwise the user would read room_id / room_index as "a room that does not exist".
     /// </summary>
     public static readonly HashSet<string> NonRoomVariableNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -207,8 +207,8 @@ public static class RoomReferences
     };
 
     /// <summary>
-    /// 标识符后面紧跟赋值运算符（=、:=、+=、-= …）时它是赋值目标而不是引用值，例如
-    /// <c>room_offset = 4</c> 里的 room_offset 不算房间引用；==、!=、&gt;=、&lt;= 不算赋值。
+    /// When an identifier is directly followed by an assignment operator (=, :=, +=, -= ...) it is an assignment target rather than a referenced value, e.g.
+    /// room_offset in <c>room_offset = 4</c> does not count as a room reference; ==, !=, &gt;=, &lt;= are not assignments.
     /// </summary>
     private static bool IsAssignmentTarget(string text, int end)
     {
@@ -223,13 +223,13 @@ public static class RoomReferences
         return false;
     }
 
-    /// <summary>是不是 GML 内置的 room_* 函数 / 变量（room_goto、room_next、room_width…），不是房间资源名。</summary>
+    /// <summary>Whether this is a GML built-in room_* function / variable (room_goto, room_next, room_width...), not a room resource name.</summary>
     public static bool IsBuiltinRoomName(string? name)
         => !string.IsNullOrEmpty(name) && BuiltinRoomNames.Contains(name!);
 
     /// <summary>
-    /// 把注释（// 与 /* */）和字符串字面量里的内容抹成空格（保留换行），避免把注释/字符串里的
-    /// <c>doorRoom = 5</c> 当成真引用。GML 的字符串用 " 或 ' 包；反斜杠转义按 2 个字符跳过。
+    /// Blank the contents of comments (// and /* */) and string literals to spaces (keeping newlines), so that
+    /// <c>doorRoom = 5</c> inside a comment/string is not taken as a real reference. GML strings are wrapped in " or '; a backslash escape is skipped as 2 characters.
     /// </summary>
     public static string StripCommentsAndStrings(string? gml)
     {
@@ -283,11 +283,11 @@ public static class RoomReferences
         return sb.ToString();
     }
 
-    /// <summary>找一段 GML 里的数字房间索引引用（内部先抹掉注释/字符串）。</summary>
+    /// <summary>Finds numeric room index references in a piece of GML (comments/strings are blanked internally first).</summary>
     public static List<DoorIndexHit> FindDoorIndexReferences(string? gml, int roomCount)
         => FindDoorIndexReferencesInClean(StripCommentsAndStrings(gml), roomCount);
 
-    /// <summary>同上，但传入已经 <see cref="StripCommentsAndStrings"/> 过的文本（扫描路径只抹一次，省开销）。</summary>
+    /// <summary>Same as above, but takes text already passed through <see cref="StripCommentsAndStrings"/> (the scan path blanks only once to save cost).</summary>
     public static List<DoorIndexHit> FindDoorIndexReferencesInClean(string? cleanGml, int roomCount)
     {
         var hits = new List<DoorIndexHit>();
@@ -306,13 +306,13 @@ public static class RoomReferences
         return hits;
     }
 
-    /// <summary>只要「按名引用」列表（兼容旧调用方；需要相对跳转信息请用 <see cref="ScanDetailed"/>）。</summary>
+    /// <summary>Only the "by-name references" list (for legacy callers; use <see cref="ScanDetailed"/> when relative jump info is needed).</summary>
     public static List<RoomReferenceSite> Scan(UndertaleData? data, VanillaCode? vanilla = null, int maxCodes = 6000)
         => ScanDetailed(data, vanilla, maxCodes).Sites;
 
     /// <summary>
-    /// 完整扫描（按名引用 + 相对跳转 + 统计）。<paramref name="maxCodes"/> 是反编译条目上限，
-    /// 防超大文件（ch4 137MB）把 UI 卡死；超限时 <see cref="RoomReferenceScan.BudgetExhausted"/> 为 true。
+    /// Full scan (by-name references + relative jumps + statistics). <paramref name="maxCodes"/> is the decompile entry limit,
+    /// protecting the UI from huge files (ch4 is 137 MB); when exceeded, <see cref="RoomReferenceScan.BudgetExhausted"/> is true.
     /// </summary>
     public static RoomReferenceScan ScanDetailed(UndertaleData? data, VanillaCode? vanilla = null, int maxCodes = 20000)
     {
@@ -355,7 +355,7 @@ public static class RoomReferences
             if (preCreate) result.PreCreateCodesScanned++;
             if (text.Length == 0) return;
 
-            // 注释与字符串里的 doorRoom = 5 / "room_xxx" 都不算引用：先抹掉它们再匹配（窄口径，宁可少报）。
+            // doorRoom = 5 / "room_xxx" in comments and strings do not count as references: blank them first, then match (narrow criterion, better to under-report).
             string clean = StripCommentsAndStrings(text);
             if (clean.Length == 0) return;
 
@@ -367,10 +367,10 @@ public static class RoomReferences
                     result.Sites.Add(new RoomReferenceSite { CodeName = ownerLabel, TargetRoomName = name, Target = target });
                     continue;
                 }
-                if (IsBuiltinRoomName(name)) continue;                       // room_goto / room_next / room_width 之类函数与内置变量
-                if (NonRoomVariableNames.Contains(name)) continue;           // room_id / room_index 之类局部变量，不是房间资源名
-                if (IsAssignmentTarget(clean, m.Index + m.Length)) continue; // 赋值目标（room_offset = 4）不是引用值
-                // 按名引用但 data.Rooms 里没有：原版数据里的死引用（游戏里读成未定义变量），单独分档给用户看。
+                if (IsBuiltinRoomName(name)) continue;                       // Functions and built-in variables such as room_goto / room_next / room_width
+                if (NonRoomVariableNames.Contains(name)) continue;           // Local variables such as room_id / room_index, not room resource names
+                if (IsAssignmentTarget(clean, m.Index + m.Length)) continue; // An assignment target (room_offset = 4) is not a referenced value
+                // Referenced by name but missing from data.Rooms: a dead reference in the vanilla data (read as an undefined variable in game), listed separately for the user.
                 if (!deadIndex.TryGetValue(name, out var dead))
                 {
                     dead = new DeadNamedReference { Name = name };
@@ -382,7 +382,7 @@ public static class RoomReferences
                 if (dead.Sources.Count < 3) dead.Sources.Add(ownerLabel);
             }
 
-            // 数字房间索引（ch4 的 366 处门：doorRoom = 219 / room_goto(219)），换算成目标房间计入引用图。
+            // Numeric room indexes (ch4's 366 doors: doorRoom = 219 / room_goto(219)), converted to target rooms and counted into the reference graph.
             foreach (var hit in FindDoorIndexReferencesInClean(clean, data.Rooms.Count))
             {
                 if (!hit.Valid)
@@ -421,9 +421,9 @@ public static class RoomReferences
             }
         }
 
-        // 1a. 先扫全部房间的创建代码（237 个房间也就 237 段，最便宜且 doorRoom 赋值大多在这里）。
-        //     与实例创建代码分开：ch4 的房间实例众多，混在一个循环里会让预算在头几个房间就烧光，
-        //     结果「目标房间的创建代码根本没轮到」。
+        // 1a. Scan the creation code of all rooms first (237 rooms means 237 snippets, the cheapest pass, and most doorRoom assignments live here).
+        //     Keep it separate from instance creation code: ch4 rooms have many instances, so mixing them into one loop would burn the budget in the first few rooms,
+        //     leaving "the target room's creation code never reached at all".
         foreach (var room in data.Rooms)
         {
             if (room == null) continue;
@@ -431,9 +431,9 @@ public static class RoomReferences
             ScanCode("房间 " + GameData.Name(room.Name), room.CreationCodeId);
         }
 
-        // 1b. data.Code 里独立的房间 PreCreate 代码条目（ch4 的 gml_RoomCC_*_PreCreate 是这类孤儿代码）。
-        //     排在实例创建代码之前：ch4 有 4000 多条这种条目，若排在实例之后，预算会被实例代码吃光，
-        //     结果 PreCreate 一条都扫不到。它们同样是「房间创建时执行的代码」，按名引用就写在这里。
+        // 1b. Standalone room PreCreate code entries in data.Code (ch4's gml_RoomCC_*_PreCreate are such orphan code).
+        //     Ordered before instance creation code: ch4 has over 4000 such entries, and if they came after the instances the instance code would eat the whole budget,
+        //     leaving not a single PreCreate scanned. They are also "code that runs when the room is created", so by-name references are written here.
         if (!result.BudgetExhausted && data.Code != null)
         {
             foreach (var code in data.Code)
@@ -448,7 +448,7 @@ public static class RoomReferences
             }
         }
 
-        // 1c. 房间内实例的 CreationCode / PreCreateCode（数量大，排在房间创建代码与 PreCreate 之后）。
+        // 1c. CreationCode / PreCreateCode of the instances in a room (large, so after room creation code and PreCreate).
         foreach (var room in data.Rooms)
         {
             if (room == null) continue;
@@ -464,7 +464,7 @@ public static class RoomReferences
             }
         }
 
-        // 3. 全部对象事件（含父对象继承；EnumerateEvents 已按 GameMaker 规则补齐）。
+        // 3. All object events (including inheritance from parent objects; EnumerateEvents already fills that in per GameMaker's rules).
         if (!result.BudgetExhausted && data.GameObjects != null)
         {
             foreach (var obj in data.GameObjects)
@@ -482,7 +482,7 @@ public static class RoomReferences
             }
         }
 
-        // 4. 全部脚本。
+        // 4. All scripts.
         if (!result.BudgetExhausted && data.Scripts != null)
         {
             foreach (var script in data.Scripts)
@@ -493,7 +493,7 @@ public static class RoomReferences
             }
         }
 
-        // 5. data.Code 里剩下的 root 条目（真正没人引用的孤儿代码）。
+        // 5. The remaining root entries in data.Code (orphan code nobody really references).
         if (!result.BudgetExhausted && data.Code != null)
         {
             foreach (var code in data.Code)
@@ -523,7 +523,7 @@ public static class RoomReferences
         return code;
     }
 
-    /// <summary>引用了这个房间的代码位置（去重，最多 max 条）。</summary>
+    /// <summary>Code locations that reference this room (deduplicated, at most max).</summary>
     public static List<RoomReferenceSite> ReferrersOf(IEnumerable<RoomReferenceSite>? sites, UndertaleRoom? target, int max = 8)
     {
         var result = new List<RoomReferenceSite>();
@@ -546,7 +546,7 @@ public static class RoomReferences
         return n;
     }
 
-    /// <summary>按名字找引用位置（自测/工具用）。</summary>
+    /// <summary>Finds reference locations by name (for the self-test / tools).</summary>
     public static List<RoomReferenceSite> FindByName(IEnumerable<RoomReferenceSite>? sites, string? roomName)
     {
         var result = new List<RoomReferenceSite>();

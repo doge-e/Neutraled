@@ -20,11 +20,11 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 连旧式房间平铺的 <c>room.GameObjects</c> 一起给（老格式房间的实例不在 layer 里）。
-    /// 与 <see cref="AllInstances"/> 的区别：后者只走图层，旧式房间会返回空表 ——
-    /// 「某某实体在这个房间里怎么找不到」多数就是踩到了这个。layer 可能是 null。
-    /// 注意：同一实例可能同时被 layer 与 GameObjects 引用（MER 保存时会把图层实例镜像一份进
-    /// GameObjects），调用方需要按 InstanceID 去重。
+    /// Includes the <c>room.GameObjects</c> of old-style flat rooms (instances in old-format rooms are not in a layer).
+    /// Difference from <see cref="AllInstances"/>: the latter only walks layers and returns an empty list for old-style rooms —
+    /// that is the usual cause of "why can't I find entity X in this room". layer may be null.
+    /// Note: the same instance may be referenced by both a layer and GameObjects (MER mirrors layer instances into
+    /// GameObjects on save), so callers need to deduplicate by InstanceID.
     /// </summary>
     public static IEnumerable<(UndertaleRoom.Layer? Layer, UndertaleRoom.GameObject Inst)> AllInstancesWithLegacy(UndertaleRoom room)
     {
@@ -43,9 +43,9 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 选同类（P0-7）：当前房间里所有与 template 引用同一个 ObjectDefinition 的实例。
-    /// template 没有对象定义（空白占位实例）或 room 为空时返回空表 —— 空白实例互相之间不该算「同类」，
-    /// 否则 Shift+双击会把整房间的无对象脏实例一起选上。
+    /// Select similar (P0-7): all instances in the current room that reference the same ObjectDefinition as template.
+    /// Returns an empty list when template has no object definition (blank placeholder instance) or room is empty — blank instances should not count as "similar" to each other,
+    /// otherwise Shift+double-click would select every object-less junk instance in the room.
     /// </summary>
     public static List<UndertaleRoom.GameObject> SameObjectInstances(UndertaleRoom? room, UndertaleRoom.GameObject? template)
     {
@@ -99,8 +99,8 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 再制/粘贴：把 src 的完整属性（缩放、旋转、颜色、图帧、创建代码…）克隆进 layer，
-    /// 换一个新 InstanceID 并整体偏移。和 <see cref="AddInstance"/> 的区别是后者只带对象与坐标。
+    /// Duplicate/paste: clones src's full properties (scale, rotation, color, image frame, creation code…) into layer,
+    /// assigns a fresh InstanceID and offsets it as a whole. The difference from <see cref="AddInstance"/> is that the latter carries only object and coordinates.
     /// </summary>
     public static UndertaleRoom.GameObject AddInstanceCopy(UndertaleData data, UndertaleRoom room,
         UndertaleRoom.Layer layer, UndertaleRoom.GameObject src, int dx, int dy)
@@ -229,8 +229,8 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 用任意精灵资源造一个「瓦片笔刷」：整帧（或指定子矩形）作为一个图块。
-    /// 新房间/新瓦片层没有现成图块可 Alt 拾取时，用它从零开始画。
+    /// Builds a "tile brush" from an arbitrary sprite asset: the whole frame (or a given sub-rectangle) becomes one tile.
+    /// Used to start drawing from scratch when a new room / new tile layer has no existing tile to Alt-pick.
     /// </summary>
     public static UndertaleRoom.Tile MakeTileBrush(UndertaleData data, UndertaleSprite spr,
         int sourceX = 0, int sourceY = 0, int width = 0, int height = 0)
@@ -249,14 +249,14 @@ public static class RoomEdit
             ScaleY = 1,
             Color = 0xFFFFFFFF,
         };
-        tile.ObjectDefinition = spr; // setter 按 spriteMode 强转，必须先设好 spriteMode
+        tile.ObjectDefinition = spr; // the setter casts based on spriteMode, so spriteMode must be set first
         return tile;
     }
 
     /// <summary>
-    /// 从精灵帧内切一块子矩形做瓦片笔刷（tileset 调色板的基础版：真实 tileset 是大图，
-    /// 一格瓦片只是大图里 SourceX/SourceY 处的一个 Width×Height 小块）。
-    /// 越界坐标/尺寸自动夹到帧内（最小 1×1）。
+    /// Cut a sub-rectangle out of a sprite frame as a tile brush (the basic version of the tileset palette: a real tileset is a big image,
+    /// and one tile is just a Width×Height block at SourceX/SourceY inside it).
+    /// Out-of-range coordinates/sizes are clamped into the frame (minimum 1×1).
     /// </summary>
     public static UndertaleRoom.Tile MakeTileBrush(UndertaleData data, UndertaleSprite spr, Rectangle source)
     {
@@ -271,10 +271,10 @@ public static class RoomEdit
     }
 
     // ---------------------------------------------------------- tile palette
-    // 调色板（Loenn tileset 面板的简化版）只是把大图按固定单元格切成网格：
-    // 格子数学独立成纯函数，GUI/CLI 都能直接验证。
+    // The palette (a simplified Loenn tileset panel) just slices the big image into a fixed-cell grid:
+    // the cell math is kept as pure functions so GUI/CLI can both verify it directly.
 
-    /// <summary>按单元格尺寸把整帧切成网格后有多少列/行（不足一格按一格算）。</summary>
+    /// <summary>How many columns/rows the whole frame becomes when sliced by cell size (a partial cell counts as one).</summary>
     public static Size TilePaletteGrid(int frameW, int frameH, int cellW, int cellH)
     {
         frameW = Math.Max(1, frameW);
@@ -285,8 +285,8 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 调色板第 (col,row) 格对应的帧内源矩形；越界返回 Rectangle.Empty，
-    /// 最后一列/行按帧边裁齐（大图尺寸不是单元格整数倍时的尾格）。
+    /// Source rectangle inside the frame for palette cell (col,row); returns Rectangle.Empty when out of range,
+    /// and the last column/row is clipped to the frame edge (the tail cells when the image size is not a cell multiple).
     /// </summary>
     public static Rectangle TilePaletteCellRect(int frameW, int frameH, int cellW, int cellH, int col, int row)
     {
@@ -303,7 +303,7 @@ public static class RoomEdit
         return new Rectangle(x, y, w, h);
     }
 
-    /// <summary>帧内像素坐标 → 调色板格号（越界返回 (-1,-1)，GUI 命中测试用）。</summary>
+    /// <summary>Pixel coordinate inside the frame → palette cell index (returns (-1,-1) when out of range, used for GUI hit testing).</summary>
     public static Point TilePaletteCellAt(int frameW, int frameH, int cellW, int cellH, int px, int py)
     {
         frameW = Math.Max(1, frameW);
@@ -314,7 +314,7 @@ public static class RoomEdit
         return new Point(px / cellW, py / cellH);
     }
 
-    /// <summary>矩形范围内的图块（按图块起点判定，含边界）。</summary>
+    /// <summary>Tiles within a rectangle (judged by tile origin, bounds inclusive).</summary>
     public static List<UndertaleRoom.Tile> TilesInRect(UndertaleRoom.Layer layer, RectangleF world)
     {
         var hits = new List<UndertaleRoom.Tile>();
@@ -325,11 +325,11 @@ public static class RoomEdit
         return hits;
     }
 
-    /// <summary>图层内的全部图块（拷贝成新列表，调用方可安全遍历）。</summary>
+    /// <summary>All tiles in a layer (copied into a new list so callers can iterate safely).</summary>
     public static List<UndertaleRoom.Tile> AllTilesInLayer(UndertaleRoom.Layer layer)
         => layer.AssetsData?.LegacyTiles != null ? new List<UndertaleRoom.Tile>(layer.AssetsData.LegacyTiles) : new List<UndertaleRoom.Tile>();
 
-    /// <summary>按引用删除一批图块，返回删除数。</summary>
+    /// <summary>Removes a batch of tiles by reference, returns the number removed.</summary>
     public static int RemoveTiles(UndertaleRoom.Layer layer, IEnumerable<UndertaleRoom.Tile> tiles)
     {
         var list = layer.AssetsData?.LegacyTiles;
@@ -350,10 +350,10 @@ public static class RoomEdit
     {
         X = s.X,
         Y = s.Y,
-        // 顺序要紧：UTMT 的 ObjectDefinition setter 按 spriteMode 决定往哪个
-        // 槽位强转写入，所以必须先复制 spriteMode，否则 GMS2 的精灵图块会被
-        // 当成 background 强转（InvalidCastException）。两个 Definition 直接
-        // 各写各的更稳（更不必走 ObjectDefinition）。
+        // Order matters: UTMT's ObjectDefinition setter uses spriteMode to decide which
+        // slot to cast and write to, so spriteMode must be copied first; otherwise a GMS2 sprite tile gets
+        // cast as background (InvalidCastException). Writing each Definition directly is
+        // more robust (and avoids going through ObjectDefinition).
         spriteMode = s.spriteMode,
         SpriteDefinition = s.SpriteDefinition,
         BackgroundDefinition = s.BackgroundDefinition,
@@ -369,24 +369,24 @@ public static class RoomEdit
     };
 
     // -------------------------------------------------------------- tile paint
-    // Loenn 式瓦片工具（连续拖拽 / 矩形 / 直线 / 油漆桶）共用的纯函数。
-    // GUI 只负责把鼠标轨迹翻译成格子坐标，语义全在这里，CLI 可以直接验证。
+    // Pure functions shared by the Loenn-style tile tools (drag / rectangle / line / paint bucket).
+    // The GUI only translates mouse paths into cell coordinates; all semantics live here, so the CLI can verify directly.
 
-    /// <summary>图块占格尺寸（含缩放，至少 1px）。</summary>
+    /// <summary>Tile footprint in cells (including scale, at least 1px).</summary>
     public static SizeF TileWorldSize(UndertaleRoom.Tile t)
         => new(Math.Max(1f, Math.Abs(t.Width * t.ScaleX)), Math.Max(1f, Math.Abs(t.Height * t.ScaleY)));
 
-    /// <summary>同图源判据：同 tileset 引用 + 同源矩形 + 同尺寸（油漆桶连通、覆盖判重用）。</summary>
+    /// <summary>Same-source test: same tileset reference + same source rectangle + same size (for paint-bucket connectivity and overwrite checks).</summary>
     public static bool SameTileSource(UndertaleRoom.Tile? a, UndertaleRoom.Tile? b)
         => a != null && b != null &&
            ReferenceEquals(a.ObjectDefinition, b.ObjectDefinition) &&
            a.SourceX == b.SourceX && a.SourceY == b.SourceY &&
            a.Width == b.Width && a.Height == b.Height;
 
-    /// <summary>把图源搬到 target，保留 target 的坐标/图层/ID（刷子覆盖旧图块用）。</summary>
+    /// <summary>Moves the tile source onto target, keeping target's coordinates/layer/ID (used when the brush overwrites an existing tile).</summary>
     public static void ApplyTileSource(UndertaleRoom.Tile target, UndertaleRoom.Tile src)
     {
-        // 顺序要紧：ObjectDefinition setter 按 spriteMode 强转（同 CloneTile 的注释）
+        // Order matters: the ObjectDefinition setter casts based on spriteMode (see the CloneTile comment)
         target.spriteMode = src.spriteMode;
         target.SpriteDefinition = src.SpriteDefinition;
         target.BackgroundDefinition = src.BackgroundDefinition;
@@ -399,7 +399,7 @@ public static class RoomEdit
         target.Color = src.Color;
     }
 
-    /// <summary>把世界坐标吸附成 brush 的格子左上角。</summary>
+    /// <summary>Snaps a world coordinate to the top-left of the brush's cell.</summary>
     public static Point SnapToTileCell(UndertaleRoom.Tile brush, PointF world)
         => SnapToTileCell(TileWorldSize(brush), world);
 
@@ -412,7 +412,7 @@ public static class RoomEdit
 
     private static int CellSize(float v) => Math.Max(1, (int)Math.Round(v));
 
-    /// <summary>矩形包含的格子（含端点，左上角坐标）。</summary>
+    /// <summary>Cells covered by a rectangle (endpoints inclusive, top-left coordinates).</summary>
     public static List<Point> TileCellRect(Point a, Point b, SizeF cell)
     {
         int cw = CellSize(cell.Width), ch = CellSize(cell.Height);
@@ -425,7 +425,7 @@ public static class RoomEdit
         return list;
     }
 
-    /// <summary>直线经过的格子（Bresenham，含端点）。</summary>
+    /// <summary>Cells a line passes through (Bresenham, endpoints inclusive).</summary>
     public static List<Point> TileCellLine(Point a, Point b, SizeF cell)
     {
         int cw = CellSize(cell.Width), ch = CellSize(cell.Height);
@@ -446,8 +446,8 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 圆形包含的格子：center 是圆心格、edge 是半径端点格（半径取两轴差值较大者），实心填充。
-    /// 返回格子的左上角世界坐标（与矩形/直线一致）。
+    /// Cells covered by a circle: center is the center cell, edge is the cell at the radius endpoint (radius takes the larger of the two axis deltas), filled solid.
+    /// Returns the cells' top-left world coordinates (consistent with rectangle/line).
     /// </summary>
     public static List<Point> TileCellCircle(Point center, Point edge, SizeF cell)
     {
@@ -458,7 +458,7 @@ public static class RoomEdit
         return EllipseCells(cx - r, cy - r, cx + r, cy + r, cw, ch);
     }
 
-    /// <summary>椭圆包含的格子：a/b 是包围盒的两个对角格（任意方向），实心填充。</summary>
+    /// <summary>Cells covered by an ellipse: a/b are two opposite corner cells of the bounding box (either order), filled solid.</summary>
     public static List<Point> TileCellEllipse(Point a, Point b, SizeF cell)
     {
         int cw = CellSize(cell.Width), ch = CellSize(cell.Height);
@@ -466,7 +466,7 @@ public static class RoomEdit
         return EllipseCells(Math.Min(ax, bx), Math.Min(ay, by), Math.Max(ax, bx), Math.Max(ay, by), cw, ch);
     }
 
-    /// <summary>格坐标包围盒内的实心椭圆点集（行优先）。退化成一点/一条线时安全。</summary>
+    /// <summary>Solid ellipse point set inside a bounding box in cell coordinates (row-major). Safe when it degenerates to a point/line.</summary>
     private static List<Point> EllipseCells(int x0, int y0, int x1, int y1, int cw, int ch)
     {
         var list = new List<Point>();
@@ -475,7 +475,7 @@ public static class RoomEdit
         for (int y = y0; y <= y1; y++)
             for (int x = x0; x <= x1; x++)
             {
-                // 半径为 0 的轴：只有正中那一列/行落在椭圆内，其余视为无穷远（画不出来）
+                // Zero-radius axis: only the exact center column/row lies inside the ellipse, everything else is treated as infinitely far (cannot be drawn)
                 double nx = rx <= 0 ? (x == x0 ? 0 : double.PositiveInfinity) : (x - cx) / rx;
                 double ny = ry <= 0 ? (y == y0 ? 0 : double.PositiveInfinity) : (y - cy) / ry;
                 if (nx * nx + ny * ny <= 1.0 + 1e-9) list.Add(new Point(x * cw, y * ch));
@@ -483,7 +483,7 @@ public static class RoomEdit
         return list;
     }
 
-    /// <summary>该层最后加入（最上层）且覆盖 world 点的图块，没有返回 null。</summary>
+    /// <summary>The tile added last (topmost) in the layer that covers world point, or null if none.</summary>
     public static UndertaleRoom.Tile? TileAtPoint(UndertaleRoom.Layer layer, PointF world)
     {
         var list = layer.AssetsData?.LegacyTiles;
@@ -498,7 +498,7 @@ public static class RoomEdit
         return null;
     }
 
-    /// <summary>在格子 (x,y) 放一格 brush；该位置已有同尺寸图块则改写图源而不叠加。返回是否有变化。</summary>
+    /// <summary>Places one brush cell at (x,y); if a same-size tile already exists there, rewrite its source instead of stacking. Returns whether anything changed.</summary>
     private static bool PaintTileCell(UndertaleRoom.Layer layer, UndertaleRoom.Tile brush, int x, int y, ref uint nextId)
     {
         var list = layer.AssetsData?.LegacyTiles;
@@ -525,19 +525,19 @@ public static class RoomEdit
         return true;
     }
 
-    /// <summary>把一批格子刷成 brush（连续拖拽 / 矩形 / 直线共用）。返回变化格数。</summary>
+    /// <summary>Paints a batch of cells with brush (shared by drag / rectangle / line). Returns the number of changed cells.</summary>
     public static int PaintTileCells(UndertaleData data, UndertaleRoom.Layer layer, UndertaleRoom.Tile brush,
         IEnumerable<Point> cells)
     {
         if (layer.AssetsData?.LegacyTiles == null) return 0;
-        uint nextId = NextTileId(data);   // 每笔只扫一次，避免逐格 O(rooms×tiles)
+        uint nextId = NextTileId(data);   // Scan only once per stroke to avoid O(rooms×tiles) per cell
         int changed = 0;
         foreach (var c in cells)
             if (PaintTileCell(layer, brush, c.X, c.Y, ref nextId)) changed++;
         return changed;
     }
 
-    /// <summary>擦掉起点落在这些格子里的图块。返回删除数。</summary>
+    /// <summary>Erases tiles whose origin falls in these cells. Returns the number removed.</summary>
     public static int EraseTileCells(UndertaleRoom.Layer layer, IEnumerable<Point> cells)
     {
         var list = layer.AssetsData?.LegacyTiles;
@@ -557,8 +557,8 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 油漆桶：把 origin 所在图块的连通（同图源）区域全部换成 brush。
-    /// 点在空白处则填满该连通空白区域。
+    /// Paint bucket: replaces the whole connected (same-source) region of the tile at origin with brush.
+    /// If the point is on empty space, fills that connected empty region.
     /// </summary>
     public static int FloodFillTiles(UndertaleData data, UndertaleRoom room, UndertaleRoom.Layer layer,
         UndertaleRoom.Tile brush, PointF origin)
@@ -574,7 +574,7 @@ public static class RoomEdit
         return changed;
     }
 
-    /// <summary>油漆桶擦除：把 origin 所在图块的连通区域整片删掉。返回删除数。</summary>
+    /// <summary>Paint-bucket erase: deletes the whole connected region of the tile at origin. Returns the number removed.</summary>
     public static int FloodEraseTiles(UndertaleRoom room, UndertaleRoom.Layer layer, PointF origin)
     {
         if (TileAtPoint(layer, origin) == null) return 0;
@@ -587,7 +587,7 @@ public static class RoomEdit
         for (int i = list.Count - 1; i >= 0; i--)
         {
             var t = list[i];
-            // 图块起点所在格命中区域即删（与 PaintTileCell 的格对齐一致）
+            // delete when the tile's origin cell is inside the hit region (same cell alignment as PaintTileCell)
             int col = (int)Math.Floor(t.X / (float)cellW);
             int row = (int)Math.Floor(t.Y / (float)cellH);
             if (seeds.Contains(new Point(col, row)))
@@ -600,8 +600,8 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 计算 origin 所在的连通格区域（同图源；空白则连通空白）。
-    /// 返回格子索引坐标 (col,row)，与格子像素坐标的换算是 (col*cellW, row*cellH)。
+    /// Computes the connected cell region containing origin (same source; empty space connects empty space).
+    /// Returns cell index coordinates (col,row); the conversion to cell pixel coordinates is (col*cellW, row*cellH).
     /// </summary>
     private static List<Point>? FloodRegion(UndertaleRoom room, UndertaleRoom.Layer layer, PointF origin,
         SizeF emptyCell, out UndertaleRoom.Tile? seed, out int cellW, out int cellH)
@@ -612,7 +612,7 @@ public static class RoomEdit
         var list = layer.AssetsData?.LegacyTiles;
         if (list == null) return null;
         seed = TileAtPoint(layer, origin);
-        // 点在空白处时按刷子尺寸切格（否则会按 8x8 落下大图块、互相重叠）
+        // On empty space, slice cells by brush size (otherwise large tiles would land on an 8x8 grid and overlap each other)
         var size = seed != null ? TileWorldSize(seed) : emptyCell;
         cellW = CellSize(size.Width);
         cellH = CellSize(size.Height);
@@ -622,7 +622,7 @@ public static class RoomEdit
         int sx = (int)Math.Floor(origin.X / cellW);
         int sy = (int)Math.Floor(origin.Y / cellH);
         if (sx < 0 || sy < 0 || sx >= cols || sy >= rows) return null;
-        // 本地函数不能捕获 out 参数（CS1628）→ 先复制到局部量
+        // local functions cannot capture out parameters (CS1628) → copy to a local first
         int cw = cellW, ch = cellH;
         var seedTile = seed;
         bool seedEmpty = seedTile == null;
@@ -685,7 +685,7 @@ public static class RoomEdit
         return name;
     }
 
-    /// <summary>排序后的图层列表（小 depth = 靠前）。依赖 UTMT 的 RearrangeLayers。</summary>
+    /// <summary>Layer list in draw order (smaller depth = in front). Relies on UTMT's RearrangeLayers.</summary>
     public static void SortLayers(UndertaleRoom room)
     {
         if (room.Layers == null || room.Layers.Count == 0) return;
@@ -882,7 +882,7 @@ public static class RoomEdit
         if (room.Layers.Count > 0) room.UpdateBGColorLayer();
     }
 
-    /// <summary>delta&lt;0 = 往列表上方（更靠前、depth 更小）挪一层。</summary>
+    /// <summary>delta&lt;0 = move one layer up the list (more in front, smaller depth).</summary>
     public static bool MoveLayer(UndertaleRoom room, UndertaleRoom.Layer layer, int delta)
     {
         if (room?.Layers == null || layer == null || delta == 0) return false;
@@ -952,7 +952,7 @@ public static class RoomEdit
     }
 
     /// <summary>
-    /// 深拷贝一层（实例/图块重新分配全局唯一 ID）。withContent=false 只复制结构。
+    /// Deep-copies one layer (instances/tiles get new globally unique IDs). withContent=false copies only the structure.
     /// </summary>
     public static UndertaleRoom.Layer CloneLayer(UndertaleData data, UndertaleRoom ownerRoom, UndertaleRoom.Layer src,
         ref uint nextInstanceId, ref uint nextTileId, bool withContent = true)
@@ -972,9 +972,9 @@ public static class RoomEdit
             EffectType = src.EffectType,
             EffectProperties = CloneEffectProperties(src.EffectProperties),
         };
-        // 注意：ParentRoom 必须在 Data 赋值之后再挂 —— Layer.ParentRoom 的 setter 才会走 UpdateParentRoom()
-        // 给 BackgroundData/TilesData 设置 ParentLayer；先挂 ParentRoom 再放 Data 会导致 ParentLayer 永远是 null，
-        // 之后给 BackgroundData.Sprite 赋值时 setter 里的 ParentLayer?.ParentRoom?... 解引用就会 NRE（实测）。
+        // Note: ParentRoom must be attached after Data is assigned — only then does Layer.ParentRoom's setter call UpdateParentRoom()
+        // to set ParentLayer on BackgroundData/TilesData; attaching ParentRoom before assigning Data leaves ParentLayer null forever,
+        // and a later assignment to BackgroundData.Sprite dereferences ParentLayer?.ParentRoom?... in the setter and throws NRE (observed).
         UndertaleRoom.Layer.LayerData newData;
         switch (src.LayerType)
         {
@@ -1025,7 +1025,7 @@ public static class RoomEdit
             case UndertaleRoom.LayerType.Background:
                 var bd = new UndertaleRoom.Layer.LayerBackgroundData();
                 dst.Data = bd;
-                dst.ParentRoom = ownerRoom; // UpdateParentRoom() 才会把 bd.ParentLayer 指向 dst
+                dst.ParentRoom = ownerRoom; // only UpdateParentRoom() points bd.ParentLayer at dst
                 if (src.BackgroundData != null)
                 {
                     var s = src.BackgroundData;
@@ -1077,7 +1077,7 @@ public static class RoomEdit
         return dst;
     }
 
-    /// <summary>用模板建一个新房间（withContent=false = 空白房间），并登记进 ROOM / RoomOrder。</summary>
+    /// <summary>Creates a new room from a template (withContent=false = blank room) and registers it in ROOM / RoomOrder.</summary>
     public static UndertaleRoom CreateRoom(UndertaleData data, UndertaleRoom template, string name, bool withContent)
     {
         var room = new UndertaleRoom

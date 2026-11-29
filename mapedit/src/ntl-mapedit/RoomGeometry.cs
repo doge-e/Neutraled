@@ -42,19 +42,19 @@ public static class RoomGeometry
         => inst.ObjectDefinition == null || inst.ObjectDefinition.Sprite == null || !inst.ObjectDefinition.Visible;
 
     /// <summary>
-    /// 拾取光标下的实例：按层深从近到远、每层从后往前找第一个包含该点的实体。
-    /// 画布左键选择与右键菜单共用这一份逻辑（菜单必须和「看到的是谁」一致）。
-    /// <paramref name="isLayerLocked"/> 非空时，被它判为锁定的图层整层跳过（P1-1：锁定层不可点选）。
+    /// Picks the instance under the cursor: by layer depth from near to far, and within each layer from back to front, the first entity that contains the point.
+    /// Canvas left-click selection and the right-click menu share this logic (the menu must agree with "who you see").
+    /// When <paramref name="isLayerLocked"/> is non-null, a layer it reports as locked is skipped entirely (P1-1: locked layers cannot be clicked).
     /// </summary>
     public static UndertaleRoom.GameObject? PickInstance(UndertaleRoom? room, PointF world, bool showHelpers,
         Func<UndertaleRoom.Layer, bool>? isLayerLocked = null)
         => PickAll(room, world, showHelpers, isLayerLocked).FirstOrDefault();
 
     /// <summary>
-    /// 光标下的**全部**命中实例，顺序与 <see cref="PickInstance"/> 的拾取顺序一致：
-    /// 层深升序（越小越靠前 = 越靠近观察者），同层内从列表尾往头（后画的盖住先画的）。
-    /// 「重叠对象循环选中」用它拿到整摞候选，PickInstance 就是这里的第 0 个。
-    /// 纯几何/纯数据，不碰 UI，可直接在自测里断言。
+    /// **All** hit instances under the cursor, in the same order as <see cref="PickInstance"/> picks them:
+    /// layer depth ascending (smaller is more in front = closer to the viewer), and within a layer from list tail to head (drawn later covers drawn earlier).
+    /// "Cycle through overlapping objects" uses it to get the whole stack of candidates; PickInstance is simply item 0 here.
+    /// Pure geometry/pure data, touches no UI, so the self-test can assert it directly.
     /// </summary>
     public static List<UndertaleRoom.GameObject> PickAll(UndertaleRoom? room, PointF world, bool showHelpers,
         Func<UndertaleRoom.Layer, bool>? isLayerLocked = null)
@@ -79,11 +79,11 @@ public static class RoomGeometry
     }
 
     /// <summary>
-    /// 重叠对象循环选中的「下一个」（P0-9）：<paramref name="hits"/> 是 <see cref="PickAll"/> 的顺序。
-    /// 当前唯一选中的实例也在 hits 里时返回它后面的那个（末尾回到 0），否则返回最靠前的命中。
-    /// 取「唯一选中」而不是「命中第 0 个」是为了让连续点击真的在整摞里转圈：
-    /// 选中第 2 个后再点，命中第 0 个 → 下一步给第 3 个，而不是弹回第 1 个。
-    /// 纯函数（不碰 UI/文档），循环语义由自测断言。
+    /// The "next" step of cycle-through-overlapping-objects (P0-9): <paramref name="hits"/> is in <see cref="PickAll"/> order.
+    /// If the single selected instance is also in hits, returns the one after it (end wraps to 0); otherwise returns the frontmost hit.
+    /// Taking "the single selection" instead of "hit 0" is what makes repeated clicks really go round the whole stack:
+    /// after selecting #2 and clicking again, the hit is #0 -> the next step gives #3 instead of bouncing back to #1.
+    /// Pure function (touches no UI/document); the cycle semantics are asserted by the self-test.
     /// </summary>
     public static UndertaleRoom.GameObject? NextInCycle(
         IReadOnlyList<UndertaleRoom.GameObject> hits,
@@ -100,10 +100,10 @@ public static class RoomGeometry
     }
 
     /// <summary>
-    /// 房间内容包围盒（P1-14）：房间矩形（0,0,Width,Height）∪ 可见图层的实例框 ∪ 图块框 ∪ 原生瓦片格框。
-    /// FitToView 用它决定「适应窗口」的范围 —— 只看房间矩形会把画在房间边界外的实例挤到视野外，
-    /// 只看实例又会在空房间里缩放到无意义的大小。隐藏图层不算内容（看不见的东西不该撑大视野）。
-    /// 纯数据函数，自测可直接断言。
+    /// Room content bounding box (P1-14): the room rectangle (0,0,Width,Height) plus the instance boxes, tile boxes and native tile cell boxes of visible layers.
+    /// FitToView uses it for the "fit to window" range - the room rectangle alone pushes instances drawn outside the room bounds out of view,
+    /// while instances alone shrink to a meaningless size in an empty room. Hidden layers do not count as content (invisible things should not inflate the view).
+    /// Pure data function, the self-test can assert it directly.
     /// </summary>
     public static RectangleF ContentBounds(UndertaleRoom? room, bool showHelpers)
     {
@@ -129,7 +129,7 @@ public static class RoomGeometry
                 foreach (var t in tiles)
                 {
                     var size = RoomEdit.TileWorldSize(t);
-                    // ScaleX/ScaleY 为负时 X/Y 仍是锚点，左边界要往回收（与 Bounds 的归一化同理）。
+                    // When ScaleX/ScaleY are negative, X/Y is still the anchor, so the left edge has to move back inward (same reasoning as the normalization in Bounds).
                     float tx = MathF.Min(t.X, t.X + t.Width * t.ScaleX);
                     float ty = MathF.Min(t.Y, t.Y + t.Height * t.ScaleY);
                     bounds = RectangleF.Union(bounds, new RectangleF(tx, ty, size.Width, size.Height));
@@ -139,7 +139,7 @@ public static class RoomGeometry
             if (td?.TileData != null)
             {
                 var (cw, ch) = NativeTiles.CellSize(layer);
-                // 原生瓦片的世界坐标要加上图层偏移（与 NativeTiles.CellAt 的换算互逆）。
+                // Native tiles' world coordinates need the layer offset added (inverse of the conversion in NativeTiles.CellAt).
                 float ox = layer.XOffset;
                 float oy = layer.YOffset;
                 for (int y = 0; y < td.TileData.Length; y++)

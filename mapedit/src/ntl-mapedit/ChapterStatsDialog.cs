@@ -4,9 +4,9 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 章节统计与数据质检（P2-8）。**只读**：只统计与展示，不修改任何房间数据。
-/// 表格可排序、规则可勾选、双击某行跳到该房间（通过构造时传入的回调，窗口不自己操作编辑器）。
-/// 所有统计逻辑都在 <see cref="ChapterStats"/> 里，本类只负责界面。
+/// Chapter statistics and data QA (P2-8). **Read-only**: counts and displays only, never modifies any room data.
+/// The table can be sorted, rules can be checked, and double-clicking a row jumps to that room (through a callback passed in at construction; the window never drives the editor itself).
+/// All statistics logic lives in <see cref="ChapterStats"/>; this class only handles the UI.
 /// </summary>
 public sealed class ChapterStatsDialog : Form
 {
@@ -23,10 +23,10 @@ public sealed class ChapterStatsDialog : Form
     private int _sortColumn = -1;
     private bool _sortAscending = true;
 
-    /// <summary>当前表格里的行（排序后的顺序；自测可断言内容）。</summary>
+    /// <summary>Rows currently in the table (in sorted order; self-tests can assert on the contents).</summary>
     public IReadOnlyList<ChapterStatsRow> Rows => _rows;
 
-    /// <summary>当前勾选的质检规则（没勾任何一条 = 只统计不质检）。</summary>
+    /// <summary>QA rules currently checked (none checked = statistics only, no QA).</summary>
     public IReadOnlyList<ChapterIssueKind> ActiveRules
     {
         get
@@ -211,7 +211,7 @@ public sealed class ChapterStatsDialog : Form
     private void RefreshRows()
     {
         _rows = ChapterStats.Build(_game.Data, ActiveRules);
-        _sortColumn = -1;   // 规则变了以后旧排序意义不大，回到 data.Rooms 顺序
+        _sortColumn = -1;   // After the rules change the old sort means little; go back to data.Rooms order
         Populate();
     }
 

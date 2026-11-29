@@ -5,9 +5,9 @@ using System.Text.Json;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 启动便利设置：记住「默认打开哪个章节」，并决定双击/无参数启动时打开哪个 data.win。
-/// 设置文件放在 %LOCALAPPDATA%\DRMapEditor\settings.json，与最近文件记录同一个目录（不污染游戏目录）。
-/// 解析顺序：显式设置的章节 → 最近打开的文件 → chapter1（再找不到就依次试其它章节 / 原版基线）。
+/// Startup convenience settings: remember "which chapter opens by default", and decide which data.win a double-click / argument-less launch opens.
+/// The settings file lives in %LOCALAPPDATA%\DRMapEditor\settings.json, the same directory as the recent-files list (so the game directory is not polluted).
+/// Resolution order: explicitly set chapter -> most recently opened file -> chapter1 (then the other chapters in turn / the vanilla baseline).
 /// </summary>
 public sealed class StartupSettings
 {
@@ -15,13 +15,13 @@ public sealed class StartupSettings
     public const int MaxChapter = 5;
     public const string AutoChapter = "auto";
 
-    /// <summary>auto 或 chapter1..chapter5。</summary>
+    /// <summary>auto or chapter1..chapter5.</summary>
     public string DefaultChapter { get; set; } = AutoChapter;
 
-    /// <summary>左侧房间列表按「剧情线性流程」排序（支线紧跟主线、测试/旧版归到底部分组）。</summary>
+    /// <summary>Sort the room list on the left by "linear story flow" (side rooms right after their mainline room, test/legacy rooms into the bottom group).</summary>
     public bool SortRoomsByFlow { get; set; } = true;
 
-    /// <summary>保存文档时自动重新生成 Neutraled mod（对话/战斗/剧情/文本改写都不用手动点生成）。</summary>
+    /// <summary>Regenerate the Neutraled mod automatically when a document is saved (dialogue/battle/cutscene/text rewrites no longer need a manual Generate click).</summary>
     public bool AutoGenerateMod { get; set; } = true;
 
     public static string DefaultFile => Path.Combine(
@@ -57,13 +57,13 @@ public sealed class StartupSettings
         }
         catch
         {
-            // 坏设置文件按默认处理；保存时会整体重写（另有 .bad 备份）。
+            // A bad settings file is treated as defaults; saving rewrites it wholesale (with a .bad backup).
         }
         s.DefaultChapter = NormalizeChapter(s.DefaultChapter);
         return s;
     }
 
-    /// <summary>保存；坏文件先备份成 settings.json.bad-时间戳，再原子替换。</summary>
+    /// <summary>Save; a bad file is first backed up as settings.json.bad-<timestamp>, then atomically replaced.</summary>
     public void Save(string? file = null)
     {
         file ??= DefaultFile;
@@ -131,7 +131,7 @@ public sealed class StartupSettings
     public sealed record TargetInfo(string Path, bool FromDefault, string Source, int Chapter, bool IsBaseline);
 
     /// <summary>
-    /// 解析启动目标。不修改任何文件；只在磁盘上查找。
+    /// Resolves the startup target. Modifies no files; only looks on disk.
     /// </summary>
     public static TargetInfo ResolveTarget(string? gameRoot, string? recentPath, string? settingsFile = null)
     {

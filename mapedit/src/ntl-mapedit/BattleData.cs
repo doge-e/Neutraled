@@ -4,36 +4,36 @@ using System.Text.Json.Serialization;
 
 namespace NtlMapEdit;
 
-// ------------------------------------------------------------------ 模型
-// 编辑器/生成器/运行时三处共用同一份 schema；运行时 JSON 由 GML 用 json_parse 读成 struct。
+// ------------------------------------------------------------------ Model
+// The editor / generator / runtime all share this one schema; at runtime the JSON is read by GML with json_parse into a struct.
 
 public sealed class BattlesFile
 {
     public int Version { get; set; } = 1;
     public BattleModInfo Mod { get; set; } = new();
     public List<BattleDef> Battles { get; set; } = new();
-    /// <summary>纯对话配置（绑定地图实体；玩家靠近按 Z 时由生成的 mod 播放）。</summary>
+    /// <summary>Dialogue-only config (bound to a map entity; the generated mod plays it when the player walks up and presses Z).</summary>
     public List<DialogueDef> Dialogues { get; set; } = new();
-    /// <summary>简单剧情（cutscene）：绑定地图实体，按 Z 或走进半径触发，按步骤驱动人物移动/转向/换动作/对话。</summary>
+    /// <summary>Simple cutscene: bound to a map entity, triggered by Z or by walking into the radius; drives the character through movement/turning/action changes/dialogue step by step.</summary>
     public List<CutsceneDef> Cutscenes { get; set; } = new();
-    /// <summary>mod 设置项：生成后注册到游戏内 Neutraled「Mod 设置」面板，可实时影响 mod 功能。</summary>
+    /// <summary>Mod setting: after generation it is registered in the in-game Neutraled "Mod settings" panel and can affect mod features live.</summary>
     public List<SettingDef> Settings { get; set; } = new();
-    /// <summary>原版对话文本覆盖：按 lang key 改写原版台词（不改 data.win，生成 mod 后由 ntl_set_lang_string 生效）。</summary>
+    /// <summary>Vanilla dialogue text override: rewrites vanilla lines by lang key (data.win is untouched; it takes effect through ntl_set_lang_string once the mod is generated).</summary>
     public List<TextOverrideDef> TextOverrides { get; set; } = new();
 
-    /// <summary>原版代码覆盖：按代码条目名整体替换（改原版实体的对话/战斗/剧情逻辑；生成 mod.json 的 codeOverrides 段）。</summary>
+    /// <summary>Vanilla code override: replaces whole code entries by name (changes the dialogue/battle/cutscene logic of vanilla entities; generates the codeOverrides section of mod.json).</summary>
     public List<CodeOverrideDef> CodeOverrides { get; set; } = new();
 
-    /// <summary>地图/房间差分：相对原版基线的改动（保存时重新 diff 得到，生成 mod.json 的 roomPatches 段）。</summary>
+    /// <summary>Map/room diff: changes relative to the vanilla baseline (re-diffed on save; generates the roomPatches section of mod.json).</summary>
     public List<RoomPatch> RoomPatches { get; set; } = new();
 
-    /// <summary>编辑时新建的房间（roomPatches 表达不了「新建」，走 builder 的 rooms 段；只支持空房间）。</summary>
+    /// <summary>Rooms created in the editor (roomPatches cannot express "creation", so they go through the builder's rooms section; only empty rooms are supported).</summary>
     public List<NewRoomDef> NewRooms { get; set; } = new();
 
     /// <summary>
-    /// 房间改名后，把配置里所有指向旧名的引用（战斗/对话/剧情的绑定房间与触发房间、结束效果的去向房间、
-    /// 文本覆盖的来源房间）一起改成新名。不做这一步的话：基线里改名后 assets 中已无旧名，Validate 会报
-    /// 「data.win 里没有房间 X」并阻断 mod 生成（真机/QA full10 实测踩过）。
+    /// After a room is renamed, every reference to the old name in the config (bound and trigger rooms of battles/dialogues/cutscenes, destination rooms of end effects,
+    /// source rooms of text overrides) is renamed too. Without this step the baseline no longer has the old name in assets after the rename, and Validate reports
+    /// "no room X in data.win" and blocks mod generation (hit in practice on a real device / QA full10).
     /// </summary>
     public int RenameRoomReferences(string oldName, string newName)
     {
@@ -71,35 +71,35 @@ public sealed class BattlesFile
 }
 
 /// <summary>
-/// 一条原版文本覆盖。key 是原版 lang key（如 obj_dialoguer_... 或 stringsetloc 的第二个参数）；
-/// 生成 mod 时写成 ntl_set_lang_string(key, text)，运行时直接改 global.lang_map。
+/// One vanilla text override. The key is a vanilla lang key (e.g. obj_dialoguer_... or the second argument of stringsetloc);
+/// when generating the mod it becomes ntl_set_lang_string(key, text), which changes global.lang_map directly at runtime.
 /// </summary>
 public sealed class TextOverrideDef
 {
     public string Key { get; set; } = "";
     public string Text { get; set; } = "";
-    /// <summary>来源房间（便于在编辑器里按房间过滤；生成时不使用）。</summary>
+    /// <summary>Source room (convenient for filtering by room in the editor; not used at generation).</summary>
     public string Room { get; set; } = "";
-    /// <summary>来源对象/事件（只作记录）。</summary>
+    /// <summary>Source object/event (record only).</summary>
     public string ObjectName { get; set; } = "";
     public string EventName { get; set; } = "";
-    /// <summary>编辑前的原版文本（只作记录，方便恢复/对比）。</summary>
+    /// <summary>Vanilla text before editing (record only, convenient for restoring/comparing).</summary>
     public string Original { get; set; } = "";
 }
 
 /// <summary>
-/// 原版代码条目覆盖：按 code entry 名（如 gml_Object_obj_readable_room1_Other_10）整体替换成用户改过的 GML。
-/// 生成 mod 时写成 objects/code/&lt;条目名&gt;.gml，并在 mod.json 的 codeOverrides 段声明；
-/// 部署器（builder/Injector.cs）按名找到 data.win 里已存在的条目直接重编译替换 —— 因此对象本身、
-/// 事件挂载关系都不动，只改代码，这正是「像改自己的代码一样改原版实体」需要的最小改动面。
+/// Vanilla code entry override: replaces a whole code entry by name (e.g. gml_Object_obj_readable_room1_Other_10) with the user-edited GML.
+/// When generating the mod it is written as objects/code/&lt;entry name&gt;.gml and declared in the codeOverrides section of mod.json;
+/// the deployer (builder/Injector.cs) finds the existing entry in data.win by name and recompiles it in place — so the object itself
+/// and its event bindings stay untouched and only code changes, which is exactly the minimal surface "edit vanilla entities like your own code" needs.
 /// </summary>
 public sealed class CodeOverrideDef
 {
-    /// <summary>代码条目名（data.Code 里的 Name，如 gml_Object_obj_x_Other_10 / gml_RoomCC_&lt;room&gt;_&lt;n&gt;_Create）。</summary>
+    /// <summary>Code entry name (the Name in data.Code, e.g. gml_Object_obj_x_Other_10 / gml_RoomCC_&lt;room&gt;_&lt;n&gt;_Create).</summary>
     public string CodeName { get; set; } = "";
-    /// <summary>覆盖后的完整 GML 源码。</summary>
+    /// <summary>The complete overriding GML source.</summary>
     public string Text { get; set; } = "";
-    /// <summary>来源对象/事件（只作记录，便于在编辑器里认出来）。</summary>
+    /// <summary>Source object/event (record only, so it can be recognised in the editor).</summary>
     public string ObjectName { get; set; } = "";
     public string EventName { get; set; } = "";
     public string Room { get; set; } = "";
@@ -111,7 +111,7 @@ public sealed class BattleModInfo
     public string Name { get; set; } = "Neutraled Battle";
     public string Author { get; set; } = "doge-e";
     public string Version { get; set; } = "1.0.0";
-    /// <summary>部署进哪个产物叶子：chapter1..5 / root。</summary>
+    /// <summary>Which output leaf it is deployed into: chapter1..5 / root.</summary>
     public string Leaf { get; set; } = "chapter1";
     public string Description { get; set; } = "";
     public bool Enabled { get; set; } = true;
@@ -119,20 +119,20 @@ public sealed class BattleModInfo
 
 public sealed class BattleDef
 {
-    /// <summary>绑定的地图房间名（由地图编辑器选中实体时自动填入）。</summary>
+    /// <summary>Bound map room name (filled in automatically when the entity is selected in the map editor).</summary>
     public string Room { get; set; } = "";
-    /// <summary>绑定的地图实例 ID（GameObject.InstanceID，全数据唯一）。</summary>
+    /// <summary>Bound map instance ID (GameObject.InstanceID, unique across the whole data).</summary>
     public uint InstanceId { get; set; }
-    /// <summary>绑定实例的对象名（换回地图时用于定位/显示）。</summary>
+    /// <summary>Object name of the bound instance (used to locate/display it when switching back to the map).</summary>
     public string ObjectName { get; set; } = "";
-    /// <summary>绑定实例在地图上的坐标（生成触发条件时用）。</summary>
+    /// <summary>Map coordinates of the bound instance (used to generate trigger conditions).</summary>
     public double InstanceX { get; set; } = -1;
     public double InstanceY { get; set; } = -1;
     public string Id { get; set; } = "battle1";
     public string Name { get; set; } = "Battle 1";
-    /// <summary>encounter = 进入战斗界面；overworld = 在地图上打弹幕。</summary>
+    /// <summary>encounter = enter the battle screen; overworld = fight a barrage on the map.</summary>
     public string Kind { get; set; } = "encounter";
-    /// <summary>auto = 进入房间/半径自动开战；interact = 玩家面对绑定实体按 Z/Enter 才开战。</summary>
+    /// <summary>auto = start as soon as the room/radius is entered; interact = start only when the player faces the bound entity and presses Z/Enter.</summary>
     public string TriggerMode { get; set; } = "auto";
     public bool Enabled { get; set; } = true;
     public string StartMessage { get; set; } = "";
@@ -156,7 +156,7 @@ public sealed class TriggerDef
     public double Y { get; set; }
     public double Radius { get; set; }
     public bool Once { get; set; } = true;
-    /// <summary>跨重启仍只触发一次（用 ntl_mod_data 持久化；勾选后重启游戏也不会重复触发）。</summary>
+    /// <summary>Trigger only once even across restarts (persisted with ntl_mod_data; once ticked it will not trigger again after restarting the game).</summary>
     public bool PersistOnce { get; set; }
 }
 
@@ -177,7 +177,7 @@ public sealed class EnemyDef
     public string Comment { get; set; } = "";
     public string ActMessage { get; set; } = "";
     public List<string> Acts { get; set; } = new() { "Check", "Talk" };
-    /// <summary>出现位置；-1 = 自动（右侧 540, 按槽位纵向排列）。</summary>
+    /// <summary>Spawn position; -1 = automatic (540 on the right, stacked vertically by slot).</summary>
     public double X { get; set; } = -1;
     public double Y { get; set; } = -1;
 }
@@ -191,11 +191,11 @@ public sealed class TurnDef
 
 public sealed class BarrageDef
 {
-    /// <summary>obj_dbulletcontroller 的 type 编号（决定弹幕形状）。</summary>
+    /// <summary>obj_dbulletcontroller's type index (determines the barrage shape).</summary>
     public int Type { get; set; }
-    /// <summary>同一回合创建几个控制器（叠加出更多弹幕）。</summary>
+    /// <summary>How many controllers to create in the same turn (stacked to produce more bullets).</summary>
     public int Count { get; set; } = 1;
-    /// <summary>伤害；0 = 用敌人 AT×5。</summary>
+    /// <summary>Damage; 0 = use the enemy's AT×5.</summary>
     public double Damage { get; set; }
     public double Ratio { get; set; } = 1.0;
     public int TimerMax { get; set; } = 12;
@@ -203,9 +203,9 @@ public sealed class BarrageDef
     public int Side { get; set; } = 1;
     public double GrazePoints { get; set; } = 1;
     public double TimePoints { get; set; } = 1;
-    /// <summary>随机候选 type（非空时每回合随机挑一个，实现「随机弹幕」）。</summary>
+    /// <summary>Random candidate types (when non-empty, one is picked at random each turn, giving "random barrage").</summary>
     public List<int> RandomTypes { get; set; } = new();
-    /// <summary>ratio 随机浮动（±该值）。</summary>
+    /// <summary>Random ratio jitter (±this value).</summary>
     public double RandomRatio { get; set; }
     public int Delay { get; set; }
 }
@@ -222,7 +222,7 @@ public sealed class EffectDef
 
 public sealed class OverworldDef
 {
-    /// <summary>danmaku = 原地躲弹幕；encounter = 碰到就进入战斗界面。</summary>
+    /// <summary>danmaku = dodge bullets in place; encounter = touching it enters the battle screen.</summary>
     public string Mode { get; set; } = "danmaku";
     public int Duration { get; set; } = 300;
     public int ContactDamage { get; set; } = 4;
@@ -233,7 +233,7 @@ public sealed class OverworldDef
 
 public sealed class PatternDef
 {
-    /// <summary>rain（从上方落）/ ring（环形）/ aim（朝玩家）/ wall（横向墙）。</summary>
+    /// <summary>rain (falls from above) / ring (circular) / aim (towards the player) / wall (horizontal wall).</summary>
     public string Kind { get; set; } = "rain";
     public int Interval { get; set; } = 20;
     public int Count { get; set; } = 3;
@@ -247,7 +247,7 @@ public sealed class PatternDef
     public double RandomSpeed { get; set; }
 }
 
-/// <summary>纯对话实体：绑定地图实例，玩家靠近按 Z（原版交互键）时由生成的 mod 播放多行文本。</summary>
+/// <summary>Dialogue-only entity: bound to a map instance; the generated mod plays several lines when the player walks up and presses Z (the vanilla interact key).</summary>
 public sealed class DialogueDef
 {
     public string Room { get; set; } = "";
@@ -258,17 +258,17 @@ public sealed class DialogueDef
     public string Id { get; set; } = "dialogue1";
     public string Name { get; set; } = "对话 1";
     public bool Enabled { get; set; } = true;
-    /// <summary>interact = 靠近后按 Z/Enter 触发；area = 走进触发半径自动播放。</summary>
+    /// <summary>interact = trigger by pressing Z/Enter when close; area = play automatically when walking into the trigger radius.</summary>
     public string Mode { get; set; } = "interact";
-    /// <summary>说话者（留空 = 不显示名字，纯旁白）。仅作配置记录，原版纯文本对话不画名字。</summary>
+    /// <summary>Speaker (empty = no name shown, pure narration). Config record only; vanilla plain-text dialogue draws no name.</summary>
     public string Speaker { get; set; } = "";
-    /// <summary>按顺序显示的文本行；"%"/ 由运行时自动加在原版 obj_writer 需要的行尾。</summary>
+    /// <summary>Text lines shown in order; "%"/ is appended at runtime to the line ends that vanilla obj_writer needs.</summary>
     public List<string> Lines { get; set; } = new();
     public TriggerDef Trigger { get; set; } = new();
     public EffectDef End { get; set; } = new();
 }
 
-/// <summary>简单剧情：进入指定区域（area）或交互指定实体（interact）后播放一串步骤，结束后执行 effects。</summary>
+/// <summary>Simple cutscene: after entering the given area (area) or interacting with the given entity (interact), plays a sequence of steps and runs effects when finished.</summary>
 public sealed class CutsceneDef
 {
     public string Room { get; set; } = "";
@@ -279,7 +279,7 @@ public sealed class CutsceneDef
     public string Id { get; set; } = "cutscene1";
     public string Name { get; set; } = "剧情 1";
     public bool Enabled { get; set; } = true;
-    /// <summary>interact = 靠近后按 Z/Enter 触发；area = 走进触发半径自动触发。</summary>
+    /// <summary>interact = trigger by pressing Z/Enter when close; area = trigger automatically when walking into the trigger radius.</summary>
     public string Mode { get; set; } = "interact";
     public TriggerDef Trigger { get; set; } = new();
     public List<CutsceneStep> Steps { get; set; } = new();
@@ -287,9 +287,9 @@ public sealed class CutsceneDef
 }
 
 /// <summary>
-/// 剧情步骤。actor 目前支持 player（玩家）与 trigger（本段剧情绑定的地图实体）。
-/// kind 语义：wait 等 N 帧；move 在 N 帧内从当前位置移到 (x,y)；face 立即转向；action 换精灵/帧后停留 N 帧；
-/// dialogue 播放多行文本（结束后继续）；flag 立即设/清 flag；message 只写日志并停留 N 帧。
+/// Cutscene steps. actor currently supports player (the player) and trigger (the map entity this cutscene is bound to).
+/// kind semantics: wait waits N frames; move moves from the current position to (x,y) over N frames; face turns immediately; action switches sprite/frame and then holds for N frames;
+/// dialogue plays several text lines (continues afterwards); flag sets/clears a flag immediately; message only writes a log line and holds for N frames.
 /// </summary>
 public sealed class CutsceneStep
 {
@@ -301,41 +301,41 @@ public sealed class CutsceneStep
     public string Direction { get; set; } = "right";
     public string Sprite { get; set; } = "";
     public int ImageIndex { get; set; }
-    /// <summary>-1 = 不修改 image_speed。</summary>
+    /// <summary>-1 = do not change image_speed.</summary>
     public double ImageSpeed { get; set; } = -1;
     public List<string> Lines { get; set; } = new();
     public List<int> SetFlags { get; set; } = new();
     public List<int> ClearFlags { get; set; } = new();
     public string Message { get; set; } = "";
-    /// <summary>sound 步骤：要播放的音效资源名（asset_get_index 可用；也接受 snd_play 包装）。</summary>
+    /// <summary>sound step: resource name of the sound to play (asset_get_index works; a snd_play wrapper is accepted too).</summary>
     public string Sound { get; set; } = "";
-    /// <summary>sound 步骤的音量/增益（0-1，默认 1）。shake 步骤复用 Frames=持续帧数、X=强度。</summary>
+    /// <summary>Volume/gain of the sound step (0-1, default 1). shake steps reuse Frames = duration in frames and X = strength.</summary>
     public double Gain { get; set; } = 1;
 
-    // ---------------- 原版代码引用（kind = event / script）
-    /// <summary>event 步骤：要在哪个对象的实例上执行（对象名；留空 = 在触发点/玩家上执行）。</summary>
+    // ---------------- Vanilla code references (kind = event / script)
+    /// <summary>event step: on which object's instance to execute (object name; empty = execute at the trigger point / on the player).</summary>
     public string EvObject { get; set; } = "";
-    /// <summary>原版脚本名（如 gml_Object_obj_x_Step_0）；运行时 asset_get_index + script_execute。</summary>
+    /// <summary>Vanilla script name (e.g. gml_Object_obj_x_Step_0); at runtime asset_get_index + script_execute.</summary>
     public string Script { get; set; } = "";
-    /// <summary>事件类型 / 子类型（仅作记录与选择器回显；真正执行靠 Script 名）。</summary>
+    /// <summary>Event type / subtype (record and picker echo only; execution relies on the Script name).</summary>
     public int EvType { get; set; } = -1;
     public int EvSub { get; set; } = -1;
-    /// <summary>给用户看的说明（如「obj_x 的 Step」）。</summary>
+    /// <summary>Description shown to the user (e.g. "obj_x's Step").</summary>
     public string Note { get; set; } = "";
 }
 
-/// <summary>游戏内 Mod 设置项（注册到 Neutraled「Mod 设置」面板，开关实时影响生成 mod 的功能）。</summary>
+/// <summary>In-game mod setting (registered in the Neutraled "Mod settings" panel; toggles affect the generated mod's features live).</summary>
 public sealed class SettingDef
 {
     public string Id { get; set; } = "setting1";
     public string Label { get; set; } = "设置 1";
     /// <summary>bool | choice | int。</summary>
     public string Type { get; set; } = "bool";
-    /// <summary>默认值：bool 用 1/0；choice 用选项的 value；int 用数字字符串。</summary>
+    /// <summary>Default value: 1/0 for bool; the option's value for choice; a numeric string for int.</summary>
     public string Value { get; set; } = "1";
     public List<SettingOption> Options { get; set; } = new();
     public string Description { get; set; } = "";
-    /// <summary>实时功能绑定：none / battlesEnabled / overworldEnabled / dialoguesEnabled / cutscenesEnabled / barrageDamagePercent。</summary>
+    /// <summary>Live feature binding: none / battlesEnabled / overworldEnabled / dialoguesEnabled / cutscenesEnabled / barrageDamagePercent.</summary>
     public string Feature { get; set; } = "none";
     public int Min { get; set; }
     public int Max { get; set; } = 100;
@@ -348,7 +348,7 @@ public sealed class SettingOption
     public string Value { get; set; } = "";
 }
 
-// ------------------------------------------------------------------ 读 / 写 / 校验
+// ------------------------------------------------------------------ Read / write / validate
 
 public sealed class ValidationIssue
 {
@@ -385,13 +385,13 @@ public static class BattleJson
 
 public sealed class BattleProject
 {
-    /// <summary>sidecar 文件名：与 data.win 同目录，<win 文件名>.ntlbattle.json。</summary>
+    /// <summary>Sidecar file name: in the same directory as data.win, <win file name>.ntlbattle.json.</summary>
     public static string SidecarFor(string winPath) => winPath + ".ntlbattle.json";
 
     /// <summary>
-    /// 编辑用的 sidecar 路径。live data.win 仍放同目录；原版基线（backup/…）不放存档备份目录，
-    /// 统一收到 &lt;gameRoot&gt;\Neutraled\editor\baseline_&lt;章节&gt;.ntlbattle.json，
-    /// 这样「打开原版 data 直接编辑对话/战斗/剧情」不会往 backup 里写任何东西，也不会丢。
+    /// Sidecar path used for editing. Live data.win stays in the same directory; the vanilla baseline (backup/…) does not go into the save-backup directory,
+    /// but is collected under &lt;gameRoot&gt;\Neutraled\editor\baseline_&lt;chapter&gt;.ntlbattle.json,
+    /// so "open vanilla data and edit dialogue/battles/cutscenes directly" writes nothing into backup and loses nothing.
     /// </summary>
     public static string SidecarForEdit(string winPath, string? gameRoot)
     {
@@ -403,7 +403,7 @@ public sealed class BattleProject
         return Path.Combine(dir, "baseline_" + leaf + ".ntlbattle.json");
     }
 
-    /// <summary>从 data.win 路径推断部署叶子：…\chapter3_windows\data.win → chapter3；其余 → root。</summary>
+    /// <summary>Infers the deploy leaf from the data.win path: …\chapter3_windows\data.win → chapter3; anything else → root.</summary>
     public static string ChapterLeaf(string winPath)
     {
         var m = System.Text.RegularExpressions.Regex.Match(winPath ?? "", @"chapter(\d+)_windows",
@@ -414,11 +414,11 @@ public sealed class BattleProject
     public TextOverrideDef? TextOverrideFor(string key) =>
         File.TextOverrides.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.Ordinal));
 
-    /// <summary>该代码条目当前的覆盖（没有则 null）。</summary>
+    /// <summary>The current override of that code entry (null when there is none).</summary>
     public CodeOverrideDef? CodeOverrideFor(string codeName) =>
         File.CodeOverrides.FirstOrDefault(c => string.Equals(c.CodeName, codeName, StringComparison.Ordinal));
 
-    /// <summary>写/删一条代码覆盖。text 为空（或与原版相同）时删除；返回 true 表示列表有变化。</summary>
+    /// <summary>Writes/deletes one code override. When text is empty (or identical to vanilla) it is deleted; returns true when the list changed.</summary>
     public bool SetCodeOverride(string codeName, string? text, string? objectName = null, string? eventName = null, string? room = null)
     {
         codeName = (codeName ?? "").Trim();
@@ -512,7 +512,7 @@ public sealed class BattleProject
         return d != null && File.Dialogues.Remove(d);
     }
 
-    // ---------------- 简单剧情
+    // ---------------- Simple cutscene
 
     public CutsceneDef? CutsceneForInstance(string room, uint instanceId) =>
         File.Cutscenes.FirstOrDefault(c => string.Equals(c.Room, room, StringComparison.OrdinalIgnoreCase) && c.InstanceId == instanceId);
@@ -536,8 +536,8 @@ public sealed class BattleProject
         c.Trigger.Room = room;
         c.Trigger.Radius = 64;
         c.Steps.Add(new CutsceneStep { Kind = "face", Actor = "player", Direction = "down" });
-        // 默认不再给「空文本的 dialogue」：那样打开新剧情不改任何东西、直接点保存就会被必填校验拦下
-        // （红字「对话步骤至少要写一行文本」），用户会以为编辑器坏了。给一条可编辑的等待步骤更直观。
+        // No longer start with an "empty-text dialogue" by default: in that case opening a new cutscene, changing nothing and hitting save was blocked by the required-field validation
+        // (the red "a dialogue step needs at least one line of text"), and users thought the editor was broken. One editable wait step is more intuitive.
         c.Steps.Add(new CutsceneStep { Kind = "wait", Frames = 30, Note = "新剧情：按需插入对话 / 动作步骤" });
         File.Cutscenes.Add(c);
         return c;
@@ -559,9 +559,9 @@ public sealed class BattleProject
     }
 
     /// <summary>
-    /// 实体在地图上被移动后，按 InstanceID 在整份 data.win 里找回绑定实例的最新坐标，
-    /// 刷新 InstanceX/InstanceY 与 Trigger.X/Y（打开旧 sidecar 再保存即可同步；找不到实例时保持原值）。
-    /// 返回发生更新的条目数。
+    /// After an entity is moved on the map, look up the bound instance's latest coordinates in the whole data.win by InstanceID
+    /// and refresh InstanceX/InstanceY and Trigger.X/Y (opening an old sidecar and saving syncs them; values are kept when the instance is not found).
+    /// Returns the number of entries that were updated.
     /// </summary>
     public int RefreshBoundCoordinates(GameData? data)
     {
@@ -604,14 +604,14 @@ public sealed class BattleProject
         var text = System.IO.File.ReadAllText(path);
         var f = BattleJson.Deserialize<BattlesFile>(text) ?? throw new InvalidDataException("battles.json 解析失败");
         var p = new BattleProject { File = f, SourcePath = Path.GetFullPath(path) };
-        // 老 sidecar 可能带着「房间已改名、但触发还指向旧名」的坏引用（修好同步逻辑之前存的）→ 开档时补一次。
+        // Old sidecars may carry broken references where "the room was renamed but the trigger still points at the old name" (saved before the sync logic was fixed) → fixed once when the file is opened.
         p.MigrateRenamedRoomReferences();
         return p;
     }
 
     /// <summary>
-    /// 把 roomPatches 里「已改名房间」的旧名引用迁移到新名。读盘后跑一次，历史配置也能正常生成 mod；
-    /// 返回改动的引用数（0 = 没有需要迁移的）。
+    /// Migrates old-name references of renamed rooms in roomPatches to the new names. Run once after loading, so historical configs can still generate mods;
+    /// returns the number of references changed (0 = nothing to migrate).
     /// </summary>
     public int MigrateRenamedRoomReferences()
     {
@@ -626,8 +626,8 @@ public sealed class BattleProject
     }
 
     /// <summary>
-    /// sidecar 写盘。与 EditorDocument.Save 同一道基线闸门：backup 目录下的
-    /// &lt;win&gt;.ntlbattle.json 不创建/不覆盖、不生成 .bak；live 正常写。
+    /// Writes the sidecar to disk. Same baseline gate as EditorDocument.Save: under the backup directory
+    /// &lt;win&gt;.ntlbattle.json is neither created nor overwritten and no .bak is made; live files are written normally.
     /// </summary>
     public SaveResult Save(string? path = null, bool allowBaselineWrite = false, string? gameRoot = null)
     {
@@ -713,7 +713,7 @@ public sealed class BattleProject
                 st.Script = (st.Script ?? "").Trim();
                 st.Note = (st.Note ?? "").Trim();
                 if (st.Kind == "script") st.EvObject = "";
-                // 原版代码引用步骤：Frames 是「执行后额外等待的帧数」，0 = 立即继续。
+                // Vanilla code reference steps: Frames is "extra frames to wait after executing", 0 = continue immediately.
                 if (st.Kind == "event" || st.Kind == "script")
                 {
                     if (st.Frames < 0) st.Frames = 0;
@@ -771,7 +771,7 @@ public sealed class BattleProject
             s.Description ??= "";
         }
 
-        // 原版文本覆盖：去掉空 key/空文本，同一个 key 只保留最后一条（用户最后一次编辑生效）。
+        // Vanilla text overrides: drop empty keys/empty texts; only the last entry of a key is kept (the user's last edit wins).
         File.TextOverrides ??= new List<TextOverrideDef>();
         var seenTextKeys = new HashSet<string>(StringComparer.Ordinal);
         for (int i = File.TextOverrides.Count - 1; i >= 0; i--)
@@ -787,7 +787,7 @@ public sealed class BattleProject
                 File.TextOverrides.RemoveAt(i);
         }
 
-        // 原版代码覆盖：条目名 trim、去掉空条目，同一条目只保留最后一份（用户最后一次编辑生效）。
+        // Vanilla code overrides: trim entry names, drop empty entries; only the last copy of an entry is kept (the user's last edit wins).
         File.CodeOverrides ??= new List<CodeOverrideDef>();
         var seenCodeNames = new HashSet<string>(StringComparer.Ordinal);
         for (int i = File.CodeOverrides.Count - 1; i >= 0; i--)
@@ -802,7 +802,7 @@ public sealed class BattleProject
                 File.CodeOverrides.RemoveAt(i);
         }
 
-        // 地图/房间差分：名字 trim、null 列表补空、空 patch 丢掉（只留真改动）。
+        // Map/room diff: trim names, fill null lists with empty ones, drop empty patches (keep real changes only).
         File.RoomPatches ??= new List<RoomPatch>();
         for (int i = File.RoomPatches.Count - 1; i >= 0; i--)
         {
@@ -851,15 +851,15 @@ public sealed class BattleProject
             nr.Name = (nr.Name ?? "").Trim();
             if (nr.Width == 0) nr.Width = 640;
             if (nr.Height == 0) nr.Height = 480;
-            // Speed 不补默认值：0 是合法房间速度（GameMaker 视作默认 30），builder 也原样保留；
-            // 补成 30 会让「diff → 回灌 → 再 diff」在新房间上产生假差异（回灌后 30 vs 编辑态 0）。
+            // Speed is not defaulted: 0 is a legal room speed (GameMaker treats it as the default 30) and the builder keeps it as is;
+            // filling in 30 would make "diff → write back → diff again" produce phantom differences on new rooms (30 after write-back vs 0 in edit state).
             nr.Layers ??= new List<RoomLayer>();
             NormalizeLayers(nr.Layers);
             if (nr.Name.Length == 0) File.NewRooms.RemoveAt(i);
         }
     }
 
-    /// <summary>图层规格归一：名字/类型/图块集 trim，列表补空，空名/无图源的瓦片定义丢掉。</summary>
+    /// <summary>Layer spec normalisation: trim name/type/tile set, fill empty lists, drop tile definitions with an empty name or no tile source.</summary>
     private static void NormalizeLayers(List<RoomLayer>? layers)
     {
         if (layers == null) return;
@@ -884,7 +884,7 @@ public sealed class BattleProject
         }
     }
 
-    /// <summary>旧式瓦片定义归一（Width/Height 默认 16；没有 sprite/background 的定义无法落地，丢掉）。</summary>
+    /// <summary>Legacy tile definition normalisation (Width/Height default to 16; definitions without a sprite/background cannot be materialised and are dropped).</summary>
     private static void NormalizeTileDefs(List<RoomTileDef>? defs)
     {
         if (defs == null) return;
@@ -901,9 +901,9 @@ public sealed class BattleProject
     }
 
     /// <summary>
-    /// 校验编辑配置。assets = 当前打开的游戏数据（查对象/房间是否存在）；
-    /// baseline = 差分基线（原版 data.win，可选）：房间补丁的目标房间与新增房间的「是否已有」都应对它判断，
-    /// 否则新增房间在内存里本来就存在，会被误判成「已有同名房间」而永远生成不了 mod。
+    /// Validates the edit config. assets = the currently opened game data (to check whether objects/rooms exist);
+    /// baseline = the diff baseline (vanilla data.win, optional): whether the room patches' target rooms and the new rooms "already exist" has to be judged against it,
+    /// otherwise new rooms — which always exist in memory — are misjudged as "a room with that name already exists" and the mod can never be generated.
     /// </summary>
     public List<ValidationIssue> Validate(GameData? assets = null, GameData? baseline = null)
     {
@@ -942,7 +942,7 @@ public sealed class BattleProject
                 else if (!e.Object.StartsWith("ntlb_", StringComparison.OrdinalIgnoreCase) &&
                          assets != null && !assets.GameObjects.Any(o => string.Equals(GameData.Name(o.Name), e.Object, StringComparison.OrdinalIgnoreCase)))
                     Err($"{b.Id}: data.win 里没有对象 {e.Object}");
-                // ntlb_ 开头 = 生成器随 mod 建的自定义敌人对象（任何章节都有），不按 data.win 校验。
+                // The ntlb_ prefix = custom enemy objects the generator creates with the mod (present in every chapter), not validated against data.win.
                 if (e.Hp < 1) Err($"{b.Id}/{e.Name}: hp 必须 >= 1");
                 if (e.Acts.Count > 6) Err($"{b.Id}/{e.Name}: acts 最多 6 条");
             }
@@ -965,7 +965,7 @@ public sealed class BattleProject
                 Warn($"{b.Id}: overworld 战斗没有弹幕模式，只有接触/计时判定");
         }
 
-        // ---------------- 纯对话
+        // ---------------- Dialogue only
         var dlgIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var d in File.Dialogues)
         {
@@ -985,7 +985,7 @@ public sealed class BattleProject
                 Warn($"{d.Id}: 没有触发条件（room/flag 都为空），只能从控制台 dialogue start 触发");
         }
 
-        // ---------------- 简单剧情
+        // ---------------- Simple cutscene
         var cutIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in File.Cutscenes)
         {
@@ -1032,7 +1032,7 @@ public sealed class BattleProject
             }
         }
 
-        // ---------------- Mod 设置项
+        // ---------------- Mod settings
         var setIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var featureUse = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in File.Settings)
@@ -1060,7 +1060,7 @@ public sealed class BattleProject
             if (string.IsNullOrWhiteSpace(s.Description)) Warn($"{s.Id}: 没有说明文字（面板上第二行会空着）");
         }
 
-        // ---------------- 原版文本覆盖
+        // ---------------- Vanilla text overrides
         var textKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var t in File.TextOverrides)
         {
@@ -1073,7 +1073,7 @@ public sealed class BattleProject
                 Warn($"原版文本改写 {key}: 不像 lang key（原版 key 一般形如 obj_xxx_Draw_0_gml_12_0）");
         }
 
-        // ---------------- 地图/房间差分
+        // ---------------- Map/room diff
         var patchedRooms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var rp in File.RoomPatches)
         {

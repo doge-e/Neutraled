@@ -9,20 +9,20 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 原版对话头像的静态还原。
+/// Static reconstruction of vanilla dialogue face portraits.
 ///
-/// 机制（来自 obj_writer / obj_face 源码）：
-///  · 文本里 `\F&lt;X&gt;` 设置 <c>global.fc</c>（说话人），`\E&lt;X&gt;` 设置 <c>global.fe</c>（表情）；
-///  · 两个状态**跨句延续**：某句没写控制码就沿用上一条的值；
-///  · <c>obj_face</c> 的 Draw 事件按 (fc, fe) 选 sprite 与子图。
-/// 所以只要按代码顺序逐句扫控制码、再解析 obj_face 的 Draw，就能给每条对白配上头像。
+/// Mechanics (from the obj_writer / obj_face source):
+///  · In the text, `\F&lt;X&gt;` sets <c>global.fc</c> (speaker) and `\E&lt;X&gt;` sets <c>global.fe</c> (expression);
+///  · Both states **carry over between lines**: a line with no control code keeps the previous values;
+///  · <c>obj_face</c>'s Draw event picks the sprite and subimage from (fc, fe).
+/// So scanning the control codes line by line in code order, then parsing obj_face's Draw, is enough to give every dialogue line a face.
 ///
-/// 表从**当前 data.win 的 obj_face 代码**解析，不硬编码——五章表不同（ch1 到 fc=20，ch5 到 fc=25），
-/// 而且将来原版更新也不用改这里。
+/// The table is parsed from **the obj_face code of the current data.win**, not hard-coded — the five chapters differ (ch1 goes to fc=20, ch5 to fc=25),
+/// and a future vanilla update will not require changes here either.
 /// </summary>
 public static class FaceCodes
 {
-    /// <summary>按 obj_writer 的规则扫描一段文本里的 \F / \E 控制码，更新 fc/fe。</summary>
+    /// <summary>Scans a piece of text for \F / \E control codes by obj_writer's rules and updates fc/fe.</summary>
     public static void Scan(string? text, ref int fc, ref int fe)
     {
         if (string.IsNullOrEmpty(text)) return;
@@ -46,7 +46,7 @@ public static class FaceCodes
         }
     }
 
-    /// <summary>\F 的字符 → global.fc（照抄 obj_writer.gml 的映射表）。</summary>
+    /// <summary>\F character → global.fc (copied verbatim from obj_writer.gml's mapping table).</summary>
     public static int? FCharOf(char c) => c switch
     {
         '0' => 0, 'S' => 1, 'R' => 2, 'N' => 3, 'T' => 4, 'L' => 5, 's' => 6,
@@ -54,7 +54,7 @@ public static class FaceCodes
         _ => null,
     };
 
-    /// <summary>\E 的字符 → global.fe：数字 0-9，大写 A-Z = 10-35，小写 a-z = 36-61。</summary>
+    /// <summary>\E character → global.fe: digits 0-9, uppercase A-Z = 10-35, lowercase a-z = 36-61.</summary>
     public static int? ECharOf(char c)
     {
         if (c >= '0' && c <= '9') return c - '0';
@@ -64,32 +64,32 @@ public static class FaceCodes
     }
 }
 
-/// <summary>一个说话人（fc）对应的头像绘制方式。</summary>
+/// <summary>How the face is drawn for one speaker (fc).</summary>
 public sealed class FaceSlot
 {
-    /// <summary>true = 一张 sprite + 子图号 = 表情（代码里 <c>face_index = global.fe</c>）。</summary>
+    /// <summary>true = one sprite + subimage number = expression (in the code, <c>face_index = global.fe</c>).</summary>
     public bool BySubImage;
-    /// <summary>默认 sprite 索引（不按表情分图时用它）。</summary>
+    /// <summary>Default sprite index (used when there is no per-expression sprite).</summary>
     public int Sprite = -1;
-    /// <summary>表情 → sprite 索引（代码里 <c>if (global.fe == N) face = X;</c>）。</summary>
+    /// <summary>Expression → sprite index (in the code, <c>if (global.fe == N) face = X;</c>).</summary>
     public readonly Dictionary<int, int> PerExpr = new();
     /// <summary>
-    /// 这个说话人的头像**附加图层**（同一 fc 分支里另外画的 sprite，按出现顺序去重）。
-    /// 例：Toriel 除了脸还有 <c>spr_face_tbody</c>（身体），代码里写死
+    /// **Additional layers** of this speaker's face (other sprites drawn in the same fc branch, deduplicated in order of appearance).
+    /// Example: besides the face, Toriel also has <c>spr_face_tbody</c> (body), hard-coded in the code as
     /// <c>draw_sprite_ext(642, 0, x - 7, y + 29, …)</c>。
-    /// 只收「第一个参数是纯数字」的调用——主脸那行是 <c>draw_sprite_ext(face, …)</c>，不会被误收。
-    /// 换头像时要逐层给图，所以先要把这些层收集出来。
+    /// Only calls whose first argument is a plain number are collected — the main face line is <c>draw_sprite_ext(face, …)</c> and is not picked up by mistake.
+    /// Changing the face requires supplying an image per layer, so these layers are collected first.
     /// </summary>
     public readonly List<int> Layers = new();
 }
 
-/// <summary>从 data.win 的 obj_face 代码里解析出来的 (fc, fe) → 头像 sprite 表。</summary>
+/// <summary>(fc, fe) → face sprite table parsed from the obj_face code in data.win.</summary>
 public sealed class FaceMap
 {
     public readonly Dictionary<int, FaceSlot> Slots = new();
-    /// <summary>说话人名字（含别名）→ global.fc，从 data.win 的 scr_speaker 脚本解析。</summary>
+    /// <summary>Speaker name (including aliases) → global.fc, parsed from the scr_speaker script in data.win.</summary>
     public readonly Dictionary<string, int> Speakers = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>解析失败时的说明（UI 上提示用）。</summary>
+    /// <summary>Explanation when parsing fails (shown as a hint in the UI).</summary>
     public string Note = "";
 
     private static readonly Regex FcRx = new(@"^if\s*\(\s*global\.fc\s*==\s*(\d+)", RegexOptions.Compiled);
@@ -97,12 +97,12 @@ public sealed class FaceMap
     private static readonly Regex FaceRx = new(@"^face\s*=\s*(\d+)\s*;", RegexOptions.Compiled);
     private static readonly Regex ChapRx = new(@"global\.chapter\s*(>=|<=|==|!=|>|<)\s*(\d+)", RegexOptions.Compiled);
     /// <summary>
-    /// 附加层调用。原版是 <c>draw_sprite_ext(642, 0, …)</c>；Neutraled 部署过的 data.win 里
-    /// Injector 的 RedirectFaceDraw 已经把它换成 <c>ntl_face_draw(642, 0, …)</c>，两种都要认。
+    /// Additional-layer call. In vanilla it is <c>draw_sprite_ext(642, 0, …)</c>; in a data.win deployed by Neutraled
+    /// the Injector's RedirectFaceDraw has already replaced it with <c>ntl_face_draw(642, 0, …)</c>, so both forms must be recognized.
     /// </summary>
     private static readonly Regex LayerRx = new(@"(?:draw_sprite_ext|ntl_face_draw)\s*\(\s*(\d+)\s*,", RegexOptions.Compiled);
 
-    /// <summary>解析 obj_face 的全部事件，构建头像表。<paramref name="chapter"/> 用来求值 <c>global.chapter</c> 条件。</summary>
+    /// <summary>Parses all obj_face events and builds the face table. <paramref name="chapter"/> is used to evaluate <c>global.chapter</c> conditions.</summary>
     public static FaceMap Load(VanillaCode vc, int chapter)
     {
         var map = new FaceMap();
@@ -132,7 +132,7 @@ public sealed class FaceMap
         return map;
     }
 
-    /// <summary>按对象名找 obj_face（导出 dump 里也是一样名字）。</summary>
+    /// <summary>Finds obj_face by object name (the exported dump uses the same name).</summary>
     public static UndertaleGameObject? FindFaceObject(UndertaleData? data)
     {
         if (data?.GameObjects == null) return null;
@@ -152,7 +152,7 @@ public sealed class FaceMap
         int curFc = -1;
         int curFe = -1;
         int depth = 0;
-        int skipDepth = -1;      // >=0 表示正在跳过某个 chapter 条件不成立的块
+        int skipDepth = -1;      // >=0 means a block is being skipped because a chapter condition is false
         bool skipNextBlock = false;
 
         foreach (var rawLine in text.Split('\n'))
@@ -175,7 +175,7 @@ public sealed class FaceMap
                     depth++;
                     continue;
                 }
-                continue;   // 单语句块：只跳这一行
+                continue;   // Single-statement block: skip just this line
             }
 
             if (curFc >= 0)
@@ -221,7 +221,7 @@ public sealed class FaceMap
                 depth += Count(t, '{') - Count(t, '}');
                 continue;
             }
-            // global.chapter 条件：假就跳过整块（真则照常解析，让块内的赋值生效）
+            // global.chapter condition: if false, skip the whole block (if true, parse normally so assignments inside take effect)
             if (t.StartsWith("if") && t.Contains("global.chapter"))
             {
                 bool? val = EvalChapter(t, chapter);
@@ -263,8 +263,8 @@ public sealed class FaceMap
     }
 
     /// <summary>
-    /// 解析 scr_speaker：这是「说话人名字 → global.fc」的唯一真相源（ch5 起对白不再写 \F<n>，
-    /// 而是 c_speaker("susie") / c_facenext("sans","2") 走这套映射）。
+    /// Parses scr_speaker: the single source of truth for "speaker name → global.fc" (from ch5 on, dialogue no longer writes \F<n>,
+    /// but uses c_speaker("susie") / c_facenext("sans","2") through this mapping).
     /// </summary>
     private void ParseSpeakers(VanillaCode vc)
     {
@@ -306,14 +306,14 @@ public sealed class FaceMap
     private static readonly Regex NameRx = new("_speaker\\s*==\\s*\"([^\"]+)\"", RegexOptions.Compiled);
     private static readonly Regex FcAssignRx = new(@"global\.fc\s*=\s*(\d+)\s*;", RegexOptions.Compiled);
 
-    /// <summary>说话人名字 → global.fc；未知返回 0（= 不画头像）。</summary>
+    /// <summary>Speaker name → global.fc; returns 0 for unknown (= draw no face).</summary>
     public int FcOf(string? speaker)
     {
         if (string.IsNullOrWhiteSpace(speaker)) return 0;
         return Speakers.TryGetValue(speaker.Trim(), out int fc) ? fc : 0;
     }
 
-    /// <summary>fc → 人类可读的说话人名（取 scr_speaker 里的头一个别名）；空/未知返回空串。</summary>
+    /// <summary>fc → human-readable speaker name (the first alias in scr_speaker); empty string for empty/unknown.</summary>
     public string NameOf(int fc)
     {
         if (fc <= 0) return "";
@@ -326,7 +326,7 @@ public sealed class FaceMap
         return best;
     }
 
-    /// <summary>所有能画出头像的 fc（升序）；0 表示「不显示头像」，不在这里。</summary>
+    /// <summary>All fc values that can draw a face (ascending); 0 means "show no face" and is not included.</summary>
     public IReadOnlyList<int> FcList()
     {
         var list = Slots.Keys.Where(k => k > 0).ToList();
@@ -334,15 +334,15 @@ public sealed class FaceMap
         return list;
     }
 
-    /// <summary>某个 fc 可用的表情号（升序）。按子图索引的实现没有静态表情表，给 0..15 让用户试。</summary>
-    /// <summary>该说话人的头像附加图层（sprite 索引，主脸不在里面）。</summary>
+    /// <summary>Expression numbers available for an fc (ascending). Subimage-indexed implementations have no static expression table, so 0..15 are offered for the user to try.</summary>
+    /// <summary>Extra face layers of this speaker (sprite indices; the main face is not included).</summary>
     public IReadOnlyList<int> LayersOf(int fc)
     {
         if (!Slots.TryGetValue(fc, out var slot)) return Array.Empty<int>();
         return slot.Layers.ToArray();
     }
 
-    /// <summary>供自测注入一段 obj_face 风格的代码，避免依赖具体章节的 data.win。</summary>
+    /// <summary>Lets self-tests inject obj_face-style code so they need not depend on a given chapter's data.win.</summary>
     internal void ParseForTest(string code, int chapter) => ParseText(code, chapter);
 
     public IReadOnlyList<int> ExpressionsOf(int fc)
@@ -354,7 +354,7 @@ public sealed class FaceMap
         return list;
     }
 
-    /// <summary>把 (fc, fe) 写成原版控制码前缀，例如 "\Fs\E0 "（\F 后跟说话人字母）。</summary>
+    /// <summary>Writes (fc, fe) as the vanilla control-code prefix, e.g. "\Fs\E0 " (\F followed by the speaker letter).</summary>
     public string PrefixOf(int fc, int fe)
     {
         if (fc <= 0) return "";
@@ -370,7 +370,7 @@ public sealed class FaceMap
         return sb.ToString();
     }
 
-    /// <summary>fc → \F 后面的那个字符（与 obj_writer 的映射相反）。未知返回 '0'。</summary>
+    /// <summary>fc → the character after \F (the inverse of obj_writer's mapping). Returns '0' for unknown.</summary>
     public static char FCharForFc(int fc) => fc switch
     {
         0 => '0', 1 => 'S', 2 => 'R', 3 => 'N', 4 => 'T', 5 => 'L', 6 => 's',
@@ -379,7 +379,7 @@ public sealed class FaceMap
         _ => '0',
     };
 
-    /// <summary>fe → \E 后面的那个字符（0-9 用数字，10-35 用 A-Z，36-61 用 a-z）。</summary>
+    /// <summary>fe → the character after \E (0-9 use digits, 10-35 use A-Z, 36-61 use a-z).</summary>
     public static char ECharForFe(int fe)
     {
         if (fe >= 0 && fe <= 9) return (char)('0' + fe);
@@ -388,7 +388,7 @@ public sealed class FaceMap
         return '0';
     }
 
-    /// <summary>(fc, fe) → (sprite 索引, 子图号)；解析不到返回 null。</summary>
+    /// <summary>(fc, fe) → (sprite index, subimage number); null when it cannot be resolved.</summary>
     public (int Sprite, int Sub)? Resolve(int fc, int fe)
     {
         if (fc <= 0) return null;
@@ -399,7 +399,7 @@ public sealed class FaceMap
         return slot.Sprite >= 0 ? (slot.Sprite, 0) : null;
     }
 }
-/// <summary>一条对白在「剧本命令流」里被指定的说话人与表情。</summary>
+/// <summary>The speaker and expression assigned to one dialogue line in the "script command stream".</summary>
 public sealed class MsgFace
 {
     public string Key = "";
@@ -408,14 +408,14 @@ public sealed class MsgFace
 }
 
 /// <summary>
-/// 从事件源码的 c_* 命令流里抽出「每条 msg 的说话人与表情」。
+/// Extracts "the speaker and expression of each msg" from the c_* command stream in event source code.
 ///
-/// ch5 起对白文本本身不再写 \F（说话人靠 c_speaker / c_facenext 指定，
-/// 运行期再由 scr_anyface 把 \F... 子串注入 msg）。所以要按命令顺序重放一遍：
-///   c_speaker("susie")            → 之后所有 msg 的说话人
-///   c_facenext("sans","2")        → **下一条** msg 的说话人与表情（对应 scr_anyface_next）
-///   c_msgsetloc(n, "文本", "key") / c_msgnextloc("文本", "key") → 一条 msg
-/// 没有 c_* 的章节（ch1/ch2 常见 global.msg[i] = stringsetloc(...)）也一并识别。
+/// From ch5 on, the dialogue text itself no longer writes \F (the speaker is given by c_speaker / c_facenext,
+/// and at runtime scr_anyface injects the \F... substring into the msg). So the commands must be replayed in order:
+///   c_speaker("susie")            → speaker of all following msgs
+///   c_facenext("sans","2")        → speaker and expression of the **next** msg (corresponds to scr_anyface_next)
+///   c_msgsetloc(n, "text", "key") / c_msgnextloc("text", "key") → one msg
+/// Chapters without c_* (ch1/ch2 often use global.msg[i] = stringsetloc(...)) are recognized as well.
 /// </summary>
 public static class FaceScript
 {
@@ -426,7 +426,7 @@ public static class FaceScript
     private static readonly Regex LegacyRx = new("global\\.msg\\[[^\\]]*\\]\\s*=\\s*(?:stringsetloc|stringsetsubloc)\\s*\\(\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*,\\s*\"([^\"]+)\"", RegexOptions.Compiled);
     private static readonly Regex ExprRx = new(@"\\E(.)", RegexOptions.Compiled);
 
-    /// <summary>扫一遍事件源码，返回「lang key → 说话人/表情」。同一 key 后面出现会覆盖前面。</summary>
+    /// <summary>Scans the event source once and returns "lang key → speaker/expression". A later occurrence of the same key overrides an earlier one.</summary>
     public static Dictionary<string, MsgFace> Parse(string code)
     {
         var map = new Dictionary<string, MsgFace>(StringComparer.Ordinal);

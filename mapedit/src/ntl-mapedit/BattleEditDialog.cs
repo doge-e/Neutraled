@@ -4,8 +4,8 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 一场战斗的编辑窗口。战斗绑定在地图上的一个实体（房间 + 实例 ID），
-/// 由地图编辑器在选中实体时打开——触发条件（房间/坐标）从实体本身取，不需要手填。
+/// The edit window for one battle. A battle is bound to an entity on the map (room + instance ID),
+/// and the map editor opens this when that entity is selected - the trigger conditions (room/coordinates) come from the entity itself, so nothing has to be typed in.
 /// </summary>
 public sealed class BattleEditDialog : Form
 {
@@ -60,7 +60,7 @@ public sealed class BattleEditDialog : Form
 
     private readonly Label _error = new();
 
-    // 右侧实时预览（纯 UI，不参与保存；200ms 合并刷新）
+    // Live preview on the right (pure UI, not part of saving; coalesced refreshes every 200 ms)
     private readonly BattlePreviewControl _preview = new();
     private readonly Label _previewHint = new();
     private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 200 };
@@ -74,9 +74,9 @@ public sealed class BattleEditDialog : Form
         _instanceId = instanceId;
         _objectName = objectName;
 
-        // 标题显式标注 mod 层：原版这个实体没有「战斗条目」这种东西，对话框里编辑的是 Neutraled 侧车。
+        // The title explicitly marks the mod layer: vanilla has no such thing as a "battle entry" on this entity, what the dialog edits is the Neutraled sidecar.
         Text = "Neutraled 附加战斗 —— " + (string.IsNullOrEmpty(room) ? "未绑定房间" : room) + " / " + objectName + " #" + instanceId;
-        // 预览面板占右侧一列，窗口按屏幕工作区夹紧，避免小屏不可用。
+        // The preview panel takes the right column, and the window is clamped to the screen working area so it stays usable on small screens.
         MinimumSize = new Size(1000, 640);
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
         ClientSize = new Size(Math.Clamp(wa.Width - 80, 980, 1280), Math.Clamp(wa.Height - 120, 620, 820));
@@ -89,7 +89,7 @@ public sealed class BattleEditDialog : Form
         BuildUi();
         LoadBattle();
 
-        // 预览：所有输入控件的变化都只置脏，200ms 合并一次重建快照。
+        // Preview: changes in any input control only set the dirty flag, then one 200 ms coalesced rebuild of the snapshot follows.
         HookPreviewEvents(this);
         RefreshPreview();
         _previewTimer.Tick += (s, e) =>
@@ -151,7 +151,7 @@ public sealed class BattleEditDialog : Form
         CancelButton = cancel;
     }
 
-    // ---------------------------------------------------------------- 预览
+    // ---------------------------------------------------------------- preview
 
     private Control BuildPreviewPanel()
     {
@@ -191,7 +191,7 @@ public sealed class BattleEditDialog : Form
         return panel;
     }
 
-    /// <summary>递归订阅所有输入控件的变化，只置脏标记（由 200ms Timer 合并刷新）。</summary>
+    /// <summary>Recursively subscribe to changes of all input controls and only set the dirty flag (a 200 ms Timer coalesces the refreshes).</summary>
     private void HookPreviewEvents(Control root)
     {
         foreach (Control c in root.Controls)
@@ -231,7 +231,7 @@ public sealed class BattleEditDialog : Form
         }
         catch (Exception ex)
         {
-            // 预览永远不能把编辑窗口弄崩：失败就画一条错误说明。
+            // The preview must never crash the edit window: on failure, draw an error note.
             _preview.SetPreview(new BattlePreviewData
             {
                 Id = _id.Text.Trim(),
@@ -246,7 +246,7 @@ public sealed class BattleEditDialog : Form
     private string CurrentKind() =>
         _kind.Text.Trim().ToLowerInvariant() == "overworld" ? "overworld" : "encounter";
 
-    /// <summary>从当前控件内容构建只读快照（不 Flush、不写 _b，取消不影响原数据）。</summary>
+    /// <summary>Builds a read-only snapshot from the current control contents (no Flush, no writing to _b, cancelling leaves the original data untouched).</summary>
     private BattlePreviewData BuildPreviewData()
     {
         var data = new BattlePreviewData
@@ -271,7 +271,7 @@ public sealed class BattleEditDialog : Form
             data.Turns.Add(copy);
         }
 
-        // 正在编辑的回合以控件里的实时值为准（这些值还没 Flush 到 _turns）。
+        // The turn being edited takes its live values from the controls (those values are not flushed to _turns yet).
         int sel = _turnList.SelectedIndex;
         if (sel >= 0 && sel < data.Turns.Count)
         {
@@ -317,8 +317,8 @@ public sealed class BattleEditDialog : Form
         (r.Cells[col].Value ?? "").ToString() ?? "";
 
     /// <summary>
-    /// 只读：从敌人表格生成预览快照。不能用 ReadEnemyGrid()——那会把解析结果写回 row.Tag 里的
-    /// EnemyDef（也就是 _b.Enemies 的元素），预览一刷新就会把用户在「取消」前改的值偷偷写进数据。
+    /// Read-only: builds a preview snapshot from the enemy grid. ReadEnemyGrid() cannot be used - it writes the parsed result back into the
+    /// EnemyDef in row.Tag (i.e. the elements of _b.Enemies), so every preview refresh would quietly write the user's values into the data before "Cancel".
     /// </summary>
     private List<BattlePreviewEnemy> PreviewEnemiesFromGrid()
     {
@@ -341,7 +341,7 @@ public sealed class BattleEditDialog : Form
             {
                 Object = obj,
                 Name = string.IsNullOrWhiteSpace(name) ? (string.IsNullOrWhiteSpace(obj) ? "Enemy" : obj) : name,
-                // 只有对象没改时才沿用 EnemyDef.Sprite：换了对象却留着旧精灵会很误导。
+                // Only reuse EnemyDef.Sprite when the object itself is unchanged: keeping the old sprite after switching objects would be very misleading.
                 Sprite = tag != null && string.Equals(tag.Object, obj, StringComparison.OrdinalIgnoreCase)
                     ? (tag.Sprite ?? "") : "",
                 Hp = Math.Max(0, (int)Math.Round(hp)),
@@ -360,7 +360,7 @@ public sealed class BattleEditDialog : Form
         return list;
     }
 
-    /// <summary>只读：当前回合的弹幕表格 → 预览快照（不写 row.Tag 里的 BarrageDef）。</summary>
+    /// <summary>Read-only: the current turn's barrage grid -> preview snapshot (does not write the BarrageDef in row.Tag).</summary>
     private List<BattlePreviewBarrage> PreviewBarragesFromGrid()
     {
         var list = new List<BattlePreviewBarrage>();
@@ -381,7 +381,7 @@ public sealed class BattleEditDialog : Form
         return list;
     }
 
-    /// <summary>只读：地图弹幕表格 → 预览快照（不写 row.Tag 里的 PatternDef）。</summary>
+    /// <summary>Read-only: the map barrage grid -> preview snapshot (does not write the PatternDef in row.Tag).</summary>
     private List<BattlePreviewPattern> PreviewPatternsFromGrid()
     {
         var list = new List<BattlePreviewPattern>();
@@ -524,8 +524,8 @@ public sealed class BattleEditDialog : Form
         host.Controls.Add(_enemyGrid);
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, FlowDirection = FlowDirection.LeftToRight };
         var add = MakeBtn("添加敌人");
-        // QA 实测：新建战斗已自动带 1 个空行，连点两次就得到 3 行完全一样的默认敌人（obj_bloxer_enemy / Enemy），
-        // 看起来像 bug。改成：重复对象自动加序号名，并守住 encounter 的 3 个上限。
+        // Found in QA testing: a new battle already comes with 1 empty row, and clicking twice gives 3 identical default enemies (obj_bloxer_enemy / Enemy),
+        // which looks like a bug. Changed to: duplicate objects automatically get a numbered name, and the encounter's limit of 3 is enforced.
         add.Click += (s, e) => AddEnemyRowClick();
         var del = MakeBtn("删除选中");
         del.Click += (s, e) => { foreach (DataGridViewRow r in _enemyGrid.SelectedRows) _enemyGrid.Rows.Remove(r); };
@@ -601,8 +601,8 @@ public sealed class BattleEditDialog : Form
         delB.Click += (s, e) => { foreach (DataGridViewRow r in _barrageGrid.SelectedRows) _barrageGrid.Rows.Remove(r); };
         gridBar.Controls.Add(addB);
         gridBar.Controls.Add(delB);
-        // 「原版弹幕信息…」：把本 data.win 里真正决定 type 语义的 obj_dbulletcontroller
-        // 代码与弹幕素材摆出来（只读），编 type 时不用凭记忆猜。
+        // "Vanilla barrage info...": shows the obj_dbulletcontroller code and barrage assets that actually determine the meaning of type in this data.win
+        // (read-only), so you do not have to guess type from memory.
         var vanillaB = MakeBtn("原版弹幕信息…");
         vanillaB.Click += (s, e) =>
         {
@@ -637,8 +637,8 @@ public sealed class BattleEditDialog : Form
         AddRow(form, 3, "敌人半径", Txt(_owRadius));
         AddRow(form, 4, "敌人精灵（可空）", Txt(_owSprite));
         ConfigureGrid(_patternGrid);
-        // 这个下拉以前没有 Items（只声明了列），任何值都会被 DataGridView 判为无效 → 打开
-        // Overworld 弹幕页就弹「DataGridViewComboBoxCell 值无效」。补上生成器支持的 4 种模式。
+        // This drop-down previously had no Items (only declared columns), so DataGridView treated any value as invalid and opening
+        // the Overworld barrage page popped "DataGridViewComboBoxCell value is not valid". Added the 4 modes the generator supports.
         _patternGrid.Columns.Add(ComboCol("kind", 110, "rain", "ring", "aim", "wall"));
         foreach (var (h, w) in new[] { ("interval", 70), ("count", 60), ("speed", 65), ("spread", 65), ("damage", 65), ("life", 60), ("angle", 60), ("随机角度", 70), ("随机数量", 70), ("随机速度", 70) })
             _patternGrid.Columns.Add(TextCol(h, w));
@@ -694,7 +694,7 @@ public sealed class BattleEditDialog : Form
         return tab;
     }
 
-    // ---------------------------------------------------------------- 载入 / 保存
+    // ---------------------------------------------------------------- load / save
 
     private void LoadBattle()
     {
@@ -802,7 +802,7 @@ public sealed class BattleEditDialog : Form
 
     private static int ParseInt(TextBox t, int def) => int.TryParse(t.Text.Trim(), out var v) ? v : def;
 
-    /// <summary>表格单元格里的文本版本（ReadBarrages/ReadPatterns 从 DataGridView 取值时用）。</summary>
+    /// <summary>Text version of a table cell (used by ReadBarrages/ReadPatterns when reading values from the DataGridView).</summary>
     private static int ParseInt(string s, int def) => int.TryParse(s.Trim(), out var v) ? v : def;
 
     private static double ParseDbl(string s, double def) =>
@@ -813,7 +813,7 @@ public sealed class BattleEditDialog : Form
             .Select(s => int.TryParse(s.Trim(), out var v) ? v : int.MinValue)
             .Where(v => v != int.MinValue).ToList();
 
-    // ---------------------------------------------------------------- 敌人表
+    // ---------------------------------------------------------------- enemy table
 
     private List<string> ObjectNames()
     {
@@ -841,7 +841,7 @@ public sealed class BattleEditDialog : Form
         g.RowTemplate.Height = 24;
         g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
         g.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
-        // 旧 sidecar / 跨章节对象名可能不在下拉项里；不挂 DataError 会弹默认错误框并中断编辑。
+        // A legacy sidecar / cross-chapter object name may not be among the drop-down items; without a DataError handler the default error box pops up and interrupts editing.
         GridSafety.Attach(g);
     }
 
@@ -861,7 +861,7 @@ public sealed class BattleEditDialog : Form
         return col;
     }
 
-    /// <summary>固定选项的下拉列（例如 Overworld 弹幕的 kind）。</summary>
+    /// <summary>A drop-down column with fixed options (e.g. the kind of an Overworld barrage).</summary>
     private static DataGridViewComboBoxColumn ComboCol(string header, int width, params string[] items)
     {
         var col = new DataGridViewComboBoxColumn
@@ -1018,7 +1018,7 @@ public sealed class BattleEditDialog : Form
         r.Cells[10].Value = p.RandomSpeed.ToString("0.##");
     }
 
-    // ---------------------------------------------------------------- 回合列表
+    // ---------------------------------------------------------------- turn list
 
     private void RefreshTurnList(int select)
     {

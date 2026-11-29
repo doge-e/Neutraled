@@ -5,11 +5,11 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 // ---------------------------------------------------------------------------
-// 预览数据快照：由 BattleEditDialog 在编辑时从当前控件内容构建，
-// 与 BattleDef（保存结构）解耦——预览只读，绝不改动正在编辑的数据。
+// Preview data snapshot: built by BattleEditDialog while editing from the current control contents,
+// and decoupled from BattleDef (the saved structure) — the preview is read-only and never touches the data being edited.
 // ---------------------------------------------------------------------------
 
-/// <summary>预览用敌人快照。</summary>
+/// <summary>Enemy snapshot for the preview.</summary>
 public sealed class BattlePreviewEnemy
 {
     public string Object = "";
@@ -28,7 +28,7 @@ public sealed class BattlePreviewEnemy
     public int ActCount;
 }
 
-/// <summary>预览用弹幕组快照。</summary>
+/// <summary>Barrage group snapshot for the preview.</summary>
 public sealed class BattlePreviewBarrage
 {
     public int Type;
@@ -39,7 +39,7 @@ public sealed class BattlePreviewBarrage
     public int Delay;
 }
 
-/// <summary>预览用回合快照。</summary>
+/// <summary>Turn snapshot for the preview.</summary>
 public sealed class BattlePreviewTurn
 {
     public string Message = "";
@@ -47,7 +47,7 @@ public sealed class BattlePreviewTurn
     public List<BattlePreviewBarrage> Barrages = new();
 }
 
-/// <summary>预览用地图弹幕模式快照。</summary>
+/// <summary>Overworld barrage pattern snapshot for the preview.</summary>
 public sealed class BattlePreviewPattern
 {
     public string Kind = "rain";
@@ -59,7 +59,7 @@ public sealed class BattlePreviewPattern
     public int Life = 180;
 }
 
-/// <summary>预览用队伍成员快照（当前没有 party 配置，默认只显示主角）。</summary>
+/// <summary>Party member snapshot for the preview (there is no party config yet, so only the protagonist is shown by default).</summary>
 public sealed class BattlePreviewPartyMember
 {
     public string Name = "主角";
@@ -67,7 +67,7 @@ public sealed class BattlePreviewPartyMember
     public int MaxHp = 100;
 }
 
-/// <summary>预览用地图弹幕战快照。</summary>
+/// <summary>Overworld barrage battle snapshot for the preview.</summary>
 public sealed class BattlePreviewOverworld
 {
     public string Mode = "danmaku";
@@ -78,7 +78,7 @@ public sealed class BattlePreviewOverworld
     public List<BattlePreviewPattern> Patterns = new();
 }
 
-/// <summary>一场战斗的只读预览快照。</summary>
+/// <summary>Read-only preview snapshot of one battle.</summary>
 public sealed class BattlePreviewData
 {
     public string Id = "";
@@ -90,9 +90,9 @@ public sealed class BattlePreviewData
     public int RoundLimit;
     public bool LoopLastTurn = true;
     public string ObjectName = "";
-    /// <summary>保存会被拦下的问题（红框显示在战斗框里）。</summary>
+    /// <summary>Problems that keep the battle from being saved (drawn with a red frame in the battle box).</summary>
     public string Problem = "";
-    /// <summary>不影响保存但值得提醒的问题（橙字显示）。</summary>
+    /// <summary>Problems that do not block saving but are worth flagging (drawn in orange text).</summary>
     public string Warning = "";
     public List<BattlePreviewEnemy> Enemies = new();
     public List<BattlePreviewTurn> Turns = new();
@@ -102,9 +102,9 @@ public sealed class BattlePreviewData
 }
 
 /// <summary>
-/// 战斗画面可视化预览（GDI+ 自绘，示意级）。
-/// 逻辑画布固定 640×480（DELTARUNE 的战斗视口），按控件尺寸等比缩放居中，
-/// 因此无论对话框多大/多小，布局都不会乱。没有数据或没有 GameData 时只画占位文字，不抛异常。
+/// Visual preview of the battle screen (GDI+ custom drawing, schematic level).
+/// The logical canvas is a fixed 640x480 (DELTARUNE's battle viewport), scaled proportionally and centred in the control,
+/// so the layout stays intact however large or small the dialog is. Without data or without GameData it only draws placeholder text and never throws.
 /// </summary>
 public sealed class BattlePreviewControl : Control
 {
@@ -129,7 +129,7 @@ public sealed class BattlePreviewControl : Control
     private readonly Dictionary<string, Bitmap?> _spriteCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, UndertaleSprite?> _spriteIndex = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>用哪个 data.win 解析敌人精灵；为空时敌人画名字 + HP 方块。</summary>
+    /// <summary>Which data.win is used to resolve enemy sprites; when empty, enemies are drawn as a name + an HP box.</summary>
     public GameData? Game { get; set; }
 
     public BattlePreviewControl()
@@ -144,7 +144,7 @@ public sealed class BattlePreviewControl : Control
 
     public BattlePreviewData? Preview => _data;
 
-    /// <summary>替换预览快照并重绘（null = 没有战斗可预览）。</summary>
+    /// <summary>Replaces the preview snapshot and repaints (null = nothing to preview).</summary>
     public void SetPreview(BattlePreviewData? data)
     {
         _data = data;
@@ -198,7 +198,7 @@ public sealed class BattlePreviewControl : Control
         }
         catch (Exception ex)
         {
-            // 预览永远不能把编辑器/对话框弄崩：绘制失败就退回文字。
+            // The preview must never crash the editor or the dialog: if drawing fails, it falls back to text.
             try
             {
                 g.ResetClip();
@@ -215,7 +215,7 @@ public sealed class BattlePreviewControl : Control
         using (var edge = new Pen(Color.FromArgb(72, 78, 92), 1f))
         {
             g.DrawRectangle(edge, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-            // 4:3 预览画布外的留白加一圈细边，避免看起来像渲染缺失。
+            // A thin border around the padding outside the 4:3 preview canvas, so it does not look like missing rendering.
             if (scale > 0.001f)
                 g.DrawRectangle(edge, ox, oy, LogicalWidth * scale, LogicalHeight * scale);
         }
@@ -244,7 +244,7 @@ public sealed class BattlePreviewControl : Control
         DrawTurnRail(g, d);
 
         int shown = Math.Min(3, d.Enemies.Count);
-        // 敌人竖排（游戏内默认 x=540, y=160+80*i）：按 Y 粗略映射到预览高度，并保证至少 58px 间距，避免名字/血条互相压住。
+        // Enemies are stacked vertically (in-game default x=540, y=160+80*i): Y is mapped roughly onto the preview height, with at least 58px spacing so names and HP bars do not cover each other.
         var cys = new float[shown];
         for (int i = 0; i < shown; i++)
         {
@@ -402,7 +402,7 @@ public sealed class BattlePreviewControl : Control
                 Color.FromArgb(255, 220, 220), StringAlignment.Center);
         }
 
-        // 名字/状态/HP 条/数值：紧凑的 3 行块（总高 ≈ 50px），右对齐到精灵左侧，三只敌人互不重叠。
+        // Name / state / HP bar / value: a compact 3-line block (about 50px in total), right-aligned to the left of the sprite, so three enemies never overlap.
         float lx = Math.Max(8f, cx - 218f);
         float nameY = cy - 30f;
         DrawText(g, string.IsNullOrWhiteSpace(e.Name) ? e.Object : e.Name,
@@ -427,19 +427,19 @@ public sealed class BattlePreviewControl : Control
     {
         if (string.IsNullOrWhiteSpace(turn?.Message) == false)
         {
-            // 回合文字已经在框上方，这里保持框内干净。
+            // The turn text is already above the box, so keep the inside of the box clean.
         }
 
         if (turn != null && turn.Barrages.Count > 0)
         {
-            // 「可视化弹幕设计」：按 type 的金形画在战斗框里（叠加显示整回合所有弹幕组），
-            // 而不是把每组压成一行小圆点——每组的位置/数量/延迟一眼能看出前后关系。
-            // 形状只是常见编组的示意（type 的真实语义由目标章节 obj_dbulletcontroller 决定，见「原版弹幕信息…」）。
+            // "Visual barrage design": draws the shape for each type inside the battle box (overlaying every barrage group of the whole turn),
+            // instead of squashing each group into a row of small dots — the position/count/delay of each group makes the ordering obvious at a glance.
+            // The shapes are only a schematic of the common groupings (the real meaning of a type is decided by obj_dbulletcontroller in the target chapter, see "vanilla barrage info...").
             for (int gi = 0; gi < turn.Barrages.Count; gi++)
             {
                 DrawBarrageGroup(g, turn.Barrages[gi], box, gi);
             }
-            // 图例：type / 数量 / 伤害 / 延迟（最多列 6 组，避免把框占满）
+            // Legend: type / count / damage / delay (at most 6 groups, so the box is not filled up)
             float ly = box.Y + 5;
             int shown = 0;
             for (int gi = 0; gi < turn.Barrages.Count && shown < 6; gi++, shown++)
@@ -478,7 +478,7 @@ public sealed class BattlePreviewControl : Control
         }
     }
 
-    /// <summary>把一组弹幕按 type 的常见编组示意画进战斗框（环形 / 上下边缘 / 放射 / 侧墙）。</summary>
+    /// <summary>Draws one barrage group into the battle box as a schematic of its type's common grouping (ring / top and bottom edges / radial / side walls).</summary>
     private static void DrawBarrageGroup(Graphics g, BattlePreviewBarrage b, RectangleF box, int gi)
     {
         int cnt = Math.Clamp(b.Count, 1, 24);
@@ -496,21 +496,21 @@ public sealed class BattlePreviewControl : Control
             float x, y;
             switch (shape)
             {
-                case 0: // 环形：绕灵魂一圈（type 0 最常见）
+                case 0: // Ring: one circle around the SOUL (type 0 is the most common)
                 {
                     double ang = Math.PI * 2 * i / cnt + gi * 0.35;
                     x = cx + (float)Math.Cos(ang) * rx;
                     y = cy + (float)Math.Sin(ang) * ry;
                     break;
                 }
-                case 1: // 上下边缘：横向一排，上下各一半
+                case 1: // Top and bottom edges: one horizontal row, split half and half between the top and bottom
                 {
                     float t = cnt == 1 ? 0.5f : i / (float)(cnt - 1);
                     x = box.X + 26 + t * (box.Width - 52);
                     y = i % 2 == 0 ? box.Y + 18 : box.Bottom - 30;
                     break;
                 }
-                case 2: // 放射：从中心向外散开
+                case 2: // Radial: spreads outwards from the centre
                 {
                     double ang = Math.PI * 2 * i / cnt;
                     float d = 34f + (i % 3) * 22f;
@@ -518,7 +518,7 @@ public sealed class BattlePreviewControl : Control
                     y = cy + (float)Math.Sin(ang) * d;
                     break;
                 }
-                default: // 侧墙：左右两侧成列推进
+                default: // Side walls: columns advancing from the left and right sides
                 {
                     int col2 = i % 2;
                     x = col2 == 0 ? box.X + 22 : box.Right - 22;
@@ -772,7 +772,7 @@ public sealed class BattlePreviewControl : Control
 
     // ------------------------------------------------------------- sprites
 
-    /// <summary>按精灵名/对象名解析精灵并取第 0 帧；结果缓存，bitmap 属于 GameData（不 dispose）。</summary>
+    /// <summary>Resolves a sprite by sprite name / object name and takes frame 0; the result is cached and the bitmap belongs to GameData (never disposed).</summary>
     private Bitmap? ResolveSprite(string spriteName, string objectName)
     {
         string key = spriteName + "|" + objectName;

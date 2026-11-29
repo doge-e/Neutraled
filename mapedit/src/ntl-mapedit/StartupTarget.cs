@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 最近打开文件（%LOCALAPPDATA%\DRMapEditor\recent.json）。
-/// 读取失败/文件损坏一律当成「没有最近文件」，不能阻止编辑器启动。
+/// Recently opened file (%LOCALAPPDATA%\DRMapEditor\recent.json).
+/// Read failure / corrupt file is always treated as "no recent file" and must not stop the editor from starting.
 /// </summary>
 public static class RecentStore
 {
@@ -59,9 +59,9 @@ public static class RecentStore
 }
 
 /// <summary>
-/// 启动默认打开目标：最近文件优先（可能是 baseline，此时由 UI 标只读），
-/// 否则 &lt;gameRoot&gt;\chapter1_windows\data.win（live）。
-/// 不再回退到 backup——那是 A2 污染案的入口。
+/// Default open target at startup: recent file first (it may be a baseline, in which case the UI marks it read-only),
+/// otherwise &lt;gameRoot&gt;\chapter1_windows\data.win (live).
+/// No fallback to backup any more — that was the entry point of the A2 contamination incident.
 /// </summary>
 public static class StartupTarget
 {

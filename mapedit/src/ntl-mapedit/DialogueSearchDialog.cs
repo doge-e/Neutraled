@@ -5,20 +5,20 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 按台词反查实体 —— 回答「游戏里这句话是从哪来的」。
+/// Reverse-looks up entities by dialogue line — answers "where did this line come from in the game".
 ///
-/// 数据源是各章节 data.win 同目录的 lang 表（lang_zh.json / lang_en.json / lang_ja.json，汉化包替换 en 后即中文）。
-/// 键名本身就是溯源信息，格式 <c>&lt;owner&gt;_slash_&lt;事件&gt;_gml_&lt;行&gt;_&lt;子行&gt;[_b]</c>，
-/// 例如 <c>obj_npc_toriel_slash_Other_10_gml_2_0</c> = 对象 obj_npc_toriel 的 Other_10 事件第 2 行。
-/// 因此「文本 → 键 → 对象 + 事件 + 行号」不需要反编译：几万条也是毫秒级，打开对话框即可搜。
+/// The data source is the lang tables next to each chapter's data.win (lang_zh.json / lang_en.json / lang_ja.json; after a translation pack replaces en, that becomes Chinese).
+/// The key name itself carries the provenance, formatted <c>&lt;owner&gt;_slash_&lt;event&gt;_gml_&lt;line&gt;_&lt;subline&gt;[_b]</c>,
+/// e.g. <c>obj_npc_toriel_slash_Other_10_gml_2_0</c> = line 2 of object obj_npc_toriel's Other_10 event.
+/// So "text → key → object + event + line number" needs no decompilation: tens of thousands of entries take milliseconds, and the dialog is searchable as soon as it opens.
 ///
-/// 双击结果由 EditorForm 打开那个房间里放置了该对象的实例，并把对话编辑器预填筛选到该对象，
-/// 用户在对话框里直接改「覆盖文本」即可（保存走 TextOverrides，不改 data.win）。
-/// 局限：只在当前打开的章节里能反查到「哪些房间有这个对象」；跨章节结果给对象名与行号，需先切章节。
+/// Double-clicking a result makes EditorForm open an instance of that object in that room and pre-fills the dialogue editor's filter with the object,
+/// and the user can edit the "override text" right in the dialog (saved through TextOverrides, without modifying data.win).
+/// Limitation: "which rooms contain this object" can only be resolved in the currently open chapter; cross-chapter results give the object name and line number, so switch chapters first.
 /// </summary>
 public sealed class DialogueSearchDialog : Form
 {
-    /// <summary>一个章节的 lang 表。</summary>
+    /// <summary>One chapter's lang table.</summary>
     public sealed class ChapterLang
     {
         public int Chapter;
@@ -26,7 +26,7 @@ public sealed class DialogueSearchDialog : Form
         public IReadOnlyDictionary<string, string> Map = new Dictionary<string, string>();
     }
 
-    /// <summary>一条命中：台词 + 出处。</summary>
+    /// <summary>One hit: dialogue line + provenance.</summary>
     public sealed class Hit
     {
         public int Chapter;
@@ -36,18 +36,18 @@ public sealed class DialogueSearchDialog : Form
         public string Event = "";
         public int Line;
         public int Sub;
-        /// <summary>当前章节内放置了该对象的房间数；-1 = 不是当前章节（查不到）。</summary>
+        /// <summary>Number of rooms in the current chapter that contain the object; -1 = not the current chapter (cannot resolve).</summary>
         public int RoomCount = -1;
 
-        /// <summary>运行时创建点：房间实例表里没有这个对象时，是「谁」在什么条件下把它创建出来的。</summary>
+        /// <summary>Runtime spawn point: when the object is not in the room's instance table, "who" creates it and under what condition.</summary>
         public IReadOnlyList<SpawnSite> Spawns = Array.Empty<SpawnSite>();
 
-        /// <summary>本章是否有动态创建索引；false 时「0 个实例」只能说明没摆进房间，不能断言是全局对象。</summary>
+        /// <summary>Whether this chapter has a dynamic-spawn index; when false, "0 instances" only means it is not placed in a room and does not prove it is a global object.</summary>
         public bool SpawnIndexed;
 
         public string ChapterText => "ch" + Chapter;
 
-        /// <summary>「出现在哪」：静态实例数优先，其次运行时创建点，最后才是「查不到」。</summary>
+        /// <summary>"Where it appears": static instance count first, then runtime spawn points, and only then "not found".</summary>
         public string RoomText
         {
             get
@@ -69,7 +69,7 @@ public sealed class DialogueSearchDialog : Form
         public override string ToString() => ChapterText + " " + Owner + " " + Event + " " + Line + " " + Text;
     }
 
-    /// <summary>lang 键 → 对象 / 事件 / 行 / 子行。事件名里允许下划线，所以 _slash_ 之后用贪婪匹配到最后一个 _gml_。</summary>
+    /// <summary>lang key → object / event / line / subline. Event names may contain underscores, so after _slash_ it matches greedily up to the last _gml_.</summary>
     private static readonly Regex KeyRx = new(
         @"^(?<owner>.+)_slash_(?<event>.+)_gml_(?<line>\d+)_(?<sub>\d+)(?:_b)?$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -89,12 +89,12 @@ public sealed class DialogueSearchDialog : Form
     private readonly Label _status = new();
     private readonly Label _hint = new();
 
-    /// <summary>用户确认的那条；null = 取消。</summary>
+    /// <summary>The hit the user confirmed; null = cancelled.</summary>
     public Hit? Selected { get; private set; }
 
-    /// <param name="roomCount">当前章节里放置某对象的房间数（-1 表示不是当前章节）。</param>
-    /// <param name="spawnLookup">当前章节里某对象的运行时创建点（见 <see cref="SpawnIndex"/>）；null = 没有索引。</param>
-    /// <param name="spawnIndexed">当前章节是否已建动态创建索引。</param>
+    /// <param name="roomCount">Number of rooms in the current chapter that contain the object (-1 means not the current chapter).</param>
+    /// <param name="spawnLookup">Runtime spawn points of an object in the current chapter (see <see cref="SpawnIndex"/>); null = no index.</param>
+    /// <param name="spawnIndexed">Whether the current chapter has a dynamic-spawn index.</param>
     public DialogueSearchDialog(IReadOnlyList<ChapterLang> langs, int currentChapter, Func<string, int> roomCount,
         Func<string, IReadOnlyList<SpawnSite>>? spawnLookup = null, bool spawnIndexed = false)
     {
@@ -125,7 +125,7 @@ public sealed class DialogueSearchDialog : Form
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        // ── 搜索行
+        // ── Search row
         var searchRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, BackColor = Theme.Bg1 };
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 48));
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -154,13 +154,13 @@ public sealed class DialogueSearchDialog : Form
         root.Controls.Add(searchRow, 0, root.RowCount);
         root.RowCount++;
 
-        // ── 结果表
+        // ── Result table
         BuildGrid();
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.Controls.Add(_grid, 0, root.RowCount);
         root.RowCount++;
 
-        // ── 底部
+        // ── Bottom
         var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.Bg1, Padding = new Padding(0, 8, 0, 0) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
@@ -233,7 +233,7 @@ public sealed class DialogueSearchDialog : Form
         _grid.Columns.Add(TextCol("line", "行", 56));
         _grid.Columns.Add(TextCol("rooms", "出现位置（含触发条件）", 340));
         _grid.Columns.Add(TextCol("key", "lang key", 330));
-        // 双击直接取被点的那一行（用 CurrentRow 会因选中/当前格的更新时序打开上一行）。
+        // Double-click takes the clicked row directly (CurrentRow would open the previous row because selection/current-cell updates arrive in a different order).
         _grid.CellDoubleClick += (_, e) =>
         {
             if (e.RowIndex < 0 || e.RowIndex >= _grid.Rows.Count) return;
@@ -285,7 +285,7 @@ public sealed class DialogueSearchDialog : Form
             if (hitLimit) break;
         }
 
-        // 排序：当前章节优先 → 台词短的优先（短句命中通常正是用户要找的那句）→ 按对象名稳定排序。
+        // Order: current chapter first → shorter lines first (a short hit is usually the one the user wants) → stable sort by object name.
         _hits.Sort((a, b) =>
         {
             int ca = a.Chapter == _current ? 0 : 1, cb = b.Chapter == _current ? 0 : 1;
@@ -307,7 +307,7 @@ public sealed class DialogueSearchDialog : Form
         _status.Text = "  " + _hits.Count + " 条命中" + (hitLimit ? "（已达上限 " + MaxHits + "，请缩小关键词）" : "") + " · 双击打开";
     }
 
-    /// <summary>把带换行/控制符的台词压成一行给表格显示（先按原版打字机规则渲染，再压空白）。</summary>
+    /// <summary>Flattens a line containing newlines/control codes to one line for the table (renders by the vanilla typewriter rules first, then collapses whitespace).</summary>
     private static string OneLine(string s)
     {
         if (string.IsNullOrEmpty(s)) return "";
@@ -332,7 +332,7 @@ public sealed class DialogueSearchDialog : Form
                 Sub = int.TryParse(m.Groups["sub"].Value, out var sb) ? sb : 0,
             };
         }
-        // 少数键不符合 _slash_ 规则（例如 scr_text 的编号键）：仍允许按文本搜到，只标出 owner = 键本身。
+        // A few keys do not follow the _slash_ rule (e.g. scr_text's numbered keys): they can still be found by text, with the owner shown as the key itself.
         return new Hit { Chapter = chapter, Key = key, Text = text ?? "", Owner = key, Event = "", Line = 0, Sub = 0 };
     }
 

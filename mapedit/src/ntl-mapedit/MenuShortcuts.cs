@@ -3,23 +3,23 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 菜单快捷键显示跟随键位表（P0-5/P1-5）。
-/// 菜单项不再写死 <see cref="ToolStripMenuItem.ShortcutKeys"/> —— 那只是显示、不会读键位表，
-/// 用户改绑之后文案就与事实不符（典型症状：重做菜单写 Ctrl+Y，键位表默认却是 Ctrl+Shift+Z）。
-/// 这里把「这个菜单项是哪条命令」记在 Tag 里，显示字符串每次从 <see cref="Keymap.Describe(EditorCommand)"/> 现算：
-/// 菜单展开时刷新（EditorForm 给每个下拉挂 DropDownOpening），快捷键对话框点「完成」后再整体刷新一次。
-/// 命令被改成未绑定时显示空字符串，而不是残留旧文字。
+/// Menu shortcut display follows the keymap (P0-5/P1-5).
+/// Menu items no longer hardcode <see cref="ToolStripMenuItem.ShortcutKeys"/> — that only displays a value and does not read the keymap,
+/// so after the user rebinds, the text no longer matches reality (typical symptom: the Redo menu says Ctrl+Y while the keymap defaults to Ctrl+Shift+Z).
+/// Instead this records "which command this menu item is" in its Tag, and computes the display string each time from <see cref="Keymap.Describe(EditorCommand)"/>:
+/// Refreshed when a menu opens (EditorForm hooks DropDownOpening on every drop-down), and refreshed as a whole once the shortcut dialog's "Done" is clicked.
+/// When a command is unbound it shows an empty string instead of stale text.
 /// </summary>
 public static class MenuShortcuts
 {
-    /// <summary>菜单项 Tag 上的标记：记住这个项显示的是哪条命令。</summary>
+    /// <summary>Marker on a menu item's Tag: remembers which command this item displays.</summary>
     private sealed class ShortcutTag
     {
         public ShortcutTag(EditorCommand command) => Command = command;
         public EditorCommand Command { get; }
     }
 
-    /// <summary>给菜单项绑定命令：清掉硬编码 ShortcutKeys，只显示键位表当前值。</summary>
+    /// <summary>Binds a command to a menu item: clears the hardcoded ShortcutKeys, shows only the keymap's current value.</summary>
     public static void Apply(ToolStripMenuItem? item, EditorCommand command)
     {
         if (item == null) return;
@@ -29,14 +29,14 @@ public static class MenuShortcuts
         item.ShortcutKeyDisplayString = Describe(command);
     }
 
-    /// <summary>命令当前的可显示快捷键；未绑定返回空串（菜单上就不显示快捷键了）。</summary>
+    /// <summary>Current displayable shortcut for a command; empty string when unbound (then the menu shows no shortcut at all).</summary>
     public static string Describe(EditorCommand command)
     {
         var key = Keymap.Get(command);
         return key == Keys.None ? string.Empty : Keymap.Describe(key);
     }
 
-    /// <summary>刷新单个菜单项（不递归）。返回 false = 这不是键位菜单项。</summary>
+    /// <summary>Refreshes a single menu item (non-recursive). Returns false = this is not a keymap menu item.</summary>
     public static bool Refresh(ToolStripMenuItem? item)
     {
         if (item?.Tag is not ShortcutTag tag) return false;
@@ -44,7 +44,7 @@ public static class MenuShortcuts
         return true;
     }
 
-    /// <summary>递归刷新一批菜单项，返回实际刷新的条数。</summary>
+    /// <summary>Recursively refreshes a batch of menu items; returns how many were actually refreshed.</summary>
     public static int RefreshAll(ToolStripItemCollection? items)
     {
         if (items == null) return 0;
@@ -58,7 +58,7 @@ public static class MenuShortcuts
         return refreshed;
     }
 
-    /// <summary>取菜单项绑定的命令（自测/调试用）。</summary>
+    /// <summary>Gets the command bound to a menu item (for self-test/debugging).</summary>
     public static EditorCommand? CommandOf(ToolStripMenuItem? item)
         => item?.Tag is ShortcutTag tag ? tag.Command : null;
 }

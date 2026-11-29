@@ -4,42 +4,42 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 实体分类（P2-2）。判定顺序固定为 <see cref="Collision"/> → <see cref="Battle"/> → <see cref="Dialogue"/> →
-/// <see cref="Cutscene"/> → <see cref="Trigger"/> → <see cref="Gimmick"/> → <see cref="Decor"/> → <see cref="Other"/>，
-/// 先判最强的特征：一个名字同时像「碰撞」和「机关」（obj_blocktile）会归 Collision，同时像「战斗」和「事件」
-/// （obj_jokerbattleevent）会归 Battle。
+/// Entity categories (P2-2). The decision order is fixed: <see cref="Collision"/> → <see cref="Battle"/> → <see cref="Dialogue"/> →
+/// <see cref="Cutscene"/> → <see cref="Trigger"/> → <see cref="Gimmick"/> → <see cref="Decor"/> → <see cref="Other"/>.
+/// The strongest feature is checked first: a name that looks both like "collision" and "gizmo" (obj_blocktile) goes to Collision; one that looks both like "battle" and "event"
+/// (obj_jokerbattleevent) goes to Battle.
 /// </summary>
 public enum ObjectCategory
 {
-    /// <summary>碰撞：solid / block / collision / wall 命名，或 sprite 是 spr_solid*。优先级最高。</summary>
+    /// <summary>Collision: named solid / block / collision / wall, or the sprite is spr_solid*. Highest priority.</summary>
     Collision = 0,
-    /// <summary>战斗：enemy / monster / boss / battle 命名（含父链），或事件/代码里出现战斗调用。</summary>
+    /// <summary>Battle: named enemy / monster / boss / battle (including the parent chain), or battle calls appear in events/code.</summary>
     Battle = 1,
-    /// <summary>对话：npc / readable / dialog 命名，或代码里出现 global.msg / msgsetloc / scr_text。</summary>
+    /// <summary>Dialogue: named npc / readable / dialog, or global.msg / msgsetloc / scr_text appears in code.</summary>
     Dialogue = 2,
-    /// <summary>过场：cutscene / scene 命名（含父链），或代码以 room_goto / scr_bg 为主。</summary>
+    /// <summary>Cutscene: named cutscene / scene (including the parent chain), or the code is mostly room_goto / scr_bg.</summary>
     Cutscene = 3,
-    /// <summary>触发器：trigger / marker / event 命名，或只有 Other_10 交互事件。</summary>
+    /// <summary>Trigger: named trigger / marker / event, or only the Other_10 interaction event is present.</summary>
     Trigger = 4,
-    /// <summary>机关：puzzle / switch / door / lever 命名，或代码里 instance_create 同类。</summary>
+    /// <summary>Gizmo: named puzzle / switch / door / lever, or instance_create of the same kind appears in code.</summary>
     Gimmick = 5,
-    /// <summary>装饰：有 sprite、但没有 Step / Other 事件（不参与交互）。</summary>
+    /// <summary>Decor: has a sprite but no Step / Other events (takes no part in interactions).</summary>
     Decor = 6,
-    /// <summary>兜底：以上都不像（控制器、纯逻辑对象、无 sprite 的占位物等）。</summary>
+    /// <summary>Fallback: none of the above (controllers, pure-logic objects, placeholder objects without a sprite, etc.).</summary>
     Other = 7,
 }
 
-/// <summary>分类的显示名 / 颜色 / 分布文案（GUI 与统计窗口共用）。</summary>
+/// <summary>A category's display name / color / distribution text (shared by the GUI and the stats window).</summary>
 public static class ObjectCategoryInfo
 {
-    /// <summary>下拉、统计表格与画布上色共用的固定顺序（与判定顺序一致）。</summary>
+    /// <summary>Fixed order shared by the dropdown, stats table and canvas coloring (matches the decision order).</summary>
     public static readonly ObjectCategory[] All =
     {
         ObjectCategory.Collision, ObjectCategory.Battle, ObjectCategory.Dialogue, ObjectCategory.Cutscene,
         ObjectCategory.Trigger, ObjectCategory.Gimmick, ObjectCategory.Decor, ObjectCategory.Other,
     };
 
-    /// <summary>中文显示名（下拉项、统计表格、状态栏共用）。</summary>
+    /// <summary>Chinese display name (shared by dropdown items, the stats table and the status bar).</summary>
     public static string DisplayName(ObjectCategory category) => category switch
     {
         ObjectCategory.Collision => "碰撞",
@@ -52,7 +52,7 @@ public static class ObjectCategoryInfo
         _ => "其他",
     };
 
-    /// <summary>一句判定依据（菜单 tooltip / 统计窗口提示用）。</summary>
+    /// <summary>One-line decision rationale (used for menu tooltips / stats-window hints).</summary>
     public static string RuleText(ObjectCategory category) => category switch
     {
         ObjectCategory.Collision => "名字含 solid / block / collision / wall，或 sprite 是 spr_solid*",
@@ -65,7 +65,7 @@ public static class ObjectCategoryInfo
         _ => "以上都不匹配",
     };
 
-    /// <summary>画布上色用的分类色（深色画布上都能看清；alpha 拉满，由调用方决定透明度）。</summary>
+    /// <summary>Category color for canvas coloring (all readable on the dark canvas; alpha is fully opaque, the caller decides transparency).</summary>
     public static Color Color(ObjectCategory category) => category switch
     {
         ObjectCategory.Collision => System.Drawing.Color.FromArgb(255, 224, 86, 86),
@@ -79,8 +79,8 @@ public static class ObjectCategoryInfo
     };
 
     /// <summary>
-    /// 把 8 个分类的计数拼成一行「战斗 3 · 对话 1 · 机关 2」，全部为 0 时返回「—」。
-    /// <paramref name="counts"/> 按 <see cref="All"/> 的顺序排列。
+    /// Joins the counts of the 8 categories into one line "battle 3 · dialogue 1 · gizmo 2"; returns "—" when all are 0.
+    /// <paramref name="counts"/> are ordered as in <see cref="All"/>.
     /// </summary>
     public static string DescribeDistribution(IReadOnlyList<int>? counts, int maxParts = 4)
     {
@@ -101,10 +101,10 @@ public static class ObjectCategoryInfo
 }
 
 /// <summary>
-/// 分类判定（P2-2 的单一事实来源）。核心是纯函数
-/// <see cref="ClassifyCore"/>：输入对象定义名 + 父链名列表 + 事件列表（+ 可选的 sprite 名与事件代码样本），
-/// 输出 <see cref="ObjectCategory"/>，因此不依赖 UndertaleModLib 的具体数据结构，自测可以直接喂字符串。
-/// <see cref="Classify"/> 是带缓存的便捷入口：按对象定义缓存结果，画布每帧上色不会重复做词法判断。
+/// Category classification (P2-2's single source of truth). The core is the pure function
+/// <see cref="ClassifyCore"/>: inputs are the object definition name + parent-chain name list + event list (+ optional sprite name and event-code samples),
+/// and outputs <see cref="ObjectCategory"/>; it therefore does not depend on UndertaleModLib's concrete data structures, and self-tests can feed strings directly.
+/// <see cref="Classify"/> is the cached convenience entry point: results are cached per object definition, so per-frame canvas coloring does not repeat the lexical checks.
 /// </summary>
 public static class ObjectCategoryRules
 {
@@ -120,7 +120,7 @@ public static class ObjectCategoryRules
     private static readonly string[] CutsceneCodeMarkers = { "room_goto", "scr_bg" };
     private static readonly string[] GimmickCodeMarkers = { "instance_create" };
 
-    /// <summary>GameMaker 事件类型索引 → 类型名（与 VanillaCode 的表保持一致）。</summary>
+    /// <summary>GameMaker event type index → type name (kept in sync with VanillaCode's table).</summary>
     private static readonly string[] EventTypeNames =
     {
         "Create", "Destroy", "Alarm", "Step", "Collision", "Keyboard", "Mouse", "Other",
@@ -130,20 +130,20 @@ public static class ObjectCategoryRules
     private static readonly Dictionary<UndertaleGameObject, ObjectCategory> Cache =
         new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>已缓存的分类条数（自测用来确认缓存真的在生效）。</summary>
+    /// <summary>Number of cached classifications (self-tests use it to confirm caching actually works).</summary>
     public static int CacheCount => Cache.Count;
 
-    /// <summary>文件重载 / 新文件打开后调用：旧对象引用已经换掉，缓存必须清空。</summary>
+    /// <summary>Called after a file reload / opening a new file: old object references are replaced and the cache must be cleared.</summary>
     public static void InvalidateCache() => Cache.Clear();
 
     /// <summary>
-    /// 分类判定核心（纯函数，无副作用、无数据依赖，可直接测）。
+    /// Classification core (pure function, no side effects, no data dependencies, directly testable).
     /// </summary>
-    /// <param name="objectName">对象定义名，例如 "obj_npc_toriel"。</param>
-    /// <param name="parentChain">父对象链的名字（从直接父对象往上；没有父对象时传 null）。</param>
-    /// <param name="eventNames">事件名列表，格式与 VanillaCode 一致：类型名 + 下划线 + 子类型，例如 "Step_0"、"Other_10"。</param>
-    /// <param name="spriteName">sprite 名；为空 = 没有 sprite（不会判成 Decor）。</param>
-    /// <param name="codeSamples">可选的事件代码文本片段（已反编译的 GML）。不传 = 只看名字 / 父链 / 事件类型。</param>
+    /// <param name="objectName">Object definition name, e.g. "obj_npc_toriel".</param>
+    /// <param name="parentChain">Parent-object chain names (from the direct parent upward; null when there is no parent).</param>
+    /// <param name="eventNames">Event name list, same format as VanillaCode: type name + underscore + subtype, e.g. "Step_0", "Other_10".</param>
+    /// <param name="spriteName">Sprite name; empty = no sprite (never classified as Decor).</param>
+    /// <param name="codeSamples">Optional event-code text snippets (decompiled GML). Omitted = only name / parent chain / event types are considered.</param>
     public static ObjectCategory ClassifyCore(
         string? objectName,
         IReadOnlyList<string>? parentChain,
@@ -151,15 +151,15 @@ public static class ObjectCategoryRules
         string? spriteName = null,
         IReadOnlyList<string>? codeSamples = null)
     {
-        // 1) 碰撞：优先级最高。obj_nonsolid_* 这类否定命名由 HasWord 的 non/not/no 前缀排除。
+        // 1) Collision: highest priority. Negated names like obj_nonsolid_* are excluded by HasWord's non/not/no prefix.
         if (HasWord(objectName, CollisionWords)
             || HasWordChain(parentChain, CollisionWords)
             || IsSolidSprite(spriteName))
             return ObjectCategory.Collision;
 
-        // 2) 战斗：原版机制优先 —— 敌人基类链 / 实例里的战斗字段（mydmg|myself 行首赋值）；
-        //    战斗基础设施（控制器 / 主角基类）先排除，它们自己也引用战斗流程。名字 token 只作兜底。
-        //    名单与能力判定共用，避免两套真相源（见 docs/ENTITY_ALIGNMENT.md）。
+        // 2) Battle: vanilla mechanics first — enemy base-class chains / battle fields in instances (mydmg|myself assigned at line start);
+        //    battle infrastructure (controllers / the player base class) is excluded first, since it references battle flow itself. Name tokens are only a fallback.
+        //    The list is shared with capability checks to avoid two sources of truth (see docs/ENTITY_ALIGNMENT.md).
         bool battleInfra = HasText(objectName, EntityCapabilities.BattleInfrastructure)
             || HasTextChain(parentChain, EntityCapabilities.BattleInfrastructure);
         bool heroChain = HasTextChain(parentChain, "obj_heroparent")
@@ -174,7 +174,7 @@ public static class ObjectCategoryRules
                 || HasCodeMarker(codeSamples, BattleCodeMarkers)))
             return ObjectCategory.Battle;
 
-        // 3) 对话：npc / readable / dialog；npc_room、npc_sign 由 npc 词条覆盖。
+        // 3) Dialogue: npc / readable / dialog; npc_room and npc_sign are covered by the npc entry.
         if (HasWord(objectName, DialogueWords)
             || HasWordChain(parentChain, DialogueWords)
             || HasText(objectName, "npc_room", "npc_sign", "readable")
@@ -182,25 +182,25 @@ public static class ObjectCategoryRules
             || HasCodeMarker(codeSamples, DialogueCodeMarkers))
             return ObjectCategory.Dialogue;
 
-        // 4) 过场：cutscene / scene。
+        // 4) Cutscene: cutscene / scene.
         if (HasWord(objectName, CutsceneWords)
             || HasWordChain(parentChain, CutsceneWords)
             || HasCodeMarker(codeSamples, CutsceneCodeMarkers))
             return ObjectCategory.Cutscene;
 
-        // 5) 触发器：trigger / marker / event，或只剩一个 Other_10 交互事件。
+        // 5) Trigger: trigger / marker / event, or only a single Other_10 interaction event remains.
         if (HasWord(objectName, TriggerWords)
             || HasWordChain(parentChain, TriggerWords)
             || OnlyInteractionEvents(eventNames))
             return ObjectCategory.Trigger;
 
-        // 6) 机关：puzzle / switch / door / lever（block 已经在上面的 Collision 里判掉）。
+        // 6) Gizmo: puzzle / switch / door / lever (block was already classified as Collision above).
         if (HasWord(objectName, GimmickWords)
             || HasWordChain(parentChain, GimmickWords)
             || HasCodeMarker(codeSamples, GimmickCodeMarkers))
             return ObjectCategory.Gimmick;
 
-        // 7) 装饰：有 sprite，但没有任何 Step / Other 事件（不参与交互）。
+        // 7) Decor: has a sprite but no Step / Other events (takes no part in interactions).
         if (!string.IsNullOrEmpty(spriteName)
             && !HasEventPrefix(eventNames, "step_")
             && !HasEventPrefix(eventNames, "other_"))
@@ -210,9 +210,9 @@ public static class ObjectCategoryRules
     }
 
     /// <summary>
-    /// 带缓存的分类入口：名字 / 父链 / 事件类型 + sprite 名。**不反编译事件代码**（反编译一个房间的
-    /// 全部对象要几十秒，画布每帧上色不能这么干）；需要代码特征时用 <see cref="ClassifyCore"/> 显式传
-    /// <c>codeSamples</c>。
+    /// Cached classification entry: name / parent chain / event types + sprite name. **Does not decompile event code** (decompiling a room's
+    /// objects takes tens of seconds, and per-frame canvas coloring cannot afford that); when code features are needed, pass them explicitly to <see cref="ClassifyCore"/>
+    /// <c>codeSamples</c>.
     /// </summary>
     public static ObjectCategory Classify(UndertaleGameObject? obj)
     {
@@ -228,7 +228,7 @@ public static class ObjectCategoryRules
         return category;
     }
 
-    /// <summary>父对象链的名字（直接父对象在前，最多 12 层，防循环继承）。</summary>
+    /// <summary>Parent-object chain names (direct parent first, at most 12 levels, guarding against inheritance cycles).</summary>
     public static List<string> ParentChainNames(UndertaleGameObject? obj)
     {
         var names = new List<string>();
@@ -244,8 +244,8 @@ public static class ObjectCategoryRules
     }
 
     /// <summary>
-    /// 对象的事件名列表（含父链：子对象定义了同名事件就覆盖父对象，没定义的才继承父对象；
-    /// 规则与 GameMaker 一致，也和 VanillaCode.EnumerateEvents 一致）。
+    /// Event name list for an object (including the parent chain: an event defined on the child overrides the parent's; only undefined ones are inherited;
+    /// matching GameMaker and VanillaCode.EnumerateEvents).
     /// </summary>
     public static List<string> EventNames(UndertaleGameObject? obj, bool includeInherited = true)
     {
@@ -288,7 +288,7 @@ public static class ObjectCategoryRules
         }
     }
 
-    /// <summary>名字里是否含 <paramref name="words"/> 中的词（按非字母数字拆 token，忽略大小写）。</summary>
+    /// <summary>Whether the name contains any word in <paramref name="words"/> (split into tokens on non-alphanumerics, case-insensitive).</summary>
     private static bool HasWord(string? text, string[] words)
     {
         foreach (var token in Tokens(text))
@@ -314,7 +314,7 @@ public static class ObjectCategoryRules
         return false;
     }
 
-    /// <summary>名字里是否含子串（忽略大小写）；用于 battletester 这类粘连命名。</summary>
+    /// <summary>Whether the name contains a substring (case-insensitive); used for glued names like battletester.</summary>
     private static bool HasText(string? text, params string[] fragments)
     {
         if (string.IsNullOrEmpty(text)) return false;
@@ -335,12 +335,12 @@ public static class ObjectCategoryRules
         return false;
     }
 
-    /// <summary>sprite 名是 spr_solid*（碰撞遮罩最常见的命名）。</summary>
+    /// <summary>The sprite name is spr_solid* (the most common naming for collision masks).</summary>
     private static bool IsSolidSprite(string? spriteName)
         => !string.IsNullOrEmpty(spriteName)
            && spriteName.StartsWith("spr_solid", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>事件列表非空且只有 Other_10（交互事件）—— 典型的「按键/交互触发器」。</summary>
+    /// <summary>The event list is non-empty and contains only Other_10 (the interaction event) — a typical "key/interaction trigger".</summary>
     private static bool OnlyInteractionEvents(IReadOnlyList<string>? eventNames)
     {
         if (eventNames == null || eventNames.Count == 0) return false;
@@ -361,7 +361,7 @@ public static class ObjectCategoryRules
         return false;
     }
 
-    /// <summary>事件代码样本里是否出现某个特征调用（只有调用方显式提供代码时才会命中）。</summary>
+    /// <summary>Whether a characteristic call appears in the event-code samples (only matches when the caller explicitly supplied code).</summary>
     private static bool HasCodeMarker(IReadOnlyList<string>? codeSamples, string[] markers)
     {
         if (codeSamples == null) return false;
@@ -377,7 +377,7 @@ public static class ObjectCategoryRules
         return false;
     }
 
-    /// <summary>「non / not / no」否定前缀：obj_nonsolid_* 不算 solid。</summary>
+    /// <summary>The "non / not / no" negation prefix: obj_nonsolid_* does not count as solid.</summary>
     private static bool IsNegated(string token, int index)
     {
         if (index >= 3 && string.CompareOrdinal(token, index - 3, "non", 0, 3) == 0) return true;
@@ -386,7 +386,7 @@ public static class ObjectCategoryRules
         return false;
     }
 
-    /// <summary>把名字按非字母数字拆成小写 token（obj_npc_Toriel → obj / npc / toriel）。</summary>
+    /// <summary>Splits a name into lowercase tokens on non-alphanumerics (obj_npc_Toriel → obj / npc / toriel).</summary>
     private static IEnumerable<string> Tokens(string? text)
     {
         if (string.IsNullOrEmpty(text)) yield break;
@@ -410,14 +410,14 @@ public static class ObjectCategoryRules
 }
 
 /// <summary>
-/// 对象列表的过滤条件（P2-2）：名称/精灵名筛选 **AND** 分类筛选。抽成纯函数是为了让自测能直接断言
-/// 「名称 + 分类叠加」「选『全部』不改变原行为」等语义，而不是去构造整个 EditorForm。
+/// Object-list filter (P2-2): name/sprite-name filter **AND** category filter. It is a pure function so self-tests can directly assert
+/// semantics such as "name + category combined" and "picking All does not change existing behavior" instead of constructing a whole EditorForm.
 /// </summary>
 public static class ObjectFilter
 {
     /// <summary>
-    /// <paramref name="textFilter"/> 为空表示不按文字过滤；<paramref name="categoryFilter"/> 为 null 表示「全部分类」。
-    /// 文字匹配对象名或 sprite 名（与旧行为一致），忽略大小写。
+    /// <paramref name="textFilter"/> empty means no text filtering; <paramref name="categoryFilter"/> null means "all categories".
+    /// Text matches the object name or sprite name (as before), case-insensitive.
     /// </summary>
     public static bool Matches(string? objectName, string? spriteName, ObjectCategory category,
         string? textFilter, ObjectCategory? categoryFilter)
@@ -429,7 +429,7 @@ public static class ObjectFilter
             || (spriteName ?? "").Contains(filter, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>按过滤条件数一遍（自测与状态栏用）。</summary>
+    /// <summary>Counts with the filter applied (used by self-tests and the status bar).</summary>
     public static int CountMatches(IEnumerable<(string? Name, string? Sprite, ObjectCategory Category)> items,
         string? textFilter, ObjectCategory? categoryFilter)
     {

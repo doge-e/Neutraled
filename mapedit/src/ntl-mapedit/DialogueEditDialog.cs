@@ -4,8 +4,8 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 绑定在地图实体上的「纯对话」编辑器：实体 → obj_dialoguer → 多行文本 → 结束 effects。
-/// 只编辑一个 <see cref="DialogueDef"/>；保存由调用方（EditorForm）写 sidecar。
+/// Editor for "pure dialogue" bound to a map entity: entity → obj_dialoguer → multi-line text → closing effects.
+/// Edits exactly one <see cref="DialogueDef"/>; saving is up to the caller (EditorForm), which writes the sidecar.
 /// </summary>
 public sealed class DialogueEditDialog : Form
 {
@@ -30,7 +30,7 @@ public sealed class DialogueEditDialog : Form
     public DialogueEditDialog(DialogueDef dialogue, string room, uint instanceId, string objectName)
     {
         _target = dialogue;
-        // 标题显式标注 mod 层：原版这个实体没有「对话条目」这种东西，对话框里编辑的是 Neutraled 侧车。
+        // The title marks the mod layer explicitly: the vanilla entity has no such thing as a "dialogue entry"; this dialog edits the Neutraled sidecar.
         Text = $"Neutraled 附加对话 —— {room} / {objectName} #{instanceId}";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(760, 800);
@@ -52,8 +52,8 @@ public sealed class DialogueEditDialog : Form
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        // 常驻提示（不是一次性 tooltip）：这一整个对话框编辑的都是 Neutraled 侧车，
-        // 原版该实体没有「对话条目」这种东西；要改原版对白得走「原版交互」或「文本覆盖」。
+        // Persistent note (not a one-shot tooltip): this entire dialog edits the Neutraled sidecar,
+        // and the vanilla entity has no "dialogue entry"; changing vanilla dialogue requires "vanilla interaction" or "text override".
         var banner = new Label
         {
             Dock = DockStyle.Fill,
@@ -246,7 +246,7 @@ public sealed class DialogueEditDialog : Form
         _issues.ForeColor = text.Length == 0 ? Theme.TextDim : Theme.Red;
     }
 
-    /// <summary>把对话框内容写回被编辑的 DialogueDef（OK 后由调用方保存 sidecar）。</summary>
+    /// <summary>Write the dialog contents back into the edited DialogueDef (the caller saves the sidecar after OK).</summary>
     public void SaveToDialogue()
     {
         _target.Id = _id.Text.Trim();

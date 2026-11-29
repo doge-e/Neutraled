@@ -3,12 +3,12 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 快捷键设置（P0-5 的可见部分）：列出 <see cref="Keymap.Commands"/> 的当前绑定，
-/// 双击一行进入按键捕获，可「恢复默认」与「完成」（持久化到 Keymap.Save()）。
-/// 单独成文件而不是塞进 EditorForm.cs：这是一个纯 UI 对话框，和主窗体的编辑逻辑没有耦合。
+/// Keyboard shortcut settings (the visible part of P0-5): lists the current bindings of <see cref="Keymap.Commands"/>,
+/// double-click a row to capture a key; "Restore defaults" and "Done" (persists via Keymap.Save()).
+/// Its own file rather than stuffed into EditorForm.cs: this is a pure UI dialog, uncoupled from the main window's editing logic.
 ///
-/// 取消语义：打开时对当前内存绑定拍快照，窗口被关掉（未点「完成」）就回滚，
-/// 所以「点了几下试试 → 直接关窗口」不会悄悄改掉用户正在用的一套键位。
+/// Cancel semantics: snapshot the current in-memory bindings when opening, and roll back if the window is closed (without "Done"),
+/// so "click around a bit, then just close the window" never silently changes the key set the user is currently using.
 /// </summary>
 public sealed class KeymapDialog : Form
 {
@@ -91,7 +91,7 @@ public sealed class KeymapDialog : Form
         FormClosing += (s, e) =>
         {
             if (_saved) return;
-            // 没点「完成」= 放弃这次编辑：把打开时的绑定原样放回内存。
+            // No "Done" = discard this edit: put the bindings from open time back into memory unchanged.
             foreach (var pair in _backup) Keymap.Set(pair.Key, pair.Value);
         };
         Fill();
@@ -131,7 +131,7 @@ public sealed class KeymapDialog : Form
         _hint.Text = "已绑定：" + Keymap.DisplayName(command) + " → " + Keymap.Describe(command) + "（点「完成」保存）";
     }
 
-    /// <summary>按键捕获小窗：按下任意非单独修饰键即确认，Esc 取消。</summary>
+    /// <summary>Small key-capture window: any non-modifier-only key confirms, Esc cancels.</summary>
     private sealed class CaptureKeyDialog : Form
     {
         public Keys Captured { get; private set; } = Keys.None;
@@ -162,9 +162,9 @@ public sealed class KeymapDialog : Form
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            // 中文输入法激活时字母键会先被 IME 吃掉（弹出拼音候选框），捕获窗根本收不到 KeyDown，
-            // 用户会以为「绑定不了字母键」。这里对这个窗体临时关掉 IME，关窗时恢复。
-            // ImmInput 内部对「没有 HIMC / 取不到句柄 / 平台不认」都已降级为静默返回。
+            // With a Chinese IME active, letter keys are eaten by the IME first (a pinyin candidate box pops up) and the capture window never receives KeyDown,
+            // so users think "letter keys can't be bound". IME is turned off temporarily for this form and restored when it closes.
+            // ImmInput already degrades to a silent return for "no HIMC / cannot get the handle / platform unsupported".
             _savedHimc = ImmInput.Detach(this);
         }
 
@@ -184,7 +184,7 @@ public sealed class KeymapDialog : Form
                 Close();
                 return;
             }
-            // 单独按 Ctrl/Shift/Alt/Win 时继续等真正的键，避免「想绑 Ctrl+K 却绑成 Ctrl」。
+            // A lone Ctrl/Shift/Alt/Win press keeps waiting for the real key, so "wanting to bind Ctrl+K but binding Ctrl" cannot happen.
             if (e.KeyCode is Keys.ControlKey or Keys.ShiftKey or Keys.Menu or Keys.LWin or Keys.RWin)
                 return;
             Captured = e.KeyData;

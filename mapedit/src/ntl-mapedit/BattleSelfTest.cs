@@ -4,9 +4,9 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 战斗编辑器的离线自检（CLI：ntl-gui.exe mapedit battle-test [data.win] [outDir]）。
-/// 覆盖：配置校验 -> sidecar 往返 -> 生成 mod -> 产物结构断言。
-/// 不启动游戏、不碰游戏根，只在临时目录里生成。
+/// Offline self-test for the battle editor (CLI: ntl-gui.exe mapedit battle-test [data.win] [outDir]).
+/// Covers: config validation -> sidecar round-trip -> mod generation -> assertions on the generated structure.
+/// It does not launch the game or touch the game root; it only generates into a temporary directory.
 /// </summary>
 public static class BattleSelfTest
 {
@@ -49,14 +49,14 @@ public static class BattleSelfTest
             Check(badChoice.Validate(gd).Any(i => i.IsError && i.Message.Contains("choice 类型至少需要 2 个选项")),
                 "validate: choice 缺选项会报错");
 
-            // 回归（用户 2026-11-10 报「DataGridView 默认错误 → DataGridViewComboBoxCell 值无效」）：
-            // 下拉列的值不在 Items 里时 WinForms 会直接抛异常弹框。GridSafety 负责 ① 绑 DataError 兜底
-            // ② 写值时把未知值补进 Items（不静默改写）。这里在 STA 线程里把两条都跑一遍。
+            // Regression (reported by the user on 2026-11-10: "default DataGridView error -> DataGridViewComboBoxCell value is not valid"):
+            // when a combo-box column value is not in Items, WinForms throws and pops up an error dialog. GridSafety is responsible for (1) hooking DataError as a fallback
+            // and (2) adding unknown values to Items when writing (not silently rewriting them). Both are exercised here on an STA thread.
             CheckGridSafety();
 
-            // 回归（QA full1 抓到）：新增房间的「有没有同名房间」必须跟差分基线比。
-            // 编辑器中 assets = 编辑后的数据（新房间已经在里面），拿它当对照会把每个新房间都判成「已有同名房间」
-            // → 保存永远生成不了 mod。这里复现真实编辑态：edited 里先 Apply 新增房间，再用 baseline 当对照。
+            // Regression (caught by QA full1): the "is there already a room with this name" check for a new room must compare against the diff baseline.
+            // In the editor, assets = the edited data (new rooms are already in it), so using it as the comparison would mark every new room as "a room with that name already exists"
+            // -> saving would then never generate a mod. This reproduces the real editing state: apply the new rooms to edited first, then use baseline as the comparison.
             if (gd != null && dataWin != null)
             {
                 try
@@ -77,8 +77,8 @@ public static class BattleSelfTest
                     Check(false, "validate: 新增房间基线比对自检异常 " + ex.Message);
                 }
             }
-            // 回归（QA full10 抓到）：改名房间后，战斗/对话/剧情里指向旧名的绑定房间与触发房间必须一起改。
-            // 否则基线编辑时 assets 里已没有旧名 → Validate 报「data.win 里没有房间 <旧名>」→ 保存成功但 mod 永远生成不了。
+            // Regression (caught by QA full10): after a room is renamed, the bound room and trigger room that point at the old name in battles/dialogues/cutscenes must be renamed too.
+            // Otherwise, when editing the baseline, assets no longer contains the old name -> Validate reports "there is no room <old name> in data.win" -> saving succeeds but the mod is never generated.
             if (gd != null)
             {
                 var renameProj = BuildProject(gd, out string oldRoomName);
@@ -96,7 +96,7 @@ public static class BattleSelfTest
             Check(project.File.Cutscenes.Count == 1 && project.File.Cutscenes[0].Steps.Count == 9,
                 "validate: 自检工程带 1 段剧情（9 步，含 sound/shake/waitinput/原版代码）");
 
-            // 1) sidecar 往返
+            // 1) sidecar round-trip
             string winPath = Path.Combine(dir, "ch1-edit.win");
             var sidecar = BattleProject.SidecarFor(winPath);
             project.Save(sidecar);
@@ -138,7 +138,7 @@ public static class BattleSelfTest
             var reloadedChoice = reloaded.File.Settings.FirstOrDefault(s => s.Type == "choice");
             Check(reloadedChoice != null && reloadedChoice.Options.Count == 2, "sidecar: choice 选项保留");
 
-            // 2) 生成 mod
+            // 2) mod generation
             string modsDir = Path.Combine(dir, "mods");
             var result = BattleGenerator.Generate(project, modsDir, gd);
             Check(result.ModDir.StartsWith(modsDir, StringComparison.OrdinalIgnoreCase), "generate: mod 落在 mods 目录");
@@ -277,7 +277,7 @@ public static class BattleSelfTest
             Check(File.ReadAllText(readme).Contains("地图/房间改动") && File.ReadAllText(readme).Contains("roomPatches"),
                 "generate: README 写明地图改动段");
 
-            // 2b) 运行时模板的两个真机回归修复（防回退；两个坑都表现为「功能静默不生效」）
+            // 2b) two on-device regression fixes for the runtime templates (guards against a comeback; both bugs showed up as "the feature silently does nothing")
             string battleTick = File.ReadAllText(Path.Combine(gmlDir, "ntlb_battle_tick.gml"));
             int wipeIdx = battleTick.IndexOf("队伍全灭", StringComparison.Ordinal);
             int ctrlIdx = battleTick.IndexOf("obj_battlecontroller", StringComparison.Ordinal);
@@ -303,7 +303,7 @@ public static class BattleSelfTest
             Check(project.File.Mod.Leaf == "chapter1" && result.ModDir.Replace('\\','/').EndsWith("/chapter1", StringComparison.Ordinal),
                 "generate: 生成目录 = mods/<id>/<author>/<leaf>（leaf=" + project.File.Mod.Leaf + "）");
 
-            // 3) 触发条件从地图实体自动填充
+            // 3) trigger conditions are filled in automatically from the map entity
             var generated = parsed?.Battles.FirstOrDefault(b => b.Kind == "encounter");
             Check(generated != null && generated.Room == expectedRoom, "generate: 战斗绑定房间自动带上");
             Check(generated != null && generated.Trigger.Room == expectedRoom, "generate: trigger.room 自动填充");
@@ -313,8 +313,8 @@ public static class BattleSelfTest
             Check(generatedDialogue != null && generatedDialogue.Trigger.Room == expectedRoom, "generate: 对话 trigger.room 自动填充");
             Check(generatedDialogue != null && generatedDialogue.InstanceId == project.File.Dialogues[0].InstanceId, "generate: 对话实例 ID 保留");
 
-            // 3b) 地图差分新增能力：房间改名 / 图层增删（带内容）/ 旧式瓦片整层替换 /
-            //     新增房间带初始层 / 删除原版房间 = 从房间顺序摘除（removeFromOrder）
+            // 3b) new room-diff capabilities: room rename / layer add and remove (with contents) / whole-layer replacement of legacy tiles /
+            //     new rooms with initial layers / deleting a vanilla room = removing it from the room order (removeFromOrder)
             if (gd != null && dataWin != null)
             {
                 GameData? editGd = null;
@@ -333,7 +333,7 @@ public static class BattleSelfTest
                         var lastRoom = editedData.Rooms[editedData.Rooms.Count - 1];
                         string removedName = GameData.Name(lastRoom.Name);
 
-                        // (a) 房间保留、只从 edited 的 RoomOrder 摘除（= 编辑器里删除原版房间的可逆表达）
+                        // (a) the room is kept and only removed from edited's RoomOrder (= the reversible form of deleting a vanilla room in the editor)
                         for (int i = editedOrder.Count - 1; i >= 0; i--)
                             if (editedOrder[i] != null && ReferenceEquals(editedOrder[i].Resource, lastRoom))
                                 editedOrder.RemoveAt(i);
@@ -356,13 +356,13 @@ public static class BattleSelfTest
                         Check(twice.RoomsRemovedFromOrder == 0 && orderTwice == baseOrderCount - 1,
                             "roompatch: removeFromOrder 重复回灌不重复摘除（幂等）");
 
-                        // 「保存 → 重开（已摘除）→ 再保存」：相对原版基线仍要产出该补丁，不能悄悄放回顺序
+                        // "save -> reopen (already removed) -> save again": the patch must still be produced against the vanilla baseline, and the room must not silently be put back into the order
                         var orderRediff = RoomDiff.Build(gd.Data, orderGd.Data);
                         Check(orderRediff.ChangeCount == 1
                               && orderRediff.Patches.Any(p => p.Name == removedName && p.RemoveFromOrder == true),
                             "roomdiff: 回灌后数据再 diff 仍产出 removeFromOrder（保存→重开→再保存不丢）");
 
-                        // (b) 改名 + 图层增删（带实例/原生瓦片/旧式瓦片）+ 新增房间带初始层
+                        // (b) rename + layer add/remove (with instances / native tiles / legacy tiles) + a new room with initial layers
                         UndertaleRoom? tr = null;
                         int trIdx = -1;
                         for (int i = 0; i < editedData.Rooms.Count - 1 && i < gd.Data.Rooms.Count - 1; i++)
@@ -377,7 +377,7 @@ public static class BattleSelfTest
                             string oldRoom = GameData.Name(tr.Name);
                             string newName = oldRoom + "_rp_rename";
 
-                            // 两侧对称加一个空 assets 层：旧式瓦片要「基线已有同名层」才能整层替换
+                            // Add an empty assets layer symmetrically on both sides: a whole-layer legacy tile replacement needs "a layer of that name in the baseline"
                             var eAssets = RoomEdit.AddAssetsLayer(editedData, tr, "ntl_rp_assets", 200);
                             RoomEdit.AddAssetsLayer(gd.Data, btr, "ntl_rp_assets", 200);
                             var spr = editGd.Sprites.FirstOrDefault(s => s?.Textures != null && s.Textures.Count > 0);
@@ -388,7 +388,7 @@ public static class BattleSelfTest
                                 Check(tile != null, "roomdiff: 旧式瓦片已加入编辑数据");
                             }
 
-                            // 删一个非 assets 图层（房间至少还有一层）
+                            // Delete one non-assets layer (the room keeps at least one layer)
                             var delLayer = tr.Layers.FirstOrDefault(l => l != null
                                 && l.LayerType != UndertaleRoom.LayerType.Assets && !ReferenceEquals(l, eAssets));
                             string delName = delLayer == null ? "" : GameData.Name(delLayer.LayerName);
@@ -413,7 +413,7 @@ public static class BattleSelfTest
                                 eTiles!.TilesData!.TileDataUpdated();
                             }
 
-                            // 新房间也要带初始内容（实例层 + 瓦片层）
+                            // New rooms need initial contents too (instance layer + tile layer)
                             var newRoom = RoomEdit.CreateBlankRoom(editedData, editedData.Rooms[0], "room_ntl_rp_new");
                             var niLayer = RoomEdit.AddInstanceLayer(editedData, newRoom, "ntl_rp_new_inst", 300);
                             if (obj != null)
@@ -426,7 +426,7 @@ public static class BattleSelfTest
                                 ntLayer!.TilesData!.TileDataUpdated();
                             }
 
-                            // 再把改名后的房间也从顺序摘除：验证 removeFromOrder 与其它差分字段并存
+                            // Then remove the renamed room from the order as well: verifies removeFromOrder coexists with the other diff fields
                             for (int i = editedOrder.Count - 1; i >= 0; i--)
                                 if (editedOrder[i] != null && ReferenceEquals(editedOrder[i].Resource, tr))
                                     editedOrder.RemoveAt(i);
@@ -446,7 +446,7 @@ public static class BattleSelfTest
                             Check(newDef != null && newDef.Layers.Count > 0, "roomdiff: 新房间带初始图层进差分");
                             Check(diff.ChangeCount > 0, "roomdiff: 改动计数 > 0");
 
-                            // 生成 mod 前先校验（此时 gd 还是基线，还没回灌）
+                            // Validate before generating the mod (gd is still the baseline here, nothing has been re-applied yet)
                             var rpProj = BuildProject(gd, out _);
                             rpProj.File.RoomPatches = diff.Patches;
                             rpProj.File.NewRooms = diff.NewRooms;
@@ -486,7 +486,7 @@ public static class BattleSelfTest
                             Check(rpReadme.Contains("改名") && rpReadme.Contains("图层") && rpReadme.Contains("摘除"),
                                 "generate: README 写明改名/图层/摘除");
 
-                            // 回灌：一次应用改名 + 图层增删 + 旧式瓦片 + 新房间 + 两条顺序摘除
+                            // Re-apply: one pass of rename + layer add/remove + legacy tiles + new room + two order removals
                             var applied = RoomPatchApply.Apply(gd.Data, diff.Patches, diff.NewRooms);
                             Check(applied.RoomsPatched >= 1 && applied.RoomsRenamed == 1, "roompatch: 改名回灌");
                             Check(applied.RoomsRemovedFromOrder == 2, "roompatch: 顺序摘除回灌（改名房间 + 摘除房间）");
@@ -512,7 +512,7 @@ public static class BattleSelfTest
                 }
             }
 
-            // 4) 清理
+            // 4) cleanup
             try { Directory.Delete(dir, true); } catch { }
         }
         catch (Exception ex)
@@ -553,8 +553,8 @@ public static class BattleSelfTest
             Description = "生成器自检用",
         };
 
-        // 用生成器随 mod 建的自定义敌人对象：它在任何章节产物里都存在，且不依赖原版敌人对象的
-        // 父事件（章节 2 的 obj_monsterparent.Other_25 会读 recruitable，旧版 dummy 没这个变量）。
+        // Use the custom enemy object that the generator creates with the mod: it exists in every chapter's output and does not depend on the vanilla enemy object's
+        // parent event (chapter 2's obj_monsterparent.Other_25 reads recruitable, and the old dummy had no such variable).
         string enemyObj = BattleGenerator.EnemyObjectName("battle.selftest");
         var encounter = new BattleDef
         {
@@ -579,9 +579,9 @@ public static class BattleSelfTest
                 {
                     Message = "第一回合",
                     Duration = 240,
-                    // 弹幕 type 是「目标章节」原版 obj_dbulletcontroller 的模板编号，跨章节语义不同
-                    // （章节2 的 26/27 是 Rouxls 专用攻击，会引用不存在的 obj_rouxls_enemy 而崩溃）。
-                    // 自检用各章都存在的通用模板 0（环形）/ 1（上下边缘），保证 ch1/ch2 都能跑。
+                    // A barrage type is the template index of obj_dbulletcontroller in the "target chapter", and means something different across chapters
+                    // (26/27 in chapter 2 are Rouxls-only attacks that reference a missing obj_rouxls_enemy and crash).
+                    // The self-test uses the generic templates 0 (ring) / 1 (top and bottom edges) that exist in every chapter, so ch1/ch2 both run.
                     Barrages = { new BarrageDef { Type = 0, Count = 2, Ratio = 1.0, RandomTypes = { 0, 1 } } },
                 },
                 new TurnDef
@@ -635,7 +635,7 @@ public static class BattleSelfTest
         overworld.Defeat.SetFlags.Add(902);
         project.File.Battles.Add(overworld);
 
-        // 纯对话：绑定同一个房间的另一个实体，玩家靠近按 Z 播放三行文本，结束后设 flag 903。
+        // Pure dialogue: bound to another instance in the same room; when the player comes close and presses Z, three lines are played and flag 903 is set at the end.
         var dialogue = new DialogueDef
         {
             Id = "selftest_dialogue",
@@ -662,7 +662,7 @@ public static class BattleSelfTest
         dialogue.End.Message = "自检对话结束";
         project.File.Dialogues.Add(dialogue);
 
-        // 简单剧情：绑定同一房间的实体，玩家按 Z 触发后走位、转向、换动作、播两句对话、最后设 flag 904。
+        // Simple cutscene: bound to an instance in the same room; after the player presses Z it walks, faces, changes action, plays two dialogue lines and finally sets flag 904.
         var cutscene = new CutsceneDef
         {
             Id = "selftest_cutscene",
@@ -689,7 +689,7 @@ public static class BattleSelfTest
         cutscene.Steps.Add(new CutsceneStep { Kind = "sound", Sound = "snd_text", Gain = 0.5 });
         cutscene.Steps.Add(new CutsceneStep { Kind = "shake", Frames = 20, X = 4 });
         cutscene.Steps.Add(new CutsceneStep { Kind = "waitinput", Frames = 30 });
-        // 非简单剧情：直接引用原版事件（对象 Step 事件），在最近的该对象实例上执行。
+        // Non-simple cutscene: references a vanilla event directly (an object Step event) and runs it on the nearest instance of that object.
         cutscene.Steps.Add(new CutsceneStep
         {
             Kind = "event",
@@ -704,7 +704,7 @@ public static class BattleSelfTest
         cutscene.End.Message = "自检剧情结束";
         project.File.Cutscenes.Add(cutscene);
 
-        // 原版对话文本改写：按 lang key 覆盖，生成 mod 时由 ntl_set_lang_string 生效。
+        // Vanilla dialogue text override: overrides by lang key; applied by ntl_set_lang_string when the mod is generated.
         project.File.TextOverrides.Add(new TextOverrideDef
         {
             Key = "obj_readable_Step_0_gml_5_0",
@@ -715,8 +715,8 @@ public static class BattleSelfTest
             Original = "原文（自检）",
         });
 
-        // 地图/房间差分：改房间头字段 + 新增/修改/删除实例 + 一格瓦片，另加一个空房间。
-        // 这些只进 mod.json 的 roomPatches / rooms 段，由 builder 部署时注入产物。
+        // Map/room diff: change room header fields + add/modify/delete instances + one tile cell, plus an empty room.
+        // These only go into the roomPatches / rooms sections of mod.json and are injected into the output by the builder at deploy time.
         project.File.RoomPatches.Add(new RoomPatch
         {
             Name = roomName,
@@ -737,7 +737,7 @@ public static class BattleSelfTest
         });
         project.File.NewRooms.Add(new NewRoomDef { Name = "room_ntl_selftest_new", Width = 640, Height = 480 });
 
-        // Mod 设置项：bool 两个（战斗/对话开关）、int（弹幕伤害 %）、choice（演示难度）。
+        // Mod settings: two bools (battle / dialogue switches), an int (barrage damage %), a choice (demo difficulty).
         project.File.Settings.Add(new SettingDef
         {
             Id = "battle.enabled",
@@ -788,7 +788,7 @@ public static class BattleSelfTest
         return project;
     }
 
-    /// <summary>从 main.gml 的 ntlb_init("...") 里取出内嵌 JSON（与写盘时的转义互逆）。</summary>
+    /// <summary>Extracts the embedded JSON from ntlb_init("...") in main.gml (the inverse of the escaping used when writing it).</summary>
     private static string? ExtractMainEmbedded(string mainGml)
     {
         int a = mainGml.IndexOf("ntlb_init(\"", StringComparison.Ordinal);
@@ -800,7 +800,7 @@ public static class BattleSelfTest
         return raw.Replace("\\\\", "\\").Replace("\\\"", "\"");
     }
 
-    /// <summary>从 ntlb_data.gml 里把 return "..." 的 JSON 取出来（与写盘时的转义互逆）。</summary>
+    /// <summary>Extracts the JSON of the return "..." from ntlb_data.gml (the inverse of the escaping used when writing it).</summary>
     private static string? ExtractEmbedded(string dataGml)
     {
         int a = dataGml.IndexOf("return \"", StringComparison.Ordinal);
@@ -818,7 +818,7 @@ public static class BattleSelfTest
         return "（" + string.Join(" / ", issues.Select(i => i.Message)) + "）";
     }
 
-    /// <summary>DataGridView 下拉列回归：未知值不能抛「DataGridViewComboBoxCell 值无效」，且要真的写进去。</summary>
+    /// <summary>DataGridView combo-box column regression: an unknown value must not throw "DataGridViewComboBoxCell value is not valid" and must really be written in.</summary>
     private static void CheckGridSafety()
     {
         Exception? err = null;
@@ -832,8 +832,8 @@ public static class BattleSelfTest
                 col.Items.AddRange("rain", "ring");
                 grid.Columns.Add(col);
                 grid.Rows.Add();
-                GridSafety.Attach(grid);                                   // DataError 兜底
-                GridSafety.SetComboValue(grid.Rows[0], 0, "wall");         // 值不在 Items 里
+                GridSafety.Attach(grid);                                   // DataError fallback
+                GridSafety.SetComboValue(grid.Rows[0], 0, "wall");         // the value is not in Items
                 ok = col.Items.Contains("wall") && grid.Rows[0].Cells[0].Value?.ToString() == "wall";
             }
             catch (Exception ex) { err = ex; }

@@ -3,10 +3,10 @@ using System.Text.Json;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 编辑器自身的持久设置（目前只有撤销上限）。位置 %APPDATA%\Neutraled\settings.json，
-/// 与 mapedit-keys.json 同一个目录——同一个应用只留一个配置根，别再新开。
+/// The editor's own persistent settings (currently only the undo limit). Stored at %APPDATA%\Neutraled\settings.json,
+/// in the same directory as mapedit-keys.json — one config root per application, do not open another one.
 ///
-/// 解析失败一律回落默认值：配置文件坏了不该让编辑器打不开。
+/// Any parse failure falls back to defaults: a broken config file must not keep the editor from starting.
 /// </summary>
 public static class EditorPrefs
 {
@@ -20,7 +20,7 @@ public static class EditorPrefs
 
     public static int ClampUndoLimit(int value) => Math.Clamp(value, MinUndoLimit, MaxUndoLimit);
 
-    /// <summary>读撤销上限；文件不存在、字段缺失或损坏都返回默认值。</summary>
+    /// <summary>Read the undo limit; missing file, missing field or corruption all return the default.</summary>
     public static int LoadUndoLimit(string? path = null)
     {
         string file = string.IsNullOrWhiteSpace(path) ? FilePath : path!;
@@ -40,7 +40,7 @@ public static class EditorPrefs
         return DefaultUndoLimit;
     }
 
-    /// <summary>写撤销上限（先写 .tmp 再移动替换）。失败返回 false 并打日志，不影响编辑器使用。</summary>
+    /// <summary>Write the undo limit (write .tmp first, then move over). Returns false and logs on failure; the editor stays usable.</summary>
     public static bool SaveUndoLimit(int value, string? path = null)
     {
         string file = string.IsNullOrWhiteSpace(path) ? FilePath : path!;

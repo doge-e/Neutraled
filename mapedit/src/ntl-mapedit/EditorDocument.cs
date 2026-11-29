@@ -25,22 +25,22 @@ public sealed class EditorDocument : IDisposable
 
     private readonly Dictionary<string, Bitmap> _renders = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _renderOrder = new();
-    // P1-8：撤销栈从 Stack 换成 List<UndoEntry>（末尾 = 栈顶），这样既能记每条命令的描述，
-    // 又能在超过上限时丢掉最旧的一条（Stack 做不到从底部移除）。
+    // P1-8: the undo stack changed from Stack to List<UndoEntry> (end = stack top), so each command's description can be recorded,
+    // and the oldest entry can be dropped when over the limit (Stack cannot remove from the bottom).
     private readonly List<UndoEntry> _undo = new();
     private readonly List<UndoEntry> _redo = new();
     private int _undoLimit = DefaultUndoLimit;
     private bool _disposed;
 
     // ---------------------------------------------------------------- backups
-    // P0-11：保存前备份并轮转。原先只在「第一次保存」留一个 .bak，之后永远不再更新 ——
-    // 连改十次也只有一个最初版本，出问题救不回来。现在每 ≥5 分钟备份一次并轮转：
-    // path.bak → path.bak.1 → … → path.bak.10，最旧的丢弃（编号副本 10 份 + 当前 .bak）。
+    // P0-11: back up and rotate before saving. Previously only the "first save" left a .bak, never updated afterwards —
+    // ten edits later there was still only the initial version, unrecoverable when something went wrong. Now it backs up every ≥5 minutes and rotates:
+    // path.bak → path.bak.1 → … → path.bak.10, oldest discarded (10 numbered copies + the current .bak).
     private const int BackupKeep = 10;
     private static readonly TimeSpan BackupMinInterval = TimeSpan.FromSeconds(300);
     /// <summary>
-    /// 最近一次 Save 实际写出的备份文件全路径；null = 本次没备份（首次保存没有旧文件 /
-    /// 距上次备份不足 5 分钟 / IO 失败）。状态栏用它告诉用户「上一版存哪了」。
+    /// Full path of the backup file the last Save actually wrote; null = no backup this time (first save has no old file /
+    /// less than 5 minutes since the last backup / IO failure). The status bar uses it to tell the user "where the previous version was stored".
     /// </summary>
     public string? LastBackupPath { get; private set; }
 
@@ -53,11 +53,11 @@ public sealed class EditorDocument : IDisposable
     {
         Game = game;
         FilePath = path;
-        // P1-8：撤销栈上限是编辑器级偏好（%APPDATA%\Neutraled\settings.json，与键位表同目录）；
-        // 文件缺失/损坏一律回落默认 100，不让配置问题影响打开文件。
+        // P1-8: the undo stack limit is an editor-level preference (%APPDATA%\Neutraled\settings.json, same directory as the key bindings);
+        // a missing/corrupt file always falls back to the default 100, so configuration problems never affect opening files.
         _undoLimit = EditorPrefs.ClampUndoLimit(EditorPrefs.LoadUndoLimit());
-        // P0-11：打开文件时清掉轮转遗留的多余编号备份（.bak.11、.bak.12 …）。
-        // 内部已吞掉全部 IO 异常，清理失败不影响打开文件。
+        // P0-11: when opening a file, delete leftover numbered backups from rotation (.bak.11, .bak.12 …).
+        // All IO exceptions are swallowed internally; cleanup failures do not affect opening the file.
         CleanupStaleBackups(path);
     }
 
@@ -180,9 +180,9 @@ public sealed class EditorDocument : IDisposable
     }
 
     // -------------------------------------------------------- tile selection
-    // 瓦片选择与实例选择互斥（进入瓦片选择会清掉实例选择，反之亦然）。瓦片剪贴板独立于
-    // 实例剪贴板：存的是「脱离房间的克隆 + 相对最小角的偏移」，所以复制后删掉原图块不会
-    // 掏空剪贴板，粘贴也能落到任意图块图层。
+    // Tile selection and instance selection are mutually exclusive (entering tile selection clears instance selection, and vice versa). The tile clipboard is independent of
+    // the instance clipboard: it stores "clones detached from the room + offsets relative to the minimal corner", so deleting the original tiles after copying does not
+    // empty the clipboard, and pasting can land on any tile layer.
 
     private readonly List<UndertaleRoom.Tile> _tileSelection = new();
     private readonly List<UndertaleRoom.Tile> _tileClipboard = new();
@@ -237,7 +237,7 @@ public sealed class EditorDocument : IDisposable
         return _tileSelection.Count;
     }
 
-    /// <summary>复制选中图块（相对最小角的偏移），返回复制数。</summary>
+    /// <summary>Copies the selected tiles (offsets relative to the minimal corner), returns the copy count.</summary>
     public int CopyTileSelection()
     {
         _tileClipboard.Clear();
@@ -255,7 +255,7 @@ public sealed class EditorDocument : IDisposable
         return _tileClipboard.Count;
     }
 
-    /// <summary>删除选中图块，返回删除数。</summary>
+    /// <summary>Deletes the selected tiles, returns the deleted count.</summary>
     public int DeleteTileSelection()
     {
         var room = Room;
@@ -327,7 +327,7 @@ public sealed class EditorDocument : IDisposable
         return n;
     }
 
-    /// <summary>把瓦片剪贴板粘到 anchorX/anchorY（剪贴板里最小角对应的像素坐标），返回新图块（已选中）。</summary>
+    /// <summary>Pastes the tile clipboard at anchorX/anchorY (pixel coordinates of the clipboard's minimal corner), returns the new tiles (already selected).</summary>
     public List<UndertaleRoom.Tile> PasteTiles(UndertaleRoom.Layer layer, int anchorX, int anchorY)
     {
         var created = new List<UndertaleRoom.Tile>();
@@ -353,7 +353,7 @@ public sealed class EditorDocument : IDisposable
     }
 
     // ------------------------------------------------- native tile selection
-    // 原生 GMS2 瓦片没有独立对象，选择就是 (layer, cell) 列表；剪贴板存 uint 值 + 相对偏移。
+    // Native GMS2 tiles have no standalone object; a selection is just a list of (layer, cell); the clipboard stores uint values + relative offsets.
 
     public IReadOnlyList<NativeTileRef> NativeSelection => _nativeSelection;
     public int NativeSelectionCount => _nativeSelection.Count;
@@ -408,7 +408,7 @@ public sealed class EditorDocument : IDisposable
         SelectionChanged?.Invoke();
     }
 
-    /// <summary>复制原生选区（相对最小格的偏移 + 原始 uint 值），返回复制数。</summary>
+    /// <summary>Copies the native selection (offsets relative to the minimal cell + raw uint values), returns the copy count.</summary>
     public int CopyNativeSelection()
     {
         _nativeClipboard.Clear();
@@ -422,7 +422,7 @@ public sealed class EditorDocument : IDisposable
         return _nativeClipboard.Count;
     }
 
-    /// <summary>删除全部原生选区（每个图层一次 TileDataUpdated），返回清除的非空格数。</summary>
+    /// <summary>Deletes the entire native selection (one TileDataUpdated per layer), returns the number of cleared non-empty cells.</summary>
     public int DeleteNativeTileSelection()
     {
         if (Room == null || _nativeSelection.Count == 0) return 0;
@@ -448,7 +448,7 @@ public sealed class EditorDocument : IDisposable
         return n;
     }
 
-    /// <summary>把原生瓦片剪贴板粘到 (cellX, cellY)（剪贴板最小格对应的格子坐标），返回写入的非空格数。</summary>
+    /// <summary>Pastes the native tile clipboard at (cellX, cellY) (cell coordinates of the clipboard's minimal cell), returns the number of non-empty cells written.</summary>
     public int PasteNativeTiles(UndertaleRoom.Layer layer, int cellX, int cellY)
     {
         if (Room == null || !NativeTiles.IsNative(layer) || _nativeClipboard.Count == 0) return 0;
@@ -472,14 +472,14 @@ public sealed class EditorDocument : IDisposable
     }
 
     // ------------------------------------------------------ instance align
-    // Loenn 的选择工具里有 align/distribute。DR 的实例没有独立的「宽高」字段，
-    // 视觉尺寸 = 该实例当前图像帧的尺寸 × 缩放；有旋转时按「绕中心旋转后的外接矩形」估算
-    // （原版旋转是绕 sprite origin 转的，origin 不一定是中心，所以这是近似值，粗对齐够用）。
-    // 这里统一在编辑器侧算包围盒，对齐/分布都只改 X/Y，走一次撤销快照。
+    // Loenn's selection tool has align/distribute. DR instances have no standalone "width/height" field;
+    // visual size = the instance's current image frame size × scale; with rotation it is estimated as "the bounding box after rotating around the center"
+    // (vanilla rotation is around the sprite origin, which is not necessarily the center, so this is an approximation — good enough for rough alignment).
+    // The bounding box is computed on the editor side uniformly; align/distribute only change X/Y and go through one undo snapshot.
 
     public enum AlignMode { Left, CenterX, Right, Top, CenterY, Bottom, DistributeX, DistributeY }
 
-    /// <summary>实例在房间里的估算包围盒（位置 + 图像帧尺寸×缩放；旋转按外接矩形；取不到帧时按 16×16）。</summary>
+    /// <summary>Estimated bounding box of an instance in the room (position + image frame size×scale; rotation uses the bounding box; 16×16 when no frame is available).</summary>
     public RectangleF InstanceBounds(UndertaleRoom.GameObject inst)
     {
         var bmp = Game.Frame(inst.ObjectDefinition?.Sprite, inst.ImageIndex);
@@ -502,8 +502,8 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 对齐/分布选中的实例（至少 2 个）。返回实际移动的实例数；没动就丢掉空的撤销快照。
-    /// DistributeX/DistributeY 保持两端不动、把中间那些实例的「中心」等距排开（与 Loenn 一致）。
+    /// Aligns/distributes the selected instances (at least 2). Returns the number of instances actually moved; if nothing moved, the empty undo snapshot is dropped.
+    /// DistributeX/DistributeY keep both ends fixed and space out the "centers" of the middle instances evenly (consistent with Loenn).
     /// </summary>
     public int AlignSelection(AlignMode mode)
     {
@@ -590,9 +590,9 @@ public sealed class EditorDocument : IDisposable
     }
 
     // ------------------------------------------------------------- clipboard
-    // 复制的是「脱离房间的克隆」，所以复制后删掉原实例不会掏空剪贴板。每条记录连它的
-    // 源图层名字一起存：粘贴时按名字查图层（找不到就退回第一个实例层），而不是持有
-    // 一个图层引用——那样图层一改名粘贴就会写进不存在的层。
+    // What is copied is a "clone detached from the room", so deleting the original instance after copying does not empty the clipboard. Each record also stores
+    // its source layer's name: pasting looks up the layer by name (falling back to the first instance layer), rather than holding
+    // a layer reference — with a reference, renaming the layer after copying would paste into a nonexistent layer.
 
     private readonly List<(UndertaleRoom.GameObject Instance, string LayerName)> _clipboard = new();
     public int ClipboardCount => _clipboard.Count;
@@ -660,9 +660,9 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 中键克隆（P0-10）：把 src 原样复制进它所在的实例层（坐标不变，靠新 InstanceID 区分），
-    /// 选中克隆体并返回；src 已不在当前房间的任何实例层里时返回 null（右键/克隆目标过期那种情况）。
-    /// 走 AddInstanceCopy 这条与「再制/粘贴」相同的路径，避免手抄字段漏掉引用属性。
+    /// Middle-click clone (P0-10): copies src verbatim into its instance layer (same coordinates, distinguished by a new InstanceID),
+    /// selects the clone and returns it; returns null when src is no longer in any instance layer of the current room (the right-click / expired clone target case).
+    /// Goes through AddInstanceCopy, the same path as "duplicate/paste", so no reference property is missed by hand-copying fields.
     /// </summary>
     public UndertaleRoom.GameObject? CloneInstance(UndertaleRoom.GameObject src)
     {
@@ -681,7 +681,7 @@ public sealed class EditorDocument : IDisposable
 
     // ------------------------------------------------ selection transform (P0-1)
 
-    /// <summary>选中实体的键盘变换动作（Q/E/A/D 改宽高，L/R 旋转，V/H 翻转，方向键位移）。</summary>
+    /// <summary>Keyboard transform actions for the selected entities (Q/E/A/D change width/height, L/R rotate, V/H flip, arrow keys move).</summary>
     public enum SelectionTransform
     {
         WidthDec,
@@ -698,17 +698,17 @@ public sealed class EditorDocument : IDisposable
         MoveDown,
     }
 
-    /// <summary>每次 Q/E/A/D 的缩放步长。</summary>
+    /// <summary>Scale step per Q/E/A/D.</summary>
     public const float TransformScaleStep = 0.05f;
 
-    /// <summary>缩放绝对值下限：GameMaker 里 0 缩放等于不可见，翻转后也不该归零。</summary>
+    /// <summary>Lower bound of absolute scale: in GameMaker a scale of 0 means invisible, and flipping must not zero it out.</summary>
     public const float TransformMinScaleMagnitude = 0.05f;
 
     /// <summary>
-    /// 对当前选中集应用一次键盘变换（P0-1）。一次按键 = 一条 undo（不按帧推），
-    /// 返回实际被改的实例数；Selection 为空时返回 0 且不进撤销栈。
-    /// proportional（Shift）的「等比」语义：改一个轴会按同一比例缩放另一个轴（Lönn 的锁比例行为），
-    /// 另一轴为 0 时保持 0（用户显式清掉的轴不去猜）。
+    /// Applies one keyboard transform to the current selection (P0-1). One key press = one undo (not pushed per frame),
+    /// returns the number of instances actually changed; returns 0 with Selection empty and pushes nothing onto the undo stack.
+    /// proportional (Shift) "uniform" semantics: scaling one axis scales the other by the same ratio (Lönn's lock-aspect behaviour);
+    /// an axis of 0 stays 0 (an axis the user explicitly cleared is not guessed).
     /// </summary>
     public int ApplySelectionTransform(SelectionTransform op, int movePixels = 1, bool proportional = false)
     {
@@ -741,11 +741,11 @@ public sealed class EditorDocument : IDisposable
         return count;
     }
 
-    /// <summary>沿一个轴按 ±步长缩放，保留翻转符号；proportional 时另一轴按同一比例跟随。</summary>
+    /// <summary>Scales along one axis by ±step, preserving the flip sign; when proportional, the other axis follows by the same ratio.</summary>
     private static void StepScale(UndertaleRoom.GameObject inst, bool horizontal, float direction, bool proportional)
     {
         float before = horizontal ? inst.ScaleX : inst.ScaleY;
-        // 0 缩放按 1 计（否则 0 + 0.05 只能看到 0.05 的碎步）；翻转过的负值保留符号。
+        // a scale of 0 counts as 1 (otherwise 0 + 0.05 only shows 0.05-sized steps); negated values keep their sign.
         float magnitude = Math.Abs(before) < 0.0001f ? 1f : Math.Abs(before);
         float stepped = Math.Max(TransformMinScaleMagnitude, magnitude + TransformScaleStep * direction);
         float sign = before < 0f ? -1f : 1f;
@@ -764,12 +764,12 @@ public sealed class EditorDocument : IDisposable
 
     private static float ScaleOtherAxis(float value, float factor)
     {
-        if (Math.Abs(value) < 0.0001f) return value; // 用户显式设的 0 不猜
+        if (Math.Abs(value) < 0.0001f) return value; // a 0 explicitly set by the user is not guessed
         float magnitude = Math.Max(TransformMinScaleMagnitude, Math.Abs(value) * factor);
         return value < 0f ? -magnitude : magnitude;
     }
 
-    /// <summary>角度归一到 [0, 360)，避免旋转多次后属性面板出现 -90 / 450 这类怪值。</summary>
+    /// <summary>Normalizes the angle to [0, 360), so repeat rotations do not leave odd values like -90 / 450 in the property panel.</summary>
     private static float NormalizeRotation(float value)
     {
         float r = value % 360f;
@@ -780,13 +780,13 @@ public sealed class EditorDocument : IDisposable
     // ------------------------------------------------ native tile flip/rotate (P0-7)
 
     /// <summary>
-    /// 把一次翻转/旋转应用到当前选中的原生 tile 上（P0-7）。
+    /// Applies one flip/rotation to the currently selected native tiles (P0-7).
     ///
-    /// 目标选择：多选（瓦片选择工具框出的一片）优先，否则是属性面板里选中的单格
-    /// （<see cref="SelectedNativeTile"/>）。空目标 / 目标全是空格子时返回 0，并且不留下空 undo。
+    /// Target selection: the multi-selection (an area framed with the tile selection tool) takes priority, otherwise the single cell selected in the property panel
+    /// (<see cref="SelectedNativeTile"/>). Returns 0 when there is no target / all targets are empty cells, and leaves no empty undo.
     ///
-    /// 只改高 4 位里的低 3 个 flag 位、保留低 28 位的 tile id —— 位语义见 <see cref="TileFlags"/>，
-    /// 必须和 <see cref="GameData.FlagsToRotateFlip"/> 一致，否则编辑器预览与游戏内渲染会分叉。
+    /// Only changes the low 3 flag bits within the high 4 bits and keeps the low 28-bit tile id — see <see cref="TileFlags"/> for bit semantics;
+    /// it must stay consistent with <see cref="GameData.FlagsToRotateFlip"/>, otherwise the editor preview and in-game rendering diverge.
     /// </summary>
     public int ApplyTileFlags(TileFlags.Op op)
     {
@@ -802,10 +802,10 @@ public sealed class EditorDocument : IDisposable
         {
             uint value = NativeTiles.Get(tile.Layer, tile.X, tile.Y);
             int id = NativeTiles.TileId(value);
-            if (id == 0) continue;                     // 空格子没有可翻的内容
+            if (id == 0) continue;                     // an empty cell has nothing to flip
             int flags = NativeTiles.Flags(value);
             int next = TileFlags.Toggle(flags, op);
-            if (next == flags) continue;               // 越界格（层被重置过）也不会假装改动
+            if (next == flags) continue;               // out-of-range cells (layer was reset) are not pretended to be changed
             if (NativeTiles.Set(tile.Layer, tile.X, tile.Y, NativeTiles.Value(id, next))) changed++;
         }
         if (changed == 0)
@@ -813,7 +813,7 @@ public sealed class EditorDocument : IDisposable
             DiscardLastUndo();
             return 0;
         }
-        // NativeTileRef 的 Value/Flags 是实时读网格的，不需要刷新缓存对象。
+        // NativeTileRef's Value/Flags read the grid live, so no cached object needs refreshing.
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
         RoomChanged?.Invoke();
@@ -824,10 +824,10 @@ public sealed class EditorDocument : IDisposable
     // ------------------------------------------------ multi-selection batch edit (P0-5)
 
     /// <summary>
-    /// 多选批量编辑：取选中集里某个字段的统一值。
-    /// 全员相同返回 true（value = 该值）；有任何不同返回 false（value = default），
-    /// 属性面板据此把输入框留空并显示「(多个值)」占位文字，而不是拿第一个实例的值冒充全体。
-    /// 空集合返回 false。
+    /// Multi-selection batch edit: takes the common value of a field across the selection.
+    /// Returns true when all are equal (value = that value); returns false when any differ (value = default);
+    /// the property panel uses this to leave the field blank and show a "(multiple values)" placeholder instead of presenting the first instance's value as everyone's.
+    /// Returns false for an empty set.
     /// </summary>
     public static bool TryGetUniform<T>(IEnumerable<UndertaleRoom.GameObject> selection,
         Func<UndertaleRoom.GameObject, T> getter, out T value)
@@ -850,11 +850,11 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 多选批量编辑：把同一个字段值写进选中集全员，一次调用 = 一条 undo。
-    /// 返回被写入的实例数（集合为空返回 0）。
+    /// Multi-selection batch edit: writes one field value to everyone in the selection; one call = one undo.
+    /// Returns the number of instances written (0 for an empty set).
     ///
-    /// 只写调用方明确传进来的字段：Inspector 里的每个输入框各自调用一次，
-    /// 用户没碰过的字段根本不会走到这里，所以「只改了旋转」不会顺手覆盖别人的坐标/颜色。
+    /// Only writes fields the caller explicitly passes: each input box in the Inspector calls it separately,
+    /// so fields the user never touched never reach here, and "only rotation was changed" does not overwrite others' coordinates/color.
     /// </summary>
     public int SetAll<T>(IEnumerable<UndertaleRoom.GameObject> selection,
         Action<UndertaleRoom.GameObject, T> setter, T value, string? description = null)
@@ -870,8 +870,8 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 带判等的批量写入：全员已经是该值时不写、不压 undo、返回 0（避免「什么都没改也占一条撤销」）。
-    /// Inspector 用这个重载（传入与显示值相同的 getter）。
+    /// Equality-checked batch write: writes nothing, pushes no undo and returns 0 when everyone already has the value (avoids an undo for "nothing changed").
+    /// The Inspector uses this overload (passing the same getter as the displayed value).
     /// </summary>
     public int SetAll<T>(IEnumerable<UndertaleRoom.GameObject> selection,
         Func<UndertaleRoom.GameObject, T> getter, Action<UndertaleRoom.GameObject, T> setter, T value,
@@ -889,17 +889,17 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 多选批量编辑：把选中实例整体搬到另一个实例图层（P0-5 的「图层」字段）。
+    /// Multi-selection batch edit: moves the selected instances as a whole to another instance layer (the "layer" field of P0-5).
     ///
-    /// 直接搬引用而不是 AddInstanceCopy：InstanceID / CreationCode / 坐标都必须原样保留，
-    /// 换新 ID 会让房间创建顺序、战斗/对白按 ID 建立的绑定全部失效。
-    /// 目标不是实例图层、目标层已锁定、或全员已在目标层时返回 0（不进撤销栈）。
+    /// Moves references directly instead of AddInstanceCopy: InstanceID / CreationCode / coordinates must be preserved as is,
+    /// since a new ID would break room creation order and every battle/dialogue binding established by ID.
+    /// Returns 0 (no undo pushed) when the target is not an instance layer, the target layer is locked, or everyone is already there.
     /// </summary>
     public int MoveSelectionToLayer(UndertaleRoom.Layer? target)
     {
         var room = Room;
         if (room == null || target?.InstancesData?.Instances == null || Selection.Count == 0) return 0;
-        if (IsLayerLocked(target)) return 0;   // P1-1：锁定层不接受搬入的实例（否则锁定可被批量面板绕过）
+        if (IsLayerLocked(target)) return 0;   // P1-1: locked layers do not accept moved-in instances (otherwise locking could be bypassed by the batch panel)
         var moving = Selection.Where(inst => !ReferenceEquals(RoomEdit.LayerOf(room, inst), target)).ToList();
         if (moving.Count == 0) return 0;
         PushUndo($"移动 {moving.Count} 个实体到图层「{GameData.Name(target.LayerName)}」");
@@ -913,11 +913,11 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 瓦片自动拼接（P0-6a）：落笔后修正落笔格与 8 邻域的**空格**，返回被修正的格数。
+    /// Tile autotile (P0-6a): after a stroke, fixes the painted cell and the **empty** cells in its 8-neighbourhood, returns the number of fixed cells.
     ///
-    /// 规则表为空、图层不是原生图块层、或没有可补的空格时返回 0，不做任何改动。
-    /// 本方法**不压撤销栈**：调用方（CanvasPanel 的瓦片落笔）已经为整次落笔压了一条 undo，
-    /// 自动补的格子要和落笔本身一起回退，所以共用同一条。
+    /// Returns 0 and makes no change when the rule table is empty, the layer is not a native tile layer, or there are no gaps to fill.
+    /// This method **does not push an undo**: the caller (CanvasPanel's tile stroke) already pushed one undo for the whole stroke,
+    /// and the autotiled cells must roll back together with the stroke, so they share it.
     /// </summary>
     public int FixAutoTileNeighbors(UndertaleRoom.Layer? layer, IEnumerable<Point>? paintedCells, AutoTileRuleSet? rules)
     {
@@ -933,9 +933,9 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 批量替换（P2-7）：在当前房间把同一 tile id / 同一对象替换成目标，返回实际改动数。
-    /// 一条 undo（描述里带命中数）；跨房间批量替换不做单房间撤销，见
-    /// <see cref="MarkAllRoomsDirty"/> —— 那条路径由调用方先写「死亡备份」。
+    /// Batch replace (P2-7): replace the same tile id / same object with the target in the current room and return the number of changes.
+    /// One undo (description carries the hit count); cross-room batch replacement has no single-room undo, see
+    /// <see cref="MarkAllRoomsDirty"/> — that path relies on the caller writing a "death backup" first.
     /// </summary>
     public int ReplaceInRoom(BulkReplaceRequest? request)
     {
@@ -949,14 +949,14 @@ public sealed class EditorDocument : IDisposable
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
         RoomChanged?.Invoke();
-        SelectionChanged?.Invoke();      // 实例换了 ObjectDefinition，属性面板要重画
+        SelectionChanged?.Invoke();      // the instance's ObjectDefinition changed, so the property panel needs repainting
         StateChanged?.Invoke();
         return changed;
     }
 
     /// <summary>
-    /// 全章节批量替换后的收尾：把这些房间都记为「编辑过」并丢掉它们的渲染缓存，返回标记数。
-    /// 跨房间替换没有单房间 undo —— 保存时靠 <see cref="EditedRooms"/> 的差分把这些房间写回 data.win。
+    /// Wrap-up after a whole-chapter batch replace: mark these rooms as edited and drop their render caches, returns the number marked.
+    /// Cross-room replacement has no single-room undo — on save the difference in <see cref="EditedRooms"/> writes these rooms back to data.win.
     /// </summary>
     public int MarkAllRoomsDirty(IEnumerable<UndertaleRoom>? rooms = null)
     {
@@ -978,7 +978,7 @@ public sealed class EditorDocument : IDisposable
         return n;
     }
 
-    /// <summary>批量编辑后的统一收尾：标记脏、重渲染、通知界面。批量方法都走这里，语义只有一处。</summary>
+    /// <summary>Unified wrap-up after batch editing: mark dirty, re-render, notify the UI. All batch methods go through here, so the semantics live in one place.</summary>
     private void AfterBatchEdit()
     {
         MarkDirty(RoomName());
@@ -991,8 +991,8 @@ public sealed class EditorDocument : IDisposable
     {
         var room = Room;
         if (room == null || Selection.Count == 0) return 0;
-        // P1-1：锁定层里的实体不能删。选择集正常情况下已经被 PruneSelectionInLayer 摘干净，
-        // 但对象列表 / 巡览等入口仍可能把锁定层实例塞回来，这里再兜一层。
+        // P1-1: entities in locked layers cannot be deleted. The selection is normally pruned by PruneSelectionInLayer,
+        // but entries such as the object list / navigator can still inject locked-layer instances, so this adds another layer of protection.
         var targets = Selection.Where(inst => !IsLayerLocked(RoomEdit.LayerOf(room, inst))).ToList();
         if (targets.Count == 0) return 0;
         PushUndo($"删除 {targets.Count} 个实体");
@@ -1025,11 +1025,11 @@ public sealed class EditorDocument : IDisposable
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
-    /// <summary>栈顶那条撤销命令的描述（「移动 3 个实例」）；空串 = 这条没写描述。</summary>
+    /// <summary>Description of the undo command at the stack top ("moved 3 instances"); empty string = no description written.</summary>
     public string UndoLabel => _undo.Count > 0 ? _undo[^1].Description : string.Empty;
     public string RedoLabel => _redo.Count > 0 ? _redo[^1].Description : string.Empty;
 
-    /// <summary>P1-8 撤销栈上限（默认 100；小于 1 按 100 处理）。超过上限丢最旧的一条。</summary>
+    /// <summary>P1-8 undo stack limit (default 100; values below 1 are treated as 100). Over the limit, the oldest entry is dropped.</summary>
     public const int DefaultUndoLimit = 100;
     public int UndoLimit
     {
@@ -1058,8 +1058,8 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 补写栈顶那条命令的描述。落笔类操作（拖动画瓦片、自动拼接）在压栈时还不知道最终数量，
-    /// 等这一笔结束再用真实数量刷新，例如「放置 12 块瓦片（自动拼接补 7 格）」。
+    /// Rewrites the description of the command at the stack top. Stroke-like operations (dragging tiles, autotile) do not know the final count when pushing,
+    /// so the real count refreshes them at the end of the stroke, e.g. "placed 12 tiles (autotile filled 7 cells)".
     /// </summary>
     public bool UpdateLastUndoDescription(string? description)
     {
@@ -1071,8 +1071,8 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 丢弃最近一次 PushUndo：连续绘制/矩形/油漆桶在「这一笔其实什么都没改」时调用，
-    /// 避免撤销栈里出现按一次 Ctrl+Z 却什么也没发生的空快照。
+    /// Discards the most recent PushUndo: drawing/rectangle/paint bucket call it when "this stroke actually changed nothing",
+    /// so the undo stack does not hold an empty snapshot where Ctrl+Z does nothing.
     /// </summary>
     public void DiscardLastUndo()
     {
@@ -1104,7 +1104,7 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
-    /// <summary>撤销栈里的一步：房间快照 + 用户看得懂的命令描述（显示在「编辑 → 撤销 …」）。</summary>
+    /// <summary>One step in the undo stack: room snapshot + user-readable command description (shown in "Edit → Undo …").</summary>
     private sealed class UndoEntry
     {
         public UndoEntry(RoomSnapshot snapshot, string description)
@@ -1117,7 +1117,7 @@ public sealed class EditorDocument : IDisposable
         public string Description { get; set; }
     }
 
-    /// <summary>把一次选择变换翻译成用户能读懂的一行（显示在「编辑 → 撤销 …」）。</summary>
+    /// <summary>Turns a selection transform into one readable line (shown in "Edit → Undo …").</summary>
     private static string DescribeTransform(SelectionTransform op, int count, bool proportional)
     {
         string suffix = proportional ? "（等比）" : string.Empty;
@@ -1139,7 +1139,7 @@ public sealed class EditorDocument : IDisposable
         };
     }
 
-    /// <summary>把一次原生图块翻转/旋转翻译成用户能读懂的一行。</summary>
+    /// <summary>Turns one native tile flip/rotation into one readable line.</summary>
     private static string DescribeTileFlagOp(TileFlags.Op op, int count) => op switch
     {
         TileFlags.Op.FlipHorizontal => $"水平镜像 {count} 格原生图块",
@@ -1292,8 +1292,8 @@ public sealed class EditorDocument : IDisposable
             foreach (int id in snap.CreationOrder) ids.Add(id);
         }
         RoomEdit.SortLayers(room);
-        // P1-6：房间资源顺序也回滚。普通编辑的快照也带顺序，撤销时若顺序没变就什么也不做；
-        // 顺序变了才通知房间列表重建（拖拽重排 / 按名称排序的撤销靠这一条）。
+        // P1-6: the room asset order rolls back too. Ordinary edit snapshots also carry the order; undo does nothing when the order is unchanged,
+        // and notifies the room list to rebuild only when it changed (drag-reorder / sort-by-name undo relies on this).
         bool orderChanged = RoomOrder.RestoreNames(Game.Data, snap.DataOrderNames);
 
         SelectedTile = null;
@@ -1302,8 +1302,8 @@ public sealed class EditorDocument : IDisposable
         _tileSelection.Clear();
         foreach (var (_, inst) in RoomEdit.AllInstances(room))
             if (snap.Selection.Contains(inst.InstanceID)) Selection.Add(inst);
-        // P1-1：锁定层不进选择集。撤销会把「锁定之前建立的选择」按 InstanceID 重建回来，
-        // 这里再摘一次，否则「锁定 → 撤销」就能恢复对锁定层的选中并继续拖动。
+        // P1-1: locked layers do not enter the selection. Undo rebuilds "the selection made before locking" by InstanceID,
+        // so it is pruned again here; otherwise "lock → undo" would restore the selection on locked layers and allow further dragging.
         foreach (var lockedLayer in _lockedLayers) PruneSelectionInLayer(lockedLayer);
 
         InvalidateRender(snap.RoomName);
@@ -1324,7 +1324,7 @@ public sealed class EditorDocument : IDisposable
         public readonly List<LayerSnapshot> Layers = new();
         public readonly List<int> CreationOrder = new();
         public readonly List<uint> Selection = new();
-        /// <summary>P1-6：data.Rooms 资源顺序（拖拽重排 / 按名称排序要能撤销）。null = 老快照，不恢复顺序。</summary>
+        /// <summary>P1-6: data.Rooms asset order (drag-reorder / sort-by-name must be undoable). null = old snapshot, order not restored.</summary>
         public string[]? DataOrderNames;
     }
 
@@ -1390,9 +1390,9 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 改房间尺寸。属性面板的宽度/高度走这里（不要直接改 room.Width/Height），
-    /// 这样撤销快照、脏标记与渲染缓存失效都走同一条路——否则改了大小画布还是旧尺寸。
-    /// 尺寸会被夹到 16..10000（与属性面板原来的夹取范围一致）。返回是否真的变了。
+    /// Changes the room size. The property panel's width/height go through here (do not set room.Width/Height directly),
+    /// so the undo snapshot, dirty marking and render-cache invalidation all take the same path — otherwise the canvas still uses the old size after resizing.
+    /// The size is clamped to 16..10000 (matching the property panel's previous clamp range). Returns whether it actually changed.
     /// </summary>
     public bool SetRoomSize(uint width, uint height)
     {
@@ -1431,8 +1431,8 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
-    /// <summary>P1-6：批量删除房间（结构性编辑，与单个删除一致，不进撤销栈）。
-    /// 当前房间在删除集合里时切到剩下的第一个房间；始终至少保留一个房间。</summary>
+    /// <summary>P1-6: batch-deletes rooms (a structural edit, consistent with single delete, not pushed to undo).
+    /// Switches to the first remaining room when the current room is in the delete set; always keeps at least one room.</summary>
     public int DeleteRooms(IEnumerable<UndertaleRoom>? rooms)
     {
         if (rooms == null) return 0;
@@ -1443,7 +1443,7 @@ public sealed class EditorDocument : IDisposable
         foreach (var room in targets)
         {
             if (room == null) continue;
-            if (remaining <= 1) break;                    // 至少保留一个房间（与单个删除同规则）
+            if (remaining <= 1) break;                    // keep at least one room (same rule as single delete)
             string name = RoomName(room);
             if (!RoomEdit.DeleteRoom(Game.Data!, room)) continue;
             remaining--;
@@ -1460,20 +1460,20 @@ public sealed class EditorDocument : IDisposable
         {
             var next = Game.Rooms.FirstOrDefault();
             if (next == null) { Room = null; RoomChanged?.Invoke(); }
-            else { Room = null; OpenRoom(next); }        // Room=null：即使 next 与旧引用相同也强制重开
+            else { Room = null; OpenRoom(next); }        // Room=null: force a reopen even when next is the same reference as the old one
         }
         RoomsChanged?.Invoke();
         StateChanged?.Invoke();
         return deleted;
     }
 
-    // ------------------------------------------------------ 房间顺序（「删除房间」的可逆表达）
+    // ------------------------------------------------------ room order (the reversible expression of "delete room")
 
-    /// <summary>房间是否已从 GeneralInfo.RoomOrder（玩家流程顺序）里摘除。
-    /// ★ 「删除原版房间」不能物理删：房间编号 = ROOM 资源表下标，删中间房间会让其后编号全体 -1，
-    ///   而原版（GM 2023.6）字节码里的房间常量是裸 int，不会被重写（会静默跳错房间）。
-    ///   所以基线模式下「删除房间」只表达为从 RoomOrder 摘除：房间资源与编号保留，
-    ///   门链 room_goto_next/previous 会跳过它，保存时写进 mod 的 removeFromOrder。</summary>
+    /// <summary>Whether the room has been removed from GeneralInfo.RoomOrder (the player's progression order).
+    /// ★ "Deleting a vanilla room" cannot be physical: room numbers are indices into the ROOM asset table, and deleting a middle room shifts all later numbers by -1,
+    ///   while room constants in the vanilla (GM 2023.6) bytecode are bare ints that are not rewritten (which would silently jump to the wrong room).
+    ///   So in baseline mode "delete room" is expressed only as removal from RoomOrder: the room asset and its number are kept,
+    ///   the door chain room_goto_next/previous skips it, and saving writes removeFromOrder into the mod.</summary>
     public bool IsRemovedFromOrder(UndertaleRoom? room)
     {
         if (room == null) return false;
@@ -1484,8 +1484,8 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
-    /// <summary>把房间从流程顺序摘除 / 恢复，返回是否真的变了。恢复时按 data.Rooms 里的相邻房间插回原位置附近。
-    /// 与删除/改名一致：结构性编辑不进撤销栈。</summary>
+    /// <summary>Removes the room from / restores it to the progression order, returns whether it actually changed. Restoring inserts near the original position based on neighbouring rooms in data.Rooms.
+    /// Consistent with delete/rename: a structural edit, not pushed to undo.</summary>
     public bool SetRemovedFromOrder(UndertaleRoom room, bool removed)
     {
         var order = Game.Data.GeneralInfo?.RoomOrder;
@@ -1496,25 +1496,25 @@ public sealed class EditorDocument : IDisposable
 
         if (removed)
         {
-            if (idx < 0) return false;                    // 本来就不在顺序里
+            if (idx < 0) return false;                    // it was not in the order anyway
             order.RemoveAt(idx);
         }
         else
         {
-            if (idx >= 0) return false;                   // 本来就在顺序里
+            if (idx >= 0) return false;                   // it was already in the order
             var entry = new UndertaleResourceById<UndertaleRoom, UndertaleChunkROOM>();
             entry.Resource = room;
             order.Insert(Math.Clamp(RestoreOrderIndex(room), 0, order.Count), entry);
         }
 
         Dirty = true;
-        RoomsChanged?.Invoke();      // 列表要刷新「已摘除」标记
+        RoomsChanged?.Invoke();      // the list must refresh the "removed" mark
         StateChanged?.Invoke();
         return true;
     }
 
-    /// <summary>恢复顺序时的插入位置：data.Rooms 里往前找第一个仍在 RoomOrder 里的房间，插在它后面；
-    /// 找不到就插到最前（原位置信息没有持久化，只能尽量贴近原流程）。</summary>
+    /// <summary>Insertion position when restoring the order: find the first room in data.Rooms that is still in RoomOrder and insert after it;
+    /// if none, insert at the front (the original position is not persisted, so stay as close to the original progression as possible).</summary>
     private int RestoreOrderIndex(UndertaleRoom room)
     {
         var rooms = Game.Data.Rooms;
@@ -1532,8 +1532,8 @@ public sealed class EditorDocument : IDisposable
         return 0;
     }
 
-    /// <summary>P1-6：把房间移到 data.Rooms 的指定下标（拖拽排序）。一条 undo；
-    /// 撤销会同时恢复资源顺序（见 <see cref="RoomSnapshot.DataOrderNames"/>）。</summary>
+    /// <summary>P1-6: moves the room to the given index in data.Rooms (drag reordering). One undo;
+    /// undo restores the asset order as well (see <see cref="RoomSnapshot.DataOrderNames"/>).</summary>
     public bool ReorderRoom(UndertaleRoom? room, int insertIndex)
     {
         var data = Game.Data;
@@ -1551,9 +1551,9 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
-    /// <summary>P1-6：把房间拖到 beforeRoom 之前（beforeRoom = null → 末尾）。返回是否真的动了。
-    /// 与 <see cref="ReorderRoom"/> 的区别是语义：这里按「插到某房间之前」算，避免拖拽时把目标下标
-    /// 当成最终下标导致稳定错开一行。原地不动时不留空撤销。</summary>
+    /// <summary>P1-6: drags the room before beforeRoom (beforeRoom = null → end). Returns whether it actually moved.
+    /// The difference from <see cref="ReorderRoom"/> is semantic: this counts as "insert before a room", avoiding the target index
+    /// being treated as the final index when dragging and shifting the list by one row. No empty undo when it does not move.</summary>
     public bool ReorderRoomBefore(UndertaleRoom? room, UndertaleRoom? beforeRoom)
     {
         var data = Game.Data;
@@ -1575,7 +1575,7 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
-    /// <summary>P1-6：按房间资源名重排 data.Rooms（可撤销）。返回实际移动的房间数。</summary>
+    /// <summary>P1-6: reorders data.Rooms by room asset name (undoable). Returns the number of rooms actually moved.</summary>
     public int SortRoomsByName()
     {
         var data = Game.Data;
@@ -1664,16 +1664,16 @@ public sealed class EditorDocument : IDisposable
     }
 
     // ---------------------------------------------------------------- layer lock (P1-1)
-    // 锁定是纯编辑器状态：UndertaleRoom.Layer 是 UTMT 的库类型，不能加字段；而 IsVisible 是
-    // data.win 里的真实字段（会写盘）。锁定不该污染存档，所以只存在内存里，并按层对象引用记
-    // （撤销/重做把属性写回同一个 layer 对象，锁定状态因此不会被撤销「抖掉」）。
+    // Locking is pure editor state: UndertaleRoom.Layer is a UTMT library type and cannot gain fields; IsVisible is a
+    // real field in data.win (written to disk). Locking must not pollute the save, so it lives only in memory, keyed by layer object reference
+    // (undo/redo writes properties back to the same layer object, so the lock state is not "shaken off" by undo).
     private readonly HashSet<UndertaleRoom.Layer> _lockedLayers = new(ReferenceEqualityComparer.Instance);
 
     public bool IsLayerLocked(UndertaleRoom.Layer? layer) => layer != null && _lockedLayers.Contains(layer);
 
     public int LockedLayerCount => _lockedLayers.Count;
 
-    /// <summary>锁定/解锁图层；返回是否真的变了。锁定时把该层已有的选中项摘掉，避免「锁了还能拖/删」。</summary>
+    /// <summary>Locks/unlocks a layer; returns whether it actually changed. Locking prunes existing selection on that layer, so "locked but still draggable/deletable" cannot happen.</summary>
     public bool SetLayerLocked(UndertaleRoom.Layer? layer, bool locked)
     {
         if (layer == null) return false;
@@ -1686,9 +1686,9 @@ public sealed class EditorDocument : IDisposable
     public bool ToggleLayerLocked(UndertaleRoom.Layer? layer) => layer != null && SetLayerLocked(layer, !IsLayerLocked(layer));
 
     /// <summary>
-    /// 一次性锁定/解锁当前房间所有图层（视图菜单「锁定全部图层 / 解锁全部图层」）。
-    /// 与单层锁定一样是编辑器会话状态：不进撤销快照、不 MarkDirty；返回真正改变的层数。
-    /// 锁定时会把这些层上的已有选中项摘掉，避免「锁完全选还能拖/删」。
+    /// Locks/unlocks all layers of the current room at once (View menu "Lock All Layers / Unlock All Layers").
+    /// Like single-layer locking, this is editor session state: no undo snapshot, no MarkDirty; returns the number of layers actually changed.
+    /// Locking prunes existing selections on these layers, so "locked but select-all still drags/deletes" cannot happen.
     /// </summary>
     public int SetAllLayersLocked(bool locked)
     {
@@ -1748,15 +1748,15 @@ public sealed class EditorDocument : IDisposable
 
     // ----------------------------------------------------- layer visibility batch (P1-2)
 
-    /// <summary>图块层：原生 GMS2 瓦片层，或带 legacy 图块列表的 asset 层。</summary>
+    /// <summary>Tile layer: a native GMS2 tile layer, or an asset layer carrying a legacy tile list.</summary>
     public static bool IsTileLayer(UndertaleRoom.Layer? layer)
         => layer != null &&
            (layer.LayerType == UndertaleRoom.LayerType.Tiles || layer.AssetsData?.LegacyTiles != null);
 
-    /// <summary>实例层：带 InstancesData 的图层（GMS2 里实例层必有这个结构）。</summary>
+    /// <summary>Instance layer: a layer with InstancesData (in GMS2 an instance layer always has this structure).</summary>
     public static bool IsInstanceLayer(UndertaleRoom.Layer? layer) => layer?.InstancesData?.Instances != null;
 
-    /// <summary>统计符合 predicate 的图层里有多少层、其中多少层隐藏（批量显隐菜单的勾选状态由它推导）。</summary>
+    /// <summary>Counts how many layers match the predicate and how many of those are hidden (the batch visibility menu derives its check state from it).</summary>
     public static (int Total, int Hidden) CountLayerVisibility(UndertaleRoom? room, Func<UndertaleRoom.Layer, bool>? predicate = null)
     {
         int total = 0;
@@ -1772,8 +1772,8 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 批量设置图层可见性（P1-2）：整批一条撤销、一次 MarkDirty，返回真正改变的层数。
-    /// 与 P1-1 的锁定完全独立 —— 这里不碰 _lockedLayers，锁定状态在隐藏/显示之间保持不变。
+    /// Batch sets layer visibility (P1-2): one undo for the whole batch, one MarkDirty, returns the number of layers actually changed.
+    /// Completely independent of P1-1 locking — _lockedLayers is not touched here, so the lock state survives hiding/showing.
     /// </summary>
     public int SetLayersVisible(Func<UndertaleRoom.Layer, bool>? predicate, bool visible)
     {
@@ -1829,7 +1829,7 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
-    /// <summary>更换背景层的精灵（null = 清空）。</summary>
+    /// <summary>Changes the background layer's sprite (null = clear).</summary>
     public bool SetBackgroundSprite(UndertaleRoom.Layer layer, UndertaleSprite? sprite)
     {
         if (Room == null || layer == null || layer.BackgroundData == null) return false;
@@ -1913,8 +1913,8 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 标记「改动已落盘」。写 data.win 的路径由 Save() 自己清 Dirty；编辑原版基线时 data.win 只读、
-    /// 改动写进 sidecar 与生成的 mod，所以需要显式清掉，否则标题与状态栏会一直挂着「* 未保存」。
+    /// Marks "changes have landed on disk". The path that writes data.win clears Dirty itself in Save(); when editing the vanilla baseline data.win is read-only and
+    /// changes go into the sidecar and the generated mod, so Dirty must be cleared explicitly, otherwise the title and status bar keep showing "* unsaved".
     /// </summary>
     public void MarkSaved()
     {
@@ -1926,36 +1926,36 @@ public sealed class EditorDocument : IDisposable
     // ----------------------------------------------------------------- save
 
     /// <summary>
-    /// 保存前备份 path 的当前内容并轮转（P0-11）。返回本次写出的备份路径；
-    /// null = 跳过（距上次备份不足 <see cref="BackupMinInterval"/>）或失败（异常不外抛，备份不能连累保存）。
-    /// 抽成 static + 显式 nowUtc 是为了能在自测里不建文档、不写 data.win 地断言轮转文件名序列。
+    /// Backs up path's current content and rotates it before saving (P0-11). Returns the backup path written this time;
+    /// null = skipped (less than <see cref="BackupMinInterval"/> since the last backup) or failed (exceptions are not rethrown; backup must not take saving down).
+    /// Kept static with an explicit nowUtc so self-tests can assert the rotated file-name sequence without creating a document or writing data.win.
     /// </summary>
     public static string? BackupWithRotation(string path, DateTime nowUtc)
     {
-        if (!File.Exists(path)) return null;          // 首次保存：没有旧内容可备份
+        if (!File.Exists(path)) return null;          // first save: no old content to back up
         var bak = path + ".bak";
         if (File.Exists(bak))
         {
             DateTime last = DateTime.MinValue;
-            try { last = File.GetLastWriteTimeUtc(bak); } catch { /* 读不到就当作需要轮转，宁多留一份 */ }
+            try { last = File.GetLastWriteTimeUtc(bak); } catch { /* treat an unreadable one as needing rotation; better to keep one extra copy */ }
             if (last != DateTime.MinValue && nowUtc - last < BackupMinInterval) return null;
-            if (!RotateBackups(path)) return null;    // 轮转失败就别再 Copy（.bak 还在，会撞名）
+            if (!RotateBackups(path)) return null;    // if rotation fails, do not Copy again (the .bak is still there and would collide)
         }
         File.Copy(path, bak);
-        // 让 .bak 的 mtime 就是「备份时刻」：跨进程/重开编辑器也能继续按 5 分钟节流
-        // （File.Copy 复制的是源文件的 mtime，不是拷贝时间，所以必须显式设置）。
-        try { File.SetLastWriteTimeUtc(bak, nowUtc); } catch { /* 时间戳设不上不影响内容 */ }
+        // make the .bak's mtime the "backup time": the 5-minute throttle keeps working across processes/editor restarts
+        // (File.Copy copies the source file's mtime, not the copy time, so it must be set explicitly).
+        try { File.SetLastWriteTimeUtc(bak, nowUtc); } catch { /* failing to set the timestamp does not affect the content */ }
         CleanupStaleBackups(path);
         return bak;
     }
 
-    /// <summary>把现有 .bak 依次挪成 .bak.1/.bak.2/…，最多保留 <see cref="BackupKeep"/> 份编号副本（最旧丢弃）。</summary>
+    /// <summary>Shifts the existing .bak into .bak.1/.bak.2/… in order, keeping at most <see cref="BackupKeep"/> numbered copies (oldest discarded).</summary>
     private static bool RotateBackups(string path)
     {
         try
         {
             try { File.Delete(path + ".bak." + BackupKeep); }
-            catch (FileNotFoundException) { /* 还没到 10 份 */ }
+            catch (FileNotFoundException) { /* not at 10 copies yet */ }
             for (int i = BackupKeep - 1; i >= 1; i--)
             {
                 var from = path + ".bak." + i;
@@ -1972,8 +1972,8 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// 删掉 <see cref="BackupKeep"/> 之外的遗留编号备份（path.bak.11、.bak.12 …，老版本/手动改名留下的）。
-    /// 打开文件与每次备份后各调一次；返回删掉的个数，全部 IO 异常都已吞掉。
+    /// Deletes leftover numbered backups beyond <see cref="BackupKeep"/> (path.bak.11, .bak.12 …, left by older versions / manual renames).
+    /// Called on file open and after every backup; returns the number deleted, all IO exceptions already swallowed.
     /// </summary>
     public static int CleanupStaleBackups(string path)
     {
@@ -2002,9 +2002,9 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>
-    /// P2-7：强制写一份备份（<b>不节流</b>，与保存前的 5 分钟节流不同）。
-    /// 全章节批量替换不可撤销又是破坏性操作，落盘前先用它把「死亡备份」写到 data.win.bak
-    /// （已有的 .bak 先轮转成 .bak.1 … .bak.10）。返回备份全路径；失败返回 null。
+    /// P2-7: force-writes one backup (<b>no throttling</b>, unlike the 5-minute throttle before saving).
+    /// Whole-chapter batch replace is irreversible and destructive, so before writing, this puts the "death backup" at data.win.bak
+    /// (rotating the existing .bak into .bak.1 … .bak.10 first). Returns the full backup path; null on failure.
     /// </summary>
     public static string? ForceBackup(string? path)
     {
@@ -2015,7 +2015,7 @@ public sealed class EditorDocument : IDisposable
             if (File.Exists(bak) && !RotateBackups(path))
                 Console.Error.WriteLine("[backup] force backup: rotate failed, overwriting .bak anyway");
             File.Copy(path, bak, true);
-            try { File.SetLastWriteTimeUtc(bak, DateTime.UtcNow); } catch { /* 时间戳只是节流用的，失败无妨 */ }
+            try { File.SetLastWriteTimeUtc(bak, DateTime.UtcNow); } catch { /* the timestamp is only used for throttling; failure is harmless */ }
             CleanupStaleBackups(path);
             return bak;
         }
@@ -2028,9 +2028,9 @@ public sealed class EditorDocument : IDisposable
 
     /// <summary>
     /// Writes the whole data.win back. Keeps a .bak of the previous file.
-    /// 原版基线（gameRoot\backup\... / Neutraled\backup\...）默认只读：
-    /// 在创建 .bak / .ntlsave.tmp 之前就返回拒绝，原文件与目录里的 sidecar 都不会被触碰。
-    /// allowBaselineWrite 仅供显式修复工具使用；GUI 永远传 false。
+    /// The vanilla baseline (gameRoot\backup\... / Neutraled\backup\...) is read-only by default:
+    /// it refuses before creating .bak / .ntlsave.tmp, so neither the original file nor sidecars in the directory are touched.
+    /// allowBaselineWrite is only for explicit repair tools; the GUI always passes false.
     /// </summary>
     public SaveResult Save(string? path = null, bool allowBaselineWrite = false, string? gameRoot = null)
     {
@@ -2039,7 +2039,7 @@ public sealed class EditorDocument : IDisposable
         var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot());
         if (!allowBaselineWrite && kind == FileKind.Baseline)
             return SaveResult.Refused(path, FileRole.BaselineError(path));
-        // P0-11：备份 + 轮转（≥5 分钟一次，最多留 10 份编号副本）。备份失败只打日志，绝不影响保存。
+        // P0-11: backup + rotation (every ≥5 minutes, keeping at most 10 numbered copies). Backup failure is only logged and never affects saving.
         LastBackupPath = null;
         if (File.Exists(path))
         {

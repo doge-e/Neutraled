@@ -4,8 +4,8 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 编辑生成 mod 的「Mod 设置项」：这些项会注册进游戏内 Neutraled 的「Mod 设置」面板
-/// （ntl_menu_add），玩家按 Z 切换后通过 feature 实时影响战斗/对话/弹幕伤害。
+/// Edits the generated mod's "Mod settings": these entries register into the in-game Neutraled "Mod Settings" panel
+/// (ntl_menu_add); after the player toggles them with Z, they affect battle/dialogue/bullet damage in real time via features.
 /// </summary>
 public sealed class SettingsEditDialog : Form
 {

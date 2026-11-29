@@ -6,8 +6,8 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 瓦片来源区域选择器：把选中的精灵帧按整数倍缩放显示，拖矩形框选帧内子区域
-/// （Loenn 图块调色板的基础版——真实 tileset 都是大图，瓦片只是里面的一小块）。
+/// Tile source region picker: shows the selected sprite frame scaled up by an integer factor; drag a rectangle to pick a sub-region inside the frame
+/// (a basic version of Loenn's tile palette - real tilesets are large images and a tile is just a small piece of one).
 /// </summary>
 internal sealed class TileSourceDialog : Form
 {
@@ -61,7 +61,7 @@ internal sealed class TileSourceDialog : Form
             if (_frame == null) return;
             float fit = Math.Min((Width - 24f) / _frame.Width, (Height - 24f) / _frame.Height);
             if (fit < 0.25f) fit = 0.25f;
-            if (fit >= 1f) fit = MathF.Floor(fit);          // 放大时取整数倍，像素清晰、坐标可预测
+            if (fit >= 1f) fit = MathF.Floor(fit);          // Integer factor when zooming in: pixels stay crisp and coordinates stay predictable
             _zoom = fit;
             _origin = new PointF((Width - _frame.Width * _zoom) / 2f, (Height - _frame.Height * _zoom) / 2f);
         }
@@ -132,7 +132,7 @@ internal sealed class TileSourceDialog : Form
         {
             var g = e.Graphics;
             g.Clear(Theme.Bg0);
-            // 棋盘底，透明像素也能看清边界
+            // Checkerboard background so transparent pixels still show their edges
             const int cell = 8;
             for (int y = 0; y < Height; y += cell)
                 for (int x = 0; x < Width; x += cell)
@@ -149,7 +149,7 @@ internal sealed class TileSourceDialog : Form
                 Math.Max(1, (int)MathF.Round(_frame.Width * _zoom)), Math.Max(1, (int)MathF.Round(_frame.Height * _zoom)));
             g.DrawImage(_frame, dest);
 
-            // 每 8 源像素一条参考线（放大 >=2 倍时才画，免得糊）
+            // One guide line every 8 source pixels (only drawn when zoomed in >= 2x, so it does not get muddy)
             if (_zoom >= 2f)
             {
                 using var gp = new Pen(Color.FromArgb(60, Theme.Line));
@@ -276,7 +276,7 @@ internal sealed class TileSourceDialog : Form
         base.OnKeyDown(e);
     }
 
-    /// <summary>弹区域选择器；取消或该精灵没有帧时返回 null。</summary>
+    /// <summary>Shows the region picker; returns null when cancelled or when the sprite has no frame.</summary>
     public static Rectangle? Show(IWin32Window owner, GameData gd, UndertaleSprite spr)
     {
         if (gd.Frame(spr, 0) == null) return null;

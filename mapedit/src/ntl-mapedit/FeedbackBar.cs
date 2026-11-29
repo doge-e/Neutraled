@@ -6,18 +6,18 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// P1-9：操作反馈的环形提示区。
+/// P1-9: ring-buffer hint area for operation feedback.
 ///
-/// 状态栏只有一行，连续操作会互相覆盖——「自动拼接修正 12 格」常常被紧跟的下一条
-/// 「已放置 1 个实体」冲掉。这个控件贴在画布底部，保留最近几条提示（默认 5 条），
-/// 按时间淡出旧条目，点击可以打开完整的操作记录（非模态）。
+/// The status bar has only one line, so consecutive operations overwrite each other — "autotile stitch fix: 12 tiles" is often replaced by the very next
+/// "placed 1 instance" message. This control docks to the bottom of the canvas, keeps the most recent hints (5 by default),
+/// fades out old entries over time, and a click opens the full operation log (modeless).
 ///
-/// WinForms 子控件没有真正的半透明背景（要窗口级分层），所以视觉上是「深色贴条 + 文字淡出」，
-/// 不是真 alpha 混合；不遮挡鼠标（它是 Ctrl 的子控件，只占底部一条，可点）。
+/// WinForms child controls have no real translucent background (that needs window-level layering), so visually it is "dark strip + fading text",
+/// not true alpha blending; it does not block the mouse (it is a child control of the host control, occupies only the bottom strip, and stays clickable).
 /// </summary>
 public sealed class FeedbackBar : Control
 {
-    /// <summary>一条提示。At 是本地时间，用于淡出与排序。</summary>
+    /// <summary>One hint. At is local time, used for fading and sorting.</summary>
     public sealed class Entry
     {
         public Entry(string text, DateTime at)
@@ -31,25 +31,25 @@ public sealed class FeedbackBar : Control
         public override string ToString() => $"{At:HH:mm:ss}  {Text}";
     }
 
-    /// <summary>同时最多显示几条（超过时最旧的先淡出）。</summary>
+    /// <summary>How many hints are shown at once (beyond that, the oldest fades out first).</summary>
     public int MaxVisible { get; set; } = 5;
 
-    /// <summary>完整记录最多留几条（防止长时间编辑无限增长）。</summary>
+    /// <summary>How many entries the full log keeps (so long editing sessions cannot grow without bound).</summary>
     public int LogCapacity { get; set; } = 120;
 
-    /// <summary>完全不淡出的保持时长（秒）。</summary>
+    /// <summary>Hold time with no fading at all (seconds).</summary>
     public double HoldSeconds { get; set; } = 6d;
 
-    /// <summary>淡出时长（秒）：HoldSeconds 之后线性变淡，结束后移除。</summary>
+    /// <summary>Fade-out duration (seconds): a linear fade after HoldSeconds, then the entry is removed.</summary>
     public double FadeSeconds { get; set; } = 6d;
 
-    /// <summary>单行高度（像素，含行距）。</summary>
+    /// <summary>Height of one line (pixels, including line spacing).</summary>
     public int LineHeight { get; set; } = 17;
 
-    /// <summary>点一下浮层 → 请求打开完整记录（EditorForm 挂非模态窗口）。</summary>
+    /// <summary>Clicking the overlay requests the full log (EditorForm shows a modeless window).</summary>
     public event Action? ExpandRequested;
 
-    private readonly List<Entry> _entries = new();   // 按时间升序，最后一条最新
+    private readonly List<Entry> _entries = new();   // Ascending by time, the last one is the newest
     private readonly List<Entry> _log = new();
     private readonly System.Windows.Forms.Timer _timer = new();
 
@@ -67,24 +67,24 @@ public sealed class FeedbackBar : Control
         _timer.Tick += (s, e) => { if (PruneExpired(DateTime.UtcNow)) Invalidate(); };
     }
 
-    /// <summary>当前还活着的条目（升序：最旧 → 最新）。</summary>
+    /// <summary>Entries still alive (ascending: oldest to newest).</summary>
     public IReadOnlyList<Entry> Entries => _entries;
 
-    /// <summary>完整操作记录（升序）。</summary>
+    /// <summary>Full operation log (ascending).</summary>
     public IReadOnlyList<Entry> Log => _log;
 
-    /// <summary>当前显示条数。</summary>
+    /// <summary>Number of hints currently displayed.</summary>
     public int ActiveCount => _entries.Count;
 
     public void Push(string? text) => Push(text, DateTime.UtcNow);
 
-    /// <summary>带时间戳的推送（自测用固定时间驱动淡出，不依赖真实时钟）。</summary>
+    /// <summary>Push with a timestamp (self-tests drive fading with fixed times instead of the real clock).</summary>
     public void Push(string? text, DateTime now)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         var entry = new Entry(text.Trim(), now);
 
-        // 同一条提示连续出现（例如拖动时每格都喊一次）不刷屏：合并到最新一条并刷新时间。
+        // Repeated identical hints (e.g. one per tile while dragging) do not flood the bar: they merge into the newest entry and refresh its time.
         if (_entries.Count > 0 && _entries[^1].Text == entry.Text)
         {
             _entries[^1] = entry;
@@ -105,7 +105,7 @@ public sealed class FeedbackBar : Control
         Invalidate();
     }
 
-    /// <summary>移除已淡出完的条目，返回是否有变化。</summary>
+    /// <summary>Removes entries that have fully faded out; returns whether anything changed.</summary>
     public bool PruneExpired(DateTime now)
     {
         double life = HoldSeconds + FadeSeconds;
@@ -124,7 +124,7 @@ public sealed class FeedbackBar : Control
         return false;
     }
 
-    /// <summary>清空当前显示的活动提示（记录保留，供「操作记录」窗口查看）。</summary>
+    /// <summary>Clears the active hints currently shown (the log is kept for the "operation log" window).</summary>
     public void ClearActive()
     {
         _entries.Clear();
@@ -134,10 +134,10 @@ public sealed class FeedbackBar : Control
         Invalidate();
     }
 
-    /// <summary>清空完整操作记录（「操作记录」窗口里的「清空」按钮用）。</summary>
+    /// <summary>Clears the full operation log (used by the "Clear" button in the "operation log" window).</summary>
     public void ClearLog() => _log.Clear();
 
-    /// <summary>全部重置：活动提示与记录一起清空。</summary>
+    /// <summary>Full reset: active hints and the log are cleared together.</summary>
     public void Clear()
     {
         _entries.Clear();
@@ -148,7 +148,7 @@ public sealed class FeedbackBar : Control
         Invalidate();
     }
 
-    /// <summary>把最近的提示合成一行（最新在前），用于 tooltip 与自测。</summary>
+    /// <summary>Joins the recent hints into one line (newest first), for tooltips and self-tests.</summary>
     public string ComposeText(string separator = " ｜ ", int maxChars = 0)
     {
         if (_entries.Count == 0) return string.Empty;
@@ -163,7 +163,7 @@ public sealed class FeedbackBar : Control
         return text;
     }
 
-    /// <summary>按当前条数算高度（父控件负责把它贴到底部）。</summary>
+    /// <summary>Computes the height from the current count (the parent control docks it to the bottom).</summary>
     private void ApplyLayout()
     {
         int rows = Math.Min(Math.Max(_entries.Count, 1), MaxVisible);
@@ -186,7 +186,7 @@ public sealed class FeedbackBar : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        // 深色底（近似半透明：在画布上看是一条压暗的贴条）。
+        // Dark background (pseudo-translucent: over the canvas it looks like a dimmed strip).
         using (var bg = new SolidBrush(Color.FromArgb(238, Theme.Bg0)))
             g.FillRectangle(bg, ClientRectangle);
         using (var line = new Pen(Theme.Line))
@@ -233,7 +233,7 @@ public sealed class FeedbackBar : Control
     }
 }
 
-/// <summary>完整操作记录窗口（非模态，关闭只是隐藏，方便反复查看）。</summary>
+/// <summary>Full operation log window (modeless; closing only hides it, so it can be reopened easily).</summary>
 internal sealed class FeedbackLogDialog : Form
 {
     private readonly ListBox _list = new();
@@ -281,8 +281,8 @@ internal sealed class FeedbackLogDialog : Form
         Controls.Add(_clearBtn);
     }
 
-    /// <summary>用当前完整记录刷新列表（滚动条保持在新条目可见）。</summary>
-    /// <summary>用户点「清空」时触发：让外部把 FeedbackBar 的完整记录也一起清掉。</summary>
+    /// <summary>Refreshes the list from the full log (keeps the scroll position so new entries stay visible).</summary>
+    /// <summary>Raised when the user clicks "Clear": lets the outside clear the full log held by FeedbackBar too.</summary>
     public event Action? ClearRequested;
 
     public void SetEntries(IReadOnlyList<FeedbackBar.Entry> entries)
@@ -302,7 +302,7 @@ internal sealed class FeedbackLogDialog : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        // 非模态面板：用户点 X 只是隐藏，不销毁（下次还能立刻再打开）。
+        // Modeless panel: clicking X only hides it, it is not destroyed (so it can be reopened right away).
         if (e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
@@ -319,10 +319,10 @@ internal sealed class FeedbackLogDialog : Form
     }
 
     /// <summary>
-    /// PER-MONITOR V2：窗口跨到另一块不同缩放的屏幕（或系统缩放被改）时，WinForms 在 base 里
-    /// 按系统建议矩形重设尺寸与位置。实测（伪造 WM_DPICHANGED 探针）：进入本方法时 Bounds 仍是旧值、
-    /// 只有 base 返回后才变成新建议矩形，因此夹取必须放在 base 之后，不能读「还没稳定的尺寸」。
-    /// 只在越界时移动（不越界就保持用户当前的摆放，不吸附回画布右下角）。
+    /// PER-MONITOR V2: when the window moves to a monitor with another scale (or the system scale changes), WinForms in base
+    /// resizes and repositions it to the suggested rectangle. Measured (with a forged WM_DPICHANGED probe): on entry to this method Bounds is still the old value,
+    /// and only becomes the new suggested rectangle after base returns, so the clamping must come after base and must not read a size that "has not settled yet".
+    /// Moves only when out of bounds (if it is inside, the user's placement is kept rather than snapped back to the canvas bottom-right).
     /// </summary>
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {

@@ -2,8 +2,8 @@ using System.Text.RegularExpressions;
 
 namespace NtlMapEdit;
 
-/// <summary>剧本卡片类型。DELTARUNE 的 ch5 剧情写成一串 c_* 命令（c_speaker / c_msgsetloc / c_walk…），
-/// ch1-ch4 则多是直接 global.msg[i] = stringsetloc(...)。两种都归成卡片，按代码顺序排开就能通读一段剧情。</summary>
+/// <summary>Story card kind. DELTARUNE ch5 story is written as a chain of c_* commands (c_speaker / c_msgsetloc / c_walk…),
+/// while ch1-ch4 mostly assign global.msg[i] = stringsetloc(...) directly. Both become cards, and laid out in code order they let you read a story segment straight through.</summary>
 public enum StoryCardKind
 {
     Dialogue,
@@ -12,33 +12,33 @@ public enum StoryCardKind
     Action,
 }
 
-/// <summary>剧本里的一张卡片：一句台词、一个选项、一次等待或一个动作命令。</summary>
+/// <summary>One card in a story: a line of dialogue, a choice, a wait or an action command.</summary>
 public sealed class StoryCard
 {
     public StoryCardKind Kind;
-    /// <summary>该卡在事件代码里的行号（1 起）。</summary>
+    /// <summary>Line number of this card in the event code (1-based).</summary>
     public int CodeLine;
-    /// <summary>原始命令名（Action/Wait/Choice 用来显示是什么命令）。</summary>
+    /// <summary>Raw command name (Action/Wait/Choice use it to show which command this is).</summary>
     public string Command = "";
-    /// <summary>台词原文（含 &#92;F / &#92;E / &amp; 等控制码），编辑覆盖时写回去的是它。</summary>
+    /// <summary>Raw dialogue text (including &#92;F / &#92;E / &amp; control codes); this is what is written back for edit overrides.</summary>
     public string Text = "";
-    /// <summary>已经过 <see cref="VanillaText.Render"/> 的可读文本（换行是真换行）。</summary>
+    /// <summary>Readable text after <see cref="VanillaText.Render"/> (real line breaks).</summary>
     public string Player = "";
-    /// <summary>lang key（没有就是空串，比如选项文本）。</summary>
+    /// <summary>lang key (empty string if none, e.g. for choice text).</summary>
     public string Key = "";
-    /// <summary>说话人名字（scr_speaker 里的 key，可能是空串 = 沿用上一个）。</summary>
+    /// <summary>Speaker name (a key into scr_speaker, possibly empty = reuse the previous one).</summary>
     public string Speaker = "";
-    /// <summary>说话人编号 global.fc（0 = 不说话、不画头像）。</summary>
+    /// <summary>Speaker index global.fc (0 = no speaking, no portrait).</summary>
     public int Fc;
-    /// <summary>表情编号 global.fe。</summary>
+    /// <summary>Expression index global.fe.</summary>
     public int Fe = -1;
-    /// <summary>其余参数摘要（Action 卡显示用）。</summary>
+    /// <summary>Summary of the remaining arguments (shown on Action cards).</summary>
     public string Args = "";
 
     public bool HasFace => Fc > 0 && Fe >= 0;
 }
 
-/// <summary>一个事件（对象 + 事件名）解析出来的整段卡片流。</summary>
+/// <summary>The full card stream parsed from one event (object + event name).</summary>
 public sealed class StoryEvent
 {
     public string ObjectName = "";
@@ -47,7 +47,7 @@ public sealed class StoryEvent
     public int DialogueCount => Cards.Count(c => c.Kind == StoryCardKind.Dialogue);
 }
 
-/// <summary>把事件代码解析成剧本卡片流。纯静态、无 UI 依赖，自测可直接调。</summary>
+/// <summary>Parse event code into a story card stream. Purely static, no UI dependency, callable directly from self-tests.</summary>
 public static class StoryScript
 {
     private static readonly Regex SpeakerRx = new("c_speaker\\s*\\(\\s*\"([^\"]*)\"", RegexOptions.Compiled);
@@ -60,7 +60,7 @@ public static class StoryScript
     private static readonly Regex CommandRx = new("^\\s*(c_[A-Za-z0-9_]+)\\s*\\((.*)\\)\\s*;?\\s*$", RegexOptions.Compiled);
     private static readonly Regex ExprRx = new(@"\\E(.)", RegexOptions.Compiled);
 
-    /// <summary>会产出一张「动作」卡的命令前缀；其余 c_* 视作噪音跳过（避免一屏全是内部命令）。</summary>
+    /// <summary>Command prefixes that produce an "action" card; other c_* are treated as noise and skipped (so the view is not all internal commands).</summary>
     private static readonly string[] ActionPrefixes =
     {
         "c_walk", "c_pan", "c_fade", "c_facing", "c_face", "c_var_", "c_scene", "c_shake",
@@ -68,7 +68,7 @@ public static class StoryScript
         "c_spin", "c_spawn", "c_destroy", "c_inst", "c_obj", "c_cutscene", "c_effect", "c_set",
     };
 
-    /// <summary>把一个事件代码解析成卡片流。<paramref name="faces"/> 用来把说话人名字换成 fc（没有就只留名字）。</summary>
+    /// <summary>Parse one event's code into a card stream. <paramref name="faces"/> maps speaker names to fc (when absent only the name is kept).</summary>
     public static List<StoryCard> Parse(string? code, FaceMap? faces)
     {
         var cards = new List<StoryCard>();
@@ -148,7 +148,7 @@ public static class StoryScript
             var wait = WaitRx.Match(t);
             if (wait.Success)
             {
-                // 连续的等待合并成一张，读剧本时「停一下」比「停 30 帧、停 12 帧」有用。
+                // Consecutive waits are merged into one: when reading a story "a pause" is more useful than "wait 30 frames, wait 12 frames".
                 if (cards.Count > 0 && cards[^1].Kind == StoryCardKind.Wait)
                 {
                     cards[^1].Args += " + " + args;
@@ -177,7 +177,7 @@ public static class StoryScript
         return cards;
     }
 
-    /// <summary>卡片流的可读摘要（自测/日志用）。</summary>
+    /// <summary>Readable summary of the card stream (for self-test/logging).</summary>
     public static string Describe(IReadOnlyList<StoryCard>? cards)
     {
         if (cards == null || cards.Count == 0) return "(空)";

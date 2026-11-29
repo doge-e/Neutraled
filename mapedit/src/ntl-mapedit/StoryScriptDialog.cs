@@ -4,9 +4,9 @@ using System.Globalization;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 剧本视图：把一段剧情的命令流按代码顺序画成一串卡片（类似 Celeste 的对话编辑器）。
-/// 起点是「事件」——DELTARUNE 的 ch5 把整段剧情写在对象事件里（c_speaker / c_msgsetloc / c_walk…），
-/// ch1-ch4 则是一串 global.msg[i] = stringsetloc(...)。两种都能通读，跨对象靠左侧的对象分组切换。
+/// Story view: draws a story segment's command stream as a series of cards in code order (like Celeste's dialogue editor).
+/// The entry point is "events" — DELTARUNE ch5 puts the whole story segment in object events (c_speaker / c_msgsetloc / c_walk…),
+/// while ch1-ch4 use a series of global.msg[i] = stringsetloc(...). Both are readable end to end; switching objects across groups uses the object groups on the left.
 /// </summary>
 public sealed class StoryScriptDialog : Form
 {
@@ -96,7 +96,7 @@ public sealed class StoryScriptDialog : Form
         Rebuild();
     }
 
-    /// <summary>卡片头像（用 data.win 的 sprite 帧画出来，和游戏里一致）。</summary>
+    /// <summary>Card portrait (drawn with a data.win sprite frame, matching the game).</summary>
     internal Image? FaceOf(StoryCard card)
     {
         if (_gd == null || _faces == null || !card.HasFace) return null;
@@ -167,7 +167,7 @@ public sealed class StoryScriptDialog : Form
     }
 }
 
-/// <summary>剧本卡片流：自绘 + 滚动。每段（对象·事件）先画一条标题，再按代码顺序画卡片。</summary>
+/// <summary>Story card stream: custom-drawn + scrollable. Each segment (object · event) draws a heading first, then the cards in code order.</summary>
 internal sealed class StoryFlowPanel : Panel
 {
     private readonly StoryScriptDialog _owner;
@@ -224,7 +224,7 @@ internal sealed class StoryFlowPanel : Panel
 
         foreach (var (ev, cards) in _groups)
         {
-            // 段标题：对象 · 事件
+            // Segment heading: object · event
             var hdr = new Rectangle(6, y, width, HeaderH);
             using (var b = new SolidBrush(Theme.Bg2)) g.FillRectangle(b, hdr);
             using (var b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, new Rectangle(hdr.X, hdr.Y, 4, hdr.Height));

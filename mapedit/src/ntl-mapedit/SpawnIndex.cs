@@ -4,55 +4,55 @@ using System.Text.RegularExpressions;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 一个「运行时创建点」：某段代码在某个条件下把目标对象 instance_create 出来。
-/// 例：obj_town_mid_sans_w 由 obj_room_town_mid 的 <c>if (scr_sideb_active())</c> 分支创建。
+/// A "runtime creation point": some code creates the target object via instance_create under some condition.
+/// Example: obj_town_mid_sans_w is created by the <c>if (scr_sideb_active())</c> branch of obj_room_town_mid.
 /// </summary>
 public sealed class SpawnSite
 {
-    /// <summary>被创建的对象名。</summary>
+    /// <summary>Name of the created object.</summary>
     public string Spawned = "";
-    /// <summary>创建者：对象名（Kind=o）或房间名（Kind=r）。</summary>
+    /// <summary>Creator: object name (Kind=o) or room name (Kind=r).</summary>
     public string Creator = "";
-    /// <summary>"o" = 对象事件，"r" = 房间创建代码。</summary>
+    /// <summary>"o" = object event, "r" = room creation code.</summary>
     public string Kind = "o";
-    /// <summary>源码里离创建调用最近的一条 if 条件（可能为空）。</summary>
+    /// <summary>The if condition nearest to the creation call in the source (may be empty).</summary>
     public string Condition = "";
-    /// <summary>该创建调用在 dump 文件里的行号（仅供人读）。</summary>
+    /// <summary>Line number of that creation call in the dump file (for humans only).</summary>
     public int Line;
 
     public string KindText => Kind == "r" ? "房间" : "对象";
 
-    /// <summary>给表格显示的一行：创建者 · 条件。</summary>
+    /// <summary>One row for table display: creator · condition.</summary>
     public string Where => Creator + (Condition.Length > 0 ? " · " + Condition : "");
 }
 
 /// <summary>
-/// 动态实例索引 —— 回答「这个对象不是房间里摆的，那它是谁在什么时候创建的」。
+/// Dynamic instance index — answers "this object is not placed in the room, so who creates it and when".
 ///
-/// 为什么需要：很多实体的对白/战斗挂在「由房间控制器按剧情分支动态创建」的对象上
-/// （例：ch5 room_town_mid 的 obj_town_mid_sans_w 只在 scr_sideb_active() 为真时出现）。
-/// 这类对象在房间实例表里一条都没有，光靠静态实例反查会得到「0 个房间」，用户就点不开。
-/// 有了创建点，MER 就能两跳定位：台词所属对象 → 创建者对象 → 创建者所在房间。
+/// Why this is needed: much dialogue/battle content hangs off objects that a room controller creates dynamically per story branch
+/// (e.g. obj_town_mid_sans_w in ch5 room_town_mid only appears when scr_sideb_active() is true).
+/// Such objects have no entry at all in the room instance list, so a static-instance lookup yields "0 rooms" and the user cannot open them.
+/// With creation points, MER can locate them in two hops: object owning the line → creator object → room containing the creator.
 ///
-/// 数据来源：对各章 data.win 的对象事件与房间创建代码扫 <c>instance_create / instance_create_depth / instance_create_layer</c>
-/// 的最后一个参数，把数字索引还原成对象名。扫描结果缓存在
-/// <c>%APPDATA%\Neutraled\mapedit\spawn-ch&lt;N&gt;.json</c>，MER 只读缓存（避免每次启动都反编译上千个对象）。
-/// 缓存由 tools 里的扫描脚本生成；缓存不存在时这里返回空表，调用方按「未索引」处理即可。
+/// Data source: scanning the object events and room creation code of each chapter's data.win for <c>instance_create / instance_create_depth / instance_create_layer</c>
+/// 's last argument and mapping the numeric index back to an object name. Scan results are cached in
+/// <c>%APPDATA%\Neutraled\mapedit\spawn-ch&lt;N&gt;.json</c>; MER only reads the cache (avoiding decompiling thousands of objects on every start).
+/// The cache is produced by the scan script under tools; when it is absent this returns an empty table and callers can treat it as "not indexed".
 /// </summary>
 public static class SpawnIndex
 {
     private static readonly Dictionary<int, Dictionary<string, List<SpawnSite>>> _loaded = new();
-    /// <summary>反向索引：创建者 → 它创建出来的对象（懒建，和 _loaded 一起失效）。</summary>
+    /// <summary>Reverse index: creator → objects it creates (built lazily, invalidated together with _loaded).</summary>
     private static readonly Dictionary<int, Dictionary<string, List<SpawnSite>>> _byCreator = new();
 
-    /// <summary>某章缓存文件路径。</summary>
+    /// <summary>Cache file path for a chapter.</summary>
     public static string CacheFile(int chapter)
     {
         string root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         return Path.Combine(root, "Neutraled", "mapedit", "spawn-ch" + chapter + ".json");
     }
 
-    /// <summary>读某章索引（进程内缓存；文件缺失 = 空表）。</summary>
+    /// <summary>Read a chapter's index (in-process cache; missing file = empty table).</summary>
     public static Dictionary<string, List<SpawnSite>> Load(int chapter)
     {
         if (_loaded.TryGetValue(chapter, out var cached)) return cached;
@@ -88,7 +88,7 @@ public static class SpawnIndex
         }
         catch
         {
-            // 缓存坏掉不该让编辑器挂掉：当成「没有索引」。
+            // A broken cache must not take the editor down: treat it as "no index".
         }
         _loaded[chapter] = map;
         return map;
@@ -100,7 +100,7 @@ public static class SpawnIndex
     private static int Num(JsonElement e, string name)
         => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : 0;
 
-    /// <summary>某对象的全部运行时创建点。</summary>
+    /// <summary>All runtime creation points of an object.</summary>
     public static IReadOnlyList<SpawnSite> CreatorsOf(int chapter, string objName)
     {
         if (chapter <= 0 || objName.Length == 0) return Array.Empty<SpawnSite>();
@@ -109,8 +109,8 @@ public static class SpawnIndex
     }
 
     /// <summary>
-    /// 某个对象 / 房间在运行时创建出来的对象（反向索引）。
-    /// 用途：房间视图里「本房间会出现哪些实体」——除了静态实例，还要列出房间控制器按剧情创建的动态实体。
+    /// Objects that an object / room creates at runtime (reverse index).
+    /// Purpose: "which entities can appear in this room" in the room view — besides static instances, list the dynamic entities the room controller creates per story.
     /// </summary>
     public static IReadOnlyList<SpawnSite> SpawnsBy(int chapter, string creator)
     {
@@ -132,10 +132,10 @@ public static class SpawnIndex
         return rev.TryGetValue(creator, out var found) ? found : Array.Empty<SpawnSite>();
     }
 
-    /// <summary>该章是否有索引数据（false = 还没生成缓存，UI 应说明「未索引」而不是谎报「仅全局对象」）。</summary>
+    /// <summary>Whether a chapter has index data (false = cache not generated yet; the UI should say "not indexed" instead of claiming "global objects only").</summary>
     public static bool HasData(int chapter) => chapter > 0 && Load(chapter).Count > 0;
 
-    /// <summary>清掉进程内缓存（重建缓存后调用）。</summary>
+    /// <summary>Clear the in-process cache (called after rebuilding the cache).</summary>
     public static void Invalidate(int chapter)
     {
         _loaded.Remove(chapter);

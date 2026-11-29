@@ -6,14 +6,14 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 深色代码编辑器：语法着色 + 行号 + 自动补全（Ctrl+Space）。
+/// Dark code editor: syntax coloring + line numbers + autocompletion (Ctrl+Space).
 ///
-/// 为什么不复用 <see cref="CodeEditor"/>：那个是普通 TextBox，不能逐段上色，
-/// 只适合显示反编译出来的文本。这里要编辑 NTL Script / GML，需要着色与补全，所以用
-/// RichTextBox 重写一份。
+/// Why not reuse <see cref="CodeEditor"/>: that one is a plain TextBox and cannot color per span,
+/// so it is only good for displaying decompiled text. Here NTL Script / GML must be edited, which needs coloring and completion, so
+/// a RichTextBox-based version was written.
 ///
-/// 行号仍然自绘：<see cref="RichTextBox.GetPositionFromCharIndex"/> 返回的是**客户区**坐标，
-/// 随滚动变化，所以折行、横滚、缩放字号后行号都对得上；软换行时行号只标在逻辑行的第一行。
+/// Line numbers are still custom-drawn: <see cref="RichTextBox.GetPositionFromCharIndex"/> returns **client-area** coordinates,
+/// which change with scrolling, so line numbers still line up after wrapping, horizontal scrolling or font zoom; with soft wrap the number is drawn only on the first visual line of a logical line.
 /// </summary>
 public sealed class CodeTextEditor : UserControl
 {
@@ -30,7 +30,7 @@ public sealed class CodeTextEditor : UserControl
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, ref NativePoint lParam);
 
-    /// <summary>滚动事件是 protected，只能自己拦窗口消息，否则滚动时行号栏不重绘。</summary>
+    /// <summary>The scroll event is protected, so window messages must be intercepted here; otherwise the line-number gutter does not repaint while scrolling.</summary>
     private sealed class HiBox : RichTextBox
     {
         public event EventHandler? Scrolled;
@@ -61,12 +61,12 @@ public sealed class CodeTextEditor : UserControl
     private Font _boldFont;
     private bool _wordWrap = true;
     private bool _loading;
-    /// <summary>正在上色。RichTextBox 应用选择格式会触发 TextChanged，此时不应置脏，也不应重排高亮（否则高亮→TextChanged→高亮无限循环）。</summary>
+    /// <summary>Currently coloring. Applying selection formatting on a RichTextBox fires TextChanged; that must not mark dirty or re-run highlighting (otherwise highlighting → TextChanged → highlighting loops forever).</summary>
     private bool _painting;
     private ListBox? _completion;
     private List<string> _symbols = new();
 
-    /// <summary>状态提示（行列、补全候选）。宿主把它贴到自己的状态栏。</summary>
+    /// <summary>Status hint (line/column, completion candidates). The host pastes it into its own status bar.</summary>
     public event Action<string>? StatusChanged;
 
     public CodeTextEditor()
@@ -87,7 +87,7 @@ public sealed class CodeTextEditor : UserControl
         _box.AcceptsTab = true;
         _box.DetectUrls = false;
         _box.WordWrap = _wordWrap;
-        // 折行时不给横向滚动条（否则会出现「折行 + 还能左右拖」的怪异状态）。
+        // No horizontal scrollbar when wrapping (otherwise you get the odd state of "wrapped text that still scrolls sideways").
         _box.ScrollBars = _wordWrap ? RichTextBoxScrollBars.Vertical : RichTextBoxScrollBars.Both;
         _box.HideSelection = false;
         _box.TextChanged += (_, _) =>
@@ -114,10 +114,10 @@ public sealed class CodeTextEditor : UserControl
         Controls.Add(_gutter);
     }
 
-    /// <summary>内容被改动过（宿主用它做「未保存」提示）。</summary>
+    /// <summary>The content has been modified (the host uses it for the "unsaved" hint).</summary>
     public bool Dirty { get; set; }
 
-    /// <summary>文本变化但由程序设置时不置脏：见 <see cref="Text"/>。</summary>
+    /// <summary>Text changes made programmatically do not mark dirty: see <see cref="Text"/>.</summary>
     public override string Text
     {
         get => _box.Text;
@@ -134,8 +134,8 @@ public sealed class CodeTextEditor : UserControl
     }
 
     /// <summary>
-    /// 只读（原版代码用）：键盘输入被拒，但程序仍可设置文本与上色。
-    /// 置只读时顺手清掉 dirty —— 原版代码永远不会是「未保存的改动」。
+    /// Read-only (used for vanilla code): keyboard input is rejected, but code can still set the text and color it.
+    /// Setting read-only also clears dirty — vanilla code is never an "unsaved change".
     /// </summary>
     public bool ReadOnly
     {
@@ -147,7 +147,7 @@ public sealed class CodeTextEditor : UserControl
         }
     }
 
-    /// <summary>跳到第 <paramref name="line"/> 行（1 起）并选中整行。原版代码按关键字搜索定位用。</summary>
+    /// <summary>Jumps to line <paramref name="line"/> (1-based) and selects the whole line. Used for keyword-search navigation in vanilla code.</summary>
     public void GoToLine(int line)
     {
         int total = _box.Lines.Length;
@@ -162,7 +162,7 @@ public sealed class CodeTextEditor : UserControl
         NotifyCaret();
     }
 
-    /// <summary>软换行开关（默认开）。关掉时给横向滚动条，长行横向拖。</summary>
+    /// <summary>Soft-wrap toggle (on by default). When off, a horizontal scrollbar appears and long lines scroll sideways.</summary>
     public bool WordWrap
     {
         get => _wordWrap;
@@ -254,14 +254,14 @@ public sealed class CodeTextEditor : UserControl
         NotifyCaret();
     }
 
-    /// <summary>当前补全候选项数量（自检用）。</summary>
+    /// <summary>Number of current completion candidates (for self-tests).</summary>
     public int CompletionCount => _completion?.Items.Count ?? 0;
 
-    /// <summary>当前补全候选项（自检用）。</summary>
+    /// <summary>Current completion candidates (for self-tests).</summary>
     public List<string> CompletionItems =>
         _completion?.Items.Cast<object>().Select(o => o?.ToString() ?? "").ToList() ?? new List<string>();
 
-    /// <summary>重新着色：整块关重绘，结束后恢复选区与滚动位置（否则编辑时视口会跳）。</summary>
+    /// <summary>Recolors: disables redraw for the whole block, then restores selection and scroll position (otherwise the viewport jumps while editing).</summary>
     public void Highlight()
     {
         if (!IsHandleCreated || !_box.IsHandleCreated) return;
@@ -292,21 +292,21 @@ public sealed class CodeTextEditor : UserControl
                 }
             }
         }
-        catch { /* 着色失败不影响编辑 */ }
+        catch { /* Coloring failures do not affect editing */ }
         finally
         {
             try { _box.Select(selStart, selLen); } catch { }
             SendMessage(_box.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
             if (haveScroll) SendMessage(_box.Handle, EM_SETSCROLLPOS, IntPtr.Zero, ref scroll);
             ResumeLayout();
-            // 关重绘再开之后 RichTextBox 不一定自己重画（打开文件时表现为「有行号没文字」），显式刷一次。
+            // After redraw is turned off and back on, RichTextBox does not always repaint itself (when opening a file this shows as "line numbers but no text"), so refresh explicitly once.
             _box.Invalidate();
             _gutter.Invalidate();
             _painting = false;
         }
     }
 
-    /// <summary>Ctrl+滚轮缩放字号（与代码框一致的交互）。</summary>
+    /// <summary>Ctrl+wheel zooms the font (same interaction as the code box).</summary>
     public bool StepFontSize(float delta)
     {
         float next = Math.Clamp((float)Math.Round(_codeFont.SizeInPoints + delta, 1), 7f, 22f);
@@ -357,7 +357,7 @@ public sealed class CodeTextEditor : UserControl
 
     private void NotifyCaret()
     {
-        if (_completion != null) return;   // 补全打开时保留候选提示
+        if (_completion != null) return;   // Keep the candidate hint while completion is open
         int line = _box.GetLineFromCharIndex(_box.SelectionStart) + 1;
         int col = _box.SelectionStart - _box.GetFirstCharIndexFromLine(line - 1) + 1;
         StatusChanged?.Invoke($"行 {line}, 列 {col}  |  字符 {_box.TextLength}");

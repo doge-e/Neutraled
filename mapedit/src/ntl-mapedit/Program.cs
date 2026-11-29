@@ -25,14 +25,14 @@ public static class Program
     private static string _command = "";
     private const string UsageHint = "运行 ntl-gui.exe mapedit help 查看全部命令。";
 
-    /// <summary>参数/用法类错误（退出码固定 2，不写崩溃日志）。</summary>
+    /// <summary>Argument/usage errors (exit code is always 2, no crash log written).</summary>
     private sealed class CliError : Exception
     {
         public int Code { get; }
         public CliError(int code, string? message = null) : base(message ?? "") { Code = code; }
     }
 
-    /// <summary>缺参守卫：打印用法并抛 CliError(2)。</summary>
+    /// <summary>Missing-argument guard: prints usage and throws CliError(2).</summary>
     private static void Need(string usage, int minArgs)
     {
         if (_argv.Length < minArgs)
@@ -43,7 +43,7 @@ public static class Program
         }
     }
 
-    /// <summary>多余参数守卫（maxArgs 含命令本身）：报出多余参数并抛 CliError(2)。</summary>
+    /// <summary>Extra-argument guard (maxArgs includes the command itself): reports the extra arguments and throws CliError(2).</summary>
     private static void NoExtra(string usage, int maxArgs)
     {
         if (_argv.Length > maxArgs)
@@ -55,7 +55,7 @@ public static class Program
         }
     }
 
-    /// <summary>输出文件预处理：目标为目录则报用法错误；父目录为空（相对文件名）时按当前目录处理。</summary>
+    /// <summary>Output file preprocessing: a directory target is a usage error; an empty parent directory (relative file name) is treated as the current directory.</summary>
     private static string PrepareOutFile(string path)
     {
         var full = Path.GetFullPath(path);
@@ -65,7 +65,7 @@ public static class Program
         return full;
     }
 
-    /// <summary>输出目录预处理：目标为文件时报用法错误；否则创建目录。</summary>
+    /// <summary>Output directory preprocessing: a file target is a usage error; otherwise the directory is created.</summary>
     private static string PrepareOutDir(string path)
     {
         var full = Path.GetFullPath(path);
@@ -74,7 +74,7 @@ public static class Program
         return full;
     }
 
-    /// <summary>房间名解析：精确匹配优先；单一模糊匹配给提示；多义/无命中抛 CliError(2) 并给候选项。</summary>
+    /// <summary>Room name resolution: exact match first; a single fuzzy match gets a hint; ambiguous or no match throws CliError(2) with candidates.</summary>
     private static UndertaleRoom ResolveRoom(IEnumerable<UndertaleRoom> rooms, string name)
     {
         var list = rooms.ToList();
@@ -92,14 +92,14 @@ public static class Program
             string.Join(", ", matches.Take(12).Select(m => GameData.Name(m.Name))) + "（请使用完整房间名）");
     }
 
-    /// <summary>自检套件输入守卫：源必须是存在的 data.win 文件（不是目录）。</summary>
+    /// <summary>Self-test suite input guard: the source must be an existing data.win file (not a directory).</summary>
     private static void CheckSuiteSource(string src, string label)
     {
         if (Directory.Exists(src)) throw new CliError(2, label + " FAIL: 源是目录，需要 data.win 文件: " + src);
         if (!File.Exists(src)) throw new CliError(2, label + " FAIL: 源 data.win 不存在: " + src);
     }
 
-    /// <summary>自检套件 workDir 守卫：不得位于真实游戏根内；不得是已存在文件（两个套件共用一致口径）。</summary>
+    /// <summary>Self-test suite workDir guard: must not be inside the real game root; must not be an existing file (both suites follow the same rule).</summary>
     private static void CheckSuiteWorkDir(string workDir, string label)
     {
         string full;
@@ -115,7 +115,7 @@ public static class Program
             throw new CliError(2, label + " FAIL: workDir 位于真实游戏根内，拒绝运行（fixture 只能放 tmp）: " + full);
     }
 
-    /// <summary>把 common I/O 异常映射为 2（参数/环境错误），其余为 1（内部错误）。</summary>
+    /// <summary>Maps common I/O exceptions to 2 (argument/environment error) and everything else to 1 (internal error).</summary>
     private static int ClassifyError(Exception ex)
     {
         if (ex is FileNotFoundException || ex is DirectoryNotFoundException ||
@@ -136,8 +136,8 @@ public static class Program
 
     private static string? LogCrash(Exception? ex)
     {
-        // 崩溃日志不能写死开发机路径：优先 %LOCALAPPDATA%\DRMapEditor\logs，失败再退临时目录；
-        // 两处都失败就静默放弃（不能因为写日志再崩一次）。
+        // The crash log must not hard-code a developer machine path: prefer %LOCALAPPDATA%\DRMapEditor\logs, falling back to the temp directory;
+        // if both fail, give up silently (logging must not crash us a second time).
         foreach (var dir in new[]
                  {
                      Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DRMapEditor", "logs"),
@@ -161,7 +161,7 @@ public static class Program
         return null;
     }
 
-    /// <summary>打印各章节 data.win 是否存在（不需要加载，纯文件探测）。</summary>
+    /// <summary>Prints whether each chapter's data.win exists (pure file probing, no loading needed).</summary>
     private static void PrintChapterTable()
     {
         string root = GameRootDir();
@@ -177,7 +177,7 @@ public static class Program
         }
     }
 
-    /// <summary>查看启动设置全貌：默认章节、设置文件、最近打开、各章节可用性、解析出的启动目标。</summary>
+    /// <summary>Shows the whole startup settings picture: default chapter, settings file, recent opens, per-chapter availability, resolved launch target.</summary>
     private static void PrintStartupState()
     {
         var st = StartupSettings.Load();
@@ -269,7 +269,7 @@ public static class Program
         }
         if (args.Length == 0)
         {
-            // 双击 exe（无参数）直接进 GUI；命令行帮助用 help/-h/--help。
+            // Double-clicking the exe (no arguments) goes straight to the GUI; command-line help uses help/-h/--help.
             return StartGui(null);
         }
         if (args[0] == "help" || args[0] == "-h" || args[0] == "--help" || args[0] == "-?")
@@ -608,8 +608,8 @@ public static class Program
             Check(doc.RoomName() == "room_krisroom", "open room");
 
             // ---------------- clipboard / paste / duplicate / invert (room_krisroom)
-            // room_krisroom 的层数/实例数各章不同（ch1 8/26、ch4 6/28、ch5 6/19 …），
-            // 基线一律从当前 data.win 的实测值取，后续断言只用相对值，避免测试数据耦合。
+            // room_krisroom's layer/instance counts differ per chapter (ch1 8/26, ch4 6/28, ch5 6/19 ...),
+            // so baselines always come from the current data.win's measured values; later assertions use relative values only, avoiding test-data coupling.
             var everyInst = RoomEdit.AllInstances(doc.Room!).Select(t => t.Inst).ToList();
             int baseInstances = everyInst.Count;
             int baseLayers = doc.Room!.Layers?.Count ?? 0;
@@ -716,8 +716,8 @@ public static class Program
                 "tile: TileAtPoint finds baseline tile");
             Check(RoomEdit.TileAtPoint(tileLayer, new PointF(-500, -500)) == null, "tile: TileAtPoint empty returns null");
 
-            // 找一个 6 列 × 3 行都空着的格子区域（room_krisroom 320x240 最多 6x4 格可用），
-            // 这样矩形（3x2）与油漆桶（3x3）都能落在房间内 —— 房间外的区域 FloodRegion 会拒绝。
+            // Find a cell region where all 6 columns x 3 rows are empty (room_krisroom 320x240 has at most 6x4 usable cells),
+            // so both the rectangle (3x2) and the paint bucket (3x3) fit inside the room — FloodRegion rejects areas outside the room.
             Point origin = new(-1, -1);
             int roomW = (int)doc.Room!.Width, roomH = (int)doc.Room.Height;
             for (int y = 0; y + ch * 3 <= roomH && origin.X < 0; y += ch)
@@ -755,7 +755,7 @@ public static class Program
             doc.Undo();
             Check(RoomEdit.AllTiles(doc.Room!).Count() == 1, "tile: undo restores baseline tile count");
 
-            // 油漆桶：先刷 3x3 同图源区域，再用 brush2 从中心整片替换
+            // Paint bucket: first paint a 3x3 region with the same image source, then replace the whole area from the centre with brush2
             var fillOrigin = new Point(origin.X + cw * 3, origin.Y);
             var blockCells = RoomEdit.TileCellRect(fillOrigin,
                 new Point(fillOrigin.X + cw * 2, fillOrigin.Y + ch * 2), cell);
@@ -773,7 +773,7 @@ public static class Program
             doc.Undo();
             Check(RoomEdit.AllTiles(doc.Room!).Count() == 1, "tile: undo after bucket erase restores 1 tile");
 
-            // 空白区域油漆桶：房间 320x240 / 格子尺寸得出格数上限，填满后应恰好是该连通空白格数
+            // Empty-area paint bucket: the cell count limit comes from room 320x240 / cell size; once filled it should equal exactly that connected empty cell count
             doc.PushUndo();
             PointF emptyOrigin = default;
             for (int y = 0; y < roomH && emptyOrigin == default; y += ch)
@@ -789,7 +789,7 @@ public static class Program
             doc.ClearSelection();
 
             // ---------------- tile selection / clipboard / move (room_krisroom)
-            // 注意：undo 会整体重建图块对象（快照存的是 Clone），所以每次 Undo 之后必须重新取引用。
+            // Note: undo rebuilds tile objects wholesale (snapshots store a Clone), so references must be re-fetched after every Undo.
             UndertaleRoom.Tile BaseTile() => RoomEdit.AllTiles(doc.Room!).First().Tile;
             doc.ClearTileSelection();
             Check(doc.TileSelectionCount == 0, "tile sel: starts empty");
@@ -820,7 +820,7 @@ public static class Program
             doc.Undo();
             Check(RoomEdit.AllTiles(doc.Room!).Count() == 1, "tile sel: undo paste restores 1");
 
-            // 多块复制：基线 + 再粘一块 → 选中两块复制 → 粘贴得到两块
+            // Multi-tile copy: baseline + paste one more → select both and copy → paste yields two
             doc.SetTileSelection(new[] { BaseTile() });
             doc.CopyTileSelection();
             var two = doc.PasteTiles(tileLayer, BaseTile().X + cw, BaseTile().Y);
@@ -834,7 +834,7 @@ public static class Program
             doc.Undo();
             Check(RoomEdit.AllTiles(doc.Room!).Count() == 1, "tile sel: undo paste 1 restores 1");
 
-            // 删除 / 剪切
+            // Delete / cut
             doc.SetTileSelection(new[] { BaseTile() });
             Check(doc.DeleteTileSelection() == 1, "tile sel: delete selection 1");
             Check(RoomEdit.AllTiles(doc.Room!).Count() == 0 && doc.TileSelectionCount == 0, "tile sel: delete leaves 0");
@@ -848,7 +848,7 @@ public static class Program
             doc.Undo();
             Check(RoomEdit.AllTiles(doc.Room!).Count() == 1, "tile sel: undo cut/paste restores 1");
 
-            // 移动（拖动）等价：改坐标 + undo 还原
+            // Move (drag) equivalent: change coordinates + undo restore
             doc.SetTileSelection(new[] { BaseTile() });
             doc.PushUndo();
             int bx = BaseTile().X, by = BaseTile().Y;
@@ -859,7 +859,7 @@ public static class Program
             Check(moved.X == bx && moved.Y == by, "tile sel: undo restores moved position");
             Check(doc.TileSelectionCount == 0, "tile sel: undo clears stale tile selection");
 
-            // 与实例选择互斥
+            // Mutually exclusive with instance selection
             doc.SetTileSelection(new[] { BaseTile() });
             var anyInst = RoomEdit.AllInstances(doc.Room!).First().Inst;
             doc.SelectOnly(anyInst);
@@ -867,7 +867,7 @@ public static class Program
             doc.SelectOnly(null);
             Check(doc.TileSelectionCount == 0, "tile sel: cleared");
 
-            // ---------------- 资源选择器：任意精灵整帧当瓦片笔刷 / 更换背景层精灵
+            // ---------------- Resource picker: any sprite's whole frame as a tile brush / replace the background layer sprite
             doc.ClearTileSelection();
             UndertaleSprite? brushSpr = null;
             foreach (var spr in gd.Sprites)
@@ -895,7 +895,7 @@ public static class Program
                 Check(RoomEdit.AllTiles(doc.Room!).Count() == 1, "asset: undo custom paint restores 1");
             }
 
-            // ---------------- 瓦片调色板：从精灵帧里切子区域当笔刷（大 tileset 只取一格）
+            // ---------------- Tile palette: cut a sub-region of a sprite frame as a brush (a large tileset contributes only one cell)
             if (brushSpr != null)
             {
                 var tp = brushSpr.Textures![0].Texture!;
@@ -921,7 +921,7 @@ public static class Program
                 }
             }
 
-            // ---------------- 瓦片调色板网格：整帧按固定单元格切格（点格子选笔刷）
+            // ---------------- Tile palette grid: split a whole frame into fixed cells (click a cell to pick a brush)
             {
                 var grid = RoomEdit.TilePaletteGrid(200, 520, 16, 16);
                 Check(grid.Width == 13 && grid.Height == 33, "palette: grid 13x33 for 200x520 / 16");
@@ -936,14 +936,14 @@ public static class Program
                 Check(RoomEdit.TilePaletteCellAt(200, 520, 16, 16, 16, 16) == new Point(1, 1), "palette: hit test cell boundary");
                 Check(RoomEdit.TilePaletteCellAt(200, 520, 16, 16, 200, 0) == new Point(-1, -1), "palette: hit test outside frame");
                 Check(RoomEdit.TilePaletteCellRect(200, 520, 0, 0, 3, 4) == new Rectangle(3, 4, 1, 1), "palette: cell size clamped to >=1");
-                // 单元格比帧还大：首格被帧宽高裁齐（200x520 帧 + 512 格 → 200x512，不是 200x520）
+                // Cell larger than the frame: the first cell is clipped to the frame's width/height (200x520 frame + 512 cell → 200x512, not 200x520)
                 Check(RoomEdit.TilePaletteCellRect(200, 520, 512, 512, 0, 0) == new Rectangle(0, 0, 200, 512),
                       "palette: cell larger than frame width uses frame width");
                 Check(RoomEdit.TilePaletteCellRect(100, 100, 512, 512, 0, 0) == new Rectangle(0, 0, 100, 100),
                       "palette: cell larger than frame uses frame");
                 if (brushSpr != null)
                 {
-                    // 用笔刷精灵自己的帧尺寸算尾格，别假设帧一定是 200x520（bg_myroom 实测 320x240）
+                    // Compute the tail cell from the brush sprite's own frame size; do not assume the frame is 200x520 (bg_myroom measures 320x240)
                     var palFrame = brushSpr.Textures![0].Texture!;
                     int pfw = (int)palFrame.SourceWidth, pfh = (int)palFrame.SourceHeight;
                     var palGrid = RoomEdit.TilePaletteGrid(pfw, pfh, 16, 16);
@@ -955,7 +955,7 @@ public static class Program
                 }
             }
 
-            // ---------------- 瓦片圆形/椭圆：格子集合纯函数（Loenn circle/ellipse 对齐）
+            // ---------------- Tile circle/ellipse: pure cell-set functions (Loenn circle/ellipse aligned)
             {
                 var cs = new SizeF(16, 16);
                 var dot = RoomEdit.TileCellCircle(new Point(0, 0), new Point(0, 0), cs);
@@ -973,7 +973,7 @@ public static class Program
                 var thinH = RoomEdit.TileCellEllipse(new Point(0, 0), new Point(32, 0), cs);
                 Check(thinH.Count == 3 && thinH.All(p => p.Y == 0), "ellipse: degenerate height is a line");
 
-                // 接线：圆形格子交给瓦片 API 要真写进房间，且能一步撤销
+                // Wiring: circle cells handed to the tile API must really land in the room, and be undoable in one step
                 var centerCell = new Point(cw * 3, ch * 2);
                 var edgeCell = new Point(centerCell.X + cw, centerCell.Y);
                 var circleCells = RoomEdit.TileCellCircle(centerCell, edgeCell, cell);
@@ -985,7 +985,7 @@ public static class Program
                 Check(RoomEdit.AllTiles(doc.Room!).Count() == 1, "circle: undo restores 1");
             }
 
-            // ---------------- 房间尺寸：走 SetRoomSize（撤销 / 脏标记 / 渲染缓存 / 夹取）
+            // ---------------- Room size: goes through SetRoomSize (undo / dirty flag / render cache / clamping)
             {
                 var sized = doc.Room!;
                 uint oldW = sized.Width, oldH = sized.Height;
@@ -1012,7 +1012,7 @@ public static class Program
                       "room size: render back to original");
             }
 
-// ---------------- 实例对齐 / 分布（Loenn selection align/distribute；包围盒按图像帧×缩放）
+// ---------------- Instance align / distribute (Loenn selection align/distribute; bounding box uses image frame × scale)
             {
                 List<UndertaleRoom.GameObject> TakeInst(int n) =>
                     RoomEdit.AllInstances(doc.Room!).Select(t => t.Inst).Take(n).ToList();
@@ -1024,7 +1024,7 @@ public static class Program
                 var b4 = BoxesOf(s4);
                 Check(b4.All(b => b.Width >= 1 && b.Height >= 1), "align: bounds positive");
 
-                // 旋转参与包围盒（外接矩形）：长 32×宽 16 的实例转 90 度后宽高互换、中心不动
+                // Rotation participates in the bounding box (outer rectangle): a 32-long × 16-wide instance turned 90 degrees swaps width/height with the centre fixed
                 {
                     var ri = s4[0];
                     float sx = ri.ScaleX, sy = ri.ScaleY, rr = ri.Rotation;
@@ -1120,7 +1120,7 @@ public static class Program
             }
 
             int baseRooms = gd.Rooms.Count();
-            // 新房间继承当前房间（withContent=true），期望值同样取实测模板，而不是写死 8/26。
+            // A new room inherits the current room (withContent=true); the expectation likewise comes from the measured template, not a hard-coded 8/26.
             int inheritedLayers = doc.Room!.Layers?.Count ?? 0;
             int inheritedInstances = RoomEdit.AllInstances(doc.Room!).Count();
 
@@ -1179,8 +1179,8 @@ public static class Program
         }
         if (args[0] == "mapedit-test")
         {
-            // 【Testability】--filter <组> 只跑一组；--list-groups 列出全部组。
-            // task 10：--expect-assembly / --allow-stale / --print-contract 用于程序集身份校验。
+            // [Testability] --filter <group> runs one group only; --list-groups lists all groups.
+            // task 10: --expect-assembly / --allow-stale / --print-contract are for assembly identity checks.
             string? group = null;
             string? expectAssembly = null;
             bool allowStale = false;
@@ -1263,7 +1263,7 @@ public static class Program
         }
         if (args[0] == "dump-code")
         {
-            // 参数由 DumpCode 自行解析（含 --only），这里直接转交。
+            // Argument parsing is left to DumpCode (including --only), so hand over directly.
             return DumpCode.Run(args);
         }
         if (args[0] == "vanilla-scan-test")
@@ -1289,7 +1289,7 @@ public static class Program
             string roomName = args.Length > 3 ? args[3] : "room_krisroom";
             var room = gd.Data.Rooms.FirstOrDefault(r => r?.Name?.Content == roomName);
             int roomIndex = room != null ? gd.Data.Rooms.IndexOf(room) : -1;
-            float sx = float.NaN, sy = float.NaN;   // 不给坐标 = 未知（x/y 条件保持 ?）
+            float sx = float.NaN, sy = float.NaN;   // No coordinates given = unknown (x/y conditions stay ?)
             if (args.Length > 4 && !float.TryParse(args[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sx))
                 throw new CliError(2, "x 坐标不是数字: " + args[4]);
             if (args.Length > 5 && !float.TryParse(args[5], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sy))
@@ -1338,7 +1338,7 @@ public static class Program
         }
         if (args[0] == "roomflow")
         {
-            // 只读：按左侧房间列表的规则打印流程分类（核对「房间分类/顺序」用，不写任何文件）。
+            // Read-only: prints the flow classification using the left room list's rules (for checking "room classification/order"; writes no files).
             NoExtra("roomflow [data.win]", 2);
             string? data = args.Length > 1 ? args[1] : DefaultBattleDataWin();
             if (string.IsNullOrEmpty(data) || !File.Exists(data))
@@ -1564,7 +1564,7 @@ public static class Program
         }
         if (args[0] == "battle-demo")
         {
-            // 生成一份可部署的示例战斗 mod（默认输出到当前目录，绝不默认写游戏根）。
+            // Generates a deployable sample battle mod (default output is the current directory; never the game root by default).
             NoExtra("battle-demo [data.win] [modsDir] [leaf]", 4);
             string? data = args.Length > 1 ? args[1] : DefaultBattleDataWin();
             if (args.Length > 1 && !File.Exists(args[1]))
@@ -1579,7 +1579,7 @@ public static class Program
             {
                 if (data != null && File.Exists(data)) gd = new GameData(data);
                 var project = BattleSelfTest.BuildProject(gd, out _);
-                project.File.Mod.Leaf = leaf; // 生成到指定章节产物（默认 chapter1；真机验证可用已有存档的 chapter2）
+                project.File.Mod.Leaf = leaf; // Generate into the given chapter's artifacts (default chapter1; real-machine verification can use chapter2 with an existing save)
                 var issues = project.Validate(gd);
                 foreach (var issue in issues.Take(10)) Console.WriteLine((issue.IsError ? "ERROR " : "WARN  ") + issue.Message);
                 if (issues.Any(i => i.IsError)) return 1;
@@ -1592,11 +1592,11 @@ public static class Program
         }
         if (args[0] == "index-export")
         {
-            // 静态实体索引：把整章「房间 → 实例（对象 / 坐标 / 图层 / 深度 / 代码量）」导出成 JSON。
-            // 用途：替代「真把游戏玩一遍」来拿房间/实体位置 —— data.win 里本来就存着全部房间的
-            // 全部实例与坐标，MER 的 RoomEdit.AllInstances 直接读得到（2026-11-18 加）。
-            // 随后由 MER 侧把「对象代码里的对白/战斗」按对象名接到这些实例上，就能回答
-            // 「这句台词出自哪个房间哪个位置的哪个实体」。
+            // Static entity index: exports the whole chapter's "room → instances (object / coordinates / layer / depth / code size)" as JSON.
+            // Purpose: obtain room/entity positions instead of "actually playing the game through" — data.win already stores all rooms'
+            // instances and coordinates, which MER's RoomEdit.AllInstances reads directly (added 2026-11-18).
+            // MER then attaches "dialogue/battle in the object code" to these instances by object name, so it can answer
+            // "which entity at which position in which room does this line of dialogue come from".
             NoExtra("index-export <data.win> <out.json> [--with-code]", 4);
             if (args.Length < 3)
             {
@@ -1609,9 +1609,9 @@ public static class Program
                 return 2;
             }
             using var gdExp = new GameData(args[1]);
-            // --with-code：同时导出每个实例的 CreationCode 反编译文本。
-            // 必要性：房间里的 NPC / 可读物往往用一个通用对象（如 obj_npc_room）摆位，
-            // 「这个 NPC 是谁、说什么」全在实例创建代码里，对象表里查不到。
+            // --with-code: also export each instance's decompiled CreationCode text.
+            // Why it is needed: NPCs / readable objects in a room are usually placed with one generic object (e.g. obj_npc_room),
+            // and "who this NPC is and what they say" lives entirely in the instance creation code, not in the object table.
             bool withCode = args.Length > 3 && args[3] == "--with-code";
             VanillaCode? vcx = withCode ? new VanillaCode(gdExp.Data, Path.GetFullPath(args[1])) : null;
             var roomsOut = new List<object>();
@@ -1619,9 +1619,9 @@ public static class Program
             foreach (var room in gdExp.Data.Rooms)
             {
                 var insts = new List<object>();
-                // 注意：旧式房间的实例挂在 room.GameObjects 平铺列表里（不在 Layers 下），
-                // RoomEdit.AllInstances 只走 Layers，会漏 —— 2026-11-18 实测 room_town_mid 的
-                // obj_town_mid_sans_w 就漏了，导致「一句台词找不到房间」。
+                // Note: legacy rooms hang their instances in the flat room.GameObjects list (not under Layers),
+                // and RoomEdit.AllInstances only walks Layers, so it misses them — measured 2026-11-18 on room_town_mid,
+                // obj_town_mid_sans_w was missed, which caused "a line of dialogue cannot find its room".
                 var all = new List<(UndertaleRoom.Layer? Layer, UndertaleRoom.GameObject Inst)>();
                 foreach (var (layer0, inst0) in RoomEdit.AllInstances(room)) all.Add((layer0, inst0));
                 if (room.GameObjects != null)
@@ -1695,7 +1695,7 @@ public static class Program
         }
         if (args[0] == "room-probe")
         {
-            // 只读探针：打印某个房间的头字段与实例/瓦片数量（验证 roomPatches 是否真的进了产物 data.win）。
+            // Read-only probe: prints a room's header fields and instance/tile counts (to verify roomPatches really made it into the output data.win).
             NoExtra("room-probe <data.win> <roomName> [instanceId]", 4);
             if (args.Length < 3)
             {
@@ -1720,7 +1720,7 @@ public static class Program
                 + " layers=" + (probed.Layers?.Count ?? 0)
                 + " instances=" + RoomEdit.AllInstances(probed).Count()
                 + " tiles=" + RoomEdit.AllTiles(probed).Count());
-            // 图层明细（验证 roomPatches 的 layersAdd/LayersRemove / 新房间初始图层是否落进产物）。
+            // Layer detail (to verify roomPatches' layersAdd/LayersRemove / a new room's initial layers landed in the output).
             if (probed.Layers != null)
                 foreach (var l in probed.Layers)
                 {
@@ -1742,7 +1742,7 @@ public static class Program
                 }
             if (args.Length > 3)
             {
-                // 可选第 3 参数：按实例 ID 打印字段（验证 roomPatches 的 instancesModify/Add 是否真的落进产物）。
+                // Optional 3rd argument: print fields by instance ID (to verify roomPatches' instancesModify/Add really landed in the output).
                 uint wantId = uint.Parse(args[3]);
                 var found = RoomEdit.AllInstances(probed).FirstOrDefault(i => i.Inst.InstanceID == wantId);
                 if (found.Inst == null)
@@ -1762,7 +1762,7 @@ public static class Program
         }
         if (args[0] == "battle-test")
         {
-            // 战斗编辑器离线自检：配置校验 -> sidecar 往返 -> 生成 mod -> 产物结构断言。
+            // Battle editor offline self-test: config validation -> sidecar round trip -> generate mod -> output structure assertions.
             NoExtra("battle-test [data.win] [outDir]", 3);
             string? data;
             if (args.Length > 1)
@@ -1780,7 +1780,7 @@ public static class Program
         }
         if (args[0] == "manifest-test")
         {
-            // mods.json 整包清单：扫描 -> 校验 -> 保存/重读 -> 重复 id 检出（默认输出到当前目录，不写游戏根）。
+            // mods.json whole-package manifest: scan -> validate -> save/reload -> duplicate id detection (default output is the current directory, never the game root).
             NoExtra("manifest-test [modsDir] [outJson]", 3);
             string modsDir = args.Length > 1 ? args[1] : Path.Combine(GameRootDir(), "Neutraled", "mods");
             string outJson = args.Length > 2 ? args[2] : Path.Combine(Directory.GetCurrentDirectory(), "manifest-test.json");
@@ -1827,7 +1827,7 @@ public static class Program
         }
         if (args[0] == "install-ntlmod")
         {
-            // .ntlmod 装机闭环：解到 Neutraled/mods/<id>/<author>/<leaf>（与 builder --mod-install 同布局）。
+            // .ntlmod install loop: extract to Neutraled/mods/<id>/<author>/<leaf> (same layout as builder --mod-install).
             Need("install-ntlmod <gameRoot> <package.ntlmod> [leaf]", 3);
             NoExtra("install-ntlmod <gameRoot> <package.ntlmod> [leaf]", 4);
             string? leafHint = args.Length > 3 ? args[3] : null;
@@ -2168,7 +2168,7 @@ public static class Program
         return 2;
     }
 
-    /// <summary>游戏根：优先环境变量，其次常见安装位置，最后退当前目录（CLI 生成 demo 用）。</summary>
+    /// <summary>Game root: environment variable first, then common install locations, finally the current directory (for CLI demo generation).</summary>
     private static string GameRootDir()
     {
         var env = Environment.GetEnvironmentVariable("DELTARUNE_DIR");
@@ -2178,7 +2178,7 @@ public static class Program
         return Directory.GetCurrentDirectory();
     }
 
-    /// <summary>battle-test 默认用原版 ch1 备份（只读），找不到就跳过资源名校验。</summary>
+    /// <summary>battle-test defaults to the vanilla ch1 backup (read-only), and skips resource-name verification when it cannot be found.</summary>
     private static string? DefaultBattleDataWin()
     {
         var candidates = new List<string>();

@@ -3,8 +3,8 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 「编辑 → 撤销上限…」（P1-8）：只改一个数字，点确定才生效。
-/// 上限落在 %APPDATA%\Neutraled\settings.json（见 <see cref="EditorPrefs"/>）。
+/// "Edit → Undo Limit…" (P1-8): changes a single number; takes effect only when OK is clicked.
+/// The limit is stored in %APPDATA%\Neutraled\settings.json (see <see cref="EditorPrefs"/>).
 /// </summary>
 public sealed class UndoLimitDialog : Form
 {

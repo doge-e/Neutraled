@@ -6,9 +6,9 @@ using UndertaleModLib.Models;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 打开原版 data 时直接改写原版对话文本：列出当前房间里所有「能定位到 lang key」的原版对话行，
-/// 只改右侧「覆盖文本」列；保存进 sidecar 的 TextOverrides，生成 mod 时由 ntl_set_lang_string 覆盖，
-/// 不改 data.win、不需要重打包。
+/// Edits vanilla dialogue text directly when a vanilla data file is open: lists every vanilla dialogue line in the current room that "can be located to a lang key",
+/// changes only the "override text" column on the right; it is saved into the sidecar's TextOverrides and overridden by ntl_set_lang_string when the mod is generated,
+/// without touching data.win and without repacking.
 /// </summary>
 public sealed class VanillaDialogueEditDialog : Form
 {
@@ -16,41 +16,41 @@ public sealed class VanillaDialogueEditDialog : Form
     {
         public string ObjectName = "";
         public string EventName = "";
-        /// <summary>事件的人话名（「玩家按交互键时」），只用于显示与筛选；EventName 仍是引擎原名。</summary>
+        /// <summary>Human-readable event name ("when the player presses interact"), used only for display and filtering; EventName stays the engine name.</summary>
         public string EventHuman = "";
         public string Condition = "";
         public string Key = "";
         public string Original = "";
-        /// <summary>原版文本原文（含 \F/\E/&/% 等控制码），改头像时要在它的基础上重拼控制码。</summary>
+        /// <summary>The vanilla text as is (including control codes such as \F/\E/&/%), the base on which the control codes are rebuilt when changing the face.</summary>
         public string Raw = "";
         public string Override = "";
-        /// <summary>这句话所属实例的坐标（运行时动态创建的实体是 NaN）。</summary>
+        /// <summary>Coordinates of the instance this line belongs to (NaN for entities created dynamically at runtime).</summary>
         public float X = float.NaN;
         public float Y = float.NaN;
-        /// <summary>非空 = 这个实体不在房间实例表里，而是运行时由该对象（或脚本）创建。</summary>
+        /// <summary>Non-empty = this entity is not in the room's instance table but is created at runtime by that object (or a script).</summary>
         public string Dynamic = "";
-        /// <summary>true = 文本看起来还没被翻译（汉化组要改的就是这些）。</summary>
+        /// <summary>true = the text does not look translated yet (these are the ones a localisation effort has to change).</summary>
         public bool Untranslated;
-        /// <summary>本章 lang 表里与这句原文完全相同的 key 数量（含自己）。&gt;1 说明同一个词/句在别处也出现，
-        /// 但它们各自是独立 key，可以各译各的——只有同一个 key 被多处引用时才必须统一。</summary>
+        /// <summary>Number of keys in this chapter's lang table whose source text is exactly this line (including itself). &gt;1 means the same word/sentence also appears elsewhere,
+        /// but they are independent keys and can be translated separately — only a single key referenced from several places has to stay consistent.</summary>
         public int SameText;
-        /// <summary>条件里的房间里限定（<c>room == N</c> 解析出的名字）；空 = 这句不受房间限制。</summary>
+        /// <summary>Room restriction in the condition (the name resolved from <c>room == N</c>); empty = the line is not restricted to a room.</summary>
         public string RoomTag = "";
-        /// <summary>上面那个 N；-1 = 无房间条件。</summary>
+        /// <summary>The N above; -1 = no room condition.</summary>
         public int RoomIdx = -1;
-        /// <summary>这句在事件代码里的行号（-1 = 未知）：同一段剧情/战斗的对白在代码里连续赋值，
-        /// 按它排序 + 看上下文面板就知道这句的前后是什么。</summary>
+        /// <summary>Line number of this line in the event code (-1 = unknown): the lines of one cutscene/battle are assigned consecutively in the code,
+        /// so sorting by it and reading the context panel tells you what comes before and after.</summary>
         public int CodeLine = -1;
-        /// <summary>说话人编号（原文 \F 控制码 → global.fc；0 = 不说话，没有头像）。</summary>
+        /// <summary>Speaker index (the \F control code in the source -> global.fc; 0 = silent, no face).</summary>
         public int Fc;
-        /// <summary>表情编号（原文 \E 控制码 → global.fe）。</summary>
+        /// <summary>Face index (the \E control code in the source -> global.fe).</summary>
         public int Fe;
-        /// <summary>按 obj_face 的规则算出来的头像（data.win 里的真 sprite；解析不到为 null）。</summary>
+        /// <summary>The face computed by obj_face's rules (a real sprite from data.win; null when it cannot be resolved).</summary>
         public Image? Face;
-        /// <summary>头像来自哪个 sprite（提示用）。</summary>
+        /// <summary>Which sprite the face comes from (for the tooltip).</summary>
         public string FaceInfo = "";
 
-        /// <summary>「在房间哪个位置」——汉化组只知道位置，靠这一列把台词和画面上的 NPC 对上。</summary>
+        /// <summary>"Where in the room" — a localisation team only knows the position, so this column ties the line to the NPC on screen.</summary>
         public string Spot => float.IsNaN(X) || float.IsNaN(Y)
             ? (Dynamic.Length > 0 ? "动态 ← " + Dynamic : "—")
             : "(" + X.ToString("0") + ", " + Y.ToString("0") + ")";
@@ -67,37 +67,37 @@ public sealed class VanillaDialogueEditDialog : Form
     private readonly TextBox _filter = new();
     private readonly CheckBox _onlyUntranslated = new();
     private readonly CheckBox _onlyThisRoom = new();
-    /// <summary>当前房间的资源索引（条件是 room == N 时用它比对）。</summary>
+    /// <summary>Resource index of the current room (compared when the condition is room == N).</summary>
     private int _roomIdx = -1;
     private readonly TextBox _quickText = new();
-    /// <summary>上下文预览：选中某行时显示同一段对话（同对象同事件）里它前后几句。</summary>
+    /// <summary>Context preview: when a row is selected, shows the surrounding lines of the same dialogue (same object, same event).</summary>
     private readonly TextBox _context = new();
     private readonly Label _issues = new();
     private readonly Label _summary = new();
     private readonly Label _count = new();
     private readonly Action<string, float, float>? _locate;
-    /// <summary>本章 lang 表：原文 → 出现次数。用来提示「同一句话在别处还有几处」（各自独立 key）。</summary>
+    /// <summary>This chapter's lang table: source text -> occurrence count. Used to hint "the same sentence appears in N other places" (each an independent key).</summary>
     private readonly Dictionary<string, int> _textCount = new(StringComparer.Ordinal);
-    /// <summary>用来从 data.win 取头像 sprite 帧（为空则不显示头像）。</summary>
+    /// <summary>Used to fetch face sprite frames from data.win (when null, no faces are shown).</summary>
     private readonly GameData? _gd;
     private readonly int _chapter;
-    /// <summary>obj_face 解析出来的 fc/fe → sprite 表。</summary>
+    /// <summary>The fc/fe -> sprite table resolved from obj_face.</summary>
     private FaceMap? _faces;
     private readonly Dictionary<(int Sprite, int Sub), Image?> _faceIcons = new();
-    /// <summary>\F<chr> / \E<chr> 控制码：改头像时要先把旧的剥掉，否则会互相覆盖。</summary>
+    /// <summary>\F<chr> / \E<chr> control codes: the old ones have to be stripped when changing the face, otherwise they override each other.</summary>
     private static readonly System.Text.RegularExpressions.Regex FaceCodeRx =
         new(@"\\[FE].", System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    /// <param name="vanilla">原版代码/文本解析器。</param>
-    /// <param name="room">当前房间：默认只列这个房间里能定位到 lang key 的对白。</param>
-    /// <param name="battles">侧车配置（覆盖文本写这里）。</param>
-    /// <param name="focus">预填筛选词（对象名/key/原文都行）。</param>
-    /// <param name="extraObjects">房间外的对象（例如运行时才创建的分支实体）：也把它们能定位到 key 的对白列进来，
-    /// 否则「按台词反查」找到的台词在这个房间里看不到、也改不了。</param>
-    /// <param name="locate">双击一行时回调（对象名, x, y）：让主窗口在画布上选中那个实例，
-    /// 这样「只在游戏里见过这个 NPC 站在哪」的人能立刻把台词和画面上的实体对上。</param>
-    /// <param name="gd">用来从 data.win 取头像 sprite；为空则不显示头像列。</param>
-    /// <param name="chapter">当前章节号：obj_face 里有 global.chapter 分支，求值要用。</param>
+    /// <param name="vanilla">The vanilla code/text parser.</param>
+    /// <param name="room">Current room: by default only dialogue in this room that can be located to a lang key is listed.</param>
+    /// <param name="battles">Sidecar config (override texts are written here).</param>
+    /// <param name="focus">Prefilled filter term (object name / key / source text all work).</param>
+    /// <param name="extraObjects">Objects outside the room (e.g. branch entities created only at runtime): their key-resolvable dialogue is listed too,
+    /// otherwise lines found by "look up by line" are neither visible nor editable in this room.</param>
+    /// <param name="locate">Callback when a row is double-clicked (object name, x, y): lets the main window select that instance on the canvas,
+    /// so someone who only saw where the NPC stands in-game can tie the line to the entity on screen right away.</param>
+    /// <param name="gd">Used to fetch face sprites from data.win; when null the face column is not shown.</param>
+    /// <param name="chapter">Current chapter number: obj_face branches on global.chapter, so evaluation needs it.</param>
     public VanillaDialogueEditDialog(VanillaCode vanilla, UndertaleRoom room, BattleProject battles, string? focus = null,
         IReadOnlyList<UndertaleGameObject>? extraObjects = null, Action<string, float, float>? locate = null,
         GameData? gd = null, int chapter = 0)
@@ -107,7 +107,7 @@ public sealed class VanillaDialogueEditDialog : Form
         _gd = gd;
         _chapter = chapter;
         _roomName = GameData.Name(room.Name);
-        // 「同一个词在别处还有几处」：按本章 lang 表的原文统计（每个出现位置是独立 key）。
+        // "How many other places the same word appears": counted by source text in this chapter's lang table (each occurrence is an independent key).
         if (vanilla.LangMap is { } langMap)
         {
             foreach (var kv in langMap)
@@ -179,8 +179,8 @@ public sealed class VanillaDialogueEditDialog : Form
         root.Controls.Add(_grid, 0, root.RowCount);
         root.RowCount++;
 
-        // 上下文：一段剧情/一场战斗的对白在代码里是连续赋值的，单看一行不知道前后说了什么，
-        // 翻译最容易翻错语境。这里把「同对象同事件」的前后几句按代码行号排出来，▶ 标当前行。
+        // Context: the lines of one cutscene/battle are assigned consecutively in the code, so a single row does not show what comes before or after,
+        // which is where translations most easily get the context wrong. This lists the surrounding lines of the "same object, same event" by code line number and marks the current one with ▶.
         var contextPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Bg1 };
         contextPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var contextTitle = new Label
@@ -289,7 +289,7 @@ public sealed class VanillaDialogueEditDialog : Form
 
         Scan(vanilla, room, extraObjects);
         RebuildGrid();
-        // 「按台词反查」跳进来时预填筛选（对象名/key/原文都行）：直接落到那个实体上，不用自己再翻。
+        // Prefilled filter when arriving from "look up by line" (object name / key / source text all work): it jumps straight to that entity instead of having to browse.
         if (!string.IsNullOrWhiteSpace(focus))
         {
             _filter.Text = focus.Trim();
@@ -322,7 +322,7 @@ public sealed class VanillaDialogueEditDialog : Form
             else if (_faces != null) EditorForm.DLog("face map slots=" + _faces.Slots.Count);
         }
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        // 用带 legacy 的遍历：旧格式房间的实例平铺在 room.GameObjects 里，只走图层会一条都扫不到。
+        // Traverse with legacy included: in old-format rooms instances are stored flat in room.GameObjects, so walking layers alone scans nothing.
         foreach (var (_, inst) in RoomEdit.AllInstancesWithLegacy(room))
         {
             var obj = inst.ObjectDefinition;
@@ -330,7 +330,7 @@ public sealed class VanillaDialogueEditDialog : Form
             AddLines(vanilla, vanilla.ScanObject(obj, idx, inst.X, inst.Y, quick: true), seen, ref _roomLines);
             if (_rows.Count > 5000) break;
         }
-        // 房间外的对象（运行时动态创建的分支实体）：坐标未知，用 NaN 让行级条件判为「未知」而不是「不可达」。
+        // Objects outside the room (branch entities created dynamically at runtime): their coordinates are unknown, so NaN makes line-level conditions judge "unknown" rather than "unreachable".
         if (extraObjects != null)
         {
             EditorForm.DLog("scan extras=" + extraObjects.Count);
@@ -338,8 +338,8 @@ public sealed class VanillaDialogueEditDialog : Form
             {
                 if (obj == null) continue;
                 int before = _extraLines;
-                // extras 是「明确要看」的对象（例如按台词反查命中的动态实体），对白可能在 Step/Draw 里，
-                // 所以这里必须全量扫描；quick=true 会跳过 Step_*，实测 obj_town_mid_teacup 的对白在 Step_0，被跳过就一条都拿不到。
+                // extras are objects the user explicitly wants to see (e.g. the dynamic entity hit by look-up-by-line), and their dialogue may live in Step/Draw,
+                // so this has to scan everything; quick=true skips Step_*, and in practice obj_town_mid_teacup's dialogue is in Step_0, so skipping it yields nothing.
                 var info = vanilla.ScanObject(obj, idx, float.NaN, float.NaN, quick: false);
                 AddLines(vanilla, info, seen, ref _extraLines, "运行时创建");
                 EditorForm.DLog("scan extra " + info.ObjectName + " events=" + info.Events.Count
@@ -353,11 +353,11 @@ public sealed class VanillaDialogueEditDialog : Form
             : "  当前房间没有扫描到可改写的原版对话行（有些文本是运行期拼的，没有 lang key）";
     }
 
-    /// <summary>条件里的 <c>room == N</c>：N 就是房间资源索引（GML 的 room 变量），换成房间名才认得出场景。</summary>
+    /// <summary><c>room == N</c> in conditions: N is the room resource index (GML's room variable); only the converted room name identifies the scene.</summary>
     private static readonly Regex RoomCondRx = new(
         @"\broom\s*==\s*(\d+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>从行级条件里解析出 <c>room == N</c> 的房间资源索引；没有房间限定时返回 -1。</summary>
+    /// <summary>Parses the room resource index of <c>room == N</c> from a line-level condition; returns -1 when there is no room restriction.</summary>
     internal static int RoomConstraintOf(string? condition)
     {
         if (string.IsNullOrEmpty(condition)) return -1;
@@ -365,7 +365,7 @@ public sealed class VanillaDialogueEditDialog : Form
         return m.Success && int.TryParse(m.Groups[1].Value, out int v) ? v : -1;
     }
 
-    /// <summary>按 (fc, fe) 取 data.win 里的头像缩略图；没有头像或解析不到返回 null。</summary>
+    /// <summary>Fetches the face thumbnail for (fc, fe) from data.win; returns null when there is no face or it cannot be resolved.</summary>
     private Image? FaceIcon(int fc, int fe, out string info)
     {
         info = "";
@@ -399,7 +399,7 @@ public sealed class VanillaDialogueEditDialog : Form
         return img;
     }
 
-    /// <summary>把头像帧等比缩放到 size×size 的方框里居中（表格里一列只有几十像素）。</summary>
+    /// <summary>Scales the face frame proportionally into a size×size box and centres it (a column in the table is only a few dozen pixels wide).</summary>
     private static Image Shrink(Bitmap src, int size)
     {
         var bmp = new Bitmap(size, size);
@@ -417,16 +417,16 @@ public sealed class VanillaDialogueEditDialog : Form
     {
         foreach (var ev in info.Events)
         {
-            // ch5 起说话人不在文本里，而是 c_speaker / c_facenext 命令流指定的；
-            // 这里按命令顺序把「每条 msg 的说话人/表情」抽出来，按 key 配对。
+            // From ch5 on the speaker is not in the text but is set by the c_speaker / c_facenext command stream;
+            // this extracts the "speaker/face of each msg" in command order and pairs them up by key.
             Dictionary<string, MsgFace>? script = null;
             if (_faces != null && ev.Code != null)
             {
                 try { script = FaceScript.Parse(vanilla.Decompile(ev.Code) ?? ""); }
                 catch (Exception ex) { script = null; EditorForm.DLog("face script failed " + ev.Friendly + ": " + ex.Message); }
             }
-            // fc/fe 在原版是全局状态、跨句延续；静态解析看不到事件入口，
-            // 所以每个事件从「无头像」起算——本事件内设置的 \F/\E 仍然正确生效。
+            // In vanilla, fc/fe are global state that carries over between lines; static parsing cannot see the event's entry point,
+            // so each event is counted from "no face" — \F/\E set within the event still take effect correctly.
             int fc = 0, fe = 0;
             foreach (var line in ev.Lines)
             {
@@ -553,13 +553,13 @@ public sealed class VanillaDialogueEditDialog : Form
             }
             if (col == "roomTag" && r.RoomIdx >= 0)
             {
-                // 本房间的行高亮：一眼看出「这句就是我现在站的场景里说的」。
+                // Highlight rows of this room: shows at a glance "this line is spoken in the scene I am standing in".
                 e.CellStyle.ForeColor = r.RoomIdx == _roomIdx ? Theme.Green : Theme.TextDim;
             }
         };
     }
 
-    /// <summary>头像列：从 data.win 的 obj_face 规则还原（\F 说话人 + \E 表情）。</summary>
+    /// <summary>Face column: reconstructed from obj_face's rules in data.win (\F speaker + \E face).</summary>
     private static DataGridViewImageColumn FaceCol() => new()
     {
         Name = "face",
@@ -582,7 +582,7 @@ public sealed class VanillaDialogueEditDialog : Form
 
     private string Filter => (_filter.Text ?? "").Trim();
 
-    /// <summary>选出「同一段对话」：同对象 + 同事件，按代码行号排；▶ 标出当前行。</summary>
+    /// <summary>Picks "the same dialogue": same object + same event, ordered by code line number; ▶ marks the current line.</summary>
     private void UpdateContext(Row cur)
     {
         var seq = _rows
@@ -610,13 +610,13 @@ public sealed class VanillaDialogueEditDialog : Form
         var f = Filter;
         bool onlyNew = _onlyUntranslated.Checked;
         bool onlyRoom = _onlyThisRoom.Checked;
-        // 按位置排序：汉化组在游戏里看到的是「房间左边/右下角那个 NPC」，按 x/y 从小到大扫，
-        // 视觉顺序和画面对得上；运行时动态创建的实体没有坐标，排在最后。
+        // Sort by position: in game a localisation team sees "the NPC on the left / in the bottom-right of the room", so scanning x/y from small to large
+        // makes the visual order match the screen; entities created dynamically at runtime have no coordinates and come last.
         var ordered = _rows
             .OrderBy(r => float.IsNaN(r.X) ? float.MaxValue : r.X)
             .ThenBy(r => float.IsNaN(r.Y) ? float.MaxValue : r.Y)
             .ThenBy(r => r.ObjectName, StringComparer.OrdinalIgnoreCase)
-            // 同一个实体、同一个事件里的对白按代码行号排：一段剧情/战斗的句子次序就是代码里的赋值次序。
+            // Dialogue of the same entity in the same event is ordered by code line number: the sentence order of a cutscene/battle is the assignment order in the code.
             .ThenBy(r => r.EventName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.CodeLine < 0 ? int.MaxValue : r.CodeLine);
         int shown = 0, pending = 0;
@@ -625,8 +625,8 @@ public sealed class VanillaDialogueEditDialog : Form
             if (onlyNew && !r.Untranslated) continue;
             if (onlyRoom)
             {
-                // 只在「条件明确限定本房间」或「就是本房间摆的实例」时保留；
-                // 无条件但对象在本房间有实例的（X 不是 NaN）也算——它在本房间确实会说这句。
+                // Keep only rows whose condition explicitly restricts to this room or that are instances placed in this room;
+                // rows without a condition whose object has an instance in this room (X is not NaN) count too — it really does say this line here.
                 bool hit = r.RoomIdx >= 0 ? r.RoomIdx == _roomIdx : !float.IsNaN(r.X);
                 if (!hit) continue;
             }
@@ -650,8 +650,8 @@ public sealed class VanillaDialogueEditDialog : Form
     }
 
 
-    /// <summary>给选中的对白挑说话人/表情：把 \\F<chr>\\E<chr> 写进覆盖文本开头。
-    /// 这样改的是「这张卡片用哪个头像」，不动原版事件代码。</summary>
+    /// <summary>Chooses the speaker/face for the selected dialogue: writes \\F<chr>\\E<chr> at the start of the override text.
+    /// This changes which face this card uses without touching the vanilla event code.</summary>
     private void PickFace()
     {
         var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
@@ -675,11 +675,11 @@ public sealed class VanillaDialogueEditDialog : Form
         _issues.ForeColor = Theme.TextDim;
     }
 
-    /// <summary>把 (fc, fe) 落到一行上：重拼覆盖文本（剥掉旧控制码、前置新控制码）并刷新头像格。</summary>
+    /// <summary>Applies (fc, fe) to one row: rebuilds the override text (strips the old control codes, prepends the new ones) and refreshes the face cell.</summary>
     private bool ApplyFace(Row r, DataGridViewRow gr, int fc, int fe)
     {
         if (_faces == null) return false;
-        // 底本优先用用户已经写好的覆盖文本；否则用原版原文（保留 & / ^ 这些排版码，剥掉 \F \E 与 %）。
+        // The base is the override text the user has already written if present, otherwise the vanilla source (keeping layout codes such as & / ^ and stripping \F \E and %).
         string baseText = (r.Override ?? "").Trim().Length > 0 ? r.Override! : r.Raw;
         if (baseText.Length == 0) baseText = r.Original;
         string stripped = FaceCodeRx.Replace(baseText ?? "", "").Replace("%", "");
@@ -698,12 +698,12 @@ public sealed class VanillaDialogueEditDialog : Form
         return true;
     }
 
-    /// <summary>把表格里的「覆盖文本」写回 battles.File.TextOverrides（按 key 去重/删除）。</summary>
+    /// <summary>Writes the grid's "override text" back into battles.File.TextOverrides (de-duplicated / removed by key).</summary>
     public bool Commit()
     {
         var byKey = new Dictionary<string, Row>(StringComparer.Ordinal);
         foreach (var r in _rows) if (r.Key.Length > 0) byKey[r.Key] = r;
-        // 先把本次可见的编辑结果收集到行对象（过滤时没显示的行保持原值）。
+        // First collect the edits visible in this pass into the row objects (rows not shown by the filter keep their old values).
         foreach (DataGridViewRow gr in _grid.Rows)
         {
             if (gr.Tag is not Row row) continue;
@@ -718,7 +718,7 @@ public sealed class VanillaDialogueEditDialog : Form
         }
         int changed = 0;
         _battles.File.TextOverrides ??= new List<TextOverrideDef>();
-        // 删掉本房间所有「不再覆盖/覆盖清空」的旧条目，再写入新条目。
+        // Remove all old entries of this room that are "no longer overridden / override cleared", then write the new entries.
         var keep = new List<TextOverrideDef>();
         foreach (var t in _battles.File.TextOverrides)
         {

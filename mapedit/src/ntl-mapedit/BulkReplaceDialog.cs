@@ -7,7 +7,7 @@ using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
 
-/// <summary>批量替换对话框的预览结果（由调用方算好传回来）。</summary>
+/// <summary>Preview result of the bulk replace dialog (computed by the caller and passed back).</summary>
 public sealed class BulkReplacePreview
 {
     public int RoomHits;
@@ -16,8 +16,8 @@ public sealed class BulkReplacePreview
 }
 
 /// <summary>
-/// P2-7「批量替换图块 / 实例」对话框。只负责收集请求与显示预览，真正执行交给 EditorForm
-/// （当前房间 = 一条 undo；全章节 = 先写死亡备份、逐房间替换、不可撤销）。
+/// P2-7 "bulk replace tiles / instances" dialog. It only collects the request and shows the preview; actual execution is left to EditorForm
+/// (current room = one undo entry; whole chapter = write a death backup first, replace room by room, not undoable).
 /// </summary>
 internal sealed class BulkReplaceDialog : Form
 {
@@ -40,13 +40,13 @@ internal sealed class BulkReplaceDialog : Form
     private readonly Func<BulkReplaceRequest?, BulkReplacePreview>? _previewFn;
     private readonly ToolTip _tip = new() { AutoPopDelay = 20000, InitialDelay = 300 };
     private bool _syncing;
-    /// <summary>是否已有「源图块」来源（选中格 / 调色板笔刷 / 手填 id）。没有时禁用「开始替换」并说明原因。</summary>
+    /// <summary>Whether a source tile source exists (selected cell / palette brush / typed id). When not, Start Replace is disabled with a reason.</summary>
     private bool _hasTileSource;
 
-    /// <summary>用户确认后的请求；取消/未确认时为 null。</summary>
+    /// <summary>Request after user confirmation; null when cancelled or not confirmed.</summary>
     public BulkReplaceRequest? Result { get; private set; }
 
-    /// <summary>用户选的范围是不是「全章节」（需要先写死亡备份、逐房间替换、不可撤销）。</summary>
+    /// <summary>Whether the chosen scope is the whole chapter (needs a death backup first, replace room by room, not undoable).</summary>
     public bool AllRooms => _scope.SelectedIndex == 1;
 
     public BulkReplaceDialog(
@@ -158,7 +158,7 @@ internal sealed class BulkReplaceDialog : Form
         StyleNumber(_sourceId);
         _sourceId.ValueChanged += (s, e) =>
         {
-            if (!_syncing) _hasTileSource = true;   // 用户自己填了 id，就算指定了源
+            if (!_syncing) _hasTileSource = true;   // the user typed an id, so a source is specified
             SchedulePreview();
         };
         _tip.SetToolTip(_sourceId, "要替换掉的 tile id（0 是空格，不能当源）。数字与瓦片调色板里显示的一致。");
@@ -381,7 +381,7 @@ internal sealed class BulkReplaceDialog : Form
         return tileReq;
     }
 
-    /// <summary>统一控制「开始替换」能否点：不能点时把原因挂到按钮 tooltip 上（而不是等用户点了再弹框）。</summary>
+    /// <summary>Single place controlling whether Start Replace is clickable: when not, the reason goes on the button tooltip (instead of a dialog after the user clicks).</summary>
     private void SetOkEnabled(bool enabled, string reason)
     {
         _ok.Enabled = enabled;
@@ -393,7 +393,7 @@ internal sealed class BulkReplaceDialog : Form
         bool allRooms = _scope.SelectedIndex == 1;
         string scopeText = allRooms ? "全章节" : "当前房间";
 
-        // C 项：源图块没选中时不让点「开始替换」，直接在预览区与按钮 tooltip 里说明怎么取得源。
+        // Item C: with no source tile selected, Start Replace stays disabled and the preview area plus button tooltip explain how to get a source.
         if (_type.SelectedIndex != 1 && !_hasTileSource)
         {
             const string noSource =

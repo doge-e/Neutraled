@@ -9,26 +9,26 @@ public enum BulkReplaceKind
 }
 
 /// <summary>
-/// P2-7 批量替换的请求。图块替换按「源 tile id → 目标 tile id」在同一 tileset 内进行
-/// （GMS2 原生瓦片层的 tileset 是图层属性，格子里只有 id + 3 个 flag 位，不能按格换 tileset）；
-/// 实例替换只改 ObjectDefinition 引用，InstanceID / 坐标 / 缩放 / 颜色都不动。
+/// P2-7 bulk-replace request. Tile replacement goes "source tile id → target tile id" within the same tileset
+/// (in GMS2 native tile layers the tileset is a layer property; cells only hold an id + 3 flag bits, so the tileset cannot be changed per cell);
+/// instance replacement only changes the ObjectDefinition reference; InstanceID / coordinates / scale / color are untouched.
 /// </summary>
 public sealed class BulkReplaceRequest
 {
     public BulkReplaceKind Kind { get; init; } = BulkReplaceKind.Tiles;
 
-    // ---- 图块 ----
+    // ---- Tiles ----
     public int SourceTileId { get; init; }
     public int TargetTileId { get; init; }
-    /// <summary>为 true 时只替换 flags 也等于 <see cref="SourceTileFlags"/> 的格子；默认只按 id 匹配。</summary>
+    /// <summary>When true, only replace cells whose flags also equal <see cref="SourceTileFlags"/>; by default only the id is matched.</summary>
     public bool MatchSourceFlags { get; init; }
     public int SourceTileFlags { get; init; }
-    /// <summary>目标格同时清掉翻转/旋转位（默认保留原 flags）。</summary>
+    /// <summary>Also clears the flip/rotate bits on target cells (original flags are kept by default).</summary>
     public bool ClearTargetTileFlags { get; init; }
-    /// <summary>只替换这个 tileset（图层背景）里的图块；null = 不限制。</summary>
+    /// <summary>Only replace tiles in this tileset (layer background); null = no restriction.</summary>
     public UndertaleBackground? SourceBackground { get; init; }
 
-    // ---- 实例 ----
+    // ---- Instances ----
     public UndertaleGameObject? SourceObject { get; init; }
     public UndertaleGameObject? TargetObject { get; init; }
 
@@ -48,8 +48,8 @@ public sealed class BulkReplaceRequest
 }
 
 /// <summary>
-/// P2-7 批量替换的纯逻辑部分（计数 / 执行），不碰撤销栈与脏标记：
-/// 当前房间由 <see cref="EditorDocument.ReplaceInRoom"/> 包一条 undo，全章节由调用方先写备份再逐房间 Apply。
+/// P2-7 pure-logic part of bulk replace (count / execute); does not touch the undo stack or dirty flags:
+/// For the current room, <see cref="EditorDocument.ReplaceInRoom"/> wraps a single undo; for the whole chapter the caller writes a backup first, then applies room by room.
 /// </summary>
 public static class BulkReplace
 {
@@ -59,7 +59,7 @@ public static class BulkReplace
         return request.Kind == BulkReplaceKind.Tiles ? CountTiles(room, request) : CountInstances(room, request);
     }
 
-    /// <summary>全章节计数，同时返回命中的房间数。</summary>
+    /// <summary>Counts across the whole chapter and returns the number of rooms hit.</summary>
     public static int CountAll(IEnumerable<UndertaleRoom?>? rooms, BulkReplaceRequest? request, out int roomsWithHits)
     {
         roomsWithHits = 0;
@@ -76,7 +76,7 @@ public static class BulkReplace
         return total;
     }
 
-    /// <summary>执行替换，返回实际改动数（幂等：替换过的格/实例不会再次命中）。</summary>
+    /// <summary>Executes the replace and returns the number of actual changes (idempotent: replaced cells/instances are not matched again).</summary>
     public static int Apply(UndertaleRoom? room, BulkReplaceRequest? request)
     {
         if (room == null || request == null || !request.IsValid) return 0;
@@ -131,11 +131,11 @@ public static class BulkReplace
                     uint value = row[x];
                     if (NativeTiles.TileId(value) != request.SourceTileId) continue;
                     if (request.MatchSourceFlags && NativeTiles.Flags(value) != (request.SourceTileFlags & 7)) continue;
-                    // ★ 保留目标格的翻转/旋转位（用户没勾「同时清除」时），否则替换会悄悄改掉朝向。
+                    // ★ Keep the target cell's flip/rotate bits (when the user did not check "clear as well"); otherwise the replacement would silently change orientation.
                     int flags = request.ClearTargetTileFlags ? 0 : NativeTiles.Flags(value);
                     uint next = NativeTiles.Value(request.TargetTileId, flags);
                     if (next == value) continue;
-                    // 直接写数组再统一 TileDataUpdated，避免每格都触发一次纹理更新。
+                    // Write the array directly, then fire TileDataUpdated once, avoiding a texture update per cell.
                     row[x] = next;
                     changed++;
                     layerChanged = true;
@@ -153,7 +153,7 @@ public static class BulkReplace
         foreach (var (_, inst) in RoomEdit.AllInstances(room))
         {
             if (!ReferenceEquals(inst.ObjectDefinition, request.SourceObject)) continue;
-            inst.ObjectDefinition = request.TargetObject;   // 只换对象引用，其余字段一律不动
+            inst.ObjectDefinition = request.TargetObject;   // Replace the object reference only; every other field is left untouched
             changed++;
         }
         return changed;

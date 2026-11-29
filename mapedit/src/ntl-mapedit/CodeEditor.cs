@@ -4,24 +4,24 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 带行号、可直接编辑、可切换软换行的代码框。
+/// Code box with line numbers, directly editable, with a toggleable soft wrap.
 ///
-/// 为什么不用现成组件：MER 原来用的是只读 TextBox + 横向滚动条，长行读起来要一直左右拖，
-/// 也没法改。这里把「看」和「改」合成一个控件：左边自绘行号（跟着滚动走），右边是可编辑的
-/// TextBox，换行开关默认打开。
+/// Why not use an off-the-shelf control: MER used to use a read-only TextBox with a horizontal scrollbar, so long lines had to be dragged left and right to read,
+/// and could not be edited either. Here "view" and "edit" are merged into a single control: the left side draws line numbers itself (following the scroll), the right side is an editable
+/// TextBox, with the wrap switch on by default.
 ///
-/// 行号用的是 <see cref="TextBoxBase.GetFirstCharIndexFromLine"/> +
-/// <see cref="Control.GetPositionFromCharIndex"/> 的真实坐标，所以**软换行时也准确**：
-/// 一个逻辑行折成三行时，行号只画在它第一行的位置，与编辑器里的表现一致。
+/// The line numbers use the real coordinates from <see cref="TextBoxBase.GetFirstCharIndexFromLine"/> +
+/// <see cref="Control.GetPositionFromCharIndex"/>, so they are **accurate even with soft wrap**:
+/// when one logical line folds into three, the number is drawn only at its first line, matching what the editor shows.
 /// </summary>
 public sealed class CodeEditor : UserControl
 {
-    /// <summary>内部 TextBox：TextBoxBase 的滚动事件是 protected，只能自己拦窗口消息，
-    /// 否则滚动时行号栏不重绘、行号会与代码错位。</summary>
+    /// <summary>Inner TextBox: TextBoxBase's scroll event is protected, so we have to intercept window messages ourselves,
+    /// otherwise the line-number gutter is not repainted while scrolling and the numbers drift out of sync with the code.</summary>
     private sealed class CodeBox : TextBox
     {
         public event EventHandler? Scrolled;
-        /// <summary>Ctrl+滚轮：返回 true 表示已处理（不要滚动）。</summary>
+        /// <summary>Ctrl+wheel: returns true when handled (do not scroll).</summary>
         public Func<int, bool>? ZoomWheel;
 
         protected override void WndProc(ref Message m)
@@ -31,7 +31,7 @@ public sealed class CodeEditor : UserControl
                 && ZoomWheel != null)
             {
                 int delta = (short)((long)m.WParam >> 16);
-                if (ZoomWheel(delta)) return;   // 吞掉消息，避免同时滚动
+                if (ZoomWheel(delta)) return;   // Swallow the message so the view does not also scroll
             }
             base.WndProc(ref m);
             switch (m.Msg)
@@ -51,13 +51,13 @@ public sealed class CodeEditor : UserControl
     private Font _numFont = Theme.Mono(8f);
     private Font _codeFont = Theme.Mono(10f);
     private readonly ToolTip _tip = new();
-    // 默认折行（可读优先）：反编译文本一条语句一行，但语句本身可能很长（stringsetloc 的 key、
-    // 长条件），不折行就只能横向拖着读，用户看到的是「从字符串中间开始」的残行。
-    // 需要与 UTMT 逐行对齐时，取消勾选「自动换行」即可（那时才给横向滚动条）。
+    // Wrap by default (readability first): decompiled text is one statement per line, but a statement itself can be long (a stringsetloc key,
+    // a long condition); without wrapping you can only read by dragging horizontally, and what the user sees is a fragment starting in the middle of a string.
+    // When line-by-line alignment with UTMT is needed, just untick "Word wrap" (only then is a horizontal scrollbar provided).
     private bool _wordWrap = true;
     private bool _loading;
 
-    /// <summary>代码字号（点）。Ctrl+滚轮或 <see cref="StepFontSize"/> 改，行号字号跟着差 2 点下限 6。</summary>
+    /// <summary>Code font size (points). Changed by Ctrl+wheel or <see cref="StepFontSize"/>; the line-number size follows 2 points smaller, floor 6.</summary>
     public float FontSize => _codeFont.SizeInPoints;
 
     public CodeEditor()
@@ -73,7 +73,7 @@ public sealed class CodeEditor : UserControl
         _edit.AcceptsReturn = true;
         _edit.AcceptsTab = true;
         _edit.WordWrap = _wordWrap;
-        // 不折行时必须给横向滚动条，否则长行会被硬裁掉（TextBox 不折行且无横向滚动 = 文本看不见）。
+        // Without wrapping we must provide a horizontal scrollbar, otherwise long lines are hard-clipped (TextBox without wrapping and without a horizontal scrollbar = text you cannot see).
         _edit.ScrollBars = _wordWrap ? ScrollBars.Vertical : ScrollBars.Both;
         _edit.Font = _codeFont;
         _edit.BackColor = Theme.Bg1;
@@ -97,13 +97,13 @@ public sealed class CodeEditor : UserControl
         Controls.Add(_gutter);
     }
 
-    /// <summary>内容被用户改动过（用于「未保存」提示与关闭确认）。</summary>
+    /// <summary>Content has been changed by the user (used for the "unsaved" hint and the close confirmation).</summary>
     public bool Dirty { get; set; }
 
-    /// <summary>文本变化（程序 load 时不触发）。</summary>
+    /// <summary>Text changed (not raised when the program loads text).</summary>
     public event EventHandler? Changed;
 
-    /// <summary>要显示/编辑的代码。设置时不会把 Dirty 弄脏。</summary>
+    /// <summary>Code to display/edit. Setting it does not mark Dirty.</summary>
     public override string Text
     {
         get => _edit.Text;
@@ -124,7 +124,7 @@ public sealed class CodeEditor : UserControl
         set { _edit.ReadOnly = value; _edit.BackColor = value ? Theme.Bg2 : Theme.Bg1; }
     }
 
-    /// <summary>软换行开关。打开后长行折行显示（不再有横向滚动条）。</summary>
+    /// <summary>Soft-wrap switch. When on, long lines wrap (no horizontal scrollbar any more).</summary>
     public bool WordWrap
     {
         get => _wordWrap;
@@ -137,7 +137,7 @@ public sealed class CodeEditor : UserControl
         }
     }
 
-    /// <summary>选中并滚动到第一处 needle（对白行 → 代码定位用）。</summary>
+    /// <summary>Selects and scrolls to the first needle (used for locating dialogue lines in the code).</summary>
     public bool SelectFirst(string? needle)
     {
         if (string.IsNullOrEmpty(needle)) return false;
@@ -148,7 +148,7 @@ public sealed class CodeEditor : UserControl
         return true;
     }
 
-    /// <summary>缩放字号（Ctrl+滚轮 / 工具栏按钮）。范围 7–22 点，返回是否变化。</summary>
+    /// <summary>Zoom the font size (Ctrl+wheel / toolbar button). Range 7-22 points; returns whether it changed.</summary>
     public bool StepFontSize(float delta)
     {
         float next = Math.Clamp((float)Math.Round(_codeFont.SizeInPoints + delta, 1), 7f, 22f);
@@ -166,14 +166,14 @@ public sealed class CodeEditor : UserControl
         return true;
     }
 
-    /// <summary>当前光标所在行（1 起）。</summary>
+    /// <summary>Line the caret is currently on (1-based).</summary>
     public int CaretLine => _edit.GetLineFromCharIndex(_edit.SelectionStart) + 1;
 
     public int LineCount => _edit.Lines.Length;
 
     private void EditKeyDown(object? sender, KeyEventArgs e)
     {
-        // Tab 缩进：TextBox 默认会跳焦点，代码框里必须是插入制表符。
+        // Tab indent: TextBox moves the focus by default, but in a code box Tab must insert a tab character.
         if (e.KeyCode == Keys.Tab && !e.Shift && !e.Control && !e.Alt)
         {
             int start = _edit.SelectionStart;
@@ -196,7 +196,7 @@ public sealed class CodeEditor : UserControl
         g.Clear(Theme.Bg2);
         var lines = _edit.Lines;
         int viewH = _edit.ClientSize.Height;
-        int lineH = Math.Max(1, _edit.Font.Height);   // 对齐代码行高，字号变化时行号不错位
+        int lineH = Math.Max(1, _edit.Font.Height);   // Match the code line height so line numbers do not drift when the font size changes
         int dy = (lineH - _numFont.Height) / 2;
         var fmt = TextFormatFlags.NoPadding | TextFormatFlags.Right;
         for (int i = 0; i < lines.Length; i++)

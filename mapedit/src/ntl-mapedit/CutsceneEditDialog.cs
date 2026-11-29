@@ -4,9 +4,9 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// 绑定在地图实体上的「简单剧情」编辑器：进入区域/按 Z 触发，然后按步骤让人物移动、转向、
-/// 换动作、播对话、设 flag，最后执行结束 effects。只编辑一个 <see cref="CutsceneDef"/>，
-/// 保存由调用方（EditorForm）写 sidecar。
+/// "Simple cutscene" editor bound to a map entity: triggered on entering a region / pressing Z, then the steps move, turn
+/// and re-sprite characters, play dialogue, set flags, and finally run the end effects. It only edits one <see cref="CutsceneDef"/>,
+/// saving (writing the sidecar) is done by the caller (EditorForm).
 /// </summary>
 public sealed class CutsceneEditDialog : Form
 {
@@ -36,7 +36,7 @@ public sealed class CutsceneEditDialog : Form
     private readonly TextBox _endMessage = new();
     private readonly Label _issues = new();
 
-    /// <summary>「插入原版代码」可选的事件清单（由 EditorForm 传入当前房间/对象的原版事件）。</summary>
+    /// <summary>Event list selectable for "insert vanilla code" (EditorForm passes in the current room/object's vanilla events).</summary>
     private readonly IReadOnlyList<VanillaEventInfo> _vanillaEvents;
 
     public CutsceneEditDialog(CutsceneDef cutscene, string room, uint instanceId, string objectName,
@@ -45,7 +45,7 @@ public sealed class CutsceneEditDialog : Form
         _target = cutscene;
         _room = room;
         _vanillaEvents = vanillaEvents ?? Array.Empty<VanillaEventInfo>();
-        // 标题显式标注 mod 层：原版这个实体没有「剧情条目」这种东西，对话框里编辑的是 Neutraled 侧车。
+        // The title explicitly marks the mod layer: vanilla has no such thing as a "cutscene entry" for this entity; what the dialog edits is the Neutraled sidecar.
         Text = $"Neutraled 附加剧情 —— {room} / {objectName} #{instanceId}";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1720, 800);
@@ -67,7 +67,7 @@ public sealed class CutsceneEditDialog : Form
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        // ---------------- 头部：基本 + 触发
+        // ---------------- Header: basics + trigger
         var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 0, BackColor = Theme.Bg1 };
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -94,7 +94,7 @@ public sealed class CutsceneEditDialog : Form
         root.Controls.Add(head, 0, root.RowCount);
         root.RowCount++;
 
-        // ---------------- 步骤工具条
+        // ---------------- Step toolbar
         var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Bg1, Padding = new Padding(0, 4, 0, 4) };
         var add = new Button { Text = "添加步骤", Width = 96, Height = 26 };
         var del = new Button { Text = "删除选中", Width = 88, Height = 26 };
@@ -126,14 +126,14 @@ public sealed class CutsceneEditDialog : Form
         root.Controls.Add(tools, 0, root.RowCount);
         root.RowCount++;
 
-        // ---------------- 步骤表格
+        // ---------------- Step grid
         BuildGrid();
         foreach (var st in cutscene.Steps) AddRow(st);
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.Controls.Add(_grid, 0, root.RowCount);
         root.RowCount++;
 
-        // ---------------- 结束效果
+        // ---------------- End effects
         var endTitle = new Label
         {
             Text = "── 结束效果（可选） ──",
@@ -192,7 +192,7 @@ public sealed class CutsceneEditDialog : Form
         Shown += (_, _) => { Theme.EnableDarkTitleBar(this); _id.Focus(); };
     }
 
-    // ---------------------------------------------------------------- 布局工具
+    // ---------------------------------------------------------------- Layout helpers
 
     private static void AddPair(TableLayoutPanel t, string l1, Control c1, string l2, Control c2)
     {
@@ -287,7 +287,7 @@ public sealed class CutsceneEditDialog : Form
         _grid.Columns.Add(TextCol("note", "说明", 150));
         _grid.CurrentCellDirtyStateChanged += (_, _) =>
         {
-            // kind 是下拉列：改了就立刻提交，好让 ApplyKindRules 立即生效。
+            // kind is a dropdown column: commit immediately on change so ApplyKindRules takes effect right away.
             if (_grid.IsCurrentCellDirty && _grid.CurrentCell?.OwningColumn?.Name == "kind")
                 _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
         };
@@ -352,7 +352,7 @@ public sealed class CutsceneEditDialog : Form
         ApplyKindRules(i);
     }
 
-    /// <summary>导入游戏内录制（生成的 mod 控制台 record stop 写出的管道文本），追加为步骤。</summary>
+    /// <summary>Imports an in-game recording (the pipe text written by the generated mod console's record stop), appended as steps.</summary>
     private void ImportRecording()
     {
         using var dlg = new OpenFileDialog
@@ -390,7 +390,7 @@ public sealed class CutsceneEditDialog : Form
         }
     }
 
-    /// <summary>从当前房间/对象的原版事件里挑一个，插入一条 event 步骤。</summary>
+    /// <summary>Picks one of the current room/object's vanilla events and inserts an event step.</summary>
     private void InsertVanillaCode()
     {
         if (_vanillaEvents.Count == 0) return;
@@ -467,7 +467,7 @@ public sealed class CutsceneEditDialog : Form
         _grid.CurrentCell = _grid.Rows[at].Cells["script"];
     }
 
-    /// <summary>按步骤 kind 决定哪些列可编辑（其余列只读并置灰，避免填了不生效的值）。</summary>
+    /// <summary>Decides which columns are editable by step kind (the rest are read-only and greyed out, so no ineffective values get entered).</summary>
     private void ApplyKindRules(int rowIndex)
     {
         if (rowIndex < 0 || rowIndex >= _grid.Rows.Count) return;
@@ -486,7 +486,7 @@ public sealed class CutsceneEditDialog : Form
             "shake" => new[] { "frames", "x" },
             "event" => new[] { "evObject", "script", "frames", "note" },
             "script" => new[] { "script", "frames", "note" },
-            _ => Array.Empty<string>(), // waitinput：等玩家按键，不需要参数
+            _ => Array.Empty<string>(), // waitinput: waits for a player key press, no parameters needed
         };
         foreach (DataGridViewColumn col in _grid.Columns)
         {
@@ -511,7 +511,7 @@ public sealed class CutsceneEditDialog : Form
         _grid.CurrentCell = _grid.Rows[j].Cells["kind"];
     }
 
-    // ---------------------------------------------------------------- 读写
+    // ---------------------------------------------------------------- Read/write
 
     private static string Join(List<int>? list) => list == null || list.Count == 0 ? "" : string.Join(",", list);
 
@@ -584,7 +584,7 @@ public sealed class CutsceneEditDialog : Form
         _issues.ForeColor = text.Length == 0 ? Theme.TextDim : Theme.Red;
     }
 
-    /// <summary>报错并定位到具体步骤行 + 可编辑单元格（保存失败时不用自己找是哪一行）。</summary>
+    /// <summary>Reports an error and jumps to the specific step row + editable cell (on a failed save you need not hunt for the row yourself).</summary>
     private void FailAt(DataGridViewRow row, string col, int rowNo, string text)
     {
         Fail("第 " + rowNo + " 行：" + text);
@@ -597,10 +597,10 @@ public sealed class CutsceneEditDialog : Form
             _grid.Focus();
             _grid.BeginEdit(true);
         }
-        catch { /* 定位失败不影响校验结果 */ }
+        catch { /* a failed jump does not affect the validation result */ }
     }
 
-    /// <summary>把对话框内容写回被编辑的 CutsceneDef（OK 后由调用方保存 sidecar）。</summary>
+    /// <summary>Writes the dialog content back into the edited CutsceneDef (the caller saves the sidecar after OK).</summary>
     public void SaveToCutscene()
     {
         _target.Id = _id.Text.Trim();

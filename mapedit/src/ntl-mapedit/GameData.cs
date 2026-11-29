@@ -39,10 +39,10 @@ public sealed class GameData : IDisposable
     }
 
     /// <summary>
-    /// 给每个房间补齐编辑器侧的父子链（layer.ParentRoom / BackgroundData.ParentLayer）。
-    /// UTMT 编辑器在打开房间时会调 UndertaleRoom.SetupRoom()；我们直接 UndertaleIO.Read 出来的数据
-    /// 没有这一步，于是 LayerBackgroundData.Sprite 的 setter 在回调 ParentLayer.ParentRoom.UpdateBGColorLayer()
-    /// 时会空引用（实测换背景精灵必崩）。这里在加载后统一补一次，参数 false/false 表示不重算房间网格。
+    /// Fills in the editor-side parent chain for every room (layer.ParentRoom / BackgroundData.ParentLayer).
+    /// The UTMT editor calls UndertaleRoom.SetupRoom() when it opens a room; data we read straight through UndertaleIO.Read
+    /// has not gone through that step, so the LayerBackgroundData.Sprite setter, in its ParentLayer.ParentRoom.UpdateBGColorLayer() callback,
+    /// hits a null reference (measured: swapping the background sprite always crashes). This fills it in once after loading; the false/false arguments mean the room grid is not recomputed.
     /// </summary>
     private void SetupRooms()
     {

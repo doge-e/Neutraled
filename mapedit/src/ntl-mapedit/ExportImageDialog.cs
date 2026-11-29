@@ -6,9 +6,9 @@ using System.Windows.Forms;
 namespace NtlMapEdit;
 
 /// <summary>
-/// P1-10 导出房间图片的选项对话框。默认给出一个可保存的路径，也能「浏览…」换地方；
-/// 「包含网格与辅助标记」默认不勾 —— 网格线/辅助虚线框是编辑时看的脚手架，导出图应是干净产出物。
-/// 图层显隐不在这里开关：那属于内容，始终按画布当前状态由 RoomRender 决定。
+/// P1-10 options dialog for exporting a room image. It suggests a saveable path by default and Browse… can change it;
+/// "Include grid and guides" is off by default — grid lines and guide dashed boxes are editing scaffolding, the export should be clean output.
+/// Layer visibility is not toggled here: that is content, always decided by RoomRender from the canvas's current state.
 /// </summary>
 public sealed class ExportImageDialog : Form
 {
@@ -18,10 +18,10 @@ public sealed class ExportImageDialog : Form
     private readonly Button _ok = new();
     private readonly Button _cancel = new();
 
-    /// <summary>最终保存路径（用户可能手输或浏览选择）。</summary>
+    /// <summary>Final save path (typed by the user or chosen via Browse).</summary>
     public string FilePath => _path.Text.Trim();
 
-    /// <summary>是否把网格/辅助标记画进图片（默认 false）。</summary>
+    /// <summary>Whether to draw the grid/guides into the image (default false).</summary>
     public bool IncludeGuides => _guides.Checked;
 
     public ExportImageDialog(string initialDirectory, string fileName)
@@ -95,7 +95,7 @@ public sealed class ExportImageDialog : Form
         _path.Focus();
     }
 
-    /// <summary>点「导出」时校验路径；不合格就把 DialogResult 设回 None，对话框不关闭。</summary>
+    /// <summary>Validates the path when Export is clicked; on failure it resets DialogResult to None and keeps the dialog open.</summary>
     private void ValidateTarget()
     {
         string target = FilePath;
@@ -114,7 +114,7 @@ public sealed class ExportImageDialog : Form
                 DialogResult = DialogResult.None;
                 return;
             }
-            // 手输路径可能没带扩展名；PNG 编码器不认扩展名，但用户找文件时认，补上更省事。
+            // A typed path may lack an extension; the PNG encoder does not care but users do when finding the file, so adding it is easier.
             if (Path.GetExtension(full).Length == 0)
             {
                 full += ".png";
