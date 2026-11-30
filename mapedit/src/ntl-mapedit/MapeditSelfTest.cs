@@ -4216,6 +4216,70 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: dialog-edit]
+            if (Want("dialog-edit"))
+            {
+            // ---------------- Vanilla dialogue override editing (task 17) ----------------
+            // The dialog edits a DataGridView and writes the model only on Save. Everything that rebuilds the grid has
+            // to push the cell text back first, otherwise clicking a filter (or changing the face) silently discards
+            // what was just typed while Save still reports success.
+            try
+            {
+                using var vdGd = new GameData(liveWin);
+                string vdSidecar = Path.Combine(workDir, "dlg-edit-sidecar.json");
+                var vdBattles = BattleProject.LoadOrNew(vdSidecar);
+                var vdVanilla = new VanillaCode(vdGd.Data, liveWin);
+                // Do not assume data.Rooms[0] holds dialogue: pick the first room that really yields keyed rows, so the group
+                // does not depend on the room order of a specific chapter build.
+                UndertaleRoom? vdRoom = null;
+                string vdRoomProbe = "";
+                foreach (var vdCand in vdGd.Data.Rooms.Take(40))
+                {
+                    int vdKeyed = 0;
+                    foreach (var (_, vdInst) in RoomEdit.AllInstancesWithLegacy(vdCand))
+                    {
+                        if (vdInst.ObjectDefinition == null) continue;
+                        var vdInfo = vdVanilla.ScanObject(vdInst.ObjectDefinition, -1, vdInst.X, vdInst.Y, quick: true);
+                        vdKeyed += vdInfo.Events.Sum(e => e.Lines.Count(l => !string.IsNullOrWhiteSpace(l.Key)));
+                        if (vdKeyed > 0) break;
+                    }
+                    if (vdRoom == null) vdRoomProbe += GameData.Name(vdCand.Name) + "=" + vdKeyed + " ";
+                    if (vdKeyed > 0) { vdRoom = vdCand; break; }
+                }
+                Check(vdRoom != null, "dialog-edit: some room in this data has keyed dialogue rows to edit (probe: " + vdRoomProbe.Trim() + ")");
+                if (vdRoom == null) throw new InvalidOperationException("no keyed dialogue rows in the first 40 rooms: " + vdRoomProbe.Trim());
+                using var vdDlg = new VanillaDialogueEditDialog(vdVanilla, vdRoom, vdBattles, null, null, null, null, 1);
+                Check(vdDlg.RowCountForTest > 0, "dialog-edit: the dialogue dialog lists rows for " + GameData.Name(vdRoom.Name) + " (" + vdDlg.RowCountForTest + ")");
+                if (vdDlg.RowCountForTest == 0) throw new InvalidOperationException("no dialogue rows to exercise");
+                bool VdGridHas(string text)
+                {
+                    foreach (DataGridViewRow gr in vdDlg.GridForTest.Rows)
+                        if (string.Equals(gr.Cells["override"].Value as string, text, StringComparison.Ordinal)) return true;
+                    return false;
+                }
+                vdDlg.GridForTest.Rows[0].Cells["override"].Value = "NTL-TEST-OVERRIDE";
+                Check(VdGridHas("NTL-TEST-OVERRIDE"), "dialog-edit: the cell holds the typed text before any rebuild");
+                vdDlg.RebuildGridForTest();
+                Check(VdGridHas("NTL-TEST-OVERRIDE"), "dialog-edit: rebuilding the grid keeps the text typed in a cell");
+                vdDlg.SetFilterForTest("zzz-no-such-row-zzz");
+                Check(vdDlg.GridForTest.Rows.Count == 0, "dialog-edit: the filter really rebuilds and hides every row");
+                vdDlg.SetFilterForTest("");
+                Check(vdDlg.GridForTest.Rows.Count > 0 && VdGridHas("NTL-TEST-OVERRIDE"),
+                    "dialog-edit: the text survives a filter round trip (hide then show again)");
+                Check(vdDlg.Commit(), "dialog-edit: Commit accepts the edit");
+                var vdSaved = vdBattles.File.TextOverrides?.FirstOrDefault(t => t.Text == "NTL-TEST-OVERRIDE");
+                Check(vdSaved != null, "dialog-edit: the edit reaches the sidecar override list (not just the grid)");
+                vdDlg.GridForTest.Rows[0].Cells["override"].Value = "bad % text";
+                Check(!vdDlg.Commit(), "dialog-edit: a page-break percent is still rejected after the cell edit");
+                Check(vdBattles.File.TextOverrides == null || !vdBattles.File.TextOverrides.Any(t => t.Text != null && t.Text.Contains('%')),
+                    "dialog-edit: the rejected text was not written to the sidecar");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "dialog-edit exception: " + ex.Message);
+            }
+            }
+
             SettleGroup();
             if (totalChecks == 0)
             {
@@ -4274,6 +4338,7 @@ public static class MapeditSelfTest
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
+        new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds and reaches the sidecar", 10),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 

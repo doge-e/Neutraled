@@ -81,6 +81,12 @@ public sealed class VanillaDialogueEditDialog : Form
     /// <summary>Used to fetch face sprite frames from data.win (when null, no faces are shown).</summary>
     private readonly GameData? _gd;
     private readonly int _chapter;
+    /// <summary>Guards the grid-to-model sync so EndEdit cannot re-enter through the selection/cell events.</summary>
+    private bool _syncingCells;
+    /// <summary>true while the quick-rewrite box holds text the user has not applied yet (it must survive a row change).</summary>
+    private bool _quickEdited;
+    /// <summary>true while the code fills the quick-rewrite box itself, so that is not mistaken for typing.</summary>
+    private bool _settingQuick;
     /// <summary>The fc/fe -> sprite table resolved from obj_face.</summary>
     private FaceMap? _faces;
     private readonly Dictionary<(int Sprite, int Sub), Image?> _faceIcons = new();
@@ -218,25 +224,19 @@ public sealed class VanillaDialogueEditDialog : Form
         Theme.StyleLabel(quickLabel, Theme.TextDim);
         _quickText.Width = 300;
         _quickText.Height = 26;
-        _quickText.PlaceholderText = "Type new text (empty = no change), then click Apply to Selected Row";
+        _quickText.PlaceholderText = "Type new text (empty = no change), then press Enter or click Apply to Selected Row";
         Theme.StyleTextBox(_quickText);
+        _quickText.TextChanged += (_, _) => { if (!_settingQuick) _quickEdited = true; };
+        _quickText.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            // AcceptButton is Save: without this the Enter would close the dialog and drop the typing.
+            e.SuppressKeyPress = true;
+            ApplyQuickText();
+        };
         var applySel = new Button { Text = "Apply to Selected Row", Width = 108, Height = 28 };
         Theme.StyleButton(applySel);
-        applySel.Click += (_, _) =>
-        {
-            var text = _quickText.Text ?? "";
-            var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
-            if (rows.Count == 0 && _grid.Rows.Count > 0) rows.Add(_grid.Rows[0]);
-            foreach (var r in rows)
-            {
-                if (r.Tag is Row row) row.Override = text;
-                r.Cells["override"].Value = text;
-            }
-            _issues.Text = rows.Count > 0
-                ? string.Format("  Rewrote {0} rows to '{1}' (written to the config only after Save Overrides)", rows.Count, text)
-                : "  No applicable rows";
-            _issues.ForeColor = Theme.TextDim;
-        };
+        applySel.Click += (_, _) => ApplyQuickText();
         var save = new Button { Text = "Save Overrides", Width = 100, Height = 28 };
         var clearSel = new Button { Text = "Clear Selected", Width = 92, Height = 28 };
         var close = new Button { Text = "Cancel", Width = 78, Height = 28, DialogResult = DialogResult.Cancel };
@@ -476,7 +476,14 @@ public sealed class VanillaDialogueEditDialog : Form
         {
             if (_grid.SelectedRows.Count > 0 && _grid.SelectedRows[0].Tag is Row r)
             {
-                _quickText.Text = r.Override;
+                // A draft the user has not applied yet must survive changing rows, otherwise the next click on
+                // Apply would silently use the newly selected row's old text and the typing is gone.
+                if (!_quickEdited)
+                {
+                    _settingQuick = true;
+                    try { _quickText.Text = r.Override; }
+                    finally { _settingQuick = false; }
+                }
                 UpdateContext(r);
             }
         };
@@ -604,8 +611,64 @@ public sealed class VanillaDialogueEditDialog : Form
         _context.Text = sb.ToString();
     }
 
+    /// <summary>Writes the editable column back into the row objects. Everything that rebuilds the grid or rewrites an
+    /// override has to call this first: while a cell is being edited the new text only exists inside the DataGridView,
+    /// and a rebuild reads the model, so the typed text would be replaced by the old value without a word.</summary>
+    private void SyncGridEdits()
+    {
+        if (_syncingCells) return;
+        _syncingCells = true;
+        try
+        {
+            if (_grid.IsCurrentCellInEditMode) _grid.EndEdit();
+            foreach (DataGridViewRow gr in _grid.Rows)
+            {
+                if (gr.Tag is not Row row) continue;
+                var v = gr.Cells["override"].Value;
+                row.Override = v == null ? "" : v.ToString() ?? "";
+            }
+        }
+        finally { _syncingCells = false; }
+    }
+
+    /// <summary>Applies the quick-rewrite box to the selected rows. Enter in the box calls this instead of the
+    /// dialog's AcceptButton, so a fast typist does not close the dialog and lose the text.</summary>
+    private void ApplyQuickText()
+    {
+        var text = _quickText.Text ?? "";
+        // The placeholder promises "empty = no change": clearing an override is what Clear Selected is for, so an empty
+        // box must not silently wipe the selected rows (that is the same class of data loss this dialog was fixed for).
+        if (text.Trim().Length == 0)
+        {
+            _issues.Text = "  Nothing to apply: type the new text first (use Clear Selected to drop an override)";
+            _issues.ForeColor = Theme.TextDim;
+            return;
+        }
+        var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
+        if (rows.Count == 0 && _grid.Rows.Count > 0) rows.Add(_grid.Rows[0]);
+        foreach (var r in rows)
+        {
+            if (r.Tag is Row row) row.Override = text;
+            r.Cells["override"].Value = text;
+        }
+        _quickEdited = false;
+        _issues.Text = rows.Count > 0
+            ? string.Format("  Rewrote {0} rows to '{1}' (written to the config only after Save Overrides)", rows.Count, text)
+            : "  No applicable rows";
+        _issues.ForeColor = Theme.TextDim;
+    }
+
+    // --- test seams (same assembly only): the dialog cannot be shown from the headless self-test ---
+    internal DataGridView GridForTest => _grid;
+    internal int RowCountForTest => _rows.Count;
+    internal void RebuildGridForTest() => RebuildGrid();
+    internal void SetFilterForTest(string text) => _filter.Text = text;
+
     private void RebuildGrid()
     {
+        // The grid is the only place an in-progress edit lives; a rebuild reads the row objects, so the cell
+        // values have to go back into the model first or a filter click silently replaces what was just typed.
+        SyncGridEdits();
         _grid.Rows.Clear();
         var f = Filter;
         bool onlyNew = _onlyUntranslated.Checked;
@@ -654,6 +717,8 @@ public sealed class VanillaDialogueEditDialog : Form
     /// This changes which face this card uses without touching the vanilla event code.</summary>
     private void PickFace()
     {
+        // ApplyFace rebuilds the override text from r.Override, so the cell text has to reach the model first.
+        SyncGridEdits();
         var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
         if (rows.Count == 0 && _grid.Rows.Count > 0) rows.Add(_grid.Rows[0]);
         if (rows.Count == 0) { _issues.Text = "  No editable rows"; _issues.ForeColor = Theme.TextDim; return; }
@@ -704,12 +769,7 @@ public sealed class VanillaDialogueEditDialog : Form
         var byKey = new Dictionary<string, Row>(StringComparer.Ordinal);
         foreach (var r in _rows) if (r.Key.Length > 0) byKey[r.Key] = r;
         // First collect the edits visible in this pass into the row objects (rows not shown by the filter keep their old values).
-        foreach (DataGridViewRow gr in _grid.Rows)
-        {
-            if (gr.Tag is not Row row) continue;
-            var v = gr.Cells["override"].Value;
-            row.Override = v == null ? "" : v.ToString() ?? "";
-        }
+        SyncGridEdits();
         var bad = _rows.FirstOrDefault(r => r.Override.Contains('%'));
         if (bad != null)
         {
