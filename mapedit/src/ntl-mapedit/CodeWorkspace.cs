@@ -1118,7 +1118,7 @@ public sealed class CodeWorkspace : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ParentForm, "Open failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(ParentForm, "Open failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -1154,7 +1154,7 @@ public sealed class CodeWorkspace : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ParentForm, "Save failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(ParentForm, "Save failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -1163,7 +1163,7 @@ public sealed class CodeWorkspace : UserControl
     public bool ConfirmDiscard(IWin32Window? owner)
     {
         if (!_editor.Dirty) return true;
-        var r = MessageBox.Show(owner, "The current script has unsaved changes. Save them?", "Code workspace",
+        var r = MerDialog.Show(owner, "The current script has unsaved changes. Save them?", "Code workspace",
             MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (r == DialogResult.Cancel) return false;
         if (r == DialogResult.Yes) return Save(_currentFile);

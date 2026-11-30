@@ -417,7 +417,7 @@ public sealed class VanillaCodeDialog : Form
         {
             bool removed = _battles.SetCodeOverride(name, null);
             _code.Dirty = false;
-            MessageBox.Show(this, removed
+            MerDialog.Show(this, removed
                 ? "The current content matches the code in data.win, so the override for this entry was removed."
                 : "No changes; nothing was written.", "Code override", MessageBoxButtons.OK, MessageBoxIcon.Information);
             RefreshEvents();
@@ -426,7 +426,7 @@ public sealed class VanillaCodeDialog : Form
         }
         bool changed = _battles.SetCodeOverride(name, text, _info.ObjectName, evName, _roomName);
         _code.Dirty = false;
-        MessageBox.Show(this, changed
+        MerDialog.Show(this, changed
             ? "Code override recorded: " + name + "\n\n" +
               "It is now stored in the Mod's codeOverrides section (objects/code/…).\n" +
               "For it to take effect in game: save the project → generate the Mod → deploy that chapter with ntl-gui --deploy.\n" +
@@ -443,7 +443,7 @@ public sealed class VanillaCodeDialog : Form
         bool removed = _battles.SetCodeOverride(ent.Value.Name, null);
         _code.Text = ent.Value.Original ?? "(no decompile result)";
         _code.Dirty = false;
-        MessageBox.Show(this, removed ? "The override for this entry was removed; the vanilla code from data.win is back." : "This entry had no override.",
+        MerDialog.Show(this, removed ? "The override for this entry was removed; the vanilla code from data.win is back." : "This entry had no override.",
             "Revert", MessageBoxButtons.OK, MessageBoxIcon.Information);
         RefreshEvents();
         UpdateCodeLabel();
@@ -529,7 +529,7 @@ public sealed class VanillaCodeDialog : Form
     {
         if (_code.Dirty)
         {
-            var r = MessageBox.Show(this, "The code box has unsaved changes; closing discards them. Continue?", "Unsaved code override",
+            var r = MerDialog.Show(this, "The code box has unsaved changes; closing discards them. Continue?", "Unsaved code override",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) { e.Cancel = true; return; }
         }
@@ -604,13 +604,13 @@ public sealed class VanillaCodeDialog : Form
                 {
                     bool rm = battles!.SetCodeOverride(codeName!, null);
                     editor.Dirty = false;
-                    MessageBox.Show(dlg, rm ? "The override for this entry was reverted." : "No changes.", "Code override", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MerDialog.Show(dlg, rm ? "The override for this entry was reverted." : "No changes.", "Code override", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
                 {
                     battles!.SetCodeOverride(codeName!, text, objectName, eventName, roomName);
                     editor.Dirty = false;
-                    MessageBox.Show(dlg, "Code override recorded: " + codeName + "\n\nIt only reaches the game after the Mod is generated and that chapter is deployed.", "Code override",
+                    MerDialog.Show(dlg, "Code override recorded: " + codeName + "\n\nIt only reaches the game after the Mod is generated and that chapter is deployed.", "Code override",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 hint.Text = "✎ override recorded (takes effect after deploy)";
@@ -647,7 +647,7 @@ public sealed class VanillaCodeDialog : Form
         dlg.FormClosing += (s, e) =>
         {
             if (!editor.Dirty) return;
-            var r = MessageBox.Show(dlg, "The code box has unsaved changes; closing discards them. Continue?", "Unsaved code override",
+            var r = MerDialog.Show(dlg, "The code box has unsaved changes; closing discards them. Continue?", "Unsaved code override",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) e.Cancel = true;
         };

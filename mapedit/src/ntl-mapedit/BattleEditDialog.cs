@@ -878,7 +878,7 @@ public sealed class BattleEditDialog : Form
         var rows = _enemyGrid.Rows.Cast<DataGridViewRow>().Where(r => !r.IsNewRow).ToList();
         if (rows.Count >= 3)
         {
-            MessageBox.Show(this, "An encounter battle allows at most 3 enemies. To use another object edit the first column; to tell multiple enemies of the same kind apart use the Name column.",
+            MerDialog.Show(this, "An encounter battle allows at most 3 enemies. To use another object edit the first column; to tell multiple enemies of the same kind apart use the Name column.",
                 "Add enemy", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }

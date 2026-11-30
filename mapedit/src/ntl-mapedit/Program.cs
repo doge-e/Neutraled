@@ -194,12 +194,37 @@ public static class Program
         Console.WriteLine("Set: ntl-gui.exe mapedit default-chapter auto|chapter1..chapter5");
     }
 
+    private static DateTime _lastLocalizeUtc = DateTime.MinValue;
+
+    /// <summary>
+    /// Throttled run-time localization pass for the editor UI. Cheap and idempotent on purpose: text that is
+    /// already translated resolves back to its English source and is left untouched, so re-scanning only
+    /// catches the controls that a panel rebuilt since the last tick (inspector, layer list, room list ...).
+    /// Never lets a localization failure reach the message loop.
+    /// </summary>
+    private static void LocalizeOpenForms()
+    {
+        if (!MerLang.IsChinese) return;
+        var now = DateTime.UtcNow;
+        if ((now - _lastLocalizeUtc).TotalMilliseconds < 800) return;
+        _lastLocalizeUtc = now;
+        foreach (Form form in Application.OpenForms)
+        {
+            try { MerLang.ApplyLanguage(form); }
+            catch { /* a localization failure must never take the editor down */ }
+        }
+    }
+
     private static int StartGui(string? path)
     {
         Theme.HideConsole();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        // The sources stay English; with Chinese active (the default) the localization layer swaps the text back.
+        // A persisted choice is applied before any form is built, so the first window already opens translated.
+        MerLang.Init(StartupSettings.Load().Language);
+        Application.Idle += (s, e) => LocalizeOpenForms();
         Application.ThreadException += (s, e) => { LogCrash(e.Exception); };
         AppDomain.CurrentDomain.UnhandledException += (s, e) => { LogCrash(e.ExceptionObject as Exception); };
         try

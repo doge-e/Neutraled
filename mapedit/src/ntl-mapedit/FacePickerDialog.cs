@@ -417,7 +417,7 @@ public sealed class FacePickerDialog : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Replace failed: " + ex.Message, "Change Faces", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MerDialog.Show(this, "Replace failed: " + ex.Message, "Change Faces", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -438,7 +438,7 @@ public sealed class FacePickerDialog : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Revert failed: " + ex.Message, "Change Faces", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MerDialog.Show(this, "Revert failed: " + ex.Message, "Change Faces", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 

@@ -438,7 +438,7 @@ internal sealed class BulkReplaceDialog : Form
         var req = BuildRequest(out string problem);
         if (req == null)
         {
-            MessageBox.Show(this, problem, "Bulk Replace", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MerDialog.Show(this, problem, "Bulk Replace", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
             return;
         }

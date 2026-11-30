@@ -101,7 +101,7 @@ public sealed class ExportImageDialog : Form
         string target = FilePath;
         if (target.Length == 0)
         {
-            MessageBox.Show(this, "Please enter a save path.", "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MerDialog.Show(this, "Please enter a save path.", "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
             return;
         }
@@ -110,7 +110,7 @@ public sealed class ExportImageDialog : Form
             string full = Path.GetFullPath(target);
             if (Path.GetDirectoryName(full) is not { Length: > 0 })
             {
-                MessageBox.Show(this, "The save path has no directory.", "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MerDialog.Show(this, "The save path has no directory.", "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
                 return;
             }
@@ -123,7 +123,7 @@ public sealed class ExportImageDialog : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Invalid save path:\n" + ex.Message, "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MerDialog.Show(this, "Invalid save path:\n" + ex.Message, "Export Room Image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
         }
     }

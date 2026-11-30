@@ -341,7 +341,7 @@ public sealed class ModsManifestDialog : Form
         }
         if (!_rows.Any(m => !string.IsNullOrWhiteSpace(m.Id)))
         {
-            var r = MessageBox.Show(this, "The manifest is empty (no mods). Save anyway?", "mods.json",
+            var r = MerDialog.Show(this, "The manifest is empty (no mods). Save anyway?", "mods.json",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (r != DialogResult.Yes) return;
         }
@@ -357,7 +357,7 @@ public sealed class ModsManifestDialog : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Save failed: " + ex.Message, "mods.json", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Save failed: " + ex.Message, "mods.json", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

@@ -141,6 +141,9 @@ public sealed class EditorForm : Form
     private Button? _viewCodeBtn;
     /// <summary>"Code workspace" check item in the View menu.</summary>
     private ToolStripMenuItem? _miCodeWorkspace;
+    /// <summary>Language picker entries (View / Language), checked to show the active UI language.</summary>
+    private ToolStripMenuItem? _miLangZh;
+    private ToolStripMenuItem? _miLangEn;
 
     // ------------------------------------------------------- P1-6 / P2-7
     /// <summary>Room list drag reordering: row index and screen point at left-button-down (the drag really starts only after the system drag threshold).</summary>
@@ -266,9 +269,26 @@ public sealed class EditorForm : Form
         _recent = RecentFiles.Load(RecentFiles.FilePath(FindGameRoot()));
         RebuildRecentMenu();
         if (!string.IsNullOrEmpty(initialPath)) OpenPath(initialPath!, false);
+        // Translate before the window is shown; the idle pass in Program only catches panels rebuilt later.
+        MerLang.ApplyLanguage(this);
+        SyncLanguageMenu();
     }
 
     // ------------------------------------------------------------------ menu
+
+    /// <summary>Menu-side language switch: re-walks every open form, then refreshes the check marks and the title.</summary>
+    private void SwitchLanguage(string code)
+    {
+        MerLang.SetLanguage(code);
+        SyncLanguageMenu();
+        UpdateTitle();
+    }
+
+    private void SyncLanguageMenu()
+    {
+        if (_miLangZh != null) _miLangZh.Checked = MerLang.IsChinese;
+        if (_miLangEn != null) _miLangEn.Checked = !MerLang.IsChinese;
+    }
 
     private MenuStrip BuildMenu()
     {
@@ -504,6 +524,7 @@ public sealed class EditorForm : Form
         {
             SyncLayerVisibilityMenu();
             SyncLearnAutoTileItem();
+            SyncLanguageMenu();
         };
         view.DropDownItems.Add(new ToolStripSeparator());
         var rerenderItem = Theme.Item("Re-render", (s, e) => _canvas.RefreshRoom());
@@ -528,6 +549,18 @@ public sealed class EditorForm : Form
         fullscreenItem.ToolTipText = "Hide the border and maximize; press again (or click again) to restore the previous window position and size. Esc does not toggle fullscreen.";
         MenuShortcuts.Apply(fullscreenItem, EditorCommand.ToggleFullscreen);
         view.DropDownItems.Add(fullscreenItem);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        // The editor source stays English; this switches the presentation layer only (see MerLang).
+        // SkipTag keeps both entries verbatim in either language, and their tooltip still gets translated.
+        var languageItem = new ToolStripMenuItem("Language") { Tag = MerLang.SkipTag };
+        languageItem.ToolTipText = "UI language of the editor. Strings are swapped at run time; data.win and the mods are never touched.";
+        _miLangZh = new ToolStripMenuItem("中文 (Chinese)") { Tag = MerLang.SkipTag };
+        _miLangEn = new ToolStripMenuItem("English (source)") { Tag = MerLang.SkipTag };
+        _miLangZh.Click += (s, e) => SwitchLanguage(MerLang.Chinese);
+        _miLangEn.Click += (s, e) => SwitchLanguage(MerLang.English);
+        languageItem.DropDownItems.Add(_miLangZh);
+        languageItem.DropDownItems.Add(_miLangEn);
+        view.DropDownItems.Add(languageItem);
 
         var battleMenu = TopMenu("Battle(&B)");
         _miBattleEdit = Theme.Item("Edit Selected Entity's Battle...", (s, e) => EditSelectedBattle(), Keys.Control | Keys.B);
@@ -557,7 +590,7 @@ public sealed class EditorForm : Form
 
         var help = TopMenu("Help(&H)");
         help.DropDownItems.Add(Theme.Item("Keyboard Shortcuts...", (s, e) => ShowHelp()));
-        help.DropDownItems.Add(Theme.Item("About", (s, e) => MessageBox.Show(this,
+        help.DropDownItems.Add(Theme.Item("About", (s, e) => MerDialog.Show(this,
             "Neutraled Map Editor\n\nA Loenn-inspired DELTARUNE room editor: reads data.win, edits room instances, tiles and layers, then writes the whole file back.\n\nBuilt on UndertaleModTool's UndertaleModLib.",
             "About", MessageBoxButtons.OK, MessageBoxIcon.Information)));
 
@@ -675,7 +708,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Failed to save the default startup chapter: \n" + ex.Message, "Setting Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Failed to save the default startup chapter: \n" + ex.Message, "Setting Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -1893,12 +1926,12 @@ public sealed class EditorForm : Form
         if (!File.Exists(path))
         {
             if (silentFailure) { SetStatusLine("File not found:" + path); return OpenOutcome.Missing; }
-            MessageBox.Show(this, "File not found: \n" + path, "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "File not found: \n" + path, "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return OpenOutcome.Missing;
         }
         if (!force && _doc?.Dirty == true)
         {
-            var r = MessageBox.Show(this, "The current file has unsaved changes. Open a new file anyway?", "Unsaved Changes",
+            var r = MerDialog.Show(this, "The current file has unsaved changes. Open a new file anyway?", "Unsaved Changes",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return OpenOutcome.Cancelled;
         }
@@ -1984,7 +2017,7 @@ public sealed class EditorForm : Form
                 SetStatusLine("Open failed:" + ex.Message);
                 return OpenOutcome.ReadFailed;
             }
-            MessageBox.Show(this, "Failed to read data.win: \n" + ex.Message, "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Failed to read data.win: \n" + ex.Message, "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             _statusLeft.Text = "Open Failed";
             return OpenOutcome.ReadFailed;
         }
@@ -2439,12 +2472,12 @@ public sealed class EditorForm : Form
     {
         if (_doc == null)
         {
-            Text = "Neutraled Map Editor";
+            Text = MerLang.T("Neutraled Map Editor");
             return;
         }
         string name = Path.GetFileName(_doc.FilePath);
         string dir = Path.GetDirectoryName(_doc.FilePath) ?? "";
-        string badge = _fileRole == FileKind.Other ? "" : $"  [{FileRole.Badge(_fileRole)}]";
+        string badge = _fileRole == FileKind.Other ? "" : $"  [{MerLang.T(FileRole.Badge(_fileRole))}]";
         Text = $"{name}{(_doc.Dirty ? " *" : "")} — {dir}{badge}";
         UpdateUndoState();
     }
@@ -2930,7 +2963,7 @@ public sealed class EditorForm : Form
             try { info = _vanilla.ScanObject(obj, _vanilla.RoomIndex(_doc.Room), float.NaN, float.NaN); }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Failed to scan this object's vanilla events: \n" + ex.Message, "Scan Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MerDialog.Show(this, "Failed to scan this object's vanilla events: \n" + ex.Message, "Scan Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             _vanillaCache[key] = info;
@@ -2942,7 +2975,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -3067,7 +3100,7 @@ public sealed class EditorForm : Form
         if (_vanilla == null || _doc?.Room == null) return;
         if (inst?.ObjectDefinition == null)
         {
-            MessageBox.Show(this, "This instance has no object definition.", "Cannot View", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "This instance has no object definition.", "Cannot View", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         VanillaObjectInfo info;
@@ -3077,7 +3110,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Failed to parse the vanilla interaction: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Failed to parse the vanilla interaction: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         ShowVanillaViewer(inst, info);
@@ -3093,7 +3126,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -3123,7 +3156,7 @@ public sealed class EditorForm : Form
                 return;
             }
         }
-        MessageBox.Show(this, "This instance has no creation code or pre-creation code, and the room has no creation code either.", "Creation code", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MerDialog.Show(this, "This instance has no creation code or pre-creation code, and the room has no creation code either.", "Creation code", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private static string ShortOneLine(string s, int max)
@@ -4502,7 +4535,7 @@ public sealed class EditorForm : Form
         if (name == null) return;
         if (!ValidateRoomName(name, null, out string error))
         {
-            MessageBox.Show(this, error, "Invalid Room Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MerDialog.Show(this, error, "Invalid Room Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         name = name.Trim();
@@ -4531,12 +4564,12 @@ public sealed class EditorForm : Form
         if (string.Equals(name, old, StringComparison.Ordinal)) return;
         if (!ValidateRoomName(name, _doc.Room, out string error))
         {
-            MessageBox.Show(this, error, "Invalid Room Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MerDialog.Show(this, error, "Invalid Room Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (IsEngineRoom(old) || IsEngineRoom(name))
         {
-            var warn = MessageBox.Show(this,
+            var warn = MerDialog.Show(this,
                 $"\"{old}\" is an engine-special room (used for chapter init / tests) and vanilla finds it by its fixed name.\nRenaming it may make the vanilla flow miss it and the game may fail to start.\n\nRename it anyway?",
                 "Rename Room", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (warn != DialogResult.Yes) return;
@@ -4565,7 +4598,7 @@ public sealed class EditorForm : Form
         string name = _doc.RoomName();
         if (_doc.Game.Rooms.Count() <= 1)
         {
-            MessageBox.Show(this, "At least one room must be kept.", "Delete Room", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "At least one room must be kept.", "Delete Room", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string engineWarn = IsEngineRoom(name)
@@ -4591,11 +4624,11 @@ public sealed class EditorForm : Form
         {
             if (_doc.IsRemovedFromOrder(_doc.Room))
             {
-                MessageBox.Show(this, $"Room \"{name}\" is no longer in the flow order.\n\nUse \"Restore Room to Flow Order\" to put it back.",
+                MerDialog.Show(this, $"Room \"{name}\" is no longer in the flow order.\n\nUse \"Restore Room to Flow Order\" to put it back.",
                     "Delete Room", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            var rb = MessageBox.Show(this,
+            var rb = MerDialog.Show(this,
                 $"Remove room \"{name}\" from the flow order?\n\n" +
                 "Vanilla room indices are ROOM table slots; physically deleting one shifts every later room index by -1 (room constants in bytecode are not rewritten, so doors silently jump to the wrong room).\n" +
                 "So it is only removed from RoomOrder here: the room resource and its index are kept, and room_goto_next door chains skip it.\n\n" +
@@ -4608,7 +4641,7 @@ public sealed class EditorForm : Form
             return;
         }
 
-        var r = MessageBox.Show(this,
+        var r = MerDialog.Show(this,
             $"Delete room \"{name}\"?\n\nDeleting also removes it from RoomOrder; this operation does not go on the undo stack.\nIt is written back to data.win only after saving." + engineWarn + refNote + jumpNote + indexNote,
             "Delete Room", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (r != DialogResult.Yes) return;
@@ -4625,7 +4658,7 @@ public sealed class EditorForm : Form
         int keep = Math.Max(1, total - targets.Count);
         if (targets.Count >= total)
         {
-            MessageBox.Show(this, "At least one room must be kept: select fewer rooms.", "Bulk Delete Rooms", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "At least one room must be kept: select fewer rooms.", "Bulk Delete Rooms", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var names = targets.Select(r => GameData.Name(r.Name)).ToList();
@@ -4652,7 +4685,7 @@ public sealed class EditorForm : Form
 
         if (IsBaselineEdit())
         {
-            var rb = MessageBox.Show(this,
+            var rb = MerDialog.Show(this,
                 $"Remove {targets.Count} rooms from the flow order?\n\n{nameList}{refNote}\n\n" +
                 "Baseline editing does not physically delete vanilla rooms (room index = ROOM table slot; deleting a middle room shifts every later index by -1)." +
                 "They are only removed from RoomOrder here and written into the mod's removeFromOrder on save; the vanilla data.win is untouched." + jumpNote + indexNote,
@@ -4667,7 +4700,7 @@ public sealed class EditorForm : Form
             return;
         }
 
-        var r = MessageBox.Show(this,
+        var r = MerDialog.Show(this,
             $"Delete {targets.Count} rooms?\n\n{nameList}{refNote}\n\n" +
             $"Deleting also removes them from RoomOrder; at least one room is kept ({keep} would remain).\n" +
             "Bulk deletes do not go on the undo stack and are written back to data.win only after saving." + jumpNote + indexNote,
@@ -4793,7 +4826,7 @@ public sealed class EditorForm : Form
         SetStatusLine(msg, failures.Count > 0 ? "Failed items: \n" + string.Join("\n", failures.Take(12)) : "Folder: " + dir);
         PushFeedback(msg);
         if (failures.Count > 0)
-            MessageBox.Show(this, msg + "\n\n" + string.Join("\n", failures.Take(12)),
+            MerDialog.Show(this, msg + "\n\n" + string.Join("\n", failures.Take(12)),
                 "Bulk Export", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
@@ -4890,7 +4923,7 @@ public sealed class EditorForm : Form
         int content = NativeTiles.CountContent(layer);
         if (content > 0)
         {
-            var r = MessageBox.Show(this,
+            var r = MerDialog.Show(this,
                 $"Layer \"{name}\" still holds {content} objects / tiles; deleting removes its contents too. Delete anyway?",
                 "Delete Layer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return;
@@ -4916,7 +4949,7 @@ public sealed class EditorForm : Form
         }
         if (_doc?.Dirty != true) return;
         if (e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.TaskManagerClosing) return;
-        var r = MessageBox.Show(this,
+        var r = MerDialog.Show(this,
             "The current file has unsaved changes.\n\nSave before exiting?",
             "Unsaved Changes", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (r == DialogResult.Cancel)
@@ -4950,7 +4983,7 @@ public sealed class EditorForm : Form
         var targetKind = FileRole.Classify(path, root);
         if (targetKind == FileKind.Baseline && saveAs)
         {
-            MessageBox.Show(this,
+            MerDialog.Show(this,
                 "The target is still inside the vanilla baseline folder (backup/) and the write was refused. Choose a location outside backup.",
                 FileRole.BaselineBadge, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -4963,7 +4996,7 @@ public sealed class EditorForm : Form
 
         if (writeData && FileRole.IsLive(targetKind) && !_warnedDeployed)
         {
-            var r = MessageBox.Show(this,
+            var r = MerDialog.Show(this,
                 "You are overwriting a Neutraled deploy artifact.\n\nThe next Neutraled deploy rebuilds this file from the vanilla backup + mods, so this change will be overwritten.\n\nSave anyway?",
                 "Save into Deploy Artifact", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return;
@@ -4979,7 +5012,7 @@ public sealed class EditorForm : Form
                 var saved = _doc.Save(path, false, root);
                 if (!saved.Ok)
                 {
-                    MessageBox.Show(this, saved.Error ?? "Save refused.", "Save Blocked",
+                    MerDialog.Show(this, saved.Error ?? "Save refused.", "Save Blocked",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     _statusLeft.Text = "Save blocked:" + (saved.Error ?? "");
                     return;
@@ -5034,7 +5067,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Save failed: \n" + ex.Message, "Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Save failed: \n" + ex.Message, "Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             _statusLeft.Text = "Save failed:" + ex.Message;
         }
         finally { Cursor = Cursors.Default; }
@@ -5044,7 +5077,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null)
         {
-            MessageBox.Show(this, "Open a data.win first (File → Open data.win, or File → Open Game Chapter).", "Resource Browser", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "Open a data.win first (File → Open data.win, or File → Open Game Chapter).", "Resource Browser", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dlg = new ResourceBrowserDialog(_doc.Game);
@@ -5053,7 +5086,7 @@ public sealed class EditorForm : Form
 
     private void ShowHelp()
     {
-        MessageBox.Show(this,
+        MerDialog.Show(this,
             "Tools\n  V select / drag instances\n  H pan (also middle-drag or hold Space)\n  B place: pick an object in the object list on the right, then click the canvas\n  X erase: click to delete\n" +
             "  T tile: after picking a tile in \"Tile Brush\" on the right, drag left to paint continuously, drag right to erase continuously, Alt+click to pick\n" +
           "  When a new room / new tile layer has no tiles yet, use \"Choose Tile Source...\" to pick a sprite and box-select a region inside the frame as the brush\n" +
@@ -5492,7 +5525,7 @@ public sealed class EditorForm : Form
         if (bmp == null)
         {
             SetStatusLine("Export failed: the current room does not render to an image");
-            MessageBox.Show(this, "Export failed: the current room does not render to an image.", "Export Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Export failed: the current room does not render to an image.", "Export Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         using (bmp)
@@ -5507,7 +5540,7 @@ public sealed class EditorForm : Form
             {
                 Console.Error.WriteLine("[export] failed: " + ex.Message);
                 SetStatusLine("Room image export failed:" + ex.Message);
-                MessageBox.Show(this, "Room image export failed: \n" + ex.Message, "Export Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MerDialog.Show(this, "Room image export failed: \n" + ex.Message, "Export Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }
@@ -5524,7 +5557,7 @@ public sealed class EditorForm : Form
         }
         if (IsBaselineEdit())
         {
-            MessageBox.Show(this,
+            MerDialog.Show(this,
                 "The baseline editing session cannot bulk replace: cross-room changes land directly in the vanilla data.win.\n" +
                 "Use \"File → Save As\" to a working file first, or open the chapter from the game file instead.",
                 "Bulk Replace", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -5598,7 +5631,7 @@ public sealed class EditorForm : Form
             SetStatusLine("Bulk replace: nothing matched in the whole chapter (cells / instances)");
             return;
         }
-        var confirm = MessageBox.Show(this,
+        var confirm = MerDialog.Show(this,
             $"Chapter-wide replace: {count} matches / {roomsWithHits} rooms.\n\n" +
             "The current data.win is first copied into a safety backup (<filename>.bak, older backups rotate), then the in-memory room data is changed room by room.\n" +
             "This operation cannot be undone: the only way back is a manual restore from the backup just made.\n\nContinue?",
@@ -5607,7 +5640,7 @@ public sealed class EditorForm : Form
         string? backup = EditorDocument.ForceBackup(_doc.FilePath);
         if (backup == null)
         {
-            MessageBox.Show(this, "The safety backup failed (disk full / no permission / path not writable); the replace was aborted.",
+            MerDialog.Show(this, "The safety backup failed (disk full / no permission / path not writable); the replace was aborted.",
                 "Chapter-wide Bulk Replace", MessageBoxButtons.OK, MessageBoxIcon.Error);
             SetStatusLine("Chapter-wide replace aborted: the safety backup failed");
             return;
@@ -5644,7 +5677,7 @@ public sealed class EditorForm : Form
         {
             SetStatusLine("Chapter-wide replace stopped:" + failure, "Backup: " + backup);
             PushFeedback("Chapter-wide replace stopped:" + failure);
-            MessageBox.Show(this, "Chapter-wide replace stopped.\n\n" + failure + "\n\nBackup: " + backup,
+            MerDialog.Show(this, "Chapter-wide replace stopped.\n\n" + failure + "\n\nBackup: " + backup,
                 "Bulk Replace Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -5842,7 +5875,7 @@ public sealed class EditorForm : Form
         {
             if (_doc.Selection.Count != 1)
             {
-                MessageBox.Show(this, "Select exactly one entity on the map first.", "Advanced", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MerDialog.Show(this, "Select exactly one entity on the map first.", "Advanced", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             inst = _doc.Selection[0];
@@ -5857,7 +5890,7 @@ public sealed class EditorForm : Form
         if (!cap.Allows(ability))
         {
             var reason = cap.BlockedReason(ability) ?? cap.Summary;
-            var answer = MessageBox.Show(this,
+            var answer = MerDialog.Show(this,
                 "This entity does not allow adding by default" + label + ": \n\n" + reason +
                 "\n\nForce it in anyway? The generated mod may end up with an entity that does not respond / has no interaction.",
                 "Advanced: Force Add" + label, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
@@ -5893,7 +5926,7 @@ public sealed class EditorForm : Form
         var label = EntityLabel(ability);
         var reason = cap.BlockedReason(ability) ?? cap.Summary;
         _statusLeft.Text = "Cannot Add" + label + ":" + reason;
-        MessageBox.Show(this,
+        MerDialog.Show(this,
             "This entity is not suitable for adding" + label + ": \n\n" + reason +
             "\n\nTip: right-click the canvas → Advanced (ignore ability checks) can force it in (not recommended).",
             "Cannot Add" + label, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -5907,12 +5940,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "The battle config is not loaded yet.", "Battle", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The battle config is not loaded yet.", "Battle", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Selection.Count != 1)
         {
-            MessageBox.Show(this, "Select an entity (instance) on the map first, then edit its battle.", "Battle",
+            MerDialog.Show(this, "Select an entity (instance) on the map first, then edit its battle.", "Battle",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -5925,7 +5958,7 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "The battle config is not loaded yet.", "Battle", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The battle config is not loaded yet.", "Battle", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!IsInCurrentRoom(inst))
@@ -5981,7 +6014,7 @@ public sealed class EditorForm : Form
         {
             _statusLeft.Text = "Editor config not saved:" + (result.Error ?? "Write refused");
             if (notify)
-                MessageBox.Show(this, result.Error ?? "Editor config not saved.", "Save Editor Config",
+                MerDialog.Show(this, result.Error ?? "Editor config not saved.", "Save Editor Config",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -6034,12 +6067,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "The battle / dialogue config is not loaded yet.", "Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The battle / dialogue config is not loaded yet.", "Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Selection.Count != 1)
         {
-            MessageBox.Show(this, "Select an entity (instance) on the map first, then edit its dialogue.", "Dialogue",
+            MerDialog.Show(this, "Select an entity (instance) on the map first, then edit its dialogue.", "Dialogue",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6052,7 +6085,7 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "The battle / dialogue config is not loaded yet.", "Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The battle / dialogue config is not loaded yet.", "Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!IsInCurrentRoom(inst))
@@ -6143,12 +6176,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "The battle / dialogue / cutscene config is not loaded yet.", "Cutscene", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The battle / dialogue / cutscene config is not loaded yet.", "Cutscene", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Selection.Count != 1)
         {
-            MessageBox.Show(this, "Select an entity (instance) on the map first, then edit its cutscene.", "Cutscene",
+            MerDialog.Show(this, "Select an entity (instance) on the map first, then edit its cutscene.", "Cutscene",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6161,7 +6194,7 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         if (_battles == null)
         {
-            MessageBox.Show(this, "The battle / dialogue / cutscene config is not loaded yet.", "Cutscene", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The battle / dialogue / cutscene config is not loaded yet.", "Cutscene", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!IsInCurrentRoom(inst))
@@ -6251,7 +6284,7 @@ public sealed class EditorForm : Form
     {
         if (_battles == null)
         {
-            MessageBox.Show(this, "The battle / dialogue config is not loaded yet.", "Mod Settings", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The battle / dialogue config is not loaded yet.", "Mod Settings", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dlg = new SettingsEditDialog(_battles.File.Settings);
@@ -6271,7 +6304,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null || _battles == null)
         {
-            MessageBox.Show(this, "Open a data.win first.", "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "Open a data.win first.", "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var gen = AutoGenerateModNow(false);
@@ -6280,10 +6313,10 @@ public sealed class EditorForm : Form
             // The most common cause of generation failure is a config validation error (for example a renamed room whose triggers still point at the old name) —
             // so do not just say "no content", otherwise users cannot see the real reason (observed in QA full10 S15.24).
             if (!string.IsNullOrEmpty(_lastGenerateError))
-                MessageBox.Show(this, "Export failed: \n\n" + _lastGenerateError, "Export .ntlmod",
+                MerDialog.Show(this, "Export failed: \n\n" + _lastGenerateError, "Export .ntlmod",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else
-                MessageBox.Show(this, "Nothing to export yet (battles / dialogue / cutscenes / text overrides / map changes are all empty).", "Export .ntlmod",
+                MerDialog.Show(this, "Nothing to export yet (battles / dialogue / cutscenes / text overrides / map changes are all empty).", "Export .ntlmod",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6302,22 +6335,22 @@ public sealed class EditorForm : Form
             // Post "exported" to the status bar first: an install prompt follows, and scripts/users may read the status bar first (stuck here in QA full10 S14.3).
             SetStatusLine($"Exported .ntlmod: {Path.GetFileName(dst)} ({kb} KB)",
             "Mod package: " + dst + "\nInstall: drop the .ntlmod into Neutraled/mods/, or use ntl-gui.exe --mod-install");
-            var install = MessageBox.Show(this, text + "\n\nInstall into Neutraled/mods/ as well? (this replaces an older install with the same id)",
+            var install = MerDialog.Show(this, text + "\n\nInstall into Neutraled/mods/ as well? (this replaces an older install with the same id)",
                 "Export .ntlmod", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (install == DialogResult.Yes)
             {
                 var res = NtlmodInstaller.Install(GameRoot(), dst, leaf);
                 SetStatusLine(res.Ok ? "Exported and installed .ntlmod:" + Path.GetFileName(dst) : "Exported .ntlmod (install failed:" + res.Message + ")",
                     res.Ok ? "Install location: " + res.Target : "Install failed: " + res.Message);
-                MessageBox.Show(this, res.Message, "Install .ntlmod",
+                MerDialog.Show(this, res.Message, "Install .ntlmod",
                     MessageBoxButtons.OK, res.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
                 return;
             }
-            MessageBox.Show(this, text, "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, text, "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Export failed: \n" + ex.Message, "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Export failed: \n" + ex.Message, "Export .ntlmod", MessageBoxButtons.OK, MessageBoxIcon.Error);
             _statusLeft.Text = "Exporting .ntlmod failed:" + ex.Message;
         }
     }
@@ -6333,7 +6366,7 @@ public sealed class EditorForm : Form
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var res = NtlmodInstaller.Install(GameRoot(), dlg.FileName);
-        MessageBox.Show(this, res.Message, "Install .ntlmod",
+        MerDialog.Show(this, res.Message, "Install .ntlmod",
             MessageBoxButtons.OK, res.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
         SetStatusLine(res.Ok ? "Installed .ntlmod:" + Path.GetFileName(dlg.FileName) : "Install failed:" + res.Message,
             res.Ok ? "Install location: " + res.Target : "Install failed: " + res.Message);
@@ -6344,12 +6377,12 @@ public sealed class EditorForm : Form
     {
         if (_battles == null)
         {
-            MessageBox.Show(this, "The editor config is not loaded yet.", "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The editor config is not loaded yet.", "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (!HasAnyContent(_battles))
         {
-            MessageBox.Show(this, "There are no battles, dialogue, cutscenes or text overrides yet. Select an entity on the map and create one, or use \"Edit This Room's Vanilla Dialogue...\".", "Generate Mod",
+            MerDialog.Show(this, "There are no battles, dialogue, cutscenes or text overrides yet. Select an entity on the map and create one, or use \"Edit This Room's Vanilla Dialogue...\".", "Generate Mod",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6364,7 +6397,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Generation failed:" + ex.Message, "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Generation failed:" + ex.Message, "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Error);
             _statusLeft.Text = "Generation failed:" + ex.Message;
         }
     }
@@ -6469,7 +6502,7 @@ public sealed class EditorForm : Form
         {
             _lastGenerateError = "There are no battles / dialogue / cutscenes / text overrides / map changes yet.";
             if (notify)
-                MessageBox.Show(this, "There is no battle, dialogue, cutscene or text override config yet.", "Generate Mod",
+                MerDialog.Show(this, "There is no battle, dialogue, cutscene or text override config yet.", "Generate Mod",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             else _statusLeft.Text += "; nothing to generate, skipped";
             return null;
@@ -6492,7 +6525,7 @@ public sealed class EditorForm : Form
             string detail = string.Join("\n", errors.Select(i => "· " + i.Message));
             _lastGenerateError = "The config has " + errors.Count + " errors, mod not generated: \n\n" + detail;
             if (notify)
-                MessageBox.Show(this, "The config has errors, fix them first: \n\n" + detail, "Generate Mod",
+                MerDialog.Show(this, "The config has errors, fix them first: \n\n" + detail, "Generate Mod",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else
             {
@@ -6512,7 +6545,7 @@ public sealed class EditorForm : Form
                 + _battles.File.TextOverrides.Count + " / Map changes: " + (_lastRoomDiff?.ChangeCount ?? 0) + " ("
                 + _battles.File.RoomPatches.Count + " rooms / " + _battles.File.NewRooms.Count + " new)";
             if (warns.Count > 0) msg += "\n\nWarning: \n" + string.Join("\n", warns.Select(i => "· " + i.Message));
-            MessageBox.Show(this, msg, "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, msg, "Generate Mod", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         return r;
     }
@@ -6546,12 +6579,12 @@ public sealed class EditorForm : Form
         if (_doc == null) return;
         if (_battles == null || _vanilla == null)
         {
-            MessageBox.Show(this, "The editor config or the vanilla scanner is not loaded yet.", "Vanilla Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "The editor config or the vanilla scanner is not loaded yet.", "Vanilla Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_doc.Room == null)
         {
-            MessageBox.Show(this, "Open a room on the left first.", "Vanilla Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MerDialog.Show(this, "Open a room on the left first.", "Vanilla Dialogue", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects, LocateInstanceOnCanvas,
@@ -6621,7 +6654,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null || _vanilla == null)
         {
-            MessageBox.Show(this, "Open a data.win first (vanilla baseline or an edit target both work) to view the script.", "View Dialogue Flow by Script",
+            MerDialog.Show(this, "Open a data.win first (vanilla baseline or an edit target both work) to view the script.", "View Dialogue Flow by Script",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6686,7 +6719,7 @@ public sealed class EditorForm : Form
         DLog("story: objects=" + picked.Count + " events=" + events.Count + " chapter=" + chapter);
         if (events.Count == 0)
         {
-            MessageBox.Show(this,
+            MerDialog.Show(this,
                 "No readable dialogue flow could be parsed from this room's object events.\n(no c_speaker / c_msgsetloc / global.msg[i] = stringsetloc commands)",
                 "View Dialogue Flow by Script", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
@@ -6702,7 +6735,7 @@ public sealed class EditorForm : Form
     {
         if (_doc == null || _vanilla == null)
         {
-            MessageBox.Show(this, "Open a data.win first (vanilla baseline or an edit target both work) to search dialogue.", "Search Entities by Dialogue Line",
+            MerDialog.Show(this, "Open a data.win first (vanilla baseline or an edit target both work) to search dialogue.", "Search Entities by Dialogue Line",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -6710,7 +6743,7 @@ public sealed class EditorForm : Form
         var langs = LoadChapterLangMaps(current);
         if (langs.Count == 0)
         {
-            MessageBox.Show(this, "No chapter's lang table was found (<game root>/chapterN_windows/lang/lang_zh.json or lang_en.json).\n\n"
+            MerDialog.Show(this, "No chapter's lang table was found (<game root>/chapterN_windows/lang/lang_zh.json or lang_en.json).\n\n"
                 + "The vanilla dialogue text lives there; without it you only see the lang key.", "Search Entities by Dialogue Line",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -6723,7 +6756,7 @@ public sealed class EditorForm : Form
         var hit = dlg.Selected;
         if (hit.Chapter != current)
         {
-            MessageBox.Show(this, "This line belongs to chapter" + hit.Chapter + ": \n\n"
+            MerDialog.Show(this, "This line belongs to chapter" + hit.Chapter + ": \n\n"
                 + hit.Owner + " · " + hit.Event + " line " + hit.Line + "\n" + hit.Text.Replace("\n", " ") + "\n\n"
                 + "The open file is chapter" + current + ", switch to that chapter with \"File → Open Game Chapter\" and search again.",
                 "Search Entities by Dialogue Line", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -6734,7 +6767,7 @@ public sealed class EditorForm : Form
         var ownerObj = FindObjectByName(hit.Owner);
         if (spot == null)
         {
-            MessageBox.Show(this, "The source was found, but no room in the current chapter places an instance of " + hit.Owner
+            MerDialog.Show(this, "The source was found, but no room in the current chapter places an instance of " + hit.Owner
                 + ", and its runtime creation site was not indexed either: \n\n"
                 + hit.Event + " line " + hit.Line + "\n" + VanillaText.OneLine(hit.Text) + "\n\n"
                 + (ownerObj == null ? "This object cannot be found in the current data.win either." :
@@ -6812,7 +6845,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Failed to parse the vanilla interaction: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Failed to parse the vanilla interaction: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         try
@@ -6822,7 +6855,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MerDialog.Show(this, "Failed to open the vanilla event viewer: \n" + ex.Message, "View Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

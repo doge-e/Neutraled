@@ -203,7 +203,7 @@ internal sealed class AutoTileLearnDialog : Form
         }
         if (rules.Count == 0)
         {
-            MessageBox.Show(this, "No rules checked: check at least one row, or click Cancel.", "Learn Autotile Rules",
+            MerDialog.Show(this, "No rules checked: check at least one row, or click Cancel.", "Learn Autotile Rules",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.None;
             return;
@@ -216,7 +216,7 @@ internal sealed class AutoTileLearnDialog : Form
             // so the caller does not assume "merged already" while canvas behavior diverges from disk.
             _set.Rules.Clear();
             _set.Rules.AddRange(before);
-            MessageBox.Show(this, "Failed to save rules (directory not writable or disk full):\n" + _savePath, "Learn Autotile Rules",
+            MerDialog.Show(this, "Failed to save rules (directory not writable or disk full):\n" + _savePath, "Learn Autotile Rules",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             DialogResult = DialogResult.None;
             return;

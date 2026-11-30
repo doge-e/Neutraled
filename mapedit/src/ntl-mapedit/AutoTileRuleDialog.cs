@@ -239,7 +239,7 @@ internal sealed class AutoTileRuleDialog : Form
         var rule = AutoTile.FromRegion(name, _size, _centerCol, _centerRow, _regionIds);
         if (rule == null || rule.CenterTileId <= 0)
         {
-            MessageBox.Show(this, "The center cell is not a valid tile (tile id is 0); cannot register an autotile.", "Set as Autotile",
+            MerDialog.Show(this, "The center cell is not a valid tile (tile id is 0); cannot register an autotile.", "Set as Autotile",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }

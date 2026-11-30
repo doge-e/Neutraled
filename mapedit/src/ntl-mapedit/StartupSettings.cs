@@ -24,6 +24,9 @@ public sealed class StartupSettings
     /// <summary>Regenerate the Neutraled mod automatically when a document is saved (dialogue/battle/cutscene/text rewrites no longer need a manual Generate click).</summary>
     public bool AutoGenerateMod { get; set; } = true;
 
+    /// <summary>Editor UI language: "zh" (default) or "en". Only presentation text is affected; file formats are language-neutral.</summary>
+    public string Language { get; set; } = "zh";
+
     public static string DefaultFile => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DRMapEditor", "settings.json");
 
@@ -52,6 +55,8 @@ public sealed class StartupSettings
                     if (doc.RootElement.TryGetProperty("autoGenerateMod", out var ag)
                         && (ag.ValueKind == JsonValueKind.True || ag.ValueKind == JsonValueKind.False))
                         s.AutoGenerateMod = ag.GetBoolean();
+                    if (doc.RootElement.TryGetProperty("language", out var lg) && lg.ValueKind == JsonValueKind.String)
+                        s.Language = NormalizeLanguage(lg.GetString());
                 }
             }
         }
@@ -79,6 +84,7 @@ public sealed class StartupSettings
             ["defaultChapter"] = DefaultChapter,
             ["sortRoomsByFlow"] = SortRoomsByFlow,
             ["autoGenerateMod"] = AutoGenerateMod,
+            ["language"] = NormalizeLanguage(Language),
             ["updated"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
         }, new JsonSerializerOptions
         {
@@ -99,6 +105,10 @@ public sealed class StartupSettings
         }
         catch { return false; }
     }
+
+    /// <summary>Only "en" selects English; anything else (including a missing value) falls back to the built-in Chinese default.</summary>
+    public static string NormalizeLanguage(string? raw)
+        => string.Equals(raw?.Trim(), "en", StringComparison.OrdinalIgnoreCase) ? "en" : "zh";
 
     public static string NormalizeChapter(string? raw)
     {

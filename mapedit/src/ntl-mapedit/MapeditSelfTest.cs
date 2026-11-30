@@ -4143,6 +4143,79 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: i18n]
+            if (Want("i18n"))
+            {
+            // ---------------- Run-time UI localization (task 17) ----------------
+            // The sources stay English; while Chinese is active the editor walks each form and swaps the recorded
+            // strings back. These assertions pin the table, the fallbacks and the switch itself; the visual check
+            // (menus, panels, dialogues) was done separately in the running editor.
+            try
+            {
+                MerLang.Init(MerLang.Chinese);
+                Check(MerLang.StringCount >= 4000, "i18n: the Chinese table holds at least 4000 strings (" + MerLang.StringCount + ")");
+                Check(MerLang.T("Undo") == "撤销" && MerLang.T("Map") == "地图",
+                    "i18n: well-known menu strings resolve to Chinese");
+                Check(MerLang.T("ntl-no-such-string-xyz") == "ntl-no-such-string-xyz",
+                    "i18n: an unknown string comes back unchanged (paths and protocol words are not mangled)");
+                Check(MerLang.HasTranslation("Undo") && !MerLang.HasTranslation("ntl-no-such-string-xyz"),
+                    "i18n: HasTranslation answers for recorded and unknown strings");
+                Check(MerLang.Normalize("EN") == MerLang.English && MerLang.Normalize("fr") == MerLang.Chinese
+                      && MerLang.Normalize(null) == MerLang.Chinese,
+                    "i18n: only en selects English, anything else falls back to Chinese");
+
+                MerLang.SetLanguage(MerLang.English, persist: false);
+                Check(MerLang.T("Undo") == "Undo" && MerLang.T("Map") == "Map",
+                    "i18n: with English active the literals are left as they are");
+                MerLang.Init(MerLang.Chinese);
+
+                using (var f = new Form())
+                {
+                    var label = new Label { Text = "Undo" };
+                    f.Controls.Add(label);
+                    MerLang.ApplyLanguage(f);
+                    Check(label.Text == "撤销", "i18n: a label is translated when the form is walked");
+                    MerLang.SetLanguage(MerLang.English, persist: false);
+                    MerLang.ApplyLanguage(f);
+                    Check(label.Text == "Undo", "i18n: switching back to English restores the source text without a restart");
+                    MerLang.SetLanguage(MerLang.Chinese, persist: false);
+                    MerLang.ApplyLanguage(f);
+                    Check(label.Text == "撤销", "i18n: switching to Chinese again re-translates the same control");
+                }
+
+                using (var f2 = new Form())
+                {
+                    var strip = new MenuStrip();
+                    var undoItem = new ToolStripMenuItem("Undo");
+                    var fixedItem = new ToolStripMenuItem("English (source)") { Tag = MerLang.SkipTag };
+                    strip.Items.Add(undoItem);
+                    strip.Items.Add(fixedItem);
+                    f2.Controls.Add(strip);
+                    MerLang.ApplyLanguage(f2);
+                    Check(undoItem.Text == "撤销", "i18n: menu items are translated with the rest of the form");
+                    Check(fixedItem.Text == "English (source)",
+                        "i18n: an item tagged SkipTag keeps its text verbatim (the language picker must not translate itself)");
+                }
+
+                // A blank key would answer every lookup that ends up empty; a blank value would hide the English text.
+                int blank = 0;
+                foreach (var kv in MerStrings.Zh)
+                    if (kv.Key.Length == 0 || kv.Value.Length == 0) blank++;
+                Check(blank == 0, "i18n: the table has no blank key or blank translation (" + blank + ")");
+
+                Check(!string.IsNullOrEmpty(MerLang.T("Settings")) && MerLang.IsChinese,
+                    "i18n: after the round trips the default language is Chinese again and translation still works");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "i18n exception: " + ex.Message);
+            }
+            finally
+            {
+                MerLang.Init(MerLang.Chinese);
+            }
+            }
+
             SettleGroup();
             if (totalChecks == 0)
             {
@@ -4200,6 +4273,7 @@ public static class MapeditSelfTest
         new("shortcuts",       "single source of truth for key bindings (MenuShortcuts)", 33),
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
+        new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 
