@@ -1442,6 +1442,181 @@ public static class MapeditSelfTest
                 }
             }
             }
+            // [group: autotile-units]
+            if (Want("autotile-units"))
+            {
+            // ---------------------------------------------------------- task 18: pixel cells vs native grid cells
+            // The tile tools work in pixel top-left cells (SnapBrushCell / ShapeCells / TileLineCells output); the native
+            // tile grid and the autotile rules index cells. These assertions drive the real CommitTileCells path with the
+            // same pixel input the tools produce, so a unit regression fails here (before the fix the rule engine got
+            // pixel coordinates, never found the painted cell's center and filled nothing).
+            {
+                using var gdU = new GameData(liveWin);
+                var roomU = RoomEdit.CreateBlankRoom(gdU.Data, gdU.Rooms.First(), "room_task18_autotile_units");
+                roomU.Width = 640;
+                roomU.Height = 640;
+                var layerU = RoomEdit.AddTileLayer(gdU.Data, roomU, "AutoTileLayer18", 0);
+                using var docU = new EditorDocument(gdU, liveWin);
+                docU.OpenRoom(roomU);
+                if (!NativeTiles.IsNative(layerU))
+                {
+                    Note("SKIP autotile-units: the fixture cannot create a native Tiles layer");
+                }
+                else
+                {
+                    var (cwU, chU) = NativeTiles.CellSize(layerU);
+                    int colsU = NativeTiles.Cols(layerU, 0);
+                    int rowsU = NativeTiles.Rows(layerU);
+                    var brushU = new NativeTileBrush { Background = layerU.TilesData?.Background, TileId = 5, Flags = 0 };
+                    var rule5U = AutoTile.FromRegion("center5", 3, 1, 1, new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 })!;
+                    var rulesU = new AutoTileRuleSet { Tileset = "unit-test", Rules = { rule5U } };
+                    void ClearGrid18()
+                    {
+                        for (int y = 0; y < rowsU; y++)
+                            for (int x = 0; x < NativeTiles.Cols(layerU, y); x++)
+                                NativeTiles.Set(layerU, x, y, 0);
+                    }
+                    int NonZero18()
+                    {
+                        int n = 0;
+                        for (int y = 0; y < rowsU; y++)
+                            for (int x = 0; x < NativeTiles.Cols(layerU, y); x++)
+                                if (NativeTiles.Get(layerU, x, y) != 0) n++;
+                        return n;
+                    }
+                    using var canvasU = new CanvasPanel { Size = new Size(600, 400) };
+                    canvasU.Attach(docU);
+                    canvasU.SetNativeBrush(brushU);
+                    canvasU.TargetLayer = layerU;
+                    canvasU.AutoTileEnabled = true;
+                    canvasU.AutoTileRulesForTest = _ => rulesU;
+
+                    // (1) one-cell brush stroke: the painted cell plus the rule-filled ring
+                    ClearGrid18();
+                    docU.PushUndo("task18 brush");
+                    int bx = 3, by = 3;
+                    canvasU.CommitTileCellsForTest(layerU, new[] { new Point(bx * cwU, by * chU) });
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerU, bx, by)) == 5,
+                        "autotile-units: a one-cell brush stroke paints the cell its pixel top-left points at");
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerU, bx, by - 1)) == 2 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx + 1, by - 1)) == 3 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx + 1, by)) == 6 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx + 1, by + 1)) == 9 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx, by + 1)) == 8 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx - 1, by + 1)) == 7 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx - 1, by)) == 4 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx - 1, by - 1)) == 1,
+                        "autotile-units: the eight neighbours are filled by rule around that cell (the pre-fix pixel/cell mix filled none)");
+
+                    // (2) undo / redo of the whole stroke (paint + autotile share one entry)
+                    Check(docU.CanUndo, "autotile-units: the stroke left one undo entry");
+                    docU.Undo();
+                    Check(NonZero18() == 0, "autotile-units: undo removes the painted cell and every rule-filled cell in the same step");
+                    docU.Redo();
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerU, bx, by)) == 5 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, bx, by - 1)) == 2,
+                        "autotile-units: redo restores both the painted cell and the rule ring");
+
+                    // (3) continuous drag: every cell the stroke passes over is painted
+                    ClearGrid18();
+                    docU.PushUndo("task18 drag");
+                    var dragU = new List<Point>();
+                    for (int x = 6; x <= 10; x++) dragU.Add(new Point(x * cwU, 6 * chU));
+                    canvasU.CommitTileCellsForTest(layerU, dragU);
+                    Check(new[] { 6, 7, 8, 9, 10 }.All(x => NativeTiles.TileId(NativeTiles.Get(layerU, x, 6)) == 5),
+                        "autotile-units: a continuous drag paints every cell along its path (no skipped cell)");
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerU, 6, 5)) == 2 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, 10, 7)) == 9,
+                        "autotile-units: the dragged cells also drive the rule ring at both ends");
+
+                    // (4) rectangle tool: the same pixel-cell list a shape commit produces
+                    ClearGrid18();
+                    docU.PushUndo("task18 rect");
+                    var rectU = RoomEdit.TileCellRect(new Point(12 * cwU, 12 * chU), new Point(14 * cwU, 14 * chU), new SizeF(cwU, chU));
+                    canvasU.CommitTileCellsForTest(layerU, rectU);
+                    Check(rectU.Count == 9, "autotile-units: the 3x3 rectangle tool hands over 9 pixel cells (unit sanity)");
+                    Check(new[] { 12, 13, 14 }.All(x => new[] { 12, 13, 14 }.All(y =>
+                              NativeTiles.TileId(NativeTiles.Get(layerU, x, y)) == 5)),
+                        "autotile-units: every rectangle cell lands on its own grid cell and is painted");
+
+                    // (5) non-zero layer offset: removed once, at the same boundary
+                    ClearGrid18();
+                    layerU.XOffset = 7f;
+                    layerU.YOffset = -5f;
+                    int oxU = (int)MathF.Round(layerU.XOffset), oyU = (int)MathF.Round(layerU.YOffset);
+                    docU.PushUndo("task18 offset");
+                    canvasU.CommitTileCellsForTest(layerU, new[] { new Point(oxU + 8 * cwU, oyU + 8 * chU) });
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerU, 8, 8)) == 5 &&
+                          NativeTiles.TileId(NativeTiles.Get(layerU, 8, 7)) == 2,
+                        "autotile-units: a fractional layer offset is removed at the pixel-to-cell boundary (paint and rule agree)");
+                    layerU.XOffset = 0f;
+                    layerU.YOffset = 0f;
+
+                    // (6) non-integer zoom: screen -> world -> cell snapping is zoom-independent
+                    ClearGrid18();
+                    canvasU.SetZoom(1.37f, new Point(0, 0));
+                    var screenU = canvasU.WorldToScreen(new PointF(25 * cwU + 3, 9 * chU + 2));
+                    var worldU = canvasU.ScreenToWorld(new Point((int)MathF.Round(screenU.X), (int)MathF.Round(screenU.Y)));
+                    Check(canvasU.SnapBrushCellForTest(layerU, worldU) == new Point(25 * cwU, 9 * chU),
+                        "autotile-units: at 1.37x zoom the screen point still snaps to the same pixel cell (25,9)");
+                    canvasU.SetZoom(1f, new Point(0, 0));
+
+                    // (7) negative cells and grid edges: nothing wraps or grows the grid
+                    ClearGrid18();
+                    int beforeNeg = NonZero18();
+                    docU.PushUndo("task18 negative");
+                    canvasU.CommitTileCellsForTest(layerU, new[] { new Point(-cwU, 5 * chU) });
+                    Check(NonZero18() == beforeNeg, "autotile-units: a cell left of the grid writes nothing (no wrap to the last column)");
+                    docU.DiscardLastUndo();
+                    ClearGrid18();
+                    docU.PushUndo("task18 edge");
+                    canvasU.CommitTileCellsForTest(layerU, new[] { new Point((colsU - 1) * cwU, (rowsU - 1) * chU) });
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerU, colsU - 1, rowsU - 1)) == 5,
+                        "autotile-units: the bottom-right grid cell is painted");
+                    Check(NativeTiles.Rows(layerU) == rowsU && NativeTiles.Cols(layerU, rowsU - 1) == colsU,
+                        "autotile-units: painting the edge cell neither grows the grid nor wraps into another row/column");
+
+                    // (8) plain tile painting is untouched when autotiling is off
+                    ClearGrid18();
+                    canvasU.AutoTileEnabled = false;
+                    docU.PushUndo("task18 plain");
+                    canvasU.CommitTileCellsForTest(layerU, new[] { new Point(10 * cwU, 10 * chU) });
+                    Check(NativeTiles.Get(layerU, 10, 10) == brushU.Value && NonZero18() == 1,
+                        "autotile-units: with autotiling off the stroke writes exactly the painted cell (plain painting unchanged)");
+                    canvasU.AutoTileEnabled = true;
+
+                    // (9) erasing fills nothing
+                    ClearGrid18();
+                    NativeTiles.Set(layerU, 2, 8, NativeTiles.Value(5, 0));
+                    canvasU.TileEraseForTest = true;
+                    docU.PushUndo("task18 erase");
+                    canvasU.CommitTileCellsForTest(layerU, new[] { new Point(2 * cwU, 8 * chU) });
+                    Check(NonZero18() == 0, "autotile-units: erasing removes the cell and fills nothing (rules only fill when painting)");
+                    canvasU.TileEraseForTest = false;
+
+                    // (10) bucket fill keeps its old behaviour (it already fed grid cells via ChangedCells)
+                    ClearGrid18();
+                    canvasU.BeginTileFillForTest(new PointF(7 * cwU + 4, 7 * chU + 4), false);
+                    Check(NonZero18() > 100 && NativeTiles.TileId(NativeTiles.Get(layerU, 7, 7)) == 5,
+                        "autotile-units: bucket fill still floods and paints the connected region");
+                    Check(NativeTiles.TileId(NativeTiles.Get(layerU, 5, 4)) == 5,
+                        "autotile-units: the flood fills the neighbour cells too (rules do not overwrite filled cells, as before)");
+                    canvasU.BeginTileFillForTest(new PointF(7 * cwU + 4, 7 * chU + 4), true);
+                    Check(NonZero18() == 0, "autotile-units: right-button bucket erase still clears the region");
+
+                    // (11) empty rule table / non-native layer: paint works, rules do nothing
+                    ClearGrid18();
+                    canvasU.AutoTileRulesForTest = _ => new AutoTileRuleSet();
+                    docU.PushUndo("task18 empty rules");
+                    canvasU.CommitTileCellsForTest(layerU, new[] { new Point(12 * cwU, 12 * chU) });
+                    Check(NonZero18() == 1, "autotile-units: an empty rule table still paints the cell and fills nothing");
+                    canvasU.AutoTileRulesForTest = _ => rulesU;
+                    var instLayerU = RoomEdit.AddInstanceLayer(gdU.Data, roomU, "PlainLayer18", 100);
+                    Check(docU.FixAutoTileNeighbors(instLayerU, new[] { new Point(1, 1) }, rulesU) == 0,
+                        "autotile-units: non-native layers are still rejected by the rule engine");
+                }
+            }
+            }
 
             // [group: layers]
             if (Want("layers"))
@@ -4328,6 +4503,7 @@ public static class MapeditSelfTest
         new("keymap-transform","keymap table + keyboard transform + Shift double-click selects similar", 68),
         new("tiles-place",     "tile flip/rotate + drag continuous placement + multi-select batch properties", 51),
         new("autotile",        "autotile rule learning + placement neighborhood correction", 35),
+        new("autotile-units",  "autotile pixel cells vs native grid cells (brush / drag / shape / bucket / offset / zoom / edges)", 14),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),

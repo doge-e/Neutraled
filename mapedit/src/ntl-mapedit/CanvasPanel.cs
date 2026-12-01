@@ -225,6 +225,7 @@ public sealed class CanvasPanel : Control
     private AutoTileRuleSet? ResolveAutoTileRules(UndertaleRoom.Layer layer)
     {
         if (!AutoTileEnabled || !NativeTiles.IsNative(layer)) return null;
+        if (AutoTileRulesForTest != null) return AutoTileRulesForTest(layer);
         string key = AutoTile.TilesetKey(layer.TilesData?.Background);
         if (!_autoTileRuleCache.TryGetValue(key, out var rules))
         {
@@ -237,14 +238,21 @@ public sealed class CanvasPanel : Control
     /// <summary>
     /// Applies autotile fixes after a stroke, returns the number of cells filled (0 = nothing to do / switch off / empty rule table).
     /// Erasing does not fill; the filled cells share the undo entry the caller already pushed for this stroke.
+    /// <para><b>Units (task 18):</b> <paramref name="layerCells"/> must be in the unit the autotile rules index.
+    /// For a native Tiles layer that is the <b>grid cell index</b> (<see cref="NativeCells"/> output) — never the pixel
+    /// top-left the tools work in. Legacy (non-native) layers keep pixel cells, but their rules are rejected by
+    /// <see cref="ResolveAutoTileRules"/> anyway, so they never reach the rule engine.</para>
     /// </summary>
-    private int ApplyAutoTile(UndertaleRoom.Layer layer, IReadOnlyList<Point> cells)
+    private int ApplyAutoTile(UndertaleRoom.Layer layer, IReadOnlyList<Point> layerCells)
     {
         if (_tileErase) return 0;
         var rules = ResolveAutoTileRules(layer);
         if (rules == null) return 0;
-        return _doc?.FixAutoTileNeighbors(layer, cells, rules) ?? 0;
+        return _doc?.FixAutoTileNeighbors(layer, layerCells, rules) ?? 0;
     }
+
+    /// <summary>Test seam: injected rules take precedence over the on-disk rule file (native layers only).</summary>
+    internal Func<UndertaleRoom.Layer, AutoTileRuleSet?>? AutoTileRulesForTest;
 
     /// <summary>Snapshot of all cells of a layer (used to diff before/after the bucket fill; indexes match NativeTiles' x/y).</summary>
     private static uint[][] CloneTileRows(UndertaleRoom.Layer layer)
@@ -927,10 +935,15 @@ public sealed class CanvasPanel : Control
             return;
         }
         int changed;
+        // Task 18: the callers of this method hand in the pixel top-left cells the tools work in (brush drag, shape
+        // tools). The native tile grid and the autotile rules index cells, so the stroke's cells are converted once,
+        // here, and the converted list is what both the cell edit and the autotile pass receive.
+        IReadOnlyList<Point> layerCells;
         if (NativeTiles.IsNative(layer))
         {
             if (NativeBrush == null) return;
             var nativeCells = NativeCells(layer, cells);
+            layerCells = nativeCells;
             changed = _tileErase
                 ? NativeTileEdit.EraseCells(layer, nativeCells)
                 : NativeTileEdit.PaintCells(layer, NativeBrush, nativeCells);
@@ -938,6 +951,8 @@ public sealed class CanvasPanel : Control
         else
         {
             if (Brush == null) return;
+            // Legacy tile layers have no grid: their cell unit is the pixel cell, and the rule engine ignores them.
+            layerCells = cells;
             changed = _tileErase
                 ? RoomEdit.EraseTileCells(layer, cells)
                 : RoomEdit.PaintTileCells(_doc.Game.Data, layer, Brush, cells);
@@ -947,7 +962,7 @@ public sealed class CanvasPanel : Control
 
         // P0-6a autotiling: only "painting" on native tiles fills cells (erasing does not),
         // sharing the stroke's undo entry (PushUndo happens in BeginTilePaint / CommitTileShape).
-        int autoFixed = ApplyAutoTile(layer, cells);
+        int autoFixed = ApplyAutoTile(layer, layerCells);
         if (autoFixed > 0) _tileStrokeChanged += autoFixed;
 
         _doc.MarkDirty(_doc.RoomName());
@@ -961,6 +976,18 @@ public sealed class CanvasPanel : Control
             (autoFixed > 0 ? $" (autotile filled {autoFixed} cells)" : string.Empty));
         Hint?.Invoke(message);
     }
+
+    /// <summary>Test seam: drives the real paint/erase + autotile path with the same pixel-cell input the tools produce.</summary>
+    internal void CommitTileCellsForTest(UndertaleRoom.Layer layer, IReadOnlyList<Point> cells) => CommitTileCells(layer, cells);
+
+    /// <summary>Test seam: the pixel top-left of the cell under a world point (same conversion the brush uses).</summary>
+    internal Point SnapBrushCellForTest(UndertaleRoom.Layer layer, PointF world) => SnapBrushCell(layer, world);
+
+    /// <summary>Test seam: the real bucket path (flood fill + the ChangedCells diff fed to autotile).</summary>
+    internal void BeginTileFillForTest(PointF world, bool erase) => BeginTileFill(world, erase);
+
+    /// <summary>Test seam: the erase flag a right-button stroke sets, so tests can drive the erase branch.</summary>
+    internal bool TileEraseForTest { get => _tileErase; set => _tileErase = value; }
 
     /// <summary>Tile tools: button-down starts one continuous paint stroke (right button = continuous erase).</summary>
     private void BeginTilePaint(PointF world, bool erase)
@@ -1164,6 +1191,8 @@ public sealed class CanvasPanel : Control
         int autoFixed = 0;
         if (!erase && beforeRows != null && changed > 0)
         {
+            // ChangedCells walks layer.TilesData.TileData by x/y index, so the diff is already in the grid-cell unit the
+            // rules expect (the stroke paths convert through NativeCells for the same reason).
             autoFixed = ApplyAutoTile(layer, ChangedCells(layer, beforeRows));
         }
         _doc.MarkDirty(_doc.RoomName());
