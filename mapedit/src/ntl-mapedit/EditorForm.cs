@@ -878,13 +878,11 @@ public sealed class EditorForm : Form
                 _syncingLists = false;
                 return;
             }
-            _lastRoomIndex = i;
-            _doc.OpenRoom(_roomRows[i].Room);
-            _canvas.FitToView();
-            // With "this room only" on, the object list must be recomputed on room switch, otherwise it still lists the previous room's objects.
-            RebuildObjectList();
-            UpdateSelectionStatus();
+            OpenRoomAt(i);
         };
+        // Double click / explicit activation opens the row under the pointer even when the first click already switched the room
+        // or a stale multi-selection made SelectedIndex point somewhere else.
+        _roomList.MouseDoubleClick += (s, e) => ActivateRoomRowAtPoint(e.Location);
         _roomFilter.TextChanged += (s, e) => { if (!_syncingLists) RebuildRoomList(); };
         _roomList.ContextMenuStrip = BuildRoomContextMenu();
         _roomList.MouseDown += (s, e) =>
@@ -974,6 +972,43 @@ public sealed class EditorForm : Form
         panel.Controls.Add(footer);
         panel.Controls.Add(headerHost);
         return panel;
+    }
+
+    /// <summary>
+    /// Switches to the room in the given room-list row: keeps the highlighted row equal to the open room, then syncs the canvas,
+    /// the object list and the inspector. Returns false for group headers and out-of-range indexes (nothing is opened).
+    /// </summary>
+    private bool OpenRoomAt(int index)
+    {
+        if (_doc == null || index < 0 || index >= _roomRows.Count) return false;
+        if (_roomRows[index].IsHeader) return false;
+        _lastRoomIndex = index;
+        if (_roomList.SelectedIndex != index)
+        {
+            // Escape hatch for programmatic calls: suppress SelectedIndexChanged while the selection is moved, then open once below.
+            _syncingLists = true;
+            try
+            {
+                _roomList.ClearSelected();
+                _roomList.SelectedIndex = index;
+            }
+            finally { _syncingLists = false; }
+        }
+        _doc.OpenRoom(_roomRows[index].Room);
+        _canvas.FitToView();
+        // With "this room only" on, the object list must be recomputed on room switch, otherwise it still lists the previous room's objects.
+        RebuildObjectList();
+        RebuildInspector();
+        UpdateSelectionStatus();
+        return true;
+    }
+
+    /// <summary>Double-click handler: resolves the row under the pointer instead of trusting SelectedIndex / the click's first pass.</summary>
+    private void ActivateRoomRowAtPoint(Point client)
+    {
+        int index = _roomList.IndexFromPoint(client);
+        if (index < 0 || index >= _roomRows.Count || _roomRows[index].IsHeader) return;
+        OpenRoomAt(index);
     }
 
     private void DrawRoomRow(object? sender, DrawItemEventArgs e)
@@ -2034,44 +2069,34 @@ public sealed class EditorForm : Form
         _syncingLists = true;
         try
         {
-            _roomRows.Clear();
-            bool searching = filter.Length > 0;
             var rooms = _doc.Game.Rooms.ToList();
             var entries = _settings.SortRoomsByFlow
                 ? RoomFlow.Build(rooms)
                 : RoomFlow.BuildDataOrder(rooms);
-            foreach (var ent in entries)
+            // Task 19: filtering and "which row to select" moved to RoomListNav.BuildRows so the self-test can assert them
+            // without opening a window (the old inline code fell back to the first row when nothing matched).
+            var built = RoomListNav.BuildRows(entries, filter, _doc.IsRemovedFromOrder, _doc.Room);
+            _roomRows.Clear();
+            foreach (var row in built.Rows)
             {
-                if (ent.IsHeader)
-                {
-                    if (searching) continue; // Flat while searching, group headers are not shown
-                    _roomRows.Add(new RoomRow { IsHeader = true, Name = ent.Name, SizeText = "", Tag = ent.Tag });
-                    continue;
-                }
-                if (searching && !ent.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-                var room = ent.Room!;
-                bool removed = _doc.IsRemovedFromOrder(room);
                 _roomRows.Add(new RoomRow
                 {
-                    Room = room,
-                    Name = ent.Name,
-                    SizeText = $"{room.Width}×{room.Height}",
-                    Depth = searching ? 0 : ent.Depth,
-                    Order = searching ? 0 : ent.Order,
-                    // "Removed" takes precedence over the flow badge: the user sees at a glance that this room will not appear in a door chain.
-                    Tag = searching ? "" : (removed ? "Detached" : ent.Tag),
-                    RemovedFromOrder = removed,
+                    Room = row.Room!, // null only for group headers, which never read this
+                    Name = row.Name,
+                    IsHeader = row.IsHeader,
+                    SizeText = row.Room == null ? "" : $"{row.Room.Width}×{row.Room.Height}",
+                    Depth = row.Depth,
+                    Order = row.Order,
+                    Tag = row.Tag,
+                    RemovedFromOrder = row.RemovedFromOrder,
                 });
             }
             _roomList.BeginUpdate();
             _roomList.Items.Clear();
             foreach (var r in _roomRows) _roomList.Items.Add(r);
             _roomList.EndUpdate();
-            int idx = -1;
-            if (_doc.Room != null) idx = _roomRows.FindIndex(r => ReferenceEquals(r.Room, _doc.Room));
-            if (idx < 0) idx = _roomRows.FindIndex(r => !r.IsHeader);
-            _lastRoomIndex = idx;
-            _roomList.SelectedIndex = idx;
+            _lastRoomIndex = built.SelectedIndex;
+            _roomList.SelectedIndex = built.SelectedIndex;
             _roomList.Refresh();
         }
         finally { _syncingLists = false; }
@@ -6048,7 +6073,8 @@ public sealed class EditorForm : Form
         dlg.AcceptButton = ok;
         if (dlg.ShowDialog(this) != DialogResult.OK || list.SelectedIndex < 0) return;
         var chosen = _battles.File.Battles[list.SelectedIndex];
-        if (!string.IsNullOrWhiteSpace(chosen.Room)) OpenRoomByName(chosen.Room);
+        if (!string.IsNullOrWhiteSpace(chosen.Room) && !OpenRoomByName(chosen.Room))
+            SetStatusLine("This battle is bound to room \"" + chosen.Room + "\", which does not exist in this chapter: stayed in the current room.");
         var inst = _doc?.Room == null ? null : RoomEdit.AllInstances(_doc.Room)
             .Select(t => t.Inst)
             .FirstOrDefault(i => chosen.InstanceId != 0 && i.InstanceID == chosen.InstanceId);
@@ -6157,7 +6183,8 @@ public sealed class EditorForm : Form
         dlg.AcceptButton = ok;
         if (dlg.ShowDialog(this) != DialogResult.OK || list.SelectedIndex < 0) return;
         var chosen = _battles.File.Dialogues[list.SelectedIndex];
-        if (!string.IsNullOrWhiteSpace(chosen.Room)) OpenRoomByName(chosen.Room);
+        if (!string.IsNullOrWhiteSpace(chosen.Room) && !OpenRoomByName(chosen.Room))
+            SetStatusLine("This dialogue is bound to room \"" + chosen.Room + "\", which does not exist in this chapter: stayed in the current room.");
         var inst = _doc?.Room == null ? null : RoomEdit.AllInstances(_doc.Room)
             .Select(t => t.Inst)
             .FirstOrDefault(i => chosen.InstanceId != 0 && i.InstanceID == chosen.InstanceId);
@@ -6266,7 +6293,8 @@ public sealed class EditorForm : Form
         dlg.AcceptButton = ok;
         if (dlg.ShowDialog(this) != DialogResult.OK || list.SelectedIndex < 0) return;
         var chosen = _battles.File.Cutscenes[list.SelectedIndex];
-        if (!string.IsNullOrWhiteSpace(chosen.Room)) OpenRoomByName(chosen.Room);
+        if (!string.IsNullOrWhiteSpace(chosen.Room) && !OpenRoomByName(chosen.Room))
+            SetStatusLine("This cutscene is bound to room \"" + chosen.Room + "\", which does not exist in this chapter: stayed in the current room.");
         var inst = _doc?.Room == null ? null : RoomEdit.AllInstances(_doc.Room)
             .Select(t => t.Inst)
             .FirstOrDefault(i => chosen.InstanceId != 0 && i.InstanceID == chosen.InstanceId);
@@ -6778,14 +6806,20 @@ public sealed class EditorForm : Form
         }
         var (roomName, _, via, condition) = spot.Value;
         DLog("hit=" + hit.Owner + " room=" + roomName + " via=" + (via ?? "-") + " cond=" + (condition ?? "-"));
-        OpenRoomByName(roomName);
+        bool jumped = OpenRoomByName(roomName);
         // Dynamic entities outside the room: also put "it" into the dialogue list, otherwise this line is not visible from the current room.
         var extras = via == null || ownerObj == null ? null : new[] { ownerObj };
         if (via != null)
         {
             _statusLeft.Text = "\"" + VanillaText.OneLine(hit.Text) + "\" comes from " + hit.Owner + "(" + hit.Event + " line "
                 + hit.Line + ", by " + via + (string.IsNullOrEmpty(condition) ? "" : " in \"" + condition + "\"")
-                + " created at runtime → jumped to " + roomName + " and merged this entity's dialogue into the list";
+                + (jumped
+                    ? " created at runtime → jumped to " + roomName + " and merged this entity's dialogue into the list"
+                    : " created at runtime, but the room \"" + roomName + "\" is not in this chapter's room table → stayed in the current room; this entity's dialogue is still merged into the list");
+        }
+        else if (!jumped)
+        {
+            SetStatusLine("The room \"" + roomName + "\" could not be opened (it is not in this chapter's room table): stayed in the current room.");
         }
         // The filter word uses the original object (the line the user is looking for belongs to it), and extras keep it in the list even when it is outside the room.
         EditVanillaDialogue(hit.Owner, extras);
@@ -7045,37 +7079,40 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>
-    /// Opens the room with the given name (case-insensitive). Does not rely on <c>SelectedIndexChanged</c>:
-    /// that event is skipped when a multi-selection is left over or while syncing, making programmatic jumps fail silently.
+    /// Jumps to the room with the given name (case-insensitive) and returns whether that room really opened.
+    /// The search runs over the full room table, not just the filtered rows: when the filter hides the target, the filter is cleared
+    /// first instead of the jump failing. A missing room returns false and opens nothing (never falls back to another room).
     /// </summary>
-    private void OpenRoomByName(string name)
+    private bool OpenRoomByName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name) || _doc == null) return;
-        var row = _roomRows.FirstOrDefault(r => !r.IsHeader
-            && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (row?.Room == null)
+        if (string.IsNullOrWhiteSpace(name) || _doc == null) return false;
+        var jump = RoomListNav.ResolveJump(_doc.Game.Rooms, name, room => RoomRowIndexOf(room) >= 0);
+        if (jump.Kind == RoomJumpKind.NotFound)
         {
             DLog("OpenRoomByName: room not found: " + name);
-            return;
+            return false;
         }
-        int idx = _roomRows.IndexOf(row);
-        _syncingLists = true;
-        try
+        if (jump.Kind == RoomJumpKind.HiddenByFilter)
         {
-            if (idx >= 0 && idx < _roomList.Items.Count)
-            {
-                _roomList.ClearSelected();
-                _roomList.SelectedIndex = idx;
-            }
-            _lastRoomIndex = idx;
+            // The filter hides the target row: clear it (the rebuild re-selects the open room), then look the target row up again.
+            _roomFilter.Text = string.Empty;
+            DLog("OpenRoomByName: cleared the room filter to reach hidden room " + name);
         }
-        finally { _syncingLists = false; }
-        _doc.OpenRoom(row.Room);
-        _canvas.FitToView();
-        RebuildObjectList();
-        UpdateSelectionStatus();
-        DLog("OpenRoomByName ok: " + name + " -> " + _doc.RoomName());
+        int idx = RoomRowIndexOf(jump.Room);
+        if (idx < 0)
+        {
+            DLog("OpenRoomByName: row missing after rebuild: " + name);
+            return false;
+        }
+        // OpenRoomAt moves the selection without triggering SelectedIndexChanged, so multi-selection leftovers cannot swallow the jump.
+        bool opened = OpenRoomAt(idx);
+        DLog("OpenRoomByName " + (opened ? "ok: " : "failed: ") + name + " -> " + _doc.RoomName());
+        return opened;
     }
+
+    /// <summary>Row index of the given room in the current (possibly filtered) list; -1 when the filter hides it.</summary>
+    private int RoomRowIndexOf(UndertaleRoom? room)
+        => room == null ? -1 : _roomRows.FindIndex(r => !r.IsHeader && ReferenceEquals(r.Room, room));
 
     /// <summary>Temporary diagnostic log (the locate chain of the dialogue reverse lookup), written to %TEMP%\ntl-dsearch.log.</summary>
     internal static void DLog(string msg)

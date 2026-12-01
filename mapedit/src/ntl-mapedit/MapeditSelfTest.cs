@@ -4455,6 +4455,106 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: roomlist]
+            if (Want("roomlist"))
+            {
+            // ---------------- Room list filter / selection / name jump (task 19) ----------------
+            // The list used to fall back to the first row when a filter hid the open room: the highlight claimed a room that was
+            // not actually open, and Delete acted on the wrong one. Name-based jumps only searched the trimmed rows, so a hidden
+            // target failed silently while the caller still reported success.
+            try
+            {
+                using var rlGd = new GameData(liveWin);
+                var rlRooms = rlGd.Data.Rooms.ToList();
+                Check(rlRooms.Count >= 20, "roomlist: the fixture data has enough rooms to filter (" + rlRooms.Count + ")");
+                var rlEntries = RoomFlow.Build(rlRooms);
+                var rlNames = rlRooms.Select(r => GameData.Name(r.Name)).ToList();
+                string rlPick = rlNames.First(n => !RoomFlow.IsSpecialName(n) && !RoomFlow.IsSideName(n));
+                var rlPickRoom = rlRooms.First(r => string.Equals(GameData.Name(r.Name), rlPick, StringComparison.Ordinal));
+                var rlOther = rlRooms.FirstOrDefault(r => !GameData.Name(r.Name).Contains(rlPick, StringComparison.OrdinalIgnoreCase));
+                Check(rlOther != null, "roomlist: found a second room whose name does not contain " + rlPick);
+
+                var rlAll = RoomListNav.BuildRows(rlEntries, "", null, rlPickRoom);
+                Check(rlAll.Rows.Count == rlEntries.Count, "roomlist: with no filter every flow entry becomes a row (headers included)");
+                Check(rlAll.SelectedIndex >= 0 && ReferenceEquals(rlAll.Rows[rlAll.SelectedIndex].Room, rlPickRoom),
+                    "roomlist: with no filter the open room is the selected row");
+                Check(rlAll.Rows.Any(r => r.IsHeader), "roomlist: with no filter the group headers are still listed");
+
+                var rlFiltered = RoomListNav.BuildRows(rlEntries, rlPick, null, rlPickRoom);
+                Check(rlFiltered.Rows.Count > 0 && rlFiltered.Rows.All(r => !r.IsHeader && r.Name.Contains(rlPick, StringComparison.OrdinalIgnoreCase)),
+                    "roomlist: filtering keeps only matching rooms (no group headers while searching)");
+                Check(rlFiltered.SelectedIndex >= 0 && ReferenceEquals(rlFiltered.Rows[rlFiltered.SelectedIndex].Room, rlPickRoom),
+                    "roomlist: filtering still selects the open room when it survived");
+
+                // Core fix: the open room filtered out -> nothing selected, not the first row.
+                var rlHidden = RoomListNav.BuildRows(rlEntries, rlPick, null, rlOther);
+                Check(rlHidden.Rows.Count > 0, "roomlist: the filter still yields rows while the open room is hidden");
+                Check(rlHidden.SelectedIndex == -1, "roomlist: the open room filtered out selects nothing (the old code selected row 0)");
+
+                var rlEmpty = RoomListNav.BuildRows(rlEntries, "zzz-no-such-room-zzz", null, rlPickRoom);
+                Check(rlEmpty.Rows.Count == 0, "roomlist: a filter that matches nothing yields an empty list");
+                Check(rlEmpty.SelectedIndex == -1, "roomlist: an empty list selects nothing");
+
+                // Clearing the filter restores the rows and the selection.
+                var rlCleared = RoomListNav.BuildRows(rlEntries, "  ", null, rlPickRoom);
+                Check(rlCleared.Rows.Count == rlEntries.Count && rlCleared.SelectedIndex == rlAll.SelectedIndex,
+                    "roomlist: clearing the filter restores the same rows and selection");
+
+                // Rapid filter changes must never map the selection onto some other room.
+                bool rlNeverWrong = true;
+                foreach (var rlF in new[] { rlPick, "zzz-none-a", "", "zzz-none-b", rlPick, "  " })
+                {
+                    var rlStep = RoomListNav.BuildRows(rlEntries, rlF, null, rlPickRoom);
+                    if (rlStep.SelectedIndex >= 0 && !ReferenceEquals(rlStep.Rows[rlStep.SelectedIndex].Room, rlPickRoom)) rlNeverWrong = false;
+                    if (rlStep.SelectedIndex < 0 && rlStep.Rows.Any(r => ReferenceEquals(r.Room, rlPickRoom))) rlNeverWrong = false;
+                }
+                Check(rlNeverWrong, "roomlist: after every filter change the selection is the open room or nothing (never another room)");
+
+                // The "Detached" badge wins over the flow tag, and filtering blanks the badges but keeps the flag.
+                bool rlMarkAll(UndertaleRoom r) => ReferenceEquals(r, rlPickRoom);
+                var rlRemoved = RoomListNav.BuildRows(rlEntries, "", rlMarkAll, rlPickRoom);
+                var rlRemovedRow = rlRemoved.Rows.First(r => ReferenceEquals(r.Room, rlPickRoom));
+                Check(rlRemovedRow.Tag == "Detached" && rlRemovedRow.RemovedFromOrder,
+                    "roomlist: a detached room is badged Detached and flagged RemovedFromOrder");
+                var rlRemovedFiltered = RoomListNav.BuildRows(rlEntries, rlPick, rlMarkAll, rlPickRoom);
+                var rlRemovedFilteredRow = rlRemovedFiltered.Rows.First(r => ReferenceEquals(r.Room, rlPickRoom));
+                Check(rlRemovedFilteredRow.Tag == "" && rlRemovedFilteredRow.RemovedFromOrder,
+                    "roomlist: while searching the badges are hidden but RemovedFromOrder is kept for the caller");
+
+                // Flow order is untouched: the rows are a subsequence of the entries.
+                int rlAt = 0; bool rlOrderKept = true;
+                foreach (var rlRow in rlAll.Rows)
+                {
+                    while (rlAt < rlEntries.Count && !(string.Equals(rlEntries[rlAt].Name, rlRow.Name, StringComparison.Ordinal) && rlEntries[rlAt].IsHeader == rlRow.IsHeader)) rlAt++;
+                    if (rlAt >= rlEntries.Count) { rlOrderKept = false; break; }
+                    rlAt++;
+                }
+                Check(rlOrderKept, "roomlist: rows follow the existing flow order (no re-sorting in the list model)");
+
+                // Name jumps: full-table lookup, hidden target, missing target.
+                Check(ReferenceEquals(RoomListNav.FindRoom(rlRooms, rlPick.ToUpperInvariant()), rlPickRoom),
+                    "roomlist: FindRoom looks in the full room table and ignores case");
+                Check(RoomListNav.FindRoom(rlRooms, "zzz-no-such-room-zzz") == null, "roomlist: FindRoom returns null for a missing room");
+                var rlJumpVisible = RoomListNav.ResolveJump(rlRooms, rlPick, r => RoomListNav.MatchesFilter(GameData.Name(r.Name), rlPick));
+                Check(rlJumpVisible.Kind == RoomJumpKind.Visible && ReferenceEquals(rlJumpVisible.Room, rlPickRoom),
+                    "roomlist: a jump to a visible room resolves Visible");
+                var rlJumpHidden = RoomListNav.ResolveJump(rlRooms, rlPick, r => RoomListNav.MatchesFilter(GameData.Name(r.Name), "zzz-no-such-room-zzz"));
+                Check(rlJumpHidden.Kind == RoomJumpKind.HiddenByFilter && ReferenceEquals(rlJumpHidden.Room, rlPickRoom),
+                    "roomlist: a jump to a room hidden by the filter resolves HiddenByFilter (the caller clears the filter)");
+                var rlJumpMissing = RoomListNav.ResolveJump(rlRooms, "zzz-no-such-room-zzz", _ => true);
+                Check(rlJumpMissing.Kind == RoomJumpKind.NotFound && rlJumpMissing.Room == null,
+                    "roomlist: a jump to a room that does not exist resolves NotFound (the caller reports a failure)");
+                Check(RoomListNav.SelectedRowAfterRebuild(new UndertaleRoom?[] { }, rlPickRoom) == -1
+                    && RoomListNav.SelectedRowAfterRebuild(null, rlPickRoom) == -1
+                    && RoomListNav.SelectedRowAfterRebuild(new UndertaleRoom?[] { rlPickRoom }, null) == -1,
+                    "roomlist: SelectedRowAfterRebuild is -1 for an empty list, a null list or no open room");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "roomlist exception: " + ex.Message);
+            }
+            }
+
             SettleGroup();
             if (totalChecks == 0)
             {
@@ -4515,6 +4615,7 @@ public static class MapeditSelfTest
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds and reaches the sidecar", 10),
+        new("roomlist",        "room list filter / selection / name jump (task 19)", 19),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 
