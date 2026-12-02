@@ -90,6 +90,9 @@ public sealed class VanillaDialogueEditDialog : Form
     /// <summary>The fc/fe -> sprite table resolved from obj_face.</summary>
     private FaceMap? _faces;
     private readonly Dictionary<(int Sprite, int Sub), Image?> _faceIcons = new();
+    /// <summary>Override text of every row as it was when the dialog opened (or after the last successful save):
+    /// closing the dialog compares against it so unsaved edits cannot disappear without a word.</summary>
+    private readonly Dictionary<string, string> _baseline = new(StringComparer.Ordinal);
     /// <summary>\F<chr> / \E<chr> control codes: the old ones have to be stripped when changing the face, otherwise they override each other.</summary>
     private static readonly System.Text.RegularExpressions.Regex FaceCodeRx =
         new(@"\\[FE].", System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -278,12 +281,18 @@ public sealed class VanillaDialogueEditDialog : Form
         Controls.Add(root);
         AcceptButton = save;
         CancelButton = close;
-        save.Click += (_, _) => { if (Commit()) DialogResult = DialogResult.OK; };
+        // A draft in the rewrite box is a real edit the user meant to keep: save must apply it too, otherwise
+        // clicking the prominent Save button silently threw away the text that Enter would have written.
+        save.Click += (_, _) => { if (!FlushQuickDraft()) return; if (Commit()) DialogResult = DialogResult.OK; };
         clearSel.Click += (_, _) =>
         {
             foreach (DataGridViewRow r in _grid.SelectedRows)
             {
-                if (r.Tag is Row row) r.Cells["override"].Value = "";
+                if (r.Tag is not Row row) continue;
+                r.Cells["override"].Value = "";
+                // Write the model too: Commit and the close prompt read the model, and a cleared cell that only exists
+                // inside the grid would look like "no change" until the next rebuild.
+                row.Override = "";
             }
         };
 
@@ -305,6 +314,8 @@ public sealed class VanillaDialogueEditDialog : Form
                 _grid.CurrentCell = _grid.Rows[0].Cells[0];
             }
         }
+        ResetBaseline();
+        FormClosing += OnFormClosing;
     }
 
     private int _roomLines;
@@ -484,6 +495,13 @@ public sealed class VanillaDialogueEditDialog : Form
                     try { _quickText.Text = r.Override; }
                     finally { _settingQuick = false; }
                 }
+                else if (_quickText.Text.Trim().Length > 0)
+                {
+                    // The draft belongs to whatever row was selected when it was typed; it is applied to the row that is
+                    // selected now, so say so instead of letting the box look like the current row's text.
+                    _issues.Text = "  The rewrite box still holds an unapplied draft; Enter or Apply writes it to the row selected now";
+                    _issues.ForeColor = Theme.Orange;
+                }
                 UpdateContext(r);
             }
         };
@@ -625,7 +643,8 @@ public sealed class VanillaDialogueEditDialog : Form
             {
                 if (gr.Tag is not Row row) continue;
                 var v = gr.Cells["override"].Value;
-                row.Override = v == null ? "" : v.ToString() ?? "";
+                // The same CR/LF conversion as the rewrite box: a cell paste must not glue two lines together either.
+                row.Override = NormalizeNewlines(v == null ? "" : v.ToString());
             }
         }
         finally { _syncingCells = false; }
@@ -635,7 +654,18 @@ public sealed class VanillaDialogueEditDialog : Form
     /// dialog's AcceptButton, so a fast typist does not close the dialog and lose the text.</summary>
     private void ApplyQuickText()
     {
-        var text = _quickText.Text ?? "";
+        var typed = _quickText.Text ?? "";
+        // Vanilla dialogue has no real line breaks: & is the in-line newline, | a horizontal gap and % the page break
+        // (rejected on save). A paste from a spreadsheet or a translation file arrives with CR/LF, which the single-line
+        // box would otherwise glue together without a trace, so turn them into & and show the converted text in the box.
+        var text = NormalizeNewlines(typed);
+        bool converted = !string.Equals(text, typed, StringComparison.Ordinal);
+        if (converted)
+        {
+            _settingQuick = true;
+            try { _quickText.Text = text; }
+            finally { _settingQuick = false; }
+        }
         // The placeholder promises "empty = no change": clearing an override is what Clear Selected is for, so an empty
         // box must not silently wipe the selected rows (that is the same class of data loss this dialog was fixed for).
         if (text.Trim().Length == 0)
@@ -646,23 +676,104 @@ public sealed class VanillaDialogueEditDialog : Form
         }
         var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
         if (rows.Count == 0 && _grid.Rows.Count > 0) rows.Add(_grid.Rows[0]);
+        if (rows.Count == 0)
+        {
+            // Nothing selected and the filter hides every row: keep the draft instead of pretending it was applied.
+            _issues.Text = "  No applicable rows: select a row first (the draft stays in the box)";
+            _issues.ForeColor = Theme.Orange;
+            return;
+        }
         foreach (var r in rows)
         {
             if (r.Tag is Row row) row.Override = text;
             r.Cells["override"].Value = text;
         }
         _quickEdited = false;
+        string note = converted ? " — line breaks became & (the vanilla in-line newline)" : "";
         _issues.Text = rows.Count > 0
-            ? string.Format("  Rewrote {0} rows to '{1}' (written to the config only after Save Overrides)", rows.Count, text)
+            ? string.Format("  Rewrote {0} rows to '{1}' (written to the config only after Save Overrides){2}", rows.Count, text, note)
             : "  No applicable rows";
         _issues.ForeColor = Theme.TextDim;
     }
+
+    /// <summary>Vanilla dialogue has no real line breaks: &amp; is the in-line newline, | a horizontal gap and % the page
+    /// break (which Commit refuses). Text pasted from a translation file arrives with CR/LF, so anything that writes an
+    /// override has to convert them the same way instead of gluing the lines together or dropping them silently.</summary>
+    internal static string NormalizeNewlines(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0) return text;
+        return text.Replace("\r\n", "&").Replace('\r', '&').Replace('\n', '&');
+    }
+
+    /// <summary>True when the model holds overrides that were never written to the project. Compared as trimmed,
+    /// newline-normalised text so only real edits count (a stray CR would otherwise pop the close prompt forever).</summary>
+    private bool HasUnsavedEdits()
+    {
+        if (_quickEdited && (_quickText.Text ?? "").Trim().Length > 0) return true;
+        foreach (var r in _rows)
+        {
+            if (r.Key.Length == 0) continue;
+            _baseline.TryGetValue(r.Key, out string? was);
+            if (!string.Equals(NormalizeNewlines(r.Override).Trim(), NormalizeNewlines(was).Trim(), StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Records the current override text of every row as "saved": called when the dialog opens and after a
+    /// successful Commit, so HasUnsavedEdits only reports edits made since then.</summary>
+    private void ResetBaseline()
+    {
+        _baseline.Clear();
+        foreach (var r in _rows)
+            if (r.Key.Length > 0) _baseline[r.Key] = NormalizeNewlines(r.Override);
+    }
+
+    /// <summary>Applies a draft sitting in the rewrite box before anything reads the model (Save Overrides, closing the
+    /// dialog), so text that was typed but not applied is not dropped by a button press that looks like "save".</summary>
+    private bool FlushQuickDraft()
+    {
+        // Only an unapplied draft may overwrite a row here: once it was applied (or the box was refilled with the
+        // selected row's text) saving must not write the same text onto whatever row happens to be selected now.
+        if (!_quickEdited) return true;
+        if ((_quickText.Text ?? "").Trim().Length == 0) return true;
+        ApplyQuickText();
+        return true;
+    }
+
+    /// <summary>Closing the dialog with edits that were never saved asks first; "Yes" saves them here, "No" discards
+    /// them, "Cancel" keeps the dialog open. Without this, Esc (dialog Cancel) silently threw the whole pass away.</summary>
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (e.Cancel) return;
+        if (!HasUnsavedEdits()) return;
+        var ans = MerDialog.Show(this,
+            MerLang.T("There are override edits that were not saved to the project.") + "\r\n\r\n" + MerLang.T("Save them now?"),
+            MerLang.T("Unsaved override edits"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+        if (ans == DialogResult.Cancel) { e.Cancel = true; return; }
+        if (ans != DialogResult.Yes) return;
+        if (!FlushQuickDraft() || !Commit())
+        {
+            e.Cancel = true;   // Commit refused (for example a % page break): keep the dialog open so nothing is lost
+            return;
+        }
+        SavedOnClose = true;
+    }
+
+    /// <summary>true when the overrides were written from the close prompt instead of Save Overrides: the caller still
+    /// has to refresh, although the dialog result is Cancel (the button that was pressed).</summary>
+    public bool SavedOnClose { get; private set; }
 
     // --- test seams (same assembly only): the dialog cannot be shown from the headless self-test ---
     internal DataGridView GridForTest => _grid;
     internal int RowCountForTest => _rows.Count;
     internal void RebuildGridForTest() => RebuildGrid();
     internal void SetFilterForTest(string text) => _filter.Text = text;
+    internal bool HasUnsavedEditsForTest => HasUnsavedEdits();
+    internal void ResetBaselineForTest() => ResetBaseline();
+    internal void SetQuickTextForTest(string text) => _quickText.Text = text;
+    internal string QuickTextForTest => _quickText.Text;
+    internal void FlushQuickDraftForTest() => FlushQuickDraft();
 
     private void RebuildGrid()
     {
@@ -766,6 +877,8 @@ public sealed class VanillaDialogueEditDialog : Form
     /// <summary>Writes the grid's "override text" back into battles.File.TextOverrides (de-duplicated / removed by key).</summary>
     public bool Commit()
     {
+        // A draft sitting in the rewrite box is an edit the user meant to keep: saving has to write it as well.
+        FlushQuickDraft();
         var byKey = new Dictionary<string, Row>(StringComparer.Ordinal);
         foreach (var r in _rows) if (r.Key.Length > 0) byKey[r.Key] = r;
         // First collect the edits visible in this pass into the row objects (rows not shown by the filter keep their old values).
@@ -791,7 +904,10 @@ public sealed class VanillaDialogueEditDialog : Form
         }
         foreach (var r in _rows)
         {
-            var text = (r.Override ?? "").Trim();
+            // Same normalisation as the rewrite box: an override written straight into the model must not reach the
+            // sidecar with real line breaks either.
+            var text = NormalizeNewlines(r.Override).Trim();
+            r.Override = text;
             if (text.Length == 0) continue;
             if (string.Equals(text, (r.Original ?? "").Trim(), StringComparison.Ordinal)) continue;
             var existing = keep.FirstOrDefault(t => string.Equals(t.Key, r.Key, StringComparison.Ordinal));
@@ -818,6 +934,8 @@ public sealed class VanillaDialogueEditDialog : Form
             changed++;
         }
         _battles.File.TextOverrides = keep;
+        // What was just written counts as saved from now on: the close prompt must not ask again.
+        ResetBaseline();
         _issues.Text = "";
         _summary.Text = changed > 0
             ? string.Format("  Updated {0} override rows (saving the document writes the sidecar and generates the mod as needed)", changed)

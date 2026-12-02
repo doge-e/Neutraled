@@ -6865,7 +6865,10 @@ public sealed class EditorForm : Form
         }
         using var dlg = new VanillaDialogueEditDialog(_vanilla, _doc.Room, _battles, focus, extraObjects, LocateInstanceOnCanvas,
             _doc.Game, VanillaCode.GuessChapter(_doc.FilePath));
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var dlgResult = dlg.ShowDialog(this);
+        // The close prompt can save the overrides even though the button that was pressed was Cancel, so that path has
+        // to refresh the main window too (otherwise a saved pass looked like "nothing happened").
+        if (dlgResult != DialogResult.OK && !dlg.SavedOnClose) return;
         _battles.Normalize();
         SaveBattles(false);
         string room = _doc.RoomName();

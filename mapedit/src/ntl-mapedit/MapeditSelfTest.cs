@@ -4609,6 +4609,49 @@ public static class MapeditSelfTest
                 Check(!vdDlg.Commit(), "dialog-edit: a page-break percent is still rejected after the cell edit");
                 Check(vdBattles.File.TextOverrides == null || !vdBattles.File.TextOverrides.Any(t => t.Text != null && t.Text.Contains('%')),
                     "dialog-edit: the rejected text was not written to the sidecar");
+                // ---------------- task 24: drafts in the rewrite box and pasted line breaks ----------------
+                // Vanilla dialogue has no real line breaks (& is the in-line newline, % the page break), so a translation
+                // pasted from a spreadsheet arrives with CR/LF. The single-line box used to glue those lines together (or
+                // drop the break), and a draft that was typed but not applied was dropped by Save Overrides / Esc.
+                Check(!vdDlg.HasUnsavedEditsForTest || vdDlg.RowCountForTest > 0,
+                    "dialog-edit: the unsaved-edit probe answers on a freshly built dialog");
+                Check(VanillaDialogueEditDialog.NormalizeNewlines("a\r\nb") == "a&b"
+                    && VanillaDialogueEditDialog.NormalizeNewlines("a\nb") == "a&b"
+                    && VanillaDialogueEditDialog.NormalizeNewlines("a\rb") == "a&b"
+                    && VanillaDialogueEditDialog.NormalizeNewlines("a&b") == "a&b"
+                    && VanillaDialogueEditDialog.NormalizeNewlines(null) == "",
+                    "dialog-edit: pasted CR/LF become the vanilla in-line newline & (never a % page break)");
+                vdDlg.GridForTest.Rows[0].Cells["override"].Value = "NTL-TEST-OVERRIDE";
+                Check(vdDlg.Commit(), "dialog-edit: restoring the saved text commits cleanly");
+                Check(!vdDlg.HasUnsavedEditsForTest, "dialog-edit: a successful save leaves nothing unsaved");
+                vdDlg.GridForTest.ClearSelection();
+                vdDlg.GridForTest.Rows[0].Selected = true;
+                vdDlg.GridForTest.CurrentCell = vdDlg.GridForTest.Rows[0].Cells["objectName"];
+                vdDlg.SetQuickTextForTest("first line\r\nsecond line");
+                Check(vdDlg.HasUnsavedEditsForTest, "dialog-edit: a draft typed in the rewrite box counts as an unsaved edit");
+                vdDlg.FlushQuickDraftForTest();
+                Check(vdDlg.QuickTextForTest == "first line&second line",
+                    "dialog-edit: the draft is normalised in the box itself, so the user sees the & that will be saved");
+                Check(vdDlg.HasUnsavedEditsForTest, "dialog-edit: the draft is still unsaved before Save Overrides");
+                Check(vdDlg.Commit(), "dialog-edit: saving applies the unapplied draft instead of dropping it");
+                Check(vdBattles.File.TextOverrides != null && vdBattles.File.TextOverrides.Any(t => t.Text == "first line&second line"),
+                    "dialog-edit: the applied draft reaches the sidecar with the converted line break");
+                Check(!vdDlg.HasUnsavedEditsForTest, "dialog-edit: after saving the draft nothing is left unsaved");
+                vdDlg.GridForTest.Rows[0].Cells["override"].Value = "cell\r\npaste";
+                Check(vdDlg.Commit(), "dialog-edit: a multi-line cell paste commits after normalisation");
+                Check(vdBattles.File.TextOverrides != null && vdBattles.File.TextOverrides.Any(t => t.Text == "cell&paste"),
+                    "dialog-edit: the cell paste reaches the sidecar as one line with & (no CR/LF in the project file)");
+                if (vdDlg.RowCountForTest > 1)
+                {
+                    vdDlg.GridForTest.ClearSelection();
+                    vdDlg.GridForTest.Rows[1].Selected = true;
+                    vdDlg.GridForTest.CurrentCell = vdDlg.GridForTest.Rows[1].Cells["objectName"];
+                    string vdBefore1 = Convert.ToString(vdDlg.GridForTest.Rows[1].Cells["override"].Value) ?? "";
+                    vdDlg.FlushQuickDraftForTest();
+                    string vdAfter1 = Convert.ToString(vdDlg.GridForTest.Rows[1].Cells["override"].Value) ?? "";
+                    Check(vdBefore1 == vdAfter1,
+                        "dialog-edit: an already-applied draft is not written again onto a row selected later");
+                }
             }
             catch (Exception ex)
             {
@@ -4853,7 +4896,7 @@ public static class MapeditSelfTest
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
-        new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds and reaches the sidecar", 10),
+        new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds, unapplied drafts and pasted line breaks reach the sidecar", 18),
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),
         new("bulk-fields",     "bulk property boxes refresh in place (task 20: no panel rebuild after a commit)", 9),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
