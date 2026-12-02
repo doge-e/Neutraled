@@ -4555,6 +4555,50 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: bulk-fields]
+            if (Want("bulk-fields"))
+            {
+            // ---------------- task 20: bulk property boxes refresh in place ----------------
+            // Committing a bulk property used to rebuild the whole property panel (every control disposed and recreated).
+            // In the real editor that dropped the focus onto the form after Enter, and clicking the next field focused the
+            // WRONG box, because the box that had just been clicked was destroyed by the deferred rebuild.
+            // A bulk commit writes a single property, so only the edited box changes: it is refreshed in place and stays
+            // usable. These assertions pin the value formatting and the "same box, caret at the end" contract.
+            Check(BulkFieldRefresh.ForInt(0) == "0" && BulkFieldRefresh.ForInt(123) == "123" && BulkFieldRefresh.ForInt(-5) == "-5",
+                "bulk-fields: integers format exactly like the prefilled text");
+            Check(BulkFieldRefresh.ForFloat(2f) == "2" && BulkFieldRefresh.ForFloat(1.5f) == "1.5" && BulkFieldRefresh.ForFloat(-0.25f) == "-0.25",
+                "bulk-fields: floats drop trailing zeros (0.###) like the prefilled text");
+            Check(BulkFieldRefresh.ForFloat(1.23456f) == "1.235", "bulk-fields: floats round to three decimals like the field");
+            Check(BulkFieldRefresh.ForColor(0xFF00FF00) == "#00FF00" && BulkFieldRefresh.ForColor(0xFF000000) == "#000000",
+                "bulk-fields: colors keep the #RRGGBB form and drop alpha");
+            Check(BulkFieldRefresh.ForColor(0xFFABCDEF) == "#ABCDEF", "bulk-fields: color hex digits are uppercase");
+            Check(int.Parse(BulkFieldRefresh.ForInt(-42)) == -42
+                  && Math.Abs(float.Parse(BulkFieldRefresh.ForFloat(12.5f)) - 12.5f) < 0.0001f
+                  && uint.Parse(BulkFieldRefresh.ForColor(0xFF336699).TrimStart('#'), System.Globalization.NumberStyles.HexNumber) == 0x336699,
+                "bulk-fields: a refreshed value parses back to the committed value (no drift after a commit)");
+            try
+            {
+                using var bulkBox = new System.Windows.Forms.TextBox();
+                bulkBox.PlaceholderText = "(multiple values)";
+                BulkFieldRefresh.Apply(bulkBox, "123");
+                Check(bulkBox.Text == "123", "bulk-fields: Apply writes the committed value into the live box");
+                Check(bulkBox.PlaceholderText.Length == 0,
+                    "bulk-fields: Apply clears the placeholder (all instances share the value now)");
+                Check(bulkBox.SelectionStart == 3 && bulkBox.SelectionLength == 0,
+                    "bulk-fields: the caret is parked at the end so typing appends instead of replacing");
+                BulkFieldRefresh.Apply(bulkBox, "-7");
+                Check(bulkBox.Text == "-7" && bulkBox.SelectionStart == 2,
+                    "bulk-fields: a second in-place refresh overwrites the text and re-parks the caret");
+                BulkFieldRefresh.Apply(bulkBox, "");
+                Check(bulkBox.Text.Length == 0 && bulkBox.SelectionStart == 0,
+                    "bulk-fields: an empty refresh is safe (no exception, caret at 0)");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "bulk-fields exception: " + ex.Message);
+            }
+            }
+
             SettleGroup();
             if (totalChecks == 0)
             {
@@ -4616,6 +4660,7 @@ public static class MapeditSelfTest
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds and reaches the sidecar", 10),
         new("roomlist",        "room list filter / selection / name jump (task 19)", 19),
+        new("bulk-fields",     "bulk property boxes refresh in place (task 20: no panel rebuild after a commit)", 9),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 

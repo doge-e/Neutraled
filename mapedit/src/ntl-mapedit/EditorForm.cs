@@ -39,6 +39,13 @@ public sealed class EditorForm : Form
     private readonly CheckBox _onlySelectedInfo = new();
     private readonly Panel _inspector = new();
     private readonly TableLayoutPanel _inspectorGrid = new();
+    /// <summary>
+    /// task 20: while a bulk property commit is being applied, the document raises RoomChanged and SelectionChanged
+    /// synchronously, and both handlers rebuild the inspector — which would dispose the very text box the user is
+    /// editing (that was the lost-focus / lost-caret bug). A single-property commit only needs the edited box
+    /// refreshed, so the rebuild is suppressed for exactly that window (see CommitBatchEdit).
+    /// </summary>
+    private int _inspectorRebuildSuppress;
     private readonly Label _statusLeft = new();
     /// <summary>Persistent status bar segment (P1-11): number of selected instances/tiles. Refreshed when the selection changes and never overwritten by action hints.</summary>
     private readonly Label _statusSel = new();
@@ -2541,7 +2548,39 @@ public sealed class EditorForm : Form
 
     // -------------------------------------------------------------- inspector
 
+    /// <summary>
+    /// task 20: a rebuild disposes every control in the panel, which also drops the AutoScroll offset. The offset is
+    /// remembered together with the context it belongs to (room + selection, not the field values — those change on
+    /// every commit) and restored when the context survived the rebuild. A different selection starts at the top,
+    /// as before.
+    /// </summary>
     private void RebuildInspector()
+    {
+        if (_inspectorRebuildSuppress > 0) return;   // task 20: a bulk commit refreshes its own box in place
+        string keepKey = InspectorScrollKey();
+        Point keepScroll = _inspector.AutoScrollPosition;
+        RebuildInspectorCore();
+        RestoreInspectorScroll(keepKey, keepScroll);
+    }
+
+    /// <summary>Room + selection + selected tile: what the panel is about, ignoring the values currently shown.</summary>
+    private string InspectorScrollKey()
+    {
+        if (_doc?.Room == null) return "none";
+        var ids = string.Join(",", _doc.Selection.Take(4).Select(i => i.InstanceID));
+        var tile = _doc.SelectedTile;
+        return _doc.RoomName() + "|" + _doc.Selection.Count + "|" + ids + "|" + (tile == null ? "-" : tile.X + "," + tile.Y);
+    }
+
+    private void RestoreInspectorScroll(string key, Point scroll)
+    {
+        if (scroll.Y >= 0 && scroll.X >= 0) return;                    // AutoScrollPosition reports 0 while at the top
+        if (!string.Equals(key, InspectorScrollKey(), StringComparison.Ordinal)) return;
+        _inspector.PerformLayout();
+        _inspector.AutoScrollPosition = new Point(-scroll.X, -scroll.Y);  // the getter returns a negative offset, the setter wants a positive one
+    }
+
+    private void RebuildInspectorCore()
     {
         // The availability of the three Mod content entries depends only on the selected instance; refreshed uniformly here (every call site goes through it).
         UpdateEntityEntryStates();
@@ -3360,15 +3399,26 @@ public sealed class EditorForm : Form
         bool uniform = EditorDocument.TryGetUniform(selection, get, out int value);
         string display = value.ToString();
         var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
-        tb.Leave += (s, e) =>
+        void Commit()
         {
             string text = tb.Text.Trim();
             if (text.Length == 0) { if (uniform) tb.Text = display; return; }   // mixed values + empty box = no commit
             if (!int.TryParse(text, out int v)) { RevertBatchText(tb, uniform, display); return; }
             if (uniform && v == value) return;                                  // no change, no undo entry
-            CommitBatchEdit(() => _doc.SetAll(selection, get, set, v), messageFormat);
+            CommitBatchEdit(() => _doc.SetAll(selection, get, set, v), messageFormat,
+                () => BulkFieldRefresh.Apply(tb, BulkFieldRefresh.ForInt(v)));
+        }
+        tb.Leave += (s, e) => Commit();
+        // task 20: Enter = commit and stay in this field. The panel is not rebuilt on a bulk commit, so the box is still
+        // alive; re-focusing it (and selecting the value) keeps "type, Enter, type again" working without re-clicking.
+        tb.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            Commit();
+            tb.Focus();
+            tb.SelectAll();
         };
-        tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
     }
 
     private void AddBatchFloatField(string label, Func<UndertaleRoom.GameObject, float> get,
@@ -3378,15 +3428,24 @@ public sealed class EditorForm : Form
         bool uniform = EditorDocument.TryGetUniform(selection, get, out float value);
         string display = value.ToString("0.###");
         var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
-        tb.Leave += (s, e) =>
+        void Commit()
         {
             string text = tb.Text.Trim();
             if (text.Length == 0) { if (uniform) tb.Text = display; return; }
             if (!float.TryParse(text, out float v)) { RevertBatchText(tb, uniform, display); return; }
             if (uniform && Math.Abs(v - value) <= 0.0001f) return;
-            CommitBatchEdit(() => _doc.SetAll(selection, get, set, v), messageFormat);
+            CommitBatchEdit(() => _doc.SetAll(selection, get, set, v), messageFormat,
+                () => BulkFieldRefresh.Apply(tb, BulkFieldRefresh.ForFloat(v)));
+        }
+        tb.Leave += (s, e) => Commit();
+        tb.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            Commit();
+            tb.Focus();
+            tb.SelectAll();
         };
-        tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
     }
 
     /// <summary>Colors are entered as #RRGGBB (without # is also accepted); the alpha channel is always filled with FF — consistent with the color picker for single selection.</summary>
@@ -3397,7 +3456,7 @@ public sealed class EditorForm : Form
         bool uniform = EditorDocument.TryGetUniform(selection, get, out uint value);
         string display = $"#{value & 0xFFFFFF:X6}";
         var tb = AddBatchTextBox(label, uniform ? display : "", !uniform);
-        tb.Leave += (s, e) =>
+        void Commit()
         {
             string text = tb.Text.Trim().TrimStart('#');
             if (text.Length == 0) { if (uniform) tb.Text = display; return; }
@@ -3408,9 +3467,18 @@ public sealed class EditorForm : Form
             }
             uint full = 0xFF000000u | (v & 0xFFFFFFu);
             if (uniform && full == value) return;
-            CommitBatchEdit(() => _doc.SetAll(selection, get, set, full), messageFormat);
+            CommitBatchEdit(() => _doc.SetAll(selection, get, set, full), messageFormat,
+                () => BulkFieldRefresh.Apply(tb, BulkFieldRefresh.ForColor(full)));
+        }
+        tb.Leave += (s, e) => Commit();
+        tb.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            Commit();
+            tb.Focus();
+            tb.SelectAll();
         };
-        tb.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; tb.Parent?.Focus(); } };
     }
 
     /// <summary>
@@ -3450,15 +3518,38 @@ public sealed class EditorForm : Form
         AddField("Target layer", combo);
     }
 
-    /// <summary>Unified commit point for bulk fields: n==0 means all already have that value (no undo, no refresh).</summary>
-    private void CommitBatchEdit(Func<int> apply, string messageFormat)
+    /// <summary>
+    /// Unified commit point for bulk fields: n==0 means all already have that value (no undo, no refresh).
+    ///
+    /// task 20: a bulk commit writes a single property, so the panel itself does not need rebuilding. Passing
+    /// refreshFieldInPlace writes the committed value into the box that was just edited and leaves every other
+    /// control alive, so focus, caret, selection and scroll position all survive — that is what makes
+    /// "set X, then Y, then a scale" repeatable without re-clicking the fields. Only a commit that changes the
+    /// structure of the panel (moving to another layer, where the dropdown has to return to "(unchanged)")
+    /// still rebuilds.
+    /// </summary>
+    private void CommitBatchEdit(Func<int> apply, string messageFormat, Action? refreshFieldInPlace = null)
     {
         if (_doc?.Room == null) return;
-        int n = apply();
+        int n;
+        if (refreshFieldInPlace == null)
+        {
+            n = apply();
+        }
+        else
+        {
+            // The document fires RoomChanged -> RebuildInspector (and SelectionChanged -> RebuildInspector) inside apply();
+            // rebuilding there would dispose the box being edited. Suppress it for this one-property commit and refresh
+            // the edited box in place instead (focus / caret / selection / scroll all survive).
+            _inspectorRebuildSuppress++;
+            try { n = apply(); }
+            finally { _inspectorRebuildSuppress--; }
+        }
         if (n == 0) return;
         _canvas.RefreshRoom();
         UpdateTitle();
         _statusLeft.Text = string.Format(messageFormat, n);
+        if (refreshFieldInPlace != null) { refreshFieldInPlace(); return; }
         BeginInvoke(new Action(RebuildInspector));
     }
 
