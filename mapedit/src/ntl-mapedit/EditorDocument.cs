@@ -627,10 +627,17 @@ public sealed class EditorDocument : IDisposable
         foreach (var (src, layerName) in _clipboard)
         {
             var layer = FindInstanceLayer(layerName) ?? RoomEdit.InstancesLayer(room);
-            if (layer == null) break;
+            // Task 22: pasting into a locked layer would hand back instances the canvas cannot pick or delete (the picker
+            // and Delete both skip locked layers), so treat a locked target like a missing one.
+            if (layer == null || IsLayerLocked(layer)) continue;
             created.Add(RoomEdit.AddInstanceCopy(Game.Data, room, layer, src, dx, dy));
         }
-        if (created.Count == 0) return created;
+        if (created.Count == 0)
+        {
+            // Task 22: nothing was pasted, so the entry pushed above goes away - it had already cleared the redo history.
+            DiscardLastUndo();
+            return created;
+        }
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
         SelectMany(created, false);
@@ -648,10 +655,14 @@ public sealed class EditorDocument : IDisposable
         foreach (var src in Selection.ToList())
         {
             var layer = RoomEdit.LayerOf(room, src) ?? RoomEdit.InstancesLayer(room);
-            if (layer == null) continue;
+            if (layer == null || IsLayerLocked(layer)) continue;
             created.Add(RoomEdit.AddInstanceCopy(Game.Data, room, layer, src, dx, dy));
         }
-        if (created.Count == 0) return created;
+        if (created.Count == 0)
+        {
+            DiscardLastUndo();
+            return created;
+        }
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
         SelectMany(created, false);
@@ -716,8 +727,13 @@ public sealed class EditorDocument : IDisposable
         if (room == null || Selection.Count == 0) return 0;
         int count = Selection.Count;
         PushUndo(DescribeTransform(op, count, proportional));
+        int changed = 0;
         foreach (var inst in Selection)
         {
+            // Task 22: several commands are already at their bound (a scale pressed against 0.05, a 0px move) and write
+            // the same values back. Those must not leave an undo entry behind: it eats the 100-step budget and puts a
+            // no-op line into the Edit menu.
+            var before = (inst.X, inst.Y, inst.ScaleX, inst.ScaleY, inst.Rotation);
             switch (op)
             {
                 case SelectionTransform.WidthDec: StepScale(inst, true, -1f, proportional); break;
@@ -733,12 +749,18 @@ public sealed class EditorDocument : IDisposable
                 case SelectionTransform.MoveUp: inst.Y -= movePixels; break;
                 case SelectionTransform.MoveDown: inst.Y += movePixels; break;
             }
+            if (before != (inst.X, inst.Y, inst.ScaleX, inst.ScaleY, inst.Rotation)) changed++;
+        }
+        if (changed == 0)
+        {
+            DiscardLastUndo();
+            return 0;
         }
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
         RoomChanged?.Invoke();
         StateChanged?.Invoke();
-        return count;
+        return changed;
     }
 
     /// <summary>Scales along one axis by ±step, preserving the flip sign; when proportional, the other axis follows by the same ratio.</summary>
@@ -1052,7 +1074,7 @@ public sealed class EditorDocument : IDisposable
     {
         if (Room == null) return;
         _redo.Clear();
-        _undo.Add(new UndoEntry(Snapshot(Room), description ?? string.Empty));
+        _undo.Add(new UndoEntry(Snapshot(Room), description ?? string.Empty, Dirty));
         TrimUndo();
         StateChanged?.Invoke();
     }
@@ -1081,15 +1103,47 @@ public sealed class EditorDocument : IDisposable
         StateChanged?.Invoke();
     }
 
-    public bool Undo()
+    /// <summary>
+    /// Drops the newest snapshot and puts the room back to it: the escape hatch for a drag that is cancelled halfway
+    /// (Esc, or a mouse button released outside the canvas). Unlike <see cref="Undo"/> it pushes nothing onto the redo
+    /// stack - a cancelled operation is not a redoable one - and it restores the dirty flag the document had when the
+    /// snapshot was taken, so a cancelled drag does not leave "* unsaved" behind.
+    /// </summary>
+    public bool RollbackLastUndo()
     {
         if (Room == null || _undo.Count == 0) return false;
         var entry = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
-        _redo.Add(new UndoEntry(Snapshot(Room), entry.Description));
+        if (!Restore(entry.Snapshot))
+        {
+            _undo.Add(entry);   // the room is gone: nothing was rolled back, so the stack stays as it was
+            return false;
+        }
+        // Restore always marks the document dirty (a plain undo is an edit); a cancelled drag is not, so put it back.
+        Dirty = entry.DirtyBefore;
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    public bool Undo()
+    {
+        if (Room == null || _undo.Count == 0) return false;
+        var entry = _undo[^1];
+        // Snapshot before Restore (that snapshot is what redo returns to), and only move the entry once Restore worked:
+        // a room that was deleted or renamed since the entry was pushed must not make "Undone" a lie.
+        var redoEntry = new UndoEntry(Snapshot(Room), entry.Description, Dirty);
+        _undo.RemoveAt(_undo.Count - 1);
+        if (!Restore(entry.Snapshot))
+        {
+            _undo.Add(entry);
+            return false;
+        }
+        _redo.Add(redoEntry);
         if (_redo.Count > (_undoLimit < 1 ? DefaultUndoLimit : _undoLimit))
             _redo.RemoveAt(0);
-        Restore(entry.Snapshot);
+        // Task 22: undo back to the saved state clears the dirty flag again (every entry records the flag it was pushed at).
+        Dirty = entry.DirtyBefore;
+        StateChanged?.Invoke();
         return true;
     }
 
@@ -1097,24 +1151,38 @@ public sealed class EditorDocument : IDisposable
     {
         if (Room == null || _redo.Count == 0) return false;
         var entry = _redo[^1];
+        var undoEntry = new UndoEntry(Snapshot(Room), entry.Description, Dirty);
         _redo.RemoveAt(_redo.Count - 1);
-        _undo.Add(new UndoEntry(Snapshot(Room), entry.Description));
+        if (!Restore(entry.Snapshot))
+        {
+            _redo.Add(entry);
+            return false;
+        }
+        _undo.Add(undoEntry);
         TrimUndo();
-        Restore(entry.Snapshot);
+        Dirty = entry.DirtyBefore;
+        StateChanged?.Invoke();
         return true;
     }
 
     /// <summary>One step in the undo stack: room snapshot + user-readable command description (shown in "Edit → Undo …").</summary>
     private sealed class UndoEntry
     {
-        public UndoEntry(RoomSnapshot snapshot, string description)
+        public UndoEntry(RoomSnapshot snapshot, string description, bool dirtyBefore = false)
         {
             Snapshot = snapshot;
             Description = description;
+            DirtyBefore = dirtyBefore;
         }
 
         public RoomSnapshot Snapshot { get; }
         public string Description { get; set; }
+
+        /// <summary>
+        /// Whether the document was already marked dirty when this snapshot was taken. Only <see cref="RollbackLastUndo"/> uses it:
+        /// a cancelled drag must put the title bar back the way it was, while a plain undo keeps the document dirty.
+        /// </summary>
+        public bool DirtyBefore { get; }
     }
 
     /// <summary>Turns a selection transform into one readable line (shown in "Edit → Undo …").</summary>
@@ -1205,14 +1273,31 @@ public sealed class EditorDocument : IDisposable
             }
         }
         snap.Selection.AddRange(Selection.Select(s => s.InstanceID));
+        // Task 22: instances of an old-format room hang directly off room.GameObjects, not off any layer, so the layer walk
+        // above does not see them. Restore rebuilds GameObjects from that walk, which used to drop them for good (and left
+        // CreationOrder pointing at ids that no longer exist). Snapshot them separately and put the copies back.
+        foreach (var (legacyLayer, inst) in RoomEdit.AllInstancesWithLegacy(room))
+            if (legacyLayer == null) snap.LegacyInstances.Add(RoomEdit.Clone(inst));
         snap.DataOrderNames = RoomOrder.SnapshotNames(Game.Data).ToArray();
         return snap;
     }
 
-    private void Restore(RoomSnapshot snap)
+    /// <summary>Exact room lookup by name. <see cref="GameData.FindRoom"/> falls back to a substring match, which let a
+    /// snapshot of room_town be written into room_town_mid after the original room had been renamed or deleted.</summary>
+    private UndertaleRoom? FindRoomExact(string name)
     {
-        var room = Game.FindRoom(snap.RoomName);
-        if (room == null) return;
+        if (string.IsNullOrEmpty(name) || Game.Data?.Rooms == null) return null;
+        foreach (var r in Game.Data.Rooms)
+            if (r != null && string.Equals(GameData.Name(r.Name), name, StringComparison.Ordinal)) return r;
+        return null;
+    }
+
+    /// <summary>Puts the room back to the snapshot. Returns false when the room is gone (deleted or renamed while snapshots
+    /// naming it are still on the stack), so the caller can put the entry back instead of reporting an undo that did nothing.</summary>
+    private bool Restore(RoomSnapshot snap)
+    {
+        var room = FindRoomExact(snap.RoomName);
+        if (room == null) return false;
         if (!ReferenceEquals(room, Room))
         {
             Room = room;
@@ -1283,7 +1368,16 @@ public sealed class EditorDocument : IDisposable
         if (room.GameObjects != null)
         {
             room.GameObjects.Clear();
-            foreach (var (_, inst) in RoomEdit.AllInstances(room)) room.GameObjects.Add(inst);
+            var seen = new HashSet<uint>();
+            foreach (var (_, inst) in RoomEdit.AllInstances(room))
+                if (seen.Add(inst.InstanceID)) room.GameObjects.Add(inst);
+            // Task 22: instances that only live in GameObjects are not reachable from the layer walk above. They are the
+            // snapshot's copies, so an undo brings them back instead of deleting them (and stranding CreationOrder ids).
+            foreach (var inst in snap.LegacyInstances)
+            {
+                var copy = RoomEdit.Clone(inst);
+                if (seen.Add(copy.InstanceID)) room.GameObjects.Add(copy);
+            }
         }
         if (room.InstanceCreationOrderIDs?.InstanceIDs != null)
         {
@@ -1300,8 +1394,9 @@ public sealed class EditorDocument : IDisposable
         ClearAssetSelection();
         Selection.Clear();
         _tileSelection.Clear();
-        foreach (var (_, inst) in RoomEdit.AllInstances(room))
-            if (snap.Selection.Contains(inst.InstanceID)) Selection.Add(inst);
+        var seenSelection = new HashSet<uint>();
+        foreach (var (_, inst) in RoomEdit.AllInstancesWithLegacy(room))
+            if (seenSelection.Add(inst.InstanceID) && snap.Selection.Contains(inst.InstanceID)) Selection.Add(inst);
         // P1-1: locked layers do not enter the selection. Undo rebuilds "the selection made before locking" by InstanceID,
         // so it is pruned again here; otherwise "lock → undo" would restore the selection on locked layers and allow further dragging.
         foreach (var lockedLayer in _lockedLayers) PruneSelectionInLayer(lockedLayer);
@@ -1313,6 +1408,7 @@ public sealed class EditorDocument : IDisposable
         SelectionChanged?.Invoke();
         if (orderChanged) RoomsChanged?.Invoke();
         StateChanged?.Invoke();
+        return true;
     }
 
     private sealed class RoomSnapshot
@@ -1324,6 +1420,8 @@ public sealed class EditorDocument : IDisposable
         public readonly List<LayerSnapshot> Layers = new();
         public readonly List<int> CreationOrder = new();
         public readonly List<uint> Selection = new();
+        /// <summary>Task 22: instances that live only in <c>room.GameObjects</c> (old-format flat rooms).</summary>
+        public readonly List<UndertaleRoom.GameObject> LegacyInstances = new();
         /// <summary>P1-6: data.Rooms asset order (drag-reorder / sort-by-name must be undoable). null = old snapshot, order not restored.</summary>
         public string[]? DataOrderNames;
     }
@@ -1378,6 +1476,11 @@ public sealed class EditorDocument : IDisposable
         newName = newName.Trim();
         string old = RoomName(room);
         if (string.Equals(old, newName, StringComparison.Ordinal)) return false;
+        // Task 22: snapshots store the room name, so after a rename every entry on the stack names a room that no longer
+        // exists (undo would fail, or - with the old substring lookup - land on another room). Renaming is a structural
+        // edit like adding/removing a layer, so the history goes the same way.
+        _undo.Clear();
+        _redo.Clear();
         RoomEdit.RenameRoom(Game.Data, room, newName);
         EditedRooms.Remove(old);
         EditedRooms.Add(newName);
@@ -1415,6 +1518,10 @@ public sealed class EditorDocument : IDisposable
         var room = Room;
         if (room == null) return false;
         string name = RoomName(room);
+        // Task 22: a deleted room cannot be restored by undo (the entry only holds a snapshot of its contents), so the
+        // history would silently point at a room that is gone. Deleting is structural: drop it.
+        _undo.Clear();
+        _redo.Clear();
         if (!RoomEdit.DeleteRoom(Game.Data, room)) return false;
         EditedRooms.Remove(name);
         InvalidateRender(name);
@@ -1452,6 +1559,9 @@ public sealed class EditorDocument : IDisposable
             InvalidateRender(name);
         }
         if (deleted == 0) return 0;
+        // Task 22: same rule as the single delete - undo snapshots cannot bring a room back, so the history is dropped.
+        _undo.Clear();
+        _redo.Clear();
         Dirty = true;
         bool removedCurrent = Room == null;
         foreach (var room in targets)

@@ -1618,6 +1618,117 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: undo-cancel]
+            if (Want("undo-cancel"))
+            {
+            // ---------------- task 22: drag dead zone, gesture cancel and undo-stack reliability ----------------
+            {
+                // One pure rule decides when a press becomes a drag: 2 px of jitter stays a click, 3 px starts editing.
+                Check(!CanvasPanel.MovedPastDeadZone(new Point(10, 10), new Point(10, 10)), "undo-cancel: no movement stays inside the dead zone");
+                Check(!CanvasPanel.MovedPastDeadZone(new Point(10, 10), new Point(12, 12)), "undo-cancel: a 2 px diagonal jitter is still a click");
+                Check(!CanvasPanel.MovedPastDeadZone(new Point(10, 10), new Point(11, 12)), "undo-cancel: (1,2) stays inside the 3 px radius");
+                Check(CanvasPanel.MovedPastDeadZone(new Point(10, 10), new Point(13, 10)), "undo-cancel: 3 px horizontally starts a drag");
+                Check(CanvasPanel.MovedPastDeadZone(new Point(10, 10), new Point(10, 13)), "undo-cancel: 3 px vertically starts a drag");
+                Check(CanvasPanel.MovedPastDeadZone(new Point(10, 10), new Point(12, 13)), "undo-cancel: (2,3) leaves the 3 px radius");
+                Check(CanvasPanel.MovedPastDeadZone(new Point(10, 10), new Point(6, 6)), "undo-cancel: the dead zone is symmetric for negative deltas");
+            }
+            using (var gdZ = new GameData(liveWin))
+            {
+                var roomZ = RoomEdit.CreateBlankRoom(gdZ.Data, gdZ.Rooms.First(), "room_task22_undo");
+                var layerZ = RoomEdit.AddInstanceLayer(gdZ.Data, roomZ, "UndoLayer22", 0);
+                var objZ = gdZ.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null);
+                if (objZ == null) Note("SKIP undo-cancel rollback block: the current data.win has no object with a Sprite");
+                else
+                {
+                    using var docZ = new EditorDocument(gdZ, liveWin);
+                    docZ.OpenRoom(roomZ);
+                    int CountZ() => RoomEdit.AllInstances(roomZ).Count();
+                    int baseZ = CountZ();
+                    Check(!docZ.CanUndo && !docZ.Dirty, "undo-cancel: a freshly opened document has no history and is not dirty");
+
+                    // Cancelling a gesture drops exactly its own entry and restores the saved state.
+                    docZ.PushUndo("task22 rollback");
+                    RoomEdit.AddInstance(gdZ.Data, roomZ, layerZ, objZ, 32, 32);
+                    docZ.MarkDirty("fixture");   // the canvas marks the document dirty right after the gesture lands
+                    Check(CountZ() == baseZ + 1 && docZ.CanUndo && docZ.Dirty, "undo-cancel: an edit gives one entry and a dirty document");
+                    Check(docZ.RollbackLastUndo(), "undo-cancel: RollbackLastUndo reports success");
+                    Check(CountZ() == baseZ, "undo-cancel: the cancelled edit is gone from the room");
+                    Check(!docZ.CanUndo && !docZ.CanRedo, "undo-cancel: the cancelled entry is not left on either stack");
+                    Check(!docZ.Dirty, "undo-cancel: rolling back to the saved state clears the dirty flag");
+                    Check(!docZ.RollbackLastUndo(), "undo-cancel: RollbackLastUndo returns false with nothing to roll back");
+
+                    // Only the newest entry is dropped; the older history stays usable.
+                    docZ.PushUndo("task22 first");
+                    RoomEdit.AddInstance(gdZ.Data, roomZ, layerZ, objZ, 48, 32);
+                    docZ.PushUndo("task22 second");
+                    RoomEdit.AddInstance(gdZ.Data, roomZ, layerZ, objZ, 64, 32);
+                    Check(docZ.RollbackLastUndo() && CountZ() == baseZ + 1, "undo-cancel: a rollback drops only the newest edit");
+                    Check(docZ.CanUndo && docZ.UndoLabel == "task22 first", "undo-cancel: the older entry is still the undo label");
+                    Check(docZ.Undo() && CountZ() == baseZ, "undo-cancel: undo still walks the remaining history");
+
+                    // Undo back to the saved state is clean again; redo marks the document dirty.
+                    docZ.PushUndo("task22 dirty");
+                    RoomEdit.AddInstance(gdZ.Data, roomZ, layerZ, objZ, 80, 32);
+                    docZ.MarkDirty("fixture");
+                    Check(docZ.Dirty, "undo-cancel: an edit marks the document dirty");
+                    Check(docZ.Undo() && !docZ.Dirty && CountZ() == baseZ, "undo-cancel: undo back to the saved state clears the dirty flag");
+                    Check(docZ.CanRedo && docZ.Redo() && docZ.Dirty && CountZ() == baseZ + 1, "undo-cancel: redo restores the instance and marks the document dirty again");
+
+                    // Every snapshot names the room, so a rename must drop the history instead of leaving stale names on it.
+                    Check(docZ.RenameRoom("room_task22_undo_renamed"), "undo-cancel: the room can be renamed");
+                    Check(!docZ.CanUndo && !docZ.CanRedo && docZ.UndoLabel.Length == 0, "undo-cancel: renaming clears the undo history instead of leaving stale room names on the stack");
+
+                    // A snapshot whose room vanished (deleted outside the document) must fail loudly, never hit a same-substring neighbour.
+                    docZ.PushUndo("task22 removed room");
+                    Check(docZ.CanUndo, "undo-cancel: the entry that names the vanished room exists");
+                    Check(RoomEdit.DeleteRoom(gdZ.Data, roomZ), "undo-cancel: the room is removed outside the document");
+                    Check(!docZ.Undo(), "undo-cancel: undo reports failure when the snapshot's room no longer exists");
+                    Check(docZ.CanUndo, "undo-cancel: the entry is put back after a failed undo, so the stack still matches the document");
+                }
+            }
+            using (var gdT = new GameData(liveWin))
+            {
+                var roomT = RoomEdit.CreateBlankRoom(gdT.Data, gdT.Rooms.First(), "room_task22_tiles");
+                roomT.Width = 320;
+                roomT.Height = 320;
+                var layerT = RoomEdit.AddTileLayer(gdT.Data, roomT, "TileLayer22", 0);
+                using var docT = new EditorDocument(gdT, liveWin);
+                docT.OpenRoom(roomT);
+                if (!NativeTiles.IsNative(layerT)) Note("SKIP undo-cancel tile block: the fixture could not create a native Tiles layer");
+                else
+                {
+                    int CountT()
+                    {
+                        int n = 0;
+                        for (int y = 0; y < NativeTiles.Rows(layerT); y++)
+                            for (int x = 0; x < NativeTiles.Cols(layerT, y); x++)
+                                if (NativeTiles.Get(layerT, x, y) != 0) n++;
+                        return n;
+                    }
+                    using var canvasT = new CanvasPanel { Size = new Size(400, 300) };
+                    canvasT.Attach(docT);
+                    canvasT.SetNativeBrush(new NativeTileBrush { Background = layerT.TilesData?.Background, TileId = 3, Flags = 0 });
+                    canvasT.TargetLayer = layerT;
+
+                    // A shape gesture keeps the tool it started with, so a mid-drag tool switch cannot change what is committed.
+                    docT.PushUndo("task22 shape");
+                    canvasT.SetTool(EditorTool.TileRect);
+                    canvasT.BeginTileShapeForTest(new PointF(40, 40), false);
+                    Check(canvasT.TileShapeToolForTest == EditorTool.TileRect, "undo-cancel: a shape gesture captures its tool on press");
+                    canvasT.SetTool(EditorTool.TileSelect);
+                    canvasT.CommitTileShapeForTest();
+                    Check(canvasT.TileShapeToolForTest == EditorTool.TileRect, "undo-cancel: switching tools mid-drag does not change the committed shape");
+
+                    // A right-button stroke leaves the eraser flag set, and ApplyAutoTile bails out whenever it is true. A bucket fill must
+                    // scope that flag to the fill (so a left-button fill still autotiles) and restore it afterwards, instead of flipping it for good.
+                    canvasT.TileEraseForTest = true;
+                    canvasT.BeginTileFillForTest(new PointF(120, 120), false);
+                    Check(canvasT.TileEraseForTest, "undo-cancel: a bucket fill restores the eraser flag it scoped to the fill");
+                    Check(CountT() > 0, "undo-cancel: the bucket fill still paints while an old eraser flag is present");
+                }
+            }
+            }
+
             // [group: layers]
             if (Want("layers"))
             {
@@ -4680,6 +4791,7 @@ public static class MapeditSelfTest
         new("tiles-place",     "tile flip/rotate + drag continuous placement + multi-select batch properties", 51),
         new("autotile",        "autotile rule learning + placement neighborhood correction", 35),
         new("autotile-units",  "autotile pixel cells vs native grid cells (brush / drag / shape / bucket / offset / zoom / edges)", 14),
+        new("undo-cancel",     "drag dead zone / gesture cancel / undo rollback, dirty state and vanished rooms", 27),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),

@@ -3649,7 +3649,8 @@ public sealed class EditorForm : Form
     private void ApplyInstance(UndertaleRoom.GameObject inst, Action act)
     {
         if (_doc?.Room == null) return;
-        _doc.PushUndo();
+        // Task 22: a named entry, so consecutive property edits are distinguishable in "Edit -> Undo ..." (they used to be empty).
+        _doc.PushUndo("Edit instance #" + inst.InstanceID);
         act();
         _doc.MarkDirty(_doc.RoomName());
         _doc.InvalidateRender(_doc.RoomName());
@@ -3660,7 +3661,7 @@ public sealed class EditorForm : Form
     private void ApplyRoom(Action<UndertaleRoom> act)
     {
         if (_doc?.Room == null) return;
-        _doc.PushUndo();
+        _doc.PushUndo("Edit room properties");
         act(_doc.Room);
         _doc.MarkDirty(_doc.RoomName());
         _doc.InvalidateRender(_doc.RoomName());
@@ -3722,7 +3723,7 @@ public sealed class EditorForm : Form
     private void ApplyTile(Action<UndertaleRoom.Tile> act)
     {
         if (_doc?.Room == null || _doc.SelectedTile == null) return;
-        _doc.PushUndo();
+        _doc.PushUndo("Edit tile properties");
         act(_doc.SelectedTile);
         _doc.MarkDirty(_doc.RoomName());
         _canvas.RefreshRoom();
@@ -3791,30 +3792,49 @@ public sealed class EditorForm : Form
 
     // ---------------------------------------------------------------- actions
 
+    /// <summary>Refresh everything an undo/redo can change: the canvas, the room sizes in the list, layers, inspector, tiles, title.</summary>
+    private void RefreshAfterUndoRedo()
+    {
+        _canvas.RefreshRoom();
+        RebuildRoomList();   // Undo may restore the room size/name, so the "320×240" in the left list must come back with it
+        RebuildLayers();
+        RebuildInspector();
+        RebuildTileList();
+        UpdateTitle();
+    }
+
     private void DoUndo()
     {
+        // Task 22: Ctrl+Z in the middle of a drag must take back that drag and stop it, not the step before it - otherwise the
+        // stroke keeps writing pixels that no undo entry covers and the next Ctrl+Z removes an unrelated older command.
+        if (_canvas.CancelActiveDrag())
+        {
+            RefreshAfterUndoRedo();
+            UpdateStatus();
+            _statusLeft.Text = "Undone";
+            return;
+        }
         if (_doc?.Undo() == true)
         {
-            _canvas.RefreshRoom();
-            RebuildRoomList();   // Undo may restore the room size/name, so the "320×240" in the left list must come back with it
-            RebuildLayers();
-            RebuildInspector();
-            RebuildTileList();
-            UpdateTitle();
+            RefreshAfterUndoRedo();
             _statusLeft.Text = "Undone";
         }
     }
 
     private void DoRedo()
     {
+        // Starting a drag clears the redo stack, so a redo pressed mid-drag could only replay something that no longer applies;
+        // cancel the gesture first and stop there.
+        if (_canvas.CancelActiveDrag())
+        {
+            RefreshAfterUndoRedo();
+            UpdateStatus();
+            _statusLeft.Text = "Redo cancelled: the running drag was rolled back";
+            return;
+        }
         if (_doc?.Redo() == true)
         {
-            _canvas.RefreshRoom();
-            RebuildRoomList();   // Redo may likewise change the room size/name
-            RebuildLayers();
-            RebuildInspector();
-            RebuildTileList();
-            UpdateTitle();
+            RefreshAfterUndoRedo();
             _statusLeft.Text = "Redone";
         }
     }
@@ -4134,7 +4154,7 @@ public sealed class EditorForm : Form
         if (_doc?.Room == null) return;
         if (_doc.TileSelectionCount > 0)
         {
-            _doc.PushUndo();
+            _doc.PushUndo("Nudge " + _doc.TileSelectionCount + " tiles");
             foreach (var t in _doc.TileSelection)
             {
                 t.X += dx;
@@ -4147,7 +4167,7 @@ public sealed class EditorForm : Form
             return;
         }
         if (_doc.Selection.Count == 0) return;
-        _doc.PushUndo();
+        _doc.PushUndo("Nudge " + _doc.Selection.Count + " instances");
         foreach (var inst in _doc.Selection)
         {
             inst.X += dx;
@@ -5470,6 +5490,13 @@ public sealed class EditorForm : Form
             case EditorCommand.ClearSelection:
                 // Swallow the key even with an empty selection: otherwise pressing Esc with nothing selected is treated by the system as "cancel" and beeps.
                 if (_doc == null) return false;
+                // Task 22: Esc first cancels a running drag (rolling back what it already changed); only an idle Esc clears the selection.
+                if (_canvas.CancelActiveDrag())
+                {
+                    RefreshAfterUndoRedo();
+                    UpdateStatus();
+                    return true;
+                }
                 _doc.ClearSelection();
                 UpdateSelectionStatus();
                 UpdateStatus();

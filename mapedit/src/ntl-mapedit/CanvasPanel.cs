@@ -115,6 +115,10 @@ public sealed class CanvasPanel : Control
     private Point _menuPendingScreen;
     private Point _dragStartScreen;
     private PointF _dragStartWorld;
+    // Task 22: a press-and-release that barely moves is a click, not a drag. Below the dead zone (3 screen px, the same
+    // threshold ClickNotMoved / middle-click cloning use) nothing is written and no undo entry is pushed, otherwise a
+    // 1px jitter would silently shift the selection by a pixel and wipe the redo stack.
+    private bool _dragStarted;
     private PointF _panStartOffset;
     private List<(UndertaleRoom.GameObject Inst, int X, int Y)> _dragOrig = new();
     private bool _dragMoved;
@@ -139,6 +143,9 @@ public sealed class CanvasPanel : Control
     private Point? _tileLastCell;
     private Point _tileShapeStartCell;
     private Point _tileShapeEndCell;
+    // Task 22: the shape tools commit with the tool the stroke started with, not whatever tool is current when the
+    // button comes up - otherwise pressing "1" mid-drag commits a rectangle as a line (or edits the room from Select).
+    private EditorTool _tileShapeTool = EditorTool.TileRect;
     private bool _tileErase;
     private int _tileStrokeChanged;
     private PointF _tileRubberStartWorld;
@@ -360,6 +367,9 @@ public sealed class CanvasPanel : Control
     public void RefreshRoom()
     {
         if (_doc?.Room != null) _doc.InvalidateRender(_doc.RoomName());
+        // Task 22: undo/redo rebuilds the instances from clones, so a hover captured before the restore points at an object
+        // that is no longer in the room (the tooltip kept drawing at its old coordinates). It is re-picked on the next move.
+        _hover = null;
         Invalidate();
     }
 
@@ -843,7 +853,7 @@ public sealed class CanvasPanel : Control
         if (layer == null) return;
         if (NativeTiles.IsNative(layer) ? NativeBrush == null : Brush == null) return;
         var cellSize = BrushCellSize(layer);
-        var cells = ShapeCells(Tool, _tileShapeStartCell, _tileShapeEndCell, cellSize);
+        var cells = ShapeCells(_tileShapeTool, _tileShapeStartCell, _tileShapeEndCell, cellSize);
         if (cells.Count > 6000) return;
         using var fill = new SolidBrush(Color.FromArgb(38, Theme.Orange));
         using var outline = new Pen(Theme.Orange) { DashStyle = DashStyle.Dash };
@@ -989,6 +999,13 @@ public sealed class CanvasPanel : Control
     /// <summary>Test seam: the erase flag a right-button stroke sets, so tests can drive the erase branch.</summary>
     internal bool TileEraseForTest { get => _tileErase; set => _tileErase = value; }
 
+    internal void BeginTileShapeForTest(PointF world, bool erase) => BeginTileShape(world, erase);
+
+    internal void CommitTileShapeForTest() => CommitTileShape();
+
+    /// <summary>Test seam: the tool captured when the shape gesture started (a tool switch mid-drag must not change the commit).</summary>
+    internal EditorTool TileShapeToolForTest => _tileShapeTool;
+
     /// <summary>Tile tools: button-down starts one continuous paint stroke (right button = continuous erase).</summary>
     private void BeginTilePaint(PointF world, bool erase)
     {
@@ -1069,6 +1086,7 @@ public sealed class CanvasPanel : Control
             }
         }
         _tileErase = erase;
+        _tileShapeTool = Tool;
         _tileShapeStartCell = SnapBrushCell(layer, world);
         _tileShapeEndCell = _tileShapeStartCell;
         _tileStrokeChanged = 0;
@@ -1124,7 +1142,7 @@ public sealed class CanvasPanel : Control
         if (layer == null) return;
         if (NativeTiles.IsNative(layer) ? NativeBrush == null : Brush == null) return;
         var cellSize = BrushCellSize(layer);
-        var cells = ShapeCells(Tool, _tileShapeStartCell, _tileShapeEndCell, cellSize);
+        var cells = ShapeCells(_tileShapeTool, _tileShapeStartCell, _tileShapeEndCell, cellSize);
         _doc.PushUndo(_tileErase ? "Erase tiles" : "Place tiles");
         _tileStrokeChanged = 0;
         CommitTileCells(layer, cells);
@@ -1147,6 +1165,11 @@ public sealed class CanvasPanel : Control
             Hint?.Invoke($"Layer \"{GameData.Name(layer.LayerName)}\" is locked; cannot paint tiles");
             return;
         }
+        // Task 22: do not inherit the erase flag of a previous right-button stroke. ApplyAutoTile bails out whenever
+        // _tileErase is set, so "erase a cell, then bucket-fill" silently skipped neighbour autotiling. The flag is scoped to
+        // this fill: every exit restores the previous value, so a right-button fill never turns a later left-button stroke into an erase.
+        bool prevErase = _tileErase;
+        _tileErase = erase;
         bool native = NativeTiles.IsNative(layer);
         int changed;
         uint[][]? beforeRows = null;
@@ -1155,6 +1178,7 @@ public sealed class CanvasPanel : Control
             if (!NativeTileEdit.SnapCell(layer, world, out var origin))
             {
                 Hint?.Invoke("The cursor is outside the native tile layer");
+                _tileErase = prevErase;
                 return;
             }
             if (!erase && NativeBrush == null)
@@ -1163,6 +1187,7 @@ public sealed class CanvasPanel : Control
                 if (NativeBrush == null)
                 {
                     Hint?.Invoke("A native tile layer needs a tile from the native tileset in the \"Tile palette\" (or Alt-click an existing native tile)");
+                    _tileErase = prevErase;
                     return;
                 }
             }
@@ -1186,6 +1211,7 @@ public sealed class CanvasPanel : Control
         {
             _doc.DiscardLastUndo();
             Hint?.Invoke("No connected region to fill here");
+            _tileErase = prevErase;
             return;
         }
         int autoFixed = 0;
@@ -1205,6 +1231,7 @@ public sealed class CanvasPanel : Control
             : autoFixed > 0
                 ? $"Replaced all {changed} tiles; autotile: fixed {autoFixed} cells by rule"
                 : $"Replaced all {changed} tiles");
+        _tileErase = prevErase;
         Invalidate();
     }
 
@@ -1347,9 +1374,15 @@ public sealed class CanvasPanel : Control
         Invalidate();
     }
 
-    private void MoveTilesDrag(PointF world)
+    private void MoveTilesDrag(PointF world, Point screen)
     {
         if (_doc == null || _tileMoveOrig.Count == 0) return;
+        // Same dead zone as MoveDrag: a 1px flick must not shift tiles and must not push an undo entry.
+        if (!_dragStarted)
+        {
+            if (!MovedPastDeadZone(screen)) return;
+            _dragStarted = true;
+        }
         int dx = (int)MathF.Round(world.X - _dragStartWorld.X);
         int dy = (int)MathF.Round(world.Y - _dragStartWorld.Y);
         if (SnapGrid)
@@ -1463,6 +1496,7 @@ public sealed class CanvasPanel : Control
         _dragStartScreen = e.Location;
         _dragStartWorld = ScreenToWorld(e.Location);
         _lastWorld = _dragStartWorld;
+        _dragStarted = false;   // every press starts inside the dead zone (see MovedPastDeadZone)
         _clickHits = null;   // The hit stack from the previous click is voided (the select tool refills it in StartSelect)
         // On middle-button down, remember the instance under the cursor: if it barely moved on button-up, clone it (a drag still pans as before).
         _middlePick = e.Button == MouseButtons.Middle ? Pick(_dragStartWorld) : null;
@@ -1669,11 +1703,20 @@ public sealed class CanvasPanel : Control
     }
 
     /// <summary>Displacement from button-down to button-up < 3px (shared by middle-click cloning and the "pure click" test).</summary>
-    private bool ClickNotMoved(Point up)
+    private bool ClickNotMoved(Point up) => !MovedPastDeadZone(up);
+
+    /// <summary>
+    /// True once the pointer left the 3px dead zone around the button-down point. A move that never gets here is treated as a
+    /// click by every gesture (moving instances / moving tiles / middle-click cloning), so jitter cannot push an undo entry.
+    /// </summary>
+    private bool MovedPastDeadZone(Point screen) => MovedPastDeadZone(_dragStartScreen, screen);
+
+    /// <summary>Test seam: the same 3px dead zone a real press-and-release uses (pure, no instance state).</summary>
+    internal static bool MovedPastDeadZone(Point from, Point to)
     {
-        int dx = up.X - _dragStartScreen.X;
-        int dy = up.Y - _dragStartScreen.Y;
-        return dx * dx + dy * dy < 9;
+        int dx = to.X - from.X;
+        int dy = to.Y - from.Y;
+        return dx * dx + dy * dy >= 9;
     }
 
     /// <summary>Instance identifier for the status bar: "object name #InstanceID" (same reading as the right-click menu's "Target:").</summary>
@@ -1728,6 +1771,14 @@ public sealed class CanvasPanel : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        // Task 22: a button-up that lands outside the canvas (focus switched mid-drag by Ctrl+F / Alt+Tab, capture lost) never
+        // reaches OnMouseUp. Without this guard the stroke would keep painting on every later move with no button held, and a
+        // shape stroke would never commit. End the gesture on the first button-less move instead.
+        if ((_drag != DragMode.None || _placeTracker.Active) && Control.MouseButtons == MouseButtons.None)
+        {
+            EndDragWithoutMouseUp();
+            return;
+        }
         var world = ScreenToWorld(e.Location);
         _lastWorld = world;
         if (_doc?.Room != null) CursorMoved?.Invoke(world);
@@ -1753,7 +1804,7 @@ public sealed class CanvasPanel : Control
                 Invalidate();
                 return;
             case DragMode.MoveTiles:
-                MoveTilesDrag(world);
+                MoveTilesDrag(world, e.Location);
                 return;
             case DragMode.TilePaint:
                 TilePaintDrag(world);
@@ -1771,7 +1822,7 @@ public sealed class CanvasPanel : Control
                 Invalidate();
                 return;
             case DragMode.MoveInstances:
-                MoveDrag(world);
+                MoveDrag(world, e.Location);
                 return;
             case DragMode.Rubber:
                 _rubberEndWorld = world;
@@ -1788,9 +1839,15 @@ public sealed class CanvasPanel : Control
         Invalidate();
     }
 
-    private void MoveDrag(PointF world)
+    private void MoveDrag(PointF world, Point screen)
     {
         if (_doc == null || _dragOrig.Count == 0) return;
+        // Task 22: stay put until the pointer really left the dead zone; only then does the drag begin (push undo, write coordinates).
+        if (!_dragStarted)
+        {
+            if (!MovedPastDeadZone(screen)) return;
+            _dragStarted = true;
+        }
         int dx = (int)MathF.Round(world.X - _dragStartWorld.X);
         int dy = (int)MathF.Round(world.Y - _dragStartWorld.Y);
         if (SnapGrid)
@@ -1800,7 +1857,16 @@ public sealed class CanvasPanel : Control
             dx = nx - _dragOrig[0].X;
             dy = ny - _dragOrig[0].Y;
         }
-        if (dx == 0 && dy == 0) return;
+        if (dx == 0 && dy == 0)
+        {
+            // Task 22: dragging back onto the start must put the instances back on the start. This branch used to return
+            // without writing anything, so they stayed at the last non-zero offset while the cursor was back home, and the
+            // pushed undo entry (see below) looked like a move that "did nothing".
+            if (_dragMoved)
+                foreach (var (inst, ox, oy) in _dragOrig) { inst.X = ox; inst.Y = oy; }
+            Invalidate();
+            return;
+        }
         if (!_dragUndoPushed)
         {
             _doc.PushUndo($"Move {_dragOrig.Count} entities");
@@ -1844,9 +1910,10 @@ public sealed class CanvasPanel : Control
             }
             else if (_drag == DragMode.MoveInstances && _dragMoved)
             {
-                _doc.MarkDirty(_doc.RoomName());
-                RefreshRoom();
-                Edited?.Invoke();
+                // Dragged back onto the start position: nothing really moved, so drop the entry instead of leaving a
+                // no-op step on the undo stack (Ctrl+Z would then look like it did nothing).
+                if (InstancesMovedFromOrigin()) MarkDragLanded();
+                else _doc.DiscardLastUndo();
             }
             // Pure click (no drag): when several instances are stacked in one place, cycle the selection (P0-9).
             else if (_drag == DragMode.MoveInstances && !_dragMoved) CycleOverlappingPick();
@@ -1858,24 +1925,13 @@ public sealed class CanvasPanel : Control
             else if (_drag == DragMode.TileRubber) CommitTileRubber();
             else if (_drag == DragMode.MoveTiles && _tileMoveMoved)
             {
-                _doc.MarkDirty(_doc.RoomName());
-                RefreshRoom();
-                Edited?.Invoke();
+                if (TilesMovedFromOrigin()) MarkDragLanded();
+                else _doc.DiscardLastUndo();
             }
             else if (_drag == DragMode.TilePaint && _tileStrokeChanged == 0) _doc.DiscardLastUndo();
         }
         Cursor = Tool == EditorTool.Pan ? Cursors.Hand : Cursors.Cross;
-        _drag = DragMode.None;
-        _tileLastCell = null;
-        _dragOrig.Clear();
-        _dragUndoPushed = false;
-        _dragMoved = false;
-        _middlePick = null;
-        _placeTracker.End();
-        _clickHits = null;
-        _tileMoveOrig.Clear();
-        _tileMoveUndoPushed = false;
-        _tileMoveMoved = false;
+        ResetDragState();
         Invalidate();
         // The menu only pops after the right button is released (see the _menuPending comment). Putting it after the state cleanup keeps the menu's nested message loop
         // from interfering with the drag state.
@@ -1893,6 +1949,106 @@ public sealed class CanvasPanel : Control
                 if (!IsDisposed && IsHandleCreated) ContextRequested?.Invoke(hit, screen);
             }));
         }
+    }
+
+    /// <summary>Clears every piece of per-gesture state. Shared by button-up, "capture lost" and Esc, so all three end a drag identically.</summary>
+    private void ResetDragState()
+    {
+        _drag = DragMode.None;
+        _tileLastCell = null;
+        _dragOrig.Clear();
+        _dragUndoPushed = false;
+        _dragMoved = false;
+        _dragStarted = false;
+        _middlePick = null;
+        _placeTracker.End();
+        _clickHits = null;
+        _tileMoveOrig.Clear();
+        _tileMoveUndoPushed = false;
+        _tileMoveMoved = false;
+    }
+
+    /// <summary>Whether the dragged instances are somewhere other than where the drag started (dragging back = no change).</summary>
+    private bool InstancesMovedFromOrigin()
+    {
+        foreach (var (inst, ox, oy) in _dragOrig)
+            if (inst.X != ox || inst.Y != oy) return true;
+        return false;
+    }
+
+    private bool TilesMovedFromOrigin()
+    {
+        foreach (var (tile, ox, oy) in _tileMoveOrig)
+            if (tile.X != ox || tile.Y != oy) return true;
+        return false;
+    }
+
+    /// <summary>Reports "a gesture really changed the document": mark dirty, refresh the cached render, tell the host.</summary>
+    private void MarkDragLanded()
+    {
+        if (_doc?.Room == null) return;
+        _doc.MarkDirty(_doc.RoomName());
+        RefreshRoom();
+        Edited?.Invoke();
+    }
+
+    /// <summary>
+    /// Finishes the running gesture when its button-up never arrived (focus switched mid-drag, capture lost).
+    /// What already landed on the room stays - it is a real edit - and is marked dirty; a preview that was never
+    /// committed (rectangle / marquee) is simply dropped. The drag state is reset so a button-less move cannot keep painting.
+    /// </summary>
+    private void EndDragWithoutMouseUp()
+    {
+        bool landed = _dragUndoPushed || _tileMoveUndoPushed || _placeTracker.Count > 0 ||
+                      (_drag == DragMode.TilePaint && _tileStrokeChanged > 0);
+        if (landed) MarkDragLanded();
+        else if (_drag == DragMode.TilePaint) _doc?.DiscardLastUndo();   // the stroke pushed an entry but painted nothing
+        if (_drag == DragMode.Pan) _offset = _panStartOffset;            // a pan preview that never finished goes back
+        ResetDragState();
+        Hint?.Invoke("Mouse button was released outside the canvas: the drag was ended");
+        Invalidate();
+    }
+
+    /// <summary>
+    /// Esc / "cancel" entry point: rolls back the edits the running gesture already made and resets it. Returns false when
+    /// no gesture is running, so the caller falls through to its ordinary clear-selection behaviour. Gestures that only
+    /// previewed something (rectangle, marquee, pan) just drop the preview.
+    /// </summary>
+    public bool CancelActiveDrag()
+    {
+        // Task 22: continuous placement keeps _drag at None (it has its own tracker), so it needs to be cancelled too -
+        // otherwise Esc and Ctrl+Z during a place-drag kept placing and undid the previous edit instead.
+        if (_drag == DragMode.None && !_placeTracker.Active) return false;
+        string what = _drag switch
+        {
+            DragMode.None => "placing entities",
+            DragMode.MoveInstances => "moving entities",
+            DragMode.MoveTiles => "moving tiles",
+            DragMode.TilePaint => "painting tiles",
+            DragMode.TileShape => "drawing tiles",
+            DragMode.TileRubber => "selecting tiles",
+            DragMode.Rubber => "selecting entities",
+            _ => "panning",
+        };
+        bool rolled = false;
+        if (_doc != null)
+        {
+            // Only gestures that already wrote to the room have an entry to roll back. The paint stroke pushes its entry on
+            // button-down, so a stroke that painted nothing must discard it instead of rolling it back.
+            if (_dragUndoPushed || _tileMoveUndoPushed || _placeTracker.Count > 0 ||
+                (_drag == DragMode.TilePaint && _tileStrokeChanged > 0))
+                rolled = _doc.RollbackLastUndo();
+            else if (_drag == DragMode.TilePaint)
+                _doc.DiscardLastUndo();
+            if (_drag == DragMode.Pan) _offset = _panStartOffset;
+        }
+        ResetDragState();
+        if (rolled) RefreshRoom();
+        Hint?.Invoke(rolled
+            ? "Cancelled (" + what + "); the changes this drag already made were rolled back"
+            : "Cancelled (" + what + ")");
+        Invalidate();
+        return true;
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
