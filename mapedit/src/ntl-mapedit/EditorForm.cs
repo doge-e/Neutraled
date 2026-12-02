@@ -96,6 +96,9 @@ public sealed class EditorForm : Form
     private readonly List<LayerRow> _layerRows = new();
     private int _pasteSerial;
     private readonly List<ObjectRow> _objRows = new();
+    /// <summary>Task 23: the object row the object context menu acts on. Right-clicking a row does not change the
+    /// list selection (that would also switch the canvas to the place tool), so the hit row is remembered here.</summary>
+    private ObjectRow? _objMenuRow;
     private readonly List<TileRow> _tileRows = new();
 
     private readonly List<Button> _toolButtons = new();
@@ -1492,17 +1495,48 @@ public sealed class EditorForm : Form
         };
         var objMenu = new ContextMenuStrip { BackColor = Theme.Bg1, ForeColor = Theme.Text };
         var objVanillaItem = new ToolStripMenuItem("View Vanilla Interaction / Events...");
-        objVanillaItem.Click += (s, e) => ShowObjectVanillaViewer(SelectedObjectRow()?.Obj);
+        objVanillaItem.Click += (s, e) => ShowObjectVanillaViewer(MenuObjectRow()?.Obj);
         objMenu.Items.Add(objVanillaItem);
         // Dynamically created objects (with no instance on the canvas) must also go straight to dialogue editing — this is the entry for "align entity interactions with vanilla".
         var objDialogueItem = new ToolStripMenuItem("Edit This Object's Vanilla Dialogue...");
         objDialogueItem.Click += (s, e) =>
         {
-            var rowObj = SelectedObjectRow()?.Obj;
+            var rowObj = MenuObjectRow()?.Obj;
             if (rowObj == null) return;
             EditVanillaDialogue(GameData.Name(rowObj.Name), new[] { rowObj });
         };
         objMenu.Items.Add(objDialogueItem);
+        // Task 23: the object list answers "is this object here?" and "what is it?"; this answers "where did I place it?"
+        // (read-only scan over the loaded rooms - no instance, object or serialization changes).
+        var objUsageItem = new ToolStripMenuItem("Find Rooms Using This Object...");
+        objUsageItem.Click += (s, e) =>
+        {
+            var usageRow = MenuObjectRow();
+            if (usageRow != null) ShowObjectUsage(usageRow);
+        };
+        objMenu.Items.Add(objUsageItem);
+        // Right-clicking a row must act on that row: the list selection is left alone (selecting also arms the place
+        // tool, which would fire just because the user wanted to look something up), so the hit row is captured here.
+        _objList.MouseDown += (s, e) =>
+        {
+            if (e.Button != MouseButtons.Right) return;
+            int hit = _objList.IndexFromPoint(e.Location);
+            _objMenuRow = hit >= 0 && hit < _objRows.Count ? _objRows[hit] : null;
+        };
+        var objTargetItem = new ToolStripMenuItem("Target: (no object)") { Enabled = false, ForeColor = Theme.TextDim };
+        objMenu.Items.Insert(0, objTargetItem);
+        objMenu.Items.Insert(1, new ToolStripSeparator());
+        objMenu.Opening += (s, e) =>
+        {
+            var menuTarget = MenuObjectRow();
+            if (menuTarget == null)
+            {
+                e.Cancel = true;
+                return;
+            }
+            objTargetItem.Text = MerLang.T("Target:") + " " + menuTarget.Name;
+            objTargetItem.ForeColor = Theme.TextDim;
+        };
         _objList.ContextMenuStrip = objMenu;
         _objFilter.TextChanged += (s, e) => RebuildObjectList();
         panel.Controls.Add(_objList, 0, 5);
@@ -3109,6 +3143,9 @@ public sealed class EditorForm : Form
         int i = _objList.SelectedIndex;
         return i >= 0 && i < _objRows.Count ? _objRows[i] : null;
     }
+
+    /// <summary>Task 23: the object the context menu acts on — the row under the right-click, else the list selection.</summary>
+    private ObjectRow? MenuObjectRow() => _objMenuRow ?? SelectedObjectRow();
 
     private void ShowObjectVanillaViewer(UndertaleGameObject? obj)
     {
@@ -6840,6 +6877,50 @@ public sealed class EditorForm : Form
             if (gen != null) _statusLeft.Text += ModStatusSuffix(gen);
         }
         RebuildInspector();
+    }
+
+    /// <summary>
+    /// Task 23: lists the rooms that place this object (read-only) and jumps to the row the user picks.
+    /// A chapter can have hundreds of rooms, so "which room uses obj_x?" used to mean opening rooms one by one.
+    /// </summary>
+    private void ShowObjectUsage(ObjectRow row)
+    {
+        if (_doc?.Game == null) return;
+        var uses = ObjectUsage.Scan(_doc.Game.Rooms, row.Name);
+        if (uses.Count == 0)
+        {
+            SetStatusLine(string.Format("{0} is not placed in any room of this chapter", row.Name));
+            return;
+        }
+        using var dlg = new ObjectUsageDialog(row.Name, uses);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Chosen == null) return;
+        JumpToObjectUse(row.Name, dlg.Chosen);
+    }
+
+    /// <summary>Opens the room a <see cref="ObjectUse"/> points at and selects the instance closest to the recorded coordinates.</summary>
+    private void JumpToObjectUse(string objName, ObjectUse use)
+    {
+        if (_doc == null) return;
+        var room = _doc.Game.Rooms.FirstOrDefault(r =>
+            string.Equals(GameData.Name(r.Name), use.RoomName, StringComparison.OrdinalIgnoreCase));
+        if (room == null)
+        {
+            SetStatusLine("Room not found: " + use.RoomName);
+            return;
+        }
+        if (!ReferenceEquals(room, _doc.Room))
+        {
+            _doc.OpenRoom(room);
+            _canvas.FitToView();
+            RebuildRoomList();
+            RebuildLayers();
+            RebuildObjectList();
+            RebuildTileList();
+            UpdateTitle();
+        }
+        // LocateInstanceOnCanvas picks the instance nearest to (X, Y) in the *current* room and scrolls it into view.
+        LocateInstanceOnCanvas(objName, use.X, use.Y);
+        UpdateStatus();
     }
 
     /// <summary>

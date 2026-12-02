@@ -1729,6 +1729,56 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: object-usage]
+            if (Want("object-usage"))
+            {
+            // ---------------- task 23: "where is this object placed?" ----------------
+            {
+                using var gdUse = new GameData(liveWin);
+                var objUse = gdUse.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null);
+                if (objUse == null)
+                {
+                    Note("SKIP object-usage: this data has no object with a sprite");
+                }
+                else
+                {
+                    string useName = GameData.Name(objUse.Name);
+                    var roomUA = RoomEdit.CreateBlankRoom(gdUse.Data, gdUse.Rooms.First(), "room_usage_a");
+                    var roomUB = RoomEdit.CreateBlankRoom(gdUse.Data, gdUse.Rooms.First(), "room_usage_b");
+                    var roomUC = RoomEdit.CreateBlankRoom(gdUse.Data, gdUse.Rooms.First(), "room_usage_c");
+                    var layerUA = RoomEdit.AddInstanceLayer(gdUse.Data, roomUA, "UsageLayerA", 0);
+                    var layerUB = RoomEdit.AddInstanceLayer(gdUse.Data, roomUB, "UsageLayerB", 0);
+                    RoomEdit.AddInstanceLayer(gdUse.Data, roomUC, "UsageLayerC", 0);
+                    RoomEdit.AddInstance(gdUse.Data, roomUA, layerUA, objUse, 12, 34);
+                    RoomEdit.AddInstance(gdUse.Data, roomUA, layerUA, objUse, 56, 78);
+                    RoomEdit.AddInstance(gdUse.Data, roomUB, layerUB, objUse, 90, 91);
+                    var roomsUse = new List<UndertaleRoom> { roomUA, roomUB, roomUC };
+                    var hitsUse = ObjectUsage.Scan(roomsUse, useName);
+                    Check(hitsUse.Count == 2, $"object-usage: only rooms that place the object are listed (got {hitsUse.Count})");
+                    Check(hitsUse[0].RoomName == "room_usage_a" && hitsUse[0].Count == 2, $"object-usage: a room with two instances reports count 2 (got {hitsUse[0].RoomName}/{hitsUse[0].Count})");
+                    Check(hitsUse[0].X == 12f && hitsUse[0].Y == 34f, "object-usage: the first instance coordinates are reported");
+                    Check(hitsUse[1].RoomName == "room_usage_b" && hitsUse[1].Count == 1, "object-usage: records keep the room order");
+                    Check(ObjectUsage.Scan(roomsUse, useName.ToUpperInvariant()).Count == 2, "object-usage: object names match case-insensitively");
+                    Check(ObjectUsage.Scan(roomsUse, "zzz_no_such_object").Count == 0, "object-usage: an unknown object lists no rooms");
+                    Check(ObjectUsage.Scan(roomsUse, "").Count == 0 && ObjectUsage.Scan(roomsUse, "   ").Count == 0, "object-usage: an empty name lists no rooms");
+                    var legacyUse = new UndertaleRoom.GameObject { ObjectDefinition = objUse, X = 5, Y = 6, InstanceID = 777001 };
+                    roomUC.GameObjects.Add(legacyUse);
+                    var withLegacyUse = ObjectUsage.Scan(roomsUse, useName);
+                    var legacyHit = withLegacyUse.FirstOrDefault(u => u.RoomName == "room_usage_c");
+                    Check(withLegacyUse.Count == 3, $"object-usage: an instance that only lives in room.GameObjects is found too (rooms={withLegacyUse.Count})");
+                    Check(legacyHit != null && legacyHit.Count == 1 && legacyHit.X == 5f, "object-usage: the legacy flat instance is counted for its room");
+                    roomUC.GameObjects.Remove(legacyUse);
+                    var blankUse = new UndertaleRoom.GameObject { X = 0, Y = 0, InstanceID = 777002 };
+                    roomUB.GameObjects.Add(blankUse);
+                    Check(ObjectUsage.Scan(roomsUse, useName).Count == 2, "object-usage: object-less placeholder instances are ignored");
+                    roomUB.GameObjects.Remove(blankUse);
+                    Check(MerLang.HasTranslation("Find Rooms Using This Object...") && MerLang.HasTranslation("Target: (no object)") && MerLang.HasTranslation("Go to room"), "object-usage: the context-menu and dialog entry points are translated");
+                    Check(MerLang.HasTranslation("Rooms using this object ({0})") && MerLang.HasTranslation("First instance"), "object-usage: the dialog title format and column header are translated too");
+                    Check(string.Format("Rooms using this object ({0})", 3).Contains("(3)"), "object-usage: the dialog title format keeps the count");
+                }
+            }
+            }
+
             // [group: layers]
             if (Want("layers"))
             {
@@ -4792,6 +4842,7 @@ public static class MapeditSelfTest
         new("autotile",        "autotile rule learning + placement neighborhood correction", 35),
         new("autotile-units",  "autotile pixel cells vs native grid cells (brush / drag / shape / bucket / offset / zoom / edges)", 14),
         new("undo-cancel",     "drag dead zone / gesture cancel / undo rollback, dirty state and vanished rooms", 27),
+        new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),
