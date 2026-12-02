@@ -116,4 +116,52 @@ public static class RoomListNav
         }
         return (rows, SelectedRowAfterRebuild(selectable, current));
     }
+
+    // ------------------------------------------------------------ task 21: filter discoverability
+
+    /// <summary>
+    /// Where the filter text hits the room name (first case-insensitive occurrence). Used by the owner-drawn row to paint the
+    /// matched characters with a highlight instead of leaving the user to eyeball which part matched.
+    /// Returns (-1, 0) when the filter is empty or does not occur.
+    /// </summary>
+    public static (int Start, int Length) MatchSpan(string? name, string? filter)
+    {
+        string f = (filter ?? string.Empty).Trim();
+        if (f.Length == 0) return (-1, 0);
+        int at = (name ?? string.Empty).IndexOf(f, StringComparison.OrdinalIgnoreCase);
+        return at < 0 ? (-1, 0) : (at, f.Length);
+    }
+
+    /// <summary>
+    /// Number of real rooms in the flow entries: group headers are separators, not rooms, so they are never counted
+    /// (the counter must not read "149 / 147").
+    /// </summary>
+    public static int CountRooms(IReadOnlyList<RoomFlowEntry>? entries)
+    {
+        int n = 0;
+        if (entries == null) return 0;
+        for (int i = 0; i < entries.Count; i++)
+            if (entries[i] != null && !entries[i].IsHeader) n++;
+        return n;
+    }
+
+    /// <summary>Number of real room rows a rebuilt list actually shows (group headers excluded).</summary>
+    public static int CountRoomRows(IReadOnlyList<RoomListRow>? rows)
+    {
+        int n = 0;
+        if (rows == null) return 0;
+        for (int i = 0; i < rows.Count; i++)
+            if (rows[i] != null && !rows[i].IsHeader) n++;
+        return n;
+    }
+
+    /// <summary>"12 / 147": the number of matching rooms out of all real rooms. Always the same shape so the label never jumps around.</summary>
+    public static string CountLabel(int matched, int total) => matched.ToString() + " / " + total.ToString();
+
+    /// <summary>
+    /// True when a filter is active but no room matches: the list then shows the "no rooms match" hint instead of an
+    /// empty (and easily mistaken for a broken) box. An empty list without a filter is not an empty result.
+    /// </summary>
+    public static bool IsEmptyResult(string? filter, int matched)
+        => (filter ?? string.Empty).Trim().Length > 0 && matched == 0;
 }

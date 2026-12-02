@@ -4548,6 +4548,38 @@ public static class MapeditSelfTest
                     && RoomListNav.SelectedRowAfterRebuild(null, rlPickRoom) == -1
                     && RoomListNav.SelectedRowAfterRebuild(new UndertaleRoom?[] { rlPickRoom }, null) == -1,
                     "roomlist: SelectedRowAfterRebuild is -1 for an empty list, a null list or no open room");
+
+                // ---------------- task 21: filter discoverability (counter / empty hint / hit highlight) ----------------
+                // The list used to say nothing about how much the filter kept, and an empty result was an empty box that
+                // looked like a broken list. These assertions pin the pure decisions behind the counter, the hint and the
+                // highlighted characters; the drawing itself is verified by eye in the GUI pass.
+                Check(RoomListNav.MatchSpan("room_krisroom", "") == (-1, 0)
+                    && RoomListNav.MatchSpan("room_krisroom", "   ") == (-1, 0),
+                    "roomlist: no filter means no highlighted span");
+                Check(RoomListNav.MatchSpan("room_krisroom", "kris") == (5, 4),
+                    "roomlist: the highlighted span is the first case-insensitive occurrence");
+                Check(RoomListNav.MatchSpan("room_krisroom", "KRISROOM") == (5, 8) && RoomListNav.MatchSpan("room_krisroom", "zzz") == (-1, 0),
+                    "roomlist: the span keeps the filter's length and a miss yields (-1, 0)");
+                Check(RoomListNav.MatchSpan("abc", " b ") == (1, 1),
+                    "roomlist: the filter is trimmed before matching (same rule as MatchesFilter)");
+                int rlRealRooms = RoomListNav.CountRooms(rlEntries);
+                Check(rlRealRooms > 0 && rlRealRooms < rlEntries.Count,
+                    "roomlist: the counter counts real rooms, not group headers (" + rlRealRooms + " of " + rlEntries.Count + " rows)");
+                Check(RoomListNav.CountRoomRows(rlAll.Rows) == rlRealRooms,
+                    "roomlist: with no filter every real room is listed and counted");
+                Check(RoomListNav.CountRoomRows(rlFiltered.Rows) > 0 && RoomListNav.CountRoomRows(rlFiltered.Rows) < rlRealRooms,
+                    "roomlist: a filter that matches some rooms counts fewer than all of them");
+                Check(RoomListNav.CountRoomRows(rlEmpty.Rows) == 0 && RoomListNav.IsEmptyResult("zzz-no-such-room-zzz", 0),
+                    "roomlist: a filter that matches nothing is an empty result (the list is replaced by the hint)");
+                Check(!RoomListNav.IsEmptyResult("", 0) && !RoomListNav.IsEmptyResult("   ", 0) && !RoomListNav.IsEmptyResult(rlPick, 5),
+                    "roomlist: an empty result only counts while a filter is active");
+                Check(RoomListNav.CountLabel(12, 147) == "12 / 147" && RoomListNav.CountLabel(147, 147) == "147 / 147",
+                    "roomlist: the counter reads matched / total in both states");
+                var rlHitName = rlFiltered.Rows.First(r => !r.IsHeader).Name;
+                var rlHitSpan = RoomListNav.MatchSpan(rlHitName, rlPick);
+                Check(rlHitSpan.Start >= 0 && rlHitSpan.Start + rlHitSpan.Length <= rlHitName.Length
+                    && string.Equals(rlHitName.Substring(rlHitSpan.Start, rlHitSpan.Length), rlPick, StringComparison.OrdinalIgnoreCase),
+                    "roomlist: the highlighted span is inside the name and really equals the filter");
             }
             catch (Exception ex)
             {
@@ -4659,7 +4691,7 @@ public static class MapeditSelfTest
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds and reaches the sidecar", 10),
-        new("roomlist",        "room list filter / selection / name jump (task 19)", 19),
+        new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),
         new("bulk-fields",     "bulk property boxes refresh in place (task 20: no panel rebuild after a commit)", 9),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };

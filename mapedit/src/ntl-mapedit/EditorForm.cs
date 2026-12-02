@@ -32,6 +32,11 @@ public sealed class EditorForm : Form
     /// <summary>Maximum edge length of a room list thumbnail (row height is 36, leaving a margin).</summary>
     private const int RoomThumbSize = 32;
     private readonly TextBox _roomFilter = new();
+    /// <summary>task 21: "12 / 147" on the right of the "Room" header — how many rooms the filter matched out of all rooms, so a
+    /// narrow-looking list stops being ambiguous ("did the filter drop everything or is the list just scrolled?").</summary>
+    private readonly Label _roomCount = new();
+    /// <summary>task 21: shown in place of the room list when the filter matches nothing (an empty list otherwise looks like a broken list).</summary>
+    private readonly Label _roomEmptyHint = new();
     private readonly TextBox _objFilter = new();
     /// <summary>"This room only" toggle next to the object list: list only the objects actually used in the current room (on by default; 353 total objects are too hard to find).</summary>
     private readonly CheckBox _onlyRoomObjects = new();
@@ -851,7 +856,16 @@ public sealed class EditorForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 240));
 
-        panel.Controls.Add(BuildFilterHeader("Room", _roomFilter, "Filter rooms..."), 0, 0);
+        // task 21: the "12 / 147" counter rides on the header row (right-aligned) so it costs no vertical space.
+        _roomCount.AutoSize = false;
+        _roomCount.Width = 62;
+        _roomCount.Height = 20;
+        _roomCount.TextAlign = ContentAlignment.MiddleRight;
+        _roomCount.ForeColor = Theme.TextDim;
+        _roomCount.Font = RowFontSmall;
+        _roomCount.Margin = new Padding(0, 0, 8, 0);
+        _roomCount.Text = "";
+        panel.Controls.Add(BuildFilterHeader("Room", _roomFilter, "Filter rooms...", _roomCount), 0, 0);
 
         _roomList.Dock = DockStyle.Fill;
         _roomList.DrawMode = DrawMode.OwnerDrawFixed;
@@ -891,6 +905,14 @@ public sealed class EditorForm : Form
         // or a stale multi-selection made SelectedIndex point somewhere else.
         _roomList.MouseDoubleClick += (s, e) => ActivateRoomRowAtPoint(e.Location);
         _roomFilter.TextChanged += (s, e) => { if (!_syncingLists) RebuildRoomList(); };
+        // task 21: Esc inside the filter box clears the filter. The key table maps Esc to "clear selection", but a focused text
+        // box is exempt from it (Keymap.TextInputCommands), so this does not steal the canvas shortcut.
+        _roomFilter.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Escape) return;
+            e.SuppressKeyPress = true;
+            if (_roomFilter.Text.Length > 0) _roomFilter.Text = string.Empty;
+        };
         _roomList.ContextMenuStrip = BuildRoomContextMenu();
         _roomList.MouseDown += (s, e) =>
         {
@@ -910,7 +932,17 @@ public sealed class EditorForm : Form
         _roomList.MouseMove += (s, e) => OnRoomListMouseMove(e);
         _roomList.DragOver += (s, e) => { e.Effect = RoomReorderBlockedReason() == null ? DragDropEffects.Move : DragDropEffects.None; };
         _roomList.DragDrop += OnRoomListDragDrop;
-        panel.Controls.Add(_roomList, 0, 1);
+        // task 21: the "no rooms match" hint sits in the same cell as the list and is swapped in when nothing matched.
+        _roomEmptyHint.Dock = DockStyle.Fill;
+        _roomEmptyHint.TextAlign = ContentAlignment.MiddleCenter;
+        _roomEmptyHint.ForeColor = Theme.TextDim;
+        _roomEmptyHint.Font = RowFont;
+        _roomEmptyHint.Padding = new Padding(12, 0, 12, 0);
+        _roomEmptyHint.Visible = false;
+        var roomListHost = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Bg1 };
+        roomListHost.Controls.Add(_roomList);
+        roomListHost.Controls.Add(_roomEmptyHint);
+        panel.Controls.Add(roomListHost, 0, 1);
 
         var layerHeader = Theme.Header("Layer", 260);
         layerHeader.Dock = DockStyle.Fill;
@@ -1069,9 +1101,7 @@ public sealed class EditorForm : Form
         int nameWidth = Math.Max(20, e.Bounds.Right - rightReserve - textX);
         // A removed room no longer exists in the flow (door chains skip it); grey text makes it visibly "step back" in the list.
         Color nameColor = row.RemovedFromOrder ? Theme.TextDim : Theme.Text;
-        TextRenderer.DrawText(e.Graphics, prefix + row.Name, RowFont,
-            new Rectangle(textX, e.Bounds.Y, nameWidth, e.Bounds.Height),
-            nameColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        DrawRoomName(e, row, prefix, textX, nameWidth, nameColor);
         if (row.Tag.Length > 0)
             TextRenderer.DrawText(e.Graphics, row.Tag, RowFontSmall,
                 new Rectangle(e.Bounds.Right - 112, e.Bounds.Y, 42, e.Bounds.Height),
@@ -1080,6 +1110,58 @@ public sealed class EditorForm : Form
         TextRenderer.DrawText(e.Graphics, row.SizeText, RowMono,
             new Rectangle(e.Bounds.Right - 68, e.Bounds.Y, 62, e.Bounds.Height),
             Theme.TextDim, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+    }
+
+    /// <summary>
+    /// task 21: paints "flow number + room name" and highlights the characters the filter actually matched, so the user can
+    /// see WHY a row is in the list. Falls back to one ellipsised run when the text does not fit, which keeps the row
+    /// identical to the old rendering in that case (a highlight must never change the layout).
+    /// </summary>
+    private void DrawRoomName(DrawItemEventArgs e, RoomRow row, string prefix, int textX, int nameWidth, Color color)
+    {
+        string full = prefix + row.Name;
+        var span = RoomListNav.MatchSpan(row.Name, _roomFilter.Text);
+        if (span.Start < 0)
+        {
+            TextRenderer.DrawText(e.Graphics, full, RowFont, new Rectangle(textX, e.Bounds.Y, nameWidth, e.Bounds.Height),
+                color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            return;
+        }
+        const TextFormatFlags seg = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+        var unbounded = new Size(int.MaxValue, int.MaxValue);
+        int prefixW = prefix.Length == 0 ? 0 : TextRenderer.MeasureText(e.Graphics, prefix, RowFont, unbounded, TextFormatFlags.NoPadding).Width;
+        int fullW = TextRenderer.MeasureText(e.Graphics, full, RowFont, unbounded, TextFormatFlags.NoPadding).Width;
+        if (fullW > nameWidth)
+        {
+            TextRenderer.DrawText(e.Graphics, full, RowFont, new Rectangle(textX, e.Bounds.Y, nameWidth, e.Bounds.Height),
+                color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            return;
+        }
+        int x = textX;
+        if (prefix.Length > 0)
+        {
+            TextRenderer.DrawText(e.Graphics, prefix, RowFont, new Rectangle(x, e.Bounds.Y, prefixW + 2, e.Bounds.Height), color, seg);
+            x += prefixW;
+        }
+        string before = row.Name.Substring(0, span.Start);
+        string hit = row.Name.Substring(span.Start, span.Length);
+        string after = row.Name.Substring(span.Start + span.Length);
+        if (before.Length > 0)
+        {
+            int w = TextRenderer.MeasureText(e.Graphics, before, RowFont, unbounded, TextFormatFlags.NoPadding).Width;
+            TextRenderer.DrawText(e.Graphics, before, RowFont, new Rectangle(x, e.Bounds.Y, w + 2, e.Bounds.Height), color, seg);
+            x += w;
+        }
+        int hitW = TextRenderer.MeasureText(e.Graphics, hit, RowFont, unbounded, TextFormatFlags.NoPadding).Width;
+        using (var back = new SolidBrush(Theme.Accent))
+            e.Graphics.FillRectangle(back, new Rectangle(x, e.Bounds.Y + 7, hitW, e.Bounds.Height - 14));
+        TextRenderer.DrawText(e.Graphics, hit, RowFont, new Rectangle(x, e.Bounds.Y, hitW + 2, e.Bounds.Height), Theme.Bg0, seg);
+        x += hitW;
+        if (after.Length > 0)
+        {
+            int w = TextRenderer.MeasureText(e.Graphics, after, RowFont, unbounded, TextFormatFlags.NoPadding).Width;
+            TextRenderer.DrawText(e.Graphics, after, RowFont, new Rectangle(x, e.Bounds.Y, w + 2, e.Bounds.Height), color, seg);
+        }
     }
 
     private void DrawLayerRow(object? sender, DrawItemEventArgs e)
@@ -2083,6 +2165,17 @@ public sealed class EditorForm : Form
             // Task 19: filtering and "which row to select" moved to RoomListNav.BuildRows so the self-test can assert them
             // without opening a window (the old inline code fell back to the first row when nothing matched).
             var built = RoomListNav.BuildRows(entries, filter, _doc.IsRemovedFromOrder, _doc.Room);
+            // task 21: tell the user how much the filter actually kept, and say so explicitly when it kept nothing.
+            // "12 / 147" counts real rooms only (group headers are separators, never rooms).
+            int totalRooms = RoomListNav.CountRooms(entries);
+            int matchedRooms = RoomListNav.CountRoomRows(built.Rows);
+            _roomCount.Text = RoomListNav.CountLabel(matchedRooms, totalRooms);
+            bool noMatches = RoomListNav.IsEmptyResult(filter, matchedRooms);
+            _roomList.Visible = !noMatches;
+            _roomEmptyHint.Visible = noMatches;
+            if (noMatches)
+                _roomEmptyHint.Text = MerLang.T("No rooms match \"{0}\"", filter) + Environment.NewLine +
+                                      MerLang.T("Clear the filter box (Esc) to see all {0} rooms", totalRooms);
             _roomRows.Clear();
             foreach (var row in built.Rows)
             {
