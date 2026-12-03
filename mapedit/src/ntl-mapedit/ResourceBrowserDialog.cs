@@ -19,6 +19,8 @@ internal sealed class ResourceBrowserDialog : Form
     private readonly Label _summary = new();
     private readonly Dictionary<string, List<ResourceCatalog.Entry>> _cache = new();
     private List<ResourceCatalog.Entry> _rows = new();
+    private string _currentKey = "";
+    private ResourceUsage.Report? _usage;
 
     public ResourceBrowserDialog(GameData gd)
     {
@@ -124,11 +126,18 @@ internal sealed class ResourceBrowserDialog : Form
                 _cache[key] = rows;
             }
             _rows = rows;
+            _currentKey = key;
             _list.VirtualListSize = rows.Count;
             _list.Invalidate();
             _detail.Text = "(select a row to see all fields)";
             var cat = ResourceCatalog.Categories.FirstOrDefault(c => c.Key == key);
-            _summary.Text = $"{cat?.Label ?? key}: {rows.Count} items (read-only, from {Path.GetFileName(_gd.SourcePath)})";
+            var extra = key switch
+            {
+                "objects" when Usage().InstancesWithMissingObject.Count > 0 => $" · ⚠ {Usage().InstancesWithMissingObject.Count} room instances reference a missing object",
+                "sprites" when Usage().ObjectsWithMissingSprite.Count > 0 => $" · ⚠ {Usage().ObjectsWithMissingSprite.Count} objects reference a missing sprite",
+                _ => "",
+            };
+            _summary.Text = $"{cat?.Label ?? key}: {rows.Count} items (read-only, from {Path.GetFileName(_gd.SourcePath)})" + extra;
         }
         catch (Exception ex)
         {
@@ -155,6 +164,12 @@ internal sealed class ResourceBrowserDialog : Form
     {
         if (_list.SelectedIndices.Count == 0) return;
         int i = _list.SelectedIndices[0];
-        if (i >= 0 && i < _rows.Count) _detail.Text = _rows[i].Full;
+        if (i >= 0 && i < _rows.Count) _detail.Text = _rows[i].Full + ResourceUsage.Describe(_gd.Data, Usage(), _currentKey, _rows[i].Name);
     }
+
+    /// <summary>
+    /// The reference index is built once per dialog on first use (never in the row-paint path):
+    /// building it walks the model but loads no textures, so switching categories stays cheap.
+    /// </summary>
+    private ResourceUsage.Report Usage() => _usage ??= ResourceUsage.Build(_gd.Data);
 }

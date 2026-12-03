@@ -1779,6 +1779,62 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: resource-usage]
+            if (Want("resource-usage"))
+            {
+            // ---------------- task 26: who uses this resource? are any references dangling? ----------------
+            {
+                using var gdRef = new GameData(liveWin);
+                var rep = ResourceUsage.Build(gdRef.Data);
+                var objsRef = gdRef.Data.GameObjects?.Where(o => o != null).ToList() ?? new List<UndertaleGameObject>();
+                int spriteOwners = objsRef.Count(o => o.Sprite != null);
+                Check(rep.ScannedObjects == objsRef.Count, $"resource-usage: every object is scanned ({rep.ScannedObjects}/{objsRef.Count})");
+                int instDefs = 0, instTotal = 0;
+                foreach (var rm in gdRef.Data.Rooms ?? Enumerable.Empty<UndertaleRoom>())
+                {
+                    if (rm.Layers == null) continue;
+                    foreach (var ly in rm.Layers)
+                    {
+                        var listI = ly?.InstancesData?.Instances;
+                        if (listI == null) continue;
+                        foreach (var ins in listI)
+                        {
+                            instTotal++;
+                            if (ins?.ObjectDefinition != null) instDefs++;
+                        }
+                    }
+                }
+                Check(rep.ScannedInstances == instTotal && instTotal > 0, $"resource-usage: every instance is scanned ({rep.ScannedInstances}/{instTotal})");
+                Check(rep.SpriteUses.Values.Sum() + rep.ObjectsWithMissingSprite.Count == spriteOwners,
+                    "resource-usage: every object with a sprite is either counted against it or reported as a dangling reference");
+                Check(rep.ObjectInstanceUses.Values.Sum() + rep.InstancesWithMissingObject.Count == instDefs,
+                    "resource-usage: every instance with an object is either counted against it or reported as dangling");
+                var objRef = objsRef.FirstOrDefault(o => o.Sprite != null && !ResourceUsage.ObjectMissingSprite(gdRef.Data, o));
+                if (objRef == null) Note("SKIP resource-usage detail text: this data has no object whose sprite still exists");
+                else
+                {
+                    var objText = ResourceUsage.Describe(gdRef.Data, rep, "objects", GameData.Name(objRef.Name));
+                    Check(objText.Contains("References: placed by"), "resource-usage: an object detail says how many room instances place it");
+                    var sprText = ResourceUsage.Describe(gdRef.Data, rep, "sprites", GameData.Name(objRef.Sprite!.Name));
+                    Check(sprText.Contains("used by"), "resource-usage: a sprite detail says how many objects use it");
+                }
+                Check(ResourceUsage.Describe(gdRef.Data, rep, "objects", "zzz_no_such_object") == string.Empty,
+                    "resource-usage: an unknown name adds no reference text");
+                Check(ResourceUsage.Describe(gdRef.Data, rep, "sounds", "whatever") == string.Empty,
+                    "resource-usage: categories without a reference index add no text");
+                Check(ResourceUsage.ObjectMissingSprite(gdRef.Data, new UndertaleGameObject { Sprite = new UndertaleSprite() }),
+                    "resource-usage: a sprite that is not in data.Sprites is a dangling reference");
+                Check(!ResourceUsage.ObjectMissingSprite(gdRef.Data, new UndertaleGameObject()),
+                    "resource-usage: an object without a sprite is not a dangling reference");
+                Check(ResourceUsage.DescribeObject(0, false, "spr_x").Contains("no room instance"),
+                    "resource-usage: zero uses reads as 'no room instance', not a blank line");
+                Check(ResourceUsage.DescribeObject(1, true, "spr_x").Contains("Missing sprite: spr_x"),
+                    "resource-usage: a dangling sprite is named in the object detail");
+                Check(ResourceUsage.DescribeSprite(1).Contains("1 object") && ResourceUsage.DescribeSprite(2).Contains("2 objects"),
+                    "resource-usage: sprite use counts pluralise correctly");
+            }
+            }
+
             // [group: layers]
             if (Want("layers"))
             {
@@ -4946,6 +5002,7 @@ public static class MapeditSelfTest
         new("autotile-units",  "autotile pixel cells vs native grid cells (brush / drag / shape / bucket / offset / zoom / edges)", 14),
         new("undo-cancel",     "drag dead zone / gesture cancel / undo rollback, dirty state and vanished rooms", 27),
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
+        new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),
