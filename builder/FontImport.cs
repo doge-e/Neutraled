@@ -142,6 +142,9 @@ public static class FontImport
             }
             foreach (var s in sheets.Values) s.Dispose();
             if (kept.Count == 0) continue;
+            // Strip metadata before encoding: ImageMagick stamps tIME / date:create into every PNG,
+            // so the same pixels would produce different bytes on each deploy (same fix as PackExport).
+            page.Strip();
             var png = page.ToByteArray(MagickFormat.Png32);
             if (UpsertFont(data, def, png, pageW, pageH, kept))
             {
@@ -159,7 +162,10 @@ public static class FontImport
         if (placed.Count == 0) return false;
         var tex = new UndertaleEmbeddedTexture
         {
-            Name = data.Strings.MakeString("ntl_font_" + Guid.NewGuid().ToString("N")[..8]),
+            // Seed from the layout, not the PNG bytes: ImageMagick's encoder is not byte-stable
+            // across runs, and a name that follows the encoder would keep the artifact irreproducible.
+            Name = data.Strings.MakeString(DeterministicName.Of("ntl_font_",
+                def.Name + "|" + pageW + "x" + pageH + "|" + placed.Count + "|" + placed[0].g.Char + "," + placed[^1].g.Char)),
             Scaled = 1,
             GeneratedMips = 0,
             TextureExternal = false,
@@ -171,7 +177,8 @@ public static class FontImport
 
         var tpi = new UndertaleTexturePageItem
         {
-            Name = data.Strings.MakeString("ntl_fonttpi_" + Guid.NewGuid().ToString("N")[..8]),
+            Name = data.Strings.MakeString(DeterministicName.Of("ntl_fonttpi_",
+                def.Name + "|" + pageW + "x" + pageH + "|" + placed.Count + "|" + placed[0].g.Char + "," + placed[^1].g.Char)),
             SourceX = 0, SourceY = 0,
             SourceWidth = (ushort)pageW, SourceHeight = (ushort)pageH,
             TargetX = 0, TargetY = 0,

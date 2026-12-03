@@ -88,12 +88,18 @@ public static class SpriteImport
 
         // 2) Write the texture pages (EmbeddedTexture)
         var pageItems = new List<UndertaleEmbeddedTexture>();
-        foreach (var pg in pages)
+        for (int pageIdx = 0; pageIdx < pages.Count; pageIdx++)
         {
+            var pg = pages[pageIdx];
+            pg.Strip();   // tIME / date:create would make the same pixels encode to different bytes
             var png = pg.ToByteArray(MagickFormat.Png32);
             var tex = new UndertaleEmbeddedTexture
             {
-                Name = data.Strings.MakeString("ntl_page_" + Guid.NewGuid().ToString("N")[..8]),
+                // The seed describes this page's layout: which definition/frame files landed on it. Page size
+                // alone would let two different imports with the same page size claim one name (the Guid
+                // suffix used to make that impossible), and the layout is stable across runs.
+                Name = data.Strings.MakeString(DeterministicName.Of("ntl_page_", "page" + pageIdx + "|" + PageSize + "|" +
+                    string.Join(",", placed.Where(pp => pp.pageIndex == pageIdx).Select(pp => pp.def.Name + ":" + pp.frame.File)))),
                 Scaled = 1,
                 GeneratedMips = 0,
                 TextureExternal = false,
@@ -114,7 +120,8 @@ public static class SpriteImport
             int w = (int)img.Width, h = (int)img.Height;
             var tpi = new UndertaleTexturePageItem
             {
-                Name = data.Strings.MakeString("ntl_tpi_" + Guid.NewGuid().ToString("N")[..8]),
+                Name = data.Strings.MakeString(DeterministicName.Of("ntl_tpi_",
+                    def.Name + "|f" + def.Frames.IndexOf(fr) + "|" + sx + "," + sy + "|" + w + "x" + h)),
                 SourceX = (ushort)sx,
                 SourceY = (ushort)sy,
                 SourceWidth = (ushort)w,

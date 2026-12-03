@@ -214,6 +214,22 @@ Check 'self-check failure: the reason is stated' ($r1.Text.Contains('部署后�
 Check 'self-check failure: no signature is left behind' (-not $sigAfterFail) ('sig=' + $sigAfterFail)
 Check 'self-check failure: the next run redeploys instead of skipping' (($r2.Exit -ne 0) -and (-not $r2.Text.Contains('[跳过] chapter1'))) ('exit=' + $r2.Exit)
 
+Write-Host ''
+Write-Host '[10] the deploy product is reproducible (task 40)'
+# Two runs of the same inputs used to differ: generated texture names carried a Guid, and the
+# PNG encoder stamped tIME / date:create into the bytes. Both are fixed, so this must now be stable.
+if (Test-Path -LiteralPath $live) { Set-ItemProperty -LiteralPath $live -Name IsReadOnly -Value $false }
+Copy-Item -LiteralPath $orig1 -Destination $live -Force
+$rA = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+$shaA = Sha $live
+Remove-Item -LiteralPath $sig -Force -ErrorAction SilentlyContinue
+$rB = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+$shaB = Sha $live
+Check 'reproducible product: both runs exit 0' (($rA.Exit -eq 0) -and ($rB.Exit -eq 0)) ('exit=' + $rA.Exit + '/' + $rB.Exit)
+Check 'reproducible product: the same inputs produce the same bytes' (($shaA -ne '') -and ($shaA -eq $shaB)) ('sha=' + $shaA.Substring(0, 16) + ' vs ' + $shaB.Substring(0, 16))
+$rC = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+Check 'reproducible product: an unchanged deploy is then skipped' (($rC.Exit -eq 0) -and $rC.Text.Contains('[跳过] chapter1')) 'skip after a reproducible write'
+
 $fail = @($script:results | Where-Object { -not $_.Pass })
 Write-Host ''
 Write-Host ('===== ' + $script:results.Count + ' checks, ' + $fail.Count + ' failed =====')

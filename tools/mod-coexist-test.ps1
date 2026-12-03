@@ -135,6 +135,32 @@ Check (($r.Exit -eq 0) -and (-not $r.Text.Contains('[跳过] chapter1'))) 'remov
 Check (-not (ReadManifest $manMods).Contains('probe.zzz')) 'removed mod: gone from the runtime list' 'manifest'
 Check ((SigLine 1) -ne $sigTwo) 'removed mod: signature changed' 'sig'
 
+
+Write-Host ''
+Write-Host '[8] an edit that keeps size AND mtime still invalidates the deploy (task 40)'
+# A sync tool that restores timestamps (robocopy /COPY:DAT, git checkout, archive extraction) can change a
+# script without changing its length or its mtime. size+timestamp alone reports "content unchanged" and the
+# old script keeps running, so the signature now carries a content hash for small files.
+$gml = Join-Path $modsRoot 'aaa-probe\author\chapter1\gml\main.gml'
+$r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+Check ($r.Text.Contains('[跳过] chapter1')) 'same-size edit: the unchanged baseline is skipped first' 'baseline skip'
+$sigBefore = SigLine 1
+$mtime = (Get-Item $gml).LastWriteTimeUtc
+Start-Sleep -Milliseconds 1100
+$bytes = [IO.File]::ReadAllBytes($gml)
+$text = [Text.Encoding]::UTF8.GetString($bytes)
+$edited = $text.Replace('probe.aaa', 'probe.bbb')
+Check ($edited.Length -eq $text.Length) 'same-size edit: the replacement keeps the byte length' 'length'
+[IO.File]::WriteAllBytes($gml, [Text.Encoding]::UTF8.GetBytes($edited))
+(Get-Item $gml).LastWriteTimeUtc = $mtime
+Check (((Get-Item $gml).Length -eq $bytes.Length) -and ((Get-Item $gml).LastWriteTimeUtc -eq $mtime)) 'same-size edit: size and mtime are identical to before' 'fixture'
+$r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+$sigAfter = SigLine 1
+Check ($sigAfter -ne $sigBefore) 'same-size edit: the signature notices the new content' ('sig ' + $sigBefore.Substring(0, 8) + ' -> ' + $sigAfter.Substring(0, 8))
+Check (($r.Exit -eq 0) -and (-not $r.Text.Contains('[跳过] chapter1'))) 'same-size edit: the deploy is redone, not skipped' ('exit=' + $r.Exit)
+$r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+Check (($r.Exit -eq 0) -and $r.Text.Contains('[跳过] chapter1') -and ((SigLine 1) -eq $sigAfter)) 'same-size edit: the next unchanged deploy skips again (no permanent churn)' 'idempotent after edit'
+
 $fail = @($script:results | Where-Object { -not $_.Pass })
 Write-Host ''
 Write-Host ('===== ' + $script:results.Count + ' checks, ' + $fail.Count + ' failed =====')

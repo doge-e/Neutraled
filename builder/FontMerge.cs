@@ -221,11 +221,13 @@ public static class FontMerge
             }
 
             byte[] png;
+            canvas.Strip();   // tIME / date:create would make the same pixels encode to different bytes
             using (var ms = new MemoryStream()) { canvas.Write(ms, MagickFormat.Png32); png = ms.ToArray(); }
 
             var tex = new UndertaleEmbeddedTexture
             {
-                Name = data.Strings.MakeString("ntl_fontmerge_" + Guid.NewGuid().ToString("N")[..8]),
+                Name = data.Strings.MakeString(DeterministicName.Of("ntl_fontmerge_",
+                    name + "|" + pageW + "x" + pageH + "|" + placed.Count)),
                 Scaled = EnvUInt("NTL_FONTMERGE_SCALED", 1),
                 GeneratedMips = 0,
                 TextureExternal = false,
@@ -236,7 +238,8 @@ public static class FontMerge
             data.EmbeddedTextures.Add(tex);
             var tpi = new UndertaleTexturePageItem
             {
-                Name = data.Strings.MakeString("ntl_fontmergetpi_" + Guid.NewGuid().ToString("N")[..8]),
+                Name = data.Strings.MakeString(DeterministicName.Of("ntl_fontmergetpi_",
+                    name + "|" + pageW + "x" + pageH + "|" + placed.Count)),
                 SourceX = 0, SourceY = 0,
                 SourceWidth = (ushort)pageW, SourceHeight = (ushort)pageH,
                 TargetX = 0, TargetY = 0,

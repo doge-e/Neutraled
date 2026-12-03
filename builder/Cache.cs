@@ -287,6 +287,13 @@ public static class Cache
     /// On this machine the largest enabled mod directory measured 337 files, normally far below this value.</summary>
     private const int MaxFingerprintFilesPerMod = 5000;
 
+    /// <summary>Files up to this size contribute a content hash to the signature (task 40).
+    /// Rationale: size+timestamp alone misses an edit that keeps the length AND the timestamp — a sync tool
+    /// that restores mtimes (robocopy /COPY:DAT, git checkout -q, archive extraction) produces exactly that,
+    /// and the deploy then says "content unchanged" while the old scripts keep running. Scripts are small,
+    /// so hashing them costs almost nothing; a multi-megabyte data.win is still covered by size+timestamp.</summary>
+    private const long ContentHashLimit = 256 * 1024;
+
     /// <summary>Appends the file list of the mod **directory itself** to the signature (relative path + size + modification time).
     ///
     /// Why it is required: the signature previously had only id@version + ref/data.win, so editing gml/*.gml without bumping the version made
@@ -303,7 +310,7 @@ public static class Cache
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) { sb.Append("#nodir"); return; }
         try
         {
-            var list = new List<(string rel, long len, long ticks)>();
+            var list = new List<(string rel, long len, long ticks, string hash)>();
             long tickSum = 0;
             CollectModFiles(dir, "", 0, list, ref tickSum);
             // Sorting is mandatory: directory enumeration order is decided by the file system, and without sorting identical content would produce different signatures
@@ -312,7 +319,7 @@ public static class Cache
             {
                 sb.Append('#').Append(list.Count);
                 foreach (var e in list)
-                    sb.Append('#').Append(e.rel).Append(':').Append(e.len).Append('@').Append(e.ticks);
+                    sb.Append('#').Append(e.rel).Append(':').Append(e.len).Append('@').Append(e.ticks).Append(e.hash);
             }
             else
             {
@@ -331,7 +338,7 @@ public static class Cache
     /// <summary>Recursively collects the files in a mod directory (per-directory tolerance: an unreadable subdirectory is skipped,
     /// so the whole fingerprint does not degrade to a constant; a depth limit guards against junction cycles).</summary>
     private static void CollectModFiles(string dir, string relBase, int depth,
-        List<(string rel, long len, long ticks)> list, ref long tickSum)
+        List<(string rel, long len, long ticks, string hash)> list, ref long tickSum)
     {
         if (depth > 24) return;
         try
@@ -342,7 +349,8 @@ public static class Cache
                 var rel = relBase.Length == 0 ? name : relBase + "/" + name;
                 if (IsBuildArtifact(rel)) continue;
                 var fi = new FileInfo(f);
-                list.Add((rel, fi.Length, fi.LastWriteTimeUtc.Ticks));
+                long length = fi.Length;
+                list.Add((rel, length, fi.LastWriteTimeUtc.Ticks, length <= ContentHashLimit ? ContentHash(f) : ""));
                 tickSum += fi.LastWriteTimeUtc.Ticks;
             }
         }
@@ -358,6 +366,20 @@ public static class Cache
             }
         }
         catch { }
+    }
+
+    /// <summary>Short content fingerprint (":h" + 16 hex chars) for a file small enough to hash cheaply.
+    /// A read failure yields a **stable** marker: an exception type name would be stable too, but it also hides
+    /// the fact that this file is not covered, so the marker keeps the signature comparable across runs.</summary>
+    private static string ContentHash(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var hex = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+            return ":h" + hex[..16];
+        }
+        catch (Exception ex) { return ":h-" + ex.GetType().Name; }
     }
 
     /// <summary>Build/backup by-products: not part of the signature.</summary>
