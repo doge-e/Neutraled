@@ -52,6 +52,9 @@ public sealed class CodeWorkspace : UserControl
     private TreeNode? _vanillaRoot;
     private bool _exporting;
     private bool _searching;
+    // Task 37: which search owns the tree. Switching chapters (or starting another search) bumps it, so a result
+    // that arrives late cannot repaint the tree with hits from the previous chapter.
+    private int _searchGen;
     private Process? _exportProc;
 
     // ---- Vanilla code content verification (task 15) ----
@@ -209,6 +212,10 @@ public sealed class CodeWorkspace : UserControl
         _dataPath = dataPath;
         _chapter = chapter > 0 ? chapter : 0;
         _vanillaDir = string.IsNullOrEmpty(dataPath) || _chapter <= 0 ? null : VanillaDirFor(_chapter);
+        // Task 37: a search still running belongs to the previous data.win. Bumping the generation makes its late result
+        // get dropped, and clearing the flag lets the user search the new chapter at once instead of being told to wait.
+        _searchGen++;
+        _searching = false;
         if (_loaded) RebuildVanillaRoot();
     }
 
@@ -825,9 +832,16 @@ public sealed class CodeWorkspace : UserControl
     }
 
     /// <summary>Filters vanilla code by file name (including subdirectories); returns relative paths.</summary>
-    public static List<string> FilterVanillaFiles(string dir, string keyword)
+    public static List<string> FilterVanillaFiles(string dir, string keyword) => FilterVanillaFiles(dir, keyword, out _);
+
+    /// <summary>
+    /// Same filter, but reports whether the cap cut the list short. Task 37: the UI printed "3000 files" for a list that
+    /// may have many more, so the count read as complete (the full-text search had the same problem, fixed in task 33).
+    /// </summary>
+    public static List<string> FilterVanillaFiles(string dir, string keyword, out bool truncated, int max = 3000)
     {
         var result = new List<string>();
+        truncated = false;
         if (string.IsNullOrWhiteSpace(keyword) || !Directory.Exists(dir)) return result;
         try
         {
@@ -835,8 +849,11 @@ public sealed class CodeWorkspace : UserControl
             {
                 var name = Path.GetFileNameWithoutExtension(f);
                 if (name.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                {
                     result.Add(Path.GetRelativePath(dir, f));
-                if (result.Count >= 3000) break;
+                    // One past the cap is what proves the list is incomplete; exactly at the cap is a complete result.
+                    if (result.Count > max) { result.RemoveAt(result.Count - 1); truncated = true; break; }
+                }
             }
         }
         catch { }
@@ -851,13 +868,14 @@ public sealed class CodeWorkspace : UserControl
     /// Search result plus whether the hit cap cut the list short. Without the flag the UI reports "800 hits" for a search
     /// that may have thousands, which reads as "this is all of them" and sends the user looking for a hit that is not listed.
     /// </summary>
-    public sealed record VanillaSearchResult(List<VanillaHit> Hits, bool Truncated);
+    public sealed record VanillaSearchResult(List<VanillaHit> Hits, bool Truncated, int UnreadableFiles = 0, string? Error = null);
 
     /// <summary>Full-text search of vanilla code (line by line). Used by the "Search vanilla" button; results capped at <paramref name="max"/>.</summary>
     public static VanillaSearchResult SearchVanilla(string dir, string keyword, int max = 800)
     {
         var hits = new List<VanillaHit>();
         if (string.IsNullOrWhiteSpace(keyword) || !Directory.Exists(dir)) return new VanillaSearchResult(hits, false);
+        int unreadable = 0;
         try
         {
             foreach (var f in Directory.EnumerateFiles(dir, "*.gml", SearchOption.AllDirectories))
@@ -871,37 +889,51 @@ public sealed class CodeWorkspace : UserControl
                         lineNo++;
                         if (line.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0) continue;
                         hits.Add(new VanillaHit(f, rel, lineNo, line.Trim()));
-                        if (hits.Count >= max) return new VanillaSearchResult(hits, true);
+                        // Task 37: exactly max hits is a complete list; only a hit past the cap proves it was cut short.
+                        if (hits.Count > max) { hits.RemoveAt(hits.Count - 1); return new VanillaSearchResult(hits, true, unreadable); }
                     }
                 }
-                catch { /* Skip files that fail to read */ }
+                // Task 37: a file that cannot be read is a hole in the result. Count it so the UI can say so instead of
+                // presenting a partial list as if nothing were missing.
+                catch { unreadable++; }
             }
         }
-        catch { }
-        return new VanillaSearchResult(hits, false);
+        // Task 37: an enumeration failure used to return the hits collected so far, indistinguishable from "no matches".
+        catch (Exception ex) { return new VanillaSearchResult(hits, false, unreadable, ex.Message); }
+        return new VanillaSearchResult(hits, false, unreadable);
     }
 
     private void ApplyFilter()
     {
         var kw = _filter.Text.Trim();
         if (_vanillaRoot == null) return;
-        if (_vanillaDir == null || kw.Length == 0) { ReloadTree(); return; }
+        // Task 37: with no data.win open there is nothing to filter. Rebuilding the tree here wiped its expansion state on
+        // every keystroke and silently ignored the keyword.
+        if (_vanillaDir == null)
+        {
+            StatusChanged?.Invoke("Vanilla code filter: open a data.win first (the tree was left as it is)");
+            return;
+        }
+        if (kw.Length == 0) { ReloadTree(); return; }
 
-        var files = FilterVanillaFiles(_vanillaDir, kw);
+        var files = FilterVanillaFiles(_vanillaDir, kw, out bool truncated);
         _tree.BeginUpdate();
         try
         {
-            _vanillaRoot.Text = "Vanilla code (read-only) · ch" + _chapter + " · filter \"" + kw + "\" → " + files.Count + " files";
+            _vanillaRoot.Text = "Vanilla code (read-only) · ch" + _chapter + " · filter \"" + kw + "\" → " + files.Count + (truncated ? "+" : "") + " files";
             _vanillaRoot.ForeColor = files.Count > 0 ? Theme.Orange : Theme.TextDim;
             _vanillaRoot.Nodes.Clear();
             foreach (var rel in files)
                 _vanillaRoot.Nodes.Add(new TreeNode(rel) { Tag = new VanillaFileRef(Path.Combine(_vanillaDir, rel)), ToolTipText = Path.Combine(_vanillaDir, rel) });
             if (files.Count == 0)
                 _vanillaRoot.Nodes.Add(new TreeNode("(no file names match; click \"Search vanilla\" to search the full text)") { ForeColor = Theme.TextDim });
+            // Task 37: the cap used to be invisible here (the full-text search was fixed in task 33, this path was missed).
+            if (truncated)
+                _vanillaRoot.Nodes.Add(new TreeNode("(file cap reached: more than " + files.Count + " file names match — type more of the name)") { ForeColor = Theme.TextDim });
             _vanillaRoot.Expand();
         }
         finally { _tree.EndUpdate(); }
-        StatusChanged?.Invoke("Vanilla code filtered by file name \"" + kw + "\": " + files.Count + " files");
+        StatusChanged?.Invoke("Vanilla code filtered by file name \"" + kw + "\": " + files.Count + (truncated ? "+ (the file cap was reached; type more of the name)" : "") + " files");
     }
 
     private void SearchVanillaContent()
@@ -916,40 +948,63 @@ public sealed class CodeWorkspace : UserControl
         StatusChanged?.Invoke("Searching all vanilla code for \"" + kw + "\"…");
         var dir = _vanillaDir;
         var kwLocal = kw;
+        var chapter = _chapter;
+        int gen = ++_searchGen;
         Task.Run(() => SearchVanilla(dir, kwLocal, 800)).ContinueWith(t =>
         {
-            var result = t.IsCompletedSuccessfully ? t.Result : new VanillaSearchResult(new List<VanillaHit>(), false);
-            try { BeginInvoke(() => ShowSearchResults(kwLocal, result)); }
+            // Task 37: a dead task is a failure, not an empty result set.
+            var result = t.IsCompletedSuccessfully ? t.Result : new VanillaSearchResult(new List<VanillaHit>(), false, 0, t.Exception?.GetBaseException().Message ?? "the search task ended without a result");
+            try { BeginInvoke(() => ShowSearchResults(kwLocal, chapter, gen, result)); }
             catch { _searching = false; }
         });
     }
 
-    private void ShowSearchResults(string keyword, VanillaSearchResult result)
+    /// <summary>Paints one search result onto the vanilla root. <paramref name="gen"/> ties it to the search that is still current.</summary>
+    private void ShowSearchResults(string keyword, int chapter, int gen, VanillaSearchResult result)
     {
+        // Task 37: the tree was rebuilt while this search was running (chapter switched, another search started).
+        // Painting now would mix the previous chapter's hits into the new tree, under a title that does not say where they came from.
+        if (gen != _searchGen) return;
         _searching = false;
         if (_vanillaRoot == null) return;
         var hits = result.Hits;
         _tree.BeginUpdate();
         try
         {
-            _vanillaRoot.Text = "Vanilla code search \"" + keyword + "\" → " + hits.Count + (result.Truncated ? "+" : "") + " hits";
-            _vanillaRoot.ForeColor = hits.Count > 0 ? Theme.Orange : Theme.TextDim;
             _vanillaRoot.Nodes.Clear();
+            if (result.Error != null)
+            {
+                // Task 37: a scan that broke (permissions, a vanished export directory, a dead task) used to return an empty
+                // list, which the UI reported as "no matches" — the user then concludes the keyword does not occur.
+                _vanillaRoot.Text = "Vanilla code search \"" + keyword + "\" · ch" + chapter + " → search failed";
+                _vanillaRoot.ForeColor = Theme.Red;
+                _vanillaRoot.Nodes.Add(new TreeNode("(search failed: " + result.Error + ")") { ForeColor = Theme.Red });
+                _vanillaRoot.Expand();
+                StatusChanged?.Invoke("Vanilla code search failed (ch" + chapter + "): " + result.Error);
+                return;
+            }
+            // Task 37: name the source. Without the chapter a late result looks like it came from whatever is open now.
+            _vanillaRoot.Text = "Vanilla code search \"" + keyword + "\" · ch" + chapter + " → " + hits.Count + (result.Truncated ? "+" : "") + " hits";
+            _vanillaRoot.ForeColor = hits.Count > 0 ? Theme.Orange : Theme.TextDim;
             foreach (var h in hits)
-                _vanillaRoot.Nodes.Add(new TreeNode(h.Rel + ":" + h.Line) { Tag = new VanillaHitRef(h.Path, h.Line), ToolTipText = h.Text });
+                _vanillaRoot.Nodes.Add(new TreeNode(h.Rel + ":" + h.Line) { Tag = new VanillaHitRef(h.Path, h.Line, h.Text), ToolTipText = h.Text });
             if (hits.Count == 0)
                 _vanillaRoot.Nodes.Add(new TreeNode("(no matches; clear the filter box to restore the vanilla directory tree)") { ForeColor = Theme.TextDim });
             // Task 33: say it in the tree too. The status-bar message is easy to miss, and a list that simply stops at 800
             // reads as "these are all the matches" — the user then looks for a hit that was never listed.
             if (result.Truncated)
                 _vanillaRoot.Nodes.Add(new TreeNode("(hit cap reached: more than " + hits.Count + " matches — refine the keyword to see the rest)") { ForeColor = Theme.TextDim });
+            // Task 37: files that could not be read are a hole in the result, not a formatting detail.
+            if (result.UnreadableFiles > 0)
+                _vanillaRoot.Nodes.Add(new TreeNode("(" + result.UnreadableFiles + " vanilla file(s) could not be read; hits inside them are missing)") { ForeColor = Theme.TextDim });
             _vanillaRoot.Expand();
         }
         finally { _tree.EndUpdate(); }
+        string unreadable = result.UnreadableFiles > 0 ? " (" + result.UnreadableFiles + " files unreadable)" : "";
         StatusChanged?.Invoke(hits.Count == 0
-            ? "Vanilla code has no \"" + keyword + "\""
-            : "Vanilla code hits: " + hits.Count + (result.Truncated ? "+ (the hit cap was reached; refine the keyword to see the rest)" : "")
-              + " hits (double-click to jump to that line; read-only)");
+            ? "Vanilla code (ch" + chapter + ") has no \"" + keyword + "\"" + unreadable
+            : "Vanilla code hits (ch" + chapter + "): " + hits.Count + (result.Truncated ? "+ (the hit cap was reached; refine the keyword to see the rest)" : "")
+              + " hits (double-click to jump to that line; read-only)" + unreadable);
     }
 
     // ------------------------------------------------------------------ Vanilla code export
@@ -1065,7 +1120,12 @@ public sealed class CodeWorkspace : UserControl
                 StatusChanged?.Invoke("Vanilla code (read-only): " + Path.GetFileName(f.Path) + " (double-click to open; Ctrl+S does not write to disk)  —  " + f.Path);
                 break;
             case VanillaHitRef h:
-                StatusChanged?.Invoke("Vanilla code hit at line " + h.Line + " (double-click to jump to that line; read-only)  —  " + h.Path);
+                // Task 37: show the text captured by the search. If the file was edited after the search, this is what the
+                // user is looking for, and a mismatch with the editor makes a stale hit obvious instead of misleading.
+                // Task 37: the text goes right after the line number, because the status bar truncates its tail — the
+                // search-time text is what tells a stale hit apart from the line the caret landed on.
+                var hitText = string.IsNullOrEmpty(h.HitText) ? "" : "  [" + (h.HitText!.Length > 70 ? h.HitText.Substring(0, 70) + "…" : h.HitText) + "]";
+                StatusChanged?.Invoke("Vanilla hit line " + h.Line + hitText + " (double-click to jump; read-only)  —  " + h.Path);
                 break;
             case VanillaDirRef d:
                 StatusChanged?.Invoke("Vanilla code directory (loaded when expanded): " + d.Path);
@@ -1090,9 +1150,11 @@ public sealed class CodeWorkspace : UserControl
 
     private sealed class VanillaHitRef
     {
-        public VanillaHitRef(string path, int line) { Path = path; Line = line; }
+        public VanillaHitRef(string path, int line, string? hitText = null) { Path = path; Line = line; HitText = hitText; }
         public string Path { get; }
         public int Line { get; }
+        /// <summary>The line's text at search time. Task 37: the file may have changed since, so the jump target needs this to be recognizable.</summary>
+        public string? HitText { get; }
     }
 
     // ------------------------------------------------------------------ actions
@@ -1129,6 +1191,10 @@ public sealed class CodeWorkspace : UserControl
     /// <summary>Self-test entry for the toolbar's New button (NewFile is private).</summary>
     internal void NewFileForTest() => NewFile();
 
+    /// <summary>Self-test hooks for the search generation guard (task 37): switching the data.win must invalidate a running search.</summary>
+    internal int SearchGenerationForTest => _searchGen;
+    internal bool SearchingForTest => _searching;
+
     private void OpenFileDialog()
     {
         if (!ConfirmDiscard(ParentForm)) return;
@@ -1162,10 +1228,15 @@ public sealed class CodeWorkspace : UserControl
             _currentFile = readOnly ? null : path;
             _readOnlyPath = readOnly ? path : null;
             _fileText = readOnly ? null : file;
-            if (goToLine > 0) _editor.GoToLine(goToLine);
-            StatusChanged?.Invoke(readOnly
+            // Task 37: a stored hit can point past the end of the file if the file changed after the search. Say so;
+            // silently clamping to the last line makes an unrelated line look like the match.
+            bool staleLine = goToLine > 0 && !_editor.GoToLine(goToLine);
+            var opened = readOnly
                 ? "Opened vanilla code (read-only, from data.win): " + Path.GetFileName(path) + $" ({file.Text.Length} chars)"
-                : "Opened " + path + $" ({file.Text.Length} chars, {file.EncodingLabel}, {DescribeNewLine(file.NewLine)})");
+                : "Opened " + path + $" ({file.Text.Length} chars, {file.EncodingLabel}, {DescribeNewLine(file.NewLine)})";
+            StatusChanged?.Invoke(staleLine
+                ? opened + " — line " + goToLine + " no longer exists (the file is shorter now); jumped to the last line"
+                : opened);
             _editor.FocusEditor();
         }
         catch (Exception ex)

@@ -147,19 +147,25 @@ public sealed class CodeTextEditor : UserControl
         }
     }
 
-    /// <summary>Jumps to line <paramref name="line"/> (1-based) and selects the whole line. Used for keyword-search navigation in vanilla code.</summary>
-    public void GoToLine(int line)
+    /// <summary>
+    /// Jumps to line <paramref name="line"/> (1-based) and selects the whole line. Used for keyword-search navigation in vanilla code.
+    /// Returns false when the requested line is past the end (a stored search hit can outlive an edited file), so the caller
+    /// can say why the caret landed on the last line instead of letting it look like the hit.
+    /// </summary>
+    public bool GoToLine(int line)
     {
         int total = _box.Lines.Length;
-        if (total <= 0) return;
+        if (total <= 0) return false;
+        bool exact = line >= 1 && line <= total;
         if (line < 1) line = 1;
         if (line > total) line = total;
         int start = _box.GetFirstCharIndexFromLine(line - 1);
-        if (start < 0) return;
+        if (start < 0) return false;
         _box.SelectionStart = start;
         _box.SelectionLength = _box.Lines[line - 1].Length;
         _box.ScrollToCaret();
         NotifyCaret();
+        return exact;
     }
 
     /// <summary>Soft-wrap toggle (on by default). When off, a horizontal scrollbar appears and long lines scroll sideways.</summary>

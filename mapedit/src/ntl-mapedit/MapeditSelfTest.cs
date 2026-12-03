@@ -4379,6 +4379,33 @@ public static class MapeditSelfTest
                     Check(capped.Hits.Count == 800 && capped.Truncated, "codews: reaching the cap is reported (800 hits and Truncated=true)");
                     var full = CodeWorkspace.SearchVanilla(vtmp, "needle_", 5000);
                     Check(full.Hits.Count == 900 && !full.Truncated, "codews: a cap above the match count returns every hit and is not flagged");
+                    // Task 37: exactly max hits is a complete list. The old code flagged it as truncated, so the UI claimed
+                    // "more than 900 matches" for a search that had returned every one of them.
+                    var exact = CodeWorkspace.SearchVanilla(vtmp, "needle_", 900);
+                    Check(exact.Hits.Count == 900 && !exact.Truncated, "codews: exactly max hits is not reported as truncated");
+                    var justOver = CodeWorkspace.SearchVanilla(vtmp, "needle_", 899);
+                    Check(justOver.Hits.Count == 899 && justOver.Truncated, "codews: one hit past the cap is reported as truncated");
+                    // Task 37: the file-name filter had the same silent cap as the full-text search (task 33 fixed only the latter).
+                    var fAll = CodeWorkspace.FilterVanillaFiles(vtmp, "obj_", out bool fAllCut);
+                    Check(fAll.Count == 2 && !fAllCut, "codews: a complete file-name filter is not flagged as cut");
+                    var fCap = CodeWorkspace.FilterVanillaFiles(vtmp, "obj_", out bool fCapCut, 1);
+                    Check(fCap.Count == 1 && fCapCut, "codews: the file-name filter reports its cap instead of printing a short list as complete");
+                    // Task 37: a file that cannot be read is a hole in the result; the count must surface it.
+                    using (var lockObj = new FileStream(Path.Combine(vtmp, "objects", "obj_a.gml"), FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        var blocked = CodeWorkspace.SearchVanilla(vtmp, "flag_915");
+                        Check(blocked.Hits.Count == 0 && blocked.UnreadableFiles >= 1,
+                            "codews: a file that cannot be read is counted instead of silently dropping its hits");
+                    }
+                    // Task 37: opening another data.win must invalidate a running search and free the guard, otherwise the
+                    // previous chapter's results land in the new tree and the next search is refused with "still running".
+                    using (var ws = new CodeWorkspace())
+                    {
+                        int gen0 = ws.SearchGenerationForTest;
+                        ws.SetVanillaSource(Path.Combine(vtmp, "data.win"), 2);
+                        Check(ws.SearchGenerationForTest == gen0 + 1 && !ws.SearchingForTest,
+                            "codews: switching the data.win invalidates the running search and clears the busy flag");
+                    }
                     Check(CodeWorkspace.VanillaDirReady(vtmp), "codews: a directory with index.tsv counts as exported");
                 }
                 finally
