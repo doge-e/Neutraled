@@ -71,6 +71,9 @@ public sealed class EditorForm : Form
     private UndertaleRoom.GameObject? _menuTargetInstance;
     /// <summary>Battle config in the same directory as the current data.win (&lt;win&gt;.ntlbattle.json).</summary>
     private BattleProject? _battles;
+    /// <summary>Task 25: the sidecar config dirty state (battles / dialogue / cutscenes / settings / text overrides). It is
+    /// separate from EditorDocument.Dirty: a failed sidecar write must still show as unsaved when the map itself was written.</summary>
+    private readonly UnsavedWork _unsaved = new();
     /// <summary>Baseline data.win for map/room diffs: for the vanilla baseline the original file itself is used; other targets use a snapshot taken when the file was opened (repeated saves accumulate diffs against the vanilla baseline).</summary>
     private string? _diffBaseWin;
     /// <summary>Most recently computed room diff (reused on save/generate to avoid re-reading data.win).</summary>
@@ -2087,9 +2090,12 @@ public sealed class EditorForm : Form
             MerDialog.Show(this, "File not found: \n" + path, "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return OpenOutcome.Missing;
         }
-        if (!force && _doc?.Dirty == true)
+        // Task 25: opening another data.win also throws away a sidecar that never reached disk (SaveBattles marks it dirty
+        // on failure), so the prompt has to cover both states instead of only the map document.
+        bool openMapDirty = _doc?.Dirty == true;
+        if (!force && UnsavedWork.Any(openMapDirty, _unsaved.ConfigDirty))
         {
-            var r = MerDialog.Show(this, "The current file has unsaved changes. Open a new file anyway?", "Unsaved Changes",
+            var r = MerDialog.Show(this, UnsavedWork.OpenPrompt(openMapDirty, _unsaved.ConfigDirty), "Unsaved Changes",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return OpenOutcome.Cancelled;
         }
@@ -2108,6 +2114,8 @@ public sealed class EditorForm : Form
             string sidecarPath = BattleProject.SidecarForEdit(path, gameRootForSidecar);
             bool sidecarFresh = !File.Exists(sidecarPath);
             _battles = BattleProject.LoadOrNew(sidecarPath);
+            // A different data.win also means a different sidecar: both dirty states start from disk again.
+            _unsaved.Reset();
             if (sidecarFresh) _battles.File.Mod.Leaf = BattleProject.ChapterLeaf(path);
             _vanilla = new VanillaCode(game.Data, path);
             // The "vanilla code (read-only)" tree in the code workspace follows the current data.win (cached per chapter; one export is reused for repeated reads).
@@ -2605,7 +2613,7 @@ public sealed class EditorForm : Form
         }
         int instances = RoomEdit.AllInstances(_doc.Room).Count();
         int tiles = _doc.Room.Layers?.Sum(l => (l.AssetsData?.LegacyTiles?.Count ?? 0) + NativeTiles.CountNonZero(l)) ?? 0;
-        _statusRoom.Text = $"{_doc.RoomName()} · {_doc.Room.Width}×{_doc.Room.Height} · {instances} instances · {tiles} tiles" + (_doc.Dirty ? "  * unsaved" : "");
+        _statusRoom.Text = $"{_doc.RoomName()} · {_doc.Room.Width}×{_doc.Room.Height} · {instances} instances · {tiles} tiles" + UnsavedWork.StatusMarker(_doc.Dirty, _unsaved.ConfigDirty);
         UpdateSelectionStatus();
         // When the room content/layers change, the enabled state of "learn from selection" must change too (no need to wait for the user to open the menu).
         SyncLearnAutoTileItem();
@@ -2637,7 +2645,7 @@ public sealed class EditorForm : Form
         string name = Path.GetFileName(_doc.FilePath);
         string dir = Path.GetDirectoryName(_doc.FilePath) ?? "";
         string badge = _fileRole == FileKind.Other ? "" : $"  [{MerLang.T(FileRole.Badge(_fileRole))}]";
-        Text = $"{name}{(_doc.Dirty ? " *" : "")} — {dir}{badge}";
+        Text = $"{name}{UnsavedWork.TitleMarker(_doc.Dirty, _unsaved.ConfigDirty)} — {dir}{badge}";
         UpdateUndoState();
     }
 
@@ -2882,7 +2890,8 @@ public sealed class EditorForm : Form
                 {
                     if (_battles == null) return;
                     _battles.RemoveBattle(instRoom, inst.InstanceID);
-                    SaveBattles(false);
+                    if (!SaveBattles(false))
+                        _statusLeft.Text = "Battle unbound in memory, but the editor config was not written (still * unsaved)";
                     RebuildInspector();
                 });
             }
@@ -2903,7 +2912,8 @@ public sealed class EditorForm : Form
                 {
                     if (_battles == null) return;
                     _battles.RemoveCutscene(instRoom, inst.InstanceID);
-                    SaveBattles(false);
+                    if (!SaveBattles(false))
+                        _statusLeft.Text = "Cutscene unbound in memory, but the editor config was not written (still * unsaved)";
                     RebuildInspector();
                 });
             }
@@ -2924,7 +2934,8 @@ public sealed class EditorForm : Form
                 {
                     if (_battles == null) return;
                     _battles.RemoveDialogue(instRoom, inst.InstanceID);
-                    SaveBattles(false);
+                    if (!SaveBattles(false))
+                        _statusLeft.Text = "Dialogue unbound in memory, but the editor config was not written (still * unsaved)";
                     RebuildInspector();
                 });
             }
@@ -5213,10 +5224,13 @@ public sealed class EditorForm : Form
             e.Cancel = true;
             return;
         }
-        if (_doc?.Dirty != true) return;
+        // Task 25: the sidecar config keeps its own dirty state. Save() writes data.win first, so a failed sidecar write
+        // used to leave a clean title bar even though the config had not reached disk (closing then dropped it silently).
+        bool mapDirty = _doc?.Dirty == true;
+        if (!UnsavedWork.Any(mapDirty, _unsaved.ConfigDirty)) return;
         if (e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.TaskManagerClosing) return;
         var r = MerDialog.Show(this,
-            "The current file has unsaved changes.\n\nSave before exiting?",
+            UnsavedWork.ClosingPrompt(mapDirty, _unsaved.ConfigDirty),
             "Unsaved Changes", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (r == DialogResult.Cancel)
         {
@@ -5225,7 +5239,7 @@ public sealed class EditorForm : Form
         }
         if (r == DialogResult.No) return;
         Save(false);
-        if (_doc?.Dirty == true) e.Cancel = true;
+        if (_doc?.Dirty == true || _unsaved.ConfigDirty) e.Cancel = true;
     }
 
     private void Save(bool saveAs)
@@ -5271,6 +5285,8 @@ public sealed class EditorForm : Form
         Cursor = Cursors.WaitCursor;
         _statusLeft.Text = writeData ? "Writing data.win back..." : "Writing editor config back...";
         Application.DoEvents();
+        bool dataWritten = false;
+        bool configAttempted = false;
         try
         {
             if (writeData)
@@ -5283,14 +5299,34 @@ public sealed class EditorForm : Form
                     _statusLeft.Text = "Save blocked:" + (saved.Error ?? "");
                     return;
                 }
+                dataWritten = true;
             }
             // Map/room changes always become roomPatches / rooms diffs written into the sidecar (data.win is only an intermediate).
             var diff = (_doc.Dirty || _lastRoomDiff == null) ? ApplyRoomDiff(false) : _lastRoomDiff;
             // sidecar: the vanilla baseline writes Neutraled/editor/baseline_<leaf>.ntlbattle.json (backup untouched); everything else goes next to data.win.
             string sidecarPath = BattleProject.SidecarForEdit(path, root);
-            var side = _battles?.Save(sidecarPath, true, root);
-            if (side.HasValue && !side.Value.Ok)
-                throw new InvalidOperationException(side.Value.Error ?? "Editor config save refused");
+            if (_battles != null)
+            {
+                configAttempted = true;
+                // Task 25: data.win is already written at this point, so a sidecar failure must not look like a clean save.
+                // Keep the config dirty (and, for the vanilla baseline, the map dirty as well) and say exactly what happened.
+                var side = SafeSaveSidecar(_battles, sidecarPath, root);
+                if (!side.Ok)
+                {
+                    _unsaved.MarkConfigFailed();
+                    if (!writeData) _doc.MarkDirty(_doc.RoomName());
+                    UpdateTitle();
+                    UpdateStatus();
+                    MerDialog.Show(this,
+                        "data.win was written, but the editor config (battles / dialogue / cutscenes / settings / text overrides) was not:\n"
+                        + (side.Error ?? "Write refused")
+                        + "\n\nThe window keeps * unsaved; fix the problem and save again.",
+                        "Editor Config Not Saved", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    SetStatusLine("Editor config not saved: " + (side.Error ?? "Write refused"));
+                    return;
+                }
+            }
+            _unsaved.MarkConfigSaved();
             // The vanilla baseline does not write data.win (writeData=false), so EditorDocument.Save never clears Dirty;
             // the room diffs and editor config are already in the sidecar at that point, so clear "* unsaved" explicitly, otherwise users think nothing was saved.
             if (!writeData) _doc.MarkSaved();
@@ -5333,8 +5369,17 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            MerDialog.Show(this, "Save failed: \n" + ex.Message, "Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            _statusLeft.Text = "Save failed:" + ex.Message;
+            // Task 25: when data.win already landed but the sidecar step threw, the window must keep saying "unsaved"
+            // instead of looking clean (that state used to be lost silently on close).
+            if (configAttempted) _unsaved.MarkConfigFailed();
+            if (configAttempted) { UpdateTitle(); UpdateStatus(); }
+            MerDialog.Show(this,
+                dataWritten
+                    ? "data.win was written, but the editor config failed:\n" + ex.Message + "\n\nThe window keeps * unsaved; save again to retry the config."
+                    : "Save failed: \n" + ex.Message,
+                dataWritten ? "Editor Config Not Saved" : "Save Failed",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _statusLeft.Text = (dataWritten ? "Editor config not saved: " : "Save failed: ") + ex.Message;
         }
         finally { Cursor = Cursors.Default; }
     }
@@ -6259,7 +6304,12 @@ public sealed class EditorForm : Form
             if (dlg.ShowDialog(this) == DialogResult.OK)
             {
                 _battles.Normalize();
-                SaveBattles(false);
+                if (!SaveBattles(false))
+                {
+                    _statusLeft.Text = "Battle edited, but the editor config was not written (still * unsaved)";
+                    RebuildInspector();
+                    return;
+                }
                 _statusLeft.Text = "Battle saved " + battle.Id;
                 if (_settings.AutoGenerateMod)
                 {
@@ -6275,23 +6325,42 @@ public sealed class EditorForm : Form
         }
     }
 
-    private void SaveBattles(bool notify)
+    /// <summary>Task 25: the tolerant sidecar write used by every config entry point. BattleProject.Save throws on I/O failures
+    /// (bad directory, locked target, disk full); callers must see that as "not saved" instead of an unhandled exception.</summary>
+    internal static SaveResult SafeSaveSidecar(BattleProject battles, string sidecar, string? root)
     {
-        if (_battles == null || _doc == null) return;
+        try { return battles.Save(sidecar, true, root); }
+        catch (Exception ex) { return SaveResult.Refused(sidecar, ex.Message); }
+    }
+
+    /// <summary>
+    /// Writes the sidecar config. Returns false when it did not reach disk, and leaves the config dirty so the title bar,
+    /// the status bar and the closing prompt keep saying "unsaved" (a failed write must never look like a successful one).
+    /// </summary>
+    private bool SaveBattles(bool notify)
+    {
+        if (_battles == null || _doc == null) return false;
         var root = FindGameRoot();
         // Vanilla baseline editing data is written to Neutraled/editor/ (backup untouched), so the sidecar is always writable;
         // only data.win itself is really protected (the baseline gate in EditorDocument.Save).
         var sidecar = BattleProject.SidecarForEdit(_doc.FilePath, root);
-        var result = _battles.Save(sidecar, true, root);
+        var result = SafeSaveSidecar(_battles, sidecar, root);
         if (!result.Ok)
         {
-            _statusLeft.Text = "Editor config not saved:" + (result.Error ?? "Write refused");
+            _unsaved.MarkConfigFailed();
+            UpdateTitle();
+            UpdateStatus();
+            _statusLeft.Text = "Editor config not saved: " + (result.Error ?? "Write refused");
             if (notify)
                 MerDialog.Show(this, result.Error ?? "Editor config not saved.", "Save Editor Config",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
+            return false;
         }
+        _unsaved.MarkConfigSaved();
+        UpdateTitle();
+        UpdateStatus();
         if (notify) SetStatusLine("Editor config saved · " + Path.GetFileName(sidecar), "sidecar: " + sidecar);
+        return true;
     }
 
     /// <summary>Lists all battles; double-click jumps to the bound room and opens the editor.</summary>
@@ -6388,7 +6457,12 @@ public sealed class EditorForm : Form
             {
                 dlg.SaveToDialogue();
                 _battles.Normalize();
-                SaveBattles(false);
+                if (!SaveBattles(false))
+                {
+                    _statusLeft.Text = "Dialogue edited, but the editor config was not written (still * unsaved)";
+                    RebuildInspector();
+                    return;
+                }
                 _statusLeft.Text = "Dialogue saved " + dialogue.Id;
                 if (_settings.AutoGenerateMod)
                 {
@@ -6498,7 +6572,12 @@ public sealed class EditorForm : Form
             {
                 dlg.SaveToCutscene();
                 _battles.Normalize();
-                SaveBattles(false);
+                if (!SaveBattles(false))
+                {
+                    _statusLeft.Text = "Cutscene edited, but the editor config was not written (still * unsaved)";
+                    RebuildInspector();
+                    return;
+                }
                 _statusLeft.Text = "Cutscene saved " + cutscene.Id + "(" + cutscene.Steps.Count + " steps)";
                 if (_settings.AutoGenerateMod)
                 {
@@ -6567,7 +6646,12 @@ public sealed class EditorForm : Form
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _battles.File.Settings = dlg.Result;
         _battles.Normalize();
-        SaveBattles(false);
+        if (!SaveBattles(false))
+        {
+            _statusLeft.Text = "Mod settings edited, but the editor config was not written (still * unsaved)";
+            RebuildInspector();
+            return;
+        }
         _statusLeft.Text = "Saved " + _battles.File.Settings.Count + " mod settings items" +
             (_battles.File.Settings.Any(s => s.Feature != "none")
                 ? ", toggling affects battles / dialogue / barrage damage immediately"
@@ -6667,7 +6751,12 @@ public sealed class EditorForm : Form
         _battles.File.Mod.Leaf = leaf;
         try
         {
-            SaveBattles(false);
+            if (!SaveBattles(false))
+            {
+                MerDialog.Show(this, "The editor config could not be written, so the mod was not generated.", "Generate Mod",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             var r = AutoGenerateModNow(true);
             if (r != null) _statusLeft.Text = "Mod generated " + r.ModDir;
         }
@@ -6870,7 +6959,12 @@ public sealed class EditorForm : Form
         // to refresh the main window too (otherwise a saved pass looked like "nothing happened").
         if (dlgResult != DialogResult.OK && !dlg.SavedOnClose) return;
         _battles.Normalize();
-        SaveBattles(false);
+        if (!SaveBattles(false))
+        {
+            _statusLeft.Text = "Dialogue overrides edited, but the editor config was not written (still * unsaved)";
+            RebuildInspector();
+            return;
+        }
         string room = _doc.RoomName();
         int mine = _battles.File.TextOverrides.Count(t => t.Room == room);
         _statusLeft.Text = $"Vanilla dialogue text overrides saved ({mine} in this room / {_battles.File.TextOverrides.Count} in total)";

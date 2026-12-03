@@ -2168,6 +2168,66 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: save-feedback]
+            if (Want("save-feedback"))
+            {
+            // ---------------- task-25: the sidecar config has its own dirty state ----------------
+            // A failed sidecar write used to be invisible: Save() wrote data.win first (which cleared the map dirty flag),
+            // then the sidecar step failed and the window looked clean, so closing it dropped battles / dialogue / cutscenes /
+            // settings / text overrides without a prompt.
+            var unsaved = new UnsavedWork();
+            Check(!unsaved.ConfigDirty, "save-feedback: an unsaved tracker starts clean");
+            Check(!UnsavedWork.Any(false, false) && UnsavedWork.Any(true, false) && UnsavedWork.Any(false, true) && UnsavedWork.Any(true, true),
+                "save-feedback: either state alone counts as unsaved");
+            Check(UnsavedWork.TitleMarker(false, false).Length == 0 && UnsavedWork.TitleMarker(true, false) == " *" && UnsavedWork.TitleMarker(false, true) == " *",
+                "save-feedback: the title bar shows one marker for both states (the editor never showed two)");
+            Check(UnsavedWork.StatusMarker(false, false).Length == 0 && UnsavedWork.StatusMarker(true, true) == "  * unsaved",
+                "save-feedback: the room panel marker follows the same rule");
+            Check(UnsavedWork.Describe(false, false) == "nothing" && UnsavedWork.Describe(true, false) == "map file"
+                && UnsavedWork.Describe(false, true) == "editor config" && UnsavedWork.Describe(true, true) == "map file + editor config",
+                "save-feedback: what is unsaved is spelled out for status lines and failure messages");
+            Check(UnsavedWork.ClosingPrompt(true, false) == UnsavedWork.MapPrompt,
+                "save-feedback: map-only prompts keep the wording that already had a translation");
+            Check(UnsavedWork.ClosingPrompt(false, true) == UnsavedWork.ConfigPrompt && UnsavedWork.ClosingPrompt(false, true).Contains("editor config"),
+                "save-feedback: a config-only prompt names the editor config instead of reusing the map wording");
+            Check(UnsavedWork.ClosingPrompt(true, true) == UnsavedWork.BothPrompt && UnsavedWork.ClosingPrompt(true, true) != UnsavedWork.MapPrompt,
+                "save-feedback: both dirty states get their own prompt");
+            Check(UnsavedWork.OpenPrompt(true, false) == UnsavedWork.OpenMapPrompt
+                && UnsavedWork.OpenPrompt(false, true) == UnsavedWork.OpenConfigPrompt
+                && UnsavedWork.OpenPrompt(true, true) == UnsavedWork.OpenBothPrompt,
+                "save-feedback: opening another file asks about whatever is dirty");
+            unsaved.MarkConfigFailed();
+            Check(unsaved.ConfigDirty, "save-feedback: a failed write marks the config unsaved");
+            unsaved.MarkConfigSaved();
+            Check(!unsaved.ConfigDirty, "save-feedback: a successful write clears it");
+            unsaved.MarkConfigFailed();
+            unsaved.Reset();
+            Check(!unsaved.ConfigDirty, "save-feedback: opening another data.win reloads the sidecar and clears it");
+
+            // BattleProject.Save throws on an unwritable target; SafeSaveSidecar has to turn that into a refusal the
+            // entry points can report (an unhandled IOException there used to reach the user as a crash-shaped dialog).
+            var sfDir = Path.Combine(Path.GetTempPath(), "ntl-savefb-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(sfDir);
+                string okSidecarPath = Path.Combine(sfDir, "ok.ntlbattle.json");
+                var bp = BattleProject.LoadOrNew(okSidecarPath);
+                var okSave = EditorForm.SafeSaveSidecar(bp, okSidecarPath, null);
+                Check(okSave.Ok && File.Exists(okSidecarPath), "save-feedback: a writable sidecar is written and reported as saved");
+                string blockedPath = Path.Combine(sfDir, "blocked-as-directory");
+                Directory.CreateDirectory(blockedPath);
+                var failedSave = EditorForm.SafeSaveSidecar(bp, blockedPath, null);
+                Check(!failedSave.Ok && !string.IsNullOrWhiteSpace(failedSave.Error),
+                    "save-feedback: an unwritable sidecar target becomes a refusal with a reason instead of an exception");
+                Check(File.Exists(okSidecarPath) && new FileInfo(okSidecarPath).Length > 0,
+                    "save-feedback: a failed write leaves the previous good sidecar on disk");
+            }
+            finally
+            {
+                try { Directory.Delete(sfDir, true); } catch { }
+            }
+            }
+
             // [group: selection-learn]
             if (Want("selection-learn"))
             {
@@ -4889,6 +4949,7 @@ public static class MapeditSelfTest
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),
+        new("save-feedback",   "sidecar config dirty state + save failures never look like a successful save", 15),
         new("selection-learn", "learn autotile rules from the selection", 20),
         new("ui-feedback",     "menu help + feedback queue + thumbnails + brush history", 76),
         new("roomrefs",        "room reference scan / batch replace / delete / death backup / dead references", 106),
