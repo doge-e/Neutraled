@@ -109,6 +109,22 @@ public static class Injector
         // ★ Write into place with **File.Move (atomic rename on the same volume) instead of File.Copy** —
         //   Copy would duplicate the whole data.win (chapter5 means 229MB of extra read+write ≈ 10 seconds).
         var tmp = path + ".ntl-tmp";
+        try
+        {
+            WriteTmpAndMove(data, tmp, path);
+        }
+        catch
+        {
+            // ★ Measured in task 30: when the live file stays locked the retry inside WriteTmpAndMove gives up, and the 15 MB
+            //   data.win.ntl-tmp used to stay next to the game forever. The temp file exists only to protect the live file.
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            throw;
+        }
+    }
+
+    /// <summary>Write the product into <paramref name="tmp"/> and rename it over <paramref name="path"/> (the retrying half of Save).</summary>
+    static void WriteTmpAndMove(UndertaleData data, string tmp, string path)
+    {
         // ⚠ Two pitfalls measured in practice: 1) Flush(true) = fsync, 135 extra seconds for 229MB;
         //   2) a 4MB buffer + SequentialScan is actually 3.7x slower (seek-back workload). Keep the defaults.
         using (var fs = File.Create(tmp)) UndertaleIO.Write(fs, data);

@@ -1,0 +1,216 @@
+﻿# Neutraled deploy isolation test (task 30)
+# End-to-end deploy / idempotence / failure / restore checks against a TEMPORARY game root.
+# The real game installation is only ever READ (the original data.win + api/fonts/lang are copied in);
+# nothing under the real game root, saves, mods.off or the release directory is written.
+#
+# Checks:
+#   1) first deploy succeeds and the post-deploy self-check passes
+#   2) a second deploy is skipped (same input signature + same product fingerprint -> nothing rewritten)
+#   3) a locked live data.win: deploy fails, live is untouched, and no .ntl-tmp leftover is left behind
+#   4) the product was replaced by another tool: deploy notices (product fingerprint mismatch) and redoes it
+#   5) both backup slots polluted: --restore-chapter refuses (exit 3) and leaves live untouched
+#   6) --restore-chapter puts the original back, clears .sig / mods.json / scope.json
+#   7) a chapter directory whose data.win is gone is still reported as "missing" by --deploy-state
+#   8) a missing Neutraled\api fails with a clear message instead of a raw .NET stack trace
+#
+# Usage:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy-isolation-test.ps1
+#   ... -Exe <ntl-gui.exe> -SourceGame <game root> -Work <temp dir> -Keep
+# Exit codes: 0 all passed; 1 something failed; 2 environment not satisfied.
+param(
+    [string]$Exe = '',
+    [string]$SourceGame = '',
+    [string]$Work = '',
+    [switch]$Keep
+)
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+
+$N = Split-Path $PSScriptRoot -Parent
+if ([string]::IsNullOrWhiteSpace($Exe)) { $Exe = Join-Path $N 'gui\bin\Release\net9.0-windows\ntl-gui.exe' }
+if ([string]::IsNullOrWhiteSpace($SourceGame)) { $SourceGame = Split-Path $N -Parent }
+if ([string]::IsNullOrWhiteSpace($Work)) { $Work = Join-Path $env:TEMP ('ntl-deploy-iso-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
+if (-not (Test-Path -LiteralPath $Exe)) { Write-Host ('[SKIP] ntl-gui.exe not found: ' + $Exe); exit 2 }
+
+$srcNeutraled = Join-Path $SourceGame 'Neutraled'
+$orig1 = Join-Path $srcNeutraled 'backup\chapter1_windows\data.win'
+if (-not (Test-Path -LiteralPath $orig1)) { $orig1 = Join-Path $SourceGame 'backup\chapter1_windows\data.win' }
+if (-not (Test-Path -LiteralPath $orig1)) { Write-Host '[SKIP] no vanilla chapter1 backup found (Neutraled\backup / backup)'; exit 2 }
+$origRoot = Join-Path $srcNeutraled 'backup\data.win'
+if (-not (Test-Path -LiteralPath $origRoot)) { $origRoot = Join-Path $SourceGame 'backup\data.win' }
+if (-not (Test-Path -LiteralPath (Join-Path $srcNeutraled 'api'))) { Write-Host '[SKIP] Neutraled\api not found (run the GUI once / complete the install)'; exit 2 }
+if (-not (Test-Path -LiteralPath (Join-Path $srcNeutraled 'baseline.json'))) { Write-Host '[SKIP] Neutraled\baseline.json not found (run --verify-backup once)'; exit 2 }
+
+New-Item -ItemType Directory -Force -Path $Work | Out-Null
+$game = Join-Path $Work 'game'
+$live = Join-Path $game 'chapter1_windows\data.win'
+$sig = Join-Path $game 'chapter1_windows\.ntl-deploy-chapter1.sig'
+$bk1 = Join-Path $game 'backup\chapter1_windows\data.win'
+$bk2 = Join-Path $game 'Neutraled\backup\chapter1_windows\data.win'
+$apiDir = Join-Path $game 'Neutraled\api'
+$origSha = (Get-FileHash -LiteralPath $orig1 -Algorithm SHA256).Hash
+$origLen = (Get-Item -LiteralPath $orig1).Length
+$nl = [string][char]10
+
+$script:results = @()
+function Check([string]$name, [bool]$pass, [string]$detail) {
+    $script:results += [pscustomobject]@{ Name = $name; Pass = $pass; Detail = $detail }
+    $tag = if ($pass) { 'PASS' } else { 'FAIL' }
+    Write-Host ('  [' + $tag + '] ' + $name + '  ' + $detail)
+}
+function Sha([string]$p) { if (Test-Path -LiteralPath $p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash } else { '' } }
+function Run-Gui([string[]]$a) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $txt = (& $Exe --game $game @a 2>&1 | Out-String)
+        $code = $LASTEXITCODE
+    }
+    finally { $ErrorActionPreference = $prev }
+    [pscustomobject]@{ Exit = $code; Text = $txt }
+}
+function New-GameRoot {
+    if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
+    New-Item -ItemType Directory -Path $game -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $game 'chapter1_windows') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $game 'backup\chapter1_windows') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $game 'Neutraled\mods') -Force | Out-Null
+    Copy-Item -LiteralPath $orig1 -Destination $live -Force
+    Copy-Item -LiteralPath $orig1 -Destination $bk1 -Force
+    if (Test-Path -LiteralPath $origRoot) { Copy-Item -LiteralPath $origRoot -Destination (Join-Path $game 'data.win') -Force }
+    Copy-Item -LiteralPath (Join-Path $srcNeutraled 'api') -Destination $apiDir -Recurse -Force
+    if (Test-Path -LiteralPath (Join-Path $srcNeutraled 'fonts')) { Copy-Item -LiteralPath (Join-Path $srcNeutraled 'fonts') -Destination (Join-Path $game 'Neutraled\fonts') -Recurse -Force }
+    if (Test-Path -LiteralPath (Join-Path $srcNeutraled 'lang')) { Copy-Item -LiteralPath (Join-Path $srcNeutraled 'lang') -Destination (Join-Path $game 'Neutraled\lang') -Recurse -Force }
+    Copy-Item -LiteralPath (Join-Path $srcNeutraled 'baseline.json') -Destination (Join-Path $game 'Neutraled\baseline.json') -Force
+    $cfg = '{"lang":"zh","base_mod":"","cache_max_mb":4096}'
+    [IO.File]::WriteAllText((Join-Path $game 'Neutraled\config.json'), $cfg, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Restore-Backups-Pristine {
+    foreach ($p in @($bk1, $bk2)) {
+        if (Test-Path -LiteralPath $p) { Set-ItemProperty -LiteralPath $p -Name IsReadOnly -Value $false }
+        Copy-Item -LiteralPath $orig1 -Destination $p -Force
+        Set-ItemProperty -LiteralPath $p -Name IsReadOnly -Value $true
+    }
+}
+
+Write-Host '===== deploy isolation test (temporary game root, the real install is read-only here) ====='
+Write-Host ('  exe    : ' + $Exe)
+Write-Host ('  source : ' + $SourceGame)
+Write-Host ('  work   : ' + $Work)
+Write-Host ('  vanilla chapter1: ' + $origLen + ' B sha=' + $origSha.Substring(0, 16))
+if (-not $env:DOTNET_ROOT) {
+    $cand = Join-Path $env:USERPROFILE '.dotnet'
+    if (Test-Path -LiteralPath $cand) { $env:DOTNET_ROOT = $cand }
+}
+
+Write-Host ''
+Write-Host '[setup] fresh temporary game root'
+New-GameRoot
+Check 'temp root is isolated' ($game.StartsWith($Work) -and -not $game.StartsWith($SourceGame)) $game
+
+Write-Host ''
+Write-Host '[1] first deploy'
+$r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+$liveSha1 = Sha $live
+Check 'first deploy exits 0' ($r.Exit -eq 0) ('exit=' + $r.Exit)
+Check 'product was written (not the original any more)' ($liveSha1 -ne '' -and $liveSha1 -ne $origSha) ('sha=' + $liveSha1.Substring(0, 16) + ' bytes=' + (Get-Item $live).Length)
+Check 'post-deploy self-check passed' ($r.Text -like '*结果: 全部通过*') 'self-check line'
+Check 'deploy signature written' (Test-Path -LiteralPath $sig) $sig
+$productSha = $liveSha1
+
+Write-Host ''
+Write-Host '[2] second deploy must be skipped'
+$mt1 = (Get-Item -LiteralPath $live).LastWriteTimeUtc.Ticks
+$r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+$mt2 = (Get-Item -LiteralPath $live).LastWriteTimeUtc.Ticks
+Check 'second deploy exits 0' ($r.Exit -eq 0) ('exit=' + $r.Exit)
+Check 'second deploy reports a skip' ($r.Text -like '*[跳过]*') 'skip line'
+Check 'skipped deploy rewrote nothing' ((Sha $live) -eq $productSha -and $mt1 -eq $mt2) 'sha/mtime unchanged'
+
+Write-Host ''
+Write-Host '[3] locked live data.win (product replaced first, so deploy really has to write)'
+Copy-Item -LiteralPath $orig1 -Destination $live -Force
+$beforeLock = Sha $live
+$fs = $null
+try {
+    $fs = [IO.File]::Open($live, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    $r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+}
+finally { if ($fs) { $fs.Dispose() } }
+$tmpLeft = @(Get-ChildItem -LiteralPath (Join-Path $game 'chapter1_windows') -Filter '*.ntl-tmp' -Force -ErrorAction SilentlyContinue)
+Check 'locked deploy fails' ($r.Exit -ne 0) ('exit=' + $r.Exit)
+Check 'locked deploy leaves live untouched' ((Sha $live) -eq $beforeLock) 'sha unchanged'
+Check 'locked deploy leaves no .ntl-tmp leftover' ($tmpLeft.Count -eq 0) ('leftover=' + (($tmpLeft | ForEach-Object { $_.Name }) -join ','))
+
+Write-Host ''
+Write-Host '[4] product replaced externally (signature still present)'
+Copy-Item -LiteralPath $orig1 -Destination $live -Force
+$r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+$liveSha4 = Sha $live
+Check 'replaced product: deploy exits 0' ($r.Exit -eq 0) ('exit=' + $r.Exit)
+Check 'replaced product is detected and redone' ($r.Text -like '*[重做]*') 'redo line'
+Check 'replaced product is rewritten' ($liveSha4 -ne $origSha) ('sha=' + $liveSha4.Substring(0, 16))
+$productSha = $liveSha4
+
+Write-Host ''
+Write-Host '[5] both backup slots polluted'
+foreach ($p in @($bk1, $bk2)) {
+    if (Test-Path -LiteralPath $p) {
+        Set-ItemProperty -LiteralPath $p -Name IsReadOnly -Value $false
+        $fs = [IO.File]::Open($p, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+        $fs.WriteByte(0x00); $fs.Dispose()
+    }
+}
+$r = Run-Gui @('--restore-chapter', 'chapter1')
+Check 'polluted backups: restore refuses (exit 3)' ($r.Exit -eq 3) ('exit=' + $r.Exit)
+Check 'polluted backups: refusal explains why' ($r.Text -like '*拒绝还原*') 'refusal line'
+Check 'polluted backups: live untouched' ((Sha $live) -eq $productSha) 'sha unchanged'
+Restore-Backups-Pristine
+
+Write-Host ''
+Write-Host '[6] restore the original'
+$r = Run-Gui @('--restore-chapter', 'chapter1', '--dry-run')
+Check 'restore dry-run exits 0' ($r.Exit -eq 0) ('exit=' + $r.Exit)
+$r = Run-Gui @('--restore-chapter', 'chapter1')
+Check 'restore exits 0' ($r.Exit -eq 0) ('exit=' + $r.Exit)
+Check 'restore puts the vanilla data.win back' ((Sha $live) -eq $origSha) ('sha=' + (Sha $live).Substring(0, 16))
+Check 'restore removes the deploy signature' (-not (Test-Path -LiteralPath $sig)) 'sig gone'
+Check 'restore removes runtime manifests' (-not (Test-Path -LiteralPath (Join-Path $game 'Neutraled\mods.json')) -and -not (Test-Path -LiteralPath (Join-Path $game 'Neutraled\scope.json'))) 'mods.json/scope.json gone'
+
+Write-Host ''
+Write-Host '[7] chapter directory present, data.win gone (--deploy-state with no --chapter means all slots)'
+Move-Item -LiteralPath $live -Destination ($live + '.moved') -Force
+$r = Run-Gui @('--deploy-state', '--json')
+Move-Item -LiteralPath ($live + '.moved') -Destination $live -Force
+$jsonLine = ($r.Text -split $nl) | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1
+$slot = $null
+if ($jsonLine) { try { $slot = (ConvertFrom-Json $jsonLine).slots | Where-Object { $_.slot -eq 'chapter1' } } catch { $slot = $null } }
+Check 'missing chapter1 is listed by --deploy-state all' ($null -ne $slot) ('listed=' + ($null -ne $slot))
+Check 'missing chapter1 is reported as missing' ($null -ne $slot -and $slot.state -eq 'missing') ('state=' + $(if ($slot) { $slot.state } else { '(none)' }))
+
+Write-Host ''
+Write-Host '[8] Neutraled\api missing'
+Rename-Item -LiteralPath $apiDir -NewName 'api.off'
+try {
+    $r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+}
+finally { Rename-Item -LiteralPath (Join-Path $game 'Neutraled\api.off') -NewName 'api' }
+Check 'missing api: deploy fails' ($r.Exit -ne 0) ('exit=' + $r.Exit)
+Check 'missing api: clear message, no stack trace' (($r.Text -like '*找不到 API 目录*') -and ($r.Text -notlike '*   at Neutraled.Builder*')) 'friendly error'
+Check 'missing api: live untouched' ((Sha $live) -eq $origSha) 'sha unchanged'
+
+$fail = @($script:results | Where-Object { -not $_.Pass })
+Write-Host ''
+Write-Host ('===== ' + $script:results.Count + ' checks, ' + $fail.Count + ' failed =====')
+if ($fail.Count -gt 0) {
+    foreach ($f in $fail) { Write-Host ('  FAILED: ' + $f.Name + '  ' + $f.Detail) -ForegroundColor Red }
+    Write-Host ('DEPLOY-ISO FAIL (' + $fail.Count + '/' + $script:results.Count + ')')
+    exit 1
+}
+if (-not $Keep) {
+    try { Remove-Item -LiteralPath $Work -Recurse -Force } catch { }
+    Write-Host '  (temporary root removed; use -Keep to inspect it)'
+}
+else { Write-Host ('  temporary root kept: ' + $Work) }
+Write-Host ('DEPLOY-ISO PASS (' + $script:results.Count + ' checks)')
+exit 0

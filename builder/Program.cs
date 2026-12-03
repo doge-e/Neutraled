@@ -2743,6 +2743,13 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         else win = srcWin;
 
+        if (!Directory.Exists(apiDir))
+        {
+            // ★ Task 30: a missing api directory used to surface as DirectoryNotFoundException plus a full .NET stack trace
+            //   from deep inside Injector.InjectCore. This is an incomplete installation, so say that instead.
+            Console.WriteLine(L("[错误] 找不到 API 目录: {0}（安装不完整，请重新解压安装包）", apiDir));
+            return 1;
+        }
         if (!File.Exists(srcWin)) { Console.WriteLine(L("找不到 {0}", srcWin)); return 1; }
 
         PhaseTimer.Reset();

@@ -255,9 +255,12 @@ public static class GameUpdate
     // ==================== Chapter directory discovery ====================
 
     /// <summary>Probe the chapter directories under the game root (chapter&lt;n&gt;_&lt;platform suffix&gt; containing data.win) and return slot names in ascending chapter order.</summary>
-    public static List<string> DiscoverChapters(string gameRoot)
+    /// <summary>Probe the chapter directories under the game root, **including ones whose data.win is missing**.
+    /// DiscoverChapters used to hide a chapter whose data.win was deleted, so --deploy-state all (and anything else driven by
+    /// it) could not report that chapter as missing at all (task 30). Deploy target selection still uses the strict list.</summary>
+    public static List<(string Slot, bool HasDataWin)> DiscoverChapterDirs(string gameRoot)
     {
-        var found = new List<(int N, string Slot)>();
+        var found = new List<(int N, string Slot, bool HasDataWin)>();
         try
         {
             foreach (var dir in Directory.GetDirectories(gameRoot))
@@ -265,15 +268,22 @@ public static class GameUpdate
                 var name = Path.GetFileName(dir);
                 var m = Regex.Match(name, @"^chapter(\d+)_(windows|linux|unix|macos)$", RegexOptions.IgnoreCase);
                 if (!m.Success) continue;
-                if (!File.Exists(Path.Combine(dir, "data.win"))) continue;
                 if (!int.TryParse(m.Groups[1].Value, out var n)) continue;
                 var slot = "chapter" + n;
-                if (!found.Any(x => x.Slot == slot)) found.Add((n, slot));
+                bool hasWin = File.Exists(Path.Combine(dir, "data.win"));
+                int at = found.FindIndex(x => x.Slot == slot);
+                // Two platform directories can map to the same slot (chapter1_windows + chapter1_macos): any data.win counts.
+                if (at < 0) found.Add((n, slot, hasWin));
+                else if (hasWin && !found[at].HasDataWin) found[at] = (found[at].N, slot, true);
             }
         }
         catch { }
-        return found.OrderBy(x => x.N).Select(x => x.Slot).ToList();
+        return found.OrderBy(x => x.N).Select(x => (x.Slot, x.HasDataWin)).ToList();
     }
+
+    /// <summary>Probe the chapter directories (chapter&lt;n&gt;_&lt;platform suffix&gt; containing data.win) and return slot names in ascending chapter order.</summary>
+    public static List<string> DiscoverChapters(string gameRoot)
+        => DiscoverChapterDirs(gameRoot).Where(x => x.HasDataWin).Select(x => x.Slot).ToList();
 
     /// <summary>Highest chapter number found by probing (needed for parallel deploy sharding; once a new chapter appears beyond the official 5, hard-coding 7 no longer works).</summary>
     public static int DiscoveredSlotCount(string gameRoot)

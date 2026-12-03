@@ -113,7 +113,13 @@ public static class DeployState
     {
         var slots = new List<string>();
         if (string.IsNullOrWhiteSpace(chapterArg) || chapterArg.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
             slots.AddRange(Baseline.SlotsOf(gameRoot));
+            // ★ Baseline.SlotsOf only sees chapter directories that still contain data.win, so a chapter whose data.win is gone
+            //   vanished from this read-only query entirely (task 30): an incomplete install must stay visible as "missing".
+            foreach (var d in GameUpdate.DiscoverChapterDirs(gameRoot))
+                if (!d.HasDataWin && !slots.Contains(d.Slot, StringComparer.OrdinalIgnoreCase)) slots.Add(d.Slot);
+        }
         else
         {
             var ch = chapterArg.Trim();
