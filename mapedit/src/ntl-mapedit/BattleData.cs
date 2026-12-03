@@ -396,7 +396,7 @@ public sealed class BattleProject
     public static string SidecarForEdit(string winPath, string? gameRoot)
     {
         if (FileRole.Classify(winPath, gameRoot) != FileKind.Baseline) return SidecarFor(winPath);
-        var root = gameRoot ?? FileRole.FindGameRoot();
+        var root = gameRoot ?? FileRole.FindGameRoot(winPath);
         if (string.IsNullOrWhiteSpace(root)) return SidecarFor(winPath);
         var leaf = ChapterLeaf(winPath);
         var dir = Path.Combine(root, "Neutraled", "editor");
@@ -633,7 +633,7 @@ public sealed class BattleProject
     {
         path ??= SourcePath;
         if (string.IsNullOrWhiteSpace(path)) return SaveResult.Refused(path ?? "", "No save path");
-        var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot());
+        var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot(path));
         if (!allowBaselineWrite && kind == FileKind.Baseline)
             return SaveResult.Refused(path, FileRole.BaselineError(path));
         Normalize();

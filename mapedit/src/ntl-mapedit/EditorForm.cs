@@ -730,7 +730,7 @@ public sealed class EditorForm : Form
         }
     }
 
-    private static string? FindGameRoot() => FileRole.FindGameRoot();
+    private static string? FindGameRoot(string? forPath = null) => FileRole.FindGameRoot(forPath);
 
     // --------------------------------------------------------------- toolbar
 
@@ -2110,7 +2110,7 @@ public sealed class EditorForm : Form
             _doc?.Dispose();
             _doc = new EditorDocument(game, path);
             // Vanilla baseline: sidecars are written to Neutraled/editor/ (backup is not touched), so "opening the vanilla data allows editing dialogue / battle / cutscene directly".
-            var gameRootForSidecar = FindGameRoot();
+            var gameRootForSidecar = FindGameRoot(path);
             string sidecarPath = BattleProject.SidecarForEdit(path, gameRootForSidecar);
             bool sidecarFresh = !File.Exists(sidecarPath);
             _battles = BattleProject.LoadOrNew(sidecarPath);
@@ -2128,7 +2128,7 @@ public sealed class EditorForm : Form
             DropObjectThumbs();   // Dispose the object thumbnails of the previous document (Dispose first, then Clear)
             WireDocument();
             _canvas.Attach(_doc);
-            _fileRole = FileRole.Classify(path, FindGameRoot());
+            _fileRole = FileRole.Classify(path, FindGameRoot(path));
             _warnedDeployed = false;
             // Direct editing of vanilla data: the map/room diff from the sidecar is fed back into memory (subsequent edits see it);
             // diff baseline: the vanilla baseline uses the original file itself, other targets use a snapshot taken at open time.
@@ -5259,7 +5259,7 @@ public sealed class EditorForm : Form
             path = dlg.FileName;
         }
 
-        var root = FindGameRoot();
+        var root = FindGameRoot(path);
         var targetKind = FileRole.Classify(path, root);
         if (targetKind == FileKind.Baseline && saveAs)
         {

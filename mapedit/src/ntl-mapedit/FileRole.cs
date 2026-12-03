@@ -37,14 +37,44 @@ public static class FileRole
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>Same game root probing order as EditorForm / Program.</summary>
-    public static string? FindGameRoot()
+    public static string? FindGameRoot() => FindGameRoot(null);
+
+    /// <summary>
+    /// Game root for a file about to be classified (open / save). The file's own location wins over everything else: walking
+    /// up from it finds the install that contains the file even when ntl-gui.exe runs from elsewhere (portable / copied
+    /// install). Falls back to the exe-based probe (same rule as builder Paths.DetectGameRoot), then to known Steam locations.
+    /// task 31: this used to be a hard-coded Steam path list only, so a portable install classified its own live data.win as
+    /// "Other" and the "you are overwriting a deploy artifact" warning never appeared.
+    /// </summary>
+    public static string? FindGameRoot(string? forPath)
     {
-        var candidates = new List<string>();
         var env = Environment.GetEnvironmentVariable("DELTARUNE_DIR");
-        if (!string.IsNullOrWhiteSpace(env)) candidates.Add(env!);
-        candidates.Add(@"E:\steam\steamapps\common\DELTARUNE");
-        candidates.Add(@"C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE");
-        candidates.Add(@"D:\SteamLibrary\steamapps\common\DELTARUNE");
+        if (!string.IsNullOrWhiteSpace(env))
+        {
+            try
+            {
+                var full = Path.GetFullPath(env!);
+                if (File.Exists(Path.Combine(full, "DELTARUNE.exe"))) return full;
+            }
+            catch { /* invalid path, keep looking */ }
+        }
+        if (!string.IsNullOrWhiteSpace(forPath))
+        {
+            try
+            {
+                var fromFile = FindGameRootFrom(Path.GetDirectoryName(Path.GetFullPath(forPath)));
+                if (fromFile != null) return fromFile;
+            }
+            catch { /* invalid path, keep looking */ }
+        }
+        var fromExe = FindGameRootFrom(AppContext.BaseDirectory);
+        if (fromExe != null) return fromExe;
+        var candidates = new List<string>
+        {
+            @"E:\steam\steamapps\common\DELTARUNE",
+            @"C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE",
+            @"D:\SteamLibrary\steamapps\common\DELTARUNE",
+        };
         foreach (var c in candidates)
         {
             try
@@ -55,6 +85,46 @@ public static class FileRole
             catch { /* invalid path, keep looking */ }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Walks up from startDir looking for the game root (DELTARUNE.exe plus a chapter1_&lt;suffix&gt; directory) — the same probe
+    /// builder Paths.DetectGameRoot uses. When that fails, the parent of a Neutraled folder that holds DELTARUNE.exe is
+    /// accepted (the exe can live inside Neutraled\gui\bin\...). Pure function of startDir — no environment variable and no
+    /// known-location fallback — so tests can point it at a temporary install and nothing on the real machine leaks in.
+    /// </summary>
+    public static string? FindGameRootFrom(string? startDir)
+    {
+        if (string.IsNullOrWhiteSpace(startDir)) return null;
+        DirectoryInfo? dir;
+        try { dir = new DirectoryInfo(Path.GetFullPath(startDir)); } catch { return null; }
+        string? neutraledParent = null;
+        for (int i = 0; i < 12 && dir != null; i++, dir = dir.Parent)
+        {
+            if (neutraledParent == null && string.Equals(dir.Name, "Neutraled", StringComparison.OrdinalIgnoreCase))
+                neutraledParent = dir.Parent?.FullName;
+            if (IsGameRoot(dir.FullName)) return dir.FullName;
+        }
+        if (neutraledParent != null)
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(neutraledParent, "DELTARUNE.exe"))) return Path.GetFullPath(neutraledParent);
+            }
+            catch { /* invalid path */ }
+        }
+        return null;
+    }
+
+    private static bool IsGameRoot(string dir)
+    {
+        try
+        {
+            if (!File.Exists(Path.Combine(dir, "DELTARUNE.exe"))) return false;
+            return new[] { "windows", "linux", "unix", "macos" }
+                .Any(s => Directory.Exists(Path.Combine(dir, "chapter1_" + s)));
+        }
+        catch { return false; }
     }
 
     public static FileKind Classify(string path, string? gameRoot)

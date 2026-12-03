@@ -2183,7 +2183,7 @@ public sealed class EditorDocument : IDisposable
     {
         path ??= FilePath;
         if (string.IsNullOrWhiteSpace(path)) return SaveResult.Refused(path ?? "", "No save path");
-        var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot());
+        var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot(path));
         if (!allowBaselineWrite && kind == FileKind.Baseline)
             return SaveResult.Refused(path, FileRole.BaselineError(path));
         // P0-11: backup + rotation (every ≥5 minutes, keeping at most 10 numbered copies). Backup failure is only logged and never affects saving.

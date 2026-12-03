@@ -5201,6 +5201,77 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: gameroot]
+            if (Want("gameroot"))
+            {
+                // task 31: MER's game-root probe used to be a hard-coded Steam path list, while builder Paths.DetectGameRoot walks
+                // up from the exe. A portable install therefore classified its own live data.win as "Other", so the "you are
+                // overwriting a deploy artifact" warning never appeared. These assertions pin the walk-up probe and the
+                // classification it enables, against a temporary install (the pure probe cannot see the real machine).
+                var grDir = Path.Combine(Path.GetTempPath(), "ntl-gameroot-" + Guid.NewGuid().ToString("N"));
+                var grEnv = Environment.GetEnvironmentVariable("DELTARUNE_DIR");
+                try
+                {
+                    Environment.SetEnvironmentVariable("DELTARUNE_DIR", null);   // an explicit override would mask the file-derived root
+                    var grRoot = Path.Combine(grDir, "portable");
+                    var grExeDir = Path.Combine(grRoot, "Neutraled", "gui", "bin", "Release", "net9.0-windows");
+                    var grCh1 = Path.Combine(grRoot, "chapter1_windows");
+                    var grBkCh1 = Path.Combine(grRoot, "backup", "chapter1_windows");
+                    var grBkRoot = Path.Combine(grRoot, "Neutraled", "backup");
+                    var grNoExe = Path.Combine(grDir, "noexe", "chapter1_windows");
+                    Directory.CreateDirectory(grExeDir);
+                    Directory.CreateDirectory(grCh1);
+                    Directory.CreateDirectory(grBkCh1);
+                    Directory.CreateDirectory(grBkRoot);
+                    Directory.CreateDirectory(grNoExe);
+                    File.WriteAllText(Path.Combine(grRoot, "DELTARUNE.exe"), "marker");
+                    File.WriteAllBytes(Path.Combine(grRoot, "data.win"), new byte[] { 1, 2, 3 });
+                    File.WriteAllBytes(Path.Combine(grCh1, "data.win"), new byte[] { 1, 2, 3 });
+                    File.WriteAllBytes(Path.Combine(grBkCh1, "data.win"), new byte[] { 1, 2, 3 });
+                    File.WriteAllBytes(Path.Combine(grBkRoot, "data.win"), new byte[] { 1, 2, 3 });
+
+                    Check(FileRole.FindGameRootFrom(grRoot) == grRoot,
+                        "gameroot: walking up from the install finds DELTARUNE.exe + chapter1_windows");
+                    Check(FileRole.FindGameRootFrom(grExeDir) == grRoot,
+                        "gameroot: walking up from Neutraled\\gui\\bin\\... still finds the game root");
+                    Check(FileRole.FindGameRootFrom(grBkCh1) == grRoot
+                          && FileRole.FindGameRootFrom(grBkCh1) != Path.Combine(grRoot, "backup"),
+                        "gameroot: walking up from backup\\chapter1_windows stops at the real root, not at backup (backup holds chapter1_windows too)");
+                    Check(FileRole.FindGameRootFrom(grNoExe) == null,
+                        "gameroot: a tree without DELTARUNE.exe is not mistaken for an install");
+                    Check(FileRole.FindGameRoot(Path.Combine(grRoot, "data.win")) == grRoot,
+                        "gameroot: opening the root data.win derives the install from the file itself");
+                    Check(FileRole.FindGameRoot(Path.Combine(grBkCh1, "data.win")) == grRoot,
+                        "gameroot: opening a backup data.win derives the install from the file itself");
+                    var grRootWin = Path.Combine(grRoot, "data.win");
+                    var grCh1Win = Path.Combine(grCh1, "data.win");
+                    var grBkCh1Win = Path.Combine(grBkCh1, "data.win");
+                    var grBkRootWin = Path.Combine(grBkRoot, "data.win");
+                    Check(FileRole.Classify(grRootWin, FileRole.FindGameRoot(grRootWin)) == FileKind.LiveRoot,
+                        "gameroot: the portable root data.win classifies as LiveRoot");
+                    Check(FileRole.Classify(grCh1Win, FileRole.FindGameRoot(grCh1Win)) == FileKind.LiveChapter,
+                        "gameroot: the portable chapter data.win classifies as LiveChapter");
+                    Check(FileRole.Classify(grBkCh1Win, FileRole.FindGameRoot(grBkCh1Win)) == FileKind.Baseline,
+                        "gameroot: a backup chapter data.win stays Baseline (the file-derived root must not turn it into live)");
+                    Check(FileRole.Classify(grBkRootWin, FileRole.FindGameRoot(grBkRootWin)) == FileKind.Baseline,
+                        "gameroot: Neutraled\\backup\\data.win stays Baseline");
+                    Check(FileRole.IsLive(FileRole.Classify(grCh1Win, FileRole.FindGameRoot(grCh1Win)))
+                          && FileRole.IsLive(FileRole.Classify(grRootWin, FileRole.FindGameRoot(grRootWin))),
+                        "gameroot: live classification reaches IsLive, which gates the deploy-artifact overwrite warning");
+                    Check(FileRole.FindGameRootFrom(null) == null && FileRole.FindGameRootFrom("") == null,
+                        "gameroot: null / empty start directory is safe");
+                }
+                catch (Exception ex)
+                {
+                    Check(false, "gameroot exception: " + ex.Message);
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("DELTARUNE_DIR", grEnv);
+                    try { Directory.Delete(grDir, true); } catch { }
+                }
+            }
+
             SettleGroup();
             if (totalChecks == 0)
             {
@@ -5269,6 +5340,7 @@ public static class MapeditSelfTest
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds, unapplied drafts and pasted line breaks reach the sidecar", 18),
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),
         new("bulk-fields",     "bulk property boxes refresh in place (task 20: no panel rebuild after a commit)", 9),
+        new("gameroot",        "game root derived from the file / exe walk-up, so a portable install keeps live detection (task 31)", 12),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 
