@@ -4789,6 +4789,7 @@ public static class MapeditSelfTest
 
                     var ws = new CodeWorkspace();
                     ws.DiskChangeDecisionForTest = (_, _) => System.Windows.Forms.DialogResult.Yes; // no dialog in the self-test
+                    ws.DiscardDecisionForTest = () => true;   // a refused save leaves dirty state behind; opening the next file must not block
                     ws.OpenPath(bomPath);
                     Check(ws.Editor.Text.Contains("中文") && !ws.Editor.Text.Contains("\r"),
                         "codeio: the workspace editor holds LF-only, correctly decoded text after opening");
@@ -4869,6 +4870,114 @@ public static class MapeditSelfTest
                     File.WriteAllText(touchPath, "other-content-longer\n", new UTF8Encoding(false));
                     Check(snap.IsModifiedOnDisk(out var touchWhy) && touchWhy.Length > 0,
                         "codeio: a real content change on disk is detected by the saved identity");
+
+                    // Task 38: encoding and size boundaries. A UTF-16 file is invisible to a UTF-8-only reader: it used
+                    // to open as NUL-laced text and be written back as UTF-8, which silently destroyed the file.
+                    var u16lePath = Path.Combine(dir, "g_utf16le.ntl");
+                    File.WriteAllText(u16lePath, "// 中文注释\r\nvar x = 1;\r\n", new UnicodeEncoding(false, true));
+                    var u16le = CodeFileText.Read(u16lePath);
+                    Check(u16le.EncodingLabel.Contains("UTF-16") && u16le.HasBom && u16le.NewLine == CodeFileText.CrLf
+                          && u16le.Text.Contains("中文") && !u16le.Text.Contains("\r"),
+                        "codeio: a UTF-16 LE BOM file is decoded with its own encoding (not as UTF-8 mojibake)");
+                    ws.OpenPath(u16lePath);
+                    Check(ws.Editor.Text.Contains("中文") && !ws.Editor.Text.Contains("\0"),
+                        "codeio: a UTF-16 LE script opens without NUL characters in the editor");
+                    ws.Editor.Text = ws.Editor.Text.Replace("var x = 1;", "var x = 3;");
+                    Check(ws.Save(u16lePath), "codeio: saving a UTF-16 LE script succeeds");
+                    var u16leBytes = File.ReadAllBytes(u16lePath);
+                    Check(u16leBytes.Length >= 2 && u16leBytes[0] == 0xFF && u16leBytes[1] == 0xFE
+                          && new UnicodeEncoding(false, true).GetString(u16leBytes).Contains("var x = 3;"),
+                        "codeio: the UTF-16 LE BOM and its text survive a save");
+
+                    var u16bePath = Path.Combine(dir, "h_utf16be.ntl");
+                    File.WriteAllText(u16bePath, "// note\r\nvar y = 2;\r\n", new UnicodeEncoding(true, true));
+                    var u16be = CodeFileText.Read(u16bePath);
+                    Check(u16be.EncodingLabel.Contains("UTF-16") && u16be.HasBom && u16be.Text.Contains("var y = 2;") && !u16be.Text.Contains("\0"),
+                        "codeio: a UTF-16 BE BOM file is decoded as big-endian text");
+                    ws.OpenPath(u16bePath);
+                    ws.Editor.Text = ws.Editor.Text.Replace("var y = 2;", "var y = 4;");
+                    Check(ws.Save(u16bePath), "codeio: saving a UTF-16 BE script succeeds");
+                    var u16beBytes = File.ReadAllBytes(u16bePath);
+                    Check(u16beBytes.Length >= 2 && u16beBytes[0] == 0xFE && u16beBytes[1] == 0xFF
+                          && new UnicodeEncoding(true, true).GetString(u16beBytes).Contains("var y = 4;"),
+                        "codeio: the UTF-16 BE byte order survives a save");
+
+                    var u16NoBomPath = Path.Combine(dir, "i_utf16nobom.ntl");
+                    File.WriteAllBytes(u16NoBomPath, Encoding.Unicode.GetBytes("a\nb\n"));
+                    var u16NoBom = CodeFileText.Read(u16NoBomPath);
+                    Check(!u16NoBom.Text.Contains("\0") && u16NoBom.Text == "a\nb\n" && u16NoBom.EncodingLabel.Contains("UTF-16"),
+                        "codeio: a UTF-16 file without a BOM is recognized instead of opening as NUL text");
+
+                    var emptyPath = Path.Combine(dir, "j_empty.ntl");
+                    File.WriteAllBytes(emptyPath, Array.Empty<byte>());
+                    var empty = CodeFileText.Read(emptyPath);
+                    Check(empty.Text.Length == 0 && empty.NewLine == CodeFileText.Lf && empty.EncodingLabel == "UTF-8",
+                        "codeio: an empty file opens as empty UTF-8 and keeps the default LF style");
+                    ws.OpenPath(emptyPath);
+                    Check(ws.Save(emptyPath) && new FileInfo(emptyPath).Length == 0,
+                        "codeio: saving an untouched empty file keeps it empty (no BOM, no newline)");
+
+                    var oneLinePath = Path.Combine(dir, "k_oneline.ntl");
+                    File.WriteAllText(oneLinePath, "single line without newline", new UTF8Encoding(false));
+                    var oneLine = CodeFileText.Read(oneLinePath);
+                    Check(oneLine.Text == "single line without newline" && oneLine.NewLine == CodeFileText.Lf,
+                        "codeio: a file without any newline opens intact and reports the LF default");
+                    ws.OpenPath(oneLinePath);
+                    Check(ws.Save(oneLinePath) && File.ReadAllText(oneLinePath) == "single line without newline",
+                        "codeio: saving a no-newline file does not append one");
+
+                    var mixedPath = Path.Combine(dir, "l_mixed.ntl");
+                    File.WriteAllText(mixedPath, "a\r\nb\nc\n", new UTF8Encoding(false));
+                    var mixed = CodeFileText.Read(mixedPath);
+                    Check(mixed.NewLine == CodeFileText.Lf && mixed.Text == "a\nb\nc\n",
+                        "codeio: a mixed-ending file picks the dominant ending (two LF beat one CRLF) and normalizes the rest");
+                    ws.OpenPath(mixedPath);
+                    Check(ws.Save(mixedPath) && File.ReadAllText(mixedPath) == "a\nb\nc\n",
+                        "codeio: saving a mixed-ending file writes the whole file with the dominant ending");
+
+                    if (gbkOk)
+                    {
+                        string? saveError = null;
+                        ws.SaveErrorForTest = m => saveError = m;
+                        // Task 38: an ANSI file cannot store every Unicode character. Silently replacing them with '?'
+                        // loses the user's text, so the save has to refuse and say why instead.
+                        var lossyPath = Path.Combine(dir, "m_lossy.ntl");
+                        File.WriteAllText(lossyPath, "// 中文注释\r\nvar x = 1;\r\n", Encoding.GetEncoding(936));
+                        ws.OpenPath(lossyPath);
+                        var before = File.ReadAllBytes(lossyPath);
+                        ws.Editor.Text = ws.Editor.Text + "var smile = \"\U0001F600\";\r\n";
+                        ws.Editor.Dirty = true;
+                        var lossySaved = ws.Save(lossyPath);
+                        var after = File.ReadAllBytes(lossyPath);
+                        Check(!lossySaved && before.SequenceEqual(after),
+                            "codeio: a save that would lose characters to the ANSI code page is refused and leaves the file untouched");
+                        Check(saveError != null && saveError.Contains("cannot store"),
+                            "codeio: the refusal names the encoding limit instead of an opaque exception");
+                        ws.SaveErrorForTest = null;
+                    }
+
+                    // Size boundary: measure, do not guess. A 12 MB script is far past anything the repository ships.
+                    var bigPath = Path.Combine(dir, "n_big.gml");
+                    var sb = new System.Text.StringBuilder(13 * 1024 * 1024);
+                    for (int i = 0; i < 120000; i++) sb.Append("// filler line ").Append(i).Append(" 0123456789012345678901234567890123456789012345678901234567890123456789\n");
+                    var bigText = sb.ToString();
+                    File.WriteAllText(bigPath, bigText, new UTF8Encoding(false));
+                    var readWatch = System.Diagnostics.Stopwatch.StartNew();
+                    var big = CodeFileText.Read(bigPath);
+                    readWatch.Stop();
+                    Check(big.Text.Length == bigText.Length, "codeio: a 12 MB script reads back its full length");
+                    var writeWatch = System.Diagnostics.Stopwatch.StartNew();
+                    big.Write(bigPath, big.Text);
+                    writeWatch.Stop();
+                    Check(File.ReadAllText(bigPath) == bigText, "codeio: a 12 MB script round-trips byte-identically through the fidelity layer");
+                    Note("codeio: 12 MB script read " + readWatch.ElapsedMilliseconds + " ms, write " + writeWatch.ElapsedMilliseconds + " ms");
+                    var openWatch = System.Diagnostics.Stopwatch.StartNew();
+                    ws.OpenPath(bigPath);
+                    openWatch.Stop();
+                    Check(ws.Editor.Text.Length == bigText.Length, "codeio: the editor can load a 12 MB script");
+                    Note("codeio: 12 MB script into the editor " + openWatch.ElapsedMilliseconds + " ms");
+
+
                 }
                 finally
                 {
@@ -5438,7 +5547,7 @@ public static class MapeditSelfTest
         new("shortcuts",       "single source of truth for key bindings (MenuShortcuts)", 33),
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
-        new("codeio",          "script file fidelity (GBK / BOM / CRLF survive a save) + external-change guard on save (task 29)", 20),
+        new("codeio",          "script file fidelity (GBK / BOM / CRLF survive a save), UTF-16 + size boundaries, external-change guard (task 29, 38)", 40),
         new("codeundo",        "one editor, one file: loading a script drops the previous undo history and Ctrl+Z stays in the script (task 36)", 14),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds, unapplied drafts and pasted line breaks reach the sidecar", 18),

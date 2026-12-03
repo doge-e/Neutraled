@@ -28,12 +28,15 @@ internal sealed class CodeFileText
     private long _length;
     private long _mtimeUtcTicks;
 
-    private CodeFileText(string path, string text, Encoding encoding, string newLine, string sha256, string label,
+    private readonly Encoding _writeEncoding;
+
+    private CodeFileText(string path, string text, Encoding encoding, Encoding writeEncoding, string newLine, string sha256, string label,
         long length, long mtimeUtcTicks)
     {
         Path = path;
         Text = text;
         Encoding = encoding;
+        _writeEncoding = writeEncoding;
         NewLine = newLine;
         Sha256 = sha256;
         EncodingLabel = label;
@@ -79,7 +82,7 @@ internal sealed class CodeFileText
         var raw = style.Encoding.GetString(bytes, style.Skip, bytes.Length - style.Skip);
         var (text, newLine) = Normalize(raw);
         var fi = new FileInfo(path);
-        return new CodeFileText(path, text, style.Encoding, newLine, Sha256Hex(bytes), style.Label, fi.Length, fi.LastWriteTimeUtc.Ticks);
+        return new CodeFileText(path, text, style.Encoding, style.WriteEncoding, newLine, Sha256Hex(bytes), style.Label, fi.Length, fi.LastWriteTimeUtc.Ticks);
     }
 
     /// <summary>
@@ -88,7 +91,16 @@ internal sealed class CodeFileText
     /// </summary>
     public void Write(string path, string editorText)
     {
-        File.WriteAllText(path, ToDiskText(editorText), Encoding);
+        // Task 38: write with the strict encoder. Replacement fallback would silently turn characters the code page
+        // cannot store into '?', which loses the user's text; an exception lets Save explain and leave the file alone.
+        // Encode first and write the finished bytes: File.WriteAllText truncates the target before encoding, so a
+        // failure in the middle used to leave a half-written (or empty) file behind.
+        var body = _writeEncoding.GetBytes(ToDiskText(editorText));
+        var preamble = _writeEncoding.GetPreamble();
+        var bytes = new byte[preamble.Length + body.Length];
+        Buffer.BlockCopy(preamble, 0, bytes, 0, preamble.Length);
+        Buffer.BlockCopy(body, 0, bytes, preamble.Length, body.Length);
+        File.WriteAllBytes(path, bytes);
         CaptureIdentity(path);
     }
 
@@ -140,32 +152,84 @@ internal sealed class CodeFileText
     }
 
     /// <summary>Detects the encoding: BOM first, then a strict UTF-8 decode (the repository's scripts are UTF-8 without BOM), then the system ANSI code page (GBK on a Chinese Windows), then Latin-1 as a byte-preserving last resort.</summary>
-    private static (Encoding Encoding, int Skip, string Label) DetectEncoding(byte[] bytes)
+    private static (Encoding Encoding, Encoding WriteEncoding, int Skip, string Label) DetectEncoding(byte[] bytes)
     {
         if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-            return (new UTF8Encoding(true), 3, "UTF-8 BOM");
+        {
+            var bom = new UTF8Encoding(true);
+            return (bom, bom, 3, "UTF-8 BOM");
+        }
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            return (new UnicodeEncoding(false, true), 2, "UTF-16 LE BOM");
+        {
+            var le = new UnicodeEncoding(false, true);
+            return (le, le, 2, "UTF-16 LE BOM");
+        }
         if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-            return (new UnicodeEncoding(true, true), 2, "UTF-16 BE BOM");
+        {
+            var be = new UnicodeEncoding(true, true);
+            return (be, be, 2, "UTF-16 BE BOM");
+        }
+        string utf8Text;
         try
         {
-            _ = new UTF8Encoding(false, true).GetString(bytes);
-            return (new UTF8Encoding(false), 0, "UTF-8");
+            utf8Text = new UTF8Encoding(false, true).GetString(bytes);
         }
         catch (DecoderFallbackException)
         {
+            utf8Text = "";
+        }
+        if (utf8Text.Length > 0 || bytes.Length == 0)
+        {
+            // Task 38: UTF-16 without a BOM (Windows tools write it) decodes "successfully" as UTF-8, because NUL is a
+            // legal UTF-8 byte: the file then opens as "a\0b\0" and gets written back as broken UTF-8. NUL never appears
+            // in a script, so the zero-byte layout is a safe signal.
+            if (utf8Text.IndexOf('\0') >= 0 && TryDetectUtf16WithoutBom(bytes, out var u16, out var u16Label))
+                return (u16, u16, 0, u16Label);
+            return (new UTF8Encoding(false), new UTF8Encoding(false), 0, "UTF-8");
         }
         try
         {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             var cp = CultureInfo.CurrentCulture.TextInfo.ANSICodePage;
-            return (Encoding.GetEncoding(cp), 0, "ANSI cp" + cp);
+            var read = Encoding.GetEncoding(cp);
+            var write = Encoding.GetEncoding(cp, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+            return (read, write, 0, "ANSI cp" + cp);
         }
         catch
         {
-            return (Encoding.Latin1, 0, "Latin-1");
+            var read = Encoding.Latin1;
+            var write = Encoding.GetEncoding(28591, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+            return (read, write, 0, "Latin-1");
         }
+    }
+
+    /// <summary>Task 38: guesses a BOM-less UTF-16 file from the zero-byte layout (LE puts ASCII high bytes on odd offsets, BE on even ones).</summary>
+    private static bool TryDetectUtf16WithoutBom(byte[] bytes, out Encoding encoding, out string label)
+    {
+        encoding = Encoding.UTF8;
+        label = "";
+        if (bytes.Length < 4 || (bytes.Length & 1) != 0) return false;
+        int zerosEven = 0, zerosOdd = 0;
+        int pairs = bytes.Length / 2;
+        for (int i = 0; i < bytes.Length; i += 2)
+        {
+            if (bytes[i] == 0) zerosEven++;
+            if (bytes[i + 1] == 0) zerosOdd++;
+        }
+        int threshold = Math.Max(1, pairs / 4);
+        if (zerosOdd >= threshold && zerosOdd > zerosEven * 4)
+        {
+            encoding = new UnicodeEncoding(false, false);
+            label = "UTF-16 LE (no BOM)";
+            return true;
+        }
+        if (zerosEven >= threshold && zerosEven > zerosOdd * 4)
+        {
+            encoding = new UnicodeEncoding(true, false);
+            label = "UTF-16 BE (no BOM)";
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Counts CRLF/LF/CR, picks the dominant ending and collapses every newline to <see cref="Lf"/>.</summary>

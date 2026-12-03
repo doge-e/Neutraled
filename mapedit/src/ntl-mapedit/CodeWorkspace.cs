@@ -1314,11 +1314,34 @@ public sealed class CodeWorkspace : UserControl
                 + (_fileText != null ? " (" + _fileText.EncodingLabel + ", " + DescribeNewLine(_fileText.NewLine) + ")" : ""));
             return true;
         }
-        catch (Exception ex)
+        catch (EncoderFallbackException ex)
         {
-            MerDialog.Show(ParentForm, "Save failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            // Task 38: the file's code page cannot store some character the user typed. Writing it anyway used to turn
+            // the character into '?'; refusing keeps the disk copy intact and says why.
+            var label = _fileText?.EncodingLabel ?? "UTF-8";
+            var where = ex.CharUnknown != '\0' ? " (first offending character: U+" + ((int)ex.CharUnknown).ToString("X4") + ")"
+                : ex.CharUnknownHigh != '\0' ? " (first offending character: U+" + ((int)ex.CharUnknownHigh).ToString("X4") + " U+" + ((int)ex.CharUnknownLow).ToString("X4") + ")"
+                : "";
+            StatusChanged?.Invoke("Save refused: " + label + " cannot store every character in the editor" + where);
+            ShowSaveError("Save failed: this file's encoding (" + label + ") cannot store every character in the editor" + where + ".\n"
+                + "The file on disk was left unchanged.\n\n"
+                + "Use Save As to write the text as a UTF-8 .ntl file instead.");
             return false;
         }
+        catch (Exception ex)
+        {
+            ShowSaveError("Save failed:\n" + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>Task 38: the save-error box, injectable so the self-test never opens a modal dialog.</summary>
+    internal Action<string>? SaveErrorForTest;
+
+    private void ShowSaveError(string message)
+    {
+        if (SaveErrorForTest != null) { SaveErrorForTest(message); return; }
+        MerDialog.Show(ParentForm, message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
     /// <summary>Task 29: line-ending name for the status bar.</summary>
