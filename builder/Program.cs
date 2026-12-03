@@ -2827,11 +2827,19 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         // Dependencies are enabled automatically (when B depends on A, A is enabled along with it)
         try
         {
-            var allMods = Mods.ScanMods(modsRoot, chapter, false, true);   // Including disabled ones
+            // Task 35: the third parameter is includeDisabled. It used to be false, so this scan never saw a disabled mod
+            // and AutoEnable could not enable a dependency the user had left off (it only warned "未启用").
+            var allMods = Mods.ScanMods(modsRoot, chapter, true, true);   // Including disabled ones
             var autoRes = AutoEnable.Resolve(allMods, mods);
             AutoEnable.PrintReport(autoRes);
             if (autoRes.Added.Count > 0)
+            {
                 Console.WriteLine(L("  （被自动启用的 mod 是因为别的 mod 依赖它）"));
+                // Task 35: the signature must see the list that is actually deployed. Without this the re-scan in
+                // DeploySignature() (which never auto-enables) hides the added mod, so removing it from disk kept the old signature
+                // and the next deploy reported [跳过] with the removed mod still in mods.json.
+                effectiveMods = mods;
+            }
         }
         catch (Exception ex) { Console.WriteLine(L("  [警告] 依赖分析失败: {0}", ex.Message)); }
 
@@ -3310,6 +3318,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 if (DeploySelfCheck.Run(gameRoot, chapter, BootCodeName(chapter), outDirOverride != null ? win : null) != 0)
                 {
                     Console.WriteLine(L("  [错误] 部署后自检未通过 —— 产物可能不可用，已中止（不会静默放过）"));
+                    // Task 35: the signature was written at step 5, before this check. Keeping it makes the next run
+                    // report [跳过] "content unchanged" for a product this very check just called unusable.
+                    try { if (File.Exists(sigFile)) File.Delete(sigFile); } catch { }
+                    Console.WriteLine(L("  [提示] 已删除部署签名 .ntl-deploy-{0}.sig，下次会重新部署这一章", chapter));
                     return 1;
                 }
             }
@@ -3350,6 +3362,15 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             if (!File.Exists(full)) return p + L("（不存在）");
             // 0 bytes counts as missing (an interrupted write leaves an empty file behind)
             if (new FileInfo(full).Length == 0) return p + L("（0 字节）");
+        }
+
+        // Task 35: the runtime manifests are written at the very end of the deploy, so deleting them (or a crash
+        // between the data.win write and the manifest write) left a permanent [跳过] with no mod list at runtime.
+        var chapterDir = Paths.ChapterDir(gameRoot, chapter);
+        foreach (var p in new[] { Path.Combine(chapterDir, "Neutraled", "mods.json"), Path.Combine(chapterDir, "Neutraled", "scope.json") })
+        {
+            if (!File.Exists(p)) return p + L("（不存在）");
+            if (new FileInfo(p).Length == 0) return p + L("（0 字节）");
         }
         return null;
     }

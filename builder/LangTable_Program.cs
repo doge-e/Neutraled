@@ -316,6 +316,7 @@ public static class LangTable_Program
         d["  [清理] 删除上次部署中断留下的临时文件: {0}"] = "  [Cleanup] Removed a temp file left by an interrupted deploy: {0}";
         d["  [警告] 删除上次部署的临时文件失败: {0}"] = "  [Warn] Failed to remove the temp file from the previous deploy: {0}";
         d["[警告] 写部署签名失败: {0}（下次会重新部署 {1}）"] = "[Warn] Failed to write the deploy signature: {0} (the next start will redeploy {1})";
+        d["  [提示] 已删除部署签名 .ntl-deploy-{0}.sig，下次会重新部署这一章"] = "  [Note] Removed the deploy signature .ntl-deploy-{0}.sig; the next start will redeploy this chapter";
         d["[警告] 会话里有无法识别的目标，已跳过: {0}"] = "[Warn] Unrecognized target in the session, skipped: {0}";
         d["===== 部署会话 ====="] = "===== Deploy session =====";
         d["  记录时间(UTC): {0}   启动目标: {1}"] = "  Recorded at (UTC): {0}   Launch target: {1}";

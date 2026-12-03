@@ -45,7 +45,10 @@ public static class AutoEnable
 
                     if (byId.TryGetValue(depId, out var target))
                     {
-                        // Auto-enable
+                        // Auto-enable. Task 35: mark it enabled as well — the dependency check, the signature and the
+                        // mods.json manifest all read ModEntry.Enabled, so adding it to the list alone left the mod
+                        // loaded but still reported as "未启用" and silently kept out of the deploy signature.
+                        target.Enabled = true;
                         enabled.Add(target);
                         enabledIds.Add(depId);
                         res.Added.Add(L("{0}（被 {1} 依赖）", target.Name, m.Name));

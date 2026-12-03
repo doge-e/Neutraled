@@ -199,6 +199,21 @@ Check 'missing api: deploy fails' ($r.Exit -ne 0) ('exit=' + $r.Exit)
 Check 'missing api: clear message, no stack trace' (($r.Text -like '*找不到 API 目录*') -and ($r.Text -notlike '*   at Neutraled.Builder*')) 'friendly error'
 Check 'missing api: live untouched' ((Sha $live) -eq $origSha) 'sha unchanged'
 
+Write-Host ''
+Write-Host '[9] self-check failure must not leave a signature behind'
+$fontsDir = Join-Path $game 'Neutraled\fonts'
+Rename-Item -LiteralPath $fontsDir -NewName 'fonts.off'
+try {
+    $r1 = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+    $sigAfterFail = Test-Path -LiteralPath $sig
+    $r2 = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+}
+finally { Rename-Item -LiteralPath (Join-Path $game 'Neutraled\fonts.off') -NewName 'fonts' }
+Check 'self-check failure: deploy reports failure' ($r1.Exit -ne 0) ('exit=' + $r1.Exit)
+Check 'self-check failure: the reason is stated' ($r1.Text.Contains('部署后自检未通过')) 'message'
+Check 'self-check failure: no signature is left behind' (-not $sigAfterFail) ('sig=' + $sigAfterFail)
+Check 'self-check failure: the next run redeploys instead of skipping' (($r2.Exit -ne 0) -and (-not $r2.Text.Contains('[跳过] chapter1'))) ('exit=' + $r2.Exit)
+
 $fail = @($script:results | Where-Object { -not $_.Pass })
 Write-Host ''
 Write-Host ('===== ' + $script:results.Count + ' checks, ' + $fail.Count + ' failed =====')

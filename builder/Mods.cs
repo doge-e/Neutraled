@@ -645,7 +645,9 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
 
         while (remaining.Count > 0)
         {
-            var pick = remaining.FirstOrDefault(m => indeg[m.Id] == 0);
+            // Task 35: ties used to follow the directory enumeration order, so two mods that patch the same target
+            // produced different products on different machines while the signature (sorted by id) stayed identical.
+            var pick = remaining.Where(m => indeg[m.Id] == 0).OrderBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
             if (pick == null)
             {
                 Paths.Log(L("  [警告] 循环依赖，剩余按原顺序: ") + string.Join(", ", remaining.Select(r => r.Id)));
