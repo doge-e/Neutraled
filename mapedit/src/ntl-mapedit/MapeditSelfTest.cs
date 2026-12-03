@@ -4854,6 +4854,73 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: codeundo]
+            if (Want("codeundo"))
+            {
+                // Task 36: there is one editor and one script at a time. Loading a file must drop the previous document's
+                // native undo history, and Ctrl+Z while the code view is showing must stay inside the script.
+                string undoDir = Path.Combine(Path.GetTempPath(), "ntl-codeundo-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(undoDir);
+                try
+                {
+                    string fileA = Path.Combine(undoDir, "alpha.ntl");
+                    string fileB = Path.Combine(undoDir, "beta.ntl");
+                    File.WriteAllText(fileA, "alpha line\n", new UTF8Encoding(false));
+                    File.WriteAllText(fileB, "beta line\n", new UTF8Encoding(false));
+
+                    var ws = new CodeWorkspace();
+                    string lastStatus = "";
+                    ws.StatusChanged += m => lastStatus = m;
+                    ws.DiscardDecisionForTest = () => true;   // the modal prompt would block the self-test
+
+                    ws.OpenPath(fileA);
+                    Check(ws.CurrentFile == fileA && ws.Editor.Text == "alpha line\n", "codeundo: opening a script shows its text");
+                    Check(!ws.Editor.CanUndoText, "codeundo: a freshly opened script has no undo history");
+
+                    ws.Editor.TypeForTest("typed ");
+                    Check(ws.Editor.Text.Contains("typed ") && ws.IsDirty, "codeundo: typing marks the script dirty");
+                    Check(ws.Editor.CanUndoText, "codeundo: typing gives the editor an undo entry");
+                    ws.UndoInEditor();
+                    Check(ws.Editor.Text == "alpha line\n", "codeundo: undo in the editor takes the typing back");
+                    ws.RedoInEditor();
+                    Check(ws.Editor.Text.Contains("typed "), "codeundo: redo in the editor puts it back");
+
+                    ws.OpenPath(fileB);   // the discard hook answers yes
+                    Check(ws.CurrentFile == fileB && ws.Editor.Text == "beta line\n", "codeundo: switching files loads the new script");
+                    Check(!ws.IsDirty, "codeundo: the discard answer clears the dirty flag");
+                    Check(!ws.Editor.CanUndoText, "codeundo: the previous file's history is dropped on open (no cross-file undo)");
+
+                    ws.Editor.TypeForTest("beta edit ");
+                    Check(ws.Editor.CanUndoText, "codeundo: the new file gets its own undo entry");
+                    ws.OpenPath(fileA);
+                    Check(ws.Editor.Text == "alpha line\n" && !ws.Editor.CanUndoText,
+                        "codeundo: switching back cannot undo into the other file");
+
+                    ws.Editor.TypeForTest("again ");
+                    ws.OpenPath(fileA);   // reopening the same file must drop the history as well
+                    Check(ws.Editor.Text == "alpha line\n" && !ws.Editor.CanUndoText,
+                        "codeundo: reopening the same file drops the history too (explicit contract, not RichEdit luck)");
+
+                    ws.NewFileForTest();
+                    Check(ws.CurrentFile == null && ws.Editor.Text.Length == 0 && !ws.Editor.CanUndoText,
+                        "codeundo: a new script starts with no text and no history");
+                    lastStatus = "";
+                    ws.UndoInEditor();
+                    Check(lastStatus.Contains("Nothing to undo"), "codeundo: undo with no history says so instead of doing nothing");
+
+                    ws.OpenPath(fileB);
+                    ws.Editor.TypeForTest("saved edit ");
+                    Check(ws.Save(fileB), "codeundo: saving the script works");
+                    Check(ws.Editor.CanUndoText, "codeundo: saving keeps the undo history");
+                    ws.UndoInEditor();
+                    Check(ws.Editor.Text == "beta line\n", "codeundo: after a save the edit can still be undone");
+                }
+                finally
+                {
+                    try { Directory.Delete(undoDir, true); } catch { }
+                }
+            }
+
             // [group: i18n]
             if (Want("i18n"))
             {
@@ -5345,6 +5412,7 @@ public static class MapeditSelfTest
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
         new("codeio",          "script file fidelity (GBK / BOM / CRLF survive a save) + external-change guard on save (task 29)", 20),
+        new("codeundo",        "one editor, one file: loading a script drops the previous undo history and Ctrl+Z stays in the script (task 36)", 14),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds, unapplied drafts and pasted line breaks reach the sidecar", 18),
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),

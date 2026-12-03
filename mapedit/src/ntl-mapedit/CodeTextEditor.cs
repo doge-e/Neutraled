@@ -186,6 +186,20 @@ public sealed class CodeTextEditor : UserControl
 
     public void FocusEditor() => _box.Focus();
 
+    // Task 36: the script editor has no undo stack of its own - it is the RichEdit control's native history. These members
+    // expose it so the host can route Ctrl+Z to the script while the code view is showing, and so loading a file can drop
+    // the history explicitly instead of relying on RichEdit to clear it when Text is assigned.
+    public bool CanUndoText => _box.CanUndo;
+    public bool CanRedoText => _box.CanRedo;
+    public void UndoText() { if (_box.CanUndo) _box.Undo(); }
+    public void RedoText() { if (_box.CanRedo) _box.Redo(); }
+
+    /// <summary>Forgets the native undo history (called whenever a whole file is loaded, so a reopened file cannot undo into the previous content).</summary>
+    public void ClearUndoHistory() => _box.ClearUndo();
+
+    /// <summary>Self-test only: insert text the way typing does, so the native undo stack gets an entry (assigning Text does not).</summary>
+    internal void TypeForTest(string text) { _box.SelectionLength = 0; _box.SelectedText = text; }
+
     public void ShowCompletion()
     {
         if (_symbols.Count == 0) { StatusChanged?.Invoke("Completion unavailable: symbol table is empty (api-registry.json not found)"); return; }

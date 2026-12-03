@@ -5497,6 +5497,11 @@ public sealed class EditorForm : Form
         {
             if (keyData == Keymap.Get(EditorCommand.CodeWorkspace)) { ToggleCodeWorkspace(false); return true; }
             if (_codeWorkspace.HandleShortcut(keyData)) return true;
+            // Task 36: while the code view is showing, Ctrl+Z / Ctrl+Y belong to the script. Without this the keys fell through
+            // to the map key table whenever the focus sat outside the code workspace (toolbar, room list), and the map was
+            // edited silently behind a view the user could not see.
+            if (keyData == Keymap.Get(EditorCommand.Undo)) { _codeWorkspace.UndoInEditor(); return true; }
+            if (keyData == Keymap.Get(EditorCommand.Redo)) { _codeWorkspace.RedoInEditor(); return true; }
             // When the focus is inside the code workspace (filter box / tree / editor), every other key is left to the control itself.
             // Otherwise keys fall into the global key table below: Ctrl+A becomes "select all instances", Delete becomes "delete selected entity",
             // and typing in the "filter vanilla code" box would delete room instances and dirty data.win (a pitfall actually hit before).

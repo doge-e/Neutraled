@@ -39,6 +39,8 @@ public sealed class CodeWorkspace : UserControl
     private CodeFileText? _fileText;
     /// <summary>Task 29: how the "the file changed on disk" question is answered (null = ask the user via <see cref="MerDialog"/>). Yes = overwrite, No = reload, Cancel = stop. Tests set this so Save can run without a UI.</summary>
     internal Func<string, string, DialogResult>? DiskChangeDecisionForTest;
+    /// <summary>Task 36: self-test hook for the unsaved-changes prompt; null = ask with MerDialog. Returning true means discard and go on.</summary>
+    internal Func<bool>? DiscardDecisionForTest;
     private string _logText = "";
     private bool _loaded;
     private bool _logVisible = true;
@@ -109,6 +111,29 @@ public sealed class CodeWorkspace : UserControl
 
     /// <summary>The editor itself (used by self-tests and for external focusing).</summary>
     public CodeTextEditor Editor => _editor;
+
+    /// <summary>
+    /// Task 36: Ctrl+Z while the code view is showing must undo the script, never the map behind it. The map shortcut table
+    /// used to win whenever the focus sat outside the code workspace (toolbar, room list), silently editing a document the
+    /// user could not even see. Undo always lands in the editor; with no script history there is an explicit message instead
+    /// of a no-op.
+    /// </summary>
+    public void UndoInEditor()
+    {
+        _editor.FocusEditor();
+        if (_editor.ReadOnly) { StatusChanged?.Invoke("Vanilla code is read-only (from data.win): nothing to undo"); return; }
+        if (!_editor.CanUndoText) { StatusChanged?.Invoke("Nothing to undo in the script"); return; }
+        _editor.UndoText();
+    }
+
+    /// <summary>Task 36: counterpart of <see cref="UndoInEditor"/> for Ctrl+Y.</summary>
+    public void RedoInEditor()
+    {
+        _editor.FocusEditor();
+        if (_editor.ReadOnly) { StatusChanged?.Invoke("Vanilla code is read-only (from data.win): nothing to redo"); return; }
+        if (!_editor.CanRedoText) { StatusChanged?.Invoke("Nothing to redo in the script"); return; }
+        _editor.RedoText();
+    }
 
     /// <summary>Path of the currently open script (null when none).</summary>
     public string? CurrentFile => _currentFile;
@@ -1094,9 +1119,15 @@ public sealed class CodeWorkspace : UserControl
         _fileText = null;
         _editor.ReadOnly = false;
         _editor.Text = "";
+        // Task 36: drop the previous document's undo history explicitly. RichEdit usually clears it when Text is assigned,
+        // but that is control behaviour, not a contract - a lone Ctrl+Z could otherwise restore the old file into this one.
+        _editor.ClearUndoHistory();
         StatusChanged?.Invoke("New script (you will be asked where to save on Ctrl+S)");
         _editor.FocusEditor();
     }
+
+    /// <summary>Self-test entry for the toolbar's New button (NewFile is private).</summary>
+    internal void NewFileForTest() => NewFile();
 
     private void OpenFileDialog()
     {
@@ -1127,6 +1158,7 @@ public sealed class CodeWorkspace : UserControl
             var file = CodeFileText.Read(path);
             _editor.ReadOnly = readOnly;
             _editor.Text = file.Text;
+            _editor.ClearUndoHistory();   // Task 36: a reopened file must not undo into the previous document's text
             _currentFile = readOnly ? null : path;
             _readOnlyPath = readOnly ? path : null;
             _fileText = readOnly ? null : file;
@@ -1181,6 +1213,7 @@ public sealed class CodeWorkspace : UserControl
                 {
                     var reloaded = CodeFileText.Read(path);
                     _editor.Text = reloaded.Text;
+                    _editor.ClearUndoHistory();   // Task 36: the discarded edits must not be reachable with Ctrl+Z
                     _fileText = reloaded;
                     _currentFile = path;
                     StatusChanged?.Invoke("Reloaded " + path + " from disk (unsaved editor changes were discarded)");
@@ -1231,6 +1264,14 @@ public sealed class CodeWorkspace : UserControl
     public bool ConfirmDiscard(IWin32Window? owner)
     {
         if (!_editor.Dirty) return true;
+        // Task 36: the self-test cannot answer a modal dialog. The hook replaces the question only; the decision flow
+        // (discard = clear the dirty flag, keep = do nothing) stays the same.
+        if (DiscardDecisionForTest != null)
+        {
+            if (!DiscardDecisionForTest()) return false;
+            _editor.Dirty = false;
+            return true;
+        }
         var r = MerDialog.Show(owner, "The current script has unsaved changes. Save them?", "Code workspace",
             MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (r == DialogResult.Cancel) return false;
