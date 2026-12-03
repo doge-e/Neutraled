@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
@@ -4708,6 +4709,142 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: codeio]
+            if (Want("codeio"))
+            {
+            // ---------------- Script file fidelity + external-change guard (task 29) ----------------
+            // Scripts used to open with Encoding.UTF8 and save with new UTF8Encoding(false): a GBK script came back as mojibake
+            // and was written back as UTF-8 (its original bytes gone), a BOM was dropped and CRLF could turn into LF.
+            // Save also overwrote a file another program had changed while it was open, without asking.
+            try
+            {
+                // RichTextBox normalizes CRLF only once its handle exists, so the editor's contract is a plain "\n".
+                Check(CodeFileText.NormalizeEditorText("a\r\nb\rc\nd") == "a\nb\nc\nd",
+                    "codeio: editor text is normalized to LF-only (CRLF and a lone CR both collapse)");
+
+                var dir = Path.Combine(Path.GetTempPath(), "ntl-codeio-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    const string chinese = "// 中文注释";
+                    var bomPath = Path.Combine(dir, "a_bom_crlf.ntl");
+                    File.WriteAllText(bomPath, chinese + "\r\nvar x = 1;\r\n", new UTF8Encoding(true));
+                    var lfPath = Path.Combine(dir, "b_lf.ntl");
+                    File.WriteAllText(lfPath, "line1\nline2\n", new UTF8Encoding(false));
+                    var gbkPath = Path.Combine(dir, "c_gbk_crlf.ntl");
+                    var gbkOk = true;
+                    try
+                    {
+                        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+                        File.WriteAllText(gbkPath, chinese + "\r\nvar x = 1;\r\n", Encoding.GetEncoding(936));
+                    }
+                    catch (Exception)
+                    {
+                        gbkOk = false;
+                        Note("codeio: SKIP the GBK cases (code page 936 is unavailable on this machine)");
+                    }
+
+                    var bom = CodeFileText.Read(bomPath);
+                    Check(bom.HasBom && bom.NewLine == CodeFileText.CrLf && bom.Text.Contains("中文") && !bom.Text.Contains("\r"),
+                        "codeio: a UTF-8 BOM + CRLF file is decoded, the BOM is detected and the text is LF-only");
+                    var lf = CodeFileText.Read(lfPath);
+                    Check(!lf.HasBom && lf.NewLine == CodeFileText.Lf && lf.EncodingLabel == "UTF-8",
+                        "codeio: a plain UTF-8 + LF file is recognized as UTF-8 without BOM");
+
+                    var ws = new CodeWorkspace();
+                    ws.DiskChangeDecisionForTest = (_, _) => System.Windows.Forms.DialogResult.Yes; // no dialog in the self-test
+                    ws.OpenPath(bomPath);
+                    Check(ws.Editor.Text.Contains("中文") && !ws.Editor.Text.Contains("\r"),
+                        "codeio: the workspace editor holds LF-only, correctly decoded text after opening");
+                    ws.Editor.Text = ws.Editor.Text.Replace("var x = 1;", "var x = 2;");
+                    Check(ws.Save(bomPath), "codeio: saving the opened file succeeds");
+                    var bomBytes = File.ReadAllBytes(bomPath);
+                    Check(bomBytes.Length >= 3 && bomBytes[0] == 0xEF && bomBytes[1] == 0xBB && bomBytes[2] == 0xBF,
+                        "codeio: the UTF-8 BOM survives a save");
+                    var bomDisk = File.ReadAllText(bomPath);
+                    Check(bomDisk.Contains("var x = 2;") && bomDisk.Contains("\r\n") && !bomDisk.Replace("\r\n", "").Contains("\n"),
+                        "codeio: CRLF line endings survive a save (no silent LF rewrite)");
+                    Check(ws.Editor.Text == "// 中文注释\nvar x = 2;\n",
+                        "codeio: the editor content still matches what was written back");
+
+                    if (gbkOk)
+                    {
+                        var gbk = CodeFileText.Read(gbkPath);
+                        Check(gbk.Encoding.CodePage == 936 && gbk.Text.Contains("中文") && gbk.NewLine == CodeFileText.CrLf,
+                            "codeio: a GBK file is decoded with its ANSI code page (not mojibake)");
+                        ws.OpenPath(gbkPath);
+                        Check(ws.Editor.Text.Contains("中文"), "codeio: a GBK script opens with its Chinese text intact");
+                        ws.Editor.Text += "\nvar y = 2;";
+                        Check(ws.Save(gbkPath), "codeio: saving a GBK script succeeds");
+                        var gbkBytes = File.ReadAllBytes(gbkPath);
+                        var gbkDisk = Encoding.GetEncoding(936).GetString(gbkBytes);
+                        Check(gbkDisk.Contains("中文") && gbkDisk.Contains("var y = 2;"),
+                            "codeio: a GBK script stays GBK on save (the original bytes are not rewritten as UTF-8)");
+                        Check(!(gbkBytes.Length >= 3 && gbkBytes[0] == 0xEF && gbkBytes[1] == 0xBB && gbkBytes[2] == 0xBF),
+                            "codeio: no BOM is added to an ANSI script");
+                        Check(!gbkDisk.Replace("\r\n", "").Contains("\n"), "codeio: the ANSI script keeps CRLF after the edit");
+                    }
+
+                    var extPath = Path.Combine(dir, "d_external.ntl");
+                    File.WriteAllText(extPath, "alpha-line\n", new UTF8Encoding(false));
+                    ws.OpenPath(extPath);
+                    Check(ws.CurrentFile == extPath && !ws.IsDirty, "codeio: opening a script leaves it clean and current");
+                    File.WriteAllText(extPath, "beta-line-changed\n", new UTF8Encoding(false));
+                    ws.Editor.Text = "editor-content\n";
+                    ws.Editor.Dirty = true; // the Text setter clears it: programmatic loads are not user edits
+                    var why = "";
+                    ws.DiskChangeDecisionForTest = (_, reason) =>
+                    {
+                        why = reason;
+                        return System.Windows.Forms.DialogResult.Cancel;
+                    };
+                    Check(!ws.Save(extPath), "codeio: saving over a file that changed on disk is refused when the user cancels");
+                    Check(why.Length > 0, "codeio: the refusal explains what changed on disk");
+                    Check(File.ReadAllText(extPath) == "beta-line-changed\n", "codeio: a refused save leaves the disk copy untouched");
+                    Check(ws.IsDirty && ws.Editor.Text == "editor-content\n",
+                        "codeio: a refused save keeps the editor content and its dirty flag (no silent work loss)");
+
+                    ws.DiskChangeDecisionForTest = (_, _) => System.Windows.Forms.DialogResult.Yes;
+                    Check(ws.Save(extPath), "codeio: answering overwrite writes the editor content");
+                    Check(File.ReadAllText(extPath) == "editor-content\n", "codeio: overwrite really replaced the disk copy");
+
+                    File.WriteAllText(extPath, "delta-line\n", new UTF8Encoding(false));
+                    ws.Editor.Text = "epsilon-line\n";
+                    ws.DiskChangeDecisionForTest = (_, _) => System.Windows.Forms.DialogResult.No;
+                    Check(!ws.Save(extPath), "codeio: answering reload does not write");
+                    Check(ws.Editor.Text == "delta-line\n" && !ws.IsDirty,
+                        "codeio: answering reload replaces the editor with the disk copy");
+                    Check(File.ReadAllText(extPath) == "delta-line\n", "codeio: reload leaves the disk copy untouched");
+
+                    var newPath = Path.Combine(dir, "e_new.ntl");
+                    ws.OpenPath(extPath);
+                    ws.Editor.Text = "hello\nworld\n";
+                    Check(ws.Save(newPath), "codeio: saving to a new path succeeds");
+                    var newBytes = File.ReadAllBytes(newPath);
+                    Check(!(newBytes.Length >= 3 && newBytes[0] == 0xEF && newBytes[1] == 0xBB && newBytes[2] == 0xBF)
+                          && File.ReadAllText(newPath) == "hello\nworld\n",
+                        "codeio: a new script follows the repository style (UTF-8 without BOM, LF)");
+
+                    var touchPath = Path.Combine(dir, "f_touch.ntl");
+                    File.WriteAllText(touchPath, "same-content\n", new UTF8Encoding(false));
+                    var snap = CodeFileText.Read(touchPath);
+                    File.SetLastWriteTimeUtc(touchPath, DateTime.UtcNow.AddMinutes(5));
+                    Check(!snap.IsModifiedOnDisk(out _), "codeio: touching only the timestamp is not an external change");
+                    File.WriteAllText(touchPath, "other-content-longer\n", new UTF8Encoding(false));
+                    Check(snap.IsModifiedOnDisk(out var touchWhy) && touchWhy.Length > 0,
+                        "codeio: a real content change on disk is detected by the saved identity");
+                }
+                finally
+                {
+                    try { Directory.Delete(dir, true); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                Check(false, "codeio exception: " + ex.Message);
+            }
+            }
+
             // [group: i18n]
             if (Want("i18n"))
             {
@@ -5127,6 +5264,7 @@ public static class MapeditSelfTest
         new("shortcuts",       "single source of truth for key bindings (MenuShortcuts)", 33),
         new("catalog-static",  "classifier / entity capabilities / dynamic creation / localization / portraits / story / reverse index", 109),
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
+        new("codeio",          "script file fidelity (GBK / BOM / CRLF survive a save) + external-change guard on save (task 29)", 20),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds, unapplied drafts and pasted line breaks reach the sidecar", 18),
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),

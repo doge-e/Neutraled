@@ -35,6 +35,10 @@ public sealed class CodeWorkspace : UserControl
     private string? _currentFile;
     /// <summary>Path of the vanilla code file when one is open (read-only; <see cref="_currentFile"/> stays null so it is not treated as a saveable script).</summary>
     private string? _readOnlyPath;
+    /// <summary>Task 29: encoding / BOM / line ending / disk identity of the opened script (null for a new file or read-only vanilla code).</summary>
+    private CodeFileText? _fileText;
+    /// <summary>Task 29: how the "the file changed on disk" question is answered (null = ask the user via <see cref="MerDialog"/>). Yes = overwrite, No = reload, Cancel = stop. Tests set this so Save can run without a UI.</summary>
+    internal Func<string, string, DialogResult>? DiskChangeDecisionForTest;
     private string _logText = "";
     private bool _loaded;
     private bool _logVisible = true;
@@ -1075,6 +1079,7 @@ public sealed class CodeWorkspace : UserControl
         if (!ConfirmDiscard(ParentForm)) return;
         _currentFile = null;
         _readOnlyPath = null;
+        _fileText = null;
         _editor.ReadOnly = false;
         _editor.Text = "";
         StatusChanged?.Invoke("New script (you will be asked where to save on Ctrl+S)");
@@ -1105,15 +1110,18 @@ public sealed class CodeWorkspace : UserControl
         if (!ConfirmDiscard(ParentForm)) return;
         try
         {
-            var text = File.ReadAllText(path, Encoding.UTF8);
+            // Task 29: remember the file's encoding/BOM/line ending (the editor only ever holds "\n" text),
+            // so a later save can put the original shape back instead of silently rewriting it as UTF-8 + LF.
+            var file = CodeFileText.Read(path);
             _editor.ReadOnly = readOnly;
-            _editor.Text = text;
+            _editor.Text = file.Text;
             _currentFile = readOnly ? null : path;
             _readOnlyPath = readOnly ? path : null;
+            _fileText = readOnly ? null : file;
             if (goToLine > 0) _editor.GoToLine(goToLine);
             StatusChanged?.Invoke(readOnly
-                ? "Opened vanilla code (read-only, from data.win): " + Path.GetFileName(path) + $" ({text.Length} chars)"
-                : "Opened " + path + $" ({text.Length} chars)");
+                ? "Opened vanilla code (read-only, from data.win): " + Path.GetFileName(path) + $" ({file.Text.Length} chars)"
+                : "Opened " + path + $" ({file.Text.Length} chars, {file.EncodingLabel}, {DescribeNewLine(file.NewLine)})");
             _editor.FocusEditor();
         }
         catch (Exception ex)
@@ -1144,12 +1152,50 @@ public sealed class CodeWorkspace : UserControl
             if (dlg.ShowDialog(ParentForm) != DialogResult.OK) return false;
             path = dlg.FileName;
         }
+        // Task 29: overwriting a file that someone else changed while it sat in the editor throws their work away.
+        // Only same-path saves can compare against an opened identity (a new file has nothing to compare against).
+        bool sameFile = _fileText != null && _currentFile != null && VanillaSource.SamePath(_currentFile, path);
+        if (sameFile && _fileText!.IsModifiedOnDisk(out var changed))
+        {
+            var decision = DiskChangeDecisionForTest?.Invoke(path, changed) ?? MerDialog.Show(ParentForm,
+                "The file changed on disk after it was opened:\n" + path + "\n(" + changed + ")\n\n"
+                + "Yes = overwrite it with the editor content\n"
+                + "No = reload it from disk (the editor's changes are discarded)\n"
+                + "Cancel = keep editing and write nothing",
+                "Code workspace", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+            if (decision == DialogResult.No)
+            {
+                try
+                {
+                    var reloaded = CodeFileText.Read(path);
+                    _editor.Text = reloaded.Text;
+                    _fileText = reloaded;
+                    _currentFile = path;
+                    StatusChanged?.Invoke("Reloaded " + path + " from disk (unsaved editor changes were discarded)");
+                }
+                catch (Exception ex)
+                {
+                    MerDialog.Show(ParentForm, "Reload failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return false;
+            }
+            if (decision != DialogResult.Yes)
+            {
+                StatusChanged?.Invoke("Save cancelled: the file changed on disk (" + changed + ")");
+                return false;
+            }
+        }
+
         try
         {
-            File.WriteAllText(path, _editor.Text, new UTF8Encoding(false));
+            // Task 29: keep the opened file's encoding/BOM/line ending; a brand-new script uses the repository style (UTF-8 without BOM, LF).
+            if (sameFile) _fileText!.Write(path, _editor.Text);
+            else File.WriteAllText(path, CodeFileText.NormalizeEditorText(_editor.Text), new UTF8Encoding(false));
             _currentFile = path;
+            if (!sameFile) _fileText = TryReadText(path);
             _editor.Dirty = false;
-            StatusChanged?.Invoke("Saved " + path);
+            StatusChanged?.Invoke("Saved " + path
+                + (_fileText != null ? " (" + _fileText.EncodingLabel + ", " + DescribeNewLine(_fileText.NewLine) + ")" : ""));
             return true;
         }
         catch (Exception ex)
@@ -1157,6 +1203,16 @@ public sealed class CodeWorkspace : UserControl
             MerDialog.Show(ParentForm, "Save failed:\n" + ex.Message, "Code workspace", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
+    }
+
+    /// <summary>Task 29: line-ending name for the status bar.</summary>
+    private static string DescribeNewLine(string newLine) =>
+        newLine == CodeFileText.CrLf ? "CRLF" : newLine == CodeFileText.Cr ? "CR" : "LF";
+
+    /// <summary>Re-read after a write to pick up the on-disk identity; a read failure only costs the external-change check, never the save itself.</summary>
+    private static CodeFileText? TryReadText(string path)
+    {
+        try { return CodeFileText.Read(path); } catch { return null; }
     }
 
     /// <summary>Asks once when there are unsaved changes. Returns false = user cancelled (the caller should abort).</summary>
