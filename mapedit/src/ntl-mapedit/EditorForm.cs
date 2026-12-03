@@ -1999,7 +1999,15 @@ public sealed class EditorForm : Form
     private void WireDocument()
     {
         if (_doc == null) return;
-        _doc.StateChanged += () => { UpdateTitle(); UpdateUndoState(); };
+        _doc.StateChanged += () =>
+        {
+            UpdateTitle();
+            UpdateUndoState();
+            // Task 33: the status bar's "  * unsaved" rides on the same Dirty flag as the title asterisk. While only the title
+            // was refreshed the two disagreed after a landed drag (title "data.win *", status bar still clean) and again after
+            // an undo back to the saved point (title clean, status bar still "  * unsaved"), which reads as "the undo did not take".
+            UpdateStatus();
+        };
         _doc.RoomChanged += () =>
         {
             _canvas.RefreshRoom();
