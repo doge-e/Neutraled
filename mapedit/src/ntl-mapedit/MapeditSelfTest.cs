@@ -4367,9 +4367,18 @@ public static class MapeditSelfTest
                     Check(CodeWorkspace.FilterVanillaFiles(vtmp, "a name that does not exist").Count == 0, "codews: a filter with no hits returns empty");
 
                     var vh = CodeWorkspace.SearchVanilla(vtmp, "flag_915");
-                    Check(vh.Count == 1 && vh[0].Line == 2 && vh[0].Rel.Replace('\\', '/') == "objects/obj_a.gml",
+                    Check(vh.Hits.Count == 1 && vh.Hits[0].Line == 2 && vh.Hits[0].Rel.Replace('\\', '/') == "objects/obj_a.gml",
                         "codews: full-text search of vanilla code hits line 2");
-                    Check(CodeWorkspace.SearchVanilla(vtmp, "zzz_not_there").Count == 0, "codews: full-text search with no hits returns empty");
+                    Check(!vh.Truncated, "codews: a short result list is not flagged as truncated");
+                    Check(CodeWorkspace.SearchVanilla(vtmp, "zzz_not_there").Hits.Count == 0, "codews: full-text search with no hits returns empty");
+                    // Task 33: a cap that silently stops the list reads as "these are all the hits". Build more matches than the cap,
+                    // then check the flag and that a larger cap returns the full set.
+                    var vbig = Path.Combine(vtmp, "objects", "obj_big.gml");
+                    File.WriteAllLines(vbig, Enumerable.Range(1, 900).Select(i => "needle_" + i).ToArray());
+                    var capped = CodeWorkspace.SearchVanilla(vtmp, "needle_", 800);
+                    Check(capped.Hits.Count == 800 && capped.Truncated, "codews: reaching the cap is reported (800 hits and Truncated=true)");
+                    var full = CodeWorkspace.SearchVanilla(vtmp, "needle_", 5000);
+                    Check(full.Hits.Count == 900 && !full.Truncated, "codews: a cap above the match count returns every hit and is not flagged");
                     Check(CodeWorkspace.VanillaDirReady(vtmp), "codews: a directory with index.tsv counts as exported");
                 }
                 finally

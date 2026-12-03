@@ -270,6 +270,14 @@ public sealed class EditorForm : Form
             _statusTip.SetToolTip(_statusLeft, msg);
             PushFeedback(msg);
         };
+        // Task 33: the code workspace raises StatusChanged for every search / export / save message, but nothing in the form
+        // listened to it, so those messages were dropped (a truncated vanilla search then looked like a complete result).
+        _codeWorkspace.StatusChanged += msg =>
+        {
+            _statusLeft.Text = msg;
+            _statusTip.SetToolTip(_statusLeft, msg);
+            PushFeedback(msg);
+        };
         _canvas.ContextRequested += (inst, screen) =>
         {
             // Lock the target before showing the menu: the menu is the same reused object, so selection/room changes while it is open must not rewrite "who was right-clicked".

@@ -822,11 +822,17 @@ public sealed class CodeWorkspace : UserControl
     /// <summary>One vanilla code hit: file, relative path, line number, and the line's text.</summary>
     public sealed record VanillaHit(string Path, string Rel, int Line, string Text);
 
+    /// <summary>
+    /// Search result plus whether the hit cap cut the list short. Without the flag the UI reports "800 hits" for a search
+    /// that may have thousands, which reads as "this is all of them" and sends the user looking for a hit that is not listed.
+    /// </summary>
+    public sealed record VanillaSearchResult(List<VanillaHit> Hits, bool Truncated);
+
     /// <summary>Full-text search of vanilla code (line by line). Used by the "Search vanilla" button; results capped at <paramref name="max"/>.</summary>
-    public static List<VanillaHit> SearchVanilla(string dir, string keyword, int max = 800)
+    public static VanillaSearchResult SearchVanilla(string dir, string keyword, int max = 800)
     {
         var hits = new List<VanillaHit>();
-        if (string.IsNullOrWhiteSpace(keyword) || !Directory.Exists(dir)) return hits;
+        if (string.IsNullOrWhiteSpace(keyword) || !Directory.Exists(dir)) return new VanillaSearchResult(hits, false);
         try
         {
             foreach (var f in Directory.EnumerateFiles(dir, "*.gml", SearchOption.AllDirectories))
@@ -840,14 +846,14 @@ public sealed class CodeWorkspace : UserControl
                         lineNo++;
                         if (line.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0) continue;
                         hits.Add(new VanillaHit(f, rel, lineNo, line.Trim()));
-                        if (hits.Count >= max) return hits;
+                        if (hits.Count >= max) return new VanillaSearchResult(hits, true);
                     }
                 }
                 catch { /* Skip files that fail to read */ }
             }
         }
         catch { }
-        return hits;
+        return new VanillaSearchResult(hits, false);
     }
 
     private void ApplyFilter()
@@ -887,32 +893,38 @@ public sealed class CodeWorkspace : UserControl
         var kwLocal = kw;
         Task.Run(() => SearchVanilla(dir, kwLocal, 800)).ContinueWith(t =>
         {
-            var hits = t.IsCompletedSuccessfully ? t.Result : new List<VanillaHit>();
-            try { BeginInvoke(() => ShowSearchResults(kwLocal, hits)); }
+            var result = t.IsCompletedSuccessfully ? t.Result : new VanillaSearchResult(new List<VanillaHit>(), false);
+            try { BeginInvoke(() => ShowSearchResults(kwLocal, result)); }
             catch { _searching = false; }
         });
     }
 
-    private void ShowSearchResults(string keyword, List<VanillaHit> hits)
+    private void ShowSearchResults(string keyword, VanillaSearchResult result)
     {
         _searching = false;
         if (_vanillaRoot == null) return;
+        var hits = result.Hits;
         _tree.BeginUpdate();
         try
         {
-            _vanillaRoot.Text = "Vanilla code search \"" + keyword + "\" → " + hits.Count + " hits";
+            _vanillaRoot.Text = "Vanilla code search \"" + keyword + "\" → " + hits.Count + (result.Truncated ? "+" : "") + " hits";
             _vanillaRoot.ForeColor = hits.Count > 0 ? Theme.Orange : Theme.TextDim;
             _vanillaRoot.Nodes.Clear();
             foreach (var h in hits)
                 _vanillaRoot.Nodes.Add(new TreeNode(h.Rel + ":" + h.Line) { Tag = new VanillaHitRef(h.Path, h.Line), ToolTipText = h.Text });
             if (hits.Count == 0)
                 _vanillaRoot.Nodes.Add(new TreeNode("(no matches; clear the filter box to restore the vanilla directory tree)") { ForeColor = Theme.TextDim });
+            // Task 33: say it in the tree too. The status-bar message is easy to miss, and a list that simply stops at 800
+            // reads as "these are all the matches" — the user then looks for a hit that was never listed.
+            if (result.Truncated)
+                _vanillaRoot.Nodes.Add(new TreeNode("(hit cap reached: more than " + hits.Count + " matches — refine the keyword to see the rest)") { ForeColor = Theme.TextDim });
             _vanillaRoot.Expand();
         }
         finally { _tree.EndUpdate(); }
         StatusChanged?.Invoke(hits.Count == 0
             ? "Vanilla code has no \"" + keyword + "\""
-            : "Vanilla code hits: " + hits.Count + " hits (double-click to jump to that line; read-only)");
+            : "Vanilla code hits: " + hits.Count + (result.Truncated ? "+ (the hit cap was reached; refine the keyword to see the rest)" : "")
+              + " hits (double-click to jump to that line; read-only)");
     }
 
     // ------------------------------------------------------------------ Vanilla code export
