@@ -20,11 +20,14 @@ internal sealed class ResourceBrowserDialog : Form
     private readonly Dictionary<string, List<ResourceCatalog.Entry>> _cache = new();
     private List<ResourceCatalog.Entry> _rows = new();
     private string _currentKey = "";
-    private ResourceUsage.Report? _usage;
+    // Built once per dialog, off the UI thread when possible (see the Shown handler): on chapter 4/5 the
+    // one-shot reference index costs ~1-2 s, which used to freeze the dialog on the first objects/sprites click.
+    private readonly Lazy<ResourceUsage.Report> _usage;
 
     public ResourceBrowserDialog(GameData gd)
     {
         _gd = gd;
+        _usage = new Lazy<ResourceUsage.Report>(() => ResourceUsage.Build(gd.Data));
         Text = "Resource Browser (read-only) — " + Path.GetFileName(gd.SourcePath);
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         StartPosition = FormStartPosition.CenterParent;
@@ -101,7 +104,14 @@ internal sealed class ResourceBrowserDialog : Form
         Controls.Add(_summary);
         CancelButton = close;
 
-        Shown += (s, e) => Theme.EnableDarkTitleBar(this);
+        Shown += (s, e) =>
+        {
+            Theme.EnableDarkTitleBar(this);
+            // Warm the reference index in the background while the user browses categories; the read is
+            // read-only and loads no textures. If the build throws, Lazy caches the exception and the UI
+            // thread sees it on first use, exactly as it would have without the warm-up.
+            _ = Task.Run(() => { try { _ = _usage.Value; } catch { } });
+        };
     }
 
     private void PopulateTree()
@@ -171,5 +181,5 @@ internal sealed class ResourceBrowserDialog : Form
     /// The reference index is built once per dialog on first use (never in the row-paint path):
     /// building it walks the model but loads no textures, so switching categories stays cheap.
     /// </summary>
-    private ResourceUsage.Report Usage() => _usage ??= ResourceUsage.Build(_gd.Data);
+    private ResourceUsage.Report Usage() => _usage.Value;
 }

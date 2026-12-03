@@ -1006,6 +1006,20 @@ public sealed class CanvasPanel : Control
     /// <summary>Test seam: the tool captured when the shape gesture started (a tool switch mid-drag must not change the commit).</summary>
     internal EditorTool TileShapeToolForTest => _tileShapeTool;
 
+    // Task 28 test seams: the real button plumbing, so "a second button during a gesture" can be replayed headlessly.
+    // OnMouseMove is deliberately not exposed: its capture-lost guard ends any gesture on the first button-less move,
+    // which is exactly what a synthetic move looks like. Tile drags are driven through MoveTilesDrag instead.
+    internal void MouseDownForTest(Point screen, MouseButtons button) =>
+        OnMouseDown(new MouseEventArgs(button, 1, screen.X, screen.Y, 0));
+
+    internal void MouseUpForTest(Point screen, MouseButtons button) =>
+        OnMouseUp(new MouseEventArgs(button, 1, screen.X, screen.Y, 0));
+
+    internal void DragTilesForTest(PointF world, Point screen) => MoveTilesDrag(world, screen);
+
+    internal bool DraggingForTest => _drag != DragMode.None;
+    internal void LostFocusForTest() => OnLostFocus(EventArgs.Empty);
+
     /// <summary>Tile tools: button-down starts one continuous paint stroke (right button = continuous erase).</summary>
     private void BeginTilePaint(PointF world, bool erase)
     {
@@ -1491,6 +1505,11 @@ public sealed class CanvasPanel : Control
     {
         Focus();
         base.OnMouseDown(e);
+        // Task 28 (D5): a gesture owns the mouse until its own button is released. A second button pressed in the middle
+        // of a gesture used to fall through to the TileSelect branch, delete a tile and push a second undo entry; the
+        // tile gesture's button-up then discarded the wrong entry (leaving the deletion un-undoable) or stacked two
+        // entries for one gesture. Ignore every press while a gesture is already running.
+        if (_drag != DragMode.None || _placeTracker.Active) return;
         if (_doc?.Room == null) return;
         if (e.Button != MouseButtons.Right) _menuPending = false;
         _dragStartScreen = e.Location;
@@ -2074,6 +2093,11 @@ public sealed class CanvasPanel : Control
 
     protected override void OnLostFocus(EventArgs e)
     {
+        // Task 28: a drag that loses focus (Alt+Tab, clicking another panel) used to stay "running" until the next
+        // mouse move ended it. Until then the edit was neither marked dirty nor reported as an undoable change, and the
+        // first click back on the canvas was swallowed by the gesture guard. Land it now: what was already written to
+        // the room stays, exactly as when the button-up arrives outside the canvas.
+        if (_drag != DragMode.None || _placeTracker.Active) EndDragWithoutMouseUp();
         if (_imeDetached)
         {
             ImmInput.Restore(this, _savedHimc);

@@ -265,6 +265,14 @@ public sealed class EditorDocument : IDisposable
         foreach (var t in _tileSelection.ToList())
             if (RoomEdit.RemoveTile(room, t)) n++;
         _tileSelection.Clear();
+        if (n == 0)
+        {
+            // Task 28 (D6): the selection held only stale references, so nothing was removed. Dropping the entry keeps
+            // the undo stack free of "restore an unchanged room" steps (and keeps the dirty flag truthful).
+            DiscardLastUndo();
+            SelectionChanged?.Invoke();
+            return 0;
+        }
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
         SelectionChanged?.Invoke();
@@ -278,7 +286,9 @@ public sealed class EditorDocument : IDisposable
         var tile = SelectedNativeTile;
         if (tile == null || Room == null || tile.Value == 0) return 0;
         PushUndo("Delete 1 native tile");
-        NativeTiles.Set(tile.Layer, tile.X, tile.Y, 0);
+        // Task 28 (D6): Set reports out-of-range cells (the cell can go stale when the layer's tileset size changed);
+        // the old code counted that as a deletion and left an empty undo entry behind.
+        if (!NativeTiles.Set(tile.Layer, tile.X, tile.Y, 0)) { DiscardLastUndo(); return 0; }
         MarkDirty(RoomName());
         InvalidateRender(RoomName());
         SelectedNativeTile = null;
@@ -459,6 +469,9 @@ public sealed class EditorDocument : IDisposable
         {
             if (value == 0) continue;
             int x = cellX + dx, y = cellY + dy;
+            // Task 28 (D6): Set returns true for any in-range write, even when the cell already holds that value, so
+            // pasting over identical cells used to count as a change and push an undo entry that restores nothing.
+            if (NativeTiles.Get(layer, x, y) == value) continue;
             if (!NativeTiles.Set(layer, x, y, value)) continue;
             changed++;
             pasted.Add(new NativeTileRef(layer, x, y));
@@ -1273,6 +1286,20 @@ public sealed class EditorDocument : IDisposable
             }
         }
         snap.Selection.AddRange(Selection.Select(s => s.InstanceID));
+        // Task 28 (D7): the tile selection rides along with the snapshot. It is stored as indices (layer position, index
+        // inside that layer's legacy tile list) because LayerSnapshot keeps clones: object references cannot survive a
+        // restore. Without this an undo silently emptied the tile selection the user had made before the edit.
+        if (room.Layers != null)
+            for (int li = 0; li < room.Layers.Count; li++)
+            {
+                var list = room.Layers[li]?.AssetsData?.LegacyTiles;
+                if (list == null || list.Count == 0) continue;
+                foreach (var tile in _tileSelection)
+                {
+                    int ti = list.IndexOf(tile);
+                    if (ti >= 0) snap.TileSelection.Add((li, ti));
+                }
+            }
         // Task 22: instances of an old-format room hang directly off room.GameObjects, not off any layer, so the layer walk
         // above does not see them. Restore rebuilds GameObjects from that walk, which used to drop them for good (and left
         // CreationOrder pointing at ids that no longer exist). Snapshot them separately and put the copies back.
@@ -1394,6 +1421,14 @@ public sealed class EditorDocument : IDisposable
         ClearAssetSelection();
         Selection.Clear();
         _tileSelection.Clear();
+        // Task 28 (D7): put the tile selection back from the snapshot's (layer, tile) indices.
+        foreach (var (li, ti) in snap.TileSelection)
+        {
+            if (li < 0 || li >= snap.Layers.Count) continue;
+            var list = snap.Layers[li].Layer?.AssetsData?.LegacyTiles;
+            if (list != null && ti >= 0 && ti < list.Count && !_tileSelection.Contains(list[ti]))
+                _tileSelection.Add(list[ti]);
+        }
         var seenSelection = new HashSet<uint>();
         foreach (var (_, inst) in RoomEdit.AllInstancesWithLegacy(room))
             if (seenSelection.Add(inst.InstanceID) && snap.Selection.Contains(inst.InstanceID)) Selection.Add(inst);
@@ -1420,6 +1455,8 @@ public sealed class EditorDocument : IDisposable
         public readonly List<LayerSnapshot> Layers = new();
         public readonly List<int> CreationOrder = new();
         public readonly List<uint> Selection = new();
+        /// <summary>Task 28 (D7): selected legacy tiles as (layer index, index inside that layer's LegacyTiles list).</summary>
+        public readonly List<(int Layer, int Tile)> TileSelection = new();
         /// <summary>Task 22: instances that live only in <c>room.GameObjects</c> (old-format flat rooms).</summary>
         public readonly List<UndertaleRoom.GameObject> LegacyInstances = new();
         /// <summary>P1-6: data.Rooms asset order (drag-reorder / sort-by-name must be undoable). null = old snapshot, order not restored.</summary>

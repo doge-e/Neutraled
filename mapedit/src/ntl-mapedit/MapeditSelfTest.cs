@@ -1729,6 +1729,119 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: mer-boundary]
+            if (Want("mer-boundary"))
+            {
+            // ---------------- task 28: the task 22 leftovers that were still real ----------------
+            using (var gdB = new GameData(liveWin))
+            {
+                var roomB = RoomEdit.CreateBlankRoom(gdB.Data, gdB.Rooms.First(), "room_task28_mer_boundary");
+                roomB.Width = 320;
+                roomB.Height = 320;
+                var layerB = RoomEdit.AddAssetsLayer(gdB.Data, roomB, "LegacyLayer28", 0);
+                var brushB = new UndertaleRoom.Tile { Width = 16, Height = 16, ScaleX = 1, ScaleY = 1 };
+                var tileB1 = RoomEdit.AddTile(gdB.Data, roomB, layerB, brushB, 32, 32);
+                var tileB2 = RoomEdit.AddTile(gdB.Data, roomB, layerB, brushB, 64, 64);
+                var tileB3 = RoomEdit.AddTile(gdB.Data, roomB, layerB, brushB, 96, 32);
+                using var docB = new EditorDocument(gdB, liveWin);
+                docB.OpenRoom(roomB);
+                Check(layerB.AssetsData?.LegacyTiles?.Count == 3, "mer-boundary: the fixture has three legacy tiles");
+
+                // D7: an undo must bring the tile selection back instead of silently emptying it.
+                docB.SetTileSelection(new[] { tileB1, tileB2 }, false);
+                Check(docB.TileSelectionCount == 2, "mer-boundary: two tiles are selected");
+                Check(docB.DeleteTileSelection() == 2 && docB.TileSelectionCount == 0, "mer-boundary: deleting clears the selection and the tiles");
+                Check(docB.Undo(), "mer-boundary: the deletion can be undone");
+                Check(layerB.AssetsData!.LegacyTiles!.Count == 3, "mer-boundary: undo restores the deleted tiles");
+                Check(docB.TileSelectionCount == 2, "mer-boundary (D7): undo restores the tile selection that existed before the edit");
+
+                // D6-a: deleting a selection whose tiles are already gone must not push an "unchanged room" undo entry.
+                Check(!docB.CanUndo, "mer-boundary: the D6 stale-delete case starts from a clean history");
+                var stale = RoomEdit.TileAtPoint(layerB, new PointF(96, 32));
+                Check(stale != null, "mer-boundary: the third tile is still in place");
+                docB.SetTileSelection(new[] { stale! }, false);
+                Check(RoomEdit.RemoveTile(roomB, stale!), "mer-boundary: the selected tile is removed behind the document's back");
+                Check(docB.DeleteTileSelection() == 0, "mer-boundary (D6): deleting a stale selection removes nothing");
+                Check(!docB.CanUndo && docB.UndoLabel.Length == 0, "mer-boundary (D6): a stale delete leaves no empty undo entry behind");
+
+                // D6-c: pasting identical native cells is not a change (Set returns true for in-range writes).
+                var layerN = RoomEdit.AddTileLayer(gdB.Data, roomB, "NativeLayer28", 1);
+                if (!NativeTiles.IsNative(layerN))
+                    Note("SKIP mer-boundary native paste: this data has no usable native tileset");
+                else
+                {
+                    Check(NativeTiles.Set(layerN, 0, 0, 5), "mer-boundary: the native fixture cell was written");
+                    docB.SetNativeSelection(new[] { new NativeTileRef(layerN, 0, 0) }, false);
+                    Check(docB.CopyNativeSelection() == 1, "mer-boundary: one native cell is on the clipboard");
+                    Check(docB.PasteNativeTiles(layerN, 0, 0) == 0, "mer-boundary (D6): pasting the same value onto the same cell is not a change");
+                    Check(!docB.CanUndo && docB.UndoLabel.Length == 0, "mer-boundary (D6): an unchanged native paste leaves no empty undo entry");
+                }
+
+                // D5: a second button pressed during a tile-move gesture must not start another gesture.
+                docB.ClearNativeSelection();
+                using var canvasB = new CanvasPanel { Size = new Size(400, 300) };
+                canvasB.Attach(docB);
+                canvasB.TargetLayer = layerB;
+                canvasB.SetTool(EditorTool.TileSelect);
+                var moveTile = RoomEdit.TileAtPoint(layerB, new PointF(32, 32));
+                Check(moveTile != null, "mer-boundary: the first tile is back after the undo");
+                var startWorld = new PointF(moveTile!.X + 8, moveTile.Y + 8);
+                var startScreenF = canvasB.WorldToScreen(startWorld);
+                var startScreen = Point.Round(startScreenF);
+                canvasB.MouseDownForTest(startScreen, MouseButtons.Left);
+                Check(canvasB.DraggingForTest, "mer-boundary: pressing a tile starts the tile-move gesture");
+                int movedFromX = moveTile.X;
+                var afterScreen = new Point(startScreen.X + 40, startScreen.Y);
+                canvasB.DragTilesForTest(new PointF(startWorld.X + 32, startWorld.Y), afterScreen);
+                Check(moveTile.X == movedFromX + 32, "mer-boundary: the drag moved the tile");
+                Check(docB.UndoLabel == "Move 1 tiles", "mer-boundary: the tile drag pushed one undo entry");
+                int tileCountBeforeRight = layerB.AssetsData!.LegacyTiles!.Count;
+                // Aim at the tile's current centre in screen space: the canvas zoom is not 1, so a fixed pixel
+                // offset from the press point would not necessarily still be over the tile.
+                var currentCenter = Point.Round(canvasB.WorldToScreen(new PointF(moveTile.X + 8, moveTile.Y + 8)));
+                canvasB.MouseDownForTest(currentCenter, MouseButtons.Right);
+                Check(layerB.AssetsData.LegacyTiles.Count == tileCountBeforeRight, "mer-boundary (D5): a second button during the gesture does not delete a tile");
+                Check(canvasB.DraggingForTest, "mer-boundary (D5): the tile-move gesture is still running after the ignored press");
+                Check(docB.UndoLabel == "Move 1 tiles", "mer-boundary (D5): the ignored press pushed no second undo entry");
+                canvasB.MouseUpForTest(currentCenter, MouseButtons.Left);
+                Check(!canvasB.DraggingForTest, "mer-boundary: releasing the left button ends the gesture");
+                Check(docB.Dirty, "mer-boundary: a landed tile move marks the document dirty");
+                Check(docB.Undo(), "mer-boundary: the move can be undone");
+                // Undo restores layer tile lists from the snapshot, so the tile objects are rebuilt:
+                // the old reference must not be inspected here, only the room's own state.
+                var restoredTile = RoomEdit.TileAtPoint(layerB, new PointF(movedFromX + 8, startWorld.Y));
+                Check(restoredTile != null && restoredTile.X == movedFromX, "mer-boundary: undo puts the tile back");
+                Check(docB.TileSelectionCount == 1, "mer-boundary (D7): undo after a move restores the moved tile's selection");
+
+                // Focus loss: Alt+Tab (or clicking another panel) mid-drag used to leave the gesture "running" until the
+                // next mouse move ended it, so the already-written move was neither dirty nor undoable and the first
+                // press back on the canvas was swallowed by the gesture guard. Losing focus must land it at once.
+                int lostFromX = restoredTile!.X;
+                var lostStart = new PointF(restoredTile.X + 8, restoredTile.Y + 8);
+                var lostScreen = Point.Round(canvasB.WorldToScreen(lostStart));
+                canvasB.MouseDownForTest(lostScreen, MouseButtons.Left);
+                Check(canvasB.DraggingForTest, "mer-boundary: the focus-loss fixture started a tile gesture");
+                canvasB.DragTilesForTest(new PointF(lostStart.X + 32, lostStart.Y), new Point(lostScreen.X + 40, lostScreen.Y));
+                Check(docB.UndoLabel == "Move 1 tiles", "mer-boundary: the focus-loss fixture pushed one undo entry");
+                canvasB.LostFocusForTest();
+                Check(!canvasB.DraggingForTest, "mer-boundary (focus loss): losing focus ends the tile gesture at once");
+                Check(docB.CanUndo && docB.UndoLabel == "Move 1 tiles", "mer-boundary (focus loss): the already-written move stays undoable");
+                // An empty-canvas press tells the two states apart: with the old gesture still stuck the press is
+                // swallowed and the selection survives; on a clean state the press is handled and clears the selection.
+                var emptyScreen = Point.Round(canvasB.WorldToScreen(new PointF(280, 240)));
+                canvasB.MouseDownForTest(emptyScreen, MouseButtons.Left);
+                Check(docB.TileSelectionCount == 0, "mer-boundary (focus loss): the empty-canvas press is handled, not swallowed by a stuck gesture");
+                canvasB.MouseUpForTest(emptyScreen, MouseButtons.Left);
+                var movedCenter = Point.Round(canvasB.WorldToScreen(new PointF(lostFromX + 32 + 8, lostStart.Y)));
+                canvasB.MouseDownForTest(movedCenter, MouseButtons.Left);
+                Check(canvasB.DraggingForTest, "mer-boundary (focus loss): the next press starts a new gesture instead of being swallowed");
+                canvasB.MouseUpForTest(movedCenter, MouseButtons.Left);
+                Check(docB.Undo(), "mer-boundary (focus loss): the landed move can still be undone");
+                var afterLost = RoomEdit.TileAtPoint(layerB, new PointF(lostFromX + 8, lostStart.Y));
+                Check(afterLost != null && afterLost.X == lostFromX, "mer-boundary (focus loss): undo puts the tile back after a focus loss");
+            }
+            }
+
             // [group: object-usage]
             if (Want("object-usage"))
             {
@@ -5001,6 +5114,7 @@ public static class MapeditSelfTest
         new("autotile",        "autotile rule learning + placement neighborhood correction", 35),
         new("autotile-units",  "autotile pixel cells vs native grid cells (brush / drag / shape / bucket / offset / zoom / edges)", 14),
         new("undo-cancel",     "drag dead zone / gesture cancel / undo rollback, dirty state and vanished rooms", 27),
+        new("mer-boundary",    "task 22 leftovers (task 28): tile selection through undo, stale deletes, no-op native paste, second button mid-gesture, focus loss mid-drag", 30),
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
