@@ -2253,6 +2253,19 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         return rc;
     }
 
+    /// <summary>Task 34: with a known-good signature the deploy is skipped, so a temp file left behind by a killed process would never be swept. Only the exact product temp file is touched.</summary>
+    private static void TryDeleteStaleTmp(string win)
+    {
+        var tmp = win + Injector.TmpSuffix;
+        try
+        {
+            if (!File.Exists(tmp)) return;
+            File.Delete(tmp);
+            Console.WriteLine(L("  [清理] 删除上次部署中断留下的临时文件: {0}", tmp));
+        }
+        catch (Exception ex) { Console.WriteLine(L("  [警告] 删除上次部署的临时文件失败: {0}", ex.Message)); }
+    }
+
     private static int RestoreChapter(string gameRoot, string chapter, bool dryRun = false)
     {
         var win = Paths.ChapterDataWin(gameRoot, chapter);
@@ -2912,6 +2925,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 {
                     Console.WriteLine(L("[跳过] {0} 内容未变（签名 {1}）—— 产物已是这个内容，无需重新部署", sigLabel, Cache.SigShort(sig)));
                     LastDeploySkipped = true;
+                    // Task 34: a deploy killed inside Injector.Save never reaches its own cleanup (the process dies first), so a
+                    // half-written <win>.ntl-tmp can sit next to live forever. This skip path is what the next start runs when
+                    // nothing else changed, so it is the only place that can sweep it.
+                    TryDeleteStaleTmp(win);
                     // ★ When the main product is skipped, each parallel timeline must still pass its own signature check: otherwise "the chapter's mods did not change but the timeline's mods did"
                     //   would be skipped along with this early return, and timeline products would stay at the old content forever.
                     if (outDirOverride == null && !NoTimelines)
@@ -3251,7 +3268,12 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             File.WriteAllText(sigFile, DeploySignature() + "\n" + OutFp());
             if (SigDebug) Console.WriteLine(L("[签名原文·写回] {0}: {1}", chapter, DeploySignature(true)));
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Task 34: this used to be an empty catch. When the signature cannot be written (locked file / full disk) the next
+            // start redoes the whole deploy with no visible explanation; say so instead of failing silently.
+            Console.WriteLine(L("[警告] 写部署签名失败: {0}（下次会重新部署 {1}）", ex.Message, chapter));
+        }
 
         // Update detection: record the facts of this deployment (product fingerprints / original fingerprints / full-package base pairing) into deploy-state.json.
         // Only real products are recorded (timeline/test products go through outDirOverride and do not count as a slot).

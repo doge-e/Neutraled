@@ -104,11 +104,14 @@ public static class Injector
         return dctx.DecompileToString();
     }
 
+    /// <summary>Temp file suffix used by <see cref="Save"/> (kept public so the deploy idempotence path can clean a leftover after a killed process).</summary>
+    public const string TmpSuffix = ".ntl-tmp";
+
     public static void Save(UndertaleData data, string path)
     {
         // ★ Write into place with **File.Move (atomic rename on the same volume) instead of File.Copy** —
         //   Copy would duplicate the whole data.win (chapter5 means 229MB of extra read+write ≈ 10 seconds).
-        var tmp = path + ".ntl-tmp";
+        var tmp = path + TmpSuffix;
         try
         {
             WriteTmpAndMove(data, tmp, path);

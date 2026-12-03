@@ -114,7 +114,14 @@ public static class DeploySession
                     ok: false, error: loadError ?? L("没有部署会话"), nextStep: nextStep);
                 return 4;
             }
-            if (!string.IsNullOrEmpty(loadError)) Console.WriteLine(L("[警告] 部署会话文件读不了: {0}", loadError));
+            if (!string.IsNullOrEmpty(loadError))
+            {
+                // Task 34: the file exists but cannot be parsed. This used to print "deploy-session.json does not exist" right after
+                // the warning, which sent users looking for a missing file instead of the broken one.
+                Console.WriteLine(L("[错误] 部署会话文件损坏，读不了: {0}", loadError));
+                Console.WriteLine(L("       删除 Neutraled/deploy-session.json 后重试（下一次 --launch 会重新记录）"));
+                return 4;
+            }
             Console.WriteLine(L("没有未完成的部署会话（Neutraled/deploy-session.json 不存在）。"));
             Console.WriteLine("       " + nextStep);
             return 4;
@@ -139,8 +146,23 @@ public static class DeploySession
 
         if (chapters.Count == 0)
         {
-            if (!json) Console.WriteLine(L("[警告] 会话里没有可还原的目标；删除会话文件（可用 --restore-session 重跑或手工删）"));
-            if (json) PrintJson(session, running, dryRun, restored, failed, L("会话里没有可还原的目标"), ok: false, error: L("会话里没有可还原的目标"));
+            if (json)
+            {
+                PrintJson(session, running, dryRun, restored, failed, L("会话里没有可还原的目标"), ok: false, error: L("会话里没有可还原的目标"));
+                return running && !dryRun ? 3 : 0;
+            }
+            Console.WriteLine(L("[警告] 会话里没有可还原的目标"));
+            // Task 34: the old message said "rerun --restore-session", but a rerun never removed the file, so the same warning came
+            // back forever. An empty session has nothing to restore, so clear it — never in a dry run, and never while the game runs
+            // (the "no writes while the game is running" rule is older than this branch).
+            if (!dryRun && !running)
+            {
+                DeleteFile(gameRoot);
+                Console.WriteLine(L("       会话文件已删除：Neutraled/deploy-session.json"));
+                return 0;
+            }
+            if (dryRun) Console.WriteLine(L("       预演不写盘；去掉 --dry-run 重跑会删除这个空会话"));
+            else Console.WriteLine(L("[错误] 游戏正在运行（DELTARUNE）；请先退出游戏再还原"));
             return running && !dryRun ? 3 : 0;
         }
 
