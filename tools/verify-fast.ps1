@@ -24,8 +24,9 @@ Gate semantics (fail-closed):
   · a child exit code of 0 with an unsatisfied conclusion line still fails (the exit code alone is not trusted)
   · the gate script itself has been cross-checked: group count / per-group MinChecks / total assertions / zero FAIL / no forced run with --allow-stale
 
-For full deployment verification use tools\verify-all.ps1 (it deploys, launches the game and plays through the chapters);
-that is destructive/long-running verification and is out of scope for this entry point.
+For deployment verification use tools\verify-deploy.ps1 (isolated: it builds a throw-away game root under %TEMP%
+and runs the five end-to-end deploy suites there, so no real install is touched). tools\verify-all.ps1 is the separate
+destructive smoke that deploys the real install and plays through the chapters; that stays out of scope here.
 
 Usage:
   pwsh -File tools\verify-fast.ps1
