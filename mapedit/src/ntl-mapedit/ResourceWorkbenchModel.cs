@@ -62,7 +62,25 @@ internal sealed class ResourceWorkbenchIndex
 
     /// <summary>Shown under every reference list so a short answer is never mistaken for a complete one.</summary>
     public const string CoverageNote =
-        "Coverage: objects -> sprite and room instances -> object only. GML code, asset layers, tile graphics, backgrounds and sequences are not scanned.";
+        "Reference coverage: object -> sprite and room instance -> object come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. The following are not scanned: asset layers, tile graphics, backgrounds, sequences, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused.";
+
+    /// <summary>One-line caption for a GML hit: where it was found and which syntactic slot matched.</summary>
+    public static string GmlReferenceLine(GmlSpriteReference hit)
+    {
+        string where = hit.Line > 0 ? "L" + hit.Line : "L?";
+        string confidence = hit.Confidence == GmlReferenceConfidence.High ? "" : MerLang.T(" · low confidence");
+        return "[GML] " + hit.Source + " · " + where + " · " + RuleLabel(hit.Rule) + confidence;
+    }
+
+    /// <summary>The rule that made this a reference, in the same words a user would grep for.</summary>
+    public static string RuleLabel(GmlReferenceRule rule) => rule switch
+    {
+        GmlReferenceRule.SpriteIndexAssignment => "sprite_index",
+        GmlReferenceRule.MaskIndexAssignment => "mask_index",
+        GmlReferenceRule.DrawSpriteFirstArgument => "draw_sprite",
+        GmlReferenceRule.SpriteFunctionFirstArgument => "sprite_*()",
+        _ => MerLang.T("name only"),
+    };
 
     /// <summary>Rooms that place this object, with the first instance's coordinates (task 23's scan).</summary>
     public IReadOnlyList<ObjectUse> RoomsUsingObject(string objectName)

@@ -43,9 +43,12 @@ internal sealed class ResourceBrowserDialog : Form
     private readonly ListBox _refs = new();
     private readonly List<string?> _refTags = new();
     private readonly Button _findDialogueButton = new();
+    // Task 58: GML scanning is on demand and runs off the UI thread; the button doubles as its status line.
+    private readonly Button _scanGmlButton = new();
     private readonly Label _coverage = new();
     private UndertaleSprite? _currentSprite;
     private string? _selectedObjectName;
+    private bool _gmlScanning;
 
     public ResourceBrowserDialog(GameData gd) : this(gd, null, null) { }
 
@@ -220,9 +223,21 @@ internal sealed class ResourceBrowserDialog : Form
         _refs.DoubleClick += (_, _) => ActivateReference();
         _side.Controls.Add(_refs, 0, 3);
 
+        // Two actions share the row: dialogue lookup (object page) and the on-demand GML scan (sprite/object page).
+        var actions = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Theme.Bg1,
+        };
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+
         _findDialogueButton.Dock = DockStyle.Fill;
         _findDialogueButton.Text = MerLang.T("Find dialogue in the text index");
         _findDialogueButton.Visible = false;
+        _findDialogueButton.Margin = new Padding(0, 0, 4, 0);
         Theme.StyleButton(_findDialogueButton);
         _findDialogueButton.Click += (_, _) =>
         {
@@ -231,7 +246,16 @@ internal sealed class ResourceBrowserDialog : Form
             DialogResult = DialogResult.OK;
             Close();
         };
-        _side.Controls.Add(_findDialogueButton, 0, 4);
+        actions.Controls.Add(_findDialogueButton, 0, 0);
+
+        _scanGmlButton.Dock = DockStyle.Fill;
+        _scanGmlButton.Text = MerLang.T("Scan GML references");
+        _scanGmlButton.Visible = false;
+        Theme.StyleButton(_scanGmlButton);
+        _scanGmlButton.Click += (_, _) => StartGmlScan();
+        actions.Controls.Add(_scanGmlButton, 1, 0);
+
+        _side.Controls.Add(actions, 0, 4);
 
         _coverage.Dock = DockStyle.Fill;
         _coverage.Text = MerLang.T(ResourceWorkbenchIndex.CoverageNote);
@@ -306,6 +330,9 @@ internal sealed class ResourceBrowserDialog : Form
         _refTags.Clear();
         _refsTitle.Text = MerLang.T("References");
         _findDialogueButton.Visible = false;
+        _scanGmlButton.Visible = false;
+        _scanGmlButton.Enabled = true;
+        _scanGmlButton.Text = MerLang.T("Scan GML references");
         _selectedObjectName = null;
         _coverage.Text = MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
@@ -376,6 +403,112 @@ internal sealed class ResourceBrowserDialog : Form
         _refTags.Add(roomName);
     }
 
+    private const int MaxGmlRows = 200;
+
+    /// <summary>
+    /// Task 58 (T58-C): append the GML hits below the model-derived object/room list and say, in the title,
+    /// how many were found in the scanned code range. A zero result is worded as "nothing found in the
+    /// scanned range", never as "unused": the scan is static and only covers scripts, object events and
+    /// room creation code.
+    /// </summary>
+    private void AppendGmlReferences(string spriteName, string title)
+    {
+        _scanGmlButton.Visible = true;
+        var index = _gd.GmlReferences;
+        if (!index.Scanned)
+        {
+            _refsTitle.Text = title + " · " + MerLang.T("GML: not scanned yet");
+            AddReference(MerLang.T("(GML code has not been scanned yet — press \"Scan GML references\")"), null);
+            return;
+        }
+        var hits = index.ReferencesFor(spriteName);
+        int low = index.NameOnlyCount(spriteName);
+        _refsTitle.Text = title + " · " + MerLang.T("GML: {0} reference(s)", hits.Count);
+        int shown = 0;
+        foreach (var hit in hits)
+        {
+            if (shown >= MaxGmlRows) break;
+            AddReference(ResourceWorkbenchIndex.GmlReferenceLine(hit), null);
+            shown++;
+        }
+        if (hits.Count == 0)
+            AddReference(MerLang.T("(no GML reference found inside the scanned code range; that is not proof the sprite is unused)"), null);
+        else if (hits.Count > shown)
+            AddReference(MerLang.T("(only the first {0} of {1} GML references are listed)", shown, hits.Count), null);
+        if (low > 0)
+            AddReference(MerLang.T("({0} name-only match(es) with unclear context are not listed)", low), null);
+    }
+
+    /// <summary>Scan-scope numbers for the detail pane: assets read, failures, references and elapsed time.</summary>
+    private string GmlSummaryText()
+    {
+        var index = _gd.GmlReferences;
+        if (!index.Scanned) return MerLang.T("GML: not scanned yet.");
+        var report = index.Report!;
+        return MerLang.T("GML scan: {0} code asset(s) scanned, {1} failed to decompile, {2} high-confidence reference(s) in {3} ms.",
+            report.AssetsScanned, report.AssetsFailed, report.References.Count, report.ElapsedMs);
+    }
+
+    /// <summary>
+    /// Task 58 (T58-D): the scan decompiles every code asset, so it runs on a worker thread and only once per
+    /// loaded data (<see cref="GameData.GmlReferences"/> caches the report). The button carries progress;
+    /// nothing here touches disk and nothing is cached across sessions.
+    /// </summary>
+    private void StartGmlScan()
+    {
+        if (_gmlScanning) return;
+        var index = _gd.GmlReferences;
+        if (index.Scanned)
+        {
+            ShowDetailForSelection();
+            return;
+        }
+        _gmlScanning = true;
+        _scanGmlButton.Enabled = false;
+        _scanGmlButton.Text = MerLang.T("Scanning GML…");
+        _ = Task.Run(() =>
+        {
+            Exception? failure = null;
+            try { index.Scan(int.MaxValue, (done, total) => ReportGmlProgress(done, total)); }
+            catch (Exception ex) { failure = ex; }
+            PostToUi(() =>
+            {
+                _gmlScanning = false;
+                _scanGmlButton.Enabled = true;
+                _scanGmlButton.Text = MerLang.T("Scan GML references");
+                if (failure != null)
+                {
+                    _refsTitle.Text = MerLang.T("GML scan failed: {0}", failure.Message);
+                    return;
+                }
+                ShowDetailForSelection();
+            });
+        });
+    }
+
+    private void ReportGmlProgress(int done, int total)
+    {
+        if (total <= 0) return;
+        if (done != total && done % 25 != 0) return;
+        PostToUi(() =>
+        {
+            if (_gmlScanning) _scanGmlButton.Text = MerLang.T("Scanning GML… {0}/{1}", done, total);
+        });
+    }
+
+    private void ShowDetailForSelection()
+    {
+        if (_list.SelectedIndices.Count == 0) return;
+        ShowDetail();
+    }
+
+    private void PostToUi(Action action)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        // ObjectDisposedException derives from InvalidOperationException, so one catch covers both.
+        try { BeginInvoke(action); }
+        catch (InvalidOperationException) { }
+    }
     /// <summary>Double-click on a reference: jump to the room through the host callback, then close.</summary>
     private void ActivateReference()
     {
@@ -489,10 +622,13 @@ internal sealed class ResourceBrowserDialog : Form
             MerLang.T("Frames are resource frames shown at a fixed interval; image_speed is runtime data and is not simulated.");
         var objects = _index.ObjectsUsingSprite(name);
         var rooms = _index.RoomsUsingSprite(name);
-        _refsTitle.Text = MerLang.T("{0} object(s) use it · {1} room(s) place them", objects.Count, rooms.Count);
-        foreach (var obj in objects) AddReference(MerLang.T("object: {0}", obj), null);
-        foreach (var room in rooms) AddReference(MerLang.T("{0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
-        if (_refs.Items.Count == 0) AddReference(MerLang.T("(no object in the scanned families references this sprite)"), null);
+        string title = MerLang.T("{0} object(s) use it · {1} room(s) place them", objects.Count, rooms.Count);
+        foreach (var obj in objects) AddReference(MerLang.T("[object] {0}", obj), null);
+        foreach (var room in rooms) AddReference(MerLang.T("[room] {0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
+        if (objects.Count == 0 && rooms.Count == 0)
+            AddReference(MerLang.T("(no object or room reference in the scanned model families)"), null);
+        AppendGmlReferences(name, title);
+        detail += Environment.NewLine + GmlSummaryText();
         detail += Environment.NewLine + MerLang.T("References: ") + MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
 
@@ -510,10 +646,10 @@ internal sealed class ResourceBrowserDialog : Form
                 MerLang.T("Frames are resource frames shown at a fixed interval; image_speed is runtime data and is not simulated.");
         }
         var rooms = _index.RoomsUsingObject(name);
-        _refsTitle.Text = rooms.Count == 0
+        string title = rooms.Count == 0
             ? MerLang.T("Placed in no room")
             : MerLang.T("Placed in {0} room(s) — double-click to open", rooms.Count);
-        foreach (var room in rooms) AddReference(MerLang.T("{0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
+        foreach (var room in rooms) AddReference(MerLang.T("[room] {0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
         if (rooms.Count == 0) AddReference(MerLang.T("(no room instance places this object)"), null);
         if (_findDialogue != null)
         {
@@ -521,6 +657,12 @@ internal sealed class ResourceBrowserDialog : Form
             _findDialogueButton.Visible = true;
             _findDialogueButton.Text = MerLang.T("Find dialogue for {0}", name);
         }
+        if (spr != null)
+        {
+            AppendGmlReferences(GameData.Name(spr.Name), title);
+            detail += Environment.NewLine + GmlSummaryText();
+        }
+        else _refsTitle.Text = title;
         detail += Environment.NewLine + MerLang.T("References: ") + MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
 

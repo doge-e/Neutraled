@@ -4321,6 +4321,26 @@ internal static class MerStrings
         ["Resources/Timelines"] = "时间轴",
         ["Resources/Textures"] = "纹理",
         ["Resources/Paths"] = "路径",
+        // Task 58: GML code references are a separate, explicitly partial source of truth, so the note is
+        // translated as one block instead of word by word.
+        ["Reference coverage: object -> sprite and room instance -> object come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. The following are not scanned: asset layers, tile graphics, backgrounds, sequences, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused."] = "引用覆盖范围：对象 -> 精灵与房间实例 -> 对象来自已解析的模型。GML 代码会在脚本、对象事件与房间创建代码中静态扫描精灵名；注释与字符串字面量会被排除，但这只是静态识别，不等于完整的运行时引用分析。以下内容未扫描：资产层、瓦片图像、背景、序列，以及反编译失败的代码。结果为空只表示在已扫描范围内没有发现，不代表该资源未被使用。",
+        ["Scan GML references"] = "扫描 GML 引用",
+        ["Scanning GML…"] = "正在扫描 GML…",
+        ["Scanning GML… {0}/{1}"] = "正在扫描 GML… {0}/{1}",
+        ["GML: not scanned yet"] = "GML：尚未扫描",
+        ["GML: not scanned yet."] = "GML：尚未扫描。",
+        ["GML: {0} reference(s)"] = "GML：{0} 条引用",
+        ["GML scan failed: {0}"] = "GML 扫描失败：{0}",
+        ["GML scan: {0} code asset(s) scanned, {1} failed to decompile, {2} high-confidence reference(s) in {3} ms."] = "GML 扫描：已扫描 {0} 个代码资产，{1} 个反编译失败，{2} 条高置信引用，用时 {3} 毫秒。",
+        ["(GML code has not been scanned yet — press \"Scan GML references\")"] = "（GML 代码尚未扫描——请点击「扫描 GML 引用」）",
+        ["(no GML reference found inside the scanned code range; that is not proof the sprite is unused)"] = "（在已扫描的代码范围内没有发现 GML 引用；这不能证明该精灵未被使用）",
+        ["(only the first {0} of {1} GML references are listed)"] = "（仅列出前 {0} 条，共 {1} 条 GML 引用）",
+        ["({0} name-only match(es) with unclear context are not listed)"] = "（另有 {0} 条上下文不明确的仅名称匹配未列出）",
+        [" · low confidence"] = " · 低置信度",
+        ["[object] {0}"] = "[对象] {0}",
+        ["[room] {0}  ({1} instance(s))"] = "[房间] {0}（{1} 个实例）",
+        ["(no object or room reference in the scanned model families)"] = "（已扫描的模型资源类别里没有对象或房间引用）",
+        ["name only"] = "仅名称",
         ["你好，世界"] = "你好，世界",
     };
 }

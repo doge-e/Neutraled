@@ -5860,6 +5860,195 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: gml-sprite-refs]
+            if (Want("gml-sprite-refs"))
+            {
+                var gmlNames = new HashSet<string>(StringComparer.Ordinal) { "spr_test_one", "spr_test_two" };
+
+                GmlSpriteScanReport ScanOne(string text)
+                {
+                    var rep = new GmlSpriteScanReport();
+                    GmlSpriteScanner.ScanText(text, gmlNames, GmlAssetKind.Script, "test", rep);
+                    return rep;
+                }
+
+                var gmlAssign = ScanOne("sprite_index = spr_test_one;");
+                Check(gmlAssign.References.Count == 1 &&
+                      gmlAssign.References[0].Rule == GmlReferenceRule.SpriteIndexAssignment &&
+                      gmlAssign.References[0].Confidence == GmlReferenceConfidence.High,
+                    "gml-refs: sprite_index assignment is a high-confidence reference");
+                Check(gmlAssign.References[0].SpriteName == "spr_test_one" && gmlAssign.References[0].Source == "test",
+                    "gml-refs: the hit names the sprite and the source asset");
+
+                var gmlSelf = ScanOne("self.sprite_index = spr_test_one;");
+                Check(gmlSelf.References.Count == 1 && gmlSelf.References[0].Rule == GmlReferenceRule.SpriteIndexAssignment,
+                    "gml-refs: a dotted sprite_index slot still counts");
+
+                var gmlMask = ScanOne("mask_index = spr_test_one;");
+                Check(gmlMask.References.Count == 1 && gmlMask.References[0].Rule == GmlReferenceRule.MaskIndexAssignment,
+                    "gml-refs: mask_index assignment is a mask slot, not a name-only match");
+
+                var gmlDraw = ScanOne("draw_sprite(spr_test_one, 0, x, y);");
+                Check(gmlDraw.References.Count == 1 && gmlDraw.References[0].Rule == GmlReferenceRule.DrawSpriteFirstArgument,
+                    "gml-refs: draw_sprite's first argument is a sprite slot");
+
+                var gmlDrawExt = ScanOne("draw_sprite_ext(spr_test_one, 0, x, y, 1, 1, 0, c_white, 1);");
+                Check(gmlDrawExt.References.Count == 1, "gml-refs: draw_sprite_ext is covered by the same rule");
+
+                var gmlQuery = ScanOne("var w = sprite_get_width(spr_test_one);");
+                Check(gmlQuery.References.Count == 1 && gmlQuery.References[0].Rule == GmlReferenceRule.SpriteFunctionFirstArgument,
+                    "gml-refs: sprite query functions take a sprite slot");
+
+                var gmlExists = ScanOne("if (sprite_exists(spr_test_one)) { }");
+                Check(gmlExists.References.Count == 1, "gml-refs: sprite_exists is included");
+
+                Check(ScanOne("// sprite_index = spr_test_one").References.Count == 0,
+                    "gml-refs: a single-line comment is not a reference");
+                Check(ScanOne("/* sprite_index = spr_test_one; */").References.Count == 0,
+                    "gml-refs: a block comment is not a reference");
+                Check(ScanOne("/*\n draw_sprite(spr_test_one, 0, x, y);\n*/").References.Count == 0,
+                    "gml-refs: a multi-line block comment is not a reference");
+                Check(ScanOne("var s = \"spr_test_one\";").References.Count == 0,
+                    "gml-refs: a double-quoted string is not a reference");
+                Check(ScanOne("var s = 'spr_test_one';").References.Count == 0,
+                    "gml-refs: a single-quoted string is not a reference");
+                Check(ScanOne("var s = @\"spr_test_one\";").References.Count == 0,
+                    "gml-refs: a verbatim string is not a reference");
+
+                var gmlMixed = ScanOne("var s = \"// not a comment\"; sprite_index = spr_test_one;");
+                Check(gmlMixed.References.Count == 1 && gmlMixed.References[0].Rule == GmlReferenceRule.SpriteIndexAssignment,
+                    "gml-refs: a string that looks like a comment does not swallow the following code");
+
+                var gmlBoundary = ScanOne("sprite_index = xspr_test_one;");
+                Check(gmlBoundary.References.Count == 0 && gmlBoundary.NameOnlyCounts.Count == 0,
+                    "gml-refs: a longer identifier is not a prefix match");
+                Check(ScanOne("sprite_index = spr_test_one_extra;").References.Count == 0,
+                    "gml-refs: an unknown longer name is not a reference");
+                Check(ScanOne("sprite_index = spr_test_two;").References.Count == 1 &&
+                      ScanOne("sprite_index = spr_test_two;").References[0].SpriteName == "spr_test_two",
+                    "gml-refs: every real sprite name in the set is recognised");
+                Check(ScanOne("sprite_index = spr_missing;").References.Count == 0,
+                    "gml-refs: a name that is not a sprite resource is ignored");
+
+                var gmlCompare = ScanOne("if (sprite_index == spr_test_one) { }");
+                Check(gmlCompare.References.Count == 0,
+                    "gml-refs: a comparison is not proven to be a sprite slot");
+                Check(gmlCompare.NameOnlyCounts.TryGetValue("spr_test_one", out int compareLow) && compareLow == 1,
+                    "gml-refs: the comparison is kept as a low-confidence name match");
+
+                var gmlLocal = ScanOne("var tmp = spr_test_one;");
+                Check(gmlLocal.References.Count == 0 &&
+                      gmlLocal.NameOnlySamples.Count == 1 &&
+                      gmlLocal.NameOnlySamples[0].Confidence == GmlReferenceConfidence.Low,
+                    "gml-refs: an identifier in an unknown context is only a name match");
+
+                Check(ScanOne("sprite_index=spr_test_one;").References.Count == 1,
+                    "gml-refs: no spaces around '=' still counts");
+                Check(ScanOne("sprite_index = spr_test_one; sprite_index = spr_test_one;").References.Count == 2,
+                    "gml-refs: two occurrences in one line are two references");
+                var gmlLine = ScanOne("// first line\nsprite_index = spr_test_one;");
+                Check(gmlLine.References.Count == 1 && gmlLine.References[0].Line == 2,
+                    "gml-refs: the reported line number follows the decompiled text");
+                Check(ScanOne("").References.Count == 0 && ScanOne(null!).References.Count == 0,
+                    "gml-refs: empty and null text answer with no hits");
+                Check(ScanOne("sprite_index = SPR_TEST_ONE;").References.Count == 0,
+                    "gml-refs: names are case-sensitive (GML resources are)");
+
+                var gmlSpecialNames = new HashSet<string>(StringComparer.Ordinal) { "spr_a-b" };
+                var gmlSpecial = new GmlSpriteScanReport();
+                GmlSpriteScanner.ScanText("sprite_index = spr_a-b;", gmlSpecialNames, GmlAssetKind.Script, "test", gmlSpecial);
+                Check(gmlSpecial.References.Count == 0,
+                    "gml-refs: a resource name with special characters cannot match an identifier");
+
+                var gmlMany = new StringBuilder();
+                for (int i = 0; i < 50; i++) gmlMany.Append("var v").Append(i).Append(" = spr_test_one;\n");
+                var gmlManyRep = ScanOne(gmlMany.ToString());
+                Check(gmlManyRep.NameOnlySamples.Count == GmlSpriteScanner.MaxNameOnlySamples &&
+                      gmlManyRep.NameOnlyCounts["spr_test_one"] == 50,
+                    "gml-refs: low-confidence samples are capped while the count stays exact");
+
+                using var gdGml = new GameData(liveWin);
+                var gmlIndex = new GmlSpriteReferenceIndex(gdGml.Data);
+                var gmlReport = gmlIndex.Scan(maxAssets: 3);
+                Check(gmlReport != null && gmlIndex.Scanned,
+                    "gml-refs: the index scans a bounded slice and records completion");
+                Check(gmlReport != null && gmlReport.AssetsScanned + gmlReport.AssetsSkipped + gmlReport.AssetsFailed <= 3,
+                    "gml-refs: the asset budget is respected");
+                Check(gmlReport != null && gmlReport.SpritesKnown > 100,
+                    "gml-refs: the scan knows the real sprite names of this data");
+                Check(gmlIndex.Scan(maxAssets: 3) == gmlReport,
+                    "gml-refs: a second call returns the cached report instead of rescanning");
+
+                // Task 58 fix: the game's own decompiled code spells sprite slots as resource table
+                // indexes (sprite_index = 667), not names, so the name-only pass found nothing on a real
+                // data.win. The numeric pass resolves those indexes through the sprite table.
+                var idNames = new[] { "spr_zero", "spr_one", "spr_two" };
+                GmlSpriteScanReport ScanIds(string text)
+                {
+                    var rep = new GmlSpriteScanReport();
+                    GmlSpriteScanner.ScanText(text, new HashSet<string>(StringComparer.Ordinal) { "spr_test_one" },
+                        GmlAssetKind.Script, "test", rep, idNames);
+                    return rep;
+                }
+
+                var gmlNumAssign = ScanIds("sprite_index = 1;");
+                Check(gmlNumAssign.References.Count == 1 && gmlNumAssign.References[0].SpriteName == "spr_one" &&
+                      gmlNumAssign.References[0].Rule == GmlReferenceRule.SpriteIndexAssignment &&
+                      gmlNumAssign.References[0].Confidence == GmlReferenceConfidence.High &&
+                      gmlNumAssign.NumericReferences == 1,
+                    "gml-refs: a numeric sprite_index resolves through the sprite table to its name");
+                var gmlNumMask = ScanIds("mask_index = 2;");
+                Check(gmlNumMask.References.Count == 1 && gmlNumMask.References[0].Rule == GmlReferenceRule.MaskIndexAssignment,
+                    "gml-refs: a numeric mask_index is a mask slot");
+                var gmlNumDraw = ScanIds("draw_sprite(1, 0, x, y);");
+                Check(gmlNumDraw.References.Count == 1 && gmlNumDraw.References[0].Rule == GmlReferenceRule.DrawSpriteFirstArgument,
+                    "gml-refs: a numeric draw_sprite first argument is a sprite slot");
+                var gmlNumQuery = ScanIds("var w = sprite_get_width(1);");
+                Check(gmlNumQuery.References.Count == 1 && gmlNumQuery.References[0].Rule == GmlReferenceRule.SpriteFunctionFirstArgument,
+                    "gml-refs: a numeric sprite_get_width argument is a sprite slot");
+                Check(ScanIds("sprite_index = 99;").References.Count == 0 &&
+                      ScanIds("sprite_index = -1;").References.Count == 0,
+                    "gml-refs: an out-of-range or negative index is not a reference");
+                Check(ScanIds("// sprite_index = 1;").References.Count == 0 &&
+                      ScanIds("sprite_index != 1;").References.Count == 0,
+                    "gml-refs: a comment or a comparison never counts as a numeric slot");
+                Check(ScanIds("sprite_index = spr_test_one;").NumericReferences == 0,
+                    "gml-refs: the numeric pass does not fire on a name-only assignment");
+
+                // The only place the numeric form shows up is the real data.win, so the full pass is
+                // asserted against it: a zero here is the regression that made the UI report 0 references.
+                var gmlRealIndex = new GmlSpriteReferenceIndex(gdGml.Data);
+                var gmlReal = gmlRealIndex.Scan();
+                Check(gmlReal != null && gmlReal.References.Count > 0 && gmlReal.NumericReferences > 0,
+                    "gml-refs: a real data.win yields numeric sprite references");
+                Console.WriteLine("GML-REAL refs=" + (gmlReal == null ? -1 : gmlReal.References.Count)
+                    + " numeric=" + (gmlReal == null ? -1 : gmlReal.NumericReferences)
+                    + " assets=" + (gmlReal == null ? -1 : gmlReal.AssetsScanned)
+                    + " ms=" + (gmlReal == null ? -1 : gmlReal.ElapsedMs));
+                Check(gmlReal != null && gmlReal.References.Count >= 50 &&
+                      gmlReal.References.All(h => h.Confidence == GmlReferenceConfidence.High && h.SpriteName.Length > 0) &&
+                      gmlReal.References.Exists(h => h.SpriteName.StartsWith("spr_", StringComparison.Ordinal)),
+                    "gml-refs: real references are high-confidence and name a real sprite");
+
+                // Task 58 (T58-C): the UI shows these strings, so they must stay worded as a partial,
+                // static answer. Regression here would make a short list read as "nothing uses this".
+                var gmlFakeHit = new GmlSpriteReference(GmlAssetKind.Script, "script scr_test", "spr_test_one", 7,
+                    GmlReferenceRule.SpriteIndexAssignment, GmlReferenceConfidence.High, "sprite_index = spr_test_one");
+                Check(ResourceWorkbenchIndex.GmlReferenceLine(gmlFakeHit) == "[GML] script scr_test · L7 · sprite_index",
+                    "gml-refs: a hit renders as source + line + rule, prefixed [GML]");
+                Check(ResourceWorkbenchIndex.RuleLabel(GmlReferenceRule.SpriteIndexAssignment) == "sprite_index" &&
+                      ResourceWorkbenchIndex.RuleLabel(GmlReferenceRule.NameOnly) == MerLang.T("name only"),
+                    "gml-refs: the rule label is the literal a user can grep for");
+                var gmlNote = ResourceWorkbenchIndex.CoverageNote;
+                Check(gmlNote.Contains("not a complete runtime reference analysis", StringComparison.Ordinal) &&
+                      gmlNote.Contains("does not mean the resource is unused", StringComparison.Ordinal) &&
+                      gmlNote.Contains("not scanned", StringComparison.Ordinal) &&
+                      gmlNote.Contains("GML", StringComparison.Ordinal),
+                    "gml-refs: the coverage note says static, partial, and never claims a resource is unused");
+                Check(gdGml.GmlReferences == gdGml.GmlReferences && gdGml.GmlReferences.Scanned == false,
+                    "gml-refs: the per-data index is reused and reports itself unscanned until a scan runs");
+            }
+
             SettleGroup();
             if (totalChecks == 0)
             {
@@ -5914,6 +6103,7 @@ public static class MapeditSelfTest
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, texture slots, room preview, object/room references, coverage note)", 18),
+        new("gml-sprite-refs", "task 58: static GML sprite references (sprite slots vs name-only matches, comments / strings / identifier boundaries)", 26),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),

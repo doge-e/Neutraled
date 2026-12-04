@@ -19,6 +19,8 @@ public sealed class GameData : IDisposable
     private readonly Dictionary<(UndertaleSprite, int), Bitmap?> _frames = new();
     private readonly Dictionary<(UndertaleBackground, int, int), Bitmap?> _tiles = new();
     private bool _disposed;
+    /// <summary>Task 58: lazily built GML sprite scan, cached for the lifetime of this loaded data and never across sessions.</summary>
+    private GmlSpriteReferenceIndex? _gmlRefs;
 
     public GameData(string path)
     {
@@ -67,6 +69,13 @@ public sealed class GameData : IDisposable
     public IEnumerable<UndertaleRoom> Rooms => Data.Rooms;
     public IEnumerable<UndertaleGameObject> GameObjects => Data.GameObjects;
     public IEnumerable<UndertaleSprite> Sprites => Data.Sprites;
+
+    /// <summary>
+    /// The GML sprite reference scan for this data (task 58). It starts unscanned; callers hand it to a
+    /// background thread and then read <see cref="GmlSpriteReferenceIndex.Report"/>. Living here (instead of in
+    /// a dialog or a static) gives it exactly the loaded data's lifetime.
+    /// </summary>
+    internal GmlSpriteReferenceIndex GmlReferences => _gmlRefs ??= new GmlSpriteReferenceIndex(Data);
     public IEnumerable<UndertaleBackground> Backgrounds => Data.Backgrounds;
 
     public UndertaleRoom? FindRoom(string name)
@@ -235,5 +244,6 @@ public sealed class GameData : IDisposable
         _frames.Clear();
         _tiles.Clear();
         _pages.Clear();
+        _gmlRefs = null;
     }
 }

@@ -157,7 +157,8 @@ public sealed class VanillaCode
         @"(?<![A-Za-z0-9_])room_[A-Za-z0-9_]+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private static readonly string[] EventTypeNames =
+    /// <summary>Shared with the task 58 GML sprite scanner so object event labels stay identical.</summary>
+    internal static readonly string[] EventTypeNames =
     {
         "Create", "Destroy", "Alarm", "Step", "Collision", "Keyboard", "Mouse", "Other",
         "Draw", "KeyPress", "KeyRelease", "Trigger", "CleanUp", "Gesture", "PreCreate",
