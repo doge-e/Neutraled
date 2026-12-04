@@ -15,6 +15,9 @@
     S10 restore still works when live was deleted
     S11 a locked live file makes restore fail cleanly and keeps the session for a retry
     S12 a locked signature file is reported instead of failing silently
+    S13 a locked live during --restore-chapter fails with the file and the usual causes (no stack trace)
+    S14 the same failure in --json still emits a parseable payload
+    S15 a partially failed --restore-chapter all names the failed chapters and suggests how to retry
 
   Usage: powershell -ExecutionPolicy Bypass -File tools\session-recovery-test.ps1 [-Exe <ntl-gui.exe>] [-SourceGame <game root>] [-Work <dir>] [-Keep]
 #>
@@ -328,6 +331,15 @@ try {
     Check (-not ($rj.Text -match 'at Neutraled\.Builder')) "S14: no .NET stack trace in the JSON path"
     $r = Run-Gui @('--restore-chapter', 'chapter1')
     Check ($r.Exit -eq 0) "S14: cleanup restore exits 0 (got $($r.Exit))"
+
+    # ── S15: a partially failed batch names the chapters that did not come back ────────
+    $r = Run-Gui @('--restore-chapter', 'all', '--dry-run')
+    Check ($r.Exit -ne 0) "S15: a batch with missing chapters exits non-zero (got $($r.Exit))"
+    Check ($r.Text.Contains('还原完成:')) "S15: the batch still prints its completion line"
+    Check ($r.Text.Contains('[失败]') -and $r.Text.Contains('章没有还原')) "S15: the summary names the failed chapters"
+    Check ($r.Text.Contains('chapter2')) "S15: chapter2 (no backup in this fixture) is listed as failed"
+    Check ($r.Text.Contains('常见原因')) "S15: the summary suggests the usual causes"
+    Check ($r.Text.Contains('--dry-run')) "S15: the dry-run summary says to rerun without --dry-run"
 }
 finally {
     if (-not $Keep) {

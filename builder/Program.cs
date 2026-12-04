@@ -1902,6 +1902,14 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
             return rc;
     }
 
+    /// <summary>Task 55: collapse a multi-line exception message for the one-line batch summary.</summary>
+    private static string ShortJoin(string? reason)
+    {
+        var text = (reason ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        while (text.Contains("  ")) text = text.Replace("  ", " ");
+        return text.Length <= 120 ? text : text[..117] + "...";
+    }
+
     /// <summary>--import-all &lt;directory&gt; [--jobs N]: converts every package in the directory in parallel.</summary>
     private static int RunParallelImport(string gameRoot, string dir)
     {
@@ -2448,13 +2456,34 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
         int rc = 0, ok = 0;
         var suffix = dryRun ? L("（预演，不写盘）") : "";
+        // Task 55: a partially failed batch used to end with only the count, so the failed chapters and their
+        // reasons were lost in the per-chapter scrollback. Collect them and repeat a one-line summary at the end.
+        var failures = new List<(string Chapter, string Reason)>();
         foreach (var ch in AllChapters)
         {
             Console.WriteLine(L("===== 还原 {0} =====", ch) + suffix);
-            try { if (RestoreChapter(gameRoot, ch, dryRun) == 0) ok++; else rc = 1; }
-            catch (Exception ex) { Console.WriteLine(L("[错误] {0}: {1}", ch, ex.Message)); rc = 1; }
+            try
+            {
+                if (RestoreChapter(gameRoot, ch, dryRun) == 0) ok++;
+                else { rc = 1; failures.Add((ch, L("命令返回失败（原因见上方日志）"))); }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(L("[错误] 还原 {0} 失败: {1}", ch, ex.Message));
+                rc = 1;
+                failures.Add((ch, ex.Message));
+            }
         }
         Console.WriteLine(L("===== 还原完成: {0}/{1} 章成功 =====", ok, AllChapters.Length) + suffix);
+        if (failures.Count > 0)
+        {
+            Console.WriteLine(L("[失败] {0} 章没有还原: {1}", failures.Count,
+                string.Join("、", failures.Select(f => f.Chapter + "（" + ShortJoin(f.Reason) + "）"))));
+            Console.WriteLine(L("       常见原因：游戏或编辑器仍占用 data.win、原版备份缺失或校验未通过、没有写入权限；处理好后可只重跑失败的那一章"));
+            Console.WriteLine(dryRun
+                ? L("       这次是预演，没有写盘；去掉 --dry-run 重跑会真正还原")
+                : L("       例: --restore-chapter chapter2（或 --restore-chapter all 再跑一遍）"));
+        }
         return rc;
     }
 

@@ -83,6 +83,11 @@ public static class LangTable_Baseline
         d["[错误] 还原 data.win 失败: {0}（{1}）"] = "[Error] failed to restore data.win: {0} ({1})";
         d["       常见原因：游戏或编辑器仍占用该文件（先退出 DELTARUNE / 关闭编辑器）、文件只读、或没有写入权限；处理好后重试即可"] = "       usual causes: the game or an editor still holds the file (quit DELTARUNE / close the editor), a read-only file, or no write permission; fix that and retry";
         d["[错误] 还原 {0} 失败: {1}"] = "[Error] failed to restore {0}: {1}";
+        d["命令返回失败（原因见上方日志）"] = "the command reported a failure (see the log above)";
+        d["[失败] {0} 章没有还原: {1}"] = "[FAIL] {0} chapter(s) were not restored: {1}";
+        d["       常见原因：游戏或编辑器仍占用 data.win、原版备份缺失或校验未通过、没有写入权限；处理好后可只重跑失败的那一章"] = "       usual causes: the game or an editor still holds data.win, the vanilla backup is missing or failed verification, or there is no write permission; after fixing that you can rerun only the failed chapter";
+        d["       这次是预演，没有写盘；去掉 --dry-run 重跑会真正还原"] = "       this was a dry run, nothing was written; rerun without --dry-run to really restore";
+        d["       例: --restore-chapter chapter2（或 --restore-chapter all 再跑一遍）"] = "       e.g. --restore-chapter chapter2 (or run --restore-chapter all again)";
         d["[错误] 章节名无效: {0}（应为 root|chapterN|all）"] = "[Error] invalid chapter name: {0} (expected root|chapterN|all)";
         d["data.win 与原版一致（内容哈希相同，跳过）"] = "data.win matches vanilla (same content hash, skipped)";
         d["{0} 个备份文件尚未设只读保护（下次 --deploy 或 --repair-backup 会自动加）"] = "{0} backup files are not read-only yet (the next --deploy or --repair-backup adds it automatically)";
