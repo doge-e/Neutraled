@@ -5909,6 +5909,128 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: reference-graph]
+            if (Want("reference-graph"))
+            {
+            // ---------------- Task 62: unified resource reference graph ----------------
+            try
+            {
+                using var rgGame = new GameData(liveWin);
+                var rgData = rgGame.Data;
+
+                int rgSpriteObjects = rgData.GameObjects.Count(o => o?.Sprite != null);
+                int rgInstances = rgData.Rooms.Sum(r => r?.Layers?.Sum(l => l?.InstancesData?.Instances?.Count(i => i?.ObjectDefinition != null) ?? 0) ?? 0);
+                var rgModel = ResourceReferenceGraph.Build(rgGame, includeGml: false);
+                Check(rgModel.References.Count(e => e.Kind == ResourceReferenceKind.ObjectSprite) == rgSpriteObjects &&
+                      rgModel.References.Count(e => e.Kind == ResourceReferenceKind.RoomInstance) == rgInstances,
+                    "reference-graph: the model edges match the parsed object sprites and placed room instances");
+
+                Check(rgModel.References.All(e => e.Source.Family != e.Target.Family || e.Source.Family == ResourceFamily.Room) &&
+                      rgModel.References.Where(e => e.Kind == ResourceReferenceKind.ObjectSprite)
+                          .All(e => e.Source.Family == ResourceFamily.Object && e.Target.Family == ResourceFamily.Sprite && e.Location == "spriteIndex") &&
+                      rgModel.References.Where(e => e.Kind == ResourceReferenceKind.RoomInstance)
+                          .All(e => e.Source.Family == ResourceFamily.Room && e.Target.Family == ResourceFamily.Object),
+                    "reference-graph: every edge names the right source and target family, and keeps its model position");
+                Check(rgModel.References.All(e => e.Source.Name.Length > 0 && e.Target.Name.Length > 0 && e.Scanner.Length > 0 &&
+                                                  e.Confidence == ResourceReferenceConfidence.Confirmed &&
+                                                  e.Status == ResourceScanStatus.Scanned),
+                    "reference-graph: model edges are confirmed, scanned and carry a scanner name");
+
+                var rgObjWithSprite = rgData.GameObjects.First(o => o?.Sprite != null);
+                var rgObjId = new ResourceIdentity(ResourceFamily.Object, null, GameData.Name(rgObjWithSprite.Name));
+                var rgSprId = new ResourceIdentity(ResourceFamily.Sprite, null, GameData.Name(rgObjWithSprite.Sprite.Name));
+                Check(rgModel.Outgoing(rgObjId).Any(e => e.Kind == ResourceReferenceKind.ObjectSprite && e.Target.Equals(rgSprId)) &&
+                      rgModel.Incoming(rgSprId).Any(e => e.Kind == ResourceReferenceKind.ObjectSprite && e.Source.Equals(rgObjId)),
+                    "reference-graph: an edge is queryable forwards from the object and backwards from the sprite");
+
+                Check(rgModel.Outgoing(null).Count == 0 && rgModel.Incoming(null).Count == 0 &&
+                      rgModel.Outgoing(new ResourceIdentity(ResourceFamily.Sprite, null, "spr_this_name_does_not_exist")).Count == 0,
+                    "reference-graph: an unknown identity answers empty instead of guessing an edge");
+
+                var rgWorkbench = new ResourceWorkbenchIndex(rgData);
+                bool rgRoomsAgree = true;
+                foreach (var obj in rgData.GameObjects.Where(o => o != null).Take(40))
+                {
+                    string name = GameData.Name(obj.Name);
+                    var expected = rgModel.Incoming(new ResourceIdentity(ResourceFamily.Object, null, name))
+                        .Where(e => e.Kind == ResourceReferenceKind.RoomInstance)
+                        .Select(e => e.Source.Name)
+                        .Distinct(StringComparer.Ordinal)
+                        .Count();
+                    if (rgWorkbench.RoomsUsingObject(name).Count != expected) { rgRoomsAgree = false; break; }
+                }
+                bool rgSpritesAgree = true;
+                foreach (var spr in rgData.Sprites.Where(s => s != null).Take(40))
+                {
+                    string name = GameData.Name(spr.Name);
+                    var expected = rgModel.Incoming(new ResourceIdentity(ResourceFamily.Sprite, null, name))
+                        .Where(e => e.Kind == ResourceReferenceKind.ObjectSprite)
+                        .Select(e => e.Source.Name)
+                        .Distinct(StringComparer.Ordinal)
+                        .Count();
+                    if (rgWorkbench.ObjectsUsingSprite(name).Count != expected) { rgSpritesAgree = false; break; }
+                }
+                Check(rgRoomsAgree && rgSpritesAgree,
+                    "reference-graph: the existing workbench answers and the graph agree, so the additive graph did not fork the model semantics");
+
+                Check(!rgModel.GmlScanned && !rgModel.IsScanned(ResourceFamily.Script) &&
+                      rgModel.IsScanned(ResourceFamily.Sprite) && rgModel.IsScanned(ResourceFamily.Room),
+                    "reference-graph: before the code scan the graph reports the GML families as unscanned instead of empty");
+
+                Check(rgModel.References.All(e => e.Kind != ResourceReferenceKind.GmlSprite) &&
+                      rgGame.References.References.All(e => e.Kind != ResourceReferenceKind.GmlSprite),
+                    "reference-graph: building without code edges never invents GML references");
+
+                var rgCached = rgGame.References;
+                Check(ReferenceEquals(rgCached, rgGame.References) &&
+                      rgCached.References.All(e => e.Kind != ResourceReferenceKind.GmlSprite),
+                    "reference-graph: the graph is cached for the data's lifetime, and the cache does not grow silently");
+                rgGame.InvalidateReferences();
+                var rgRebuilt = rgGame.References;
+                Check(!ReferenceEquals(rgCached, rgRebuilt),
+                    "reference-graph: invalidating the cache rebuilds the graph instead of mutating the old snapshot");
+
+                var rgIndex = rgGame.GmlReferences;
+                rgIndex.Scan(int.MaxValue, null);
+                var rgReport = rgIndex.Report;
+                Check(rgReport != null && rgIndex.Scanned,
+                    "reference-graph: the GML scan finishes and reports a result");
+                if (rgReport != null)
+                {
+                    var rgWithGml = rgGame.References;
+                    Check(rgWithGml.GmlScanned && rgWithGml.IsScanned(ResourceFamily.Script) == !rgReport.Capped,
+                        "reference-graph: a completed scan flips the GML families to scanned, and a capped scan stays partial");
+
+                    int rgGmlEdges = rgWithGml.References.Count(e => e.Kind == ResourceReferenceKind.GmlSprite);
+                    Check(rgGmlEdges + rgWithGml.UnresolvedGmlAssets == rgReport.References.Count + rgReport.NameOnlySamples.Count,
+                        "reference-graph: every GML hit becomes one edge or is counted as unresolved - none are dropped silently");
+
+                    Check(rgWithGml.References.Where(e => e.Kind == ResourceReferenceKind.GmlSprite && e.Confidence == ResourceReferenceConfidence.Confirmed)
+                              .All(e => e.Scanner.StartsWith("gml:", StringComparison.Ordinal) &&
+                                        e.Source.Family != ResourceFamily.Sprite) &&
+                          rgWithGml.References.Where(e => e.Kind == ResourceReferenceKind.GmlSprite && e.Confidence == ResourceReferenceConfidence.NameOnly)
+                              .All(e => e.Scanner == "gml:name-only"),
+                        "reference-graph: a confirmed GML slot and a bare name mention stay distinguishable in the graph");
+
+                    Check(rgWithGml.References.Where(e => e.Kind == ResourceReferenceKind.GmlSprite && e.SourceAssetKind == "script")
+                              .All(e => e.Source.Family == ResourceFamily.Script) &&
+                          rgWithGml.References.Where(e => e.Kind == ResourceReferenceKind.GmlSprite && e.SourceAssetKind == "object event")
+                              .All(e => e.Source.Family == ResourceFamily.Object) &&
+                          rgWithGml.References.Where(e => e.Kind == ResourceReferenceKind.GmlSprite && e.SourceAssetKind == "room creation code")
+                              .All(e => e.Source.Family == ResourceFamily.Room),
+                        "reference-graph: the GML asset caption is mapped back to the owning script, object or room");
+                }
+
+                Check(ResourceReferenceGraph.CoverageNote.Contains("does not mean the resource is unused", StringComparison.Ordinal) &&
+                      ResourceReferenceGraph.CoverageNote.Contains("Not scanned", StringComparison.Ordinal),
+                    "reference-graph: the coverage caption names the unscanned families and refuses the unused reading");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "reference-graph exception: " + ex.Message);
+            }
+            }
+
             // [group: resource-workbench]
             if (Want("resource-workbench"))
             {
@@ -6311,6 +6433,7 @@ public static class MapeditSelfTest
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
+        new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
         new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, texture slots, room preview, object/room references, coverage note)", 18),
         new("gml-sprite-refs", "task 58: static GML sprite references (sprite slots vs name-only matches, comments / strings / identifier boundaries)", 26),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),

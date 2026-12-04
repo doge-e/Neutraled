@@ -474,6 +474,8 @@ internal sealed class ResourceBrowserDialog : Form
             PostToUi(() =>
             {
                 _gmlScanning = false;
+                // Task 62: GameData drops its cached reference graph when the scan reports completion, so the
+                // detail below is rebuilt with the code edges without this dialog invalidating anything itself.
                 _scanGmlButton.Enabled = true;
                 _scanGmlButton.Text = MerLang.T("Scan GML references");
                 if (failure != null)

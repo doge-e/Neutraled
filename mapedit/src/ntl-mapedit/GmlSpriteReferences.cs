@@ -440,6 +440,13 @@ internal sealed class GmlSpriteReferenceIndex
     public bool Scanned => _report != null;
 
     /// <summary>
+    /// Raised once the scan result is published (task 62). <see cref="GameData"/> listens so that any cached
+    /// reference graph is dropped and the next reader sees the code edges without the caller remembering to
+    /// invalidate by hand.
+    /// </summary>
+    public event Action? Completed;
+
+    /// <summary>
     /// Scans once and caches the result. Returns the cached report on later calls. <paramref name="maxAssets"/>
     /// exists for tests; production passes the whole list. Returns null when another thread is already scanning.
     /// </summary>
@@ -514,6 +521,7 @@ internal sealed class GmlSpriteReferenceIndex
                 _report = report;
                 _scanning = false;
             }
+            Completed?.Invoke();
         }
         return report;
     }

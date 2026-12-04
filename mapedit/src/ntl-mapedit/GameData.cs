@@ -21,6 +21,8 @@ public sealed class GameData : IDisposable
     private bool _disposed;
     /// <summary>Task 58: lazily built GML sprite scan, cached for the lifetime of this loaded data and never across sessions.</summary>
     private GmlSpriteReferenceIndex? _gmlRefs;
+    /// <summary>Task 62: lazily built unified reference graph; invalidated when the GML scan completes.</summary>
+    private ResourceReferenceGraph? _refs;
 
     public GameData(string path)
     {
@@ -75,7 +77,30 @@ public sealed class GameData : IDisposable
     /// background thread and then read <see cref="GmlSpriteReferenceIndex.Report"/>. Living here (instead of in
     /// a dialog or a static) gives it exactly the loaded data's lifetime.
     /// </summary>
-    internal GmlSpriteReferenceIndex GmlReferences => _gmlRefs ??= new GmlSpriteReferenceIndex(Data);
+    internal GmlSpriteReferenceIndex GmlReferences
+    {
+        get
+        {
+            if (_gmlRefs == null)
+            {
+                _gmlRefs = new GmlSpriteReferenceIndex(Data);
+                // Task 62: a finished scan changes the graph, so the cache must not outlive it.
+                _gmlRefs.Completed += InvalidateReferences;
+            }
+            return _gmlRefs;
+        }
+    }
+
+    /// <summary>
+    /// Unified reference graph for this data (task 62). It snapshots the model edges plus whatever the GML scan
+    /// has found so far; <see cref="GmlSpriteReferenceIndex.Completed"/> invalidates it automatically when the
+    /// scan finishes, so the next read sees the code edges. Nothing is kept across sessions.
+    /// </summary>
+    internal ResourceReferenceGraph References => _refs ??= ResourceReferenceGraph.Build(this);
+
+    /// <summary>Drops the cached graph so the next read rebuilds it (hooked to the GML scan's completion).</summary>
+    internal void InvalidateReferences() => _refs = null;
+
     public IEnumerable<UndertaleBackground> Backgrounds => Data.Backgrounds;
 
     public UndertaleRoom? FindRoom(string name)
@@ -245,5 +270,6 @@ public sealed class GameData : IDisposable
         _tiles.Clear();
         _pages.Clear();
         _gmlRefs = null;
+        _refs = null;
     }
 }
