@@ -5909,6 +5909,165 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: asset-layer-refs]
+            if (Want("asset-layer-refs"))
+            {
+            // ---------------- Task 63: room asset-layer sprite / nine-slice references ----------------
+            try
+            {
+                using var alGame = new GameData(liveWin);
+                var alData = alGame.Data;
+
+                var alScan = AssetLayerScanner.Scan(alData);
+                Check(alScan.Instances == alScan.References.Count + alScan.Unresolved,
+                    "asset-layer-refs: every asset-layer instance is either a resolved placement or counted as unresolved");
+                Check(alScan.RoomsWithAssetLayers > 0 && alScan.Instances > 0 && alScan.References.Count > 0,
+                    $"asset-layer-refs: the real chapter exposes asset layers with sprite placements (rooms={alScan.RoomsWithAssetLayers}, instances={alScan.Instances})");
+
+                var alRooms = alData.Rooms.Where(r => r != null)
+                    .ToDictionary(r => GameData.Name(r!.Name), r => r!, StringComparer.OrdinalIgnoreCase);
+                bool alPositionsOk = alScan.References.Count > 0;
+                foreach (var hit in alScan.References)
+                {
+                    if (!alRooms.TryGetValue(hit.RoomName, out var room) || room.Layers == null ||
+                        hit.LayerIndex < 0 || hit.LayerIndex >= room.Layers.Count)
+                    { alPositionsOk = false; break; }
+                    var layer = room.Layers[hit.LayerIndex];
+                    var list = hit.NineSlice ? layer?.AssetsData?.NineSlices : layer?.AssetsData?.Sprites;
+                    if (layer == null || list == null || hit.AssetIndex < 0 || hit.AssetIndex >= list.Count)
+                    { alPositionsOk = false; break; }
+                    var inst = list[hit.AssetIndex];
+                    if (inst == null) { alPositionsOk = false; break; }
+                    string instName = GameData.Name(inst.Sprite?.Name);
+                    if (instName.Length == 0) instName = GameData.Name(inst.Name);
+                    if (!string.Equals(instName, hit.SpriteName, StringComparison.OrdinalIgnoreCase))
+                    { alPositionsOk = false; break; }
+                }
+                Check(alPositionsOk,
+                    "asset-layer-refs: every placement points back at a real room layer and a real sprite instance (no index drift)");
+
+                var alGraph = ResourceReferenceGraph.Build(alGame, includeGml: false);
+                var alEdges = alGraph.References.Where(e => e.Kind == ResourceReferenceKind.RoomAssetSprite).ToList();
+                Check(alEdges.Count == alScan.References.Count &&
+                      alGraph.UnresolvedAssetLayerInstances == alScan.Unresolved,
+                    "asset-layer-refs: the graph consumes the same scan - one edge per placement and the same unresolved count");
+                Check(alEdges.All(e => e.Directness == ResourceReferenceDirectness.Direct &&
+                                       e.Confidence == ResourceReferenceConfidence.Confirmed &&
+                                       e.Status == ResourceScanStatus.Scanned &&
+                                       e.Scanner.StartsWith("model:room.", StringComparison.Ordinal) &&
+                                       (e.SourceAssetKind == "room asset layer" || e.SourceAssetKind == "room nine-slice") &&
+                                       e.Location != null && e.Location.StartsWith("layer ", StringComparison.Ordinal)) &&
+                      alEdges.All(e => e.Source.Family == ResourceFamily.Room && e.Target.Family == ResourceFamily.Sprite),
+                    "asset-layer-refs: asset placements are direct, confirmed edges from the room to the sprite, labelled with their layer");
+                Check(alGraph.References.Where(e => e.Kind == ResourceReferenceKind.ObjectSprite)
+                          .All(e => e.Directness == ResourceReferenceDirectness.Indirect) &&
+                      alGraph.References.Where(e => e.Kind == ResourceReferenceKind.RoomInstance)
+                          .All(e => e.Directness == ResourceReferenceDirectness.Direct),
+                    "asset-layer-refs: only the object sprite slot is indirect; room instances and asset placements stay direct");
+
+                var alGml = alGame.GmlReferences;
+                alGml.Scan(int.MaxValue, null);
+                var alGraphWithGml = ResourceReferenceGraph.Build(alGame, includeGml: true);
+                Check(alGraphWithGml.GmlScanned &&
+                      alGraphWithGml.References.Count(e => e.Kind == ResourceReferenceKind.RoomAssetSprite) == alEdges.Count &&
+                      alGraphWithGml.References.Count(e => e.Kind == ResourceReferenceKind.GmlSprite) > 0 &&
+                      alGraphWithGml.References.Where(e => e.Kind == ResourceReferenceKind.GmlSprite)
+                          .All(e => e.Scanner.StartsWith("gml:", StringComparison.Ordinal)),
+                    "asset-layer-refs: a completed GML scan adds code edges without relabelling or duplicating the asset-layer edges");
+
+                var alIndex = new ResourceWorkbenchIndex(alData);
+                bool alAgree = true;
+                int alSampled = 0;
+                foreach (var name in alScan.References.Select(r => r.SpriteName).Distinct(StringComparer.Ordinal).Take(25))
+                {
+                    var direct = alIndex.DirectAssetLayerUses(name);
+                    int expected = alGraph.Incoming(new ResourceIdentity(ResourceFamily.Sprite, null, name))
+                        .Count(e => e.Kind == ResourceReferenceKind.RoomAssetSprite);
+                    if (direct.Count != expected) { alAgree = false; break; }
+                    if (direct.Any(d => !string.Equals(d.SpriteName, name, StringComparison.OrdinalIgnoreCase)))
+                    { alAgree = false; break; }
+                    alSampled++;
+                }
+                Check(alSampled > 0 && alAgree,
+                    "asset-layer-refs: the workbench lists direct placements with the same count as the graph, so the two do not fork");
+                Check(alScan.References.Count > 0 &&
+                      alIndex.DirectAssetLayerUses("spr_task63_no_such_sprite").Count == 0 &&
+                      alIndex.DirectAssetLayerUses(alScan.References[0].SpriteName.ToUpperInvariant()).Count ==
+                          alIndex.DirectAssetLayerUses(alScan.References[0].SpriteName).Count,
+                    "asset-layer-refs: direct placements are case-insensitive and an unknown sprite answers empty");
+
+                Check(ResourceWorkbenchIndex.CoverageNote.Contains("asset-layer", StringComparison.Ordinal) &&
+                      ResourceWorkbenchIndex.CoverageNote.Contains("does not mean the resource is unused", StringComparison.Ordinal) &&
+                      ResourceReferenceGraph.CoverageNote.Contains("asset-layer sprite", StringComparison.Ordinal) &&
+                      !ResourceReferenceGraph.CoverageNote.Contains("Not scanned: asset layers", StringComparison.Ordinal),
+                    "asset-layer-refs: the coverage caption now includes asset layers and still refuses the unused reading");
+
+                var alRoomWithAssets = alData.Rooms.FirstOrDefault(r =>
+                    r?.Layers?.Any(l => l?.AssetsData != null) == true);
+                bool alRoomInfoOk = false;
+                if (alRoomWithAssets != null)
+                {
+                    int manualSprites = alRoomWithAssets.Layers.Where(l => l?.AssetsData != null)
+                        .Sum(l => l!.AssetsData.Sprites?.Count ?? 0);
+                    int manualNine = alRoomWithAssets.Layers.Where(l => l?.AssetsData != null)
+                        .Sum(l => l!.AssetsData.NineSlices?.Count ?? 0);
+                    var alRoomInfo = ResourceWorkbenchIndex.DescribeRoom(alRoomWithAssets);
+                    alRoomInfoOk = alRoomInfo.AssetSprites == manualSprites && alRoomInfo.NineSlices == manualNine &&
+                                   ResourceWorkbenchIndex.DescribeRoom(null).AssetSprites == 0;
+                }
+                Check(alRoomInfoOk,
+                    "asset-layer-refs: room info counts asset-layer sprites and nine-slices, and a null room stays at zero");
+
+                // Synthetic fixture: the real chapter may never store a null sprite pointer or a nameless room, so the
+                // fallback and the unresolved accounting are exercised on rooms we build. These rooms are appended to
+                // alData after every graph/workbench assertion above, so the real-data answers are unaffected.
+                var alSpriteRef = new UndertaleSprite { Name = new UndertaleString("spr_task63_ref") };
+                var alSpriteNamed = new UndertaleSprite { Name = new UndertaleString("spr_task63_named") };
+                var alTemplate = alData.Rooms.First(r => r != null);
+                var alRoom = RoomEdit.CreateBlankRoom(alData, alTemplate, "room_task63_assets");
+                var alLayer = RoomEdit.AddAssetsLayer(alData, alRoom, "Assets", 0);
+                var alAssets = alLayer.AssetsData!;
+                alAssets.Sprites.Add(new UndertaleRoom.SpriteInstance
+                    { Sprite = alSpriteRef, Name = new UndertaleString("ignored"), X = 11, Y = 22 });
+                alAssets.Sprites.Add(new UndertaleRoom.SpriteInstance
+                    { Name = new UndertaleString("spr_task63_named"), X = 33, Y = 44 });
+                alAssets.Sprites.Add(new UndertaleRoom.SpriteInstance
+                    { Name = new UndertaleString("spr_task63_missing"), X = 55, Y = 66 });
+                alAssets.NineSlices.Add(new UndertaleRoom.SpriteInstance
+                    { Sprite = alSpriteRef, X = 77, Y = 88 });
+                var alNameless = RoomEdit.CreateBlankRoom(alData, alTemplate, "room_task63_nameless");
+                alNameless.Name = null;
+                var alNamelessLayer = RoomEdit.AddAssetsLayer(alData, alNameless, "Assets", 0);
+                alNamelessLayer.AssetsData!.Sprites.Add(new UndertaleRoom.SpriteInstance
+                    { Sprite = alSpriteRef, X = 99, Y = 111 });
+
+                var alSyn = AssetLayerScanner.Scan(new[] { alRoom, alNameless }, new[] { alSpriteRef, alSpriteNamed });
+                Check(alSyn.Instances == 5 && alSyn.References.Count == 3 && alSyn.Unresolved == 2 &&
+                      alSyn.RoomsWithAssetLayers == 2,
+                    $"asset-layer-refs: a dangling pointer and a nameless room are unresolved, everything else is a placement (instances={alSyn.Instances}, refs={alSyn.References.Count}, unresolved={alSyn.Unresolved})");
+
+                var alByRef = alSyn.References.FirstOrDefault(r => r.X == 11 && !r.NineSlice);
+                var alByName = alSyn.References.FirstOrDefault(r => r.X == 33);
+                var alNine = alSyn.References.FirstOrDefault(r => r.NineSlice);
+                Check(alByRef != null && alByRef.ResolvedByReference && alByRef.SpriteName == "spr_task63_ref" &&
+                      alByName != null && !alByName.ResolvedByReference && alByName.SpriteName == "spr_task63_named" &&
+                      alNine != null && alNine.ResolvedByReference && alNine.AssetIndex == 0 &&
+                      alNine.SpriteName == "spr_task63_ref",
+                    "asset-layer-refs: a live sprite pointer and the stored-name fallback both resolve, and the nine-slice keeps its own kind");
+                Check(alSyn.References.All(r => r.RoomName.Length > 0 && r.SpriteName.Length > 0) &&
+                      alSyn.References.Count(r => r.SpriteName == "spr_task63_ref") == 2,
+                    "asset-layer-refs: the nameless room contributes only unresolved instances, and two placements of one sprite are not merged");
+
+                var alSynInfo = ResourceWorkbenchIndex.DescribeRoom(alRoom);
+                Check(alSynInfo.AssetSprites == 3 && alSynInfo.NineSlices == 1,
+                    "asset-layer-refs: room info separates asset-layer sprites from nine-slices");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "asset-layer-refs exception: " + ex.Message);
+            }
+            }
+
             // [group: reference-graph]
             if (Want("reference-graph"))
             {
@@ -6434,6 +6593,7 @@ public static class MapeditSelfTest
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
+        new("asset-layer-refs", "task 63: room asset-layer sprite and nine-slice references (directness, unresolved, coverage)", 15),
         new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, texture slots, room preview, object/room references, coverage note)", 18),
         new("gml-sprite-refs", "task 58: static GML sprite references (sprite slots vs name-only matches, comments / strings / identifier boundaries)", 26),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),

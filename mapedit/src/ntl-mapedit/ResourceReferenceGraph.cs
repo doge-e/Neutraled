@@ -14,6 +14,20 @@ internal enum ResourceReferenceKind
 
     /// <summary>GML code names a sprite in a sprite slot (or, with low confidence, merely mentions the name).</summary>
     GmlSprite,
+
+    /// <summary>A room's asset layer places a sprite directly (sprite instance or nine-slice instance).</summary>
+    RoomAssetSprite,
+}
+
+/// <summary>
+/// How the edge reaches its target. <see cref="Direct"/> = the edge names the sprite itself (asset-layer
+/// placement, a GML sprite slot). <see cref="Indirect"/> = the sprite is only a default/container answer that
+/// runtime code may override; the object's sprite slot is the current case.
+/// </summary>
+internal enum ResourceReferenceDirectness
+{
+    Direct,
+    Indirect,
 }
 
 /// <summary>
@@ -51,13 +65,15 @@ internal sealed record ResourceReference(
     string? Location,
     ResourceReferenceConfidence Confidence,
     string Scanner,
-    ResourceScanStatus Status);
+    ResourceScanStatus Status,
+    ResourceReferenceDirectness Directness);
 
 /// <summary>
 /// Unified resource reference graph (task 62). It converges the existing scans without replacing them:
 ///
 /// * object -> sprite comes from the parsed model (<c>object.Sprite</c>);
 /// * room instance -> object comes from the parsed model (instance layers);
+/// * room asset-layer sprite/nine-slice -> sprite comes from <see cref="AssetLayerScanner"/> (task 63);
 /// * GML -> sprite comes from <see cref="GmlSpriteReferenceIndex"/>, and is included only once that scan
 ///   has actually run; an un-scanned graph reports the GML family as not scanned instead of empty.
 ///
@@ -78,12 +94,14 @@ internal sealed class ResourceReferenceGraph
         IReadOnlyList<ResourceReference> references,
         bool gmlScanned,
         bool gmlPartial,
-        int unresolvedGmlAssets)
+        int unresolvedGmlAssets,
+        int unresolvedAssetLayerInstances)
     {
         References = references;
         GmlScanned = gmlScanned;
         GmlPartial = gmlPartial;
         UnresolvedGmlAssets = unresolvedGmlAssets;
+        UnresolvedAssetLayerInstances = unresolvedAssetLayerInstances;
         foreach (var edge in references)
         {
             if (!_outgoing.TryGetValue(edge.Source, out var outs))
@@ -108,16 +126,24 @@ internal sealed class ResourceReferenceGraph
     public int UnresolvedGmlAssets { get; }
 
     /// <summary>
+    /// Asset-layer sprite/nine-slice instances whose sprite could not be identified (null object with no
+    /// usable name, or a dangling name). They produce no edge and are counted instead.
+    /// </summary>
+    public int UnresolvedAssetLayerInstances { get; }
+
+    /// <summary>
     /// Coverage caption for anything that shows reference answers. It states what was scanned and what was
     /// not, and explicitly refuses the "unused" reading of an empty answer.
     /// </summary>
     public const string CoverageNote =
-        "Reference coverage: object -> sprite and room instance -> object come from the parsed model. " +
-        "GML sprite references are included only after the static GML scan has run; that scan reads scripts, " +
-        "object events and room creation code, excludes comments and string literals, and is static recognition " +
-        "rather than a complete runtime analysis. Not scanned: asset-layer SpriteInstance, backgrounds, " +
-        "sequences, tile graphics, and code that failed to decompile. An empty answer means nothing was found " +
-        "in the scanned range — it does not mean the resource is unused.";
+        "Reference coverage: object -> sprite, room instance -> object, and room asset-layer sprite / nine-slice " +
+        "placements come from the parsed model. GML sprite references are included only after the static GML scan " +
+        "has run; that scan reads scripts, object events and room creation code, excludes comments and string " +
+        "literals, and is static recognition rather than a complete runtime analysis. Direct references name the " +
+        "sprite itself (asset-layer placement, room content, GML slot); an object's sprite slot is indirect " +
+        "because runtime code can override it. Not scanned: tile graphics, backgrounds, asset-layer sequences, " +
+        "particle systems and text items, and code that failed to decompile. An empty answer means nothing was " +
+        "found in the scanned range — it does not mean the resource is unused.";
 
     /// <summary>Edges whose source is this identity (model scan order inside each scanner).</summary>
     public IReadOnlyList<ResourceReference> Outgoing(ResourceIdentity? source) =>
@@ -170,7 +196,8 @@ internal sealed class ResourceReferenceGraph
                     "spriteIndex",
                     ResourceReferenceConfidence.Confirmed,
                     "model:object.spriteIndex",
-                    ResourceScanStatus.Scanned));
+                    ResourceScanStatus.Scanned,
+                    ResourceReferenceDirectness.Indirect));
             }
         }
 
@@ -198,10 +225,33 @@ internal sealed class ResourceReferenceGraph
                             "layer " + l + " instance " + i,
                             ResourceReferenceConfidence.Confirmed,
                             "model:room.instance",
-                            ResourceScanStatus.Scanned));
+                            ResourceScanStatus.Scanned,
+                            ResourceReferenceDirectness.Direct));
                     }
                 }
             }
+        }
+
+        // Task 63: room asset layers (sprite instances and nine-slice instances) place sprites directly.
+        var assetScan = AssetLayerScanner.Scan(data);
+        int unresolvedAssetLayerInstances = assetScan.Unresolved;
+        foreach (var hit in assetScan.References)
+        {
+            if (hit.RoomName.Length == 0 || hit.SpriteName.Length == 0)
+            {
+                unresolvedAssetLayerInstances++;
+                continue;
+            }
+            references.Add(new ResourceReference(
+                new ResourceIdentity(ResourceFamily.Room, layerSource, hit.RoomName),
+                new ResourceIdentity(ResourceFamily.Sprite, layerSource, hit.SpriteName),
+                ResourceReferenceKind.RoomAssetSprite,
+                hit.NineSlice ? "room nine-slice" : "room asset layer",
+                "layer " + hit.LayerIndex + (hit.NineSlice ? " nine-slice " : " sprite ") + hit.AssetIndex,
+                ResourceReferenceConfidence.Confirmed,
+                hit.NineSlice ? "model:room.nineSlice" : "model:room.assetSprite",
+                ResourceScanStatus.Scanned,
+                ResourceReferenceDirectness.Direct));
         }
 
         bool gmlScanned = false;
@@ -228,7 +278,8 @@ internal sealed class ResourceReferenceGraph
                         hit.Line > 0 ? "line " + hit.Line : null,
                         ResourceReferenceConfidence.Confirmed,
                         "gml:" + RuleKey(hit.Rule),
-                        status));
+                        status,
+                        ResourceReferenceDirectness.Direct));
                 }
                 foreach (var hit in report.NameOnlySamples)
                 {
@@ -242,12 +293,14 @@ internal sealed class ResourceReferenceGraph
                         hit.Line > 0 ? "line " + hit.Line : null,
                         ResourceReferenceConfidence.NameOnly,
                         "gml:name-only",
-                        status));
+                        status,
+                        ResourceReferenceDirectness.Direct));
                 }
             }
         }
 
-        return new ResourceReferenceGraph(references, gmlScanned, gmlPartial, unresolved);
+        return new ResourceReferenceGraph(references, gmlScanned, gmlPartial, unresolved,
+            unresolvedAssetLayerInstances);
     }
 
     /// <summary>Maps a GML asset caption back to an identity; unknown captions are counted, never guessed.</summary>

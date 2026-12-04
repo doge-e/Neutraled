@@ -39,7 +39,7 @@ internal sealed record SpriteTextureSlot(
 /// </summary>
 internal sealed record RoomWorkbenchInfo(
     int Layers, int Instances, int TileCells, int LegacyTiles, bool TileDataReadable,
-    int TileLayers, int AssetsLayers);
+    int TileLayers, int AssetsLayers, int AssetSprites, int NineSlices);
 
 /// <summary>
 /// Read-only queries behind the Creator Studio MVP workbench: object -> room, sprite -> object -> room,
@@ -47,9 +47,10 @@ internal sealed record RoomWorkbenchInfo(
 /// touches disk, and never mutates the document, so it is safe while data.win is open and dirty.
 ///
 /// The reference answers are deliberately partial: <see cref="ResourceUsage.Build"/> only indexes
-/// objects -> sprite and room instances -> object. GML code, asset layers, tile graphics, backgrounds and
-/// sequences are NOT scanned, and <see cref="CoverageNote"/> must stay visible wherever these answers are
-/// shown — a short list must not read as "nothing else uses this".
+/// objects -> sprite and room instances -> object, <see cref="AssetLayerScanner"/> adds room asset-layer
+/// sprite/nine-slice placements, and the GML scan adds code references. Tile graphics, backgrounds,
+/// asset-layer sequences, particle systems and text items are NOT scanned, and <see cref="CoverageNote"/>
+/// must stay visible wherever these answers are shown — a short list must not read as "nothing else uses this".
 /// </summary>
 internal sealed class ResourceWorkbenchIndex
 {
@@ -57,12 +58,14 @@ internal sealed class ResourceWorkbenchIndex
     private readonly Dictionary<string, IReadOnlyList<ObjectUse>> _roomsByObject = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IReadOnlyList<string>> _objectsBySprite = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IReadOnlyList<ObjectUse>> _roomsBySprite = new(StringComparer.OrdinalIgnoreCase);
+    private AssetLayerScanReport? _assetLayerScan;
+    private Dictionary<string, IReadOnlyList<AssetLayerReference>>? _directBySprite;
 
     public ResourceWorkbenchIndex(UndertaleData data) => _data = data;
 
     /// <summary>Shown under every reference list so a short answer is never mistaken for a complete one.</summary>
     public const string CoverageNote =
-        "Reference coverage: object -> sprite and room instance -> object come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. The following are not scanned: asset layers, tile graphics, backgrounds, sequences, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused.";
+        "Reference coverage: object -> sprite, room instance -> object, and room asset-layer sprite / nine-slice placements come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. Direct references name the sprite itself; an object's sprite slot is indirect because runtime code can override it. The following are not scanned: tile graphics, backgrounds, asset-layer sequences, particle systems and text items, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused.";
 
     /// <summary>One-line caption for a GML hit: where it was found and which syntactic slot matched.</summary>
     public static string GmlReferenceLine(GmlSpriteReference hit)
@@ -139,6 +142,34 @@ internal sealed class ResourceWorkbenchIndex
         return merged;
     }
 
+    /// <summary>
+    /// Task 63: the same asset-layer scan the reference graph consumes, so the workbench's direct-placement
+    /// answers are the graph's model edges and cannot drift from them. Scanned lazily, once per loaded data.
+    /// </summary>
+    public AssetLayerScanReport AssetLayers => _assetLayerScan ??= AssetLayerScanner.Scan(_data);
+
+    /// <summary>
+    /// Every room asset-layer placement of this sprite (sprite instances and nine-slice instances), in model
+    /// order. These are direct references: the layer names the sprite itself, not through an object.
+    /// </summary>
+    public IReadOnlyList<AssetLayerReference> DirectAssetLayerUses(string spriteName)
+    {
+        if (string.IsNullOrWhiteSpace(spriteName)) return Array.Empty<AssetLayerReference>();
+        if (_directBySprite == null)
+        {
+            var map = new Dictionary<string, List<AssetLayerReference>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hit in AssetLayers.References)
+            {
+                if (!map.TryGetValue(hit.SpriteName, out var list))
+                    map[hit.SpriteName] = list = new List<AssetLayerReference>();
+                list.Add(hit);
+            }
+            _directBySprite = map.ToDictionary(kv => kv.Key,
+                kv => (IReadOnlyList<AssetLayerReference>)kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        return _directBySprite.TryGetValue(spriteName, out var found) ? found : Array.Empty<AssetLayerReference>();
+    }
+
     /// <summary>Frame count/size/margins/masks for a sprite; a null sprite reports an empty shell.</summary>
     public static SpriteFrameInfo DescribeSprite(UndertaleSprite? spr)
     {
@@ -210,8 +241,9 @@ internal sealed class ResourceWorkbenchIndex
     /// <summary>Layer/instance/tile counts for a room page; null-safe and never mutates the room.</summary>
     public static RoomWorkbenchInfo DescribeRoom(UndertaleRoom? room)
     {
-        if (room == null) return new RoomWorkbenchInfo(0, 0, 0, 0, true, 0, 0);
+        if (room == null) return new RoomWorkbenchInfo(0, 0, 0, 0, true, 0, 0, 0, 0);
         int layers = 0, instances = 0, cells = 0, legacyTiles = 0, tileLayers = 0, assetsLayers = 0;
+        int assetSprites = 0, nineSlices = 0;
         bool tileDataReadable = true;
         foreach (var layer in room.Layers ?? Enumerable.Empty<UndertaleRoom.Layer>())
         {
@@ -229,7 +261,12 @@ internal sealed class ResourceWorkbenchIndex
                     foreach (uint cell in row) if (cell != 0) cells++;
                 }
             }
-            else if (layer.LayerType == UndertaleRoom.LayerType.Assets)
+            if (layer.AssetsData != null)
+            {
+                assetSprites += layer.AssetsData.Sprites?.Count ?? 0;
+                nineSlices += layer.AssetsData.NineSlices?.Count ?? 0;
+            }
+            if (layer.LayerType == UndertaleRoom.LayerType.Assets)
             {
                 assetsLayers++;
                 var list = layer.AssetsData?.LegacyTiles;
@@ -237,7 +274,8 @@ internal sealed class ResourceWorkbenchIndex
                 legacyTiles += list.Count;
             }
         }
-        return new RoomWorkbenchInfo(layers, instances, cells, legacyTiles, tileDataReadable, tileLayers, assetsLayers);
+        return new RoomWorkbenchInfo(layers, instances, cells, legacyTiles, tileDataReadable, tileLayers, assetsLayers,
+            assetSprites, nineSlices);
     }
 
     private static int IndexOfReference<T>(IEnumerable<T>? list, T value) where T : class

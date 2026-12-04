@@ -404,6 +404,7 @@ internal sealed class ResourceBrowserDialog : Form
     }
 
     private const int MaxGmlRows = 200;
+    private const int MaxAssetLayerRows = 50;
 
     /// <summary>
     /// Task 58 (T58-C): append the GML hits below the model-derived object/room list and say, in the title,
@@ -624,10 +625,22 @@ internal sealed class ResourceBrowserDialog : Form
             MerLang.T("Frames are resource frames shown at a fixed interval; image_speed is runtime data and is not simulated.");
         var objects = _index.ObjectsUsingSprite(name);
         var rooms = _index.RoomsUsingSprite(name);
-        string title = MerLang.T("{0} object(s) use it · {1} room(s) place them", objects.Count, rooms.Count);
+        var direct = _index.DirectAssetLayerUses(name);
+        string title = MerLang.T("{0} object(s) use it · {1} room(s) place them · {2} asset-layer placement(s)",
+            objects.Count, rooms.Count, direct.Count);
         foreach (var obj in objects) AddReference(MerLang.T("[object] {0}", obj), null);
         foreach (var room in rooms) AddReference(MerLang.T("[room] {0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
-        if (objects.Count == 0 && rooms.Count == 0)
+        int shownDirect = 0;
+        foreach (var place in direct)
+        {
+            if (shownDirect >= MaxAssetLayerRows) break;
+            string layer = place.LayerName.Length > 0 ? place.LayerName : MerLang.T("layer {0}", place.LayerIndex);
+            AddReference(MerLang.T("[asset layer] {0} · {1} · at {2},{3}", place.RoomName, layer, place.X, place.Y), place.RoomName);
+            shownDirect++;
+        }
+        if (direct.Count > shownDirect)
+            AddReference(MerLang.T("(only the first {0} of {1} asset-layer placements are listed)", shownDirect, direct.Count), null);
+        if (objects.Count == 0 && rooms.Count == 0 && direct.Count == 0)
             AddReference(MerLang.T("(no object or room reference in the scanned model families)"), null);
         AppendGmlReferences(name, title);
         detail += Environment.NewLine + GmlSummaryText();
@@ -681,6 +694,8 @@ internal sealed class ResourceBrowserDialog : Form
             ? MerLang.T("tiles: {0} filled cell(s) in {1} native layer(s) · legacy tiles: {2}",
                 info.TileCells, info.TileLayers, info.LegacyTiles)
             : MerLang.T("tiles: unavailable (a tile or asset layer has no data object)"));
+        detail += Environment.NewLine + MerLang.T("asset-layer sprites: {0} · nine-slice: {1}",
+            info.AssetSprites, info.NineSlices);
         if (!rendered) detail += Environment.NewLine + MerLang.T("Room preview unavailable (render failed).");
         if (_openRoom != null)
         {
