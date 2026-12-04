@@ -5798,6 +5798,117 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: resource-identity]
+            if (Want("resource-identity"))
+            {
+            // ---------------- Task 61: stable resource identity + catalog snapshot ----------------
+            try
+            {
+                using var riGame = new GameData(liveWin);
+                using var riGame2 = new GameData(liveWin);
+                var riIndex = new ResourceCatalogIndex(riGame.Data);
+                var riIndex2 = new ResourceCatalogIndex(riGame2.Data);
+
+                Check(riIndex.CountOf(ResourceFamily.Room) == ResourceCatalog.Enumerate(riGame.Data, "rooms").Count() &&
+                      riIndex.CountOf(ResourceFamily.Object) == ResourceCatalog.Enumerate(riGame.Data, "objects").Count() &&
+                      riIndex.CountOf(ResourceFamily.Sprite) == ResourceCatalog.Enumerate(riGame.Data, "sprites").Count(),
+                    "resource-identity: room/object/sprite counts agree with the read-only catalogue");
+                Check(riIndex.CountOf(ResourceFamily.Background) == ResourceCatalog.Enumerate(riGame.Data, "backgrounds").Count() &&
+                      riIndex.CountOf(ResourceFamily.Font) == ResourceCatalog.Enumerate(riGame.Data, "fonts").Count() &&
+                      riIndex.CountOf(ResourceFamily.Sound) == ResourceCatalog.Enumerate(riGame.Data, "sounds").Count() &&
+                      riIndex.CountOf(ResourceFamily.Shader) == ResourceCatalog.Enumerate(riGame.Data, "shaders").Count() &&
+                      riIndex.CountOf(ResourceFamily.Sequence) == ResourceCatalog.Enumerate(riGame.Data, "sequences").Count() &&
+                      riIndex.CountOf(ResourceFamily.Timeline) == ResourceCatalog.Enumerate(riGame.Data, "timelines").Count() &&
+                      riIndex.CountOf(ResourceFamily.Path) == ResourceCatalog.Enumerate(riGame.Data, "paths").Count(),
+                    "resource-identity: the other catalogue families agree as well");
+                Check(riIndex.CountOf(ResourceFamily.Script) + riIndex.CountOf(ResourceFamily.Code) == ResourceCatalog.Enumerate(riGame.Data, "code").Count(),
+                    "resource-identity: scripts and code are separate identities but still add up to the catalogue's code category");
+
+                string riRoomName = GameData.Name(riGame.Data.Rooms[0].Name);
+                var riRoom = new ResourceIdentity(ResourceFamily.Room, null, riRoomName);
+                Check(riRoom.Id == "rooms/game/" + riRoomName && riRoom.Id.IndexOf('#') < 0 &&
+                      riRoom.DisplayName == riRoomName,
+                    "resource-identity: the id is family/source/name - no array position leaks into it");
+                Check(riIndex.TryGetPrimary(ResourceFamily.Room, riRoomName, out var riFound, out var riAt) &&
+                      riAt == 0 && riFound.Equals(riRoom),
+                    "resource-identity: a name resolves to the same identity and its model position");
+
+                var riSprite = riIndex.Members(ResourceFamily.Sprite).FirstOrDefault();
+                Check(riSprite != null && riIndex2.TryResolve(riSprite, out _) &&
+                      riIndex2.TryGetPrimary(ResourceFamily.Sprite, riSprite.Name, out var riAgain, out _) &&
+                      riAgain.Equals(riSprite),
+                    "resource-identity: reloading the same data recovers the identity by family + name");
+
+                var riMissing = new ResourceIdentity(ResourceFamily.Sprite, null, "spr_this_name_does_not_exist");
+                Check(!riIndex.TryResolve(riMissing, out _) && riIndex.IndexesOf(riMissing).Count == 0,
+                    "resource-identity: an unknown identity never resolves to a guessed position");
+
+                Check(!new ResourceIdentity(ResourceFamily.Sprite, null, riRoomName).Equals(new ResourceIdentity(ResourceFamily.Object, null, riRoomName)) &&
+                      !new ResourceIdentity(ResourceFamily.Sprite, "game", "spr_x").Equals(new ResourceIdentity(ResourceFamily.Sprite, "mod:demo", "spr_x")),
+                    "resource-identity: family and source take part in identity, so identical names never merge across them");
+
+                var riExpectedDup = ResourceFamilies.All
+                    .SelectMany(f => riIndex.Members(f)
+                        .Select((id, i) => (id, i))
+                        .GroupBy(x => (x.id.Family, x.id.Name))
+                        .Where(g => g.Count() > 1))
+                    .Count();
+                Check(riIndex.Duplicates.Count == riExpectedDup &&
+                      riIndex.Duplicates.All(d => d.Indexes.Count > 1 &&
+                                                  riIndex.IndexesOf(new ResourceIdentity(d.Family, null, d.Name)).Count == d.Indexes.Count),
+                    "resource-identity: a duplicated name reports every position instead of being merged away");
+
+                var riOld = ResourceCatalogIndex.FromMembers(ResourceLayer.Mod, "mod:demo", new[]
+                {
+                    (ResourceFamily.Sprite, "spr_a"), (ResourceFamily.Sprite, "spr_b"), (ResourceFamily.Sprite, "spr_c"),
+                    (ResourceFamily.Object, "obj_a"),
+                });
+                var riRenamed = riOld.Compare(ResourceCatalogIndex.FromMembers(ResourceLayer.Mod, "mod:demo", new[]
+                {
+                    (ResourceFamily.Sprite, "spr_a"), (ResourceFamily.Sprite, "spr_b2"), (ResourceFamily.Sprite, "spr_c"),
+                    (ResourceFamily.Object, "obj_a"),
+                }));
+                Check(riRenamed.Unchanged.Count == 3 && riRenamed.Removed.Count == 0 && riRenamed.Added.Count == 0 &&
+                      riRenamed.Renamed.Count == 1 && riRenamed.Renamed[0].SameIndex &&
+                      riRenamed.Renamed[0].Before.Name == "spr_b" && riRenamed.Renamed[0].After.Name == "spr_b2",
+                    "resource-identity: a rename at the same position is reported as a suspected rename, not add + remove");
+
+                var riSame = riOld.Compare(riOld);
+                Check(riSame.IsEmpty && riSame.Unchanged.Count == riOld.Count,
+                    "resource-identity: comparing a snapshot with itself reports no change");
+
+                var riDropped = riOld.Compare(ResourceCatalogIndex.FromMembers(ResourceLayer.Mod, "mod:demo", new[]
+                {
+                    (ResourceFamily.Sprite, "spr_a"), (ResourceFamily.Sprite, "spr_c"), (ResourceFamily.Object, "obj_a"),
+                }));
+                Check(riDropped.Removed.Count == 1 && riDropped.Removed[0].Name == "spr_b" &&
+                      riDropped.Renamed.Count == 0 && riDropped.Added.Count == 0,
+                    "resource-identity: deleting a resource is reported as removed, and later positions are not mistaken for renames");
+
+                var riAdded = riOld.Compare(ResourceCatalogIndex.FromMembers(ResourceLayer.Mod, "mod:demo", new[]
+                {
+                    (ResourceFamily.Sprite, "spr_a"), (ResourceFamily.Sprite, "spr_b"), (ResourceFamily.Sprite, "spr_c"),
+                    (ResourceFamily.Sprite, "spr_d"), (ResourceFamily.Object, "obj_a"),
+                }));
+                Check(riAdded.Added.Count == 1 && riAdded.Added[0].Name == "spr_d" &&
+                      riAdded.Removed.Count == 0 && riRenamed.Renamed.Count == 1,
+                    "resource-identity: a newly added resource is reported as added");
+
+                var riAcross = ResourceCatalogIndex.FromMembers(ResourceLayer.Vanilla, "game", new[] { (ResourceFamily.Sprite, "spr_a") })
+                    .Compare(ResourceCatalogIndex.FromMembers(ResourceLayer.Mod, "mod:demo", new[] { (ResourceFamily.Sprite, "spr_a") }));
+                Check(riAcross.Unchanged.Count == 0 && riAcross.Removed.Count == 1 && riAcross.Added.Count == 1,
+                    "resource-identity: the same name from another source is not merged into this layer's identity");
+
+                var riTexture = riIndex.Members(ResourceFamily.Texture).FirstOrDefault();
+                Check(riTexture != null && (riTexture.Name.Length > 0 || riTexture.DisplayName == "(unnamed)"),
+                    "resource-identity: an unnamed texture keeps a printable name instead of hiding behind an empty string");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "resource-identity exception: " + ex.Message);
+            }
+            }
+
             // [group: resource-workbench]
             if (Want("resource-workbench"))
             {
@@ -6199,6 +6310,7 @@ public static class MapeditSelfTest
         new("mer-boundary",    "task 22 leftovers (task 28): tile selection through undo, stale deletes, no-op native paste, second button mid-gesture, focus loss mid-drag", 30),
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
+        new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, texture slots, room preview, object/room references, coverage note)", 18),
         new("gml-sprite-refs", "task 58: static GML sprite references (sprite slots vs name-only matches, comments / strings / identifier boundaries)", 26),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
