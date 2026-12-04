@@ -30,6 +30,8 @@ public static class FileRole
 {
     public const string BaselineBadge = "Vanilla baseline · read-only";
     public const string LiveBadge = "Game file · savable";
+    /// <summary>Task 53: the same live data.win, but it carries a Neutraled deploy signature, so a redeploy rebuilds it.</summary>
+    public const string DeployedBadge = "Neutraled build · savable (redeploy overwrites it)";
     public const string OtherBadge = "Other file · savable";
 
     private static readonly Regex ChapterLive = new(
@@ -151,12 +153,41 @@ public static class FileRole
 
     public static bool IsLive(FileKind kind) => kind is FileKind.LiveRoot or FileKind.LiveChapter;
 
-    public static string Badge(FileKind kind) => kind switch
+    public static string Badge(FileKind kind) => Badge(kind, false);
+
+    /// <summary>Task 53: a live file that still has its deploy signature is a Neutraled build; saying "game file" made
+    /// users believe they were editing vanilla, and the next deploy silently rebuilt the file from the backup + mods.</summary>
+    public static string Badge(FileKind kind, bool deployedArtifact) => kind switch
     {
         FileKind.Baseline => BaselineBadge,
-        FileKind.LiveRoot or FileKind.LiveChapter => LiveBadge,
+        FileKind.LiveRoot or FileKind.LiveChapter => deployedArtifact ? DeployedBadge : LiveBadge,
         _ => OtherBadge,
     };
+
+    private static readonly Regex ChapterDir = new(
+        @"^chapter(\d+)_(windows|linux|unix|macos)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// True when this data.win sits next to the deploy signature builder writes after a successful deploy
+    /// (&lt;win dir&gt;\.ntl-deploy-&lt;slot&gt;.sig). Restoring to vanilla deletes that file, so a restore matches "game file".
+    /// Only the path decides; nothing on disk is modified. Unknown layouts return false.
+    /// </summary>
+    public static bool HasDeploySignature(string? liveWinPath)
+    {
+        if (string.IsNullOrWhiteSpace(liveWinPath)) return false;
+        string full;
+        try { full = Path.GetFullPath(liveWinPath); } catch { return false; }
+        if (!string.Equals(Path.GetFileName(full), "data.win", StringComparison.OrdinalIgnoreCase)) return false;
+        var dir = Path.GetDirectoryName(full);
+        if (string.IsNullOrEmpty(dir)) return false;
+        var chapterDir = ChapterDir.Match(Path.GetFileName(dir));
+        string slot;
+        if (chapterDir.Success) slot = "chapter" + chapterDir.Groups[1].Value;
+        else if (File.Exists(Path.Combine(dir, "DELTARUNE.exe"))) slot = "root";
+        else return false;
+        try { return File.Exists(Path.Combine(dir, ".ntl-deploy-" + slot + ".sig")); } catch { return false; }
+    }
 
     /// <summary>Shared error text for refusing to write the vanilla baseline.</summary>
     public static string BaselineError(string path) =>

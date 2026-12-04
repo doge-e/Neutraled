@@ -5590,6 +5590,46 @@ public static class MapeditSelfTest
             }
         }
 
+        // [group: deploy-badge]
+        if (Want("deploy-badge"))
+        {
+            // Task 53: a live data.win that still carries the deploy signature is a Neutraled build, not vanilla.
+            var badgeDir = Path.Combine(Path.GetTempPath(), "ntl-deploy-badge-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var chapterDir = Path.Combine(badgeDir, "chapter1_windows");
+                Directory.CreateDirectory(chapterDir);
+                var chapterWin = Path.Combine(chapterDir, "data.win");
+                File.WriteAllBytes(chapterWin, new byte[] { 1, 2, 3 });
+                Check(!FileRole.HasDeploySignature(chapterWin), "deploy-badge: no signature file means an ordinary game file");
+                File.WriteAllText(Path.Combine(chapterDir, ".ntl-deploy-chapter1.sig"), "sig\nout");
+                Check(FileRole.HasDeploySignature(chapterWin), "deploy-badge: the chapter deploy signature marks a Neutraled build");
+                Check(!FileRole.HasDeploySignature(Path.Combine(chapterDir, "other.win")), "deploy-badge: only data.win is judged");
+                var rootDir = Path.Combine(badgeDir, "root");
+                Directory.CreateDirectory(rootDir);
+                File.WriteAllBytes(Path.Combine(rootDir, "DELTARUNE.exe"), new byte[] { 0x4D, 0x5A });
+                var rootWin = Path.Combine(rootDir, "data.win");
+                File.WriteAllBytes(rootWin, new byte[] { 1, 2, 3 });
+                Check(!FileRole.HasDeploySignature(rootWin), "deploy-badge: the root data.win is plain before a deploy");
+                File.WriteAllText(Path.Combine(rootDir, ".ntl-deploy-root.sig"), "sig\nout");
+                Check(FileRole.HasDeploySignature(rootWin), "deploy-badge: the root signature marks the root build");
+                Check(FileRole.Badge(FileKind.LiveChapter, true) == FileRole.DeployedBadge,
+                    "deploy-badge: a deployed chapter reads as a Neutraled build");
+                Check(FileRole.Badge(FileKind.LiveChapter, false) == FileRole.LiveBadge,
+                    "deploy-badge: a plain chapter still reads as a game file");
+                Check(FileRole.Badge(FileKind.Baseline, true) == FileRole.BaselineBadge,
+                    "deploy-badge: the deployed flag never relabels the vanilla baseline");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "deploy-badge exception: " + ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(badgeDir, true); } catch { }
+            }
+        }
+
         // [group: gameroot]
             if (Want("gameroot"))
             {
@@ -5734,6 +5774,7 @@ public static class MapeditSelfTest
         new("bulk-fields",     "bulk property boxes refresh in place (task 20: no panel rebuild after a commit)", 9),
         new("gameroot",        "game root derived from the file / exe walk-up, so a portable install keeps live detection (task 31)", 12),
         new("win-stamp",       "task 48: data.win identity on open, so a save notices an intervening redeploy (size+mtime fast path, hash decides touch vs edit)", 5),
+        new("deploy-badge",    "task 53: a live data.win with a deploy signature reads as a Neutraled build, not vanilla", 8),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 

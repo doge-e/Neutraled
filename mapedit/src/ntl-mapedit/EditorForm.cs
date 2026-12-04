@@ -14,6 +14,8 @@ public sealed class EditorForm : Form
     private bool _warnedDeployed;
     // Task 48: data.win identity as it was when opened (see FileStamp), so a save can notice an intervening redeploy or edit.
     private (string Path, FileStamp Stamp)? _openedWin;
+    // Task 53: live data.win that still carries a deploy signature — the badge has to say so, or users believe they edit vanilla.
+    private bool _deployedArtifact;
     private bool _syncingLists;
 
     private readonly CanvasPanel _canvas = new();
@@ -2150,6 +2152,7 @@ public sealed class EditorForm : Form
             WireDocument();
             _canvas.Attach(_doc);
             _fileRole = FileRole.Classify(path, FindGameRoot(path));
+            _deployedArtifact = FileRole.IsLive(_fileRole) && FileRole.HasDeploySignature(path);
             _warnedDeployed = false;
             _openedWin = FileStamp.Capture(path) is { } openedStamp ? (path, openedStamp) : null;
             // Direct editing of vanilla data: the map/room diff from the sidecar is fed back into memory (subsequent edits see it);
@@ -2181,7 +2184,7 @@ public sealed class EditorForm : Form
             if (_fileRole == FileKind.Baseline)
                 loaded += "  ·  " + FileRole.BaselineBadge + "(data.win is left alone; changes are stored in Neutraled/editor and a mod is generated)";
             else if (FileRole.IsLive(_fileRole))
-                loaded += "  ·  " + FileRole.LiveBadge;
+                loaded += "  ·  " + FileRole.Badge(_fileRole, _deployedArtifact);
             // Details that do not fit on one line (the data.win absolute path) go into a ToolTip (QA experience #7).
             SetStatusLine(loaded, "data.win: " + path + "\n" + loaded);
             RecentStore.Record(path);
@@ -2666,7 +2669,7 @@ public sealed class EditorForm : Form
         }
         string name = Path.GetFileName(_doc.FilePath);
         string dir = Path.GetDirectoryName(_doc.FilePath) ?? "";
-        string badge = _fileRole == FileKind.Other ? "" : $"  [{MerLang.T(FileRole.Badge(_fileRole))}]";
+        string badge = _fileRole == FileKind.Other ? "" : $"  [{MerLang.T(FileRole.Badge(_fileRole, _deployedArtifact))}]";
         Text = $"{name}{UnsavedWork.TitleMarker(_doc.Dirty, _unsaved.ConfigDirty)} — {dir}{badge}";
         UpdateUndoState();
     }
@@ -5364,6 +5367,7 @@ public sealed class EditorForm : Form
             // the room diffs and editor config are already in the sidecar at that point, so clear "* unsaved" explicitly, otherwise users think nothing was saved.
             if (!writeData) _doc.MarkSaved();
             _fileRole = FileRole.Classify(path, root);
+            _deployedArtifact = FileRole.IsLive(_fileRole) && FileRole.HasDeploySignature(path);
             _openedWin = FileStamp.Capture(path) is { } savedStamp ? (path, savedStamp) : null;
             string stats = $"{_battles?.File.Battles.Count ?? 0} battles / {_battles?.File.Dialogues.Count ?? 0} dialogue sets / {_battles?.File.Cutscenes.Count ?? 0} cutscenes / {_battles?.File.Settings.Count ?? 0} settings / {_battles?.File.TextOverrides.Count ?? 0} text overrides";
             if (diff != null && diff.ChangeCount > 0) stats += $" / {diff.ChangeCount} map changes ({diff.Patches.Count} rooms)";

@@ -1334,6 +1334,7 @@ internal static class MerStrings
         ["Game end"] = "游戏结束时",
         ["Game file (savable)"] = "游戏文件（可保存）",
         ["Game file · savable"] = "游戏文件 · 可保存",
+    ["Neutraled build · savable (redeploy overwrites it)"] = "Neutraled 部署产物 · 可保存（重新部署会覆盖）",
         ["Game root directory is empty"] = "游戏根目录为空",
         ["Game root: "] = "游戏根: ",
         ["Game start"] = "游戏开始时",
