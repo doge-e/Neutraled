@@ -42,6 +42,11 @@ public static class Coexist
         m.Id.StartsWith("layer.", StringComparison.OrdinalIgnoreCase) ||
         File.Exists(Path.Combine(m.Dir, "LAYER_REPORT.txt"));
 
+    private static bool MatchesBase(ModEntry m, string wanted) =>
+        string.Equals(m.Id, wanted, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(m.Name, wanted, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(Path.GetFileName(Path.GetDirectoryName(m.Dir) ?? ""), wanted, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Resolve the extra full-package mods of this chapter: those that can be matched to a layer are converted into layers and added to the deploy list, the rest are kept and reported.
     /// <paramref name="mods"/> is not modified; see <see cref="Resolution.Mods"/> for the result.
@@ -57,7 +62,6 @@ public static class Coexist
         var inheritAll = mods.Where(IsInherit)
             .OrderBy(m => m.Id, StringComparer.Ordinal)
             .ToList();
-        if (inheritAll.Count <= 1) return res;
 
         string? effectiveBase = baseModId;
         if (string.IsNullOrEmpty(effectiveBase))
@@ -73,16 +77,20 @@ public static class Coexist
             string.Equals(effectiveBase!.Trim(), "none", StringComparison.OrdinalIgnoreCase))
             return res;
 
-        ModEntry primary;
+        // Task 42: an unknown --base-mod used to fall back to the lowest id silently, so a typo looked like it worked
+        // and the product was built on a different mod. Keep the fallback but say so.
+        ModEntry? explicitPick = null;
         if (!string.IsNullOrEmpty(effectiveBase))
         {
-            primary = inheritAll.FirstOrDefault(m =>
-                string.Equals(m.Id, effectiveBase, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(m.Name, effectiveBase, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(Path.GetFileName(Path.GetDirectoryName(m.Dir) ?? ""), effectiveBase,
-                    StringComparison.OrdinalIgnoreCase)) ?? inheritAll[0];
+            var wanted = effectiveBase!.Trim();
+            explicitPick = inheritAll.FirstOrDefault(m => MatchesBase(m, wanted));
+            if (explicitPick == null && inheritAll.Count > 0)
+                Console.WriteLine(L("[共存] [警告] 指定的基底 \"{0}\" 不是本章的整包 mod（references.assets=inherit），已改用 {1}",
+                    wanted, inheritAll[0].Id));
         }
-        else primary = inheritAll[0];
+        if (inheritAll.Count <= 1) return res;
+
+        var primary = explicitPick ?? inheritAll[0];
         res.PrimaryId = primary.Id;
 
         var extra = inheritAll.Where(m => !ReferenceEquals(m, primary)).ToList();
@@ -157,31 +165,6 @@ public static class Coexist
 
         res.Mods = effective;
         return res;
-    }
-
-    /// <summary>Extra cache-signature entries: the directories of all layers in this chapter + the LAYER_REPORT fingerprints (changed layer content requires redeployment).</summary>
-    public static string SignatureExtra(string gameRoot, string chapter)
-    {
-        try
-        {
-            var modsRoot = Path.Combine(Paths.NeutraledRoot(gameRoot), "mods");
-            var layers = Mods.ScanMods(modsRoot, chapter, includeDisabled: true, allChapters: false)
-                .Where(IsLayer)
-                .OrderBy(m => m.Id, StringComparer.Ordinal)
-                .ToList();
-            if (layers.Count == 0) return "";
-            var sb = new StringBuilder("|coexist=");
-            foreach (var l in layers)
-            {
-                var report = Path.Combine(l.Dir, "LAYER_REPORT.txt");
-                var fi = new FileInfo(report);
-                sb.Append(Normalize(l.Dir)).Append(':')
-                  .Append(fi.Exists ? fi.Length : 0).Append('@')
-                  .Append(fi.Exists ? fi.LastWriteTimeUtc.Ticks : 0).Append(';');
-            }
-            return sb.ToString();
-        }
-        catch { return ""; }
     }
 
     /// <summary>Read the ref/data.win path of the full package a layer came from, out of the layer's LAYER_REPORT.txt.</summary>
