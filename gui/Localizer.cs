@@ -68,6 +68,15 @@ public static class Localizer
         ["恢复中..."] = "Restoring...",
         ["已恢复原版"] = "Restored to vanilla",
         ["恢复失败"] = "Restore failed",
+        // Task 52: exit 4 means "no usable deploy session"; the old catch-all blamed a running game.
+        ["没有找到可用的部署记录（游戏文件可能已经是原版，或记录已损坏）。可以按章节还原：在章节下拉里选一章再点【恢复原版】"] =
+            "No usable deploy session was found (the game files are probably already vanilla, or the session file is damaged). You can restore per chapter: pick a chapter above and press Restore to vanilla again",
+        ["没有找到可用的部署记录：这次没有可还原的目标"] =
+            "No usable deploy session was found: there is nothing to restore this time",
+        ["[已取消] 没有还原任何文件；要按章节还原，请再点一次【恢复原版】或运行 --restore-chapter <章节>"] =
+            "[Cancelled] Nothing was restored; to restore per chapter press Restore to vanilla again or run --restore-chapter <chapter>",
+        ["已取消恢复，未改动任何文件"] = "Restore cancelled, nothing was touched",
+        ["会话还原没有成功。要继续按章节还原吗？"] = "Restoring by session did not succeed. Continue and restore chapter by chapter?",
         ["转换中..."] = "Converting...",
         ["转换完成"] = "Convert done",
         ["转换失败"] = "Convert failed",

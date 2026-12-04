@@ -1081,13 +1081,31 @@ public sealed class MainForm : Form
             // With a deploy session, restore by session first (it may hold root + this chapter; the old implementation could barely restore one chapter and even missed root)
             var summary = ReadSessionSummary(sessionPath);
             if (MessageBox.Show(Localizer.T("检测到上次部署会话（{0}），要按会话还原这些目标吗？", summary),
-                    "Neutraled", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                    "Neutraled", MessageBoxButtons.OKCancel) != DialogResult.OK)
+            {
+                // Task 52: cancelling here used to look like nothing happened at all.
+                Log("  " + Localizer.T("[已取消] 没有还原任何文件；要按章节还原，请再点一次【恢复原版】或运行 --restore-chapter <章节>"));
+                SetBusy(false, Localizer.T("已取消恢复，未改动任何文件"));
+                return;
+            }
             SetBusy(true, Localizer.T("恢复中..."));
             var rcSession = await Program.RunBuilderAsync("--restore-session", Log);
             SetBusy(false, rcSession == 0 ? Localizer.T("已恢复原版") : Localizer.T("恢复失败"));
             UpdateDeployState();
-            return;
+            if (rcSession == 0) return;
+            Log("  " + UiLogic.MessageForExit(rcSession, UiLogic.ActionKind.Restore));
+            // Task 52: an unusable session (deleted / broken / game running) used to dead-end here: the session file is still
+            // there, so pressing Restore again asked the same question and failed the same way. Offer the chapter path instead;
+            // when the game is running nothing can proceed, so just stop with the reason above.
+            if (rcSession == 3) return;
+            if (MessageBox.Show(Localizer.T("会话还原没有成功。要继续按章节还原吗？"), "Neutraled", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         }
+        await RestoreByChapterAsync();
+    }
+
+    /// <summary>Task 52: chapter-by-chapter restore, shared by the plain path and the "session failed, continue" path.</summary>
+    private async Task RestoreByChapterAsync()
+    {
         var chapter = SelectedChapter();
         if (chapter == "all")
         {

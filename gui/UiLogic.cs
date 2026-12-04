@@ -80,6 +80,10 @@ public static class UiLogic
     public static string? MessageForExit(int rc, ActionKind action) => rc switch
     {
         0 => null,
+        // Task 52: exit 4 means "no usable deploy session" (never deployed, or the session file was deleted / is broken).
+        // The restore button reached it and then only said "restore failed", which reads like data damage.
+        4 when action == ActionKind.Restore => Localizer.T("没有找到可用的部署记录（游戏文件可能已经是原版，或记录已损坏）。可以按章节还原：在章节下拉里选一章再点【恢复原版】"),
+        4 => Localizer.T("没有找到可用的部署记录：这次没有可还原的目标"),
         2 => Localizer.T("发现冲突：详见日志与 conflicts.json"),
         3 => Localizer.T("原版基线校验未通过：先运行 --verify-backup 查看，或运行 --repair-backup --yes 修复"),
         // Task 47: exit 1 is the catch-all for "the builder refused or crashed", and the log's last line is the real error.

@@ -258,6 +258,12 @@ public static class Headless
         Check("exit: 1 -> names the common causes (running game / missing data.win)",
             (UiLogic.MessageForExit(1, UiLogic.ActionKind.Deploy) ?? "").Contains("游戏正在运行") &&
             (UiLogic.MessageForExit(1, UiLogic.ActionKind.Deploy) ?? "").Contains("data.win"));
+        // Task 52: exit 4 is "no usable deploy session". Restore used to inherit the running-game catch-all.
+        Check("exit: 4 + restore -> names the missing deploy session, not a running game",
+            (UiLogic.MessageForExit(4, UiLogic.ActionKind.Restore) ?? "").Contains("部署记录") &&
+            !(UiLogic.MessageForExit(4, UiLogic.ActionKind.Restore) ?? "").Contains("游戏正在运行"));
+        Check("exit: 4 + deploy -> also names the missing deploy session",
+            (UiLogic.MessageForExit(4, UiLogic.ActionKind.Deploy) ?? "").Contains("部署记录"));
 
         // Task 49: first-run install target. A portable copy must never let the installer pick the Steam install by itself.
         Check("first run: Neutraled inside a detected install installs in place",
