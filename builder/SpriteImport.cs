@@ -39,6 +39,10 @@ public static class SpriteImport
     public static int Import(UndertaleData data, string spritesDir)
     {
         var jsonFiles = Directory.GetFiles(spritesDir, "*.json", SearchOption.TopDirectoryOnly);
+        // Directory.GetFiles order is a filesystem detail (NTFS usually returns name order; other filesystems and
+        // network shares do not promise it) and that order decides the packed layout and therefore the product bytes.
+        // Sort explicitly so one pack produces the same page layout on every machine (task 41).
+        Array.Sort(jsonFiles, StringComparer.Ordinal);
         if (jsonFiles.Length == 0) { Paths.Log(L("    [跳过] 无 json 定义")); return 0; }
 
         var defs = new List<(SpriteDef def, string dir)>();
@@ -95,11 +99,9 @@ public static class SpriteImport
             var png = pg.ToByteArray(MagickFormat.Png32);
             var tex = new UndertaleEmbeddedTexture
             {
-                // The seed describes this page's layout: which definition/frame files landed on it. Page size
-                // alone would let two different imports with the same page size claim one name (the Guid
-                // suffix used to make that impossible), and the layout is stable across runs.
-                Name = data.Strings.MakeString(DeterministicName.Of("ntl_page_", "page" + pageIdx + "|" + PageSize + "|" +
-                    string.Join(",", placed.Where(pp => pp.pageIndex == pageIdx).Select(pp => pp.def.Name + ":" + pp.frame.File)))),
+                // No Name: a GMS texture page has no name field, so UndertaleModLib drops it on write and the reader
+                // re-creates "Texture N". Naming the page only appended an unreferenced string to the string table
+                // (measured task 41: a write/read round trip lost the name). What identifies a page is its layout.
                 Scaled = 1,
                 GeneratedMips = 0,
                 TextureExternal = false,
@@ -120,8 +122,7 @@ public static class SpriteImport
             int w = (int)img.Width, h = (int)img.Height;
             var tpi = new UndertaleTexturePageItem
             {
-                Name = data.Strings.MakeString(DeterministicName.Of("ntl_tpi_",
-                    def.Name + "|f" + def.Frames.IndexOf(fr) + "|" + sx + "," + sy + "|" + w + "x" + h)),
+                // Same as the page above: texture page items carry no persisted name either (the reader shows "PageItem N").
                 SourceX = (ushort)sx,
                 SourceY = (ushort)sy,
                 SourceWidth = (ushort)w,
