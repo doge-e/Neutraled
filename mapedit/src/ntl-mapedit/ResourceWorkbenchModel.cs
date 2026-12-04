@@ -11,10 +11,35 @@ namespace NtlMapEdit;
 internal sealed record SpriteFrameInfo(
     int FrameCount, uint Width, uint Height, int OriginX, int OriginY,
     int MarginLeft, int MarginRight, int MarginBottom, int MarginTop,
-    bool NineSlice, int MaskFrames, long MaskBytes)
+    bool NineSlice, int MaskFrames, long MaskBytes, uint BBoxMode)
 {
     public bool HasFrames => FrameCount > 0;
 }
+
+/// <summary>
+/// One frame's entry in the texture-page tables: which TPAG (texture page item) it points at, which
+/// embedded texture page that item lives on, and the source rectangle inside that page. Every index is
+/// resolved by identity against the parsed lists; when a frame has no entry, or the entry points at a
+/// page item that is not in <c>data.TexturePageItems</c>, the corresponding index stays -1 so the UI can
+/// say "unavailable" instead of printing a guess.
+/// </summary>
+internal sealed record SpriteTextureSlot(
+    int FrameIndex, int FrameCount, bool HasEntry, bool HasTexturePageItem, bool HasTexturePage,
+    int TpagIndex, int PageIndex, uint SourceX, uint SourceY, uint SourceWidth, uint SourceHeight,
+    int PageWidth, int PageHeight)
+{
+    public bool Complete => HasEntry && HasTexturePageItem && HasTexturePage;
+}
+
+/// <summary>
+/// Counts a room page can read reliably from the parsed model: layer/instance counts, the number of
+/// non-empty native tile cells (a native tile layer stores a 0 for "empty"), and legacy asset-layer
+/// tiles. <see cref="TileDataReadable"/> is false when a layer advertises a kind but has no data object,
+/// so the UI can print "unavailable" rather than a misleading zero.
+/// </summary>
+internal sealed record RoomWorkbenchInfo(
+    int Layers, int Instances, int TileCells, int LegacyTiles, bool TileDataReadable,
+    int TileLayers, int AssetsLayers);
 
 /// <summary>
 /// Read-only queries behind the Creator Studio MVP workbench: object -> room, sprite -> object -> room,
@@ -99,7 +124,7 @@ internal sealed class ResourceWorkbenchIndex
     /// <summary>Frame count/size/margins/masks for a sprite; a null sprite reports an empty shell.</summary>
     public static SpriteFrameInfo DescribeSprite(UndertaleSprite? spr)
     {
-        if (spr == null) return new SpriteFrameInfo(0, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0);
+        if (spr == null) return new SpriteFrameInfo(0, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0);
         int frames = spr.Textures?.Count ?? 0;
         long maskBytes = 0;
         int maskFrames = 0;
@@ -113,7 +138,7 @@ internal sealed class ResourceWorkbenchIndex
         }
         return new SpriteFrameInfo(frames, spr.Width, spr.Height, spr.OriginX, spr.OriginY,
             spr.MarginLeft, spr.MarginRight, spr.MarginBottom, spr.MarginTop,
-            spr.V3NineSlice is { Enabled: true }, maskFrames, maskBytes);
+            spr.V3NineSlice is { Enabled: true }, maskFrames, maskBytes, spr.BBoxMode);
     }
 
     public UndertaleSprite? FindSprite(string name)
@@ -140,10 +165,141 @@ internal sealed class ResourceWorkbenchIndex
     /// <summary>One-line description used by tests and tooltips; keeps every number visible.</summary>
     public static string Summary(SpriteFrameInfo info)
         => info.HasFrames
-            ? $"{info.FrameCount} frame(s) · {info.Width}x{info.Height} px · origin {info.OriginX},{info.OriginY} · margins {info.MarginLeft}/{info.MarginRight}/{info.MarginBottom}/{info.MarginTop} · nine-slice {(info.NineSlice ? "on" : "off")} · masks {info.MaskFrames} frame(s), {info.MaskBytes} B"
+            ? $"{info.FrameCount} frame(s) · {info.Width}x{info.Height} px · origin {info.OriginX},{info.OriginY} · margins {info.MarginLeft}/{info.MarginRight}/{info.MarginBottom}/{info.MarginTop} · bbox mode {info.BBoxMode} · nine-slice {(info.NineSlice ? "on" : "off")} · masks {info.MaskFrames} frame(s), {info.MaskBytes} B"
             : "no frames";
+
+    /// <summary>
+    /// Resolve one frame to its texture-page item and page. Indices are found by reference, so a frame
+    /// whose item was removed from the table reports -1 instead of a stale position. Never decodes pixels.
+    /// </summary>
+    public static SpriteTextureSlot DescribeSlot(UndertaleData? data, UndertaleSprite? spr, int frameIndex)
+    {
+        int count = spr?.Textures?.Count ?? 0;
+        if (data == null || spr == null || frameIndex < 0 || frameIndex >= count)
+            return new SpriteTextureSlot(frameIndex, count, false, false, false, -1, -1, 0, 0, 0, 0, 0, 0);
+        var tpi = spr.Textures![frameIndex]?.Texture;
+        if (tpi == null)
+            return new SpriteTextureSlot(frameIndex, count, true, false, false, -1, -1, 0, 0, 0, 0, 0, 0);
+        var page = tpi.TexturePage;
+        int tpag = IndexOfReference(data.TexturePageItems, tpi);
+        int pageIndex = page == null ? -1 : IndexOfReference(data.EmbeddedTextures, page);
+        return new SpriteTextureSlot(frameIndex, count, true, true, page != null,
+            tpag, pageIndex,
+            tpi.SourceX, tpi.SourceY, tpi.SourceWidth, tpi.SourceHeight,
+            page?.TextureWidth ?? 0, page?.TextureHeight ?? 0);
+    }
+
+    /// <summary>Layer/instance/tile counts for a room page; null-safe and never mutates the room.</summary>
+    public static RoomWorkbenchInfo DescribeRoom(UndertaleRoom? room)
+    {
+        if (room == null) return new RoomWorkbenchInfo(0, 0, 0, 0, true, 0, 0);
+        int layers = 0, instances = 0, cells = 0, legacyTiles = 0, tileLayers = 0, assetsLayers = 0;
+        bool tileDataReadable = true;
+        foreach (var layer in room.Layers ?? Enumerable.Empty<UndertaleRoom.Layer>())
+        {
+            if (layer == null) continue;
+            layers++;
+            instances += layer.InstancesData?.Instances?.Count ?? 0;
+            if (layer.LayerType == UndertaleRoom.LayerType.Tiles)
+            {
+                tileLayers++;
+                var rows = layer.TilesData?.TileData;
+                if (rows == null) { tileDataReadable = false; continue; }
+                foreach (var row in rows)
+                {
+                    if (row == null) continue;
+                    foreach (uint cell in row) if (cell != 0) cells++;
+                }
+            }
+            else if (layer.LayerType == UndertaleRoom.LayerType.Assets)
+            {
+                assetsLayers++;
+                var list = layer.AssetsData?.LegacyTiles;
+                if (list == null) { tileDataReadable = false; continue; }
+                legacyTiles += list.Count;
+            }
+        }
+        return new RoomWorkbenchInfo(layers, instances, cells, legacyTiles, tileDataReadable, tileLayers, assetsLayers);
+    }
+
+    private static int IndexOfReference<T>(IEnumerable<T>? list, T value) where T : class
+    {
+        if (list == null) return -1;
+        int i = 0;
+        foreach (var item in list)
+        {
+            if (ReferenceEquals(item, value)) return i;
+            i++;
+        }
+        return -1;
+    }
 
     private UndertaleData Data() => _data;
     private IEnumerable<UndertaleGameObject> Objects() => _data?.GameObjects ?? Enumerable.Empty<UndertaleGameObject>();
     private IEnumerable<UndertaleRoom> Rooms() => _data?.Rooms ?? Enumerable.Empty<UndertaleRoom>();
+}
+
+/// <summary>
+/// Small bounded cache of rendered room thumbnails for the workbench's room page. Every bitmap in here
+/// was created by this cache through <see cref="RoomRender.RoomThumbnail"/>; the editor's own render
+/// cache (<see cref="EditorDocument.RenderRoom"/>) is separate and is never touched, so disposing an
+/// entry here can never free a bitmap the canvas is still painting.
+///
+/// Capacity is a hard FIFO bound (default 32 rooms): browsing a 300-room chapter must not accumulate
+/// hundreds of megabytes. <see cref="Dispose"/> drops the whole cache when the dialog closes.
+/// </summary>
+internal sealed class RoomThumbnailCache : IDisposable
+{
+    private readonly GameData _gd;
+    private readonly int _capacity;
+    private readonly Dictionary<UndertaleRoom, Bitmap> _byRoom = new();
+    private readonly Queue<UndertaleRoom> _order = new();
+
+    public RoomThumbnailCache(GameData gd, int capacity = 32)
+    {
+        _gd = gd;
+        _capacity = Math.Max(1, capacity);
+    }
+
+    public int Count => _byRoom.Count;
+    public int Capacity => _capacity;
+
+    /// <summary>Render (or reuse) a thumbnail bounded to 192 px; the caller must not dispose the result.</summary>
+    public Bitmap Get(UndertaleRoom room, int maxSize = 192)
+    {
+        if (_byRoom.TryGetValue(room, out var cached))
+        {
+            // Move the answered room to the newest slot: the one on screen must never be the next victim.
+            Touch(room);
+            return cached;
+        }
+        var bmp = RoomRender.RoomThumbnail(_gd, room, maxSize);
+        _byRoom[room] = bmp;
+        _order.Enqueue(room);
+        while (_order.Count > _capacity)
+        {
+            var old = _order.Dequeue();
+            if (_byRoom.Remove(old, out var stale)) stale.Dispose();
+        }
+        return bmp;
+    }
+
+    private void Touch(UndertaleRoom room)
+    {
+        if (_order.Count == 0) return;
+        var kept = _order.Where(r => !ReferenceEquals(r, room)).ToArray();
+        _order.Clear();
+        foreach (var r in kept) _order.Enqueue(r);
+        _order.Enqueue(room);
+    }
+
+    /// <summary>Drop every cached bitmap (used when the dialog closes or the model changes).</summary>
+    public void Clear()
+    {
+        foreach (var bmp in _byRoom.Values) bmp.Dispose();
+        _byRoom.Clear();
+        _order.Clear();
+    }
+
+    public void Dispose() => Clear();
 }

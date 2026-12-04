@@ -31,11 +31,20 @@ internal sealed class ResourceBrowserDialog : Form
     private readonly Action<string>? _findDialogue;
     private readonly TableLayoutPanel _side = new();
     private readonly SpritePreviewControl _preview = new();
+    private readonly PictureBox _roomThumb = new();
+    private readonly TableLayoutPanel _frameBar = new();
+    private readonly Label _frameLabel = new();
+    private readonly Label _frameInfo = new();
+    private readonly Button _prevFrame = new();
+    private readonly Button _nextFrame = new();
+    private readonly Button _playPause = new();
+    private readonly RoomThumbnailCache _thumbs;
     private readonly Label _refsTitle = new();
     private readonly ListBox _refs = new();
     private readonly List<string?> _refTags = new();
     private readonly Button _findDialogueButton = new();
     private readonly Label _coverage = new();
+    private UndertaleSprite? _currentSprite;
     private string? _selectedObjectName;
 
     public ResourceBrowserDialog(GameData gd) : this(gd, null, null) { }
@@ -46,10 +55,13 @@ internal sealed class ResourceBrowserDialog : Form
     {
         _gd = gd;
         _index = new ResourceWorkbenchIndex(gd.Data);
+        _thumbs = new RoomThumbnailCache(gd);
         _openRoom = openRoom;
         _findDialogue = findDialogue;
         _usage = new Lazy<ResourceUsage.Report>(() => ResourceUsage.Build(gd.Data));
-        Text = "Resource Browser (read-only) — " + Path.GetFileName(gd.SourcePath);
+        // The file name makes this string dynamic, so it cannot be a whole-string translation: the fixed
+        // part goes through T() and the path stays verbatim.
+        Text = MerLang.T("Resource Browser (read-only)") + " — " + Path.GetFileName(gd.SourcePath);
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -80,8 +92,8 @@ internal sealed class ResourceBrowserDialog : Form
         _list.BorderStyle = BorderStyle.None;
         _list.BackColor = Theme.Bg0;
         _list.ForeColor = Theme.Text;
-        _list.Columns.Add("Name", 320);
-        _list.Columns.Add("Summary", 560);
+        _list.Columns.Add(MerLang.T("Name"), 320);
+        _list.Columns.Add(MerLang.T("Summary"), 560);
         _list.RetrieveVirtualItem += RetrieveItem;
         _list.SelectedIndexChanged += (s, e) => ShowDetail();
         _list.MultiSelect = false;
@@ -95,7 +107,7 @@ internal sealed class ResourceBrowserDialog : Form
         _detail.ForeColor = Theme.TextDim;
         _detail.BorderStyle = BorderStyle.None;
         _detail.Font = Theme.UI(9f);
-        _detail.Text = "Select a category on the left to browse its resources; this window is read-only and never writes data.win.";
+        _detail.Text = MerLang.T("Select a category on the left to browse its resources; this window is read-only and never writes data.win.");
 
         _summary.Dock = DockStyle.Bottom;
         _summary.Height = 28;
@@ -133,7 +145,7 @@ internal sealed class ResourceBrowserDialog : Form
         split.Panel2.Controls.Add(right);
 
         var buttons = new Panel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(10, 8, 10, 8), BackColor = Theme.Bg1 };
-        var close = new Button { Text = "Close", Dock = DockStyle.Right, Width = 96, DialogResult = DialogResult.Cancel };
+        var close = new Button { Text = MerLang.T("Close"), Dock = DockStyle.Right, Width = 96, DialogResult = DialogResult.Cancel };
         Theme.StyleButton(close, true);
         buttons.Controls.Add(close);
 
@@ -167,25 +179,38 @@ internal sealed class ResourceBrowserDialog : Form
     {
         _side.Dock = DockStyle.Fill;
         _side.ColumnCount = 1;
-        _side.RowCount = 5;
+        _side.RowCount = 6;
         _side.BackColor = Theme.Bg1;
         _side.Padding = new Padding(8);
         _side.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 170));
-        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        _side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
-        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 170)); // sprite frame or room thumbnail
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));  // frame buttons + current frame/page
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));  // references title
+        _side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // references list
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));  // find dialogue
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));  // coverage note
 
+        // Two views share the top cell; only one is visible at a time. The room thumbnail is a normal
+        // PictureBox, not the editor canvas, so the workbench never re-implements room editing.
         _preview.Dock = DockStyle.Fill;
         _preview.IntervalMs = 120;
+        _preview.FrameChanged += UpdateFrameUi;
         _side.Controls.Add(_preview, 0, 0);
+
+        _roomThumb.Dock = DockStyle.Fill;
+        _roomThumb.Visible = false;
+        _roomThumb.BackColor = Theme.Bg0;
+        _roomThumb.SizeMode = PictureBoxSizeMode.Zoom;
+        _side.Controls.Add(_roomThumb, 0, 0);
+
+        BuildFrameBar();
+        _side.Controls.Add(_frameBar, 0, 1);
 
         _refsTitle.Dock = DockStyle.Fill;
         _refsTitle.TextAlign = ContentAlignment.MiddleLeft;
-        _refsTitle.Text = "References";
+        _refsTitle.Text = MerLang.T("References");
         Theme.StyleLabel(_refsTitle, Theme.TextDim);
-        _side.Controls.Add(_refsTitle, 0, 1);
+        _side.Controls.Add(_refsTitle, 0, 2);
 
         _refs.Dock = DockStyle.Fill;
         _refs.BackColor = Theme.Bg0;
@@ -193,10 +218,10 @@ internal sealed class ResourceBrowserDialog : Form
         _refs.BorderStyle = BorderStyle.None;
         _refs.IntegralHeight = false;
         _refs.DoubleClick += (_, _) => ActivateReference();
-        _side.Controls.Add(_refs, 0, 2);
+        _side.Controls.Add(_refs, 0, 3);
 
         _findDialogueButton.Dock = DockStyle.Fill;
-        _findDialogueButton.Text = "Find dialogue in the text index";
+        _findDialogueButton.Text = MerLang.T("Find dialogue in the text index");
         _findDialogueButton.Visible = false;
         Theme.StyleButton(_findDialogueButton);
         _findDialogueButton.Click += (_, _) =>
@@ -206,24 +231,143 @@ internal sealed class ResourceBrowserDialog : Form
             DialogResult = DialogResult.OK;
             Close();
         };
-        _side.Controls.Add(_findDialogueButton, 0, 3);
+        _side.Controls.Add(_findDialogueButton, 0, 4);
 
         _coverage.Dock = DockStyle.Fill;
-        _coverage.Text = ResourceWorkbenchIndex.CoverageNote;
+        _coverage.Text = MerLang.T(ResourceWorkbenchIndex.CoverageNote);
         _coverage.TextAlign = ContentAlignment.TopLeft;
         Theme.StyleLabel(_coverage, Theme.TextDim);
-        _side.Controls.Add(_coverage, 0, 4);
+        _side.Controls.Add(_coverage, 0, 5);
+    }
+
+    /// <summary>
+    /// Manual frame navigation: prev/next/play plus the current frame's texture-page identity. Kept on its
+    /// own row so the strip stays usable at 125-150% scaling where a single 170 px cell would clip.
+    /// </summary>
+    private void BuildFrameBar()
+    {
+        _frameBar.Dock = DockStyle.Fill;
+        _frameBar.ColumnCount = 4;
+        _frameBar.RowCount = 2;
+        _frameBar.BackColor = Theme.Bg1;
+        _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
+        _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
+        _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 80));
+        _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _frameBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        _frameBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+
+        _prevFrame.Text = MerLang.T("Prev");
+        _prevFrame.Dock = DockStyle.Fill;
+        _prevFrame.Margin = new Padding(0, 0, 4, 0);
+        Theme.StyleButton(_prevFrame);
+        _prevFrame.Click += (_, _) => _preview.PreviousFrame();
+        _frameBar.Controls.Add(_prevFrame, 0, 0);
+
+        _nextFrame.Text = MerLang.T("Next");
+        _nextFrame.Dock = DockStyle.Fill;
+        _nextFrame.Margin = new Padding(0, 0, 4, 0);
+        Theme.StyleButton(_nextFrame);
+        _nextFrame.Click += (_, _) => _preview.NextFrame();
+        _frameBar.Controls.Add(_nextFrame, 1, 0);
+
+        _playPause.Text = MerLang.T("Play");
+        _playPause.Dock = DockStyle.Fill;
+        _playPause.Margin = new Padding(0, 0, 6, 0);
+        Theme.StyleButton(_playPause);
+        _playPause.Click += (_, _) => _preview.TogglePlay();
+        _frameBar.Controls.Add(_playPause, 2, 0);
+
+        _frameLabel.Dock = DockStyle.Fill;
+        _frameLabel.TextAlign = ContentAlignment.MiddleLeft;
+        Theme.StyleLabel(_frameLabel, Theme.TextDim);
+        _frameBar.Controls.Add(_frameLabel, 3, 0);
+
+        _frameInfo.Dock = DockStyle.Fill;
+        _frameInfo.TextAlign = ContentAlignment.MiddleLeft;
+        _frameInfo.Font = Theme.UI(8f);
+        Theme.StyleLabel(_frameInfo, Theme.TextDim);
+        _frameBar.Controls.Add(_frameInfo, 0, 1);
+        _frameBar.SetColumnSpan(_frameInfo, 4);
     }
 
     private void ResetSidePanel()
     {
+        _currentSprite = null;
         _preview.SetSprite(null, null);
+        _preview.Visible = true;
+        _frameBar.Visible = false;
+        _frameLabel.Text = "";
+        _frameInfo.Text = "";
+        _roomThumb.Visible = false;
+        // Detach only: the bitmap belongs to RoomThumbnailCache, never to the PictureBox.
+        _roomThumb.Image = null;
         _refs.Items.Clear();
         _refTags.Clear();
-        _refsTitle.Text = "References";
+        _refsTitle.Text = MerLang.T("References");
         _findDialogueButton.Visible = false;
         _selectedObjectName = null;
-        _coverage.Text = ResourceWorkbenchIndex.CoverageNote;
+        _coverage.Text = MerLang.T(ResourceWorkbenchIndex.CoverageNote);
+    }
+
+    private void UpdateFrameUi()
+    {
+        bool can = _preview.CanNavigate;
+        _prevFrame.Enabled = can;
+        _nextFrame.Enabled = can;
+        _playPause.Enabled = can;
+        _playPause.Text = MerLang.T(_preview.Playing ? "Pause" : "Play");
+        _frameLabel.Text = _preview.FrameCount == 0
+            ? MerLang.T("no frames")
+            : MerLang.T("frame {0}/{1}", _preview.FrameIndex + 1, _preview.FrameCount);
+        _frameInfo.Text = FrameSlotText(ResourceWorkbenchIndex.DescribeSlot(_gd.Data, _currentSprite, _preview.FrameIndex));
+    }
+
+    private static string FrameSlotText(SpriteTextureSlot slot)
+    {
+        if (slot.FrameCount == 0) return MerLang.T("no frame data");
+        if (!slot.HasEntry)
+            return MerLang.T("frame {0}/{1} has no texture entry", slot.FrameIndex + 1, slot.FrameCount);
+        if (!slot.HasTexturePageItem)
+            return MerLang.T("frame {0}/{1} · texture page item unavailable", slot.FrameIndex + 1, slot.FrameCount);
+        if (slot.TpagIndex < 0)
+            return MerLang.T("frame {0}/{1} · TPAG not in data.TexturePageItems", slot.FrameIndex + 1, slot.FrameCount);
+        if (!slot.HasTexturePage || slot.PageIndex < 0)
+            return MerLang.T("frame {0}/{1} · TPAG #{2} has no embedded page", slot.FrameIndex + 1, slot.FrameCount, slot.TpagIndex);
+        return MerLang.T("TPAG #{0} · page #{1} ({2}x{3}) · source {4}x{5} @ {6},{7}",
+            slot.TpagIndex, slot.PageIndex, slot.PageWidth, slot.PageHeight,
+            slot.SourceWidth, slot.SourceHeight, slot.SourceX, slot.SourceY);
+    }
+
+    private void ShowSpritePreview(UndertaleSprite? spr)
+    {
+        _currentSprite = spr;
+        _roomThumb.Visible = false;
+        _preview.Visible = true;
+        _frameBar.Visible = true;
+        _preview.SetSprite(_gd, spr);
+        _preview.Playing = _preview.FrameCount > 1;
+        UpdateFrameUi();
+    }
+
+    /// <summary>Render the room into the shared thumbnail cell; false when the renderer threw.</summary>
+    private bool ShowRoomPreview(UndertaleRoom? room)
+    {
+        _currentSprite = null;
+        _preview.SetSprite(null, null);
+        _preview.Visible = false;
+        _frameBar.Visible = false;
+        _roomThumb.Visible = true;
+        try
+        {
+            _roomThumb.Image = room == null ? null : _thumbs.Get(room);
+            return room != null;
+        }
+        catch
+        {
+            _roomThumb.Image = null;
+            return false;
+        }
     }
 
     private void AddReference(string text, string? roomName)
@@ -244,11 +388,19 @@ internal sealed class ResourceBrowserDialog : Form
         Close();
     }
 
+    /// <summary>Category caption for the tree and the summary line. The bare labels ("Rooms") are
+    /// mapped to prose forms elsewhere, so the workbench asks for a dedicated key first.</summary>
+    internal static string CategoryLabel(string label)
+    {
+        string scoped = MerLang.T("Resources/" + label);
+        return scoped == "Resources/" + label ? MerLang.T(label) : scoped;
+    }
+
     private void PopulateTree()
     {
         foreach (var cat in ResourceCatalog.Categories)
         {
-            var node = new TreeNode(cat.Label) { Tag = cat.Key };
+            var node = new TreeNode(CategoryLabel(cat.Label)) { Tag = cat.Key };
             _tree.Nodes.Add(node);
         }
         if (_tree.Nodes.Count > 0) _tree.SelectedNode = _tree.Nodes[0];
@@ -273,23 +425,26 @@ internal sealed class ResourceBrowserDialog : Form
             // click on the new list would not raise SelectedIndexChanged and the detail pane stayed blank.
             // Virtual mode rejects SelectedItems; SelectedIndices is the supported collection there.
             try { _list.SelectedIndices.Clear(); } catch (ArgumentOutOfRangeException) { }
-            _detail.Text = "(select a row to see all fields)";
+            _detail.Text = MerLang.T("(select a row to see all fields)");
             ResetSidePanel();
             var cat = ResourceCatalog.Categories.FirstOrDefault(c => c.Key == key);
             var extra = key switch
             {
-                "objects" when Usage().InstancesWithMissingObject.Count > 0 => $" · ⚠ {Usage().InstancesWithMissingObject.Count} room instances reference a missing object",
-                "sprites" when Usage().ObjectsWithMissingSprite.Count > 0 => $" · ⚠ {Usage().ObjectsWithMissingSprite.Count} objects reference a missing sprite",
+                "objects" when Usage().InstancesWithMissingObject.Count > 0 =>
+                    MerLang.T(" · ⚠ {0} room instances reference a missing object", Usage().InstancesWithMissingObject.Count),
+                "sprites" when Usage().ObjectsWithMissingSprite.Count > 0 =>
+                    MerLang.T(" · ⚠ {0} objects reference a missing sprite", Usage().ObjectsWithMissingSprite.Count),
                 _ => "",
             };
-            _summary.Text = $"{cat?.Label ?? key}: {rows.Count} items (read-only, from {Path.GetFileName(_gd.SourcePath)})" + extra;
+            _summary.Text = MerLang.T("{0}: {1} items (read-only, from {2})",
+                CategoryLabel(cat?.Label ?? key), rows.Count, Path.GetFileName(_gd.SourcePath)) + extra;
         }
         catch (Exception ex)
         {
             _rows = new List<ResourceCatalog.Entry>();
             _list.VirtualListSize = 0;
-            _detail.Text = "[error] failed to read resources for this category: " + ex.Message;
-            _summary.Text = "Read failed";
+            _detail.Text = MerLang.T("[error] failed to read resources for this category: ") + ex.Message;
+            _summary.Text = MerLang.T("Read failed");
         }
         finally { UseWaitCursor = false; }
     }
@@ -327,16 +482,18 @@ internal sealed class ResourceBrowserDialog : Form
     {
         var spr = _index.FindSprite(name);
         var info = ResourceWorkbenchIndex.DescribeSprite(spr);
-        _preview.SetSprite(_gd, spr);
-        _preview.Playing = info.FrameCount > 1;
-        detail += Environment.NewLine + Environment.NewLine + "Frame strip: " + ResourceWorkbenchIndex.Summary(info);
+        ShowSpritePreview(spr);
+        detail += Environment.NewLine + Environment.NewLine +
+            MerLang.T("Frame strip: ") + ResourceWorkbenchIndex.Summary(info);
+        detail += Environment.NewLine +
+            MerLang.T("Frames are resource frames shown at a fixed interval; image_speed is runtime data and is not simulated.");
         var objects = _index.ObjectsUsingSprite(name);
         var rooms = _index.RoomsUsingSprite(name);
-        _refsTitle.Text = $"{objects.Count} object(s) use it · {rooms.Count} room(s) place them";
-        foreach (var obj in objects) AddReference("object: " + obj, null);
-        foreach (var room in rooms) AddReference($"{room.RoomName}  ({room.Count} instance(s))", room.RoomName);
-        if (_refs.Items.Count == 0) AddReference("(no object in the scanned families references this sprite)", null);
-        detail += Environment.NewLine + "References: " + ResourceWorkbenchIndex.CoverageNote;
+        _refsTitle.Text = MerLang.T("{0} object(s) use it · {1} room(s) place them", objects.Count, rooms.Count);
+        foreach (var obj in objects) AddReference(MerLang.T("object: {0}", obj), null);
+        foreach (var room in rooms) AddReference(MerLang.T("{0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
+        if (_refs.Items.Count == 0) AddReference(MerLang.T("(no object in the scanned families references this sprite)"), null);
+        detail += Environment.NewLine + MerLang.T("References: ") + MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
 
     /// <summary>Object page: first sprite frame plus the rooms that place it (double-click opens one).</summary>
@@ -346,22 +503,25 @@ internal sealed class ResourceBrowserDialog : Form
         var spr = obj?.Sprite == null ? null : _index.FindSprite(GameData.Name(obj.Sprite.Name));
         if (spr != null)
         {
+            ShowSpritePreview(spr);
             var info = ResourceWorkbenchIndex.DescribeSprite(spr);
-            _preview.SetSprite(_gd, spr);
-            _preview.Playing = info.FrameCount > 1;
-            detail += Environment.NewLine + "Sprite: " + ResourceWorkbenchIndex.Summary(info);
+            detail += Environment.NewLine + MerLang.T("Sprite: ") + ResourceWorkbenchIndex.Summary(info);
+            detail += Environment.NewLine +
+                MerLang.T("Frames are resource frames shown at a fixed interval; image_speed is runtime data and is not simulated.");
         }
         var rooms = _index.RoomsUsingObject(name);
-        _refsTitle.Text = rooms.Count == 0 ? "Placed in no room" : $"Placed in {rooms.Count} room(s) — double-click to open";
-        foreach (var room in rooms) AddReference($"{room.RoomName}  ({room.Count} instance(s))", room.RoomName);
-        if (rooms.Count == 0) AddReference("(no room instance places this object)", null);
+        _refsTitle.Text = rooms.Count == 0
+            ? MerLang.T("Placed in no room")
+            : MerLang.T("Placed in {0} room(s) — double-click to open", rooms.Count);
+        foreach (var room in rooms) AddReference(MerLang.T("{0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
+        if (rooms.Count == 0) AddReference(MerLang.T("(no room instance places this object)"), null);
         if (_findDialogue != null)
         {
             _selectedObjectName = name;
             _findDialogueButton.Visible = true;
-            _findDialogueButton.Text = "Find dialogue for " + name;
+            _findDialogueButton.Text = MerLang.T("Find dialogue for {0}", name);
         }
-        detail += Environment.NewLine + "References: " + ResourceWorkbenchIndex.CoverageNote;
+        detail += Environment.NewLine + MerLang.T("References: ") + MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
 
     /// <summary>Room page: counts plus a one-click jump back into the editor.</summary>
@@ -369,15 +529,19 @@ internal sealed class ResourceBrowserDialog : Form
     {
         var room = _index.FindRoom(name);
         if (room == null) return;
-        int layers = room.Layers?.Count ?? 0;
-        int instances = 0;
-        foreach (var layer in room.Layers ?? Enumerable.Empty<UndertaleRoom.Layer>())
-            instances += layer?.InstancesData?.Instances?.Count ?? 0;
-        detail += Environment.NewLine + $"Layers: {layers} · instances: {instances} · {room.Width}x{room.Height}";
+        var info = ResourceWorkbenchIndex.DescribeRoom(room);
+        bool rendered = ShowRoomPreview(room);
+        detail += Environment.NewLine +
+            MerLang.T("Layers: {0} · instances: {1} · {2}x{3}", info.Layers, info.Instances, room.Width, room.Height);
+        detail += Environment.NewLine + (info.TileDataReadable
+            ? MerLang.T("tiles: {0} filled cell(s) in {1} native layer(s) · legacy tiles: {2}",
+                info.TileCells, info.TileLayers, info.LegacyTiles)
+            : MerLang.T("tiles: unavailable (a tile or asset layer has no data object)"));
+        if (!rendered) detail += Environment.NewLine + MerLang.T("Room preview unavailable (render failed).");
         if (_openRoom != null)
         {
-            _refsTitle.Text = "Double-click to open this room in the editor";
-            AddReference("room: " + name, name);
+            _refsTitle.Text = MerLang.T("Double-click to open this room in the editor");
+            AddReference(MerLang.T("room: {0}", name), name);
         }
     }
 
@@ -386,4 +550,12 @@ internal sealed class ResourceBrowserDialog : Form
     /// building it walks the model but loads no textures, so switching categories stays cheap.
     /// </summary>
     private ResourceUsage.Report Usage() => _usage.Value;
+
+    protected override void Dispose(bool disposing)
+    {
+        // The thumbnail cache owns every bitmap it created; dropping it here is the only place they are
+        // released, and it never touches the editor's own render cache.
+        if (disposing) _thumbs.Dispose();
+        base.Dispose(disposing);
+    }
 }

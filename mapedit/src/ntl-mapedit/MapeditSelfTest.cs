@@ -5768,8 +5768,93 @@ public static class MapeditSelfTest
                         previewWb.TickForTest();
                         Check(previewWb.FrameIndex == 0, "resource-workbench: a single-frame sprite does not advance");
                     }
+                    var slotWb = ResourceWorkbenchIndex.DescribeSlot(gdWb.Data, objWb.Sprite, 0);
+                    Check(slotWb.Complete && slotWb.TpagIndex >= 0 && slotWb.PageIndex >= 0 &&
+                          slotWb.SourceWidth > 0 && slotWb.SourceHeight > 0 && slotWb.PageWidth > 0,
+                        "resource-workbench: frame 0 resolves to a real texture-page item and page (no pixel decode)");
+                    var slotBad = ResourceWorkbenchIndex.DescribeSlot(gdWb.Data, objWb.Sprite, infoWb.FrameCount + 5);
+                    Check(!slotBad.Complete && !slotBad.HasEntry && slotBad.TpagIndex == -1 && slotBad.PageIndex == -1,
+                        "resource-workbench: an out-of-range frame reports unavailable instead of a guessed entry");
+                    var slotNull = ResourceWorkbenchIndex.DescribeSlot(null, objWb.Sprite, 0);
+                    Check(!slotNull.Complete && slotNull.FrameCount == infoWb.FrameCount,
+                        "resource-workbench: a missing data object reports the frame count but no slot");
+                    Check(infoWb.BBoxMode == objWb.Sprite.BBoxMode && ResourceWorkbenchIndex.Summary(infoWb).Contains("bbox mode"),
+                        "resource-workbench: sprite metadata carries the bbox mode into the summary");
+                    var roomWbInfo = ResourceWorkbenchIndex.DescribeRoom(roomW1);
+                    Check(roomWbInfo.Layers >= 1 && roomWbInfo.Instances == 2 && roomWbInfo.TileDataReadable,
+                        $"resource-workbench: room info counts layers and instances (layers={roomWbInfo.Layers}, instances={roomWbInfo.Instances})");
+                    var roomNullInfo = ResourceWorkbenchIndex.DescribeRoom(null);
+                    Check(roomNullInfo.Layers == 0 && roomNullInfo.Instances == 0 && roomNullInfo.TileDataReadable,
+                        "resource-workbench: a null room answers zeros instead of throwing");
+                    using (var thumbsWb = new RoomThumbnailCache(gdWb, 2))
+                    {
+                        var thumb1 = thumbsWb.Get(roomW1);
+                        var thumb2 = thumbsWb.Get(roomW2);
+                        var thumb3 = thumbsWb.Get(roomW3);
+                        Check(thumbsWb.Count == 2 && thumb1 != null && thumb2 != null && thumb3 != null &&
+                              ReferenceEquals(thumbsWb.Get(roomW3), thumb3),
+                            "resource-workbench: the room thumbnail cache evicts at capacity and still answers the newest room");
+                    }
+                    if (previewWb.FrameCount > 1)
+                    {
+                        previewWb.Playing = true;
+                        previewWb.NextFrame();
+                        Check(!previewWb.Playing && previewWb.FrameIndex == 1,
+                            "resource-workbench: stepping a frame pauses auto-play and moves forward");
+                        previewWb.PreviousFrame();
+                        previewWb.PreviousFrame();
+                        Check(previewWb.FrameIndex == previewWb.FrameCount - 1,
+                            "resource-workbench: stepping backwards wraps to the last frame");
+                        previewWb.TogglePlay();
+                        bool playingAfterToggle = previewWb.Playing;
+                        previewWb.TogglePlay();
+                        Check(playingAfterToggle && !previewWb.Playing,
+                            "resource-workbench: the play/pause toggle flips and restores auto-play");
+                    }
+                    else
+                    {
+                        previewWb.Playing = true;
+                        previewWb.NextFrame();
+                        Check(!previewWb.Playing && previewWb.FrameIndex == 0,
+                            "resource-workbench: a single-frame sprite never starts auto-play");
+                        previewWb.TogglePlay();
+                        Check(!previewWb.Playing, "resource-workbench: the play/pause toggle stays off for one frame");
+                    }
+                    var multiWb = gdWb.Data.Sprites?.FirstOrDefault(s => s.Textures != null && s.Textures.Count > 1);
+                    if (multiWb == null)
+                    {
+                        Note("SKIP resource-workbench: this data has no multi-frame sprite");
+                    }
+                    else
+                    {
+                        using var previewMulti = new SpritePreviewControl();
+                        previewMulti.SetSprite(gdWb, multiWb);
+                        Check(previewMulti.CanNavigate && previewMulti.FrameCount == multiWb.Textures!.Count && !previewMulti.Playing,
+                            "resource-workbench: a multi-frame sprite enables manual browsing but does not auto-play until asked");
+                        previewMulti.Playing = true;
+                        previewMulti.NextFrame();
+                        Check(!previewMulti.Playing && previewMulti.FrameIndex == 1,
+                            "resource-workbench: stepping a frame pauses auto-play and moves forward");
+                        previewMulti.PreviousFrame();
+                        previewMulti.PreviousFrame();
+                        Check(previewMulti.FrameIndex == previewMulti.FrameCount - 1,
+                            "resource-workbench: stepping backwards wraps to the last frame");
+                        int toggleNotifications = 0;
+                        previewMulti.FrameChanged += () => toggleNotifications++;
+                        previewMulti.TogglePlay();
+                        bool playingAfterToggle = previewMulti.Playing;
+                        previewMulti.TogglePlay();
+                        Check(playingAfterToggle && !previewMulti.Playing,
+                            "resource-workbench: the play/pause toggle flips and restores auto-play");
+                        Check(toggleNotifications == 2,
+                            "resource-workbench: the play/pause toggle notifies the host even though no frame moved");
+                    }
+                    Check(ResourceBrowserDialog.CategoryLabel("Sprites") != "Resources/Sprites" &&
+                          ResourceBrowserDialog.CategoryLabel("Sprites").Length > 0,
+                        "resource-workbench: tree categories resolve through their own translation key");
                     using var dlgWb = new ResourceBrowserDialog(gdWb, _ => { }, _ => { });
-                    Check(dlgWb.Text.Contains("read-only"),
+                    Check(dlgWb.Text.Contains("data.win") &&
+                          (dlgWb.Text.Contains("read-only") || dlgWb.Text.Contains("只读")),
                         "resource-workbench: the browser dialog accepts the host callbacks and still says it is read-only");
                 }
             }
@@ -5828,7 +5913,7 @@ public static class MapeditSelfTest
         new("mer-boundary",    "task 22 leftovers (task 28): tile selection through undo, stale deletes, no-op native paste, second button mid-gesture, focus loss mid-drag", 30),
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
-        new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, object/room references, coverage note)", 12),
+        new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, texture slots, room preview, object/room references, coverage note)", 18),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),

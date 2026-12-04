@@ -38,13 +38,19 @@ internal sealed class SpritePreviewControl : Control
     public int FrameIndex => _index;
     public int FrameCount => _spr?.Textures?.Count ?? 0;
 
+    /// <summary>False for an empty or single-frame sprite: the frame buttons must be disabled, not no-ops.</summary>
+    public bool CanNavigate => FrameCount > 1;
+
+    /// <summary>Raised after the visible frame changes (tick, manual step, or a fresh sprite).</summary>
+    public event Action? FrameChanged;
+
     public bool Playing
     {
         get => _playing;
         set
         {
-            _playing = value;
-            if (value && FrameCount > 1) _timer.Start();
+            _playing = value && FrameCount > 1;
+            if (_playing) _timer.Start();
             else _timer.Stop();
         }
     }
@@ -64,12 +70,38 @@ internal sealed class SpritePreviewControl : Control
         Playing = false;
         _frame = LoadFrame();
         Invalidate();
+        FrameChanged?.Invoke();
+    }
+
+    /// <summary>Manual browsing: step forward one frame and pause, so a running tick cannot undo the click.</summary>
+    public void NextFrame() => Step(1);
+
+    /// <summary>Manual browsing: step back one frame (wraps to the last frame) and pause.</summary>
+    public void PreviousFrame() => Step(-1);
+
+    /// <summary>Play/pause toggle; a single-frame sprite stays paused because there is nothing to animate.</summary>
+    public void TogglePlay()
+    {
+        if (!CanNavigate) { Playing = false; return; }
+        Playing = !Playing;
+        // The frame does not move here, but the host caption follows Playing, so it needs a refresh.
+        FrameChanged?.Invoke();
+    }
+
+    private void Step(int delta)
+    {
+        if (!CanNavigate) { Playing = false; return; }
+        Playing = false;
+        _index = ((_index + delta) % FrameCount + FrameCount) % FrameCount;
+        _frame = LoadFrame();
+        Invalidate();
+        FrameChanged?.Invoke();
     }
 
     /// <summary>One animation step, exposed so a self-test can drive the strip without a message loop.</summary>
     internal void TickForTest()
     {
-        if (FrameCount <= 1)
+        if (!CanNavigate)
         {
             Playing = false;
             return;
@@ -77,6 +109,7 @@ internal sealed class SpritePreviewControl : Control
         _index = (_index + 1) % FrameCount;
         _frame = LoadFrame();
         Invalidate();
+        FrameChanged?.Invoke();
     }
 
     internal void ResetForTest()
@@ -112,13 +145,13 @@ internal sealed class SpritePreviewControl : Control
             int x = (ClientSize.Width - w) / 2;
             int y = (ClientSize.Height - 30 - h) / 2;
             g.DrawImage(bmp, new Rectangle(x, y, w, h));
-            TextRenderer.DrawText(g, $"frame {_index + 1}/{FrameCount} · {bmp.Width}x{bmp.Height}", Font,
+            TextRenderer.DrawText(g, MerLang.T("frame {0}/{1} · {2}x{3}", _index + 1, FrameCount, bmp.Width, bmp.Height), Font,
                 new Rectangle(4, ClientSize.Height - 24, ClientSize.Width - 8, 20), ForeColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
         else
         {
-            string msg = _spr == null ? "No sprite selected" : "No frame could be decoded for this sprite";
+            string msg = MerLang.T(_spr == null ? "No sprite selected" : "No frame could be decoded for this sprite");
             TextRenderer.DrawText(g, msg, Font, ClientRectangle, ForeColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
         }
