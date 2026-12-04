@@ -259,6 +259,16 @@ public static class Headless
             (UiLogic.MessageForExit(1, UiLogic.ActionKind.Deploy) ?? "").Contains("游戏正在运行") &&
             (UiLogic.MessageForExit(1, UiLogic.ActionKind.Deploy) ?? "").Contains("data.win"));
 
+        // Task 49: first-run install target. A portable copy must never let the installer pick the Steam install by itself.
+        Check("first run: Neutraled inside a detected install installs in place",
+            UiLogic.PlanFirstRunInstall(@"C:\Games\DELTARUNE", new[] { @"C:\Games\DELTARUNE" }) is { Kind: UiLogic.FirstRunTarget.InPlace });
+        Check("first run: a portable copy reports the detected install instead of installing silently",
+            UiLogic.PlanFirstRunInstall(@"C:\Temp\portable", new[] { @"C:\Games\DELTARUNE" }) is { Kind: UiLogic.FirstRunTarget.Elsewhere, Target: @"C:\Games\DELTARUNE" });
+        Check("first run: no detected install -> NoGame (never guess)",
+            UiLogic.PlanFirstRunInstall(@"C:\Temp\portable", Array.Empty<string>()) is { Kind: UiLogic.FirstRunTarget.NoGame });
+        Check("first run: the in-place check ignores case and a trailing separator",
+            UiLogic.PlanFirstRunInstall("c:\\games\\deltarune\\", new[] { @"C:\Games\DELTARUNE" }) is { Kind: UiLogic.FirstRunTarget.InPlace });
+
         // Alert offsets: first run silently establishes a baseline; after appending ERROR only the new lines are reported; a second run returns nothing
         var tmp = Path.Combine(Program.NeutraledRoot, ".tmp", "gui-headless-selftest");
         try

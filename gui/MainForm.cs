@@ -1585,7 +1585,32 @@ public sealed class MainForm : Form
         try
         {
             var exe = FindBuilderExe();
-            if (exe != null) { RunBuilder(exe, "--install"); Log(Localizer.T("已建立原版存档备份（BASELINE）")); }
+            if (exe != null)
+            {
+                // Task 49: never let the installer pick a game root on its own here. A portable copy (unzipped into TEMP, or a build
+                // tree) used to run --install with no --game, so the installer asked Steam where DELTARUNE lives and copied Neutraled
+                // into the real install, rewriting watch scripts and shortcuts — the user saw no target and could not refuse.
+                var candidates = Neutraled.Builder.Installer.FindGameDirs();
+                var plan = UiLogic.PlanFirstRunInstall(Program.GameRoot, candidates);
+                if (plan.Kind == UiLogic.FirstRunTarget.InPlace)
+                {
+                    RunBuilder(exe, "--install --game \"" + plan.Target + "\"");
+                    Log(Localizer.T("已建立原版存档备份（BASELINE）"));
+                }
+                else if (plan.Kind == UiLogic.FirstRunTarget.Elsewhere)
+                {
+                    var where = MessageBox.Show(this,
+                        Localizer.T("Neutraled 现在不在游戏安装目录里。\n\n要安装到检测到的这个目录吗？\n\n  {0}\n\n会在该目录下创建 Neutraled\\ 并复制内核（不改动 data.win，也不改动存档）。\n选「否」则什么都不写。", plan.Target),
+                        Localizer.T("Neutraled — 安装到游戏目录"), MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (where == DialogResult.Yes)
+                    {
+                        RunBuilder(exe, "--install --game \"" + plan.Target + "\"");
+                        Log(Localizer.T("已建立原版存档备份（BASELINE）"));
+                    }
+                    else Log(Localizer.T("已取消自动安装：没有写入任何游戏目录。需要时可运行 ntl-gui.exe --install --game <目录>"));
+                }
+                else Log(Localizer.T("没有找到 DELTARUNE 安装目录：请运行 ntl-gui.exe --install --game <目录> 手动安装"));
+            }
         }
         catch (Exception ex) { Log(Localizer.T("首启初始化失败: {0}", ex.Message)); }
         _ = RefreshModsAsync();   // The first-run wizard is a synchronous method: the list refresh runs in the background so closing the dialog is not blocked

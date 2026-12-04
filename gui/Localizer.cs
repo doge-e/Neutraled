@@ -57,6 +57,14 @@ public static class Localizer
         // Task 47: the catch-all exit code now names what the user can actually check.
         ["失败（退出码 {0}）。常见原因：游戏正在运行（先退出 DELTARUNE）、输入 data.win 缺失、Neutraled\\api 不完整；日志最后一行是具体错误"] =
             "Failed (exit {0}). Common causes: the game is running (quit DELTARUNE first), a missing input data.win, an incomplete Neutraled\\api; the last log line holds the exact error",
+        // Task 49: the first-run wizard shows the install target and lets the user refuse it.
+        ["Neutraled 现在不在游戏安装目录里。\n\n要安装到检测到的这个目录吗？\n\n  {0}\n\n会在该目录下创建 Neutraled\\ 并复制内核（不改动 data.win，也不改动存档）。\n选「否」则什么都不写。"] =
+            "Neutraled is not inside a game install.\n\nInstall into this detected directory?\n\n  {0}\n\nThis creates Neutraled\\ there and copies the core (it does not touch data.win or saves).\nChoosing No writes nothing.",
+        ["Neutraled — 安装到游戏目录"] = "Neutraled - install into the game directory",
+        ["已取消自动安装：没有写入任何游戏目录。需要时可运行 ntl-gui.exe --install --game <目录>"] =
+            "Install cancelled: nothing was written to any game directory. Run ntl-gui.exe --install --game <dir> when you want to install",
+        ["没有找到 DELTARUNE 安装目录：请运行 ntl-gui.exe --install --game <目录> 手动安装"] =
+            "No DELTARUNE install found: run ntl-gui.exe --install --game <dir> to install manually",
         ["恢复中..."] = "Restoring...",
         ["已恢复原版"] = "Restored to vanilla",
         ["恢复失败"] = "Restore failed",

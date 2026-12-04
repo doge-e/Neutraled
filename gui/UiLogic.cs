@@ -87,6 +87,44 @@ public static class UiLogic
         _ => Localizer.T("失败（退出码 {0}）。常见原因：游戏正在运行（先退出 DELTARUNE）、输入 data.win 缺失、Neutraled\\api 不完整；日志最后一行是具体错误", rc),
     };
 
+    // ==================== First-run install target (Task 49) ====================
+
+    public enum FirstRunTarget
+    {
+        /// <summary>Neutraled already sits inside a detected game install: installing in place is the normal package layout.</summary>
+        InPlace,
+        /// <summary>Neutraled lives somewhere else (a build tree, a portable copy in %TEMP%): the target must be confirmed before installing.</summary>
+        Elsewhere,
+        /// <summary>No DELTARUNE install found: never guess, tell the user the --game form.</summary>
+        NoGame,
+    }
+
+    public sealed record FirstRunPlan(FirstRunTarget Kind, string Target);
+
+    /// <summary>
+    /// Where the first-run wizard is allowed to install. A portable/development copy launched from outside the game used to run
+    /// the installer straight away, and the installer guesses a game root from the Steam registry and copies Neutraled into it —
+    /// the user never saw the target and could not refuse (a GUI launch wrote into the real Steam install). Now:
+    ///   * the running game root is one of the detected installs → install in place (the normal case),
+    ///   * otherwise a foreign install was found → the GUI shows that path and asks first,
+    ///   * nothing found → no install, print the explicit --game command instead of guessing.
+    /// </summary>
+    public static FirstRunPlan PlanFirstRunInstall(string? gameRoot, IReadOnlyList<string> candidates)
+    {
+        static string Norm(string p)
+        {
+            try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)); }
+            catch { return p; }
+        }
+
+        var root = Norm(gameRoot ?? "");
+        foreach (var c in candidates)
+            if (root.Length > 0 && string.Equals(Norm(c), root, StringComparison.OrdinalIgnoreCase))
+                return new FirstRunPlan(FirstRunTarget.InPlace, Norm(c));
+        if (candidates.Count > 0) return new FirstRunPlan(FirstRunTarget.Elsewhere, Norm(candidates[0]));
+        return new FirstRunPlan(FirstRunTarget.NoGame, "");
+    }
+
     // ==================== Game-log alerts (incremental truth: remember the offset, never re-report old errors) ====================
 
     public static string AlertsStatePath(string neutraledRoot) =>
