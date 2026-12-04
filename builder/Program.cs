@@ -477,6 +477,8 @@ public static class Program
                 case "--adopt-current": cmd = "adopt-current"; break;
                 case "--yes" or "-y": Yes = true; break;
                 case "--no-update-check": NoUpdateCheck = true; break;
+                // Task 50: --install must be usable in a sandbox; it still needs the game directory, but not the shell side effects.
+                case "--no-shell": NoShell = true; break;
                 case "--accept-base-drift": AcceptBaseDrift = true; break;
                 case "--fetch-mod" when i + 1 < args.Length: cmd = "fetch-mod"; fetchId = args[++i]; break;
                 case "--model" when i + 1 < args.Length: gbModel = args[++i]; break;
@@ -916,6 +918,10 @@ public static class Program
         lines.Add(L("      --fork <mod>[:作者[:chapterN]]  被 fork 的源章节（--new-chapter help 可列清单）"));
         lines.Add(L("      --template room|empty       模板：room=带一个可走房间（默认）/ empty=空骨架"));
         lines.Add(L("  例: ntl-gui.exe --new-chapter \"我的章节\" --deploy --chapter root --force"));
+        lines.Add("");
+        lines.Add(L("  安装 Neutraled 到游戏目录（管理器首启向导也用这条）:"));
+        lines.Add(L("  --install [--game <目录>] [--src <内容目录>]   把 Neutraled 装进游戏目录（默认自动检测；会建原版备份与快捷方式）"));
+        lines.Add(L("      --no-shell                  不写桌面/开始菜单快捷方式、不改开机守候脚本（沙箱/CI/回归测试用）"));
         lines.Add("");
         lines.Add(L("  导入 mod（全部自动识别包形态）:"));
         lines.Add(L("  --import-mod <包|目录>          传统 mod 自动转 ntl 格式（modding.xml / meta.toml / xdelta / zip / 原生 mod）"));
@@ -3875,6 +3881,10 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
     /// <summary>C4 P1-6: --no-start — runs the full deployment/cache/session/self-heal path but does not start Steam.
     ///   Studio/GUI/automation uniformly use --launch [--no-start] instead of each writing its own raw steam://.</summary>
     public static bool NoStart = false;
+
+    /// <summary>Task 50: --no-shell — --install writes only inside the game directory (no desktop/Start menu shortcuts,
+    ///   no logon script rewrite). Sandboxes, CI and the installer regression test need this.</summary>
+    public static bool NoShell = false;
     /// <summary>--base-mod none (or config base_mod=none): forcibly do not use a full-package mod as the base.</summary>
     public static bool BaseModNone = false;
     /// <summary>--accept-base-drift: continue even though the full-package base is known not to match the current game version (use only after confirming the difference).</summary>

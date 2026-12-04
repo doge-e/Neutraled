@@ -183,16 +183,21 @@ public static class Installer
             //   sdk = plugin SDK contract sources. Previously only api/live/mods/docs etc. were copied, so installs from a release package lacked these.
             string[] copyDirs = { "api", "live", "mods", "docs", "tools", "bside", "scripts", "lang", "themes", "plugins", "web", "fonts", "templates", "kristal", "kristal-maps", "sdk", "console-theme.json" };
             int copied = 0;
+            int skippedFiles = 0;
             var copyErrors = new List<string>();
+            // Task 50: directories the player edits. An upgrade install only fills gaps there instead of replacing
+            // same-named files with the package copies. mods/ already worked this way after a release sample overwrote
+            // a player's edits; live/ (runtime scripts the editor saves), plugins/ (user plugin sources), themes/ and lang/
+            // (user themes and translations) are just as editable, and Install used to overwrite them silently.
+            var userDataDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mods", "live", "plugins", "themes", "lang" };
             foreach (var d in copyDirs)
             {
                 var s = Path.Combine(srcRoot, d);
                 var t = Path.Combine(ntlRoot, d);
-                // ★ mods/ is player data: upgrade installs only fill gaps and never overwrite same-named files (the sample mod in the release package once overwrote a user's changes)
-                bool overwrite = !(d == "mods" && Directory.Exists(t));
+                bool overwrite = !(userDataDirs.Contains(d) && Directory.Exists(t));
                 try
                 {
-                    if (Directory.Exists(s)) { CopyDir(s, t, overwrite, copyErrors); copied++; }
+                    if (Directory.Exists(s)) { skippedFiles += CopyDir(s, t, overwrite, copyErrors); copied++; }
                     else if (File.Exists(s))
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(t)!);
@@ -249,6 +254,8 @@ public static class Installer
                 }
             }
             Console.WriteLine(L("  已复制 {0} 个目录", copied));
+            if (skippedFiles > 0)
+                Console.WriteLine(L("  [提示] 保留了 {0} 个已存在的用户文件（mods/live/plugins/themes/lang 里的同名文件不会被安装包覆盖）", skippedFiles));
         }
 
         // 3) Write the install marker
@@ -268,25 +275,35 @@ public static class Installer
         var guiExe = FindGui(ntlRoot);
         // ★ Refresh the launcher watcher: VBS files left by old machines/release packages hard-code the exe path of **another machine**,
         //   so FileExists fails at logon and it exits immediately ⇒ external chapters never get their watcher. Rewrite it here with the **installed** GUI.
-        if (guiExe != null)
+        if (Program.NoShell)
         {
-            try
-            {
-                if (WatchAutostart.RefreshScripts(gameRoot, guiExe))
-                    Console.WriteLine(L("  守候启动器已指向: {0}", guiExe));
-            }
-            catch (Exception ex) { Console.WriteLine(L("  [警告] 刷新守候启动器失败: {0}", ex.Message)); }
-        }
-        if (guiExe != null)
-        {
-            CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                "Neutraled Mod Manager.lnk"), guiExe, gameRoot);
-            CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-                "Neutraled Mod Manager.lnk"), guiExe, gameRoot);
+            // Task 50: --no-shell keeps the install free of side effects outside the game directory. Sandboxes, CI and the
+            // installer's own regression tests must be able to run --install without rewriting the user's desktop,
+            // Start menu or logon script.
+            Console.WriteLine(L("  [no-shell] 跳过桌面/开始菜单快捷方式与守候启动器刷新"));
         }
         else
         {
-            Console.WriteLine(L("  [警告] 找不到 ntl-gui.exe，跳过快捷方式（GUI 需要先构建 gui 项目）"));
+            if (guiExe != null)
+            {
+                try
+                {
+                    if (WatchAutostart.RefreshScripts(gameRoot, guiExe))
+                        Console.WriteLine(L("  守候启动器已指向: {0}", guiExe));
+                }
+                catch (Exception ex) { Console.WriteLine(L("  [警告] 刷新守候启动器失败: {0}", ex.Message)); }
+            }
+            if (guiExe != null)
+            {
+                CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    "Neutraled Mod Manager.lnk"), guiExe, gameRoot);
+                CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                    "Neutraled Mod Manager.lnk"), guiExe, gameRoot);
+            }
+            else
+            {
+                Console.WriteLine(L("  [警告] 找不到 ntl-gui.exe，跳过快捷方式（GUI 需要先构建 gui 项目）"));
+            }
         }
 
         // External chapters (Kristal etc.) need a "watcher process" running: the game has no built-in function to start processes, so only it can consume
@@ -306,7 +323,9 @@ public static class Installer
         catch { }
 
         Console.WriteLine(L("  ✅ 安装完成"));
-        if (guiExe != null)
+        if (guiExe != null && Program.NoShell)
+            Console.WriteLine(L("  下一步：运行 {0} 打开管理器（--no-shell 没有创建快捷方式）", Path.GetRelativePath(gameRoot, guiExe)));
+        else if (guiExe != null)
             Console.WriteLine(L("  下一步：双击桌面上的 {0} 选择章节与 mod，然后点「部署并启动」", ShortcutName()));
         else
             // The release package (install/ + src/) has no GUI: offer the equivalent command-line/web UI entry points instead of sending users after a desktop icon that does not exist
@@ -455,18 +474,20 @@ public static class Installer
         return 0;
     }
 
-    /// <summary>Recursive copy; with overwrite=false only fills gaps (for player data such as mods/). Failures are collected into errors instead of being silently swallowed.</summary>
-    private static void CopyDir(string src, string dst, bool overwrite, List<string> errors)
+    /// <summary>Recursive copy; with overwrite=false only fills gaps (for player data such as mods/ and live/). Failures are collected into errors instead of being silently swallowed. Returns how many existing files were left alone.</summary>
+    private static int CopyDir(string src, string dst, bool overwrite, List<string> errors)
     {
+        int skipped = 0;
         Directory.CreateDirectory(dst);
         foreach (var f in Directory.GetFiles(src))
         {
             var to = Path.Combine(dst, Path.GetFileName(f));
-            if (!overwrite && File.Exists(to)) continue;
+            if (!overwrite && File.Exists(to)) { skipped++; continue; }
             try { File.Copy(f, to, true); }
             catch (Exception ex) { errors.Add(Path.GetFileName(f) + ": " + ex.Message); }
         }
         foreach (var d in Directory.GetDirectories(src))
-            CopyDir(d, Path.Combine(dst, Path.GetFileName(d)), overwrite, errors);
+            skipped += CopyDir(d, Path.Combine(dst, Path.GetFileName(d)), overwrite, errors);
+        return skipped;
     }
 }

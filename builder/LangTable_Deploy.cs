@@ -209,6 +209,9 @@ public static class LangTable_Deploy
         d["(无)"] = "(none)";
         d["===== Neutraled 卸载/还原 ====="] = "===== Neutraled uninstall / restore =====";
         d["===== Neutraled 安装器 ====="] = "===== Neutraled installer =====";
+        d["  [提示] 保留了 {0} 个已存在的用户文件（mods/live/plugins/themes/lang 里的同名文件不会被安装包覆盖）"] = "  [Note] kept {0} existing user files (same-named files under mods/live/plugins/themes/lang are not overwritten by the package)";
+        d["  [no-shell] 跳过桌面/开始菜单快捷方式与守候启动器刷新"] = "  [no-shell] skipped the desktop/Start menu shortcuts and the logon watcher refresh";
+        d["  下一步：运行 {0} 打开管理器（--no-shell 没有创建快捷方式）"] = "  Next: run {0} to open the manager (--no-shell created no shortcut)";
         d["===== RefCopy 保真度验证 ====="] = "===== RefCopy fidelity verification =====";
         d["===== 内容级自检（语言文本 × 字体字形）====="] = "===== Content-level self-check (language text x font glyphs) =====";
         d["===== 差异层提取（整包 mod → 可叠加层） ====="] = "===== Diff layer extraction (full-package mod → stackable layer) =====";

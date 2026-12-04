@@ -147,6 +147,9 @@ public static class LangTable_Program
         d["  存档目录联接: {0} -> {1}"] = "  Save directory junction: {0} -> {1}";
         d["  存档联接已存在: {0} -> {1}"] = "  Save junction already exists: {0} -> {1}";
         d["  对象={0} 代码={1} 精灵={2} 脚本={3}"] = "  objects={0} code={1} sprites={2} scripts={3}";
+        d["  安装 Neutraled 到游戏目录（管理器首启向导也用这条）:"] = "  Install Neutraled into the game directory (the manager's first-run wizard uses this too):";
+        d["  --install [--game <目录>] [--src <内容目录>]   把 Neutraled 装进游戏目录（默认自动检测；会建原版备份与快捷方式）"] = "  --install [--game <dir>] [--src <content dir>]   install Neutraled into the game directory (auto-detected by default; creates the original backup and shortcuts)";
+        d["      --no-shell                  不写桌面/开始菜单快捷方式、不改开机守候脚本（沙箱/CI/回归测试用）"] = "      --no-shell                  do not write desktop/Start menu shortcuts or rewrite the logon watcher script (sandboxes/CI/regression tests)";
         d["  导入 mod（全部自动识别包形态）:"] = "  Import mod (every package shape is auto-detected):";
         d["  导出资源总数: {0}"] = "  Exported resources: {0}";
         d["  已下载: {0}  ({1} KB)"] = "  Downloaded: {0}  ({1} KB)";
