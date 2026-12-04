@@ -2136,6 +2136,9 @@ public sealed class EditorForm : Form
             _unsaved.Reset();
             if (sidecarFresh) _battles.File.Mod.Leaf = BattleProject.ChapterLeaf(path);
             _vanilla = new VanillaCode(game.Data, path);
+            // Task 51: the live/ + mods/ tree, the open dialogs and the script search belong to the file being edited,
+            // not to the install the exe happens to sit in (a portable copy used to search the real install).
+            _codeWorkspace.SetProjectRoot(gameRootForSidecar);
             // The "vanilla code (read-only)" tree in the code workspace follows the current data.win (cached per chapter; one export is reused for repeated reads).
             _codeWorkspace.SetVanillaSource(path, VanillaCode.GuessChapter(path));
             _vanillaCache.Clear();

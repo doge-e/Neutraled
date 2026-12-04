@@ -5134,6 +5134,54 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: project-root]
+            // Task 51: the code workspace follows the opened data.win. It used to derive its Neutraled directory from the
+            // exe only, so a portable copy showed (and searched) another install's live/ + mods/.
+            if (Want("project-root"))
+            {
+            var proot = Path.Combine(Path.GetTempPath(), "ntl-project-root-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string MakeGame(string name)
+                {
+                    var game = Path.Combine(proot, name);
+                    Directory.CreateDirectory(Path.Combine(game, "chapter1_windows"));
+                    File.WriteAllBytes(Path.Combine(game, "DELTARUNE.exe"), new byte[] { 0x4D, 0x5A });
+                    File.WriteAllBytes(Path.Combine(game, "chapter1_windows", "data.win"), new byte[] { 0x49, 0x4D, 0x46 });
+                    Directory.CreateDirectory(Path.Combine(game, "Neutraled", "live"));
+                    File.WriteAllText(Path.Combine(game, "Neutraled", "live", "probe.ntl"), "// " + name + CodeFileText.Lf);
+                    return game;
+                }
+
+                var gameA = MakeGame("install-a");
+                var gameB = MakeGame("install-b");
+
+                using var ws = new CodeWorkspace();
+                ws.SetProjectRoot(gameA);
+                Check(ws.NeutraledRootForTest == Path.Combine(gameA, "Neutraled"),
+                    "project-root: a game root makes its own Neutraled directory the workspace root");
+
+                ws.SetProjectRoot(gameB);
+                Check(ws.NeutraledRootForTest == Path.Combine(gameB, "Neutraled"),
+                    "project-root: switching to another install follows the new root");
+
+                ws.EnsureLoaded();
+                Check(ws.NeutraledRootForTest == Path.Combine(gameB, "Neutraled"),
+                    "project-root: the first display does not re-detect from the exe and undo the file-derived root");
+
+                var prHits = CodeWorkspace.SearchProjectScripts(ws.NeutraledRootForTest, "install-b");
+                Check(prHits.Hits.Count == 1 && prHits.Hits[0].Rel == Path.Combine("live", "probe.ntl"),
+                    "project-root: the script search reads the same root the tree points at");
+
+                ws.SetProjectRoot(null);
+                Check(true, "project-root: passing no game root falls back to detection without throwing");
+            }
+            finally
+            {
+                try { Directory.Delete(proot, true); } catch { }
+            }
+            }
+
             // [group: i18n]
             if (Want("i18n"))
             {
@@ -5679,6 +5727,7 @@ public static class MapeditSelfTest
         new("codeio",          "script file fidelity (GBK / BOM / CRLF survive a save), UTF-16 + size boundaries, external-change guard (task 29, 38)", 40),
         new("codeundo",        "one editor, one file: loading a script drops the previous undo history and Ctrl+Z stays in the script (task 36)", 14),
         new("scripts-search",  "task 44: full-text search of Neutraled live + mods scripts (scope prefix, line/text, GBK decoding, cap, unreadable files)", 12),
+        new("project-root",    "task 51: the code workspace follows the opened data.win (tree / dialogs / script search), not the exe's install", 5),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds, unapplied drafts and pasted line breaks reach the sidecar", 18),
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),

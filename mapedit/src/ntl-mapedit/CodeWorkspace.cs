@@ -32,6 +32,7 @@ public sealed class CodeWorkspace : UserControl
 
     private string? _gameRoot;
     private string? _neutraledRoot;
+    private bool _rootPinned;   // Task 51: the opened data.win decided the root, do not re-detect from the exe
     private string? _currentFile;
     /// <summary>Path of the vanilla code file when one is open (read-only; <see cref="_currentFile"/> stays null so it is not treated as a saveable script).</summary>
     private string? _readOnlyPath;
@@ -190,8 +191,13 @@ public sealed class CodeWorkspace : UserControl
         if (_loaded) return;
         _loaded = true;
 
-        _gameRoot = DetectGameRoot();
-        _neutraledRoot = DetectNeutraledRoot(_gameRoot);
+        // Task 51: when the editor already told us which data.win is open, its root wins; detecting from the exe
+        // here used to overwrite it, so a portable copy showed (and searched) the wrong live/ and mods/.
+        if (!_rootPinned)
+        {
+            _gameRoot = DetectGameRoot();
+            _neutraledRoot = DetectNeutraledRoot(_gameRoot);
+        }
         ReloadTree();
 
         _symbols.Clear();
@@ -204,6 +210,30 @@ public sealed class CodeWorkspace : UserControl
             ? "Code workspace: Neutraled directory not found (file tree is empty)"
             : $"Code workspace ready: {_neutraledRoot}  ·  {_symbols.Count} symbols");
     }
+
+    /// <summary>
+    /// Task 51: points the tree, the symbol table, the open dialogs and the script search at the Neutraled directory that
+    /// belongs to the opened document (the same game root FileRole.FindGameRoot derives from the file), instead of the
+    /// exe's own location. Callers pass null to fall back to detection.
+    /// </summary>
+    public void SetProjectRoot(string? gameRoot)
+    {
+        var neutraled = DetectNeutraledRoot(gameRoot);
+        _rootPinned = true;
+        if (string.Equals(neutraled, _neutraledRoot, StringComparison.OrdinalIgnoreCase)) return;
+        _gameRoot = gameRoot;
+        _neutraledRoot = neutraled;
+        _symbols.Clear();
+        _symbols.AddRange(LoadSymbols(_neutraledRoot));
+        _editor.SetSymbols(_symbols);
+        if (_loaded) ReloadTree();
+        StatusChanged?.Invoke(_neutraledRoot == null
+            ? "Code workspace: no Neutraled directory next to this data.win (file tree is empty)"
+            : $"Code workspace root: {_neutraledRoot}");
+    }
+
+    /// <summary>Test hook: which Neutraled directory the tree / search currently point at (Task 51).</summary>
+    internal string? NeutraledRootForTest => _neutraledRoot;
 
     /// <summary>
     /// Tells the code workspace "which data.win is current": the vanilla code (read-only) tree uses it to locate the cache directory.
