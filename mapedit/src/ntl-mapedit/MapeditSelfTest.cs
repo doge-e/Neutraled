@@ -5701,6 +5701,80 @@ public static class MapeditSelfTest
                 }
             }
 
+            // [group: resource-workbench]
+            if (Want("resource-workbench"))
+            {
+            // ---------------- Creator Studio MVP: read-only resource workbench ----------------
+            {
+                using var gdWb = new GameData(liveWin);
+                var objWb = gdWb.Data.GameObjects?.FirstOrDefault(o => o.Sprite != null && o.Sprite.Textures != null && o.Sprite.Textures.Count > 0);
+                if (objWb == null)
+                {
+                    Note("SKIP resource-workbench: this data has no object with a decodable sprite");
+                }
+                else
+                {
+                    string objName = GameData.Name(objWb.Name);
+                    string sprName = GameData.Name(objWb.Sprite!.Name);
+                    var roomW1 = RoomEdit.CreateBlankRoom(gdWb.Data, gdWb.Rooms.First(), "room_wb_a");
+                    var roomW2 = RoomEdit.CreateBlankRoom(gdWb.Data, gdWb.Rooms.First(), "room_wb_b");
+                    var roomW3 = RoomEdit.CreateBlankRoom(gdWb.Data, gdWb.Rooms.First(), "room_wb_c");
+                    var layerW1 = RoomEdit.AddInstanceLayer(gdWb.Data, roomW1, "WbLayerA", 0);
+                    var layerW2 = RoomEdit.AddInstanceLayer(gdWb.Data, roomW2, "WbLayerB", 0);
+                    RoomEdit.AddInstanceLayer(gdWb.Data, roomW3, "WbLayerC", 0);
+                    RoomEdit.AddInstance(gdWb.Data, roomW1, layerW1, objWb, 10, 20);
+                    RoomEdit.AddInstance(gdWb.Data, roomW1, layerW1, objWb, 30, 40);
+                    RoomEdit.AddInstance(gdWb.Data, roomW2, layerW2, objWb, 50, 60);
+                    var indexWb = new ResourceWorkbenchIndex(gdWb.Data);
+                    var roomsObj = indexWb.RoomsUsingObject(objName);
+                    Check(roomsObj.Count == 2 && roomsObj[0].RoomName == "room_wb_a" && roomsObj[0].Count == 2,
+                        $"resource-workbench: object -> room reuses the task 23 scan (got {roomsObj.Count})");
+                    Check(ReferenceEquals(roomsObj, indexWb.RoomsUsingObject(objName)),
+                        "resource-workbench: the object -> room answer is memoised (one walk per dialog)");
+                    var owners = indexWb.ObjectsUsingSprite(sprName);
+                    Check(owners.Contains(objName, StringComparer.OrdinalIgnoreCase),
+                        "resource-workbench: sprite -> object lists the object that draws it");
+                    var roomsSpr = indexWb.RoomsUsingSprite(sprName);
+                    Check(roomsSpr.Count == 2 && roomsSpr.Sum(r => r.Count) == 3,
+                        $"resource-workbench: sprite -> object -> room merges the two hops (rooms={roomsSpr.Count})");
+                    Check(indexWb.ObjectsUsingSprite(sprName.ToUpperInvariant()).Count == owners.Count,
+                        "resource-workbench: sprite names match case-insensitively");
+                    Check(indexWb.RoomsUsingObject("zzz_no_such_object").Count == 0 && indexWb.ObjectsUsingSprite("zzz_no_such_sprite").Count == 0,
+                        "resource-workbench: unknown names answer with an empty list, not an exception");
+                    var infoWb = ResourceWorkbenchIndex.DescribeSprite(objWb.Sprite);
+                    Check(infoWb.FrameCount == objWb.Sprite!.Textures!.Count && infoWb.Width == objWb.Sprite.Width,
+                        "resource-workbench: sprite metadata reports the real frame count and size");
+                    Check(ResourceWorkbenchIndex.Summary(infoWb).Contains("frame(s)") && ResourceWorkbenchIndex.Summary(infoWb).Contains("origin"),
+                        "resource-workbench: the sprite summary keeps frames and origin visible");
+                    Check(ResourceWorkbenchIndex.CoverageNote.Contains("GML") && ResourceWorkbenchIndex.CoverageNote.Contains("not scanned"),
+                        "resource-workbench: the reference answer says which families were not scanned");
+                    Check(indexWb.FindObject(objName.ToUpperInvariant()) != null && indexWb.FindSprite(sprName.ToUpperInvariant()) != null &&
+                          indexWb.FindRoom("ROOM_WB_A") != null && indexWb.FindRoom("zzz_no_such_room") == null,
+                        "resource-workbench: name lookups are case-insensitive and return null when absent");
+                    using var previewWb = new SpritePreviewControl();
+                    previewWb.SetSprite(gdWb, objWb.Sprite);
+                    Check(previewWb.FrameCount == objWb.Sprite.Textures.Count && previewWb.FrameIndex == 0,
+                        "resource-workbench: the frame strip starts at frame 0 and knows the frame count");
+                    if (previewWb.FrameCount > 1)
+                    {
+                        previewWb.TickForTest();
+                        int afterOne = previewWb.FrameIndex;
+                        for (int t = 1; t < previewWb.FrameCount; t++) previewWb.TickForTest();
+                        Check(afterOne == 1 && previewWb.FrameIndex == 0,
+                            "resource-workbench: ticks advance one frame and wrap back to 0");
+                    }
+                    else
+                    {
+                        previewWb.TickForTest();
+                        Check(previewWb.FrameIndex == 0, "resource-workbench: a single-frame sprite does not advance");
+                    }
+                    using var dlgWb = new ResourceBrowserDialog(gdWb, _ => { }, _ => { });
+                    Check(dlgWb.Text.Contains("read-only"),
+                        "resource-workbench: the browser dialog accepts the host callbacks and still says it is read-only");
+                }
+            }
+            }
+
             SettleGroup();
             if (totalChecks == 0)
             {
@@ -5754,6 +5828,7 @@ public static class MapeditSelfTest
         new("mer-boundary",    "task 22 leftovers (task 28): tile selection through undo, stale deletes, no-op native paste, second button mid-gesture, focus loss mid-drag", 30),
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
+        new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, object/room references, coverage note)", 12),
         new("layers",          "layer lock / batch show-hide / content bounding box", 42),
         new("pipette",         "tile middle-click eyedropper pick chain", 11),
         new("editor-files",    "recent files + undo limit + export room image", 36),
@@ -5782,9 +5857,12 @@ public static class MapeditSelfTest
     public static void ListGroups()
     {
         Console.WriteLine("MER self-test groups (mapedit-test --filter <group>; runs all by default):");
+        // Column width must stay wider than every id: tools/selftest-gate.ps1 recognises a group line by
+        // "id + 2+ spaces", so an id that fills the column leaves one separator space and the gate silently
+        // drops the group (task 56: resource-workbench is 18 chars and did exactly that).
         foreach (var g in Groups)
-            Console.WriteLine("  " + g.Id.PadRight(18) + " " + g.Title);
-        Console.WriteLine("  " + "all".PadRight(18) + " runs every group (same as passing no --filter)");
+            Console.WriteLine("  " + g.Id.PadRight(24) + " " + g.Title);
+        Console.WriteLine("  " + "all".PadRight(24) + " runs every group (same as passing no --filter)");
     }
 
     /// <summary>

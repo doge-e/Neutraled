@@ -24,17 +24,40 @@ internal sealed class ResourceBrowserDialog : Form
     // one-shot reference index costs ~1-2 s, which used to freeze the dialog on the first objects/sprites click.
     private readonly Lazy<ResourceUsage.Report> _usage;
 
-    public ResourceBrowserDialog(GameData gd)
+    // Resource workbench (task: Creator Studio MVP): a read-only side panel with a frame strip and the
+    // references we can actually prove. The index below memoises the two-hop sprite -> object -> room walk.
+    private readonly ResourceWorkbenchIndex _index;
+    private readonly Action<string>? _openRoom;
+    private readonly Action<string>? _findDialogue;
+    private readonly TableLayoutPanel _side = new();
+    private readonly SpritePreviewControl _preview = new();
+    private readonly Label _refsTitle = new();
+    private readonly ListBox _refs = new();
+    private readonly List<string?> _refTags = new();
+    private readonly Button _findDialogueButton = new();
+    private readonly Label _coverage = new();
+    private string? _selectedObjectName;
+
+    public ResourceBrowserDialog(GameData gd) : this(gd, null, null) { }
+
+    /// <param name="openRoom">Optional: jump to a room by name (the editor closes this dialog and navigates).</param>
+    /// <param name="findDialogue">Optional: open the dialogue text search pre-filled with an object name.</param>
+    public ResourceBrowserDialog(GameData gd, Action<string>? openRoom, Action<string>? findDialogue)
     {
         _gd = gd;
+        _index = new ResourceWorkbenchIndex(gd.Data);
+        _openRoom = openRoom;
+        _findDialogue = findDialogue;
         _usage = new Lazy<ResourceUsage.Report>(() => ResourceUsage.Build(gd.Data));
         Text = "Resource Browser (read-only) — " + Path.GetFileName(gd.SourcePath);
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(980, 620);
-        MinimumSize = new Size(700, 420);
+        // Logical size, not pixels: at 125-150% scaling 1280 wide overflows a 1700px screen and the
+        // fixed workbench column gets clipped, so keep the window inside a normal laptop desktop.
+        ClientSize = new Size(1000, 600);
+        MinimumSize = new Size(820, 500);
         BackColor = Theme.Bg1;
         ForeColor = Theme.Text;
         Font = Theme.UI(9f);
@@ -80,19 +103,34 @@ internal sealed class ResourceBrowserDialog : Form
         _summary.Padding = new Padding(10, 0, 0, 0);
         Theme.StyleLabel(_summary, Theme.TextDim);
 
+        BuildSidePanel();
+
         var split = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
             FixedPanel = FixedPanel.Panel1,
-            SplitterDistance = 230,
             BackColor = Theme.Line,
         };
         split.Panel1.BackColor = Theme.Bg1;
         split.Panel2.BackColor = Theme.Bg1;
         split.Panel1.Controls.Add(_tree);
-        split.Panel2.Controls.Add(_list);
-        split.Panel2.Controls.Add(_detail);
+
+        // The list/detail pair keeps its old layout; the workbench panel is a fixed-width third column so
+        // browsing categories never squeezes the frame strip away.
+        var right = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            FixedPanel = FixedPanel.Panel2,
+            BackColor = Theme.Line,
+        };
+        right.Panel1.BackColor = Theme.Bg1;
+        right.Panel2.BackColor = Theme.Bg1;
+        right.Panel1.Controls.Add(_list);
+        right.Panel1.Controls.Add(_detail);
+        right.Panel2.Controls.Add(_side);
+        split.Panel2.Controls.Add(right);
 
         var buttons = new Panel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(10, 8, 10, 8), BackColor = Theme.Bg1 };
         var close = new Button { Text = "Close", Dock = DockStyle.Right, Width = 96, DialogResult = DialogResult.Cancel };
@@ -106,12 +144,104 @@ internal sealed class ResourceBrowserDialog : Form
 
         Shown += (s, e) =>
         {
+            // SplitterDistance can only be applied once the containers have their real width: at
+            // construction time they are still 150 px wide, and asking for a wider splitter then throws
+            // "SplitterDistance must be between Panel1MinSize and Width - Panel2MinSize".
+            try { split.SplitterDistance = Math.Max(160, Math.Min(230, split.Width - 320)); } catch (InvalidOperationException) { }
+            try
+            {
+                right.Panel1MinSize = 240;
+                right.Panel2MinSize = 240;
+                right.SplitterDistance = Math.Max(260, right.Width - 300);
+            }
+            catch (InvalidOperationException) { }
             Theme.EnableDarkTitleBar(this);
             // Warm the reference index in the background while the user browses categories; the read is
             // read-only and loads no textures. If the build throws, Lazy caches the exception and the UI
             // thread sees it on first use, exactly as it would have without the warm-up.
             _ = Task.Run(() => { try { _ = _usage.Value; } catch { } });
         };
+    }
+
+    private void BuildSidePanel()
+    {
+        _side.Dock = DockStyle.Fill;
+        _side.ColumnCount = 1;
+        _side.RowCount = 5;
+        _side.BackColor = Theme.Bg1;
+        _side.Padding = new Padding(8);
+        _side.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 170));
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        _side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+
+        _preview.Dock = DockStyle.Fill;
+        _preview.IntervalMs = 120;
+        _side.Controls.Add(_preview, 0, 0);
+
+        _refsTitle.Dock = DockStyle.Fill;
+        _refsTitle.TextAlign = ContentAlignment.MiddleLeft;
+        _refsTitle.Text = "References";
+        Theme.StyleLabel(_refsTitle, Theme.TextDim);
+        _side.Controls.Add(_refsTitle, 0, 1);
+
+        _refs.Dock = DockStyle.Fill;
+        _refs.BackColor = Theme.Bg0;
+        _refs.ForeColor = Theme.Text;
+        _refs.BorderStyle = BorderStyle.None;
+        _refs.IntegralHeight = false;
+        _refs.DoubleClick += (_, _) => ActivateReference();
+        _side.Controls.Add(_refs, 0, 2);
+
+        _findDialogueButton.Dock = DockStyle.Fill;
+        _findDialogueButton.Text = "Find dialogue in the text index";
+        _findDialogueButton.Visible = false;
+        Theme.StyleButton(_findDialogueButton);
+        _findDialogueButton.Click += (_, _) =>
+        {
+            if (_selectedObjectName == null || _findDialogue == null) return;
+            _findDialogue(_selectedObjectName);
+            DialogResult = DialogResult.OK;
+            Close();
+        };
+        _side.Controls.Add(_findDialogueButton, 0, 3);
+
+        _coverage.Dock = DockStyle.Fill;
+        _coverage.Text = ResourceWorkbenchIndex.CoverageNote;
+        _coverage.TextAlign = ContentAlignment.TopLeft;
+        Theme.StyleLabel(_coverage, Theme.TextDim);
+        _side.Controls.Add(_coverage, 0, 4);
+    }
+
+    private void ResetSidePanel()
+    {
+        _preview.SetSprite(null, null);
+        _refs.Items.Clear();
+        _refTags.Clear();
+        _refsTitle.Text = "References";
+        _findDialogueButton.Visible = false;
+        _selectedObjectName = null;
+        _coverage.Text = ResourceWorkbenchIndex.CoverageNote;
+    }
+
+    private void AddReference(string text, string? roomName)
+    {
+        _refs.Items.Add(text);
+        _refTags.Add(roomName);
+    }
+
+    /// <summary>Double-click on a reference: jump to the room through the host callback, then close.</summary>
+    private void ActivateReference()
+    {
+        int i = _refs.SelectedIndex;
+        if (i < 0 || i >= _refTags.Count) return;
+        var room = _refTags[i];
+        if (room == null || _openRoom == null) return;
+        _openRoom(room);
+        DialogResult = DialogResult.OK;
+        Close();
     }
 
     private void PopulateTree()
@@ -139,7 +269,12 @@ internal sealed class ResourceBrowserDialog : Form
             _currentKey = key;
             _list.VirtualListSize = rows.Count;
             _list.Invalidate();
+            // A selection left over from the previous category keeps row 0 "selected", so the first
+            // click on the new list would not raise SelectedIndexChanged and the detail pane stayed blank.
+            // Virtual mode rejects SelectedItems; SelectedIndices is the supported collection there.
+            try { _list.SelectedIndices.Clear(); } catch (ArgumentOutOfRangeException) { }
             _detail.Text = "(select a row to see all fields)";
+            ResetSidePanel();
             var cat = ResourceCatalog.Categories.FirstOrDefault(c => c.Key == key);
             var extra = key switch
             {
@@ -174,7 +309,76 @@ internal sealed class ResourceBrowserDialog : Form
     {
         if (_list.SelectedIndices.Count == 0) return;
         int i = _list.SelectedIndices[0];
-        if (i >= 0 && i < _rows.Count) _detail.Text = _rows[i].Full + ResourceUsage.Describe(_gd.Data, Usage(), _currentKey, _rows[i].Name);
+        if (i < 0 || i >= _rows.Count) return;
+        var row = _rows[i];
+        ResetSidePanel();
+        string detail = row.Full + ResourceUsage.Describe(_gd.Data, Usage(), _currentKey, row.Name);
+        switch (_currentKey)
+        {
+            case "sprites": ShowSpriteDetail(row.Name, ref detail); break;
+            case "objects": ShowObjectDetail(row.Name, ref detail); break;
+            case "rooms": ShowRoomDetail(row.Name, ref detail); break;
+        }
+        _detail.Text = detail;
+    }
+
+    /// <summary>Sprite page: frame strip plus every object/room the reference index can prove.</summary>
+    private void ShowSpriteDetail(string name, ref string detail)
+    {
+        var spr = _index.FindSprite(name);
+        var info = ResourceWorkbenchIndex.DescribeSprite(spr);
+        _preview.SetSprite(_gd, spr);
+        _preview.Playing = info.FrameCount > 1;
+        detail += Environment.NewLine + Environment.NewLine + "Frame strip: " + ResourceWorkbenchIndex.Summary(info);
+        var objects = _index.ObjectsUsingSprite(name);
+        var rooms = _index.RoomsUsingSprite(name);
+        _refsTitle.Text = $"{objects.Count} object(s) use it · {rooms.Count} room(s) place them";
+        foreach (var obj in objects) AddReference("object: " + obj, null);
+        foreach (var room in rooms) AddReference($"{room.RoomName}  ({room.Count} instance(s))", room.RoomName);
+        if (_refs.Items.Count == 0) AddReference("(no object in the scanned families references this sprite)", null);
+        detail += Environment.NewLine + "References: " + ResourceWorkbenchIndex.CoverageNote;
+    }
+
+    /// <summary>Object page: first sprite frame plus the rooms that place it (double-click opens one).</summary>
+    private void ShowObjectDetail(string name, ref string detail)
+    {
+        var obj = _index.FindObject(name);
+        var spr = obj?.Sprite == null ? null : _index.FindSprite(GameData.Name(obj.Sprite.Name));
+        if (spr != null)
+        {
+            var info = ResourceWorkbenchIndex.DescribeSprite(spr);
+            _preview.SetSprite(_gd, spr);
+            _preview.Playing = info.FrameCount > 1;
+            detail += Environment.NewLine + "Sprite: " + ResourceWorkbenchIndex.Summary(info);
+        }
+        var rooms = _index.RoomsUsingObject(name);
+        _refsTitle.Text = rooms.Count == 0 ? "Placed in no room" : $"Placed in {rooms.Count} room(s) — double-click to open";
+        foreach (var room in rooms) AddReference($"{room.RoomName}  ({room.Count} instance(s))", room.RoomName);
+        if (rooms.Count == 0) AddReference("(no room instance places this object)", null);
+        if (_findDialogue != null)
+        {
+            _selectedObjectName = name;
+            _findDialogueButton.Visible = true;
+            _findDialogueButton.Text = "Find dialogue for " + name;
+        }
+        detail += Environment.NewLine + "References: " + ResourceWorkbenchIndex.CoverageNote;
+    }
+
+    /// <summary>Room page: counts plus a one-click jump back into the editor.</summary>
+    private void ShowRoomDetail(string name, ref string detail)
+    {
+        var room = _index.FindRoom(name);
+        if (room == null) return;
+        int layers = room.Layers?.Count ?? 0;
+        int instances = 0;
+        foreach (var layer in room.Layers ?? Enumerable.Empty<UndertaleRoom.Layer>())
+            instances += layer?.InstancesData?.Instances?.Count ?? 0;
+        detail += Environment.NewLine + $"Layers: {layers} · instances: {instances} · {room.Width}x{room.Height}";
+        if (_openRoom != null)
+        {
+            _refsTitle.Text = "Double-click to open this room in the editor";
+            AddReference("room: " + name, name);
+        }
     }
 
     /// <summary>

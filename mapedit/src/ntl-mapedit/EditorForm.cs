@@ -5429,8 +5429,16 @@ public sealed class EditorForm : Form
             MerDialog.Show(this, "Open a data.win first (File → Open data.win, or File → Open Game Chapter).", "Resource Browser", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        using var dlg = new ResourceBrowserDialog(_doc.Game);
+        // The workbench reports a jump request instead of navigating from inside the modal dialog: the
+        // room switch (and the dialogue search it can open) then runs after the browser has closed.
+        string? requestedRoom = null;
+        string? requestedDialogue = null;
+        using var dlg = new ResourceBrowserDialog(_doc.Game,
+            room => requestedRoom = room,
+            obj => requestedDialogue = obj);
         dlg.ShowDialog(this);
+        if (requestedRoom != null) OpenRoomByName(requestedRoom);
+        if (requestedDialogue != null) SearchVanillaDialogue(requestedDialogue);
     }
 
     private void ShowHelp()
@@ -7191,7 +7199,7 @@ public sealed class EditorForm : Form
     }
 
     /// <summary>Reverse-lookup by dialogue line: maps "a sentence in the game" back to object/event/line → room instance → dialogue editor.</summary>
-    private void SearchVanillaDialogue()
+    private void SearchVanillaDialogue(string? initialKeyword = null)
     {
         if (_doc == null || _vanilla == null)
         {
@@ -7211,7 +7219,7 @@ public sealed class EditorForm : Form
         bool spawnIndexed = current > 0 && SpawnIndex.HasData(current);
         DLog("search: chapter=" + current + " spawnIndexed=" + spawnIndexed + " langs=" + langs.Count);
         using var dlg = new DialogueSearchDialog(langs, current, CountRoomsWithObject,
-            spawnIndexed ? o => SpawnIndex.CreatorsOf(current, o) : null, spawnIndexed);
+            spawnIndexed ? o => SpawnIndex.CreatorsOf(current, o) : null, spawnIndexed, initialKeyword);
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Selected == null) return;
         var hit = dlg.Selected;
         if (hit.Chapter != current)

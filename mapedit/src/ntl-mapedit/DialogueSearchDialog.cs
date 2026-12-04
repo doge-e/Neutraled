@@ -95,8 +95,9 @@ public sealed class DialogueSearchDialog : Form
     /// <param name="roomCount">Number of rooms in the current chapter that contain the object (-1 means not the current chapter).</param>
     /// <param name="spawnLookup">Runtime spawn points of an object in the current chapter (see <see cref="SpawnIndex"/>); null = no index.</param>
     /// <param name="spawnIndexed">Whether the current chapter has a dynamic-spawn index.</param>
+    /// <param name="initialKeyword">Optional text to prefill (the resource workbench passes an object name).</param>
     public DialogueSearchDialog(IReadOnlyList<ChapterLang> langs, int currentChapter, Func<string, int> roomCount,
-        Func<string, IReadOnlyList<SpawnSite>>? spawnLookup = null, bool spawnIndexed = false)
+        Func<string, IReadOnlyList<SpawnSite>>? spawnLookup = null, bool spawnIndexed = false, string? initialKeyword = null)
     {
         _langs = langs?.ToList() ?? new List<ChapterLang>();
         _current = currentChapter;
@@ -194,6 +195,14 @@ public sealed class DialogueSearchDialog : Form
         CancelButton = close;
 
         _status.Text = LangSummary();
+        if (!string.IsNullOrWhiteSpace(initialKeyword))
+        {
+            // Setting Text fires TextChanged -> RunSearch, so the caller's context (e.g. an object name)
+            // turns into a result list immediately instead of waiting for the user to retype it.
+            _search.Text = initialKeyword;
+            _search.SelectionStart = _search.TextLength;
+            _search.SelectionLength = 0;
+        }
         _search.Focus();
     }
 
