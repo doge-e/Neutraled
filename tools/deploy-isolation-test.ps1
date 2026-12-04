@@ -12,6 +12,9 @@
 #   6) --restore-chapter puts the original back, clears .sig / mods.json / scope.json
 #   7) a chapter directory whose data.win is gone is still reported as "missing" by --deploy-state
 #   8) a missing Neutraled\api fails with a clear message instead of a raw .NET stack trace
+#   9) a self-check failure does not leave a deploy signature behind (task 35)
+#  10) the same inputs produce byte-identical products (task 40)
+#  11) while the game runs the deploy refuses with a clear message (task 45)
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy-isolation-test.ps1
@@ -40,6 +43,8 @@ $origRoot = Join-Path $srcNeutraled 'backup\data.win'
 if (-not (Test-Path -LiteralPath $origRoot)) { $origRoot = Join-Path $SourceGame 'backup\data.win' }
 if (-not (Test-Path -LiteralPath (Join-Path $srcNeutraled 'api'))) { Write-Host '[SKIP] Neutraled\api not found (run the GUI once / complete the install)'; exit 2 }
 if (-not (Test-Path -LiteralPath (Join-Path $srcNeutraled 'baseline.json'))) { Write-Host '[SKIP] Neutraled\baseline.json not found (run --verify-backup once)'; exit 2 }
+# Task 45: the deploy now refuses while DELTARUNE runs, which is correct but would make every later scenario fail.
+if (@(Get-Process -Name 'DELTARUNE' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host '[SKIP] DELTARUNE is running; close the game before running this test'; exit 2 }
 
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 $game = Join-Path $Work 'game'
@@ -229,6 +234,32 @@ Check 'reproducible product: both runs exit 0' (($rA.Exit -eq 0) -and ($rB.Exit 
 Check 'reproducible product: the same inputs produce the same bytes' (($shaA -ne '') -and ($shaA -eq $shaB)) ('sha=' + $shaA.Substring(0, 16) + ' vs ' + $shaB.Substring(0, 16))
 $rC = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
 Check 'reproducible product: an unchanged deploy is then skipped' (($rC.Exit -eq 0) -and $rC.Text.Contains('[跳过] chapter1')) 'skip after a reproducible write'
+
+Write-Host ''
+Write-Host '[11] the game is running: deploy refuses with a clear message (task 45)'
+# The injector used to retry the write eight times and then report "Access to the path is denied" from deep inside the
+# write, which reads like a permissions problem. A fake DELTARUNE process (cmd.exe copied under that name) makes the
+# check fire without ever starting the real game.
+if (Test-Path -LiteralPath $live) { Set-ItemProperty -LiteralPath $live -Name IsReadOnly -Value $false }
+Copy-Item -LiteralPath $orig1 -Destination $live -Force
+Remove-Item -LiteralPath $sig -Force -ErrorAction SilentlyContinue
+$fakeDir = Join-Path $Work 'fake'
+New-Item -ItemType Directory -Force -Path $fakeDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\cmd.exe') -Destination (Join-Path $fakeDir 'DELTARUNE.exe') -Force
+$fake = Start-Process -FilePath (Join-Path $fakeDir 'DELTARUNE.exe') -ArgumentList @('/c', 'ping -n 120 127.0.0.1 > nul') -PassThru -WindowStyle Hidden
+$rRun = $null
+try {
+    Start-Sleep -Milliseconds 800
+    $rRun = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+}
+finally { Stop-Process -Id $fake.Id -Force -ErrorAction SilentlyContinue }
+Check 'game running: deploy fails' ($rRun.Exit -ne 0) ('exit=' + $rRun.Exit)
+Check 'game running: the message tells the user to quit the game' ($rRun.Text.Contains('游戏正在运行')) 'message'
+Check 'game running: it does not surface a raw access-denied error' (-not $rRun.Text.Contains('Access to the path')) 'no access-denied leak'
+Check 'game running: live is untouched' ((Sha $live) -eq $origSha) 'sha unchanged'
+Check 'game running: no .ntl-tmp and no signature left behind' ((-not (Test-Path -LiteralPath ($live + '.ntl-tmp'))) -and (-not (Test-Path -LiteralPath $sig))) 'clean'
+$rAfter = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+Check 'game closed: the deploy then succeeds' (($rAfter.Exit -eq 0) -and ((Sha $live) -ne $origSha)) ('exit=' + $rAfter.Exit)
 
 $fail = @($script:results | Where-Object { -not $_.Pass })
 Write-Host ''

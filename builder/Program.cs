@@ -2765,6 +2765,15 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
         if (!File.Exists(srcWin)) { Console.WriteLine(L("找不到 {0}", srcWin)); return 1; }
 
+        // Task 45: while DELTARUNE runs it keeps the live data.win open, so the injector's write retried eight times and then
+        // surfaced "Access to the path is denied" from inside the write — which reads like a permissions problem. Name the
+        // real cause before anything is written. Out-of-tree timeline products are not the game's file, so they are exempt.
+        if (outDirOverride == null && DeploySession.GameRunning())
+        {
+            Console.WriteLine(L("[错误] 游戏正在运行（DELTARUNE）；请先退出游戏再部署（否则 data.win 被占用，写入会失败或只写一半）"));
+            return 1;
+        }
+
         PhaseTimer.Reset();
         // 0) Update detection (before writing to disk): on a game update / full-package base drift it **only warns**, unless the user explicitly passes --yes.
         //    Only the outermost deployment does this: workers get --no-update-check forwarded by the parent, otherwise parallel processes would fight over backup.

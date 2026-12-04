@@ -325,6 +325,7 @@ public static class LangTable_Program
         d["[警告] 会话里没有可还原的目标"] = "[Warn] The session has no restorable targets";
         d["游戏正在运行"] = "the game is running";
         d["[错误] 游戏正在运行（DELTARUNE）；请先退出游戏再还原（否则 data.win 被占用，可能写一半）"] = "[Error] DELTARUNE is running; quit the game before restoring (otherwise data.win is locked and may be half-written)";
+        d["[错误] 游戏正在运行（DELTARUNE）；请先退出游戏再部署（否则 data.win 被占用，写入会失败或只写一半）"] = "[Error] DELTARUNE is running; quit the game before deploying (otherwise data.win is locked and the write fails or is left half-written)";
         d["  预演：将还原 {0} 个目标（不写盘）"] = "  Dry run: would restore {0} target(s), nothing written";
         d["--- 还原 {0} ---"] = "--- Restore {0} ---";
         d["[错误] 还原 {0} 失败: {1}"] = "[Error] Failed to restore {0}: {1}";
