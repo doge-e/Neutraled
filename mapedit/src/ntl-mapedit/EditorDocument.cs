@@ -12,6 +12,8 @@ public sealed class EditorDocument : IDisposable
 {
     public GameData Game { get; }
     public string FilePath { get; private set; }
+    /// <summary>Task 60: install root / chapter / data source of this file, derived once when the document is created.</summary>
+    public ProjectContext Project { get; }
     public UndertaleRoom? Room { get; private set; }
     public List<UndertaleRoom.GameObject> Selection { get; } = new();
     public UndertaleRoom.Tile? SelectedTile { get; private set; }
@@ -49,10 +51,17 @@ public sealed class EditorDocument : IDisposable
     public event Action? SelectionChanged;
     public event Action? RoomsChanged;      // room set / room names changed (list needs rebuild)
 
-    public EditorDocument(GameData game, string path)
+    public EditorDocument(GameData game, string path) : this(game, path, null) { }
+
+    /// <summary>
+    /// Task 60: the project context is derived once, here, so opening a file no longer probes the install root in the
+    /// editor, the save-safety check and the status badge separately. A caller that already probed passes it in.
+    /// </summary>
+    public EditorDocument(GameData game, string path, ProjectContext? project)
     {
         Game = game;
         FilePath = path;
+        Project = project ?? ProjectContext.ForFile(path);
         // P1-8: the undo stack limit is an editor-level preference (%APPDATA%\Neutraled\settings.json, same directory as the key bindings);
         // a missing/corrupt file always falls back to the default 100, so configuration problems never affect opening files.
         _undoLimit = EditorPrefs.ClampUndoLimit(EditorPrefs.LoadUndoLimit());
@@ -2183,7 +2192,9 @@ public sealed class EditorDocument : IDisposable
     {
         path ??= FilePath;
         if (string.IsNullOrWhiteSpace(path)) return SaveResult.Refused(path ?? "", "No save path");
-        var kind = FileRole.Classify(path, gameRoot ?? FileRole.FindGameRoot(path));
+        // Task 60: the open file's context already carries its install root; only Save As to another location probes again.
+        var root = gameRoot ?? (SamePath(path, FilePath) ? Project.GameRoot : FileRole.FindGameRoot(path));
+        var kind = FileRole.Classify(path, root);
         if (!allowBaselineWrite && kind == FileKind.Baseline)
             return SaveResult.Refused(path, FileRole.BaselineError(path));
         // P0-11: backup + rotation (every ≥5 minutes, keeping at most 10 numbered copies). Backup failure is only logged and never affects saving.
@@ -2211,6 +2222,12 @@ public sealed class EditorDocument : IDisposable
         Dirty = false;
         StateChanged?.Invoke();
         return SaveResult.Success(path);
+    }
+
+    private static bool SamePath(string a, string b)
+    {
+        try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
     }
 
     public void Dispose()

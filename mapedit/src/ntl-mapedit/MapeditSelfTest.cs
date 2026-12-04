@@ -5701,6 +5701,103 @@ public static class MapeditSelfTest
                 }
             }
 
+            // [group: project-context]
+            if (Want("project-context"))
+            {
+            // ---------------- Task 60: one project context for the open file ----------------
+            {
+                var pcDir = Path.Combine(Path.GetTempPath(), "ntl-project-" + Guid.NewGuid().ToString("N"));
+                var pcEnv = Environment.GetEnvironmentVariable("DELTARUNE_DIR");
+                try
+                {
+                    Environment.SetEnvironmentVariable("DELTARUNE_DIR", null);   // the explicit override would mask the file-derived root
+                    var pcRoot = Path.Combine(pcDir, "install");
+                    var pcCh1 = Path.Combine(pcRoot, "chapter1_windows");
+                    var pcCh2 = Path.Combine(pcRoot, "chapter2_windows");
+                    var pcBkCh1 = Path.Combine(pcRoot, "backup", "chapter1_windows");
+                    var pcNvCh1 = Path.Combine(pcRoot, "Neutraled", "vanilla", "chapter1_windows");
+                    var pcMod = Path.Combine(pcRoot, "Neutraled", "mods", "demo");
+                    var pcOutside = Path.Combine(pcDir, "work");
+                    foreach (var d in new[] { pcRoot, pcCh1, pcCh2, pcBkCh1, pcNvCh1, pcMod, pcOutside })
+                        Directory.CreateDirectory(d);
+                    File.WriteAllText(Path.Combine(pcRoot, "DELTARUNE.exe"), "marker");
+                    var pcRootWin = Path.Combine(pcRoot, "data.win");
+                    var pcCh1Win = Path.Combine(pcCh1, "data.win");
+                    var pcCh2Win = Path.Combine(pcCh2, "data.win");
+                    var pcBkWin = Path.Combine(pcBkCh1, "data.win");
+                    var pcNvWin = Path.Combine(pcNvCh1, "data.win");
+                    var pcModWin = Path.Combine(pcMod, "data.win");
+                    var pcOutWin = Path.Combine(pcOutside, "data.win");
+                    foreach (var f in new[] { pcRootWin, pcCh1Win, pcCh2Win, pcBkWin, pcNvWin, pcModWin, pcOutWin })
+                        File.WriteAllBytes(f, new byte[] { 1, 2, 3 });
+
+                    Check(ProjectContext.ChapterSlugFor(pcCh1Win) == "chapter1" && ProjectContext.ChapterNumberFor(pcCh1Win) == 1,
+                        "project-context: chapter1_windows\\data.win resolves to chapter1 (number 1)");
+                    Check(ProjectContext.ChapterSlugFor(pcRootWin) == "root" && ProjectContext.ChapterNumberFor(pcRootWin) == null,
+                        "project-context: the install's root data.win resolves to root, not a chapter");
+                    Check(ProjectContext.ChapterSlugFor(pcBkWin) == "chapter1",
+                        "project-context: a backup copy still knows its chapter (slug from an ancestor directory)");
+                    Check(ProjectContext.ChapterSlugFor(pcOutWin) == ProjectContext.UnknownChapter &&
+                          ProjectContext.ChapterSlugFor(null) == ProjectContext.UnknownChapter,
+                        "project-context: an unrelated copy and a null path answer unknown instead of guessing");
+
+                    var pcCh1Ctx = ProjectContext.ForFile(pcCh1Win);
+                    Check(pcCh1Ctx.GameRoot == pcRoot,
+                        "project-context: opening the chapter file derives the install root from the file itself");
+                    Check(pcCh1Ctx.Kind == DataSourceKind.Live && pcCh1Ctx.Role == FileKind.LiveChapter,
+                        "project-context: a live chapter is Live and keeps FileKind.LiveChapter (save safety unchanged)");
+                    Check(ProjectContext.ForFile(pcRootWin).Kind == DataSourceKind.Live,
+                        "project-context: the root data.win is the live layer too");
+                    Check(ProjectContext.KindFor(pcBkWin, pcRoot) == DataSourceKind.Baseline &&
+                          ProjectContext.KindFor(pcNvWin, pcRoot) == DataSourceKind.Vanilla &&
+                          ProjectContext.KindFor(pcModWin, pcRoot) == DataSourceKind.Mod &&
+                          ProjectContext.KindFor(pcOutWin, pcRoot) == DataSourceKind.Workspace,
+                        "project-context: baseline / vanilla snapshot / mod / working copy are told apart");
+                    Check(pcCh1Ctx.Role == FileRole.Classify(pcCh1Win, pcRoot),
+                        "project-context: the context reuses FileRole.Classify, so old callers see the same role");
+
+                    Check(ProjectContext.LabelFor(DataSourceKind.Live, "chapter2") == "Chapter 2 (live)" &&
+                          ProjectContext.LabelFor(DataSourceKind.Live, "root") == "Game root (live)" &&
+                          ProjectContext.LabelFor(DataSourceKind.Vanilla, "chapter1").Contains("vanilla snapshot") &&
+                          ProjectContext.LabelFor(DataSourceKind.Workspace, ProjectContext.UnknownChapter) == "Working copy",
+                        "project-context: labels name the chapter and the source layer");
+
+                    Check(ReferenceEquals(pcCh1Ctx.ActiveSource, pcCh1Ctx.Sources[0]) && pcCh1Ctx.ActiveSource.DataPath == pcCh1Win,
+                        "project-context: the active file is the first source");
+                    Check(pcCh1Ctx.Sources.Count == 6,
+                        "project-context: the install's data.win files are discovered once each (got " + pcCh1Ctx.Sources.Count + ")");
+                    Check(pcCh1Ctx.Sources.Select(s => s.DataPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == pcCh1Ctx.Sources.Count,
+                        "project-context: no source is listed twice");
+                    Check(pcCh1Ctx.Sources.Any(s => s.DataPath == pcCh2Win && s.ChapterSlug == "chapter2" && s.Kind == DataSourceKind.Live) &&
+                          pcCh1Ctx.Sources.Any(s => s.DataPath == pcBkWin && s.Kind == DataSourceKind.Baseline) &&
+                          pcCh1Ctx.Sources.Any(s => s.DataPath == pcNvWin && s.Kind == DataSourceKind.Vanilla) &&
+                          pcCh1Ctx.Sources.Any(s => s.DataPath == pcModWin && s.Kind == DataSourceKind.Mod),
+                        "project-context: sibling chapters, baseline, vanilla snapshot and mod copies all show up");
+                    Check(pcCh1Ctx.SourceFor(pcCh2Win)?.Kind == DataSourceKind.Live && pcCh1Ctx.SourceFor(pcOutWin) == null,
+                        "project-context: SourceFor answers only for files of this project");
+                    Check(pcCh1Ctx.Sources.All(s => s.Id.Length > 0 && s.Id.Contains(':')),
+                        "project-context: every source carries a non-index identity (kind:path)");
+
+                    var pcGame = new GameData(liveWin);
+                    using var pcDoc = new EditorDocument(pcGame, liveWin);
+                    Check(pcDoc.Project.ActivePath == Path.GetFullPath(liveWin) &&
+                          pcDoc.Project.Kind == ProjectContext.KindFor(liveWin, FileRole.FindGameRoot(liveWin)) &&
+                          pcDoc.Project.Role == FileRole.Classify(liveWin, FileRole.FindGameRoot(liveWin)) &&
+                          ReferenceEquals(pcDoc.Game, pcGame),
+                        "project-context: an opened document owns the context but not the data it points at");
+                }
+                catch (Exception ex)
+                {
+                    Check(false, "project-context exception: " + ex.Message);
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("DELTARUNE_DIR", pcEnv);
+                    try { Directory.Delete(pcDir, true); } catch { }
+                }
+            }
+            }
+
             // [group: resource-workbench]
             if (Want("resource-workbench"))
             {
@@ -6123,6 +6220,7 @@ public static class MapeditSelfTest
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),
         new("bulk-fields",     "bulk property boxes refresh in place (task 20: no panel rebuild after a commit)", 9),
         new("gameroot",        "game root derived from the file / exe walk-up, so a portable install keeps live detection (task 31)", 12),
+        new("project-context", "task 60: one project context per file (install root / chapter / data source) shared instead of re-probed", 14),
         new("win-stamp",       "task 48: data.win identity on open, so a save notices an intervening redeploy (size+mtime fast path, hash decides touch vs edit)", 5),
         new("deploy-badge",    "task 53: a live data.win with a deploy signature reads as a Neutraled build, not vanilla", 8),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),

@@ -2130,7 +2130,8 @@ public sealed class EditorForm : Form
             _doc?.Dispose();
             _doc = new EditorDocument(game, path);
             // Vanilla baseline: sidecars are written to Neutraled/editor/ (backup is not touched), so "opening the vanilla data allows editing dialogue / battle / cutscene directly".
-            var gameRootForSidecar = FindGameRoot(path);
+            // Task 60: the document already derived the install root from this file; reuse it instead of probing again.
+            var gameRootForSidecar = _doc.Project.GameRoot;
             string sidecarPath = BattleProject.SidecarForEdit(path, gameRootForSidecar);
             bool sidecarFresh = !File.Exists(sidecarPath);
             _battles = BattleProject.LoadOrNew(sidecarPath);
@@ -2151,7 +2152,7 @@ public sealed class EditorForm : Form
             DropObjectThumbs();   // Dispose the object thumbnails of the previous document (Dispose first, then Clear)
             WireDocument();
             _canvas.Attach(_doc);
-            _fileRole = FileRole.Classify(path, FindGameRoot(path));
+            _fileRole = _doc.Project.Role;
             _deployedArtifact = FileRole.IsLive(_fileRole) && FileRole.HasDeploySignature(path);
             _warnedDeployed = false;
             _openedWin = FileStamp.Capture(path) is { } openedStamp ? (path, openedStamp) : null;
