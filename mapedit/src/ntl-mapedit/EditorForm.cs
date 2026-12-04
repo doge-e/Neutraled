@@ -12,6 +12,8 @@ public sealed class EditorForm : Form
     private EditorDocument? _doc;
     private FileKind _fileRole = FileKind.Other;
     private bool _warnedDeployed;
+    // Task 48: data.win identity as it was when opened (see FileStamp), so a save can notice an intervening redeploy or edit.
+    private (string Path, FileStamp Stamp)? _openedWin;
     private bool _syncingLists;
 
     private readonly CanvasPanel _canvas = new();
@@ -2146,6 +2148,7 @@ public sealed class EditorForm : Form
             _canvas.Attach(_doc);
             _fileRole = FileRole.Classify(path, FindGameRoot(path));
             _warnedDeployed = false;
+            _openedWin = FileStamp.Capture(path) is { } openedStamp ? (path, openedStamp) : null;
             // Direct editing of vanilla data: the map/room diff from the sidecar is fed back into memory (subsequent edits see it);
             // diff baseline: the vanilla baseline uses the original file itself, other targets use a snapshot taken at open time.
             _lastRoomDiff = null;
@@ -5290,6 +5293,17 @@ public sealed class EditorForm : Form
         bool writeData = true;
         if (targetKind == FileKind.Baseline) writeData = false;
 
+        // Task 48: a deploy (or any other writer) can rewrite data.win while this window holds it open; saving then puts the older
+        // in-memory copy over the newer file. The role prompt below never fires for that case because the path did not change.
+        if (writeData && _openedWin is { } openedWin && VanillaSource.SamePath(openedWin.Path, path)
+            && FileStamp.ChangedOnDisk(path, openedWin.Stamp, out var changedOnDisk))
+        {
+            var overwrite = MerDialog.Show(this,
+                "data.win changed on disk after the editor opened it:\n" + path + "\n(" + changedOnDisk + ")\n\n"
+                + "Another program (a Neutraled deploy, another editor, a sync client) rewrote the file. Saving now replaces that newer copy with what this window holds in memory.\n\nSave anyway?",
+                "File Changed On Disk", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (overwrite != DialogResult.Yes) return;
+        }
         if (writeData && FileRole.IsLive(targetKind) && !_warnedDeployed)
         {
             var r = MerDialog.Show(this,
@@ -5347,6 +5361,7 @@ public sealed class EditorForm : Form
             // the room diffs and editor config are already in the sidecar at that point, so clear "* unsaved" explicitly, otherwise users think nothing was saved.
             if (!writeData) _doc.MarkSaved();
             _fileRole = FileRole.Classify(path, root);
+            _openedWin = FileStamp.Capture(path) is { } savedStamp ? (path, savedStamp) : null;
             string stats = $"{_battles?.File.Battles.Count ?? 0} battles / {_battles?.File.Dialogues.Count ?? 0} dialogue sets / {_battles?.File.Cutscenes.Count ?? 0} cutscenes / {_battles?.File.Settings.Count ?? 0} settings / {_battles?.File.TextOverrides.Count ?? 0} text overrides";
             if (diff != null && diff.ChangeCount > 0) stats += $" / {diff.ChangeCount} map changes ({diff.Patches.Count} rooms)";
             // Absolute paths make the single line overflow and get truncated (QA experience #7) → put only the file name in the main text and the full path in a ToolTip.

@@ -5490,7 +5490,59 @@ public static class MapeditSelfTest
             }
             }
 
-            // [group: gameroot]
+            // [group: win-stamp]
+        if (Want("win-stamp"))
+        {
+            // task 48: a save must notice that data.win was rewritten while it was open. FileStamp is the pure part of that
+            // check: size+mtime are the fast path, the SHA-256 decides when they differ.
+            var stampDir = Path.Combine(Path.GetTempPath(), "ntl-win-stamp-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(stampDir);
+                var stampFile = Path.Combine(stampDir, "probe.bin");
+                var original = new byte[2048];
+                for (int i = 0; i < original.Length; i++) original[i] = (byte)(i * 7 + 1);
+                File.WriteAllBytes(stampFile, original);
+                var stampTime = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+                File.SetLastWriteTimeUtc(stampFile, stampTime);
+
+                var opened = FileStamp.Capture(stampFile);
+                Check(opened != null, "win-stamp: Capture returns a stamp for an existing file");
+                if (opened != null)
+                {
+                    var stamp = opened.Value;
+                    Check(!FileStamp.ChangedOnDisk(stampFile, stamp, out _),
+                        "win-stamp: an untouched file is not reported as changed");
+
+                    File.SetLastWriteTimeUtc(stampFile, stampTime.AddMinutes(5));
+                    Check(!FileStamp.ChangedOnDisk(stampFile, stamp, out _),
+                        "win-stamp: a touch (new mtime, identical bytes) is not a change");
+
+                    var edited = (byte[])original.Clone();
+                    edited[100] ^= 0xFF;
+                    File.WriteAllBytes(stampFile, edited);
+                    File.SetLastWriteTimeUtc(stampFile, stampTime.AddMinutes(10));
+                    var changed = FileStamp.ChangedOnDisk(stampFile, stamp, out var reason);
+                    Check(changed && reason.Contains("disk", StringComparison.Ordinal),
+                        "win-stamp: a same-length edit with a new mtime is caught, and the reason describes both sides");
+
+                    File.Delete(stampFile);
+                    Check(FileStamp.ChangedOnDisk(stampFile, stamp, out var gone) && gone.Contains("gone", StringComparison.Ordinal),
+                        "win-stamp: a deleted file is reported");
+                    Check(FileStamp.Capture(stampFile) == null, "win-stamp: Capture returns null for a missing file");
+                }
+            }
+            catch (Exception ex)
+            {
+                Check(false, "win-stamp exception: " + ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(stampDir, true); } catch { }
+            }
+        }
+
+        // [group: gameroot]
             if (Want("gameroot"))
             {
                 // task 31: MER's game-root probe used to be a hard-coded Steam path list, while builder Paths.DetectGameRoot walks
@@ -5632,6 +5684,7 @@ public static class MapeditSelfTest
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),
         new("bulk-fields",     "bulk property boxes refresh in place (task 20: no panel rebuild after a commit)", 9),
         new("gameroot",        "game root derived from the file / exe walk-up, so a portable install keeps live detection (task 31)", 12),
+        new("win-stamp",       "task 48: data.win identity on open, so a save notices an intervening redeploy (size+mtime fast path, hash decides touch vs edit)", 5),
         new("identity",        "self-test assembly identity / source content verification / assertion contract", 27),
     };
 
