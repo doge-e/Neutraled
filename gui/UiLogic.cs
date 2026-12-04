@@ -82,7 +82,9 @@ public static class UiLogic
         0 => null,
         2 => Localizer.T("发现冲突：详见日志与 conflicts.json"),
         3 => Localizer.T("原版基线校验未通过：先运行 --verify-backup 查看，或运行 --repair-backup --yes 修复"),
-        _ => Localizer.T("失败（退出码 {0}），详见日志", rc),
+        // Task 47: exit 1 is the catch-all for "the builder refused or crashed", and the log's last line is the real error.
+        // Name the three causes users actually hit, otherwise the GUI only shows "deploy failed (exit=1)" and they have nothing to act on.
+        _ => Localizer.T("失败（退出码 {0}）。常见原因：游戏正在运行（先退出 DELTARUNE）、输入 data.win 缺失、Neutraled\\api 不完整；日志最后一行是具体错误", rc),
     };
 
     // ==================== Game-log alerts (incremental truth: remember the offset, never re-report old errors) ====================
@@ -141,9 +143,12 @@ public static class UiLogic
         return list;
     }
 
+    // Task 47: the API writes its Chinese errors as "[错误] ..." (api/ntl_i18n_out.gml: out.err), and those lines never matched the English-only rule,
+    // so a Chinese run produced zero alerts for real errors. Keep the English forms for the builder/API English output.
     public static bool IsErrorLine(string line) =>
         line.Contains("ERROR", StringComparison.Ordinal)
         || line.Contains("[Error]", StringComparison.Ordinal)
+        || line.Contains("[错误]", StringComparison.Ordinal)
         || line.Contains("Exception", StringComparison.Ordinal);
 
     private static void WriteAlertsState(string statePath, string logPath, long len)

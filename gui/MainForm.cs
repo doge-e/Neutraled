@@ -797,6 +797,7 @@ public sealed class MainForm : Form
         ApplyCheckedState();
         var rc = await RunBuilderCmdAsync(DeployOptions.AppendFastDeploy(UiLogic.BuildArgs(UiLogic.ActionKind.Deploy, "all")));
         SetBusy(false, rc == 0 ? Localizer.T("部署完成") : Localizer.T("部署失败 (exit={0})", rc));
+        if (rc != 0) Log("  " + UiLogic.MessageForExit(rc, UiLogic.ActionKind.Deploy));
         UpdateDeployState();
         if (rc == 0) RefreshAlerts();
     }
@@ -869,6 +870,7 @@ public sealed class MainForm : Form
             sw.Stop();
             var el = $"{sw.Elapsed.TotalSeconds:F1}s";
             SetBusy(false, rc == 0 ? $"{Localizer.T("已启动游戏（通过 Steam）")} ({el})" : Localizer.T("启动失败 (exit={0})", rc));
+            if (rc != 0) Log("  " + UiLogic.MessageForExit(rc, UiLogic.ActionKind.Launch));
             // Task 46: this path deploys (or reuses a cached deploy) too, so the header badge must follow it. Without this the
             // badge kept saying "未部署（原版）" right next to "已启动游戏" until the chapter was switched or the GUI reopened.
             UpdateDeployState();
@@ -883,6 +885,7 @@ public sealed class MainForm : Form
             sw.Stop();
             var elapsed = $"{sw.Elapsed.TotalSeconds:F1}s";
             SetBusy(false, rc == 0 ? $"{Localizer.T("部署完成")} ({elapsed})" : Localizer.T("部署失败 (exit={0})", rc));
+            if (rc != 0) Log("  " + UiLogic.MessageForExit(rc, UiLogic.ActionKind.Deploy));
             UpdateDeployState();
             if (rc == 0) RefreshAlerts();
         }

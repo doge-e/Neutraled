@@ -255,6 +255,9 @@ public static class Headless
         Check("exit: 0 -> no message", UiLogic.MessageForExit(0, UiLogic.ActionKind.Deploy) == null);
         Check("exit: 2 -> conflict message", (UiLogic.MessageForExit(2, UiLogic.ActionKind.Conflicts) ?? "").Contains("冲突"));
         Check("exit: 3 -> baseline message", (UiLogic.MessageForExit(3, UiLogic.ActionKind.Deploy) ?? "").Contains("基线"));
+        Check("exit: 1 -> names the common causes (running game / missing data.win)",
+            (UiLogic.MessageForExit(1, UiLogic.ActionKind.Deploy) ?? "").Contains("游戏正在运行") &&
+            (UiLogic.MessageForExit(1, UiLogic.ActionKind.Deploy) ?? "").Contains("data.win"));
 
         // Alert offsets: first run silently establishes a baseline; after appending ERROR only the new lines are reported; a second run returns nothing
         var tmp = Path.Combine(Program.NeutraledRoot, ".tmp", "gui-headless-selftest");

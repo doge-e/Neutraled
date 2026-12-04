@@ -54,6 +54,9 @@ public static class Localizer
         ["部署中..."] = "Deploying...",
         ["部署完成"] = "Deploy done",
         ["部署失败 (exit={0})"] = "Deploy failed (exit={0})",
+        // Task 47: the catch-all exit code now names what the user can actually check.
+        ["失败（退出码 {0}）。常见原因：游戏正在运行（先退出 DELTARUNE）、输入 data.win 缺失、Neutraled\\api 不完整；日志最后一行是具体错误"] =
+            "Failed (exit {0}). Common causes: the game is running (quit DELTARUNE first), a missing input data.win, an incomplete Neutraled\\api; the last log line holds the exact error",
         ["恢复中..."] = "Restoring...",
         ["已恢复原版"] = "Restored to vanilla",
         ["恢复失败"] = "Restore failed",
