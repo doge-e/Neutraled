@@ -81,7 +81,8 @@ function ManifestPath([string]$chapter, [string]$name) {
     return (Join-Path $g ("chapter1_windows\Neutraled\" + $name))
 }
 function Run-Gui([string[]]$cmdArgs) {
-    $text = (& $Exe --game $g @cmdArgs 2>&1 | Out-String)
+    # Out-String wraps at the console width, which folded long JSON payloads (S14) into unparseable fragments.
+    $text = (& $Exe --game $g @cmdArgs 2>&1 | Out-String -Width 4096)
     return [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text }
 }
 
@@ -284,6 +285,49 @@ try {
     Check ($r.Exit -eq 0) "S12: the redeploy still exits 0 when the signature is locked (got $($r.Exit))"
     Check ($r.Text.Contains('写部署签名失败')) "S12: a locked signature file is reported instead of failing silently"
     Check ((Get-Content (SigPath 'root') -Raw) -eq $sigBefore) "S12: the signature file is unchanged after the failure"
+
+    # ── S13: a locked live during a per-chapter restore fails cleanly ─────────────────
+    $r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+    Check ($r.Exit -eq 0) "S13: chapter1 deploy before the lock test exits 0 (got $($r.Exit))"
+    $deployedCh1 = Sha (LivePath 'chapter1')
+    $fs = [IO.File]::Open((LivePath 'chapter1'), 'Open', 'Read', 'Read')
+    $r = Run-Gui @('--restore-chapter', 'chapter1')
+    $fs.Close()
+    $fs.Dispose()
+    Check ($r.Exit -eq 3) "S13: --restore-chapter on a locked live exits 3 (got $($r.Exit))"
+    Check ($r.Text.Contains('[错误] 还原 data.win 失败')) "S13: the failed step is named (data.win)"
+    Check ($r.Text.Contains('常见原因')) "S13: the error suggests the usual causes"
+    Check (-not ($r.Text -match 'at Neutraled\.Builder')) "S13: no .NET stack trace is printed"
+    Check ((Sha (LivePath 'chapter1')) -eq $deployedCh1) "S13: the failed restore leaves live as it was"
+    Check (Test-Path (SigPath 'chapter1')) "S13: the signature survives the failure (a retry stays possible)"
+    $r = Run-Gui @('--restore-chapter', 'chapter1')
+    Check ($r.Exit -eq 0) "S13: the retry after unlocking exits 0 (got $($r.Exit))"
+    Check (((Sha (LivePath 'chapter1')) -eq $vanCh1Sha) -and (-not (Test-Path (SigPath 'chapter1')))) "S13: the retry restores chapter1 and removes its signature"
+
+    # ── S14: a locked live during a JSON restore still emits parseable JSON ───────────
+    $r = Run-Gui @('--deploy', '--chapter', 'chapter1', '--no-root', '--no-update-check')
+    Check ($r.Exit -eq 0) "S14: chapter1 deploy before the JSON test exits 0 (got $($r.Exit))"
+    $fs = [IO.File]::Open((LivePath 'chapter1'), 'Open', 'Read', 'Read')
+    $rj = Run-Gui @('--restore-chapter', 'chapter1', '--json')
+    $fs.Close()
+    $fs.Dispose()
+    Check ($rj.Exit -eq 1) "S14: a failed JSON restore exits 1 (got $($rj.Exit))"
+    # The payload is pretty-printed (several lines start with '{'), so take the whole object between
+    # the first '{' and the last '}' instead of a single line.
+    $i = $rj.Text.IndexOf('{')
+    $jEnd = $rj.Text.LastIndexOf('}')
+    $jsonText = ''
+    if ($i -ge 0 -and $jEnd -gt $i) { $jsonText = $rj.Text.Substring($i, $jEnd - $i + 1) }
+    $parsed = $false
+    $msg = ''
+    if ($jsonText) {
+        try { $j = $jsonText | ConvertFrom-Json; $parsed = ($j.ok -eq $false); $msg = [string](@($j.failed)[0].message) } catch { }
+    }
+    Check $parsed "S14: the JSON payload is still emitted and reports ok=false"
+    Check ($msg.Contains('[错误]')) "S14: the failed chapter carries a readable message"
+    Check (-not ($rj.Text -match 'at Neutraled\.Builder')) "S14: no .NET stack trace in the JSON path"
+    $r = Run-Gui @('--restore-chapter', 'chapter1')
+    Check ($r.Exit -eq 0) "S14: cleanup restore exits 0 (got $($r.Exit))"
 }
 finally {
     if (-not $Keep) {

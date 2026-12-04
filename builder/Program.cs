@@ -2323,12 +2323,24 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
 
         if (!same)
         {
-            // C2: a restore overwrites live, so a live modified externally is archived first (invariant I5)
-            LiveEdits.ArchiveIfEdited(gameRoot, chapter, win, "restore");
-            File.Copy(backup, win, true);
-            // The backup is read-only, and File.Copy carries the read-only attribute over to live ⇒ restored game files become read-only,
-            // so editors / the next deployment must clear the attribute first. The restored live must be writable.
-            try { File.SetAttributes(win, FileAttributes.Normal); } catch { }
+            // Task 54: a locked live or a permission problem used to escape as an unhandled IOException, so the console got a
+            // .NET stack trace instead of the failed step. Fail here with the file that could not be written; the signature and
+            // the deploy session are untouched, so the user can close whatever holds the file and retry.
+            try
+            {
+                // C2: a restore overwrites live, so a live modified externally is archived first (invariant I5)
+                LiveEdits.ArchiveIfEdited(gameRoot, chapter, win, "restore");
+                File.Copy(backup, win, true);
+                // The backup is read-only, and File.Copy carries the read-only attribute over to live ⇒ restored game files become read-only,
+                // so editors / the next deployment must clear the attribute first. The restored live must be writable.
+                try { File.SetAttributes(win, FileAttributes.Normal); } catch { }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(L("[错误] 还原 data.win 失败: {0}（{1}）", win, ex.Message));
+                Console.WriteLine(L("       常见原因：游戏或编辑器仍占用该文件（先退出 DELTARUNE / 关闭编辑器）、文件只读、或没有写入权限；处理好后重试即可"));
+                return 3;
+            }
             Console.WriteLine(L("已恢复原版 data.win <- {0}", backup));
         }
         else Console.WriteLine(L("data.win 与原版一致（内容哈希相同，跳过）"));
@@ -2396,12 +2408,23 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
                 var oldOut = Console.Out;
                 int one;
                 try { Console.SetOut(sw); one = RestoreChapter(gameRoot, ch, dryRun); }
+                catch (Exception ex)
+                {
+                    // Task 54: stdout is the buffer here; write through Console so the reason lands in the JSON "message"
+                    // field instead of throwing the whole payload away.
+                    Console.WriteLine(L("[错误] 还原 {0} 失败: {1}", ch, ex.Message));
+                    one = 3;
+                }
                 finally { Console.SetOut(oldOut); }
                 if (one == 0) restored.Add(ch);
                 else
                 {
-                    var detail = sw.ToString().Replace("\r\n", "\n").Trim()
-                        .Split('\n').LastOrDefault(l => l.Trim().Length > 0) ?? "";
+                    // Task 54: prefer the line that actually states the error over the last hint line
+                    // (the write failure prints "[错误] ..." followed by a "常见原因" hint).
+                    var allLines = sw.ToString().Replace("\r\n", "\n").Split('\n')
+                        .Where(l => l.Trim().Length > 0).ToList();
+                    var detail = allLines.LastOrDefault(l => l.TrimStart().StartsWith("[错误]") || l.TrimStart().StartsWith("[Error]"))
+                        ?? allLines.LastOrDefault() ?? "";
                     failed.Add(new { chapter = ch, message = detail.Trim() });
                 }
             }
@@ -2412,7 +2435,16 @@ lines.Add(L("  --export-shaders <data.win> <mod 章节目录> [--base <基线>] 
         }
 
         if (!chapter.Equals("all", StringComparison.OrdinalIgnoreCase))
-            return RestoreChapter(gameRoot, chapter, dryRun);
+        {
+            // Task 54: last-resort guard, so a failure below RestoreChapter's own write step (external files, signature
+            // removal) still ends with a readable line instead of a stack trace.
+            try { return RestoreChapter(gameRoot, chapter, dryRun); }
+            catch (Exception ex)
+            {
+                Console.WriteLine(L("[错误] 还原 {0} 失败: {1}", chapter, ex.Message));
+                return 3;
+            }
+        }
 
         int rc = 0, ok = 0;
         var suffix = dryRun ? L("（预演，不写盘）") : "";
