@@ -5909,6 +5909,213 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: room-tile-refs]
+            if (Want("room-tile-refs"))
+            {
+            // ---------------- Task 64: room legacy tile / tileset references ----------------
+            try
+            {
+                using var rtGame = new GameData(liveWin);
+                var rtData = rtGame.Data;
+
+                var rtScan = RoomTileScanner.Scan(rtData);
+                int rtLegacyTilesetUses = rtScan.TilesetUses.Count(u => u.Legacy);
+                Check(rtScan.LegacyTiles > 0 && rtScan.SpriteUses.Count > 0 &&
+                      rtScan.LegacyTiles == rtScan.SpriteUses.Count + rtLegacyTilesetUses + rtScan.UnresolvedLegacyTiles,
+                    $"room-tile-refs: every legacy tile is a sprite use, a tileset use or counted unresolved (tiles={rtScan.LegacyTiles}, sprites={rtScan.SpriteUses.Count}, unresolved={rtScan.UnresolvedLegacyTiles})");
+                Check(rtScan.NativeLayers >= 1 && rtScan.TilesetUses.Any(u => u.NativeLayer) &&
+                      rtScan.NativeLayers == rtScan.TilesetUses.Count(u => u.NativeLayer) +
+                          rtScan.UnresolvedNativeLayers,
+                    $"room-tile-refs: native tile layers either name a tileset or are counted unresolved (layers={rtScan.NativeLayers}, unresolved={rtScan.UnresolvedNativeLayers})");
+
+                var rtRooms = rtData.Rooms.Where(r => r != null)
+                    .ToDictionary(r => GameData.Name(r!.Name), r => r!, StringComparer.OrdinalIgnoreCase);
+                bool rtPositionsOk = rtScan.SpriteUses.Count > 0;
+                foreach (var hit in rtScan.SpriteUses)
+                {
+                    if (!rtPositionsOk) break;
+                    if (!rtRooms.TryGetValue(hit.RoomName, out var room) || room.Layers == null ||
+                        hit.LayerIndex < 0 || hit.LayerIndex >= room.Layers.Count)
+                    { rtPositionsOk = false; break; }
+                    var list = room.Layers[hit.LayerIndex]?.AssetsData?.LegacyTiles;
+                    if (list == null || hit.TileIndex < 0 || hit.TileIndex >= list.Count) { rtPositionsOk = false; break; }
+                    var tile = list[hit.TileIndex];
+                    if (tile == null ||
+                        !string.Equals(GameData.Name(tile.SpriteDefinition?.Name), hit.SpriteName, StringComparison.OrdinalIgnoreCase) ||
+                        tile.X != hit.X || tile.Y != hit.Y)
+                    { rtPositionsOk = false; break; }
+                }
+                Check(rtPositionsOk,
+                    "room-tile-refs: every sprite use points back at the stored tile (same layer/index/sprite and stored X,Y, no invented coordinate)");
+
+                bool rtNativeOk = false;
+                foreach (var hit in rtScan.TilesetUses.Where(u => u.NativeLayer))
+                {
+                    if (!rtRooms.TryGetValue(hit.RoomName, out var room) || room.Layers == null ||
+                        hit.LayerIndex < 0 || hit.LayerIndex >= room.Layers.Count) continue;
+                    var tiles = room.Layers[hit.LayerIndex]?.TilesData;
+                    if (tiles?.Background == null) continue;
+                    rtNativeOk = string.Equals(GameData.Name(tiles.Background.Name), hit.BackgroundName, StringComparison.OrdinalIgnoreCase) &&
+                                 tiles.TilesX == hit.TilesX && tiles.TilesY == hit.TilesY;
+                    if (rtNativeOk) break;
+                }
+                Check(rtNativeOk,
+                    "room-tile-refs: a native use names the layer's tileset and carries the real grid size, not a per-cell coordinate");
+
+                var rtGraph = ResourceReferenceGraph.Build(rtGame, includeGml: false);
+                var rtSpriteEdges = rtGraph.References.Where(e => e.Kind == ResourceReferenceKind.RoomLegacyTile).ToList();
+                var rtTilesetEdges = rtGraph.References.Where(e => e.Kind == ResourceReferenceKind.RoomTileset).ToList();
+                Check(rtSpriteEdges.Count == rtScan.SpriteUses.Count &&
+                      rtTilesetEdges.Count == rtScan.TilesetUses.Count &&
+                      rtGraph.UnresolvedLegacyTiles == rtScan.UnresolvedLegacyTiles &&
+                      rtGraph.UnresolvedTileLayers == rtScan.UnresolvedNativeLayers &&
+                      rtGraph.UnreadableTileLayers == rtScan.UnreadableNativeLayers,
+                    "room-tile-refs: the graph consumes the same scan - one edge per use and the same unresolved/unreadable counts");
+                Check(rtSpriteEdges.All(e => e.Directness == ResourceReferenceDirectness.Direct &&
+                                             e.Confidence == ResourceReferenceConfidence.Confirmed &&
+                                             e.Status == ResourceScanStatus.Scanned &&
+                                             e.Scanner == "model:room.legacyTile" &&
+                                             e.SourceAssetKind == "room legacy tile" &&
+                                             e.Location != null && e.Location.StartsWith("layer ", StringComparison.Ordinal) &&
+                                             e.Location.Contains("legacy tile", StringComparison.Ordinal)) &&
+                      rtSpriteEdges.All(e => e.Source.Family == ResourceFamily.Room && e.Target.Family == ResourceFamily.Sprite),
+                    "room-tile-refs: tile -> sprite edges are direct confirmed room references labelled by layer and tile slot");
+                Check(rtTilesetEdges.All(e => e.Directness == ResourceReferenceDirectness.Direct &&
+                                              e.Scanner == "model:room.tileset" &&
+                                              e.Target.Family == ResourceFamily.Background &&
+                                              (e.SourceAssetKind == "room tile layer" || e.SourceAssetKind == "room legacy tile") &&
+                                              (e.Location == null || !e.Location.Contains("legacy tile", StringComparison.Ordinal) ||
+                                               e.Location.StartsWith("layer ", StringComparison.Ordinal))) &&
+                      rtTilesetEdges.Any(e => e.SourceAssetKind == "room tile layer" &&
+                                               e.Location != null && e.Location.EndsWith(" tileset", StringComparison.Ordinal)),
+                    "room-tile-refs: tilesets are direct room -> background edges, and a native layer says so in its location");
+
+                var rtIndex = new ResourceWorkbenchIndex(rtData);
+                bool rtAgree = true;
+                int rtSampled = 0;
+                foreach (var name in rtScan.SpriteUses.Select(u => u.SpriteName).Distinct(StringComparer.Ordinal).Take(25))
+                {
+                    var direct = rtIndex.DirectTileUses(name);
+                    int expected = rtGraph.Incoming(new ResourceIdentity(ResourceFamily.Sprite, null, name))
+                        .Count(e => e.Kind == ResourceReferenceKind.RoomLegacyTile);
+                    if (direct.Count != expected || direct.Any(d => !string.Equals(d.SpriteName, name, StringComparison.OrdinalIgnoreCase)))
+                    { rtAgree = false; break; }
+                    rtSampled++;
+                }
+                Check(rtSampled > 0 && rtAgree,
+                    "room-tile-refs: the workbench's direct tile query agrees with the graph for every sampled sprite");
+                bool rtTilesetAgree = true;
+                int rtTilesetsSampled = 0;
+                foreach (var name in rtScan.TilesetUses.Select(u => u.BackgroundName).Distinct(StringComparer.Ordinal).Take(10))
+                {
+                    int expected = rtGraph.Incoming(new ResourceIdentity(ResourceFamily.Background, null, name))
+                        .Count(e => e.Kind == ResourceReferenceKind.RoomTileset);
+                    if (rtIndex.RoomsUsingTileset(name).Count != expected) { rtTilesetAgree = false; break; }
+                    rtTilesetsSampled++;
+                }
+                Check(rtTilesetsSampled > 0 && rtTilesetAgree,
+                    "room-tile-refs: the workbench's tileset reverse query agrees with the graph");
+                var rtFirstSprite = rtScan.SpriteUses[0].SpriteName;
+                Check(rtIndex.DirectTileUses(rtFirstSprite.ToUpperInvariant()).Count ==
+                          rtIndex.DirectTileUses(rtFirstSprite).Count &&
+                      rtIndex.DirectTileUses("spr_task64_no_such_sprite").Count == 0 &&
+                      rtIndex.RoomsUsingTileset("bg_task64_no_such_tileset").Count == 0,
+                    "room-tile-refs: both reverse queries are case-insensitive and unknown names answer empty");
+
+                Check(ResourceWorkbenchIndex.CoverageNote.Contains("tile", StringComparison.Ordinal) &&
+                      ResourceWorkbenchIndex.CoverageNote.Contains("does not mean the resource is unused", StringComparison.Ordinal) &&
+                      !ResourceWorkbenchIndex.CoverageNote.Contains("tile graphics", StringComparison.Ordinal) &&
+                      ResourceReferenceGraph.CoverageNote.Contains("tile placement", StringComparison.Ordinal) &&
+                      !ResourceReferenceGraph.CoverageNote.Contains("Not scanned: tile graphics", StringComparison.Ordinal),
+                    "room-tile-refs: the coverage caption includes tile references and still refuses the unused reading");
+
+                var rtNativeRoom = rtData.Rooms.FirstOrDefault(r =>
+                    r?.Layers?.Any(l => l?.TilesData?.Background != null) == true);
+                bool rtRoomDetailOk = false;
+                if (rtNativeRoom != null)
+                {
+                    string tileset = GameData.Name(rtNativeRoom.Layers!.First(l => l?.TilesData?.Background != null)!
+                        .TilesData!.Background!.Name);
+                    var info = ResourceWorkbenchIndex.DescribeRoom(rtNativeRoom);
+                    rtRoomDetailOk = info.TileLayers >= 1 &&
+                                     ResourceWorkbenchIndex.TilesetsOf(rtNativeRoom)
+                                         .Contains(tileset, StringComparer.OrdinalIgnoreCase);
+                }
+                Check(rtRoomDetailOk,
+                    "room-tile-refs: room detail reports its native tile layer and names the tileset it uses");
+
+                // Synthetic fixture: the real chapter may never store a background-mode or dangling legacy tile.
+                var rtSprite = new UndertaleSprite { Name = new UndertaleString("spr_task64_tile") };
+                var rtUnknownSprite = new UndertaleSprite { Name = new UndertaleString("spr_task64_unknown") };
+                var rtBackground = new UndertaleBackground { Name = new UndertaleString("bg_task64_tiles") };
+                var rtTemplate = rtData.Rooms.First(r => r != null);
+                var rtFixture = RoomEdit.CreateBlankRoom(rtData, rtTemplate, "room_task64_fixture");
+                var rtAssets = RoomEdit.AddAssetsLayer(rtData, rtFixture, "Assets", 0).AssetsData!;
+                rtAssets.LegacyTiles.Add(new UndertaleRoom.Tile
+                    { SpriteDefinition = rtSprite, X = 5, Y = 6 });
+                rtAssets.LegacyTiles.Add(new UndertaleRoom.Tile
+                    { BackgroundDefinition = rtBackground, X = 7, Y = 8 });
+                rtAssets.LegacyTiles.Add(new UndertaleRoom.Tile());
+                rtAssets.LegacyTiles.Add(new UndertaleRoom.Tile
+                    { SpriteDefinition = rtUnknownSprite, X = 9, Y = 10 });
+                var rtNameless = RoomEdit.CreateBlankRoom(rtData, rtTemplate, "room_task64_nameless");
+                rtNameless.Name = null;
+                RoomEdit.AddAssetsLayer(rtData, rtNameless, "Assets", 0).AssetsData!.LegacyTiles
+                    .Add(new UndertaleRoom.Tile { SpriteDefinition = rtSprite });
+
+                var rtNative = RoomEdit.CreateBlankRoom(rtData, rtTemplate, "room_task64_native");
+                rtNative.Layers.Add(new UndertaleRoom.Layer
+                {
+                    LayerName = new UndertaleString("Native"),
+                    LayerType = UndertaleRoom.LayerType.Tiles,
+                    Data = new UndertaleRoom.Layer.LayerTilesData
+                    {
+                        Background = rtBackground,
+                        TileData = new[] { new uint[] { 1, 0 }, new uint[] { 0, 2 } },
+                        TilesX = 2,
+                        TilesY = 2,
+                    },
+                });
+                rtNative.Layers.Add(new UndertaleRoom.Layer
+                {
+                    LayerName = new UndertaleString("NoTileset"),
+                    LayerType = UndertaleRoom.LayerType.Tiles,
+                    Data = new UndertaleRoom.Layer.LayerTilesData { TileData = new[] { new uint[] { 0 } } },
+                });
+                rtNative.Layers.Add(new UndertaleRoom.Layer
+                {
+                    LayerName = new UndertaleString("NoCells"),
+                    LayerType = UndertaleRoom.LayerType.Tiles,
+                    Data = new UndertaleRoom.Layer.LayerTilesData { Background = rtBackground, TileData = null, TilesX = 4, TilesY = 3 },
+                });
+
+                // rtUnknownSprite is deliberately absent from the sprite list: the tile points at a resource the
+                // model does not contain, so the scanner must count it instead of inventing an identity.
+                var rtSyn = RoomTileScanner.Scan(new[] { rtFixture, rtNameless, rtNative },
+                    new[] { rtSprite }, new[] { rtBackground });
+                Check(rtSyn.LegacyTiles == 5 && rtSyn.SpriteUses.Count == 1 && rtSyn.UnresolvedLegacyTiles == 3 &&
+                      rtSyn.SpriteUses[0].SpriteName == "spr_task64_tile" &&
+                      rtSyn.SpriteUses[0].X == 5 && rtSyn.SpriteUses[0].Y == 6,
+                    $"room-tile-refs: sprite mode, background fallback and dangling/nameless tiles are separated (tiles={rtSyn.LegacyTiles}, sprites={rtSyn.SpriteUses.Count}, unresolved={rtSyn.UnresolvedLegacyTiles})");
+                var rtLegacyTileset = rtSyn.TilesetUses.FirstOrDefault(u => u.Legacy);
+                Check(rtLegacyTileset != null && rtLegacyTileset.BackgroundName == "bg_task64_tiles" &&
+                      rtLegacyTileset.X == 7 && rtLegacyTileset.Y == 8,
+                    "room-tile-refs: a legacy background-mode tile resolves to a tileset and keeps its stored position");
+                Check(rtSyn.NativeLayers == 3 && rtSyn.UnresolvedNativeLayers == 1 && rtSyn.UnreadableNativeLayers == 1 &&
+                      rtSyn.TilesetUses.Count(u => u.NativeLayer) == 2 &&
+                      rtSyn.TilesetUses.Any(u => u.NativeLayer && u.Cells == 2 && u.TilesX == 2 && u.TilesY == 2) &&
+                      rtSyn.TilesetUses.Any(u => u.NativeLayer && u.Cells == -1 && u.TilesX == 4),
+                    "room-tile-refs: native layers keep tileset identity, grid size and cell state, and count a missing tileset instead of inventing one");
+                Check(rtSyn.RoomsWithTiles == 3 && rtSyn.SpriteUses.Concat(rtSyn.TilesetUses)
+                          .All(u => u.RoomName.Length > 0),
+                    "room-tile-refs: the nameless room contributes only unresolved tiles, and every use names a real room");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "room-tile-refs exception: " + ex.Message);
+            }
+            }
+
             // [group: asset-layer-refs]
             if (Want("asset-layer-refs"))
             {
@@ -6593,6 +6800,7 @@ public static class MapeditSelfTest
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
+        new("room-tile-refs", "task 64: room legacy tile and tileset references (directness, unresolved, reverse queries)", 16),
         new("asset-layer-refs", "task 63: room asset-layer sprite and nine-slice references (directness, unresolved, coverage)", 15),
         new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, texture slots, room preview, object/room references, coverage note)", 18),
         new("gml-sprite-refs", "task 58: static GML sprite references (sprite slots vs name-only matches, comments / strings / identifier boundaries)", 26),

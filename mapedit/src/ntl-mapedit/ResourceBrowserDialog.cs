@@ -405,6 +405,7 @@ internal sealed class ResourceBrowserDialog : Form
 
     private const int MaxGmlRows = 200;
     private const int MaxAssetLayerRows = 50;
+    private const int MaxTileRows = 50;
 
     /// <summary>
     /// Task 58 (T58-C): append the GML hits below the model-derived object/room list and say, in the title,
@@ -609,6 +610,7 @@ internal sealed class ResourceBrowserDialog : Form
             case "sprites": ShowSpriteDetail(row.Name, ref detail); break;
             case "objects": ShowObjectDetail(row.Name, ref detail); break;
             case "rooms": ShowRoomDetail(row.Name, ref detail); break;
+            case "backgrounds": ShowBackgroundDetail(row.Name, ref detail); break;
         }
         _detail.Text = detail;
     }
@@ -626,8 +628,9 @@ internal sealed class ResourceBrowserDialog : Form
         var objects = _index.ObjectsUsingSprite(name);
         var rooms = _index.RoomsUsingSprite(name);
         var direct = _index.DirectAssetLayerUses(name);
-        string title = MerLang.T("{0} object(s) use it · {1} room(s) place them · {2} asset-layer placement(s)",
-            objects.Count, rooms.Count, direct.Count);
+        var tiles = _index.DirectTileUses(name);
+        string title = MerLang.T("{0} object(s) use it · {1} room(s) place them · {2} asset-layer placement(s) · {3} tile placement(s)",
+            objects.Count, rooms.Count, direct.Count, tiles.Count);
         foreach (var obj in objects) AddReference(MerLang.T("[object] {0}", obj), null);
         foreach (var room in rooms) AddReference(MerLang.T("[room] {0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
         int shownDirect = 0;
@@ -640,7 +643,17 @@ internal sealed class ResourceBrowserDialog : Form
         }
         if (direct.Count > shownDirect)
             AddReference(MerLang.T("(only the first {0} of {1} asset-layer placements are listed)", shownDirect, direct.Count), null);
-        if (objects.Count == 0 && rooms.Count == 0 && direct.Count == 0)
+        int shownTiles = 0;
+        foreach (var use in tiles)
+        {
+            if (shownTiles >= MaxTileRows) break;
+            string layer = use.LayerName.Length > 0 ? use.LayerName : MerLang.T("layer {0}", use.LayerIndex);
+            AddReference(MerLang.T("[tile] {0} · {1} · at {2},{3}", use.RoomName, layer, use.X, use.Y), use.RoomName);
+            shownTiles++;
+        }
+        if (tiles.Count > shownTiles)
+            AddReference(MerLang.T("(only the first {0} of {1} tile placements are listed)", shownTiles, tiles.Count), null);
+        if (objects.Count == 0 && rooms.Count == 0 && direct.Count == 0 && tiles.Count == 0)
             AddReference(MerLang.T("(no object or room reference in the scanned model families)"), null);
         AppendGmlReferences(name, title);
         detail += Environment.NewLine + GmlSummaryText();
@@ -696,12 +709,37 @@ internal sealed class ResourceBrowserDialog : Form
             : MerLang.T("tiles: unavailable (a tile or asset layer has no data object)"));
         detail += Environment.NewLine + MerLang.T("asset-layer sprites: {0} · nine-slice: {1}",
             info.AssetSprites, info.NineSlices);
+        var tilesets = ResourceWorkbenchIndex.TilesetsOf(room);
+        detail += Environment.NewLine + MerLang.T("tilesets: {0}",
+            tilesets.Count == 0 ? MerLang.T("(none)") : string.Join(", ", tilesets));
         if (!rendered) detail += Environment.NewLine + MerLang.T("Room preview unavailable (render failed).");
         if (_openRoom != null)
         {
             _refsTitle.Text = MerLang.T("Double-click to open this room in the editor");
             AddReference(MerLang.T("room: {0}", name), name);
         }
+    }
+
+    /// <summary>Background page: every room that names this tileset (native layer or legacy background tile).</summary>
+    private void ShowBackgroundDetail(string name, ref string detail)
+    {
+        var uses = _index.RoomsUsingTileset(name);
+        string title = MerLang.T("Used as a tileset by {0} room(s)", uses.Count);
+        _refsTitle.Text = title;
+        int shown = 0;
+        foreach (var use in uses)
+        {
+            if (shown >= MaxTileRows) break;
+            string layer = use.LayerName.Length > 0 ? use.LayerName : MerLang.T("layer {0} tileset", use.LayerIndex);
+            AddReference(MerLang.T("[tileset] {0} · {1}", use.RoomName, layer), use.RoomName);
+            shown++;
+        }
+        if (uses.Count > shown)
+            AddReference(MerLang.T("(only the first {0} of {1} tile placements are listed)", shown, uses.Count), null);
+        if (uses.Count == 0)
+            AddReference(MerLang.T("(no scanned room names this tileset)"), null);
+        detail += Environment.NewLine + Environment.NewLine + MerLang.T("References: ") +
+            MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
 
     /// <summary>

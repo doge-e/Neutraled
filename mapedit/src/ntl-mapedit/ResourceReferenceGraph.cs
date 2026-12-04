@@ -17,6 +17,12 @@ internal enum ResourceReferenceKind
 
     /// <summary>A room's asset layer places a sprite directly (sprite instance or nine-slice instance).</summary>
     RoomAssetSprite,
+
+    /// <summary>A room's legacy asset-layer tile names a sprite (DELTARUNE's sprite-mode tiles).</summary>
+    RoomLegacyTile,
+
+    /// <summary>A room names a tileset background (native tile layer or a legacy background-mode tile).</summary>
+    RoomTileset,
 }
 
 /// <summary>
@@ -74,6 +80,7 @@ internal sealed record ResourceReference(
 /// * object -> sprite comes from the parsed model (<c>object.Sprite</c>);
 /// * room instance -> object comes from the parsed model (instance layers);
 /// * room asset-layer sprite/nine-slice -> sprite comes from <see cref="AssetLayerScanner"/> (task 63);
+/// * room legacy tile -> sprite and room tileset -> background come from <see cref="RoomTileScanner"/> (task 64);
 /// * GML -> sprite comes from <see cref="GmlSpriteReferenceIndex"/>, and is included only once that scan
 ///   has actually run; an un-scanned graph reports the GML family as not scanned instead of empty.
 ///
@@ -95,13 +102,19 @@ internal sealed class ResourceReferenceGraph
         bool gmlScanned,
         bool gmlPartial,
         int unresolvedGmlAssets,
-        int unresolvedAssetLayerInstances)
+        int unresolvedAssetLayerInstances,
+        int unresolvedLegacyTiles,
+        int unresolvedTileLayers,
+        int unreadableTileLayers)
     {
         References = references;
         GmlScanned = gmlScanned;
         GmlPartial = gmlPartial;
         UnresolvedGmlAssets = unresolvedGmlAssets;
         UnresolvedAssetLayerInstances = unresolvedAssetLayerInstances;
+        UnresolvedLegacyTiles = unresolvedLegacyTiles;
+        UnresolvedTileLayers = unresolvedTileLayers;
+        UnreadableTileLayers = unreadableTileLayers;
         foreach (var edge in references)
         {
             if (!_outgoing.TryGetValue(edge.Source, out var outs))
@@ -131,19 +144,30 @@ internal sealed class ResourceReferenceGraph
     /// </summary>
     public int UnresolvedAssetLayerInstances { get; }
 
+    /// <summary>Legacy tiles whose sprite/background could not be resolved (no edge, counted not guessed).</summary>
+    public int UnresolvedLegacyTiles { get; }
+
+    /// <summary>Native tile layers with no usable tileset background.</summary>
+    public int UnresolvedTileLayers { get; }
+
+    /// <summary>Native tile layers that carry a tileset but no cell data object.</summary>
+    public int UnreadableTileLayers { get; }
+
     /// <summary>
     /// Coverage caption for anything that shows reference answers. It states what was scanned and what was
     /// not, and explicitly refuses the "unused" reading of an empty answer.
     /// </summary>
     public const string CoverageNote =
-        "Reference coverage: object -> sprite, room instance -> object, and room asset-layer sprite / nine-slice " +
-        "placements come from the parsed model. GML sprite references are included only after the static GML scan " +
-        "has run; that scan reads scripts, object events and room creation code, excludes comments and string " +
-        "literals, and is static recognition rather than a complete runtime analysis. Direct references name the " +
-        "sprite itself (asset-layer placement, room content, GML slot); an object's sprite slot is indirect " +
-        "because runtime code can override it. Not scanned: tile graphics, backgrounds, asset-layer sequences, " +
-        "particle systems and text items, and code that failed to decompile. An empty answer means nothing was " +
-        "found in the scanned range — it does not mean the resource is unused.";
+        "Reference coverage: object -> sprite, room instance -> object, room asset-layer sprite / nine-slice " +
+        "placements, and room legacy tile -> sprite or tileset -> background references come from the parsed " +
+        "model. GML sprite references are included only after the static GML scan has run; that scan reads " +
+        "scripts, object events and room creation code, excludes comments and string literals, and is static " +
+        "recognition rather than a complete runtime analysis. Direct references name the sprite or tileset " +
+        "itself (asset-layer placement, tile placement, room content, GML slot); an object's sprite slot is " +
+        "indirect because runtime code can override it. Not scanned: background layers, per-pixel tile " +
+        "decoding, asset-layer sequences, particle systems and text items, and code that failed to " +
+        "decompile. An empty answer means nothing was found in the scanned range — it does not mean the " +
+        "resource is unused.";
 
     /// <summary>Edges whose source is this identity (model scan order inside each scanner).</summary>
     public IReadOnlyList<ResourceReference> Outgoing(ResourceIdentity? source) =>
@@ -254,6 +278,39 @@ internal sealed class ResourceReferenceGraph
                 ResourceReferenceDirectness.Direct));
         }
 
+        // Task 64: room tiles name image resources either per legacy tile (sprite mode) or per native layer
+        // (one tileset background). Geometry stays out of the identity: the location is a layer/tile slot, not
+        // an invented room coordinate.
+        var tileScan = RoomTileScanner.Scan(data);
+        foreach (var hit in tileScan.SpriteUses)
+        {
+            references.Add(new ResourceReference(
+                new ResourceIdentity(ResourceFamily.Room, layerSource, hit.RoomName),
+                new ResourceIdentity(ResourceFamily.Sprite, layerSource, hit.SpriteName),
+                ResourceReferenceKind.RoomLegacyTile,
+                "room legacy tile",
+                "layer " + hit.LayerIndex + " legacy tile " + hit.TileIndex,
+                ResourceReferenceConfidence.Confirmed,
+                "model:room.legacyTile",
+                ResourceScanStatus.Scanned,
+                ResourceReferenceDirectness.Direct));
+        }
+        foreach (var hit in tileScan.TilesetUses)
+        {
+            references.Add(new ResourceReference(
+                new ResourceIdentity(ResourceFamily.Room, layerSource, hit.RoomName),
+                new ResourceIdentity(ResourceFamily.Background, layerSource, hit.BackgroundName),
+                ResourceReferenceKind.RoomTileset,
+                hit.NativeLayer ? "room tile layer" : "room legacy tile",
+                hit.NativeLayer
+                    ? "layer " + hit.LayerIndex + " tileset"
+                    : "layer " + hit.LayerIndex + " legacy tile " + hit.TileIndex,
+                ResourceReferenceConfidence.Confirmed,
+                "model:room.tileset",
+                ResourceScanStatus.Scanned,
+                ResourceReferenceDirectness.Direct));
+        }
+
         bool gmlScanned = false;
         bool gmlPartial = false;
         int unresolved = 0;
@@ -300,7 +357,8 @@ internal sealed class ResourceReferenceGraph
         }
 
         return new ResourceReferenceGraph(references, gmlScanned, gmlPartial, unresolved,
-            unresolvedAssetLayerInstances);
+            unresolvedAssetLayerInstances, tileScan.UnresolvedLegacyTiles, tileScan.UnresolvedNativeLayers,
+            tileScan.UnreadableNativeLayers);
     }
 
     /// <summary>Maps a GML asset caption back to an identity; unknown captions are counted, never guessed.</summary>

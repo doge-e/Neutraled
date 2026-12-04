@@ -48,9 +48,11 @@ internal sealed record RoomWorkbenchInfo(
 ///
 /// The reference answers are deliberately partial: <see cref="ResourceUsage.Build"/> only indexes
 /// objects -> sprite and room instances -> object, <see cref="AssetLayerScanner"/> adds room asset-layer
-/// sprite/nine-slice placements, and the GML scan adds code references. Tile graphics, backgrounds,
-/// asset-layer sequences, particle systems and text items are NOT scanned, and <see cref="CoverageNote"/>
-/// must stay visible wherever these answers are shown — a short list must not read as "nothing else uses this".
+/// sprite/nine-slice placements, <see cref="RoomTileScanner"/> adds legacy tile -> sprite and tileset ->
+/// background references, and the GML scan adds code references. Background layers, per-pixel tile
+/// decoding, asset-layer sequences, particle systems and text items are NOT scanned, and
+/// <see cref="CoverageNote"/> must stay visible wherever these answers are shown — a short list must not
+/// read as "nothing else uses this".
 /// </summary>
 internal sealed class ResourceWorkbenchIndex
 {
@@ -60,12 +62,15 @@ internal sealed class ResourceWorkbenchIndex
     private readonly Dictionary<string, IReadOnlyList<ObjectUse>> _roomsBySprite = new(StringComparer.OrdinalIgnoreCase);
     private AssetLayerScanReport? _assetLayerScan;
     private Dictionary<string, IReadOnlyList<AssetLayerReference>>? _directBySprite;
+    private RoomTileScanReport? _tileScan;
+    private Dictionary<string, IReadOnlyList<RoomTileUse>>? _directTilesBySprite;
+    private Dictionary<string, IReadOnlyList<RoomTileUse>>? _roomsByTileset;
 
     public ResourceWorkbenchIndex(UndertaleData data) => _data = data;
 
     /// <summary>Shown under every reference list so a short answer is never mistaken for a complete one.</summary>
     public const string CoverageNote =
-        "Reference coverage: object -> sprite, room instance -> object, and room asset-layer sprite / nine-slice placements come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. Direct references name the sprite itself; an object's sprite slot is indirect because runtime code can override it. The following are not scanned: tile graphics, backgrounds, asset-layer sequences, particle systems and text items, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused.";
+        "Reference coverage: object -> sprite, room instance -> object, room asset-layer sprite / nine-slice placements, and room legacy tile -> sprite or tileset -> background references come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. Direct references name the sprite or tileset itself; an object's sprite slot is indirect because runtime code can override it. The following are not scanned: background layers, per-pixel tile decoding, asset-layer sequences, particle systems and text items, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused.";
 
     /// <summary>One-line caption for a GML hit: where it was found and which syntactic slot matched.</summary>
     public static string GmlReferenceLine(GmlSpriteReference hit)
@@ -168,6 +173,78 @@ internal sealed class ResourceWorkbenchIndex
                 kv => (IReadOnlyList<AssetLayerReference>)kv.Value, StringComparer.OrdinalIgnoreCase);
         }
         return _directBySprite.TryGetValue(spriteName, out var found) ? found : Array.Empty<AssetLayerReference>();
+    }
+
+    /// <summary>One tile scan shared by the direct-tile and tileset queries (built on first use).</summary>
+    public RoomTileScanReport TileScan => _tileScan ??= RoomTileScanner.Scan(_data);
+
+    /// <summary>
+    /// Every legacy tile that names this sprite, in model order. These are direct references from the room's
+    /// tile data; a native tile layer never appears here because it names a tileset, not a sprite.
+    /// </summary>
+    public IReadOnlyList<RoomTileUse> DirectTileUses(string spriteName)
+    {
+        if (string.IsNullOrWhiteSpace(spriteName)) return Array.Empty<RoomTileUse>();
+        if (_directTilesBySprite == null)
+        {
+            var map = new Dictionary<string, List<RoomTileUse>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hit in TileScan.SpriteUses)
+            {
+                if (!map.TryGetValue(hit.SpriteName, out var list))
+                    map[hit.SpriteName] = list = new List<RoomTileUse>();
+                list.Add(hit);
+            }
+            _directTilesBySprite = map.ToDictionary(kv => kv.Key,
+                kv => (IReadOnlyList<RoomTileUse>)kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        return _directTilesBySprite.TryGetValue(spriteName, out var found)
+            ? found : Array.Empty<RoomTileUse>();
+    }
+
+    /// <summary>Rooms whose native tile layer or legacy background-mode tile names this tileset background.</summary>
+    public IReadOnlyList<RoomTileUse> RoomsUsingTileset(string backgroundName)
+    {
+        if (string.IsNullOrWhiteSpace(backgroundName)) return Array.Empty<RoomTileUse>();
+        if (_roomsByTileset == null)
+        {
+            var map = new Dictionary<string, List<RoomTileUse>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hit in TileScan.TilesetUses)
+            {
+                if (!map.TryGetValue(hit.BackgroundName, out var list))
+                    map[hit.BackgroundName] = list = new List<RoomTileUse>();
+                list.Add(hit);
+            }
+            _roomsByTileset = map.ToDictionary(kv => kv.Key,
+                kv => (IReadOnlyList<RoomTileUse>)kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        return _roomsByTileset.TryGetValue(backgroundName, out var found)
+            ? found : Array.Empty<RoomTileUse>();
+    }
+
+    /// <summary>
+    /// Distinct tilesets this room names, in layer order. Only names actually stored on the room are listed:
+    /// a legacy tile counts its background-mode tileset, a native layer counts its layer tileset.
+    /// </summary>
+    public static IReadOnlyList<string> TilesetsOf(UndertaleRoom? room)
+    {
+        if (room?.Layers == null) return Array.Empty<string>();
+        var names = new List<string>();
+        foreach (var layer in room.Layers)
+        {
+            if (layer == null) continue;
+            string native = GameData.Name(layer.TilesData?.Background?.Name);
+            if (native.Length > 0 && !names.Contains(native, StringComparer.OrdinalIgnoreCase))
+                names.Add(native);
+            var legacy = layer.AssetsData?.LegacyTiles;
+            if (legacy == null) continue;
+            foreach (var tile in legacy)
+            {
+                string background = GameData.Name(tile?.BackgroundDefinition?.Name);
+                if (background.Length > 0 && !names.Contains(background, StringComparer.OrdinalIgnoreCase))
+                    names.Add(background);
+            }
+        }
+        return names;
     }
 
     /// <summary>Frame count/size/margins/masks for a sprite; a null sprite reports an empty shell.</summary>

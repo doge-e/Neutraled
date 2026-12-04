@@ -4323,7 +4323,7 @@ internal static class MerStrings
         ["Resources/Paths"] = "路径",
         // Task 58: GML code references are a separate, explicitly partial source of truth, so the note is
         // translated as one block instead of word by word.
-        ["Reference coverage: object -> sprite, room instance -> object, and room asset-layer sprite / nine-slice placements come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. Direct references name the sprite itself; an object's sprite slot is indirect because runtime code can override it. The following are not scanned: tile graphics, backgrounds, asset-layer sequences, particle systems and text items, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused."] = "引用覆盖范围：对象 -> 精灵、房间实例 -> 对象，以及房间资产层里的精灵 / 九宫格放置来自已解析的模型。GML 代码会在脚本、对象事件与房间创建代码中静态扫描精灵名；注释与字符串字面量会被排除，但这只是静态识别，不等于完整的运行时引用分析。直接引用直接指向精灵本身；对象的精灵槽属于间接引用，因为运行期代码可以覆盖它。以下内容未扫描：瓦片图像、背景、资产层序列、粒子系统与文本项，以及反编译失败的代码。结果为空只表示在已扫描范围内没有发现，不代表该资源未被使用。",
+        ["Reference coverage: object -> sprite, room instance -> object, room asset-layer sprite / nine-slice placements, and room legacy tile -> sprite or tileset -> background references come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. Direct references name the sprite or tileset itself; an object's sprite slot is indirect because runtime code can override it. The following are not scanned: background layers, per-pixel tile decoding, asset-layer sequences, particle systems and text items, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused."] = "引用覆盖范围：对象 -> 精灵、房间实例 -> 对象、房间资产层里的精灵 / 九宫格放置，以及房间旧式瓦片 -> 精灵 / 瓦片集 -> 背景的引用，都来自已解析的模型。GML 代码会在脚本、对象事件与房间创建代码中静态扫描精灵名；注释与字符串字面量会被排除，但这只是静态识别，不等于完整的运行时引用分析。直接引用直接指向精灵或瓦片集本身；对象的精灵槽属于间接引用，因为运行期代码可以覆盖它。以下内容未扫描：背景图层、逐像素瓦片解码、资产层序列、粒子系统与文本项，以及反编译失败的代码。结果为空只表示在已扫描范围内没有发现，不代表该资源未被使用。",
         ["Scan GML references"] = "扫描 GML 引用",
         ["Scanning GML…"] = "正在扫描 GML…",
         ["Scanning GML… {0}/{1}"] = "正在扫描 GML… {0}/{1}",
@@ -4346,6 +4346,15 @@ internal static class MerStrings
         ["(only the first {0} of {1} asset-layer placements are listed)"] = "（仅列出前 {0} 处，共 {1} 处资产层放置）",
         ["asset-layer sprites: {0} · nine-slice: {1}"] = "资产层精灵：{0} · 九宫格：{1}",
         ["layer {0}"] = "图层 {0}",
+        // Task 64: room tiles are their own direct source, and a native tileset is a background reference.
+        ["{0} object(s) use it · {1} room(s) place them · {2} asset-layer placement(s) · {3} tile placement(s)"] = "{0} 个对象使用它 · {1} 个房间放置了它们 · {2} 处资产层放置 · {3} 处瓦片放置",
+        ["[tile] {0} · {1} · at {2},{3}"] = "[瓦片] {0} · {1} · 位置 {2},{3}",
+        ["(only the first {0} of {1} tile placements are listed)"] = "（仅列出前 {0} 处，共 {1} 处瓦片放置）",
+        ["tilesets: {0}"] = "瓦片集：{0}",
+        ["Used as a tileset by {0} room(s)"] = "{0} 个房间把它用作瓦片集",
+        ["[tileset] {0} · {1}"] = "[瓦片集] {0} · {1}",
+        ["(no scanned room names this tileset)"] = "（已扫描的房间中没有引用这个瓦片集）",
+        ["layer {0} tileset"] = "图层 {0} 的瓦片集",
         ["(no object or room reference in the scanned model families)"] = "（已扫描的模型资源类别里没有对象或房间引用）",
         ["name only"] = "仅名称",
         ["你好，世界"] = "你好，世界",
