@@ -50,6 +50,8 @@ public sealed class CodeWorkspace : UserControl
     private int _chapter;
     private string? _vanillaDir;
     private TreeNode? _vanillaRoot;
+    /// <summary>Task 44: root of the last "search my scripts" result (live + mods). Rebuilt per search; dropped by <see cref="ReloadTree"/>.</summary>
+    private TreeNode? _scriptRoot;
     private bool _exporting;
     private bool _searching;
     // Task 37: which search owns the tree. Switching chapters (or starting another search) bumps it, so a result
@@ -309,9 +311,11 @@ public sealed class CodeWorkspace : UserControl
 
         // A filter box above the file tree (filters vanilla code file names; together with the "Search vanilla" button it can search full text).
         _treeHost.Dock = DockStyle.Fill;
-        _treeHost.ColumnCount = 2;
+        _treeHost.ColumnCount = 3;
         _treeHost.RowCount = 2;
         _treeHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        // 72 px so the "Scripts" label is not clipped (58 showed "Script"); the second column holds "Verify".
+        _treeHost.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
         _treeHost.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
         _treeHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         _treeHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -323,13 +327,19 @@ public sealed class CodeWorkspace : UserControl
         _filter.BackColor = Theme.Bg2;
         _filter.ForeColor = Theme.Text;
         _filter.Font = Theme.UI(9f);
-        _filter.PlaceholderText = "Filter vanilla code (by file name)";
+        _filter.PlaceholderText = "Filter vanilla code / search scripts";
         _filter.Margin = new Padding(0);
         _filter.TextChanged += (_, _) => { _filterTimer.Stop(); _filterTimer.Start(); };
-        _tips.SetToolTip(_filter, "Type a file name fragment → list only matching vanilla code files; type a keyword and click \"Search vanilla\" → search the full text.");
+        _tips.SetToolTip(_filter, "Type a file name fragment → list only matching vanilla code files; type a keyword and click \"Search vanilla\" (decompiled data.win code) or \"Search scripts\" (your own Neutraled\\live + mods scripts) → search the full text.");
 
         // The toolbar runs out of horizontal room on a 1500 px window (the "Verify" button at its end gets clipped),
         // and the verdict it produces is shown in this tree, so keep a second entry point right next to the filter box.
+        // Task 44: same reason for "Search scripts" — the toolbar is already full, and the hits land in this tree.
+        var scriptsBtn = new Button { Text = "Scripts", Dock = DockStyle.Fill, Height = 26, Margin = new Padding(2, 0, 0, 0) };
+        Theme.StyleButton(scriptsBtn);
+        scriptsBtn.Click += (_, _) => SearchProjectContent();
+        _tips.SetToolTip(scriptsBtn, "Full-text search of your own scripts (Neutraled\\live + mods) for the keyword in the filter box; results appear at the top of the tree and double-click opens a hit at that line (writable, Ctrl+S saves it).");
+
         var verifyBtn = new Button { Text = "Verify", Dock = DockStyle.Fill, Height = 26, Margin = new Padding(2, 0, 0, 0) };
         Theme.StyleButton(verifyBtn);
         verifyBtn.Click += (_, _) => StartContentVerify(auto: false);
@@ -337,9 +347,10 @@ public sealed class CodeWorkspace : UserControl
 
         _tree.Margin = new Padding(0);
         _treeHost.Controls.Add(_filter, 0, 0);
-        _treeHost.Controls.Add(verifyBtn, 1, 0);
+        _treeHost.Controls.Add(scriptsBtn, 1, 0);
+        _treeHost.Controls.Add(verifyBtn, 2, 0);
         _treeHost.Controls.Add(_tree, 0, 1);
-        _treeHost.SetColumnSpan(_tree, 2);
+        _treeHost.SetColumnSpan(_tree, 3);
         _grid.Controls.Add(_treeHost, 0, 1);
     }
 
@@ -490,6 +501,8 @@ public sealed class CodeWorkspace : UserControl
             _tree.Nodes.Clear();
             TreeFileCount = 0;
             _vanillaRoot = null;
+            // Task 44: search hits point at files on disk; rescanning the tree means the files may be gone, so drop the old result.
+            _scriptRoot = null;
             AddVanillaRoot();
 
             if (string.IsNullOrEmpty(_neutraledRoot) || !Directory.Exists(_neutraledRoot))
@@ -903,6 +916,60 @@ public sealed class CodeWorkspace : UserControl
         return new VanillaSearchResult(hits, false, unreadable);
     }
 
+    /// <summary>
+    /// Task 44: extensions a "search my scripts" run looks at. Only code the editor can open and save —
+    /// <see cref="CodeExts"/> also carries .json / .md / .txt / .ini, which are data or documentation, not scripts.
+    /// </summary>
+    private static readonly string[] ScriptExts = { ".ntl", ".gml" };
+
+    /// <summary>
+    /// Full-text search of the project's own scripts: Neutraled\live (runtime, hot-reloaded) and Neutraled\mods
+    /// (compile-time). Task 44: until now the workspace could only search vanilla code decompiled from data.win, so
+    /// finding a keyword in the scripts being edited meant opening files one by one.
+    /// <para>Rel keeps the "live\..." / "mods\..." prefix so a hit always says which tree it came from.</para>
+    /// <para>Files are decoded with <see cref="CodeFileText"/> (the same detection as opening them), so a GBK or UTF-16
+    /// script is searched as the text the editor shows; a plain UTF-8 read would make non-ASCII keywords miss.</para>
+    /// </summary>
+    public static VanillaSearchResult SearchProjectScripts(string? neutraledRoot, string keyword, int max = 800)
+    {
+        var hits = new List<VanillaHit>();
+        if (string.IsNullOrWhiteSpace(keyword) || string.IsNullOrEmpty(neutraledRoot) || !Directory.Exists(neutraledRoot))
+            return new VanillaSearchResult(hits, false);
+        int unreadable = 0;
+        var files = new List<string>();
+        foreach (var sub in new[] { "live", "mods" })
+        {
+            var dir = Path.Combine(neutraledRoot!, sub);
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                    if (ScriptExts.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)) files.Add(f);
+            }
+            catch (Exception ex) { return new VanillaSearchResult(hits, false, unreadable, ex.Message); }
+        }
+        // A stable order keeps two runs over the same tree equal (and the hit cap predictable) instead of following
+        // whatever order the file system returned.
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files)
+        {
+            var rel = Path.GetRelativePath(neutraledRoot!, f);
+            string text;
+            try { text = CodeFileText.Read(f).Text; }
+            catch { unreadable++; continue; }
+            int lineNo = 0;
+            foreach (var line in text.Split(CodeFileText.Lf))
+            {
+                lineNo++;
+                if (line.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                hits.Add(new VanillaHit(f, rel, lineNo, line.Trim()));
+                // Exactly max hits is a complete list; one past it is what proves the cap cut the result short (task 37).
+                if (hits.Count > max) { hits.RemoveAt(hits.Count - 1); return new VanillaSearchResult(hits, true, unreadable); }
+            }
+        }
+        return new VanillaSearchResult(hits, false, unreadable);
+    }
+
     private void ApplyFilter()
     {
         var kw = _filter.Text.Trim();
@@ -1007,6 +1074,79 @@ public sealed class CodeWorkspace : UserControl
               + " hits (double-click to jump to that line; read-only)" + unreadable);
     }
 
+    /// <summary>
+    /// Task 44: background full-text search of the user's own scripts. Shares <see cref="_searchGen"/> and
+    /// <see cref="_searching"/> with the vanilla search, so the two can never paint over each other.
+    /// </summary>
+    private void SearchProjectContent()
+    {
+        var kw = _filter.Text.Trim();
+        if (kw.Length == 0) { StatusChanged?.Invoke("Type a keyword in the filter box first, then click \"Search scripts\""); return; }
+        if (string.IsNullOrEmpty(_neutraledRoot) || !Directory.Exists(_neutraledRoot))
+        {
+            StatusChanged?.Invoke("Script search: the Neutraled directory was not found");
+            return;
+        }
+        if (_searching) { StatusChanged?.Invoke("The previous search is still running…"); return; }
+
+        _searching = true;
+        StatusChanged?.Invoke("Searching live / mods scripts for \"" + kw + "\"…");
+        var root = _neutraledRoot!;
+        var kwLocal = kw;
+        int gen = ++_searchGen;
+        Task.Run(() => SearchProjectScripts(root, kwLocal, 800)).ContinueWith(t =>
+        {
+            var result = t.IsCompletedSuccessfully ? t.Result : new VanillaSearchResult(new List<VanillaHit>(), false, 0, t.Exception?.GetBaseException().Message ?? "the search task ended without a result");
+            try { BeginInvoke(() => ShowProjectScriptResults(root, kwLocal, gen, result)); }
+            catch { _searching = false; }
+        });
+    }
+
+    /// <summary>Paints one script-search result at the top of the tree. The generation check drops a result whose tree was rebuilt meanwhile.</summary>
+    private void ShowProjectScriptResults(string root, string keyword, int gen, VanillaSearchResult result)
+    {
+        if (gen != _searchGen) return;
+        _searching = false;
+        var hits = result.Hits;
+        _tree.BeginUpdate();
+        try
+        {
+            if (_scriptRoot != null) { _tree.Nodes.Remove(_scriptRoot); _scriptRoot = null; }
+            var node = new TreeNode("") { ForeColor = Theme.Text };
+            if (result.Error != null)
+            {
+                node.Text = "Script search \"" + keyword + "\" → search failed";
+                node.ForeColor = Theme.Red;
+                node.Nodes.Add(new TreeNode("(search failed: " + result.Error + ")") { ForeColor = Theme.Red });
+                _tree.Nodes.Insert(0, node);
+                _scriptRoot = node;
+                node.Expand();
+                StatusChanged?.Invoke("Script search failed (live + mods): " + result.Error);
+                return;
+            }
+            // Name the scope: a hit list without "live + mods" reads as if it covered the vanilla tree too.
+            node.Text = "Script search \"" + keyword + "\" (live + mods) → " + hits.Count + (result.Truncated ? "+" : "") + " hits";
+            node.ForeColor = hits.Count > 0 ? Theme.Orange : Theme.TextDim;
+            foreach (var h in hits)
+                node.Nodes.Add(new TreeNode(h.Rel + ":" + h.Line) { Tag = new ScriptHitRef(h.Path, h.Line, h.Text), ToolTipText = h.Text });
+            if (hits.Count == 0)
+                node.Nodes.Add(new TreeNode("(no matches in Neutraled\\live or Neutraled\\mods)") { ForeColor = Theme.TextDim });
+            if (result.Truncated)
+                node.Nodes.Add(new TreeNode("(hit cap reached: more than " + hits.Count + " matches — refine the keyword to see the rest)") { ForeColor = Theme.TextDim });
+            if (result.UnreadableFiles > 0)
+                node.Nodes.Add(new TreeNode("(" + result.UnreadableFiles + " script(s) could not be read; hits inside them are missing)") { ForeColor = Theme.TextDim });
+            _tree.Nodes.Insert(0, node);
+            _scriptRoot = node;
+            node.Expand();
+        }
+        finally { _tree.EndUpdate(); }
+        string unreadable = result.UnreadableFiles > 0 ? " (" + result.UnreadableFiles + " files unreadable)" : "";
+        StatusChanged?.Invoke(hits.Count == 0
+            ? "No \"" + keyword + "\" in your scripts (live + mods)" + unreadable
+            : "Script hits (live + mods): " + hits.Count + (result.Truncated ? "+ (the hit cap was reached; refine the keyword to see the rest)" : "")
+              + " hits (double-click to open the script at that line; Ctrl+S saves it)" + unreadable);
+    }
+
     // ------------------------------------------------------------------ Vanilla code export
 
     /// <summary>
@@ -1101,6 +1241,10 @@ public sealed class CodeWorkspace : UserControl
             case VanillaHitRef h:
                 OpenPath(h.Path, readOnly: true, goToLine: h.Line);
                 return true;
+            case ScriptHitRef s:
+                // Task 44: a hit in the user's own scripts must open writable; the vanilla branch above is read-only.
+                OpenPath(s.Path, goToLine: s.Line);
+                return true;
             case VanillaDirRef:
                 EnsureVanillaDirLoaded(node);
                 if (node != null) { if (node.IsExpanded) node.Collapse(); else node.Expand(); }
@@ -1126,6 +1270,11 @@ public sealed class CodeWorkspace : UserControl
                 // search-time text is what tells a stale hit apart from the line the caret landed on.
                 var hitText = string.IsNullOrEmpty(h.HitText) ? "" : "  [" + (h.HitText!.Length > 70 ? h.HitText.Substring(0, 70) + "…" : h.HitText) + "]";
                 StatusChanged?.Invoke("Vanilla hit line " + h.Line + hitText + " (double-click to jump; read-only)  —  " + h.Path);
+                break;
+            case ScriptHitRef s:
+                // Task 44: same shape as the vanilla hit line, but the file is writable (it is one of the user's scripts).
+                var scriptHitText = string.IsNullOrEmpty(s.HitText) ? "" : "  [" + (s.HitText!.Length > 70 ? s.HitText.Substring(0, 70) + "…" : s.HitText) + "]";
+                StatusChanged?.Invoke("Script hit line " + s.Line + scriptHitText + " (double-click to open; Ctrl+S saves to disk)  —  " + s.Path);
                 break;
             case VanillaDirRef d:
                 StatusChanged?.Invoke("Vanilla code directory (loaded when expanded): " + d.Path);
@@ -1154,6 +1303,15 @@ public sealed class CodeWorkspace : UserControl
         public string Path { get; }
         public int Line { get; }
         /// <summary>The line's text at search time. Task 37: the file may have changed since, so the jump target needs this to be recognizable.</summary>
+        public string? HitText { get; }
+    }
+
+    /// <summary>One hit in the user's own scripts (live / mods). Unlike <see cref="VanillaHitRef"/> it opens writable.</summary>
+    private sealed class ScriptHitRef
+    {
+        public ScriptHitRef(string path, int line, string? hitText = null) { Path = path; Line = line; HitText = hitText; }
+        public string Path { get; }
+        public int Line { get; }
         public string? HitText { get; }
     }
 

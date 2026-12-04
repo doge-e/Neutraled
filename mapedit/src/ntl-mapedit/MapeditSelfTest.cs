@@ -5057,6 +5057,83 @@ public static class MapeditSelfTest
                 }
             }
 
+            // [group: scripts-search]
+            if (Want("scripts-search"))
+            {
+            // ---------------- Full-text search of the user's own scripts (task 44) ----------------
+            // The workspace could only search vanilla code decompiled from data.win; a keyword in the scripts the user
+            // actually edits had to be found by opening files one by one.
+            var ssdir = Path.Combine(Path.GetTempPath(), "ntl-scripts-search-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(ssdir, "live"));
+                Directory.CreateDirectory(Path.Combine(ssdir, "live", "sub"));
+                Directory.CreateDirectory(Path.Combine(ssdir, "mods", "demo", "author", "chapter1", "gml"));
+                Directory.CreateDirectory(Path.Combine(ssdir, "mods", "demo", "author", "chapter1", "script"));
+                File.WriteAllText(Path.Combine(ssdir, "live", "main.ntl"), "line1\nneedle here\nline3\n");
+                File.WriteAllText(Path.Combine(ssdir, "live", "sub", "helper.gml"), "NEEDLE upper\n");
+                File.WriteAllText(Path.Combine(ssdir, "mods", "demo", "author", "chapter1", "gml", "patch.gml"), "// patch\nneedle in mod\n");
+                // A .json data file that mentions the keyword: ScriptExts must keep it out of a script search.
+                File.WriteAllText(Path.Combine(ssdir, "mods", "demo", "author", "chapter1", "script", "mod.json"), "{\"needle\": true}\n");
+
+                var all = CodeWorkspace.SearchProjectScripts(ssdir, "needle");
+                Check(all.Hits.Count == 3 && !all.Truncated, "scripts-search: live and mods scripts are searched, one hit per matching line");
+                Check(all.Hits.Count(h => h.Rel.StartsWith("live\\", StringComparison.OrdinalIgnoreCase)) == 2
+                      && all.Hits.Count(h => h.Rel.StartsWith("mods\\", StringComparison.OrdinalIgnoreCase)) == 1,
+                    "scripts-search: every hit keeps its live\\ or mods\\ prefix, so the scope of a result is visible");
+                Check(all.Hits.Count(h => h.Rel.EndsWith("mod.json", StringComparison.OrdinalIgnoreCase)) == 0,
+                    "scripts-search: json data files are not treated as scripts");
+                var mainHit = all.Hits.FirstOrDefault(h => h.Rel.EndsWith("main.ntl", StringComparison.OrdinalIgnoreCase));
+                Check(mainHit != null && mainHit.Line == 2 && mainHit.Text == "needle here",
+                    "scripts-search: the hit carries the 1-based line number and the trimmed line text");
+                Check(all.Hits.All(h => h.Path.StartsWith(ssdir, StringComparison.OrdinalIgnoreCase)) && all.Hits.All(h => File.Exists(h.Path)),
+                    "scripts-search: every hit points at an existing absolute path (what the tree opens)");
+
+                Check(CodeWorkspace.SearchProjectScripts(ssdir, "NEEDLE").Hits.Count == 3,
+                    "scripts-search: the keyword is case-insensitive (the same three lines match uppercased)");
+                Check(CodeWorkspace.SearchProjectScripts(ssdir, "   ").Hits.Count == 0,
+                    "scripts-search: a blank keyword searches nothing instead of matching every line");
+                Check(CodeWorkspace.SearchProjectScripts(Path.Combine(ssdir, "nope"), "needle").Hits.Count == 0,
+                    "scripts-search: a missing Neutraled root returns no hits instead of throwing");
+
+                var capped = CodeWorkspace.SearchProjectScripts(ssdir, "needle", 2);
+                Check(capped.Hits.Count == 2 && capped.Truncated, "scripts-search: reaching the cap is reported (2 hits and Truncated=true)");
+                var exact = CodeWorkspace.SearchProjectScripts(ssdir, "needle", 3);
+                Check(exact.Hits.Count == 3 && !exact.Truncated, "scripts-search: exactly the cap is a complete result, not a truncated one");
+
+                var again = CodeWorkspace.SearchProjectScripts(ssdir, "needle");
+                Check(again.Hits.Select(h => h.Rel + ":" + h.Line).SequenceEqual(all.Hits.Select(h => h.Rel + ":" + h.Line)),
+                    "scripts-search: two runs over the same tree return the same order (no file-system enumeration order leaking into the result)");
+
+                // Task 29 introduced encoding detection for scripts; a plain UTF-8 read would decode a GBK script into
+                // replacement characters and make a Chinese keyword look absent.
+                bool gbkReady;
+                try { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); _ = Encoding.GetEncoding(936); gbkReady = true; } catch { gbkReady = false; }
+                if (gbkReady)
+                {
+                    File.WriteAllText(Path.Combine(ssdir, "live", "gbk.ntl"), "// 中文注释\nvar x = 1;\n", Encoding.GetEncoding(936));
+                    var chinese = CodeWorkspace.SearchProjectScripts(ssdir, "中文");
+                    Check(chinese.Hits.Count == 1 && chinese.Hits[0].Rel.EndsWith("gbk.ntl", StringComparison.OrdinalIgnoreCase),
+                        "scripts-search: a GBK script is searched as the text the editor shows (a non-ASCII keyword is found)");
+                }
+                else Note("scripts-search: GBK code page provider unavailable; the GBK keyword check was skipped");
+
+                // An unreadable script is a hole in the result, not a formatting detail: hold it open exclusively.
+                var locked = Path.Combine(ssdir, "live", "locked.ntl");
+                File.WriteAllText(locked, "needle locked\n");
+                using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    var withLocked = CodeWorkspace.SearchProjectScripts(ssdir, "needle");
+                    Check(withLocked.UnreadableFiles >= 1 && withLocked.Hits.Count == 3,
+                        "scripts-search: a script that cannot be read is counted, and the readable hits are still returned");
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(ssdir, true); } catch { }
+            }
+            }
+
             // [group: i18n]
             if (Want("i18n"))
             {
@@ -5549,6 +5626,7 @@ public static class MapeditSelfTest
         new("codews",          "code workspace (studio merge) + read-only vanilla code / tree staleness detection / changes during export / SHA-1 content check / stable handle / owner-draw colors", 61),
         new("codeio",          "script file fidelity (GBK / BOM / CRLF survive a save), UTF-16 + size boundaries, external-change guard (task 29, 38)", 40),
         new("codeundo",        "one editor, one file: loading a script drops the previous undo history and Ctrl+Z stays in the script (task 36)", 14),
+        new("scripts-search",  "task 44: full-text search of Neutraled live + mods scripts (scope prefix, line/text, GBK decoding, cap, unreadable files)", 12),
         new("i18n",            "run-time UI localization (English source -> Chinese table) + language switch + SkipTag", 13),
         new("dialog-edit",     "vanilla dialogue override editing: in-progress cell text survives rebuilds, unapplied drafts and pasted line breaks reach the sidecar", 18),
         new("roomlist",        "room list filter / selection / name jump (task 19) / counter, empty hint and hit highlight (task 21)", 30),
