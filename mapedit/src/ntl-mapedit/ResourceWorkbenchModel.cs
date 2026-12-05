@@ -39,7 +39,7 @@ internal sealed record SpriteTextureSlot(
 /// </summary>
 internal sealed record RoomWorkbenchInfo(
     int Layers, int Instances, int TileCells, int LegacyTiles, bool TileDataReadable,
-    int TileLayers, int AssetsLayers, int AssetSprites, int NineSlices);
+    int TileLayers, int AssetsLayers, int AssetSprites, int NineSlices, int BackgroundLayers, int Sequences);
 
 /// <summary>
 /// Read-only queries behind the Creator Studio MVP workbench: object -> room, sprite -> object -> room,
@@ -49,8 +49,10 @@ internal sealed record RoomWorkbenchInfo(
 /// The reference answers are deliberately partial: <see cref="ResourceUsage.Build"/> only indexes
 /// objects -> sprite and room instances -> object, <see cref="AssetLayerScanner"/> adds room asset-layer
 /// sprite/nine-slice placements, <see cref="RoomTileScanner"/> adds legacy tile -> sprite and tileset ->
-/// background references, and the GML scan adds code references. Background layers, per-pixel tile
-/// decoding, asset-layer sequences, particle systems and text items are NOT scanned, and
+/// background references, <see cref="BackgroundScanner"/> adds background entry / background-layer
+/// references, <see cref="SequenceScanner"/> adds sequence keyframes and placements, and the GML scan adds
+/// code references. Per-pixel tile decoding, texture page contents, particle systems and text items are
+/// NOT scanned, and
 /// <see cref="CoverageNote"/> must stay visible wherever these answers are shown — a short list must not
 /// read as "nothing else uses this".
 /// </summary>
@@ -65,12 +67,18 @@ internal sealed class ResourceWorkbenchIndex
     private RoomTileScanReport? _tileScan;
     private Dictionary<string, IReadOnlyList<RoomTileUse>>? _directTilesBySprite;
     private Dictionary<string, IReadOnlyList<RoomTileUse>>? _roomsByTileset;
+    private BackgroundScanReport? _backgroundScan;
+    private Dictionary<string, IReadOnlyList<BackgroundLayerUse>>? _backgroundLayersBySprite;
+    private Dictionary<string, IReadOnlyList<RoomBackgroundUse>>? _roomsByBackground;
+    private SequenceScanReport? _sequenceScan;
+    private Dictionary<string, IReadOnlyList<SequencePlacement>>? _placementsBySequence;
+    private Dictionary<string, IReadOnlyList<SequenceReference>>? _sequenceRefsByTarget;
 
     public ResourceWorkbenchIndex(UndertaleData data) => _data = data;
 
     /// <summary>Shown under every reference list so a short answer is never mistaken for a complete one.</summary>
     public const string CoverageNote =
-        "Reference coverage: object -> sprite, room instance -> object, room asset-layer sprite / nine-slice placements, and room legacy tile -> sprite or tileset -> background references come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. Direct references name the sprite or tileset itself; an object's sprite slot is indirect because runtime code can override it. The following are not scanned: background layers, per-pixel tile decoding, asset-layer sequences, particle systems and text items, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused.";
+        "Reference coverage: object -> sprite, room instance -> object, room asset-layer sprite / nine-slice placements, room legacy tile -> sprite or tileset -> background, room background entry -> background, background layer -> sprite, sequence keyframes -> sprite / object / sound / nested sequence, and room sequence placements come from the parsed model. GML code is scanned statically for sprite names in scripts, object events and room creation code; comments and string literals are excluded, but this is static recognition, not a complete runtime reference analysis. Direct references name the sprite, tileset, background, object or sound itself; an object's sprite slot and sequence -> sequence nesting are indirect because runtime code or composition can override them. The following are not scanned: texture page contents, per-pixel tile decoding, particle systems and text items, and code that failed to decompile. An empty list means nothing was found in the scanned range — it does not mean the resource is unused.";
 
     /// <summary>One-line caption for a GML hit: where it was found and which syntactic slot matched.</summary>
     public static string GmlReferenceLine(GmlSpriteReference hit)
@@ -221,6 +229,122 @@ internal sealed class ResourceWorkbenchIndex
             ? found : Array.Empty<RoomTileUse>();
     }
 
+    /// <summary>One background scan shared by the background and background-layer queries.</summary>
+    public BackgroundScanReport BackgroundScan => _backgroundScan ??= BackgroundScanner.Scan(_data);
+
+    /// <summary>Every background layer that shows this sprite (direct reference, no object hop).</summary>
+    public IReadOnlyList<BackgroundLayerUse> DirectBackgroundLayerUses(string spriteName)
+    {
+        if (string.IsNullOrWhiteSpace(spriteName)) return Array.Empty<BackgroundLayerUse>();
+        if (_backgroundLayersBySprite == null)
+        {
+            var map = new Dictionary<string, List<BackgroundLayerUse>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hit in BackgroundScan.BackgroundLayers)
+            {
+                if (!map.TryGetValue(hit.SpriteName, out var list))
+                    map[hit.SpriteName] = list = new List<BackgroundLayerUse>();
+                list.Add(hit);
+            }
+            _backgroundLayersBySprite = map.ToDictionary(kv => kv.Key,
+                kv => (IReadOnlyList<BackgroundLayerUse>)kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        return _backgroundLayersBySprite.TryGetValue(spriteName, out var found)
+            ? found : Array.Empty<BackgroundLayerUse>();
+    }
+
+    /// <summary>Legacy room background entries that name this background resource.</summary>
+    public IReadOnlyList<RoomBackgroundUse> RoomBackgroundUses(string backgroundName)
+    {
+        if (string.IsNullOrWhiteSpace(backgroundName)) return Array.Empty<RoomBackgroundUse>();
+        if (_roomsByBackground == null)
+        {
+            var map = new Dictionary<string, List<RoomBackgroundUse>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hit in BackgroundScan.RoomBackgrounds)
+            {
+                if (!map.TryGetValue(hit.BackgroundName, out var list))
+                    map[hit.BackgroundName] = list = new List<RoomBackgroundUse>();
+                list.Add(hit);
+            }
+            _roomsByBackground = map.ToDictionary(kv => kv.Key,
+                kv => (IReadOnlyList<RoomBackgroundUse>)kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        return _roomsByBackground.TryGetValue(backgroundName, out var found)
+            ? found : Array.Empty<RoomBackgroundUse>();
+    }
+
+    /// <summary>One sequence scan shared by every sequence query; DR may have zero sequences.</summary>
+    public SequenceScanReport SequenceScan => _sequenceScan ??= SequenceScanner.Scan(_data);
+
+    /// <summary>Rooms that place this sequence, in model order (room-level first, then asset layers).</summary>
+    public IReadOnlyList<SequencePlacement> SequencePlacementsOf(string sequenceName)
+    {
+        if (string.IsNullOrWhiteSpace(sequenceName)) return Array.Empty<SequencePlacement>();
+        if (_placementsBySequence == null)
+        {
+            var map = new Dictionary<string, List<SequencePlacement>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hit in SequenceScan.Placements)
+            {
+                if (!map.TryGetValue(hit.SequenceName, out var list))
+                    map[hit.SequenceName] = list = new List<SequencePlacement>();
+                list.Add(hit);
+            }
+            _placementsBySequence = map.ToDictionary(kv => kv.Key,
+                kv => (IReadOnlyList<SequencePlacement>)kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        return _placementsBySequence.TryGetValue(sequenceName, out var found)
+            ? found : Array.Empty<SequencePlacement>();
+    }
+
+    /// <summary>Sequence keyframes that name this sprite.</summary>
+    public IReadOnlyList<SequenceReference> SequencesUsingSprite(string spriteName)
+        => SequenceRefs(SequenceReferenceKind.Sprite, spriteName);
+
+    /// <summary>Sequence keyframes that name this object.</summary>
+    public IReadOnlyList<SequenceReference> SequencesUsingObject(string objectName)
+        => SequenceRefs(SequenceReferenceKind.Object, objectName);
+
+    /// <summary>Sequence keyframes that name this sound.</summary>
+    public IReadOnlyList<SequenceReference> SequencesUsingSound(string soundName)
+        => SequenceRefs(SequenceReferenceKind.Sound, soundName);
+
+    /// <summary>Everything the scanned sequences name as resources (outgoing references).</summary>
+    public IReadOnlyList<SequenceReference> SequenceOutgoing(string sequenceName)
+    {
+        if (string.IsNullOrWhiteSpace(sequenceName)) return Array.Empty<SequenceReference>();
+        return SequenceScan.References
+            .Where(r => string.Equals(r.SequenceName, sequenceName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    public UndertaleSequence? FindSequence(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        return Data().Sequences?.FirstOrDefault(s => s != null &&
+            string.Equals(GameData.Name(s.Name), name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private IReadOnlyList<SequenceReference> SequenceRefs(SequenceReferenceKind kind, string targetName)
+    {
+        if (string.IsNullOrWhiteSpace(targetName)) return Array.Empty<SequenceReference>();
+        if (_sequenceRefsByTarget == null)
+        {
+            var map = new Dictionary<string, List<SequenceReference>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hit in SequenceScan.References)
+            {
+                string key = SequenceKey(hit.Kind, hit.TargetName);
+                if (!map.TryGetValue(key, out var list)) map[key] = list = new List<SequenceReference>();
+                list.Add(hit);
+            }
+            _sequenceRefsByTarget = map.ToDictionary(kv => kv.Key,
+                kv => (IReadOnlyList<SequenceReference>)kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        return _sequenceRefsByTarget.TryGetValue(SequenceKey(kind, targetName), out var found)
+            ? found : Array.Empty<SequenceReference>();
+    }
+
+    private static string SequenceKey(SequenceReferenceKind kind, string targetName)
+        => ((int)kind).ToString() + "/" + targetName;
+
     /// <summary>
     /// Distinct tilesets this room names, in layer order. Only names actually stored on the room are listed:
     /// a legacy tile counts its background-mode tileset, a native layer counts its layer tileset.
@@ -318,15 +442,17 @@ internal sealed class ResourceWorkbenchIndex
     /// <summary>Layer/instance/tile counts for a room page; null-safe and never mutates the room.</summary>
     public static RoomWorkbenchInfo DescribeRoom(UndertaleRoom? room)
     {
-        if (room == null) return new RoomWorkbenchInfo(0, 0, 0, 0, true, 0, 0, 0, 0);
+        if (room == null) return new RoomWorkbenchInfo(0, 0, 0, 0, true, 0, 0, 0, 0, 0, 0);
         int layers = 0, instances = 0, cells = 0, legacyTiles = 0, tileLayers = 0, assetsLayers = 0;
-        int assetSprites = 0, nineSlices = 0;
+        int assetSprites = 0, nineSlices = 0, backgroundLayers = 0, sequences = 0;
         bool tileDataReadable = true;
         foreach (var layer in room.Layers ?? Enumerable.Empty<UndertaleRoom.Layer>())
         {
             if (layer == null) continue;
             layers++;
             instances += layer.InstancesData?.Instances?.Count ?? 0;
+            if (layer.BackgroundData != null) backgroundLayers++;
+            sequences += layer.AssetsData?.Sequences?.Count ?? 0;
             if (layer.LayerType == UndertaleRoom.LayerType.Tiles)
             {
                 tileLayers++;
@@ -351,8 +477,9 @@ internal sealed class ResourceWorkbenchIndex
                 legacyTiles += list.Count;
             }
         }
+        sequences += room.Sequences?.Count ?? 0;
         return new RoomWorkbenchInfo(layers, instances, cells, legacyTiles, tileDataReadable, tileLayers, assetsLayers,
-            assetSprites, nineSlices);
+            assetSprites, nineSlices, backgroundLayers, sequences);
     }
 
     private static int IndexOfReference<T>(IEnumerable<T>? list, T value) where T : class

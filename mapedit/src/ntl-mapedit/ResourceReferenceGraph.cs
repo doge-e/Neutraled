@@ -23,6 +23,27 @@ internal enum ResourceReferenceKind
 
     /// <summary>A room names a tileset background (native tile layer or a legacy background-mode tile).</summary>
     RoomTileset,
+
+    /// <summary>A room names a legacy background entry (<c>room.Backgrounds</c>).</summary>
+    RoomBackground,
+
+    /// <summary>A room background layer shows a sprite (<c>layer.BackgroundData.Sprite</c>).</summary>
+    RoomBackgroundSprite,
+
+    /// <summary>A room places a sequence (room-level list or an asset-layer sequence instance).</summary>
+    RoomSequence,
+
+    /// <summary>A sequence graphic keyframe names a sprite.</summary>
+    SequenceSprite,
+
+    /// <summary>A sequence instance keyframe names an object.</summary>
+    SequenceObject,
+
+    /// <summary>A sequence audio keyframe names a sound.</summary>
+    SequenceSound,
+
+    /// <summary>A sequence keyframe names another sequence (composition, therefore indirect).</summary>
+    SequenceSequence,
 }
 
 /// <summary>
@@ -81,6 +102,9 @@ internal sealed record ResourceReference(
 /// * room instance -> object comes from the parsed model (instance layers);
 /// * room asset-layer sprite/nine-slice -> sprite comes from <see cref="AssetLayerScanner"/> (task 63);
 /// * room legacy tile -> sprite and room tileset -> background come from <see cref="RoomTileScanner"/> (task 64);
+/// * room background entry -> background and background layer -> sprite come from <see cref="BackgroundScanner"/> (task 65);
+/// * sequence keyframe -> sprite/object/sound and nested sequence -> sequence, plus room sequence placements,
+///   come from <see cref="SequenceScanner"/> (task 65);
 /// * GML -> sprite comes from <see cref="GmlSpriteReferenceIndex"/>, and is included only once that scan
 ///   has actually run; an un-scanned graph reports the GML family as not scanned instead of empty.
 ///
@@ -105,7 +129,11 @@ internal sealed class ResourceReferenceGraph
         int unresolvedAssetLayerInstances,
         int unresolvedLegacyTiles,
         int unresolvedTileLayers,
-        int unreadableTileLayers)
+        int unreadableTileLayers,
+        int unresolvedRoomBackgrounds,
+        int unresolvedBackgroundLayers,
+        int unresolvedSequenceReferences,
+        int unresolvedSequencePlacements)
     {
         References = references;
         GmlScanned = gmlScanned;
@@ -115,6 +143,10 @@ internal sealed class ResourceReferenceGraph
         UnresolvedLegacyTiles = unresolvedLegacyTiles;
         UnresolvedTileLayers = unresolvedTileLayers;
         UnreadableTileLayers = unreadableTileLayers;
+        UnresolvedRoomBackgrounds = unresolvedRoomBackgrounds;
+        UnresolvedBackgroundLayers = unresolvedBackgroundLayers;
+        UnresolvedSequenceReferences = unresolvedSequenceReferences;
+        UnresolvedSequencePlacements = unresolvedSequencePlacements;
         foreach (var edge in references)
         {
             if (!_outgoing.TryGetValue(edge.Source, out var outs))
@@ -153,21 +185,34 @@ internal sealed class ResourceReferenceGraph
     /// <summary>Native tile layers that carry a tileset but no cell data object.</summary>
     public int UnreadableTileLayers { get; }
 
+    /// <summary>Legacy room background entries whose background could not be resolved.</summary>
+    public int UnresolvedRoomBackgrounds { get; }
+
+    /// <summary>Background layers whose sprite could not be resolved.</summary>
+    public int UnresolvedBackgroundLayers { get; }
+
+    /// <summary>Sequence keyframe references whose target could not be resolved.</summary>
+    public int UnresolvedSequenceReferences { get; }
+
+    /// <summary>Room sequence placements whose sequence could not be resolved.</summary>
+    public int UnresolvedSequencePlacements { get; }
+
     /// <summary>
     /// Coverage caption for anything that shows reference answers. It states what was scanned and what was
     /// not, and explicitly refuses the "unused" reading of an empty answer.
     /// </summary>
     public const string CoverageNote =
         "Reference coverage: object -> sprite, room instance -> object, room asset-layer sprite / nine-slice " +
-        "placements, and room legacy tile -> sprite or tileset -> background references come from the parsed " +
-        "model. GML sprite references are included only after the static GML scan has run; that scan reads " +
-        "scripts, object events and room creation code, excludes comments and string literals, and is static " +
-        "recognition rather than a complete runtime analysis. Direct references name the sprite or tileset " +
-        "itself (asset-layer placement, tile placement, room content, GML slot); an object's sprite slot is " +
-        "indirect because runtime code can override it. Not scanned: background layers, per-pixel tile " +
-        "decoding, asset-layer sequences, particle systems and text items, and code that failed to " +
-        "decompile. An empty answer means nothing was found in the scanned range — it does not mean the " +
-        "resource is unused.";
+        "placements, room legacy tile placement -> sprite or tileset -> background, room background entry -> background, " +
+        "background layer -> sprite, sequence keyframes -> sprite / object / sound / nested sequence, and room " +
+        "sequence placements come from the parsed model. GML sprite references are included only after the " +
+        "static GML scan has run; that scan reads scripts, object events and room creation code, excludes " +
+        "comments and string literals, and is static recognition rather than a complete runtime analysis. " +
+        "Direct references name the sprite, tileset, background, object or sound itself; an object's sprite " +
+        "slot and sequence -> sequence nesting are indirect because runtime code or composition can override " +
+        "them. Not scanned: texture page contents, per-pixel tile decoding, particle systems and text items, " +
+        "and code that failed to decompile. An empty answer means nothing was found in the scanned range — it " +
+        "does not mean the resource is unused.";
 
     /// <summary>Edges whose source is this identity (model scan order inside each scanner).</summary>
     public IReadOnlyList<ResourceReference> Outgoing(ResourceIdentity? source) =>
@@ -183,6 +228,9 @@ internal sealed class ResourceReferenceGraph
         ResourceFamily.Room => true,
         ResourceFamily.Object => true,
         ResourceFamily.Sprite => true,
+        ResourceFamily.Background => true,
+        ResourceFamily.Sequence => true,
+        ResourceFamily.Sound => true,
         ResourceFamily.Script => GmlScanned && !GmlPartial,
         ResourceFamily.Code => GmlScanned && !GmlPartial,
         _ => false,
@@ -311,6 +359,72 @@ internal sealed class ResourceReferenceGraph
                 ResourceReferenceDirectness.Direct));
         }
 
+        // Task 65: legacy background entries name a Background resource, while background layers name a Sprite.
+        // The two families stay apart; a dangling/unnamed pointer is counted by the scanner and produces no edge.
+        var backgroundScan = BackgroundScanner.Scan(data);
+        foreach (var hit in backgroundScan.RoomBackgrounds)
+        {
+            if (hit.RoomName.Length == 0 || hit.BackgroundName.Length == 0) continue;
+            references.Add(new ResourceReference(
+                new ResourceIdentity(ResourceFamily.Room, layerSource, hit.RoomName),
+                new ResourceIdentity(ResourceFamily.Background, layerSource, hit.BackgroundName),
+                ResourceReferenceKind.RoomBackground,
+                "room background",
+                "background " + hit.Index,
+                ResourceReferenceConfidence.Confirmed,
+                "model:room.background",
+                ResourceScanStatus.Scanned,
+                ResourceReferenceDirectness.Direct));
+        }
+        foreach (var hit in backgroundScan.BackgroundLayers)
+        {
+            if (hit.RoomName.Length == 0 || hit.SpriteName.Length == 0) continue;
+            references.Add(new ResourceReference(
+                new ResourceIdentity(ResourceFamily.Room, layerSource, hit.RoomName),
+                new ResourceIdentity(ResourceFamily.Sprite, layerSource, hit.SpriteName),
+                ResourceReferenceKind.RoomBackgroundSprite,
+                "room background layer",
+                "layer " + hit.LayerIndex + " background sprite",
+                ResourceReferenceConfidence.Confirmed,
+                "model:room.backgroundLayer",
+                ResourceScanStatus.Scanned,
+                ResourceReferenceDirectness.Direct));
+        }
+
+        // Task 65: sequence keyframes and placements. Nested sequences are composition (indirect); the
+        // scanner already followed them once and reported cycles instead of recursing forever.
+        var sequenceScan = SequenceScanner.Scan(data);
+        foreach (var hit in sequenceScan.Placements)
+        {
+            if (hit.RoomName.Length == 0 || hit.SequenceName.Length == 0) continue;
+            references.Add(new ResourceReference(
+                new ResourceIdentity(ResourceFamily.Room, layerSource, hit.RoomName),
+                new ResourceIdentity(ResourceFamily.Sequence, layerSource, hit.SequenceName),
+                ResourceReferenceKind.RoomSequence,
+                hit.AssetLayer ? "room asset-layer sequence" : "room sequence",
+                hit.AssetLayer
+                    ? "layer " + hit.LayerIndex + " sequence " + hit.PlacementIndex
+                    : "sequence " + hit.PlacementIndex,
+                ResourceReferenceConfidence.Confirmed,
+                hit.AssetLayer ? "model:room.assetSequence" : "model:room.sequence",
+                ResourceScanStatus.Scanned,
+                ResourceReferenceDirectness.Direct));
+        }
+        foreach (var hit in sequenceScan.References)
+        {
+            if (hit.SequenceName.Length == 0 || hit.TargetName.Length == 0) continue;
+            references.Add(new ResourceReference(
+                new ResourceIdentity(ResourceFamily.Sequence, layerSource, hit.SequenceName),
+                new ResourceIdentity(SequenceTargetFamily(hit.Kind), layerSource, hit.TargetName),
+                SequenceReferenceKindOf(hit.Kind),
+                "sequence",
+                hit.TrackPath + " keyframe " + hit.KeyframeIndex + " channel " + hit.ChannelIndex,
+                ResourceReferenceConfidence.Confirmed,
+                "model:sequence." + SequenceScannerSuffix(hit.Kind),
+                ResourceScanStatus.Scanned,
+                hit.Nested ? ResourceReferenceDirectness.Indirect : ResourceReferenceDirectness.Direct));
+        }
+
         bool gmlScanned = false;
         bool gmlPartial = false;
         int unresolved = 0;
@@ -358,8 +472,37 @@ internal sealed class ResourceReferenceGraph
 
         return new ResourceReferenceGraph(references, gmlScanned, gmlPartial, unresolved,
             unresolvedAssetLayerInstances, tileScan.UnresolvedLegacyTiles, tileScan.UnresolvedNativeLayers,
-            tileScan.UnreadableNativeLayers);
+            tileScan.UnreadableNativeLayers, backgroundScan.UnresolvedRoomBackgrounds,
+            backgroundScan.UnresolvedBackgroundLayers, sequenceScan.Unresolved,
+            sequenceScan.UnresolvedPlacements);
     }
+
+    /// <summary>Maps a sequence target kind to its family; the switch is exhaustive by construction.</summary>
+    private static ResourceFamily SequenceTargetFamily(SequenceReferenceKind kind) => kind switch
+    {
+        SequenceReferenceKind.Sprite => ResourceFamily.Sprite,
+        SequenceReferenceKind.Object => ResourceFamily.Object,
+        SequenceReferenceKind.Sound => ResourceFamily.Sound,
+        _ => ResourceFamily.Sequence,
+    };
+
+    /// <summary>Graph kind for a sequence keyframe reference.</summary>
+    private static ResourceReferenceKind SequenceReferenceKindOf(SequenceReferenceKind kind) => kind switch
+    {
+        SequenceReferenceKind.Sprite => ResourceReferenceKind.SequenceSprite,
+        SequenceReferenceKind.Object => ResourceReferenceKind.SequenceObject,
+        SequenceReferenceKind.Sound => ResourceReferenceKind.SequenceSound,
+        _ => ResourceReferenceKind.SequenceSequence,
+    };
+
+    /// <summary>Scanner suffix, kept readable in the graph's scanner column.</summary>
+    private static string SequenceScannerSuffix(SequenceReferenceKind kind) => kind switch
+    {
+        SequenceReferenceKind.Sprite => "graphic",
+        SequenceReferenceKind.Object => "instance",
+        SequenceReferenceKind.Sound => "audio",
+        _ => "nested",
+    };
 
     /// <summary>Maps a GML asset caption back to an identity; unknown captions are counted, never guessed.</summary>
     private static ResourceIdentity? ResolveGmlSource(GmlAssetKind kind, string source, string layerSource)

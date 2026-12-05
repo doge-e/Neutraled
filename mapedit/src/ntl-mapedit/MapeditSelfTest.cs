@@ -2,6 +2,7 @@ using System.Drawing;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using UndertaleModLib;
 using UndertaleModLib.Models;
 
 namespace NtlMapEdit;
@@ -5909,6 +5910,328 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: background-sequence-refs]
+            if (Want("background-sequence-refs"))
+            {
+            // ---------------- Task 65: background and sequence references ----------------
+            try
+            {
+                using var bgGame = new GameData(liveWin);
+                var bgData = bgGame.Data;
+
+                var bgScan = BackgroundScanner.Scan(bgData);
+                Check(bgData.Backgrounds != null && bgData.Backgrounds.Count == 59 &&
+                      bgScan.RoomBackgrounds.Count == 0,
+                    $"background-sequence-refs: chapter 1 has {bgData.Backgrounds?.Count} background resource(s) but no scanned room uses the legacy background entry (room entries={bgScan.RoomBackgrounds.Count})");
+                Check(bgScan.BackgroundLayers.Count == 40 && bgScan.UnresolvedBackgroundLayers == 151 &&
+                      bgScan.BackgroundLayers.Select(h => h.SpriteName).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 29 &&
+                      bgScan.BackgroundLayers.All(h => h.SpriteName.Length > 0),
+                    $"background-sequence-refs: background layers separate resolved sprites from dangling ones (resolved={bgScan.BackgroundLayers.Count}, unresolved={bgScan.UnresolvedBackgroundLayers}, distinct={bgScan.BackgroundLayers.Select(h => h.SpriteName).Distinct(StringComparer.OrdinalIgnoreCase).Count()})");
+
+                var bgRooms = bgData.Rooms.Where(r => r != null)
+                    .ToDictionary(r => GameData.Name(r!.Name), r => r!, StringComparer.OrdinalIgnoreCase);
+                bool bgPositionsOk = bgScan.BackgroundLayers.Count > 0;
+                foreach (var hit in bgScan.BackgroundLayers)
+                {
+                    if (!bgPositionsOk) break;
+                    if (!bgRooms.TryGetValue(hit.RoomName, out var room) || room.Layers == null ||
+                        hit.LayerIndex < 0 || hit.LayerIndex >= room.Layers.Count)
+                    { bgPositionsOk = false; break; }
+                    var data = room.Layers[hit.LayerIndex]?.BackgroundData;
+                    if (data == null ||
+                        !string.Equals(GameData.Name(data.Sprite?.Name), hit.SpriteName, StringComparison.OrdinalIgnoreCase) ||
+                        data.XOffset != hit.OffsetX || data.YOffset != hit.OffsetY)
+                    { bgPositionsOk = false; break; }
+                }
+                Check(bgPositionsOk,
+                    "background-sequence-refs: every background-layer hit points back at the stored layer (same sprite and stored offsets, no invented coordinate)");
+
+                var bgIndex = new ResourceWorkbenchIndex(bgData);
+                bool bgAgree = true;
+                int bgSampled = 0;
+                foreach (var name in bgScan.BackgroundLayers.Select(h => h.SpriteName)
+                             .Distinct(StringComparer.OrdinalIgnoreCase).Take(20))
+                {
+                    var direct = bgIndex.DirectBackgroundLayerUses(name);
+                    int expected = bgIndex.BackgroundScan.BackgroundLayers
+                        .Count(h => string.Equals(h.SpriteName, name, StringComparison.OrdinalIgnoreCase));
+                    if (direct.Count != expected || direct.Any(h => !string.Equals(h.SpriteName, name, StringComparison.OrdinalIgnoreCase)))
+                    { bgAgree = false; break; }
+                    bgSampled++;
+                }
+                Check(bgSampled > 0 && bgAgree,
+                    "background-sequence-refs: the workbench's background-layer query agrees with its own scan for every sampled sprite");
+
+                var bgGraph = ResourceReferenceGraph.Build(bgGame, includeGml: false);
+                var bgEdgeList = bgGraph.References.Where(e => e.Kind == ResourceReferenceKind.RoomBackgroundSprite).ToList();
+                var bgEntryEdges = bgGraph.References.Where(e => e.Kind == ResourceReferenceKind.RoomBackground).ToList();
+                Check(bgEdgeList.Count == bgScan.BackgroundLayers.Count &&
+                      bgEntryEdges.Count == bgScan.RoomBackgrounds.Count &&
+                      bgGraph.UnresolvedBackgroundLayers == bgScan.UnresolvedBackgroundLayers &&
+                      bgGraph.UnresolvedRoomBackgrounds == bgScan.UnresolvedRoomBackgrounds,
+                    "background-sequence-refs: the graph consumes the background scan - one edge per use and the same unresolved counts");
+                Check(bgEdgeList.All(e => e.Directness == ResourceReferenceDirectness.Direct &&
+                                           e.Confidence == ResourceReferenceConfidence.Confirmed &&
+                                           e.Status == ResourceScanStatus.Scanned &&
+                                           e.Scanner == "model:room.backgroundLayer" &&
+                                           e.SourceAssetKind == "room background layer" &&
+                                           e.Location != null && e.Location.StartsWith("layer ", StringComparison.Ordinal)) &&
+                      bgEdgeList.All(e => e.Source.Family == ResourceFamily.Room && e.Target.Family == ResourceFamily.Sprite) &&
+                      bgGraph.IsScanned(ResourceFamily.Background),
+                    "background-sequence-refs: background layers are direct confirmed room -> sprite edges, and the model reports the background family as scanned");
+
+                var bgSequenceScan = SequenceScanner.Scan(bgData);
+                Check(bgData.Sequences == null || bgData.Sequences.Count == 0 ||
+                      bgSequenceScan.Sequences == bgData.Sequences.Count(s => s != null),
+                    "background-sequence-refs: the chapter's sequence scan counts exactly the loaded sequences");
+                Check(bgSequenceScan.References.Count == 0 && bgSequenceScan.Placements.Count == 0 &&
+                      bgSequenceScan.Cycles.Count == 0 &&
+                      !bgGraph.References.Any(e => e.Kind is ResourceReferenceKind.RoomSequence or
+                          ResourceReferenceKind.SequenceSprite or ResourceReferenceKind.SequenceObject or
+                          ResourceReferenceKind.SequenceSound or ResourceReferenceKind.SequenceSequence),
+                    "background-sequence-refs: a chapter without sequence tracks produces an empty sequence report and no sequence edges, without throwing");
+
+                // Synthetic fixture: model every background shape that a real chapter may not store.
+                var bgValid = new UndertaleBackground { Name = new UndertaleString("bg_task65_valid") };
+                var bgSprite = new UndertaleSprite { Name = new UndertaleString("spr_task65_bg") };
+                var bgDangling = new UndertaleSprite { Name = new UndertaleString("spr_task65_dangling") };
+                var bgTemplate = bgData.Rooms.First(r => r != null);
+                void SetBackgroundSprite(UndertaleRoom.Layer.LayerBackgroundData target, UndertaleSprite sprite)
+                    => typeof(UndertaleRoom.Layer.LayerBackgroundData)
+                        .GetField("_sprite", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                        .SetValue(target, new UndertaleResourceById<UndertaleSprite, UndertaleChunkSPRT>(sprite));
+
+                var bgRoom = RoomEdit.CreateBlankRoom(bgData, bgTemplate, "room_task65_bg");
+                bgRoom.Backgrounds.Clear();
+                bgRoom.Layers.Clear();
+                bgRoom.Backgrounds.Add(new UndertaleRoom.Background
+                    { BackgroundDefinition = bgValid, Enabled = true, X = 11, Y = 12 });
+                bgRoom.Backgrounds.Add(new UndertaleRoom.Background
+                    { BackgroundDefinition = bgValid, Enabled = false, X = 13, Y = 14 });
+                bgRoom.Backgrounds.Add(new UndertaleRoom.Background());
+                var bgLayer = new UndertaleRoom.Layer
+                {
+                    LayerName = new UndertaleString("BG"),
+                    LayerType = UndertaleRoom.LayerType.Background,
+                    XOffset = 21,
+                    YOffset = 22,
+                    Data = new UndertaleRoom.Layer.LayerBackgroundData(),
+                };
+                SetBackgroundSprite(bgLayer.BackgroundData!, bgSprite);
+                bgRoom.Layers.Add(bgLayer);
+                bgRoom.Layers.Add(new UndertaleRoom.Layer
+                {
+                    LayerName = new UndertaleString("NoSprite"),
+                    LayerType = UndertaleRoom.LayerType.Background,
+                    Data = new UndertaleRoom.Layer.LayerBackgroundData(),
+                });
+                var bgDanglingLayer = new UndertaleRoom.Layer
+                {
+                    LayerName = new UndertaleString("Dangling"),
+                    LayerType = UndertaleRoom.LayerType.Background,
+                    Data = new UndertaleRoom.Layer.LayerBackgroundData(),
+                };
+                SetBackgroundSprite(bgDanglingLayer.BackgroundData!, bgDangling);
+                bgRoom.Layers.Add(bgDanglingLayer);
+                var bgNameless = RoomEdit.CreateBlankRoom(bgData, bgTemplate, "room_task65_nameless_bg");
+                bgNameless.Name = null;
+                bgNameless.Backgrounds.Clear();
+                bgNameless.Layers.Clear();
+                bgNameless.Backgrounds.Add(new UndertaleRoom.Background { BackgroundDefinition = bgValid });
+                var bgSyn = BackgroundScanner.Scan(new[] { bgRoom, bgNameless }, new[] { bgSprite });
+                Check(bgSyn.RoomBackgrounds.Count == 2 && bgSyn.RoomBackgrounds.Any(h => !h.Enabled && h.X == 13) &&
+                      bgSyn.UnresolvedRoomBackgrounds == 2 &&
+                      bgSyn.RoomBackgrounds.All(h => h.BackgroundName == "bg_task65_valid"),
+                    "background-sequence-refs: a legacy entry keeps its enabled flag and offsets, and nameless rooms or empty entries are counted unresolved");
+                Check(bgSyn.BackgroundLayers.Count == 1 && bgSyn.BackgroundLayers[0].SpriteName == "spr_task65_bg" &&
+                      bgSyn.UnresolvedBackgroundLayers == 2,
+                    $"background-sequence-refs: a background layer resolves only a sprite that exists in the model (resolved={bgSyn.BackgroundLayers.Count}, unresolved={bgSyn.UnresolvedBackgroundLayers})");
+                Check(bgSyn.RoomsWithBackgrounds == 1,
+                    "background-sequence-refs: a nameless room is not reported as a room with backgrounds");
+
+                // Synthetic sequences: sprite/object/sound/nested tracks, a nested cycle, and both placement shapes.
+                var sqSprite = new UndertaleSprite { Name = new UndertaleString("spr_task65_seq") };
+                var sqObject = new UndertaleGameObject { Name = new UndertaleString("obj_task65_seq") };
+                var sqSound = new UndertaleSound { Name = new UndertaleString("snd_task65_seq") };
+                var sqUnknownSound = new UndertaleSound { Name = new UndertaleString("snd_task65_missing") };
+
+                UndertaleSequence.Keyframe<T> Frame<T>(T value, int channel) where T : UndertaleObject, new()
+                {
+                    var channels = new UndertaleSimpleList<UndertaleSequence.Keyframe<T>.KeyframeChannel>();
+                    channels.Add(new UndertaleSequence.Keyframe<T>.KeyframeChannel { Channel = channel, Value = value });
+                    return new UndertaleSequence.Keyframe<T> { Channels = channels };
+                }
+                UndertaleSequence.Track TrackOf<T>(string name, UndertaleSequence.ITrackKeyframes frames) where T : UndertaleObject, new()
+                    => new() { Name = new UndertaleString(name), Keyframes = frames };
+
+                var seqB = new UndertaleSequence { Name = new UndertaleString("seq_task65_b") };
+                var seqA = new UndertaleSequence { Name = new UndertaleString("seq_task65_a") };
+                var gfxData = new UndertaleSequence.GraphicKeyframes.Data
+                    { Resource = new UndertaleResourceById<UndertaleSprite, UndertaleChunkSPRT>(sqSprite) };
+                var objData = new UndertaleSequence.InstanceKeyframes.Data
+                    { Resource = new UndertaleResourceById<UndertaleGameObject, UndertaleChunkOBJT>(sqObject) };
+                var sndData = new UndertaleSequence.AudioKeyframes.Data
+                    { Resource = new UndertaleResourceById<UndertaleSound, UndertaleChunkSOND>(sqSound) };
+                var missingSndData = new UndertaleSequence.AudioKeyframes.Data
+                    { Resource = new UndertaleResourceById<UndertaleSound, UndertaleChunkSOND>(sqUnknownSound) };
+                var nestedB = new UndertaleSequence.SequenceKeyframes.Data
+                    { Resource = new UndertaleResourceById<UndertaleSequence, UndertaleChunkSEQN>(seqB) };
+                var nestedA = new UndertaleSequence.SequenceKeyframes.Data
+                    { Resource = new UndertaleResourceById<UndertaleSequence, UndertaleChunkSEQN>(seqA) };
+
+                var seqAGfx = new UndertaleSequence.GraphicKeyframes
+                    { List = new UndertaleSimpleList<UndertaleSequence.Keyframe<UndertaleSequence.GraphicKeyframes.Data>>() };
+                seqAGfx.List.Add(Frame(gfxData, 0));
+                var seqAObj = new UndertaleSequence.InstanceKeyframes
+                    { List = new UndertaleSimpleList<UndertaleSequence.Keyframe<UndertaleSequence.InstanceKeyframes.Data>>() };
+                seqAObj.List.Add(Frame(objData, 0));
+                var seqASnd = new UndertaleSequence.AudioKeyframes
+                    { List = new UndertaleSimpleList<UndertaleSequence.Keyframe<UndertaleSequence.AudioKeyframes.Data>>() };
+                seqASnd.List.Add(Frame(sndData, 0));
+                seqASnd.List.Add(Frame(missingSndData, 1));
+                var seqANested = new UndertaleSequence.SequenceKeyframes
+                    { List = new UndertaleSimpleList<UndertaleSequence.Keyframe<UndertaleSequence.SequenceKeyframes.Data>>() };
+                seqANested.List.Add(Frame(nestedB, 0));
+                var seqAGfxTrack = TrackOf<UndertaleSequence.GraphicKeyframes.Data>("gfx", seqAGfx);
+                var seqAGfxChild = TrackOf<UndertaleSequence.GraphicKeyframes.Data>("child", seqAGfx);
+                seqAGfxTrack.Tracks = new List<UndertaleSequence.Track> { seqAGfxChild };
+                seqA.Tracks = new UndertaleSimpleList<UndertaleSequence.Track>
+                {
+                    seqAGfxTrack,
+                    TrackOf<UndertaleSequence.InstanceKeyframes.Data>("obj", seqAObj),
+                    TrackOf<UndertaleSequence.AudioKeyframes.Data>("audio", seqASnd),
+                    TrackOf<UndertaleSequence.SequenceKeyframes.Data>("nested", seqANested),
+                };
+                var seqBGfx = new UndertaleSequence.GraphicKeyframes
+                    { List = new UndertaleSimpleList<UndertaleSequence.Keyframe<UndertaleSequence.GraphicKeyframes.Data>>() };
+                seqBGfx.List.Add(Frame(gfxData, 0));
+                var seqBNested = new UndertaleSequence.SequenceKeyframes
+                    { List = new UndertaleSimpleList<UndertaleSequence.Keyframe<UndertaleSequence.SequenceKeyframes.Data>>() };
+                seqBNested.List.Add(Frame(nestedA, 1));
+                seqB.Tracks = new UndertaleSimpleList<UndertaleSequence.Track>
+                {
+                    TrackOf<UndertaleSequence.GraphicKeyframes.Data>("gfx", seqBGfx),
+                    TrackOf<UndertaleSequence.SequenceKeyframes.Data>("back", seqBNested),
+                };
+
+                var sqRoom = RoomEdit.CreateBlankRoom(bgData, bgTemplate, "room_task65_seq");
+                sqRoom.Sequences = new UndertaleSimpleList<UndertaleResourceById<UndertaleSequence, UndertaleChunkSEQN>>();
+                sqRoom.Sequences.Add(new UndertaleResourceById<UndertaleSequence, UndertaleChunkSEQN>(seqA));
+                sqRoom.Sequences.Add(new UndertaleResourceById<UndertaleSequence, UndertaleChunkSEQN>());
+                var sqAssets = RoomEdit.AddAssetsLayer(bgData, sqRoom, "SeqAssets", 0).AssetsData!;
+                sqAssets.Sequences.Add(new UndertaleRoom.SequenceInstance { Sequence = seqA, X = 31, Y = 32 });
+                sqAssets.Sequences.Add(new UndertaleRoom.SequenceInstance());
+
+                var sqSyn = SequenceScanner.Scan(new[] { seqA, seqB }, new[] { sqSprite }, new[] { sqObject },
+                    new[] { sqSound }, new[] { sqRoom });
+                Check(sqSyn.Sequences == 2 && sqSyn.Tracks == 7,
+                    $"background-sequence-refs: nested tracks are counted once per track node (sequences={sqSyn.Sequences}, tracks={sqSyn.Tracks})");
+                Check(sqSyn.References.Count(r => r.Kind == SequenceReferenceKind.Sprite) == 3 &&
+                      sqSyn.References.Count(r => r.Kind == SequenceReferenceKind.Object) == 1 &&
+                      sqSyn.References.Count(r => r.Kind == SequenceReferenceKind.Sound) == 1 &&
+                      sqSyn.References.Count(r => r.Kind == SequenceReferenceKind.Sequence) == 2 &&
+                      sqSyn.References.Any(r => r.TrackPath == "gfx / child" && r.ChannelIndex == 0),
+                    $"background-sequence-refs: each keyframe channel maps to its resource family and keeps its track path (refs={sqSyn.References.Count})");
+                Check(sqSyn.Unresolved == 1 && sqSyn.References.All(r => r.TargetName != "snd_task65_missing"),
+                    "background-sequence-refs: a keyframe naming a resource outside the model is counted unresolved, not reported as a reference");
+                Check(sqSyn.Cycles.Count == 1 && sqSyn.Cycles[0].Contains("seq_task65_a", StringComparison.Ordinal) &&
+                      sqSyn.Cycles[0].Contains("seq_task65_b", StringComparison.Ordinal),
+                    $"background-sequence-refs: a sequence -> sequence cycle is followed once and reported instead of recursing forever ({string.Join("; ", sqSyn.Cycles)})");
+                Check(sqSyn.Placements.Count == 2 &&
+                      sqSyn.Placements.Any(p => p.AssetLayer && p.LayerName == "SeqAssets" && p.X == 31 && p.Y == 32) &&
+                      sqSyn.Placements.Any(p => !p.AssetLayer && p.X == null && p.Y == null) &&
+                      sqSyn.UnresolvedPlacements == 2,
+                    "background-sequence-refs: an asset-layer sequence keeps its stored position, a room-level sequence keeps no coordinate, and empty placements are unresolved");
+
+                // Graph/workbench path: inject the synthetic sequences into the live model, then read the same edges back.
+                int bgSequenceBefore = bgData.Sequences?.Count ?? 0;
+                int bgSpriteBefore = bgData.Sprites?.Count ?? 0;
+                int bgObjectBefore = bgData.GameObjects?.Count ?? 0;
+                int bgSoundBefore = bgData.Sounds?.Count ?? 0;
+                var bgGraphRoom = bgData.Rooms.First(r => r != null && !ReferenceEquals(r, sqRoom));
+                var bgGraphSequences = bgGraphRoom.Sequences;
+                try
+                {
+                    bgData.Sequences.Add(seqA);
+                    bgData.Sequences.Add(seqB);
+                    // The graph only counts a keyframe target that exists in the model, so the synthetic
+                    // sprite/object/sound have to be registered just like the sequences are.
+                    bgData.Sprites.Add(sqSprite);
+                    bgData.GameObjects.Add(sqObject);
+                    bgData.Sounds.Add(sqSound);
+                    bgGraphRoom.Sequences = new UndertaleSimpleList<UndertaleResourceById<UndertaleSequence, UndertaleChunkSEQN>>();
+                    bgGraphRoom.Sequences.Add(new UndertaleResourceById<UndertaleSequence, UndertaleChunkSEQN>(seqA));
+                    var bgGraphAssets = RoomEdit.AddAssetsLayer(bgData, bgGraphRoom, "GraphSeq", 0).AssetsData!;
+                    bgGraphAssets.Sequences.Add(new UndertaleRoom.SequenceInstance { Sequence = seqB, X = 41, Y = 42 });
+
+                    string graphRoomName = GameData.Name(bgGraphRoom.Name);
+                    var seqGraph = ResourceReferenceGraph.Build(bgGame, includeGml: false);
+                    var roomSeqEdges = seqGraph.References
+                        .Where(e => e.Kind == ResourceReferenceKind.RoomSequence &&
+                                    string.Equals(e.Source.Name, graphRoomName, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    var seqSpriteEdges = seqGraph.References.Where(e => e.Kind == ResourceReferenceKind.SequenceSprite).ToList();
+                    var seqObjectEdges = seqGraph.References.Where(e => e.Kind == ResourceReferenceKind.SequenceObject).ToList();
+                    var seqSoundEdges = seqGraph.References.Where(e => e.Kind == ResourceReferenceKind.SequenceSound).ToList();
+                    var seqNestedEdges = seqGraph.References.Where(e => e.Kind == ResourceReferenceKind.SequenceSequence).ToList();
+                    Check(roomSeqEdges.Count == 2 &&
+                          roomSeqEdges.Any(e => e.Scanner == "model:room.sequence" && e.Directness == ResourceReferenceDirectness.Direct) &&
+                          roomSeqEdges.Any(e => e.Scanner == "model:room.assetSequence" && e.Directness == ResourceReferenceDirectness.Direct),
+                        "background-sequence-refs: room-level and asset-layer sequence placements become direct room -> sequence edges with their own scanners");
+                    Check(seqSpriteEdges.Count >= 3 && seqObjectEdges.Count == 1 && seqSoundEdges.Count == 1 &&
+                          seqNestedEdges.Count == 2 &&
+                          seqSpriteEdges.All(e => e.Directness == ResourceReferenceDirectness.Direct && e.Scanner == "model:sequence.graphic") &&
+                          seqObjectEdges.All(e => e.Directness == ResourceReferenceDirectness.Direct && e.Scanner == "model:sequence.instance") &&
+                          seqSoundEdges.All(e => e.Directness == ResourceReferenceDirectness.Direct && e.Scanner == "model:sequence.audio") &&
+                          seqNestedEdges.All(e => e.Directness == ResourceReferenceDirectness.Indirect && e.Scanner == "model:sequence.nested"),
+                        $"background-sequence-refs: sequence keyframes become typed edges, and sequence -> sequence nesting is marked indirect (composition, not a direct use; sprite={seqSpriteEdges.Count}, object={seqObjectEdges.Count}, sound={seqSoundEdges.Count}, nested={seqNestedEdges.Count})");
+                    Check(seqGraph.IsScanned(ResourceFamily.Sequence) && seqGraph.IsScanned(ResourceFamily.Sound) &&
+                          !ResourceReferenceGraph.CoverageNote.Contains("sequences are not scanned", StringComparison.OrdinalIgnoreCase) &&
+                          ResourceReferenceGraph.CoverageNote.Contains("sequence", StringComparison.OrdinalIgnoreCase),
+                        "background-sequence-refs: the graph's coverage note includes sequences and does not claim they are unscanned");
+
+                    var seqIndex = new ResourceWorkbenchIndex(bgData);
+                    var outgoing = seqIndex.SequenceOutgoing("seq_task65_a");
+                    var placements = seqIndex.SequencePlacementsOf("seq_task65_a");
+                    Check(outgoing.Count == 5 && seqIndex.SequencesUsingSprite("spr_task65_seq").Count == 3 &&
+                          seqIndex.SequencesUsingObject("obj_task65_seq").Count == 1 &&
+                          seqIndex.SequencesUsingSound("snd_task65_seq").Count == 1 &&
+                          seqIndex.FindSequence("seq_task65_a") != null && seqIndex.FindSequence("SEQ_TASK65_A") != null,
+                        "background-sequence-refs: the workbench answers outgoing references and reverse sprite/object/sound queries case-insensitively");
+                    Check(placements.Count == 3 &&
+                          placements.Any(p => !p.AssetLayer && p.X == null && p.Y == null) &&
+                          placements.Any(p => p.AssetLayer && p.X == 31 && p.Y == 32),
+                        "background-sequence-refs: the workbench lists both placement shapes and never invents coordinates for a room-level sequence");
+                }
+                finally
+                {
+                    if (bgData.Sequences != null)
+                        while (bgData.Sequences.Count > bgSequenceBefore)
+                            bgData.Sequences.RemoveAt(bgData.Sequences.Count - 1);
+                    if (bgData.Sprites != null)
+                        while (bgData.Sprites.Count > bgSpriteBefore)
+                            bgData.Sprites.RemoveAt(bgData.Sprites.Count - 1);
+                    if (bgData.GameObjects != null)
+                        while (bgData.GameObjects.Count > bgObjectBefore)
+                            bgData.GameObjects.RemoveAt(bgData.GameObjects.Count - 1);
+                    if (bgData.Sounds != null)
+                        while (bgData.Sounds.Count > bgSoundBefore)
+                            bgData.Sounds.RemoveAt(bgData.Sounds.Count - 1);
+                    bgGraphRoom.Sequences = bgGraphSequences;
+                }
+
+                Check(ResourceWorkbenchIndex.CoverageNote.Contains("background", StringComparison.OrdinalIgnoreCase) &&
+                      ResourceWorkbenchIndex.CoverageNote.Contains("sequence", StringComparison.OrdinalIgnoreCase) &&
+                      ResourceWorkbenchIndex.CoverageNote.Contains("does not mean the resource is unused", StringComparison.Ordinal) &&
+                      !ResourceWorkbenchIndex.CoverageNote.Contains("backgrounds and sequences are not scanned", StringComparison.OrdinalIgnoreCase),
+                    "background-sequence-refs: the workbench coverage caption covers backgrounds and sequences and still refuses the unused reading");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "background-sequence-refs exception: " + ex);
+            }
+            }
+
             // [group: room-tile-refs]
             if (Want("room-tile-refs"))
             {
@@ -6800,6 +7123,7 @@ public static class MapeditSelfTest
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
+        new("background-sequence-refs", "task 65: background and sequence references (model edges, nesting cycles, placements, unresolved)", 18),
         new("room-tile-refs", "task 64: room legacy tile and tileset references (directness, unresolved, reverse queries)", 16),
         new("asset-layer-refs", "task 63: room asset-layer sprite and nine-slice references (directness, unresolved, coverage)", 15),
         new("resource-workbench", "Creator Studio MVP: read-only workbench (frame strip, texture slots, room preview, object/room references, coverage note)", 18),
@@ -6835,10 +7159,11 @@ public static class MapeditSelfTest
         Console.WriteLine("MER self-test groups (mapedit-test --filter <group>; runs all by default):");
         // Column width must stay wider than every id: tools/selftest-gate.ps1 recognises a group line by
         // "id + 2+ spaces", so an id that fills the column leaves one separator space and the gate silently
-        // drops the group (task 56: resource-workbench is 18 chars and did exactly that).
+        // drops the group (task 56: resource-workbench is 18 chars and did exactly that; task 65:
+        // background-sequence-refs is 23 chars and filled a 24-wide column the same way).
         foreach (var g in Groups)
-            Console.WriteLine("  " + g.Id.PadRight(24) + " " + g.Title);
-        Console.WriteLine("  " + "all".PadRight(24) + " runs every group (same as passing no --filter)");
+            Console.WriteLine("  " + g.Id.PadRight(28) + " " + g.Title);
+        Console.WriteLine("  " + "all".PadRight(28) + " runs every group (same as passing no --filter)");
     }
 
     /// <summary>

@@ -406,6 +406,8 @@ internal sealed class ResourceBrowserDialog : Form
     private const int MaxGmlRows = 200;
     private const int MaxAssetLayerRows = 50;
     private const int MaxTileRows = 50;
+    private const int MaxBackgroundRows = 50;
+    private const int MaxSequenceRows = 50;
 
     /// <summary>
     /// Task 58 (T58-C): append the GML hits below the model-derived object/room list and say, in the title,
@@ -611,6 +613,7 @@ internal sealed class ResourceBrowserDialog : Form
             case "objects": ShowObjectDetail(row.Name, ref detail); break;
             case "rooms": ShowRoomDetail(row.Name, ref detail); break;
             case "backgrounds": ShowBackgroundDetail(row.Name, ref detail); break;
+            case "sequences": ShowSequenceDetail(row.Name, ref detail); break;
         }
         _detail.Text = detail;
     }
@@ -629,8 +632,10 @@ internal sealed class ResourceBrowserDialog : Form
         var rooms = _index.RoomsUsingSprite(name);
         var direct = _index.DirectAssetLayerUses(name);
         var tiles = _index.DirectTileUses(name);
-        string title = MerLang.T("{0} object(s) use it · {1} room(s) place them · {2} asset-layer placement(s) · {3} tile placement(s)",
-            objects.Count, rooms.Count, direct.Count, tiles.Count);
+        var backgrounds = _index.DirectBackgroundLayerUses(name);
+        var sequences = _index.SequencesUsingSprite(name);
+        string title = MerLang.T("{0} object(s) use it · {1} room(s) place them · {2} asset-layer placement(s) · {3} tile placement(s) · {4} background-layer placement(s) · {5} sequence reference(s)",
+            objects.Count, rooms.Count, direct.Count, tiles.Count, backgrounds.Count, sequences.Count);
         foreach (var obj in objects) AddReference(MerLang.T("[object] {0}", obj), null);
         foreach (var room in rooms) AddReference(MerLang.T("[room] {0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
         int shownDirect = 0;
@@ -653,8 +658,28 @@ internal sealed class ResourceBrowserDialog : Form
         }
         if (tiles.Count > shownTiles)
             AddReference(MerLang.T("(only the first {0} of {1} tile placements are listed)", shownTiles, tiles.Count), null);
-        if (objects.Count == 0 && rooms.Count == 0 && direct.Count == 0 && tiles.Count == 0)
-            AddReference(MerLang.T("(no object or room reference in the scanned model families)"), null);
+        int shownBackgrounds = 0;
+        foreach (var use in backgrounds)
+        {
+            if (shownBackgrounds >= MaxBackgroundRows) break;
+            string layer = use.LayerName.Length > 0 ? use.LayerName : MerLang.T("layer {0}", use.LayerIndex);
+            AddReference(MerLang.T("[background layer] {0} · {1} · offset {2},{3}", use.RoomName, layer, use.OffsetX, use.OffsetY), use.RoomName);
+            shownBackgrounds++;
+        }
+        if (backgrounds.Count > shownBackgrounds)
+            AddReference(MerLang.T("(only the first {0} of {1} background-layer placements are listed)", shownBackgrounds, backgrounds.Count), null);
+        int shownSequences = 0;
+        foreach (var reference in sequences)
+        {
+            if (shownSequences >= MaxSequenceRows) break;
+            AddReference(MerLang.T("[sequence] {0} · {1} · keyframe {2}", reference.SequenceName, reference.TrackPath, reference.KeyframeIndex), null);
+            shownSequences++;
+        }
+        if (sequences.Count > shownSequences)
+            AddReference(MerLang.T("(only the first {0} of {1} sequence references are listed)", shownSequences, sequences.Count), null);
+        if (objects.Count == 0 && rooms.Count == 0 && direct.Count == 0 && tiles.Count == 0 &&
+            backgrounds.Count == 0 && sequences.Count == 0)
+            AddReference(MerLang.T("(no object, room, tile, background-layer or sequence reference in the scanned model families)"), null);
         AppendGmlReferences(name, title);
         detail += Environment.NewLine + GmlSummaryText();
         detail += Environment.NewLine + MerLang.T("References: ") + MerLang.T(ResourceWorkbenchIndex.CoverageNote);
@@ -674,11 +699,22 @@ internal sealed class ResourceBrowserDialog : Form
                 MerLang.T("Frames are resource frames shown at a fixed interval; image_speed is runtime data and is not simulated.");
         }
         var rooms = _index.RoomsUsingObject(name);
-        string title = rooms.Count == 0
+        var sequences = _index.SequencesUsingObject(name);
+        string title = rooms.Count == 0 && sequences.Count == 0
             ? MerLang.T("Placed in no room")
-            : MerLang.T("Placed in {0} room(s) — double-click to open", rooms.Count);
+            : MerLang.T("Placed in {0} room(s) · named by {1} sequence(s)", rooms.Count, sequences.Count);
         foreach (var room in rooms) AddReference(MerLang.T("[room] {0}  ({1} instance(s))", room.RoomName, room.Count), room.RoomName);
-        if (rooms.Count == 0) AddReference(MerLang.T("(no room instance places this object)"), null);
+        int shownSequences = 0;
+        foreach (var reference in sequences)
+        {
+            if (shownSequences >= MaxSequenceRows) break;
+            AddReference(MerLang.T("[sequence] {0} · {1} · keyframe {2}", reference.SequenceName, reference.TrackPath, reference.KeyframeIndex), null);
+            shownSequences++;
+        }
+        if (sequences.Count > shownSequences)
+            AddReference(MerLang.T("(only the first {0} of {1} sequence references are listed)", shownSequences, sequences.Count), null);
+        if (rooms.Count == 0 && sequences.Count == 0)
+            AddReference(MerLang.T("(no room instance or sequence names this object)"), null);
         if (_findDialogue != null)
         {
             _selectedObjectName = name;
@@ -709,6 +745,8 @@ internal sealed class ResourceBrowserDialog : Form
             : MerLang.T("tiles: unavailable (a tile or asset layer has no data object)"));
         detail += Environment.NewLine + MerLang.T("asset-layer sprites: {0} · nine-slice: {1}",
             info.AssetSprites, info.NineSlices);
+        detail += Environment.NewLine + MerLang.T("background layers: {0} · sequences: {1}",
+            info.BackgroundLayers, info.Sequences);
         var tilesets = ResourceWorkbenchIndex.TilesetsOf(room);
         detail += Environment.NewLine + MerLang.T("tilesets: {0}",
             tilesets.Count == 0 ? MerLang.T("(none)") : string.Join(", ", tilesets));
@@ -720,12 +758,23 @@ internal sealed class ResourceBrowserDialog : Form
         }
     }
 
-    /// <summary>Background page: every room that names this tileset (native layer or legacy background tile).</summary>
+    /// <summary>Background page: legacy background entries plus every room that uses it as a tileset.</summary>
     private void ShowBackgroundDetail(string name, ref string detail)
     {
+        var entries = _index.RoomBackgroundUses(name);
         var uses = _index.RoomsUsingTileset(name);
-        string title = MerLang.T("Used as a tileset by {0} room(s)", uses.Count);
+        string title = MerLang.T("Named by {0} room background(s) · used as a tileset by {1} room(s)",
+            entries.Count, uses.Count);
         _refsTitle.Text = title;
+        int shownEntries = 0;
+        foreach (var entry in entries)
+        {
+            if (shownEntries >= MaxBackgroundRows) break;
+            AddReference(MerLang.T("[background] {0} · background {1}", entry.RoomName, entry.Index), entry.RoomName);
+            shownEntries++;
+        }
+        if (entries.Count > shownEntries)
+            AddReference(MerLang.T("(only the first {0} of {1} room background entries are listed)", shownEntries, entries.Count), null);
         int shown = 0;
         foreach (var use in uses)
         {
@@ -736,8 +785,58 @@ internal sealed class ResourceBrowserDialog : Form
         }
         if (uses.Count > shown)
             AddReference(MerLang.T("(only the first {0} of {1} tile placements are listed)", shown, uses.Count), null);
-        if (uses.Count == 0)
-            AddReference(MerLang.T("(no scanned room names this tileset)"), null);
+        if (entries.Count == 0 && uses.Count == 0)
+            AddReference(MerLang.T("(no scanned room names this background or its tileset)"), null);
+        detail += Environment.NewLine + Environment.NewLine + MerLang.T("References: ") +
+            MerLang.T(ResourceWorkbenchIndex.CoverageNote);
+    }
+
+    /// <summary>Sequence page: every resource its tracks name plus the rooms that place it.</summary>
+    private void ShowSequenceDetail(string name, ref string detail)
+    {
+        var sequence = _index.FindSequence(name);
+        if (sequence == null) return;
+        var outgoing = _index.SequenceOutgoing(name);
+        var placements = _index.SequencePlacementsOf(name);
+        string title = MerLang.T("References {0} resource(s) · placed in {1} room(s)",
+            outgoing.Count, placements.Count);
+        _refsTitle.Text = title;
+        detail += Environment.NewLine + MerLang.T("size {0}x{1} · length {2} · {3} track(s)",
+            sequence.Width, sequence.Height, sequence.Length, _index.SequenceScan.Tracks);
+        bool cycle = _index.SequenceScan.Cycles.Any(c => c.Contains(name, StringComparison.OrdinalIgnoreCase));
+        if (cycle)
+            detail += Environment.NewLine + MerLang.T("This sequence takes part in a cycle; nesting is followed once and reported, never recursed forever.");
+        int shownRefs = 0;
+        foreach (var reference in outgoing)
+        {
+            if (shownRefs >= MaxSequenceRows) break;
+            string kind = reference.Kind switch
+            {
+                SequenceReferenceKind.Sprite => MerLang.T("sprite"),
+                SequenceReferenceKind.Object => MerLang.T("object"),
+                SequenceReferenceKind.Sound => MerLang.T("sound"),
+                _ => MerLang.T("sequence"),
+            };
+            AddReference(MerLang.T("[{0}] {1} · {2} · keyframe {3}", kind, reference.TargetName,
+                reference.TrackPath, reference.KeyframeIndex), null);
+            shownRefs++;
+        }
+        if (outgoing.Count > shownRefs)
+            AddReference(MerLang.T("(only the first {0} of {1} sequence references are listed)", shownRefs, outgoing.Count), null);
+        int shownPlaces = 0;
+        foreach (var placement in placements)
+        {
+            if (shownPlaces >= MaxSequenceRows) break;
+            string where = placement.AssetLayer
+                ? MerLang.T("layer {0} · at {1},{2}", placement.LayerIndex, placement.X ?? 0, placement.Y ?? 0)
+                : MerLang.T("room-level sequence");
+            AddReference(MerLang.T("[room] {0} · {1}", placement.RoomName, where), placement.RoomName);
+            shownPlaces++;
+        }
+        if (placements.Count > shownPlaces)
+            AddReference(MerLang.T("(only the first {0} of {1} sequence placements are listed)", shownPlaces, placements.Count), null);
+        if (outgoing.Count == 0 && placements.Count == 0)
+            AddReference(MerLang.T("(no resource reference or placement in the scanned sequence range)"), null);
         detail += Environment.NewLine + Environment.NewLine + MerLang.T("References: ") +
             MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
