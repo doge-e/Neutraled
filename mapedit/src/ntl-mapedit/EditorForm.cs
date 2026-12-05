@@ -163,6 +163,8 @@ public sealed class EditorForm : Form
     private Button? _viewCodeBtn;
     /// <summary>"Code workspace" check item in the View menu.</summary>
     private ToolStripMenuItem? _miCodeWorkspace;
+    /// <summary>Task 72 prototype: a unified Studio workspace window that borrows this document's GameData. It is owned by the editor and must be closed before data.win is replaced.</summary>
+    private StudioWorkspaceForm? _studio;
     /// <summary>Language picker entries (View / Language), checked to show the active UI language.</summary>
     private ToolStripMenuItem? _miLangZh;
     private ToolStripMenuItem? _miLangEn;
@@ -574,6 +576,9 @@ public sealed class EditorForm : Form
                                        "Ctrl+S saves the script (no write to data.win), Ctrl+Space completes, and after editing a live script press \"Hot Reload\" to hand it to the game.";
         MenuShortcuts.Apply(_miCodeWorkspace, EditorCommand.CodeWorkspace);
         view.DropDownItems.Add(_miCodeWorkspace);
+        var studioItem = Theme.Item("Unified Studio Workspace (prototype)...", (s, e) => ShowStudioWorkspace());
+        studioItem.ToolTipText = "A multi-tab workspace over the open data.win: resource catalogue on the left, document tabs in the centre, inspector on the right, log / search / problems at the bottom. It borrows the current model (never a second data.win) and the existing Resource Browser and F8 entries stay available.";
+        view.DropDownItems.Add(studioItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         var fullscreenItem = Theme.Item("Fullscreen", (s, e) => ToggleFullscreenMode());
         fullscreenItem.ToolTipText = "Hide the border and maximize; press again (or click again) to restore the previous window position and size. Esc does not toggle fullscreen.";
@@ -2118,6 +2123,14 @@ public sealed class EditorForm : Form
             var r = MerDialog.Show(this, UnsavedWork.OpenPrompt(openMapDirty, _unsaved.ConfigDirty), "Unsaved Changes",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (r != DialogResult.Yes) return OpenOutcome.Cancelled;
+        }
+        // Task 72: the Studio window borrows this GameData, so it must release every tab before the model is replaced.
+        if (_studio is { IsDisposed: false })
+        {
+            if (!_studio.ConfirmCloseAll()) return OpenOutcome.Cancelled;
+            _studio.Close();
+            _studio.Dispose();
+            _studio = null;
         }
         Cursor = Cursors.WaitCursor;
         _statusLeft.Text = "Reading " + path + " …";
@@ -5256,6 +5269,12 @@ public sealed class EditorForm : Form
     /// <summary>Intercepts closing when there are unsaved changes: save / don't save / cancel (matrix MG-143 / MG-144).</summary>
     private void OnEditorFormClosing(object? sender, FormClosingEventArgs e)
     {
+        // Task 72: the Studio workspace owns its own tab dirty states and borrows the GameData.
+        if (_studio is { IsDisposed: false } && !_studio.ConfirmCloseAll())
+        {
+            e.Cancel = true;
+            return;
+        }
         // The code area may hold unsaved scripts (a separate dirty state from data.win's, so both must be asked about separately).
         if (!_codeWorkspace.ConfirmDiscard(this))
         {
@@ -5452,6 +5471,25 @@ public sealed class EditorForm : Form
         dlg.ShowDialog(this);
         if (requestedRoom != null) OpenRoomByName(requestedRoom);
         if (requestedDialogue != null) SearchVanillaDialogue(requestedDialogue);
+    }
+
+    /// <summary>Task 72 prototype: one workspace window over the current document, not a replacement for the map editor.</summary>
+    private void ShowStudioWorkspace()
+    {
+        if (_doc == null)
+        {
+            MerDialog.Show(this, "Open a data.win first (File → Open data.win, or File → Open Game Chapter).", "Studio Workspace", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (_studio is { IsDisposed: false })
+        {
+            _studio.Activate();
+            return;
+        }
+        _studio = new StudioWorkspaceForm(_doc.Game, _doc.FilePath, _doc.Project.GameRoot, VanillaCode.GuessChapter(_doc.FilePath));
+        _studio.FormClosed += (_, _) => _studio = null;
+        _studio.Show(this);
+        _statusLeft.Text = "Studio workspace (prototype): borrows the open data.win; the map editor and F8 remain available.";
     }
 
     private void ShowHelp()
@@ -7582,6 +7620,8 @@ public sealed class EditorForm : Form
     {
         if (disposing)
         {
+            _studio?.Dispose();
+            _studio = null;
             _doc?.Dispose();
             DropObjectThumbs();
         }

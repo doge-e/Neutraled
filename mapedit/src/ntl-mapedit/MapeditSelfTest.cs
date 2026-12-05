@@ -5545,6 +5545,130 @@ c_msgsetloc(0, ""C"", ""s3"");
             }
             }
 
+            // [group: studio-workspace]
+            if (Want("studio-workspace"))
+            {
+            // ---------------- task 72: unified workspace model ----------------
+            // The prototype is judged on document lifecycle, not on pixel layout: one borrowed GameData, tabs that
+            // report their own capabilities, and no dirty document disappearing without an explicit confirmation.
+            try
+            {
+                var context = new StudioModuleContext(null!, "C:/data/chapter1_windows/data.win", "C:/project", 2,
+                    new[] { "spr_one", "obj_two" }, _ => { });
+                Check(context.DataPath.EndsWith("data.win") && context.Chapter == 2
+                      && context.ResourceNames.Count == 2 && context.ProjectRoot == "C:/project",
+                    "studio-workspace: the module context carries the one data path, chapter, project root and resource names");
+
+                var registry = new StudioModuleRegistry();
+                bool registered = registry.Register(new StudioModule("demo", "Demo module", "a delegate module",
+                    _ => new TestStudioDocument("demo-doc")), out string moduleError);
+                Check(registered && moduleError.Length == 0 && registry.Modules.Any(m => m.Id == "demo"),
+                    "studio-workspace: a valid module is registered and listed");
+                Check(!registry.Register(new StudioModule("demo", "Duplicate", "", _ => null), out moduleError)
+                      && moduleError.Contains("already"),
+                    "studio-workspace: the same module id cannot be registered twice");
+                Check(!registry.Register(new StudioModule("Bad", "Upper", "", _ => null), out moduleError)
+                      && moduleError.Contains("module id"),
+                    "studio-workspace: an invalid module id is rejected instead of silently normalised");
+                Check(!registry.Register(new StudioModule("x", "Short", "", _ => null), out moduleError)
+                      && moduleError.Contains("2-64"),
+                    "studio-workspace: a one-character module id is rejected");
+                Check(!registry.TryCreate("missing", context, out var missingDoc, out moduleError)
+                      && missingDoc == null && moduleError.Contains("unknown module"),
+                    "studio-workspace: creating an unknown module reports an error and no document");
+
+                var model = new StudioWorkspaceModel(context, registry);
+                var first = new TestStudioDocument("one");
+                var second = new TestStudioDocument("two");
+                model.Open(first);
+                model.Open(second);
+                Check(model.DocumentCount == 2 && ReferenceEquals(model.Active, second),
+                    "studio-workspace: opening a document appends it and makes it active");
+
+                var duplicate = new TestStudioDocument("one");
+                model.Open(duplicate);
+                Check(model.DocumentCount == 2 && ReferenceEquals(model.Active, first) && duplicate.Disposed,
+                    "studio-workspace: opening an existing id reuses its tab and disposes the duplicate document");
+                var ghost = new TestStudioDocument("ghost");
+                Check(!model.Activate(ghost) && ReferenceEquals(model.Active, first),
+                    "studio-workspace: a document that was never opened cannot become active");
+                ghost.Dispose();
+
+                first.Dirty = true;
+                int confirmCalls = 0;
+                Check(!model.Close(first, _ => { confirmCalls++; return false; }) && model.DocumentCount == 2
+                      && !first.Disposed && confirmCalls == 1,
+                    "studio-workspace: cancelling the dirty confirmation keeps the tab and its document alive");
+                Check(model.Close(first, _ => true) && model.DocumentCount == 1 && first.Disposed
+                      && ReferenceEquals(model.Active, second),
+                    "studio-workspace: confirming closes the dirty document and activates its neighbour");
+                model.Dispose();
+
+                var atomic = new StudioWorkspaceModel(context);
+                var a = new TestStudioDocument("a") { Dirty = true };
+                var b = new TestStudioDocument("b") { Dirty = true };
+                atomic.Open(a);
+                atomic.Open(b);
+                int calls = 0;
+                Check(!atomic.CloseAll(_ => ++calls == 1) && atomic.DocumentCount == 2 && !a.Disposed && !b.Disposed
+                      && calls == 2,
+                    "studio-workspace: cancelling halfway through CloseAll leaves every document open (no half-closed workspace)");
+                Check(atomic.CloseAll(_ => true) && atomic.DocumentCount == 0 && atomic.Active == null && a.Disposed && b.Disposed,
+                    "studio-workspace: confirming CloseAll disposes every document and clears the active one");
+                atomic.Dispose();
+
+                var commands = new StudioWorkspaceModel(context);
+                var commandDoc = new TestStudioDocument("cmd");
+                commands.Open(commandDoc);
+                Check(commands.SaveActive() && commandDoc.SaveCount == 1 && !commandDoc.IsDirty,
+                    "studio-workspace: SaveActive reaches a document that reports CanSave");
+                commandDoc.CanUndoFlag = true;
+                commandDoc.CanRedoFlag = true;
+                Check(commands.UndoActive() && commands.RedoActive() && commandDoc.UndoCount == 1 && commandDoc.RedoCount == 1,
+                    "studio-workspace: Undo/Redo are routed only when the document reports the capability");
+                commandDoc.CanUndoFlag = false;
+                commandDoc.CanRedoFlag = false;
+                Check(!commands.UndoActive() && !commands.RedoActive() && commandDoc.UndoCount == 1 && commandDoc.RedoCount == 1,
+                    "studio-workspace: a document without Undo/Redo is never invoked anyway");
+                commands.Dispose();
+
+                var readOnly = new StudioTextDocument("notes", "Notes", "read-only body");
+                Check(!readOnly.IsDirty && !readOnly.CanSave && !readOnly.CanUndo && !readOnly.CanRedo && !readOnly.Save(),
+                    "studio-workspace: a read-only text tab reports no dirty/save/undo/redo capability");
+                readOnly.Dispose();
+
+                var disposed = new StudioWorkspaceModel(context);
+                var disposableDoc = new TestStudioDocument("dispose");
+                disposed.Open(disposableDoc);
+                disposed.Dispose();
+                Check(disposableDoc.Disposed && disposed.DocumentCount == 0 && disposed.Active == null,
+                    "studio-workspace: disposing the model disposes its documents and clears the list");
+
+                var failing = new StudioModuleRegistry();
+                failing.Register(new StudioModule("boom", "Boom", "", _ => throw new InvalidOperationException("factory exploded")), out _);
+                Check(!failing.TryCreate("boom", context, out _, out moduleError) && moduleError.Contains("factory exploded"),
+                    "studio-workspace: a module factory exception becomes an error string, not a crash");
+                failing.Register(new StudioModule("decline", "Decline", "", _ => null), out _);
+                Check(!failing.TryCreate("decline", context, out var declined, out moduleError)
+                      && declined == null && moduleError.Contains("declined"),
+                    "studio-workspace: a module that returns no document is reported as declined");
+
+                var codeModule = new CodeWorkspaceModule();
+                Check(codeModule.Id == "code-workspace" && codeModule.Title == "Code Workspace"
+                      && !string.IsNullOrWhiteSpace(codeModule.Description),
+                    "studio-workspace: the existing code pane is exposed as the first real editor module");
+                var codeDoc = new CodeWorkspaceDocument(new CodeWorkspace(), _ => { });
+                Check(codeDoc.Id == "code-workspace" && codeDoc.Kind == StudioDocumentKind.Code
+                      && codeDoc.View is CodeWorkspace,
+                    "studio-workspace: the code adapter keeps its existing UserControl as the document view");
+                codeDoc.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Check(false, "studio-workspace exception: " + ex.Message);
+            }
+            }
+
             // [group: sprite-animation]
             if (Want("sprite-animation"))
             {
@@ -7866,6 +7990,52 @@ c_msgsetloc(0, ""C"", ""s3"");
         }
     }
 
+    /// <summary>Task 72 test double: a document with switchable capabilities and observable command/dispose counts.</summary>
+    private sealed class TestStudioDocument : IStudioDocument
+    {
+        public TestStudioDocument(string id)
+        {
+            Id = id;
+            View = new Panel();
+        }
+
+        public string Id { get; }
+        public string Title => Id;
+        public StudioDocumentKind Kind => StudioDocumentKind.Notes;
+        public Control View { get; }
+        public bool IsDirty { get; set; }
+        public bool Dirty { get => IsDirty; set => IsDirty = value; }
+        public bool CanSaveFlag { get; set; } = true;
+        public bool CanUndoFlag { get; set; }
+        public bool CanRedoFlag { get; set; }
+        public bool CanSave => CanSaveFlag;
+        public bool CanUndo => CanUndoFlag;
+        public bool CanRedo => CanRedoFlag;
+        public string? SourcePath => null;
+        public int SaveCount { get; private set; }
+        public int UndoCount { get; private set; }
+        public int RedoCount { get; private set; }
+        public bool Disposed { get; private set; }
+
+        public bool Save()
+        {
+            SaveCount++;
+            if (!CanSaveFlag) return false;
+            IsDirty = false;
+            return true;
+        }
+
+        public void Undo() => UndoCount++;
+        public void Redo() => RedoCount++;
+
+        public void Dispose()
+        {
+            if (Disposed) return;
+            Disposed = true;
+            View.Dispose();
+        }
+    }
+
     /// <summary>Self-test groups: each group is one contiguous test section of the source; --filter runs just one of them.</summary>
     public sealed record GroupSpec(string Id, string Title, int MinChecks);
 
@@ -7890,6 +8060,7 @@ c_msgsetloc(0, ""C"", ""s3"");
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("studio-workspace", "task 72: unified workspace document lifecycle, module registry and dirty-close protection", 18),
         new("gml-symbols", "task 71: named GML definitions, resource references and structural diagnostics (no guessing)", 20),
         new("sprite-animation", "task 70: deterministic Loop/Once/PingPong timing, timeline cells, and preview persistence", 18),
         new("sprite-document", "task 69: detached sprite metadata/frame/mask edits with validation and a stable fingerprint", 20),
