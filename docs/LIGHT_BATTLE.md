@@ -56,7 +56,7 @@ public static class LightBattleGenerator
 and embeds it into the generated GML. Both write a plain mod directory:
 
 ```
-<modsDir>/<modId>/<author>/<leaf>/
+<modsDir>/<modId>/<author>/<leaf>/          # modId is spelled by Safe(); see the notes
   mod.json
   README.md
   gml/main.gml                     # ntllb_init("<embedded compact JSON>")
@@ -69,9 +69,25 @@ and embeds it into the generated GML. Both write a plain mod directory:
 
 Notes on the writer:
 
+* `modsDir` is resolved with `Path.GetFullPath` and must be a directory; a path that names an existing file is
+  rejected;
+* `modId`, `author` and `leaf` are **single directory segments**. Empty or whitespace-only values fall back to
+  `light.demo`, `Neutraled` and `light_battle`. Any other unusable value is rejected with
+  `ArgumentException` — never silently renamed. The rejected forms are absolute paths, path separators, `.` and
+  `..`, Windows-invalid file name characters, control characters, a trailing dot or space, and reserved device
+  names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`). `modId` is stricter: only ASCII
+  letters, digits, `.`, `_` and `-`, and it must not start or end with `.`, `_` or `-`;
+* the resolved mod directory must be a real descendant of `modsDir` (relative-path containment is checked, not a
+  string prefix), and generation refuses to pass through an existing junction or symbolic link;
+* a regeneration only deletes the files this generator owns inside `gml/` (`main.gml` and the 46
+  `ntllb_*.gml` templates) and overwrites the nine owned object event files. Other files in `objects/` or
+  `gml/`, the rest of the mod directory and every other mod directory are left untouched, so a mod author's own
+  scripts survive a regeneration. The target mod directory is never cleared;
+* the directory name of `modId` goes through the historical `Safe()` spelling (lower case, `-` becomes `_`,
+  leading/trailing `_` and `.` trimmed), while `mod.json` keeps the original `modId` string as its `id`.
+  A `modId` with upper case or `-` therefore has a directory name that differs from its declared id — this is
+  the pre-existing behaviour, not a new restriction;
 * empty or whitespace-only JSON throws `ArgumentException`;
-* a regeneration deletes old `gml/ntllb_*.gml` and old `objects/*.gml` in the target directory only, then
-  rewrites them — it never touches other mod directories;
 * `mod.json` declares three objects with a `Create` / `Step` / `Draw` event each:
   `ntllb_controller` (depth −10000), `ntllb_soul` (−9999) and `ntllb_bullet` (−9998), all `visible`, not solid,
   not persistent;
@@ -267,7 +283,9 @@ ntl-gui.exe mapedit mapedit-test <vanilla data.win> <temp dir> --filter light-ba
 What the group asserts today (from the group definition and the checks in `MapeditSelfTest.cs`): the generated
 mod layout and `mod.json`, JSON embedding, the controller state machine and its command phases, the four
 commands and their guards, the SOUL phase and bullet contact, the script API surface, triggers (flag / room / HP
-conditions, dark-world refusal), callbacks and cooldown, and the light-world restore.
+conditions, dark-world refusal), callbacks and cooldown, and the light-world restore. It also covers the writer
+rules from section 3: every rejected `modId` / `author` / `leaf` form creates nothing inside or outside
+`modsDir`, and a regeneration preserves unrelated `objects/` and `gml/` scripts plus other mod directories.
 
 The group is **offline**: it writes into a temporary directory and inspects the generated files. A pass means
 the generator and the runtime templates are consistent with the assertions — not that the battle works in game.

@@ -5839,6 +5839,97 @@ c_msgsetloc(0, ""C"", ""s3"");
                     Check(File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("does not create or replace any dark-world battle object")
                           && File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("global.darkzone == 1"),
                         "light-battle: the README states the dark-world isolation boundary");
+
+                    // Path safety and non-destructive regeneration (task 79). The generator validates every
+                    // directory segment, so a caller cannot escape modsDir, and a regeneration replaces only the
+                    // files the generator owns, so a mod author's own scripts survive it.
+                    string fsRoot = Path.Combine(Path.GetTempPath(), "ntl-lightbattle-path-" + Guid.NewGuid().ToString("N"));
+                    try
+                    {
+                        string mods = Path.Combine(fsRoot, "mods");
+                        Directory.CreateDirectory(mods);
+
+                        void ExpectRejected(Action action, string label)
+                        {
+                            try
+                            {
+                                action();
+                                Check(false, label + " (the generator accepted it)");
+                            }
+                            catch (ArgumentException)
+                            {
+                                Check(true, label);
+                            }
+                            catch (Exception ex)
+                            {
+                                Check(false, label + " (threw " + ex.GetType().Name + " instead of ArgumentException)");
+                            }
+                        }
+
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, author: ".."),
+                            "light-battle: a traversal author ('..') is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, leaf: ".."),
+                            "light-battle: a traversal leaf ('..') is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, author: "a/b"),
+                            "light-battle: an author containing a forward slash is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, leaf: "a" + Path.DirectorySeparatorChar + "b"),
+                            "light-battle: a leaf containing a separator is rejected");
+                        string absAuthor = Path.Combine(fsRoot, "abs-author");
+                        string absLeaf = Path.Combine(fsRoot, "abs-leaf");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, author: absAuthor),
+                            "light-battle: an absolute author path is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, leaf: absLeaf),
+                            "light-battle: an absolute leaf path is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, modId: "../escape"),
+                            "light-battle: a traversal modId is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, author: "con"),
+                            "light-battle: a reserved Windows device name is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, leaf: "trailing."),
+                            "light-battle: a segment ending with a dot is rejected");
+                        ExpectRejected(() => LightBattleGenerator.GenerateSample(mods, author: "bad" + (char)7),
+                            "light-battle: a control character in a segment is rejected");
+                        Check(Directory.GetFileSystemEntries(mods).Length == 0
+                              && !Directory.Exists(Path.Combine(fsRoot, "escape"))
+                              && !Directory.Exists(absAuthor) && !Directory.Exists(absLeaf),
+                            "light-battle: rejected inputs create nothing inside or outside modsDir");
+
+                        var first = LightBattleGenerator.GenerateSample(mods);
+                        string userObject = Path.Combine(first.ModDir, "objects", "user_custom.gml");
+                        string userGml = Path.Combine(first.ModDir, "gml", "user_note.gml");
+                        string keepDir = Path.Combine(mods, "other-mod");
+                        string keepFile = Path.Combine(keepDir, "keep.txt");
+                        string controllerEvent = Path.Combine(first.ModDir, "objects",
+                            "gml_Object_" + LightBattleGenerator.ControllerObject + "_Create_0.gml");
+                        File.WriteAllText(userObject, "// user sentinel object");
+                        File.WriteAllText(userGml, "// user sentinel gml");
+                        Directory.CreateDirectory(keepDir);
+                        File.WriteAllText(keepFile, "// keep");
+                        File.WriteAllText(controllerEvent, "// clobbered");
+
+                        var second = LightBattleGenerator.GenerateSample(mods);
+                        Check(second.ModDir == first.ModDir,
+                            "light-battle: regenerating the same ids writes the same mod directory");
+                        Check(File.Exists(userObject) && File.ReadAllText(userObject) == "// user sentinel object",
+                            "light-battle: regeneration preserves an unrelated objects script");
+                        Check(File.Exists(userGml) && File.ReadAllText(userGml) == "// user sentinel gml",
+                            "light-battle: regeneration preserves an unrelated gml script");
+                        Check(File.Exists(keepFile),
+                            "light-battle: regeneration leaves other mod directories and files untouched");
+                        Check(File.ReadAllText(controllerEvent).Contains("ntllb_controller_create();"),
+                            "light-battle: regeneration rewrites the nine owned object event files");
+                        Check(Directory.GetFiles(Path.Combine(first.ModDir, "gml"), "*.gml").Length
+                              == LightBattleRuntimeTemplates.Files.Count + 2,
+                            "light-battle: gml keeps the runtime scripts, the entry point and the user script");
+
+                        var fallback = LightBattleGenerator.GenerateSample(mods, author: "  ", leaf: "  ");
+                        Check(string.Equals(fallback.ModDir, Path.Combine(mods, "light.demo", "Neutraled", "light_battle"),
+                                StringComparison.OrdinalIgnoreCase),
+                            "light-battle: blank author and leaf still fall back to the documented defaults");
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(fsRoot, true); } catch { }
+                    }
                 }
                 finally
                 {

@@ -131,16 +131,39 @@ public static class LightBattleGenerator
         if (compact.Contains('\n') || compact.Contains('\r'))
             compact = compact.Replace("\r", " ").Replace("\n", " ");
 
-        var safe = Safe(modId);
-        var modDir = Path.Combine(modsDir, safe, string.IsNullOrWhiteSpace(author) ? "Neutraled" : author.Trim(), string.IsNullOrWhiteSpace(leaf) ? "light_battle" : leaf.Trim());
+        // modId / author / leaf are single directory segments below modsDir. They are validated (never silently
+        // rewritten) so a caller cannot leave modsDir through "..", an absolute path, a separator or a device name.
+        // Empty values keep the historical defaults; modId keeps its historical directory spelling through Safe().
+        var modIdSegment = ValidateSegment("modId", modId, "light.demo", modId: true);
+        var authorSegment = ValidateSegment("author", author, "Neutraled", modId: false);
+        var leafSegment = ValidateSegment("leaf", leaf, "light_battle", modId: false);
+        if (string.IsNullOrWhiteSpace(modsDir)) throw new ArgumentException("mods directory is empty", nameof(modsDir));
+
+        string root;
+        try { root = Path.GetFullPath(modsDir); }
+        catch (Exception ex) { throw new ArgumentException("mods directory is not a valid path: " + ex.Message, nameof(modsDir)); }
+        if (File.Exists(root)) throw new ArgumentException("mods directory points at a file: " + root, nameof(modsDir));
+
+        var safe = Safe(modIdSegment);
+        var modDir = Path.Combine(root, safe, authorSegment, leafSegment);
+        EnsureContained(root, modDir);
+
         var gmlDir = Path.Combine(modDir, "gml");
         var objDir = Path.Combine(modDir, "objects");
         var dataDir = Path.Combine(modDir, "files", "Neutraled", "light_battle");
         Directory.CreateDirectory(gmlDir);
         Directory.CreateDirectory(objDir);
         Directory.CreateDirectory(dataDir);
-        foreach (var f in Directory.GetFiles(gmlDir, "ntllb_*.gml")) File.Delete(f);
-        foreach (var f in Directory.GetFiles(objDir, "*.gml")) File.Delete(f);
+        // A pre-existing junction or symbolic link inside the mod directory would redirect the writes below to
+        // a directory outside modsDir; refuse before the first file is touched.
+        foreach (var dir in new[] { gmlDir, objDir, dataDir })
+            EnsureNoReparsePoints(root, dir);
+
+        // Ownership: replace only the files this generator wrote before. A mod author may keep other scripts in
+        // gml/ or objects/ (including names that merely look generated); those stay untouched.
+        var ownedGml = OwnedGmlFiles();
+        foreach (var f in Directory.GetFiles(gmlDir, "*.gml"))
+            if (ownedGml.Contains(Path.GetFileName(f))) File.Delete(f);
 
         var result = new GenerateResult { ModDir = modDir };
 
@@ -178,7 +201,7 @@ public static class LightBattleGenerator
             result.ObjectFiles++;
         }
 
-        File.WriteAllText(Path.Combine(modDir, "mod.json"), BuildModJson(modId, author, leaf), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(modDir, "mod.json"), BuildModJson(modIdSegment, authorSegment, leafSegment), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(dataDir, "encounter.json"),
             JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }) + "\n",
             new UTF8Encoding(false));
@@ -278,5 +301,114 @@ public static class LightBattleGenerator
         var s = sb.ToString().Trim('_', '.');
         if (s.Length == 0) s = "light.demo";
         return s;
+    }
+
+    // Characters Windows rejects in a file or directory name (separators are checked separately).
+    private static readonly char[] WindowsInvalidFileNameChars = { '<', '>', ':', '"', '|', '?', '*' };
+
+    /// <summary>
+    /// Validates one directory segment (modId / author / leaf). Absolute paths, separators, "." and "..",
+    /// Windows-invalid characters, control characters, trailing dots/spaces and reserved device names are
+    /// rejected with an <see cref="ArgumentException"/>; empty input keeps the documented default.
+    /// </summary>
+    private static string ValidateSegment(string parameter, string? value, string fallback, bool modId)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return fallback;
+        var segment = value.Trim();
+        if (segment.Length == 0) throw new ArgumentException(parameter + " is empty", parameter);
+        if (segment.Length > 255) throw new ArgumentException(parameter + " is longer than 255 characters", parameter);
+        if (segment == "." || segment == "..")
+            throw new ArgumentException(parameter + " must be a plain directory name, not '" + segment + "'", parameter);
+        if (Path.IsPathRooted(segment))
+            throw new ArgumentException(parameter + " must be a relative segment, not an absolute path", parameter);
+        foreach (var ch in segment)
+        {
+            if (char.IsControl(ch))
+                throw new ArgumentException(parameter + " contains a control character", parameter);
+            if (ch == '/' || ch == '\\' || Array.IndexOf(WindowsInvalidFileNameChars, ch) >= 0)
+                throw new ArgumentException(parameter + " must not contain a path separator or a Windows-invalid file name character", parameter);
+        }
+        if (segment.EndsWith(".", StringComparison.Ordinal) || segment.EndsWith(" ", StringComparison.Ordinal))
+            throw new ArgumentException(parameter + " must not end with a dot or a space", parameter);
+        if (IsReservedDeviceName(segment))
+            throw new ArgumentException(parameter + " is a reserved Windows device name", parameter);
+        if (modId && !IsModIdSegment(segment))
+            throw new ArgumentException(parameter + " may only contain ASCII letters, digits, '.', '_' and '-' and must not start or end with a separator character", parameter);
+        return segment;
+    }
+
+    private static bool IsModIdSegment(string segment)
+    {
+        foreach (var ch in segment)
+        {
+            var ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
+                     || ch == '.' || ch == '_' || ch == '-';
+            if (!ok) return false;
+        }
+        return segment[0] != '.' && segment[0] != '_' && segment[0] != '-'
+            && segment[segment.Length - 1] != '.' && segment[segment.Length - 1] != '_' && segment[segment.Length - 1] != '-';
+    }
+
+    private static bool IsReservedDeviceName(string segment)
+    {
+        int dot = segment.IndexOf('.');
+        string stem = dot >= 0 ? segment.Substring(0, dot) : segment;
+        if (stem.Length == 0) return false;
+        string upper = stem.ToUpperInvariant();
+        if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL") return true;
+        if (upper.Length == 4
+            && (upper.StartsWith("COM", StringComparison.Ordinal) || upper.StartsWith("LPT", StringComparison.Ordinal)))
+        {
+            char digit = upper[3];
+            return digit >= '1' && digit <= '9';
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Final safety net: the resolved mod directory must be a proper descendant of modsDir. This uses
+    /// <see cref="Path.GetRelativePath(string, string)"/> rather than a string prefix test, and refuses to
+    /// generate through an existing reparse point (junction / symbolic link).
+    /// </summary>
+    private static void EnsureContained(string rootFull, string modDirFull)
+    {
+        var relative = Path.GetRelativePath(rootFull, modDirFull);
+        bool escapes = Path.IsPathRooted(relative)
+            || relative.Equals("..", StringComparison.Ordinal)
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+        if (escapes || relative.Equals(".", StringComparison.Ordinal))
+            throw new ArgumentException("the generated mod directory must be inside modsDir (resolved: " + modDirFull + ")");
+        EnsureNoReparsePoints(rootFull, modDirFull);
+    }
+
+    private static void EnsureNoReparsePoints(string rootFull, string modDirFull)
+    {
+        string? current = modDirFull;
+        while (current != null && !PathEquals(rootFull, current))
+        {
+            if (Directory.Exists(current))
+            {
+                var attributes = File.GetAttributes(current);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new ArgumentException("refusing to generate through a reparse point (junction or symbolic link): " + current);
+            }
+            else if (File.Exists(current))
+            {
+                throw new ArgumentException("a file already exists where a directory is required: " + current);
+            }
+            current = Path.GetDirectoryName(current);
+        }
+    }
+
+    private static bool PathEquals(string a, string b) =>
+        string.Equals(a, b, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>Files this generator owns inside gml/ (exact names; nothing else is deleted or replaced).</summary>
+    private static HashSet<string> OwnedGmlFiles()
+    {
+        var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "main.gml" };
+        foreach (var key in LightBattleRuntimeTemplates.Files.Keys) owned.Add(key + ".gml");
+        return owned;
     }
 }
