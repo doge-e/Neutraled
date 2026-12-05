@@ -2144,6 +2144,18 @@ public sealed class EditorForm : Form
             _codeWorkspace.SetProjectRoot(gameRootForSidecar);
             // The "vanilla code (read-only)" tree in the code workspace follows the current data.win (cached per chapter; one export is reused for repeated reads).
             _codeWorkspace.SetVanillaSource(path, VanillaCode.GuessChapter(path));
+            // Task 71: the symbol index only treats identifiers the open game actually owns as resource references.
+            _codeWorkspace.SetResourceNames(
+                game.Data.Rooms.Select(r => GameData.Name(r.Name))
+                    .Concat(game.Data.GameObjects.Select(o => GameData.Name(o.Name)))
+                    .Concat(game.Data.Sprites.Select(s => GameData.Name(s.Name)))
+                    .Concat(game.Data.Backgrounds.Select(b => GameData.Name(b.Name)))
+                    .Concat(game.Data.Fonts.Select(f => GameData.Name(f.Name)))
+                    .Concat(game.Data.Sounds.Select(s => GameData.Name(s.Name)))
+                    .Concat(game.Data.Scripts.Select(s => GameData.Name(s.Name)))
+                    .Concat(game.Data.Shaders.Select(s => GameData.Name(s.Name)))
+                    .Concat(game.Data.Sequences.Select(s => GameData.Name(s.Name)))
+                    .Concat(game.Data.Paths.Select(p => GameData.Name(p.Name))));
             _vanillaCache.Clear();
             _capabilityCache.Clear();
             _startupNote = "";

@@ -5430,6 +5430,121 @@ c_msgsetloc(0, ""C"", ""s3"");
             }
             }
 
+            // [group: gml-symbols]
+            if (Want("gml-symbols"))
+            {
+            // ---------------- GML symbol index and navigation (task 71) ----------------
+            try
+            {
+                string liveCode = string.Join("\n", new[]
+                {
+                    "function foo_bar(a) {",
+                    "    // function ghost() { }",
+                    "    var phantom = \"phantom_symbol\";",
+                    "    var f = function() { return a; };",
+                    "    return foo_bar(a) + obj_player.scr_test + scr_missing;",
+                    "}",
+                    "#define MAX_COUNT 10",
+                    "globalvar g_a, g_b;",
+                    "foo_bar(1);",
+                    "// foo_bar(2);",
+                    "/* function ghost() { } */",
+                    "var text = \"foo_bar(3)\";",
+                });
+                var liveUnit = new GmlCodeUnit(Path.Combine("live", "scr_test.gml"), "live/scr_test.gml", liveCode);
+                var duplicateUnit = new GmlCodeUnit(Path.Combine("mods", "scr_dup.gml"), "mods/scr_dup.gml",
+                    "function foo_bar() {\n}\n");
+                var brokenUnit = new GmlCodeUnit(Path.Combine("mods", "broken.gml"), "mods/broken.gml",
+                    "function broken_fn() {\n");
+                var bufferUnit = new GmlCodeUnit("(buffer)", "(buffer)", "function buffer_fn() {}", false, true);
+                var unitNtl = new GmlCodeUnit(Path.Combine("mods", "custom.ntl"), "mods/custom.ntl",
+                    "function custom_fn() {\n}\n");
+                var plainGml = new GmlCodeUnit(Path.Combine("mods", "plain.gml"), "mods/plain.gml",
+                    "function plain_fn() {\n}\n");
+
+                var idx = GmlSymbolIndex.Build(
+                    new[] { liveUnit, duplicateUnit, brokenUnit, bufferUnit, unitNtl, plainGml },
+                    new[] { "obj_player" });
+
+                Check(idx.Definitions.Any(d => d.Name == "foo_bar" && d.Kind == GmlSymbolKind.Function)
+                      && idx.Definitions.Any(d => d.Name == "MAX_COUNT" && d.Kind == GmlSymbolKind.Define)
+                      && idx.Definitions.Any(d => d.Name == "g_a" && d.Kind == GmlSymbolKind.GlobalVar)
+                      && idx.Definitions.Any(d => d.Name == "g_b" && d.Kind == GmlSymbolKind.GlobalVar),
+                    "gml-symbols: function, macro and globalvar declarations become definitions");
+                Check(idx.Definitions.Any(d => d.Name == "scr_test" && d.Kind == GmlSymbolKind.Script)
+                      && idx.Definitions.Any(d => d.Name == "custom" && d.Kind == GmlSymbolKind.Script),
+                    "gml-symbols: scr_*.gml and every .ntl file contribute a script definition");
+                Check(!idx.Definitions.Any(d => d.Name == "plain" && d.Kind == GmlSymbolKind.Script),
+                    "gml-symbols: a .gml file without the scr_ prefix is not invented as a script");
+                Check(!idx.Definitions.Any(d => d.Name == "ghost"),
+                    "gml-symbols: a function-looking line inside a comment or block comment is not a symbol");
+                Check(!idx.Definitions.Any(d => d.Name == "phantom"),
+                    "gml-symbols: identifiers inside string literals are not symbols");
+                Check(!idx.Definitions.Any(d => d.Name == "f") && idx.Diagnostics.Any(d => d.Message.Contains("anonymous function")),
+                    "gml-symbols: an anonymous function expression is diagnosed, not indexed as a named symbol");
+                var fooRefs = idx.FindReferences("foo_bar", 100);
+                Check(fooRefs.Count == 2,
+                    $"gml-symbols: only real calls/uses of foo_bar are references (got {fooRefs.Count})");
+                Check(fooRefs.All(r => r.Line != 1),
+                    "gml-symbols: the declaration itself is not listed as a reference");
+                Check(fooRefs.All(r => !r.Snippet.Contains("//") && !r.Snippet.Contains("phantom")),
+                    "gml-symbols: commented-out calls and string contents are absent from the reference list");
+                Check(idx.FindReferences("obj_player", 100).Any(r => r.IsResource),
+                    "gml-symbols: a known resource is a resource reference");
+                Check(idx.FindReferences("scr_missing", 100).Count == 0
+                      && idx.Diagnostics.Any(d => d.Severity == GmlDiagnosticSeverity.Warning && d.Message.Contains("scr_missing")),
+                    "gml-symbols: an unknown resource-like name is warned about instead of fabricated as a reference");
+                Check(idx.FindReferences("scr_test", 100).Count == 0,
+                    "gml-symbols: a struct member after a dot is not treated as a free identifier");
+                Check(idx.Diagnostics.Any(d => d.Severity == GmlDiagnosticSeverity.Warning && d.Message.Contains("duplicate definition")),
+                    "gml-symbols: two definitions with the same name produce a duplicate warning");
+                Check(idx.Diagnostics.Any(d => d.Severity == GmlDiagnosticSeverity.Warning && d.Message.Contains("unclosed brace")),
+                    "gml-symbols: an unclosed brace is reported as a structural warning");
+                Check(idx.BufferIncluded
+                      && idx.Diagnostics.Any(d => d.Severity == GmlDiagnosticSeverity.Info && d.Message.Contains("unsaved editor buffer")),
+                    "gml-symbols: the unsaved buffer is included and explicitly marked as such");
+                Check(idx.FindDefinitions("FOO_BAR").Any() && idx.FindDefinitions("zzz_no_such_symbol").Count() == 0,
+                    "gml-symbols: definition lookup is case-insensitive and empty for unknown names");
+                Check(idx.FindReferences("foo_bar", 1).Count == 1,
+                    "gml-symbols: the reference limit is honoured without changing the index");
+
+                string root = Path.Combine(Path.GetTempPath(), "ntl-gmlsymbols-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    string liveDir = Path.Combine(root, "live", "scripts");
+                    string vanDir = Path.Combine(root, "vanilla", "scripts");
+                    Directory.CreateDirectory(liveDir);
+                    Directory.CreateDirectory(vanDir);
+                    File.WriteAllText(Path.Combine(liveDir, "scr_live.gml"),
+                        "function live_fn() {\n    spr_known;\n}\n");
+                    File.WriteAllText(Path.Combine(vanDir, "scr_van.gml"),
+                        "function vanilla_fn() {\n}\n");
+
+                    using var ws = new CodeWorkspace();
+                    ws.SetIndexRootsForTest(root, vanDir);
+                    ws.SetResourceNames(new[] { "spr_known" });
+                    ws.SetBufferForTest(null, "function buffer_fn() {\n}\n");
+                    var built = ws.BuildSymbolIndexForTest();
+                    Check(built.Definitions.Any(d => d.Name == "live_fn") && built.Definitions.Any(d => d.Name == "scr_live")
+                          && built.Definitions.Any(d => d.Name == "vanilla_fn") && built.Definitions.Any(d => d.Name == "scr_van")
+                          && built.Definitions.Any(d => d.Name == "buffer_fn"),
+                        "gml-symbols: the workspace index gathers live, vanilla and the current buffer together");
+                    Check(built.Diagnostics.Any(d => d.Message.Contains("unsaved editor buffer")),
+                        "gml-symbols: the workspace marks the buffer as the current unsaved text");
+                    Check(built.FindReferences("spr_known", 10).Any(r => r.IsResource),
+                        "gml-symbols: the workspace feeds real resource names into the index");
+                }
+                finally
+                {
+                    try { Directory.Delete(root, true); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                Check(false, "gml-symbols exception: " + ex.Message);
+            }
+            }
+
             // [group: sprite-animation]
             if (Want("sprite-animation"))
             {
@@ -7775,6 +7890,7 @@ c_msgsetloc(0, ""C"", ""s3"");
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("gml-symbols", "task 71: named GML definitions, resource references and structural diagnostics (no guessing)", 20),
         new("sprite-animation", "task 70: deterministic Loop/Once/PingPong timing, timeline cells, and preview persistence", 18),
         new("sprite-document", "task 69: detached sprite metadata/frame/mask edits with validation and a stable fingerprint", 20),
         new("dialogue-tools", "task 68: control-code aware find/replace, flag scan and static preview data (no mutation)", 20),

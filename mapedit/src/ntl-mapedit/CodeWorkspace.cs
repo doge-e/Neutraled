@@ -26,6 +26,10 @@ public sealed class CodeWorkspace : UserControl
     private readonly ToolTip _tips = new();
     private readonly Label _fileLabel = new();
     private readonly List<string> _symbols = new();
+    private readonly HashSet<string> _resourceNames = new(StringComparer.OrdinalIgnoreCase);
+    private const string UnsavedBufferPath = "(unsaved editor buffer)";
+    private Button? _symbolsButton;
+    private bool _buildingSymbols;
     private readonly TableLayoutPanel _treeHost = new();
     private readonly TextBox _filter = new();
     private readonly System.Windows.Forms.Timer _filterTimer = new();
@@ -251,6 +255,203 @@ public sealed class CodeWorkspace : UserControl
         if (_loaded) RebuildVanillaRoot();
     }
 
+
+    /// <summary>
+    /// Task 71: names the host knows about (rooms, objects, sprites, ...). They are the only non-symbol identifiers
+    /// a GML index can call a resource reference; everything else stays a plain identifier.
+    /// </summary>
+    public void SetResourceNames(IEnumerable<string>? names)
+    {
+        _resourceNames.Clear();
+        if (names == null) return;
+        foreach (string? name in names)
+            if (!string.IsNullOrWhiteSpace(name)) _resourceNames.Add(name.Trim());
+    }
+
+    /// <summary>Task 71 test hook: build the index without opening the dialog.</summary>
+    internal GmlSymbolIndex BuildSymbolIndexForTest() => BuildSymbolIndex(SnapshotSymbolIndexInputs());
+
+    /// <summary>Task 71 test hook: point the index at temporary live / vanilla roots without touching the UI tree.</summary>
+    internal void SetIndexRootsForTest(string? neutraled, string? vanilla)
+    {
+        _neutraledRoot = neutraled;
+        _vanillaDir = vanilla;
+    }
+
+    /// <summary>Task 71 test hook: pretend the editor holds this text (and path), including unsaved content.</summary>
+    internal void SetBufferForTest(string? path, string text, bool readOnly = false)
+    {
+        _currentFile = readOnly ? null : path;
+        _readOnlyPath = readOnly ? path : null;
+        _fileText = null;
+        _editor.ReadOnly = readOnly;
+        _editor.Text = text;
+    }
+
+    /// <summary>Task 71: everything the index needs, copied on the UI thread so the scan can run in the background.</summary>
+    private sealed record SymbolIndexInputs(
+        string? NeutraledRoot,
+        string? VanillaDir,
+        string? CurrentPath,
+        string CurrentText,
+        bool ReadOnly,
+        bool Dirty,
+        string[] Resources);
+
+    private SymbolIndexInputs SnapshotSymbolIndexInputs() => new(
+        _neutraledRoot,
+        _vanillaDir,
+        _currentFile ?? _readOnlyPath,
+        _editor.Text ?? string.Empty,
+        _editor.ReadOnly,
+        _editor.Dirty,
+        _resourceNames.ToArray());
+
+    /// <summary>
+    /// Task 71: one deterministic snapshot of every GML/ntl unit the workspace owns (live, mods, vanilla export),
+    /// with the current editor buffer winning over the copy on disk. It never writes and never runs on each keystroke.
+    /// </summary>
+    private GmlSymbolIndex BuildSymbolIndex(SymbolIndexInputs inputs)
+    {
+        var units = new Dictionary<string, GmlCodeUnit>(StringComparer.OrdinalIgnoreCase);
+        var files = new List<(string Path, bool ReadOnly)>();
+
+        void Collect(string? root, bool readOnly)
+        {
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles(root, "*", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    IgnoreInaccessible = true,
+                    ReturnSpecialDirectories = false,
+                }))
+                {
+                    string ext = Path.GetExtension(path);
+                    if (!ext.Equals(".gml", StringComparison.OrdinalIgnoreCase)
+                        && !ext.Equals(".ntl", StringComparison.OrdinalIgnoreCase)) continue;
+                    files.Add((path, readOnly));
+                }
+            }
+            catch
+            {
+                // An unreadable subtree must not stop the whole index; the remaining roots are still useful.
+            }
+        }
+
+        if (!string.IsNullOrEmpty(inputs.NeutraledRoot))
+        {
+            Collect(Path.Combine(inputs.NeutraledRoot, "live"), readOnly: false);
+            Collect(Path.Combine(inputs.NeutraledRoot, "mods"), readOnly: false);
+        }
+        Collect(inputs.VanillaDir, readOnly: true);
+
+        files.Sort((a, b) => string.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase));
+        foreach (var file in files)
+        {
+            if (units.Count >= 6000) break;
+            if (units.ContainsKey(file.Path)) continue;
+            try
+            {
+                CodeFileText text = CodeFileText.Read(file.Path);
+                units[file.Path] = new GmlCodeUnit(file.Path, DisplayIndexPath(file.Path, inputs.NeutraledRoot, inputs.VanillaDir), text.Text, file.ReadOnly);
+            }
+            catch
+            {
+                // Binary / unreadable files are not symbols; text search is still available for them.
+            }
+        }
+
+        string? current = inputs.CurrentPath;
+        if (!string.IsNullOrEmpty(current))
+        {
+            units[current] = new GmlCodeUnit(current, DisplayIndexPath(current, inputs.NeutraledRoot, inputs.VanillaDir), inputs.CurrentText,
+                inputs.ReadOnly, inputs.Dirty);
+        }
+        else if (!string.IsNullOrEmpty(inputs.CurrentText))
+        {
+            units[UnsavedBufferPath] = new GmlCodeUnit(UnsavedBufferPath, UnsavedBufferPath,
+                inputs.CurrentText, inputs.ReadOnly, IsBuffer: true);
+        }
+
+        return GmlSymbolIndex.Build(units.Values, inputs.Resources);
+    }
+
+    private static string DisplayIndexPath(string path, string? neutraledRoot, string? vanillaDir)
+    {
+        if (!string.IsNullOrEmpty(neutraledRoot))
+        {
+            string root = Path.GetFullPath(neutraledRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                return "(Neutraled)\\" + path.Substring(root.Length);
+        }
+        if (!string.IsNullOrEmpty(vanillaDir))
+        {
+            string root = Path.GetFullPath(vanillaDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                return "(vanilla)\\" + path.Substring(root.Length);
+        }
+        return path;
+    }
+
+    /// <summary>
+    /// Task 71: the scan reads thousands of files, so it runs on a background thread over a UI-thread snapshot.
+    /// The editor stays responsive and the button is disabled until the dialog is ready.
+    /// </summary>
+    private async void OpenSymbolIndex()
+    {
+        if (_buildingSymbols) return;
+        SymbolIndexInputs inputs = SnapshotSymbolIndexInputs();
+        _buildingSymbols = true;
+        if (_symbolsButton != null) _symbolsButton.Enabled = false;
+        Cursor previous = Cursor;
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            StatusChanged?.Invoke("Symbol index: scanning live, mods and the vanilla export in the background...");
+            GmlSymbolIndex index = await Task.Run(() => BuildSymbolIndex(inputs));
+            if (IsDisposed) return;
+            if (index.DefinitionCount == 0 && index.ReferenceCount == 0)
+            {
+                StatusChanged?.Invoke("Symbol index: no .gml / .ntl files were found under live, mods or the vanilla export");
+                return;
+            }
+            StatusChanged?.Invoke($"Symbol index: {index.DefinitionCount} definition(s), {index.ReferenceCount} reference(s), {index.DiagnosticCount} diagnostic(s)");
+            using var dialog = new GmlSymbolsDialog(index, JumpToIndexedLocation);
+            dialog.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed) StatusChanged?.Invoke("Symbol index failed: " + ex.Message);
+        }
+        finally
+        {
+            _buildingSymbols = false;
+            if (!IsDisposed)
+            {
+                Cursor = previous;
+                if (_symbolsButton != null) _symbolsButton.Enabled = true;
+            }
+        }
+    }
+
+    private void JumpToIndexedLocation(string path, int line, bool readOnly)
+    {
+        bool inEditor = path == UnsavedBufferPath
+            || string.Equals(path, _currentFile, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(path, _readOnlyPath, StringComparison.OrdinalIgnoreCase);
+        if (inEditor)
+        {
+            bool exact = _editor.GoToLine(line);
+            StatusChanged?.Invoke(exact
+                ? "Jumped to line " + line + " in the current editor buffer"
+                : "Line " + line + " is past the end of the current buffer; jumped to its last line");
+            return;
+        }
+        OpenPath(path, readOnly, line);
+    }
+
     /// <summary>data.win changed (or an export just finished): rebuilds the whole tree; reapplies the filter if one is set.</summary>
     private void RebuildVanillaRoot()
     {
@@ -284,6 +485,7 @@ public sealed class CodeWorkspace : UserControl
         flow.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 1, 6, 0) });
         Btn("Refresh", 52, ReloadTree, "Rescan live / mods / docs (use after creating or deleting files outside the editor).");
         Btn("Complete", 52, () => _editor.ShowCompletion(), "Show the completion list (Ctrl+Space): built-in functions + host functions and mod symbols from api-registry.");
+        _symbolsButton = Btn("Symbols", 70, OpenSymbolIndex, "Index GML functions / macros / scripts and resource references in live, mods and the vanilla export, then browse definitions, usages and diagnostics. The current editor text (even unsaved) is used; nothing is written.");
         flow.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 1, 6, 0) });
         Btn("Hot reload", 68, RequestHotReload, "Writes <Neutraled>\\reload.flag: the game reloads live scripts on the next frame (use this after editing live scripts; no game restart needed).");
         Btn("Open folder", 78, OpenNeutraledDir, "Open the Neutraled root folder in Explorer (live / mods / docs are all under it).");
