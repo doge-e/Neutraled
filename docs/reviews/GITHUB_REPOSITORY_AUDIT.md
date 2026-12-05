@@ -259,7 +259,18 @@ jobs:
 
 ### 6.2 报告提交与推送
 
-（本节由推送后的补充提交回填：包含本次分支名、提交哈希、远端验证结果。）
+- 分支：`review/github-repository-audit`，基线为远端默认分支 `main` 的 `8c9aca4…`（不是本地 main 的 `80ebf17…`），未带入任何 Task 56–78 开发提交。
+- 推送前核对：`git diff --stat origin/main..HEAD` 只有 1 个文件 `docs/reviews/GITHUB_REPOSITORY_AUDIT.md`（+306 / -0）；`git status --porcelain` 无其他改动；远端不存在同名分支。
+- 提交哈希（本报告首次提交；本节由紧随的一个仅修改本文件的补充提交回填）：`4da2bda8e166347f31d640a901966b51dd93a914`
+  - 提交信息：`docs(review): add GitHub repository audit report (task79-gh)`
+- 推送结果：`git push origin HEAD:review/github-repository-audit` 成功，远端返回 `* [new branch] HEAD -> review/github-repository-audit`，`PUSH_EXIT=0`（2026-12-05 14:45 +08:00 前完成）。
+- 远端验证（2026-12-05 14:45:03 +08:00）：
+  - `git ls-remote --heads origin review/github-repository-audit` = `4da2bda8e166347f31d640a901966b51dd93a914`
+  - GitHub Compare API `main...review/github-repository-audit`：`status=ahead`、`ahead_by=1`、`behind_by=0`、`files=1`，唯一变更文件为 `docs/reviews/GITHUB_REPOSITORY_AUDIT.md`（+306 / -0，`status=added`）
+  - Contents API 读取该文件成功（约 21 KB）
+- 分支可访问链接：https://github.com/doge-e/Neutraled/tree/review/github-repository-audit
+- 报告文件链接：https://github.com/doge-e/Neutraled/blob/review/github-repository-audit/docs/reviews/GITHUB_REPOSITORY_AUDIT.md
+- 说明：本文件在推送前无法写入自身哈希，因此本节通过一个紧随其后的、仅修改本文件的补充提交回填；分支最终 HEAD 为该补充提交。
 
 ### 6.3 未执行（受任务边界限制）
 
