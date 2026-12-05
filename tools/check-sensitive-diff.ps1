@@ -30,9 +30,17 @@
     lines are still scanned, because a real absolute path in a comment leaks just
     as much as one in code; only placeholder values are suppressed.
 
+    Path and HTTP-header rules are case-insensitive, because Windows paths and
+    header names are case-insensitive. A secret-looking assignment whose quoted
+    literal sits on the following added line is also reported, so a wrapped
+    assignment is not silently skipped.
+
     Binary files are skipped and listed. The script is read-only toward Git: it
     does not install hooks, change configuration, touch the index or contact any
     network service.
+
+    Parsing is fail-closed: a hunk content line that cannot be attributed to a
+    file header is not silently skipped, it makes the run end with exit code 2.
 
 .PARAMETER AllowLoopback
     Report loopback addresses as advisory instead of blocking. All other rules
@@ -81,25 +89,44 @@ function Fail-Environment([string]$Message) {
     exit 2
 }
 
+# Runs a git command with native stderr contained: when ErrorActionPreference is
+# Stop, PowerShell 5.1 turns git's stderr into a terminating NativeCommandError
+# before the exit code can be checked, so the preference is relaxed locally and
+# restored afterwards. The caller decides what a non-zero code means.
+function Invoke-Git([string[]]$GitArguments) {
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = @(& git @GitArguments 2>$null)
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+    return [pscustomobject]@{ ExitCode = $exitCode; Lines = $output }
+}
+
 $null = Get-Command git -ErrorAction SilentlyContinue
 if (-not $?) { Fail-Environment 'git executable not found on PATH' }
 
-$repoRoot = & git rev-parse --show-toplevel 2>$null
-if ($LASTEXITCODE -ne 0 -or -not $repoRoot) {
+$repoInfo = Invoke-Git -GitArguments @('rev-parse', '--show-toplevel')
+if ($repoInfo.ExitCode -ne 0 -or -not $repoInfo.Lines) {
     Fail-Environment 'not inside a Git working tree'
 }
-$repoRoot = ($repoRoot | Select-Object -First 1).Trim()
+$repoRoot = ($repoInfo.Lines | Select-Object -First 1).Trim()
+if (-not $repoRoot) { Fail-Environment 'not inside a Git working tree' }
 
-$diffArgs = @('-c', 'core.quotepath=false', 'diff', '--cached', '--unified=0', '--no-color', '--no-ext-diff', '--diff-filter=ACMR')
-$diffLines = @(& git @diffArgs 2>$null)
-if ($LASTEXITCODE -ne 0) {
+$diffInfo = Invoke-Git -GitArguments @('-c', 'core.quotepath=false', 'diff', '--cached', '--unified=0', '--no-color', '--no-ext-diff', '--diff-filter=ACMR')
+if ($diffInfo.ExitCode -ne 0) {
     Fail-Environment 'git diff --cached failed'
 }
+$diffLines = $diffInfo.Lines
 
-$numstatLines = @(& git -c 'core.quotepath=false' diff --cached --numstat --diff-filter=ACMR 2>$null)
-if ($LASTEXITCODE -ne 0) {
+$numstatInfo = Invoke-Git -GitArguments @('-c', 'core.quotepath=false', 'diff', '--cached', '--numstat', '--diff-filter=ACMR')
+if ($numstatInfo.ExitCode -ne 0) {
     Fail-Environment 'git diff --cached --numstat failed'
 }
+$numstatLines = $numstatInfo.Lines
 
 $binaryFiles = New-Object System.Collections.Generic.List[string]
 $textFileCount = 0
@@ -124,19 +151,24 @@ $frag = @{
 
 $placeholderPattern = '(?i)^(?:<[^>]*>|\.{2,}|me|user|username|yourname|example|sample|test|demo|someone|public|%userprofile%|\$home|~)$'
 
+# Names that look like they hold a secret, with the value expected on the next
+# added line (wrapped assignment). The same names inline are covered below.
+$secretNamePattern = '(?i)^\s*(?:export\s+|public\s+|private\s+|const\s+|var\s+|let\s+|readonly\s+)?(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|client[_-]?secret)\s*[:=]\s*$'
+$secretLiteralPattern = '^\s*["'']([^"''\s]{6,})["'']\s*$'
+
 $rules = @(
     [pscustomobject]@{
         Category = 'user-home-path'
-        Pattern  = '[A-Za-z]:[\\/]+' + $frag.Users + '[\\/]+([^\\/\s"'']+)'
+        Pattern  = '(?i)[A-Za-z]:[\\/]+' + $frag.Users + '[\\/]+([^\\/\s"'']+)'
         Suppress = 'Placeholder'
     },
     [pscustomobject]@{
         Category = 'appdata-path'
-        Pattern  = $frag.AppData + '[\\/]+(?:Local|Roaming|LocalLow)'
+        Pattern  = '(?i)' + $frag.AppData + '[\\/]+(?:Local|Roaming|LocalLow)'
     },
     [pscustomobject]@{
         Category = 'steam-library-path'
-        Pattern  = '[A-Za-z]:[\\/][^"''\r\n]{0,200}' + $frag.SteamApps
+        Pattern  = '(?i)[A-Za-z]:[\\/][^"''\r\n]{0,200}' + $frag.SteamApps
     },
     [pscustomobject]@{
         Category = 'private-ip'
@@ -149,7 +181,7 @@ $rules = @(
     },
     [pscustomobject]@{
         Category = 'private-tool-dir'
-        Pattern  = '(?:^|[\\/])(?:\.dsh|dsh-pilot)(?:[\\/]|$)'
+        Pattern  = '(?i)(?:^|[\\/])(?:\.dsh|dsh-pilot)(?:[\\/]|$)'
     },
     [pscustomobject]@{
         Category = 'credential-token'
@@ -165,7 +197,7 @@ $rules = @(
     },
     [pscustomobject]@{
         Category = 'bearer-token'
-        Pattern  = 'Bearer\s+[A-Za-z0-9._\-]{20,}'
+        Pattern  = '(?i)Bearer\s+[A-Za-z0-9._\-]{20,}'
     },
     [pscustomobject]@{
         Category = 'secret-assignment'
@@ -200,24 +232,52 @@ function Add-Finding([string]$file, [int]$line, [string]$category, [bool]$isLoop
     })
 }
 
+# Parse the diff as a small state machine. --unified=0 emits no context lines,
+# so every '+' line inside a hunk is added content; a '+++ ' line that appears
+# after the hunk header is content too and must not be mistaken for a file
+# header. Only the non-hunk part of a file section may set the current file.
 $currentFile = $null
 $newLine = 0
+$inHunk = $false
+$previousText = $null
+$parseErrors = 0
 foreach ($line in $diffLines) {
-    if ($line -like '+++ *') {
-        $raw = $line.Substring(4).Trim()
-        if ($raw -eq '/dev/null') { $currentFile = $null; continue }
-        if ($raw.StartsWith('b/')) { $raw = $raw.Substring(2) }
-        if ($raw.Length -ge 2 -and $raw.StartsWith('"') -and $raw.EndsWith('"')) {
-            $raw = $raw.Substring(1, $raw.Length - 2)
-        }
-        $currentFile = $raw
+    if ($line -like 'diff --git *') {
+        $currentFile = $null
+        $inHunk = $false
+        $previousText = $null
         continue
     }
+    if (-not $inHunk) {
+        if ($line -like '+++ *') {
+            $raw = $line.Substring(4).Trim()
+            if ($raw -eq '/dev/null') { $currentFile = $null; continue }
+            if ($raw.Length -ge 2 -and $raw.StartsWith('"') -and $raw.EndsWith('"')) {
+                $raw = $raw.Substring(1, $raw.Length - 2)
+            }
+            if ($raw.StartsWith('b/')) { $raw = $raw.Substring(2) }
+            $currentFile = $raw
+            continue
+        }
+        if ($line -match '^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@') {
+            $newLine = [int]$Matches[1]
+            $inHunk = $true
+            $previousText = $null
+            continue
+        }
+        continue
+    }
+
     if ($line -match '^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@') {
         $newLine = [int]$Matches[1]
+        $previousText = $null
         continue
     }
-    if ($currentFile -and $line.StartsWith('+') -and -not $line.StartsWith('+++')) {
+    if ($line.StartsWith('+')) {
+        if (-not $currentFile) {
+            $parseErrors++
+            continue
+        }
         $text = $line.Substring(1)
         $inComment = $text -match $commentPrefix
         foreach ($rule in $rules) {
@@ -232,8 +292,27 @@ foreach ($line in $diffLines) {
                 Add-Finding $currentFile $newLine $rule.Category $isLoopback $inComment
             }
         }
+        if ($previousText -and $previousText -match $secretNamePattern) {
+            $literal = [regex]::Match($text, $secretLiteralPattern)
+            if ($literal.Success) {
+                $value = $literal.Groups[1].Value
+                if (Test-Placeholder $value) {
+                    $suppressedCount++
+                }
+                else {
+                    Add-Finding $currentFile $newLine 'secret-assignment' $false $inComment
+                }
+            }
+        }
+        $previousText = $text
         $newLine++
+        continue
     }
+    continue
+}
+
+if ($parseErrors -gt 0) {
+    Fail-Environment 'staged diff could not be parsed reliably; no silent skip'
 }
 
 $blocking = @($findings | Where-Object { -not $_.Advisory })
