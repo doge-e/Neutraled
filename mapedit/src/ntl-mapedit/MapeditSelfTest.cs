@@ -5430,6 +5430,120 @@ c_msgsetloc(0, ""C"", ""s3"");
             }
             }
 
+            // [group: dialogue-tools]
+            if (Want("dialogue-tools"))
+            {
+            // ---------------- task 68: control-code aware batch tools ----------------
+            // The vanilla string is not plain text: \C2 is a control code, & is a newline, % is a page break.
+            // A batch replace that slices a code in half would corrupt the line even though the visible text looks
+            // fine, so the engine only replaces inside plain-text tokens and reports matches that crossed a code.
+            try
+            {
+                const string raw = @"Hi \C2there&next%end";
+                var tok = DialogueControlCodes.Tokenize(raw);
+                Check(tok.Count == 7
+                    && tok[0].Kind == DialogueTextTokenKind.Text && tok[0].Raw == "Hi "
+                    && tok[1].Kind == DialogueTextTokenKind.Control && tok[1].Raw == @"\C2"
+                    && tok[2].Kind == DialogueTextTokenKind.Text && tok[2].Raw == "there"
+                    && tok[3].Kind == DialogueTextTokenKind.Newline
+                    && tok[4].Kind == DialogueTextTokenKind.Text && tok[4].Raw == "next"
+                    && tok[5].Kind == DialogueTextTokenKind.PageBreak
+                    && tok[6].Kind == DialogueTextTokenKind.Text && tok[6].Raw == "end",
+                    "dialogue-tools: the tokenizer keeps control codes, newlines and page breaks out of the text runs");
+
+                Check(DialogueControlCodes.Visible(@"A\C2B&C|D") == @"A[\C2]B[&]C[|]D",
+                    "dialogue-tools: the visible form shows control codes instead of hiding or executing them");
+
+                Check(DialogueControlCodes.CodesSummary(@"\F0hi\E1&x&y") == @"\F0×1, \E1×1, &×2",
+                    "dialogue-tools: the code summary counts distinct codes (and repeated line breaks)");
+
+                Check(DialogueControlCodes.HasPageBreak("a % b")
+                    && !DialogueControlCodes.HasPageBreak("a %% b")
+                    && DialogueControlCodes.IsControlOnly(@"\C2&")
+                    && !DialogueControlCodes.IsControlOnly("x"),
+                    "dialogue-tools: page-break / control-only probes distinguish % from %% and text from pure codes");
+
+                string replaced = DialogueControlCodes.Replace(@"Hi \C2there", "there", "you", true, out int m1, out int s1);
+                Check(replaced == @"Hi \C2you" && m1 == 1 && s1 == 0,
+                    "dialogue-tools: a replace keeps the surrounding control code byte for byte");
+
+                Check(DialogueControlCodes.Replace("Hello hello", "hello", "X", false, out int m2, out _) == "X X" && m2 == 2,
+                    "dialogue-tools: case-insensitive matching is the default and replaces every occurrence");
+
+                Check(DialogueControlCodes.Replace("Hello hello", "hello", "X", true, out int m3, out _) == "Hello X" && m3 == 1,
+                    "dialogue-tools: case-sensitive matching only touches the exact spelling");
+
+                string crossed = DialogueControlCodes.Replace(@"a\C2b", "2b", "X", true, out int m4, out int s4);
+                Check(crossed == @"a\C2b" && m4 == 0 && s4 == 1,
+                    "dialogue-tools: a match that crosses a control code is skipped and reported, never rewritten");
+
+                Check(!string.IsNullOrEmpty(DialogueControlCodes.FindProblem(@"\C2"))
+                    && DialogueControlCodes.FindProblem("plain") == null,
+                    "dialogue-tools: control codes are refused in the find box (they are not literal text)");
+
+                Check(!string.IsNullOrEmpty(DialogueControlCodes.ReplacementProblem("a % b"))
+                    && !string.IsNullOrEmpty(DialogueControlCodes.ReplacementProblem("abc\\"))
+                    && DialogueControlCodes.ReplacementProblem(@"\C2") == null,
+                    "dialogue-tools: the replacement rejects a page break or an incomplete control code, but allows a complete one");
+
+                string deleted = DialogueControlCodes.Replace(@"\C2hello", "hello", "", true, out int m5, out _);
+                Check(deleted == @"\C2" && m5 == 1,
+                    "dialogue-tools: deleting the visible text leaves the control code in place");
+                var emptyReplace = DialogueReplaceEngine.Preview(
+                    new[] { new DialogueTextLine { Key = "k", Original = "hello" } },
+                    new DialogueReplaceRequest { Find = "hello", Replacement = "" });
+                Check(!emptyReplace.HasChanges && emptyReplace.Problem.Contains("empty"),
+                    "dialogue-tools: an empty replacement is refused instead of previewing a no-op override");
+
+                Check(DialogueFlagScan.Summary("if (global.flag[12] && flag[foo] && global.flag[12])") == "flag[12] flag[foo]",
+                    "dialogue-tools: the flag scan extracts distinct flags from the condition in order");
+
+                var line = new DialogueTextLine { Key = "k1", Original = "old", Override = "new" };
+                Check(line.Effective == "new",
+                    "dialogue-tools: an override wins over the vanilla text when the preview is built");
+
+                var lines = new List<DialogueTextLine>
+                {
+                    new() { Key = "k1", ObjectName = "o", EventName = "e", Condition = "if (global.flag[3])", Original = @"\C2Hello % page" },
+                    new() { Key = "k2", ObjectName = "o", EventName = "e", Condition = "if (global.flag[3])", Original = @"\C2Hello" },
+                };
+                var preview = DialogueReplaceEngine.Preview(lines, new DialogueReplaceRequest { Find = "Hello", Replacement = "Bye" });
+                Check(preview.Matches.Count == 1 && preview.Matches[0].Key == "k2"
+                    && preview.Matches[0].Before == @"\C2Hello" && preview.Matches[0].After == @"\C2Bye"
+                    && preview.SkippedRows == 1 && preview.SkippedOccurrences == 1,
+                    "dialogue-tools: a row with a page break is skipped (Commit would reject it) while the other row is previewed");
+
+                Check(preview.Matches[0].Condition == "if (global.flag[3])" && preview.Matches[0].Flags == "flag[3]",
+                    "dialogue-tools: the preview keeps the original key/condition and attaches the flags to it");
+
+                Check(lines[0].Override == "" && lines[0].Original == @"\C2Hello % page" && lines[1].Override == "",
+                    "dialogue-tools: previewing never mutates the input rows");
+
+                Check(DialogueControlCodes.Tokenize("%%").Single().Kind == DialogueTextTokenKind.End
+                    && DialogueControlCodes.Tokenize("%/").Single().Kind == DialogueTextTokenKind.End
+                    && DialogueControlCodes.Tokenize("/%").Single().Kind == DialogueTextTokenKind.End
+                    && DialogueControlCodes.Tokenize("^5").Single().Kind == DialogueTextTokenKind.Wait
+                    && DialogueControlCodes.Tokenize("/").Single().Kind == DialogueTextTokenKind.Wait,
+                    "dialogue-tools: the end markers (%% %/ /%) and waits (^x and /) are classified separately");
+
+                Check(DialogueControlCodes.Visible(@"%%^5&") == "[end][wait][&]",
+                    "dialogue-tools: the visible form also renders end markers, waits and newlines as symbols");
+
+                Check(!string.IsNullOrEmpty(DialogueControlCodes.FindProblem("^"))
+                    && !string.IsNullOrEmpty(DialogueControlCodes.FindProblem("&"))
+                    && DialogueControlCodes.FindProblem("plain text") == null,
+                    "dialogue-tools: layout codes (^ &) are refused in the find box just like control codes");
+
+                Check(preview.HasChanges && preview.Describe().Contains("skipped")
+                    && preview.Matches[0].BeforeVisible == @"[\C2]Hello",
+                    "dialogue-tools: the preview notes skipped rows and offers a visible before/after form");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "dialogue-tools exception: " + ex.Message);
+            }
+            }
+
             // [group: dialog-edit]
             if (Want("dialog-edit"))
             {
@@ -5529,6 +5643,39 @@ c_msgsetloc(0, ""C"", ""s3"");
                     string vdAfter1 = Convert.ToString(vdDlg.GridForTest.Rows[1].Cells["override"].Value) ?? "";
                     Check(vdBefore1 == vdAfter1,
                         "dialog-edit: an already-applied draft is not written again onto a row selected later");
+                }
+                // ---------------- task 68: batch replace keeps the key / condition and stays in memory ----------------
+                string vdKey = vdDlg.PreviewDataForTest(0).Key;
+                string vdCond = vdDlg.ConditionOfRowForTest(0);
+                int vdSidecarCount = vdBattles.File.TextOverrides?.Count ?? 0;
+                vdDlg.SetFilterForTest(vdKey);
+                if (vdDlg.GridForTest.Rows.Count > 0)
+                {
+                    vdDlg.GridForTest.Rows[0].Cells["override"].Value = @"\C2NTL-REPLACE-FIND";
+                    var vdReq = new DialogueReplaceRequest { Find = "NTL-REPLACE-FIND", Replacement = "NTL-REPLACE-DONE" };
+                    var vdPrev = vdDlg.PreviewReplaceForTest(vdReq);
+                    Check(vdPrev.Matches.Count == 1 && vdPrev.Matches[0].Key == vdKey
+                        && vdPrev.Matches[0].Before == @"\C2NTL-REPLACE-FIND" && vdPrev.Matches[0].After == @"\C2NTL-REPLACE-DONE",
+                        "dialog-edit: the batch preview keeps the control code and previews only the visible letters");
+                    Check(vdDlg.ApplyReplaceForTest(vdReq) == 1 && vdDlg.OverrideOfKeyForTest(vdKey) == @"\C2NTL-REPLACE-DONE",
+                        "dialog-edit: applying the batch rewrites the override but not the control code");
+                    Check(vdDlg.PreviewDataForTest(0).Key == vdKey && vdDlg.ConditionOfRowForTest(0) == vdCond,
+                        "dialog-edit: a batch replace preserves the dialogue key and its condition");
+                    Check((vdBattles.File.TextOverrides?.Count ?? 0) == vdSidecarCount,
+                        "dialog-edit: a batch replace does not write the sidecar before Save Overrides");
+                    Check(vdDlg.CanUndoReplaceForTest, "dialog-edit: a batch replace offers Undo before it is saved");
+                    vdDlg.UndoReplaceForTest();
+                    Check(vdDlg.OverrideOfKeyForTest(vdKey) == @"\C2NTL-REPLACE-FIND",
+                        "dialog-edit: Undo restores the text from before the batch replace");
+                    // A newer edit after the batch must win: Undo only takes back the text the batch itself wrote.
+                    vdDlg.ApplyReplaceForTest(vdReq);
+                    vdDlg.GridForTest.Rows[0].Cells["override"].Value = "LATER-EDIT";
+                    vdDlg.UndoReplaceForTest();
+                    Check(vdDlg.OverrideOfKeyForTest(vdKey) == "LATER-EDIT",
+                        "dialog-edit: Undo keeps a row that was edited after the batch instead of overwriting it");
+                    vdDlg.GridForTest.Rows[0].Cells["override"].Value = "";
+                    vdDlg.SetFilterForTest("");
+                    Check(vdDlg.Commit(), "dialog-edit: cleanup after the batch replace commits");
                 }
             }
             catch (Exception ex)
@@ -7436,6 +7583,7 @@ c_msgsetloc(0, ""C"", ""s3"");
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("dialogue-tools", "task 68: control-code aware find/replace, flag scan and static preview data (no mutation)", 20),
         new("story-flow-scroll", "task 67: the story card stream scrolls by its full content height and clamps at both ends", 4),
         new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
         new("background-sequence-refs", "task 65: background and sequence references (model edges, nesting cycles, placements, unresolved)", 18),

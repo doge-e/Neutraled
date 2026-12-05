@@ -50,6 +50,20 @@ public sealed class VanillaDialogueEditDialog : Form
         /// <summary>Which sprite the face comes from (for the tooltip).</summary>
         public string FaceInfo = "";
 
+        /// <summary>The text a replace/preview must work on: the override once written, the vanilla source before that.
+        /// Raw is used (not Original): Original is a one-line display rendering that has already lost layout codes.</summary>
+        public string Effective => string.IsNullOrEmpty(Override) ? Raw : Override;
+
+        /// <summary>Flags referenced by this line's condition (global.flag[12] -> "flag[12]").</summary>
+        public string Flags => DialogueFlagScan.Summary(Condition);
+
+        /// <summary>The control codes currently present in the effective text, in visible form.</summary>
+        public string Codes => DialogueControlCodes.CodesSummary(Effective);
+
+        /// <summary>True when the override carries \F/\E portrait codes, i.e. the portrait was explicitly overridden here.</summary>
+        public bool PortraitOverridden
+            => Override.Contains("\\F", StringComparison.Ordinal) || Override.Contains("\\E", StringComparison.Ordinal);
+
         /// <summary>"Where in the room" — a localisation team only knows the position, so this column ties the line to the NPC on screen.</summary>
         public string Spot => float.IsNaN(X) || float.IsNaN(Y)
             ? (Dynamic.Length > 0 ? "Dynamic ← " + Dynamic : "—")
@@ -90,6 +104,13 @@ public sealed class VanillaDialogueEditDialog : Form
     /// <summary>The fc/fe -> sprite table resolved from obj_face.</summary>
     private FaceMap? _faces;
     private readonly Dictionary<(int Sprite, int Sub), Image?> _faceIcons = new();
+    /// <summary>Undo stack for batch replaces: only the overrides that existed before each apply. Nothing is written
+    /// to the sidecar here, so the normal close prompt still protects the batch until Save Overrides.</summary>
+    private readonly Stack<Dictionary<string, (string Before, string After)>> _replaceUndo = new();
+    private readonly Button _findReplaceBtn = new();
+    private readonly Button _undoReplaceBtn = new();
+    private readonly Button _previewBtn = new();
+    private readonly Label _replaceStatus = new();
     /// <summary>Override text of every row as it was when the dialog opened (or after the last successful save):
     /// closing the dialog compares against it so unsaved edits cannot disappear without a word.</summary>
     private readonly Dictionary<string, string> _baseline = new(StringComparer.Ordinal);
@@ -214,6 +235,44 @@ public sealed class VanillaDialogueEditDialog : Form
         contextPanel.Controls.Add(_context, 0, 1);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 104));
         root.Controls.Add(contextPanel, 0, root.RowCount);
+        root.RowCount++;
+
+        // Batch tools get their own row: the bottom flow already carries the quick rewrite, face, save and three
+        // status labels, and squeezing a batch replace into it would make every button hard to hit.
+        var toolsRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            Height = 40,
+            BackColor = Theme.Bg1,
+            Padding = new Padding(0, 5, 0, 0),
+        };
+        _findReplaceBtn.Text = "Find & Replace…";
+        _findReplaceBtn.Width = 128;
+        _findReplaceBtn.Height = 28;
+        Theme.StyleButton(_findReplaceBtn);
+        _findReplaceBtn.Click += (_, _) => OpenFindReplace();
+        _undoReplaceBtn.Text = "Undo Replace";
+        _undoReplaceBtn.Width = 108;
+        _undoReplaceBtn.Height = 28;
+        _undoReplaceBtn.Enabled = false;
+        Theme.StyleButton(_undoReplaceBtn);
+        _undoReplaceBtn.Click += (_, _) => UndoReplace();
+        _previewBtn.Text = "Static Preview…";
+        _previewBtn.Width = 118;
+        _previewBtn.Height = 28;
+        Theme.StyleButton(_previewBtn);
+        _previewBtn.Click += (_, _) => PreviewSelected();
+        _replaceStatus.AutoSize = false;
+        _replaceStatus.Width = 620;
+        _replaceStatus.Height = 28;
+        _replaceStatus.TextAlign = ContentAlignment.MiddleLeft;
+        _replaceStatus.ForeColor = Theme.TextDim;
+        toolsRow.Controls.Add(_findReplaceBtn);
+        toolsRow.Controls.Add(_undoReplaceBtn);
+        toolsRow.Controls.Add(_previewBtn);
+        toolsRow.Controls.Add(_replaceStatus);
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        root.Controls.Add(toolsRow, 0, root.RowCount);
         root.RowCount++;
 
         var bottom = new FlowLayoutPanel
@@ -533,6 +592,8 @@ public sealed class VanillaDialogueEditDialog : Form
         _grid.Columns.Add(TextCol("eventName", "Event", 110, true));
         _grid.Columns.Add(TextCol("codeLine", "Line", 44, true));
         _grid.Columns.Add(TextCol("condition", "Condition", 160, true));
+        _grid.Columns.Add(TextCol("flags", "Flags in condition", 140, true));
+        _grid.Columns.Add(TextCol("codes", "Control codes", 120, true));
         _grid.Columns.Add(TextCol("key", "lang key", 280, true));
         _grid.Columns.Add(TextCol("original", "Vanilla text", 300, true));
         _grid.Columns.Add(TextCol("override", "Override text (editable; empty = no change)", 300, false));
@@ -580,6 +641,16 @@ public sealed class VanillaDialogueEditDialog : Form
             {
                 // Highlight rows of this room: shows at a glance "this line is spoken in the scene I am standing in".
                 e.CellStyle.ForeColor = r.RoomIdx == _roomIdx ? Theme.Green : Theme.TextDim;
+                return;
+            }
+            if (col == "flags")
+            {
+                e.CellStyle.ForeColor = r.Flags.Length > 0 ? Theme.Orange : Theme.TextDim;
+                return;
+            }
+            if (col == "codes")
+            {
+                e.CellStyle.ForeColor = r.Codes.Length > 0 ? Theme.Accent : Theme.TextDim;
             }
         };
     }
@@ -619,6 +690,17 @@ public sealed class VanillaDialogueEditDialog : Form
         int i = seq.IndexOf(cur);
         if (i < 0) { _context.Text = ""; return; }
         var sb = new System.Text.StringBuilder();
+        // The context panel doubles as the "condition / flags / codes" readout: a translator can see why a line
+        // exists (the if branch), what state gates it (flags) and what the text will do (control codes) without
+        // opening the vanilla code. This is a description of the code, not an evaluation of the condition.
+        sb.Append("KEY  ").Append(cur.Key).Append("\r\n");
+        sb.Append("CONDITION  ").Append(cur.Condition.Length > 0 ? cur.Condition : "(unconditional)")
+          .Append("   ·   branch: ").Append(cur.Condition.Length > 0 ? "conditional" : "unconditional").Append("\r\n");
+        sb.Append("FLAGS  ").Append(cur.Flags.Length > 0 ? cur.Flags : "—")
+          .Append("   ·   portrait override: ").Append(cur.PortraitOverridden ? "yes" : "no").Append("\r\n");
+        sb.Append("CODES  ").Append(cur.Codes.Length > 0 ? cur.Codes : "none")
+          .Append("   ·   face ").Append(cur.FaceInfo.Length > 0 ? cur.FaceInfo : "none").Append("\r\n");
+        sb.Append("— context (same object / event, by code line) —\r\n");
         for (int k = Math.Max(0, i - 2); k <= Math.Min(seq.Count - 1, i + 4); k++)
         {
             var x = seq[k];
@@ -775,6 +857,169 @@ public sealed class VanillaDialogueEditDialog : Form
     internal string QuickTextForTest => _quickText.Text;
     internal void FlushQuickDraftForTest() => FlushQuickDraft();
 
+    // --- batch find & replace (task 68) ------------------------------------------------
+
+    /// <summary>Shows the preview dialog; the model is not touched until the user confirms the listed rows.</summary>
+    private void OpenFindReplace()
+    {
+        SyncGridEdits();
+        if (_quickEdited && (_quickText.Text ?? "").Trim().Length > 0)
+        {
+            _issues.Text = "  Apply or clear the rewrite box first: a batch replace would otherwise leave the draft in an ambiguous row";
+            _issues.ForeColor = Theme.Orange;
+            return;
+        }
+        using var dlg = new DialogueFindReplaceDialog((req, all) => PreviewReplace(req, all), Filter);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Request == null) return;
+        int n = ApplyReplace(dlg.Request, dlg.UseAllRows);
+        _replaceStatus.Text = n > 0
+            ? "  Replaced " + n + " row(s) in memory — Save Overrides writes them; Undo Replace can roll back"
+            : "  Nothing replaced";
+    }
+
+    /// <summary>Builds the read-only preview data from the rows in the current filter or from every scanned row.</summary>
+    private List<DialogueTextLine> ReplacementLines(bool allRows)
+    {
+        IEnumerable<Row> rows;
+        if (allRows) rows = _rows;
+        else
+        {
+            var picked = new List<Row>();
+            foreach (DataGridViewRow gr in _grid.Rows)
+                if (gr.Tag is Row r) picked.Add(r);
+            rows = picked;
+        }
+        return rows.Where(r => r.Key.Length > 0).Select(ToTextLine).ToList();
+    }
+
+    private static DialogueTextLine ToTextLine(Row r) => new()
+    {
+        Key = r.Key,
+        ObjectName = r.ObjectName,
+        EventName = r.EventName,
+        Condition = r.Condition,
+        Flags = r.Flags,
+        // Raw, not Original: Original is the one-line display form and has already lost layout codes.
+        Original = r.Raw.Length > 0 ? r.Raw : r.Original,
+        Override = r.Override,
+    };
+
+    /// <summary>Pure calculation for the preview dialog and the self-test: no row or sidecar is modified.</summary>
+    private DialogueReplacePreview PreviewReplace(DialogueReplaceRequest request, bool allRows)
+    {
+        SyncGridEdits();
+        return DialogueReplaceEngine.Preview(ReplacementLines(allRows), request);
+    }
+
+    /// <summary>
+    /// Applies an already previewed request in memory only. One snapshot of the affected keys is pushed for Undo;
+    /// Commit (the Save Overrides button) is still the only path that writes the project sidecar.
+    /// </summary>
+    private int ApplyReplace(DialogueReplaceRequest request, bool allRows)
+    {
+        var preview = PreviewReplace(request, allRows);
+        if (!preview.HasChanges)
+        {
+            _replaceStatus.Text = "  " + preview.Describe();
+            return 0;
+        }
+        var snapshot = new Dictionary<string, (string Before, string After)>(StringComparer.Ordinal);
+        foreach (var m in preview.Matches)
+        {
+            var row = _rows.FirstOrDefault(r => string.Equals(r.Key, m.Key, StringComparison.Ordinal));
+            if (row != null && !snapshot.ContainsKey(m.Key)) snapshot[m.Key] = (row.Override, m.After);
+        }
+        if (snapshot.Count == 0) return 0;
+        _replaceUndo.Push(snapshot);
+        int changed = 0;
+        foreach (var m in preview.Matches)
+        {
+            var row = _rows.FirstOrDefault(r => string.Equals(r.Key, m.Key, StringComparison.Ordinal));
+            if (row == null) continue;
+            row.Override = m.After;
+            SetOverrideCell(row);
+            changed++;
+        }
+        _undoReplaceBtn.Enabled = _replaceUndo.Count > 0;
+        _replaceStatus.Text = "  " + preview.Describe() + " (in memory only; Undo Replace is available)";
+        return changed;
+    }
+
+    /// <summary>Rolls back the last batch replace only. Later edits made after the batch are left alone.</summary>
+    private void UndoReplace()
+    {
+        if (_replaceUndo.Count == 0) return;
+        // A cell may still be in edit mode: read it first, otherwise Undo would restore a stale model value
+        // and the text the user typed after the batch would vanish.
+        SyncGridEdits();
+        var snapshot = _replaceUndo.Pop();
+        int restored = 0, kept = 0;
+        foreach (var kv in snapshot)
+        {
+            var row = _rows.FirstOrDefault(r => string.Equals(r.Key, kv.Key, StringComparison.Ordinal));
+            if (row == null) continue;
+            // Only undo the text this batch wrote. If the author edited that row afterwards, that newer text wins.
+            if (!string.Equals(row.Override, kv.Value.After, StringComparison.Ordinal))
+            {
+                kept++;
+                continue;
+            }
+            row.Override = kv.Value.Before;
+            SetOverrideCell(row);
+            restored++;
+        }
+        _undoReplaceBtn.Enabled = _replaceUndo.Count > 0;
+        _replaceStatus.Text = "  Restored " + restored + " row(s) to their text from before the replace (not yet saved)"
+                              + (kept > 0 ? "; kept " + kept + " row(s) edited after the replace" : "");
+    }
+
+    private void SetOverrideCell(Row row)
+    {
+        foreach (DataGridViewRow gr in _grid.Rows)
+        {
+            if (!ReferenceEquals(gr.Tag, row)) continue;
+            gr.Cells["override"].Value = row.Override;
+            return;
+        }
+    }
+
+    private bool CanUndoReplace => _replaceUndo.Count > 0;
+
+    /// <summary>Opens the static preview for the selected (or first) row; preview data is a copy, never the row itself.</summary>
+    private void PreviewSelected()
+    {
+        SyncGridEdits();
+        // The preview is read-only, so it must not silently apply the draft. Blocking is clearer than showing text
+        // that is not what the author just typed into the rewrite box.
+        if (_quickEdited && (_quickText.Text ?? "").Trim().Length > 0)
+        {
+            _replaceStatus.Text = "  Apply or clear the rewrite box first: the preview only shows saved text, not an unapplied draft";
+            return;
+        }
+        var rows = _grid.SelectedRows.Cast<DataGridViewRow>().ToList();
+        if (rows.Count == 0 && _grid.Rows.Count > 0) rows.Add(_grid.Rows[0]);
+        if (rows.Count == 0 || rows[0].Tag is not Row row)
+        {
+            _replaceStatus.Text = "  Select a row to preview";
+            return;
+        }
+        string speaker = row.Fc > 0 ? "fc " + row.Fc + (row.Fe >= 0 ? " / fe " + row.Fe : "") : "(unknown)";
+        using var dlg = new DialoguePreviewDialog(row.Key, row.ObjectName, row.EventName, speaker,
+            row.Condition, row.Flags, row.FaceInfo, row.Face, row.Effective, row.Override.Length > 0);
+        dlg.ShowDialog(this);
+    }
+
+    // --- test seams for the batch tools ---
+    internal DialogueReplacePreview PreviewReplaceForTest(DialogueReplaceRequest request) => PreviewReplace(request, true);
+    internal int ApplyReplaceForTest(DialogueReplaceRequest request) => ApplyReplace(request, true);
+    internal void UndoReplaceForTest() => UndoReplace();
+    internal bool CanUndoReplaceForTest => CanUndoReplace;
+    internal string OverrideOfKeyForTest(string key)
+        => _rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.Ordinal))?.Override ?? "";
+    internal string FlagsOfRowForTest(int index) => index >= 0 && index < _rows.Count ? _rows[index].Flags : "";
+    internal string ConditionOfRowForTest(int index) => index >= 0 && index < _rows.Count ? _rows[index].Condition : "";
+    internal DialogueTextLine PreviewDataForTest(int index) => ToTextLine(_rows[index]);
+
     private void RebuildGrid()
     {
         // The grid is the only place an in-progress edit lives; a rebuild reads the row objects, so the cell
@@ -809,10 +1054,13 @@ public sealed class VanillaDialogueEditDialog : Form
                 && (r.EventHuman + " " + r.EventName).IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Key.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
                 && r.Original.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
-                && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                && r.Override.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
+                && r.Condition.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0
+                && r.Flags.IndexOf(f, StringComparison.OrdinalIgnoreCase) < 0) continue;
             int i = _grid.Rows.Add(r.ObjectName, r.Face, r.Spot, r.RoomTag, r.TransState, r.SameTextText,
                 r.EventHuman.Length > 0 ? r.EventHuman : r.EventName,
-                r.CodeLine >= 0 ? r.CodeLine.ToString() : "", r.Condition, r.Key, r.Original, r.Override);
+                r.CodeLine >= 0 ? r.CodeLine.ToString() : "", r.Condition, r.Flags, r.Codes,
+                r.Key, r.Original, r.Override);
             _grid.Rows[i].Tag = r;
             if (r.FaceInfo.Length > 0) _grid.Rows[i].Cells["face"].ToolTipText = r.FaceInfo;
             shown++;
