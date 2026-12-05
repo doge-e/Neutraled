@@ -26,8 +26,21 @@ public static class LightBattleGenerator
       "enemyHp": 30,
       "enemyAt": 4,
       "enemyDf": 0,
-      "mercyMax": 100,
-      "actMessage": "* You tell the dummy a joke. It does not laugh.",
+      "mercyMax": 30,
+      "playerAttack": 5,
+      "playerDefense": 0,
+      "enemyWeakness": "fight",
+      "enemyResist": "",
+      "enemyNonLethal": true,
+      "fleeLocked": false,
+      "specialEnd": "* The dummy waves goodbye. You both learned something.",
+      "acts": [
+        { "id": "check", "name": "Check", "condition": "always", "text": "* DUMMY - AT 4 DF 0. A patient training dummy.", "mercy": 10, "state": "CHECKED" },
+        { "id": "compliment", "name": "Compliment", "condition": "mercy_at_least:10", "text": "* You compliment the dummy. It seems pleased.", "mercy": 15, "state": "PLEASED", "setFlag": 12 }
+      ],
+      "items": [
+        { "id": "pie", "name": "Pie", "heal": 10, "count": 2 }
+      ],
       "victoryMessage": "* You won! The light world is still here.",
       "defeatMessage": "* You lost... but the light world is still here.",
       "trigger": {

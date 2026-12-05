@@ -118,6 +118,83 @@ function ntllb_turn_msg(_encounter, _index)
 }
 """;
 
+
+        Files["ntllb_has_tag"] = """
+function ntllb_has_tag(_hay, _needle)
+{
+    var _h = string_lower(string(_hay));
+    var _n = string_lower(string(_needle));
+    if (_n == "") return false;
+    return string_pos(_n, _h) > 0;
+}
+""";
+
+        Files["ntllb_act_available"] = """
+function ntllb_act_available(_act, _mercy, _hp, _maxhp, _turn, _state)
+{
+    var _c = ntllb_str(_act, "condition", "always");
+    if (_c == "" || _c == "always") return true;
+    if (string_pos("mercy_at_least:", _c) == 1) {
+        return _mercy >= real(string_delete(_c, 1, string_length("mercy_at_least:")));
+    }
+    if (string_pos("hp_below:", _c) == 1) {
+        var _pct = 100 * _hp / max(1, _maxhp);
+        return _pct < real(string_delete(_c, 1, string_length("hp_below:")));
+    }
+    if (string_pos("turn_at_least:", _c) == 1) {
+        return _turn >= real(string_delete(_c, 1, string_length("turn_at_least:")));
+    }
+    if (string_pos("flag:", _c) == 1) {
+        return ntllb_flag(real(string_delete(_c, 1, string_length("flag:")))) != 0;
+    }
+    if (string_pos("state:", _c) == 1) {
+        return _state == string_delete(_c, 1, string_length("state:"));
+    }
+    return false;
+}
+""";
+
+        Files["ntllb_item_list"] = """
+function ntllb_item_list(_encounter)
+{
+    if (!variable_global_exists("ntllb_items") || !is_real(global.ntllb_items)) global.ntllb_items = ds_map_create();
+    var _src = ntllb_arr(_encounter, "items");
+    var _out = [];
+    for (var _i = 0; _i < array_length(_src); _i += 1) {
+        var _it = _src[_i];
+        var _id = ntllb_str(_it, "id", "");
+        if (_id == "") continue;
+        if (!ds_map_exists(global.ntllb_items, _id)) ds_map_add(global.ntllb_items, _id, max(0, ntllb_num(_it, "count", 1)));
+        var _n = ds_map_find_value(global.ntllb_items, _id);
+        if (is_real(_n) && _n > 0) array_push(_out, _it);
+    }
+    return _out;
+}
+""";
+
+        Files["ntllb_item_take"] = """
+function ntllb_item_take(_item)
+{
+    if (!variable_global_exists("ntllb_items") || !is_real(global.ntllb_items)) return 0;
+    var _id = ntllb_str(_item, "id", "");
+    if (_id == "" || !ds_map_exists(global.ntllb_items, _id)) return 0;
+    var _n = ds_map_find_value(global.ntllb_items, _id);
+    if (!is_real(_n) || _n <= 0) return 0;
+    ds_map_replace(global.ntllb_items, _id, _n - 1);
+    return 1;
+}
+""";
+
+        Files["ntllb_result_name"] = """
+function ntllb_result_name(_r)
+{
+    if (_r == 1) return "victory";
+    if (_r == 2) return "fled";
+    if (_r == 3) return "spared";
+    return "defeat";
+}
+""";
+
         Files["ntllb_init"] = """
 function ntllb_init(_json)
 {
@@ -253,6 +330,23 @@ function ntllb_controller_create()
     enemyDf = ntllb_num(encounter, "enemyDf", 0);
     enemyMercy = 0;
     enemyMercyMax = max(1, ntllb_num(encounter, "mercyMax", 100));
+    enemyState = ntllb_str(encounter, "enemyState", "");
+    enemyWeakness = string_lower(ntllb_str(encounter, "enemyWeakness", ""));
+    enemyResist = string_lower(ntllb_str(encounter, "enemyResist", ""));
+    enemyNonLethal = ntllb_bool(encounter, "enemyNonLethal", false);
+    playerAttack = ntllb_num(encounter, "playerAttack", 5);
+    playerDefense = ntllb_num(encounter, "playerDefense", 0);
+    fleeLocked = ntllb_bool(encounter, "fleeLocked", false);
+    specialEnd = ntllb_str(encounter, "specialEnd", "");
+    acts = [];
+    actIndex = 0;
+    items = [];
+    itemIndex = 0;
+    mercyIndex = 0;
+    targetIndex = 0;
+    targetName = enemyName;
+    lastJudge = "";
+    lastResult = -1;
     commands = ["FIGHT", "ACT", "ITEM", "MERCY"];
     message = ntllb_turn_msg(encounter, 0);
     depth = -10000;
@@ -279,30 +373,115 @@ function ntllb_controller_step()
         if (keyboard_check_pressed(vk_right)) selected = (selected + 1) mod 4;
         if (!button1_p()) exit;
         if (selected == 0) {
-            phase = "fight";
+            targetIndex = 0;
+            targetName = enemyName;
+            phase = "target";
             phaseFrames = 0;
-            fightPos = 0;
-            fightDir = 1;
-            message = "* Press Z inside the moving bar.";
+            message = "* Choose a target.";
         } else if (selected == 1) {
-            enemyMercy = min(enemyMercyMax, enemyMercy + 10);
-            message = ntllb_str(encounter, "actMessage", "* You try to talk it out.");
-            phase = "result";
-            phaseFrames = 0;
-        } else if (selected == 2) {
-            message = "* No items available.";
-            phase = "result";
-            phaseFrames = 0;
-        } else {
-            if (enemyMercy >= enemyMercyMax) {
-                message = ntllb_str(encounter, "victoryMessage", "* You won!");
-                phase = "victory";
+            acts = ntllb_arr(encounter, "acts");
+            if (array_length(acts) <= 0) {
+                message = "* Nothing to ACT right now.";
+                phase = "result";
                 phaseFrames = 0;
             } else {
-                enemyMercy = min(enemyMercyMax, enemyMercy + 5);
+                actIndex = 0;
+                phase = "actmenu";
+                phaseFrames = 0;
+                message = "* Choose an ACT.";
+            }
+        } else if (selected == 2) {
+            items = ntllb_item_list(encounter);
+            if (array_length(items) <= 0) {
+                message = "* No items available.";
+                phase = "result";
+                phaseFrames = 0;
+            } else {
+                itemIndex = 0;
+                phase = "itemmenu";
+                phaseFrames = 0;
+                message = "* Choose an item.";
+            }
+        } else {
+            mercyIndex = 0;
+            phase = "mercymenu";
+            phaseFrames = 0;
+            message = "* SPARE or FLEE.";
+        }
+        exit;
+    }
+
+    if (phase == "target") {
+        if (keyboard_check_pressed(vk_left) || keyboard_check_pressed(vk_right)) {
+            targetIndex = 0;
+            targetName = enemyName;
+        }
+        if (!button1_p()) exit;
+        phase = "fight";
+        phaseFrames = 0;
+        fightPos = 0;
+        fightDir = 1;
+        message = "* " + targetName + ": press Z inside the bar.";
+        exit;
+    }
+
+    if (phase == "actmenu") {
+        if (keyboard_check_pressed(vk_left)) actIndex = (actIndex + array_length(acts) - 1) mod array_length(acts);
+        if (keyboard_check_pressed(vk_right)) actIndex = (actIndex + 1) mod array_length(acts);
+        if (!button1_p()) exit;
+        var _act = acts[actIndex];
+        if (ntllb_act_available(_act, enemyMercy, playerHp, playerMaxHp, turnIndex, enemyState)) {
+            enemyMercy = min(enemyMercyMax, enemyMercy + ntllb_num(_act, "mercy", 0));
+            var _st = ntllb_str(_act, "state", "");
+            if (_st != "") enemyState = _st;
+            var _sf = ntllb_num(_act, "setFlag", 0);
+            if (_sf > 0 && variable_global_exists("flag") && is_array(global.flag) && _sf < array_length(global.flag)) global.flag[_sf] = 1;
+            message = ntllb_str(_act, "text", "* It reacts.");
+        } else {
+            message = ntllb_str(_act, "failText", "* That does not work yet.");
+        }
+        phase = "result";
+        phaseFrames = 0;
+        exit;
+    }
+
+    if (phase == "itemmenu") {
+        if (keyboard_check_pressed(vk_left)) itemIndex = (itemIndex + array_length(items) - 1) mod array_length(items);
+        if (keyboard_check_pressed(vk_right)) itemIndex = (itemIndex + 1) mod array_length(items);
+        if (!button1_p()) exit;
+        var _item = items[itemIndex];
+        var _heal = ntllb_num(_item, "heal", 10);
+        playerHp = min(playerMaxHp, playerHp + _heal);
+        ntllb_item_take(_item);
+        message = "* " + ntllb_str(_item, "name", "ITEM") + " restored " + string(_heal) + " HP.";
+        phase = "result";
+        phaseFrames = 0;
+        exit;
+    }
+
+    if (phase == "mercymenu") {
+        if (keyboard_check_pressed(vk_left)) mercyIndex = (mercyIndex + 1) mod 2;
+        if (keyboard_check_pressed(vk_right)) mercyIndex = (mercyIndex + 1) mod 2;
+        if (!button1_p()) exit;
+        if (mercyIndex == 0) {
+            if (enemyMercy >= enemyMercyMax) {
+                message = ntllb_str(encounter, "specialEnd", ntllb_str(encounter, "victoryMessage", "* You spared it."));
+                phase = "victory";
+                phaseFrames = 0;
+                lastResult = 3;
+            } else {
                 message = "* You can't spare this enemy yet.";
                 phase = "result";
                 phaseFrames = 0;
+            }
+        } else {
+            if (fleeLocked) {
+                message = ntllb_str(encounter, "fleeLockedMessage", "* The story won't let you flee.");
+                phase = "result";
+                phaseFrames = 0;
+            } else {
+                lastResult = 2;
+                ntllb_finish(2);
             }
         }
         exit;
@@ -314,15 +493,28 @@ function ntllb_controller_step()
         if (fightPos <= 0) { fightPos = 0; fightDir = 1; }
         if (!button1_p()) exit;
         var _bonus = max(0, 20 - abs(fightPos - 50));
-        var _dmg = max(1, enemyAt + floor(_bonus / 4) - enemyDf);
+        var _mult = 0.5;
+        lastJudge = "MISS";
+        if (abs(fightPos - 50) <= 5) { _mult = 1.5; lastJudge = "PERFECT"; }
+        else if (abs(fightPos - 50) <= 18) { _mult = 1.0; lastJudge = "GOOD"; }
+        if (ntllb_has_tag(enemyWeakness, "fight")) _mult += 0.5;
+        if (ntllb_has_tag(enemyResist, "fight")) _mult = max(0.1, _mult - 0.25);
+        var _raw = (playerAttack + floor(_bonus / 4)) * _mult - enemyDf;
+        var _dmg = max(1, floor(_raw));
+        if (enemyNonLethal && enemyHp - _dmg <= 0) {
+            _dmg = max(0, enemyHp - 1);
+            message = "* " + lastJudge + "! It refuses to fall. (" + string(_dmg) + " damage)";
+        } else {
+            message = "* " + lastJudge + "! You dealt " + string(_dmg) + " damage.";
+        }
         enemyHp -= _dmg;
         if (enemyHp <= 0) {
             enemyHp = 0;
             message = ntllb_str(encounter, "victoryMessage", "* You won!");
             phase = "victory";
             phaseFrames = 0;
+            lastResult = 1;
         } else {
-            message = "* You dealt " + string(_dmg) + " damage.";
             phase = "result";
             phaseFrames = 0;
         }
@@ -335,7 +527,7 @@ function ntllb_controller_step()
     }
 
     if (phase == "turnend") {
-        playerHp -= max(1, enemyAt);
+        playerHp -= max(1, enemyAt - playerDefense);
         if (playerHp <= 0) {
             playerHp = 0;
             message = ntllb_str(encounter, "defeatMessage", "* You lost...");
@@ -355,7 +547,7 @@ function ntllb_controller_step()
 
     if (phase == "victory" || phase == "defeat") {
         if (phaseFrames >= 75) {
-            if (phase == "victory") ntllb_finish(1);
+            if (phase == "victory") ntllb_finish(lastResult == 3 ? 3 : 1);
             else ntllb_finish(0);
         }
     }
@@ -425,6 +617,10 @@ function ntllb_controller_draw()
         draw_set_color(c_white);
         draw_text(_boxX + _boxW - 90, _boxY + 80, "?");
     }
+    draw_set_halign(fa_center);
+    draw_set_color(c_white);
+    draw_text(_boxX + _boxW - 90, _boxY + 24, "HP " + string(enemyHp) + " / " + string(enemyMaxHp));
+    if (enemyState != "") draw_text(_boxX + _boxW - 90, _boxY + 40, "STATE " + enemyState);
 
     // Narration.
     draw_set_halign(fa_left);
@@ -455,6 +651,53 @@ function ntllb_controller_draw()
         draw_set_color(c_white);
         draw_set_halign(fa_center);
         draw_text(_cx + (_cmdW - 4) / 2, _cmdY + 12, commands[_i]);
+    }
+
+    // Command submenus (target / ACT / ITEM / MERCY).
+    if (phase == "target" || phase == "actmenu" || phase == "itemmenu" || phase == "mercymenu") {
+        var _mw = 380;
+        var _rows = 1;
+        if (phase == "actmenu") _rows = max(1, array_length(acts));
+        if (phase == "itemmenu") _rows = max(1, array_length(items));
+        if (phase == "mercymenu") _rows = 2;
+        if (phase == "target") _rows = 1;
+        var _mh = 34 + _rows * 26;
+        var _mx = _vx + (_vw - _mw) / 2;
+        var _my = _boxY + 24;
+        draw_set_alpha(0.92);
+        draw_set_color(make_color_rgb(8, 10, 18));
+        draw_rectangle(_mx, _my, _mx + _mw, _my + _mh, false);
+        draw_set_alpha(1);
+        draw_set_color(c_white);
+        draw_set_halign(fa_center);
+        draw_set_valign(fa_top);
+        if (phase == "target") {
+            draw_text(_mx + _mw / 2, _my + 8, "TARGET");
+            draw_text(_mx + _mw / 2, _my + 34, targetName);
+        } else if (phase == "actmenu") {
+            draw_text(_mx + _mw / 2, _my + 8, "ACT");
+            for (var _i = 0; _i < array_length(acts); _i += 1) {
+                var _ok = ntllb_act_available(acts[_i], enemyMercy, playerHp, playerMaxHp, turnIndex, enemyState);
+                if (_i == actIndex) draw_set_color(_ok ? make_color_rgb(255, 220, 80) : make_color_rgb(255, 120, 80));
+                else draw_set_color(_ok ? c_white : make_color_rgb(140, 140, 140));
+                draw_text(_mx + _mw / 2, _my + 34 + _i * 26, ntllb_str(acts[_i], "name", "ACT"));
+            }
+        } else if (phase == "itemmenu") {
+            draw_text(_mx + _mw / 2, _my + 8, "ITEM");
+            for (var _i = 0; _i < array_length(items); _i += 1) {
+                if (_i == itemIndex) draw_set_color(make_color_rgb(255, 220, 80));
+                else draw_set_color(c_white);
+                draw_text(_mx + _mw / 2, _my + 34 + _i * 26, ntllb_str(items[_i], "name", "ITEM"));
+            }
+        } else {
+            draw_text(_mx + _mw / 2, _my + 8, "MERCY");
+            draw_set_color(mercyIndex == 0 ? make_color_rgb(255, 220, 80) : c_white);
+            draw_text(_mx + _mw / 2, _my + 34, "SPARE");
+            draw_set_color(mercyIndex == 1 ? make_color_rgb(255, 220, 80) : c_white);
+            draw_text(_mx + _mw / 2, _my + 60, "FLEE");
+        }
+        draw_set_color(c_white);
+        draw_text(_mx + _mw / 2, _my + _mh - 20, "left / right, Z confirm");
     }
 
     if (phase == "victory" || phase == "defeat") {
@@ -491,7 +734,7 @@ function ntllb_finish(_result)
     global.ntllb_pending = undefined;
     global.ntllb_saved = undefined;
     global.ntllb_last_result = _result;
-    ntl_log("ntllb", "[lightbattle] finished: " + (_result == 1 ? "victory" : "defeat"));
+    ntl_log("ntllb", "[lightbattle] finished: " + ntllb_result_name(_result));
 }
 """;
 
@@ -523,7 +766,7 @@ function ntllb_cmd(_rest)
         return 0;
     }
     if (_a == "info") {
-        ntl_console_log("[lightbattle] active=" + string(global.ntllb_active) + " lastResult=" + string(global.ntllb_last_result));
+        ntl_console_log("[lightbattle] active=" + string(global.ntllb_active) + " lastResult=" + string(global.ntllb_last_result) + " (" + ntllb_result_name(global.ntllb_last_result) + ")");
         return 0;
     }
     ntl_console_log("[lightbattle] unknown: " + _raw + " (list / start <id> / stop / info)");

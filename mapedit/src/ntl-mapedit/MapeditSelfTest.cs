@@ -5612,6 +5612,43 @@ c_msgsetloc(0, ""C"", ""s3"");
                     Check(all.Contains("selected = (selected + 3) mod 4") && all.Contains("selected = (selected + 1) mod 4"),
                         "light-battle: command selection wraps in both directions");
 
+                    Check(all.Contains("phase = \"target\"") && all.Contains("targetName = enemyName")
+                          && all.Contains("message = \"* Choose a target.\""),
+                        "light-battle: FIGHT enters a target-selection phase before the timing bar");
+                    Check(all.Contains("phase = \"actmenu\"") && all.Contains("acts = ntllb_arr(encounter, \"acts\")")
+                          && all.Contains("ntllb_act_available") && all.Contains("mercy_at_least:")
+                          && all.Contains("hp_below:") && all.Contains("turn_at_least:") && all.Contains("flag:"),
+                        "light-battle: ACT lists data-driven entries and evaluates condition strings");
+                    Check(all.Contains("enemyState = _st") && all.Contains("enemyState != \"\"")
+                          && all.Contains("setFlag") && all.Contains("STATE "),
+                        "light-battle: ACT effects can change the enemy state, set a flag and show the state in the UI");
+                    Check(all.Contains("failText") && all.Contains("That does not work yet"),
+                        "light-battle: an unavailable ACT reports a failure instead of silently succeeding");
+                    Check(all.Contains("phase = \"itemmenu\"") && all.Contains("ntllb_item_list")
+                          && all.Contains("ntllb_item_take") && all.Contains("global.ntllb_items")
+                          && all.Contains("playerHp = min(playerMaxHp, playerHp + _heal)"),
+                        "light-battle: ITEM lists inventory entries, heals, consumes one use and syncs a session inventory");
+                    Check(all.Contains("phase = \"mercymenu\"") && all.Contains("fleeLocked")
+                          && all.Contains("ntllb_finish(2)") && all.Contains("lastResult = 3")
+                          && all.Contains("specialEnd"),
+                        "light-battle: MERCY supports spare, flee, story lock and a special ending message");
+                    Check(all.Contains("lastJudge") && all.Contains("PERFECT") && all.Contains("GOOD")
+                          && all.Contains("MISS") && all.Contains("enemyWeakness") && all.Contains("enemyResist")
+                          && all.Contains("enemyNonLethal") && all.Contains("playerAttack") && all.Contains("playerDefense"),
+                        "light-battle: FIGHT has timing judgement, weakness/resistance and a non-lethal damage extension point");
+                    Check(all.Contains("ntllb_result_name") && all.Contains("lastResult")
+                          && all.Contains("global.ntllb_last_result") && all.Contains("ntllb_result_name(global.ntllb_last_result)")
+                          && all.Contains("[lightbattle] active="),
+                        "light-battle: battle results are named through ntllb_last_result and the console info command");
+                    using (var encDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(modDir, "files", "Neutraled", "light_battle", "encounter.json"))))
+                    {
+                        var enc = encDoc.RootElement.GetProperty("encounters")[0];
+                        Check(enc.TryGetProperty("acts", out var actsEl) && actsEl.GetArrayLength() >= 2
+                              && enc.TryGetProperty("items", out var itemsEl) && itemsEl.GetArrayLength() >= 1
+                              && enc.TryGetProperty("playerAttack", out _) && enc.TryGetProperty("enemyWeakness", out _),
+                            "light-battle: the encounter copy carries ACT entries, ITEM entries and FIGHT modifiers");
+                    }
+
                     Check(!all.Contains("obj_battlecontroller") && !all.Contains("obj_encounterbasic") && !all.Contains("obj_battleback")
                           && !all.Contains("scr_endcombat") && !all.Contains("global.fighting") && !all.Contains("global.myfight")
                           && !all.Contains("global.mnfight") && !all.Contains("global.darkzone = 1")
