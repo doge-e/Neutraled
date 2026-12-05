@@ -45,7 +45,10 @@ internal sealed class ResourceBrowserDialog : Form
     private readonly Button _findDialogueButton = new();
     // Task 58: GML scanning is on demand and runs off the UI thread; the button doubles as its status line.
     private readonly Button _scanGmlButton = new();
+    // Task 66: multi-hop dependency trace, also off the UI thread; the run id drops stale answers.
+    private readonly Button _traceButton = new();
     private readonly Label _coverage = new();
+    private int _traceRun;
     private UndertaleSprite? _currentSprite;
     private string? _selectedObjectName;
     private bool _gmlScanning;
@@ -182,7 +185,7 @@ internal sealed class ResourceBrowserDialog : Form
     {
         _side.Dock = DockStyle.Fill;
         _side.ColumnCount = 1;
-        _side.RowCount = 6;
+        _side.RowCount = 7;
         _side.BackColor = Theme.Bg1;
         _side.Padding = new Padding(8);
         _side.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -190,7 +193,8 @@ internal sealed class ResourceBrowserDialog : Form
         _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));  // frame buttons + current frame/page
         _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));  // references title
         _side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // references list
-        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));  // find dialogue
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));  // find dialogue / GML scan
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));  // dependency trace
         _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));  // coverage note
 
         // Two views share the top cell; only one is visible at a time. The room thumbnail is a normal
@@ -257,11 +261,19 @@ internal sealed class ResourceBrowserDialog : Form
 
         _side.Controls.Add(actions, 0, 4);
 
+        _traceButton.Dock = DockStyle.Fill;
+        _traceButton.Text = MerLang.T("Trace dependencies (2 hops)");
+        _traceButton.Visible = false;
+        _traceButton.Margin = new Padding(0, 0, 0, 2);
+        Theme.StyleButton(_traceButton);
+        _traceButton.Click += (_, _) => StartDependencyTrace();
+        _side.Controls.Add(_traceButton, 0, 5);
+
         _coverage.Dock = DockStyle.Fill;
         _coverage.Text = MerLang.T(ResourceWorkbenchIndex.CoverageNote);
         _coverage.TextAlign = ContentAlignment.TopLeft;
         Theme.StyleLabel(_coverage, Theme.TextDim);
-        _side.Controls.Add(_coverage, 0, 5);
+        _side.Controls.Add(_coverage, 0, 6);
     }
 
     /// <summary>
@@ -334,6 +346,11 @@ internal sealed class ResourceBrowserDialog : Form
         _scanGmlButton.Enabled = true;
         _scanGmlButton.Text = MerLang.T("Scan GML references");
         _selectedObjectName = null;
+        // A running trace must not land in a panel that now describes another row.
+        _traceRun++;
+        _traceButton.Visible = false;
+        _traceButton.Enabled = true;
+        _traceButton.Text = MerLang.T("Trace dependencies (2 hops)");
         _coverage.Text = MerLang.T(ResourceWorkbenchIndex.CoverageNote);
     }
 
@@ -616,6 +633,86 @@ internal sealed class ResourceBrowserDialog : Form
             case "sequences": ShowSequenceDetail(row.Name, ref detail); break;
         }
         _detail.Text = detail;
+        UpdateTraceButton(row.Name);
+    }
+
+    /// <summary>
+    /// Task 66: the trace button appears only for a category with a stable identity mapping. Code is the one
+    /// exception: the browser mixes Scripts and Code under "code", and guessing which family a row belongs to
+    /// would be exactly the kind of false merge this task forbids, so it stays unsupported until the browser
+    /// splits the two families.
+    /// </summary>
+    private void UpdateTraceButton(string name)
+    {
+        bool supported = TryRootIdentity(_currentKey, name, out _);
+        _traceButton.Visible = supported;
+        _traceButton.Enabled = supported;
+        _traceButton.Text = MerLang.T("Trace dependencies (2 hops)");
+    }
+
+    internal static bool TryRootIdentity(string categoryKey, string name, out ResourceIdentity identity)
+    {
+        identity = null!;
+        if (string.IsNullOrEmpty(name)) return false;
+        ResourceFamily family;
+        switch (categoryKey)
+        {
+            case "rooms": family = ResourceFamily.Room; break;
+            case "objects": family = ResourceFamily.Object; break;
+            case "sprites": family = ResourceFamily.Sprite; break;
+            case "backgrounds": family = ResourceFamily.Background; break;
+            case "fonts": family = ResourceFamily.Font; break;
+            case "sounds": family = ResourceFamily.Sound; break;
+            case "shaders": family = ResourceFamily.Shader; break;
+            case "sequences": family = ResourceFamily.Sequence; break;
+            case "timelines": family = ResourceFamily.Timeline; break;
+            case "textures": family = ResourceFamily.Texture; break;
+            case "paths": family = ResourceFamily.Path; break;
+            default: return false;
+        }
+        identity = new ResourceIdentity(family, ResourceIdentity.GameSource, name);
+        return true;
+    }
+
+    private string? SelectedName()
+    {
+        if (_list.SelectedIndices.Count == 0) return null;
+        int i = _list.SelectedIndices[0];
+        return i >= 0 && i < _rows.Count ? _rows[i].Name : null;
+    }
+
+    /// <summary>
+    /// Runs the bounded two-direction walk on a worker thread and writes the readable report into the detail
+    /// pane. The cache lives in GameData, so a second click is instant and a GML scan invalidates it.
+    /// The run id makes a late answer from a previous row harmless.
+    /// </summary>
+    private void StartDependencyTrace()
+    {
+        string? name = SelectedName();
+        if (name == null || !TryRootIdentity(_currentKey, name, out var root)) return;
+        int run = ++_traceRun;
+        _traceButton.Enabled = false;
+        _traceButton.Text = MerLang.T("Tracing dependencies…");
+        _ = Task.Run(() =>
+        {
+            string text;
+            try
+            {
+                var report = _gd.TraceDependencies(root);
+                text = report.ToText(s => MerLang.T(s));
+            }
+            catch (Exception ex)
+            {
+                text = MerLang.T("Dependency trace failed: {0}", ex.Message);
+            }
+            PostToUi(() =>
+            {
+                if (run != _traceRun || IsDisposed) return;
+                _traceButton.Enabled = true;
+                _traceButton.Text = MerLang.T("Trace dependencies (2 hops)");
+                _detail.Text = text;
+            });
+        });
     }
 
     /// <summary>Sprite page: frame strip plus every object/room the reference index can prove.</summary>

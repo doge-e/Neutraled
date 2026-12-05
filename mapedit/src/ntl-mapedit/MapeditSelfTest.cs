@@ -6598,6 +6598,144 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: dependency-analysis]
+            if (Want("dependency-analysis"))
+            {
+            // ---------------- Task 66: bounded forward/reverse dependency traces ----------------
+            try
+            {
+                using var daGame = new GameData(liveWin);
+                var daData = daGame.Data;
+                var daGraph = ResourceReferenceGraph.Build(daGame, includeGml: false);
+                ResourceIdentity Id(ResourceFamily family, string name) => new(family, null, name);
+
+                // The busiest placed object gives both directions real content: rooms -> object (reverse) and
+                // object -> sprite (forward). A root with no incoming edge would make the reverse assertions
+                // vacuous, so the object is selected by its incoming edge count, not by list order.
+                var daObj = daData.GameObjects
+                    .Where(o => o?.Sprite != null)
+                    .Select(o => new { Object = o, Id = Id(ResourceFamily.Object, GameData.Name(o.Name)) })
+                    .OrderByDescending(x => daGraph.Incoming(x.Id).Count)
+                    .ThenBy(x => x.Id.Id, StringComparer.Ordinal)
+                    .First();
+                var daRoot = daObj.Id;
+                var daSpriteId = Id(ResourceFamily.Sprite, GameData.Name(daObj.Object.Sprite!.Name));
+                var daReport = DependencyAnalyzer.Build(daGraph, daRoot);
+
+                Check(daReport.ForwardNodes.Any(n => n.Identity.Equals(daSpriteId)) &&
+                      daReport.ForwardEdges.Any(e => e.Kind == ResourceReferenceKind.ObjectSprite && e.Target.Equals(daSpriteId)),
+                    "dependency-analysis: the forward trace follows object -> sprite and keeps the edge that reached it");
+
+                Check(daReport.ReverseNodes.Any(n => n.Identity.Family == ResourceFamily.Room) &&
+                      daReport.ReverseEdges.Any(e => e.Kind == ResourceReferenceKind.RoomInstance && e.Target.Equals(daRoot)),
+                    "dependency-analysis: the reverse trace answers which room instances place the object");
+
+                Check(daReport.ForwardNodes.All(n => !n.Identity.Equals(daRoot)) &&
+                      daReport.ReverseNodes.All(n => !n.Identity.Equals(daRoot)) &&
+                      daReport.ForwardNodes.Select(n => n.Identity).Distinct().Count() == daReport.ForwardNodes.Count &&
+                      daReport.ReverseNodes.Select(n => n.Identity).Distinct().Count() == daReport.ReverseNodes.Count,
+                    "dependency-analysis: the root is not listed as its own dependency and every node appears once per direction");
+
+                Check(daReport.ForwardEdges.Select(e => (e.Source, e.Target, e.Kind, e.Scanner, e.Location, e.Confidence, e.Directness)).Distinct().Count() == daReport.ForwardEdges.Count &&
+                      daReport.ReverseEdges.Select(e => (e.Source, e.Target, e.Kind, e.Scanner, e.Location, e.Confidence, e.Directness)).Distinct().Count() == daReport.ReverseEdges.Count,
+                    "dependency-analysis: identical edges are collapsed while distinct scanners and locations stay separate facts");
+
+                Check(daReport.MaxDepth == DependencyAnalyzer.DefaultMaxDepth && daReport.MaxNodesPerDirection == DependencyAnalyzer.DefaultMaxNodesPerDirection &&
+                      daReport.ForwardNodes.All(n => n.Depth >= 1 && n.Depth <= daReport.MaxDepth) &&
+                      daReport.ReverseNodes.All(n => n.Depth >= 1 && n.Depth <= daReport.MaxDepth),
+                    "dependency-analysis: the default bound is two hops and every reported node stays inside it");
+
+                int daIncomingEdges = daGraph.Incoming(daRoot)
+                    .Select(e => (e.Source, e.Target, e.Kind, e.Scanner, e.Location, e.Confidence, e.Directness)).Distinct().Count();
+                int daOutgoingEdges = daGraph.Outgoing(daRoot)
+                    .Select(e => (e.Source, e.Target, e.Kind, e.Scanner, e.Location, e.Confidence, e.Directness)).Distinct().Count();
+                Check(daReport.DirectIncomingEdgeCount == daIncomingEdges &&
+                      daReport.DirectDependentCount == daGraph.Incoming(daRoot).Select(e => e.Source).Distinct().Count() &&
+                      daReport.DirectDependencyCount == daGraph.Outgoing(daRoot).Select(e => e.Target).Distinct().Count(),
+                    "dependency-analysis: direct counts agree with the graph even when several edges hit the same resource");
+
+                int SpriteInstances(UndertaleRoom? room) =>
+                    room?.Layers?.Where(l => l?.InstancesData?.Instances != null)
+                        .SelectMany(l => l.InstancesData.Instances)
+                        .Count(i => i?.ObjectDefinition?.Sprite != null) ?? 0;
+                var daRoom = daData.Rooms.Where(r => r != null)
+                    .OrderByDescending(SpriteInstances)
+                    .ThenBy(r => GameData.Name(r.Name), StringComparer.Ordinal)
+                    .First();
+                var daRoomRoot = Id(ResourceFamily.Room, GameData.Name(daRoom.Name));
+                var daDeep = DependencyAnalyzer.Build(daGraph, daRoomRoot);
+                var daShallow = DependencyAnalyzer.Build(daGraph, daRoomRoot, maxDepth: 1);
+                Check(daDeep.ForwardNodes.Any(n => n.Depth == 2) && daShallow.ForwardNodes.All(n => n.Depth == 1),
+                    "dependency-analysis: a second hop exists by default and maxDepth 1 stops before it");
+
+                var daDuplicate = daDeep.ForwardEdges
+                    .Where(e => e.Kind == ResourceReferenceKind.RoomInstance)
+                    .GroupBy(e => e.Target)
+                    .FirstOrDefault(g => g.Count() > 1);
+                Check(daDuplicate == null || daDeep.ForwardNodes.Count(n => n.Identity.Equals(daDuplicate.Key)) == 1,
+                    "dependency-analysis: several instances of the same object collapse to one node but keep their separate edges");
+
+                var daCapped = DependencyAnalyzer.Build(daGraph, daRoomRoot, maxDepth: 2, maxNodesPerDirection: 1);
+                Check(daCapped.ForwardNodes.Count == 1 && daCapped.TruncatedForward,
+                    "dependency-analysis: the node cap truncates the answer and says so instead of dropping it silently");
+
+                var daMissing = DependencyAnalyzer.Build(daGraph, Id(ResourceFamily.Sprite, "spr_no_such_dependency_probe"));
+                string daMissingText = daMissing.ToText();
+                Check(daMissing.ForwardNodes.Count == 0 && daMissing.ReverseNodes.Count == 0 && daMissing.DirectIncomingEdgeCount == 0 &&
+                      daMissingText.Contains("(nothing found in the scanned range)", StringComparison.Ordinal),
+                    "dependency-analysis: an unknown root answers empty and says the scanned range found nothing");
+
+                Check(daReport.UnscannedFamilies.Contains(ResourceFamily.Script) &&
+                      daReport.UnscannedFamilies.Contains(ResourceFamily.Code) &&
+                      daReport.UnscannedFamilies.Contains(ResourceFamily.Texture) &&
+                      !daReport.UnscannedFamilies.Contains(ResourceFamily.Sprite) &&
+                      !daReport.UnscannedFamilies.Contains(ResourceFamily.Room),
+                    "dependency-analysis: the answer names the families that were not scanned and does not slander the model families");
+
+                int daBefore = daGraph.References.Count;
+                string daEnglish = daReport.ToText();
+                Check(daEnglish.Contains("Deletion / override hint:", StringComparison.Ordinal) &&
+                      daEnglish.Contains("does not mean the resource is unused", StringComparison.Ordinal) &&
+                      !daEnglish.Contains("safe to delete", StringComparison.OrdinalIgnoreCase) &&
+                      daGraph.References.Count == daBefore,
+                    "dependency-analysis: the deletion hint reports dependents without claiming safety or mutating the graph");
+
+                var daKinds = Enum.GetValues<ResourceReferenceKind>();
+                Check(daKinds.All(k => MerLang.HasTranslation(DependencyAnalyzer.KindLabel(k))) &&
+                      daKinds.Select(DependencyAnalyzer.KindLabel).Distinct(StringComparer.Ordinal).Count() == daKinds.Length,
+                    "dependency-analysis: every reference kind has one distinct readable label, including sequence -> sequence");
+
+                string daChinese = daReport.ToText(MerLang.T);
+                Check(daChinese.Contains("依赖追踪：", StringComparison.Ordinal) &&
+                      daChinese.Contains("反向（谁引用了它）", StringComparison.Ordinal) &&
+                      daChinese.Contains("结果为空表示在已扫描范围内没有发现", StringComparison.Ordinal),
+                    "dependency-analysis: the Chinese report translates the heading, the direction and the coverage caption");
+
+                Check(MerLang.HasTranslation(ResourceReferenceGraph.CoverageNote),
+                    "dependency-analysis: the exact coverage caption shown by the trace has a Chinese translation");
+
+                var daCached = daGame.TraceDependencies(daRoot);
+                var daCachedAgain = daGame.TraceDependencies(daRoot);
+                var daDepthOne = daGame.TraceDependencies(daRoot, maxDepth: 1);
+                Check(ReferenceEquals(daCached, daCachedAgain) && !ReferenceEquals(daCached, daDepthOne) && daDepthOne.MaxDepth == 1,
+                    "dependency-analysis: repeated traces reuse one report, and a different depth is a different cache entry");
+
+                daGame.InvalidateReferences();
+                var daAfterInvalidate = daGame.TraceDependencies(daRoot);
+                Check(!ReferenceEquals(daCached, daAfterInvalidate),
+                    "dependency-analysis: invalidating the reference cache also drops the dependency reports");
+
+                using var daOtherGame = new GameData(liveWin);
+                var daOtherReport = daOtherGame.TraceDependencies(daRoot);
+                Check(!ReferenceEquals(daAfterInvalidate, daOtherReport) && daOtherReport.Root.Equals(daRoot),
+                    "dependency-analysis: a second loaded data object gets its own report instead of reusing the first cache");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "dependency-analysis exception: " + ex.Message);
+            }
+            }
+
             // [group: reference-graph]
             if (Want("reference-graph"))
             {
@@ -7122,6 +7260,7 @@ public static class MapeditSelfTest
         new("object-usage",    "object usage finder (which rooms place an object)", 13),
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
+        new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
         new("background-sequence-refs", "task 65: background and sequence references (model edges, nesting cycles, placements, unresolved)", 18),
         new("room-tile-refs", "task 64: room legacy tile and tileset references (directness, unresolved, reverse queries)", 16),

@@ -23,6 +23,8 @@ public sealed class GameData : IDisposable
     private GmlSpriteReferenceIndex? _gmlRefs;
     /// <summary>Task 62: lazily built unified reference graph; invalidated when the GML scan completes.</summary>
     private ResourceReferenceGraph? _refs;
+    /// <summary>Task 66: multi-hop answers for this snapshot, keyed by root + depth + node cap.</summary>
+    private Dictionary<DependencyCacheKey, DependencyReport>? _dependencyCache;
 
     public GameData(string path)
     {
@@ -98,8 +100,35 @@ public sealed class GameData : IDisposable
     /// </summary>
     internal ResourceReferenceGraph References => _refs ??= ResourceReferenceGraph.Build(this);
 
-    /// <summary>Drops the cached graph so the next read rebuilds it (hooked to the GML scan's completion).</summary>
-    internal void InvalidateReferences() => _refs = null;
+    /// <summary>
+    /// Task 66 dependency trace. The answer is cached per snapshot so repeated clicks do not re-walk the
+    /// graph, and the cache is dropped together with the graph: a GML scan, a reload or dispose can never
+    /// leave a stale answer behind. Answers are bounded (depth and nodes per direction), so a large model
+    /// stays responsive; a truncated answer says so instead of silently stopping.
+    /// </summary>
+    internal DependencyReport TraceDependencies(ResourceIdentity root,
+        int maxDepth = DependencyAnalyzer.DefaultMaxDepth,
+        int maxNodesPerDirection = DependencyAnalyzer.DefaultMaxNodesPerDirection)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        _dependencyCache ??= new Dictionary<DependencyCacheKey, DependencyReport>();
+        var key = new DependencyCacheKey(root, maxDepth, maxNodesPerDirection);
+        if (_dependencyCache.TryGetValue(key, out var cached)) return cached;
+
+        // The graph itself is cached; this cache only avoids repeating the BFS. Sixty-four roots is far
+        // more than one browsing session needs, and clearing is cheap and keeps the bound obvious.
+        if (_dependencyCache.Count >= 64) _dependencyCache.Clear();
+        var report = DependencyAnalyzer.Build(References, root, maxDepth, maxNodesPerDirection);
+        _dependencyCache[key] = report;
+        return report;
+    }
+
+    /// <summary>Drops the cached graph and dependency answers so the next read rebuilds them (hooked to the GML scan's completion).</summary>
+    internal void InvalidateReferences()
+    {
+        _refs = null;
+        _dependencyCache = null;
+    }
 
     public IEnumerable<UndertaleBackground> Backgrounds => Data.Backgrounds;
 
@@ -271,5 +300,6 @@ public sealed class GameData : IDisposable
         _pages.Clear();
         _gmlRefs = null;
         _refs = null;
+        _dependencyCache = null;
     }
 }
