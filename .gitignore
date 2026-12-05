@@ -99,3 +99,11 @@ editor/recent.json
 # Temporary window snapshot from the traversal script (can be rebuilt at any time)
 .tmp_crashwin.json
 __pycache__/
+
+# Local-only reports and generated caches: they can embed machine-specific paths,
+# internal addresses, private notes or one-off logs, so they must never be committed
+# to this (public) repository. Rules are deliberately narrow: root reports/ only,
+# one exact generated index cache and one exact local review note.
+/reports/
+/index/entities.json
+/docs/REVIEW_BUNDLE_CACHE_FP.md
