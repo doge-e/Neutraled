@@ -75,7 +75,7 @@ that can run without the game (`fulltest-game.ps1` / `fulltest-external.ps1` nee
 > `mapedit-test <data.win copy> <temp work dir> --print-contract` reported **1,714 PASS, 0 FAIL, 1 SKIP** and
 > exited 0. The skipped case is `roomref13 ch4` (no chapter 4 `data.win` was supplied; point
 > `MAPEDIT_TEST_CH4` at it to include it). The three newest groups also passed on their own:
-> `studio-workspace` (23 assertions), `editor-extensions` (25), `light-battle` (57); `--list-groups` listed 56
+> `studio-workspace` (22 assertions), `editor-extensions` (24), `light-battle` (57); `--list-groups` listed 56
 > groups. The run used a read-only copy of chapter 1 `data.win` plus a temporary work directory, did not launch
 > the game and did not write to the installed game directory. The 1,723-assertion figure quoted above comes
 > from a historical local run (task 77); this revision measured 1,714 PASS plus one skipped group.
