@@ -5580,15 +5580,19 @@ c_msgsetloc(0, ""C"", ""s3"");
                     {
                         var rootEl = modDoc.RootElement;
                         var objects = rootEl.GetProperty("objects");
-                        Check(rootEl.GetProperty("main").GetString() == "main" && objects.GetArrayLength() == 1
+                        Check(rootEl.GetProperty("main").GetString() == "main" && objects.GetArrayLength() == 3
                               && objects[0].GetProperty("name").GetString() == LightBattleGenerator.ControllerObject
-                              && objects[0].GetProperty("events").GetArrayLength() == 3,
-                            "light-battle: mod.json declares only the independent ntllb_controller object with Create/Step/Draw");
+                              && objects[1].GetProperty("name").GetString() == "ntllb_soul"
+                              && objects[2].GetProperty("name").GetString() == "ntllb_bullet"
+                              && objects[0].GetProperty("events").GetArrayLength() == 3
+                              && objects[1].GetProperty("events").GetArrayLength() == 3
+                              && objects[2].GetProperty("events").GetArrayLength() == 3,
+                            "light-battle: mod.json declares the independent controller, soul and bullet objects with Create/Step/Draw");
                     }
 
                     Check(result.GmlFiles == LightBattleRuntimeTemplates.Files.Count + 1
-                          && result.ObjectFiles == 3 && result.DataFiles == 1,
-                        "light-battle: the generator counts the runtime scripts, the entry point, the object events and the data copy");
+                          && result.ObjectFiles == 9 && result.DataFiles == 1,
+                        "light-battle: the generator counts the runtime scripts, the entry point, the nine object events and the data copy");
 
                     bool functionsMatch = true;
                     foreach (var file in gmlFiles)
@@ -5647,6 +5651,46 @@ c_msgsetloc(0, ""C"", ""s3"");
                               && enc.TryGetProperty("items", out var itemsEl) && itemsEl.GetArrayLength() >= 1
                               && enc.TryGetProperty("playerAttack", out _) && enc.TryGetProperty("enemyWeakness", out _),
                             "light-battle: the encounter copy carries ACT entries, ITEM entries and FIGHT modifiers");
+
+                    Check(all.Contains("ntllb_soul_create") && all.Contains("ntllb_soul_step") && all.Contains("ntllb_soul_draw")
+                          && all.Contains("ntllb_bullet_create") && all.Contains("ntllb_bullet_step") && all.Contains("ntllb_bullet_draw"),
+                        "light-battle: the runtime has separate SOUL and bullet objects with create/step/draw");
+                    Check(!all.Contains("obj_heart") && !all.Contains("obj_moveheart") && !all.Contains("obj_battlesolid")
+                          && !all.Contains("scr_moveheart") && !all.Contains("scr_damage") && !all.Contains("global.inv"),
+                        "light-battle: the light-world SOUL does not borrow vanilla SOUL objects or damage scripts");
+                    Check(all.Contains("keyboard_check(vk_left)") && all.Contains("keyboard_check(vk_right)")
+                          && all.Contains("keyboard_check(vk_up)") && all.Contains("keyboard_check(vk_down)")
+                          && all.Contains("clamp(x + _dx * speed, boxX + radius, boxX + boxW - radius)")
+                          && all.Contains("clamp(y + _dy * speed, boxY + radius, boxY + boxH - radius)"),
+                        "light-battle: the standard SOUL moves by input and stays inside the battle box");
+                    Check(all.Contains("point_distance(x, y, _b.x, _b.y)") && all.Contains("_b.damage")
+                          && all.Contains("owner.playerHp = max(0, owner.playerHp - _b.damage)")
+                          && all.Contains("inv = owner.soulInv") && all.Contains("with (_b) instance_destroy()"),
+                        "light-battle: bullet contact damages the party once, destroys the bullet and starts invincibility frames");
+                    Check(all.Contains("ntllb_bullet_wave") && all.Contains("bulletSpeed") && all.Contains("bulletCount")
+                          && all.Contains("_c.boxY - 24") && all.Contains("_b.vx") && all.Contains("_b.vy"),
+                        "light-battle: the attack phase spawns moving bullets from the encounter configuration");
+                    Check(all.Contains("soulDuration") && all.Contains("ntllb_attack_start") && all.Contains("ntllb_attack_end")
+                          && all.Contains("phase = \"soul\"") && all.Contains("phase = \"turnend\""),
+                        "light-battle: result enters a timed SOUL phase, and the end of the attack returns to turnend");
+                    Check(all.Contains("boxW = min(460") && all.Contains("boxX = _vx + (_vw - boxW) / 2")
+                          && all.Contains("_s.boxX = _c.boxX") && all.Contains("_s.boxY = _c.boxY")
+                          && all.Contains("_s.boxW = _c.boxW") && all.Contains("_s.boxH = _c.boxH"),
+                        "light-battle: the controller owns one battle-box rectangle and passes it to the SOUL");
+                    Check(all.Contains("ntllb_soul_apply_mode") && all.Contains("if (_mode != \"red\") _mode = \"red\"")
+                          && all.Contains("Future soul modes"),
+                        "light-battle: the standard red SOUL has an explicit mode hook for future forms");
+                    Check(all.Contains("asset_get_index(\"ntllb_soul\")") && all.Contains("asset_get_index(\"ntllb_bullet\")")
+                          && all.Contains("instance_destroy()"),
+                        "light-battle: finish and attack-end clean up the light-world SOUL and bullets");
+                    using (var soulDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(modDir, "files", "Neutraled", "light_battle", "encounter.json"))))
+                    {
+                        var soul = soulDoc.RootElement.GetProperty("encounters")[0];
+                        Check(soul.TryGetProperty("soulMode", out var sm) && sm.GetString() == "red"
+                              && soul.TryGetProperty("soulDuration", out _) && soul.TryGetProperty("bulletPattern", out _)
+                              && soul.TryGetProperty("bulletDamage", out _),
+                            "light-battle: the encounter copy carries the standard SOUL timing and bullet config");
+                    }
                     }
 
                     Check(!all.Contains("obj_battlecontroller") && !all.Contains("obj_encounterbasic") && !all.Contains("obj_battleback")

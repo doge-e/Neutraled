@@ -119,6 +119,182 @@ function ntllb_turn_msg(_encounter, _index)
 """;
 
 
+
+        Files["ntllb_soul_apply_mode"] = """
+function ntllb_soul_apply_mode(_s)
+{
+    // Future soul modes (blue/yellow/...) plug in here. Unknown modes fall back to red.
+    var _mode = _s.mode;
+    if (_mode != "red") _mode = "red";
+    _s.mode = _mode;
+    _s.radius = _s.owner.soulRadius;
+    _s.speed = _s.owner.soulSpeed;
+    return _mode;
+}
+""";
+
+        Files["ntllb_soul_create"] = """
+function ntllb_soul_create()
+{
+    owner = noone;
+    mode = "red";
+    radius = 6;
+    speed = 3;
+    inv = 0;
+    boxX = 0;
+    boxY = 0;
+    boxW = 0;
+    boxH = 0;
+    depth = -9999;
+}
+""";
+
+        Files["ntllb_soul_step"] = """
+function ntllb_soul_step()
+{
+    if (!instance_exists(owner)) { instance_destroy(); exit; }
+    if (owner.phase != "soul") { instance_destroy(); exit; }
+
+    var _dx = keyboard_check(vk_right) - keyboard_check(vk_left);
+    var _dy = keyboard_check(vk_down) - keyboard_check(vk_up);
+    if (_dx != 0 && _dy != 0) {
+        _dx *= 0.7071;
+        _dy *= 0.7071;
+    }
+    x = clamp(x + _dx * speed, boxX + radius, boxX + boxW - radius);
+    y = clamp(y + _dy * speed, boxY + radius, boxY + boxH - radius);
+
+    if (inv > 0) inv -= 1;
+    if (inv <= 0) {
+        var _bo = asset_get_index("ntllb_bullet");
+        if (_bo < 0) exit;
+        var _n = instance_number(_bo);
+        for (var _i = _n - 1; _i >= 0; _i -= 1) {
+            var _b = instance_find(_bo, _i);
+            if (!instance_exists(_b)) continue;
+            if (_b.owner != owner) continue;
+            if (point_distance(x, y, _b.x, _b.y) > radius + _b.radius) continue;
+            owner.playerHp = max(0, owner.playerHp - _b.damage);
+            with (_b) instance_destroy();
+            inv = owner.soulInv;
+            if (owner.playerHp <= 0) {
+                owner.message = ntllb_str(owner.encounter, "defeatMessage", "* You lost...");
+                owner.phase = "defeat";
+                owner.phaseFrames = 0;
+                instance_destroy();
+                exit;
+            }
+            break;
+        }
+    }
+}
+""";
+
+        Files["ntllb_soul_draw"] = """
+function ntllb_soul_draw()
+{
+    if (!instance_exists(owner)) exit;
+    if (inv > 0 && (inv div 4) mod 2 == 0) exit;
+    draw_set_color(c_red);
+    draw_circle(x - 3, y - 3, 4, false);
+    draw_circle(x + 3, y - 3, 4, false);
+    draw_triangle(x - 7, y - 2, x + 7, y - 2, x, y + 7, false);
+    draw_set_color(c_white);
+}
+""";
+
+        Files["ntllb_bullet_create"] = """
+function ntllb_bullet_create()
+{
+    owner = noone;
+    vx = 0;
+    vy = 0;
+    radius = 6;
+    damage = 1;
+    life = 300;
+    tint = make_color_rgb(240, 220, 160);
+    depth = -9998;
+}
+""";
+
+        Files["ntllb_bullet_step"] = """
+function ntllb_bullet_step()
+{
+    if (!instance_exists(owner)) { instance_destroy(); exit; }
+    x += vx;
+    y += vy;
+    life -= 1;
+    if (life <= 0) { instance_destroy(); exit; }
+    if (x < owner.boxX - 160 || x > owner.boxX + owner.boxW + 160
+        || y < owner.boxY - 160 || y > owner.boxY + owner.boxH + 80) instance_destroy();
+}
+""";
+
+        Files["ntllb_bullet_draw"] = """
+function ntllb_bullet_draw()
+{
+    draw_set_color(tint);
+    draw_circle(x, y, radius, false);
+    draw_set_color(c_white);
+}
+""";
+
+        Files["ntllb_bullet_wave"] = """
+function ntllb_bullet_wave()
+{
+    var _c = instance_find(ntllb_controller, 0);
+    if (!instance_exists(_c)) return 0;
+    var _bo = asset_get_index("ntllb_bullet");
+    if (_bo < 0) return 0;
+    var _n = max(1, _c.bulletCount);
+    for (var _i = 0; _i < _n; _i += 1) {
+        var _b = instance_create(_c.boxX + random(_c.boxW), _c.boxY - 24, _bo);
+        _b.owner = _c;
+        _b.radius = 6;
+        _b.damage = _c.bulletDamage;
+        _b.life = 300;
+        if (_c.bulletPattern == "side") {
+            _b.x = _c.boxX + _c.boxW + 24;
+            _b.y = _c.boxY + random(_c.boxH);
+            _b.vx = -_c.bulletSpeed;
+            _b.vy = 0;
+        } else {
+            _b.vx = 0;
+            _b.vy = _c.bulletSpeed;
+        }
+    }
+    return _n;
+}
+""";
+
+        Files["ntllb_attack_start"] = """
+function ntllb_attack_start()
+{
+    var _c = instance_find(ntllb_controller, 0);
+    if (!instance_exists(_c)) return 0;
+    var _so = asset_get_index("ntllb_soul");
+    if (_so < 0) return 0;
+    var _s = instance_create(_c.boxX + _c.boxW / 2, _c.boxY + _c.boxH / 2, _so);
+    _s.owner = _c;
+    _s.boxX = _c.boxX;
+    _s.boxY = _c.boxY;
+    _s.boxW = _c.boxW;
+    _s.boxH = _c.boxH;
+    ntllb_soul_apply_mode(_s);
+    return _s;
+}
+""";
+
+        Files["ntllb_attack_end"] = """
+function ntllb_attack_end()
+{
+    var _so = asset_get_index("ntllb_soul");
+    if (_so >= 0) with (_so) instance_destroy();
+    var _bo = asset_get_index("ntllb_bullet");
+    if (_bo >= 0) with (_bo) instance_destroy();
+}
+""";
+
         Files["ntllb_has_tag"] = """
 function ntllb_has_tag(_hay, _needle)
 {
@@ -348,6 +524,32 @@ function ntllb_controller_create()
     lastJudge = "";
     lastResult = -1;
     commands = ["FIGHT", "ACT", "ITEM", "MERCY"];
+    soulMode = ntllb_str(encounter, "soulMode", "red");
+    soulSpeed = max(1, ntllb_num(encounter, "soulSpeed", 3.5));
+    soulRadius = max(3, ntllb_num(encounter, "soulRadius", 6));
+    soulInv = max(1, ntllb_num(encounter, "soulInv", 45));
+    soulDuration = max(30, ntllb_num(encounter, "soulDuration", 240));
+    bulletEvery = max(5, ntllb_num(encounter, "bulletEvery", 30));
+    bulletCount = max(1, ntllb_num(encounter, "bulletCount", 2));
+    bulletSpeed = max(1, ntllb_num(encounter, "bulletSpeed", 3));
+    bulletDamage = max(1, ntllb_num(encounter, "bulletDamage", max(1, enemyAt - playerDefense)));
+    bulletPattern = ntllb_str(encounter, "bulletPattern", "rain");
+
+    var _vx = 0;
+    var _vy = 0;
+    var _vw = room_width;
+    var _vh = room_height;
+    if (view_enabled) {
+        _vx = camera_get_view_x(view_camera[0]);
+        _vy = camera_get_view_y(view_camera[0]);
+        _vw = camera_get_view_width(view_camera[0]);
+        _vh = camera_get_view_height(view_camera[0]);
+    }
+    boxW = min(460, _vw - 120);
+    boxH = min(180, _vh - 240);
+    boxX = _vx + (_vw - boxW) / 2;
+    boxY = _vy + 110;
+
     message = ntllb_turn_msg(encounter, 0);
     depth = -10000;
 }
@@ -522,12 +724,28 @@ function ntllb_controller_step()
     }
 
     if (phase == "result") {
-        if (phaseFrames >= 90) { phase = "turnend"; phaseFrames = 0; }
+        if (phaseFrames >= 90) {
+            ntllb_attack_start();
+            phase = "soul";
+            phaseFrames = 0;
+            message = "* Dodge the bullets!";
+        }
+        exit;
+    }
+
+    if (phase == "soul") {
+        if (phaseFrames >= soulDuration) {
+            ntllb_attack_end();
+            phase = "turnend";
+            phaseFrames = 0;
+            message = "* The attack is over.";
+            exit;
+        }
+        if (bulletEvery > 0 && (phaseFrames mod bulletEvery) == 0) ntllb_bullet_wave();
         exit;
     }
 
     if (phase == "turnend") {
-        playerHp -= max(1, enemyAt - playerDefense);
         if (playerHp <= 0) {
             playerHp = 0;
             message = ntllb_str(encounter, "defeatMessage", "* You lost...");
@@ -574,11 +792,6 @@ function ntllb_controller_draw()
     draw_rectangle(_vx, _vy, _vx + _vw, _vy + _vh, false);
     draw_set_alpha(1);
 
-    var _boxW = min(460, _vw - 120);
-    var _boxH = min(180, _vh - 240);
-    var _boxX = _vx + (_vw - _boxW) / 2;
-    var _boxY = _vy + 110;
-
     // Top status bar.
     draw_set_color(c_black);
     draw_rectangle(_vx, _vy, _vx + _vw, _vy + 64, false);
@@ -596,31 +809,31 @@ function ntllb_controller_draw()
 
     // Battle box.
     draw_set_color(make_color_rgb(240, 240, 240));
-    draw_rectangle(_boxX, _boxY, _boxX + _boxW, _boxY + _boxH, true);
+    draw_rectangle(boxX, boxY, boxX + boxW, boxY + boxH, true);
 
     // Player on the left.
     var _mc = instance_find(obj_mainchara, 0);
     if (instance_exists(_mc)) {
-        draw_sprite_ext(_mc.sprite_index, _mc.image_index, _boxX + 70, _boxY + _boxH / 2 + 18, 2, 2, 0, c_white, 1);
+        draw_sprite_ext(_mc.sprite_index, _mc.image_index, boxX + 70, boxY + boxH / 2 + 18, 2, 2, 0, c_white, 1);
     }
 
     // Enemy on the right.
     draw_set_halign(fa_center);
     draw_set_color(c_white);
-    draw_text(_boxX + _boxW - 90, _boxY + 8, enemyName);
+    draw_text(boxX + boxW - 90, boxY + 8, enemyName);
     var _es = asset_get_index(enemySprite);
     if (_es >= 0) {
-        draw_sprite_ext(_es, 0, _boxX + _boxW - 90, _boxY + _boxH / 2 + 14, 3, 3, 0, c_white, 1);
+        draw_sprite_ext(_es, 0, boxX + boxW - 90, boxY + boxH / 2 + 14, 3, 3, 0, c_white, 1);
     } else {
         draw_set_color(make_color_rgb(140, 90, 90));
-        draw_rectangle(_boxX + _boxW - 140, _boxY + 40, _boxX + _boxW - 40, _boxY + 140, false);
+        draw_rectangle(boxX + boxW - 140, boxY + 40, boxX + boxW - 40, boxY + 140, false);
         draw_set_color(c_white);
-        draw_text(_boxX + _boxW - 90, _boxY + 80, "?");
+        draw_text(boxX + boxW - 90, boxY + 80, "?");
     }
     draw_set_halign(fa_center);
     draw_set_color(c_white);
-    draw_text(_boxX + _boxW - 90, _boxY + 24, "HP " + string(enemyHp) + " / " + string(enemyMaxHp));
-    if (enemyState != "") draw_text(_boxX + _boxW - 90, _boxY + 40, "STATE " + enemyState);
+    draw_text(boxX + boxW - 90, boxY + 24, "HP " + string(enemyHp) + " / " + string(enemyMaxHp));
+    if (enemyState != "") draw_text(boxX + boxW - 90, boxY + 40, "STATE " + enemyState);
 
     // Narration.
     draw_set_halign(fa_left);
@@ -630,9 +843,9 @@ function ntllb_controller_draw()
 
     // Fight timing bar.
     if (phase == "fight") {
-        var _bx = _boxX + 30;
-        var _bw = _boxW - 60;
-        var _by = _boxY + _boxH - 26;
+        var _bx = boxX + 30;
+        var _bw = boxW - 60;
+        var _by = boxY + boxH - 26;
         draw_set_color(make_color_rgb(180, 180, 180));
         draw_rectangle(_bx, _by - 6, _bx + _bw, _by + 6, true);
         var _mx = _bx + _bw * (fightPos / 100);
@@ -663,7 +876,7 @@ function ntllb_controller_draw()
         if (phase == "target") _rows = 1;
         var _mh = 34 + _rows * 26;
         var _mx = _vx + (_vw - _mw) / 2;
-        var _my = _boxY + 24;
+        var _my = boxY + 24;
         draw_set_alpha(0.92);
         draw_set_color(make_color_rgb(8, 10, 18));
         draw_rectangle(_mx, _my, _mx + _mw, _my + _mh, false);
@@ -715,6 +928,10 @@ function ntllb_controller_draw()
         Files["ntllb_finish"] = """
 function ntllb_finish(_result)
 {
+    var _so = asset_get_index("ntllb_soul");
+    if (_so >= 0) with (_so) instance_destroy();
+    var _bo = asset_get_index("ntllb_bullet");
+    if (_bo >= 0) with (_bo) instance_destroy();
     var _saved = global.ntllb_saved;
     var _o = asset_get_index("ntllb_controller");
     if (_o >= 0) { with (_o) instance_destroy(); }

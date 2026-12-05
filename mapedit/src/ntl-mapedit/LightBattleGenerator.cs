@@ -43,6 +43,16 @@ public static class LightBattleGenerator
       ],
       "victoryMessage": "* You won! The light world is still here.",
       "defeatMessage": "* You lost... but the light world is still here.",
+      "soulMode": "red",
+      "soulSpeed": 3.5,
+      "soulRadius": 6,
+      "soulInv": 45,
+      "soulDuration": 240,
+      "bulletEvery": 30,
+      "bulletCount": 2,
+      "bulletSpeed": 3,
+      "bulletDamage": 1,
+      "bulletPattern": "rain",
       "trigger": {
         "room": "room_town_school",
         "x": 320,
@@ -103,6 +113,12 @@ public static class LightBattleGenerator
             ("objects/gml_Object_" + ControllerObject + "_Create_0.gml", "ntllb_controller_create();\n"),
             ("objects/gml_Object_" + ControllerObject + "_Step_0.gml", "ntllb_controller_step();\n"),
             ("objects/gml_Object_" + ControllerObject + "_Draw_0.gml", "ntllb_controller_draw();\n"),
+            ("objects/gml_Object_ntllb_soul_Create_0.gml", "ntllb_soul_create();\n"),
+            ("objects/gml_Object_ntllb_soul_Step_0.gml", "ntllb_soul_step();\n"),
+            ("objects/gml_Object_ntllb_soul_Draw_0.gml", "ntllb_soul_draw();\n"),
+            ("objects/gml_Object_ntllb_bullet_Create_0.gml", "ntllb_bullet_create();\n"),
+            ("objects/gml_Object_ntllb_bullet_Step_0.gml", "ntllb_bullet_step();\n"),
+            ("objects/gml_Object_ntllb_bullet_Draw_0.gml", "ntllb_bullet_draw();\n"),
         };
         foreach (var (rel, body) in events)
         {
@@ -134,21 +150,28 @@ public static class LightBattleGenerator
         sb.AppendLine("  \"description\": \"Light-world battle runtime MVP (independent state machine, four commands, light-world restore)\",");
         sb.AppendLine("  \"main\": \"main\",");
         sb.AppendLine("  \"objects\": [");
+        AppendObject(sb, ControllerObject, -10000, false);
+        AppendObject(sb, "ntllb_soul", -9999, false);
+        AppendObject(sb, "ntllb_bullet", -9998, true);
+        sb.AppendLine("  ]");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static void AppendObject(StringBuilder sb, string name, int depth, bool last)
+    {
         sb.AppendLine("    {");
-        sb.AppendLine("      \"name\": " + JsonStr(ControllerObject) + ",");
+        sb.AppendLine("      \"name\": " + JsonStr(name) + ",");
         sb.AppendLine("      \"events\": [");
-        sb.AppendLine("        { \"type\": \"Create\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + ControllerObject + "_Create_0.gml") + " },");
-        sb.AppendLine("        { \"type\": \"Step\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + ControllerObject + "_Step_0.gml") + " },");
-        sb.AppendLine("        { \"type\": \"Draw\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + ControllerObject + "_Draw_0.gml") + " }");
+        sb.AppendLine("        { \"type\": \"Create\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + name + "_Create_0.gml") + " },");
+        sb.AppendLine("        { \"type\": \"Step\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + name + "_Step_0.gml") + " },");
+        sb.AppendLine("        { \"type\": \"Draw\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + name + "_Draw_0.gml") + " }");
         sb.AppendLine("      ],");
         sb.AppendLine("      \"visible\": true,");
         sb.AppendLine("      \"solid\": false,");
         sb.AppendLine("      \"persistent\": false,");
-        sb.AppendLine("      \"depth\": -10000");
-        sb.AppendLine("    }");
-        sb.AppendLine("  ]");
-        sb.AppendLine("}");
-        return sb.ToString();
+        sb.AppendLine("      \"depth\": " + depth.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        sb.AppendLine(last ? "    }" : "    },");
     }
 
     private static string BuildReadme(string modId)
@@ -160,8 +183,9 @@ public static class LightBattleGenerator
         sb.AppendLine();
         sb.AppendLine("- mod id: " + modId);
         sb.AppendLine("- Runtime: gml/ntllb_*.gml; encounter config: gml/main.gml (embedded JSON), readable copy at files/Neutraled/light_battle/encounter.json");
-        sb.AppendLine("- One object: " + ControllerObject + " (Create / Step / Draw). It does not create or replace any dark-world battle object.");
-        sb.AppendLine("- Four commands: FIGHT / ACT / ITEM / MERCY. FIGHT uses a moving timing bar; ACT raises MERCY; ITEM reports no items in this MVP; MERCY wins at the threshold.");
+        sb.AppendLine("- Objects: " + ControllerObject + " (Create / Step / Draw), ntllb_soul (standard red SOUL) and ntllb_bullet (basic bullet). The runtime does not create or replace any dark-world battle object.");
+        sb.AppendLine("- Four commands: FIGHT / ACT / ITEM / MERCY. FIGHT uses a moving timing bar and target phase; ACT is data-driven; ITEM heals and consumes a session inventory; MERCY supports spare and flee.");
+        sb.AppendLine("- Enemy turn: the controller starts a timed SOUL phase in the battle box, spawns basic bullets, applies contact damage with invincibility frames, then returns to the command menu.");
         sb.AppendLine();
         sb.AppendLine("## Usage");
         sb.AppendLine();
