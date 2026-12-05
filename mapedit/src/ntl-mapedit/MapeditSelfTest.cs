@@ -5721,7 +5721,7 @@ c_msgsetloc(0, ""C"", ""s3"");
                     Check(finishGml.Contains("_mc.x = ntllb_num") && finishGml.Contains("_mc.y = ntllb_num")
                           && finishGml.Contains("_mc.visible = ntllb_bool")
                           && finishGml.Contains("global.interact = ntllb_num")
-                          && finishGml.Contains("global.hp[0] = max(1, playerHp)")
+                          && finishGml.Contains("global.hp[0] = max(1, _php)")
                           && finishGml.Contains("global.ntllb_active = 0") && finishGml.Contains("instance_destroy();"),
                         "light-battle: finish restores the player position/visibility, writes hp back, destroys the controller and clears the active flag");
 
@@ -5764,6 +5764,78 @@ c_msgsetloc(0, ""C"", ""s3"");
                             "light-battle: the readable encounter copy keeps id, placeholder enemy sprite, turns and trigger mode");
                     }
 
+
+                    string enemyDefGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_enemy_def.gml"));
+                    string attackDefGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_attack_def.gml"));
+                    string applyTurnGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_apply_turn.gml"));
+                    string apiGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_api_init.gml"));
+                    string stateGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_state.gml"));
+                    string registerGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_register.gml"));
+                    string conditionGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_condition_ok.gml"));
+                    string emitGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_emit.gml"));
+                    string onGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_on.gml"));
+                    string trigger78Gml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_trigger_check.gml"));
+                    string startGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_start.gml"));
+                    string finishGml2 = File.ReadAllText(Path.Combine(gmlDir, "ntllb_finish.gml"));
+                    string cmdGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_cmd.gml"));
+                    string waveGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_bullet_wave.gml"));
+
+                    using (var defDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(modDir, "files", "Neutraled", "light_battle", "encounter.json"))))
+                    {
+                        var defRoot = defDoc.RootElement;
+                        var enemyArr = defRoot.GetProperty("enemies");
+                        var attackArr = defRoot.GetProperty("attacks");
+                        var enc0 = defRoot.GetProperty("encounters")[0];
+                        Check(enemyArr.GetArrayLength() >= 1 && attackArr.GetArrayLength() >= 2
+                              && enc0.GetProperty("enemy").GetString() == "dummy"
+                              && enc0.GetProperty("turns")[0].GetProperty("attack").GetString() == "dummy_rain"
+                              && enc0.GetProperty("turns")[1].GetProperty("attack").GetString() == "dummy_side",
+                            "light-battle: a mod can define enemies and attacks, and turns can name an attack id");
+                    }
+                    Check(enemyDefGml.Contains("ntllb_arr(global.ntllb_cfg, \"enemies\")") && enemyDefGml.Contains("ntllb_str(_list[_i], \"id\", \"\") == _en")
+                          && attackDefGml.Contains("ntllb_arr(global.ntllb_cfg, \"attacks\")"),
+                        "light-battle: enemy and attack definitions are resolved by stable id, not array position");
+                    Check(applyTurnGml.Contains("ntllb_attack_def") && applyTurnGml.Contains("attackScript")
+                          && applyTurnGml.Contains("attackWaves") && applyTurnGml.Contains("waveIndex = 0")
+                          && File.ReadAllText(Path.Combine(gmlDir, "ntllb_controller_create.gml")).Contains("ntllb_apply_turn(id)"),
+                        "light-battle: each turn applies its own attack timeline and resets the wave cursor");
+                    Check(waveGml.Contains("function ntllb_bullet_wave(_wave)") && waveGml.Contains("ntllb_num(_wave, \"count\"")
+                          && waveGml.Contains("ntllb_num(_wave, \"speed\"") && waveGml.Contains("ntllb_num(_wave, \"damage\"")
+                          && waveGml.Contains("_b.spr = _spr"),
+                        "light-battle: an attack wave can override count, speed, damage and bullet sprite");
+                    Check(apiGml.Contains("global.LightBattle = {") && apiGml.Contains("start: function")
+                          && apiGml.Contains("end: function") && apiGml.Contains("is_active: function")
+                          && apiGml.Contains("get_state: function") && apiGml.Contains("on: function")
+                          && apiGml.Contains("register_enemy: function") && apiGml.Contains("register_attack: function"),
+                        "light-battle: the global LightBattle API exposes start/end/is_active/get_state/on/register");
+                    Check(stateGml.Contains("phase: _c.phase") && stateGml.Contains("encounterId")
+                          && stateGml.Contains("playerHp") && stateGml.Contains("enemyHp") && stateGml.Contains("turn"),
+                        "light-battle: get_state reports the live controller state without changing it");
+                    Check(registerGml.Contains("json_parse") && registerGml.Contains("variable_struct_set(global.ntllb_cfg, _bucket, _list)")
+                          && File.ReadAllText(Path.Combine(gmlDir, "ntllb_register_enemy.gml")).Contains("\"enemies\"")
+                          && File.ReadAllText(Path.Combine(gmlDir, "ntllb_register_attack.gml")).Contains("\"attacks\""),
+                        "light-battle: register_enemy/register_attack replace by id and extend the live config");
+                    Check(onGml.Contains("is_method(_cb)") && onGml.Contains("ds_map_replace")
+                          && emitGml.Contains("is_method(_a[_i])") && emitGml.Contains("_m(_payload)"),
+                        "light-battle: event callbacks are method values stored per event and invoked with a payload");
+                    Check(trigger78Gml.Contains("global.darkzone == 1) return 0") && trigger78Gml.Contains("ntllb_condition_ok(_tr)")
+                          && conditionGml.Contains("flag:") && conditionGml.Contains("notflag:")
+                          && conditionGml.Contains("room:") && conditionGml.Contains("hp_below:")
+                          && conditionGml.Contains("hp_at_least:") && conditionGml.Contains("return false;"),
+                        "light-battle: triggers support flag/room/HP conditions and never run in the dark world");
+                    Check(startGml.Contains("ntllb_cooldown > 0") && startGml.Contains("ntllb_emit(\"start\"")
+                          && finishGml2.Contains("ntllb_emit(ntllb_result_name(_result)") && finishGml2.Contains("ntllb_emit(\"end\"")
+                          && finishGml2.Contains("global.ntllb_cooldown = 30"),
+                        "light-battle: start/end emit callbacks, and a cooldown blocks immediate duplicate triggers");
+                    Check(cmdGml.Contains("ntllb_stop(0)") && !cmdGml.Contains("ntllb_finish(0)"),
+                        "light-battle: console stop goes through the guarded API so it cannot lose controller HP");
+                    Check(enemyDefGml.Contains("intro") || File.ReadAllText(Path.Combine(gmlDir, "ntllb_controller_create.gml")).Contains("enemyIntro")
+                          && File.ReadAllText(Path.Combine(gmlDir, "ntllb_controller_create.gml")).Contains("enemyDefeatText"),
+                        "light-battle: enemy intro, spare and defeat dialogue are wired into the controller");
+                    Check(File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("LightBattle.start")
+                          && File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("register_enemy")
+                          && File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("Callbacks: start"),
+                        "light-battle: the README documents the LightBattle script API and event names");
                     Check(File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("does not create or replace any dark-world battle object")
                           && File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("global.darkzone == 1"),
                         "light-battle: the README states the dark-world isolation boundary");

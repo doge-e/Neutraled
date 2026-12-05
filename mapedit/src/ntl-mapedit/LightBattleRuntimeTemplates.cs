@@ -108,6 +108,206 @@ function ntllb_find(_key)
 }
 """;
 
+
+        Files["ntllb_enemy_def"] = """
+function ntllb_enemy_def(_encounter)
+{
+    var _en = ntllb_get(_encounter, "enemy");
+    if (is_struct(_en)) return _en;
+    if (!is_string(_en) || _en == "") return undefined;
+    var _list = ntllb_arr(global.ntllb_cfg, "enemies");
+    for (var _i = 0; _i < array_length(_list); _i += 1) {
+        if (ntllb_str(_list[_i], "id", "") == _en) return _list[_i];
+    }
+    return undefined;
+}
+""";
+
+        Files["ntllb_attack_def"] = """
+function ntllb_attack_def(_encounter, _turn)
+{
+    var _ref = ntllb_get(_turn, "attack");
+    if (is_struct(_ref)) return _ref;
+    if (!is_string(_ref) || _ref == "") return undefined;
+    var _list = ntllb_arr(global.ntllb_cfg, "attacks");
+    for (var _i = 0; _i < array_length(_list); _i += 1) {
+        if (ntllb_str(_list[_i], "id", "") == _ref) return _list[_i];
+    }
+    return undefined;
+}
+""";
+
+        Files["ntllb_condition_ok"] = """
+function ntllb_condition_ok(_tr)
+{
+    var _c = ntllb_str(_tr, "condition", "");
+    if (_c == "") return true;
+    var _rest = _c;
+    while (string_length(_rest) > 0) {
+        var _p = string_pos(";", _rest);
+        var _tok = (_p > 0) ? string_copy(_rest, 1, _p - 1) : _rest;
+        if (_p > 0) _rest = string_delete(_rest, 1, _p); else _rest = "";
+        _tok = string_trim(_tok);
+        if (_tok == "") continue;
+        if (string_pos("flag:", _tok) == 1) {
+            if (ntllb_flag(real(string_delete(_tok, 1, 5))) <= 0) return false;
+        } else if (string_pos("notflag:", _tok) == 1) {
+            if (ntllb_flag(real(string_delete(_tok, 1, 8))) > 0) return false;
+        } else if (string_pos("room:", _tok) == 1) {
+            if (string_delete(_tok, 1, 5) != string(room_get_name(room))) return false;
+        } else if (string_pos("hp_below:", _tok) == 1) {
+            var _gmh = 20;
+            if (variable_global_exists("maxhp") && is_array(global.maxhp) && array_length(global.maxhp) > 0) _gmh = max(1, global.maxhp[0]);
+            var _ghp = _gmh;
+            if (variable_global_exists("hp") && is_array(global.hp) && array_length(global.hp) > 0) _ghp = global.hp[0];
+            if (100 * _ghp / _gmh >= real(string_delete(_tok, 1, 10))) return false;
+        } else if (string_pos("hp_at_least:", _tok) == 1) {
+            var _gmh2 = 20;
+            if (variable_global_exists("maxhp") && is_array(global.maxhp) && array_length(global.maxhp) > 0) _gmh2 = max(1, global.maxhp[0]);
+            var _ghp2 = _gmh2;
+            if (variable_global_exists("hp") && is_array(global.hp) && array_length(global.hp) > 0) _ghp2 = global.hp[0];
+            if (100 * _ghp2 / _gmh2 < real(string_delete(_tok, 1, 13))) return false;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+""";
+
+        Files["ntllb_register"] = """
+function ntllb_register(_bucket, _json)
+{
+    if (!is_string(_json) || _json == "") return 0;
+    var _v = json_parse(_json);
+    if (!is_struct(_v)) return 0;
+    var _id = ntllb_str(_v, "id", "");
+    if (_id == "") return 0;
+    var _list = ntllb_arr(global.ntllb_cfg, _bucket);
+    for (var _i = 0; _i < array_length(_list); _i += 1) {
+        if (ntllb_str(_list[_i], "id", "") == _id) {
+            _list[_i] = _v;
+            variable_struct_set(global.ntllb_cfg, _bucket, _list);
+            return 1;
+        }
+    }
+    array_push(_list, _v);
+    variable_struct_set(global.ntllb_cfg, _bucket, _list);
+    return 1;
+}
+""";
+
+        Files["ntllb_register_enemy"] = """
+function ntllb_register_enemy(_json)
+{
+    return ntllb_register("enemies", _json);
+}
+""";
+
+        Files["ntllb_register_attack"] = """
+function ntllb_register_attack(_json)
+{
+    return ntllb_register("attacks", _json);
+}
+""";
+
+        Files["ntllb_on"] = """
+function ntllb_on(_event, _cb)
+{
+    if (_event == "" || !is_method(_cb)) return false;
+    if (!variable_global_exists("ntllb_callbacks") || !is_real(global.ntllb_callbacks)) global.ntllb_callbacks = ds_map_create();
+    var _a = ds_map_find_value(global.ntllb_callbacks, _event);
+    if (!is_array(_a)) _a = [];
+    array_push(_a, _cb);
+    ds_map_replace(global.ntllb_callbacks, _event, _a);
+    return true;
+}
+""";
+
+        Files["ntllb_emit"] = """
+function ntllb_emit(_event, _payload)
+{
+    if (!variable_global_exists("ntllb_callbacks") || !is_real(global.ntllb_callbacks)) return 0;
+    var _a = ds_map_find_value(global.ntllb_callbacks, _event);
+    if (!is_array(_a)) return 0;
+    var _n = 0;
+    for (var _i = 0; _i < array_length(_a); _i += 1) {
+        if (!is_method(_a[_i])) continue;
+        var _m = _a[_i];
+        _m(_payload);
+        _n += 1;
+    }
+    return _n;
+}
+""";
+
+        Files["ntllb_state"] = """
+function ntllb_state()
+{
+    var _c = instance_find(ntllb_controller, 0);
+    if (global.ntllb_active != 1 || !instance_exists(_c)) {
+        return { active: false, lastResult: global.ntllb_last_result };
+    }
+    return {
+        active: true,
+        phase: _c.phase,
+        encounterId: ntllb_str(_c.encounter, "id", ""),
+        playerHp: _c.playerHp,
+        playerMaxHp: _c.playerMaxHp,
+        enemyHp: _c.enemyHp,
+        enemyMercy: _c.enemyMercy,
+        turn: _c.turnIndex,
+        lastResult: global.ntllb_last_result
+    };
+}
+""";
+
+        Files["ntllb_stop"] = """
+function ntllb_stop(_result)
+{
+    if (global.ntllb_active != 1) return 0;
+    with (ntllb_controller) ntllb_finish(clamp(_result, 0, 3));
+    return 1;
+}
+""";
+
+        Files["ntllb_api_init"] = """
+function ntllb_api_init()
+{
+    global.LightBattle = {
+        start: function(_id) { return ntllb_start(_id); },
+        end: function(_result) { return ntllb_stop(_result); },
+        is_active: function() { return global.ntllb_active == 1; },
+        get_state: function() { return ntllb_state(); },
+        on: function(_event, _cb) { return ntllb_on(_event, _cb); },
+        register_enemy: function(_json) { return ntllb_register_enemy(_json); },
+        register_attack: function(_json) { return ntllb_register_attack(_json); }
+    };
+    return 1;
+}
+""";
+
+        Files["ntllb_apply_turn"] = """
+function ntllb_apply_turn(_c)
+{
+    var _turns = ntllb_arr(_c.encounter, "turns");
+    var _turn = undefined;
+    if (array_length(_turns) > 0) _turn = _turns[clamp(_c.turnIndex, 0, array_length(_turns) - 1)];
+    var _atk = ntllb_attack_def(_c.encounter, _turn);
+    _c.attackScript = ntllb_str(_atk, "script", ntllb_str(_turn, "script", ""));
+    _c.soulDuration = max(30, ntllb_num(_atk, "soulDuration", ntllb_num(_turn, "soulDuration", ntllb_num(_c.encounter, "soulDuration", 240))));
+    _c.bulletEvery = max(5, ntllb_num(_atk, "bulletEvery", ntllb_num(_turn, "bulletEvery", ntllb_num(_c.encounter, "bulletEvery", 30))));
+    _c.bulletCount = max(1, ntllb_num(_atk, "bulletCount", ntllb_num(_turn, "bulletCount", ntllb_num(_c.encounter, "bulletCount", 2))));
+    _c.bulletSpeed = max(1, ntllb_num(_atk, "bulletSpeed", ntllb_num(_turn, "bulletSpeed", ntllb_num(_c.encounter, "bulletSpeed", 3))));
+    _c.bulletDamage = max(1, ntllb_num(_atk, "bulletDamage", ntllb_num(_turn, "bulletDamage", ntllb_num(_c.encounter, "bulletDamage", max(1, _c.enemyAt - _c.playerDefense)))));
+    _c.bulletPattern = ntllb_str(_atk, "pattern", ntllb_str(_turn, "pattern", ntllb_str(_c.encounter, "bulletPattern", "rain")));
+    _c.attackWaves = ntllb_arr(_atk, "waves");
+    if (array_length(_c.attackWaves) <= 0) _c.attackWaves = ntllb_arr(_turn, "waves");
+    _c.waveIndex = 0;
+    return 1;
+}
+""";
+
         Files["ntllb_turn_msg"] = """
 function ntllb_turn_msg(_encounter, _index)
 {
@@ -213,6 +413,7 @@ function ntllb_bullet_create()
     damage = 1;
     life = 300;
     tint = make_color_rgb(240, 220, 160);
+    spr = "";
     depth = -9998;
 }
 """;
@@ -233,6 +434,10 @@ function ntllb_bullet_step()
         Files["ntllb_bullet_draw"] = """
 function ntllb_bullet_draw()
 {
+    if (spr != "") {
+        var _si = asset_get_index(spr);
+        if (_si >= 0) { draw_sprite_ext(_si, 0, x, y, 1, 1, 0, c_white, 1); exit; }
+    }
     draw_set_color(tint);
     draw_circle(x, y, radius, false);
     draw_set_color(c_white);
@@ -240,27 +445,32 @@ function ntllb_bullet_draw()
 """;
 
         Files["ntllb_bullet_wave"] = """
-function ntllb_bullet_wave()
+function ntllb_bullet_wave(_wave)
 {
     var _c = instance_find(ntllb_controller, 0);
     if (!instance_exists(_c)) return 0;
     var _bo = asset_get_index("ntllb_bullet");
     if (_bo < 0) return 0;
-    var _n = max(1, _c.bulletCount);
+    var _pat = is_struct(_wave) ? ntllb_str(_wave, "pattern", _c.bulletPattern) : _c.bulletPattern;
+    var _speed = is_struct(_wave) ? max(1, ntllb_num(_wave, "speed", _c.bulletSpeed)) : _c.bulletSpeed;
+    var _dmg = is_struct(_wave) ? max(1, ntllb_num(_wave, "damage", _c.bulletDamage)) : _c.bulletDamage;
+    var _spr = is_struct(_wave) ? ntllb_str(_wave, "sprite", "") : "";
+    var _n = max(1, is_struct(_wave) ? ntllb_num(_wave, "count", _c.bulletCount) : _c.bulletCount);
     for (var _i = 0; _i < _n; _i += 1) {
         var _b = instance_create(_c.boxX + random(_c.boxW), _c.boxY - 24, _bo);
         _b.owner = _c;
         _b.radius = 6;
-        _b.damage = _c.bulletDamage;
+        _b.damage = _dmg;
         _b.life = 300;
-        if (_c.bulletPattern == "side") {
+        _b.spr = _spr;
+        if (_pat == "side") {
             _b.x = _c.boxX + _c.boxW + 24;
             _b.y = _c.boxY + random(_c.boxH);
-            _b.vx = -_c.bulletSpeed;
+            _b.vx = -_speed;
             _b.vy = 0;
         } else {
             _b.vx = 0;
-            _b.vy = _c.bulletSpeed;
+            _b.vy = _speed;
         }
     }
     return _n;
@@ -281,6 +491,10 @@ function ntllb_attack_start()
     _s.boxW = _c.boxW;
     _s.boxH = _c.boxH;
     ntllb_soul_apply_mode(_s);
+    if (_c.attackScript != "") {
+        var _sc = asset_get_index(_c.attackScript);
+        if (_sc >= 0) script_execute(_sc, _c);
+    }
     return _s;
 }
 """;
@@ -379,7 +593,10 @@ function ntllb_init(_json)
     global.ntllb_pending = undefined;
     global.ntllb_saved = undefined;
     global.ntllb_last_result = -1;
+    global.ntllb_cooldown = 0;
     if (!variable_global_exists("ntllb_once")) global.ntllb_once = ds_map_create();
+    if (!variable_global_exists("ntllb_callbacks")) global.ntllb_callbacks = ds_map_create();
+    ntllb_api_init();
     ntl_hook("on_frame", ntllb_frame);
     ntl_console_register("lightbattle", "Light-world battle MVP: list / start / stop / info", ntllb_cmd, "lightbattle list|start <id>|stop|info", "action");
     var _es = ntllb_arr(global.ntllb_cfg, "encounters");
@@ -391,6 +608,7 @@ function ntllb_init(_json)
         Files["ntllb_frame"] = """
 function ntllb_frame(_args)
 {
+    if (global.ntllb_cooldown > 0) global.ntllb_cooldown -= 1;
     if (global.ntllb_active == 1) return 0;
     return ntllb_trigger_check();
 }
@@ -399,6 +617,8 @@ function ntllb_frame(_args)
         Files["ntllb_trigger_check"] = """
 function ntllb_trigger_check()
 {
+    if (variable_global_exists("darkzone") && global.darkzone == 1) return 0;
+    if (global.ntllb_cooldown > 0) return 0;
     var _es = ntllb_arr(global.ntllb_cfg, "encounters");
     var _n = array_length(_es);
     if (_n <= 0) return 0;
@@ -416,6 +636,7 @@ function ntllb_trigger_check()
         if (_room != "" && _room != _rm) continue;
         var _rf = ntllb_num(_tr, "requiredFlag", 0);
         if (_rf > 0 && ntllb_flag(_rf) == 0) continue;
+        if (!ntllb_condition_ok(_tr)) continue;
         var _r = ntllb_num(_tr, "radius", 64);
         var _tx = ntllb_num(_tr, "x", _px);
         var _ty = ntllb_num(_tr, "y", _py);
@@ -441,6 +662,10 @@ function ntllb_start(_id)
 {
     if (global.ntllb_active == 1) {
         ntl_log("ntllb", "[lightbattle] already active; ignoring start " + string(_id));
+        return 0;
+    }
+    if (global.ntllb_cooldown > 0) {
+        ntl_log("ntllb", "[lightbattle] cooldown; ignoring start " + string(_id));
         return 0;
     }
     if (variable_global_exists("darkzone") && global.darkzone == 1) {
@@ -475,6 +700,7 @@ function ntllb_start(_id)
     global.interact = 1;
     instance_create(0, 0, _o);
     ntl_log("ntllb", "[lightbattle] start " + ntllb_str(_e, "id", "?") + " (" + ntllb_str(_e, "name", "") + ")");
+    ntllb_emit("start", { id: ntllb_str(_e, "id", "") });
     return 1;
 }
 """;
@@ -498,23 +724,27 @@ function ntllb_controller_create()
     var _gmh = max(playerHp, 20);
     if (variable_global_exists("maxhp") && is_array(global.maxhp) && array_length(global.maxhp) > 0 && is_real(global.maxhp[0])) _gmh = global.maxhp[0];
     playerMaxHp = max(playerHp, ntllb_num(encounter, "maxHp", _gmh));
-    enemyName = ntllb_str(encounter, "enemyName", "ENEMY");
-    enemySprite = ntllb_str(encounter, "enemySprite", "spr_dummymonster");
-    enemyHp = max(1, ntllb_num(encounter, "enemyHp", 30));
+    var _en = ntllb_enemy_def(encounter);
+    enemyName = is_struct(_en) ? ntllb_str(_en, "name", ntllb_str(encounter, "enemyName", "ENEMY")) : ntllb_str(encounter, "enemyName", "ENEMY");
+    enemySprite = is_struct(_en) ? ntllb_str(_en, "sprite", ntllb_str(encounter, "enemySprite", "spr_dummymonster")) : ntllb_str(encounter, "enemySprite", "spr_dummymonster");
+    enemyHp = max(1, is_struct(_en) ? ntllb_num(_en, "hp", ntllb_num(encounter, "enemyHp", 30)) : ntllb_num(encounter, "enemyHp", 30));
     enemyMaxHp = enemyHp;
-    enemyAt = ntllb_num(encounter, "enemyAt", 4);
-    enemyDf = ntllb_num(encounter, "enemyDf", 0);
+    enemyAt = is_struct(_en) ? ntllb_num(_en, "at", ntllb_num(encounter, "enemyAt", 4)) : ntllb_num(encounter, "enemyAt", 4);
+    enemyDf = is_struct(_en) ? ntllb_num(_en, "df", ntllb_num(encounter, "enemyDf", 0)) : ntllb_num(encounter, "enemyDf", 0);
     enemyMercy = 0;
-    enemyMercyMax = max(1, ntllb_num(encounter, "mercyMax", 100));
-    enemyState = ntllb_str(encounter, "enemyState", "");
-    enemyWeakness = string_lower(ntllb_str(encounter, "enemyWeakness", ""));
-    enemyResist = string_lower(ntllb_str(encounter, "enemyResist", ""));
-    enemyNonLethal = ntllb_bool(encounter, "enemyNonLethal", false);
+    enemyMercyMax = max(1, is_struct(_en) ? ntllb_num(_en, "mercyMax", ntllb_num(encounter, "mercyMax", 100)) : ntllb_num(encounter, "mercyMax", 100));
+    enemyState = is_struct(_en) ? ntllb_str(_en, "state", ntllb_str(encounter, "enemyState", "")) : ntllb_str(encounter, "enemyState", "");
+    enemyWeakness = string_lower(is_struct(_en) ? ntllb_str(_en, "weakness", ntllb_str(encounter, "enemyWeakness", "")) : ntllb_str(encounter, "enemyWeakness", ""));
+    enemyResist = string_lower(is_struct(_en) ? ntllb_str(_en, "resist", ntllb_str(encounter, "enemyResist", "")) : ntllb_str(encounter, "enemyResist", ""));
+    enemyNonLethal = is_struct(_en) ? ntllb_bool(_en, "nonLethal", ntllb_bool(encounter, "enemyNonLethal", false)) : ntllb_bool(encounter, "enemyNonLethal", false);
+    enemyIntro = is_struct(_en) ? ntllb_str(_en, "intro", "") : "";
+    enemyDefeatText = is_struct(_en) ? ntllb_str(_en, "defeatText", "") : "";
     playerAttack = ntllb_num(encounter, "playerAttack", 5);
     playerDefense = ntllb_num(encounter, "playerDefense", 0);
     fleeLocked = ntllb_bool(encounter, "fleeLocked", false);
-    specialEnd = ntllb_str(encounter, "specialEnd", "");
-    acts = [];
+    specialEnd = is_struct(_en) ? ntllb_str(_en, "spareText", ntllb_str(encounter, "specialEnd", "")) : ntllb_str(encounter, "specialEnd", "");
+    acts = is_struct(_en) ? ntllb_arr(_en, "acts") : [];
+    if (array_length(acts) <= 0) acts = ntllb_arr(encounter, "acts");
     actIndex = 0;
     items = [];
     itemIndex = 0;
@@ -550,7 +780,8 @@ function ntllb_controller_create()
     boxX = _vx + (_vw - boxW) / 2;
     boxY = _vy + 110;
 
-    message = ntllb_turn_msg(encounter, 0);
+    ntllb_apply_turn(id);
+    message = (enemyIntro != "") ? enemyIntro : ntllb_turn_msg(encounter, 0);
     depth = -10000;
 }
 """;
@@ -565,7 +796,8 @@ function ntllb_controller_step()
         if (phaseFrames >= 45) {
             phase = "command";
             phaseFrames = 0;
-            message = ntllb_turn_msg(encounter, turnIndex);
+            ntllb_apply_turn(id);
+            message = (enemyIntro != "") ? enemyIntro : ntllb_turn_msg(encounter, turnIndex);
         }
         exit;
     }
@@ -712,7 +944,7 @@ function ntllb_controller_step()
         enemyHp -= _dmg;
         if (enemyHp <= 0) {
             enemyHp = 0;
-            message = ntllb_str(encounter, "victoryMessage", "* You won!");
+            message = (enemyDefeatText != "") ? enemyDefeatText : ntllb_str(encounter, "victoryMessage", "* You won!");
             phase = "victory";
             phaseFrames = 0;
             lastResult = 1;
@@ -741,7 +973,14 @@ function ntllb_controller_step()
             message = "* The attack is over.";
             exit;
         }
-        if (bulletEvery > 0 && (phaseFrames mod bulletEvery) == 0) ntllb_bullet_wave();
+        if (array_length(attackWaves) > 0) {
+            while (waveIndex < array_length(attackWaves)) {
+                var _w = attackWaves[waveIndex];
+                if (phaseFrames < ntllb_num(_w, "at", 0)) break;
+                ntllb_bullet_wave(_w);
+                waveIndex += 1;
+            }
+        } else if (bulletEvery > 0 && (phaseFrames mod bulletEvery) == 0) ntllb_bullet_wave();
         exit;
     }
 
@@ -757,6 +996,7 @@ function ntllb_controller_step()
         turnIndex += 1;
         if (turnIndex >= array_length(_turns)) turnIndex = array_length(_turns) - 1;
         if (turnIndex < 0) turnIndex = 0;
+        ntllb_apply_turn(id);
         message = ntllb_turn_msg(encounter, turnIndex);
         phase = "command";
         phaseFrames = 0;
@@ -928,6 +1168,8 @@ function ntllb_controller_draw()
         Files["ntllb_finish"] = """
 function ntllb_finish(_result)
 {
+    var _php = playerHp;
+    var _eid = is_struct(global.ntllb_pending) ? ntllb_str(global.ntllb_pending, "id", "") : "";
     var _so = asset_get_index("ntllb_soul");
     if (_so >= 0) with (_so) instance_destroy();
     var _bo = asset_get_index("ntllb_bullet");
@@ -945,12 +1187,15 @@ function ntllb_finish(_result)
         if (variable_global_exists("interact")) global.interact = ntllb_num(_saved, "interact", 0);
     }
     if (variable_global_exists("hp") && is_array(global.hp) && array_length(global.hp) > 0) {
-        global.hp[0] = max(1, playerHp);
+        global.hp[0] = max(1, _php);
     }
     global.ntllb_active = 0;
     global.ntllb_pending = undefined;
     global.ntllb_saved = undefined;
     global.ntllb_last_result = _result;
+    global.ntllb_cooldown = 30;
+    ntllb_emit(ntllb_result_name(_result), { id: _eid, result: _result });
+    ntllb_emit("end", { id: _eid, result: _result });
     ntl_log("ntllb", "[lightbattle] finished: " + ntllb_result_name(_result));
 }
 """;
@@ -978,7 +1223,7 @@ function ntllb_cmd(_rest)
         return 0;
     }
     if (_a == "stop") {
-        if (global.ntllb_active == 1) ntllb_finish(0);
+        if (global.ntllb_active == 1) ntllb_stop(0);
         ntl_console_log("[lightbattle] stopped");
         return 0;
     }
