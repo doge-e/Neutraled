@@ -4178,6 +4178,180 @@ public static class MapeditSelfTest
             }
             }
 
+            // [group: dialogue-ir]
+            if (Want("dialogue-ir"))
+            {
+                var flat = @"if (con == 1)
+{
+    c_speaker(""noelle"");
+    c_msgsetloc(0, ""Hi"", ""k1"");
+}
+else
+{
+    c_msgsetloc(0, ""Bye"", ""k2"");
+}
+c_msgsetloc(0, ""Done"", ""k3"");
+";
+                var ir = DialogueIr.Parse(flat);
+                Check(ir.Cards.Count == 3, "dialogue-ir: a conditional block and a line after it still yield one ordered card stream");
+                Check(ir.Cards[0].Condition == "if (con == 1)" && ir.Cards[1].Condition == "else" && ir.Cards[2].Condition == "",
+                    "dialogue-ir: each card carries its full if/else path, and a line after the block has no path");
+                Check(ir.BranchCount == 2 && ir.Root.Branches.Count == 2,
+                    "dialogue-ir: the if and its else are two root branches, not one linear card run");
+                Check(ir.Root.Branches[0].EndLine == 5 && ir.Root.Branches[1].EndLine == 9,
+                    "dialogue-ir: branch line ranges follow the closing braces");
+                Check(ir.ConditionalCardCount == 2 && ir.Root.Cards.Count() == 1,
+                    "dialogue-ir: only the two block cards are conditional; the trailing card is root-level");
+                Check(ir.Reconstruct() == flat, "dialogue-ir: reconstruction is byte-for-byte the original decompiled code");
+                Check(ir.Cards.Select(c => c.Key).SequenceEqual(new[] { "k1", "k2", "k3" }),
+                    "dialogue-ir: source order is preserved across mutually exclusive branches");
+                Check(ir.BranchOf(ir.Cards[0]) != null && ir.BranchOf(ir.Cards[0])!.Label == "if (con == 1)" && ir.BranchOf(new StoryCard()) == null,
+                    "dialogue-ir: BranchOf resolves known cards and returns null for a foreign card");
+
+                var nested = @"if (a)
+{
+    if (b)
+    {
+        c_msgsetloc(0, ""one"", ""n1"");
+    }
+    else
+    {
+        c_msgsetloc(0, ""two"", ""n2"");
+    }
+}
+else
+{
+    c_msgsetloc(0, ""three"", ""n3"");
+}
+";
+                var nir = DialogueIr.Parse(nested);
+                Check(nir.Cards.Count == 3 && nir.BranchCount == 4,
+                    "dialogue-ir: nested if/else keeps every branch (outer if, inner if/else, outer else)");
+                Check(nir.Cards[0].Condition == "if (a) → if (b)" && nir.Cards[0].ConditionDepth == 2,
+                    "dialogue-ir: a nested card reports the full path and depth");
+                Check(nir.Cards[1].Condition == "if (a) → else" && nir.Cards[1].ConditionDepth == 2,
+                    "dialogue-ir: the inner else is distinguished from the outer else");
+                Check(nir.Cards[2].Condition == "else" && nir.Cards[2].ConditionDepth == 1,
+                    "dialogue-ir: the outer else does not inherit the inner path");
+                Check(nir.BranchOf(nir.Cards[0])!.Parent!.Label == "if (a)",
+                    "dialogue-ir: branches form a tree (the inner if's parent is the outer if)");
+
+                var chain = @"if (a)
+{
+    c_msgsetloc(0, ""A"", ""c1"");
+}
+else if (b)
+{
+    c_msgsetloc(0, ""B"", ""c2"");
+}
+else
+{
+    c_msgsetloc(0, ""C"", ""c3"");
+}
+";
+                var cir = DialogueIr.Parse(chain);
+                Check(cir.Cards.Count == 3 && cir.Cards[0].Condition == "if (a)" && cir.Cards[1].Condition == "else if (b)" && cir.Cards[2].Condition == "else",
+                    "dialogue-ir: else-if chains stay three sibling branches, not nested ifs");
+                Check(cir.Root.Branches.Count == 3 && cir.Root.Branches.All(b => b.Depth == 1),
+                    "dialogue-ir: all three links of an else-if chain are depth-1 siblings");
+
+                var commented = @"if (a) // first branch
+{
+    c_msgsetloc(0, ""A"", ""m1"");
+}
+else // fallback
+{
+    c_msgsetloc(0, ""B"", ""m2"");
+}
+";
+                var mir = DialogueIr.Parse(commented);
+                Check(mir.Cards.Count == 2 && mir.Cards[0].Condition == "if (a)" && mir.Cards[1].Condition == "else",
+                    "dialogue-ir: a trailing // comment does not hide the if or else structure");
+
+                var single = @"if (a)
+    c_msgsetloc(0, ""A"", ""s1"");
+else
+    c_msgsetloc(0, ""B"", ""s2"");
+c_msgsetloc(0, ""C"", ""s3"");
+";
+                var sir = DialogueIr.Parse(single);
+                Check(sir.Cards.Count == 3 && sir.Cards[0].Condition == "if (a)" && sir.Cards[1].Condition == "else" && sir.Cards[2].Condition == "",
+                    "dialogue-ir: brace-less single statements keep their if/else branch and release the root afterwards");
+
+                var real = @"if (con == 1)
+{
+    con = 2;
+    c_speaker(""noelle"");
+    c_msgsetloc(0, ""EF* K-Kris!^1! What are you---/"", ""obj_ch2_city01_slash_Step_0_gml_58_0"");
+    c_facenext(""queen"", ""1"");
+    c_msgnextloc(""E1* Oh Noelle Sweetie/%"", ""obj_ch2_city01_slash_Step_0_gml_60_0"");
+    c_talk_wait();
+}";
+                var rir = DialogueIr.Parse(real);
+                Check(rir.Cards.Count == 2 && rir.Cards.All(c => c.Condition == "if (con == 1)"),
+                    "dialogue-ir: the real obj_ch2_city01 state-machine sample keeps both lines inside con == 1");
+                Check(rir.Cards[0].Speaker == "noelle" && rir.Cards[0].Key == "obj_ch2_city01_slash_Step_0_gml_58_0",
+                    "dialogue-ir: the real sample keeps the speaker and the lang key of the first line");
+                Check(rir.Cards[1].Speaker == "queen" && rir.Cards[1].Key == "obj_ch2_city01_slash_Step_0_gml_60_0",
+                    "dialogue-ir: c_facenext still switches the speaker of the next line under the condition");
+                Check(rir.Reconstruct() == real, "dialogue-ir: the real sample reconstructs exactly, including indentation and control codes");
+
+                var unk = "c_speaker(\"x\");\nc_unknown_dialogue(\"lost\");\n";
+                var uir = DialogueIr.Parse(unk);
+                Check(uir.Cards.Count == 0 && uir.Unparsed.Count == 1 && uir.Unparsed[0].Contains("c_unknown_dialogue"),
+                    "dialogue-ir: a dialogue-looking line with no card is kept as an unparsed raw fragment");
+                Check(uir.Reconstruct() == unk, "dialogue-ir: unparsed fragments do not break the lossless source");
+                Check(StoryScript.Parse(unk, null).Count == 0, "dialogue-ir: unknown commands still produce no story card (no regression)");
+
+                var empty = DialogueIr.Parse(null);
+                Check(empty.Cards.Count == 0 && empty.BranchCount == 0 && empty.Reconstruct().Length == 0,
+                    "dialogue-ir: null code yields an empty document without throwing");
+                Check(ir.Describe().Contains("if (con == 1)") && ir.Describe().Contains("k1"),
+                    "dialogue-ir: Describe exposes branch labels and keys for logs");
+                Check(StoryScript.Parse(flat, null).Count == 3 && StoryScript.Parse(flat, null)[0].Condition == "if (con == 1)",
+                    "dialogue-ir: StoryScript.Parse uses the same annotation (existing callers see conditions)");
+            }
+
+            // [group: story-flow-scroll]
+            if (Want("story-flow-scroll"))
+            {
+                var scrollPanel = new StoryFlowPanel(null!);
+                scrollPanel.ClientSize = new Size(900, 600);
+                var scrollGroups = new List<(StoryEvent Ev, List<StoryCard> Cards)>();
+                for (int g = 0; g < 7; g++)
+                {
+                    var ev = new StoryEvent { ObjectName = "obj_test", EventName = "Step_0" };
+                    var cards = new List<StoryCard>();
+                    for (int i = 0; i < 40; i++)
+                    {
+                        cards.Add(new StoryCard
+                        {
+                            Kind = StoryCardKind.Dialogue,
+                            CodeLine = i + 1,
+                            Player = "line " + i,
+                            Condition = i % 4 == 0 ? "if (phase == " + g + ")" : "",
+                            ConditionDepth = i % 4 == 0 ? 1 : 0,
+                        });
+                    }
+                    ev.Cards.AddRange(cards);
+                    scrollGroups.Add((ev, cards));
+                }
+                scrollPanel.SetGroups(scrollGroups);
+                int contentHeight = scrollPanel.ContentHeightForTest;
+                Check(contentHeight > 7 * 40 * 88,
+                    "story-flow-scroll: content height covers every card, not just the visible page");
+                scrollPanel.ScrollForTest(int.MaxValue);
+                Check(scrollPanel.ScrollOffsetForTest == contentHeight - scrollPanel.ClientSize.Height,
+                    "story-flow-scroll: scrolling clamps exactly at the last page");
+                scrollPanel.ScrollForTest(-100);
+                Check(scrollPanel.ScrollOffsetForTest == 0,
+                    "story-flow-scroll: scrolling back up clamps at the first card");
+                scrollPanel.ScrollForTest(9999);
+                scrollPanel.SetGroups(scrollGroups);
+                Check(scrollPanel.ScrollOffsetForTest == 0,
+                    "story-flow-scroll: a new card set starts at the first card");
+            }
+
             // [group: identity]
             if (Want("identity"))
             {
@@ -7261,6 +7435,8 @@ public static class MapeditSelfTest
         new("resource-usage",  "resource usage index (who uses a sprite / an object, dangling references)", 12),
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
+        new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("story-flow-scroll", "task 67: the story card stream scrolls by its full content height and clamps at both ends", 4),
         new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
         new("background-sequence-refs", "task 65: background and sequence references (model edges, nesting cycles, placements, unresolved)", 18),
         new("room-tile-refs", "task 64: room legacy tile and tileset references (directness, unresolved, reverse queries)", 16),

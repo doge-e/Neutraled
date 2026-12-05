@@ -34,6 +34,10 @@ public sealed class StoryCard
     public int Fe = -1;
     /// <summary>Summary of the remaining arguments (shown on Action cards).</summary>
     public string Args = "";
+    /// <summary>Full if/else path this card executes under, e.g. "if (con == 1) → else"; empty outside conditions.</summary>
+    public string Condition = "";
+    /// <summary>Number of nested conditional branches on <see cref="Condition"/> (0 = unconditional).</summary>
+    public int ConditionDepth;
 
     public bool HasFace => Fc > 0 && Fe >= 0;
 }
@@ -68,8 +72,16 @@ public static class StoryScript
         "c_spin", "c_spawn", "c_destroy", "c_inst", "c_obj", "c_cutscene", "c_effect", "c_set",
     };
 
-    /// <summary>Parse one event's code into a card stream. <paramref name="faces"/> maps speaker names to fc (when absent only the name is kept).</summary>
+    /// <summary>Parse one event's code into a card stream, annotated with the if/else branch each card lives in.</summary>
     public static List<StoryCard> Parse(string? code, FaceMap? faces)
+    {
+        var cards = ParseCore(code, faces);
+        DialogueIr.Annotate(cards, code);
+        return cards;
+    }
+
+    /// <summary>Card extraction only (no structure annotation); DialogueIr calls this to avoid recursing through Parse.</summary>
+    internal static List<StoryCard> ParseCore(string? code, FaceMap? faces)
     {
         var cards = new List<StoryCard>();
         if (string.IsNullOrEmpty(code)) return cards;

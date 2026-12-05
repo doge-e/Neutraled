@@ -1086,6 +1086,7 @@ internal static class MerStrings
         ["Dialogue lines in non-False branches = "] = "非 False 分支的对白行 = ",
         ["Dialogue lines keep their lang key"] = "对白行保留语言 key",
         ["Dialogue only"] = "纯对话",
+        ["outside the condition"] = "条件之外",
         ["Dialogue preview under the current conditions (use the button below for all):\n"] = "当前条件下的对白预览（点下方按钮看全部）：\n",
         ["Dialogue saved "] = "已保存对话 ",
         ["Dialogue-only content bound to a map entity: it plays when the player is near (trigger.radius) and presses the vanilla interact key (Z/Enter); "] = "绑定到地图实体的纯对话：玩家靠近（trigger.radius）并按原版交互键（Z/Enter）时播放；",

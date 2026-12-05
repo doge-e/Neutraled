@@ -173,39 +173,135 @@ internal sealed class StoryFlowPanel : Panel
     private readonly StoryScriptDialog _owner;
     private List<(StoryEvent Ev, List<StoryCard> Cards)> _groups = new();
     private readonly List<(Rectangle Rect, StoryCard Card, StoryEvent Ev, bool Header)> _hit = new();
+    private readonly VScrollBar _bar;
+    private int _scrollY;
+    private bool _updatingScroll;
 
     private const int CardH = 88;
     private const int CardGap = 8;
     private const int HeaderH = 26;
+    private const int BranchH = 22;
 
     public StoryFlowPanel(StoryScriptDialog owner)
     {
         _owner = owner;
         DoubleBuffered = true;
-        AutoScroll = true;
+        AutoScroll = false;
         BackColor = Theme.Bg0;
         ResizeRedraw = true;
+
+        _bar = new VScrollBar
+        {
+            Dock = DockStyle.Right,
+            Width = SystemInformation.VerticalScrollBarWidth,
+            Visible = false,
+            TabStop = false,
+        };
+        _bar.ValueChanged += (_, _) =>
+        {
+            _scrollY = _bar.Value;
+            Invalidate();
+        };
+        Controls.Add(_bar);
     }
 
     public void SetGroups(List<(StoryEvent Ev, List<StoryCard> Cards)> groups)
     {
         _groups = groups ?? new List<(StoryEvent, List<StoryCard>)>();
-        AutoScrollPosition = new Point(0, 0);
+        _scrollY = 0;
+        if (_bar.Value != 0) _bar.Value = 0;
+        UpdateScrollBar();
         PerformLayout();
         Invalidate();
     }
 
+    private int MaxScroll => Math.Max(0, ContentHeight() - ClientSize.Height);
+
+    private void UpdateScrollBar()
+    {
+        if (_updatingScroll || _bar == null) return;
+        _updatingScroll = true;
+        try
+        {
+            int view = Math.Max(1, ClientSize.Height);
+            int max = MaxScroll;
+            _bar.LargeChange = Math.Max(1, view);
+            _bar.Maximum = Math.Max(0, max + _bar.LargeChange - 1);
+            _bar.Visible = max > 0;
+            if (_scrollY > max) _scrollY = max;
+            if (_bar.Value != _scrollY) _bar.Value = _scrollY;
+        }
+        finally
+        {
+            _updatingScroll = false;
+        }
+    }
+
+    private void ScrollTo(int y)
+    {
+        int max = MaxScroll;
+        y = Math.Max(0, Math.Min(max, y));
+        _scrollY = y;
+        int barMax = Math.Max(0, _bar.Maximum - _bar.LargeChange + 1);
+        int barValue = Math.Max(0, Math.Min(barMax, y));
+        if (_bar.Value != barValue) _bar.Value = barValue;
+        Invalidate();
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (MaxScroll > 0)
+        {
+            ScrollTo(_scrollY - e.Delta);
+            return;
+        }
+        base.OnMouseWheel(e);
+    }
+
+    internal int ContentHeightForTest => ContentHeight();
+    internal int ScrollOffsetForTest => _scrollY;
+    internal void ScrollForTest(int y) => ScrollTo(y);
+
     private int ContentHeight()
     {
         int h = 0;
-        foreach (var (_, cards) in _groups) h += HeaderH + cards.Count * (CardH + CardGap) + 10;
+        foreach (var (_, cards) in _groups)
+        {
+            h += HeaderH + 6;
+            foreach (var row in BuildRows(cards))
+                h += row.Branch ? BranchH : CardH + CardGap;
+            h += 10;
+        }
         return Math.Max(h + 10, ClientSize.Height);
+    }
+
+    /// <summary>
+    /// Inserts one branch heading whenever the condition path changes. Cards keep their code order, but an if and its
+    /// else no longer read as one uninterrupted line: the heading says which condition the following cards run under.
+    /// </summary>
+    private static List<(StoryCard? Card, bool Branch, string Label, int Indent)> BuildRows(List<StoryCard> cards)
+    {
+        var rows = new List<(StoryCard?, bool, string, int)>(cards.Count + 4);
+        string last = "";
+        foreach (var card in cards)
+        {
+            if (!string.Equals(card.Condition, last, StringComparison.Ordinal))
+            {
+                string label = card.Condition.Length > 0
+                    ? "↳ " + card.Condition
+                    : MerLang.T("outside the condition");
+                rows.Add((null, true, label, Math.Max(0, card.ConditionDepth - 1) * 12));
+                last = card.Condition;
+            }
+            rows.Add((card, false, "", 0));
+        }
+        return rows;
     }
 
     protected override void OnLayout(LayoutEventArgs levent)
     {
         base.OnLayout(levent);
-        AutoScrollMinSize = new Size(0, ContentHeight());
+        UpdateScrollBar();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -216,11 +312,13 @@ internal sealed class StoryFlowPanel : Panel
         g.Clear(Theme.Bg0);
         _hit.Clear();
 
-        int width = Math.Max(280, ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 12);
-        int y = -AutoScrollPosition.Y;
+        int scrollbar = _bar.Visible ? _bar.Width : 0;
+        int width = Math.Max(280, ClientSize.Width - scrollbar - 12);
+        int y = -_scrollY;
         using var fObj = Theme.UI(9f, FontStyle.Bold);
         using var fText = Theme.UI(10f);
         using var fSmall = Theme.Mono(7.5f);
+        using var fBranch = Theme.UI(8f, FontStyle.Bold);
 
         foreach (var (ev, cards) in _groups)
         {
@@ -237,11 +335,17 @@ internal sealed class StoryFlowPanel : Panel
             _hit.Add((hdr, cards[0], ev, true));
             y += HeaderH + 6;
 
-            foreach (var card in cards)
+            foreach (var row in BuildRows(cards))
             {
+                if (row.Branch)
+                {
+                    DrawBranch(g, new Rectangle(6, y, width, BranchH), row.Label, row.Indent, fBranch);
+                    y += BranchH;
+                    continue;
+                }
                 var rect = new Rectangle(6, y, width, CardH);
-                DrawCard(g, rect, card, fText, fSmall);
-                _hit.Add((rect, card, ev, false));
+                DrawCard(g, rect, row.Card!, fText, fSmall);
+                _hit.Add((rect, row.Card!, ev, false));
                 y += CardH + CardGap;
             }
             y += 10;
@@ -252,6 +356,17 @@ internal sealed class StoryFlowPanel : Panel
             TextRenderer.DrawText(g, "(no cards to display)", Theme.UI(10f), new Rectangle(16, 16, width - 32, 40),
                 Theme.TextDim, TextFormatFlags.Left);
         }
+    }
+
+    private static void DrawBranch(Graphics g, Rectangle rect, string label, int indent, Font font)
+    {
+        using (var b = new SolidBrush(Theme.Bg1)) g.FillRectangle(b, rect);
+        using (var b = new SolidBrush(Theme.Accent))
+            g.FillRectangle(b, new Rectangle(rect.X + 10 + indent, rect.Y + 4, 2, rect.Height - 8));
+        TextRenderer.DrawText(g, label, font,
+            new Rectangle(rect.X + 18 + indent, rect.Y, rect.Width - 28 - indent, rect.Height),
+            Theme.Accent, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
+                          TextFormatFlags.NoPrefix);
     }
 
     private void DrawCard(Graphics g, Rectangle rect, StoryCard card, Font fText, Font fSmall)
