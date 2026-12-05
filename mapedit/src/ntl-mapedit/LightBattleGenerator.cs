@@ -1,0 +1,180 @@
+using System.Text;
+using System.Text.Json;
+
+namespace NtlMapEdit;
+
+/// <summary>
+/// Writes a self-contained light-world battle MVP mod. The runtime lives in <see cref="LightBattleRuntimeTemplates"/>
+/// and is intentionally separate from the dark-world battle generator: no obj_battlecontroller / obj_encounterbasic /
+/// obj_battleback, no global.darkzone, no scr_endcombat.
+/// </summary>
+public static class LightBattleGenerator
+{
+    public const string ControllerObject = "ntllb_controller";
+
+    public const string SampleEncounterJson = """
+{
+  "encounters": [
+    {
+      "id": "lw_dummy",
+      "name": "Light World Dummy",
+      "enabled": true,
+      "playerName": "KRIS",
+      "lv": 1,
+      "enemyName": "DUMMY",
+      "enemySprite": "spr_dummymonster",
+      "enemyHp": 30,
+      "enemyAt": 4,
+      "enemyDf": 0,
+      "mercyMax": 100,
+      "actMessage": "* You tell the dummy a joke. It does not laugh.",
+      "victoryMessage": "* You won! The light world is still here.",
+      "defeatMessage": "* You lost... but the light world is still here.",
+      "trigger": {
+        "room": "room_town_school",
+        "x": 320,
+        "y": 240,
+        "radius": 72,
+        "mode": "interact",
+        "once": true
+      },
+      "turns": [
+        { "message": "* The dummy blocks the way." },
+        { "message": "* The dummy is still standing there." }
+      ]
+    }
+  ]
+}
+""";
+
+    public static GenerateResult GenerateSample(string modsDir, string modId = "light.demo", string author = "Neutraled", string leaf = "light_battle")
+        => Generate(SampleEncounterJson, modsDir, modId, author, leaf);
+
+    public static GenerateResult Generate(string encounterJson, string modsDir, string modId = "light.demo", string author = "Neutraled", string leaf = "light_battle")
+    {
+        if (string.IsNullOrWhiteSpace(encounterJson)) throw new ArgumentException("encounter JSON is empty", nameof(encounterJson));
+        using var doc = JsonDocument.Parse(encounterJson);
+        var compact = JsonSerializer.Serialize(doc.RootElement);
+        if (compact.Contains('\n') || compact.Contains('\r'))
+            compact = compact.Replace("\r", " ").Replace("\n", " ");
+
+        var safe = Safe(modId);
+        var modDir = Path.Combine(modsDir, safe, string.IsNullOrWhiteSpace(author) ? "Neutraled" : author.Trim(), string.IsNullOrWhiteSpace(leaf) ? "light_battle" : leaf.Trim());
+        var gmlDir = Path.Combine(modDir, "gml");
+        var objDir = Path.Combine(modDir, "objects");
+        var dataDir = Path.Combine(modDir, "files", "Neutraled", "light_battle");
+        Directory.CreateDirectory(gmlDir);
+        Directory.CreateDirectory(objDir);
+        Directory.CreateDirectory(dataDir);
+        foreach (var f in Directory.GetFiles(gmlDir, "ntllb_*.gml")) File.Delete(f);
+        foreach (var f in Directory.GetFiles(objDir, "*.gml")) File.Delete(f);
+
+        var result = new GenerateResult { ModDir = modDir };
+
+        foreach (var kv in LightBattleRuntimeTemplates.Files)
+        {
+            File.WriteAllText(Path.Combine(gmlDir, kv.Key + ".gml"), kv.Value, new UTF8Encoding(false));
+            result.GmlFiles++;
+        }
+
+        var embedded = compact.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        var main = new StringBuilder();
+        main.AppendLine("/// Light-world battle MVP entry point: Neutraled runs it once at startup.");
+        main.AppendLine("/// This runtime is independent of the dark-world battle objects; the encounter JSON is embedded here.");
+        main.AppendLine("ntllb_init(\"" + embedded + "\");");
+        File.WriteAllText(Path.Combine(gmlDir, "main.gml"), main.ToString(), new UTF8Encoding(false));
+        result.GmlFiles++;
+
+        var events = new (string Path, string Body)[]
+        {
+            ("objects/gml_Object_" + ControllerObject + "_Create_0.gml", "ntllb_controller_create();\n"),
+            ("objects/gml_Object_" + ControllerObject + "_Step_0.gml", "ntllb_controller_step();\n"),
+            ("objects/gml_Object_" + ControllerObject + "_Draw_0.gml", "ntllb_controller_draw();\n"),
+        };
+        foreach (var (rel, body) in events)
+        {
+            var full = Path.Combine(modDir, rel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, body, new UTF8Encoding(false));
+            result.ObjectFiles++;
+        }
+
+        File.WriteAllText(Path.Combine(modDir, "mod.json"), BuildModJson(modId, author, leaf), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(dataDir, "encounter.json"),
+            JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }) + "\n",
+            new UTF8Encoding(false));
+        result.DataFiles++;
+
+        File.WriteAllText(Path.Combine(modDir, "README.md"), BuildReadme(modId), new UTF8Encoding(false));
+        return result;
+    }
+
+    private static string BuildModJson(string modId, string author, string leaf)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("{");
+        sb.AppendLine("  \"id\": " + JsonStr(modId) + ",");
+        sb.AppendLine("  \"name\": \"Light World Battle MVP\",");
+        sb.AppendLine("  \"author\": " + JsonStr(string.IsNullOrWhiteSpace(author) ? "Neutraled" : author) + ",");
+        sb.AppendLine("  \"version\": \"1.0.0\",");
+        sb.AppendLine("  \"enabled\": true,");
+        sb.AppendLine("  \"description\": \"Light-world battle runtime MVP (independent state machine, four commands, light-world restore)\",");
+        sb.AppendLine("  \"main\": \"main\",");
+        sb.AppendLine("  \"objects\": [");
+        sb.AppendLine("    {");
+        sb.AppendLine("      \"name\": " + JsonStr(ControllerObject) + ",");
+        sb.AppendLine("      \"events\": [");
+        sb.AppendLine("        { \"type\": \"Create\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + ControllerObject + "_Create_0.gml") + " },");
+        sb.AppendLine("        { \"type\": \"Step\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + ControllerObject + "_Step_0.gml") + " },");
+        sb.AppendLine("        { \"type\": \"Draw\", \"subtype\": 0, \"file\": " + JsonStr("objects/gml_Object_" + ControllerObject + "_Draw_0.gml") + " }");
+        sb.AppendLine("      ],");
+        sb.AppendLine("      \"visible\": true,");
+        sb.AppendLine("      \"solid\": false,");
+        sb.AppendLine("      \"persistent\": false,");
+        sb.AppendLine("      \"depth\": -10000");
+        sb.AppendLine("    }");
+        sb.AppendLine("  ]");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string BuildReadme(string modId)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Light World Battle MVP");
+        sb.AppendLine();
+        sb.AppendLine("Generated by Neutraled Creator Studio (Task 75).");
+        sb.AppendLine();
+        sb.AppendLine("- mod id: " + modId);
+        sb.AppendLine("- Runtime: gml/ntllb_*.gml; encounter config: gml/main.gml (embedded JSON), readable copy at files/Neutraled/light_battle/encounter.json");
+        sb.AppendLine("- One object: " + ControllerObject + " (Create / Step / Draw). It does not create or replace any dark-world battle object.");
+        sb.AppendLine("- Four commands: FIGHT / ACT / ITEM / MERCY. FIGHT uses a moving timing bar; ACT raises MERCY; ITEM reports no items in this MVP; MERCY wins at the threshold.");
+        sb.AppendLine();
+        sb.AppendLine("## Usage");
+        sb.AppendLine();
+        sb.AppendLine("1. Put this directory under Neutraled/mods/<mod>/<author>/<leaf>/.");
+        sb.AppendLine("2. Deploy with ntl-gui.exe --deploy-all --force (or --launch <leaf>).");
+        sb.AppendLine("3. In game press F2 and run 'lightbattle list', 'lightbattle start lw_dummy', or 'lightbattle stop'.");
+        sb.AppendLine("4. A trigger with mode=interact starts the encounter inside its radius when Z/Enter is pressed; mode=auto starts on entry.");
+        sb.AppendLine();
+        sb.AppendLine("The battle keeps the current light-world room visible (dim overlay, no black battle background), hides the player only while the controller is alive, and restores position / visibility / global.interact on finish.");
+        sb.AppendLine("The dark world is refused at runtime (global.darkzone == 1) and keeps the vanilla battle system.");
+        return sb.ToString();
+    }
+
+    private static string JsonStr(string s) =>
+        "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "") + "\"";
+
+    private static string Safe(string id)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in (id ?? "").ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(ch)) sb.Append(ch);
+            else if (ch == '_' || ch == '-' || ch == '.') sb.Append(ch == '-' ? '_' : ch);
+        }
+        var s = sb.ToString().Trim('_', '.');
+        if (s.Length == 0) s = "light.demo";
+        return s;
+    }
+}

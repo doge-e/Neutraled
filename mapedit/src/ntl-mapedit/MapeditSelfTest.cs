@@ -2,6 +2,7 @@ using System.Drawing;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using EditorCommandDescriptor = Neutraled.Builder.EditorCommandDescriptor;
 using EditorInspectorDescriptor = Neutraled.Builder.EditorInspectorDescriptor;
 using EditorPanelDescriptor = Neutraled.Builder.EditorPanelDescriptor;
@@ -5554,6 +5555,149 @@ c_msgsetloc(0, ""C"", ""s3"");
             }
             }
 
+            // [group: light-battle]
+            if (Want("light-battle"))
+            {
+            // ---------------- task 75: light-world battle runtime MVP ----------------
+            // The generator must produce a self-contained light-world runtime: one controller object, four commands,
+            // a trigger resolver, a light-world restore path, and no dependency on the dark-world battle objects.
+            try
+            {
+                string root = Path.Combine(Path.GetTempPath(), "ntl-lightbattle-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var result = LightBattleGenerator.GenerateSample(root);
+                    string modDir = result.ModDir;
+                    string gmlDir = Path.Combine(modDir, "gml");
+                    string modPath = Path.Combine(modDir, "mod.json");
+                    var gmlFiles = Directory.GetFiles(gmlDir, "*.gml").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+                    string all = string.Join("\n", gmlFiles.Select(File.ReadAllText));
+
+                    Check(File.Exists(modPath) && File.Exists(Path.Combine(modDir, "README.md")) && File.Exists(Path.Combine(modDir, "files", "Neutraled", "light_battle", "encounter.json")),
+                        "light-battle: the generator writes mod.json, a README and a readable encounter copy");
+
+                    using (var modDoc = JsonDocument.Parse(File.ReadAllText(modPath)))
+                    {
+                        var rootEl = modDoc.RootElement;
+                        var objects = rootEl.GetProperty("objects");
+                        Check(rootEl.GetProperty("main").GetString() == "main" && objects.GetArrayLength() == 1
+                              && objects[0].GetProperty("name").GetString() == LightBattleGenerator.ControllerObject
+                              && objects[0].GetProperty("events").GetArrayLength() == 3,
+                            "light-battle: mod.json declares only the independent ntllb_controller object with Create/Step/Draw");
+                    }
+
+                    Check(result.GmlFiles == LightBattleRuntimeTemplates.Files.Count + 1
+                          && result.ObjectFiles == 3 && result.DataFiles == 1,
+                        "light-battle: the generator counts the runtime scripts, the entry point, the object events and the data copy");
+
+                    bool functionsMatch = true;
+                    foreach (var file in gmlFiles)
+                    {
+                        string name = Path.GetFileNameWithoutExtension(file);
+                        if (name == "main") continue;
+                        string first = File.ReadLines(file).FirstOrDefault(l => l.TrimStart().StartsWith("function ")) ?? "";
+                        string fn = first.TrimStart().Substring("function ".Length).Split('(')[0].Trim();
+                        if (!string.Equals(fn, name, StringComparison.Ordinal)) { functionsMatch = false; break; }
+                    }
+                    Check(functionsMatch, "light-battle: every generated script file name equals its GML function name");
+
+                    Check(all.Contains("\"FIGHT\"") && all.Contains("\"ACT\"") && all.Contains("\"ITEM\"") && all.Contains("\"MERCY\""),
+                        "light-battle: the controller exposes the four commands FIGHT / ACT / ITEM / MERCY");
+                    Check(all.Contains("phase = \"intro\"") && all.Contains("phase = \"command\"") && all.Contains("phase = \"fight\"")
+                          && all.Contains("phase = \"result\"") && all.Contains("phase = \"turnend\"")
+                          && all.Contains("phase = \"victory\"") && all.Contains("phase = \"defeat\""),
+                        "light-battle: the state machine names intro / command / fight / result / turnend / victory / defeat");
+                    Check(all.Contains("phaseFrames >= 45") && all.Contains("phaseFrames >= 90") && all.Contains("phaseFrames >= 75"),
+                        "light-battle: intro, result and victory/defeat have explicit frame budgets");
+                    Check(all.Contains("selected = (selected + 3) mod 4") && all.Contains("selected = (selected + 1) mod 4"),
+                        "light-battle: command selection wraps in both directions");
+
+                    Check(!all.Contains("obj_battlecontroller") && !all.Contains("obj_encounterbasic") && !all.Contains("obj_battleback")
+                          && !all.Contains("scr_endcombat") && !all.Contains("global.fighting") && !all.Contains("global.myfight")
+                          && !all.Contains("global.mnfight") && !all.Contains("global.darkzone = 1")
+                          && !all.Contains("instance_create(0, 0, obj_"),
+                        "light-battle: the runtime never creates or mutates the dark-world battle objects/state");
+                    Check(all.Contains("global.darkzone == 1") && all.Contains("the dark world keeps the vanilla battle system"),
+                        "light-battle: start refuses the dark world instead of replacing the vanilla system");
+                    Check(all.Contains("instance_create(0, 0, _o)") && all.Contains("asset_get_index(\"ntllb_controller\")"),
+                        "light-battle: start creates the controller by asset lookup, not a hard-coded dark-world object");
+
+                    Check(all.Contains("room_get_name(room)") && all.Contains("point_distance") && all.Contains("requiredFlag")
+                          && all.Contains("button1_p()") && all.Contains("ntllb_once_seen"),
+                        "light-battle: the trigger resolver checks room, radius, required flag, interact key and once-only state");
+                    string triggerGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_trigger_check.gml"));
+                    int startPos = triggerGml.IndexOf("ntllb_start(_id)", StringComparison.Ordinal);
+                    int markPos = triggerGml.IndexOf("ntllb_once_mark", StringComparison.Ordinal);
+                    Check(markPos > startPos && startPos > 0,
+                        "light-battle: a once trigger is recorded only after the controller starts successfully");
+
+                    string createGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_controller_create.gml"));
+                    Check(createGml.Contains("global.hp[0]") && createGml.Contains("global.maxhp[0]")
+                          && createGml.Contains("ntllb_num(encounter, \"hp\", _ghp)"),
+                        "light-battle: the top HP readout starts from the party's real hp/maxhp, not a hard-coded 20");
+
+                    string finishGml = File.ReadAllText(Path.Combine(gmlDir, "ntllb_finish.gml"));
+                    Check(finishGml.Contains("_mc.x = ntllb_num") && finishGml.Contains("_mc.y = ntllb_num")
+                          && finishGml.Contains("_mc.visible = ntllb_bool")
+                          && finishGml.Contains("global.interact = ntllb_num")
+                          && finishGml.Contains("global.hp[0] = max(1, playerHp)")
+                          && finishGml.Contains("global.ntllb_active = 0") && finishGml.Contains("instance_destroy();"),
+                        "light-battle: finish restores the player position/visibility, writes hp back, destroys the controller and clears the active flag");
+
+                    Check(all.Contains("draw_set_alpha(0.55)") && all.Contains("make_color_rgb(8, 14, 30)")
+                          && all.Contains("draw_rectangle(_vx, _vy, _vx + _vw, _vy + _vh, false)"),
+                        "light-battle: the scene is kept visible under a dim overlay, not replaced by a black battle background");
+                    Check(all.Contains("\"HP \" + string(playerHp)") && all.Contains("commands[_i]") && all.Contains("draw_text_ext"),
+                        "light-battle: draw has a top HP readout, the four-command bar and the narration line");
+                    Check(all.Contains("draw_sprite_ext(_mc.sprite_index") && all.Contains("draw_sprite_ext(_es, 0"),
+                        "light-battle: draw places the player on the left and the configured enemy sprite on the right");
+                    Check(all.Contains("_mx = _bx + _bw * (fightPos / 100)"),
+                        "light-battle: FIGHT draws a timing marker over the attack bar");
+
+                    Check(all.Contains("ntl_hook(\"on_frame\", ntllb_frame)") && all.Contains("ntl_console_register(\"lightbattle\""),
+                        "light-battle: init installs the frame hook and the lightbattle console command");
+                    Check(all.Contains("ntllb_init(\"") && all.Contains("\"encounters\""),
+                        "light-battle: main embeds the encounter JSON and calls ntllb_init");
+
+                    bool braces = true;
+                    foreach (var file in gmlFiles)
+                    {
+                        string text = File.ReadAllText(file);
+                        if (text.Count(c => c == '{') != text.Count(c => c == '}')) { braces = false; break; }
+                    }
+                    Check(braces, "light-battle: every generated GML file has balanced braces");
+
+                    string createEvent = File.ReadAllText(Path.Combine(modDir, "objects", "gml_Object_ntllb_controller_Create_0.gml")).Trim();
+                    string stepEvent = File.ReadAllText(Path.Combine(modDir, "objects", "gml_Object_ntllb_controller_Step_0.gml")).Trim();
+                    string drawEvent = File.ReadAllText(Path.Combine(modDir, "objects", "gml_Object_ntllb_controller_Draw_0.gml")).Trim();
+                    Check(createEvent == "ntllb_controller_create();" && stepEvent == "ntllb_controller_step();" && drawEvent == "ntllb_controller_draw();",
+                        "light-battle: object events only delegate to the three runtime functions");
+
+                    using (var dataDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(modDir, "files", "Neutraled", "light_battle", "encounter.json"))))
+                    {
+                        var enc = dataDoc.RootElement.GetProperty("encounters")[0];
+                        Check(enc.GetProperty("id").GetString() == "lw_dummy"
+                              && enc.GetProperty("enemySprite").GetString() == "spr_dummymonster"
+                              && enc.GetProperty("turns").GetArrayLength() == 2
+                              && enc.GetProperty("trigger").GetProperty("mode").GetString() == "interact",
+                            "light-battle: the readable encounter copy keeps id, placeholder enemy sprite, turns and trigger mode");
+                    }
+
+                    Check(File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("does not create or replace any dark-world battle object")
+                          && File.ReadAllText(Path.Combine(modDir, "README.md")).Contains("global.darkzone == 1"),
+                        "light-battle: the README states the dark-world isolation boundary");
+                }
+                finally
+                {
+                    try { Directory.Delete(root, true); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                Check(false, "light-battle exception: " + ex.Message);
+            }
+            }
+
             // [group: editor-extensions]
             if (Want("editor-extensions"))
             {
@@ -8321,6 +8465,7 @@ c_msgsetloc(0, ""C"", ""s3"");
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("light-battle", "task 75: generated light-world battle runtime (independent state machine, four commands, restore)", 18),
         new("editor-extensions", "task 73: editor plugin contract, transactional registry, contained callbacks and unload", 20),
         new("studio-workspace", "task 72: unified workspace document lifecycle, module registry and dirty-close protection", 18),
         new("gml-symbols", "task 71: named GML definitions, resource references and structural diagnostics (no guessing)", 20),

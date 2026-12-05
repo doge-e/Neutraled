@@ -1,0 +1,534 @@
+namespace NtlMapEdit;
+
+/// <summary>
+/// GML runtime for the light-world battle MVP. Every entry becomes gml/&lt;name&gt;.gml, one function per file
+/// (the injector requires the file name to equal the function name). The runtime is deliberately independent
+/// of the dark-world battle objects: it never creates obj_battlecontroller / obj_encounterbasic / obj_battleback,
+/// never sets global.darkzone, and never calls scr_endcombat.
+/// </summary>
+public static class LightBattleRuntimeTemplates
+{
+    public static readonly Dictionary<string, string> Files = new(StringComparer.OrdinalIgnoreCase);
+
+    static LightBattleRuntimeTemplates()
+    {
+        Files["ntllb_get"] = """
+function ntllb_get(_s, _k)
+{
+    if (is_struct(_s) && variable_struct_exists(_s, _k)) return variable_struct_get(_s, _k);
+    return undefined;
+}
+""";
+
+        Files["ntllb_num"] = """
+function ntllb_num(_s, _k, _d)
+{
+    var _v = ntllb_get(_s, _k);
+    if (is_real(_v)) return _v;
+    return _d;
+}
+""";
+
+        Files["ntllb_str"] = """
+function ntllb_str(_s, _k, _d)
+{
+    var _v = ntllb_get(_s, _k);
+    if (is_string(_v)) return _v;
+    return _d;
+}
+""";
+
+        Files["ntllb_bool"] = """
+function ntllb_bool(_s, _k, _d)
+{
+    var _v = ntllb_get(_s, _k);
+    if (is_bool(_v)) return _v;
+    if (is_real(_v)) return _v != 0;
+    return _d;
+}
+""";
+
+        Files["ntllb_arr"] = """
+function ntllb_arr(_s, _k)
+{
+    var _v = ntllb_get(_s, _k);
+    if (is_array(_v)) return _v;
+    return [];
+}
+""";
+
+        Files["ntllb_flag"] = """
+function ntllb_flag(_i)
+{
+    if (!variable_global_exists("flag")) return 0;
+    var _f = global.flag;
+    if (!is_array(_f)) return 0;
+    var _n = floor(_i);
+    if (_n < 0 || _n >= array_length(_f)) return 0;
+    var _v = _f[_n];
+    if (is_real(_v)) return _v;
+    if (is_bool(_v)) { if (_v) return 1; return 0; }
+    return 0;
+}
+""";
+
+        Files["ntllb_once_seen"] = """
+function ntllb_once_seen(_key, _persist)
+{
+    if (!variable_global_exists("ntllb_once")) return false;
+    if (!is_real(global.ntllb_once)) return false;
+    return ds_map_exists(global.ntllb_once, _key);
+}
+""";
+
+        Files["ntllb_once_mark"] = """
+function ntllb_once_mark(_key, _persist)
+{
+    if (!variable_global_exists("ntllb_once") || !is_real(global.ntllb_once)) global.ntllb_once = ds_map_create();
+    if (!ds_map_exists(global.ntllb_once, _key)) ds_map_add(global.ntllb_once, _key, 1);
+    return 1;
+}
+""";
+
+        Files["ntllb_find"] = """
+function ntllb_find(_key)
+{
+    var _es = ntllb_arr(global.ntllb_cfg, "encounters");
+    var _n = array_length(_es);
+    if (is_real(_key)) {
+        var _i = floor(_key);
+        if (_i >= 0 && _i < _n) return _es[_i];
+        return undefined;
+    }
+    var _s = string(_key);
+    for (var _i = 0; _i < _n; _i += 1) {
+        if (ntllb_str(_es[_i], "id", "") == _s) return _es[_i];
+    }
+    return undefined;
+}
+""";
+
+        Files["ntllb_turn_msg"] = """
+function ntllb_turn_msg(_encounter, _index)
+{
+    var _turns = ntllb_arr(_encounter, "turns");
+    if (array_length(_turns) <= 0) return "* The enemy blocks the way.";
+    var _i = clamp(_index, 0, array_length(_turns) - 1);
+    return ntllb_str(_turns[_i], "message", "* The enemy blocks the way.");
+}
+""";
+
+        Files["ntllb_init"] = """
+function ntllb_init(_json)
+{
+    global.ntllb_cfg = json_parse(_json);
+    global.ntllb_active = 0;
+    global.ntllb_pending = undefined;
+    global.ntllb_saved = undefined;
+    global.ntllb_last_result = -1;
+    if (!variable_global_exists("ntllb_once")) global.ntllb_once = ds_map_create();
+    ntl_hook("on_frame", ntllb_frame);
+    ntl_console_register("lightbattle", "Light-world battle MVP: list / start / stop / info", ntllb_cmd, "lightbattle list|start <id>|stop|info", "action");
+    var _es = ntllb_arr(global.ntllb_cfg, "encounters");
+    ntl_log("ntllb", "[lightbattle] loaded " + string(array_length(_es)) + " encounter(s) (console: lightbattle list)");
+    return array_length(_es);
+}
+""";
+
+        Files["ntllb_frame"] = """
+function ntllb_frame(_args)
+{
+    if (global.ntllb_active == 1) return 0;
+    return ntllb_trigger_check();
+}
+""";
+
+        Files["ntllb_trigger_check"] = """
+function ntllb_trigger_check()
+{
+    var _es = ntllb_arr(global.ntllb_cfg, "encounters");
+    var _n = array_length(_es);
+    if (_n <= 0) return 0;
+    var _mc = instance_find(obj_mainchara, 0);
+    if (!instance_exists(_mc)) return 0;
+    var _rm = string(room_get_name(room));
+    var _px = _mc.x;
+    var _py = _mc.y;
+    for (var _i = 0; _i < _n; _i += 1) {
+        var _e = _es[_i];
+        if (!ntllb_bool(_e, "enabled", true)) continue;
+        var _tr = ntllb_get(_e, "trigger");
+        if (!is_struct(_tr)) continue;
+        var _room = ntllb_str(_tr, "room", "");
+        if (_room != "" && _room != _rm) continue;
+        var _rf = ntllb_num(_tr, "requiredFlag", 0);
+        if (_rf > 0 && ntllb_flag(_rf) == 0) continue;
+        var _r = ntllb_num(_tr, "radius", 64);
+        var _tx = ntllb_num(_tr, "x", _px);
+        var _ty = ntllb_num(_tr, "y", _py);
+        if (_r > 0 && point_distance(_px, _py, _tx, _ty) > _r) continue;
+        var _mode = ntllb_str(_tr, "mode", "interact");
+        if (_mode != "auto") {
+            if (!button1_p()) continue;
+        }
+        var _id = ntllb_str(_e, "id", "");
+        var _key = "lightbattle:" + _id;
+        var _once = ntllb_bool(_tr, "once", true);
+        if (_once && ntllb_once_seen(_key, false)) continue;
+        var _started = ntllb_start(_id);
+        if (_started == 1 && _once) ntllb_once_mark(_key, false);
+        return _started;
+    }
+    return 0;
+}
+""";
+
+        Files["ntllb_start"] = """
+function ntllb_start(_id)
+{
+    if (global.ntllb_active == 1) {
+        ntl_log("ntllb", "[lightbattle] already active; ignoring start " + string(_id));
+        return 0;
+    }
+    if (variable_global_exists("darkzone") && global.darkzone == 1) {
+        ntl_log("ntllb", "[lightbattle] refused: the dark world keeps the vanilla battle system");
+        return 0;
+    }
+    var _e = ntllb_find(_id);
+    if (!is_struct(_e)) {
+        ntl_log("ntllb", "[lightbattle] encounter not found: " + string(_id));
+        return 0;
+    }
+    var _mc = instance_find(obj_mainchara, 0);
+    if (!instance_exists(_mc)) {
+        ntl_log("ntllb", "[lightbattle] refused: obj_mainchara is not in the room");
+        return 0;
+    }
+    var _o = asset_get_index("ntllb_controller");
+    if (_o < 0) {
+        ntl_log("ntllb", "[lightbattle] refused: ntllb_controller object is missing from the mod");
+        return 0;
+    }
+    global.ntllb_saved = {
+        player: _mc,
+        x: _mc.x,
+        y: _mc.y,
+        visible: _mc.visible,
+        interact: (variable_global_exists("interact") ? global.interact : 0)
+    };
+    global.ntllb_pending = _e;
+    global.ntllb_active = 1;
+    _mc.visible = 0;
+    global.interact = 1;
+    instance_create(0, 0, _o);
+    ntl_log("ntllb", "[lightbattle] start " + ntllb_str(_e, "id", "?") + " (" + ntllb_str(_e, "name", "") + ")");
+    return 1;
+}
+""";
+
+        Files["ntllb_controller_create"] = """
+function ntllb_controller_create()
+{
+    encounter = global.ntllb_pending;
+    if (!is_struct(encounter)) { instance_destroy(); exit; }
+    phase = "intro";
+    phaseFrames = 0;
+    selected = 0;
+    turnIndex = 0;
+    fightPos = 0;
+    fightDir = 1;
+    playerName = ntllb_str(encounter, "playerName", "KRIS");
+    playerLv = ntllb_num(encounter, "lv", 1);
+    var _ghp = 20;
+    if (variable_global_exists("hp") && is_array(global.hp) && array_length(global.hp) > 0 && is_real(global.hp[0])) _ghp = global.hp[0];
+    playerHp = max(1, ntllb_num(encounter, "hp", _ghp));
+    var _gmh = max(playerHp, 20);
+    if (variable_global_exists("maxhp") && is_array(global.maxhp) && array_length(global.maxhp) > 0 && is_real(global.maxhp[0])) _gmh = global.maxhp[0];
+    playerMaxHp = max(playerHp, ntllb_num(encounter, "maxHp", _gmh));
+    enemyName = ntllb_str(encounter, "enemyName", "ENEMY");
+    enemySprite = ntllb_str(encounter, "enemySprite", "spr_dummymonster");
+    enemyHp = max(1, ntllb_num(encounter, "enemyHp", 30));
+    enemyMaxHp = enemyHp;
+    enemyAt = ntllb_num(encounter, "enemyAt", 4);
+    enemyDf = ntllb_num(encounter, "enemyDf", 0);
+    enemyMercy = 0;
+    enemyMercyMax = max(1, ntllb_num(encounter, "mercyMax", 100));
+    commands = ["FIGHT", "ACT", "ITEM", "MERCY"];
+    message = ntllb_turn_msg(encounter, 0);
+    depth = -10000;
+}
+""";
+
+        Files["ntllb_controller_step"] = """
+function ntllb_controller_step()
+{
+    if (global.ntllb_active != 1) { instance_destroy(); exit; }
+    phaseFrames += 1;
+
+    if (phase == "intro") {
+        if (phaseFrames >= 45) {
+            phase = "command";
+            phaseFrames = 0;
+            message = ntllb_turn_msg(encounter, turnIndex);
+        }
+        exit;
+    }
+
+    if (phase == "command") {
+        if (keyboard_check_pressed(vk_left)) selected = (selected + 3) mod 4;
+        if (keyboard_check_pressed(vk_right)) selected = (selected + 1) mod 4;
+        if (!button1_p()) exit;
+        if (selected == 0) {
+            phase = "fight";
+            phaseFrames = 0;
+            fightPos = 0;
+            fightDir = 1;
+            message = "* Press Z inside the moving bar.";
+        } else if (selected == 1) {
+            enemyMercy = min(enemyMercyMax, enemyMercy + 10);
+            message = ntllb_str(encounter, "actMessage", "* You try to talk it out.");
+            phase = "result";
+            phaseFrames = 0;
+        } else if (selected == 2) {
+            message = "* No items available.";
+            phase = "result";
+            phaseFrames = 0;
+        } else {
+            if (enemyMercy >= enemyMercyMax) {
+                message = ntllb_str(encounter, "victoryMessage", "* You won!");
+                phase = "victory";
+                phaseFrames = 0;
+            } else {
+                enemyMercy = min(enemyMercyMax, enemyMercy + 5);
+                message = "* You can't spare this enemy yet.";
+                phase = "result";
+                phaseFrames = 0;
+            }
+        }
+        exit;
+    }
+
+    if (phase == "fight") {
+        fightPos += fightDir * 4;
+        if (fightPos >= 100) { fightPos = 100; fightDir = -1; }
+        if (fightPos <= 0) { fightPos = 0; fightDir = 1; }
+        if (!button1_p()) exit;
+        var _bonus = max(0, 20 - abs(fightPos - 50));
+        var _dmg = max(1, enemyAt + floor(_bonus / 4) - enemyDf);
+        enemyHp -= _dmg;
+        if (enemyHp <= 0) {
+            enemyHp = 0;
+            message = ntllb_str(encounter, "victoryMessage", "* You won!");
+            phase = "victory";
+            phaseFrames = 0;
+        } else {
+            message = "* You dealt " + string(_dmg) + " damage.";
+            phase = "result";
+            phaseFrames = 0;
+        }
+        exit;
+    }
+
+    if (phase == "result") {
+        if (phaseFrames >= 90) { phase = "turnend"; phaseFrames = 0; }
+        exit;
+    }
+
+    if (phase == "turnend") {
+        playerHp -= max(1, enemyAt);
+        if (playerHp <= 0) {
+            playerHp = 0;
+            message = ntllb_str(encounter, "defeatMessage", "* You lost...");
+            phase = "defeat";
+            phaseFrames = 0;
+            exit;
+        }
+        var _turns = ntllb_arr(encounter, "turns");
+        turnIndex += 1;
+        if (turnIndex >= array_length(_turns)) turnIndex = array_length(_turns) - 1;
+        if (turnIndex < 0) turnIndex = 0;
+        message = ntllb_turn_msg(encounter, turnIndex);
+        phase = "command";
+        phaseFrames = 0;
+        exit;
+    }
+
+    if (phase == "victory" || phase == "defeat") {
+        if (phaseFrames >= 75) {
+            if (phase == "victory") ntllb_finish(1);
+            else ntllb_finish(0);
+        }
+    }
+}
+""";
+
+        Files["ntllb_controller_draw"] = """
+function ntllb_controller_draw()
+{
+    var _vx = 0;
+    var _vy = 0;
+    var _vw = room_width;
+    var _vh = room_height;
+    if (view_enabled) {
+        _vx = camera_get_view_x(view_camera[0]);
+        _vy = camera_get_view_y(view_camera[0]);
+        _vw = camera_get_view_width(view_camera[0]);
+        _vh = camera_get_view_height(view_camera[0]);
+    }
+
+    // Keep the light-world room visible; the battle is a dim overlays, not a black battle background.
+    draw_set_alpha(0.55);
+    draw_set_color(make_color_rgb(8, 14, 30));
+    draw_rectangle(_vx, _vy, _vx + _vw, _vy + _vh, false);
+    draw_set_alpha(1);
+
+    var _boxW = min(460, _vw - 120);
+    var _boxH = min(180, _vh - 240);
+    var _boxX = _vx + (_vw - _boxW) / 2;
+    var _boxY = _vy + 110;
+
+    // Top status bar.
+    draw_set_color(c_black);
+    draw_rectangle(_vx, _vy, _vx + _vw, _vy + 64, false);
+    draw_set_color(c_white);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_text(_vx + 20, _vy + 12, playerName + "   LV " + string(playerLv));
+    draw_text(_vx + 20, _vy + 34, "HP " + string(playerHp) + " / " + string(playerMaxHp));
+    draw_set_color(make_color_rgb(60, 60, 60));
+    draw_rectangle(_vx + 170, _vy + 38, _vx + 320, _vy + 48, false);
+    draw_set_color(make_color_rgb(240, 200, 60));
+    var _hpw = 150 * (playerHp / playerMaxHp);
+    if (_hpw < 0) _hpw = 0;
+    draw_rectangle(_vx + 170, _vy + 38, _vx + 170 + _hpw, _vy + 48, false);
+
+    // Battle box.
+    draw_set_color(make_color_rgb(240, 240, 240));
+    draw_rectangle(_boxX, _boxY, _boxX + _boxW, _boxY + _boxH, true);
+
+    // Player on the left.
+    var _mc = instance_find(obj_mainchara, 0);
+    if (instance_exists(_mc)) {
+        draw_sprite_ext(_mc.sprite_index, _mc.image_index, _boxX + 70, _boxY + _boxH / 2 + 18, 2, 2, 0, c_white, 1);
+    }
+
+    // Enemy on the right.
+    draw_set_halign(fa_center);
+    draw_set_color(c_white);
+    draw_text(_boxX + _boxW - 90, _boxY + 8, enemyName);
+    var _es = asset_get_index(enemySprite);
+    if (_es >= 0) {
+        draw_sprite_ext(_es, 0, _boxX + _boxW - 90, _boxY + _boxH / 2 + 14, 3, 3, 0, c_white, 1);
+    } else {
+        draw_set_color(make_color_rgb(140, 90, 90));
+        draw_rectangle(_boxX + _boxW - 140, _boxY + 40, _boxX + _boxW - 40, _boxY + 140, false);
+        draw_set_color(c_white);
+        draw_text(_boxX + _boxW - 90, _boxY + 80, "?");
+    }
+
+    // Narration.
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_set_color(c_white);
+    draw_text_ext(_vx + 60, _vy + _vh - 150, message, 20, _vw - 120);
+
+    // Fight timing bar.
+    if (phase == "fight") {
+        var _bx = _boxX + 30;
+        var _bw = _boxW - 60;
+        var _by = _boxY + _boxH - 26;
+        draw_set_color(make_color_rgb(180, 180, 180));
+        draw_rectangle(_bx, _by - 6, _bx + _bw, _by + 6, true);
+        var _mx = _bx + _bw * (fightPos / 100);
+        draw_set_color(make_color_rgb(255, 220, 80));
+        draw_rectangle(_mx - 3, _by - 12, _mx + 3, _by + 12, false);
+    }
+
+    // Four command buttons.
+    var _cmdW = (_vw - 120) / 4;
+    var _cmdY = _vy + _vh - 70;
+    for (var _i = 0; _i < 4; _i += 1) {
+        var _cx = _vx + 60 + _i * _cmdW;
+        if (_i == selected) draw_set_color(make_color_rgb(60, 80, 140));
+        else draw_set_color(make_color_rgb(20, 20, 24));
+        draw_rectangle(_cx, _cmdY, _cx + _cmdW - 4, _cmdY + 46, false);
+        draw_set_color(c_white);
+        draw_set_halign(fa_center);
+        draw_text(_cx + (_cmdW - 4) / 2, _cmdY + 12, commands[_i]);
+    }
+
+    if (phase == "victory" || phase == "defeat") {
+        draw_set_halign(fa_center);
+        draw_set_color(c_white);
+        draw_text(_vx + _vw / 2, _vy + _vh / 2 - 10, (phase == "victory" ? "VICTORY" : "DEFEAT"));
+    }
+
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_set_alpha(1);
+}
+""";
+
+        Files["ntllb_finish"] = """
+function ntllb_finish(_result)
+{
+    var _saved = global.ntllb_saved;
+    var _o = asset_get_index("ntllb_controller");
+    if (_o >= 0) { with (_o) instance_destroy(); }
+    if (is_struct(_saved)) {
+        var _mc = ntllb_get(_saved, "player");
+        if (instance_exists(_mc)) {
+            _mc.x = ntllb_num(_saved, "x", _mc.x);
+            _mc.y = ntllb_num(_saved, "y", _mc.y);
+            _mc.visible = ntllb_bool(_saved, "visible", true);
+        }
+        if (variable_global_exists("interact")) global.interact = ntllb_num(_saved, "interact", 0);
+    }
+    if (variable_global_exists("hp") && is_array(global.hp) && array_length(global.hp) > 0) {
+        global.hp[0] = max(1, playerHp);
+    }
+    global.ntllb_active = 0;
+    global.ntllb_pending = undefined;
+    global.ntllb_saved = undefined;
+    global.ntllb_last_result = _result;
+    ntl_log("ntllb", "[lightbattle] finished: " + (_result == 1 ? "victory" : "defeat"));
+}
+""";
+
+        Files["ntllb_cmd"] = """
+function ntllb_cmd(_rest)
+{
+    var _raw = string_trim(string(_rest));
+    var _a = string_lower(_raw);
+    if (_a == "" || _a == "list") {
+        var _es = ntllb_arr(global.ntllb_cfg, "encounters");
+        ntl_console_log("[lightbattle] loaded " + string(array_length(_es)) + " encounter(s):");
+        for (var _i = 0; _i < array_length(_es); _i += 1) {
+            var _e = _es[_i];
+            ntl_console_log("  " + string(_i) + ". " + ntllb_str(_e, "id", "?") + "  [" + ntllb_str(_e, "enemyName", "?") + "]  " + ntllb_str(_e, "name", ""));
+        }
+        ntl_console_log("usage: lightbattle start <id> | lightbattle stop | lightbattle info");
+        return 0;
+    }
+    if (string_pos("start ", _a) == 1) {
+        var _k = string_trim(string_delete(_raw, 1, 6));
+        var _e2 = ntllb_find(_k);
+        if (!is_struct(_e2)) { ntl_console_log("[lightbattle] not found: " + _k); return 0; }
+        ntllb_start(_k);
+        return 0;
+    }
+    if (_a == "stop") {
+        if (global.ntllb_active == 1) ntllb_finish(0);
+        ntl_console_log("[lightbattle] stopped");
+        return 0;
+    }
+    if (_a == "info") {
+        ntl_console_log("[lightbattle] active=" + string(global.ntllb_active) + " lastResult=" + string(global.ntllb_last_result));
+        return 0;
+    }
+    ntl_console_log("[lightbattle] unknown: " + _raw + " (list / start <id> / stop / info)");
+    return 0;
+}
+""";
+    }
+}
