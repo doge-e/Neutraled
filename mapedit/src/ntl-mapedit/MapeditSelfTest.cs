@@ -5430,6 +5430,86 @@ c_msgsetloc(0, ""C"", ""s3"");
             }
             }
 
+            // [group: sprite-document]
+            if (Want("sprite-document"))
+            {
+            // ---------------- task 69: detached sprite document ----------------
+            // Frame / mask edits must be testable without touching the loaded vanilla sprite. The document copies
+            // metadata and mask bytes, and every structural edit is refused while the mask table is out of step.
+            try
+            {
+                var sdT0 = new UndertaleTexturePageItem { SourceX = 1, SourceY = 2, SourceWidth = 32, SourceHeight = 32, TargetWidth = 32, TargetHeight = 32 };
+                var sdT1 = new UndertaleTexturePageItem { SourceX = 33, SourceY = 2, SourceWidth = 32, SourceHeight = 32, TargetWidth = 32, TargetHeight = 32 };
+                var sdT2 = new UndertaleTexturePageItem { SourceX = 65, SourceY = 2, SourceWidth = 32, SourceHeight = 32, TargetWidth = 32, TargetHeight = 32 };
+                var sdSpr = new UndertaleSprite { Width = 32, Height = 32, OriginX = 16, OriginY = 16, MarginLeft = 1, MarginRight = 2, MarginTop = 3, MarginBottom = 4, BBoxMode = 1 };
+                sdSpr.Textures.Add(new UndertaleSprite.TextureEntry { Texture = sdT0 });
+                sdSpr.Textures.Add(new UndertaleSprite.TextureEntry { Texture = sdT1 });
+                var srcFrames = sdSpr.Textures.Count;
+                var srcFirst = sdSpr.Textures[0].Texture;
+
+                var sdDoc = SpriteDocument.FromSprite(sdSpr, ResourceLayer.Override, "spr_test");
+                Check(sdDoc.Name == GameData.Name(sdSpr.Name) && sdDoc.Frames.Count == 2 && sdDoc.Width == 32 && sdDoc.OriginX == 16
+                      && sdDoc.MarginBottom == 4 && sdDoc.BBoxMode == 1,
+                    "sprite-document: the document copies name, size, origin, margins and bbox mode");
+                Check(sdDoc.Validate().Count == 0 && !sdDoc.IsDirty,
+                    "sprite-document: a clean sprite validates clean and starts unchanged");
+                Check(sdDoc.Frames[0].Texture == sdT0 && sdDoc.Frames[1].Texture == sdT1,
+                    "sprite-document: frame 0/1 keep the original texture-page references and order");
+
+                Check(sdDoc.AddFrame(sdT2, null, out _) && sdDoc.Frames.Count == 3 && sdDoc.Frames[2].Texture == sdT2,
+                    "sprite-document: a frame can be appended without a mask");
+                Check(sdDoc.IsDirty, "sprite-document: adding a frame marks the document dirty");
+                Check(sdSpr.Textures.Count == srcFrames && sdSpr.Textures[0].Texture == srcFirst,
+                    "sprite-document: frame edits do not mutate the loaded vanilla sprite");
+
+                Check(sdDoc.MoveFrame(2, 0, out _) && sdDoc.Frames[0].Texture == sdT2 && sdDoc.Frames[2].Texture == sdT1,
+                    "sprite-document: MoveFrame reorders frames deterministically");
+                Check(sdDoc.RemoveFrame(0, out _) && sdDoc.Frames.Count == 2 && sdDoc.Frames[0].Texture == sdT0,
+                    "sprite-document: RemoveFrame deletes the requested frame");
+                Check(sdDoc.RemoveFrame(0, out _) && sdDoc.Frames.Count == 1,
+                    "sprite-document: removing another frame is allowed while one still remains");
+                Check(!sdDoc.RemoveFrame(0, out string sdLastError) && sdLastError.Contains("at least one"),
+                    "sprite-document: the last remaining frame cannot be removed");
+                sdDoc.AddFrame(sdT2, null, out _);
+
+                var sdMaskDoc = SpriteDocument.FromSprite(sdSpr);
+                Check(sdMaskDoc.AddFrame(sdT2, new byte[] { 1, 2, 3, 4 }, out _) && sdMaskDoc.Masks.Count == 3 && sdMaskDoc.Masks[2].SequenceEqual(new byte[] { 1, 2, 3, 4 }),
+                    "sprite-document: adding a mask to a mask-less sprite pads older frames and keeps alignment");
+                Check(sdMaskDoc.Validate().Count(x => x.StartsWith("warn:", StringComparison.Ordinal)) == 2,
+                    "sprite-document: padded frames are reported as warning, not silently treated as solid masks");
+                Check(sdMaskDoc.RemoveFrame(0, out _) && sdMaskDoc.Masks.Count == 2,
+                    "sprite-document: removing a frame removes its mask position too");
+                sdMaskDoc.Masks[0] = new byte[] { 7, 7 };
+                sdMaskDoc.Masks[1] = new byte[] { 1, 2, 3, 4 };
+                Check(sdMaskDoc.MoveFrame(0, 1, out _) && sdMaskDoc.Masks.Count == 2
+                      && sdMaskDoc.Masks[0].SequenceEqual(new byte[] { 1, 2, 3, 4 }) && sdMaskDoc.Masks[1].SequenceEqual(new byte[] { 7, 7 }),
+                    "sprite-document: moving a frame moves its collision mask too, not only the frame count");
+                sdMaskDoc.Masks.Add(null);
+                Check(!sdMaskDoc.CanEditFrames(out string sdMismatch) && sdMismatch.Contains("line up")
+                      && !sdMaskDoc.AddFrame(sdT0, null, out _),
+                    "sprite-document: an out-of-step mask table blocks structural edits instead of corrupting frame data");
+
+                Check(!sdDoc.SetMetadata(0, 32, 0, 0, 0, 0, 0, 0, 0, out _)
+                      && !sdDoc.SetMetadata(32, 32, 0, 0, -1, 0, 0, 0, 0, out _)
+                      && !sdDoc.SetMetadata(32, 32, 0, 0, 0, 0, 0, 0, 4, out _),
+                    "sprite-document: zero size, negative margins and a bad bbox mode are refused");
+                Check(sdDoc.SetMetadata(64, 48, 32, 24, 0, 0, 0, 0, 2, out _) && sdDoc.Width == 64 && sdDoc.Height == 48 && sdDoc.BBoxMode == 2,
+                    "sprite-document: valid metadata is accepted and visible on the document");
+                Check(sdDoc.SetFrameTexture(1, null, out _) && sdDoc.Validate().Any(x => x.StartsWith("error:", StringComparison.Ordinal)),
+                    "sprite-document: a null texture is kept for the validator to report, not silently replaced");
+                Check(sdDoc.Validate().Any(x => x.Contains("no texture-page item")),
+                    "sprite-document: the validation message names the missing texture");
+                Check(sdDoc.OverrideWarning.Contains("detached") || sdDoc.OverrideWarning.Contains("separate step"),
+                    "sprite-document: the override warning says applying is a separate step");
+                Check(sdDoc.Fingerprint() == sdDoc.Fingerprint(), "sprite-document: the fingerprint is deterministic for the same state");
+                Check(sdDoc.Describe().Contains("modified"), "sprite-document: Describe reports the modified state");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "sprite-document exception: " + ex.Message);
+            }
+            }
+
             // [group: dialogue-tools]
             if (Want("dialogue-tools"))
             {
@@ -7583,6 +7663,7 @@ c_msgsetloc(0, ""C"", ""s3"");
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("sprite-document", "task 69: detached sprite metadata/frame/mask edits with validation and a stable fingerprint", 20),
         new("dialogue-tools", "task 68: control-code aware find/replace, flag scan and static preview data (no mutation)", 20),
         new("story-flow-scroll", "task 67: the story card stream scrolls by its full content height and clamps at both ends", 4),
         new("reference-graph", "task 62: unified reference graph (model edges, GML edges, confidence, coverage)", 14),
