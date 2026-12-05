@@ -38,6 +38,9 @@ internal sealed class ResourceBrowserDialog : Form
     private readonly Button _prevFrame = new();
     private readonly Button _nextFrame = new();
     private readonly Button _playPause = new();
+    private readonly ComboBox _playMode = new();
+    private readonly NumericUpDown _frameMs = new();
+    private bool _syncAnimation;
     private readonly RoomThumbnailCache _thumbs;
     private readonly Label _refsTitle = new();
     private readonly ListBox _refs = new();
@@ -190,7 +193,7 @@ internal sealed class ResourceBrowserDialog : Form
         _side.Padding = new Padding(8);
         _side.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 170)); // sprite frame or room thumbnail
-        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));  // frame buttons + current frame/page
+        _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));  // frame buttons + mode/speed + current frame/page
         _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));  // references title
         _side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // references list
         _side.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));  // find dialogue / GML scan
@@ -284,13 +287,14 @@ internal sealed class ResourceBrowserDialog : Form
     {
         _frameBar.Dock = DockStyle.Fill;
         _frameBar.ColumnCount = 4;
-        _frameBar.RowCount = 2;
+        _frameBar.RowCount = 3;
         _frameBar.BackColor = Theme.Bg1;
         _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
         _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
         _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 80));
         _frameBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _frameBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        _frameBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
         _frameBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
 
         _prevFrame.Text = MerLang.T("Prev");
@@ -319,11 +323,57 @@ internal sealed class ResourceBrowserDialog : Form
         Theme.StyleLabel(_frameLabel, Theme.TextDim);
         _frameBar.Controls.Add(_frameLabel, 3, 0);
 
+        _playMode.Dock = DockStyle.Fill;
+        _playMode.DropDownStyle = ComboBoxStyle.DropDownList;
+        _playMode.FlatStyle = FlatStyle.Flat;
+        _playMode.BackColor = Theme.Bg0;
+        _playMode.ForeColor = Theme.Text;
+        _playMode.Margin = new Padding(0, 0, 4, 2);
+        _playMode.Items.Add(MerLang.T("Loop"));
+        _playMode.Items.Add(MerLang.T("Once"));
+        _playMode.Items.Add(MerLang.T("Ping-pong"));
+        _playMode.SelectedIndex = 0;
+        _playMode.SelectedIndexChanged += (_, _) =>
+        {
+            if (_syncAnimation) return;
+            _preview.PlayMode = (SpritePlayMode)Math.Max(0, _playMode.SelectedIndex);
+            UpdateFrameUi();
+        };
+        _frameBar.Controls.Add(_playMode, 0, 1);
+        _frameBar.SetColumnSpan(_playMode, 2);
+
+        var msLabel = new Label
+        {
+            Text = MerLang.T("ms/frame"),
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleRight,
+        };
+        Theme.StyleLabel(msLabel, Theme.TextDim);
+        _frameBar.Controls.Add(msLabel, 2, 1);
+
+        _frameMs.Dock = DockStyle.Fill;
+        _frameMs.Minimum = SpriteAnimation.MinDurationMs;
+        _frameMs.Maximum = SpriteAnimation.MaxDurationMs;
+        _frameMs.Increment = 10;
+        _frameMs.Value = SpriteAnimation.DefaultDurationMs;
+        _frameMs.Margin = new Padding(4, 0, 0, 2);
+        _frameMs.BackColor = Theme.Bg0;
+        _frameMs.ForeColor = Theme.Text;
+        _frameMs.BorderStyle = BorderStyle.FixedSingle;
+        _frameMs.ValueChanged += (_, _) =>
+        {
+            if (_syncAnimation) return;
+            // A single speed field applies to every frame; per-frame durations remain available to the model.
+            _preview.SetAllFrameDurations((int)_frameMs.Value);
+            UpdateFrameUi();
+        };
+        _frameBar.Controls.Add(_frameMs, 3, 1);
+
         _frameInfo.Dock = DockStyle.Fill;
         _frameInfo.TextAlign = ContentAlignment.MiddleLeft;
         _frameInfo.Font = Theme.UI(8f);
         Theme.StyleLabel(_frameInfo, Theme.TextDim);
-        _frameBar.Controls.Add(_frameInfo, 0, 1);
+        _frameBar.Controls.Add(_frameInfo, 0, 2);
         _frameBar.SetColumnSpan(_frameInfo, 4);
     }
 
@@ -361,10 +411,21 @@ internal sealed class ResourceBrowserDialog : Form
         _nextFrame.Enabled = can;
         _playPause.Enabled = can;
         _playPause.Text = MerLang.T(_preview.Playing ? "Pause" : "Play");
+        _playMode.Enabled = can;
+        _frameMs.Enabled = can;
         _frameLabel.Text = _preview.FrameCount == 0
             ? MerLang.T("no frames")
             : MerLang.T("frame {0}/{1}", _preview.FrameIndex + 1, _preview.FrameCount);
-        _frameInfo.Text = FrameSlotText(ResourceWorkbenchIndex.DescribeSlot(_gd.Data, _currentSprite, _preview.FrameIndex));
+        _frameInfo.Text = FrameSlotText(ResourceWorkbenchIndex.DescribeSlot(_gd.Data, _currentSprite, _preview.FrameIndex)) +
+            (can ? " · " + _preview.FrameDurationMs + " ms" : "");
+        _syncAnimation = true;
+        try
+        {
+            _playMode.SelectedIndex = Math.Clamp((int)_preview.PlayMode, 0, 2);
+            int ms = Math.Clamp(_preview.FrameDurationMs, SpriteAnimation.MinDurationMs, SpriteAnimation.MaxDurationMs);
+            if ((int)_frameMs.Value != ms) _frameMs.Value = ms;
+        }
+        finally { _syncAnimation = false; }
     }
 
     private static string FrameSlotText(SpriteTextureSlot slot)

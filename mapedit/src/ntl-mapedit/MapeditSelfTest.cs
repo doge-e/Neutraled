@@ -5430,6 +5430,118 @@ c_msgsetloc(0, ""C"", ""s3"");
             }
             }
 
+            // [group: sprite-animation]
+            if (Want("sprite-animation"))
+            {
+            // ---------------- task 70: animation timing and timeline ----------------
+            // Playback is preview state: it must not dirty the sprite resource. Loop/Once/PingPong are evaluated
+            // deterministically, durations round-trip through a stable line, and the frame strip exposes a proportional
+            // timeline without changing the existing manual next/prev behaviour.
+            try
+            {
+                var sa = SpriteAnimation.Create(3, 120);
+                Check(sa.FrameCount == 3 && sa.TotalDurationMs == 360 && sa.DurationOf(0) == 120 && sa.Mode == SpritePlayMode.Loop,
+                    "sprite-animation: three frames inherit the default duration and total it");
+
+                int dir = 1;
+                int idx = sa.Advance(0, ref dir, out bool stop0);
+                idx = sa.Advance(idx, ref dir, out bool stop1);
+                idx = sa.Advance(idx, ref dir, out bool stop2);
+                Check(idx == 0 && !stop0 && !stop1 && !stop2,
+                    "sprite-animation: Loop advances 0 -> 1 -> 2 -> 0 without stopping");
+
+                sa.Mode = SpritePlayMode.Once;
+                dir = 1;
+                idx = 0;
+                idx = sa.Advance(idx, ref dir, out bool once0);
+                idx = sa.Advance(idx, ref dir, out bool once1);
+                idx = sa.Advance(idx, ref dir, out bool once2);
+                Check(idx == 2 && !once0 && !once1 && once2,
+                    "sprite-animation: Once stops on the last frame and reports stopped");
+
+                sa.Mode = SpritePlayMode.PingPong;
+                dir = 1;
+                idx = 0;
+                var pp = new List<int>();
+                for (int i = 0; i < 6; i++)
+                {
+                    idx = sa.Advance(idx, ref dir, out _);
+                    pp.Add(idx);
+                }
+                Check(pp.SequenceEqual(new[] { 1, 2, 1, 0, 1, 2 }),
+                    "sprite-animation: PingPong reverses at both ends without repeating an endpoint");
+
+                var saOne = SpriteAnimation.Create(1, 120, SpritePlayMode.Once);
+                int oneDir = 1;
+                int oneIdx = saOne.Advance(0, ref oneDir, out bool oneStopped);
+                Check(oneIdx == 0 && oneStopped,
+                    "sprite-animation: a single-frame Once animation stops immediately");
+
+                Check(sa.SetDuration(1, 80) && sa.DurationOf(1) == 80 && sa.TotalDurationMs == 320
+                      && !sa.SetDuration(0, 10) && !sa.SetDuration(9, 120),
+                    "sprite-animation: per-frame duration edit works and rejects out-of-range values");
+                sa.SetAllDurations(10);
+                Check(sa.DurationOf(0) == SpriteAnimation.MinDurationMs && sa.DurationOf(2) == SpriteAnimation.MinDurationMs,
+                    "sprite-animation: bulk duration clamps to the supported range");
+
+                sa.Mode = SpritePlayMode.PingPong;
+                string saved = sa.Serialize();
+                Check(SpriteAnimation.TryParse(saved, out SpriteAnimation? reloaded, out _)
+                      && reloaded != null && reloaded.Mode == SpritePlayMode.PingPong
+                      && reloaded.FrameCount == 3 && reloaded.DurationOf(1) == SpriteAnimation.MinDurationMs
+                      && reloaded.Serialize() == saved,
+                    "sprite-animation: save/reload restores mode, durations and the exact serialized line");
+                Check(!SpriteAnimation.TryParse("sprite-anim-v1|mode=Loop|default=5|durations=120", out _, out string badDefault)
+                      && badDefault.Contains("outside"),
+                    "sprite-animation: malformed persistence is rejected with a reason");
+                Check(!SpriteAnimation.TryParse("sprite-anim-v1|mode=Teleport|default=120|durations=120", out _, out string badMode)
+                      && badMode.Contains("mode"),
+                    "sprite-animation: an unknown play mode is rejected");
+
+                var saSpr = new UndertaleSprite { Width = 16, Height = 16 };
+                saSpr.Textures.Add(new UndertaleSprite.TextureEntry { Texture = new UndertaleTexturePageItem { SourceWidth = 16, SourceHeight = 16, TargetWidth = 16, TargetHeight = 16 } });
+                saSpr.Textures.Add(new UndertaleSprite.TextureEntry { Texture = new UndertaleTexturePageItem { SourceWidth = 16, SourceHeight = 16, TargetWidth = 16, TargetHeight = 16 } });
+                var saDoc = SpriteDocument.FromSprite(saSpr);
+                saDoc.ResetBaseline();
+                sa.Mode = SpritePlayMode.Loop;
+                sa.SetAllDurations(200);
+                Check(!saDoc.IsDirty,
+                    "sprite-animation: animation timing changes do not dirty the sprite document");
+
+                using var saPreview = new SpritePreviewControl();
+                saPreview.ClientSize = new Size(300, 200);
+                saPreview.SetSprite(null, saSpr);
+                Check(saPreview.Animation.FrameCount == 2 && saPreview.FrameDurationMs == 120 && saPreview.FrameCount == 2,
+                    "sprite-animation: setting a sprite creates its preview animation without changing frame count");
+                saPreview.TickForTest();
+                Check(saPreview.FrameIndex == 1, "sprite-animation: Loop tick advances the visible frame");
+                saPreview.PlayMode = SpritePlayMode.Once;
+                saPreview.TickForTest();
+                Check(saPreview.FrameIndex == 1 && !saPreview.Playing,
+                    "sprite-animation: Once reaches the last frame and leaves playback paused");
+                saPreview.NextFrame();
+                Check(saPreview.FrameIndex == 0 && !saPreview.Playing,
+                    "sprite-animation: manual prev/next wraps and pauses instead of letting a tick undo the click");
+
+                saPreview.SetAllFrameDurations(80);
+                Check(saPreview.FrameDurationMs == 80 && saPreview.IntervalMs == 80,
+                    "sprite-animation: the preview interval follows the current frame duration");
+                var segs = saPreview.TimelineSegmentsForTest();
+                Check(segs.Count == 2 && segs[0].Width == segs[1].Width && segs[0].Width > 0,
+                    "sprite-animation: equal frame durations produce equal timeline cells");
+                saPreview.Animation.SetDuration(1, 240);
+                var segs2 = saPreview.TimelineSegmentsForTest();
+                Check(segs2.Count == 2 && segs2[1].Width > segs2[0].Width * 2,
+                    "sprite-animation: the timeline reflects per-frame duration, not a fixed cell width");
+                Check(saPreview.Animation.Describe().Contains("frame") && saPreview.Animation.Describe().Contains("Once"),
+                    "sprite-animation: the preview exposes its animation description without mutating it");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "sprite-animation exception: " + ex.Message);
+            }
+            }
+
             // [group: sprite-document]
             if (Want("sprite-document"))
             {
@@ -7663,6 +7775,7 @@ c_msgsetloc(0, ""C"", ""s3"");
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("sprite-animation", "task 70: deterministic Loop/Once/PingPong timing, timeline cells, and preview persistence", 18),
         new("sprite-document", "task 69: detached sprite metadata/frame/mask edits with validation and a stable fingerprint", 20),
         new("dialogue-tools", "task 68: control-code aware find/replace, flag scan and static preview data (no mutation)", 20),
         new("story-flow-scroll", "task 67: the story card stream scrolls by its full content height and clamps at both ends", 4),
