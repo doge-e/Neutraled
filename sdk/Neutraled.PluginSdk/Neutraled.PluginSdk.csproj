@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Neutraled.Builder</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
 
     <!-- ★ Must use the same name as the host assembly (AssemblyName=ntl-builder in builder\Neutraled.Builder.csproj).
          The TypeRef in a plugin DLL points at ntl-builder; at runtime the PluginHost Resolving hook short-circuits

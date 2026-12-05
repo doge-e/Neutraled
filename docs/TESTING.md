@@ -11,7 +11,7 @@
 | CLI selftest | `ntl-gui.exe --selftest` / `--lint` / `--verify --chapter chapter1` / `--content-check all` | Deployment injection result, static rules, text × font coverage | After every change to builder / api / fonts, run this layer first |
 | PowerShell suite | `_test/fulltest-static.ps1` / `fulltest-game.ps1` / `fulltest-external.ps1` | Full static run, per-chapter real-machine launch, external chapters | Before a release, after major changes |
 | Real gameplay / key injection | `_test/autotest.ps1` | Single-step keys, console input, screenshots | Reproducing a specific interaction bug, manual or AI playtesting |
-| MER selftest | `mapedit mapedit-test <vanilla data.win> <temp dir> [--filter <group> | --list-groups]` | 20 assertion groups covering the MER editor's write guards / tiles / batch processing / reference scanning / classifiers (current baseline 854 PASS) | Mandatory after changing `mapedit/src/ntl-mapedit/`; to isolate a failure, run a single group with `--filter` |
+| MER selftest | `mapedit mapedit-test <vanilla data.win> <temp dir> [--filter <group> | --list-groups]` | 56 assertion groups covering the MER editor's write guards / tiles / batch processing / reference scanning / classifiers, plus the resource/reference model, the Creator Studio documents and the light-world battle runtime (section 1.1; the latest recorded local full run, task 77, passed 1,723 assertions but was not re-run for this revision) | Mandatory after changing `mapedit/src/ntl-mapedit/`; to isolate a failure, run a single group with `--filter` |
 
 These entry points are not mutually exclusive: the CLI selftest answers "is the deployment correct", fulltest answers "is the whole pipeline still green", the MER selftest answers "did the editor change regress any behavior", and autotest answers "why did this key press do nothing".
 
@@ -22,17 +22,59 @@ Common invocations:
 powershell -ExecutionPolicy Bypass -File _test\fulltest-static.ps1
 powershell -ExecutionPolicy Bypass -File _test\autotest.ps1 -Action focus
 
-# MER selftest (20 groups, about 17 s; count PASS lines after redirecting output, do not just read the exit code)
-$env:DOTNET_ROOT='C:\Users\doge_e\.dotnet'
+# MER selftest (56 groups; --list-groups prints the authoritative list. Count PASS lines
+# after redirecting output; the exit code alone is not enough.)
+# DOTNET_ROOT only has to be set when dotnet is not already on PATH.
+$env:DOTNET_ROOT='<path to the .NET 9 SDK/runtime>'
 dotnet .\gui\bin\Release\net9.0-windows\ntl-gui.dll mapedit mapedit-test `
-  "C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\chapter1_windows\data.win" `
-  C:\Users\doge_e\Desktop\aiwork\out\Neutraled2\mer-test
+  "<path to a vanilla chapter data.win>" `
+  "<temporary working directory>"
 # Group list / run a single group:
 #   ... mapedit mapedit-test --list-groups
 #   ... mapedit mapedit-test <src> <wd> --filter tiles-place
 ```
 
 > `--selftest` is an end-to-end selftest and may launch the game; add `--no-launch` when you only want an offline check.
+
+### 1.1 MER self-test groups added in tasks 56–78
+
+`--list-groups` prints the authoritative list and titles. The groups below were added while building the
+resource model, the Creator Studio documents and the light-world battle runtime. Every one of them parses a
+vanilla `data.win`; there are no pure-offline variants of these groups.
+
+| Group | Min. assertions | Covers |
+|---|---|---|
+| `studio-workspace` | 18 | document contract, registry, dirty/save reporting, confirm-close |
+| `resource-workbench` | 18 | catalogue rows, sprite frame strip, frame naming, coverage note (task 56) |
+| `resource-identity` | 13 | family + source + name identity, rejected false merges (task 61) |
+| `reference-graph` | 14 | model edges from objects / rooms / sequences / backgrounds (task 62) |
+| `asset-layer-refs` | 15 | room asset-layer sprite / nine-slice placements (task 63) |
+| `room-tile-refs` | 16 | legacy tile → sprite and tileset → background (task 64) |
+| `background-sequence-refs` | 18 | background entries / layers and sequence keyframes (task 65) |
+| `dependency-analysis` | 18 | two-hop dependency walk and its report format (task 66) |
+| `gml-sprite-refs` | 26 | static GML sprite recognition, comments / strings excluded (task 58) |
+| `sprite-document` | 20 | sprite frames, masks, save / restore of an edited sprite document (task 69) |
+| `sprite-animation` | 18 | Loop / Once / PingPong playback model (task 70) |
+| `dialogue-ir` | 26 | lossless dialogue IR over the vanilla text (task 67) |
+| `dialogue-tools` | 20 | control-code-aware find / replace (`\F0` `\E1` `\C2`, `^`, `&`, `\|`, `%`) (task 68) |
+| `gml-symbols` | 20 | symbol index: scripts, functions, defines, globals (task 71) |
+| `editor-extensions` | 20 | registration, id validation, rollback, caps, containment (task 73) |
+| `light-battle` | 18 | light-world battle generator, trigger checks, turn flow, world-safety guards (tasks 75–78) |
+
+The number is the group's **minimum assertion count** (`MinChecks`, the gate the runner enforces), not the
+number of assertions actually executed. See `docs/CREATOR_STUDIO.md` for the resource and document groups and
+`docs/LIGHT_BATTLE.md` for the battle runtime.
+
+Dependency classification: all MER groups belong to the **needs a vanilla `data.win`** layer. They do not
+launch the game and do not write to the installed game directory; they read `data.win` and work in the
+temporary directory passed as the second argument. The CLI selftest and `fulltest-static.ps1` are the layers
+that can run without the game (`fulltest-game.ps1` / `fulltest-external.ps1` need real gameplay).
+
+> **Not measured in this revision (2026-12-05).** `dotnet` was not on PATH in the environment where this
+> document was updated, and only Windows PowerShell 5.1 was available, so no MER group was executed. The
+> existing `gui/bin/Release/net9.0-windows/ntl-gui.exe` build predates the last `MapeditSelfTest.cs` change,
+> so it cannot stand in for a run against the current tree either. The 1,723-assertion figure quoted above
+> comes from a historical local run (task 77); it is not a result produced by this revision of the document.
 
 ## 2. Synthetic Key Injection: Measured Conclusions and Mechanism
 

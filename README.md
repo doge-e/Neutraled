@@ -30,6 +30,37 @@ ntl-gui.exe --deploy --chapter chapter4
 ntl-gui.exe --uninstall      # full restore
 ```
 
+## Changelog (unreleased, not yet released)
+
+Everything below exists in the local development branch only; no release bundle has been cut for it and the
+installer version stays at 1.2.1.
+
+- **Creator Studio workspace (prototype)**: `View -> "Unified Studio Workspace (prototype)..."` opens a
+  read-only resource catalogue (12 categories) beside the editors, with a resource browser (sprite frame strip,
+  room thumbnails, references, dialogue lookup, GML reference scan, two-hop dependency trace) and a
+  document/save contract. The prototype **never writes `data.win`** and is not yet a general editor; see
+  `docs/CREATOR_STUDIO.md`.
+- **Editor extension contract (SDK)**: a plugin may also implement `IEditorPlugin` to contribute commands,
+  panels, inspectors and resource providers to the studio. Contributions are declarative, capped, transactional
+  (a throwing `RegisterEditor` rolls the whole plugin back) and reported as diagnostics; callbacks receive only
+  strings and metadata (`EditorWorkspaceContext`), never game data or editor controls. See `docs/PLUGINS.md`
+  and `sdk/README.md`.
+- **Light-world battle (MVP)**: one-enemy battles inside the current light-world room with
+  FIGHT / ACT / ITEM / MERCY, a red-SOUL bullet phase, JSON-defined enemies / attacks / encounters / turns and
+  a `LightBattle` script API; generated as a normal mod, with the dark world and the vanilla battle system left
+  untouched. **Covered by offline self-tests only - not verified in a running game yet.** See
+  `docs/LIGHT_BATTLE.md`.
+- **Resource model behind the studio**: resource identity, reference graph, asset-layer / tile / background
+  references, two-hop dependency analysis with a report format, a lossless dialogue IR with
+  control-code-aware tools, sprite documents and animation, static GML sprite references and a GML symbol
+  index (tasks 56-71); each has an MER self-test group listed in `docs/CREATOR_STUDIO.md`.
+- **Privacy guard for staged diffs**: `tools/check-sensitive-diff.ps1` scans the staged diff for
+  machine-specific paths, cloud / credential tokens, private keys, bearer tokens and inline secrets before a
+  commit, and fails closed when the diff cannot be read; it never prints the matched text. Hardened against
+  case variants, wrapped secrets and diff-format look-alike lines (tasks 79-GH-2 / 79-GH-3).
+- **Docs**: `docs/CREATOR_STUDIO.md`, `docs/LIGHT_BATTLE.md`, `docs/TESTING.md`, `docs/PLUGINS.md` and
+  `sdk/README.md` updated to match the code above.
+
 ## Changelog (1.2.1 / 2026-11-18)
 
 - **Fix `--make-bside` having no effect on real saves**: besides `flag[915]`/`flag[916]`, the B-side is also gated by `scr_sideb_checkencounters()` — `obj_weirdroute_manipulator.gml:706` checks 19 "A-side encounter fought" markers every frame (531–535 / 538 / 553–556 / 559–567) and sets `flag[916]` to 1 whenever a value is neither 0 nor 6, which voids the B-side on the spot (symptom = the save is edited and nothing changes in game). `--make-bside` now clears those 19 markers as well, and the read-back check also verifies `flag[531]==6`. Verified on the real machine: edit slot 2 → load the save in game → `915=20 / 916=0 / phase=4`, and `obj_forcefield` ×2 reappears at the mansion entrance. See `docs/BSIDE_AB_TEST.md`.
@@ -98,6 +129,7 @@ When several mods compete for the base, Neutraled **reports it loudly** (and wri
 | **Profiles / snapshots / restore points** | `--profile-*` (enabled set + `base_mod`; game settings from an old profile keep applying), `--snapshot-*` (per-mod version snapshot, a real copy), `--restore-*` (whole-game restore point, export/import across machines) |
 | **GameBanana + download queue** | `--search` / `--gb-files` / `--install-id` (download → identify → import in one go; the old names `--gb-search` / `--gb-install` are aliases), `--route-probe` (read-only package-type probe), `--queue-*` (resume, blacklist) |
 | **Plugin system** | C# DLL plugins + `plugin.json` manifest/permissions, unloadable loading through `AssemblyLoadContext` (see `sdk/`) |
+| **Editor extensions (SDK)** | the same plugin assembly may implement `IEditorPlugin` to add studio commands / panels / inspectors / resource providers; declarative permissions, capped output, transactional registration, diagnostics (see `docs/PLUGINS.md`) |
 | **Themes** | 4 built-in themes + external theme JSON; `--theme-use` changes the in-game console palette directly |
 | **External language packs** | `Neutraled/lang/lang_*.json`; built-in zh/en (100%), the 4 external packs shipped alongside (de/es/fr/ja) are at 69.2% coverage (82.3% in game), check with `--lang-coverage` |
 | **In-game Mod Settings panel** | 6th row of the Settings menu (injected by the deploy patch, styled like the official rows; the vanilla Return to Title / Back shift down to rows 7 and 8): chapter toggle / number of loaded mods / UI language (6, switched instantly; zh/en complete, the 4 external ones are being translated) / redeploy and restart / mod self-registered items; it opens a native second-level menu page (`global.submenu == 51`), `↑↓` to select, `Z`/`Enter` to confirm, `X` to go back; the font is the official menu font (`mainbig`), the frame keeps its vanilla size and the extra rows are handled by a scrollbar (see docs/MANAGE.md §11, §11.4, docs/MODMENU-API.md) |
@@ -105,6 +137,8 @@ When several mods compete for the base, Neutraled **reports it loudly** (and wri
 | **Web UI** | zero-dependency HttpListener static page (`--web`, cross-platform; the WinForms GUI is still the native Windows front end) |
 | GUI / Studio | `ntl-gui.exe` graphical manager, `ntl-gui.exe studio` code editor (**the same live-script editing is also merged into the map editor**, see "code workspace" in the row below; studio remains a separate entry point) |
 | **Map / battle / story editor** | `mapedit/` (`ntl-gui.exe mapedit`): edit rooms/layers/instances/tiles directly on the vanilla data; rewrite vanilla dialogue (text overrides); battle and story editing; saving creates a Neutraled mod; the room list on the left is ordered by story flow (branches indented under the main line); **code workspace** (`F8`): the centre area toggles between "Map / Code" and edits `live` / `mods` scripts directly (syntax colouring, line numbers, completion, live `dr-api.log`, hot reload), `Ctrl+S` saves the script instead of data.win |
+| **Creator Studio (prototype)** | `View -> "Unified Studio Workspace (prototype)..."`: a read-only catalogue of rooms / objects / sprites / backgrounds / fonts / sounds / code / shaders / sequences / timelines / textures / paths, a resource browser (frame strip, thumbnails, references, dialogue lookup, GML reference scan, two-hop dependency trace) and the editor extension host; it never writes `data.win` (see `docs/CREATOR_STUDIO.md`) |
+| **Light-world battle (MVP)** | generator + GML runtime for light-world encounters: one enemy, FIGHT / ACT / ITEM / MERCY, red-SOUL bullet phase, JSON data format and a `LightBattle` script API; offline-tested only, not verified in a running game (see `docs/LIGHT_BATTLE.md`) |
 
 > Terminology: **mod** and **module** are used interchangeably here and mean the same object; **deploy** = the builder generates each chapter's `data.win` and switches the output, **install** = putting Neutraled into the game directory, or importing a mod package into `mods/` — the two are not the same thing.
 
@@ -123,7 +157,9 @@ When several mods compete for the base, Neutraled **reports it loudly** (and wri
 | [docs/CHAPTER_DEV.md](docs/CHAPTER_DEV.md) | Building your own chapter from scratch |
 | [docs/ROOM_PATCHES.md](docs/ROOM_PATCHES.md) | Room/map diffing: every `roomPatches` / `rooms` field in mod.json, rename vs remove, verification checklist |
 | [docs/GB.md](docs/GB.md) | GameBanana browsing, download queue, blacklist |
-| [docs/PLUGINS.md](docs/PLUGINS.md) | Plugin development (SDK, manifest, permissions, hooks) |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | Plugin development (SDK, manifest, permissions, hooks, editor extensions) |
+| [docs/CREATOR_STUDIO.md](docs/CREATOR_STUDIO.md) | Creator Studio (prototype): workspace layout, resource catalogue, document contract, editor extensions, self-tests |
+| [docs/LIGHT_BATTLE.md](docs/LIGHT_BATTLE.md) | Light-world battle (MVP): generation, data format, turn flow, SOUL phase, script API, world safety |
 | [docs/WEBUI.md](docs/WEBUI.md) | Web interface (endpoints, ports, automatic stop) |
 | [mapedit/README.md](mapedit/README.md) | Editor (mapedit/): room editing / vanilla text rewriting / battle and story / how to launch / tests |
 | [docs/UPDATE.md](docs/UPDATE.md) | Game updates: detect / prompt / adopt a new baseline (no silent downgrade after a Steam update) |

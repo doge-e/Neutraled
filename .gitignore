@@ -102,8 +102,9 @@ __pycache__/
 
 # Local-only reports and generated caches: they can embed machine-specific paths,
 # internal addresses, private notes or one-off logs, so they must never be committed
-# to this (public) repository. Rules are deliberately narrow: root reports/ only,
-# one exact generated index cache and one exact local review note.
+# to this (public) repository. Rules are deliberately narrow: the root reports/ tree,
+# the docs/reviews/ tree, one exact generated index cache and one exact local review note.
 /reports/
+/docs/reviews/
 /index/entities.json
 /docs/REVIEW_BUNDLE_CACHE_FP.md

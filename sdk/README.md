@@ -6,7 +6,7 @@ This directory is the **single source of truth** for the plugin contract. The ho
 sdk/
   Neutraled.PluginSdk/
     Neutraled.PluginSdk.csproj   # net9.0 class library; AssemblyName = ntl-builder (required)
-    Contract.cs                  # single source of the contract: interfaces / base class / hook constants / manifest model / permission constants
+    Contract.cs                  # single source of the contract: interfaces / base class / hook constants / manifest model / permission constants, plus the editor extension half from line 176 (294 lines total)
   samples/
     SampleHello/                 # sample 1: link-compiled from plugins/sample-hello/SampleHello.cs
     SampleClock/                 # sample 2: 3 hooks + permission self-checks + config read/write + packaging script
@@ -86,6 +86,7 @@ csharp project file essentials (full example in `sdk/samples/SampleHello/SampleH
 | `PluginHooks` | 6 constants + `All` + `IsKnown(hook)` | hook name constants (see the table below) |
 | `PluginPermissions` | 7 constants | permission name constants |
 | `PluginManifest` | manifest model | used by the host to deserialize `plugin.json`; plugins normally need not reference it |
+| `IEditorPlugin` | optional editor contract | contribute commands / panels / inspectors / resource providers to Creator Studio (see §5.1) |
 
 `IPluginContext` members:
 
@@ -153,6 +154,72 @@ csharp project file essentials (full example in `sdk/samples/SampleHello/SampleH
 
 Directory names are restricted too: ASCII letters/digits/`.`/`_`/`-`, at most 64 characters, must not start or end with a dot, and must not be reserved names such as `CON`/`NUL`.
 
+## 5.1 Editor extensions (studio)
+
+An assembly that is already a normal plugin can also contribute to the **Creator Studio** workspace
+(`docs/CREATOR_STUDIO.md`). Two interfaces, both in `Contract.cs:176-294` (BCL only, like the rest of the
+contract):
+
+```csharp
+public interface IEditorPlugin
+{
+    string EditorId { get; }                 // == INeutraledPlugin.Id (2-64 chars: a-z 0-9 . _ -)
+    string EditorName { get; }
+    string EditorVersion { get; }
+    IReadOnlyList<string> EditorPermissions { get; }
+    void RegisterEditor(IEditorExtensionHost host);
+    void UnregisterEditor(IEditorExtensionHost host);
+}
+
+public interface IEditorExtensionHost
+{
+    void AddCommand(EditorCommandDescriptor command);
+    void AddPanel(EditorPanelDescriptor panel);
+    void AddInspector(EditorInspectorDescriptor inspector);
+    void AddResourceProvider(EditorResourceProviderDescriptor provider);
+}
+```
+
+Minimal class (the same assembly as an ordinary plugin):
+
+```csharp
+public sealed class MyEditorPlugin : PluginBase, IEditorPlugin
+{
+    public override string Id => "my-plugin";
+    public string EditorId => Id;
+    public string EditorName => "My editor bits";
+    public string EditorVersion => "1.0.0";
+    public IReadOnlyList<string> EditorPermissions => new[] { "files.read" };
+
+    public void RegisterEditor(IEditorExtensionHost host)
+    {
+        host.AddCommand(new EditorCommandDescriptor("my-plugin.hello", "Say hello", "prints a line",
+            ctx => "active document: " + ctx.ActiveDocumentTitle));
+    }
+
+    public void UnregisterEditor(IEditorExtensionHost host) { }
+}
+```
+
+Notes:
+
+- **Both interfaces are required.** The studio only inspects assemblies the plugin host has already loaded, and
+  only types it can cast to `IEditorPlugin`. `plugin.json` needs no new field; `type` still names the entry class.
+- **Callbacks are string/metadata only.** Every delegate receives `EditorWorkspaceContext` (data path, project
+  root, chapter, language, active document id/title/kind/dirty, selected resource) and returns a string or
+  records. There is no access to the game data model, editor controls or the file system.
+- **Registration is transactional and capped by the host.** A throwing `RegisterEditor` rolls back everything
+  the plugin added; duplicate contribution keys are skipped with a diagnostic; invalid or duplicate ids are
+  rejected; panel text is 120,000 chars max, inspector rows 40 per plugin / 240 total (values clipped at 600
+  chars), resource items 1,500 max (title/summary clipped at 300 chars).
+- **`EditorPermissions` is declarative**, like the build-side permissions: it is surfaced for display, not
+  enforced.
+- **Reload is explicit.** The studio menu item reloads plugins and rebuilds the extension registry
+  (`UnregisterEditor` is called on the way out). With no studio open, the plugin still loads and its build hooks
+  work as usual.
+- **Samples**: neither `SampleHello` nor `SampleClock` implements `IEditorPlugin` today; the contract is
+  exercised by the `editor-extensions` MER self-test group and described in `docs/PLUGINS.md` §4.1.
+
 ## 6. Build, package, install
 
 ```
@@ -201,6 +268,15 @@ ntl-gui.exe --plugin-hooks                         # load all plugins and print 
 
 ## 9. Versions
 
-- Host API version: `Paths.ApiVersion()` = `1.0.7` (compared against `min_builder`).
-- SDK assembly version: `1.0.1.0`.
-- Contract change process: edit this one place, `sdk/Neutraled.PluginSdk/Contract.cs` → rebuild the SDK and `ntl-gui.exe` (the host link-compiles the same file).
+- **Host API version**: `Paths.ApiVersion()` = `1.1.1` — this is the value compared against `min_builder`
+  (`builder/Paths.cs:114`), and it moves only when the contract surface changes. The product version shown by
+  `--version` (`Paths.ProductVersion()`, currently `1.2.1`) is a separate value.
+- **SDK package version**: `sdk/Neutraled.PluginSdk/Neutraled.PluginSdk.csproj` `<Version>` = `1.1.0`
+  (was `1.0.1`; the editor extension contract is an additive change, so this is a minor bump).
+- **SDK assembly version**: `1.0.1.0`, deliberately **not** bumped. The host uses the same `AssemblyVersion`
+  (`builder/Neutraled.Builder.csproj`), and plugin DLLs reference `ntl-builder` at compile time; changing it would
+  move assembly binding. Keep both at `1.0.1.0` unless you are prepared to rebuild every plugin.
+- **Contract change process**: edit the one file, `sdk/Neutraled.PluginSdk/Contract.cs` → rebuild the SDK and
+  `ntl-gui.exe` (the host link-compiles the same file) → update the tables here and in `docs/PLUGINS.md`.
+  Additive changes are safe for existing plugins; removing or renaming a member is a breaking change and requires
+  bumping the host API version.

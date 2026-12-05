@@ -5,9 +5,13 @@
 This document is the **deep dive** version of the plugin system: manifest fields, permissions, interfaces, hooks, the AssemblyLoadContext load model, the CLI, the SDK, and a troubleshooting table.
 If you only want to know "what commands do I type", section 7 of `docs/MANAGE.md` is the short version.
 
-> ⚠ **Read this first**: in the current build **every plugin is registered as `broken` and is never loaded** (including the bundled `sample-hello`).
-> Typing the commands in this document shows you `broken 1` / `[skipped] ... manifest broken ()`. This is a real defect; the root cause and impact are in
-> **item 1 of "Known limitations"** at the end — this document records the observed behaviour as it is, not how it "should" be.
+> ⚠ **Read this first (state of this revision)**: the "every plugin is `broken` and never loads" defect
+documented in item 1 of "Known limitations" **has been fixed in the source** — `builder/Plugins.cs` builds each
+entry as `Broken` and `CheckEntry` switches it back to `Enabled` when the entry assembly exists and `min_builder`
+is satisfied (`builder/Plugins.cs:100`, `:189`). The fix has **not been re-measured for this revision**: the
+command transcripts below were captured against the older build and are kept verbatim as historical evidence
+(see item 1). Verify with `--lang zh --plugin-list` / `--lang zh --plugin-hooks` before relying on the
+"loaded" path.
 
 ---
 
@@ -186,6 +190,54 @@ public sealed class HelloPlugin : PluginBase
 }
 ```
 
+### 4.1 Editor extensions (studio)
+
+A plugin may also contribute to the **Creator Studio** workspace (see `docs/CREATOR_STUDIO.md`): commands,
+panels, inspectors and resource providers. The contract is the editor half of `Contract.cs`
+(`sdk/Neutraled.PluginSdk/Contract.cs:176-294`) and is **BCL only**, like the rest of the contract.
+
+```csharp
+public interface IEditorPlugin
+{
+    string EditorId { get; }                    // == INeutraledPlugin.Id; 2-64 chars of a-z 0-9 . _ -
+    string EditorName { get; }
+    string EditorVersion { get; }
+    IReadOnlyList<string> EditorPermissions { get; }
+    void RegisterEditor(IEditorExtensionHost host);
+    void UnregisterEditor(IEditorExtensionHost host);
+}
+
+public interface IEditorExtensionHost
+{
+    void AddCommand(EditorCommandDescriptor command);
+    void AddPanel(EditorPanelDescriptor panel);
+    void AddInspector(EditorInspectorDescriptor inspector);
+    void AddResourceProvider(EditorResourceProviderDescriptor provider);
+}
+```
+
+* **The same assembly must also be a normal plugin.** The studio bridge only inspects assemblies that
+  `PluginHost` already loaded, so a class implements `INeutraledPlugin` (usually by deriving from `PluginBase`),
+  `IEditorPlugin`, and is declared in `plugin.json` as usual. Deploy/import hooks stay with `PluginHost`; editor
+  contributions are a separate channel with separate diagnostics.
+* **Callbacks receive strings and metadata only.** Every delegate takes `EditorWorkspaceContext` (data path,
+  project root, chapter, language, active document id/title/kind/dirty, selected resource) and returns strings or
+  records (`EditorProperty`, `EditorResourceItem`). There is deliberately **no** access to `GameData`,
+  `UndertaleData`, editor controls or the file system.
+* **Registration is transactional.** `RegisterEditor` throwing rolls back every contribution of that plugin and
+  records one diagnostic; a contribution whose key is already registered is skipped with a diagnostic; an invalid
+  id / empty name / duplicate id rejects the whole plugin before anything is registered.
+* **The host caps output.** Panel text is truncated at 120,000 chars (with a marker), inspector rows are 40 per
+  plugin and 240 in total with values clipped at 600 chars, resource items max 1,500 with title/summary clipped
+  at 300 chars, diagnostics max 240. The studio does not trust plugin output for layout.
+* **Exceptions are contained.** A throwing command / panel / inspector / resource provider produces one
+  diagnostic plus a fallback text; the rest of the studio keeps working.
+* **Permissions are declarative, not a sandbox.** `EditorPermissions` is surfaced for display, not enforced
+  (same situation as the build-side permissions, item 8 below).
+
+Reload is explicit — the studio menu item reloads plugins and rebuilds the extension registry. With no provider
+installed, the Extensions node stays hidden.
+
 ---
 
 ## 5. Hooks
@@ -306,7 +358,7 @@ $ ntl-gui.exe --lang zh --help
 
 Everything below **was actually run in a real environment** (`ntl-gui.exe` = `gui\bin\Release\net9.0-windows\ntl-gui.exe`).
 
-**Listing the plugins** — note that `sample-hello` shows `broken` (see Known limitations item 1 at the end):
+**Listing the plugins** — the transcript below was captured while the load defect of item 1 was still present (`sample-hello` shows `broken`); a fixed build shows `enabled`:
 
 ```
 $ ntl-gui.exe --lang zh --plugin-list
@@ -426,7 +478,7 @@ which returns a JSON projection of `Plugins.List` (`id` / `state` / `manifest` .
 ```
 Neutraled/sdk/
   Neutraled.PluginSdk/
-    Contract.cs                        ← the single source of truth for the contract (174 lines, pure BCL, compiles standalone without the builder)
+    Contract.cs                        ← the single source of truth for the contract (294 lines: build half + editor half from :176, pure BCL, compiles standalone without the builder)
     Neutraled.PluginSdk.csproj         ← AssemblyName = ntl-builder (★ must match the main program's name)
     bin/Release/net9.0/ntl-builder.dll ← the one third-party plugins reference
   samples/
@@ -447,7 +499,7 @@ hook, and **there is only ever one type**, which is what makes the cast work.
 
 **Constraint** (original comment at `Contract.cs:10-11`): the file must be able to compile standalone, without the builder — BCL only,
 no `using Paths / Lang / SharpCompress`, and no references to `UndertaleModLib`.
-When adding contract members you **must also update the hook / permission tables in `sdk/README.md`** (⚠ that file **does not exist** at the moment, see Known limitations item 4).
+When adding contract members you **must also update the tables in `sdk/README.md`** — the interface, hook, permission, manifest and editor-extension sections (that file now exists; see Known limitations item 4).
 
 ### Building the sample plugin
 
@@ -523,34 +575,37 @@ so that `TypeRef`s are short-circuited back to the main program's copy by the `R
 
 ## 10. Known limitations
 
-1. **★ In the current build plugins cannot be loaded at all (a real defect, unfixed)**
-   * **Symptom** (measured, evidence in `docs-plugins/11-zh-plugin-list.txt` / `13-zh-plugin-hooks.txt`):
-     `--plugin-list` shows `broken` (`broken 1`, and **the diagnostics are empty**); `--plugin-hooks` prints
-     `[skipped] sample-hello: manifest broken ()` + `0 plugins loaded` → `OnInit`/`OnHook` **never run even once**.
-   * **Root cause** (`builder/Plugins.cs`): `:99` **initializes the `State` of a new entry to `Broken`**;
-     `:134-138` only assigns `Broken` explicitly when `min_builder` **is not satisfied** (when satisfied it **does not touch** `State`);
-     `:141`'s `CheckEntry` only changes `State` on **failure**; therefore `:154`'s
-     `if (e.State == PluginStates.Broken) return e;` holds for **every** plugin whose manifest exists and whose entry exists →
-     `:156`'s `e.State = PluginStates.Enabled` is **unreachable**.
-   * **Blast radius**: the two states `enabled` and `disabled` **cannot currently be observed at all**;
-     `--plugin-enable/--plugin-disable` write the manifest successfully but **make no visible difference in `--plugin-list`** (still `broken`);
-     `installed` (entry DLL missing) is the only state that can display normally. The entire plugin chain (hooks included) is effectively disabled.
-   * **Not fixed**: the source code was not modified.
-   * **How to verify** (what you should see after a fix): `--plugin-hooks` shows `register\tsample-hello\tbefore_deploy,after_import`
-     and `1 plugin loaded`; `--plugin-list` shows `enabled`.
+1. **Plugins could not be loaded at all (defect; fixed in the source, fix not re-measured here)**
+   * **Symptom in the old build** (measured, evidence in `docs-plugins/11-zh-plugin-list.txt` / `13-zh-plugin-hooks.txt`):
+     `--plugin-list` showed `broken` (`broken 1`, **diagnostics empty**); `--plugin-hooks` printed
+     `[skipped] sample-hello: manifest broken ()` + `0 plugins loaded` → `OnInit`/`OnHook` **never ran**.
+   * **Root cause of the old build** (`builder/Plugins.cs`): a new entry was initialised to `Broken` and nothing
+     switched it back to a loadable state when the manifest was fine, so `enabled`/`disabled` could not be
+     observed at all and `--plugin-enable/--plugin-disable` changed the manifest without changing `--plugin-list`.
+     The whole plugin chain (hooks included) was effectively dead.
+   * **Fix now in the source**: `ReadEntry` starts the entry as `Broken` (`builder/Plugins.cs:100`) and
+     `CheckEntry` sets `Enabled` when the entry assembly exists and `min_builder` is satisfied
+     (`builder/Plugins.cs:189`, guarded by `minBroken`); `ReadEntry:157-159` then keeps `Broken` for a real
+     failure or downgrades to `Disabled` when the enabled flag is off. The fix is present in `origin/main`
+     since `8c9aca4` (read from the committed file).
+   * **Not re-measured**: this documentation revision did not run `--plugin-list` / `--plugin-hooks` against a
+     rebuilt binary; the transcripts in this document are historical. A fixed build should show
+     `register\tsample-hello\tbefore_deploy,after_import` + `1 plugin loaded` from `--plugin-hooks`, and
+     `enabled` from `--plugin-list`.
 
 2. **`SampleHello.dll` has already been built** (`plugins/sample-hello/SampleHello.dll`, 6144 bytes,
    2026-09-26 12:26:26, later than the source `SampleHello.cs` at 12:26:06) — so "the sample plugin has not been compiled yet" is **not**
-   the reason it does not load; the reason is item 1.
+   a reason it would fail to load; item 1 covers the historical load defect and its fix.
 
 3. **Two hooks never fire**: `on_command` and `before_exit` are **declared** in `Contract.cs`
    (`PluginHooks.All` contains them too), but there is **no call site anywhere** in `builder/` → they can never be reached no matter what you write.
    The only ones that really fire are `before_deploy` / `after_deploy` / `before_import` / `after_import`.
 
-4. **`sdk/README.md` does not exist**: `Contract.cs:11` explicitly requires that "when adding contract members you also update
-   `sdk\README.md`'s hook / permission tables", but that file is not in the repository (`sdk/` only contains
-   `Neutraled.PluginSdk/` and `samples/`). The authoritative tables of hooks and permissions can currently only be read from `Contract.cs`;
-   the short version is in section 7 of `docs/MANAGE.md` (**with two outdated spots**, see the warning box in §2).
+4. **`sdk/README.md` now exists** (it did not when this document was first written): `Contract.cs:11` requires that
+   new contract members be mirrored into `sdk/README.md`'s tables, and that file now carries the interface, hook,
+   permission, manifest and editor-extension tables. `Contract.cs` remains authoritative; when `sdk/README.md`
+   and this document disagree, the newer text wins. The short version of the plugin flow is still section 7 of
+   `docs/MANAGE.md` (**with two outdated spots**, see the warning box in §2).
 
 5. **Section 7 of `docs/MANAGE.md` is outdated** (this document does not change it):
    the `"type": "csharp"` example is wrong; "the directory name need not match" contradicts the hard constraint in the code;
@@ -566,7 +621,7 @@ so that `TypeRef`s are short-circuited back to the main program's copy by the `R
 
 7. **The `SampleClock` sample has no build output** (`sdk/samples/SampleClock/` contains only `.cs`/`.csproj`/`plugin.json`,
    no `bin/`), and it is **not** installed under `plugins/` either. To try it you must build it yourself and `--plugin-install` it,
-   and by item 1 it would be judged `broken` as well.
+   and it was covered by the same historical load defect as item 1.
 
 8. **Permissions are not a sandbox**: of the 7 permissions only `files.read`/`files.write` have real check points
    (`ReadConfig`/`WriteConfig`); `mods.*` / `proc.run` / `net.http` / `game.data`
@@ -595,7 +650,7 @@ Every command output in the code blocks of this document was run in a real envir
 | `01`–`10` | the same batch of commands without `--lang` (where the Russian behaviour of item 10 is visible) |
 | `11-zh-plugin-list.txt` | `--lang zh --plugin-list` |
 | `12-zh-plugin-info.txt` | `--lang zh --plugin-info sample-hello` |
-| `13-zh-plugin-hooks.txt` | `--lang zh --plugin-hooks` (the scene of `manifest broken ()`) |
+| `13-zh-plugin-hooks.txt` | `--lang zh --plugin-hooks` (historical: the `manifest broken ()` scene of item 1, since fixed) |
 | `14-zh-plugin-remove-noforce.txt` | the delete guard |
 | `15-zh-plugin-install-nopath.txt` | the install path does not exist |
 | `16-zh-plugin-info-missing.txt` | `plugin not found` → exit 1 |
