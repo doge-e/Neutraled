@@ -235,8 +235,8 @@ public interface IEditorExtensionHost
 * **Permissions are declarative, not a sandbox.** `EditorPermissions` is surfaced for display, not enforced
   (same situation as the build-side permissions, item 8 below).
 
-Reload is explicit — the studio menu item reloads plugins and rebuilds the extension registry. With no provider
-installed, the Extensions node stays hidden.
+Reload is explicit — the studio menu item reloads plugins and rebuilds the extension registry. The Extensions
+node is always present; with no provider installed it shows the reload hint.
 
 ---
 

@@ -103,7 +103,7 @@ One JSON document with three top-level arrays: `enemies`, `attacks`, `encounters
 | `weakness`, `resist` | comma-substring tags; `fight` changes FIGHT damage (section 6) |
 | `nonLethal` | when true, FIGHT leaves the enemy at 1 HP |
 | `states` | state names the encounter may switch to |
-| `intro`, `spareText`, `defeatText` | message texts |
+| `intro`, `defeatText` | message texts (`intro` when the battle starts, `defeatText` on victory); the SPARE message currently comes from `encounter.specialEnd` (§5.3), so a per-enemy `spareText` has no effect yet |
 | `acts` | array of ACT entries: `id`, `name`, `condition`, `text`, `mercy`, `state`, `setFlag` |
 
 ### 5.2 `attacks`
@@ -199,7 +199,7 @@ older GML callers.
 | `LightBattle.start(id)` | start an encounter by id (same guards as a trigger) |
 | `LightBattle.end(result)` | end the battle with a result code |
 | `LightBattle.is_active()` | whether a battle is running |
-| `LightBattle.get_state()` | struct: `active`, `phase`, `encounterId`, `playerHp`, `playerMaxHp`, `enemyHp`, `enemyMercy`, `turn`, `lastResult` |
+| `LightBattle.get_state()` | struct: `active`, `phase`, `encounterId`, `playerHp`, `playerMaxHp`, `enemyHp`, `enemyMercy`, `turn`, `lastResult`; with no battle active only `active` (false) and `lastResult` exist, so reading the other fields then is a GML error |
 | `LightBattle.on(event, callback)` | register a callback for `start` / `victory` / `defeat` / `fled` / `spared` / `end` |
 | `LightBattle.register_enemy(json)` | register/overwrite one enemy definition from JSON |
 | `LightBattle.register_attack(json)` | register/overwrite one attack definition from JSON |

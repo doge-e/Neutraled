@@ -70,11 +70,15 @@ launch the game and do not write to the installed game directory; they read `dat
 temporary directory passed as the second argument. The CLI selftest and `fulltest-static.ps1` are the layers
 that can run without the game (`fulltest-game.ps1` / `fulltest-external.ps1` need real gameplay).
 
-> **Not measured in this revision (2026-12-05).** `dotnet` was not on PATH in the environment where this
-> document was updated, and only Windows PowerShell 5.1 was available, so no MER group was executed. The
-> existing `gui/bin/Release/net9.0-windows/ntl-gui.exe` build predates the last `MapeditSelfTest.cs` change,
-> so it cannot stand in for a run against the current tree either. The 1,723-assertion figure quoted above
-> comes from a historical local run (task 77); it is not a result produced by this revision of the document.
+> **Measured in this revision (2026-12-05).** With .NET SDK 9.0.320 installed under `%USERPROFILE%\.dotnet`
+> (it is not on `PATH`) and Windows PowerShell 5.1, all 56 groups were run against the current tree:
+> `mapedit-test <data.win copy> <temp work dir> --print-contract` reported **1,714 PASS, 0 FAIL, 1 SKIP** and
+> exited 0. The skipped case is `roomref13 ch4` (no chapter 4 `data.win` was supplied; point
+> `MAPEDIT_TEST_CH4` at it to include it). The three newest groups also passed on their own:
+> `studio-workspace` (23 assertions), `editor-extensions` (25), `light-battle` (57); `--list-groups` listed 56
+> groups. The run used a read-only copy of chapter 1 `data.win` plus a temporary work directory, did not launch
+> the game and did not write to the installed game directory. The 1,723-assertion figure quoted above comes
+> from a historical local run (task 77); this revision measured 1,714 PASS plus one skipped group.
 
 ## 2. Synthetic Key Injection: Measured Conclusions and Mechanism
 

@@ -63,8 +63,8 @@ The resource pane header and the empty-state texts are the honest description of
 
 * the tree root is `data.win resources`; category nodes show `(count)` or `(?)` when the catalogue could not be
   enumerated;
-* an `Extensions (N)` node appears when editor plugins contribute resource providers; with none registered it
-  says `(reload editor plugins from the Extensions button)`;
+* an `Extensions (N)` node is always present; it lists contributor providers and, with none registered, shows
+  `(reload editor plugins from the Extensions button)`;
 * the Build tab states: `This prototype does not own a build pipeline, does not write data.win, and does not
   replace the map editor's Save / Generate Mod workflow.`
 
@@ -177,7 +177,7 @@ From the workspace's point of view:
   summary, 240 diagnostics. Truncation is marked in the output.
 
 If no editor plugin contributes anything, reloading logs the reason (no enabled plugins, or none implementing
-the editor contract) and the resource tree hides the `Extensions` node.
+the editor contract) and the `Extensions` node stays visible with its reload hint instead of disappearing.
 
 ## 9. Read-only, editable, writable
 
