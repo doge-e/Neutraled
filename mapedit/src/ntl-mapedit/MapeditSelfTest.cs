@@ -2,6 +2,15 @@ using System.Drawing;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using EditorCommandDescriptor = Neutraled.Builder.EditorCommandDescriptor;
+using EditorInspectorDescriptor = Neutraled.Builder.EditorInspectorDescriptor;
+using EditorPanelDescriptor = Neutraled.Builder.EditorPanelDescriptor;
+using EditorProperty = Neutraled.Builder.EditorProperty;
+using EditorResourceItem = Neutraled.Builder.EditorResourceItem;
+using EditorResourceProviderDescriptor = Neutraled.Builder.EditorResourceProviderDescriptor;
+using EditorWorkspaceContext = Neutraled.Builder.EditorWorkspaceContext;
+using IEditorExtensionHost = Neutraled.Builder.IEditorExtensionHost;
+using IEditorPlugin = Neutraled.Builder.IEditorPlugin;
 using UndertaleModLib;
 using UndertaleModLib.Models;
 
@@ -5545,6 +5554,164 @@ c_msgsetloc(0, ""C"", ""s3"");
             }
             }
 
+            // [group: editor-extensions]
+            if (Want("editor-extensions"))
+            {
+            // ---------------- task 73: editor plugin contract, transactional registry, contained callbacks ----------------
+            // The editor half must behave like a host: ids are namespaced, registration is all-or-nothing, a throwing
+            // callback becomes a diagnostic instead of a broken workspace, and unload always removes contributions.
+            try
+            {
+                var context = new EditorWorkspaceContext(
+                    "C:/data/chapter2_windows/data.win", "C:/project", 2, "Chinese",
+                    "doc-1", "Doc", "Notes", true, "Rooms", "room_x", new[] { "spr_x", "obj_y" });
+                var log = new List<string>();
+                var registry = new EditorExtensionRegistry();
+                var plugin = new TestEditorPlugin();
+                Check(registry.Register(plugin, log.Add, out string registerError) && registerError.Length == 0
+                      && plugin.RegisterCount == 1,
+                    "editor-extensions: a valid editor plugin registers once and reports no error");
+                Check(registry.PluginCount == 1 && registry.Plugins[0].Id == "test.ext"
+                      && registry.Plugins[0].Name == "Test extensions" && registry.Plugins[0].Version == "1.0"
+                      && registry.Plugins[0].Permissions.Contains("files.read")
+                      && registry.Plugins[0].Commands == 1 && registry.Plugins[0].Panels == 1
+                      && registry.Plugins[0].Inspectors == 1 && registry.Plugins[0].ResourceProviders == 1,
+                    "editor-extensions: the plugin summary exposes version, permissions and every contribution count");
+                Check(registry.Commands.Count == 1 && registry.Commands[0].Key == "test.ext/hello"
+                      && registry.Panels[0].Key == "test.ext/panel"
+                      && registry.ResourceProviders[0].Key == "test.ext/resources",
+                    "editor-extensions: descriptor ids are namespaced with the plugin id");
+
+                Check(!registry.Register(new TestEditorPlugin(), null, out string duplicateError)
+                      && duplicateError.Contains("already") && registry.PluginCount == 1,
+                    "editor-extensions: a duplicate plugin id is rejected without touching the first plugin");
+                Check(!registry.Register(new TestEditorPlugin { EditorId = "Bad" }, null, out string upperError)
+                      && upperError.Contains("2-64")
+                      && !registry.Register(new TestEditorPlugin { EditorId = "x" }, null, out string shortError)
+                      && shortError.Contains("2-64"),
+                    "editor-extensions: invalid and one-character plugin ids are rejected");
+
+                var atomic = new EditorExtensionRegistry();
+                var throwing = new TestEditorPlugin { EditorId = "atomic.ext", ThrowOnRegister = true };
+                Check(!atomic.Register(throwing, null, out string atomicError) && atomicError.Contains("register exploded")
+                      && atomic.PluginCount == 0 && atomic.Commands.Count == 0 && atomic.Panels.Count == 0
+                      && atomic.ResourceProviders.Count == 0 && atomic.DiagnosticCount == 1
+                      && atomic.Diagnostics[0].Stage == "register",
+                    "editor-extensions: RegisterEditor throwing discards every staged contribution (no half-registered plugin)");
+
+                Check(registry.RunCommand("test.ext/hello", context) == "command ok" && plugin.CommandCalls == 1
+                      && plugin.LastCommandContext?.ActiveDocumentId == "doc-1"
+                      && plugin.LastCommandContext?.SelectedResourceName == "room_x"
+                      && plugin.LastCommandContext?.ResourceNames.Count == 2,
+                    "editor-extensions: a command runs with the immutable workspace snapshot");
+                plugin.ThrowOnCommand = true;
+                string commandFailure = registry.RunCommand("test.ext/hello", context);
+                Check(commandFailure.Contains("failed") && commandFailure.Contains("command exploded")
+                      && registry.DiagnosticCount == 1 && registry.Diagnostics[0].Stage == "command"
+                      && registry.BuildPanel("test.ext/panel", context) == "panel body",
+                    "editor-extensions: a throwing command becomes a diagnostic and the rest of the plugin still works");
+
+                plugin.ThrowOnCommand = false;
+                Check(registry.BuildPanel("test.ext/panel", context) == "panel body" && plugin.PanelCalls == 2,
+                    "editor-extensions: a panel is plain text built on demand");
+                plugin.ThrowOnPanel = true;
+                string panelFailure = registry.BuildPanel("test.ext/panel", context);
+                Check(panelFailure.Contains("panel exploded") && registry.DiagnosticCount == 2
+                      && registry.InspectorRows(context).Any(r => r.Name == "Plugin row"),
+                    "editor-extensions: a throwing panel is contained and inspector rows still arrive");
+
+                var mixed = new EditorExtensionRegistry();
+                var good = new TestEditorPlugin { EditorId = "good.ext" };
+                var broken = new TestEditorPlugin { EditorId = "broken.ext", ThrowOnInspector = true };
+                mixed.Register(good, null, out _);
+                mixed.Register(broken, null, out _);
+                var mixedRows = mixed.InspectorRows(context);
+                Check(mixedRows.Count == 1 && mixedRows[0].Name == "Plugin row"
+                      && mixed.DiagnosticCount == 1 && mixed.Diagnostics[0].Stage == "inspector"
+                      && mixed.Diagnostics[0].PluginId == "broken.ext",
+                    "editor-extensions: one broken inspector does not blank the rows of the other plugin");
+
+                plugin.ThrowOnPanel = false;
+                var items = registry.ListResources("test.ext/resources", context);
+                Check(items.Count == 1 && items[0].Key == "alpha" && items[0].Title.Length == 301
+                      && items[0].Title.StartsWith(new string('t', 300)) && items[0].Title.EndsWith("…"),
+                    "editor-extensions: a provider list is filtered and its long text is clipped by the host");
+                plugin.AddEmptyResourceKey = true;
+                Check(registry.ListResources("test.ext/resources", context).Count == 1,
+                    "editor-extensions: a resource without a key is dropped instead of creating an unusable row");
+                Check(registry.DescribeResource("test.ext/resources", items[0], context) == "described: alpha"
+                      && plugin.DescribeCalls == 1,
+                    "editor-extensions: describing a plugin resource is a read-only callback");
+                plugin.ThrowOnDescribe = true;
+                string describeFailure = registry.DescribeResource("test.ext/resources", items[0], context);
+                Check(describeFailure.Contains("describe exploded") && registry.DiagnosticCount == 3,
+                    "editor-extensions: a throwing describer becomes a diagnostic, not a crash");
+                plugin.ThrowOnDescribe = false;
+                plugin.ThrowOnList = true;
+                Check(registry.ListResources("test.ext/resources", context).Count == 0
+                      && registry.DiagnosticCount == 4 && registry.Diagnostics[3].Stage == "resources",
+                    "editor-extensions: a throwing resource lister returns an empty list plus a diagnostic");
+
+                var localIds = new EditorExtensionRegistry();
+                var one = new TestEditorPlugin { EditorId = "one.ext" };
+                var two = new TestEditorPlugin { EditorId = "two.ext" };
+                localIds.Register(one, null, out _);
+                localIds.Register(two, null, out _);
+                Check(localIds.Commands.Select(c => c.Key).OrderBy(k => k).SequenceEqual(new[] { "one.ext/hello", "two.ext/hello" }),
+                    "editor-extensions: the same local descriptor id in two plugins becomes two distinct namespaced keys");
+
+                var duplicateLocal = new EditorExtensionRegistry();
+                var duplicateLog = new List<string>();
+                var duplicatePlugin = new TestEditorPlugin { EditorId = "dup.ext", AddDuplicateCommand = true };
+                duplicateLocal.Register(duplicatePlugin, duplicateLog.Add, out _);
+                Check(duplicateLocal.Commands.Count == 1 && duplicateLog.Any(l => l.Contains("duplicate contribution")),
+                    "editor-extensions: a duplicate local descriptor is skipped and logged, not registered twice");
+                Check(registry.RunCommand("missing/command", context).Contains("unknown")
+                      && registry.BuildPanel("missing/panel", context).Contains("Unknown")
+                      && registry.ListResources("missing/provider", context).Count == 0
+                      && registry.DescribeResource("missing/provider", items[0], context).Contains("Unknown"),
+                    "editor-extensions: unknown keys report a readable miss instead of throwing");
+
+                var unload = new EditorExtensionRegistry();
+                var unloadOne = new TestEditorPlugin { EditorId = "unload.one" };
+                var unloadTwo = new TestEditorPlugin { EditorId = "unload.two" };
+                unload.Register(unloadOne, null, out _);
+                unload.Register(unloadTwo, null, out _);
+                Check(unload.UnregisterAll() == 2 && unloadOne.UnregisterCount == 1 && unloadTwo.UnregisterCount == 1
+                      && unload.PluginCount == 0 && unload.Commands.Count == 0 && unload.Panels.Count == 0,
+                    "editor-extensions: unload calls UnregisterEditor and removes every contribution");
+                var unloadBroken = new EditorExtensionRegistry();
+                var unloadThrower = new TestEditorPlugin { EditorId = "unload.bad" };
+                unloadBroken.Register(unloadThrower, null, out _);
+                unloadThrower.ThrowOnUnregister = true;
+                Check(unloadBroken.UnregisterAll() == 1 && unloadBroken.PluginCount == 0
+                      && unloadBroken.DiagnosticCount == 1 && unloadBroken.Diagnostics[0].Stage == "unregister",
+                    "editor-extensions: a throwing UnregisterEditor is recorded but the plugin is still removed");
+
+                var limited = new EditorExtensionRegistry();
+                limited.Register(new TestEditorPlugin { EditorId = "many.ext", AddManyInspectorRows = true }, null, out _);
+                var limitedRows = limited.InspectorRows(context);
+                Check(limitedRows.Count == 40 && limitedRows[0].Value.Length == 601
+                      && limitedRows[39].Name == "row 40",
+                    "editor-extensions: inspector rows are capped per plugin and long values are clipped");
+
+                var modelContext = new StudioModuleContext(null!, "C:/data/chapter1_windows/data.win", null, 1,
+                    Array.Empty<string>(), _ => { });
+                var model = new StudioWorkspaceModel(modelContext);
+                var modelPlugin = new TestEditorPlugin { EditorId = "model.ext" };
+                model.Extensions.Register(modelPlugin, null, out _);
+                Check(model.Extensions.PluginCount == 1 && model.Extensions.Commands.Count == 1,
+                    "editor-extensions: the unified workspace exposes the same registry to its extensions UI");
+                model.Dispose();
+                Check(modelPlugin.UnregisterCount == 1 && model.Extensions.PluginCount == 0,
+                    "editor-extensions: disposing the workspace unregisters its editor plugins");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "editor-extensions exception: " + ex.Message);
+            }
+            }
+
             // [group: studio-workspace]
             if (Want("studio-workspace"))
             {
@@ -8036,6 +8203,100 @@ c_msgsetloc(0, ""C"", ""s3"");
         }
     }
 
+    /// <summary>Task 73 test plugin: contributes every editor extension kind, with switchable failures so the
+    /// host's transactional registration and contained callbacks can be asserted.</summary>
+    private sealed class TestEditorPlugin : IEditorPlugin
+    {
+        public string EditorId { get; set; } = "test.ext";
+        public string EditorName { get; set; } = "Test extensions";
+        public string EditorVersion => "1.0";
+        public IReadOnlyList<string> EditorPermissions => new[] { "files.read" };
+
+        public bool ThrowOnRegister { get; set; }
+        public bool ThrowOnUnregister { get; set; }
+        public bool ThrowOnCommand { get; set; }
+        public bool ThrowOnPanel { get; set; }
+        public bool ThrowOnInspector { get; set; }
+        public bool ThrowOnList { get; set; }
+        public bool ThrowOnDescribe { get; set; }
+        public bool AddDuplicateCommand { get; set; }
+        public bool AddManyInspectorRows { get; set; }
+        public bool AddEmptyResourceKey { get; set; }
+
+        public int RegisterCount { get; private set; }
+        public int UnregisterCount { get; private set; }
+        public int CommandCalls { get; private set; }
+        public int PanelCalls { get; private set; }
+        public int InspectorCalls { get; private set; }
+        public int ListCalls { get; private set; }
+        public int DescribeCalls { get; private set; }
+        public EditorWorkspaceContext? LastCommandContext { get; private set; }
+
+        public void RegisterEditor(IEditorExtensionHost host)
+        {
+            RegisterCount++;
+            host.AddCommand(new EditorCommandDescriptor("hello", "Hello", "say hello", RunCommand));
+            if (AddDuplicateCommand)
+                host.AddCommand(new EditorCommandDescriptor("hello", "Hello again", "duplicate local id", RunCommand));
+            host.AddPanel(new EditorPanelDescriptor("panel", "Test panel", "a read-only panel", BuildPanel));
+            host.AddInspector(new EditorInspectorDescriptor("inspector", "Test inspector", BuildInspector));
+            host.AddResourceProvider(new EditorResourceProviderDescriptor(
+                "resources", "Test resources", "a read-only provider", ListResources, DescribeResource));
+            if (ThrowOnRegister) throw new InvalidOperationException("register exploded");
+        }
+
+        public void UnregisterEditor(IEditorExtensionHost host)
+        {
+            UnregisterCount++;
+            if (ThrowOnUnregister) throw new InvalidOperationException("unregister exploded");
+        }
+
+        private string? RunCommand(EditorWorkspaceContext context)
+        {
+            CommandCalls++;
+            LastCommandContext = context;
+            if (ThrowOnCommand) throw new InvalidOperationException("command exploded");
+            return "command ok";
+        }
+
+        private string? BuildPanel(EditorWorkspaceContext context)
+        {
+            PanelCalls++;
+            if (ThrowOnPanel) throw new InvalidOperationException("panel exploded");
+            return "panel body";
+        }
+
+        private IReadOnlyList<EditorProperty>? BuildInspector(EditorWorkspaceContext context)
+        {
+            InspectorCalls++;
+            if (ThrowOnInspector) throw new InvalidOperationException("inspector exploded");
+            if (AddManyInspectorRows)
+                return Enumerable.Range(1, 45)
+                    .Select(i => new EditorProperty("row " + i, i == 1 ? new string('v', 700) : "value"))
+                    .ToList();
+            return new[] { new EditorProperty("Plugin row", "value") };
+        }
+
+        private IReadOnlyList<EditorResourceItem>? ListResources(EditorWorkspaceContext context)
+        {
+            ListCalls++;
+            if (ThrowOnList) throw new InvalidOperationException("list exploded");
+            var items = new List<EditorResourceItem>
+            {
+                new("alpha", new string('t', 400), "first"),
+            };
+            if (AddEmptyResourceKey) items.Add(new EditorResourceItem("", "empty", "no key"));
+            return items;
+        }
+
+        private string? DescribeResource(EditorWorkspaceContext context, EditorResourceItem item)
+        {
+            DescribeCalls++;
+            if (ThrowOnDescribe) throw new InvalidOperationException("describe exploded");
+            return "described: " + item.Key;
+        }
+    }
+
     /// <summary>Self-test groups: each group is one contiguous test section of the source; --filter runs just one of them.</summary>
     public sealed record GroupSpec(string Id, string Title, int MinChecks);
 
@@ -8060,6 +8321,7 @@ c_msgsetloc(0, ""C"", ""s3"");
         new("resource-identity", "task 61: stable resource identity and catalog snapshot (family/source/name, no array index)", 13),
         new("dependency-analysis", "task 66: bounded forward/reverse dependency traces, de-duplication and cache invalidation", 18),
         new("dialogue-ir", "task 67: dialogue IR keeps if/else branches, conditions, keys and raw fragments losslessly", 26),
+        new("editor-extensions", "task 73: editor plugin contract, transactional registry, contained callbacks and unload", 20),
         new("studio-workspace", "task 72: unified workspace document lifecycle, module registry and dirty-close protection", 18),
         new("gml-symbols", "task 71: named GML definitions, resource references and structural diagnostics (no guessing)", 20),
         new("sprite-animation", "task 70: deterministic Loop/Once/PingPong timing, timeline cells, and preview persistence", 18),

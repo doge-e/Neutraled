@@ -28,6 +28,9 @@
     <SourceIdentityAlgorithm>manifest-sha256-v1</SourceIdentityAlgorithm>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Task 73: the editor reuses the ONE plugin contract (ntl-builder) instead of forking a second plugin type.
+         The contract itself stays BCL-only; editor callbacks exchange plain strings/records, never controls or GameData. -->
+    <ProjectReference Include="..\..\..\builder\Neutraled.Builder.csproj" />
     <Reference Include="UndertaleModLib"><HintPath>$(UtmtDir)\UndertaleModLib.dll</HintPath></Reference>
     <Reference Include="Underanalyzer"><HintPath>$(UtmtDir)\Underanalyzer.dll</HintPath></Reference>
     <Reference Include="Newtonsoft.Json"><HintPath>$(UtmtDir)\Newtonsoft.Json.dll</HintPath></Reference>

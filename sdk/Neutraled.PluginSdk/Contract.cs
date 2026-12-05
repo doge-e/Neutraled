@@ -172,3 +172,122 @@ public abstract class PluginBase : INeutraledPlugin, IHookDeclaringPlugin
 
     IReadOnlyList<string> IHookDeclaringPlugin.DeclaredHooks => Hooks;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Editor extension contract (task 73)
+//
+// The build-time plugin contract above stays unchanged. These types are the *editor* half: a plugin that
+// implements INeutraledPlugin may ALSO implement IEditorPlugin, and the Creator Studio then lets it add
+// commands, text panels, inspector rows and read-only resource providers.
+//
+// Deliberate limits (read before extending this file):
+//   * BCL only. This file is compiled into both the SDK helper and ntl-builder, and must never reference
+//     WinForms, UndertaleModLib or the map editor. That is why a panel is plain text and a resource is a
+//     small record instead of a Control / UndertaleObject. The host owns every pixel and every model write.
+//   * No model access. Editor callbacks receive strings and metadata only. They cannot reach GameData, the
+//     open UndertaleData, the map editor controls or the file system through this API.
+//   * Permissions are declarative, not a sandbox. The same warning as PluginPermissions applies: plugins
+//     run in-process, so a malicious DLL can still do whatever the user can. These values are shown to the
+//     user and let the host refuse privileged *services* it offers; they do not isolate arbitrary code.
+//   * Exceptions are contained by the host: a callback that throws is recorded as a diagnostic and its
+//     contribution is skipped. Registration itself is transactional: if RegisterEditor throws, nothing it
+//     added is kept.
+// ---------------------------------------------------------------------------------------------------
+
+/// <summary>One read-only property shown in the Creator Studio inspector. A plugin can only add rows; the
+/// host's own document/resource rows stay first and cannot be replaced.</summary>
+public sealed record EditorProperty(string Name, string Value);
+
+/// <summary>A read-only resource contributed by a plugin. It is not an UndertaleData object: it is a small
+/// record the plugin can enumerate, describe and let the user open as a text tab. The host never writes it.</summary>
+public sealed record EditorResourceItem(string Key, string Title, string Summary);
+
+/// <summary>Snapshot passed to every editor callback. It is immutable data, never a live model handle.</summary>
+public sealed record EditorWorkspaceContext(
+    string DataPath,
+    string? ProjectRoot,
+    int Chapter,
+    string Language,
+    string ActiveDocumentId,
+    string ActiveDocumentTitle,
+    string ActiveDocumentKind,
+    bool ActiveDocumentDirty,
+    string? SelectedResourceCategory,
+    string? SelectedResourceName,
+    IReadOnlyList<string> ResourceNames);
+
+/// <summary>Runs a command and returns a short human-readable result (null/empty = done quietly).</summary>
+public delegate string? EditorCommandHandler(EditorWorkspaceContext context);
+
+/// <summary>Builds a read-only text panel. Newlines are preserved; the host truncates pathological output.</summary>
+public delegate string? EditorPanelBuilder(EditorWorkspaceContext context);
+
+/// <summary>Adds inspector rows. Return null/empty when the extension does not apply to this document.</summary>
+public delegate IReadOnlyList<EditorProperty>? EditorInspectorBuilder(EditorWorkspaceContext context);
+
+/// <summary>Lists plugin resources. The host caps the number and the text length.</summary>
+public delegate IReadOnlyList<EditorResourceItem>? EditorResourceLister(EditorWorkspaceContext context);
+
+/// <summary>Describes one plugin resource as read-only text for a tab.</summary>
+public delegate string? EditorResourceDescriber(EditorWorkspaceContext context, EditorResourceItem item);
+
+/// <summary>A command contributed to the workspace command menu.</summary>
+public sealed record EditorCommandDescriptor(
+    string Id,
+    string Title,
+    string Description,
+    EditorCommandHandler Run);
+
+/// <summary>A read-only text panel contributed to the workspace.</summary>
+public sealed record EditorPanelDescriptor(
+    string Id,
+    string Title,
+    string Description,
+    EditorPanelBuilder Build);
+
+/// <summary>Extra inspector rows for a document / selected resource.</summary>
+public sealed record EditorInspectorDescriptor(
+    string Id,
+    string Title,
+    EditorInspectorBuilder Build);
+
+/// <summary>A read-only resource family shown under the workspace's Extensions node.</summary>
+public sealed record EditorResourceProviderDescriptor(
+    string Id,
+    string Title,
+    string Description,
+    EditorResourceLister List,
+    EditorResourceDescriber Describe);
+
+/// <summary>Registration surface handed to a plugin. The host validates ids, ignores invalid descriptors with
+/// a diagnostic, and stages everything until RegisterEditor returns successfully.</summary>
+public interface IEditorExtensionHost
+{
+    void AddCommand(EditorCommandDescriptor command);
+    void AddPanel(EditorPanelDescriptor panel);
+    void AddInspector(EditorInspectorDescriptor inspector);
+    void AddResourceProvider(EditorResourceProviderDescriptor provider);
+}
+
+/// <summary>Optional interface implemented alongside INeutraledPlugin. A plugin may register editor
+/// extensions without adding any build-time hook, and vice versa.</summary>
+public interface IEditorPlugin
+{
+    /// <summary>Stable id (same style as the module ids: 2-64 chars, a-z, 0-9, dot, underscore, dash).</summary>
+    string EditorId { get; }
+
+    /// <summary>Display name shown in the Extensions menu.</summary>
+    string EditorName { get; }
+
+    /// <summary>Display version (may be empty).</summary>
+    string EditorVersion { get; }
+
+    /// <summary>Declarative permissions for display; see the warning above (not a sandbox).</summary>
+    IReadOnlyList<string> EditorPermissions { get; }
+
+    /// <summary>Adds editor contributions. Throwing rolls back everything staged during this call.</summary>
+    void RegisterEditor(IEditorExtensionHost host);
+
+    /// <summary>Removes editor contributions before the plugin is unloaded. Throwing is contained by the host.</summary>
+    void UnregisterEditor(IEditorExtensionHost host);
+}

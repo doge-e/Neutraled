@@ -44,6 +44,13 @@ public static class PluginHost
     /// <summary>Hook log for debugging (printed by --plugin-hooks). Returns a **snapshot**, so the caller's iteration cannot be mutated by hook threads.</summary>
     public static List<string> HookLog { get { lock (_gate) return new List<string>(_hookLog); } }
 
+    /// <summary>Loaded plugin instances (snapshot). Editor extensions use this to find plugins that also
+    /// implement IEditorPlugin; unloading is still owned by Load/Unload and must not be done per-instance.</summary>
+    public static IReadOnlyList<INeutraledPlugin> ActivePlugins
+    {
+        get { lock (_gate) return _active.Select(a => a.Instance).ToList(); }
+    }
+
     // ---------------------------------------------------------------- Load / unload
 
     /// <summary>Loads all enabled plugins. Returns 0 = all ready (including "there are no plugins") / 1 = some plugin failed to load.</summary>

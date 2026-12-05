@@ -2,6 +2,8 @@ using System.Drawing;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Forms;
+using EditorResourceItem = Neutraled.Builder.EditorResourceItem;
+using EditorWorkspaceContext = Neutraled.Builder.EditorWorkspaceContext;
 
 namespace NtlMapEdit;
 
@@ -13,7 +15,18 @@ namespace NtlMapEdit;
 /// </summary>
 internal sealed class StudioWorkspaceForm : Form
 {
-    private sealed record EntryRow(string CategoryKey, string CategoryLabel, ResourceCatalog.Entry Entry);
+    private sealed record EntryRow(
+        string CategoryKey,
+        string CategoryLabel,
+        ResourceCatalog.Entry? Entry,
+        string? ProviderKey = null,
+        EditorResourceItem? ExtensionItem = null)
+    {
+        public string Name => Entry?.Name ?? ExtensionItem?.Key ?? "";
+        public string Detail => Entry?.Detail ?? ExtensionItem?.Summary ?? "";
+    }
+
+    private sealed record ProviderNode(string ProviderKey, string ProviderTitle);
 
     private readonly StudioWorkspaceModel _model;
     private readonly TabControl _tabs = new();
@@ -36,6 +49,7 @@ internal sealed class StudioWorkspaceForm : Form
     private Button _undoButton = null!;
     private Button _redoButton = null!;
     private Button _closeButton = null!;
+    private Button _extensionsButton = null!;
 
     internal StudioWorkspaceForm(GameData game, string dataPath, string? projectRoot, int chapter)
     {
@@ -126,6 +140,8 @@ internal sealed class StudioWorkspaceForm : Form
         };
         bar.Controls.Add(ToolButton("Code Workspace", 118, OpenCodeWorkspace, true));
         bar.Controls.Add(ToolButton("Resource Browser", 132, OpenResourceBrowser));
+        _extensionsButton = ToolButton("Extensions", 96, ShowExtensionsMenu);
+        bar.Controls.Add(_extensionsButton);
         bar.Controls.Add(new Panel { Width = 1, Height = 26, BackColor = Theme.Line, Margin = new Padding(6, 0, 6, 0) });
         _saveButton = ToolButton("Save", 66, SaveActive);
         _undoButton = ToolButton("Undo", 66, UndoActive);
@@ -405,6 +421,22 @@ internal sealed class StudioWorkspaceForm : Form
             }
             _tree.Nodes.Add(root);
             root.Expand();
+
+            var extensions = new TreeNode("Extensions (" + _model.Extensions.PluginCount + ")") { ForeColor = Theme.Text };
+            foreach (var provider in _model.Extensions.ResourceProviders)
+            {
+                extensions.Nodes.Add(new TreeNode(provider.PluginName + " — " + provider.Descriptor.Title)
+                {
+                    Tag = new ProviderNode(provider.Key, provider.Descriptor.Title),
+                    ForeColor = Theme.Text,
+                });
+            }
+            if (extensions.Nodes.Count == 0)
+            {
+                extensions.Nodes.Add(new TreeNode("(reload editor plugins from the Extensions button)") { ForeColor = Theme.TextDim });
+            }
+            _tree.Nodes.Add(extensions);
+            extensions.Expand();
         }
         finally
         {
@@ -414,6 +446,11 @@ internal sealed class StudioWorkspaceForm : Form
 
     private void OnTreeSelected()
     {
+        if (_tree.SelectedNode?.Tag is ProviderNode provider)
+        {
+            ShowProvider(provider);
+            return;
+        }
         if (_tree.SelectedNode?.Tag is not string key) return;
         var category = ResourceCatalog.Categories.FirstOrDefault(c => c.Key == key);
         if (category == null) return;
@@ -475,17 +512,52 @@ internal sealed class StudioWorkspaceForm : Form
             _entries.Items.Clear();
             foreach (var row in _entryRows)
             {
-                var item = new ListViewItem(row.Entry.Name) { Tag = row, ForeColor = Theme.Text };
-                item.SubItems.Add(row.Entry.Detail);
+                var item = new ListViewItem(row.Name) { Tag = row, ForeColor = Theme.Text };
+                item.SubItems.Add(row.Detail);
                 _entries.Items.Add(item);
             }
         }
         finally { _entries.EndUpdate(); }
     }
 
+    private void ShowProvider(ProviderNode provider)
+    {
+        _entryRows.Clear();
+        try
+        {
+            _entryRows.AddRange(_model.Extensions.ListResources(provider.ProviderKey, BuildContext())
+                .Select(item => new EntryRow("extensions", provider.ProviderTitle, null, provider.ProviderKey, item)));
+        }
+        catch (Exception ex)
+        {
+            AppendLog("extension provider '" + provider.ProviderTitle + "' failed: " + ex.Message);
+        }
+        FillEntries();
+        UpdateInspector();
+        AppendLog("extension provider '" + provider.ProviderTitle + "': " + _entryRows.Count + " item(s)");
+    }
+
     private void OpenResourceEntry(EntryRow row)
     {
-        string id = "resource/" + row.CategoryKey + "/" + Hash8(row.Entry.Full);
+        if (row.ProviderKey != null && row.ExtensionItem != null)
+        {
+            string providerKey = row.ProviderKey;
+            var item = row.ExtensionItem;
+            string extensionText =
+                "EDITOR EXTENSION RESOURCE (read-only)" + Environment.NewLine + Environment.NewLine
+                + "Provider  " + row.CategoryLabel + "  (" + providerKey + ")" + Environment.NewLine
+                + "Key       " + item.Key + Environment.NewLine
+                + "Title     " + item.Title + Environment.NewLine
+                + "Summary   " + item.Summary + Environment.NewLine + Environment.NewLine
+                + _model.Extensions.DescribeResource(providerKey, item, BuildContext()) + Environment.NewLine + Environment.NewLine
+                + "This content comes from an editor plugin. It is shown read-only and is not part of data.win.";
+            string extId = "extension-resource/" + providerKey + "/" + Hash8(item.Key);
+            var existingExt = _model.Documents.FirstOrDefault(d => d.Id == extId);
+            if (existingExt != null) { _model.Activate(existingExt); return; }
+            _model.Open(new StudioTextDocument(extId, item.Title.Length > 0 ? item.Title : item.Key, extensionText, null, StudioDocumentKind.Resource));
+            return;
+        }
+        string id = "resource/" + row.CategoryKey + "/" + Hash8(row.Entry?.Full ?? row.Name);
         var existing = _model.Documents.FirstOrDefault(d => d.Id == id);
         if (existing != null)
         {
@@ -495,12 +567,12 @@ internal sealed class StudioWorkspaceForm : Form
         string text =
             "RESOURCE SNAPSHOT (read-only)" + Environment.NewLine + Environment.NewLine
             + "Category  " + row.CategoryLabel + Environment.NewLine
-            + "Name      " + row.Entry.Name + Environment.NewLine
-            + "Summary   " + row.Entry.Detail + Environment.NewLine + Environment.NewLine
-            + row.Entry.Full + Environment.NewLine + Environment.NewLine
+            + "Name      " + row.Name + Environment.NewLine
+            + "Summary   " + (row.Entry?.Detail ?? "") + Environment.NewLine + Environment.NewLine
+            + (row.Entry?.Full ?? "") + Environment.NewLine + Environment.NewLine
             + "This tab is a detached summary over the open data.win. It never writes the model and never creates a second data load."
             + Environment.NewLine + "Use the existing Resource Browser (toolbar) for previews and reference walking.";
-        _model.Open(new StudioTextDocument(id, row.Entry.Name, text, null, StudioDocumentKind.Resource));
+        _model.Open(new StudioTextDocument(id, row.Name, text, null, StudioDocumentKind.Resource));
     }
 
     private static string Hash8(string text)
@@ -695,6 +767,12 @@ internal sealed class StudioWorkspaceForm : Form
         else foreach (var doc in dirty) lines.Add("dirty    " + doc.Title + (doc.SourcePath != null ? "  (" + doc.SourcePath + ")" : ""));
         lines.Add("");
         lines.Add("Registered modules: " + string.Join(", ", _model.Registry.Modules.Select(m => m.Id)));
+        var extensions = _model.Extensions;
+        lines.Add("Editor plugins: " + extensions.PluginCount + " · contributions "
+            + (extensions.Commands.Count + extensions.Panels.Count + extensions.ResourceProviders.Count)
+            + " · diagnostics " + extensions.DiagnosticCount);
+        foreach (var diagnostic in extensions.Diagnostics.Take(30))
+            lines.Add("plugin " + diagnostic.PluginId + " [" + diagnostic.Stage + "] " + diagnostic.Message);
         _issues.Text = string.Join(Environment.NewLine, lines);
     }
 
@@ -713,9 +791,10 @@ internal sealed class StudioWorkspaceForm : Form
         }
         if (_entries.SelectedItems.Count > 0 && _entries.SelectedItems[0].Tag is EntryRow row)
         {
-            rows.Add(("Resource", row.Entry.Name));
+            rows.Add(("Resource", row.Name));
             rows.Add(("Category", row.CategoryLabel));
-            rows.Add(("Summary", row.Entry.Detail));
+            rows.Add(("Summary", row.Detail));
+            if (row.ProviderKey != null) rows.Add(("Provider", row.ProviderKey));
         }
         else if (_tree.SelectedNode?.Tag is string key)
         {
@@ -727,6 +806,8 @@ internal sealed class StudioWorkspaceForm : Form
                 rows.Add(("Entries", _entryRows.Count.ToString()));
             }
         }
+        foreach (var property in _model.Extensions.InspectorRows(BuildContext()))
+            rows.Add(("Plugin: " + property.Name, property.Value));
         if (rows.Count == 0) rows.Add(("Selection", "nothing selected"));
 
         _inspector.BeginUpdate();
@@ -743,6 +824,108 @@ internal sealed class StudioWorkspaceForm : Form
         finally { _inspector.EndUpdate(); }
     }
 
+    private EditorWorkspaceContext BuildContext()
+    {
+        string? category = null;
+        string? name = null;
+        if (_entries.SelectedItems.Count > 0 && _entries.SelectedItems[0].Tag is EntryRow row)
+        {
+            category = row.CategoryKey;
+            name = row.Name;
+        }
+        else if (_tree.SelectedNode?.Tag is string key)
+        {
+            category = key;
+        }
+        var active = _model.Active;
+        return new EditorWorkspaceContext(
+            _model.Context.DataPath,
+            _model.Context.ProjectRoot,
+            _model.Context.Chapter,
+            MerLang.Current,
+            active?.Id ?? "",
+            active?.Title ?? "",
+            active?.Kind.ToString() ?? "",
+            active?.IsDirty == true,
+            category,
+            name,
+            _model.Context.ResourceNames);
+    }
+
+    private void ShowExtensionsMenu()
+    {
+        var menu = Theme.CreateMenu();
+        menu.Items.Add(Theme.Item("Reload editor plugins", (_, _) => ReloadPlugins()));
+        menu.Items.Add(Theme.Item("Editor plugin diagnostics…", (_, _) => ShowExtensionDiagnostics()));
+        menu.Items.Add(new ToolStripSeparator());
+
+        var commands = _model.Extensions.Commands;
+        menu.Items.Add(new ToolStripMenuItem("Commands (" + commands.Count + ")") { Enabled = false });
+        if (commands.Count == 0) menu.Items.Add(new ToolStripMenuItem("(none registered)") { Enabled = false });
+        foreach (var command in commands.Take(30))
+            menu.Items.Add(Theme.Item(command.PluginName + " — " + command.Descriptor.Title,
+                (_, _) => RunExtensionCommand(command.Key)));
+
+        menu.Items.Add(new ToolStripSeparator());
+        var panels = _model.Extensions.Panels;
+        menu.Items.Add(new ToolStripMenuItem("Panels (" + panels.Count + ")") { Enabled = false });
+        if (panels.Count == 0) menu.Items.Add(new ToolStripMenuItem("(none registered)") { Enabled = false });
+        foreach (var panel in panels.Take(30))
+            menu.Items.Add(Theme.Item(panel.PluginName + " — " + panel.Descriptor.Title,
+                (_, _) => OpenExtensionPanel(panel)));
+
+        menu.Show(_extensionsButton, new Point(0, _extensionsButton.Height));
+    }
+
+    private void ReloadPlugins()
+    {
+        var result = EditorPluginBridge.Reload(_model.Context.ProjectRoot, _model.Extensions, AppendLog);
+        BuildResourceTree();
+        RefreshState();
+        AppendLog("editor plugins reloaded: " + result.EditorPluginCount + " editor / "
+            + result.PluginCount + " loaded / " + result.Failed + " failed");
+        if (result.EditorPluginCount == 0)
+        {
+            MerDialog.Show(this,
+                "No editor plugins are registered." + Environment.NewLine + Environment.NewLine
+                + "Put an enabled plugin that implements IEditorPlugin under the game root's Neutraled/plugins folder, "
+                + "then reload. Build-time-only plugins stay loaded but contribute no editor extensions.",
+                "Editor Extensions", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+    }
+
+    private void RunExtensionCommand(string key)
+    {
+        string result = _model.Extensions.RunCommand(key, BuildContext());
+        AppendLog("editor command " + key + " -> " + (result.Length == 0 ? "(ok)" : result));
+        if (result.Length > 0)
+            MerDialog.Show(this, result, "Editor Command", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        RefreshState();
+    }
+
+    private void OpenExtensionPanel(EditorPanelInfo panel)
+    {
+        string text = _model.Extensions.BuildPanel(panel.Key, BuildContext());
+        string id = "extension-panel/" + panel.Key + "/" + Hash8(text);
+        var existing = _model.Documents.FirstOrDefault(d => d.Id == id);
+        if (existing != null) { _model.Activate(existing); return; }
+        _model.Open(new StudioTextDocument(id, panel.PluginName + " — " + panel.Descriptor.Title,
+            text, null, StudioDocumentKind.Notes));
+    }
+
+    private void ShowExtensionDiagnostics()
+    {
+        var diagnostics = _model.Extensions.Diagnostics;
+        string text = diagnostics.Count == 0
+            ? "No editor extension diagnostics. Registered plugins: " + _model.Extensions.PluginCount
+            : string.Join(Environment.NewLine, diagnostics.Select(d =>
+                "[" + d.Stage + "] " + d.PluginId + ": " + d.Message));
+        string id = "extension-diagnostics/" + Hash8(text);
+        var existing = _model.Documents.FirstOrDefault(d => d.Id == id);
+        if (existing != null) { _model.Activate(existing); return; }
+        _model.Open(new StudioTextDocument(id, "Editor extension diagnostics", text, null, StudioDocumentKind.Notes));
+    }
+
     private void AppendLog(string message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -753,5 +936,16 @@ internal sealed class StudioWorkspaceForm : Form
         }
         if (_log.TextLength > 250_000) _log.Clear();
         _log.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _stateTimer.Stop();
+            _stateTimer.Dispose();
+            _model.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

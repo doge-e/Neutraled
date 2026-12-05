@@ -259,14 +259,20 @@ public sealed class StudioWorkspaceModel : IDisposable
     private IStudioDocument? _active;
     private bool _disposed;
 
-    public StudioWorkspaceModel(StudioModuleContext context, StudioModuleRegistry? registry = null)
+    public StudioWorkspaceModel(StudioModuleContext context, StudioModuleRegistry? registry = null,
+        EditorExtensionRegistry? extensions = null)
     {
         Context = context ?? throw new ArgumentNullException(nameof(context));
         Registry = registry ?? new StudioModuleRegistry();
+        Extensions = extensions ?? new EditorExtensionRegistry();
     }
 
     public StudioModuleContext Context { get; }
     public StudioModuleRegistry Registry { get; }
+
+    /// <summary>Task 73: editor plugins are borrowed from the host's single plugin load; the model only owns
+    /// their editor contributions and unregisters them before the window goes away.</summary>
+    public EditorExtensionRegistry Extensions { get; }
     public IReadOnlyList<IStudioDocument> Documents => _documents;
     public IStudioDocument? Active => _active;
     public int DocumentCount => _documents.Count;
@@ -366,6 +372,8 @@ public sealed class StudioWorkspaceModel : IDisposable
         foreach (var document in _documents) document.Dispose();
         _documents.Clear();
         _active = null;
+        try { Extensions.UnregisterAll(Context.Log); }
+        catch (Exception ex) { Context.Log("editor extension unload failed: " + ex.Message); }
         Changed = null;
     }
 
