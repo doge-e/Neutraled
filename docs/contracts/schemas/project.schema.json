@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:neutraled:project.schema:1.0-proposed",
-  "$comment": "Proposed — Not Approved — Not Frozen. Draft for Task117-A review only (contract draft nls-project-model/0.2.1-proposed). Not a frozen contract, not an implementation authorization. See docs/contracts/PROJECT_MODEL.md and docs/contracts/PROJECT_MODEL_DECISIONS.md.",
-  "title": "Neutraled project.json (project model, schemaVersion 1.x)",
+  "$comment": "Proposed — Not Approved — Not Frozen. Draft for Task117-A review only (contract draft nls-project-model/0.2.2-proposed). Not a frozen contract, not an implementation authorization. See docs/contracts/PROJECT_MODEL.md and docs/contracts/PROJECT_MODEL_DECISIONS.md.",
+  "title": "Neutraled project.json (project model, schemaVersion major.minor syntax)",
   "description": "Structural schema for the normalized write form of Neutraled project files. Semantic rules that JSON Schema cannot express (missing-version tolerance, legacy integer-1 normalization before schema validation, minor-version warning policy, unknown-field preservation, project-root resolution, .ntl/ location, duplicate-id and cycle detection, path existence/readability, junction/symlink escape and absolute-path reparse reporting) are specified in docs/contracts/PROJECT_MODEL.md and must be enforced by the loader/validator (Task 121). Path strings reject UNC/device prefixes, drive-relative forms and any text containing two consecutive dots; absolute paths are allowed for dataSource.gameRoot/dataWin (the game installation may live outside the project root) but never for mods[].path.",
   "type": "object",
   "required": [
@@ -13,10 +13,11 @@
   "additionalProperties": true,
   "properties": {
     "schemaVersion": {
-      "description": "Project file schema version as a dotted major.minor string. Only major version 1 is accepted by this schema. Missing version: the loader treats the file as 1.0 and emits a warning (tolerance not expressible here). Legacy integer 1: normalized to the string \"1.0\" by the loader BEFORE this schema runs (PROJECT_MODEL.md 5.2 stage 1); this schema itself requires a string. Higher major versions: rejected with a project diagnostic and exit code 3.",
+      "description": "Project file schema version as a dotted major.minor string. This schema validates SYNTAX ONLY: exactly two non-negative integers joined by a dot, no leading zeros, 1-16 characters. Support policy is NOT expressed here: major versions other than 1 pass this schema and are rejected later by the loader (stage 3 semantic check, PROJECT_MODEL.md 5.1/5.2) with nls-proj-version-unsupported, so '2.0' reaches the version-semantics layer. Missing version: the loader treats the file as 1.0 and emits a warning (tolerance not expressible here). Legacy integer 1: normalized to the string \"1.0\" by the loader BEFORE this schema runs (stage 1); this schema itself requires a string, so a raw integer 1 fails here but the full read path normalizes it first. Dotted triples (1.0.0), prefixes (v1), empty strings, leading zeros (01.0) and non-string JSON values (other than normalized integer 1) fail this schema and map to nls-proj-version-malformed (stage 2).",
       "type": "string",
+      "minLength": 1,
       "maxLength": 16,
-      "pattern": "^1\\.[0-9]+$",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
       "examples": [
         "1.0"
       ]

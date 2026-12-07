@@ -4,9 +4,9 @@
 |---|---|
 | 文档 ID | T2 契约候选：Project Model（对应 Task117-A） |
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约版本 | `nls-project-model/0.2.1-proposed` |
+| 契约版本 | `nls-project-model/0.2.2-proposed` |
 | Schema 版本 | `project.schema/1.0-proposed`（`urn:neutraled:project.schema:1.0-proposed`） |
-| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-07 核对）；本修订基于远端分支 `task/p2-r2-task117-project-model-contract` 的上一版提交 `9570698`（P2-R3 修订） |
+| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；本修订承接远端分支 `task/p2-r2-task117-project-model-contract` 的上一版提交 `04e3da4`（P2-R3 审计修补），并含本轮版本分层修复；来源可复核性见 §1.3 |
 | 依赖 | Task118 LanguageUnit（117-B）、Task120 ProjectContext（117-C）、Task121 Validation（版本判定/装载器） |
 | 引用来源 | 见 §1.3：`NLS_LANGUAGE_UNIT.md` / `ROADMAP.md` / `PROJECT_DEFINITION.md` 均**不能从公开远端复核**，仅作设计输入，不表述为已核实事实 |
 | 效力 | 本文件是 Task117-A 的设计草案。它**不**构成批准、冻结、实现授权，也**不**改变任何 Gate；所有条目在被 Owner 书面批准并去掉 `-proposed` 之前均无约束力。 |
@@ -18,7 +18,7 @@
 ### 1.1 本契约定义什么（117-A）
 
 1. `project.json` 的**位置与发现规则**、顶层字段集合、每个字段的类型/必填性/默认值/约束/空值与非法输入处理。
-2. **版本兼容策略**：缺失版本、当前版本、可兼容次版本、更高主版本、非法形态、写回规则。
+2. **版本兼容策略（语法与语义分两层）**：JSON Schema 只校验 `schemaVersion` 的语法形态；缺失版本的宽容读、主版本支持范围、可接受次版本与写回规则属装载器语义（阶段 3）。`"2.0"` 必须先通过 Schema，再由语义层以 `nls-proj-version-unsupported` 拒绝。
 3. **路径与数据源语义**：三类路径字段（`gameRoot`/`dataWin`/`mods[].path`）的基准与允许根、绝对/UNC/设备/盘符相对路径、`..` 文本级拒绝、重解析点、不存在/不可读/类型不符、外部 `data.win` 引用、项目根与 `.ntl/` 职责。
 4. **Task117-A/B/C 的内容边界**与字段级依赖表。
 5. **Project / EditorDocument / GameData 的所有权与生命周期**提案。
@@ -83,7 +83,7 @@ S = Schema 结构校验（`project.schema.json`，阶段 2），L = 装载器语
 
 | 字段 | JSON 类型 | 必填 | 默认值 | S 约束 | L 语义 | 缺失/空值/非法 | 诊断码 | 依据/待裁定 |
 |---|---|---|---|---|---|---|---|---|
-| `schemaVersion` | string | 读：否；写：是 | 缺失→`"1.0"` + warning | `^1\.[0-9]+$`，≤16 字符 | 主版本 1 才接受 | 缺失=宽容读；非字符串/非法形态=拒绝；major>1=拒绝 | `nls-proj-version-{missing,legacy,minor-unknown,unsupported,malformed}` | §5；B-01/C-01 |
+| `schemaVersion` | string | 读：否；写：是 | 缺失→`"1.0"` + warning | `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`，1–16 字符（**仅语法**） | 主版本必须为 1；缺失宽容读；minor 未知只 warning（阶段 3） | 缺失=宽容读；非字符串/语法非法=拒绝；major≠1=拒绝 | `nls-proj-version-{missing,legacy,minor-unknown,unsupported,malformed}` | §5；B-01/C-01 |
 | `id` | string | 是 | 无 | `^[a-z0-9][a-z0-9._-]*$`，1–64 | 稳定身份；跨项目唯一性由 121 检查 | 缺失=拒绝；大写/空格/Unicode=拒绝 | `nls-proj-id-invalid` | A-08；C-05 |
 | `displayName` | string | 是 | 无 | 1–128 字符 | 非空白，无控制字符；可本地化 | 缺失/空串/纯空白=拒绝 | `nls-proj-field-invalid` | A-09 |
 | `dataSource` | object | 是 | 无 | 见 §4.5 | 见 §6 | 缺失=拒绝；`kind` 非法=拒绝 | `nls-proj-datasource-unresolved`（`kind` 非法→`nls-proj-field-invalid`） | C-02 |
@@ -97,11 +97,19 @@ S = Schema 结构校验（`project.schema.json`，阶段 2），L = 装载器语
 
 ### 4.2 `schemaVersion`
 
-- 类型：**字符串** `"major.minor"`（例 `"1.0"`）。不使用 JSON 数字：数字无法区分 `1.10` 与 `1.1`，且浮点解析在跨语言实现中不稳定（B-01、C-01）。
+- `schemaVersion` 的校验被明确拆为两层，两层不得互相替代：
+
+- **语法层（JSON Schema，阶段 2）**：只检查「出现时」是否为 JSON 字符串、长度 1–16、是否匹配 `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`（`major.minor`，无前导零、无第三段、无 `v` 前缀、非空）。Schema **不**判断主版本是否受支持：`"2.0"`、`"0.9"` 都能通过 Schema。
+- **语义层（装载器，阶段 3）**：判断缺失宽容读、`major` 是否等于 1、`minor` 是否大于已知次版本、写回形态。
+
+规则：
+
+- 类型：规范形态为字符串 `"major.minor"`（例 `"1.0"`）。不使用 JSON 数字作为规范写入形态：数字无法区分 `1.10` 与 `1.1`，浮点解析在跨语言实现中不稳定（B-01、C-01）。
 - 当前支持：`major = 1`、`minor = 0`（本草案唯一已知次版本）。
-- 写入：新建项目写 `"1.0"`；保存既有项目时**保留**其未知 minor（不静默降级，见 §5.3）。
-- 兼容旧形态：读层接受旧提案中的**整数 `1`**（视为 `"1.0"`，写回统一为字符串），并在内部记录 `legacyIntegerVersion = true`。该兼容由读层在 Schema 校验**之前**完成（§5.2 阶段 1），否则 Schema 的 `type: string` 会先拒绝整数 1。
-- 非法形态：`1.5`（数字小数）、整数 `1` 以外的数字、`"1.0.0"`、`"v1"`、`null`、`""`、负数、布尔——一律拒绝（`nls-proj-version-malformed`）。整数 1 的例外**仅限**读层兼容；新写入必须是字符串。
+- 写入：新建项目写 `"1.0"`；保存既有项目时保留其未知 minor（不静默降级，见 §5.4）。
+- 旧整数 `1`：仅读层接受，视为 `"1.0"` 并记录 `legacyIntegerVersion = true`。归一在 Schema 校验**之前**完成（§5.2 阶段 1）；Schema 本身仍声明 `type: string`，因此「raw 整数 1 直接跑 Schema 会 `type` 失败、阶段 1 归一后通过」是**预期次序**，不是契约矛盾。整数 1 的例外仅限读层；新写入必须是字符串。
+- 更高主版本（`"2.0"`、`"0.9"`）：Schema 通过；阶段 3 拒绝，不猜测迁移，`nls-proj-version-unsupported`（error，exit 3）。
+- 非法形态：在 Schema 层被拒绝（`pattern`/`minLength`/`maxLength`/`type`），诊断 `nls-proj-version-malformed`（error，exit 3）。至少包括 `"1.0.0"`、`"v1"`、`""`、`"01.0"`、`"1."`、`".1"`、`"1.00"`、字符串 `"1"`、`1.5`、`true`、`null`、`[]`、`{}`，以及长度超过 16 的版本串。
 
 ### 4.3 `id`
 
@@ -158,14 +166,14 @@ S = Schema 结构校验（`project.schema.json`，阶段 2），L = 装载器语
 
 ### 5.1 判定表
 
-| 输入形态 | 读行为 | 写行为 | 诊断 | 退出码 |
-|---|---|---|---|---|
-| `schemaVersion` 缺失 | 视为 `"1.0"`，继续 | 写入 `"1.0"` | `nls-proj-version-missing`（warning） | 0 |
-| `"1.0"`（当前） | 正常 | 写 `"1.0"` | 无 | 0 |
-| `"1.<minor>"`，未知 minor > 0 | 按 v1 规则读；未知 minor 只 warning | 保留原 minor，不降级 | `nls-proj-version-minor-unknown`（warning） | 0 |
-| 整数 `1`（旧提案形态） | 视为 `"1.0"`，记录 legacy 标记 | 写 `"1.0"`（字符串） | `nls-proj-version-legacy`（info） | 0 |
-| 更高主版本（`"2.0"` 等） | **拒绝**，不猜测迁移 | 不写 | `nls-proj-version-unsupported`（error） | 3 |
-| 非法形态（`"1.0.0"`、`1.5`、`"v1"`、`""`、`null`、负数、布尔） | **拒绝** | 不写 | `nls-proj-version-malformed`（error） | 3 |
+| 输入形态 | Schema（阶段 2） | 装载器（阶段 3） | 读行为 | 写行为 | 诊断 | 退出码 |
+|---|---|---|---|---|---|---|
+| `schemaVersion` 缺失 | 通过（Schema 不 required） | 宽容读 | 视为 `"1.0"`，继续 | 写入 `"1.0"` | `nls-proj-version-missing`（warning） | 0 |
+| `"1.0"`（当前） | 通过 | 接受 | 正常 | 写 `"1.0"` | 无 | 0 |
+| `"1.<minor>"`，未知 minor > 0 | 通过 | warning | 按 v1 规则读 | 保留原 minor，不降级 | `nls-proj-version-minor-unknown`（warning） | 0 |
+| 整数 `1`（旧提案形态） | raw 为 `type` 失败；阶段 1 归一后通过（§5.2） | 接受 | 视为 `"1.0"`，记录 legacy 标记 | 写 `"1.0"`（字符串） | `nls-proj-version-legacy`（info） | 0 |
+| 更高主版本（`"2.0"`、`"0.9"`） | **通过**（仅语法） | **拒绝**，不猜测迁移 | 拒绝 | 不写 | `nls-proj-version-unsupported`（error） | 3 |
+| 非法形态（`"1.0.0"`、`"v1"`、`""`、`"01.0"`、`"1."`、`".1"`、`"1.00"`、字符串 `"1"`、`1.5`、`true`、`null`、`[]`、`{}`） | **拒绝**（`pattern`/`minLength`/`maxLength`/`type`） | 不执行 | 拒绝 | 不写 | `nls-proj-version-malformed`（error） | 3 |
 
 退出码映射复用 `nls-diagnostic/1.0.0-proposed` §6.3（NLU，本地不可复核，见 §1.3）：`error > 0 → 2`（可加载但有问题）／契约/IO/锁失败 → 3。版本拒绝属于「无法安全加载」，故为 3（B-02）。
 
@@ -177,17 +185,17 @@ S = Schema 结构校验（`project.schema.json`，阶段 2），L = 装载器语
 |---|---|---|
 | 0 | 读取文件并解析 JSON 文本 | `nls-proj-json-malformed`（error，exit 3）或 `nls-proj-io-read`（error，exit 3） |
 | 1 | **legacy 归一**：仅当 `schemaVersion` 是 JSON 整数 `1` 时，改写为字符串 `"1.0"` 并记录 `legacyIntegerVersion = true`、`nls-proj-version-legacy`（info） | 无法归一的形态不在此阶段处理 |
-| 2 | **Schema 结构校验**（`project.schema.json`，Draft 2020-12） | 结构错误映射为 `nls-proj-field-type` / `nls-proj-field-invalid` / `nls-proj-required-field-missing` 等（exit 3） |
-| 3 | **装载器语义校验**（Task 121）：版本语义（缺失宽容读、minor warning、major 拒绝）、id 唯一性、路径规范化/包含/重解析点、数据源解析、mods 包含性 | 对应 `nls-proj-*`（error → exit 3） |
+| 2 | **Schema 结构校验**（`project.schema.json`，Draft 2020-12）：`schemaVersion` 在此只做**语法/类型/长度**；`"2.0"`、`"0.9"` 通过本阶段进入阶段 3；raw 整数 `1` 已在阶段 1 归一 | 结构/语法错误映射为 `nls-proj-field-type` / `nls-proj-field-invalid` / `nls-proj-version-malformed` / `nls-proj-required-field-missing` 等（exit 3） |
+| 3 | **装载器语义校验**（Task 121）：版本语义（缺失宽容读、minor warning、**`major ≠ 1` → `nls-proj-version-unsupported`**）、id 唯一性、路径规范化/包含/重解析点、数据源解析、mods 包含性 | 对应 `nls-proj-*`（error → exit 3） |
 | 4 | **写回规则**：写入必含 `"1.0"`；未知 minor 保留；默认值不回写；未知字段保留 | 写失败 → `nls-proj-io-*` |
 
-**为什么阶段 1 必须在阶段 2 之前**：Schema 把 `schemaVersion` 声明为 `type: string`；若先跑 Schema，旧提案的整数 `1` 会在结构层被拒绝，legacy 兼容就无法实现。阶段 1 是一次**只针对 `schemaVersion` 一个字段**的归一化，不得推广到其他字段（其他字段的整数/字符串差异仍按 Schema/装载器判定）。
+**为什么阶段 1 必须在阶段 2 之前**：Schema 把 `schemaVersion` 声明为 `type: string`；若先跑 Schema，旧提案的整数 `1` 会在结构层被拒绝，legacy 兼容就无法实现。阶段 1 是一次**只针对 `schemaVersion` 一个字段**的归一化，不得推广到其他字段（其他字段的整数/字符串差异仍按 Schema/装载器判定）。**`"2.0"` 不需要任何归一**：它本来就是合法字符串，通过 Schema 后由阶段 3 判定为 unsupported——这是本轮 R3-A 修复的核心次序。
 
-**Schema 与装载器的分工**：Schema 只表达可机器判定的结构约束；缺失版本的宽容读、minor 语义、路径存在性/可读性/重解析点、唯一性等由阶段 3 负责（§10.3）。实现不得用「Schema 通过」代替阶段 3。
+**Schema 与装载器的分工**：Schema 只表达可机器判定的结构约束与版本**语法**；缺失版本的宽容读、minor 语义、**主版本支持范围**、路径存在性/可读性/重解析点、唯一性等由阶段 3 负责（§10.3）。实现不得用「Schema 通过」代替阶段 3，也不得把「Schema 接受 `2.0`」误读为版本可用。
 
 ### 5.3 缺失版本的宽容读与 Schema 的关系
 
-Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因为宽容读是**装载器语义**；把缺失写成 Schema 必填会让「宽容读」与「机器校验」互相矛盾。写入形态由装载器保证必含 `"1.0"`——这是 Schema 表达不了的「写时规则」，列为实现验证项（§10.3）。
+Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也**不**限制主版本号（`^1\.` 这类前缀约束会把 `2.0` 变成语法错误，与本契约的语义分层矛盾）。宽容读与主版本支持范围都是**装载器语义**；把缺失写成 Schema 必填、或把 `^1\.` 写进 Schema，都会让「宽容读」和「`2.0` → unsupported」与机器校验互相矛盾。写入形态由装载器保证必含 `"1.0"`——这是 Schema 表达不了的「写时规则」，列为实现验证项（§10.3）。
 
 ### 5.4 写回不降级
 
@@ -197,11 +205,42 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 
 | 方案 | 规范写入 | 读取兼容 | 优点 | 兼容影响 | 受影响 Task |
 |---|---|---|---|---|---|
-| **A. 字符串 + 整数 1 legacy（当前草案推荐）** | `"1.0"`（`major.minor`） | 整数 `1` → 视为 `"1.0"`（§5.2 阶段 1） | 可表达未知 minor；可与 NLU §7 的「保留未知 minor」衔接；旧提案文件可直接打开 | Schema 必须允许阶段 1 先归一；Schema 的 `type: string` 与 legacy 整数读取需靠阶段 1 调和；写回会把整数 1 改写为字符串（文件差异需提示） | 117-A（读层）、121（判定函数）、122（迁移器会把旧形态规整为字符串） |
-| **B. 纯整数 1** | `1` | 只接受整数 1 | 与 NLU §7 现行表述（`project.json schemaVersion = 1`）字面一致 | 无法表达次版本；未来兼容只能新增字段或提升主版本；与「未知 minor 保留」策略冲突 | 121（版本函数改为整数）、122（迁移语义）、Schema 与全部示例（当前 10 个）重写 |
+| **A. 字符串 + 整数 1 legacy（当前草案推荐）** | `"1.0"`（`major.minor`） | 整数 `1` → 视为 `"1.0"`（§5.2 阶段 1） | 可表达未知 minor；可与 NLU §7 的「保留未知 minor」衔接；旧提案文件可直接打开；Schema 只做语法，`2.0` 的语义拒绝不依赖 Schema | Schema 必须允许阶段 1 先归一（Schema 本身仍声明 `type: string`）；写回会把整数 1 改写为字符串（文件差异需提示）；`2.0` 由阶段 3 拒绝，错误层需可区分 | 117-A（读层）、121（判定函数）、122（迁移器会把旧形态规整为字符串） |
+| **B. 纯整数 1** | `1` | 只接受整数 1 | 与 NLU §7 现行表述（`project.json schemaVersion = 1`）字面一致 | 无法表达次版本；未来兼容只能新增字段或提升主版本；与「未知 minor 保留」策略冲突 | 121（版本函数改为整数）、122（迁移语义）、Schema 与全部示例（当前 11 个）重写 |
 | **C. 纯字符串（拒绝整数 1）** | `"1.0"` | 只接受字符串；整数 1 视为 malformed | 实现最简单、Schema 无需阶段 1 | 旧提案文件（整数 1）会被拒绝，需要迁移器或用户手工改文件；与「宽容读」承诺冲突 | 117-A、122（迁移入口必须存在） |
 
-**结论**：本草案仍推荐 A，但 **C-01 未裁定**；在 Owner 书面裁定前，Schema 的 `pattern`、阶段 1 归一与三个方案的示例均保持现状，任何选择都必须同步修改 §5.1/§5.2、Schema 与示例，并登记到 Task 121/122。
+**结论**：本草案仍推荐 A，但 **C-01 未裁定**。本轮已把「版本语法」与「版本语义」在 Schema/装载器之间分层，这是 A 方案下也必须成立的实现次序；它**不**等于批准 A，也不预设 B/C 被否决。在 Owner 书面裁定前，Schema、阶段 1 归一、本表与 §5.6 矩阵均视为暂定实现，任何选择都必须同步修改 §5.1/§5.2/§5.6、Schema 与示例，并登记到 Task 121/122。
+
+### 5.6 版本矩阵：Schema 语法失败 vs 装载器语义拒绝（P2-R3 第二轮新增）
+
+本表是本轮修复的验收核心：同一份 `schemaVersion` 输入，必须能明确判定它失败在哪一层。矩阵共 **22 个用例**，由校验脚本逐条断言（§10.4）。「Schema」列取阶段 2 的结果；「装载器」列取阶段 3 的语义结果；整数 `1` 的 Schema 结果区分「raw」与「阶段 1 归一后」。
+
+| # | 输入 | Schema（阶段 2） | 装载器（阶段 3） | 诊断 / 严重度 / 退出码 |
+|---|---|---|---|---|
+| 1 | 缺失 | 通过 | 宽容读 | `nls-proj-version-missing` / warning / 0 |
+| 2 | `"1.0"` | 通过 | 接受 | 无 / — / 0 |
+| 3 | `"1.3"` | 通过 | minor warning | `nls-proj-version-minor-unknown` / warning / 0 |
+| 4 | `"1.10"` | 通过 | minor warning | 同上 / warning / 0 |
+| 5 | 整数 `1` | raw `type` 失败；阶段 1 归一后通过 | legacy 接受 | `nls-proj-version-legacy` / info / 0 |
+| 6 | `"2.0"` | **通过** | **unsupported 拒绝** | `nls-proj-version-unsupported` / error / 3 |
+| 7 | `"0.9"` | **通过** | **unsupported 拒绝** | 同上 / error / 3 |
+| 8 | `"1.0.0"` | `pattern` 失败 | 不执行 | `nls-proj-version-malformed` / error / 3 |
+| 9 | `"v1"` | `pattern` 失败 | 不执行 | 同上 |
+| 10 | `""` | `minLength`（或 `pattern`）失败 | 不执行 | 同上 |
+| 11 | `"01.0"` | `pattern` 失败 | 不执行 | 同上 |
+| 12 | `"1."` | `pattern` 失败 | 不执行 | 同上 |
+| 13 | `".1"` | `pattern` 失败 | 不执行 | 同上 |
+| 14 | `"1.00"` | `pattern` 失败 | 不执行 | 同上 |
+| 15 | 字符串 `"1"` | `pattern` 失败 | 不执行 | 同上 |
+| 16 | `2`（整数） | `type` 失败 | 不执行 | 同上 |
+| 17 | `1.5`（数字） | `type` 失败 | 不执行 | 同上 |
+| 18 | `true` | `type` 失败 | 不执行 | 同上 |
+| 19 | `null` | `type` 失败 | 不执行 | 同上 |
+| 20 | `[]` | `type` 失败 | 不执行 | 同上 |
+| 21 | `{}` | `type` 失败 | 不执行 | 同上 |
+| 22 | `"1.0000000000000000"`（19 字符） | `maxLength` 失败 | 不执行 | 同上 |
+
+**判定纪律**：第 6/7 行是本轮修复目标——若某实现对 `"2.0"` 报 `malformed`（Schema 或语法错误），即为**实现错误**，不是契约允许的变体。第 5 行的 raw `type` 失败同样不是矛盾：契约规定阶段 1 在阶段 2 之前（§5.2）。C-01 若改选其他版本形态，本表与 Schema、示例必须整体重写，届时不得把本表当作已批准事实。
 
 ## 6. 路径、数据源与安全边界
 
@@ -306,6 +345,28 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 
 **声明边界**：上表「Schema + 装载器」的用例由 §10.4 的校验脚本覆盖；「仅装载器」的用例**尚未实现、尚未测试**，只能作为 Task 121 的验收项，不能据本契约声称已通过安全测试。
 
+### 6.7 路径规则逐项复核（P2-R3 第二轮）
+
+本节记录 R3-B 对 §6.1/§6.3 与 Schema `$defs` 的逐项复核。**Schema 列是本轮真实执行的断言结果**（13 项探针，全部 PASS，见 §10.4 路径探针行）；「装载器」列仍属未来实现项，本契约不声称已测试。
+
+| # | 用例 | 契约要求 | Schema 实测 | 装载器待测 |
+|---|---|---|---|---|
+| 1 | `gameRoot` 为项目外绝对路径 `D:/Games/DELTARUNE` | 允许（游戏安装可在项目根外） | 通过 | `path-absolute`（info）、存在/可读 |
+| 2 | `dataWin` 为项目外绝对路径 | 允许 | 通过 | `dataWin` 解析、`not-file` |
+| 3 | `mods[].path` 绝对 `C:/mods/tw` | 拒绝 | 失败 `/mods/0/path` · `pattern` | `mod-path-absolute` |
+| 4 | `mods[].path` 盘符相对 `C:tw` | 拒绝 | 失败同上 | `path-drive-relative` |
+| 5 | `mods[].path` 前导分隔符 `/abs` | 拒绝 | 失败同上 | 同上 |
+| 6 | `mods[].path` 含 `..` 文本 `mods/a..b` | 拒绝（文本级） | 失败同上 | `path-escape` |
+| 7 | `mods[].path` 穿越 `mods/../tw` | 拒绝 | 失败同上 | `path-escape` |
+| 8 | `mods[].path` 正常 `mods/example.ntlmod` | 允许 | 通过 | 项目内包含性 |
+| 9 | UNC `\\server\share\DELTARUNE` | 拒绝 | 失败 `/dataSource/gameRoot` · `pattern` | `path-invalid` |
+| 10 | 设备前缀 `\\?\D:\Games` | 拒绝 | 失败同上 | `path-invalid` |
+| 11 | `kind = "custom"` 且无 `gameRoot`/`dataWin` | 拒绝 | 失败 `/dataSource` · `anyOf` | `datasource-unresolved` |
+| 12 | 顶层未知字段 | 允许并保留 | 通过 | `unknown-field`（hint）、写回保留 |
+| 13 | `gameRoot` 空串 | 拒绝 | 失败 `minLength`/`pattern` | `path-invalid` |
+
+**复核结论**：本轮**未发现** Schema 路径规则的确定性错误；第 3–7、9–11、13 行的拒绝均由本轮脚本断言实际命中预期位置与关键字。路径安全（规范化、真实路径、重解析点逃逸、`mods` 包含性）**仍只有设计、没有实现与测试**，不得据本节声称安全已通过（§6.6 声明边界、§10.3）。
+
 ## 7. 诊断契约（project.json 相关）
 
 ### 7.1 信封与 location
@@ -323,11 +384,11 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 
 | 码 | severity | 触发 | location 示例 |
 |---|---|---|---|
-| `nls-proj-version-missing` | warning | 文件无 `schemaVersion` | `""` |
-| `nls-proj-version-legacy` | info | 读到旧的整数 `1` | `/schemaVersion` |
-| `nls-proj-version-minor-unknown` | warning | `1.x` 且 x > 当前 minor | `/schemaVersion` |
-| `nls-proj-version-unsupported` | error | 主版本 > 1 | `/schemaVersion` |
-| `nls-proj-version-malformed` | error | 非 `major.minor` 字符串（整数 1 除外） | `/schemaVersion` |
+| `nls-proj-version-missing` | warning | 文件无 `schemaVersion`（Schema 不 required；阶段 3 宽容读） | `""` |
+| `nls-proj-version-legacy` | info | 读到旧的整数 `1`（阶段 1 归一） | `/schemaVersion` |
+| `nls-proj-version-minor-unknown` | warning | `1.x` 且 x > 当前 minor（阶段 3） | `/schemaVersion` |
+| `nls-proj-version-unsupported` | error | 主版本 ≠ 1（如 `"2.0"`、`"0.9"`）；Schema 通过后由阶段 3 拒绝 | `/schemaVersion` |
+| `nls-proj-version-malformed` | error | Schema 语法/类型失败（`pattern`/`minLength`/`maxLength`/`type`），或阶段 1 未能归一的非字符串形态；整数 1 除外 | `/schemaVersion` |
 | `nls-proj-required-field-missing` | error | `id`/`displayName`/`dataSource` 缺失 | `""` |
 | `nls-proj-field-type` | error | 已知字段类型不符 | 字段 pointer |
 | `nls-proj-field-invalid` | error | 已知字段值非法（空 displayName 等；`id` 专用码见下一行） | 字段 pointer |
@@ -373,7 +434,7 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 
 | 字段/规则 | 117-A 可定 | 等 118 | 等 120 | 等 121 |
 |---|---|---|---|---|
-| `schemaVersion` 形态与读层判定 | ✅（草案） | | | 版本判定唯一实现归 121（B-02） |
+| `schemaVersion` 形态与读层判定 | ✅（Schema 语法 + 语义分层草案） | | | 版本语义判定唯一实现归 121（B-02）；22 用例矩阵见 §5.6 |
 | `id` / `displayName` | ✅ | | | 唯一性检查归 121 |
 | `dataSource.kind/gameRoot/dataWin` | ✅（结构与解析顺序） | | | 解析实现/错误码归 121 |
 | `mods[]` | ✅（结构） | | | mod 加载语义属 Task 83/Phase 3 |
@@ -412,12 +473,14 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 
 ### 10.1 文件清单
 
+共 **11 个**示例：3 个 Schema 有效（`project-minimal`、`project-complete`、`project-valid-external-game-root`）+ 1 个 Schema 有效但语义层必须拒绝（`project-semantic-version-unsupported`）+ 7 个 Schema 无效。
+
 | 文件 | 作用 |
 |---|---|
-| `docs/contracts/schemas/project.schema.json` | Draft 2020-12 结构 Schema（`urn:neutraled:project.schema:1.0-proposed`） |
+| `docs/contracts/schemas/project.schema.json` | Draft 2020-12 结构 Schema（`urn:neutraled:project.schema:1.0-proposed`）；`schemaVersion` 只做语法校验 |
 | `docs/contracts/examples/project-minimal.json` | 最小有效示例（必填字段 + 推荐显式写出的 `schemaVersion`） |
 | `docs/contracts/examples/project-complete.json` | 完整有效示例（含 `languageUnits` 占位、mods、settings、未知字段保留演示） |
-| `docs/contracts/examples/project-invalid-version.json` | 版本无效示例（`"2.0"`，应在 `/schemaVersion` 的 `pattern` 失败） |
+| `docs/contracts/examples/project-invalid-version.json` | 版本**语法**无效示例（`"v1"`，应在 `/schemaVersion` 的 `pattern` 失败） |
 | `docs/contracts/examples/project-invalid-path.json` | 路径无效示例（`..` 穿越，应在 `/dataSource/gameRoot` 的 `pattern` 失败） |
 | `docs/contracts/examples/project-valid-external-game-root.json` | 有效示例：`kind = "custom"` + 项目根之外的绝对 `gameRoot`（验证「游戏安装可在项目根外」） |
 | `docs/contracts/examples/project-invalid-unc.json` | UNC 前缀（应在 `/dataSource/gameRoot` 的 `pattern` 失败） |
@@ -425,12 +488,13 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | `docs/contracts/examples/project-invalid-mod-absolute.json` | `mods[0].path` 绝对路径（应在 `/mods/0/path` 的 `pattern` 失败） |
 | `docs/contracts/examples/project-invalid-mod-leading-slash.json` | `mods[0].path` 单前导分隔符 `/abs`（应在 `/mods/0/path` 的 `pattern` 失败） |
 | `docs/contracts/examples/project-invalid-custom-missing.json` | `kind = "custom"` 且无 `gameRoot`/`dataWin`（应在 `/dataSource` 的 `allOf.if.then.anyOf` 失败） |
+| `docs/contracts/examples/project-semantic-version-unsupported.json` | Schema 语法有效、语义层必须拒绝的示例（`"2.0"`；Schema 应通过，阶段 3 必须给 `nls-proj-version-unsupported`，exit 3） |
 
 ### 10.2 字段追溯表
 
 | 字段 | Schema 位置 | 示例 | 未来测试（T2-2/T2-3） |
 |---|---|---|---|
-| `schemaVersion` | `properties.schemaVersion.pattern` | minimal/complete/invalid-version | 版本矩阵：缺失/1.0/1.3/整数 1/2.0/非法形态 |
+| `schemaVersion` | `properties.schemaVersion.pattern` | minimal/complete/semantic-version-unsupported/invalid-version | 22 用例矩阵（§5.6）：Schema 语法失败 vs 阶段 3 语义拒绝 |
 | `id` | `properties.id.pattern` | minimal/complete | 非法 id、重复 id |
 | `displayName` | `properties.displayName` | minimal/complete | 空串、纯空白、超长 |
 | `dataSource` | `properties.dataSource` | minimal/complete/invalid-path | 缺 `kind`、非法 `kind`、路径穿越 |
@@ -445,7 +509,7 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 
 ### 10.3 JSON Schema 无法表达的语义（实现验证项）
 
-1. 缺失 `schemaVersion` 的宽容读（Schema 只约束出现时的形态）。
+1. 缺失 `schemaVersion` 的宽容读（Schema 只约束出现时的形态与语法）。
 2. 写时必填与「写回不降级」。
 3. 未知字段的写回保留（Schema 只允许，不保证保留）。
 4. 项目根解析、绝对/相对允许根、`..` 文本级拒绝、盘符相对、UNC/设备、重解析点逃逸与绝对路径 reparse 报告（§6.1–6.3/§6.6）。
@@ -454,16 +518,20 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 7. 诊断码选择、严重度与排序、退出码映射。
 8. 原子保存与失败回滚。
 9. Schema 的防滥用上限（`maxItems: 100000`、`maxLength: 512`、`dataWinPath minLength: 5`）与 `additionalProperties: true` 的保留语义（§4.1 附注）；`default` 是注释性关键字，不构成写回。
+10. **Schema 通过但语义拒绝的路径**：`"2.0"`/`"0.9"` 必须到达阶段 3 并产生 `nls-proj-version-unsupported`（exit 3）；实现不得让 Schema 提前把更高主版本判成 `malformed`（§5.6）。
 
 ### 10.4 实际校验记录
 
-校验器：`jsonschema 4.23.0`（Draft 2020-12 实现），Python 3.12.14；依赖安装在临时目录（`PYTHONPATH` 指向，未修改系统环境、未写入仓库）。Schema 元校验 `Draft202012Validator.check_schema` → OK。
+校验器：`jsonschema 4.23.0`（Draft 2020-12 实现），Python 3.12.14；依赖安装在临时目录（`PYTHONPATH` 指向，未修改系统环境、未写入仓库）。Schema 元校验 `Draft202012Validator.check_schema` → OK（Draft 2020-12）。
+
+**表 1：示例（11 个）**
 
 | 示例 | 预期 | 实际 | 错误数 | 错误位置（path）与 keyword |
 |---|---|---|---|---|
 | project-minimal.json | VALID | VALID | 0 | — |
 | project-complete.json | VALID | VALID | 0 | — |
 | project-valid-external-game-root.json | VALID | VALID | 0 | — |
+| project-semantic-version-unsupported.json | VALID（Schema） | VALID | 0 | —（语义拒绝在阶段 3，不在 Schema） |
 | project-invalid-version.json | INVALID | INVALID | 1 | `/schemaVersion` · `pattern` |
 | project-invalid-path.json | INVALID | INVALID | 1 | `/dataSource/gameRoot` · `pattern` |
 | project-invalid-unc.json | INVALID | INVALID | 1 | `/dataSource/gameRoot` · `pattern` |
@@ -472,14 +540,31 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | project-invalid-mod-leading-slash.json | INVALID | INVALID | 1 | `/mods/0/path` · `pattern` |
 | project-invalid-custom-missing.json | INVALID | INVALID | 1 | `/dataSource` · `anyOf` |
 
-命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_project_examples_v2.py`；结果 `RESULT: OK cases=10 failures=0`，真实退出码 0。脚本对每个 INVALID 用例断言「预期错误位置 + keyword」实际出现，而非只看文件是否失败。
+**表 2：版本矩阵（22 用例，逐条见 §5.6）**
 
-**行数统计口径（P2-R3 修正）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF、.NET `File.ReadAllLines`、`git show | wc -l` 一致）分别为 **0.1.0 版本的 364 行**与 **115 行**；本 0.2.1 版本按同一口径实测为 **MODEL 500 行 / DECISIONS 123 行 / Schema 161 行**（提交前实测）。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 Git blob/LF 行数为准。GitHub 网页本次未能成功读取（本机 HTTPS 探测超时），因此不引用网页行数；等价的 Git 对象计数见本表与本地报告。
-> 原始输出由本轮校验脚本现场生成（脚本与日志在仓库外临时目录，不提交）；上表为脚本实际运行结果。人工阅读不算机器校验通过。
+| 层 | 用例数 | 实际结果 |
+|---|---|---|
+| 阶段 2（Schema）通过 | 7 | 缺失、`"1.0"`、`"1.3"`、`"1.10"`、`"2.0"`、`"0.9"`、整数 `1` 经阶段 1 归一后——全部通过 |
+| 阶段 2（Schema）拒绝 | 15 | `"1.0.0"`、`"v1"`、`""`、`"01.0"`、`"1."`、`".1"`、`"1.00"`、字符串 `"1"`、`2`、`1.5`、`true`、`null`、`[]`、`{}`、19 字符版本串——全部按预期在 `pattern`/`minLength`/`maxLength`/`type` 失败 |
+| 阶段 3（语义） | 22 | 全部符合 §5.6 的 code / severity / exit code：`"2.0"`/`"0.9"` → `unsupported`/error/3；`"1.3"`/`"1.10"` → `minor-unknown`/warning/0；整数 1 → `legacy`/info/0；其余非法形态 → `malformed`/error/3 |
+| raw 整数 `1` 的层级次序 | 1 | 直接跑 Schema 为 `type` 失败；阶段 1 归一后通过（契约规定的预期次序，不是矛盾） |
+
+**表 3：路径探针（13 项，对应 §6.7）**：13/13 PASS。拒绝类 10 项均命中预期位置与 keyword：`mods[0].path` 绝对/盘符相对/前导分隔符/`..` 文本/穿越 → `/mods/0/path` · `pattern`；UNC/设备前缀/空串 → `/dataSource/gameRoot` · `pattern`（空串为 `minLength`）；custom 缺路径 → `/dataSource` · `anyOf`。允许类 3 项（项目外绝对 `gameRoot`、项目外绝对 `dataWin`、未知字段）均通过。
+
+**表 4：文档一致性（16 项）**：16 项 = 示例清单 3 项（§10.1 中 11 个文件均出现、计数一致）、Schema 版本 pattern 在文档中出现 1 项、`"2.0"` 与 `nls-proj-version-unsupported` 同现 1 项、DECISIONS 的 A/B/C 计数 1 项、C-01..C-07 小节各 1 项（7 项）、「阻塞契约冻结 / 阻塞生产实现 / 批准措辞」关键词各 1 项（3 项）。全部 PASS。
+
+命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_v3.py <worktree>`；原始输出 `RESULT: OK checks=87 failures=0`，**真实退出码 0**。脚本对每个 INVALID 用例断言「预期错误位置 + keyword」实际出现，而非只看文件是否失败；矩阵逐条断言 Schema 结果与语义结果，而非只看示例通过。
+
+**迭代记录（如实保留）**：首次运行（DECISIONS 尚未补 C 字段时）输出 `RESULT: FAIL cases=56 failures=3`（当时脚本用硬编码 `cases=56` 口径，现已改为动态 `checks` 计数）、退出码 1，3 个失败均为 `decision_pack_keyword:*` 计数为 0；补写 C 决策摘要与各小节字段后复跑为 0 失败、退出码 0。Schema/矩阵/路径探针在两次运行中均全部通过。
+
+**行数统计口径（P2-R3 修正，本轮更新）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF `splitlines()`、.NET `File.ReadAllLines`、`git show | wc -l` 一致）0.1.0 版本为 364/115 行，0.2.1 版本为 500/123/161 行。本节写入前的 0.2.2 主体实测：**MODEL 566 行 / DECISIONS 184 行 / Schema 162 行**；字节数 55,979 / 24,077 / 9,110；SHA-256 前 16 位 `84DE5D7A51BFB933` / `21B113520724E4A0` / `914A68640B798607`（文件不能包含自身哈希，写入本记录后的最终 SHA 以交付报告与 `git show` 为准）。写入本记录后的最终提交对象为 **MODEL 586 行 / DECISIONS 184 行 / Schema 162 行**。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 LF 行数为准。GitHub 网页本次仍未成功读取（本机 HTTPS 探测超时），因此不引用网页行数。
+
+**机器验证的边界**：以上全部是 **Schema 与测试模型** 的验证。当前没有生产装载器，因此 `nls-proj-version-unsupported` 的**真实实现**、路径规范化/真实路径/重解析点逃逸/`mods` 包含性、原子写回与失败回滚**均未实现、未测试**；不得把本节当作这些能力的通过证据（§6.6、§10.3）。人工阅读不算机器校验通过。
+> 原始输出由本轮校验脚本现场生成（脚本与日志在仓库外临时目录，不提交）；上表为脚本实际运行结果。
 
 ## 11. 未决事项
 
-见 `docs/contracts/PROJECT_MODEL_DECISIONS.md`：A 类 **12** 项（实施者可定；仅为推荐，待实现评审确认）、B 类 **11** 项（与既有契约协调）、C 类 **7** 项（需 Owner 裁定，**全部未裁定**；C-01..C-07 均影响本契约冻结或实现范围，C-04 影响写回实现）。本契约冻结前必须关闭或显式降级 C 类与 B 类阻塞项。
+见 `docs/contracts/PROJECT_MODEL_DECISIONS.md`：A 类 **12** 项（实施者可定；仅为推荐，待实现评审确认）、B 类 **11** 项（与既有契约协调；逐项状态与证据等级见该文件「B 类逐项状态」表）、C 类 **7** 项（需 Owner 裁定，**全部未裁定**；C-01..C-07 均影响本契约冻结或实现范围，C-04 影响写回实现）。本轮把版本语法/语义分层实现为 C-01 下的**暂定分支**，不构成对 C-01 的裁定。本契约冻结前必须关闭或显式降级 C 类与 B 类阻塞项。
 
 ## 12. 参考
 
@@ -498,3 +583,4 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | 2026-12-07 | 初稿（`0.1.0-proposed`）：字段语义、版本策略、路径规则、117-A/B/C 边界、所有权提案、诊断码草案、Schema + 4 示例及实际校验记录。状态 Proposed，未批准、未冻结。 |
 | 2026-12-07 | P2-R3 审计修补（`0.2.1-proposed`）：§4.1 通配码族改为具体码、§7.2 增 `nls-proj-id-invalid`；Schema 三 pattern 收紧单前导分隔符并新增第 10 个示例；§3 引用改为 NLU BL-07；§7.1 排序键与 NLU 的冲突登记 B-11；GameData 所有权/Project 命名与 NLU 的差异登记 B-10；§10.1/10.2/10.4 同步 10 例；§11 B 类 11 项、C 类全部未裁定（含 C-04）；来源路径与行数口径修正。 |
 | 2026-12-07 | P2-R3 修订（`0.2.0-proposed`）：新增 §1.3 来源可复核性；重写 §6（三类路径基准/允许根/绝对路径、文本级 `..`、重解析点、数据源顺序、`--project-check` 禁探测、测试设计）；新增 §5.2 校验阶段与 §5.5 三形态兼容影响；修正决策引用（A-08/A-09/C-05/C-06）与 A 类计数 12；Schema 增加盘符相对拒绝与 custom 条件；新增 5 个边界示例（共 9 个）并重跑校验；修正行数统计口径。仍为 Proposed，未批准、未冻结。 |
+| 2026-12-08 | P2-R3 第二轮（`0.2.2-proposed`）：修复版本兼容与 Schema 的确定性矛盾——Schema 的 `schemaVersion` 由 `^1\.[0-9]+$` 改为纯语法 `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`，使 `"2.0"`/`"0.9"` 通过 Schema 后由阶段 3 以 `nls-proj-version-unsupported` 拒绝；`project-invalid-version.json` 改为 `"v1"`，新增 `project-semantic-version-unsupported.json`（共 11 个示例）；重写 §4.2/§5.1/§5.2/§5.3/§5.5，新增 §5.6 版本矩阵；新增 §6.7 路径规则逐项复核；§7.2/§8.2/§10/§11 同步；DECISIONS 增加 Owner 决策包与 B 类状态表。仍为 Proposed，未批准、未冻结。 |
