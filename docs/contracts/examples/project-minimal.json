@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sample-minimal",
+  "displayName": "Sample Minimal Project",
+  "dataSource": {
+    "kind": "steam",
+    "gameRoot": "D:/Games/DELTARUNE"
+  }
+}

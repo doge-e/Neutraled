@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sample-complete",
+  "displayName": "Sample Complete Project",
+  "dataSource": {
+    "kind": "custom",
+    "gameRoot": "D:/Games/DELTARUNE",
+    "dataWin": "D:/Games/DELTARUNE/data.win"
+  },
+  "languageUnits": [
+    { "unitId": "script/ntl_tok", "kind": "gml" },
+    { "unitId": "lang/ch1/dialogue", "kind": "ntl" }
+  ],
+  "mods": [
+    { "path": "mods/example.mod", "enabled": true },
+    { "path": "mods/example-off.mod", "enabled": false }
+  ],
+  "settings": {
+    "autoDetectDataSource": false
+  },
+  "x-unknown-field": {
+    "note": "unknown top-level fields must survive load/save round-trip"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "2.0",
+  "id": "sample-invalid-version",
+  "displayName": "Sample Invalid Version",
+  "dataSource": {
+    "kind": "steam",
+    "gameRoot": "D:/Games/DELTARUNE"
+  }
+}

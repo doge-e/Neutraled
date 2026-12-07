@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:neutraled:project.schema:1.0-proposed",
+  "$comment": "Proposed — Not Approved — Not Frozen. Draft for Task117-A review only. Not a frozen contract, not an implementation authorization. See docs/contracts/PROJECT_MODEL.md and docs/contracts/PROJECT_MODEL_DECISIONS.md.",
+  "title": "Neutraled project.json (project model, schemaVersion 1.x)",
+  "description": "Structural schema for Neutraled project files. Validates the normalized write form. Semantic rules that JSON Schema cannot express (missing-version tolerance, minor-version warning policy, unknown-field preservation, project-root resolution, .ntl/ location, duplicate-id and cycle detection, path reparse-point checks) are specified in docs/contracts/PROJECT_MODEL.md and must be enforced by the loader/validator (Task 121).",
+  "type": "object",
+  "required": ["id", "displayName", "dataSource"],
+  "additionalProperties": true,
+  "properties": {
+    "schemaVersion": {
+      "description": "Project file schema version as a dotted major.minor string. Only major version 1 is accepted by this schema. Missing version: the loader treats the file as 1.0 and emits a warning (tolerance not expressible here). Higher major versions: rejected with a project diagnostic and exit code 3.",
+      "type": "string",
+      "maxLength": 16,
+      "pattern": "^1\\.[0-9]+$",
+      "examples": ["1.0"]
+    },
+    "id": {
+      "description": "Stable project identity. Lowercase ASCII, starts with letter or digit, may contain '.', '_', '-'. Never derived from displayName, path or timestamp; changing it is a project-identity change. Uniqueness across open projects is checked by Task 121, not by this schema.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "examples": ["sample-complete"]
+    },
+    "displayName": {
+      "description": "Human-readable project name. Free text, may be localized. Whitespace-only or control-character-only values are rejected by the loader (not expressible here).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "dataSource": {
+      "description": "Where the game data this project works on comes from. The project file never copies game files; it only names a data source.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": true,
+      "properties": {
+        "kind": {
+          "description": "steam = the installed Steam build of DELTARUNE (App ID 1671210); custom = a caller-supplied installation path. No other kinds are defined in 1.x.",
+          "enum": ["steam", "custom"]
+        },
+        "gameRoot": {
+          "$ref": "#/$defs/path",
+          "description": "Directory that contains data.win and the chapter archives. Relative values resolve against the project root; absolute values are permitted but flagged as a portability risk by the validator."
+        },
+        "dataWin": {
+          "$ref": "#/$defs/dataWinPath",
+          "description": "Optional explicit path to data.win. When omitted, the loader resolves <gameRoot>/data.win. The file must exist and be readable at load time; a missing file is a load error (exit 3), not a schema error."
+        }
+      }
+    },
+    "languageUnits": {
+      "description": "117-B integration point. Element semantics (unitId, kind, identity, ordering, fingerprint) are owned by the Task118 LanguageUnit contract and are NOT defined here. For 117-A the array may be absent or empty; elements are opaque objects that the loader must preserve on write-back.",
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "mods": {
+      "description": "Mod references declared by the project. This task does not define mod loading, manifest validation or enable/disable semantics beyond the fields listed here.",
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": true,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/relativePath",
+            "description": "Project-root-relative path to a mod directory or .ntlmod container. Absolute paths and parent traversal are rejected."
+          },
+          "enabled": {
+            "description": "Declared enablement state; defaults to true when omitted. The loader must not write this file back merely because it defaulted the value.",
+            "type": "boolean",
+            "default": true
+          }
+        }
+      }
+    },
+    "settings": {
+      "description": "Tool settings scoped to this project. Unknown keys must be preserved on write-back. Semantics of known keys are proposals, not approved behavior.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "autoDetectDataSource": {
+          "description": "Proposal: when true and dataSource is absent, the loader may probe the standard Steam library layout. Default false keeps project loading independent of machine state and is the recommended value for review.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  },
+  "$defs": {
+    "path": {
+      "description": "A filesystem path. Either project-root-relative or absolute (Windows drive form). Leading double separators (UNC/device forms) and any '..' segment are rejected. This is a deliberately conservative structural rule; the loader must additionally resolve the path and verify containment, type and reparse points.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?![\\\\/]{2})(?!.*\\.\\.).*$"
+    },
+    "relativePath": {
+      "description": "A strictly project-root-relative path: no drive letter, no UNC/device prefix, no '..' segment.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?![A-Za-z]:)(?![\\\\/]{2})(?!.*\\.\\.).*$"
+    },
+    "dataWinPath": {
+      "description": "A path whose final name ends in '.win'. Existence, readability and 'is the renamed data.win' checks are load-time validations.",
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 512,
+      "pattern": "^(?![\\\\/]{2})(?!.*\\.\\.).*\\.win$"
+    }
+  }
+}
