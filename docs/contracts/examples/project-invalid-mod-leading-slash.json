@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sample-invalid-mod-leading-slash",
+  "displayName": "Invalid Mod Leading Slash",
+  "dataSource": {
+    "kind": "steam"
+  },
+  "mods": [
+    {
+      "path": "/abs"
+    }
+  ]
+}

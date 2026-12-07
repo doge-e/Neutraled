@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sample-invalid-mod-absolute",
+  "displayName": "Sample Invalid Absolute Mod Path",
+  "dataSource": {
+    "kind": "custom",
+    "gameRoot": "D:/Games/DELTARUNE"
+  },
+  "mods": [
+    {
+      "path": "C:/mods/tw"
+    }
+  ]
+}

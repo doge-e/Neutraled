@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sample-invalid-unc",
+  "displayName": "Sample Invalid UNC Path",
+  "dataSource": {
+    "kind": "custom",
+    "gameRoot": "\\\\server\\share\\DELTARUNE"
+  }
+}

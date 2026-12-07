@@ -4,10 +4,11 @@
 |---|---|
 | 文档 ID | T2 契约候选：Project Model（对应 Task117-A） |
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约版本 | `nls-project-model/0.1.0-proposed` |
+| 契约版本 | `nls-project-model/0.2.1-proposed` |
 | Schema 版本 | `project.schema/1.0-proposed`（`urn:neutraled:project.schema:1.0-proposed`） |
-| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-07 核对） |
+| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-07 核对）；本修订基于远端分支 `task/p2-r2-task117-project-model-contract` 的上一版提交 `9570698`（P2-R3 修订） |
 | 依赖 | Task118 LanguageUnit（117-B）、Task120 ProjectContext（117-C）、Task121 Validation（版本判定/装载器） |
+| 引用来源 | 见 §1.3：`NLS_LANGUAGE_UNIT.md` / `ROADMAP.md` / `PROJECT_DEFINITION.md` 均**不能从公开远端复核**，仅作设计输入，不表述为已核实事实 |
 | 效力 | 本文件是 Task117-A 的设计草案。它**不**构成批准、冻结、实现授权，也**不**改变任何 Gate；所有条目在被 Owner 书面批准并去掉 `-proposed` 之前均无约束力。 |
 
 > 本文件不写生产 C#、不修改 `csproj`、不实现装载器、不触碰任何游戏文件。示例路径 `D:/Games/DELTARUNE` 为虚构占位，不代表任何真实机器布局。
@@ -18,10 +19,10 @@
 
 1. `project.json` 的**位置与发现规则**、顶层字段集合、每个字段的类型/必填性/默认值/约束/空值与非法输入处理。
 2. **版本兼容策略**：缺失版本、当前版本、可兼容次版本、更高主版本、非法形态、写回规则。
-3. **路径与数据源语义**：相对路径基准、绝对/UNC/设备路径、`..` 穿越、不存在/不可读/类型不符、外部 `data.win` 引用、项目根与 `.ntl/` 职责。
+3. **路径与数据源语义**：三类路径字段（`gameRoot`/`dataWin`/`mods[].path`）的基准与允许根、绝对/UNC/设备/盘符相对路径、`..` 文本级拒绝、重解析点、不存在/不可读/类型不符、外部 `data.win` 引用、项目根与 `.ntl/` 职责。
 4. **Task117-A/B/C 的内容边界**与字段级依赖表。
 5. **Project / EditorDocument / GameData 的所有权与生命周期**提案。
-6. **诊断类别与诊断码**（复用 `nls-diagnostic/1.0.0` 信封）。
+6. **诊断类别与诊断码**（复用 `nls-diagnostic/1.0.0-proposed` 信封）。
 7. 与 Schema、示例、未来测试的**字段追溯表**。
 
 ### 1.2 本契约不定义什么（非目标）
@@ -36,6 +37,19 @@
 | 源文件写回、IR 序列化、运行时行为 | Phase 3+ |
 | 游戏文件、存档、`dr.ini`、Mods 目录的任何写入 | 永久非目标（部署走既有事务协议） |
 
+### 1.3 引用来源与可复核性（P2-R3 新增）
+
+本草案引用四类本地来源。它们在本文写作时**不在 `origin/main` 的树中**，因此不能作为「已核实的公开基线」；其中的行号只是本地快照的定位提示，冲突时以文件实际内容为准。
+
+| 来源 | 本修订使用的版本 | 公开远端可读 | 可复核凭据 | 复核条件 |
+|---|---|---|---|---|
+| `docs/contracts/NLS_LANGUAGE_UNIT.md` | 本地未跟踪文件（不在任何分支）；44,991 B / 427 行；SHA-256 `3c44f70e290bcc7251d09208561fab84c9787b51e18d679e60bbc64c49251899` | 否 | 本地文件哈希 | 该文件被提交并推送到公开分支后，按 blob 复核 |
+| `docs/ROADMAP.md` | 本地分支 `task/p1-r2-r3` @ `ed73aeaa8c9eeb91df6d03304c0799d580c41814` 的 blob `2d1f5af1ca8a94094700187f19c9203c10f4dc64`；87,380 B / 959 行 | 否（分支未推送） | 本地 Git 对象 | 分支推送后按 blob 复核 |
+| `docs/PROJECT_DEFINITION.md` | 本地未跟踪文件；12,001 B / 164 行；SHA-256 `e3e49916d3bcea44c511f5052ceed2c79f1892802da23ee14c882d5bddd95959` | 否 | 本地文件哈希 | 该文件被提交并推送到公开分支后，按 blob 复核 |
+| `reports/*.md`（P2/RV 系列） | 本地 `reports/`；按仓库策略不提交 | 否 | — | 不适用，仅作背景，不作为事实来源 |
+
+**结论**：本契约只把这些内容当作设计输入与行号定位。任何依赖这些来源的规则若与本契约、Schema 或示例冲突，以本契约的显式规则为准，并登记为 B/C 类待复核项。
+
 ## 2. 术语
 
 | 术语 | 定义 |
@@ -46,6 +60,7 @@
 | **ProjectFile** | `project.json` 的内存表示（不可变快照）；不持有资源、不持有游戏数据。 |
 | **EditorDocument** | Studio 打开项目后的编辑上下文；**借用** ProjectFile 与 GameData，不拥有它们。 |
 | **GameData** | 从 `data.win` 解析出的只读游戏数据视图；由宿主加载并在进程级缓存。 |
+| **ProjectHost** | 打开项目、持有写锁并提供 Session 的宿主抽象（本契约暂用名；NLU BL-02 定义 Project/ProjectSnapshot/ProjectSession/ProjectContext 四型，命名冲突与取舍见 B-10）。 |
 | **Session** | 一次打开/检查/关闭的生命周期边界；借用视图，不负责释放被借用的对象。 |
 
 ## 3. 项目文件位置与发现
@@ -56,7 +71,7 @@
 | 位置 | 项目根下的 `project.json`；**不向上搜索**，不读父目录同名文件 | A-01 |
 | 显式优先 | 调用方显式给路径时以显式路径为准；未给时以「当前目录是否存在 `project.json`」判定，不递归探测 | A-05 的延伸 |
 | 多项目 | 一个进程可打开多个项目，每个项目独立；不共享可变对象 | 117-C |
-| `index/` | `index/*.json` 不是项目文件的真相来源；装载项目**不得**依赖或写回它（与既有 BL-04 一致） | 既有 Proposed 基线 |
+| `index/` | `index/*.json` 不是项目文件的真相来源；装载项目**不得**依赖或写回它（NLU BL-07，本地不可复核，见 §1.3） | 既有 Proposed 基线 |
 
 `.ntl/` 的写入内容与格式不属于本契约（属于锁/审计/缓存各自契约）。本契约只规定：**`project.json` 不声明、不引用 `.ntl/` 的路径；`.ntl/` 不出现在提交的仓库文件中。**
 
@@ -64,17 +79,19 @@
 
 ### 4.1 字段总表
 
-S = Schema 结构校验（`project.schema.json`），L = 装载器语义校验（Task 121 实现），— = 不适用。
+S = Schema 结构校验（`project.schema.json`，阶段 2），L = 装载器语义校验（Task 121 实现，阶段 3），— = 不适用。阶段顺序见 §5.2。
 
 | 字段 | JSON 类型 | 必填 | 默认值 | S 约束 | L 语义 | 缺失/空值/非法 | 诊断码 | 依据/待裁定 |
 |---|---|---|---|---|---|---|---|---|
-| `schemaVersion` | string | 读：否；写：是 | 缺失→`"1.0"` + warning | `^1\.[0-9]+$`，≤16 字符 | 主版本 1 才接受 | 缺失=宽容读；非字符串/非法形态=拒绝；major>1=拒绝 | `nls-proj-version-*` | §5；B-01/C-01 |
-| `id` | string | 是 | 无 | `^[a-z0-9][a-z0-9._-]*$`，1–64 | 稳定身份；跨项目唯一性由 121 检查 | 缺失=拒绝；大写/空格/Unicode=拒绝 | `nls-proj-id-invalid` | A-10；C-06 |
-| `displayName` | string | 是 | 无 | 1–128 字符 | 非空白，无控制字符；可本地化 | 缺失/空串/纯空白=拒绝 | `nls-proj-field-invalid` | A-11 |
-| `dataSource` | object | 是 | 无 | 见 §4.5 | 见 §6 | 缺失=拒绝；`kind` 非法=拒绝 | `nls-proj-datasource-*` | C-02 |
-| `languageUnits` | array | 否 | `[]` | 元素为 opaque object（117-A） | 117-B 定义元素语义；117-A 只保留 | 非数组=拒绝；元素非 object=拒绝 | `nls-proj-field-type` | 117-B；C-04 |
-| `mods` | array | 否 | `[]` | 元素 `{path, enabled?}`，`path` 为项目相对路径 | `enabled` 缺省 true（不因此回写）；mod 加载语义不属本契约 | 非数组/元素缺 path=拒绝；绝对路径/穿越=拒绝 | `nls-proj-mod-path-*` | 与 Task 83 无冲突 |
-| `settings` | object | 否 | `{}` | 已知键：`autoDetectDataSource` boolean | 未知键保留；不因默认值回写 | 非 object=拒绝 | `nls-proj-field-type` | A-03 |
+| `schemaVersion` | string | 读：否；写：是 | 缺失→`"1.0"` + warning | `^1\.[0-9]+$`，≤16 字符 | 主版本 1 才接受 | 缺失=宽容读；非字符串/非法形态=拒绝；major>1=拒绝 | `nls-proj-version-{missing,legacy,minor-unknown,unsupported,malformed}` | §5；B-01/C-01 |
+| `id` | string | 是 | 无 | `^[a-z0-9][a-z0-9._-]*$`，1–64 | 稳定身份；跨项目唯一性由 121 检查 | 缺失=拒绝；大写/空格/Unicode=拒绝 | `nls-proj-id-invalid` | A-08；C-05 |
+| `displayName` | string | 是 | 无 | 1–128 字符 | 非空白，无控制字符；可本地化 | 缺失/空串/纯空白=拒绝 | `nls-proj-field-invalid` | A-09 |
+| `dataSource` | object | 是 | 无 | 见 §4.5 | 见 §6 | 缺失=拒绝；`kind` 非法=拒绝 | `nls-proj-datasource-unresolved`（`kind` 非法→`nls-proj-field-invalid`） | C-02 |
+| `languageUnits` | array | 否 | `[]` | 元素为 opaque object（117-A） | 117-B 定义元素语义；117-A 只保留 | 非数组=拒绝；元素非 object=拒绝 | `nls-proj-field-type` | 117-B；C-06 |
+| `mods` | array | 否 | `[]` | 元素 `{path, enabled?}`，`path` 为项目相对路径 | `enabled` 缺省 true（不因此回写）；mod 加载语义不属本契约 | 非数组/元素缺 path=拒绝；绝对路径/穿越=拒绝 | `nls-proj-mod-path-absolute` / `nls-proj-path-escape` / `nls-proj-path-missing` | §6.1/§6.3；C-02；Task 83 属 Phase 3 |
+| `settings` | object | 否 | `{}` | 已知键：`autoDetectDataSource` boolean | 未知键保留；不因默认值回写 | 非 object=拒绝 | `nls-proj-field-type` | A-03、A-12；C-02 |
+
+**Schema 附加上限（防滥用，实现可保留）**：`languageUnits`/`mods` 的 `maxItems: 100000`；`dataWin`/`mods[].path` 的 `maxLength: 512`；`dataWinPath` 的 `minLength: 5`；`dataSource`/`settings` 层 `additionalProperties: true`（未知子键保留）。JSON Schema 的 `default` 是注释性关键字，默认值属装载器语义，不构成回写。
 
 顶层未知字段：**允许**（`additionalProperties: true`），读取保留、写回不丢弃（§4.9）。这保证向前兼容：较新工具写入的新字段在旧工具打开后不会被静默删除。
 
@@ -83,18 +100,18 @@ S = Schema 结构校验（`project.schema.json`），L = 装载器语义校验�
 - 类型：**字符串** `"major.minor"`（例 `"1.0"`）。不使用 JSON 数字：数字无法区分 `1.10` 与 `1.1`，且浮点解析在跨语言实现中不稳定（B-01、C-01）。
 - 当前支持：`major = 1`、`minor = 0`（本草案唯一已知次版本）。
 - 写入：新建项目写 `"1.0"`；保存既有项目时**保留**其未知 minor（不静默降级，见 §5.3）。
-- 兼容旧形态：读层接受旧提案中的**整数 `1`**（视为 `"1.0"`，写回统一为字符串），并在内部记录 `legacyIntegerVersion = true`。
-- 非法形态：`1.5`（数字小数）、`1`（数字整数以外的数字？整数 1 例外）、`"1.0.0"`、`"v1"`、`null`、`""`、负数、布尔——一律拒绝（`nls-proj-version-malformed`）。整数 1 的例外**仅限**读层兼容；新写入必须是字符串。
+- 兼容旧形态：读层接受旧提案中的**整数 `1`**（视为 `"1.0"`，写回统一为字符串），并在内部记录 `legacyIntegerVersion = true`。该兼容由读层在 Schema 校验**之前**完成（§5.2 阶段 1），否则 Schema 的 `type: string` 会先拒绝整数 1。
+- 非法形态：`1.5`（数字小数）、整数 `1` 以外的数字、`"1.0.0"`、`"v1"`、`null`、`""`、负数、布尔——一律拒绝（`nls-proj-version-malformed`）。整数 1 的例外**仅限**读层兼容；新写入必须是字符串。
 
 ### 4.3 `id`
 
 - 稳定身份：从创建那一刻起不变；`displayName`、目录名、时间戳都不是 id 的来源，也不得在重命名时改变实体。
-- 约束：小写 ASCII、首字符为字母或数字、允许 `.` `_` `-`、长度 1–64。不接受 Unicode、空格、路径分隔符、控制字符（A-10）。
-- 唯一性：同一进程内打开的两个项目不得有相同 `id`（Task 121 检查，schema 无法表达）；跨机器/跨仓库的全局唯一性**不**保证（C-06）。
+- 约束：小写 ASCII、首字符为字母或数字、允许 `.` `_` `-`、长度 1–64。不接受 Unicode、空格、路径分隔符、控制字符（A-08）。
+- 唯一性：同一进程内打开的两个项目不得有相同 `id`（Task 121 检查，schema 无法表达）；跨机器/跨仓库的全局唯一性**不**保证（C-05）。
 
 ### 4.4 `displayName`
 
-- 必填、非空、≤128 字符；允许 Unicode；不允许纯空白或含控制字符（装载器校验）。
+- 必填、非空、≤128 字符；允许 Unicode；不允许纯空白或含控制字符（装载器校验；A-09）。
 - 仅用于显示；不得作为路径、锁名、缓存键或身份的一部分。
 
 ### 4.5 `dataSource`
@@ -102,13 +119,14 @@ S = Schema 结构校验（`project.schema.json`），L = 装载器语义校验�
 | 子字段 | 类型 | 必填 | 约束 |
 |---|---|---|---|
 | `kind` | string | 是 | `"steam"` 或 `"custom"`；1.x 不新增取值 |
-| `gameRoot` | string | 建议 | 项目根相对或绝对路径；禁 UNC/设备/双分隔符/ `..`；长度 ≤512 |
-| `dataWin` | string | 否 | 显式 `data.win` 路径；末段必须以 `.win` 结尾；缺省时解析 `<gameRoot>/data.win` |
+| `gameRoot` | string | 条件必填（`custom` 时与 `dataWin` 至少一个；`steam` 可省略） | 项目根相对或绝对路径；**游戏安装目录允许位于项目根之外**（显式绝对路径，标记 `portabilityRisk`）；禁 UNC/设备前缀、盘符相对、任何含 `..` 的文本；长度 ≤512；规则见 §6.1 |
+| `dataWin` | string | 否 | 显式 `data.win` 路径（项目根相对或绝对；绝对允许指向项目根之外的安装）；末段必须以 `.win` 结尾；禁 UNC/设备前缀、盘符相对、任何含 `..` 的文本；缺省时解析 `<gameRoot>/data.win` |
 
 - `kind = "steam"`：`gameRoot` 缺省时可由 Steam 安装布局推导（`steam://rungameid/1671210` 对应的库）；推导**只读**，不写注册表、不改游戏目录。
-- `kind = "custom"`：`gameRoot` 必填；装载器验证目录存在且包含可解析的 `data.win`。
+- `kind = "custom"`：必须至少给出 `gameRoot` 或 `dataWin` 之一（Schema 条件约束，见 §10.1）；装载器验证路径存在、可读与类型，并在缺省 `dataWin` 时解析 `<gameRoot>/data.win`。
+- 绝对路径的语义：它声明「游戏安装位于项目根之外」，因此**不**要求最终路径在项目根内；只读、禁 `..` 文本、禁 UNC/设备前缀。相对路径的最终路径必须在项目根内（§6.1）。
 - 两者都不复制游戏文件进项目；项目文件只保存引用（与「vanilla 永不修改」一致）。
-- 安全取舍与产品取舍分开表述：**安全性**（不得穿越、不得通过路径逃出项目根/游戏根）是硬约束；**产品行为**（是否允许绝对路径、是否自动探测）是决策项（C-02）。
+- 安全取舍与产品取舍分开表述：**安全性** = 禁 `..` 文本、禁 UNC/设备前缀、相对路径不得逃出项目根、只读不写；**产品行为** = 是否允许绝对路径（本草案允许，游戏安装可在项目根外）、是否自动探测（C-02）。
 
 ### 4.6 `languageUnits`
 
@@ -124,14 +142,15 @@ S = Schema 结构校验（`project.schema.json`），L = 装载器语义校验�
 
 ### 4.8 `settings`
 
-- 对象；已知键 `autoDetectDataSource`（boolean，默认 false）。
+- 对象；已知键 `autoDetectDataSource`（boolean，默认 false）（A-12；C-02）。
 - 未知键必须保留（A-03）。设置变更必须显式保存，不在装载时回写。
-- `autoDetectDataSource = true` 只允许在**显式加载/检查**时探测标准 Steam 布局；`--project-check` 默认不探测、不写盘（§6.4）。
+- `autoDetectDataSource` 只对 `kind = "steam"` 且 `dataSource.gameRoot` 缺省时生效；默认 false。
+- `--project-check` **不探测**（即使该键为 true）、不写盘；探测只允许在显式加载路径中只读执行（§6.4/§6.5）。
 
 ### 4.9 未知字段的保留与写回
 
 1. 读取：未知字段进入「保留集合」，装载器不得因其存在而失败（`nls-proj-unknown-field`，severity `hint`）。
-2. 写回：保留集合原样写回（同名字段更新值，未知字段不动）。
+2. 写回：保留集合原样写回（同名字段更新值，未知字段不动）。写回策略（逐字段更新 vs 完全重写）属 C-04，本契约推荐前者。
 3. 拒绝：未知字段**不能**用于绕过已知字段校验（例如用 `"dataSource2"` 规避 `dataSource` 校验）；未知字段不参与装载决策。
 4. 冲突：若未来版本把某个保留字段提升为正式字段，写回时以正式字段规则为准，并在 `nls-proj-unknown-field` 的 `relatedInformation` 中记录一次提示。
 
@@ -148,68 +167,157 @@ S = Schema 结构校验（`project.schema.json`），L = 装载器语义校验�
 | 更高主版本（`"2.0"` 等） | **拒绝**，不猜测迁移 | 不写 | `nls-proj-version-unsupported`（error） | 3 |
 | 非法形态（`"1.0.0"`、`1.5`、`"v1"`、`""`、`null`、负数、布尔） | **拒绝** | 不写 | `nls-proj-version-malformed`（error） | 3 |
 
-退出码映射复用 `nls-diagnostic/1.0.0` §6.3：`error > 0 → 2`（可加载但有问题）／契约/IO/锁失败 → 3。版本拒绝属于「无法安全加载」，故为 3（B-02）。
+退出码映射复用 `nls-diagnostic/1.0.0-proposed` §6.3（NLU，本地不可复核，见 §1.3）：`error > 0 → 2`（可加载但有问题）／契约/IO/锁失败 → 3。版本拒绝属于「无法安全加载」，故为 3（B-02）。
 
-### 5.2 缺失版本的宽容读与 Schema 的关系
+### 5.2 校验阶段与调用顺序（P2-R3 新增）
+
+读取一个项目文件时，实现必须按以下固定顺序执行；任何阶段失败都不得跳到下一阶段：
+
+| 阶段 | 动作 | 失败诊断/出口 |
+|---|---|---|
+| 0 | 读取文件并解析 JSON 文本 | `nls-proj-json-malformed`（error，exit 3）或 `nls-proj-io-read`（error，exit 3） |
+| 1 | **legacy 归一**：仅当 `schemaVersion` 是 JSON 整数 `1` 时，改写为字符串 `"1.0"` 并记录 `legacyIntegerVersion = true`、`nls-proj-version-legacy`（info） | 无法归一的形态不在此阶段处理 |
+| 2 | **Schema 结构校验**（`project.schema.json`，Draft 2020-12） | 结构错误映射为 `nls-proj-field-type` / `nls-proj-field-invalid` / `nls-proj-required-field-missing` 等（exit 3） |
+| 3 | **装载器语义校验**（Task 121）：版本语义（缺失宽容读、minor warning、major 拒绝）、id 唯一性、路径规范化/包含/重解析点、数据源解析、mods 包含性 | 对应 `nls-proj-*`（error → exit 3） |
+| 4 | **写回规则**：写入必含 `"1.0"`；未知 minor 保留；默认值不回写；未知字段保留 | 写失败 → `nls-proj-io-*` |
+
+**为什么阶段 1 必须在阶段 2 之前**：Schema 把 `schemaVersion` 声明为 `type: string`；若先跑 Schema，旧提案的整数 `1` 会在结构层被拒绝，legacy 兼容就无法实现。阶段 1 是一次**只针对 `schemaVersion` 一个字段**的归一化，不得推广到其他字段（其他字段的整数/字符串差异仍按 Schema/装载器判定）。
+
+**Schema 与装载器的分工**：Schema 只表达可机器判定的结构约束；缺失版本的宽容读、minor 语义、路径存在性/可读性/重解析点、唯一性等由阶段 3 负责（§10.3）。实现不得用「Schema 通过」代替阶段 3。
+
+### 5.3 缺失版本的宽容读与 Schema 的关系
 
 Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因为宽容读是**装载器语义**；把缺失写成 Schema 必填会让「宽容读」与「机器校验」互相矛盾。写入形态由装载器保证必含 `"1.0"`——这是 Schema 表达不了的「写时规则」，列为实现验证项（§10.3）。
 
-### 5.3 写回不降级
+### 5.4 写回不降级
 
-读取 `"1.3"` 的项目，保存时保留 `"1.3"`（同时写回保留字段），不得静默改写成 `"1.0"`——降级写回会让较新工具写入的语义丢失，且用户无法看出文件被改写。若必须降级（例如用户显式选择「导出为 v1.0」），那是 Task122 迁移器的显式操作，不是 117-A 的默认行为。
+读取 `"1.3"` 的项目，保存时保留 `"1.3"`（同时写回保留字段），不得静默改写成 `"1.0"`——降级写回会让较新工具写入的语义丢失，且用户无法看出文件被改写。若必须降级（例如用户显式选择「导出为 v1.0」），那是 Task122 迁移器的显式操作，不是 117-A 的默认行为。逐字段更新 vs 完全重写的取舍属 C-04（见 §4.9）。
 
-## 6. 路径与数据源语义
+### 5.5 `schemaVersion` 三种形态的兼容影响（供 C-01 裁定）
 
-### 6.1 相对路径基准
+| 方案 | 规范写入 | 读取兼容 | 优点 | 兼容影响 | 受影响 Task |
+|---|---|---|---|---|---|
+| **A. 字符串 + 整数 1 legacy（当前草案推荐）** | `"1.0"`（`major.minor`） | 整数 `1` → 视为 `"1.0"`（§5.2 阶段 1） | 可表达未知 minor；可与 NLU §7 的「保留未知 minor」衔接；旧提案文件可直接打开 | Schema 必须允许阶段 1 先归一；Schema 的 `type: string` 与 legacy 整数读取需靠阶段 1 调和；写回会把整数 1 改写为字符串（文件差异需提示） | 117-A（读层）、121（判定函数）、122（迁移器会把旧形态规整为字符串） |
+| **B. 纯整数 1** | `1` | 只接受整数 1 | 与 NLU §7 现行表述（`project.json schemaVersion = 1`）字面一致 | 无法表达次版本；未来兼容只能新增字段或提升主版本；与「未知 minor 保留」策略冲突 | 121（版本函数改为整数）、122（迁移语义）、Schema 与全部示例（当前 10 个）重写 |
+| **C. 纯字符串（拒绝整数 1）** | `"1.0"` | 只接受字符串；整数 1 视为 malformed | 实现最简单、Schema 无需阶段 1 | 旧提案文件（整数 1）会被拒绝，需要迁移器或用户手工改文件；与「宽容读」承诺冲突 | 117-A、122（迁移入口必须存在） |
 
-- 所有相对路径以**项目根**（`project.json` 所在目录）为基准，不是进程当前目录，也不是仓库根。
-- 规范化：内部统一为正斜杠 `/`；写回时按规范化形式写（A-04）。Windows 的反斜杠输入在读取时接受并归一。
-- 大小写：路径比较遵守宿主文件系统语义（NTFS 默认不区分大小写）；项目文件中的写法保留用户输入大小写。
+**结论**：本草案仍推荐 A，但 **C-01 未裁定**；在 Owner 书面裁定前，Schema 的 `pattern`、阶段 1 归一与三个方案的示例均保持现状，任何选择都必须同步修改 §5.1/§5.2、Schema 与示例，并登记到 Task 121/122。
 
-### 6.2 禁止形态（结构性硬约束）
+## 6. 路径、数据源与安全边界
 
-| 形态 | 处理 | 诊断 |
+### 6.1 三类路径字段的基准、允许根与绝对路径规则
+
+`project.json` 中有三类路径字段，规则不同，不得用一条含混规则统一处理：
+
+| 字段 | 相对路径基准 | 允许绝对路径 | 允许根（最终解析后的路径必须满足） | 越界判定 |
+|---|---|---|---|---|
+| `dataSource.gameRoot` | 项目根 | **允许**（游戏安装可在项目根之外） | 相对：项目根内；绝对：**该绝对路径自身**（不在项目根内是合法用例） | 相对路径解析后逃出项目根 = `nls-proj-path-escape`；绝对路径不做项目根包含检查，但必须通过结构规则与存在/类型/可读检查 |
+| `dataSource.dataWin` | 项目根 | **允许**（外部安装的显式 `data.win`） | 相对：项目根内；绝对：该绝对路径自身 | 同 `gameRoot`；另需末段 `.win`、必须是文件 |
+| `mods[].path` | 项目根 | **禁止** | 项目根内（目录或 `.ntlmod` 容器） | 绝对路径 = `nls-proj-mod-path-absolute`；解析后逃出项目根 = `nls-proj-path-escape` |
+
+规则说明：
+
+1. **「游戏安装目录必须在项目根内」是错误规则**：项目可以位于任意工作目录，而游戏安装在 Steam 库或用户自选目录；因此 `gameRoot`/`dataWin` 的**绝对路径**允许指向项目根之外。这是产品语义，不是安全漏洞——它们是**只读输入**（§6.4）。
+2. `mods[].path` 必须是项目根内相对路径：mod 是项目资产，允许项目根外路径会让项目无法自包含，也会扩大写入/部署影响面。
+3. 相对路径一律以项目根为基准，不以进程当前目录或仓库根为基准。
+4. 任何路径字段都禁止：UNC 前缀（`\\server\share`）、设备前缀（`\\?\`、`\\.\`）、盘符相对（`C:foo`）、以及任何包含连续两个点 `..` 的文本（§6.3）。
+5. `dataSource.kind = "custom"` 时，`gameRoot` 与 `dataWin` 至少给出一个（Schema 条件，见 §10.1）；`kind = "steam"` 时 `gameRoot` 可缺省（按 §6.4 探测）。
+
+### 6.2 规范化路径、最终路径、真实路径与重解析点
+
+三个阶段必须分开实现，且**安全判定只认真实路径**：
+
+| 阶段 | 定义 | 实现要求 |
 |---|---|---|
-| `..` 段（任何位置） | 拒绝（结构性），即使解析后仍在项目根内 | `nls-proj-path-escape` |
-| 以两个分隔符开头（UNC 前缀 `\\server\share`、设备前缀 `\\?\`） | 拒绝 | `nls-proj-path-invalid` |
-| 盘符相对（`C:foo`，无分隔符） | 拒绝 | `nls-proj-path-invalid` |
-| 空串 / 纯空白 / NUL 字节 | 拒绝 | `nls-proj-path-invalid` |
-| 绝对路径（`C:/...`，`dataSource` 用） | 允许，但标记 `portabilityRisk` | `nls-proj-path-absolute`（info） |
-| `mods[].path` 的绝对路径 | 拒绝（mods 必须项目内） | `nls-proj-mod-path-absolute` |
+| 规范化路径（文本层） | 将分隔符统一为 `/`、删除空段与 `.` 段、保留盘符与前导 `/`；不访问文件系统 | 读入接受 `\`，写回统一 `/`；`..` 在文本层直接拒绝（§6.3），不进入解析 |
+| 最终路径（解析层） | 以项目根（相对路径）或原样（绝对路径）为基准调用 `Path.GetFullPath` 得到的绝对路径 | 必须检查结果不越过允许根（相对路径用「带分隔符边界 + 大小写按宿主文件系统」比较，不能只用 `StartsWith`） |
+| 真实路径（文件系统层） | 对已存在的目标解析 junction/symlink 后的实际路径（`GetFinalPathNameByHandle` 或逐段检查 `FileAttributes.ReparsePoint`） | 相对路径：真实路径必须仍在**项目根的真实路径**内；否则 `nls-proj-path-escape`。绝对 `gameRoot`/`dataWin`：允许本身是重解析点（用户显式声明），但必须报告 `nls-proj-path-reparse`（info），且不得因重解析点改变「只读」语义 |
 
-### 6.3 解析后的验证（装载器，非 Schema）
+**重解析点规则**：
 
-1. 拼接项目根、`Path.GetFullPath` 解析，再确认结果仍在允许根内（字符串前缀比较必须带分隔符，不能只用 `StartsWith`）。
-2. 目标存在性（`Directory.Exists`/`File.Exists`）；不存在 = `nls-proj-path-missing`（error）。
-3. 可读性（打开一次只读句柄或访问检查）；不可读 = `nls-proj-path-unreadable`（error）。
-4. 类型（`gameRoot` 必须是目录；`dataWin` 必须是文件）；类型不符 = `nls-proj-path-not-file`/`nls-proj-path-not-directory`。
-5. 重解析点（junction/symlink）：装载器必须检测并拒绝「经重解析点跳出允许根」的组合；是否允许项目内部重解析点是实现策略（A 类），但**不得**因此暴露根外路径（安全硬约束）。
-6. 路径长度：单段 ≤255，整条 ≤512（Schema 上限）；超限 = `nls-proj-path-invalid`。
+- 相对路径（含 `mods[].path`）：文本解析 + 最终路径检查之后，还要在打开前/打开时确认没有经 junction/symlink 跳出项目根真实路径；检测到跳出 = 拒绝（`nls-proj-path-escape`），不得只依赖文本中的 `..`。
+- 绝对路径（`gameRoot`/`dataWin`）：不要求位于项目根内，因此「跳出项目根」不是错误；但仍必须报告实际重解析情况，供用户判断是否指向预期安装。
+- 本契约**不**实现上述检查；它们是 Task 121 装载器的实现验证项（§10.3）。本文件只定义判定语义与诊断码。
 
-### 6.4 数据源与 `data.win` 解析顺序
+### 6.3 `..` 的策略：文本级拒绝（更严格）
 
-1. 显式 `dataSource.dataWin`（若给出）：直接使用；必须存在、可读、以 `.win` 结尾。
-2. 否则 `<dataSource.gameRoot>/data.win`：存在则使用。
-3. `kind = "steam"` 且 `gameRoot` 缺省：按标准 Steam 库布局探测（只读）；探测失败 = `nls-proj-datasource-unresolved`（error）。
-4. `settings.autoDetectDataSource = true` 时允许在步骤 1/2 都失败后扩大探测范围；**默认关闭**，`--project-check` 不得写盘、不得修改项目文件、不得改注册表。
-5. 找到的 `data.win` 是**只读输入**：本契约不授权任何写回、不复制进项目、不改名。
+本契约选择**「拒绝任何包含连续两个点 `..` 的文本」**（文本级），而不是「只拒绝 `..` 路径段」（段级）。
 
-### 6.5 自动探测的产品 vs 安全边界
+理由：
 
-- 安全：探测只读；不得沿 `..`/UNC 进入系统目录；不得跟随重解析点出允许根。
-- 产品：是否探测、探测哪些位置是 C-02（Owner 决策）；默认值是「关闭」，因为「打开项目」不应依赖机器状态。
+1. 文本级规则可以在 JSON Schema 中完整表达，Schema 与装载器语义一致，不会出现「Schema 通过、装载器拒绝」的分歧；
+2. 跨平台/跨工具实现（Windows 反斜杠、POSIX 斜杠、URL 编码、大小写与 Unicode 归一）中，「哪些字符构成一个路径段」的判定容易产生绕过；文本级规则没有解释空间；
+3. 诊断是确定性的：同一字符串在任何实现中都得到同一结论。
+
+**产品影响（必须接受）**：合法但包含连续两个点的文件名/目录名（例如 `a..b`、`notes..txt`）会被拒绝，即使它并不构成路径穿越。用户需要重命名后再加入项目；这是为换取确定性与可复核性而付出的保守代价。若 Owner 认为该代价不可接受，替代方案是段级规则（`..` 作为完整段才拒绝），但必须同时修改 Schema（改为段级正则）、装载器与全部测试，并重新评估跨平台绕过风险；该替代**不在本草案中采用**。
+
+**绝对路径同样适用**：`D:/Games/../Other` 被拒绝；用户应写规范化后的绝对路径。
+
+### 6.4 数据源解析顺序与 `--project-check` 的只读语义
+
+`dataSource` 是**必填字段**（Schema `required`），它声明项目的数据来源；`settings.autoDetectDataSource` **不能替代** `dataSource`，只控制 `kind = "steam"` 且 `gameRoot` 缺省时是否允许探测。解析顺序：
+
+| 步骤 | 条件 | 行为 | 失败 |
+|---|---|---|---|
+| 1 | 显式 `dataSource.dataWin` 存在 | 校验路径（§6.1/§6.2）后直接使用 | `nls-proj-path-*` / `nls-proj-datasource-unresolved` |
+| 2 | 否则 `dataSource.gameRoot` 存在 | 解析 `<gameRoot>/data.win` | 同上 |
+| 3 | `kind = "steam"` 且 `gameRoot` 缺省 | 按标准 Steam 库布局探测（只读）；是否允许该探测由 `settings.autoDetectDataSource` 控制，默认 false | `nls-proj-datasource-unresolved`（error） |
+| 4 | 以上均失败且 `settings.autoDetectDataSource = true`，且处于显式加载/检查（非 `--project-check`） | 扩大只读探测范围 | `nls-proj-datasource-unresolved` |
+| 5 | 找到 `data.win` | 只读打开；不复制、不写回、不改名 | 不可读 = `nls-proj-path-unreadable` |
+
+**字段缺失、结构非法、不可读、无法解析的区别**（必须分别诊断，不得合并为一条）：
+
+| 情形 | 阶段 | 诊断 | 退出码 |
+|---|---|---|---|
+| `dataSource` 缺失 | 2（Schema required） | `nls-proj-required-field-missing` | 3 |
+| `dataSource` 非对象 / `kind` 缺失或非法 / 路径字段类型错 | 2（Schema） | `nls-proj-field-type` / `nls-proj-field-invalid` | 3 |
+| 路径存在但不可读（权限、占用、IO） | 3（装载器） | `nls-proj-path-unreadable`（不可读）/ `nls-proj-io-read`（读取失败） | 3 |
+| 路径结构或包含关系非法 | 3（装载器） | `nls-proj-path-invalid` / `nls-proj-path-escape` / `nls-proj-path-drive-relative` | 3 |
+| 路径不存在 / 类型不符 | 3 | `nls-proj-path-missing` / `nls-proj-path-not-file` / `nls-proj-path-not-directory` | 3 |
+| 路径合法但解析不出 `data.win` | 3 | `nls-proj-datasource-unresolved` | 3 |
+
+**`--project-check` 的只读契约**：
+
+1. 不写项目文件、不写 `.ntl/`、不写注册表、不建缓存、不改游戏目录；
+2. **不执行数据源探测**（即使 `settings.autoDetectDataSource = true`）；只验证文件里**显式给出**的路径与缺省 `<gameRoot>/data.win`；
+3. 不取项目写锁（只读命令不取写锁）；
+4. 运行前后项目树与游戏目录的文件清单/哈希应保持一致（测试要求，见 §10.3）。
+
+### 6.5 自动探测的产品与安全边界
+
+- 安全：探测只读；不得沿 `..`/UNC/设备前缀进入系统目录；不得跟随重解析点修改任何内容；探测失败不得写入「探测结果」到项目文件。
+- 产品：是否探测、探测哪些位置是 C-02（Owner 决策）；默认关闭，因为「打开项目」不应依赖机器状态，且 `--project-check` 必须可复现。
+- 当前草案的推荐：`kind = "steam"` + `gameRoot` 缺省 + `autoDetectDataSource = true` 时，只探测标准 Steam 库根（只读）；不探测任意磁盘、不扫描用户目录。
+
+### 6.6 路径测试设计（Schema 可测 vs 装载器待测）
+
+| 用例 | 形态 | 期望 | 可测层 |
+|---|---|---|---|
+| 正常相对路径 | `data/…`、`mods/example.ntlmod` | 通过 | Schema |
+| 正常绝对路径（项目外游戏根） | `D:/Games/DELTARUNE` | 通过，装载器给 `nls-proj-path-absolute`（info） | Schema + 装载器 |
+| 穿越文本 | `..\..\Windows\System32` | 拒绝（`nls-proj-path-escape` / Schema `pattern`） | Schema + 装载器 |
+| UNC 前缀 | `\\server\share\DELTARUNE` | 拒绝（`nls-proj-path-invalid`） | Schema + 装载器 |
+| 设备前缀 | `\\?\D:\Games` | 拒绝（`nls-proj-path-invalid`） | Schema + 装载器 |
+| 盘符相对 | `C:Games`（无分隔符） | 拒绝（`nls-proj-path-drive-relative`） | Schema + 装载器 |
+| `mods[].path` 绝对路径 | `C:/mods/tw` | 拒绝（`nls-proj-mod-path-absolute`） | Schema + 装载器 |
+| 相对路径经 junction 逃出项目根 | 项目内 link → 项目外目录 | 拒绝（`nls-proj-path-escape`） | **仅装载器**（§10.3） |
+| 绝对 `gameRoot` 本身是 junction | `D:/Games` → 另一磁盘 | 允许但报告 `nls-proj-path-reparse`（info） | **仅装载器** |
+| 目标不存在/不可读/类型不符 | 任意 | `nls-proj-path-missing` / `unreadable` / `not-file` / `not-directory` | **仅装载器** |
+
+**声明边界**：上表「Schema + 装载器」的用例由 §10.4 的校验脚本覆盖；「仅装载器」的用例**尚未实现、尚未测试**，只能作为 Task 121 的验收项，不能据本契约声称已通过安全测试。
 
 ## 7. 诊断契约（project.json 相关）
 
 ### 7.1 信封与 location
 
-复用 `nls-diagnostic/1.0.0`（Task118 契约 §6）：
+复用 `nls-diagnostic/1.0.0-proposed`（NLU §6，本地不可复核，见 §1.3）：
 
 - `category` = `project`（枚举已有值）。
+- 诊断来自 §5.2 的阶段 0/1/2/3；Schema 层与装载器层使用同一信封，但实现必须能区分来源（建议在 `relatedInformation` 或等价字段标注 `stage`），不得把 Schema 错误伪装成装载器错误。
 - `location` 使用 `file + pointer`（JSON Pointer，如 `/dataSource/gameRoot`）；缺失字段用父对象 pointer 或 `""`（根）。
 - `message` 为模型层英文，不含时间戳、绝对路径、GUID、pid、行号。
 - `code` 使用 kebab-case `nls-proj-*`，与既有 `nls-lu-*`、`nls-io-*` 前缀体系一致。
-- 排序：`(file, pointer, code, message)`，与信封 §6.2 的全序兼容（project.json 的 `span.start` 用 0，pointer 作为次键）。
+- 排序：`(file, pointer, code, message)`。NLU 信封 §6.2 的全序为 `(file, span.start ?? 0, code, message)`（`docs/contracts/NLS_LANGUAGE_UNIT.md:365`），而 `docs/contracts/NLS_LANGUAGE_UNIT.md:359` 又写 `span.start ?? pointer ?? ""`，NLU 自身两处不一致；project.json 无 span，本契约暂以 pointer 作次键。差异与取舍登记为 B-11，待 Task121 裁定（本地不可复核，见 §1.3）。
 
 ### 7.2 诊断码表（草案）
 
@@ -222,9 +330,10 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | `nls-proj-version-malformed` | error | 非 `major.minor` 字符串（整数 1 除外） | `/schemaVersion` |
 | `nls-proj-required-field-missing` | error | `id`/`displayName`/`dataSource` 缺失 | `""` |
 | `nls-proj-field-type` | error | 已知字段类型不符 | 字段 pointer |
-| `nls-proj-field-invalid` | error | 已知字段值非法（空 displayName、非法 id） | 字段 pointer |
+| `nls-proj-field-invalid` | error | 已知字段值非法（空 displayName 等；`id` 专用码见下一行） | 字段 pointer |
+| `nls-proj-id-invalid` | error | `id` 字符集或长度非法 | `/id` |
 | `nls-proj-id-duplicate` | error | 同进程内两个项目 `id` 相同 | `/id` |
-| `nls-proj-path-invalid` | error | 结构性非法路径（UNC/设备/盘符相对/空串） | 字段 pointer |
+| `nls-proj-path-invalid` | error | 结构性非法路径（UNC/设备/空串/非法形态） | 字段 pointer |
 | `nls-proj-path-escape` | error | 含 `..` 或解析后出根 | 字段 pointer |
 | `nls-proj-path-missing` | error | 目标不存在 | 字段 pointer |
 | `nls-proj-path-unreadable` | error | 目标不可读 | 字段 pointer |
@@ -236,6 +345,9 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | `nls-proj-unknown-field` | hint | 未知字段（保留，不失败） | 未知字段 pointer |
 | `nls-proj-io-read` | error | 文件读取失败（IO） | `""` |
 | `nls-proj-io-locked` | error | 写锁被占（writer 场景） | `""` |
+| `nls-proj-json-malformed` | error | JSON 文本无法解析（阶段 0） | `""` |
+| `nls-proj-path-drive-relative` | error | 盘符相对路径（如 `C:Games`） | 字段 pointer |
+| `nls-proj-path-reparse` | info | 绝对路径经重解析点（junction/symlink）实际指向别处 | 字段 pointer |
 
 严重度纪律（沿用既有 Proposed）：启发式判断一律 warning，未实现/契约缺失记 info；结构性失败可以是 error，但必须是确定性的，不得基于猜测。
 
@@ -268,6 +380,8 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | `settings` | ✅（默认值/保留） | | | 写回策略归 121 |
 | `languageUnits` 元素 | 只做占位 | ✅ 元素语义、排序、指纹 | | |
 | ProjectContext 视图 / Session 借用 | 只给概念边界 | | ✅ | |
+| 路径规范化/三类允许根/重解析点/包含性 | 只给语义与测试设计 | | | ✅ 实现与测试 |
+| 数据源探测顺序 / `--project-check` 禁探测 | 只给顺序与只读契约 | | | ✅ 实现与测试 |
 | 校验入口与诊断排序 | 给码表草案 | | | ✅ 完整规则与排序实现 |
 
 ## 9. Project / EditorDocument / GameData 所有权与生命周期（Proposed）
@@ -277,9 +391,9 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | 对象 | 创建者 | 所有者 | 生命周期 | 释放者 | 禁止 |
 |---|---|---|---|---|---|
 | `ProjectFile`（不可变快照） | 装载器 | 打开它的调用方 | Load → 丢弃/GC | GC（无资源） | 不缓存游戏数据；不被多线程修改 |
-| `Project`（会话容器，持有写锁） | ProjectHost | ProjectHost | Open → Close | ProjectHost（释放锁） | EditorDocument 不得直接释放 |
+| `Project`（会话容器，持有写锁；NLU BL-02 定义 Project/ProjectSnapshot/ProjectSession/ProjectContext 四型，本表为简名，见 B-10） | ProjectHost | ProjectHost | Open → Close | ProjectHost（释放锁） | EditorDocument 不得直接释放 |
 | `EditorDocument` | Studio | Studio/Session | 打开 → 关闭 | 创建者 Dispose | **不** Dispose `GameData`/`ProjectFile` |
-| `GameData`（只读视图） | GameDataLoader | 宿主（进程级缓存） | 首次加载 → 进程退出/显式驱逐 | 宿主 | Session/Document 不得释放；不得由项目关闭触发驱逐 |
+| `GameData`（只读视图） | GameDataLoader | 宿主（进程级缓存；NLU BL-01 称 v1 中 EditorDocument 保留 GameData 所有权与 Dispose 责任，差异见 B-10） | 首次加载 → 进程退出/显式驱逐 | 宿主 | Session/Document 不得释放；不得由项目关闭触发驱逐 |
 | `Session` | 宿主 | 宿主 | Open → Close | 宿主 | 借用视图，不拥有底层对象 |
 
 ### 9.2 失败与释放行为
@@ -301,10 +415,16 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | 文件 | 作用 |
 |---|---|
 | `docs/contracts/schemas/project.schema.json` | Draft 2020-12 结构 Schema（`urn:neutraled:project.schema:1.0-proposed`） |
-| `docs/contracts/examples/project-minimal.json` | 最小有效示例（仅必填字段） |
+| `docs/contracts/examples/project-minimal.json` | 最小有效示例（必填字段 + 推荐显式写出的 `schemaVersion`） |
 | `docs/contracts/examples/project-complete.json` | 完整有效示例（含 `languageUnits` 占位、mods、settings、未知字段保留演示） |
 | `docs/contracts/examples/project-invalid-version.json` | 版本无效示例（`"2.0"`，应在 `/schemaVersion` 的 `pattern` 失败） |
 | `docs/contracts/examples/project-invalid-path.json` | 路径无效示例（`..` 穿越，应在 `/dataSource/gameRoot` 的 `pattern` 失败） |
+| `docs/contracts/examples/project-valid-external-game-root.json` | 有效示例：`kind = "custom"` + 项目根之外的绝对 `gameRoot`（验证「游戏安装可在项目根外」） |
+| `docs/contracts/examples/project-invalid-unc.json` | UNC 前缀（应在 `/dataSource/gameRoot` 的 `pattern` 失败） |
+| `docs/contracts/examples/project-invalid-drive-relative.json` | 盘符相对 `C:Games`（应在 `/dataSource/gameRoot` 的 `pattern` 失败） |
+| `docs/contracts/examples/project-invalid-mod-absolute.json` | `mods[0].path` 绝对路径（应在 `/mods/0/path` 的 `pattern` 失败） |
+| `docs/contracts/examples/project-invalid-mod-leading-slash.json` | `mods[0].path` 单前导分隔符 `/abs`（应在 `/mods/0/path` 的 `pattern` 失败） |
+| `docs/contracts/examples/project-invalid-custom-missing.json` | `kind = "custom"` 且无 `gameRoot`/`dataWin`（应在 `/dataSource` 的 `allOf.if.then.anyOf` 失败） |
 
 ### 10.2 字段追溯表
 
@@ -315,8 +435,12 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 | `displayName` | `properties.displayName` | minimal/complete | 空串、纯空白、超长 |
 | `dataSource` | `properties.dataSource` | minimal/complete/invalid-path | 缺 `kind`、非法 `kind`、路径穿越 |
 | `languageUnits` | `properties.languageUnits` | complete | 非数组、元素非对象、写回保留 |
-| `mods` | `properties.mods` | complete | 绝对路径、缺 `path`、`enabled` 默认不回写 |
+| `mods` | `properties.mods` / `$defs/relativePath` | complete、invalid-mod-absolute、invalid-mod-leading-slash | 绝对路径、单前导分隔符、缺 `path`、`enabled` 默认不回写 |
 | `settings` | `properties.settings` | complete | 未知键保留、默认值不回写 |
+| 项目外绝对 `gameRoot` | `$defs/path`（允许盘符） | valid-external-game-root | 装载器 info `path-absolute`、存在/可读 |
+| UNC/设备/盘符相对 | `$defs/path` 的 `pattern` | invalid-unc / invalid-drive-relative | 装载器 reparse/存在性 |
+| `mods[].path` 绝对路径 / 单前导分隔符 | `$defs/relativePath` 的 `pattern` | invalid-mod-absolute / invalid-mod-leading-slash | 装载器包含性 |
+| custom 缺路径 | `dataSource.allOf.if.then.anyOf` | invalid-custom-missing | 装载器数据源解析 |
 | 未知字段 | `additionalProperties: true` | complete（`x-unknown-field`） | load→save→load 等值 |
 
 ### 10.3 JSON Schema 无法表达的语义（实现验证项）
@@ -324,41 +448,53 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），因
 1. 缺失 `schemaVersion` 的宽容读（Schema 只约束出现时的形态）。
 2. 写时必填与「写回不降级」。
 3. 未知字段的写回保留（Schema 只允许，不保证保留）。
-4. 项目根解析、`.ntl/` 无关性、路径出根/重解析点检查。
-5. `data.win` 的解析顺序与「只读输入」。
+4. 项目根解析、绝对/相对允许根、`..` 文本级拒绝、盘符相对、UNC/设备、重解析点逃逸与绝对路径 reparse 报告（§6.1–6.3/§6.6）。
+5. `data.win` 的解析顺序、探测开关语义与 `--project-check` 禁探测（§6.4/§6.5）。
 6. `id` 跨项目唯一性、`mods[].path` 的项目内包含性。
 7. 诊断码选择、严重度与排序、退出码映射。
 8. 原子保存与失败回滚。
+9. Schema 的防滥用上限（`maxItems: 100000`、`maxLength: 512`、`dataWinPath minLength: 5`）与 `additionalProperties: true` 的保留语义（§4.1 附注）；`default` 是注释性关键字，不构成写回。
 
 ### 10.4 实际校验记录
 
-| 项 | 值 |
-|---|---|
-| 校验器 | `jsonschema 4.23.0`（`json-schema-validator` 实现，Draft 2020-12） |
-| Python | 3.12.14 |
-| 环境来源 | DSH bundled Python + `pip install --target` 临时目录（未修改系统环境、未写入仓库） |
-| Schema 元校验 | `Draft202012Validator.check_schema` → OK |
-| project-minimal.json | VALID（0 errors） |
-| project-complete.json | VALID（0 errors） |
-| project-invalid-version.json | INVALID，1 error：`keyword=pattern path=schemaVersion`（`'2.0' does not match '^1\\.[0-9]+$'`） |
-| project-invalid-path.json | INVALID，1 error：`keyword=pattern path=dataSource/gameRoot`（`'..\\..\\Windows\\System32' does not match ...`） |
-| 退出码 | 0（`RESULT: OK`） |
+校验器：`jsonschema 4.23.0`（Draft 2020-12 实现），Python 3.12.14；依赖安装在临时目录（`PYTHONPATH` 指向，未修改系统环境、未写入仓库）。Schema 元校验 `Draft202012Validator.check_schema` → OK。
 
-> 原始输出见本地报告 `reports/P2_R2_TASK117_PROJECT_MODEL_CONTRACT_REPORT.md`（不提交）。人工阅读不算机器校验通过——上表是实际运行结果。
+| 示例 | 预期 | 实际 | 错误数 | 错误位置（path）与 keyword |
+|---|---|---|---|---|
+| project-minimal.json | VALID | VALID | 0 | — |
+| project-complete.json | VALID | VALID | 0 | — |
+| project-valid-external-game-root.json | VALID | VALID | 0 | — |
+| project-invalid-version.json | INVALID | INVALID | 1 | `/schemaVersion` · `pattern` |
+| project-invalid-path.json | INVALID | INVALID | 1 | `/dataSource/gameRoot` · `pattern` |
+| project-invalid-unc.json | INVALID | INVALID | 1 | `/dataSource/gameRoot` · `pattern` |
+| project-invalid-drive-relative.json | INVALID | INVALID | 1 | `/dataSource/gameRoot` · `pattern` |
+| project-invalid-mod-absolute.json | INVALID | INVALID | 1 | `/mods/0/path` · `pattern` |
+| project-invalid-mod-leading-slash.json | INVALID | INVALID | 1 | `/mods/0/path` · `pattern` |
+| project-invalid-custom-missing.json | INVALID | INVALID | 1 | `/dataSource` · `anyOf` |
+
+命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_project_examples_v2.py`；结果 `RESULT: OK cases=10 failures=0`，真实退出码 0。脚本对每个 INVALID 用例断言「预期错误位置 + keyword」实际出现，而非只看文件是否失败。
+
+**行数统计口径（P2-R3 修正）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF、.NET `File.ReadAllLines`、`git show | wc -l` 一致）分别为 **0.1.0 版本的 364 行**与 **115 行**；本 0.2.1 版本按同一口径实测为 **MODEL 500 行 / DECISIONS 123 行 / Schema 161 行**（提交前实测）。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 Git blob/LF 行数为准。GitHub 网页本次未能成功读取（本机 HTTPS 探测超时），因此不引用网页行数；等价的 Git 对象计数见本表与本地报告。
+> 原始输出由本轮校验脚本现场生成（脚本与日志在仓库外临时目录，不提交）；上表为脚本实际运行结果。人工阅读不算机器校验通过。
 
 ## 11. 未决事项
 
-见 `docs/contracts/PROJECT_MODEL_DECISIONS.md`：A 类 11 项（实施者可定）、B 类 9 项（与既有契约协调）、C 类 7 项（需 Owner 裁定）。本契约冻结前必须关闭或显式降级 C 类与 B 类阻塞项。
+见 `docs/contracts/PROJECT_MODEL_DECISIONS.md`：A 类 **12** 项（实施者可定；仅为推荐，待实现评审确认）、B 类 **11** 项（与既有契约协调）、C 类 **7** 项（需 Owner 裁定，**全部未裁定**；C-01..C-07 均影响本契约冻结或实现范围，C-04 影响写回实现）。本契约冻结前必须关闭或显式降级 C 类与 B 类阻塞项。
 
 ## 12. 参考
 
-- `docs/contracts/NLS_LANGUAGE_UNIT.md` §6（诊断信封）、§7（版本政策，Proposed）、§8（Gate 三态）
-- `docs/ROADMAP.md:209-210`（T2-2/T2-3）、`:242`、`:256`、`:270`
-- `docs/PROJECT_DEFINITION.md` §6（契约目录规划）、§7（四个版本号）、§9（证据分级）
-- `reports/P2_R_I1_GATE_BLOCKED_TASK117A.md`（本 Task 的 13 项门禁与字段缺口表）
+| 参考 | 用途 | 可复核性 |
+|---|---|---|
+| `docs/contracts/NLS_LANGUAGE_UNIT.md`（本地未跟踪；哈希见 §1.3） | 诊断信封、版本政策（Proposed）、Gate 三态 | **不可从公开远端复核** |
+| `docs/ROADMAP.md`（本地 `task/p1-r2-r3` @ `ed73aea`；blob 见 §1.3） | T2-2/T2-3、Phase 2 交付门 | **不可从公开远端复核** |
+| `docs/PROJECT_DEFINITION.md`（本地未跟踪；哈希见 §1.3） | 契约目录规划、版本号、证据分级 | **不可从公开远端复核** |
+| `reports/P2_R_I1_GATE_BLOCKED_TASK117A.md`（本地 `reports/`，不提交） | Task 117 的 13 项门禁与字段缺口 | 仅背景，不作事实来源 |
+| `docs/contracts/PROJECT_MODEL_DECISIONS.md`（本分支） | A/B/C 决策登记 | 可复核（本分支） |
 
 ## 13. 变更记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-12-07 | 初稿（`0.1.0-proposed`）：字段语义、版本策略、路径规则、117-A/B/C 边界、所有权提案、诊断码草案、Schema + 4 示例及实际校验记录。状态 Proposed，未批准、未冻结。 |
+| 2026-12-07 | P2-R3 审计修补（`0.2.1-proposed`）：§4.1 通配码族改为具体码、§7.2 增 `nls-proj-id-invalid`；Schema 三 pattern 收紧单前导分隔符并新增第 10 个示例；§3 引用改为 NLU BL-07；§7.1 排序键与 NLU 的冲突登记 B-11；GameData 所有权/Project 命名与 NLU 的差异登记 B-10；§10.1/10.2/10.4 同步 10 例；§11 B 类 11 项、C 类全部未裁定（含 C-04）；来源路径与行数口径修正。 |
+| 2026-12-07 | P2-R3 修订（`0.2.0-proposed`）：新增 §1.3 来源可复核性；重写 §6（三类路径基准/允许根/绝对路径、文本级 `..`、重解析点、数据源顺序、`--project-check` 禁探测、测试设计）；新增 §5.2 校验阶段与 §5.5 三形态兼容影响；修正决策引用（A-08/A-09/C-05/C-06）与 A 类计数 12；Schema 增加盘符相对拒绝与 custom 条件；新增 5 个边界示例（共 9 个）并重跑校验；修正行数统计口径。仍为 Proposed，未批准、未冻结。 |

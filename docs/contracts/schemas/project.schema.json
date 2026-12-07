@@ -1,53 +1,94 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:neutraled:project.schema:1.0-proposed",
-  "$comment": "Proposed — Not Approved — Not Frozen. Draft for Task117-A review only. Not a frozen contract, not an implementation authorization. See docs/contracts/PROJECT_MODEL.md and docs/contracts/PROJECT_MODEL_DECISIONS.md.",
+  "$comment": "Proposed — Not Approved — Not Frozen. Draft for Task117-A review only (contract draft nls-project-model/0.2.1-proposed). Not a frozen contract, not an implementation authorization. See docs/contracts/PROJECT_MODEL.md and docs/contracts/PROJECT_MODEL_DECISIONS.md.",
   "title": "Neutraled project.json (project model, schemaVersion 1.x)",
-  "description": "Structural schema for Neutraled project files. Validates the normalized write form. Semantic rules that JSON Schema cannot express (missing-version tolerance, minor-version warning policy, unknown-field preservation, project-root resolution, .ntl/ location, duplicate-id and cycle detection, path reparse-point checks) are specified in docs/contracts/PROJECT_MODEL.md and must be enforced by the loader/validator (Task 121).",
+  "description": "Structural schema for the normalized write form of Neutraled project files. Semantic rules that JSON Schema cannot express (missing-version tolerance, legacy integer-1 normalization before schema validation, minor-version warning policy, unknown-field preservation, project-root resolution, .ntl/ location, duplicate-id and cycle detection, path existence/readability, junction/symlink escape and absolute-path reparse reporting) are specified in docs/contracts/PROJECT_MODEL.md and must be enforced by the loader/validator (Task 121). Path strings reject UNC/device prefixes, drive-relative forms and any text containing two consecutive dots; absolute paths are allowed for dataSource.gameRoot/dataWin (the game installation may live outside the project root) but never for mods[].path.",
   "type": "object",
-  "required": ["id", "displayName", "dataSource"],
+  "required": [
+    "id",
+    "displayName",
+    "dataSource"
+  ],
   "additionalProperties": true,
   "properties": {
     "schemaVersion": {
-      "description": "Project file schema version as a dotted major.minor string. Only major version 1 is accepted by this schema. Missing version: the loader treats the file as 1.0 and emits a warning (tolerance not expressible here). Higher major versions: rejected with a project diagnostic and exit code 3.",
+      "description": "Project file schema version as a dotted major.minor string. Only major version 1 is accepted by this schema. Missing version: the loader treats the file as 1.0 and emits a warning (tolerance not expressible here). Legacy integer 1: normalized to the string \"1.0\" by the loader BEFORE this schema runs (PROJECT_MODEL.md 5.2 stage 1); this schema itself requires a string. Higher major versions: rejected with a project diagnostic and exit code 3.",
       "type": "string",
       "maxLength": 16,
       "pattern": "^1\\.[0-9]+$",
-      "examples": ["1.0"]
+      "examples": [
+        "1.0"
+      ]
     },
     "id": {
-      "description": "Stable project identity. Lowercase ASCII, starts with letter or digit, may contain '.', '_', '-'. Never derived from displayName, path or timestamp; changing it is a project-identity change. Uniqueness across open projects is checked by Task 121, not by this schema.",
+      "description": "Stable project identity. Lowercase ASCII, starts with letter or digit, may contain '.', '_', '-'. Never derived from displayName, path or timestamp; changing it is a project-identity change. Uniqueness across open projects is checked by Task 121 (decision C-05), not by this schema.",
       "type": "string",
       "minLength": 1,
       "maxLength": 64,
       "pattern": "^[a-z0-9][a-z0-9._-]*$",
-      "examples": ["sample-complete"]
+      "examples": [
+        "sample-complete"
+      ]
     },
     "displayName": {
-      "description": "Human-readable project name. Free text, may be localized. Whitespace-only or control-character-only values are rejected by the loader (not expressible here).",
+      "description": "Human-readable project name (decision A-09). Free text, may be localized. Whitespace-only or control-character-only values are rejected by the loader (not expressible here).",
       "type": "string",
       "minLength": 1,
       "maxLength": 128
     },
     "dataSource": {
-      "description": "Where the game data this project works on comes from. The project file never copies game files; it only names a data source.",
+      "description": "Where the game data this project works on comes from. Required: a project always names its data source; settings.autoDetectDataSource only controls whether a missing Steam gameRoot may be probed, it never replaces dataSource. The project file never copies game files; it only names a data source.",
       "type": "object",
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "additionalProperties": true,
       "properties": {
         "kind": {
           "description": "steam = the installed Steam build of DELTARUNE (App ID 1671210); custom = a caller-supplied installation path. No other kinds are defined in 1.x.",
-          "enum": ["steam", "custom"]
+          "enum": [
+            "steam",
+            "custom"
+          ]
         },
         "gameRoot": {
           "$ref": "#/$defs/path",
-          "description": "Directory that contains data.win and the chapter archives. Relative values resolve against the project root; absolute values are permitted but flagged as a portability risk by the validator."
+          "description": "Directory that contains data.win and the chapter archives. Relative values resolve against the project root and must stay inside it; absolute values are permitted (the game installation may live outside the project root) and are flagged as a portability risk by the validator."
         },
         "dataWin": {
           "$ref": "#/$defs/dataWinPath",
-          "description": "Optional explicit path to data.win. When omitted, the loader resolves <gameRoot>/data.win. The file must exist and be readable at load time; a missing file is a load error (exit 3), not a schema error."
+          "description": "Optional explicit path to data.win. Relative values resolve against the project root and must stay inside it; absolute values are permitted (external installation). When omitted, the loader resolves <gameRoot>/data.win. The file must exist and be readable at load time; a missing file is a load error (exit 3), not a schema error."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "custom"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "gameRoot"
+                ]
+              },
+              {
+                "required": [
+                  "dataWin"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     "languageUnits": {
       "description": "117-B integration point. Element semantics (unitId, kind, identity, ordering, fingerprint) are owned by the Task118 LanguageUnit contract and are NOT defined here. For 117-A the array may be absent or empty; elements are opaque objects that the loader must preserve on write-back.",
@@ -59,17 +100,19 @@
       }
     },
     "mods": {
-      "description": "Mod references declared by the project. This task does not define mod loading, manifest validation or enable/disable semantics beyond the fields listed here.",
+      "description": "Mod references declared by the project. Paths must stay inside the project root: mods are project assets, so absolute paths are rejected. This task does not define mod loading, manifest validation or enable/disable semantics beyond the fields listed here.",
       "type": "array",
       "maxItems": 100000,
       "items": {
         "type": "object",
-        "required": ["path"],
+        "required": [
+          "path"
+        ],
         "additionalProperties": true,
         "properties": {
           "path": {
             "$ref": "#/$defs/relativePath",
-            "description": "Project-root-relative path to a mod directory or .ntlmod container. Absolute paths and parent traversal are rejected."
+            "description": "Project-root-relative path to a mod directory or .ntlmod container. Absolute paths, drive-relative forms, UNC/device prefixes and parent traversal are rejected."
           },
           "enabled": {
             "description": "Declared enablement state; defaults to true when omitted. The loader must not write this file back merely because it defaulted the value.",
@@ -85,7 +128,7 @@
       "additionalProperties": true,
       "properties": {
         "autoDetectDataSource": {
-          "description": "Proposal: when true and dataSource is absent, the loader may probe the standard Steam library layout. Default false keeps project loading independent of machine state and is the recommended value for review.",
+          "description": "Proposal (C-02): only effective when dataSource.kind is 'steam' and dataSource.gameRoot is omitted; then the loader may probe the standard Steam library layout when explicitly loading a project. Default false. --project-check never probes, even when this is true (PROJECT_MODEL.md 6.4).",
           "type": "boolean",
           "default": false
         }
@@ -94,25 +137,25 @@
   },
   "$defs": {
     "path": {
-      "description": "A filesystem path. Either project-root-relative or absolute (Windows drive form). Leading double separators (UNC/device forms) and any '..' segment are rejected. This is a deliberately conservative structural rule; the loader must additionally resolve the path and verify containment, type and reparse points.",
+      "description": "A filesystem path (PROJECT_MODEL.md 6.1-6.3). Either project-root-relative or absolute Windows drive form. Rejected: any leading separator (absolute-root, UNC/device), drive-relative forms (C:foo without a separator), and any text containing two consecutive dots ('..' anywhere, including inside a file name). This is a deliberately conservative, text-level rule; the loader must additionally resolve the path, verify containment for relative paths and check reparse points.",
       "type": "string",
       "minLength": 1,
       "maxLength": 512,
-      "pattern": "^(?![\\\\/]{2})(?!.*\\.\\.).*$"
+      "pattern": "^(?![\\\\/])(?![A-Za-z]:(?![\\\\/]))(?!.*\\.\\.).*$"
     },
     "relativePath": {
-      "description": "A strictly project-root-relative path: no drive letter, no UNC/device prefix, no '..' segment.",
+      "description": "A strictly project-root-relative path: no drive letter, no leading separator, no UNC/device prefix, no '..' anywhere.",
       "type": "string",
       "minLength": 1,
       "maxLength": 512,
-      "pattern": "^(?![A-Za-z]:)(?![\\\\/]{2})(?!.*\\.\\.).*$"
+      "pattern": "^(?![A-Za-z]:)(?![\\\\/])(?!.*\\.\\.).*$"
     },
     "dataWinPath": {
-      "description": "A path whose final name ends in '.win'. Existence, readability and 'is the renamed data.win' checks are load-time validations.",
+      "description": "A path whose final name ends in '.win' (PROJECT_MODEL.md 4.5/6.1). Rejected: any leading separator, drive-relative forms, and '..' anywhere. Existence, readability and type checks are load-time validations.",
       "type": "string",
       "minLength": 5,
       "maxLength": 512,
-      "pattern": "^(?![\\\\/]{2})(?!.*\\.\\.).*\\.win$"
+      "pattern": "^(?![\\\\/])(?![A-Za-z]:(?![\\\\/]))(?!.*\\.\\.).*\\.win$"
     }
   }
 }

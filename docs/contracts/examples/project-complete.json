@@ -12,8 +12,8 @@
     { "unitId": "lang/ch1/dialogue", "kind": "ntl" }
   ],
   "mods": [
-    { "path": "mods/example.mod", "enabled": true },
-    { "path": "mods/example-off.mod", "enabled": false }
+    { "path": "mods/example.ntlmod", "enabled": true },
+    { "path": "mods/example-off.ntlmod", "enabled": false }
   ],
   "settings": {
     "autoDetectDataSource": false

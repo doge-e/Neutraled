@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sample-external-root",
+  "displayName": "Sample External Game Root",
+  "dataSource": {
+    "kind": "custom",
+    "gameRoot": "D:/Games/DELTARUNE"
+  }
+}
