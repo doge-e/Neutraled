@@ -426,6 +426,7 @@ public static class Program
                 case "--diff-override": diffOverride = true; break;
                 case "--diff-verbose": diffVerbose = true; break;
                 case "--layer-from-base" when i + 1 < args.Length: cmd = "layer-from-base"; importPath = args[++i]; break;
+                case "--project-check" when i + 1 < args.Length: cmd = "project-check"; importPath = args[++i]; break;
                 case "--probe-code" when i + 2 < args.Length: cmd = "probe-code"; importPath = args[++i]; probeCode = args[++i]; break;
                 case "--verify-refcopy" when i + 2 < args.Length: cmd = "verify-refcopy"; importPath = args[++i]; probeCode = args[++i]; break;
                 case "--probe-selftest": cmd = "probe-selftest"; break;
@@ -582,6 +583,11 @@ public static class Program
                 return 2;
             }
 
+            // Task117-A (P2-R8): --project-check is a read-only JSON command. It must not print the human-readable
+            // "game root" line and must not look at the game installation at all, so it runs before EffectiveGameRoot.
+            if (cmd == "project-check")
+                return ProjectCheckCli.Run(importPath ?? string.Empty);
+
             var gameRoot = EffectiveGameRoot(args);
             // builder-cli-011: when an explicit --game pointed at a nonexistent directory, read-only commands used to silently exit 0 (empty data / everything missing).
             if (!string.IsNullOrWhiteSpace(gameRootArg) && !Directory.Exists(gameRootArg))
@@ -646,6 +652,7 @@ public static class Program
                 "import-mod" => ModdingImport.Import(gameRoot, importPath!, modName, author, dryRun, modForce, chapterExplicit ? chapter : null),
                 "extract-diff" => DiffLayer.Extract(gameRoot, importPath!, chapterExplicit ? chapter : null, modName, author, baseArg, dryRun, diffOverride, diffVerbose, modForce),
                 "layer-from-base" => LayerFromBase.Extract(gameRoot, importPath!, chapterExplicit ? chapter : null, modName, author, baseArg, dryRun, 20000, diffVerbose),
+                "project-check" => ProjectCheckCli.Run(importPath ?? string.Empty),
                 "probe-code" => CodeProbe.Dump(importPath!, probeCode!, 30),
                 "probe-selftest" => CodeProbe.SelfTest(),
                 "merge-selftest" => MergeSelfTest.Run(),

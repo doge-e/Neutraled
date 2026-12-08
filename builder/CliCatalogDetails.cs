@@ -171,6 +171,7 @@ public static class CliCatalogDetails
         new("--plugin-list", "plugin", "列出插件", "list plugins", 1),
         new("--plugin-remove", "plugin", "卸载插件", "remove a plugin", 1),
         new("--probe-code", "debug", "指令级取证对象代码", "inspect object code at instruction level", 2),
+        new("--project-check", "tool", "只读检查 project.json 并输出 JSON 诊断", "read-only project.json check with JSON diagnostics", 2),
         new("--probe-object", "debug", "对象头部与事件表取证", "inspect object headers and event tables", 2),
         new("--probe-selftest", "debug", "代码取证工具自检", "self-test the code probe tools", 2),
         new("--probe-timeline-runtime", "debug", "只读预检时间线产物运行时", "precheck timeline runtime files without writing", 2),
