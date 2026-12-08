@@ -3,8 +3,8 @@
 | 字段 | 值 |
 |---|---|
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约 | `docs/contracts/PROJECT_MODEL.md`（`nls-project-model/0.2.4-proposed`） |
-| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；修订对照 `task/p2-r2-task117-project-model-contract` 上一版 `fa9d6e1`（P2-R4 C-02 探测边界统一；其前序 `ef037c8` 为 P2-R3 第二轮版本分层修复） |
+| 契约 | `docs/contracts/PROJECT_MODEL.md`（`nls-project-model/0.2.5-proposed`） |
+| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；修订对照 `task/p2-r5-task117-project-model-implementation` 上一版 `c84b5ca`（P2-R5 候选集合与 JsonText 切片；其前序 `fa9d6e1` 为 P2-R4 C-02 探测边界统一） |
 | 分类口径 | **A** = 实施者可依既定架构原则决定；**B** = 需与既有契约协调；**C** = 需 Owner 裁定 |
 
 > 本文件是草案的一部分，不构成批准。A 类只需在实现评审中确认；B 类由 ChatGPT/契约 owner 在统一审查中处理；C 类必须由项目 Owner 书面裁定后才能冻结本契约。
@@ -19,7 +19,7 @@
 | A-02 | JSON 字段命名风格 | camelCase（`schemaVersion`、`displayName`、`gameRoot`、`autoDetectDataSource`） | 与本仓库既有 `mod.json`/`installed.json` 约定一致；大小写敏感、无同义变体 |
 | A-03 | 未知字段策略 | 读取保留、写回原样；未知字段不参与装载决策 | 向前兼容的最小代价方案；与「read + preserve unknown fields」既有口径一致（`ROADMAP.md:209`，**本地不可复核，见 PROJECT_MODEL.md §1.3**） |
 | A-04 | 路径分隔符规范化 | 内部统一 `/`；读入接受 `\`；写回写 `/` | 跨工具比较稳定，避免混合分隔符产生假 diff |
-| A-05 | 数据源解析顺序 | 显式 `dataWin` → `<gameRoot>/data.win` → 标准 Steam 库布局探测（仅 `kind=steam`、`gameRoot` 缺省、`autoDetectDataSource=true`、非 `--project-check`；候选 = Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根，按顺序命中即停、全部失败即终止） | 显式优先、隐式兜底；探测只读、不扫描任意磁盘/用户目录、不追加候选、失败不扩大（`PROJECT_MODEL.md` §6.5） |
+| A-05 | 数据源解析顺序 | 显式 `dataWin` → `<gameRoot>/data.win` → 标准 Steam 库布局探测（仅 `kind=steam`、`gameRoot` 缺省、`autoDetectDataSource=true`、非 `--project-check`；候选 = Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根，按顺序命中即停、全部失败即终止；**去重对象是最终游戏目录候选路径**，保留首次出现顺序，多命中只按不同最终路径计） | 显式优先、隐式兜底；探测只读、不扫描任意磁盘/用户目录、不追加候选、失败不扩大（`PROJECT_MODEL.md` §6.5） |
 | A-06 | 诊断码命名 | `nls-proj-*`，category=`project`，location 用 JSON Pointer | 复用 `nls-diagnostic/1.0.0-proposed` §6.1 的前缀体系与 pointer 位置约定 |
 | A-07 | `--project-check` 副作用 | 默认零写盘：不写项目、不写注册表、不建缓存 | 「检查」不应改变被检查对象；与既有「只读诊断」承诺一致 |
 | A-08 | `id` 字符集 | 小写 ASCII，首字符字母/数字，允许 `._-`，1–64 字符 | 可安全用于文件名/锁名/缓存键；避免 Unicode 归一化歧义 |
@@ -73,12 +73,13 @@
 | ID | 决策问题 | 推荐选项 | 可行替代 | 影响 Task 与兼容后果 | 阻塞契约冻结 | 阻塞生产实现 | 建议 Owner 批准措辞 | 当前状态 |
 |---|---|---|---|---|---|---|------|
 | C-01 | `schemaVersion` 最终形态 | 字符串 `"major.minor"`；整数 `1` 仅 legacy 读 | 整数主版本 + 次版本另设字段；或整数单值 | 117-A 读层、121 判定、122 迁移、Schema/示例；选整数则 §5.6 矩阵与 11 示例重写 | 是 | 是（版本判定与写回） | 「批准 C-01：project.json 的 schemaVersion 规范写入形态为字符串 `major.minor`（当前 `1.0`）；整数 1 仅作为 legacy 读入形态并在写回时归一为字符串；Task121 为语义判定唯一实现。」 | Proposed；未裁定 |
-| C-02 | 数据源引用与自动探测边界 | 保存 `kind` + 可选绝对 `gameRoot`/`dataWin`；默认不探测；仅 `kind=steam` + `gameRoot` 缺省 + `autoDetectDataSource=true` 时，只读探测有限候选集合（Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根，按顺序命中即停）；全部失败即终止、不追加候选；`--project-check` 始终不探测 | 完全禁止绝对路径；或默认自动探测 | 117-A 路径语义、120 数据源视图、121 诊断；影响换机可移植性与只读检查的隐式 IO | 是 | 是（数据源解析） | 「批准 C-02：数据源以 kind 与可选绝对路径引用保存，默认不自动探测；仅当 settings.autoDetectDataSource 为 true 时在标准 Steam 库根做只读探测；--project-check 不探测。」 | Proposed；未裁定；候选集合已补（R5） |
+| C-02 | 数据源引用与自动探测边界 | 保存 `kind` + 可选绝对 `gameRoot`/`dataWin`；默认不探测；仅 `kind=steam` + `gameRoot` 缺省 + `autoDetectDataSource=true` 时，只读探测有限候选集合（Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根，按顺序命中即停；对**最终游戏目录候选路径**去重、保留首次出现）；全部失败即终止、不追加候选；`--project-check` 始终不探测 | 完全禁止绝对路径；或默认自动探测 | 117-A 路径语义、120 数据源视图、121 诊断；影响换机可移植性与只读检查的隐式 IO | 是 | 是（数据源解析） | 「批准 C-02：数据源以 kind 与可选绝对路径引用保存，默认不自动探测；仅当 settings.autoDetectDataSource 为 true 时在标准 Steam 库根做只读探测；--project-check 不探测。」 | Proposed；未裁定；候选集合已补（R5）；终路径去重已补（R6） |
 | C-03 | 项目根与 `.ntl/` 位置 | 项目根 = 含 `project.json` 的目录；`.ntl/` 在项目根下、不入版本控制 | `.ntl/` 放用户数据目录 | 117-A/120/121/122；决定锁、审计、缓存落点与 `.gitignore` | 是 | 是（锁/审计/缓存路径） | 「批准 C-03：项目根为包含 project.json 的目录；.ntl/ 位于项目根内且不纳入版本控制；不向上搜索父项目。」 | Proposed；未裁定 |
 | C-04 | 写回策略 | 保留未知字段，仅更新已知字段与显式改动；不重排、不重格式化 | 规范化完全重写 | 117-A 保存、121/122 迁移、Studio；决定 diff 体量与用户手工布局是否保留 | 是 | 是（保存实现） | 「批准 C-04：保存采用保留未知字段的最小逐字段更新，不重排键、不重格式化；显式格式化导出属后续独立能力。」 | Proposed；未裁定 |
 | C-05 | `id` 唯一性范围 | 同进程内唯一；不要求全局唯一与注册中心 | 全局唯一（UUID 式）+ 用户级注册表 | 117-A、120、121 重复检测、缓存键；全局唯一引入注册中心、隐私与清理成本 | 是 | 否（可先实现进程内唯一） | 「批准 C-05：项目 id 只要求同进程内唯一，不要求跨机器全局唯一，不引入注册中心；重复时报告 nls-proj-id-duplicate。」 | Proposed；未裁定 |
 | C-06 | 117-A 是否允许不透明 `languageUnits` | 允许：结构占位、元素不透明、原样保留；117-B 再定义语义 | 117-A 阶段禁止该字段 | 117-A/117-B/118/121；影响 Schema 是否含该字段与版本号策略 | 是 | 否（占位可先行实现） | 「批准 C-06：117-A 允许 languageUnits 作为不透明占位数组出现并原样保留，元素语义、排序与指纹由 Task118/117-B 定义。」 | Proposed；未裁定 |
 | C-07 | 项目写锁在 117-A 的强制程度 | 强制「写必须持锁」；协议单独契约化；117-A 只定义语义与 `nls-proj-io-locked` | Phase 2 不做锁；或先做锁再允许写入 | 117-A/121/122、锁契约、Studio 写入；提前强制会绑定未批准协议 | 是 | 是（写路径安全） | 「批准 C-07：117-A 规定 project.json 写入必须持有项目锁，否则报告 nls-proj-io-locked；锁协议本身由独立契约定义，117-A 不定义协议细节。」 | Proposed；未裁定 |
+| C-08 | JSON 输入的宽容度（严格 RFC 8259 vs 允许注释/尾逗号） | project.json 采用严格 RFC 8259：拒绝注释与尾逗号；错误带稳定码与 1-based 行列 | 宽容读（允许 `//` 注释与尾逗号，类似 `ConfigFile`） | 117-A 读取器、121 校验、122 迁移、用户手写体验；宽容读会把非标准 JSON 变成事实标准，且与严格 Schema 校验/第三方工具交换冲突 | 是 | 否（可先按严格实现，若 Owner 改判再放宽） | 「批准 C-08：project.json 采用严格 RFC 8259，拒绝注释与尾逗号；诊断使用稳定错误码与 1-based 行列；宽容读仅作为未来可选扩展，需另行登记契约变更。」 | Proposed；未裁定 |
 
 ### C-01 `schemaVersion` 的最终形态（字符串 vs 整数）
 
@@ -100,10 +101,10 @@
   1. 默认 `false`；
   2. 仅 `kind = "steam"` 且 `gameRoot` 缺省且显式开启；
   3. 候选只来自标准 Steam 库布局的两类**声明来源**：**Steam 客户端安装目录**（`<steamClientDir>/steamapps/common/DELTARUNE`；`<steamClientDir>` 由只读注册表 `HKCU\Software\Valve\Steam` 的 `SteamPath` 或约定默认 `<ProgramFiles(x86)>\Steam` 确定）与 **`libraryfolders.vdf` 声明的全部库根**（`<libRoot>/steamapps/common/DELTARUNE`）；
-  4. **多个已声明库根全部属于允许检查集合**，按 VDF 声明顺序检查；**候选总数 = 1 + 去重后的已声明库根数**，有界且不随失败增长；
+  4. **多个已声明库根全部属于允许检查集合**，按 VDF 声明顺序检查；**去重对象是最终游戏目录候选路径**（不是库根）：按顺序构造候选后对最终路径做确定性规范化与去重，保留首次出现项及顺序；**候选总数 = 最终去重后的候选路径数量**，有界且不随失败增长；
   5. 不扫描任意磁盘、用户目录或其它未声明位置（除第 3 条候选外）；
   6. 单候选只检查 `<candidate>/data.win` 是否存在且可读，不遍历候选目录树、不按文件名递归搜索；
-  7. **终止条件**：命中即停（多命中取顺序第一个并报 `nls-proj-datasource-probe-multiple`）；允许集合全部未命中即终止（`nls-proj-datasource-unresolved`）；元数据缺失/非法不补充候选；终止后不重试、不追加候选；
+  7. **终止条件**：命中即停（多命中取顺序第一个并报 `nls-proj-datasource-probe-multiple`，该诊断只统计**不同最终候选路径**；重复来源指向同一最终路径已在第 4 条去重，不触发该诊断）；允许集合全部未命中即终止（`nls-proj-datasource-unresolved`）；元数据缺失/非法不补充候选；终止后不重试、不追加候选；
   8. 首次探测失败不得扩大范围（在既定集合内检查不是扩大；枚举完成后新增候选才是扩大）；
   9. `--project-check` 始终不探测（即使为 true），且不枚举候选；
   10. 只读：不复制/写入/修改游戏文件、项目文件或注册表，不写回探测结果。
@@ -177,13 +178,27 @@
 - **是否阻塞生产实现**：是（写路径安全依赖锁语义；协议可另行冻结）。
 - **建议批准措辞**：「批准 C-07：117-A 规定 project.json 写入必须持有项目锁，否则报告 nls-proj-io-locked；锁协议本身由独立契约定义，117-A 不定义协议细节。」
 
+### C-08 JSON 输入的宽容度（严格 RFC 8259 vs 允许注释/尾逗号）
+
+- **推荐**：project.json 采用严格 RFC 8259（`JsonText` 当前实现）：拒绝 `//`/`/* */` 注释与尾逗号；语法失败返回稳定码 `json-syntax` 与 1-based 行列；根类型由调用方校验（project.json 要求 Object）。理由：project.json 是被 Schema、第三方工具与未来迁移器共同消费的交换格式，宽容读会让「能读」与「Schema 能校验」产生两套事实；宽容语法一旦被接受就无法在后续版本收回。
+- **替代**：宽容读（允许 `//` 注释与尾逗号，与 `ConfigFile` 的手写友好策略一致）；或宽容读但只对显式 `--lenient` 开关生效。
+- **与 `ConfigFile` 的差异（R6-C 实测）**：`builder/ConfigFile.cs:70-74` 使用 `JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }`，且重复键会 self-healing 写回（`:45-49`）；`JsonText.Read` 使用 `JsonDocument.Parse(text)` 默认严格选项，重复键只报告路径、不写回。两者目标不同：`ConfigFile` 是用户手写配置的宽容读取器，`JsonText` 是契约输入的严格读取器；本轮**不**修改 `ConfigFile`，也**不**把 `JsonText` 接入任何调用方。
+- **产品影响**：严格读对用户手写更苛刻（注释/尾逗号报错并给行列），但保证「Schema 通过 ⇔ 语法通过」的单一事实；宽容读提升手写体验，却使非标准 JSON 成为事实标准，并给 122 迁移与第三方工具带来兼容负担。
+- **受影响 Task**：117-A（读取器）、121（Schema/语义校验）、122（迁移器）、未来 Studio 保存。
+- **不裁后果**：读取器无法冻结「是否接受注释/尾逗号」；`JsonText` 只能按严格实现作为暂定分支；文档与测试无法声明最终宽容度。
+- **是否阻塞契约冻结**：是（C 类未裁定即不得冻结本契约）。
+- **是否阻塞生产实现**：否（严格实现可先行；若改判宽容，只需放宽 `JsonText` 选项并补测试）。
+- **建议批准措辞**：「批准 C-08：project.json 采用严格 RFC 8259，拒绝注释与尾逗号；诊断使用稳定错误码与 1-based 行列；宽容读仅作为未来可选扩展，需另行登记契约变更。」
+- **下一实现切片的最小接口边界（不构成批准）**：1) 读取入口保持 `JsonText.Read(string?) -> JsonTextReadResult`（纯文本、无文件 IO、无诊断信封耦合），Schema 校验与契约语义由调用方（121）在读取成功之后执行，不得在读取器内合并；2) 写入器/写回策略（C-04）、路径解析（§6.1–6.3）、数据源探测（C-02）、`.ntl/` 位置（C-03）、锁（C-07）各自独立接口，不得塞进读取器；3) 重复键策略保持「报告路径 + last-wins」为暂定行为，`DuplicateKeyPaths` 是数据而非诊断，是否升级为 error/warning 由 121 决定；4) 读取器不得绑定未决程序集命名/对象所有权（B-05/B-10）：保持 BCL-only、可平移到未来 Task117 库。
+
+
 ## 汇总
 
 | 类别 | 数量 | 状态 |
 |---|---|---|
 | A 实施者可定 | 12 | 推荐已给出，实现评审确认即可 |
 | B 需协调 | 11 | 逐项状态见上表：B-01 部分缓解、B-03/B-10/B-11 阻塞、B-09 为可复核仓库卫生缺口；其余待上游
-| C 需 Owner 裁定 | 7 | 全部未裁定；每项已补「阻塞契约冻结/阻塞生产实现/批准措辞/当前状态」，见 C 决策摘要与各小节；本轮（P2-R5）补齐 C-02 的有限候选集合与终止条件，裁定未发生 |
+| C 需 Owner 裁定 | 8 | 全部未裁定；每项已补「阻塞契约冻结/阻塞生产实现/批准措辞/当前状态」，见 C 决策摘要与各小节；P2-R5 补齐 C-02 的有限候选集合与终止条件，P2-R6 把去重对象修正为最终游戏目录候选路径并新增 C-08（JSON 输入宽容度），裁定均未发生 |
 
 ## 变更记录
 
@@ -195,3 +210,4 @@
 | 2026-12-08 | P2-R3 第二轮（契约 `0.2.2`）：新增 C 决策摘要（Owner 决策包，含推荐/替代/影响/阻塞两项/批准措辞）、每个 C 小节补 3 字段、新增 B 类逐项状态表（E1–E4 证据等级）；A-10 更新为 11 个示例；B-01/B-02 按「Schema 语法层 / 装载器语义层」收窄并更新；C 类全部维持未裁定。 |
 | 2026-12-08 | P2-R5 C-02 候选集合与终止条件（契约 `0.2.4`）：C 决策摘要新增「当前状态」列（9 列）；C-02 推荐补有限允许检查集合（Steam 客户端安装目录、`libraryfolders.vdf` 声明的全部库根）、候选总数与去重、单候选检查内容、终止条件（命中即停/枚举即止/元数据失败不补充/不重试不扩大）与「既定集合 ≠ 扩大搜索」；A-05 同步；批准措辞更新。C-02 仍未裁定，其它 C 项推荐方向未改。 |
 | 2026-12-08 | P2-R4 C-02 探测边界统一（契约 `0.2.3`）：C-02 推荐方案补全 7 条边界（默认 false / 仅 kind=steam 且 gameRoot 缺省且显式开启 / 仅标准 Steam 库布局 / 不扫描任意磁盘与用户目录 / 失败不扩大 / --project-check 始终不探测 / 只读）；A-05 同步门控条件；批准措辞更新。C-02 仍未裁定，其它 C 项推荐方向未改。 |
+| 2026-12-08 | P2-R6 候选终路径去重与 JSON 宽容度登记（契约 `0.2.5`）：C-02 去重对象由库根改为最终游戏目录候选路径（保留首次出现顺序）、候选总数公式与多命中计数同步；A-05 同步；新增 C-08（JSON 输入宽容度，严格 RFC 8259 推荐）与最小接口边界；C-01..C-08 全部未裁定。 |
