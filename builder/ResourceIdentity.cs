@@ -4,12 +4,13 @@ using System.Linq;
 
 namespace Neutraled.Builder
 {
-    // Task119 (P2-R8) candidate implementation slice for resource identity and a reference graph.
-    // Task119 has NO contract in the repository (grep of docs/contracts for ResourceIdentity,
-    // ReferenceGraph, Task119 yields zero hits). Therefore only value objects whose semantics are
-    // evidenced by existing scanner code are modelled here, and every semantic that the P2
-    // reports explicitly list as undecided stays out: identity conflict precedence, cross-mod
-    // override rules, cache persistence, cycle detection (Task121), and cross-data.win identity.
+    // Task119 candidate implementation slice for resource identity and a reference graph
+    // (P2-R8 initial slice; P2-R9 adds only the edge ==/!= operators, the DTO/adapter and the
+    // mapedit bridge). docs/contracts/RESOURCE_IDENTITY.md records the proposed semantics and
+    // explicitly marks them Not Approved / Not Frozen. Only value objects whose semantics are
+    // evidenced by existing scanner code are modelled here, and every semantic the P2 reports
+    // list as undecided stays out: identity conflict precedence, cross-mod override rules,
+    // cache persistence, cycle detection (Task121), and cross-data.win identity.
     // Nothing in this file reads index/*.json or claims that a resource type is fully scanned.
 
     public static class ResourceKinds
@@ -157,6 +158,11 @@ namespace Neutraled.Builder
         public override bool Equals(object? obj) => obj is ResourceReferenceEdge other && Equals(other);
 
         public override int GetHashCode() => HashCode.Combine(From, To, StringComparer.Ordinal.GetHashCode(Relation));
+
+        public static bool operator ==(ResourceReferenceEdge? left, ResourceReferenceEdge? right) =>
+            left is null ? right is null : left.Equals(right);
+
+        public static bool operator !=(ResourceReferenceEdge? left, ResourceReferenceEdge? right) => !(left == right);
 
         public override string ToString() => Relation + ": " + From + " -> " + To;
     }

@@ -36,6 +36,15 @@
     <None Include="$(UtmtDir)\Magick.Native-Q8-x64.dll" CopyToOutputDirectory="PreserveNewest" Link="Magick.Native-Q8-x64.dll" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Task119: the resource-graph DTO and its identity constants live in the builder tree. mapedit does not reference
+         the builder assembly (only the GUI project references both), so link the two pure-BCL source files; same pattern
+         the builder already uses to link sdk/Neutraled.PluginSdk/Contract.cs. A ProjectReference would invert the layering,
+         and mapedit must stay buildable without the builder assembly. -->
+    <Compile Include="..\..\..\builder\ResourceIdentity.cs" Link="ResourceIdentity.cs" />
+    <Compile Include="..\..\..\builder\ResourceScanInput.cs" Link="ResourceScanInput.cs" />
+  </ItemGroup>
+
   <!-- ===== Self-test content identity (task 11): generate SourceIdentityInfo at build time ===== -->
   <!-- gui/SelfTestGuard.cs and the mapedit self-test both use this class to decide whether "this dll was built from the current sources".
        The generated file goes under obj/ (not committed); two builds of the same sources produce the same constant, so the build is reproducible. -->
