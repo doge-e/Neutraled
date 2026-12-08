@@ -210,6 +210,99 @@ internal static class Program
         Check(LanguageUnitJson.Read(Example.Replace(@"builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}", "builder.unknown:x")).ErrorCode == LanguageUnitErrorCodes.DomainUnknown, "unknown-domain-rejected");
         Check(LanguageUnitJson.Read(Example.Replace(@"builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}", "builder..source:x")).ErrorCode == LanguageUnitErrorCodes.DomainUnknown, "double-dot-domain-unknown");
 
+        // 15. Fingerprint formula hardening: two explicit formulas, no default formula.
+        string? fpError;
+        bool fpUnitOk = SourceFingerprint.TryCompute("builder.source", "k", "s", SourceFingerprintFormulas.UnitIdSha256, out SourceFingerprint? fpUnit, out fpError);
+        Check(fpUnitOk && fpUnit != null && fpUnit.Value == SourceFingerprint.Compute("builder.source", "k", "s", SourceFingerprintFormulas.UnitIdSha256).Value, "fingerprint-trycompute-unitid-matches", fpError ?? "");
+        bool fpTextOk = SourceFingerprint.TryCompute("builder.source", "k", "s", SourceFingerprintFormulas.DomainKeyTextSha256, out SourceFingerprint? fpText, out fpError);
+        Check(fpTextOk && fpText != null && fpText.Value == SourceFingerprint.Compute("builder.source", "k", "s", SourceFingerprintFormulas.DomainKeyTextSha256).Value, "fingerprint-trycompute-text-matches", fpError ?? "");
+        bool fpNullOk = SourceFingerprint.TryCompute("builder.source", "k", "s", null, out SourceFingerprint? fpNull, out fpError);
+        Check(!fpNullOk && fpNull == null && fpError == LanguageUnitErrorCodes.FingerprintFormulaUnknown, "fingerprint-trycompute-null-formula-rejected", fpError ?? "");
+        bool fpBogusOk = SourceFingerprint.TryCompute("builder.source", "k", "s", "sha1", out SourceFingerprint? fpBogus, out fpError);
+        Check(!fpBogusOk && fpBogus == null && fpError == LanguageUnitErrorCodes.FingerprintFormulaUnknown, "fingerprint-trycompute-unknown-formula-rejected", fpError ?? "");
+        string formulaThrowCode = "none";
+        try { SourceFingerprint.Compute("builder.source", "k", "s", null!); }
+        catch (LanguageUnitFormulaException ex) { formulaThrowCode = ex.Code; }
+        Check(formulaThrowCode == LanguageUnitErrorCodes.FingerprintFormulaUnknown, "fingerprint-compute-null-formula-throws-code", formulaThrowCode);
+        string formulaUnknownThrowCode = "none";
+        try { SourceFingerprint.Compute("builder.source", "k", "s", "sha1"); }
+        catch (LanguageUnitFormulaException ex) { formulaUnknownThrowCode = ex.Code; }
+        Check(formulaUnknownThrowCode == LanguageUnitErrorCodes.FingerprintFormulaUnknown, "fingerprint-compute-unknown-formula-throws-code", formulaUnknownThrowCode);
+        Check(SourceFingerprintFormulas.IsKnown(SourceFingerprintFormulas.UnitIdSha256) && SourceFingerprintFormulas.IsKnown(SourceFingerprintFormulas.DomainKeyTextSha256) && !SourceFingerprintFormulas.IsKnown(null) && !SourceFingerprintFormulas.IsKnown(SourceFingerprintFormulas.UnitIdSha256.ToUpperInvariant()) && SourceFingerprintFormulas.KnownFormulas.Count == 2, "fingerprint-formula-registry");
+        int computeOverloads = typeof(SourceFingerprint).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static).Count(m => m.Name == "Compute" && m.GetParameters().Length == 3);
+        Check(computeOverloads == 0, "fingerprint-compute-requires-formula-argument", "three-arg-overloads=" + computeOverloads);
+        bool fpDomainOk = SourceFingerprint.TryCompute("", "k", "s", SourceFingerprintFormulas.UnitIdSha256, out _, out fpError);
+        Check(!fpDomainOk && fpError == LanguageUnitErrorCodes.DomainUnknown, "fingerprint-trycompute-empty-domain", fpError ?? "");
+        bool fpKeyOk = SourceFingerprint.TryCompute("builder.source", "", "s", SourceFingerprintFormulas.UnitIdSha256, out _, out fpError);
+        Check(!fpKeyOk && fpError == LanguageUnitErrorCodes.KeyInvalid, "fingerprint-trycompute-empty-key", fpError ?? "");
+        bool fpTextNullOk = SourceFingerprint.TryCompute("builder.source", "k", null, SourceFingerprintFormulas.UnitIdSha256, out _, out fpError);
+        Check(!fpTextNullOk && fpError == LanguageUnitErrorCodes.SourceTextInvalid, "fingerprint-trycompute-null-text", fpError ?? "");
+
+        // 16. Unknown-field fidelity: nested objects, arrays, raw number text, duplicate keys.
+        string richUnknown = WithTargets("""{ "en": { "text": "t", "state": "translated", "x-obj": { "nested": { "deep": true } }, "x-arr": [1, 2, 3], "x-num": 1.50 } }""");
+        LanguageUnitReadResult richRead = LanguageUnitJson.Read(richUnknown);
+        Check(richRead.Ok, "unknown-rich-parses", richRead.ErrorCode ?? "");
+        string richJson = LanguageUnitJson.Serialize(richRead.Unit!);
+        Check(richJson.Contains("\"x-obj\"") && richJson.Contains("\"deep\": true") && richJson.Contains("\"x-arr\"") && richJson.Contains("\"x-num\": 1.50"), "unknown-rich-preserved");
+        LanguageUnitReadResult richAgain = LanguageUnitJson.Read(richJson);
+        Check(richAgain.Ok && LanguageUnitJson.Serialize(richAgain.Unit!) == richJson, "unknown-serialize-read-serialize-byte-stable", richAgain.ErrorCode ?? "");
+        LanguageUnitReadResult richSecond = LanguageUnitJson.Read(richUnknown);
+        Check(richSecond.Ok && LanguageUnitJson.Serialize(richSecond.Unit!) == richJson, "unknown-reserialize-deterministic-across-parses");
+        string dupUnknown = WithTargets("""{ "en": { "text": "t", "state": "translated", "x-dup": 1, "x-dup": 2 } }""");
+        LanguageUnitReadResult dupRead = LanguageUnitJson.Read(dupUnknown);
+        Check(dupRead.Ok && dupRead.DuplicateKeyPaths.Count == 1 && dupRead.DuplicateKeyPaths[0] == "/targets/en/x-dup", "duplicate-key-path-recorded", string.Join(",", dupRead.DuplicateKeyPaths));
+        Check(dupRead.Issues.Any(i => i.Code == LanguageUnitErrorCodes.JsonDuplicateKey), "duplicate-key-issue");
+        string dupJson = LanguageUnitJson.Serialize(dupRead.Unit!);
+        Check(dupJson.Contains("\"x-dup\": 2") && !dupJson.Contains("\"x-dup\": 1"), "duplicate-key-last-wins-serialized");
+
+        // 17. Target ordering, duplicate locale diagnostics, strict provenance typing.
+        LanguageUnitReadResult orderedTargets = LanguageUnitJson.Read(WithTargets("""{ "ja": { "text": "j", "state": "translated" }, "en": { "text": "e", "state": "translated" }, "ko": { "text": "k", "state": "translated" } }"""));
+        Check(orderedTargets.Ok, "targets-order-parses", orderedTargets.ErrorCode ?? "");
+        string orderedJson = LanguageUnitJson.Serialize(orderedTargets.Unit!);
+        int jaIndex = orderedJson.IndexOf("\"ja\"", StringComparison.Ordinal);
+        int enIndex = orderedJson.IndexOf("\"en\"", StringComparison.Ordinal);
+        int koIndex = orderedJson.IndexOf("\"ko\"", StringComparison.Ordinal);
+        Check(jaIndex >= 0 && enIndex > jaIndex && koIndex > enIndex, "targets-order-preserved", jaIndex + "," + enIndex + "," + koIndex);
+        LanguageUnitReadResult dupLocale = LanguageUnitJson.Read(WithTargets("""{ "en": { "text": "a", "state": "translated" }, "EN": { "text": "b", "state": "translated" } }"""));
+        Check(!dupLocale.Ok && dupLocale.ErrorCode == LanguageUnitErrorCodes.TargetLocaleDuplicate, "targets-duplicate-locale-case-fold-rejected", dupLocale.ErrorCode ?? "");
+        Check(LanguageUnitJson.Read(WithTargets("""{ "en": { "text": "t", "state": "translated", "provenance": { "author": 42 } } }""")).ErrorCode == LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance-author-number-rejected");
+        Check(LanguageUnitJson.Read(WithTargets("""{ "en": { "text": "t", "state": "translated", "provenance": { "date": ["2026-12-08"] } } }""")).ErrorCode == LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance-date-array-rejected");
+        Check(LanguageUnitJson.Read(WithTargets("""{ "en": { "text": "t", "state": "translated", "provenance": { "tool": null } } }""")).ErrorCode == LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance-tool-null-rejected");
+        Check(LanguageUnitJson.Read(WithTargets("""{ "en": { "text": "t", "state": "translated", "provenance": null } }""")).ErrorCode == LanguageUnitErrorCodes.TargetInvalid, "provenance-null-object-rejected");
+
+        // 18. Abnormal inputs: fingerprint shape, locale normalization, revisions, notes, unitId whitespace, domain case.
+        Check(LanguageUnitJson.Read(Example.Replace("ad8e035448eed20f491dd6c807a6d3d29cee428c53557231f0bfa5531c19f87e", "AD8E035448EED20F491DD6C807A6D3D29CEE428C53557231F0BFA5531C19F87E")).ErrorCode == LanguageUnitErrorCodes.FingerprintInvalid, "fingerprint-uppercase-rejected");
+        Check(LanguageUnitJson.Read(Example.Replace("ad8e035448eed20f491dd6c807a6d3d29cee428c53557231f0bfa5531c19f87e", "ad8e0354")).ErrorCode == LanguageUnitErrorCodes.FingerprintInvalid, "fingerprint-short-rejected");
+        string upperLocale = Example.Replace("\"sourceLocale\": \"zh\"", "\"sourceLocale\": \"ZH\"").Replace("\"en\"", "\"EN\"").Replace("\"ja\"", "\"JA\"");
+        LanguageUnitReadResult upperRead = LanguageUnitJson.Read(upperLocale);
+        Check(upperRead.Ok && upperRead.Unit!.SourceLocale == "zh" && upperRead.Unit.Targets.ContainsKey("en") && upperRead.Unit.Targets.ContainsKey("ja"), "locale-uppercase-normalized", upperRead.ErrorCode ?? "");
+        Check(LanguageUnitJson.Read(WithTargets("""{ "en": { "text": "t", "state": "translated", "revision": -1 } }""")).ErrorCode == LanguageUnitErrorCodes.RevisionInvalid, "revision-negative-rejected");
+        Check(LanguageUnitJson.Read(WithTargets("""{ "en": { "text": "t", "state": "translated", "revision": 2147483648 } }""")).ErrorCode == LanguageUnitErrorCodes.RevisionInvalid, "revision-over-int-rejected");
+        string notesNumberJson = WithTargets("""{ "en": { "text": "t", "state": "translated" } }""");
+        notesNumberJson = notesNumberJson.Substring(0, notesNumberJson.Length - 1) + ", \"notes\": 42 }";
+        Check(LanguageUnitJson.Read(notesNumberJson).ErrorCode == LanguageUnitErrorCodes.NotesInvalid, "notes-number-rejected");
+        Check(LanguageUnitJson.Read(Example.Replace(@"""unitId"": ""builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}""", @"""unitId"": "" builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}""")).ErrorCode == LanguageUnitErrorCodes.UnitIdInvalid, "unitid-leading-space-rejected");
+        LanguageUnitReadResult trailingSpace = LanguageUnitJson.Read(Example.Replace(@"""unitId"": ""builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}""", @"""unitId"": ""builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0} """));
+        Check(!trailingSpace.Ok && (trailingSpace.ErrorCode == LanguageUnitErrorCodes.UnitIdInvalid || trailingSpace.ErrorCode == LanguageUnitErrorCodes.KeyMismatch), "unitid-trailing-space-rejected", trailingSpace.ErrorCode ?? "");
+        Check(LanguageUnitJson.Read(Example.Replace(@"""unitId"": ""builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}""", @"""unitId"": ""builder.source:""")).ErrorCode == LanguageUnitErrorCodes.UnitIdInvalid, "unitid-empty-key-rejected");
+        Check(LanguageUnitJson.Read(Example.Replace(@"""unitId"": ""builder.source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}""", @"""unitId"": ""Builder.Source:\u627e\u4e0d\u5230\u8bed\u8a00\u5305: {0}""")).ErrorCode == LanguageUnitErrorCodes.UnitIdInvalid, "unitid-domain-uppercase-rejected");
+        var deepOpen = new StringBuilder();
+        for (int i = 0; i < 200; i++) deepOpen.Append('[');
+        var deepClose = new StringBuilder();
+        for (int i = 0; i < 200; i++) deepClose.Append(']');
+        string deepJson = WithTargets("{\"en\":{\"text\":\"t\",\"state\":\"translated\",\"x-deep\":" + deepOpen.ToString() + deepClose.ToString() + "}}");
+        Check(LanguageUnitJson.Read(deepJson).ErrorCode == LanguageUnitErrorCodes.JsonSyntax, "json-depth-over-limit-rejected");
+
+        // 19. Serialization bytes: UTF-8 without BOM, trailing newline, deterministic output.
+        byte[] exampleUtf8 = LanguageUnitJson.SerializeUtf8(unit);
+        bool hasBom = exampleUtf8.Length >= 3 && exampleUtf8[0] == 0xEF && exampleUtf8[1] == 0xBB && exampleUtf8[2] == 0xBF;
+        Check(!hasBom, "serialize-utf8-no-bom");
+        Check(Encoding.UTF8.GetString(exampleUtf8) == LanguageUnitJson.Serialize(unit), "serialize-utf8-matches-string");
+        Check(exampleUtf8.Length > 0 && exampleUtf8[exampleUtf8.Length - 1] == (byte)'\n', "serialize-utf8-trailing-newline");
+        Check(LanguageUnitJson.Serialize(unit) == LanguageUnitJson.Serialize(unit), "serialize-deterministic-repeat");
+        LanguageUnitReadResult exampleRoundtrip = LanguageUnitJson.Read(LanguageUnitJson.Serialize(unit));
+        Check(exampleRoundtrip.Ok && LanguageUnitJson.Serialize(exampleRoundtrip.Unit!) == LanguageUnitJson.Serialize(unit), "serialize-example-roundtrip-stable");
+
         Console.WriteLine("RESULT: " + (failures == 0 ? "OK" : "FAIL") + " checks=" + checks + " failures=" + failures);
         return failures == 0 ? 0 : 1;
     }

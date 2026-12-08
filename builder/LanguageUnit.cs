@@ -116,6 +116,31 @@ namespace Neutraled.Builder
         public const string UnitIdSha256 = "unitId-sha256";
 
         public const string DomainKeyTextSha256 = "domain+key+sourceText-sha256-provisional";
+
+        private static readonly string[] All =
+        {
+            UnitIdSha256, DomainKeyTextSha256,
+        };
+
+        /// <summary>True only for one of the explicitly enumerated formulas; null/unknown is never a default.</summary>
+        public static bool IsKnown(string? formula) => formula != null && Array.IndexOf(All, formula) >= 0;
+
+        public static IReadOnlyList<string> KnownFormulas => All;
+    }
+
+    /// <summary>
+    /// Raised when a fingerprint is requested without an explicitly named known formula.
+    /// A dedicated exception keeps the "two formulas, no silent default" decision machine-checkable;
+    /// it derives from <see cref="ArgumentException"/> so existing catch blocks keep working.
+    /// </summary>
+    public sealed class LanguageUnitFormulaException : ArgumentException
+    {
+        public LanguageUnitFormulaException(string code, string message) : base(message)
+        {
+            Code = code;
+        }
+
+        public string Code { get; }
     }
 
     public sealed class SourceFingerprint
@@ -124,6 +149,12 @@ namespace Neutraled.Builder
 
         public SourceFingerprint(string algorithm, string value)
         {
+            // Enforced here as well as in the reader so this value object can never exist in a
+            // shape the reader would reject (uppercase hex, wrong length, unknown algorithm).
+            if (algorithm != AlgorithmSha256)
+                throw new ArgumentException("sourceFingerprint algorithm must be sha256", nameof(algorithm));
+            if (!IsValidValue(value))
+                throw new ArgumentException("sourceFingerprint value must be 64 lowercase hex characters", nameof(value));
             Algorithm = algorithm;
             Value = value;
         }
@@ -132,17 +163,70 @@ namespace Neutraled.Builder
 
         public string Value { get; }
 
+        /// <summary>
+        /// Computes a fingerprint with an explicitly named formula. There is deliberately no
+        /// overload and no default value that picks a formula: callers must name one of
+        /// <see cref="SourceFingerprintFormulas"/>; anything else raises
+        /// <see cref="LanguageUnitFormulaException"/>.
+        /// </summary>
         public static SourceFingerprint Compute(string domain, string key, string sourceText, string formula)
         {
+            if (!SourceFingerprintFormulas.IsKnown(formula))
+            {
+                throw new LanguageUnitFormulaException(
+                    LanguageUnitErrorCodes.FingerprintFormulaUnknown,
+                    "unknown fingerprint formula: " + (formula ?? "<null>") + "; expected one of: " +
+                    string.Join(", ", SourceFingerprintFormulas.KnownFormulas));
+            }
+            if (string.IsNullOrEmpty(domain))
+                throw new ArgumentException("fingerprint domain must be non-empty", nameof(domain));
+            if (string.IsNullOrEmpty(key))
+                throw new ArgumentException("fingerprint key must be non-empty", nameof(key));
+            if (sourceText == null)
+                throw new ArgumentNullException(nameof(sourceText));
+
             string payload;
             if (formula == SourceFingerprintFormulas.UnitIdSha256)
                 payload = domain + ":" + key;
-            else if (formula == SourceFingerprintFormulas.DomainKeyTextSha256)
-                payload = domain + key + sourceText;
             else
-                throw new ArgumentException("unknown fingerprint formula", nameof(formula));
+                payload = domain + key + sourceText;
             byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
             return new SourceFingerprint(AlgorithmSha256, Convert.ToHexString(bytes).ToLowerInvariant());
+        }
+
+        /// <summary>Non-throwing variant of <see cref="Compute"/>; the error code is a stable lu-* code.</summary>
+        public static bool TryCompute(
+            string? domain,
+            string? key,
+            string? sourceText,
+            string? formula,
+            out SourceFingerprint? fingerprint,
+            out string? errorCode)
+        {
+            fingerprint = null;
+            if (!SourceFingerprintFormulas.IsKnown(formula))
+            {
+                errorCode = LanguageUnitErrorCodes.FingerprintFormulaUnknown;
+                return false;
+            }
+            if (string.IsNullOrEmpty(domain))
+            {
+                errorCode = LanguageUnitErrorCodes.DomainUnknown;
+                return false;
+            }
+            if (string.IsNullOrEmpty(key))
+            {
+                errorCode = LanguageUnitErrorCodes.KeyInvalid;
+                return false;
+            }
+            if (sourceText == null)
+            {
+                errorCode = LanguageUnitErrorCodes.SourceTextInvalid;
+                return false;
+            }
+            fingerprint = Compute(domain!, key!, sourceText, formula!);
+            errorCode = null;
+            return true;
         }
 
         public static bool IsValidValue(string? value)
@@ -220,6 +304,8 @@ namespace Neutraled.Builder
     public static class LanguageUnitErrorCodes
     {
         public const string JsonSyntax = "lu-json-syntax";
+        /// <summary>Non-fatal diagnostic: the JSON object had a repeated key; values follow last-one-wins.</summary>
+        public const string JsonDuplicateKey = "lu-json-duplicate-key";
         public const string RootNotObject = "lu-root-not-object";
         public const string SchemaVersionMissing = "lu-schema-version-missing";
         public const string SchemaVersionUnsupported = "lu-schema-version-unsupported";
@@ -231,8 +317,14 @@ namespace Neutraled.Builder
         public const string SourceLocaleInvalid = "lu-source-locale-invalid";
         public const string SourceTextInvalid = "lu-source-text-invalid";
         public const string FingerprintInvalid = "lu-fingerprint-invalid";
+        /// <summary>Compute-time: formula was null or not one of the enumerated formulas.</summary>
+        public const string FingerprintFormulaUnknown = "lu-fingerprint-formula-unknown";
         public const string TargetsNotObject = "lu-targets-not-object";
         public const string TargetInvalid = "lu-target-invalid";
+        /// <summary>Fatal: two target locales collapse to the same key after lowercasing (e.g. "en" and "EN").</summary>
+        public const string TargetLocaleDuplicate = "lu-target-locale-duplicate";
+        /// <summary>Fatal: a provenance sub-field is present but is not a JSON string (null/array/number/bool).</summary>
+        public const string ProvenanceFieldInvalid = "lu-provenance-field-invalid";
         public const string StateInvalid = "lu-state-invalid";
         public const string RevisionInvalid = "lu-revision-invalid";
         public const string ContextInvalid = "lu-context-invalid";
@@ -274,12 +366,19 @@ namespace Neutraled.Builder
         public int ErrorColumn { get; init; }
 
         public IReadOnlyList<LanguageUnitIssue> Issues { get; init; } = Array.Empty<LanguageUnitIssue>();
+
+        /// <summary>Duplicate object-key paths reported by <see cref="JsonText"/> (RFC 6901 pointers); empty for clean input.</summary>
+        public IReadOnlyList<string> DuplicateKeyPaths { get; init; } = Array.Empty<string>();
     }
 
     public static class LanguageUnitJson
     {
         public static LanguageUnitReadResult Read(string? text)
         {
+            // Collected before parsing so that non-fatal diagnostics (duplicate keys) survive a
+            // later fatal error instead of being dropped with the rest of the partial result.
+            var issues = new List<LanguageUnitIssue>();
+
             JsonTextReadResult parsed = JsonText.Read(text);
             if (!parsed.Ok)
             {
@@ -300,36 +399,46 @@ namespace Neutraled.Builder
                     Ok = false,
                     ErrorCode = LanguageUnitErrorCodes.RootNotObject,
                     ErrorMessage = "language-unit root must be a JSON object",
+                    DuplicateKeyPaths = parsed.DuplicateKeyPaths,
                 };
             }
 
-            var issues = new List<LanguageUnitIssue>();
+            // Duplicate keys are reported, not rejected: JsonText already applied last-one-wins, and
+            // this reader keeps that value while surfacing every folded path as a stable diagnostic.
+            foreach (string duplicatePath in parsed.DuplicateKeyPaths)
+                issues.Add(new LanguageUnitIssue(LanguageUnitErrorCodes.JsonDuplicateKey, "duplicate JSON object key (last value wins): " + duplicatePath));
 
             if (!TryGetString(root, "schemaVersion", out string schemaVersion))
             {
-                return Fail(LanguageUnitErrorCodes.SchemaVersionMissing, "schemaVersion is required on every language-unit record");
+                return Fail(issues, LanguageUnitErrorCodes.SchemaVersionMissing, "schemaVersion is required on every language-unit record");
             }
             if (schemaVersion != LanguageUnit.CurrentSchemaVersion)
             {
-                return Fail(LanguageUnitErrorCodes.SchemaVersionUnsupported, "unsupported language-unit schemaVersion: " + schemaVersion);
+                return Fail(issues, LanguageUnitErrorCodes.SchemaVersionUnsupported, "unsupported language-unit schemaVersion: " + schemaVersion);
             }
 
             if (!TryGetString(root, "unitId", out string unitIdText))
-                return Fail(LanguageUnitErrorCodes.UnitIdMissing, "unitId is required");
+                return Fail(issues, LanguageUnitErrorCodes.UnitIdMissing, "unitId is required");
             if (!LanguageUnitId.TryParse(unitIdText, out LanguageUnitId id))
-                return Fail(LanguageUnitErrorCodes.UnitIdInvalid, "unitId does not match domain:key syntax: " + unitIdText);
+                return Fail(issues, LanguageUnitErrorCodes.UnitIdInvalid, "unitId does not match domain:key syntax: " + unitIdText);
             if (!LanguageUnitDomains.IsKnown(id.Domain))
-                return Fail(LanguageUnitErrorCodes.DomainUnknown, "unknown language-unit domain: " + id.Domain);
+                return Fail(issues, LanguageUnitErrorCodes.DomainUnknown, "unknown language-unit domain: " + id.Domain);
 
             if (!TryGetString(root, "key", out string key) || key.Length == 0)
-                return Fail(LanguageUnitErrorCodes.KeyInvalid, "key is required and must be non-empty");
+                return Fail(issues, LanguageUnitErrorCodes.KeyInvalid, "key is required and must be non-empty");
             if (!string.Equals(key, id.Key, StringComparison.Ordinal))
-                return Fail(LanguageUnitErrorCodes.KeyMismatch, "key must equal the unitId key part");
+                return Fail(issues, LanguageUnitErrorCodes.KeyMismatch, "key must equal the unitId key part");
 
-            if (!TryGetString(root, "sourceLocale", out string sourceLocale) || !IsValidLocale(sourceLocale))
-                return Fail(LanguageUnitErrorCodes.SourceLocaleInvalid, "sourceLocale is required and must be a lowercase locale code");
+            if (!TryGetString(root, "sourceLocale", out string sourceLocaleRaw))
+                return Fail(issues, LanguageUnitErrorCodes.SourceLocaleInvalid, "sourceLocale is required");
+            // Decision (Task118): locales are case-normalized instead of requiring pre-lowercased
+            // input, because data.win and external tools emit "zh-CN"/"EN". Serialization always
+            // writes the normalized lowercase form, so read->serialize stays deterministic.
+            string sourceLocale = sourceLocaleRaw.ToLowerInvariant();
+            if (!IsValidLocale(sourceLocale))
+                return Fail(issues, LanguageUnitErrorCodes.SourceLocaleInvalid, "sourceLocale must match [a-z0-9_-]{1,35} after lowercasing: " + sourceLocaleRaw);
             if (!TryGetString(root, "sourceText", out string sourceText))
-                return Fail(LanguageUnitErrorCodes.SourceTextInvalid, "sourceText is required");
+                return Fail(issues, LanguageUnitErrorCodes.SourceTextInvalid, "sourceText is required");
 
             SourceFingerprint? fingerprint = null;
             if (root["sourceFingerprint"] is JsonObject fingerprintNode)
@@ -339,33 +448,42 @@ namespace Neutraled.Builder
                     || !TryGetString(fingerprintNode, "value", out string value)
                     || !SourceFingerprint.IsValidValue(value))
                 {
-                    return Fail(LanguageUnitErrorCodes.FingerprintInvalid, "sourceFingerprint must be {algorithm: sha256, value: 64 lowercase hex}");
+                    return Fail(issues, LanguageUnitErrorCodes.FingerprintInvalid, "sourceFingerprint must be {algorithm: sha256, value: 64 lowercase hex}");
                 }
                 fingerprint = new SourceFingerprint(algorithm, value);
             }
             else if (root["sourceFingerprint"] != null)
             {
-                return Fail(LanguageUnitErrorCodes.FingerprintInvalid, "sourceFingerprint must be an object");
+                return Fail(issues, LanguageUnitErrorCodes.FingerprintInvalid, "sourceFingerprint must be an object");
             }
 
             var targets = new Dictionary<string, LanguageUnitTarget>(StringComparer.Ordinal);
             if (root["targets"] != null)
             {
                 if (root["targets"] is not JsonObject targetsNode)
-                    return Fail(LanguageUnitErrorCodes.TargetsNotObject, "targets must be an object keyed by locale");
+                    return Fail(issues, LanguageUnitErrorCodes.TargetsNotObject, "targets must be an object keyed by locale");
+                var localeOrigins = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (KeyValuePair<string, JsonNode?> entry in targetsNode)
                 {
                     string locale = entry.Key.ToLowerInvariant();
                     if (!IsValidLocale(locale))
-                        return Fail(LanguageUnitErrorCodes.TargetInvalid, "invalid target locale: " + entry.Key);
+                        return Fail(issues, LanguageUnitErrorCodes.TargetInvalid, "invalid target locale: " + entry.Key);
+                    // Decision (Task118): two spellings of the same locale are a hard error rather
+                    // than a silent last-one-wins overwrite; the diagnostic names both keys.
+                    if (localeOrigins.TryGetValue(locale, out string? firstLocaleKey))
+                    {
+                        return Fail(issues, LanguageUnitErrorCodes.TargetLocaleDuplicate,
+                            "duplicate target locale after case normalization: \"" + firstLocaleKey + "\" and \"" + entry.Key + "\" both map to \"" + locale + "\"");
+                    }
+                    localeOrigins[locale] = entry.Key;
                     if (entry.Value is not JsonObject targetNode)
-                        return Fail(LanguageUnitErrorCodes.TargetInvalid, "target record must be an object: " + locale);
+                        return Fail(issues, LanguageUnitErrorCodes.TargetInvalid, "target record must be an object: " + locale);
                     if (!TryGetString(targetNode, "text", out string targetText))
-                        return Fail(LanguageUnitErrorCodes.TargetInvalid, "target text is required: " + locale);
+                        return Fail(issues, LanguageUnitErrorCodes.TargetInvalid, "target text is required: " + locale);
                     if (!TryGetString(targetNode, "state", out string state))
-                        return Fail(LanguageUnitErrorCodes.StateInvalid, "target state is required: " + locale);
+                        return Fail(issues, LanguageUnitErrorCodes.StateInvalid, "target state is required: " + locale);
                     if (!LanguageUnitStates.IsKnown(state))
-                        return Fail(LanguageUnitErrorCodes.StateInvalid, "unknown target state: " + state + " (" + locale + ")");
+                        return Fail(issues, LanguageUnitErrorCodes.StateInvalid, "unknown target state: " + state + " (" + locale + ")");
                     int revision = 0;
                     if (targetNode["revision"] != null)
                     {
@@ -373,25 +491,36 @@ namespace Neutraled.Builder
                             || !revisionValue.TryGetValue<int>(out revision)
                             || revision < 0)
                         {
-                            return Fail(LanguageUnitErrorCodes.RevisionInvalid, "target revision must be a non-negative integer: " + locale);
+                            return Fail(issues, LanguageUnitErrorCodes.RevisionInvalid, "target revision must be a non-negative integer: " + locale);
                         }
                     }
                     LanguageUnitProvenance? provenance = null;
-                    if (targetNode["provenance"] is JsonObject provenanceNode)
+                    // Explicit JSON null is NOT treated as "absent": the reader is strict about the
+                    // shape of present fields (a null provenance object hides whether the author
+                    // forgot the fields or the exporter emitted a placeholder).
+                    if (targetNode.TryGetPropertyValue("provenance", out JsonNode? provenanceRaw))
                     {
+                        if (provenanceRaw is not JsonObject provenanceNode)
+                            return Fail(issues, LanguageUnitErrorCodes.TargetInvalid, "target provenance must be an object: " + locale);
+                        if (!TryGetOptionalStrictString(provenanceNode, "origin", out string? origin))
+                            return Fail(issues, LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance.origin must be a string (targets." + locale + ")");
+                        if (!TryGetOptionalStrictString(provenanceNode, "author", out string? author))
+                            return Fail(issues, LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance.author must be a string (targets." + locale + ")");
+                        if (!TryGetOptionalStrictString(provenanceNode, "date", out string? date))
+                            return Fail(issues, LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance.date must be a string (targets." + locale + ")");
+                        if (!TryGetOptionalStrictString(provenanceNode, "tool", out string? tool))
+                            return Fail(issues, LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance.tool must be a string (targets." + locale + ")");
+                        if (!TryGetOptionalStrictString(provenanceNode, "sourcePack", out string? sourcePack))
+                            return Fail(issues, LanguageUnitErrorCodes.ProvenanceFieldInvalid, "provenance.sourcePack must be a string (targets." + locale + ")");
                         provenance = new LanguageUnitProvenance
                         {
-                            Origin = OptionalString(provenanceNode, "origin"),
-                            Author = OptionalString(provenanceNode, "author"),
-                            Date = OptionalString(provenanceNode, "date"),
-                            Tool = OptionalString(provenanceNode, "tool"),
-                            SourcePack = OptionalString(provenanceNode, "sourcePack"),
+                            Origin = origin,
+                            Author = author,
+                            Date = date,
+                            Tool = tool,
+                            SourcePack = sourcePack,
                             UnknownFields = CollectUnknownFields(provenanceNode, KnownTargetProvenanceKeys, "targets." + locale + ".provenance", issues),
                         };
-                    }
-                    else if (targetNode["provenance"] != null)
-                    {
-                        return Fail(LanguageUnitErrorCodes.TargetInvalid, "target provenance must be an object: " + locale);
                     }
                     targets[locale] = new LanguageUnitTarget
                     {
@@ -408,33 +537,33 @@ namespace Neutraled.Builder
             if (root["context"] is JsonObject contextNode)
             {
                 if (!TryGetString(contextNode, "file", out string contextFile) || contextFile.Length == 0)
-                    return Fail(LanguageUnitErrorCodes.ContextInvalid, "context.file is required");
+                    return Fail(issues, LanguageUnitErrorCodes.ContextInvalid, "context.file is required");
                 if (contextFile.StartsWith("/", StringComparison.Ordinal)
                     || contextFile.StartsWith("\\", StringComparison.Ordinal)
                     || (contextFile.Length >= 2 && contextFile[1] == ':'))
                 {
-                    return Fail(LanguageUnitErrorCodes.ContextInvalid, "context.file must be a project-relative path");
+                    return Fail(issues, LanguageUnitErrorCodes.ContextInvalid, "context.file must be a project-relative path");
                 }
                 string pointer = OptionalString(contextNode, "pointer") ?? "/";
                 if (!pointer.StartsWith("/", StringComparison.Ordinal))
-                    return Fail(LanguageUnitErrorCodes.ContextInvalid, "context.pointer must be an RFC 6901 JSON Pointer");
+                    return Fail(issues, LanguageUnitErrorCodes.ContextInvalid, "context.pointer must be an RFC 6901 JSON Pointer");
                 context = new LanguageUnitContext { File = contextFile, Pointer = pointer };
             }
             else if (root["context"] != null)
             {
-                return Fail(LanguageUnitErrorCodes.ContextInvalid, "context must be an object");
+                return Fail(issues, LanguageUnitErrorCodes.ContextInvalid, "context must be an object");
             }
 
             string? notes = null;
             if (root["notes"] is JsonValue notesValue)
             {
                 if (!notesValue.TryGetValue<string>(out string? noteText))
-                    return Fail(LanguageUnitErrorCodes.NotesInvalid, "notes must be a string or null");
+                    return Fail(issues, LanguageUnitErrorCodes.NotesInvalid, "notes must be a string or null");
                 notes = noteText;
             }
             else if (root["notes"] != null)
             {
-                return Fail(LanguageUnitErrorCodes.NotesInvalid, "notes must be a string or null");
+                return Fail(issues, LanguageUnitErrorCodes.NotesInvalid, "notes must be a string or null");
             }
 
             JsonObject? unknownFields = CollectUnknownFields(root, KnownUnitKeys, string.Empty, issues);
@@ -451,16 +580,23 @@ namespace Neutraled.Builder
                 Notes = notes,
                 UnknownFields = unknownFields,
             };
-            return new LanguageUnitReadResult { Ok = true, Unit = unit, Issues = issues };
+            return new LanguageUnitReadResult
+            {
+                Ok = true,
+                Unit = unit,
+                Issues = issues,
+                DuplicateKeyPaths = parsed.DuplicateKeyPaths,
+            };
         }
 
-        private static LanguageUnitReadResult Fail(string code, string message)
+        private static LanguageUnitReadResult Fail(List<LanguageUnitIssue> issues, string code, string message)
         {
             return new LanguageUnitReadResult
             {
                 Ok = false,
                 ErrorCode = code,
                 ErrorMessage = message,
+                Issues = issues,
             };
         }
 
@@ -492,6 +628,23 @@ namespace Neutraled.Builder
             return null;
         }
 
+        /// <summary>
+        /// Strict optional string: returns true with value=null when the field is absent, but false
+        /// when it is present as anything other than a JSON string (number/array/object/bool) or as
+        /// JSON null. Used for provenance sub-fields, where a wrong type must not silently vanish.
+        /// </summary>
+        private static bool TryGetOptionalStrictString(JsonObject obj, string name, out string? value)
+        {
+            value = null;
+            if (!obj.TryGetPropertyValue(name, out JsonNode? raw)) return true;
+            if (raw is JsonValue node && node.TryGetValue<string>(out string? text) && text != null)
+            {
+                value = text;
+                return true;
+            }
+            return false;
+        }
+
         private static bool IsValidLocale(string? locale)
         {
             if (string.IsNullOrEmpty(locale) || locale.Length > 35) return false;
@@ -518,6 +671,13 @@ namespace Neutraled.Builder
             return unknown;
         }
 
+        /// <summary>
+        /// Deterministic JSON text: fixed key order (schemaVersion, unitId, domain, key, sourceLocale,
+        /// sourceText, sourceFingerprint, targets, context, notes, then unknown fields), targets in
+        /// <see cref="LanguageUnit.Targets"/> enumeration order, two-space indentation, LF line
+        /// endings, explicit JSON null for notes, and one trailing newline. No BOM is emitted because
+        /// this returns a string; use <see cref="SerializeUtf8"/> when writing bytes.
+        /// </summary>
         public static string Serialize(LanguageUnit unit)
         {
             if (unit == null) throw new ArgumentNullException(nameof(unit));
@@ -577,6 +737,14 @@ namespace Neutraled.Builder
             string json = root.ToJsonString(options);
             return json + "\n";
         }
+
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+        /// <summary>
+        /// UTF-8 bytes of <see cref="Serialize"/> with no BOM (the exact bytes a writer should emit).
+        /// Invalid UTF-16 input throws instead of being replaced with U+FFFD.
+        /// </summary>
+        public static byte[] SerializeUtf8(LanguageUnit unit) => Utf8NoBom.GetBytes(Serialize(unit));
 
         private static void AppendUnknown(JsonObject target, JsonObject? unknown)
         {

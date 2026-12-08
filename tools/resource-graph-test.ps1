@@ -158,6 +158,56 @@ internal static class Program
         Check(ResourceKinds.KnownKinds.Count == 10 && ResourceReferenceRelations.KnownRelations.Count == 3, "known-sets-size");
         Check(ResourceKinds.IsKnown(ResourceKinds.Timeline) && !ResourceKinds.IsKnown("gameobject"), "known-kind-membership");
 
+        // 12. Identity edge cases: whitespace names, normalization, kind case.
+        Check(!Throws(() => new ResourceIdentity(ResourceKinds.Object, " ", ResourceSources.Vanilla)), "identity-whitespace-name-accepted");
+        Check(new ResourceIdentity(ResourceKinds.Object, " obj ", ResourceSources.Vanilla).Name == " obj ", "identity-name-not-trimmed");
+        Check(Throws(() => new ResourceIdentity("Object", "obj", ResourceSources.Vanilla)), "identity-kind-case-sensitive");
+        Check(new ResourceIdentity(ResourceKinds.Object, "obj", ResourceSources.ForMod("m1")).Source == "mod:m1", "identity-for-mod-normalized");
+        Check(Throws(() => new ResourceIdentity(ResourceKinds.Object, "obj", "vanilla ")), "identity-source-trailing-space-throws");
+
+        // 13. Source/mod-id boundaries.
+        Check(ResourceSources.IsValidModId(new string('a', 128)) && !ResourceSources.IsValidModId(new string('a', 129)), "mod-id-length-boundary");
+        Check(ResourceSources.IsValidModId("0"), "mod-id-single-char");
+        Check(!ResourceSources.IsValidModId("Upper") && !ResourceSources.IsValidModId("with space") && !ResourceSources.IsValidModId("mod:name"), "mod-id-invalid-chars");
+        Check(ResourceSources.ForMod("example.mod") == "mod:example.mod" && modA.ModId == "example.mod" && modA.ToString() == "mod:example.mod/sprite/spr_hero", "mod-source-derivations");
+
+        // 14. Edge equality is the full triple and null-safe.
+        var eA = new ResourceReferenceEdge(a, sprite, ResourceReferenceRelations.ObjectToSprite);
+        var eA2 = new ResourceReferenceEdge(a, sprite, ResourceReferenceRelations.ObjectToSprite);
+        var eB = new ResourceReferenceEdge(a, sprite, ResourceReferenceRelations.ObjectEventToCode);
+        Check(eA.Equals(eA2) && eA.GetHashCode() == eA2.GetHashCode() && eA == eA2, "edge-triple-equality");
+        Check(eA != eB && !eA.Equals(null) && eA.Equals((object)eA2), "edge-relation-and-object-equality");
+        Check(eA.ToString() == "object-to-sprite: vanilla/object/obj_dark -> vanilla/sprite/spr_dark", "edge-to-string", eA.ToString());
+
+        // 15. Graph policy details: unregistered sources allowed, dangling until registered, snapshots, null edge.
+        var policy = new ResourceReferenceGraph();
+        var x = new ResourceIdentity(ResourceKinds.Object, "obj_x", ResourceSources.Vanilla);
+        var y = new ResourceIdentity(ResourceKinds.Object, "obj_y", ResourceSources.Vanilla);
+        var xy = new ResourceReferenceEdge(x, y, ResourceReferenceRelations.ObjectToSprite);
+        Check(policy.AddEdge(xy) && policy.NodeCount == 0 && policy.EdgeCount == 1 && policy.Outgoing(x).Count == 1 && policy.Incoming(y).Count == 1, "graph-edge-without-nodes-allowed");
+        Check(policy.DanglingTargets().Count == 1, "graph-dangling-before-registration");
+        policy.AddNode(x);
+        Check(policy.DanglingTargets().Count == 1, "graph-dangling-source-registered-only");
+        policy.AddNode(y);
+        Check(policy.DanglingTargets().Count == 0, "graph-dangling-cleared-after-target-registered");
+        Check(Throws(() => policy.AddEdge(null!)), "graph-null-edge-throws");
+        IReadOnlyList<ResourceReferenceEdge> edgesSnapshot = policy.Edges;
+        policy.AddNode(new ResourceIdentity(ResourceKinds.Sprite, "spr_new", ResourceSources.Vanilla));
+        Check(edgesSnapshot.Count == 1 && policy.NodeCount == 3, "graph-snapshot-isolation");
+
+        // 16. Different relations and different sources are distinct edges.
+        var relGraph = new ResourceReferenceGraph();
+        Check(relGraph.AddEdge(new ResourceReferenceEdge(a, sprite, ResourceReferenceRelations.ObjectToSprite)) && relGraph.AddEdge(new ResourceReferenceEdge(a, sprite, ResourceReferenceRelations.ObjectEventToCode)), "graph-same-pair-different-relation");
+        var srcGraph = new ResourceReferenceGraph();
+        Check(srcGraph.AddEdge(new ResourceReferenceEdge(a, sprite, ResourceReferenceRelations.ObjectToSprite)) && srcGraph.AddEdge(new ResourceReferenceEdge(modA, sprite, ResourceReferenceRelations.ObjectToSprite)), "graph-same-name-different-source-edge");
+
+        // 17. Fan-out scale: one object referencing 1000 sprites.
+        var fan = new ResourceReferenceGraph();
+        var fanObject = new ResourceIdentity(ResourceKinds.Object, "obj_fan", ResourceSources.Vanilla);
+        for (int i = 0; i < 1000; i++)
+            fan.AddEdge(new ResourceReferenceEdge(fanObject, new ResourceIdentity(ResourceKinds.Sprite, "spr_" + i, ResourceSources.Vanilla), ResourceReferenceRelations.ObjectToSprite));
+        Check(fan.EdgeCount == 1000 && fan.Outgoing(fanObject).Count == 1000, "graph-fanout-1000-edges");
+
         Console.WriteLine("RESULT: " + (failures == 0 ? "OK" : "FAIL") + " checks=" + checks + " failures=" + failures);
         return failures == 0 ? 0 : 1;
     }
