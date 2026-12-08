@@ -4,9 +4,9 @@
 |---|---|
 | 文档 ID | T2 契约候选：Project Model（对应 Task117-A） |
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约版本 | `nls-project-model/0.2.2-proposed` |
+| 契约版本 | `nls-project-model/0.2.3-proposed` |
 | Schema 版本 | `project.schema/1.0-proposed`（`urn:neutraled:project.schema:1.0-proposed`） |
-| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；本修订承接远端分支 `task/p2-r2-task117-project-model-contract` 的上一版提交 `04e3da4`（P2-R3 审计修补），并含本轮版本分层修复；来源可复核性见 §1.3 |
+| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；本修订承接远端分支 `task/p2-r2-task117-project-model-contract` 的上一版提交 `ef037c8`（P2-R3 第二轮版本分层修复），在此基础上统一 C-02 探测边界；来源可复核性见 §1.3 |
 | 依赖 | Task118 LanguageUnit（117-B）、Task120 ProjectContext（117-C）、Task121 Validation（版本判定/装载器） |
 | 引用来源 | 见 §1.3：`NLS_LANGUAGE_UNIT.md` / `ROADMAP.md` / `PROJECT_DEFINITION.md` 均**不能从公开远端复核**，仅作设计输入，不表述为已核实事实 |
 | 效力 | 本文件是 Task117-A 的设计草案。它**不**构成批准、冻结、实现授权，也**不**改变任何 Gate；所有条目在被 Owner 书面批准并去掉 `-proposed` 之前均无约束力。 |
@@ -19,7 +19,7 @@
 
 1. `project.json` 的**位置与发现规则**、顶层字段集合、每个字段的类型/必填性/默认值/约束/空值与非法输入处理。
 2. **版本兼容策略（语法与语义分两层）**：JSON Schema 只校验 `schemaVersion` 的语法形态；缺失版本的宽容读、主版本支持范围、可接受次版本与写回规则属装载器语义（阶段 3）。`"2.0"` 必须先通过 Schema，再由语义层以 `nls-proj-version-unsupported` 拒绝。
-3. **路径与数据源语义**：三类路径字段（`gameRoot`/`dataWin`/`mods[].path`）的基准与允许根、绝对/UNC/设备/盘符相对路径、`..` 文本级拒绝、重解析点、不存在/不可读/类型不符、外部 `data.win` 引用、项目根与 `.ntl/` 职责。
+3. **路径与数据源语义**：三类路径字段（`gameRoot`/`dataWin`/`mods[].path`）的基准与允许根、绝对/UNC/设备/盘符相对路径、`..` 文本级拒绝、重解析点、不存在/不可读/类型不符、外部 `data.win` 引用、项目根与 `.ntl/` 职责。自动探测边界（C-02）见 §6.5：默认关闭、仅标准 Steam 库布局、失败不扩大、`--project-check` 始终不探测。
 4. **Task117-A/B/C 的内容边界**与字段级依赖表。
 5. **Project / EditorDocument / GameData 的所有权与生命周期**提案。
 6. **诊断类别与诊断码**（复用 `nls-diagnostic/1.0.0-proposed` 信封）。
@@ -130,7 +130,7 @@ S = Schema 结构校验（`project.schema.json`，阶段 2），L = 装载器语
 | `gameRoot` | string | 条件必填（`custom` 时与 `dataWin` 至少一个；`steam` 可省略） | 项目根相对或绝对路径；**游戏安装目录允许位于项目根之外**（显式绝对路径，标记 `portabilityRisk`）；禁 UNC/设备前缀、盘符相对、任何含 `..` 的文本；长度 ≤512；规则见 §6.1 |
 | `dataWin` | string | 否 | 显式 `data.win` 路径（项目根相对或绝对；绝对允许指向项目根之外的安装）；末段必须以 `.win` 结尾；禁 UNC/设备前缀、盘符相对、任何含 `..` 的文本；缺省时解析 `<gameRoot>/data.win` |
 
-- `kind = "steam"`：`gameRoot` 缺省时可由 Steam 安装布局推导（`steam://rungameid/1671210` 对应的库）；推导**只读**，不写注册表、不改游戏目录。
+- `kind = "steam"`：`gameRoot` 缺省时，**仅当 `settings.autoDetectDataSource = true`** 才允许按标准 Steam 库布局推导 `gameRoot`（`steam://rungameid/1671210`，App ID 1671210，即 `steamapps/common/DELTARUNE`）；推导**只读**，不写注册表、不改游戏目录；不探测任意磁盘或用户目录，失败不得扩大范围（§6.5）。
 - `kind = "custom"`：必须至少给出 `gameRoot` 或 `dataWin` 之一（Schema 条件约束，见 §10.1）；装载器验证路径存在、可读与类型，并在缺省 `dataWin` 时解析 `<gameRoot>/data.win`。
 - 绝对路径的语义：它声明「游戏安装位于项目根之外」，因此**不**要求最终路径在项目根内；只读、禁 `..` 文本、禁 UNC/设备前缀。相对路径的最终路径必须在项目根内（§6.1）。
 - 两者都不复制游戏文件进项目；项目文件只保存引用（与「vanilla 永不修改」一致）。
@@ -152,8 +152,8 @@ S = Schema 结构校验（`project.schema.json`，阶段 2），L = 装载器语
 
 - 对象；已知键 `autoDetectDataSource`（boolean，默认 false）（A-12；C-02）。
 - 未知键必须保留（A-03）。设置变更必须显式保存，不在装载时回写。
-- `autoDetectDataSource` 只对 `kind = "steam"` 且 `dataSource.gameRoot` 缺省时生效；默认 false。
-- `--project-check` **不探测**（即使该键为 true）、不写盘；探测只允许在显式加载路径中只读执行（§6.4/§6.5）。
+- `autoDetectDataSource` 只对 `kind = "steam"` 且 `dataSource.gameRoot` 缺省时生效；默认 false；即使为 true，探测范围也仅限标准 Steam 库布局（§6.5），不扫描任意磁盘或用户目录，失败不扩大范围。
+- `--project-check` **始终不探测**（即使该键为 true，无例外）、不写盘；探测只允许在显式加载路径中只读执行（§6.4/§6.5）。
 
 ### 4.9 未知字段的保留与写回
 
@@ -300,8 +300,8 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 |---|---|---|---|
 | 1 | 显式 `dataSource.dataWin` 存在 | 校验路径（§6.1/§6.2）后直接使用 | `nls-proj-path-*` / `nls-proj-datasource-unresolved` |
 | 2 | 否则 `dataSource.gameRoot` 存在 | 解析 `<gameRoot>/data.win` | 同上 |
-| 3 | `kind = "steam"` 且 `gameRoot` 缺省 | 按标准 Steam 库布局探测（只读）；是否允许该探测由 `settings.autoDetectDataSource` 控制，默认 false | `nls-proj-datasource-unresolved`（error） |
-| 4 | 以上均失败且 `settings.autoDetectDataSource = true`，且处于显式加载/检查（非 `--project-check`） | 扩大只读探测范围 | `nls-proj-datasource-unresolved` |
+| 3 | `kind = "steam"` 且 `gameRoot` 缺省，且 `settings.autoDetectDataSource = true`，且处于显式加载路径（非 `--project-check`） | 仅在标准 Steam 库布局内探测（只读）；范围定义见 §6.5，不遍历任意磁盘/用户目录 | `nls-proj-datasource-unresolved`（error） |
+| 4 | 步骤 1–3 均未解析出 `data.win` | **不扩大探测范围**、不回退到任意磁盘/用户目录/未声明位置；报告失败并终止解析 | `nls-proj-datasource-unresolved`（error） |
 | 5 | 找到 `data.win` | 只读打开；不复制、不写回、不改名 | 不可读 = `nls-proj-path-unreadable` |
 
 **字段缺失、结构非法、不可读、无法解析的区别**（必须分别诊断，不得合并为一条）：
@@ -318,15 +318,24 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 **`--project-check` 的只读契约**：
 
 1. 不写项目文件、不写 `.ntl/`、不写注册表、不建缓存、不改游戏目录；
-2. **不执行数据源探测**（即使 `settings.autoDetectDataSource = true`）；只验证文件里**显式给出**的路径与缺省 `<gameRoot>/data.win`；
+2. **始终不执行数据源探测**（即使 `settings.autoDetectDataSource = true`，且 `kind = "steam"` + `gameRoot` 缺省时也无例外）；只验证文件里**显式给出**的路径与缺省 `<gameRoot>/data.win`；
 3. 不取项目写锁（只读命令不取写锁）；
 4. 运行前后项目树与游戏目录的文件清单/哈希应保持一致（测试要求，见 §10.3）。
 
-### 6.5 自动探测的产品与安全边界
+### 6.5 自动探测的产品与安全边界（C-02，Proposed）
 
-- 安全：探测只读；不得沿 `..`/UNC/设备前缀进入系统目录；不得跟随重解析点修改任何内容；探测失败不得写入「探测结果」到项目文件。
-- 产品：是否探测、探测哪些位置是 C-02（Owner 决策）；默认关闭，因为「打开项目」不应依赖机器状态，且 `--project-check` 必须可复现。
-- 当前草案的推荐：`kind = "steam"` + `gameRoot` 缺省 + `autoDetectDataSource = true` 时，只探测标准 Steam 库根（只读）；不探测任意磁盘、不扫描用户目录。
+本节给出**唯一**的探测范围口径；契约其它位置（§4.5、§4.8、§6.4、Schema、DECISIONS）必须与此一致，不得出现「扩大范围」类表述。
+
+1. **默认关闭**：`settings.autoDetectDataSource` 默认 `false`。
+2. **触发条件（全部满足才探测）**：`dataSource.kind = "steam"`、`dataSource.gameRoot` 缺省、`settings.autoDetectDataSource = true`、处于显式加载路径（非 `--project-check`）。
+3. **探测范围（唯一允许的范围）**：只读枚举标准 Steam 库布局——`libraryfolders.vdf` 声明的库根下 `steamapps/common/DELTARUNE`（App ID 1671210），以及 Steam 客户端自身安装目录的同一相对布局。范围**不含**：任意磁盘根、其它游戏目录、用户主目录/文档/桌面、环境变量指向的未声明位置、递归文件名搜索。
+4. **不扫描未声明位置**：不得因 `kind = "steam"` 就去遍历磁盘、扫描用户目录或以文件名递归搜索 `data.win`。
+5. **失败不扩大**：首次探测（含任一候选库根）失败时，**不得**自动扩大范围或尝试其它磁盘/目录；只报告 `nls-proj-datasource-unresolved`（error）并终止解析。
+6. **`--project-check` 始终不探测**：即使 `autoDetectDataSource = true` 也无例外；它只验证显式路径与缺省 `<gameRoot>/data.win`（§6.4）。
+7. **只读**：探测只读取目录与文件元数据/内容；不得复制、写入、修改或删除游戏文件、项目文件、`.ntl/` 或注册表；探测结果不得写回 `project.json`。
+8. 探测命中的路径若用于后续读写，仍受 §6.1–§6.3 的路径规则与诊断约束；探测不是路径校验的替代。
+
+**明确禁止的表述**：「扩大只读探测范围」「扩大探测范围」「按需扩大搜索」「找不到就继续搜索其它磁盘/用户目录」。出现这类表述即视为与本节冲突，必须在冻结前修正。
 
 ### 6.6 路径测试设计（Schema 可测 vs 装载器待测）
 
@@ -342,6 +351,9 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 | 相对路径经 junction 逃出项目根 | 项目内 link → 项目外目录 | 拒绝（`nls-proj-path-escape`） | **仅装载器**（§10.3） |
 | 绝对 `gameRoot` 本身是 junction | `D:/Games` → 另一磁盘 | 允许但报告 `nls-proj-path-reparse`（info） | **仅装载器** |
 | 目标不存在/不可读/类型不符 | 任意 | `nls-proj-path-missing` / `unreadable` / `not-file` / `not-directory` | **仅装载器** |
+| 自动探测在标准 Steam 库根命中 | 仅 `steamapps/common/DELTARUNE` | 允许，但仅 `autoDetectDataSource=true` 且非 `--project-check` | **仅装载器**（§6.5、§10.3） |
+| 自动探测失败 | 标准库根无 `data.win` | 不扩大范围；`nls-proj-datasource-unresolved` | **仅装载器**（§6.5、§10.3） |
+| `--project-check` + `autoDetectDataSource=true` | 探测开关开启 | 不探测，仅验证显式路径 | **仅装载器**（§6.5、§10.3） |
 
 **声明边界**：上表「Schema + 装载器」的用例由 §10.4 的校验脚本覆盖；「仅装载器」的用例**尚未实现、尚未测试**，只能作为 Task 121 的验收项，不能据本契约声称已通过安全测试。
 
@@ -513,7 +525,7 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 2. 写时必填与「写回不降级」。
 3. 未知字段的写回保留（Schema 只允许，不保证保留）。
 4. 项目根解析、绝对/相对允许根、`..` 文本级拒绝、盘符相对、UNC/设备、重解析点逃逸与绝对路径 reparse 报告（§6.1–6.3/§6.6）。
-5. `data.win` 的解析顺序、探测开关语义与 `--project-check` 禁探测（§6.4/§6.5）。
+5. `data.win` 的解析顺序、探测开关语义（仅标准 Steam 库布局、失败不扩大、不扫描任意磁盘/用户目录）与 `--project-check` 始终禁探测（§6.4/§6.5）。
 6. `id` 跨项目唯一性、`mods[].path` 的项目内包含性。
 7. 诊断码选择、严重度与排序、退出码映射。
 8. 原子保存与失败回滚。
@@ -553,11 +565,13 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 
 **表 4：文档一致性（16 项）**：16 项 = 示例清单 3 项（§10.1 中 11 个文件均出现、计数一致）、Schema 版本 pattern 在文档中出现 1 项、`"2.0"` 与 `nls-proj-version-unsupported` 同现 1 项、DECISIONS 的 A/B/C 计数 1 项、C-01..C-07 小节各 1 项（7 项）、「阻塞契约冻结 / 阻塞生产实现 / 批准措辞」关键词各 1 项（3 项）。全部 PASS。
 
-命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_v3.py <worktree>`；原始输出 `RESULT: OK checks=87 failures=0`，**真实退出码 0**。脚本对每个 INVALID 用例断言「预期错误位置 + keyword」实际出现，而非只看文件是否失败；矩阵逐条断言 Schema 结果与语义结果，而非只看示例通过。
+**表 5：C-02 探测边界一致性（24 项，P2-R4 新增）**：24/24 PASS。覆盖：§6.5 标题与唯一口径声明 1 项；默认关闭 / 触发四条件 / 范围仅标准库 / 范围排除项 / 不扫描未声明位置 / 失败不扩大 / `--project-check` 始终不探测 / 只读 8 项；禁止表述清单与禁用短语计数（2 次：§6.5 清单 + §13 变更记录）2 项；§6.4 步骤 3–4 与 `--project-check` 契约 2 项；§4.5/§4.8/§10.3 同步 3 项；DECISIONS 的 C-02 七条边界、A-05 门控、未裁定声明 3 项；Schema 两处 description 2 项；版本标记一致与无陈旧版本遗漏（仅历史变更记录保留）2 项；B-03/B-10/B-11 阻塞保留 1 项。全部 PASS。
 
-**迭代记录（如实保留）**：首次运行（DECISIONS 尚未补 C 字段时）输出 `RESULT: FAIL cases=56 failures=3`（当时脚本用硬编码 `cases=56` 口径，现已改为动态 `checks` 计数）、退出码 1，3 个失败均为 `decision_pack_keyword:*` 计数为 0；补写 C 决策摘要与各小节字段后复跑为 0 失败、退出码 0。Schema/矩阵/路径探针在两次运行中均全部通过。
+命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_v4.py <worktree>`；原始输出 `RESULT: OK checks=111 failures=0`，**真实退出码 0**。脚本对每个 INVALID 用例断言「预期错误位置 + keyword」实际出现，而非只看文件是否失败；矩阵逐条断言 Schema 结果与语义结果，而非只看示例通过；C-02 的 24 项为文本级一致性断言（不证明装载器实现行为）。
 
-**行数统计口径（P2-R3 修正，本轮更新）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF `splitlines()`、.NET `File.ReadAllLines`、`git show | wc -l` 一致）0.1.0 版本为 364/115 行，0.2.1 版本为 500/123/161 行。本节写入前的 0.2.2 主体实测：**MODEL 566 行 / DECISIONS 184 行 / Schema 162 行**；字节数 55,979 / 24,077 / 9,110；SHA-256 前 16 位 `84DE5D7A51BFB933` / `21B113520724E4A0` / `914A68640B798607`（文件不能包含自身哈希，写入本记录后的最终 SHA 以交付报告与 `git show` 为准）。写入本记录后的最终提交对象为 **MODEL 586 行 / DECISIONS 184 行 / Schema 162 行**。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 LF 行数为准。GitHub 网页本次仍未成功读取（本机 HTTPS 探测超时），因此不引用网页行数。
+**迭代记录（如实保留）**：首次运行（DECISIONS 尚未补 C 字段时）输出 `RESULT: FAIL cases=56 failures=3`（当时脚本用硬编码 `cases=56` 口径，现已改为动态 `checks` 计数）、退出码 1，3 个失败均为 `decision_pack_keyword:*` 计数为 0；补写 C 决策摘要与各小节字段后复跑为 0 失败、退出码 0。Schema/矩阵/路径探针在两次运行中均全部通过。P2-R4 首跑 v4 输出 `RESULT: FAIL checks=111 failures=2`、退出码 1：`c02_decisions_not_ratified`（断言词只在 MODEL 出现，DECISIONS 的表述是「探测范围口径已在 §6.5 统一，但裁定本身未发生」）与 `c02_no_stale_0_2_2_proposed`（历史变更记录合法保留旧版本标记，断言过严）；修正断言后复跑 `RESULT: OK checks=111 failures=0`、退出码 0。失败未被弱化规则掩盖，只修正断言的证据定位。
+
+**行数统计口径（P2-R3 修正，P2-R4 更新）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF `splitlines()`、.NET `File.ReadAllLines`、`git show | wc -l` 一致）0.1.0 版本为 364/115 行，0.2.1 版本为 500/123/161 行。本节写入前的 **0.2.3 主体实测：MODEL 601 行 / DECISIONS 193 行 / Schema 162 行**；字节数 62,625 / 25,874 / 9,400；SHA-256 前 16 位 `3FC99D62775EF305` / `BE6950E63F8D06F1` / `32CFDCB6119C605B`（文件不能包含自身哈希，写入本记录后的最终行数与 SHA 以交付报告与 `git show` 为准）。上一版 0.2.2 主体为 MODEL 566 行 / DECISIONS 184 行 / Schema 162 行（字节 55,979 / 24,077 / 9,110），其交付提交对象为 MODEL 586 行 / DECISIONS 184 行 / Schema 162 行。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 LF 行数为准。GitHub 网页本次仍未成功读取（本机 HTTPS 探测超时），因此不引用网页行数。
 
 **机器验证的边界**：以上全部是 **Schema 与测试模型** 的验证。当前没有生产装载器，因此 `nls-proj-version-unsupported` 的**真实实现**、路径规范化/真实路径/重解析点逃逸/`mods` 包含性、原子写回与失败回滚**均未实现、未测试**；不得把本节当作这些能力的通过证据（§6.6、§10.3）。人工阅读不算机器校验通过。
 > 原始输出由本轮校验脚本现场生成（脚本与日志在仓库外临时目录，不提交）；上表为脚本实际运行结果。
@@ -565,6 +579,8 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 ## 11. 未决事项
 
 见 `docs/contracts/PROJECT_MODEL_DECISIONS.md`：A 类 **12** 项（实施者可定；仅为推荐，待实现评审确认）、B 类 **11** 项（与既有契约协调；逐项状态与证据等级见该文件「B 类逐项状态」表）、C 类 **7** 项（需 Owner 裁定，**全部未裁定**；C-01..C-07 均影响本契约冻结或实现范围，C-04 影响写回实现）。本轮把版本语法/语义分层实现为 C-01 下的**暂定分支**，不构成对 C-01 的裁定。本契约冻结前必须关闭或显式降级 C 类与 B 类阻塞项。
+
+本轮（P2-R4）只统一 C-02 的探测边界表述（§6.5），**不构成对 C-02 的裁定**；C-02 仍为 Proposed。B-03、B-10、B-11 保持阻塞，未因本轮文档修订关闭。
 
 ## 12. 参考
 
@@ -584,3 +600,4 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 | 2026-12-07 | P2-R3 审计修补（`0.2.1-proposed`）：§4.1 通配码族改为具体码、§7.2 增 `nls-proj-id-invalid`；Schema 三 pattern 收紧单前导分隔符并新增第 10 个示例；§3 引用改为 NLU BL-07；§7.1 排序键与 NLU 的冲突登记 B-11；GameData 所有权/Project 命名与 NLU 的差异登记 B-10；§10.1/10.2/10.4 同步 10 例；§11 B 类 11 项、C 类全部未裁定（含 C-04）；来源路径与行数口径修正。 |
 | 2026-12-07 | P2-R3 修订（`0.2.0-proposed`）：新增 §1.3 来源可复核性；重写 §6（三类路径基准/允许根/绝对路径、文本级 `..`、重解析点、数据源顺序、`--project-check` 禁探测、测试设计）；新增 §5.2 校验阶段与 §5.5 三形态兼容影响；修正决策引用（A-08/A-09/C-05/C-06）与 A 类计数 12；Schema 增加盘符相对拒绝与 custom 条件；新增 5 个边界示例（共 9 个）并重跑校验；修正行数统计口径。仍为 Proposed，未批准、未冻结。 |
 | 2026-12-08 | P2-R3 第二轮（`0.2.2-proposed`）：修复版本兼容与 Schema 的确定性矛盾——Schema 的 `schemaVersion` 由 `^1\.[0-9]+$` 改为纯语法 `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`，使 `"2.0"`/`"0.9"` 通过 Schema 后由阶段 3 以 `nls-proj-version-unsupported` 拒绝；`project-invalid-version.json` 改为 `"v1"`，新增 `project-semantic-version-unsupported.json`（共 11 个示例）；重写 §4.2/§5.1/§5.2/§5.3/§5.5，新增 §5.6 版本矩阵；新增 §6.7 路径规则逐项复核；§7.2/§8.2/§10/§11 同步；DECISIONS 增加 Owner 决策包与 B 类状态表。仍为 Proposed，未批准、未冻结。 |
+| 2026-12-08 | P2-R4 C-02 探测边界一致性（`0.2.3-proposed`）：§6.5 重写为唯一探测口径（默认 false / 仅 `kind=steam` 且 `gameRoot` 缺省且显式开启 / 仅标准 Steam 库布局 / 不扫描任意磁盘与用户目录 / 失败不扩大 / `--project-check` 始终不探测 / 只读）；§4.5、§4.8、§6.4 步骤 3–4、§6.6、§10.3、§11 同步，删除「扩大只读探测范围」；DECISIONS C-02 与 A-05、Schema description 同步。C-02 仍未裁定。 |

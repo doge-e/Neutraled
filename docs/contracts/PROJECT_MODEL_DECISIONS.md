@@ -3,8 +3,8 @@
 | 字段 | 值 |
 |---|---|
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约 | `docs/contracts/PROJECT_MODEL.md`（`nls-project-model/0.2.2-proposed`） |
-| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；修订对照 `task/p2-r2-task117-project-model-contract` 上一版 `04e3da4`（P2-R3 审计修补） |
+| 契约 | `docs/contracts/PROJECT_MODEL.md`（`nls-project-model/0.2.3-proposed`） |
+| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；修订对照 `task/p2-r2-task117-project-model-contract` 上一版 `ef037c8`（P2-R3 第二轮版本分层修复） |
 | 分类口径 | **A** = 实施者可依既定架构原则决定；**B** = 需与既有契约协调；**C** = 需 Owner 裁定 |
 
 > 本文件是草案的一部分，不构成批准。A 类只需在实现评审中确认；B 类由 ChatGPT/契约 owner 在统一审查中处理；C 类必须由项目 Owner 书面裁定后才能冻结本契约。
@@ -19,7 +19,7 @@
 | A-02 | JSON 字段命名风格 | camelCase（`schemaVersion`、`displayName`、`gameRoot`、`autoDetectDataSource`） | 与本仓库既有 `mod.json`/`installed.json` 约定一致；大小写敏感、无同义变体 |
 | A-03 | 未知字段策略 | 读取保留、写回原样；未知字段不参与装载决策 | 向前兼容的最小代价方案；与「read + preserve unknown fields」既有口径一致（`ROADMAP.md:209`，**本地不可复核，见 PROJECT_MODEL.md §1.3**） |
 | A-04 | 路径分隔符规范化 | 内部统一 `/`；读入接受 `\`；写回写 `/` | 跨工具比较稳定，避免混合分隔符产生假 diff |
-| A-05 | 数据源解析顺序 | 显式 `dataWin` → `<gameRoot>/data.win` → Steam 布局探测（仅 `kind=steam` 且 `gameRoot` 缺省） | 显式优先、隐式兜底；探测保持只读 |
+| A-05 | 数据源解析顺序 | 显式 `dataWin` → `<gameRoot>/data.win` → 标准 Steam 库布局探测（仅 `kind=steam`、`gameRoot` 缺省、`autoDetectDataSource=true`、非 `--project-check`） | 显式优先、隐式兜底；探测只读、不扫描任意磁盘/用户目录、失败不扩大（`PROJECT_MODEL.md` §6.5） |
 | A-06 | 诊断码命名 | `nls-proj-*`，category=`project`，location 用 JSON Pointer | 复用 `nls-diagnostic/1.0.0-proposed` §6.1 的前缀体系与 pointer 位置约定 |
 | A-07 | `--project-check` 副作用 | 默认零写盘：不写项目、不写注册表、不建缓存 | 「检查」不应改变被检查对象；与既有「只读诊断」承诺一致 |
 | A-08 | `id` 字符集 | 小写 ASCII，首字符字母/数字，允许 `._-`，1–64 字符 | 可安全用于文件名/锁名/缓存键；避免 Unicode 归一化歧义 |
@@ -73,7 +73,7 @@
 | ID | 决策问题 | 推荐选项 | 可行替代 | 影响 Task 与兼容后果 | 阻塞契约冻结 | 阻塞生产实现 | 建议 Owner 批准措辞 |
 |---|---|---|---|---|---|---|---|
 | C-01 | `schemaVersion` 最终形态 | 字符串 `"major.minor"`；整数 `1` 仅 legacy 读 | 整数主版本 + 次版本另设字段；或整数单值 | 117-A 读层、121 判定、122 迁移、Schema/示例；选整数则 §5.6 矩阵与 11 示例重写 | 是 | 是（版本判定与写回） | 「批准 C-01：project.json 的 schemaVersion 规范写入形态为字符串 `major.minor`（当前 `1.0`）；整数 1 仅作为 legacy 读入形态并在写回时归一为字符串；Task121 为语义判定唯一实现。」 |
-| C-02 | 数据源引用与自动探测边界 | 保存 `kind` + 可选绝对 `gameRoot`/`dataWin`；默认不探测；`autoDetectDataSource=true` 时仅标准 Steam 库根只读探测 | 完全禁止绝对路径；或默认自动探测 | 117-A 路径语义、120 数据源视图、121 诊断；影响换机可移植性与只读检查的隐式 IO | 是 | 是（数据源解析） | 「批准 C-02：数据源以 kind 与可选绝对路径引用保存，默认不自动探测；仅当 settings.autoDetectDataSource 为 true 时在标准 Steam 库根做只读探测；--project-check 不探测。」 |
+| C-02 | 数据源引用与自动探测边界 | 保存 `kind` + 可选绝对 `gameRoot`/`dataWin`；默认不探测；仅 `kind=steam` + `gameRoot` 缺省 + `autoDetectDataSource=true` 时，在标准 Steam 库布局只读探测；失败不扩大；`--project-check` 始终不探测 | 完全禁止绝对路径；或默认自动探测 | 117-A 路径语义、120 数据源视图、121 诊断；影响换机可移植性与只读检查的隐式 IO | 是 | 是（数据源解析） | 「批准 C-02：数据源以 kind 与可选绝对路径引用保存，默认不自动探测；仅当 settings.autoDetectDataSource 为 true 时在标准 Steam 库根做只读探测；--project-check 不探测。」 |
 | C-03 | 项目根与 `.ntl/` 位置 | 项目根 = 含 `project.json` 的目录；`.ntl/` 在项目根下、不入版本控制 | `.ntl/` 放用户数据目录 | 117-A/120/121/122；决定锁、审计、缓存落点与 `.gitignore` | 是 | 是（锁/审计/缓存路径） | 「批准 C-03：项目根为包含 project.json 的目录；.ntl/ 位于项目根内且不纳入版本控制；不向上搜索父项目。」 |
 | C-04 | 写回策略 | 保留未知字段，仅更新已知字段与显式改动；不重排、不重格式化 | 规范化完全重写 | 117-A 保存、121/122 迁移、Studio；决定 diff 体量与用户手工布局是否保留 | 是 | 是（保存实现） | 「批准 C-04：保存采用保留未知字段的最小逐字段更新，不重排键、不重格式化；显式格式化导出属后续独立能力。」 |
 | C-05 | `id` 唯一性范围 | 同进程内唯一；不要求全局唯一与注册中心 | 全局唯一（UUID 式）+ 用户级注册表 | 117-A、120、121 重复检测、缓存键；全局唯一引入注册中心、隐私与清理成本 | 是 | 否（可先实现进程内唯一） | 「批准 C-05：项目 id 只要求同进程内唯一，不要求跨机器全局唯一，不引入注册中心；重复时报告 nls-proj-id-duplicate。」 |
@@ -95,16 +95,24 @@
 
 ### C-02 数据源引用方式与自动探测（安全 vs 便利）
 
-- **推荐**：项目文件保存「引用」（`kind` + 可选 `gameRoot` 绝对路径），默认**不自动探测**；探测仅在 `settings.autoDetectDataSource = true` 时只读执行。
-- **替代**：完全禁止绝对路径（只允许 Steam 相对推导）；或默认自动探测（打开即找游戏）。
+- **推荐**：项目文件保存「引用」（`kind` + 可选 `gameRoot` 绝对路径），默认**不自动探测**；探测仅在 `settings.autoDetectDataSource = true`、`kind = "steam"` 且 `gameRoot` 缺省、且处于显式加载路径时只读执行。
+- **探测边界（Proposed，与 `PROJECT_MODEL.md` §6.5 同一口径，不得出现其它解释）**：
+  1. 默认 `false`；
+  2. 仅 `kind = "steam"` 且 `gameRoot` 缺省且显式开启；
+  3. 仅标准 Steam 库布局（`steamapps/common/DELTARUNE`，App ID 1671210）；
+  4. 不扫描任意磁盘、用户目录或其它未声明位置；
+  5. 首次探测失败不得扩大范围；
+  6. `--project-check` 始终不探测（即使为 true）；
+  7. 只读：不复制/写入/修改游戏文件、项目文件或注册表，不写回探测结果。
+- **替代**：完全禁止绝对路径（只允许 Steam 相对推导）；或默认自动探测（打开即找游戏，但同样受上述第 3–7 条约束，不得扩大范围）。
 - **产品影响**：绝对路径让项目在换机/换库后失效，但支持非 Steam 自建安装；默认探测提升易用性，但让「打开项目」依赖机器状态，也让只读检查产生隐式 IO。
 - **路径规则**：三类路径字段的基准、允许根与绝对路径规则见 `PROJECT_MODEL.md` §6.1；本项目外游戏安装的绝对路径是允许用例。
 - **受影响 Task**：117-A（路径语义）、120（ProjectContext 数据源视图）、121（诊断）。
-- **不裁后果**：换机可移植性与「打开即可用」目标冲突未决；路径校验的 error/warning 分配无法定稿。
+- **不裁后果**：换机可移植性与「打开即可用」目标冲突未决；路径校验的 error/warning 分配无法定稿；探测范围若被解释为可扩大，会引入未声明的机器扫描与不可复现的只读检查。
 
-- **是否阻塞契约冻结**：是（C 类未裁定即不得冻结本契约）。
+- **是否阻塞契约冻结**：是（C 类未裁定即不得冻结本契约；探测范围口径已在 §6.5 统一，但裁定本身未发生）。
 - **是否阻塞生产实现**：是（数据源解析与探测开关在裁定前只能按暂定分支实现）。
-- **建议批准措辞**：「批准 C-02：数据源以 kind 与可选绝对路径引用保存，默认不自动探测；仅当 settings.autoDetectDataSource 为 true 时在标准 Steam 库根做只读探测；--project-check 不探测。」
+- **建议批准措辞**：「批准 C-02：数据源以 kind 与可选绝对路径引用保存，默认不自动探测；仅当 settings.autoDetectDataSource 为 true、dataSource.kind 为 steam 且 gameRoot 缺省时，在显式加载路径（非 --project-check）中只读探测标准 Steam 库布局（steamapps/common/DELTARUNE）；探测不扫描任意磁盘或用户目录，失败不得扩大范围；--project-check 始终不探测；探测不得复制、写入或修改游戏文件与项目文件。」
 
 ### C-03 项目根与 `.ntl/` 的位置
 
@@ -182,3 +190,4 @@
 | 2026-12-07 | P2-R3 审计修补：契约版本同步 0.2.1；新增 B-10（GameData 所有权/Project 命名与 NLU 冲突）、B-11（排序键与 NLU:359/:365 冲突）；A-10 示例粒度更新为 10 个样本；外部来源统一全路径、来源状态统一指向 PROJECT_MODEL.md §1.3；C 类全部维持未裁定。 |
 | 2026-12-07 | P2-R3 修订：契约版本同步 0.2.0；新增来源可复核性声明与 B 表来源状态列；A-10 示例粒度更新为 9 个样本；C-01 补充调用顺序与三形态兼容影响、C-02 补充路径规则引用；C 类全部维持未裁定。 |
 | 2026-12-08 | P2-R3 第二轮（契约 `0.2.2`）：新增 C 决策摘要（Owner 决策包，含推荐/替代/影响/阻塞两项/批准措辞）、每个 C 小节补 3 字段、新增 B 类逐项状态表（E1–E4 证据等级）；A-10 更新为 11 个示例；B-01/B-02 按「Schema 语法层 / 装载器语义层」收窄并更新；C 类全部维持未裁定。 |
+| 2026-12-08 | P2-R4 C-02 探测边界统一（契约 `0.2.3`）：C-02 推荐方案补全 7 条边界（默认 false / 仅 kind=steam 且 gameRoot 缺省且显式开启 / 仅标准 Steam 库布局 / 不扫描任意磁盘与用户目录 / 失败不扩大 / --project-check 始终不探测 / 只读）；A-05 同步门控条件；批准措辞更新。C-02 仍未裁定，其它 C 项推荐方向未改。 |
