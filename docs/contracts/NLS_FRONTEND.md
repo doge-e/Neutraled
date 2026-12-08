@@ -249,7 +249,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/nls-frontend-test.ps1 
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/nls-ir-test.ps1         # RESULT: OK checks=61 failures=0
 ```
 
-- 前端脚本：registry 9、GML 25、Lua 19、NTL 12、Dialogue 12、IR 映射 10（共 88 checks），
+- 前端脚本：registry 9、GML 26、Lua 19、NTL 12、Dialogue 12、IR 映射 10（共 88 checks），
   覆盖有效/无效/边界/位置断言；退出码 0/1（2=找不到 dotnet）。
 - IR 脚本：确定性/字段顺序/转义/往返/未知字段/错误/validator/walker/跨语言映射（共 61 checks）。
 - 两脚本都用临时 net9.0 单文件项目链接 `builder/Nls*.cs` + 内嵌 Program.cs，
