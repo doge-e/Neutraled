@@ -16,6 +16,8 @@ Goals:
     root kinds true/false/empty object/empty array, raw number text preservation, depth limit 64, and the exact
     line of a syntax error;
   - duplicate-key last-wins is a PROVISIONAL slice behaviour; it is NOT final Project Model semantics.
+  - R7 hardening: the BOM / encoding boundary - a UTF-8 BOM is stripped by the byte layer (StreamReader / File.ReadAllText)
+    and rejected by the text layer when it reaches JsonText.Read as a leading U+FEFF; empty vs BOM-only stay distinct.
 
 Not covered here (deliberately): project.json field semantics, schemaVersion normalization, diagnostics envelope,
 path rules, dataSource probing, .ntl/, locks, write-back. Those are NOT implemented by this slice.
@@ -203,6 +205,34 @@ internal static class Program
         Check(nestedRound.Root!.ToJsonString().Contains("x-nested"), "serialization-keeps-nested-unknown");
         var badLine = JsonText.Read("{\n  \"a\": 1,\n  \"b\": }\n}");
         Check(!badLine.Ok && badLine.ErrorCode == JsonTextErrors.Syntax && badLine.ErrorLine == 3, "invalid-syntax-line-3", "line=" + badLine.ErrorLine + " col=" + badLine.ErrorColumn);
+        // ---- R7: BOM / encoding boundary (byte layer strips, text layer rejects) ----
+        var bomChar = "\uFEFF";
+        Check(JsonText.Read("{\"a\":1}").Ok, "r7-plain-utf8-text-parses");
+        var withBom = JsonText.Read(bomChar + "{\"a\":1}");
+        Check(!withBom.Ok && withBom.ErrorCode == JsonTextErrors.Syntax && withBom.ErrorLine == 1 && withBom.ErrorColumn == 1, "r7-leading-bom-rejected-1-1", "code=" + withBom.ErrorCode + " line=" + withBom.ErrorLine);
+        var bomOnly = JsonText.Read(bomChar);
+        Check(!bomOnly.Ok && bomOnly.ErrorCode == JsonTextErrors.Syntax, "r7-bom-only-is-syntax-not-empty", "code=" + bomOnly.ErrorCode);
+        Check(JsonText.Read("").ErrorCode == JsonTextErrors.EmptyText, "r7-empty-is-empty");
+        var midBom = JsonText.Read("{ " + bomChar + "\"a\": 1}");
+        Check(!midBom.Ok && midBom.ErrorCode == JsonTextErrors.Syntax && midBom.ErrorLine == 1 && midBom.ErrorColumn == 3, "r7-bom-inside-object-rejected-1-3", "code=" + midBom.ErrorCode + " col=" + midBom.ErrorColumn);
+        var paddedBom = JsonText.Read("  " + bomChar + "{}");
+        Check(!paddedBom.Ok && paddedBom.ErrorCode == JsonTextErrors.Syntax && paddedBom.ErrorColumn == 3, "r7-padded-bom-rejected", "col=" + paddedBom.ErrorColumn);
+        var bomBytes = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(System.Text.Encoding.UTF8.GetBytes("{\"a\":1}")).ToArray();
+        using (var sr = new System.IO.StreamReader(new System.IO.MemoryStream(bomBytes), System.Text.Encoding.UTF8))
+        {
+            var decoded = sr.ReadToEnd();
+            Check(decoded.Length > 0 && decoded[0] == '{' && JsonText.Read(decoded).Ok, "r7-streamreader-strips-bom");
+        }
+        var rawBomString = System.Text.Encoding.UTF8.GetString(bomBytes);
+        var rawBomRead = JsonText.Read(rawBomString);
+        Check(!rawBomRead.Ok && rawBomRead.ErrorCode == JsonTextErrors.Syntax, "r7-manual-decode-keeps-bom-rejected", "code=" + rawBomRead.ErrorCode);
+        var strictUtf8 = new System.Text.UTF8Encoding(false, true).GetString(System.Text.Encoding.UTF8.GetBytes("{\"a\":1}"));
+        Check(JsonText.Read(strictUtf8).Ok, "r7-strict-utf8-no-bom-ok");
+        var noBomBytes = System.Text.Encoding.UTF8.GetBytes("{\"a\":1}");
+        using (var sr2 = new System.IO.StreamReader(new System.IO.MemoryStream(noBomBytes), System.Text.Encoding.UTF8))
+        {
+            Check(JsonText.Read(sr2.ReadToEnd()).Ok, "r7-streamreader-no-bom-ok");
+        }
         Console.WriteLine("RESULT: " + (_failures == 0 ? "OK" : "FAIL") + " checks=" + _checks + " failures=" + _failures);
         return _failures == 0 ? 0 : 1;
     }

@@ -4,9 +4,9 @@
 |---|---|
 | 文档 ID | T2 契约候选：Project Model（对应 Task117-A） |
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约版本 | `nls-project-model/0.2.5-proposed` |
+| 契约版本 | `nls-project-model/0.2.6-proposed` |
 | Schema 版本 | `project.schema/1.0-proposed`（`urn:neutraled:project.schema:1.0-proposed`） |
-| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；本修订承接远端分支 `task/p2-r5-task117-project-model-implementation` 的提交 `c84b5ca`（P2-R5：C-02 有限候选集合 + JsonText 首个实现切片），其前序为 `fa9d6e1`（P2-R4 C-02 探测边界统一）；本轮修正候选终路径去重口径；来源可复核性见 §1.3 |
+| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；本修订承接远端分支 `task/p2-r6-task117a-hardening` 的提交 `ea82bd3`（P2-R6：C-02 候选终路径去重 + `JsonText` pointer 转义测试），其前序为 `c84b5ca`（P2-R5）与 `fa9d6e1`（P2-R4）。本轮（P2-R7）在 `ea82bd3` 之上修订：C-02 终止语义统一为「预先枚举 + 逐候选检查完毕后判定」（方案 B，未裁定）、路径词法规范化边界、项目文件编码/BOM 读取层边界，并整理变更记录顺序；来源可复核性见 §1.3 |
 | 依赖 | Task118 LanguageUnit（117-B）、Task120 ProjectContext（117-C）、Task121 Validation（版本判定/装载器） |
 | 引用来源 | 见 §1.3：`NLS_LANGUAGE_UNIT.md` / `ROADMAP.md` / `PROJECT_DEFINITION.md` 均**不能从公开远端复核**，仅作设计输入，不表述为已核实事实 |
 | 效力 | 本文件是 Task117-A 的设计草案。它**不**构成批准、冻结、实现授权，也**不**改变任何 Gate；所有条目在被 Owner 书面批准并去掉 `-proposed` 之前均无约束力。 |
@@ -19,7 +19,7 @@
 
 1. `project.json` 的**位置与发现规则**、顶层字段集合、每个字段的类型/必填性/默认值/约束/空值与非法输入处理。
 2. **版本兼容策略（语法与语义分两层）**：JSON Schema 只校验 `schemaVersion` 的语法形态；缺失版本的宽容读、主版本支持范围、可接受次版本与写回规则属装载器语义（阶段 3）。`"2.0"` 必须先通过 Schema，再由语义层以 `nls-proj-version-unsupported` 拒绝。
-3. **路径与数据源语义**：三类路径字段（`gameRoot`/`dataWin`/`mods[].path`）的基准与允许根、绝对/UNC/设备/盘符相对路径、`..` 文本级拒绝、重解析点、不存在/不可读/类型不符、外部 `data.win` 引用、项目根与 `.ntl/` 职责。自动探测边界（C-02）见 §6.5：默认关闭；允许检查集合是**有限、预先枚举**的候选列表（Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根）；按顺序命中即停、全部失败即终止，不扫描未声明位置、不追加候选；`--project-check` 始终不探测。
+3. **路径与数据源语义**：三类路径字段（`gameRoot`/`dataWin`/`mods[].path`）的基准与允许根、绝对/UNC/设备/盘符相对路径、`..` 文本级拒绝、重解析点、不存在/不可读/类型不符、外部 `data.win` 引用、项目根与 `.ntl/` 职责。自动探测边界（C-02）见 §6.5：默认关闭；允许检查集合是**有限、预先枚举**的候选列表（Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根）；候选集合在**检查任何候选之前**一次性确定，检查过程中不追加、不删除、不重排；集合内每个候选逐一只读检查，**全部检查完毕后才判定**——恰一个命中即采用，两个或更多不同最终候选路径命中时采用顺序第一个并报 `nls-proj-datasource-probe-multiple`，全部未命中即终止；不扫描未声明位置、不重试、不扩大；`--project-check` 始终不探测。
 4. **Task117-A/B/C 的内容边界**与字段级依赖表。
 5. **Project / EditorDocument / GameData 的所有权与生命周期**提案。
 6. **诊断类别与诊断码**（复用 `nls-diagnostic/1.0.0-proposed` 信封）。
@@ -74,6 +74,42 @@
 | `index/` | `index/*.json` 不是项目文件的真相来源；装载项目**不得**依赖或写回它（NLU BL-07，本地不可复核，见 §1.3） | 既有 Proposed 基线 |
 
 `.ntl/` 的写入内容与格式不属于本契约（属于锁/审计/缓存各自契约）。本契约只规定：**`project.json` 不声明、不引用 `.ntl/` 的路径；`.ntl/` 不出现在提交的仓库文件中。**
+
+### 3.1 项目文件编码与 BOM 读取层边界（P2-R7 新增）
+
+`project.json` 的规范编码是 **UTF-8（无 BOM）**。读取分为两层，职责不得混入 `JsonText`：
+
+| 层 | 职责 | 失败诊断 |
+|---|---|---|
+| 文件字节读取层（装载器实现） | 打开文件、读取字节、按 UTF-8 解码、**剥离开头单个 BOM（U+FEFF）**、把纯 `string` 交给文本解析层 | 打不开 → `nls-proj-io-read`；非法 UTF-8 字节序列 → `nls-proj-file-encoding`（error，exit 3） |
+| 文本解析层（`JsonText.Read`） | 只接受 `string`；不读文件、不检测/不剥离 BOM；按严格 JSON 语法解析（C-08） | 文本以 U+FEFF 开头 → `nls-proj-json-malformed`（error，exit 3）；不得在文本层静默剥离 |
+
+- **规范写入**：UTF-8、无 BOM、LF 换行。写回必须保证文件开头不出现 BOM；读取时剥离过 BOM 的文件在写回后 BOM 消失，属预期差异（编辑器应在保存前提示，而不是静默改写语义）。
+- **读取宽容度**：允许读取「UTF-8 + 开头一个 BOM」的文件，因为编辑器与第三方工具可能写入 BOM；**只在文件开头剥离一次**。U+FEFF 出现在文件其它位置属于非法 JSON 文本，由文本层报 `nls-proj-json-malformed`。
+- **不进入 `JsonText`**：`JsonText.Read(string?)` 保持纯文本函数（当前实现如此），不新增 `Read(byte[])`/`ReadFile`；BOM 处理属装载器读取层。若未来需要合并读取与解析，必须另立接口决策，不得改变本函数语义。
+- **读取层接口设计建议（不构成批准）**：字节读取层的最小接口（输入/输出/解码/IO 失败映射）见 `PROJECT_MODEL_DECISIONS.md` C-08「建议的字节读取层接口」；本契约不规定类型名与签名，待实现评审。
+- **实测（2026-12-08；.NET 9.0.320；临时控制台程序链接 `builder/JsonText.cs` 源码，`JsonText.Read` 未修改）**：
+
+| # | 输入 | 实际结果 |
+|---|---|---|
+| T1 | 普通 UTF-8 文本 `{ "a": 1 }` | `OK`（通过） |
+| T2 | 解码后字符串 = U+FEFF + `{"a":1}`（BOM 后紧跟合法 JSON） | `json-syntax`，行列 1:1；消息 `'0xEF' is an invalid start of a value. LineNumber: 0, BytePositionInLine: 0.` |
+| T3 | 字符串仅含 U+FEFF | `json-syntax`，行列 1:1（**不是** `json-empty-text`：`Trim()` 不剥离 U+FEFF） |
+| T4 | 空字符串 | `json-empty-text` |
+| T5 | `{ ` + U+FEFF + `"a": 1}`（U+FEFF 出现在属性名之前） | `json-syntax`，行列 1:3；消息 `'0xEF' is an invalid start of a property name. Expected a '"'. LineNumber: 0, BytePositionInLine: 2.` |
+| T6 | 两个空格 + U+FEFF + `{}` | `json-syntax`，行列 1:3（前导空白不会使 U+FEFF 变成合法） |
+| T7 | 带 UTF-8 BOM 的文件经 `File.ReadAllText(path)` 读取后传入 | `OK`（首字符为 `{`；.NET 文件读取已剥离 BOM） |
+| T8 | 同一文件经 `Encoding.UTF8.GetString(File.ReadAllBytes(path))` 解码后传入 | `json-syntax`，行列 1:1（首字符为 U+FEFF） |
+| T9 | 同一文件经 `new UTF8Encoding(false, true).GetString(...)` 严格解码后传入 | `json-syntax`，行列 1:1（严格解码不剥离 BOM） |
+| T10 | 无 BOM 文件经 `File.ReadAllText` 读取 | `OK`（通过） |
+
+**结论**：BOM 是否进入 `JsonText` 只取决于字节读取层用 `File.ReadAllText`（剥离）还是手工解码（不剥离）；因此契约要求**读取层负责剥离**，文本层对「以 U+FEFF 开头」的输入保持拒绝，不静默宽容。
+
+- **对编辑器/迁移器/第三方工具的影响**：
+  - 编辑器保存应写 UTF-8 无 BOM；打开带 BOM 的旧文件必须成功（读取层剥离）；保存后 BOM 消失应在保存前提示。
+  - 迁移器（Task122）读写旧文件时同样走读取层；BOM 不得作为文本内容参与 diff 或哈希。
+  - 第三方工具写出 BOM 仍可读；写出 UTF-16/ANSI 等非 UTF-8 编码时应报 `nls-proj-file-encoding`（读取层），而不是让文本层报 `json-syntax`。
+- **未决**：读取层是否应接受 UTF-16 BOM（`FF FE`/`FE FF`）尚未裁定；本轮实测只覆盖 UTF-8，推荐拒绝 UTF-16。该问题登记在 DECISIONS C-08，**C-08 仍为 Proposed、未裁定**。
 
 ## 4. 顶层结构与字段
 
@@ -264,13 +300,34 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 
 ### 6.2 规范化路径、最终路径、真实路径与重解析点
 
-三个阶段必须分开实现，且**安全判定只认真实路径**：
+路径处理分三层实现，且**安全判定只认真实路径**。C-02 探测去重使用的是另一套更窄的**词法规范化键**（§6.2.1），它不访问文件系统，也不得用于安全判定。
 
 | 阶段 | 定义 | 实现要求 |
 |---|---|---|
 | 规范化路径（文本层） | 将分隔符统一为 `/`、删除空段与 `.` 段、保留盘符与前导 `/`；不访问文件系统 | 读入接受 `\`，写回统一 `/`；`..` 在文本层直接拒绝（§6.3），不进入解析 |
 | 最终路径（解析层） | 以项目根（相对路径）或原样（绝对路径）为基准调用 `Path.GetFullPath` 得到的绝对路径 | 必须检查结果不越过允许根（相对路径用「带分隔符边界 + 大小写按宿主文件系统」比较，不能只用 `StartsWith`） |
 | 真实路径（文件系统层） | 对已存在的目标解析 junction/symlink 后的实际路径（`GetFinalPathNameByHandle` 或逐段检查 `FileAttributes.ReparsePoint`） | 相对路径：真实路径必须仍在**项目根的真实路径**内；否则 `nls-proj-path-escape`。绝对 `gameRoot`/`dataWin`：允许本身是重解析点（用户显式声明），但必须报告 `nls-proj-path-reparse`（info），且不得因重解析点改变「只读」语义 |
+
+#### 6.2.1 C-02 去重用的词法规范化键（P2-R7 新增）
+
+C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它与上表的「规范化路径 / 最终路径 / 真实路径」都不同：不访问文件系统、不展开 junction/symlink/reparse point、不做 `Path.GetFullPath`，只把候选文本转换为可比较字符串。
+
+| 规则 | 行为 | 例 |
+|---|---|---|
+| R1 分隔符统一 | `\` 与 `/` 均视为分隔符，统一为 `/` | `<drive>:\Steam\steamapps` → `<drive>:/Steam/steamapps` |
+| R2 大小写不敏感 | 比较键按不区分大小写处理（Windows 上 Steam 库路径通常不区分大小写） | `<drive>:/STEAM/...` 与 `<drive>:/steam/...` 同键 |
+| R3 重复分隔符折叠 | 连续分隔符合并为一个 | `<drive>:/Steam//steamapps///common` → `<drive>:/Steam/steamapps/common` |
+| R4 空段与 `.` 段删除 | 删除空段与 `.` 段 | `<drive>:/Steam/./steamapps` → `<drive>:/Steam/steamapps` |
+| R5 尾部分隔符去除 | 去掉末尾 `/`（根除外） | `<drive>:/Steam/steamapps/common/DELTARUNE/` → `<drive>:/Steam/steamapps/common/DELTARUNE` |
+| R6 盘符处理 | 保留盘符字母与冒号，盘符大小写归一 | `d:/Games` → `D:/Games` |
+| R7 相对/非绝对候选拒绝 | 不是「盘符 + `/`」或「以 `/` 开头的绝对形态」的候选不参与去重，直接判为无效候选（不检查、不追加） | `steamapps/common/DELTARUNE` → 无效候选 |
+
+**边界声明**：
+
+- 词法规范化**只**用于「同一候选是否重复」与稳定顺序，**不是**路径解析、**不是**存在性检查、**不是**路径安全判定；不得用它替代 §6.1–6.3 的允许根/真实路径检查（§6.5 第 12 条仍适用），也**不得以词法去重代替路径安全检查**。
+- 不解析 junction/symlink/reparse point，也不因词法规范化改变探测范围：两个词法键不同的路径即使真实指向同一目录，仍视为两个候选（各自只读检查、多命中按不同最终候选路径计）；两个词法键相同的候选只检查一次。
+- 不把网络路径纳入候选（UNC 候选按 §6.1 已被拒绝，不进入候选集合）。
+- **未决（不虚构平台保证）**：词法键在大小写敏感文件系统上是否仍按不区分大小写比较，属平台行为问题；本契约只声明它用于 Steam 库场景的确定性去重，不声称跨平台语义一致。若未来支持其它平台，需在 Task121 重新裁定。
 
 **重解析点规则**：
 
@@ -300,8 +357,8 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 |---|---|---|---|
 | 1 | 显式 `dataSource.dataWin` 存在 | 校验路径（§6.1/§6.2）后直接使用 | `nls-proj-path-*` / `nls-proj-datasource-unresolved` |
 | 2 | 否则 `dataSource.gameRoot` 存在 | 解析 `<gameRoot>/data.win` | 同上 |
-| 3 | `kind = "steam"` 且 `gameRoot` 缺省，且 `settings.autoDetectDataSource = true`，且处于显式加载路径（非 `--project-check`） | 仅在 §6.5 定义的有限允许检查集合内按顺序探测（只读；候选集合、顺序与去重见 §6.5 第 3–4 条）；不遍历任意磁盘/用户目录 | `nls-proj-datasource-unresolved`（error） |
-| 4 | 步骤 1–3 均未解析出 `data.win` | **不扩大探测范围**、不回退到任意磁盘/用户目录/未声明位置；§6.5 的允许检查集合在步骤 3 已枚举完毕，本步骤不新增候选；报告失败并终止解析 | `nls-proj-datasource-unresolved`（error） |
+| 3 | `kind = "steam"` 且 `gameRoot` 缺省，且 `settings.autoDetectDataSource = true`，且处于显式加载路径（非 `--project-check`） | 仅在 §6.5 定义的有限允许检查集合内探测：**先枚举并去重**（§6.5 第 3–4 条、§6.2.1），再对集合内每个候选逐一只读检查，**全部检查完毕后判定**（§6.5 第 6 条 6a–6c）；不遍历任意磁盘/用户目录 | `nls-proj-datasource-unresolved`（error） |
+| 4 | 步骤 1–3 均未解析出 `data.win` | **不扩大探测范围**、不回退到任意磁盘/用户目录/未声明位置；§6.5 的候选集合在步骤 3 检查前已经固定并检查完毕，本步骤不新增候选（§6.5 6e/6g）；报告失败并终止解析 | `nls-proj-datasource-unresolved`（error） |
 | 5 | 找到 `data.win` | 只读打开；不复制、不写回、不改名 | 不可读 = `nls-proj-path-unreadable` |
 
 **字段缺失、结构非法、不可读、无法解析的区别**（必须分别诊断，不得合并为一条）：
@@ -333,11 +390,14 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
    - **3b 已声明库根候选**：只读解析 `<steamClientDir>/steamapps/libraryfolders.vdf`，取 `libraryfolders`（或 `libraries`）节点下每个条目的 `path` 值作为库根，候选为 `<libRoot>/steamapps/common/DELTARUNE`。**多个已声明库根全部属于允许检查集合**，按 VDF 中的声明顺序排列；只接受绝对 `path`，含 `..` 或网络/非绝对形态的条目跳过并记入 `relatedInformation`。
 4. **候选枚举与顺序**：先构造 3a 候选，再按 `libraryfolders.vdf` 声明顺序构造 3b 候选；随后对**最终游戏目录候选路径**（而不是库根）执行确定性的路径规范化（大小写不敏感、统一分隔符、去尾部分隔符）与去重，**保留首次出现的候选及其顺序**，同一最终路径只检查一次（多个来源指向同一目录时只保留一个候选）。**候选总数 = 最终去重后的候选路径数量**，因此天然有界，且不随失败增长；不得用「1 + 库根数量」之类未经最终路径去重的公式代替。
 5. **单个候选的检查内容**：只检查 `<candidate>/data.win` 是否存在、是否为普通文件、当前进程是否可读（只读 stat/open）；不遍历候选目录树、不按文件名递归搜索、不检查候选的兄弟目录或其它磁盘。候选目录不存在或无 `data.win` = 该候选**未命中**，不是错误。
-6. **终止条件（必须按此终止，不得扩展）**：
-- **6a 命中即停**：按上述顺序检查候选，第一个有可读 `data.win` 的候选被采用，探测立即结束，不再检查其余候选。若**两个或更多不同的最终候选路径**同时可读，采用顺序上的第一个，并报告 `nls-proj-datasource-probe-multiple`（info），其余不同路径的命中列入 `relatedInformation`；重复来源指向同一最终路径的候选已在第 4 条去重，**不构成多候选**，不得据此报告该诊断。探测结果不写回。
-   - **6b 枚举即止**：允许检查集合全部检查完且无任何命中（所有候选目录不存在 / 无 `data.win` / `data.win` 存在但不可读），探测立即终止，返回 `nls-proj-datasource-unresolved`（error，exit 3）；`relatedInformation` 记录候选总数、每个候选的未命中原因与元数据缺失/非法情况。
-   - **6c 元数据失败不补充候选**：`libraryfolders.vdf` 缺失、不可读、格式非法或无任何库根条目时，3b 候选为空或部分为空，探测按现有候选继续；不得因此改用磁盘遍历、注册表搜索或其它启发式补充候选。
-   - **6d 不重试、不扩大**：终止后不得以任何方式重试或追加候选（包括改变大小写、尝试其它盘符、扫描用户目录、按 `data.win` 文件名递归搜索）。
+6. **终止与判定（方案 B：预先枚举后逐候选检查；P2-R7 修订，C-02 仍 Proposed 未裁定）**：
+   - **6a 预先枚举（检查前固定集合）**：在检查任何候选之前完成第 3–4 条的候选构造、词法规范化（§6.2.1）与去重，得到唯一有序候选列表；候选总数 = 最终去重后的候选路径数量。集合一旦确定，检查过程中**不得**追加、删除、重排或重新去重。
+   - **6b 逐候选只读检查**：按顺序对集合内**每个**候选只检查 `<candidate>/data.win` 是否存在、是否为普通文件、当前进程是否可只读打开。每个候选的结果是四态之一：`hit`（存在 + 普通文件 + 只读打开成功）、`miss`（不存在或非普通文件）、`unreadable`（存在但只读打开失败：权限/占用/IO）、`invalid-candidate`（候选文本本身不合规，如非绝对、含 `..`、网络形态；按第 3 条跳过并记入 `relatedInformation`）。不递归、不遍历目录树、不按文件名搜索。
+   - **6c 检查完毕后判定**：**全部候选检查完毕后才判定**（这是与旧「检查到第一个命中就停止」的关键区别）：无 `hit` → `nls-proj-datasource-unresolved`（error，exit 3），`relatedInformation` 记录候选总数与每个候选的结果；恰一个 `hit` → 采用该候选；**两个或更多不同最终候选路径**为 `hit` → 采用顺序上的第一个，并报告 `nls-proj-datasource-probe-multiple`（info），其余命中列入 `relatedInformation`；重复来源指向同一最终路径的候选已在第 4 条去重，不构成多候选，不得据此报告该诊断。探测结果不写回。
+   - **6d 权限拒绝与不存在必须区分**：`unreadable` 与 `miss` 分别记录；`unreadable` 不视为命中、不中断枚举、不改变候选集合、不触发额外搜索。若后续候选有 `hit`，仍按 6c 采用该命中。若全部候选无 `hit` 且至少一个 `unreadable`，`unresolved` 的 `relatedInformation` 必须明确列出该候选为不可读，并可附 `nls-proj-datasource-probe-candidate-unreadable`（warning），不得把它报告为「不存在」。
+   - **6e 不重试、不追加、不扩大**：判定后不得以任何方式重试或追加候选（包括改变大小写、尝试其它盘符、扫描用户目录、按 `data.win` 文件名递归搜索）。
+   - **6f 元数据失败不补充候选**：`libraryfolders.vdf` 缺失、不可读、格式非法或无任何库根条目时，3b 候选为空或部分为空，探测按现有候选继续；不得因此改用磁盘遍历、注册表搜索或其它启发式补充候选。
+   - **6g 检查完全部候选不是扩大搜索**：事先固定的集合内「每个候选都检查一次」是完成已声明枚举，不是范围扩大；只有「枚举完成后新增候选」才构成扩大，本契约禁止后者。
 7. **允许检查集合 ≠ 扩大搜索**：在既定候选集合内检查每一个已声明库根，是「完成已声明的枚举」，不是失败后的范围扩大；只有「枚举完成后新增候选」才构成扩大，本契约禁止后者。
 8. **不扫描未声明位置**：不得因 `kind = "steam"` 就去遍历磁盘、扫描用户目录/桌面/文档、环境变量指向的未声明位置，或以文件名递归搜索 `data.win`。除 3a/3b 的候选外，范围**不含**：任意磁盘根、其它游戏目录、用户主目录/文档/桌面、环境变量指向的未声明位置、递归文件名搜索。
 9. **失败不扩大**：见 6b–6d；首次失败（含任一候选）不得自动扩大范围；只报告 `nls-proj-datasource-unresolved`（error）并终止解析。
@@ -345,7 +405,7 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 11. **只读**：探测只读取目录与文件元数据/内容（含只读查询注册表 `SteamPath`、只读解析 `libraryfolders.vdf`）；不得复制、写入、修改或删除游戏文件、项目文件、`.ntl/` 或注册表；探测结果不得写回 `project.json`。
 12. 探测命中的路径若用于后续读写，仍受 §6.1–§6.3 的路径规则与诊断约束；探测不是路径校验的替代。
 
-**明确禁止的表述**：「扩大只读探测范围」「扩大探测范围」「按需扩大搜索」「找不到就继续搜索其它磁盘/用户目录」。出现这类表述即视为与本节冲突，必须在冻结前修正。
+**明确禁止的表述**：「扩大只读探测范围」「扩大探测范围」「按需扩大搜索」「找不到就继续搜索其它磁盘/用户目录」。出现这类表述即视为与本节冲突，必须在冻结前修正。此外，作为**终止条件**的「命中即停」表述也已被本轮修订废止：现行语义是 6a–6c 的「预先枚举 + 检查完毕后判定」；变更记录中的旧表述只作历史记录，不构成现行规则。
 
 ### 6.6 路径测试设计（Schema 可测 vs 装载器待测）
 
@@ -361,13 +421,22 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 | 相对路径经 junction 逃出项目根 | 项目内 link → 项目外目录 | 拒绝（`nls-proj-path-escape`） | **仅装载器**（§10.3） |
 | 绝对 `gameRoot` 本身是 junction | `D:/Games` → 另一磁盘 | 允许但报告 `nls-proj-path-reparse`（info） | **仅装载器** |
 | 目标不存在/不可读/类型不符 | 任意 | `nls-proj-path-missing` / `unreadable` / `not-file` / `not-directory` | **仅装载器** |
-| 自动探测在标准 Steam 库根命中 | 仅 `steamapps/common/DELTARUNE` | 允许，但仅 `autoDetectDataSource=true` 且非 `--project-check`；命中即停 | **仅装载器**（§6.5、§10.3） |
-| 自动探测：第一库根无目标、第二库根有目标 | `libraryfolders.vdf` 声明库根 A、B；A 无 `data.win`，B 有 | 检查 A（未命中）后检查 B（命中）；B 仍属既定允许检查集合，不是扩大 | **仅装载器**（§6.5 3b/6a、§10.3） |
-| 自动探测所有候选失败 | 所有已声明库根与 Steam 客户端目录均无 `data.win` | 枚举完即终止；`nls-proj-datasource-unresolved`；不搜索未声明磁盘/用户目录 | **仅装载器**（§6.5 6b/6d、§10.3） |
-| 自动探测多候选同时命中 | 两个库根都有可读 `data.win` | 取顺序第一个；报 `nls-proj-datasource-probe-multiple`（info）；不写回 | **仅装载器**（§6.5 6a、§10.3） |
+| 自动探测在标准 Steam 库根命中 | 仅 `steamapps/common/DELTARUNE` | 允许，但仅 `autoDetectDataSource=true` 且非 `--project-check`；检查全部候选后取顺序第一个命中（§6.5 6b/6c） | **仅装载器**（§6.5、§10.3） |
+| 自动探测：第一库根无目标、第二库根有目标 | `libraryfolders.vdf` 声明库根 A、B；A 无 `data.win`，B 有 | 检查 A（`miss`）后继续检查 B（`hit`），全部检查完毕后采用 B；B 仍属既定允许检查集合，不是扩大 | **仅装载器**（§6.5 3b/6b/6c、§10.3） |
+| 自动探测所有候选失败 | 所有已声明库根与 Steam 客户端目录均无 `data.win` | 全部检查完毕后终止；`nls-proj-datasource-unresolved`；`relatedInformation` 含候选总数与逐候选结果；不搜索未声明磁盘/用户目录 | **仅装载器**（§6.5 6c/6e、§10.3） |
+| 自动探测多候选同时命中 | 两个库根都有可读 `data.win` | 检查完全部候选后取顺序第一个；报 `nls-proj-datasource-probe-multiple`（info）；不写回 | **仅装载器**（§6.5 6b/6c、§10.3） |
 | 自动探测：客户端目录与默认库根指向同一游戏目录 | 3a 与 3b 解析出同一规范化最终路径 | 去重后只保留一个候选，只检查一次；不构成多候选 | **仅装载器**（§6.5 第 4 条、§10.3） |
 | 自动探测：两个不同库根规范化后指向同一路径 | `libraryfolders.vdf` 中两个条目规范化后相同 | 保留首次出现的候选，只检查一次；不报多候选诊断 | **仅装载器**（§6.5 第 4 条、§10.3） |
-| 自动探测：多命中只统计不同最终候选路径 | 两个不同最终候选路径都可读 `data.win` | `nls-proj-datasource-probe-multiple` 只按不同路径计数；同一路径的重复来源不计入 | **仅装载器**（§6.5 6a、§10.3） |
+| 自动探测：多命中只统计不同最终候选路径 | 两个不同最终候选路径都可读 `data.win` | `nls-proj-datasource-probe-multiple` 只按不同路径计数；同一路径的重复来源不计入 | **仅装载器**（§6.5 6c、§10.3） |
+| 自动探测：首候选命中且后续候选也命中（方案 B 核心） | 候选 1 与候选 2 为不同最终路径且都有可读 `data.win` | 仍检查完全部候选（不提前结束）；采用候选 1；报 `nls-proj-datasource-probe-multiple`（info）；候选 2 记入 `relatedInformation` | **仅装载器**（§6.5 6b/6c） |
+| 自动探测：首候选命中、后续候选全失败或不可读 | 候选 1 `hit`；候选 2 `miss`；候选 3 `unreadable` | 检查完全部候选；采用候选 1；不报 `probe-multiple`；候选 3 的 `unreadable` 记入 `relatedInformation`，不与 `miss` 合并 | **仅装载器**（§6.5 6b/6c/6d） |
+| 自动探测：首候选失败、第二候选命中 | 候选 1 `miss`；候选 2 `hit` | 采用候选 2；不报 `probe-multiple` | **仅装载器**（§6.5 6b/6c） |
+| 自动探测：两个不同最终路径命中 | 候选 1、候选 3 为不同路径且均可读 | 采用候选 1；报 `probe-multiple`；候选 3 记入 `relatedInformation` | **仅装载器**（§6.5 6c） |
+| 自动探测：多来源去重为同一路径 | 3a 与两个库根词法规范化后同键 | 去重后仅 1 个候选、只检查一次；不报 `probe-multiple` | **仅装载器**（§6.5 第 4 条/6a） |
+| 自动探测：全部候选失败 | 全部 `miss` | `unresolved`（error，exit 3）；`relatedInformation` 含候选总数与逐候选 `miss` | **仅装载器**（§6.5 6c） |
+| 自动探测：`--project-check` 不枚举 | 探测开关为 true 但命令为 `--project-check` | 枚举与检查次数均为 0；不产生探测诊断 | **仅装载器**（§6.5 第 10 条） |
+| 自动探测：失败不扩大（检查次数有界） | 候选集合 N 个、全部失败 | 检查次数恰为 N；不追加候选、不重试、不扫描未声明位置 | **仅装载器**（§6.5 6a/6e/6g） |
+| 自动探测：权限拒绝与不存在区分 | 候选 1 `unreadable`；候选 2 `miss`；全部无 `hit` | `unresolved` 的 `relatedInformation` 分别记录 `unreadable` 与 `miss`；可附 `nls-proj-datasource-probe-candidate-unreadable`（warning）；不得把不可读报告为不存在 | **仅装载器**（§6.5 6b/6d） |
 | `--project-check` + `autoDetectDataSource=true` | 探测开关开启 | 不探测、不枚举候选，仅验证显式路径 | **仅装载器**（§6.5、§10.3） |
 
 **声明边界**：上表「Schema + 装载器」的用例由 §10.4 的校验脚本覆盖；「仅装载器」的用例**尚未实现、尚未测试**，只能作为 Task 121 的验收项，不能据本契约声称已通过安全测试。
@@ -428,10 +497,12 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 | `nls-proj-path-not-file` | error | `dataWin` 指向目录 | 字段 pointer |
 | `nls-proj-path-not-directory` | error | `gameRoot` 指向文件 | 字段 pointer |
 | `nls-proj-path-absolute` | info | 使用了绝对路径（`portabilityRisk`） | 字段 pointer |
-| `nls-proj-datasource-unresolved` | error | `kind`/`gameRoot` 组合无法解析出 `data.win`；或探测的允许检查集合全部未命中（§6.5 6b） | `/dataSource` |
-| `nls-proj-datasource-probe-multiple` | info | 两个或更多**不同的最终候选路径**同时有可读 `data.win`；采用顺序第一个（§6.5 6a）；同一最终路径的重复来源已去重，不计入 | `/dataSource` |
-| `nls-proj-datasource-probe-metadata-missing` | info | `libraryfolders.vdf` 缺失或不可读，3b 类候选为空（§6.5 6c） | `/dataSource` |
-| `nls-proj-datasource-probe-metadata-invalid` | warning | `libraryfolders.vdf` 格式非法，或含 `..`/网络/非绝对的库根条目被跳过（§6.5 3b/6c） | `/dataSource` |
+| `nls-proj-datasource-unresolved` | error | `kind`/`gameRoot` 组合无法解析出 `data.win`；或探测的允许检查集合全部未命中（§6.5 6c；`relatedInformation` 区分 `miss` 与 `unreadable`） | `/dataSource` |
+| `nls-proj-datasource-probe-multiple` | info | 全部候选检查完毕后，两个或更多**不同的最终候选路径**均有可读 `data.win`；采用顺序第一个（§6.5 6c）；同一最终路径的重复来源已去重，不计入 | `/dataSource` |
+| `nls-proj-datasource-probe-metadata-missing` | info | `libraryfolders.vdf` 缺失或不可读，3b 类候选为空（§6.5 6f） | `/dataSource` |
+| `nls-proj-datasource-probe-metadata-invalid` | warning | `libraryfolders.vdf` 格式非法，或含 `..`/网络/非绝对的库根条目被跳过（§6.5 3b/6f） | `/dataSource` |
+| `nls-proj-datasource-probe-candidate-unreadable` | warning | 候选 `data.win` 存在但只读打开失败（权限/占用/IO）；不中断枚举、不视为命中、不改变候选集合（§6.5 6b/6d） | `/dataSource` |
+| `nls-proj-file-encoding` | error | 项目文件字节无法按 UTF-8 解码（非 UTF-8 编码或非法字节序列）；BOM 剥离属字节读取层（§3.1） | `""` |
 | `nls-proj-mod-path-absolute` | error | `mods[].path` 为绝对路径 | `/mods/<i>/path` |
 | `nls-proj-unknown-field` | hint | 未知字段（保留，不失败） | 未知字段 pointer |
 | `nls-proj-io-read` | error | 文件读取失败（IO） | `""` |
@@ -543,12 +614,13 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 2. 写时必填与「写回不降级」。
 3. 未知字段的写回保留（Schema 只允许，不保证保留）。
 4. 项目根解析、绝对/相对允许根、`..` 文本级拒绝、盘符相对、UNC/设备、重解析点逃逸与绝对路径 reparse 报告（§6.1–6.3/§6.6）。
-5. `data.win` 的解析顺序、探测开关语义（有限候选集合 = Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根；候选按**最终游戏目录路径**规范化去重、保留首次出现，多命中只按不同最终候选路径计；按顺序命中即停；全部失败即终止且不追加候选；仅标准 Steam 库布局、失败不扩大、不扫描任意磁盘/用户目录）与 `--project-check` 始终禁探测（§6.4/§6.5）。
+5. `data.win` 的解析顺序、探测开关语义（有限候选集合 = Steam 客户端安装目录 + `libraryfolders.vdf` 声明的全部库根；候选在**检查前**按**最终游戏目录路径**词法规范化去重、保留首次出现；集合内每个候选逐一只读检查，**全部检查完毕后判定**：恰一个命中即采用，多个不同最终候选路径命中时取顺序第一个并报 `probe-multiple`，全部失败即以 `unresolved` 终止且不追加候选；仅标准 Steam 库布局、失败不扩大、不扫描任意磁盘/用户目录；权限拒绝与不存在必须区分）与 `--project-check` 始终禁探测（§6.4/§6.5）。
 6. `id` 跨项目唯一性、`mods[].path` 的项目内包含性。
 7. 诊断码选择、严重度与排序、退出码映射。
 8. 原子保存与失败回滚。
 9. Schema 的防滥用上限（`maxItems: 100000`、`maxLength: 512`、`dataWinPath minLength: 5`）与 `additionalProperties: true` 的保留语义（§4.1 附注）；`default` 是注释性关键字，不构成写回。
 10. **Schema 通过但语义拒绝的路径**：`"2.0"`/`"0.9"` 必须到达阶段 3 并产生 `nls-proj-version-unsupported`（exit 3）；实现不得让 Schema 提前把更高主版本判成 `malformed`（§5.6）。
+11. **项目文件编码与 BOM**：UTF-8 解码、开头单个 BOM 的剥离、非法 UTF-8 字节的 `nls-proj-file-encoding` 诊断都在文件字节读取层，Schema 与 `JsonText.Read` 都不表达；文本层对以 U+FEFF 开头的字符串保持拒绝（§3.1）。
 
 ### 10.4 实际校验记录
 
@@ -581,6 +653,8 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 
 **表 3：路径探针（13 项，对应 §6.7）**：13/13 PASS。拒绝类 10 项均命中预期位置与 keyword：`mods[0].path` 绝对/盘符相对/前导分隔符/`..` 文本/穿越 → `/mods/0/path` · `pattern`；UNC/设备前缀/空串 → `/dataSource/gameRoot` · `pattern`（空串为 `minLength`）；custom 缺路径 → `/dataSource` · `anyOf`。允许类 3 项（项目外绝对 `gameRoot`、项目外绝对 `dataWin`、未知字段）均通过。
 
+> 表 4–表 7 记录 P2-R4–P2-R6 的历史口径；其中涉及 C-02 终止条件的旧表述（「命中即停」「枚举即止」）已在 P2-R7 被表 8 取代。保留这些表只为可追溯，不代表当前契约口径。
+
 **表 4：文档一致性（17 项）**：17 项 = 示例清单 3 项（§10.1 中 11 个文件均出现、计数一致）、Schema 版本 pattern 在文档中出现 1 项、`"2.0"` 与 `nls-proj-version-unsupported` 同现 1 项、DECISIONS 的 A/B/C 计数 1 项、C-01..C-08 小节各 1 项（8 项，P2-R6 起含 C-08）、「阻塞契约冻结 / 阻塞生产实现 / 批准措辞」关键词各 1 项（3 项）。全部 PASS。
 
 **表 5：C-02 探测边界一致性（24 项，P2-R4 新增）**：24/24 PASS。覆盖：§6.5 标题与唯一口径声明 1 项；默认关闭 / 触发四条件 / 范围仅标准库 / 范围排除项 / 不扫描未声明位置 / 失败不扩大 / `--project-check` 始终不探测 / 只读 8 项；禁止表述清单与禁用短语计数（2 次：§6.5 清单 + §13 变更记录）2 项；§6.4 步骤 3–4 与 `--project-check` 契约 2 项；§4.5/§4.8/§10.3 同步 3 项；DECISIONS 的 C-02 七条边界、A-05 门控、未裁定声明 3 项；Schema 两处 description 2 项；版本标记一致与无陈旧版本遗漏（仅历史变更记录保留）2 项；B-03/B-10/B-11 阻塞保留 1 项。全部 PASS。
@@ -591,11 +665,47 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 
 **表 7：C-02 候选终路径去重（27 项，P2-R6 新增）**：27/27 PASS。其中 21 项为文本级一致性断言（`r6_*`），覆盖 §6.5 第 4 条/6a（去重对象 = 最终游戏目录候选路径、保留首次出现、候选总数 = 最终去重后的候选路径数量、多命中只计不同路径、不构成多候选）、§6.6 三行、§7.2、§10.3、§4.5/§4.8/§6.4 引用、DECISIONS A-05/C-02/C-08、Schema 两处英文描述、§11 C 类计数与 §13 变更记录；6 项为最终路径去重模拟（`r6_sim_*`，纯函数、不读注册表与文件系统）：①客户端目录与默认库根指向同一最终目录只保留 1 个候选；②两个不同库根规范化到同一路径保留首次出现；③不同候选按既定顺序；④两个不同候选均命中时只计 2 条不同路径并报 `probe-multiple`；⑤全部失败返回 `unresolved` 且候选集合不含未声明路径；⑥`--project-check` 在枚举前短路（枚举调用计数为 0）。全部 PASS。
 
-命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_v6.py <worktree>`；原始输出 `RESULT: OK checks=175 failures=0`，**真实退出码 0**。脚本对每个 INVALID 用例断言「预期错误位置 + keyword」实际出现，而非只看文件是否失败；矩阵逐条断言 Schema 结果与语义结果，而非只看示例通过。**边界**：C-02 的 24 项文本级断言、表 6 的 29 项文本级断言与 6 项候选枚举模拟均为**契约级验证**——它们检查文档/Schema/决策登记的一致性，以及按 §6.5 规则实现的纯函数模型；不证明生产装载器的注册表读取、VDF 解析或真实文件系统探测行为（尚无生产装载器）。
+**表 8：C-02 探测终止语义（方案 A vs 方案 B，24 项，P2-R7 新增）**：24/24 PASS。其中 12 项文本一致性断言（`r7_c02_*`、`r7_model_65_*`、`r7_model_66_nine_cases`）覆盖：DECISIONS 的「冲突说明」与逻辑矛盾陈述、方案 A（First-hit-stop）8 条与方案 B（Bounded-full-enumeration）8 条完整定义、6 维比较表 6 行、推荐方案 B 与批准措辞、「C-02 仍为 Proposed / 不构成裁定」；MODEL §6.5 的 6a 预先枚举 / 6b 逐候选只读检查 / 6c 检查完毕后判定、四态（`hit`/`miss`/`unreadable`/`invalid-candidate`）、`unreadable` 与 `miss` 分别记录、§6.6 新增 9 行测试。3 项 Schema 英文描述断言（`r7_schema_*`）。9 项探测模拟（`r7_sim_*`，纯函数、不读注册表与文件系统）：
 
-**迭代记录（如实保留）**：首次运行（DECISIONS 尚未补 C 字段时）输出 `RESULT: FAIL cases=56 failures=3`（当时脚本用硬编码 `cases=56` 口径，现已改为动态 `checks` 计数）、退出码 1，3 个失败均为 `decision_pack_keyword:*` 计数为 0；补写 C 决策摘要与各小节字段后复跑为 0 失败、退出码 0。Schema/矩阵/路径探针在两次运行中均全部通过。P2-R4 首跑 v4 输出 `RESULT: FAIL checks=111 failures=2`、退出码 1：`c02_decisions_not_ratified`（断言词只在 MODEL 出现，DECISIONS 的表述是「探测范围口径已在 §6.5 统一，但裁定本身未发生」）与 `c02_no_stale_0_2_2_proposed`（历史变更记录合法保留旧版本标记，断言过严）；修正断言后复跑 `RESULT: OK checks=111 failures=0`、退出码 0。失败未被弱化规则掩盖，只修正断言的证据定位。P2-R5 首跑 v5（此时仅含文本级断言）输出 `RESULT: OK checks=141 failures=0`、退出码 0；随后追加 6 项候选枚举模拟，复跑 `RESULT: OK checks=147 failures=0`、退出码 0。P2-R6 首跑 v6 输出 `RESULT: FAIL checks=175 failures=2`、退出码 1：`r6_10_3_final_path`（断言串跨过了 §10.3 的 Markdown 加粗标记 `**`，导致实际文本不连续）与 `r6_dec_c02_final_path`（同一原因，DECISIONS 第 7 条中的 `**不同最终候选路径**` 被加粗分隔）；修正断言为不含加粗标记的连续片段后复跑 `RESULT: OK checks=175 failures=0`、退出码 0。失败未被弱化规则掩盖，只修正断言的证据定位。
+| # | 场景 | 期望 | 结果 |
+|---|---|---|---|
+| 1 | 首候选命中、后续候选也命中 | 全部检查完毕后判定：≥2 个不同最终路径命中 → 取第一 + `probe-multiple` | PASS |
+| 2 | 首候选命中、后续候选不可读 | 仅 1 个 `hit`；`unreadable` 不触发 `probe-multiple` | PASS |
+| 3 | 首候选未命中、第二候选命中 | 采用第二候选（不因首候选失败而中止） | PASS |
+| 4 | 两个不同最终路径命中 | `probe-multiple`，采用顺序第一个，另 1 条列入 relatedInformation | PASS |
+| 5 | 多来源词法去重为同一路径 | 去重后 1 个候选、只检查 1 次、不报 `probe-multiple` | PASS |
+| 6 | 全部候选未命中 | `unresolved`（error，exit 3），relatedInformation 记全部候选结果 | PASS |
+| 7 | `--project-check` + `autoDetectDataSource=true` | 枚举调用 0 次、不探测 | PASS |
+| 8 | 全部失败 | 检查次数 = 固定候选数 N，不含未声明路径（失败不扩大） | PASS |
+| 9 | 权限拒绝与不存在区分 | `unreadable` 与 `miss` 分别记录，探针不合并 | PASS |
 
-**行数统计口径（P2-R3 修正，P2-R4/P2-R5 更新）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF `splitlines()`、.NET `File.ReadAllLines`、`git show | wc -l` 一致）0.1.0 版本为 364/115 行，0.2.1 版本为 500/123/161 行。本节写入前的 **0.2.3 主体实测：MODEL 601 行 / DECISIONS 193 行 / Schema 162 行**；字节数 62,625 / 25,874 / 9,400；SHA-256 前 16 位 `3FC99D62775EF305` / `BE6950E63F8D06F1` / `32CFDCB6119C605B`（文件不能包含自身哈希，写入本记录后的最终行数与 SHA 以交付报告与 `git show` 为准）。**0.2.4 主体实测（P2-R5，本节写入前）：MODEL 621 行 / DECISIONS 197 行 / Schema 162 行；字节 70,136 / 28,346 / 10,002；SHA-256 前 16 位 `18AD4157D1F594FA` / `980F8669EAD10E80` / `D88395EC5726A1C2`。**上一版 0.2.2 主体为 MODEL 566 行 / DECISIONS 184 行 / Schema 162 行（字节 55,979 / 24,077 / 9,110），其交付提交对象为 MODEL 586 行 / DECISIONS 184 行 / Schema 162 行。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 LF 行数为准。GitHub 网页本次仍未成功读取（本机 HTTPS 探测超时），因此不引用网页行数。**0.2.5 主体实测（P2-R6，本节写入前）：MODEL 634 行 / DECISIONS 213 行 / Schema 162 行；字节 74,927 / 33,159 / 10,281；SHA-256 前 16 位 `1485FB0B9B8212C7` / `3F16A61CBEC525CA` / `CD432DE8420A75A4`。**
+**表 9：项目文件编码与 BOM 边界（15 项，P2-R7 新增；其中 10 项为 .NET 实测）**：v7 的 5 项文档一致性断言（`r7_model_bom_*`、`r7_model_10_3_bom`）PASS；`tools/json-text-test.ps1` 实测 61/61 PASS（R6 的 51 项 + R7 新增 10 项），真实退出码 0。实测环境：.NET 9.0.320（`dotnet run -c Release`），临时控制台项目仅链接 `builder/JsonText.cs` + 探针 `Program.cs`，未修改生产源码；BOM 字节 `EF BB BF`。
+
+| 编号 | 输入 | 实测结果 |
+|---|---|---|
+| T1 | 普通 UTF-8 解码串 `{ "a": 1 }` | OK（解析成功） |
+| T2 | 开头 U+FEFF + `{"a":1}` | `json-syntax` 1:1（`0xEF` 非法起始） |
+| T3 | 仅 U+FEFF | `json-syntax` 1:1（**不是** `json-empty-text`） |
+| T4 | 空文本 | `json-empty-text` |
+| T5 | 对象内 U+FEFF（`{ ` + U+FEFF + `"a": 1}`） | `json-syntax` 1:3 |
+| T6 | 前导空白 + U+FEFF + `{}` | `json-syntax` 1:3 |
+| T7 | 带 BOM 文件 `File.ReadAllText` | OK（BOM 被读取层剥离） |
+| T8 | `Encoding.UTF8.GetString(ReadAllBytes)`（手工解码） | `json-syntax` 1:1（BOM 保留） |
+| T9 | `new UTF8Encoding(false, true)` 严格解码 | `json-syntax` 1:1 |
+| T10 | 无 BOM 文件 | OK |
+
+结论：BOM 是否进入 `JsonText.Read` 取决于字节读取层；契约要求读取层剥离一次、文本层对开头 U+FEFF 保持拒绝（§3.1）。
+
+**表 10：词法规范化键（R1–R7，11 项，P2-R7 新增）**：11/11 PASS。4 项文本断言（`r7_model_lexical_*`）覆盖 §6.2.1 存在性、R1–R7 七条规则、它不是路径解析/安全检查、不解析 junction/symlink/reparse point；7 项模拟（`r7_lex_*`，纯函数）：分隔符统一、大小写不敏感、尾部分隔符、重复分隔符折叠、空段与 `.` 删除、盘符归一、相对/网络/`..` 候选拒绝。
+
+**表 11（补充）：一致性杂项（6 项，P2-R7）**：`r7_dec_duplicate_key_boundary`（重复键最终语义归 Task121、`JsonText` 不自造诊断）、`r7_dec_layer_separation`（文本解析 → Schema → 装载器语义三层分离）、`r7_diag_candidate_unreadable`（新码在 MODEL 与 DECISIONS 一致）、`r7_model_changelog_ordered` / `r7_dec_changelog_ordered`（两份变更记录按 0.1.0→0.2.6 单调）、`r7_blockers_kept`（B-03、B-10、B-11 保持阻塞）。全部 PASS。
+
+**P2-R7 计数口径**：v7 共 **221** 项 = v6 的 175 项（其中 12 项断言按本轮改写后的实际文本更新，数量不变）+ P2-R7 新增 **46** 项（表 8 的 24 + 表 9 的 5 + 表 10 的 11 + 表 11 的 6）。
+命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_v7.py <worktree>`；原始输出 `RESULT: OK checks=221 failures=0`，**真实退出码 0**。脚本对每个 INVALID 用例断言「预期错误位置 + keyword」实际出现，而非只看文件是否失败；矩阵逐条断言 Schema 结果与语义结果，而非只看示例通过。**边界**：C-02 的 24 项文本级断言、表 6 的 29 项文本级断言与 6 项候选枚举模拟、表 8–表 10 的方案 B/词法/BOM 断言与模拟均为**契约级验证**——它们检查文档/Schema/决策登记的一致性，以及按 §6.5 规则实现的纯函数模型；不证明生产装载器的注册表读取、VDF 解析或真实文件系统探测行为（尚无生产装载器）。
+
+**迭代记录（如实保留）**：首次运行（DECISIONS 尚未补 C 字段时）输出 `RESULT: FAIL cases=56 failures=3`（当时脚本用硬编码 `cases=56` 口径，现已改为动态 `checks` 计数）、退出码 1，3 个失败均为 `decision_pack_keyword:*` 计数为 0；补写 C 决策摘要与各小节字段后复跑为 0 失败、退出码 0。Schema/矩阵/路径探针在两次运行中均全部通过。P2-R4 首跑 v4 输出 `RESULT: FAIL checks=111 failures=2`、退出码 1：`c02_decisions_not_ratified`（断言词只在 MODEL 出现，DECISIONS 的表述是「探测范围口径已在 §6.5 统一，但裁定本身未发生」）与 `c02_no_stale_0_2_2_proposed`（历史变更记录合法保留旧版本标记，断言过严）；修正断言后复跑 `RESULT: OK checks=111 failures=0`、退出码 0。失败未被弱化规则掩盖，只修正断言的证据定位。P2-R5 首跑 v5（此时仅含文本级断言）输出 `RESULT: OK checks=141 failures=0`、退出码 0；随后追加 6 项候选枚举模拟，复跑 `RESULT: OK checks=147 failures=0`、退出码 0。P2-R6 首跑 v6 输出 `RESULT: FAIL checks=175 failures=2`、退出码 1：`r6_10_3_final_path`（断言串跨过了 §10.3 的 Markdown 加粗标记 `**`，导致实际文本不连续）与 `r6_dec_c02_final_path`（同一原因，DECISIONS 第 7 条中的 `**不同最终候选路径**` 被加粗分隔）；修正断言为不含加粗标记的连续片段后复跑 `RESULT: OK checks=175 failures=0`、退出码 0。失败未被弱化规则掩盖，只修正断言的证据定位。**P2-R7 首跑 v7**（内容与 v6 一致，仅更新版本与终止语义锚点）输出 `RESULT: FAIL checks=175 failures=10`、退出码 1：10 项均为旧断言锚点与 R7 改写后的实际文本不一致（版本号、`notratified` 新句、R5 终止语义、步骤 3/§10.3/A-05/Schema 描述、R6 的 multiple/§10.3/§6.4 锚点），不是契约缺陷；逐条按实际文本修正后二跑 `RESULT: OK checks=175 failures=0`。追加 R7 的 46 项后**三跑** `RESULT: FAIL checks=221 failures=5`、退出码 1：`r7_model_66_nine_cases`（断言写「多来源同路径去重」，实际文本为「多来源去重为同一路径」）、`r7_model_lexical_not_security`（缺「不得以词法去重代替路径安全检查」一句，已补入 §6.2.1）、`r7_diag_candidate_unreadable`（DECISIONS 只写短码，已改为全码）、`r7_dec_changelog_ordered`（DECISIONS 变更记录用反引号 `0.2.x` 无 `-proposed` 后缀，旧正则匹配为空）、`r7_blockers_kept`（DECISIONS 写作 `B-03/B-10/B-11` 斜杠形式）；修正断言与两处文档文本后**四跑** `RESULT: OK checks=221 failures=0`、退出码 0。另 `tools/json-text-test.ps1` 首跑编译失败：断言误用 `JsonTextErrors.Empty`，实际常量为 `JsonTextErrors.EmptyText`（`builder/JsonText.cs`），修正后 61/61 PASS、真实退出码 0。失败未被弱化规则掩盖，只修正断言的证据定位或补齐契约中本应存在的声明。
+
+**行数统计口径（P2-R3 修正，P2-R4/P2-R5 更新）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF `splitlines()`、.NET `File.ReadAllLines`、`git show | wc -l` 一致）0.1.0 版本为 364/115 行，0.2.1 版本为 500/123/161 行。本节写入前的 **0.2.3 主体实测：MODEL 601 行 / DECISIONS 193 行 / Schema 162 行**；字节数 62,625 / 25,874 / 9,400；SHA-256 前 16 位 `3FC99D62775EF305` / `BE6950E63F8D06F1` / `32CFDCB6119C605B`（文件不能包含自身哈希，写入本记录后的最终行数与 SHA 以交付报告与 `git show` 为准）。**0.2.4 主体实测（P2-R5，本节写入前）：MODEL 621 行 / DECISIONS 197 行 / Schema 162 行；字节 70,136 / 28,346 / 10,002；SHA-256 前 16 位 `18AD4157D1F594FA` / `980F8669EAD10E80` / `D88395EC5726A1C2`。**上一版 0.2.2 主体为 MODEL 566 行 / DECISIONS 184 行 / Schema 162 行（字节 55,979 / 24,077 / 9,110），其交付提交对象为 MODEL 586 行 / DECISIONS 184 行 / Schema 162 行。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 LF 行数为准。GitHub 网页本次仍未成功读取（本机 HTTPS 探测超时），因此不引用网页行数。**0.2.5 主体实测（P2-R6，本节写入前）：MODEL 634 行 / DECISIONS 213 行 / Schema 162 行；字节 74,927 / 33,159 / 10,281；SHA-256 前 16 位 `1485FB0B9B8212C7` / `3F16A61CBEC525CA` / `CD432DE8420A75A4`。**0.2.6 主体实测（P2-R7，本节写入前）：MODEL 708 行 / DECISIONS 278 行 / Schema 163 行；字节 89,771 / 45,300 / 10,716；SHA-256 前 16 位 `0E4D278F247F953E` / `B495109783E449B0` / `ED3B892728D6A20C`。**
 
 **机器验证的边界**：以上全部是 **Schema 与测试模型** 的验证。当前没有生产装载器，因此 `nls-proj-version-unsupported` 的**真实实现**、路径规范化/真实路径/重解析点逃逸/`mods` 包含性、原子写回与失败回滚**均未实现、未测试**；不得把本节当作这些能力的通过证据（§6.6、§10.3）。人工阅读不算机器校验通过。
 > 原始输出由本轮校验脚本现场生成（脚本与日志在仓库外临时目录，不提交）；上表为脚本实际运行结果。
@@ -606,11 +716,13 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 
 本轮（P2-R4）只统一 C-02 的探测边界表述（§6.5），**不构成对 C-02 的裁定**；C-02 仍为 Proposed。B-03、B-10、B-11 保持阻塞，未因本轮文档修订关闭。
 
-本轮（P2-R5）补齐 C-02 的允许检查候选集合（Steam 客户端安装目录 + 已声明库根的有限列表，§6.5 第 3–4 条）与终止条件（命中即停、枚举即止、不重试不扩大，§6.5 第 6 条），**仍不构成对 C-02 的裁定**；C-02 仍为 Proposed。B-03、B-10、B-11 保持阻塞，未因本轮文档修订关闭。
+本轮（P2-R5）补齐 C-02 的允许检查候选集合（Steam 客户端安装目录 + 已声明库根的有限列表，§6.5 第 3–4 条）与终止条件（命中即停、枚举即止、不重试不扩大，§6.5 第 6 条；该终止条件已在 P2-R7 被方案 B 取代，见下段），**仍不构成对 C-02 的裁定**；C-02 仍为 Proposed。B-03、B-10、B-11 保持阻塞，未因本轮文档修订关闭。
 
 本轮（P2-R6）把 C-02 的去重对象从「库根」修正为「最终游戏目录候选路径」：候选按最终路径规范化去重、保留首次出现顺序，多命中只统计不同最终候选路径（§6.5 第 4 条/6a、§6.6、§7.2、§10.3）。**仍不构成对 C-02 的裁定**；C-02 仍为 Proposed。B-03、B-10、B-11 保持阻塞，未因本轮文档修订关闭。
 
 本轮（P2-R6）新增 C-08（JSON 输入宽容度：严格 RFC 8259 vs 宽松注释/尾逗号），状态 Proposed、未裁定；`JsonText` 与 `ConfigFile` 的差异与最小接口边界见 DECISIONS C-08。
+
+本轮（P2-R7）处理 C-02 的「多命中」与「命中即停」逻辑矛盾：DECISIONS C-02 下新增专门冲突说明、两个完整方案（A First-hit-stop / B Bounded-full-enumeration）、6 维比较、推荐（方案 B）与批准措辞；MODEL §6.5 终止条件改为 6a 预先枚举 → 6b 逐候选只读检查 → 6c 全部检查完毕后判定，区分 `hit`/`miss`/`unreadable`/`invalid-candidate`，并新增 `nls-proj-datasource-probe-candidate-unreadable`（warning）。**仍不构成对 C-02 的裁定**；C-02 仍为 Proposed。另新增 §6.2.1 词法规范化键（R1–R7，明确不是真实路径解析、不得代替路径安全检查）与 §3.1 编码/BOM 读取层边界（T1–T10 实测；写入统一 UTF-8 无 BOM + LF，读取层剥离一次，文本层拒绝开头 U+FEFF），后者并入 C-08 的编码分支；C-08 仍为 Proposed、未裁定。B-03、B-10、B-11 保持阻塞，未因本轮文档修订关闭。
 
 
 ## 12. 参考
@@ -626,11 +738,11 @@ Schema 允许省略 `schemaVersion`（只约束「出现时」的形态），也
 ## 13. 变更记录
 
 | 日期 | 变更 |
-|---|---|
 | 2026-12-07 | 初稿（`0.1.0-proposed`）：字段语义、版本策略、路径规则、117-A/B/C 边界、所有权提案、诊断码草案、Schema + 4 示例及实际校验记录。状态 Proposed，未批准、未冻结。 |
-| 2026-12-07 | P2-R3 审计修补（`0.2.1-proposed`）：§4.1 通配码族改为具体码、§7.2 增 `nls-proj-id-invalid`；Schema 三 pattern 收紧单前导分隔符并新增第 10 个示例；§3 引用改为 NLU BL-07；§7.1 排序键与 NLU 的冲突登记 B-11；GameData 所有权/Project 命名与 NLU 的差异登记 B-10；§10.1/10.2/10.4 同步 10 例；§11 B 类 11 项、C 类全部未裁定（含 C-04）；来源路径与行数口径修正。 |
 | 2026-12-07 | P2-R3 修订（`0.2.0-proposed`）：新增 §1.3 来源可复核性；重写 §6（三类路径基准/允许根/绝对路径、文本级 `..`、重解析点、数据源顺序、`--project-check` 禁探测、测试设计）；新增 §5.2 校验阶段与 §5.5 三形态兼容影响；修正决策引用（A-08/A-09/C-05/C-06）与 A 类计数 12；Schema 增加盘符相对拒绝与 custom 条件；新增 5 个边界示例（共 9 个）并重跑校验；修正行数统计口径。仍为 Proposed，未批准、未冻结。 |
+| 2026-12-07 | P2-R3 审计修补（`0.2.1-proposed`）：§4.1 通配码族改为具体码、§7.2 增 `nls-proj-id-invalid`；Schema 三 pattern 收紧单前导分隔符并新增第 10 个示例；§3 引用改为 NLU BL-07；§7.1 排序键与 NLU 的冲突登记 B-11；GameData 所有权/Project 命名与 NLU 的差异登记 B-10；§10.1/10.2/10.4 同步 10 例；§11 B 类 11 项、C 类全部未裁定（含 C-04）；来源路径与行数口径修正。 |
 | 2026-12-08 | P2-R3 第二轮（`0.2.2-proposed`）：修复版本兼容与 Schema 的确定性矛盾——Schema 的 `schemaVersion` 由 `^1\.[0-9]+$` 改为纯语法 `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`，使 `"2.0"`/`"0.9"` 通过 Schema 后由阶段 3 以 `nls-proj-version-unsupported` 拒绝；`project-invalid-version.json` 改为 `"v1"`，新增 `project-semantic-version-unsupported.json`（共 11 个示例）；重写 §4.2/§5.1/§5.2/§5.3/§5.5，新增 §5.6 版本矩阵；新增 §6.7 路径规则逐项复核；§7.2/§8.2/§10/§11 同步；DECISIONS 增加 Owner 决策包与 B 类状态表。仍为 Proposed，未批准、未冻结。 |
-| 2026-12-08 | P2-R5 候选集合与终止条件（`0.2.4-proposed`）：§6.5 增加有限允许检查集合（3a Steam 客户端安装目录候选、3b `libraryfolders.vdf` 声明的全部库根候选）、候选枚举与去重顺序、单候选检查内容、终止条件 6a–6d（命中即停、枚举即止、元数据失败不补充候选、不重试）与「既定集合 ≠ 范围扩大」；§4.5、§4.8、§6.4、§6.6、§7.2（新增 3 个探测诊断码）、§10.3、§11 同步；DECISIONS C-02/A-05 与 Schema description 同步。C-02 仍未裁定。 |
 | 2026-12-08 | P2-R4 C-02 探测边界一致性（`0.2.3-proposed`）：§6.5 重写为唯一探测口径（默认 false / 仅 `kind=steam` 且 `gameRoot` 缺省且显式开启 / 仅标准 Steam 库布局 / 不扫描任意磁盘与用户目录 / 失败不扩大 / `--project-check` 始终不探测 / 只读）；§4.5、§4.8、§6.4 步骤 3–4、§6.6、§10.3、§11 同步，删除「扩大只读探测范围」；DECISIONS C-02 与 A-05、Schema description 同步。C-02 仍未裁定。 |
+| 2026-12-08 | P2-R5 候选集合与终止条件（`0.2.4-proposed`）：§6.5 增加有限允许检查集合（3a Steam 客户端安装目录候选、3b `libraryfolders.vdf` 声明的全部库根候选）、候选枚举与去重顺序、单候选检查内容、终止条件 6a–6d（命中即停、枚举即止、元数据失败不补充候选、不重试）与「既定集合 ≠ 范围扩大」；§4.5、§4.8、§6.4、§6.6、§7.2（新增 3 个探测诊断码）、§10.3、§11 同步；DECISIONS C-02/A-05 与 Schema description 同步。C-02 仍未裁定。 |
 | 2026-12-08 | P2-R6 候选终路径去重（`0.2.5-proposed`）：§6.5 第 4 条的去重对象由库根改为**最终游戏目录候选路径**（保留首次出现及顺序），候选总数改为最终去重后的候选路径数量；§6.5 6a、§6.6、§7.2、§10.3、§4.5、§4.8 同步；DECISIONS C-02/A-05 同步；新增 C-08（JSON 输入宽容度）与 `JsonText` 最小接口边界。C-02/C-08 均未裁定。 |
+| 2026-12-08 | P2-R7 终止语义与编码边界（`0.2.6-proposed`）：C-02 终止条件由「命中即停」改为方案 B「检查前预先枚举并去重 → 逐候选只读检查 → 全部检查完毕后判定」（§6.5 6a–6g），区分 `hit`/`miss`/`unreadable`/`invalid-candidate`，新增 `nls-proj-datasource-probe-candidate-unreadable`（warning）；§6.2 新增 §6.2.1 词法规范化键（7 条规则）并声明它不是路径解析/安全检查；新增 §3.1 编码与 BOM 读取层边界（含 T1–T10 实测）、诊断码 `nls-proj-file-encoding`；§1.1/§4.5/§4.8/§6.4/§6.6（新增 9 类探测测试）/§7.2/§10.3/§11 同步；变更记录按版本号重排（0.1.0→0.2.0→0.2.1→0.2.2→0.2.3→0.2.4→0.2.5→0.2.6）。C-02/C-08 仍为 Proposed、未裁定。 |
