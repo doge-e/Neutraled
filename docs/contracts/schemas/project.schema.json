@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:neutraled:project.schema:1.0-proposed",
-  "$comment": "Proposed — Not Approved — Not Frozen. Draft for Task117-A review only (contract draft nls-project-model/0.2.7-proposed). Not a frozen contract, not an implementation authorization. See docs/contracts/PROJECT_MODEL.md and docs/contracts/PROJECT_MODEL_DECISIONS.md.",
+  "$comment": "Proposed — Not Approved — Not Frozen. Draft for Task117-A review only (contract draft nls-project-model/0.2.8-proposed). Not a frozen contract, not an implementation authorization. See docs/contracts/PROJECT_MODEL.md and docs/contracts/PROJECT_MODEL_DECISIONS.md.",
   "title": "Neutraled project.json (project model, schemaVersion major.minor syntax)",
   "description": "Structural schema for the normalized write form of Neutraled project files. Semantic rules that JSON Schema cannot express (missing-version tolerance, legacy integer-1 normalization before schema validation, minor-version warning policy, unknown-field preservation, project-root resolution, .ntl/ location, duplicate-id and cycle detection, path existence/readability, junction/symlink escape and absolute-path reparse reporting) are specified in docs/contracts/PROJECT_MODEL.md and must be enforced by the loader/validator (Task 121). Path strings reject UNC/device prefixes, drive-relative forms and any text containing two consecutive dots; absolute paths are allowed for dataSource.gameRoot/dataWin (the game installation may live outside the project root) but never for mods[].path.",
   "type": "object",
