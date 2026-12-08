@@ -1,12 +1,13 @@
-// Neutraled.Builder.ProjectCheckCli - read-only "--project-check" command (Task117-A / P2-R8).
+// Neutraled.Builder.ProjectCheckCli - read-only "--project-check" command (Task117-A / P2-R9).
 //
-// This is the production caller of the byte-to-text layer (ProjectFileReader) and the JSON text layer
-// (JsonText.Read): the exact stage-0/stage-1 code path that tools/project-file-test.ps1 links into its
-// standalone test host. It reads a project.json (or a directory containing one), prints one JSON
-// document on stdout, and returns the contract exit code (0 clean / 2 loadable with errors / 3 unloadable).
+// This is the production caller of the byte-to-text layer (ProjectFileReader), the JSON text layer
+// (JsonText.Read), the structural loader (ProjectFileLoader), the real JSON Schema validator
+// (ProjectSchemaValidation, Draft 2020-12) and the path rules (ProjectPathValidation), through
+// ProjectContext. It reads a project.json (or a directory containing one), prints ONE JSON document on
+// stdout and returns the contract exit code (0 clean / 2 loadable with errors / 3 unloadable).
 //
-// NOT in this slice: JSON Schema validation, Task121 semantic rules, dataSource probing, path safety,
-// .ntl/ lock acquisition and write-back. --project-check never writes and never probes a game install.
+// --project-check never writes, never probes a game install and never follows dataSource auto-detection.
+// Path checks only resolve paths that the project already declares.
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -17,8 +18,9 @@ public static class ProjectCheckCli
 {
     private const string ValidationScope =
         "stage 0 (bytes -> strict UTF-8 text, one leading UTF-8 BOM stripped) + JSON text (JsonText.Read) + " +
-        "project model subset (root object, required fields, value types, id/displayName shape, dataSource kind, " +
-        "schemaVersion normalization); full JSON Schema validation and the Task121 semantic rules are NOT included";
+        "stage 1 schemaVersion normalization + structural subset + stage 2 full JSON Schema Draft 2020-12 " +
+        "(embedded project.schema.json, offline) + path text/real rules for declared paths (6.1-6.3); " +
+        "dataSource auto-detection, locks, write-back and the Task121 project-wide semantic checks are NOT included";
 
     /// <summary>Runs the read-only check and prints a JSON report. Never writes to disk.</summary>
     public static int Run(string target)
@@ -29,11 +31,11 @@ public static class ProjectCheckCli
             return 2;
         }
 
-        var path = ResolveProjectFile(target);
-        var result = ProjectFileLoader.Load(path);
+        var context = ProjectContext.Open(target);
+        var result = context.Load;
 
         var diagnostics = new JsonArray();
-        foreach (var d in result.Diagnostics)
+        foreach (var d in context.Diagnostics)
         {
             diagnostics.Add(new JsonObject
             {
@@ -47,50 +49,73 @@ public static class ProjectCheckCli
         var duplicates = new JsonArray();
         foreach (var p in result.DuplicateKeyPaths) duplicates.Add(p);
 
-        var project = new JsonObject();
-        if (result.Root is JsonObject root)
+        var pathChecks = new JsonArray();
+        foreach (var issue in context.Paths.Issues)
         {
-            project["id"] = ReadString(root, "id");
-            project["displayName"] = ReadString(root, "displayName");
-            if (root.TryGetPropertyValue("dataSource", out var dataSourceNode) && dataSourceNode is JsonObject dataSource)
+            pathChecks.Add(new JsonObject
             {
-                project["dataSourceKind"] = ReadString(dataSource, "kind");
-                project["hasGameRoot"] = dataSource.ContainsKey("gameRoot");
-                project["hasDataWin"] = dataSource.ContainsKey("dataWin");
-            }
+                ["pointer"] = issue.Pointer,
+                ["code"] = issue.Code,
+                ["severity"] = issue.Severity,
+                ["message"] = issue.Message,
+                ["normalized"] = issue.Normalized,
+                ["resolved"] = issue.Resolved,
+            });
+        }
+
+        var mods = new JsonArray();
+        foreach (var mod in context.Data.Mods)
+        {
+            mods.Add(new JsonObject { ["path"] = mod.Path, ["enabled"] = mod.Enabled });
+        }
+
+        var unknown = new JsonArray();
+        foreach (var name in context.Data.UnknownTopLevelFields) unknown.Add(name);
+
+        var project = new JsonObject();
+        if (result.Root is JsonObject)
+        {
+            project["id"] = context.Data.Id;
+            project["displayName"] = context.Data.DisplayName;
+            project["dataSourceKind"] = context.Data.DataSourceKind;
+            project["hasGameRoot"] = context.Data.GameRoot is not null;
+            project["hasDataWin"] = context.Data.DataWin is not null;
+            project["autoDetectDataSource"] = context.Data.AutoDetectDataSource;
+            project["mods"] = mods;
+            project["unknownTopLevelFields"] = unknown;
         }
 
         var report = new JsonObject
         {
             ["command"] = "project-check",
-            ["ok"] = result.Ok,
-            ["exitCode"] = result.ExitCode,
-            ["projectFile"] = path,
+            ["ok"] = context.Ok,
+            ["exitCode"] = context.ExitCode,
+            ["projectFile"] = context.ProjectFilePath,
+            ["projectRoot"] = context.ProjectRoot,
             ["byteLength"] = result.ByteLength,
             ["empty"] = result.WasEmptyFile,
             ["schemaVersion"] = result.SchemaVersion,
             ["validationScope"] = ValidationScope,
+            ["schemaValidation"] = new JsonObject
+            {
+                ["available"] = ProjectSchemaValidation.IsSchemaAvailable,
+                ["dialect"] = "https://json-schema.org/draft/2020-12/schema",
+                ["validator"] = "JsonSchema.Net 9.7.1 (embedded resource)",
+            },
             ["duplicateKeyPaths"] = duplicates,
             ["project"] = project,
+            ["pathChecks"] = pathChecks,
             ["summary"] = new JsonObject
             {
-                ["error"] = result.Diagnostics.Count(d => d.Severity == "error"),
-                ["warning"] = result.Diagnostics.Count(d => d.Severity == "warning"),
-                ["info"] = result.Diagnostics.Count(d => d.Severity == "info"),
+                ["error"] = context.Diagnostics.Count(d => d.Severity == "error"),
+                ["warning"] = context.Diagnostics.Count(d => d.Severity == "warning"),
+                ["info"] = context.Diagnostics.Count(d => d.Severity == "info"),
             },
             ["diagnostics"] = diagnostics,
         };
 
         var options = new JsonSerializerOptions(Paths.Json) { WriteIndented = true };
         Console.WriteLine(report.ToJsonString(options));
-        return result.ExitCode;
+        return context.ExitCode;
     }
-
-    private static string ResolveProjectFile(string target)
-        => Directory.Exists(target) ? Path.Combine(target, "project.json") : target;
-
-    private static string? ReadString(JsonObject obj, string name)
-        => obj.TryGetPropertyValue(name, out var node) && node is not null && node.GetValueKind() == JsonValueKind.String
-            ? node.GetValue<string>()
-            : null;
 }

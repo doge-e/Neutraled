@@ -69,6 +69,18 @@
 
   <ItemGroup>
     <PackageReference Include="SharpCompress" Version="0.50.4" />
+    <!-- P2-R9 / Task121: real JSON Schema (Draft 2020-12) validation for project.json.
+         JsonSchema.Net 9.7.1 is MIT-licensed, targets net8.0/net9.0 and works fully offline;
+         it is a normal transitive dependency of every project that references ntl-builder. -->
+    <PackageReference Include="JsonSchema.Net" Version="9.7.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The contract schema is embedded into ntl-builder.dll so a published install never needs the
+         repository, the working directory or network access to validate project.json. The logical name
+         must stay in sync with ProjectSchemaValidation.ResourceName. -->
+    <EmbeddedResource Include="..\docs\contracts\schemas\project.schema.json"
+                      LogicalName="Neutraled.Builder.Schemas.project.schema.json" />
   </ItemGroup>
 
 </Project>

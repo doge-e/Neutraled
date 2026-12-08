@@ -7,11 +7,16 @@
 #   * ProjectFileLoader.LoadText: schemaVersion normalization matrix, root kind, required fields,
 #     value types, id/displayName shape, dataSource kind / custom source rule, mods, unknown fields,
 #     duplicate keys (data only), comments/trailing commas, depth limit, 1-based error position;
-#   * ProjectFileLoader.Load: recovery after a failed read (no static state left behind).
+#   * ProjectFileLoader.Load: recovery after a failed read (no static state left behind);
+#   * P2-R9 additions: UTF-8 error offsets (bad continuation / out-of-range code point / surrogate),
+#     explicit-null vs missing version, version overflow (no int.Parse), every optional field's
+#     "present but null" shape, and real JSON Schema (Draft 2020-12) enforcement through the embedded
+#     project.schema.json (a schema-only violation such as mods[].enabled being a string).
 #
 # What it does NOT cover (deliberately):
-#   * the real CLI wiring (--project-check is exercised end-to-end from the built exe, not here);
-#   * JSON Schema meta-validation, Task121 semantic rules, dataSource probing, path safety, locks.
+#   * the real CLI wiring (--project-check is exercised end-to-end by tools/project-check-e2e.ps1);
+#   * Task121 project-wide semantic rules, dataSource probing, path safety (tools/project-context-test.ps1),
+#     locks and write-back.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File tools\project-file-test.ps1 [-Keep]
 # Exit codes: 0 = all checks passed, 1 = a check failed, 2 = the environment is not usable.
@@ -24,7 +29,8 @@ $repo = Split-Path -Parent $toolsDir
 $src = @(
     (Join-Path $repo 'builder\JsonText.cs'),
     (Join-Path $repo 'builder\ProjectFileReader.cs'),
-    (Join-Path $repo 'builder\ProjectFileDocument.cs')
+    (Join-Path $repo 'builder\ProjectFileDocument.cs'),
+    (Join-Path $repo 'builder\ProjectSchemaValidation.cs')
 )
 foreach ($f in $src) {
     if (-not (Test-Path -LiteralPath $f)) {
@@ -69,7 +75,13 @@ $csproj = @"
     <Compile Include="$($src[0])" Link="JsonText.cs" />
     <Compile Include="$($src[1])" Link="ProjectFileReader.cs" />
     <Compile Include="$($src[2])" Link="ProjectFileDocument.cs" />
+    <Compile Include="$($src[3])" Link="ProjectSchemaValidation.cs" />
     <Compile Include="Program.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.7.1" />
+    <EmbeddedResource Include="$repo\docs\contracts\schemas\project.schema.json"
+                      LogicalName="Neutraled.Builder.Schemas.project.schema.json" />
   </ItemGroup>
 </Project>
 "@
@@ -161,6 +173,34 @@ internal static class TestHost
         var blank = ProjectFileReader.Decode(Utf8("  \r\n\t "));
         Check(blank.Ok && !blank.WasEmptyFile, "decode/whitespace-is-text", blank.ErrorCode ?? "");
 
+        // ---- A2. Decode: UTF-8 error offsets (P2-R9 1.4) ----
+        var badContinuation = ProjectFileReader.Decode(Bytes(0x7B, 0xC3, 0x28, 0x7D));
+        Check(!badContinuation.Ok && badContinuation.ErrorCode == ProjectFileErrorCodes.Encoding
+              && badContinuation.ErrorByteOffset == 2, "decode/bad-continuation-offset",
+              badContinuation.ErrorCode + "@" + badContinuation.ErrorByteOffset);
+
+        var outOfRange = ProjectFileReader.Decode(Bytes(0xF4, 0x90, 0x80, 0x80));
+        Check(!outOfRange.Ok && outOfRange.ErrorCode == ProjectFileErrorCodes.Encoding
+              && outOfRange.ErrorByteOffset == 0, "decode/code-point-out-of-range",
+              outOfRange.ErrorCode + "@" + outOfRange.ErrorByteOffset);
+
+        var surrogate = ProjectFileReader.Decode(Bytes(0xED, 0xA0, 0x80));
+        Check(!surrogate.Ok && surrogate.ErrorCode == ProjectFileErrorCodes.Encoding
+              && surrogate.ErrorByteOffset == 0, "decode/surrogate-rejected",
+              surrogate.ErrorCode + "@" + surrogate.ErrorByteOffset);
+
+        var bomThenInvalid = ProjectFileReader.Decode(Bytes(0xEF, 0xBB, 0xBF, 0x80));
+        Check(!bomThenInvalid.Ok && bomThenInvalid.ErrorByteOffset == 3, "decode/bom-then-invalid-offset",
+              bomThenInvalid.ErrorCode + "@" + bomThenInvalid.ErrorByteOffset);
+
+        var internalBom = ProjectFileReader.Decode(Cat(Bytes(0x7B, 0x22, 0x61, 0x22, 0x3A), Bytes(0xEF, 0xBB, 0xBF), Bytes(0x7D)));
+        Check(internalBom.Ok && internalBom.Text!.Contains('\uFEFF'), "decode/internal-bom-not-stripped",
+              internalBom.ErrorCode ?? "ok");
+
+        var onlyInvalidLead = ProjectFileReader.Decode(Bytes(0xF5, 0x80, 0x80, 0x80));
+        Check(!onlyInvalidLead.Ok && onlyInvalidLead.ErrorByteOffset == 0, "decode/invalid-lead-offset",
+              onlyInvalidLead.ErrorCode + "@" + onlyInvalidLead.ErrorByteOffset);
+
         // ---- B. LoadText: JSON text + structural subset ----
         var ok = ProjectFileLoader.LoadText(Minimal, 100, false);
         Check(ok.Ok && ok.ExitCode == 0 && ok.SchemaVersion == "1.0", "load/minimal-ok", Codes(ok) + " exit=" + ok.ExitCode);
@@ -243,6 +283,90 @@ internal static class TestHost
         var position = ProjectFileLoader.LoadText("{ \"id\": , \"displayName\": \"Demo\" }");
         var malformed = Diag(position, "nls-proj-json-malformed");
         Check(malformed != null && malformed.Message.Contains("line 1", StringComparison.Ordinal), "load/error-position-1-based", malformed?.Message ?? "");
+
+        // ---- B2. P2-R9 1.1/1.2: version missing vs null, overflow-safe comparison ----
+        var nullVersion = ProjectFileLoader.LoadText(Minimal.Replace("\"schemaVersion\": \"1.0\"", "\"schemaVersion\": null"));
+        Check(!nullVersion.Loadable && nullVersion.ExitCode == 3
+              && Diag(nullVersion, "nls-proj-version-malformed")?.Severity == "error"
+              && Diag(nullVersion, "nls-proj-version-missing") is null,
+              "load/version-null-is-invalid-not-missing", Codes(nullVersion) + " exit=" + nullVersion.ExitCode);
+
+        var zeroPadded = ProjectFileLoader.LoadText(Minimal.Replace("1.0", "01.0"));
+        Check(!zeroPadded.Loadable && Diag(zeroPadded, "nls-proj-version-malformed") != null, "load/version-leading-zero", Codes(zeroPadded));
+
+        var emptyVersion = ProjectFileLoader.LoadText(Minimal.Replace("\"1.0\"", "\"\""));
+        Check(!emptyVersion.Loadable && Diag(emptyVersion, "nls-proj-version-malformed") != null, "load/version-empty-string", Codes(emptyVersion));
+
+        // 17 characters would be rejected by the length guard first; 16 characters reaches the
+        // digit-string comparison, which must not parse into a fixed-width integer.
+        var minorOverflow = ProjectFileLoader.LoadText(Minimal.Replace("1.0", "1.99999999999999"));
+        Check(minorOverflow.ExitCode == 0 && Diag(minorOverflow, "nls-proj-version-minor-unknown")?.Severity == "warning",
+              "load/version-minor-overflow-no-crash", Codes(minorOverflow) + " exit=" + minorOverflow.ExitCode);
+
+        var majorOverflow = ProjectFileLoader.LoadText(Minimal.Replace("1.0", "99999999999999.0"));
+        Check(!majorOverflow.Loadable && Diag(majorOverflow, "nls-proj-version-unsupported")?.Severity == "error",
+              "load/version-major-overflow-unsupported", Codes(majorOverflow) + " exit=" + majorOverflow.ExitCode);
+
+        var tooLong = ProjectFileLoader.LoadText(Minimal.Replace("1.0", "12345678901234567.0"));
+        Check(!tooLong.Loadable && Diag(tooLong, "nls-proj-version-malformed") != null, "load/version-over-16-chars", Codes(tooLong));
+
+        var numericFraction = ProjectFileLoader.LoadText(Minimal.Replace("\"schemaVersion\": \"1.0\"", "\"schemaVersion\": 1.5"));
+        Check(!numericFraction.Loadable && Diag(numericFraction, "nls-proj-version-malformed") != null, "load/version-number-1-5", Codes(numericFraction));
+
+        // ---- B3. P2-R9 1.3: explicit null vs missing for every field shape ----
+        var nullName = ProjectFileLoader.LoadText(Minimal.Replace("\"Demo\"", "null"));
+        Check(!nullName.Loadable && Diag(nullName, "nls-proj-field-type")?.Pointer == "/displayName",
+              "load/null-displayName-is-type-error", Codes(nullName));
+
+        var nullSource = ProjectFileLoader.LoadText(Minimal.Replace("\"dataSource\": { \"kind\": \"custom\", \"gameRoot\": \"D:/Games/DELTARUNE\" }", "\"dataSource\": null"));
+        Check(!nullSource.Loadable && Diag(nullSource, "nls-proj-field-type")?.Pointer == "/dataSource",
+              "load/null-dataSource-is-type-error", Codes(nullSource));
+
+        var nullKind = ProjectFileLoader.LoadText(Minimal.Replace("\"kind\": \"custom\"", "\"kind\": null"));
+        Check(!nullKind.Loadable && Diag(nullKind, "nls-proj-field-type")?.Pointer == "/dataSource/kind",
+              "load/null-kind-is-type-error", Codes(nullKind));
+
+        var nullGameRoot = ProjectFileLoader.LoadText(Minimal.Replace("\"gameRoot\": \"D:/Games/DELTARUNE\"", "\"gameRoot\": null"));
+        Check(!nullGameRoot.Loadable && Diag(nullGameRoot, "nls-proj-field-type")?.Pointer == "/dataSource/gameRoot",
+              "load/null-gameRoot-is-type-error", Codes(nullGameRoot));
+
+        var nullMods = ProjectFileLoader.LoadText(Minimal.TrimEnd('}') + ", \"mods\": null }");
+        Check(nullMods.ExitCode == 2 && Diag(nullMods, "nls-proj-field-type")?.Pointer == "/mods",
+              "load/null-mods-is-loadable-type-error", Codes(nullMods) + " exit=" + nullMods.ExitCode);
+
+        var nullLanguageUnits = ProjectFileLoader.LoadText(Minimal.TrimEnd('}') + ", \"languageUnits\": null }");
+        Check(nullLanguageUnits.ExitCode == 2 && Diag(nullLanguageUnits, "nls-proj-field-type")?.Pointer == "/languageUnits",
+              "load/null-languageUnits-is-loadable-type-error", Codes(nullLanguageUnits) + " exit=" + nullLanguageUnits.ExitCode);
+
+        var nullSettings = ProjectFileLoader.LoadText(Minimal.TrimEnd('}') + ", \"settings\": { \"autoDetectDataSource\": null } }");
+        Check(nullSettings.ExitCode == 2 && Diag(nullSettings, "nls-proj-field-type")?.Pointer == "/settings/autoDetectDataSource",
+              "load/null-autoDetect-is-loadable-type-error", Codes(nullSettings) + " exit=" + nullSettings.ExitCode);
+
+        var nullModPath = ProjectFileLoader.LoadText(Minimal.TrimEnd('}') + ", \"mods\": [{ \"path\": null }] }");
+        Check(nullModPath.ExitCode == 2 && Diag(nullModPath, "nls-proj-field-type")?.Pointer == "/mods/0/path"
+              && Diag(nullModPath, "nls-proj-required-field-missing") is null,
+              "load/null-mod-path-is-type-not-missing", Codes(nullModPath) + " exit=" + nullModPath.ExitCode);
+
+        // ---- B4. P2-R9 2.1: the real JSON Schema (Draft 2020-12) is loaded and enforced ----
+        Check(ProjectSchemaValidation.IsSchemaAvailable, "schema/embedded-resource-available", "");
+        var schemaViolation = ProjectFileLoader.LoadText(Minimal.TrimEnd('}') + ", \"mods\": [{ \"path\": \"m\", \"enabled\": \"yes\" }] }");
+        var violations = schemaViolation.Diagnostics.Where(d => d.Code == ProjectSchemaValidation.ViolationCode).ToArray();
+        Check(schemaViolation.ExitCode == 2
+              && violations.Length == 1
+              && violations[0].Pointer == "/mods/0/enabled"
+              && violations[0].Message.Contains("boolean", StringComparison.Ordinal),
+              "schema/mods-enabled-string-rejected", Codes(schemaViolation) + " exit=" + schemaViolation.ExitCode);
+        var schemaOk = ProjectFileLoader.LoadText(Minimal.TrimEnd('}') + ", \"mods\": [{ \"path\": \"m\", \"enabled\": true }] }");
+        Check(schemaOk.ExitCode == 0 && Diag(schemaOk, ProjectSchemaValidation.ViolationCode) is null, "schema/mods-enabled-bool-ok", Codes(schemaOk));
+
+        // A custom source with dataWin only is legal (contract 4.5 anyOf). The failed "required gameRoot"
+        // branch of that anyOf must not be reported as a violation.
+        var customDataWin = ProjectFileLoader.LoadText(Minimal.Replace(
+            "\"dataSource\": { \"kind\": \"custom\", \"gameRoot\": \"D:/Games/DELTARUNE\" }",
+            "\"dataSource\": { \"kind\": \"custom\", \"dataWin\": \"data.win\" }"));
+        Check(customDataWin.ExitCode == 0
+              && customDataWin.Diagnostics.All(d => d.Code != ProjectSchemaValidation.ViolationCode),
+              "schema/custom-dataWin-only-has-no-noisy-required", Codes(customDataWin) + " exit=" + customDataWin.ExitCode);
 
         // ---- C. Real files through ReadText / Load ----
         var plainFile = WriteFile("plain.json", Utf8(Minimal));

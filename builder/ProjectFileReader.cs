@@ -1,10 +1,13 @@
-// Neutraled.Builder.ProjectFileReader - project.json byte-to-text layer (Task117-A / P2-R8 slice).
+// Neutraled.Builder.ProjectFileReader - project.json byte-to-text layer (Task117-A / P2-R9).
 //
 // Scope of this slice:
-//   * read the file bytes once (FileShare.ReadWrite so a concurrent reader is not blocked);
+//   * read the file bytes once without trusting the reported file length (no pre-allocation from
+//     stream.Length, which could try to allocate close to Int32.MaxValue bytes);
 //   * strip at most ONE leading UTF-8 BOM (EF BB BF);
 //   * decode as strict UTF-8: invalid sequences fail with an explicit byte offset, never U+FFFD;
-//   * keep empty input, BOM-only input and invalid byte input distinguishable.
+//   * keep empty input, BOM-only input and invalid byte input distinguishable;
+//   * turn common path/IO exceptions (invalid path, missing file, access denied, sharing violation)
+//     into stable diagnostics instead of letting them escape the CLI.
 //
 // NOT in this slice (owned elsewhere, not decided here):
 //   * JSON parsing (JsonText.Read owns it), schema validation, field semantics;
@@ -14,6 +17,7 @@
 // BCL-only on purpose (no Lang / Paths / UTMT dependency), so tools/project-file-test.ps1 can link
 // this file together with JsonText.cs and ProjectFileDocument.cs into a standalone test host.
 
+using System.Security;
 using System.Text;
 
 namespace Neutraled.Builder;
@@ -27,7 +31,7 @@ public static class ProjectFileErrorCodes
     /// <summary>The file consists of a single UTF-8 BOM and nothing else (distinct from a truly empty file).</summary>
     public const string BomOnly = "nls-proj-file-bom-only";
 
-    /// <summary>The file is missing or cannot be opened for reading.</summary>
+    /// <summary>The path is empty or invalid, the file is missing, or it cannot be opened for reading.</summary>
     public const string IoRead = "nls-proj-io-read";
 
     /// <summary>The file is locked / access is denied (sharing violation, permissions).</summary>
@@ -67,12 +71,21 @@ public static class ProjectFileReader
         if (string.IsNullOrWhiteSpace(path))
             return Fail(ProjectFileErrorCodes.IoRead, "project file path is empty");
 
+        // Reject embedded NUL early: FileStream would otherwise throw ArgumentException, which the CLI
+        // must not surface as a crash.
+        if (path.IndexOf('\0') >= 0)
+            return Fail(ProjectFileErrorCodes.IoRead, "project file path contains a NUL character");
+
         byte[] bytes;
         try
         {
             // FileShare.ReadWrite: Project Model contract 6.4/9 requires a read path that does not block another reader.
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var buffer = new MemoryStream(stream.CanSeek ? (int)Math.Min(stream.Length, int.MaxValue) : 0);
+            // Do not trust stream.Length for pre-allocation: a sparse or fabricated length close to
+            // Int32.MaxValue would allocate gigabytes up front. Grow the buffer by CopyTo instead.
+            if (stream.CanSeek && stream.Length > int.MaxValue)
+                return Fail(ProjectFileErrorCodes.IoRead, "project file is larger than Int32.MaxValue bytes; this reader cannot represent its length");
+            using var buffer = new MemoryStream();
             stream.CopyTo(buffer);
             bytes = buffer.ToArray();
         }
@@ -84,9 +97,25 @@ public static class ProjectFileReader
         {
             return Fail(ProjectFileErrorCodes.IoRead, "project directory not found: " + ex.Message);
         }
+        catch (PathTooLongException ex)
+        {
+            return Fail(ProjectFileErrorCodes.IoRead, "project file path is too long: " + ex.Message);
+        }
         catch (UnauthorizedAccessException ex)
         {
             return Fail(ProjectFileErrorCodes.IoLocked, "project file access denied: " + ex.Message);
+        }
+        catch (SecurityException ex)
+        {
+            return Fail(ProjectFileErrorCodes.IoLocked, "project file access denied: " + ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return Fail(ProjectFileErrorCodes.IoRead, "project file path is invalid: " + ex.Message);
+        }
+        catch (NotSupportedException ex)
+        {
+            return Fail(ProjectFileErrorCodes.IoRead, "project file path is not supported: " + ex.Message);
         }
         catch (IOException ex)
         {
@@ -132,10 +161,14 @@ public static class ProjectFileReader
             return Fail(ProjectFileErrorCodes.BomOnly, "file contains only a UTF-8 BOM (no JSON text)", 0);
 
         var span = new ReadOnlySpan<byte>(bytes, offset, bytes.Length - offset);
-        if (!TryValidateUtf8(span, out var badRelative))
+        if (!TryValidateUtf8(span, out var badRelative, out var truncated))
+        {
+            var absolute = offset + badRelative;
             return Fail(ProjectFileErrorCodes.Encoding,
-                "file is not valid UTF-8 (first invalid byte at offset " + (offset + badRelative).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
-                offset + badRelative);
+                (truncated ? "file ends inside a UTF-8 sequence" : "file is not valid UTF-8")
+                + " (first invalid byte at offset " + absolute.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+                absolute);
+        }
 
         return new ProjectTextReadResult
         {
@@ -148,8 +181,18 @@ public static class ProjectFileReader
 
     /// <summary>Strict UTF-8 validation (rejects overlongs, surrogates and code points beyond U+10FFFF).</summary>
     public static bool TryValidateUtf8(ReadOnlySpan<byte> bytes, out int badOffset)
+        => TryValidateUtf8(bytes, out badOffset, out _);
+
+    /// <summary>Strict UTF-8 validation with a flag for a sequence truncated by the end of the input.</summary>
+    /// <remarks>
+    /// Offset contract: invalid lead byte and overlong/surrogate/out-of-range sequences report the lead byte;
+    /// an invalid continuation byte reports that continuation byte itself; a truncated sequence reports the
+    /// lead byte (the start of the incomplete sequence).
+    /// </remarks>
+    public static bool TryValidateUtf8(ReadOnlySpan<byte> bytes, out int badOffset, out bool truncated)
     {
         badOffset = -1;
+        truncated = false;
         var i = 0;
         while (i < bytes.Length)
         {
@@ -163,12 +206,12 @@ public static class ProjectFileReader
             else if (b >= 0xF0 && b <= 0xF4) { need = 3; cp = b & 0x07; }
             else { badOffset = i; return false; }   // 0x80-0xC1 and 0xF5-0xFF are never valid lead bytes
 
-            if (i + need >= bytes.Length) { badOffset = i; return false; }   // truncated sequence
+            if (i + need >= bytes.Length) { badOffset = i; truncated = true; return false; }   // truncated sequence
 
             for (var k = 1; k <= need; k++)
             {
                 var c = bytes[i + k];
-                if ((c & 0xC0) != 0x80) { badOffset = i; return false; }
+                if ((c & 0xC0) != 0x80) { badOffset = i + k; return false; }   // report the offending continuation byte
                 cp = (cp << 6) | (c & 0x3F);
             }
 
