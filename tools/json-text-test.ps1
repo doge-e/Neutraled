@@ -11,6 +11,11 @@ Goals:
   - duplicate object keys parse, are reported as JSON Pointer paths, and keep last-one-wins without throwing;
   - strict RFC 8259 only: comments and trailing commas are rejected (tolerance is an open decision, not assumed here);
   - re-serialization still contains an unknown field.
+  - R6 hardening: JSON Pointer escaping ("/" -> ~1, "~" -> ~0, combined ~0~1, nested parents, array indices),
+    duplicate-key boundaries (each extra repeat counted, different objects and top-vs-nested never confused),
+    root kinds true/false/empty object/empty array, raw number text preservation, depth limit 64, and the exact
+    line of a syntax error;
+  - duplicate-key last-wins is a PROVISIONAL slice behaviour; it is NOT final Project Model semantics.
 
 Not covered here (deliberately): project.json field semantics, schemaVersion normalization, diagnostics envelope,
 path rules, dataSource probing, .ntl/, locks, write-back. Those are NOT implemented by this slice.
@@ -145,6 +150,59 @@ internal static class Program
         var round = JsonText.Read("""{"id":"a","x-unknown-field":true}""");
         Check(round.Root!.ToJsonString().Contains("x-unknown-field"), "serialization-keeps-unknown-field");
 
+        // ---- R6: JSON Pointer escaping ----
+        var esc1 = JsonText.Read("""{"a/b":{"x":1,"x":2}}""");
+        Check(esc1.DuplicateKeyPaths.Contains("/a~1b/x"), "pointer-escape-slash", "paths=" + string.Join(",", esc1.DuplicateKeyPaths));
+        var esc2 = JsonText.Read("""{"a~b":{"x":1,"x":2}}""");
+        Check(esc2.DuplicateKeyPaths.Contains("/a~0b/x"), "pointer-escape-tilde", "paths=" + string.Join(",", esc2.DuplicateKeyPaths));
+        var esc3 = JsonText.Read("""{"a~/b":{"x":1,"x":2}}""");
+        Check(esc3.DuplicateKeyPaths.Contains("/a~0~1b/x"), "pointer-escape-combined", "paths=" + string.Join(",", esc3.DuplicateKeyPaths));
+        var esc4 = JsonText.Read("""{"a/b":1,"a/b":2}""");
+        Check(esc4.DuplicateKeyPaths.Contains("/a~1b"), "pointer-escape-direct-duplicate", "paths=" + string.Join(",", esc4.DuplicateKeyPaths));
+        var deep = JsonText.Read("""{"a":{"b":{"c":1,"c":2}}}""");
+        Check(deep.DuplicateKeyPaths.Contains("/a/b/c"), "pointer-nested-parent", "paths=" + string.Join(",", deep.DuplicateKeyPaths));
+        var inArr = JsonText.Read("""{"arr":[{"k":1,"k":2}]}""");
+        Check(inArr.DuplicateKeyPaths.Contains("/arr/0/k"), "pointer-array-index", "paths=" + string.Join(",", inArr.DuplicateKeyPaths));
+        var inArr2 = JsonText.Read("""{"arr":[[{"k":1,"k":2}]]}""");
+        Check(inArr2.DuplicateKeyPaths.Contains("/arr/0/0/k"), "pointer-array-index-nested", "paths=" + string.Join(",", inArr2.DuplicateKeyPaths));
+
+        // ---- R6: duplicate-key boundaries ----
+        var thrice = JsonText.Read("""{"k":1,"k":2,"k":3}""");
+        Check(thrice.DuplicateKeyPaths.Count(x => x == "/k") == 2, "duplicate-thrice-count", "paths=" + string.Join(",", thrice.DuplicateKeyPaths));
+        Check(thrice.Root!["k"]!.ToJsonString() == "3", "duplicate-thrice-last-wins");
+        var distinct = JsonText.Read("""{"a":{"k":1},"b":{"k":2}}""");
+        Check(distinct.DuplicateKeyPaths.Count == 0, "duplicate-different-objects-not-reported", "paths=" + string.Join(",", distinct.DuplicateKeyPaths));
+        var shadow = JsonText.Read("""{"k":1,"nested":{"k":2}}""");
+        Check(shadow.DuplicateKeyPaths.Count == 0, "duplicate-top-vs-nested-not-confused", "paths=" + string.Join(",", shadow.DuplicateKeyPaths));
+
+        // ---- R6: root kinds beyond the original set ----
+        var tb = JsonText.Read("true");
+        Check(tb.Ok && tb.RootKind == JsonTextRootKind.Boolean && tb.Root!.GetValue<bool>(), "boolean-root-true");
+        var fb = JsonText.Read("false");
+        Check(fb.Ok && fb.RootKind == JsonTextRootKind.Boolean && !fb.Root!.GetValue<bool>(), "boolean-root-false");
+        var eo = JsonText.Read("{}");
+        Check(eo.Ok && eo.RootKind == JsonTextRootKind.Object && eo.Root!.AsObject().Count == 0, "empty-object-root");
+        var ea = JsonText.Read("[]");
+        Check(ea.Ok && ea.RootKind == JsonTextRootKind.Array && ea.Root!.AsArray().Count == 0, "empty-array-root");
+
+        // ---- R6: numbers keep their raw text ----
+        var nums = JsonText.Read("""{"a":1.50,"b":1e3,"c":123456789012345678901234567890}""");
+        Check(nums.Ok && nums.Root!["a"]!.ToJsonString() == "1.50", "number-raw-trailing-zero", nums.Root!["a"]!.ToJsonString());
+        Check(nums.Root!["b"]!.ToJsonString() == "1e3", "number-raw-exponent", nums.Root!["b"]!.ToJsonString());
+        Check(nums.Root!["c"]!.ToJsonString() == "123456789012345678901234567890", "number-raw-big-integer", nums.Root!["c"]!.ToJsonString());
+
+        // ---- R6: depth limit, strict syntax, serialization, error line ----
+        var d64 = JsonText.Read(new string('[', 64) + new string(']', 64));
+        Check(d64.Ok, "depth-64-accepted", "ok=" + d64.Ok + " code=" + d64.ErrorCode);
+        var d65 = JsonText.Read(new string('[', 65) + new string(']', 65));
+        Check(!d65.Ok && d65.ErrorCode == JsonTextErrors.Syntax, "depth-65-rejected", "code=" + d65.ErrorCode);
+        var badComma = JsonText.Read("""[1,]""");
+        Check(!badComma.Ok && badComma.ErrorCode == JsonTextErrors.Syntax, "array-trailing-comma-rejected");
+        Check(JsonText.Read("{}").Root!.ToJsonString() == "{}", "empty-object-serialization");
+        var nestedRound = JsonText.Read("""{"settings":{"x-nested":{"a":1}}}""");
+        Check(nestedRound.Root!.ToJsonString().Contains("x-nested"), "serialization-keeps-nested-unknown");
+        var badLine = JsonText.Read("{\n  \"a\": 1,\n  \"b\": }\n}");
+        Check(!badLine.Ok && badLine.ErrorCode == JsonTextErrors.Syntax && badLine.ErrorLine == 3, "invalid-syntax-line-3", "line=" + badLine.ErrorLine + " col=" + badLine.ErrorColumn);
         Console.WriteLine("RESULT: " + (_failures == 0 ? "OK" : "FAIL") + " checks=" + _checks + " failures=" + _failures);
         return _failures == 0 ? 0 : 1;
     }
