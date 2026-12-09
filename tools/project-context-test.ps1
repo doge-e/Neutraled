@@ -225,8 +225,10 @@ internal static class Program
               "ctx/structural-error-exit-3", Codes(structural) + " exit=" + structural.ExitCode);
 
         // A non-fatal structural error (invalid id shape) keeps the document loadable: exit 2.
-        var nonFatal = ProjectContext.Open(Write("cases/structural2/project.json",
-            "{\n  \"schemaVersion\": \"1.0\",\n  \"id\": \"Proj-Upper\",\n  \"displayName\": \"Case\",\n  \"dataSource\": { \"kind\": \"custom\", \"dataWin\": \"data.win\" }\n}\n"));
+        var nonFatalFile = Write("cases/structural2/project.json",
+            "{\n  \"schemaVersion\": \"1.0\",\n  \"id\": \"Proj-Upper\",\n  \"displayName\": \"Case\",\n  \"dataSource\": { \"kind\": \"custom\", \"dataWin\": \"data.win\" }\n}\n");
+        File.WriteAllBytes(S(Fixture, "cases/structural2/data.win"), new byte[] { 1 });
+        var nonFatal = ProjectContext.Open(nonFatalFile);
         Check(nonFatal.ExitCode == 2 && nonFatal.Diagnostics.Any(d => d.Code == "nls-proj-id-invalid" && !d.Fatal),
               "ctx/non-fatal-error-exit-2", Codes(nonFatal) + " exit=" + nonFatal.ExitCode);
 
@@ -234,25 +236,25 @@ internal static class Program
         var p1File = Write("cases/p1/project.json", Project(" { \"path\": \"../outside\" } "));
         File.WriteAllBytes(S(Fixture, "cases/p1/data.win"), new byte[] { 1 });
         var parentEscape = ProjectContext.Open(p1File);
-        Check(parentEscape.ExitCode == 2 && HasIssue(parentEscape.Paths, "nls-proj-path-invalid"),
+        Check(parentEscape.ExitCode == 3 && HasIssue(parentEscape.Paths, "nls-proj-path-invalid"),
               "path/mod-parent-escape-rejected", Codes(parentEscape) + " exit=" + parentEscape.ExitCode);
 
         var p2File = Write("cases/p2/project.json", Project(" { \"path\": \"D:/abs\" } "));
         File.WriteAllBytes(S(Fixture, "cases/p2/data.win"), new byte[] { 1 });
         var absoluteMod = ProjectContext.Open(p2File);
-        Check(absoluteMod.ExitCode == 2 && absoluteMod.Diagnostics.Any(d => d.Code == "nls-proj-mod-path-absolute"),
+        Check(absoluteMod.ExitCode == 3 && absoluteMod.Diagnostics.Any(d => d.Code == "nls-proj-mod-path-absolute"),
               "path/mod-absolute-rejected", Codes(absoluteMod));
 
         var p3File = Write("cases/p3/project.json", Project(" { \"path\": \"C:x\" } "));
         File.WriteAllBytes(S(Fixture, "cases/p3/data.win"), new byte[] { 1 });
         var driveRelative = ProjectContext.Open(p3File);
-        Check(driveRelative.ExitCode == 2 && HasIssue(driveRelative.Paths, "nls-proj-path-drive-relative"),
+        Check(driveRelative.ExitCode == 3 && HasIssue(driveRelative.Paths, "nls-proj-path-drive-relative"),
               "path/mod-drive-relative-rejected", Codes(driveRelative));
 
         var p4File = Write("cases/p4/project.json", Project(" { \"path\": \"//server/share/x\" } "));
         File.WriteAllBytes(S(Fixture, "cases/p4/data.win"), new byte[] { 1 });
         var uncMod = ProjectContext.Open(p4File);
-        Check(uncMod.ExitCode == 2 && uncMod.Paths.Issues.Any(i => i.Severity == "error"), "path/mod-unc-rejected", Codes(uncMod));
+        Check(uncMod.ExitCode == 3 && uncMod.Paths.Issues.Any(i => i.Severity == "error"), "path/mod-unc-rejected", Codes(uncMod));
 
         // ---- 4. Path rules (real layer) ---------------------------------------------------------
         var p5File = Write("cases/p5/project.json", Project(" { \"path\": \"mods/none\" } "));
@@ -267,7 +269,7 @@ internal static class Program
             var p6File = Write("cases/p6/project.json", Project(" { \"path\": \"mods/link\" } "));
             File.WriteAllBytes(S(Fixture, "cases/p6/data.win"), new byte[] { 1 });
             var escape = ProjectContext.Open(p6File);
-            Check(escape.ExitCode == 2 && HasIssue(escape.Paths, "nls-proj-path-escape"),
+            Check(escape.ExitCode == 3 && HasIssue(escape.Paths, "nls-proj-path-escape"),
                   "path/junction-escape-detected", Codes(escape) + " exit=" + escape.ExitCode);
         }
         else
@@ -279,7 +281,7 @@ internal static class Program
             Project("", "{ \"kind\": \"custom\", \"dataWin\": \"mods/dir.win\" }"));
         Directory.CreateDirectory(S(Fixture, "cases/p7/mods/dir.win"));
         var dataWinDir = ProjectContext.Open(p7File);
-        Check(dataWinDir.ExitCode == 2 && HasIssue(dataWinDir.Paths, "nls-proj-path-not-file"),
+        Check(dataWinDir.ExitCode == 3 && HasIssue(dataWinDir.Paths, "nls-proj-path-not-file"),
               "path/dataWin-directory-not-file", Codes(dataWinDir) + " issues=" + string.Join(",", dataWinDir.Paths.Issues.Select(i => i.Code)));
 
         // An absolute gameRoot outside the project root is legal (contract 6.1).
@@ -339,7 +341,7 @@ internal static class Program
         var orderedCodes = ordered.Diagnostics.Select(d => d.Code).ToArray();
         var firstPath = Array.FindIndex(orderedCodes, c => c.StartsWith("nls-proj-path-", StringComparison.Ordinal));
         var versionAt = Array.IndexOf(orderedCodes, "nls-proj-version-missing");
-        Check(versionAt >= 0 && firstPath > versionAt && ordered.ExitCode == 2,
+        Check(versionAt >= 0 && firstPath > versionAt && ordered.ExitCode == 3,
               "ctx/loader-diagnostics-before-path-issues", string.Join(",", orderedCodes));
         Check(ordered.Ok == (ordered.ExitCode == 0), "ctx/ok-matches-exit-code", "ok=" + ordered.Ok + " exit=" + ordered.ExitCode);
 
