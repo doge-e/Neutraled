@@ -4,9 +4,9 @@
 |---|---|
 | 文档 ID | T2 契约候选：Project Model（对应 Task117-A） |
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约版本 | `nls-project-model/0.2.8-proposed` |
+| 契约版本 | `nls-project-model/0.2.9-proposed` |
 | Schema 版本 | `project.schema/1.0-proposed`（`urn:neutraled:project.schema:1.0-proposed`） |
-| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；本修订承接远端分支 `task/p2-r6-task117a-hardening` 的提交 `ea82bd3`（P2-R6：C-02 候选终路径去重 + `JsonText` pointer 转义测试），其前序为 `c84b5ca`（P2-R5）与 `fa9d6e1`（P2-R4）。P2-R7 在 `ea82bd3` 之上修订 C-02 终止语义（方案 B，未裁定）、路径词法规范化边界与项目文件编码/BOM 读取层边界。本轮（P2-R8）承接 `task/p2-r7-task117a-contract-closure` 的 `0bbe34b`，只做两项术语与语义修补（A1 单候选失败不终止枚举的显式措辞、A2 词法规范化键/最终候选路径/真实文件系统路径三术语统一），不构成任何裁定。本轮（P2-R9）以 `task/p2-r8-project-model-language-resource-implementation` 的 `b711b68` 为基线，实现生产读取管线、真实 Schema 校验、路径安全校验、ProjectContext/迁移核心与 NLS 前端/IR 切片，并只补三个实现诊断码与实现层说明，仍不构成任何裁定；来源可复核性见 §1.3 |
+| 基线 commit | `8c9aca443d239e6017cd280d48a5ae1dff8bd869`（origin/main，2026-12-08 核对）；本修订承接远端分支 `task/p2-r6-task117a-hardening` 的提交 `ea82bd3`（P2-R6：C-02 候选终路径去重 + `JsonText` pointer 转义测试），其前序为 `c84b5ca`（P2-R5）与 `fa9d6e1`（P2-R4）。P2-R7 在 `ea82bd3` 之上修订 C-02 终止语义（方案 B，未裁定）、路径词法规范化边界与项目文件编码/BOM 读取层边界。本轮（P2-R8）承接 `task/p2-r7-task117a-contract-closure` 的 `0bbe34b`，只做两项术语与语义修补（A1 单候选失败不终止枚举的显式措辞、A2 词法规范化键/最终候选路径/真实文件系统路径三术语统一），不构成任何裁定。本轮（P2-R9）以 `task/p2-r8-project-model-language-resource-implementation` 的 `b711b68` 为基线，实现生产读取管线、真实 Schema 校验、路径安全校验、ProjectContext/迁移核心与 NLS 前端/IR 切片，并只补三个实现诊断码与实现层说明，仍不构成任何裁定。本轮（P2-R10）承接 P2-R9 末端 `d83b8cc`，按本轮 A1–A5 实现事实同步 §6.2.2 缺失叶子真实路径检查、§6.4 不可验证路径、§7.3 severity 与 Fatal 及退出码分层、§10.3 第 13–14 条，并交叉引用 B/C/D 实现契约（`NLS_SEMANTICS.md`/`NLS_CONVERSION.md`/`NLS_WRITEBACK_PLAN.md`），仍不构成任何裁定；来源可复核性见 §1.3 |
 | 依赖 | Task118 LanguageUnit（117-B）、Task120 ProjectContext（117-C）、Task121 Validation（版本判定/装载器） |
 | 引用来源 | 见 §1.3：`NLS_LANGUAGE_UNIT.md` / `ROADMAP.md` / `PROJECT_DEFINITION.md` 均**不能从公开远端复核**，仅作设计输入，不表述为已核实事实 |
 | 效力 | 本文件是 Task117-A 的设计草案。它**不**构成批准、冻结、实现授权，也**不**改变任何 Gate；所有条目在被 Owner 书面批准并去掉 `-proposed` 之前均无约束力。 |
@@ -335,6 +335,17 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 - 绝对路径（`gameRoot`/`dataWin`）：不要求位于项目根内，因此「跳出项目根」不是错误；但仍必须报告实际重解析情况，供用户判断是否指向预期安装。
 - 本契约**不**实现上述检查；它们是 Task 121 装载器的实现验证项（§10.3）。本文件只定义判定语义与诊断码。
 
+#### 6.2.2 缺失叶子的真实路径检查（P2-R10 实现事实）
+
+当目标路径的**叶子不存在**（`mods[].path` 指向的 mod 目录或文件缺失、`gameRoot`/`dataWin` 缺失）时，真实路径解析无法对叶子本身取句柄。实现必须遵守：
+
+1. **交出最深已解析前缀**：真实路径解析对不存在的叶子不返回「未解析」，而是返回已解析到的最深**已存在**前缀（父目录）及其句柄解析结果；调用方据此继续做包含检查，不得把「叶子缺失」当作跳过安全检查的理由。
+2. **父目录逃逸仍拒绝**：父目录的真实路径若不在项目根真实路径内（经 junction/symlink/reparse point 跳出），仍必须拒绝为 `nls-proj-path-escape`（error，fatal，exit 3），即使叶子本身缺失。
+3. **缺失与访问失败区分**：叶子缺失且父目录安全 → `nls-proj-path-missing`（`mods[].path` 缺失记 info，见 §7.2；`gameRoot`/`dataWin` 缺失记 error）；父目录或路径链上任一段**无法解析**（句柄/属性读取失败、权限拒绝、reparse 目标不可解析、IO 错误）→ `nls-proj-path-unreadable`（error，fatal），不得降级为 `missing`，也不得视为通过。
+4. **不得用词法键作安全判据**：§6.2.1 的词法规范化键只用于 C-02 候选去重，不参与本小节的包含判定；包含判定必须使用真实文件系统路径（§6.2 第三行）。
+5. **无法判定即拒绝**：宿主不提供可靠的真实路径或重解析信息时，按「不可验证」失败关闭（fatal），不得回退到纯文本判定。
+
+实现落点（P2-R10）：`builder/ProjectPathValidation.cs` 的 `TryResolveReal`/`ValidateOne` 与本小节一致。以上只记录本轮实现事实，不构成本契约任何条目的批准。
 ### 6.3 `..` 的策略：文本级拒绝（更严格）
 
 本契约选择**「拒绝任何包含连续两个点 `..` 的文本」**（文本级），而不是「只拒绝 `..` 路径段」（段级）。
@@ -371,6 +382,7 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 | 路径结构或包含关系非法 | 3（装载器） | `nls-proj-path-invalid` / `nls-proj-path-escape` / `nls-proj-path-drive-relative` | 3 |
 | 路径不存在 / 类型不符 | 3 | `nls-proj-path-missing` / `nls-proj-path-not-file` / `nls-proj-path-not-directory` | 3 |
 | 路径合法但解析不出 `data.win` | 3 | `nls-proj-datasource-unresolved` | 3 |
+| 真实路径包含检查所需信息不可得（父目录/路径链不可解析、属性读取失败、权限拒绝） | 3（装载器） | `nls-proj-path-unreadable`（fatal） | 3 |
 
 **`--project-check` 的只读契约**：
 
@@ -505,7 +517,7 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 | `nls-proj-file-encoding` | error | 项目文件字节无法按 UTF-8 解码（非 UTF-8 编码或非法字节序列）；BOM 剥离属字节读取层（§3.1） | `""` |
 | `nls-proj-file-bom-only` | error | 项目文件仅含开头 UTF-8 BOM，剥离后没有有效字节；与空文件（`json-malformed`）、非法编码（`file-encoding`）保持区分（§3.1） | `""` |
 | `nls-proj-schema-violation` | error | 阶段 2 按 Draft 2020-12 校验 `project.schema.json` 失败；`pointer` 为违例 JSON Pointer，message 含 keyword；非 fatal，可加载 → exit 2（§5.2、§10.3 第 12 条） | 违例 pointer |
-| `nls-proj-schema-unavailable` | error | Schema 校验器或内嵌 `project.schema.json` 资源不可用；必须 fail-closed，不得静默跳过 Schema 层或用手写字段检查冒充（§10.3 第 12 条） | `""` |
+| `nls-proj-schema-unavailable` | error（fatal） | Schema 校验器或内嵌 `project.schema.json` 资源不可用；或 Draft 2020-12 元校验失败、Schema 编译失败（如非法 `pattern`）、校验返回 `Valid=false` 但无任何 issue（防御性兜底）；必须 fail-closed，不得静默跳过 Schema 层或用手写字段检查冒充（§10.3 第 12–13 条） | `""` |
 | `nls-proj-mod-path-absolute` | error | `mods[].path` 为绝对路径 | `/mods/<i>/path` |
 | `nls-proj-unknown-field` | hint | 未知字段（保留，不失败） | 未知字段 pointer |
 | `nls-proj-io-read` | error | 文件读取失败（IO） | `""` |
@@ -521,8 +533,10 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 | 结果 | 退出码 |
 |---|---|
 | 无 error 诊断（warning/info/hint 可存在） | 0 |
-| 可加载，但存在 error 诊断 | 2 |
-| 无法加载（版本拒绝、必需字段缺失、IO/锁失败） | 3 |
+| 可加载，但存在 error 诊断（非 fatal） | 2 |
+| 无法加载（存在 fatal 诊断：版本拒绝、必需字段缺失、IO/锁失败、路径结构非法/真实路径逃逸/目标类型不符/目标不可读、Schema 校验器不可用） | 3 |
+
+**severity 与 Fatal 的对应（P2-R10 逐项核对）**：路径结构非法、真实路径逃逸、`gameRoot` 非目录、`dataWin` 非文件、`gameRoot`/`dataWin` 缺失、目标不可读、真实路径链不可验证均为 error 且 Fatal → exit 3（结构性不可加载）；Schema `nls-proj-schema-violation` 为 error 但非 Fatal → exit 2（项目可加载，但内容不合规、可展示并修正）；`nls-proj-schema-unavailable` 为 fatal → exit 3（校验层不可用即不能宣称通过）。`mods[].path` 缺失为 info → 不影响退出码。实现必须由同一份诊断的 `severity` 与 `Fatal` 推导退出码，不得在调用点另写一套判断。
 
 ## 8. Task117-A/B/C 边界与字段依赖
 
@@ -625,6 +639,8 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 10. **Schema 通过但语义拒绝的路径**：`"2.0"`/`"0.9"` 必须到达阶段 3 并产生 `nls-proj-version-unsupported`（exit 3）；实现不得让 Schema 提前把更高主版本判成 `malformed`（§5.6）。
 11. **项目文件编码与 BOM**：UTF-8 解码、开头单个 BOM 的剥离、非法 UTF-8 字节的 `nls-proj-file-encoding` 诊断都在文件字节读取层，Schema 与 `JsonText.Read` 都不表达；文本层对以 U+FEFF 开头的字符串保持拒绝（§3.1）。
 12. **真实 Schema 校验（P2-R9 实现）**：实现必须调用 Draft 2020-12 校验器（本轮为 `JsonSchema.Net` 9.7.1），Schema 由程序集内嵌资源提供并在运行时解析；校验器或资源不可用时以 `nls-proj-schema-unavailable` fail-closed，不得退化为手写字段检查冒充 Schema。阶段顺序保持「阶段 1 legacy 归一 → 阶段 2 Schema」，整数 `1` 不得被 Schema 提前拒绝。Schema 只产生 `nls-proj-schema-violation`（非 fatal，exit 2）；结构性/版本语义拒绝仍归阶段 0/1/3。契约仍为 Proposed，本条只记录本轮实现事实，不构成批准。
+13. **Schema 元校验与校验器边界（P2-R10 实现）**：实现必须用 Draft 2020-12 元 Schema 校验嵌入 `project.schema.json` 自身的合法性（本轮为 `JsonSchema.Net` 9.7.1：`MetaSchemas.Draft202012` 与 `JsonSchema.Evaluate`，`$schema` 必须解析为该 dialect）；元校验失败、Schema 编译失败（如非法 `pattern`）、校验结果 `Valid=false` 但无任何 issue 均按 `nls-proj-schema-unavailable`（fatal，exit 3）失败关闭；拒绝缺失 `$schema` 或非 Draft 2020-12 的 `$schema`；Schema 从程序集内嵌资源读取，不联网、不落盘；元校验与业务校验各用独立 `SchemaRegistry`（同一 `$id` 不得二次注册）。本条只记录实现事实，不构成批准。
+14. **真实路径链与宿主大小写（P2-R10 实现）**：`mods[].path` 的包含检查在叶子缺失时仍解析父目录真实路径（§6.2.2）；`gameRoot` 必须是可访问目录、`dataWin` 必须是普通可读文件（按 §6.1 规则判定，不能只看后缀或 `File.Exists`）；大小写比较按宿主文件系统语义：Windows 默认不区分，但目录可启用 `FILE_CS_FLAG_CASE_SENSITIVE_DIR`（大小写敏感目录）时该目录内按区分处理，属性不可读时回退不区分并在 `relatedInformation` 记录限制；非 Windows 按区分处理。实现不得用卷级 `FILE_CASE_SENSITIVE_SEARCH` 推断目录行为，也不得声称在未实测平台上具备完整语义。本条只记录实现事实，不构成批准。
 
 ### 10.4 实际校验记录
 
@@ -706,6 +722,26 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 
 **表 12：P2-R8 A1 单候选失败语义与 A2 术语统一（21 项，P2-R8 新增）**：21/21 PASS。7 项 A1 断言（`r8_a1_*`）：§6.5 6b 显式写明单个候选 `miss`/`unreadable` 都不终止整个枚举、其余候选仍各检查一次、整体结论只在 6c 全部检查完毕后产生、不得把单个候选失败当成整个候选集合失败；DECISIONS C-02 第 6/7 条同步；§6.5 6d 的「`unreadable` 不视为命中、不中断枚举」；Schema 两处 description 均含「a single candidate's miss or unreadable result never terminates the enumeration」；§6.6 保留「首候选命中、后续候选全失败或不可读」行。13 项 A2 断言（`r8_a2_*`）：§6.2.1 词法规范化键小节存在且术语统一；「最终候选路径」定义句；「安全判定只认真实路径」；MODEL 与 DECISIONS 的旧术语（「不同最终候选路径」「最终游戏目录候选路径」）只出现在历史段（MODEL > `:660`、DECISIONS > `:270`）；词法去重「不调用 `Path.GetFullPath`、不解析 junction/symlink/reparse point、不访问文件系统」「不构成路径安全检查」「不代替路径安全检查」；§6.5 6c、§7.2 `probe-multiple`、§10.3 第 5 条均改为「词法规范化键」；DECISIONS 第 4/7 条改为词法键；Schema 含 lexical normalization key 且不含旧表述。1 项版本断言（`r8_a2_version_0_2_7`）。
 
+**表 13：P2-R10 A 流实现测试（实测，2026-12-09）**
+
+| 脚本/命令 | 断言数 | 结果 | 真实退出码 |
+|---|---|---|---|
+| `tools/project-path-test.ps1` | 45 | 0 失败 / 0 跳过 | 0 |
+| `tools/project-schema-test.ps1` | 58 | 0 失败 | 0 |
+| `tools/project-check-e2e.ps1` | 19 | 0 失败 / 0 跳过 | 0 |
+| `dotnet build builder/Neutraled.Builder.csproj -c Release` | — | 0 错误（39 条基线警告） | 0 |
+
+> 表 13 只证明上列脚本在所述环境下的断言结果；`project-check-e2e.ps1` 使用隔离临时项目树，不访问正式游戏安装。
+
+**表 14：P2-R10 B/C/D 实现契约交叉引用（各自 Proposed，未批准）**
+
+| 能力 | 独立契约（Proposed） | 测试与实测 |
+|---|---|---|
+| Task129/130 IR 语义分析与统一诊断 | `docs/contracts/NLS_SEMANTICS.md` | `tools/nls-semantics-test.ps1` 130 项 / 0 失败 / exit 0 |
+| Task131–133 转换接口、GML↔Lua 有界转换、Dialogue 保真边界 | `docs/contracts/NLS_CONVERSION.md` | `tools/nls-conversion-test.ps1` 91 项 / 0 失败 / exit 0；回归 `tools/nls-ir-test.ps1` 61 项、`tools/nls-frontend-test.ps1` 88 项均 0 失败 |
+| Task134 内存写回计划（写盘部分 BLOCKED） | `docs/contracts/NLS_WRITEBACK_PLAN.md` | 见该契约与交付报告；写盘仍因 B-03/C-04 未批而阻塞 |
+
+> 表 14 的契约与本契约相互独立；本契约不因这些实现而扩展 117-A 字段语义。
 **P2-R7 计数口径**：v7 共 **221** 项 = v6 的 175 项（其中 12 项断言按本轮改写后的实际文本更新，数量不变）+ P2-R7 新增 **46** 项（表 8 的 24 + 表 9 的 5 + 表 10 的 11 + 表 11 的 6）。
 
 **P2-R8 计数口径**：v8 共 **242** 项 = v7 的 221 项（其中 **12** 项断言按 A2 术语修订后的实际文本更新：`r5_dec_ten_bounds`、`r6_65_multiple_distinct_only`、`r6_66_multiple_counts_distinct`、`r6_72_probe_multiple_distinct`、`r6_10_3_final_path`、`r6_4_8_final_dedup`、`r6_dec_a05_final_path`、`r6_dec_c02_final_path`、`r6_schema_final_path_dedup`、`r7_model_changelog_ordered`、`r7_dec_changelog_ordered`、`c02_version_0_2_7_everywhere`；数量不变）+ P2-R8 新增 **21** 项（表 12）。
@@ -715,6 +751,9 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 
 **行数统计口径（P2-R3 修正，P2-R4/P2-R5 更新）**：上一份交付报告用 PowerShell 5.1 `Get-Content` 统计行数，得到 `PROJECT_MODEL.md` 275 行、`PROJECT_MODEL_DECISIONS.md` 67 行；实测（Python 按 LF `splitlines()`、.NET `File.ReadAllLines`、`git show | wc -l` 一致）0.1.0 版本为 364/115 行，0.2.1 版本为 500/123/161 行。本节写入前的 **0.2.3 主体实测：MODEL 601 行 / DECISIONS 193 行 / Schema 162 行**；字节数 62,625 / 25,874 / 9,400；SHA-256 前 16 位 `3FC99D62775EF305` / `BE6950E63F8D06F1` / `32CFDCB6119C605B`（文件不能包含自身哈希，写入本记录后的最终行数与 SHA 以交付报告与 `git show` 为准）。**0.2.4 主体实测（P2-R5，本节写入前）：MODEL 621 行 / DECISIONS 197 行 / Schema 162 行；字节 70,136 / 28,346 / 10,002；SHA-256 前 16 位 `18AD4157D1F594FA` / `980F8669EAD10E80` / `D88395EC5726A1C2`。**上一版 0.2.2 主体为 MODEL 566 行 / DECISIONS 184 行 / Schema 162 行（字节 55,979 / 24,077 / 9,110），其交付提交对象为 MODEL 586 行 / DECISIONS 184 行 / Schema 162 行。差异原因：PS 5.1 对无 BOM 的 UTF-8 文件按 ANSI/GBK 解码，行数被误算；本次以 LF 行数为准。GitHub 网页本次仍未成功读取（本机 HTTPS 探测超时），因此不引用网页行数。**0.2.5 主体实测（P2-R6，本节写入前）：MODEL 634 行 / DECISIONS 213 行 / Schema 162 行；字节 74,927 / 33,159 / 10,281；SHA-256 前 16 位 `1485FB0B9B8212C7` / `3F16A61CBEC525CA` / `CD432DE8420A75A4`。**0.2.6 主体实测（P2-R7，本节写入前）：MODEL 708 行 / DECISIONS 278 行 / Schema 163 行；字节 89,771 / 45,300 / 10,716；SHA-256 前 16 位 `0E4D278F247F953E` / `B495109783E449B0` / `ED3B892728D6A20C`。****0.2.7 主体实测（P2-R8，本节写入前）：MODEL 752 行 / DECISIONS 286 行 / Schema 163 行；字节 99,858 / 48,103 / 11,127；SHA-256 前 16 位 `5E039B752EE6397A` / `3B328750E402C24E` / `DDECD467CB982BF5`。**
 
+**P2-R10 契约校验计数口径**：v10 共 **276** 项 = v9 的 252 项（P2-R9 时实测 `RESULT: OK checks=252 failures=0`）+ P2-R10 新增 **24** 项（`r10_*`，覆盖 §6.2.2、§6.4 不可验证路径、§7.2 fatal 标注、§7.3 severity/Fatal/退出码分层、§10.3 第 13–14 条、表 13–14、§11 与两份变更记录、版本 0.2.9 一致性、C-02 未实现生产探测声明、B-03/B-10/B-11 阻塞保留）。其中 5 项旧版本断言按 0.2.9 更新（`r8_a2_version_now_current`、`r9_versions_all_current`、`r7_model_changelog_ordered`、`r7_dec_changelog_ordered`、`c02_version_current_everywhere`），数量不变。命令（临时脚本，未入库）：`$env:PYTHONPATH="<临时 pylib>"; python validate_v10.py <worktree>`；原始输出 `RESULT: OK checks=276 failures=0`，**真实退出码 0**。本段只证明文档/Schema/决策登记的一致性，不证明生产装载器、真实文件系统探测或 §6.2.2 的运行时行为。
+
+**0.2.9 主体实测（P2-R10，本节写入前）**：MODEL 801 行 / DECISIONS 287 行 / Schema 162 行；字节 113,701 / 49,409 / 11,127；SHA-256 前 16 位 `50C4105CA2B10A34` / `09F5BA91FCF7F580` / `F9C0DF533BA5297B`（文件不能包含自身哈希，写入本记录后的最终行数与 SHA 以交付报告与 `git show` 为准）。
 **机器验证的边界**：以上全部是 **Schema 与测试模型** 的验证。当前没有生产装载器，因此 `nls-proj-version-unsupported` 的**真实实现**、路径规范化/真实路径/重解析点逃逸/`mods` 包含性、原子写回与失败回滚**均未实现、未测试**；不得把本节当作这些能力的通过证据（§6.6、§10.3）。人工阅读不算机器校验通过。
 > 原始输出由本轮校验脚本现场生成（脚本与日志在仓库外临时目录，不提交）；上表为脚本实际运行结果。
 
@@ -735,6 +774,8 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 本轮（P2-R8）只做两项修补，**均不构成对 C-02 的裁定**：A1 在 §6.5 6b 显式写明单个候选的 `miss`/`unreadable` 都不终止整个枚举（其余候选仍各检查一次，整体结论只在 6c 全部检查完毕后产生），DECISIONS C-02 第 6/7 条同步；A2 把 C-02 的去重与多命中计数统一为「**词法规范化键**」（§6.2.1），保留下来的候选路径文本称「**最终候选路径**」，路径安全判定仍只认「**真实文件系统路径**」，并声明词法去重不访问文件系统、不调用 `Path.GetFullPath`、不解析 junction/symlink/reparse point、不代替路径安全检查。C-02 仍为 Proposed；B-03、B-10、B-11 保持阻塞，未因本轮文档修订关闭。
 
 本轮（P2-R9）在基线 `b711b68` 上实现生产读取管线（严格 UTF-8 字节解码、开头单个 BOM 剥离、空文件/BOM-only/非法编码三者区分、版本比较不使用 `int.Parse`、缺失与显式 null 逐字段区分）、真实 Draft 2020-12 Schema 校验（内嵌资源，fail-closed）、路径安全校验（文本规则与真实路径解析分层，reparse point 逃逸 fail-closed、访问失败不当通过）、`ProjectContext`/`ProjectMigration` 核心（迁移不写文件，B-03 未批）、LanguageUnit/ResourceIdentity 加固与 NLS 前端/IR 切片。契约只补三个实现诊断码（`nls-proj-file-bom-only`、`nls-proj-schema-violation`、`nls-proj-schema-unavailable`）与 §10.3 第 12 条。**不构成对 C-01..C-08 中任何一项的裁定**；C-02/C-08 仍为 Proposed；B-03、B-10、B-11 保持阻塞，未因本轮实现关闭；B-09 仍为非阻塞的仓库卫生缺口。
+
+本轮（P2-R10）在 A 流修复并实测路径安全（缺失叶子父目录包含检查、父目录逃逸与不可读区分、`gameRoot` 目录/`dataWin` 文件类型判定）、severity 与 Fatal 及退出码一致性、Schema 元校验 fail-closed（§6.2.2、§6.4、§7.2、§7.3、§10.3 第 13–14 条）；B/C/D 流的实现事实记录在各自独立契约（`NLS_SEMANTICS.md`、`NLS_CONVERSION.md`、`NLS_WRITEBACK_PLAN.md`），本契约只交叉引用（§10.4 表 14）。**不构成对 C-01..C-08 中任何一项的裁定**；C-02 仍为 Proposed 且本轮未实现生产自动探测；C-08 仍为 Proposed；B-03、B-10、B-11 保持阻塞；B-09 仍为非阻塞的仓库卫生缺口。
 
 
 ## 12. 参考
@@ -760,3 +801,4 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 | 2026-12-08 | P2-R7 终止语义与编码边界（`0.2.6-proposed`）：C-02 终止条件由「命中即停」改为方案 B「检查前预先枚举并去重 → 逐候选只读检查 → 全部检查完毕后判定」（§6.5 6a–6g），区分 `hit`/`miss`/`unreadable`/`invalid-candidate`，新增 `nls-proj-datasource-probe-candidate-unreadable`（warning）；§6.2 新增 §6.2.1 词法规范化键（7 条规则）并声明它不是路径解析/安全检查；新增 §3.1 编码与 BOM 读取层边界（含 T1–T10 实测）、诊断码 `nls-proj-file-encoding`；§1.1/§4.5/§4.8/§6.4/§6.6（新增 9 类探测测试）/§7.2/§10.3/§11 同步；变更记录按版本号重排（0.1.0→0.2.0→0.2.1→0.2.2→0.2.3→0.2.4→0.2.5→0.2.6）。C-02/C-08 仍为 Proposed、未裁定。 |
 | 2026-12-08 | P2-R8 A1/A2 术语与语义修补（`0.2.7-proposed`）：§6.5 6b 显式写明单个候选 `miss`/`unreadable` 不终止整个枚举、整体结论只在全部候选检查完毕后产生；C-02 去重与多命中计数统一为 §6.2.1 的**词法规范化键**、保留路径文本称**最终候选路径**、安全判定保留**真实文件系统路径**；§4.8/§6.2.1/§6.5 6a/6c/§6.6/§7.2/§10.3/§11 与 DECISIONS A-05/C-02、Schema 两处 description 同步；声明词法去重不访问文件系统、不调用 `Path.GetFullPath`、不解析 junction/symlink、不代替路径安全检查。C-02/C-08 仍为 Proposed、未裁定。 |
 | 2026-12-09 | P2-R9 实现层同步（`0.2.8-proposed`）：新增 `nls-proj-file-bom-only`（error，仅 BOM 无有效字节）、`nls-proj-schema-violation`（error，阶段 2 Schema 违例、非 fatal）、`nls-proj-schema-unavailable`（error，校验器/内嵌 Schema 不可用、fail-closed）；§10.3 新增第 12 条真实 Schema 校验；`nls-proj-path-missing` 补注 `mods[].path` 缺失在本轮记 info；§11 追加 P2-R9 段。C-01..C-08 仍未裁定，B-03/B-10/B-11 保持阻塞。 |
+| 2026-12-09 | P2-R10 A 流实现同步（`0.2.9-proposed`）：新增 §6.2.2 缺失叶子真实路径检查（父目录逃逸仍拒绝、缺失与不可读区分、词法键不得作安全判据）；§6.4 失败表补「真实路径链不可验证」；§7.2 `schema-unavailable` 覆盖元校验/编译/无 issue 兜底；§7.3 明确 severity、Fatal 与退出码的分层及三态核对；§10.3 新增第 13–14 条；§10.4 新增表 13（A 流实测）与表 14（B/C/D 实现契约交叉引用）；§11 追加 P2-R10 段。C-01..C-08 仍未裁定；C-02 未实现生产探测；B-03/B-10/B-11 保持阻塞。 |
