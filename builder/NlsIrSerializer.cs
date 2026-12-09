@@ -24,6 +24,14 @@ namespace Neutraled.Builder
     /// (two spaces), newlines (\n) and attribute ordering (ordinal), so two runs over the same
     /// document produce byte-identical output. The reader accepts its own output and ignores
     /// unknown fields for forward compatibility with Task129-134 passes.
+    /// <para>
+    /// Compatibility policy (C4 / Task134 fidelity boundary): the file format version stays 1 because
+    /// <c>irVersion</c> and <c>sourceText</c> are additive fields - a pre-snapshot reader ignores them,
+    /// and a post-snapshot reader accepts documents that lack them (downgrading to
+    /// <see cref="NlsIrDocument.LegacyIrVersion"/> and a null snapshot). <c>irVersion</c> describes the
+    /// content model (1 = no snapshot, 2 = optional snapshot); values above
+    /// <see cref="NlsIrDocument.CurrentIrVersion"/> are rejected because newer content is not understood.
+    /// </para>
     /// </summary>
     public static class NlsIrSerializer
     {
@@ -43,10 +51,14 @@ namespace Neutraled.Builder
             AppendQuoted(sb, FormatName);
             sb.Append(",\n  \"version\": ");
             sb.Append(FormatVersion.ToString());
+            sb.Append(",\n  \"irVersion\": ");
+            sb.Append(document.IrVersion.ToString());
             sb.Append(",\n  \"language\": ");
             AppendQuoted(sb, NlsLanguages.ToId(document.Language));
             sb.Append(",\n  \"sourceFile\": ");
             AppendQuoted(sb, document.SourceFile);
+            sb.Append(",\n  \"sourceText\": ");
+            AppendQuoted(sb, document.SourceText);
             sb.Append(",\n");
 
             if (document.Diagnostics.Count == 0)
@@ -123,6 +135,21 @@ namespace Neutraled.Builder
                     throw new NlsIrFormatException("unsupported NLS IR version, expected " + FormatVersion.ToString());
                 }
 
+                var irVersion = NlsIrDocument.LegacyIrVersion;
+                if (root.TryGetProperty("irVersion", out var irVersionElement))
+                {
+                    if (irVersionElement.ValueKind != JsonValueKind.Number ||
+                        !irVersionElement.TryGetInt32(out irVersion) ||
+                        irVersion < NlsIrDocument.LegacyIrVersion ||
+                        irVersion > NlsIrDocument.CurrentIrVersion)
+                    {
+                        throw new NlsIrFormatException(
+                            "unsupported NLS IR content version, expected " +
+                            NlsIrDocument.LegacyIrVersion.ToString() + ".." +
+                            NlsIrDocument.CurrentIrVersion.ToString());
+                    }
+                }
+
                 var language = NlsLanguage.Gml;
                 if (root.TryGetProperty("language", out var languageElement) && languageElement.ValueKind == JsonValueKind.String)
                 {
@@ -132,10 +159,22 @@ namespace Neutraled.Builder
                     }
                 }
 
-                var document = new NlsIrDocument { Language = language };
+                var document = new NlsIrDocument { Language = language, IrVersion = irVersion };
                 if (root.TryGetProperty("sourceFile", out var sourceFile) && sourceFile.ValueKind == JsonValueKind.String)
                 {
                     document.SourceFile = sourceFile.GetString() ?? string.Empty;
+                }
+
+                if (root.TryGetProperty("sourceText", out var sourceText))
+                {
+                    if (sourceText.ValueKind == JsonValueKind.String)
+                    {
+                        document.SourceText = sourceText.GetString();
+                    }
+                    else if (sourceText.ValueKind != JsonValueKind.Null)
+                    {
+                        throw new NlsIrFormatException("NLS IR 'sourceText' must be a string or null");
+                    }
                 }
 
                 if (root.TryGetProperty("diagnostics", out var diagnostics) && diagnostics.ValueKind == JsonValueKind.Array)

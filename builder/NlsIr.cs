@@ -169,12 +169,33 @@ namespace Neutraled.Builder
         }
     }
 
-    /// <summary>A parsed source file represented as a list of IR roots plus frontend diagnostics.</summary>
+    /// <summary>
+    /// A parsed source file represented as a list of IR roots plus frontend diagnostics.
+    /// <para>
+    /// <see cref="SourceText"/> is a verbatim snapshot of the input the document was mapped from. It is
+    /// optional on purpose: documents built by hand or read from a legacy JSON file simply have none.
+    /// The snapshot is a fidelity/audit aid (for example Task133's line-preserving dialogue conversion
+    /// needs the raw lines to keep control codes untouched); it is <b>not</b> a claim that a conversion
+    /// round-trip reproduces the original file byte-for-byte.
+    /// </para>
+    /// </summary>
     public sealed class NlsIrDocument
     {
+        /// <summary>Content-model version stamped on documents that carry a source snapshot.</summary>
+        public const int CurrentIrVersion = 2;
+
+        /// <summary>Content-model version of pre-snapshot documents (no <see cref="SourceText"/>).</summary>
+        public const int LegacyIrVersion = 1;
+
         public string SourceFile { get; set; } = string.Empty;
 
         public NlsLanguage Language { get; set; } = NlsLanguage.Gml;
+
+        /// <summary>Verbatim source snapshot, or null for hand-built / legacy documents.</summary>
+        public string? SourceText { get; set; }
+
+        /// <summary>IR content-model version (1 = no snapshot, 2 = optional source snapshot).</summary>
+        public int IrVersion { get; set; } = CurrentIrVersion;
 
         public List<NlsParseDiagnostic> Diagnostics { get; } = new List<NlsParseDiagnostic>();
 
@@ -195,6 +216,7 @@ namespace Neutraled.Builder
             {
                 Language = result.Language,
                 SourceFile = source == null ? string.Empty : source.File,
+                SourceText = source?.Text,
             };
 
             foreach (var diagnostic in result.Diagnostics)
