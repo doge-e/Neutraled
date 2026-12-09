@@ -6,7 +6,9 @@
 #
 # Coverage: valid project (custom + real data.win), single UTF-8 BOM, invalid UTF-8, UTF-16 BOM,
 # explicit null version, major/minor overflow, missing required field, schema-only violation,
-# invalid path, directory argument, BOM-only file, empty file.
+# invalid path, directory argument, BOM-only file, empty file, and the P2-R10 A3 exit-code split:
+# fatal path failures (text-invalid, escape, not-directory, not-file, missing data source) exit 3,
+# a missing mods[].path stays informational (exit 0), and schema-only violations stay exit 2.
 #
 # Isolated: every fixture is created under %TEMP%\ntl-project-check-e2e-<pid>; nothing outside that
 # tree is read or written, and no game file is touched.
@@ -262,7 +264,7 @@ Invoke-Case 'e2e/schema-error-exit-2' $schemaDir 2 'nls-proj-schema-violation' |
 # ---- 10. invalid path ---------------------------------------------------------------
 $pathDir = New-Case 'invalid-path' $invalidPathJson
 New-DataWin $pathDir
-Invoke-Case 'e2e/invalid-path-exit-2' $pathDir 2 'nls-proj-path-invalid' | Out-Null
+Invoke-Case 'e2e/invalid-path-exit-3' $pathDir 3 'nls-proj-path-invalid' | Out-Null
 
 # ---- 11. directory argument ---------------------------------------------------------
 Invoke-Case 'e2e/directory-argument-exit-0' $okDir 0 '' | Out-Null
@@ -278,6 +280,104 @@ $emptyDir = New-Case 'empty-file' $okJson
 [System.IO.File]::WriteAllBytes((Join-Path $emptyDir 'project.json'), [byte[]]@())
 New-DataWin $emptyDir
 Invoke-Case 'e2e/empty-file-exit-3' $emptyDir 3 'nls-proj-json-malformed' | Out-Null
+# ---- 14. gameRoot points at a plain file (fatal, exit 3) -----------------------------
+$gameRootFileJson = @'
+{
+  "schemaVersion": "1.0",
+  "id": "proj-e2e",
+  "displayName": "E2E",
+  "dataSource": { "kind": "custom", "gameRoot": "plain.bin", "dataWin": "data.win" }
+}
+'@
+$gameRootFileDir = New-Case 'gameRoot-plain-file' $gameRootFileJson
+[System.IO.File]::WriteAllText((Join-Path $gameRootFileDir 'plain.bin'), 'not a directory', $utf8)
+New-DataWin $gameRootFileDir
+Invoke-Case 'e2e/gameRoot-plain-file-exit-3' $gameRootFileDir 3 'nls-proj-path-not-directory' | Out-Null
+
+# ---- 15. dataWin points at a directory (fatal, exit 3) -------------------------------
+$dataWinDirJson = @'
+{
+  "schemaVersion": "1.0",
+  "id": "proj-e2e",
+  "displayName": "E2E",
+  "dataSource": { "kind": "custom", "gameRoot": "game", "dataWin": "data-win-dir" }
+}
+'@
+$dataWinDirCase = New-Case 'dataWin-directory' $dataWinDirJson
+New-Item -ItemType Directory -Force -Path (Join-Path $dataWinDirCase 'game') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $dataWinDirCase 'data-win-dir') | Out-Null
+Invoke-Case 'e2e/dataWin-directory-exit-3' $dataWinDirCase 3 'nls-proj-path-not-file' | Out-Null
+
+# ---- 16. dataWin missing (fatal, exit 3) ---------------------------------------------
+$dataWinMissingJson = @'
+{
+  "schemaVersion": "1.0",
+  "id": "proj-e2e",
+  "displayName": "E2E",
+  "dataSource": { "kind": "custom", "gameRoot": "game", "dataWin": "missing.win" }
+}
+'@
+$dataWinMissingDir = New-Case 'dataWin-missing' $dataWinMissingJson
+New-Item -ItemType Directory -Force -Path (Join-Path $dataWinMissingDir 'game') | Out-Null
+Invoke-Case 'e2e/dataWin-missing-exit-3' $dataWinMissingDir 3 'nls-proj-path-missing' | Out-Null
+
+# ---- 17. missing mods[].path stays informational (exit 0) ----------------------------
+$modMissingJson = @'
+{
+  "schemaVersion": "1.0",
+  "id": "proj-e2e",
+  "displayName": "E2E",
+  "dataSource": { "kind": "custom", "gameRoot": "game", "dataWin": "data.win" },
+  "mods": [ { "path": "mods/absent" } ]
+}
+'@
+$modMissingDir = New-Case 'mod-missing' $modMissingJson
+New-Item -ItemType Directory -Force -Path (Join-Path $modMissingDir 'game') | Out-Null
+New-DataWin $modMissingDir
+Invoke-Case 'e2e/mod-missing-exit-0' $modMissingDir 0 'nls-proj-path-missing' | Out-Null
+
+# ---- 18. absolute mods[].path is fatal (exit 3) -------------------------------------
+$modAbsoluteJson = @'
+{
+  "schemaVersion": "1.0",
+  "id": "proj-e2e",
+  "displayName": "E2E",
+  "dataSource": { "kind": "custom", "gameRoot": "game", "dataWin": "data.win" },
+  "mods": [ { "path": "C:\\outside" } ]
+}
+'@
+$modAbsoluteDir = New-Case 'mod-absolute' $modAbsoluteJson
+New-Item -ItemType Directory -Force -Path (Join-Path $modAbsoluteDir 'game') | Out-Null
+New-DataWin $modAbsoluteDir
+Invoke-Case 'e2e/mod-absolute-exit-3' $modAbsoluteDir 3 'nls-proj-mod-path-absolute' | Out-Null
+
+# ---- 19. a mod junction that escapes the root is fatal (exit 3) ---------------------
+$junctionJson = @'
+{
+  "schemaVersion": "1.0",
+  "id": "proj-e2e",
+  "displayName": "E2E",
+  "dataSource": { "kind": "custom", "gameRoot": "game", "dataWin": "data.win" },
+  "mods": [ { "path": "mods/escape" } ]
+}
+'@
+$junctionDir = New-Case 'junction-escape' $junctionJson
+New-Item -ItemType Directory -Force -Path (Join-Path $junctionDir 'game') | Out-Null
+New-DataWin $junctionDir
+$outsideTarget = Join-Path $work 'outside-target'
+New-Item -ItemType Directory -Force -Path $outsideTarget | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $junctionDir 'mods') | Out-Null
+$junctionOk = $false
+try {
+    New-Item -ItemType Junction -Path (Join-Path $junctionDir 'mods\escape') -Target $outsideTarget -ErrorAction Stop | Out-Null
+    $junctionOk = $true
+} catch {
+    Skip 'e2e/junction-escape-exit-3' ('junction creation failed: ' + $_.Exception.Message)
+}
+if ($junctionOk) {
+    Invoke-Case 'e2e/junction-escape-exit-3' $junctionDir 3 'nls-proj-path-escape' | Out-Null
+}
+
 
 if (-not $Keep) {
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
