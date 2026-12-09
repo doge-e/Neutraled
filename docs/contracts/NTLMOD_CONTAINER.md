@@ -138,14 +138,17 @@
 ### 4.2 读取顺序（强制）
 
 1. 以只读方式打开文件，先读 EOCD/中央目录；不得解压任何 payload。
-2. 枚举 entry，记录 name、压缩大小、解压大小、method、CRC；做 entry 数与路径词法预检（§5）。
-3. 在**全部** entry 中查找根 manifest 候选（大小写不敏感、path 恰为根名）。
-4. 候选数为 0：回退查找根 `mod.json`；仍为 0 则 fatal `CONT-MANIFEST-MISSING`。
-5. 候选数大于 1：fatal `CONT-MANIFEST-DUPLICATE`，不做“取第一个”。
-6. 有 `ntlmod.json` 且有 `mod.json`：以 v2 为准，`mod.json` 忽略并记 `CONT-MANIFEST-PRIORITY`（warning）。
-7. 读取根清单：流式读取并在 `MaxManifestBytes` 处截断；超限 fatal `CONT-MANIFEST-SIZE`；非 UTF-8 或非 JSON object 报 `CONT-MANIFEST-JSON`（fatal）。
-8. 校验 `manifestVersion`（整数，必须为 `2`）；未知或缺失 fatal `CONT-MANIFEST-VERSION`。可选的 `containerVersion` 按 D-11 未决处理，未批准前不得实现。
-9. 只有此步之后才允许进入 payload 校验与解包。
+2. 枚举 entry，记录 name、通用标志位（flags）、压缩大小、解压大小、method、CRC；做 entry 数与路径词法预检（§5）。
+3. **结构闸门**：中央目录解析、entry 校验、本地头/字段一致性、范围与重叠校验（§7.3、§7.4）中出现任何 fatal 时**立即停止**，不得进入第 4 步及以后的清单层。此时 `Manifest=null`、`ManifestEntryName=null`、`Ok=false`、`ExitCode=3`；已解析的 entry 可保留用于诊断，但整份结果标记为不可用（§9.1）。
+4. 在**全部** entry 中查找根 manifest 候选（大小写不敏感、path 恰为根名）。
+5. 候选数为 0：回退查找根 `mod.json`；仍为 0 则 fatal `CONT-MANIFEST-MISSING`。
+6. 候选数大于 1：fatal `CONT-MANIFEST-DUPLICATE`，不做“取第一个”。（注：候选名完全相同时 L1 的 `CONT-DUP-PATH`、仅大小写不同时 `CONT-CASE-COLLISION` 已先拒绝，因此当前读取器不产生本码；见 §11 与 `NTLMOD_READER.md` §5.4。）
+7. 有 `ntlmod.json` 且有 `mod.json`：以 v2 为准，`mod.json` 忽略并记 `CONT-MANIFEST-PRIORITY`（warning）。
+8. 读取根清单：流式读取并在 `MaxManifestBytes` 处截断；超限 fatal `CONT-MANIFEST-SIZE`；非 UTF-8 或非 JSON object 报 `CONT-MANIFEST-JSON`（fatal）。
+9. 校验 `manifestVersion`（整数，必须为 `2`）；未知或缺失 fatal `CONT-MANIFEST-VERSION`。可选的 `containerVersion` 按 D-11 未决处理，未批准前不得实现。
+10. 只有此步之后才允许进入 payload 校验与解包。
+
+> 第 3 步的结构闸门是 P3-R3 补强的语义：结构非法的容器**不得**返回“可用清单”。早期原型在出现 fatal 后仍继续定位并读取清单，可能给出 `Ok=true` 的假象，该行为已废止。
 
 ### 4.3 不得依赖 entry 顺序
 
@@ -158,7 +161,7 @@ ZIP 允许 manifest 出现在任意位置，工具也可能重排 entry。读取
 | 仅 `ntlmod.json` | 是 | 否 | 无 |
 | 仅 `mod.json` | 否 | 是（Proposed：允许到迁移完成） | `CONT-LEGACY-MODJSON`（warning） |
 | 两者都有 | 是 | 否（mod.json 忽略） | `CONT-MANIFEST-PRIORITY`（warning） |
-| 两个及以上 `ntlmod.json`（含大小写变体） | 拒绝 | 否 | `CONT-MANIFEST-DUPLICATE`（fatal） |
+| 两个及以上 `ntlmod.json`（含大小写变体） | 拒绝 | 否 | L1 先拒：`CONT-DUP-PATH`（同名）或 `CONT-CASE-COLLISION`（大小写变体）；`CONT-MANIFEST-DUPLICATE` 为保留码，当前读取器不产生 |
 | 都没有 | 拒绝 | 否 | `CONT-MANIFEST-MISSING`（fatal） |
 
 ## 5. 资源文件组织与 entry 路径规则
@@ -175,10 +178,12 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 1. 必须是**相对路径**；不得以 `/`、盘符（`X:`）、UNC 前缀（`//` 或反斜杠）开头。
 2. 分隔符只允许 `/`；出现反斜杠一律 fatal `CONT-NAME-BACKSLASH`。
 3. 禁止空段（`a//b`）、`.` 段；禁止 `..`；推荐采用**文本级**检查：name 中任意位置出现连续两个点即 `CONT-NAME-TRAVERSAL`（比 P2 实现更严，见 §1.4 偏差 2）。
-4. 禁止 NUL 与全部 C0 控制字符（含 TAB、换行）及 DEL；禁止 Windows 保留字符 `<>:"|?*`；禁止尾部空格与尾部点（Proposed）。
-5. 禁止绝对路径与盘符：`/etc/x` 报 `CONT-NAME-ABSOLUTE`，`C:/x` 报 `CONT-NAME-DRIVE`，`//server/share` 报 `CONT-NAME-UNC`。
-6. 路径总长建议不超过 240 字符（为解包前缀留余量），超限 `CONT-NAME-TOO-LONG`。
-7. 目录 entry：仅当解压大小为 0 时允许尾随 `/`；有内容则 `CONT-DIR-NONEMPTY`。
+4. 禁止 NUL 与全部 C0 控制字符（含 TAB、换行）及 DEL → `CONT-NAME-CONTROL`；禁止 Windows 保留字符 `< > : " | ? *` → `CONT-NAME-RESERVED-CHAR`；禁止尾部空格 → `CONT-NAME-TRAILING-SPACE`、尾部点 → `CONT-NAME-TRAILING-DOT`（均为 fatal）。
+5. **NTFS 备用数据流**：冒号在 Windows 上把 `assets/file.txt:payload` 解释为文件 `assets/file.txt` 的 ADS，会绕过“按文件名消费”的直觉，必须与其它保留字符同等拒绝。该检查作用于**整条 name**（含首段），因此 `C:/x` 会同时产生 `CONT-NAME-DRIVE` 与 `CONT-NAME-RESERVED-CHAR`；库实现与原型脚本的诊断集合都允许这种叠加，不要求互斥。
+6. 名称必须按**严格 UTF-8** 解码，非法字节 → `CONT-NAME-ENCODING`；名称含非 ASCII 字节时必须置通用标志位 bit 11（UTF-8 名称），否则同样 `CONT-NAME-ENCODING`（见 §7.3）。
+7. 禁止绝对路径与盘符：`/etc/x` 报 `CONT-NAME-ABSOLUTE`，`C:/x` 报 `CONT-NAME-DRIVE`，`//server/share` 报 `CONT-NAME-UNC`。
+8. 路径总长建议不超过 240 字符（为解包前缀留余量），超限 `CONT-NAME-TOO-LONG`；段数超过 `MaxPathSegments` → `CONT-NAME-SEGMENTS`。
+9. 目录 entry：仅当解压大小为 0 时允许尾随 `/`；有内容则 `CONT-DIR-NONEMPTY`。
 
 ### 5.2 大小写与重复
 
@@ -224,7 +229,7 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 | 允许 method | 0（store）、8（deflate） | ZIP 通用；避免实现多解压器 |
 | 写入端等级 | Optimal | 与现有行为一致，压缩率优先 |
 | 加密 | 禁止（ZIP 传统加密与 AES 均不接受） | 密码学边界留给 Task140，避免伪安全 |
-| Zip64 | 读取端可用；写入端仅在超过经典上限时生成 | 大包兼容；但不作为默认 |
+| Zip64 | **当前实验性行为：读取端显式拒绝**（`CONT-ZIP64-UNSUPPORTED`，fail-closed，不降级猜测、不按截断值处理）；写入端不生成。是否支持为未决 D-12 | 拒绝比误读安全；ZIP64 的偏移/尺寸字段、extra 结构与 0xFFFF/0xFFFFFFFF 哨兵都需要独立验证，当前原型无真实大包证据 |
 | 确定性写入 | 固定时间戳（1980-01-01）、无 extra、按 path 序数排序、无目录 entry、UTF-8 标志 | 同输入同输出，便于签名与缓存 |
 | 重复文件 | 不去重；重复 path 直接 fatal | 去重会让“内容相同”与“身份相同”混淆 |
 
@@ -244,6 +249,33 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 
 限额在**解压前**用中央目录声明值预检，并在流式读取时用实际计数复核；两者任一超限都 fatal。声明值小于实际值时，以实际计数为准并报 `CONT-SIZE-MISMATCH`。
 
+### 7.3 通用标志位、名称编码与本地头（Proposed，P3-R3 A2）
+
+读取端保存中央目录的 General Purpose Bit Flags，并逐 entry 检查；违反即 fatal，诊断同时挂在该 entry 上（以传播到资源索引记录）：
+
+| 检查 | 触发条件 | 诊断码 |
+|---|---|---|
+| 数据描述符 | bit 3 置位 | `CONT-ENTRY-DATA-DESCRIPTOR` |
+| 强加密 | bit 6 置位 | `CONT-ENTRY-STRONG-ENCRYPT` |
+| 掩码本地头 | bit 13 置位（受保护中央目录 / masked local header） | `CONT-ENTRY-MASKED-HEADER` |
+| 传统加密 | bit 0 置位 | `CONT-ENTRY-ENCRYPTED` |
+| 未知/保留位 | bit 5（patched data）或 `0x286F` 掩码之外的位 | `CONT-ENTRY-FLAGS` |
+| 压缩选项位 | method 不是 8（deflate）时 bits 1–2 非零 | `CONT-ENTRY-FLAGS` |
+| UTF-8 名称标志 | 名称含 >0x7F 字符但 bit 11 未置位 | `CONT-NAME-ENCODING` |
+
+- **data descriptor（bit 3）本轮显式拒绝、不解析**：既不做“无签名”也不做“带签名（`0x08074b50`）”形态的验证。理由是描述符需要额外的边界与签名歧义处理，而写入端不生成 bit 3，拒绝不影响自产容器；`ReadEntryData` 对 bit 3 entry 同样返回拒绝。
+- **UTF-8 名称规则**：中央目录与本地头的名称都用**严格 UTF-8** 解码，非法字节 → `CONT-NAME-ENCODING`。纯 ASCII 名称置不置 bit 11 都合法；含非 ASCII 字节必须置位。**不使用系统码页/ANSI 回退**——回退会让同一容器在不同机器上解出不同路径。
+- **本地头一致性**（对无 bit 3 的 entry）：读取本地头固定 30 字节，比较签名、本地名称（严格 UTF-8 解码后与中央目录名序数相等）、通用标志位、压缩方法、CRC-32、压缩尺寸、未压缩尺寸。映射：名称/标志/方法不一致 → `CONT-CENTRAL-MISMATCH`；CRC 不一致 → `CONT-CRC-MISMATCH`；尺寸不一致 → `CONT-SIZE-MISMATCH`；本地名称解码失败 → `CONT-NAME-ENCODING`。
+
+### 7.4 结构范围、EOCD 边界与重叠（Proposed，P3-R3 A3）
+
+- **EOCD 实际位置**：读取 EOCD 时保存其真实文件偏移（`EocdOffset`），不只依赖扫描窗口。合法布局要求 `cdOffset + cdSize == EocdOffset`。
+- **不支持的中间结构**：archive extra data record、中央目录与 EOCD 之间的非标准间隙、或 `cdSize` 与 EOCD 位置不一致 → fatal `CONT-CENTRAL-GAP`；不跳过、不猜测。
+- **entry 范围**：逐 entry 计算三段范围——本地头 `[offset, offset+30+localNameLen+localExtraLen)`、压缩数据 `[dataOffset, dataOffset+compressedLength)`、bit 3 存在时的描述符预留 `[dataEnd, dataEnd+16)`。每段必须位于中央目录起点之前（`< cdOffset`），负值或越界 → `CONT-ENTRY-RANGE`。
+- **重叠**：所有 entry 范围按起点排序，相邻若 `prev.End > cur.Start` → 两侧各报 `CONT-ENTRY-OVERLAP`。本地偏移落在中央目录/EOCD/其它 entry 数据区，按 `CONT-ENTRY-RANGE` 或 `CONT-ENTRY-OVERLAP` 拒绝。
+- **整数安全**：范围运算统一用 64 位整数。输入字段最宽 32 位无符号，任何 `offset + length` 都不溢出；不使用可能溢出的 16/32 位中间量。
+- **验证证据**：合成 fixture 覆盖“合法边界通过、EOCD 前存在间隙、`cdSize` 夸大、entry 数据区互相重叠、本地偏移越界”五种布局，见 `NTLMOD_READER.md` §12。
+
 ## 8. 威胁模型（fail-closed）
 
 > 状态：Proposed — Not Approved — Not Frozen
@@ -255,7 +287,7 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 | T-03 | 重复 entry path | 后写覆盖前写，校验与消费不一致 | 中央目录全量枚举 + 集合 | fatal，不取最后一条 | 覆盖 |
 | T-04 | 大小写冲突 `A.txt`/`a.txt` | Windows 上互相覆盖 | 大小写折叠集合 | fatal | 覆盖 |
 | T-05 | ZIP bomb（高压缩比/超大解压） | 磁盘/内存耗尽 | 声明大小预检 + 流式计数 + 压缩比 | 超限立即停止读取并 fatal | 覆盖（比率、单文件、总量、entry 数） |
-| T-06 | 中央目录伪造（计数/offset 不一致） | 解析器与消费端看到不同 entry | EOCD 声明计数 vs 实际解析计数；打开失败 | fatal `CONTAINER-UNREADABLE` / `CONT-CENTRAL-MISMATCH` | 覆盖（计数伪造、截断） |
+| T-06 | 中央目录伪造（计数/offset 不一致） | 解析器与消费端看到不同 entry | EOCD 声明计数 vs 实际解析计数；打开失败 | fatal `CONT-UNREADABLE` / `CONT-CENTRAL-MISMATCH` | 覆盖（计数伪造、截断） |
 | T-07 | 部分损坏/截断 | 半包被当成完整包安装 | 打开与逐 entry 读取异常 | fatal，清理临时目录，不动既有安装 | 覆盖（截断） |
 | T-08 | CRC 失败/数据篡改 | 资源损坏或注入 | 逐 entry 流式读取触发 CRC 校验 | fatal `CONT-ENTRY-READ`，不采用已读部分 | 覆盖（篡改存储字节） |
 | T-09 | 解包覆盖用户文件/旧版本 | 用户数据丢失 | 先解包到唯一临时目录；校验通过后原子替换；不 `overwrite:true` 到目标 | 任一步失败保留旧目录 | 部分（原型不落盘） |
@@ -271,9 +303,9 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 | 层 | 情形 | severity | 结果 | 退出码 |
 |---|---|---|---|---|
 | L0 | 文件不存在/不可读/非 ZIP/EOCD 无法定位 | fatal | 容器不可用 | 3 |
-| L1 | 中央目录可读，但 entry 数、路径、重复、大小写、限额违规 | fatal | 容器不可用，解压前拒绝 | 3 |
-| L2 | 根 manifest 缺失/重复/非根/超限/JSON 非法/版本不支持 | fatal | 容器不可用 | 3 |
-| L3 | 仅 v1 `mod.json`、manifest 拼写非小写、次版本更高、v2/v1 并存 | error（可加载） | 可加载但带诊断 | 2 |
+| L1 | 中央目录可读，但 entry 数、路径、重复、大小写、限额、标志位、本地头不一致、范围/重叠违规 | fatal | 容器不可用**且不进入 L2**：`Manifest=null`、`EntryCount` 保留仅供诊断 | 3 |
+| L2 | 根 manifest 缺失/重复/非根/超限/JSON 非法/版本不支持 | fatal | 容器不可用（`Manifest=null`） | 3 |
+| L3 | 仅 v1 `mod.json`、manifest 拼写非小写、v2/v1 并存（v2 胜） | 当前原型：warning（仍可加载） | 可加载但带诊断 | 0（生产候选为 2，见 D-09） |
 | L4 | payload entry 读取失败/CRC 失败/声明大小不符 | fatal | 不产生部分安装 | 3 |
 | L5 | 全部通过 | 无 | 可加载 | 0 |
 
@@ -285,6 +317,9 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 2. **不产生部分安装**：payload 校验失败时删除本次临时目录；既有可用版本保持不变。
 3. **不静默降级**：任何 fatal 不得降级为 warning；任何 warning 不得被忽略而不记录。
 4. **诊断可复核**：每条 finding 至少含 code、severity、entry、message；聚合输出按 code 去重，但保留首个 entry 作为定位。
+5. **结构 fatal 不产生“可用清单”**：L1 出现任何 fatal 后，读取器不得继续定位/读取 manifest，`Manifest` 与 `ManifestEntryName` 均为 `null`、`Ok=false`、`ExitCode=3`。部分 entry 仍可返回，但调用者必须依据 `Ok`/`ExitCode` 判断可用性，不得“有 Manifest 就加载”。
+6. **清单优先级**：v2 根 `ntlmod.json` 与 legacy 根 `mod.json` 并存时，v2 胜并产生 `CONT-MANIFEST-PRIORITY`（warning）；仅 legacy 时进入只读兼容模式（`ManifestIsLegacy=true`、`Manifest=null`），**不**投影为 v2 Manifest，也不视为失败。
+7. **索引不得掩盖错误**：容器级诊断进入 `NtlmodResourceIndex.Diagnostics`；entry 级 fatal 必须落到对应记录的 `DiagnosticCodes` 且 `Status=Rejected`；容器整体无效时 `IsUsable=false`，未读取内容的记录 `ContentVerified=false`。
 
 ### 9.3 原型覆盖的退出码
 
@@ -306,7 +341,7 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 
 依赖顺序：Task139/140/141/142 **必须**建立在本轮最终 Manifest 接口之上；本轮不实现它们，也不得让容器契约反向依赖未交付的 Manifest 细节。
 
-## 11. 未决决策（D-01..D-11）
+## 11. 未决决策（D-01..D-12）
 
 > 状态：Proposed — Not Approved — Not Frozen
 
@@ -322,6 +357,7 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 | D-08 | 完整性/签名位置 | 旁路 detached（Task140 设计） | 包内 `ntlmod.sig`；包内摘要清单 | 140 | 影响 containerVersion 预留 | “批准签名/摘要不进入 v2 容器本体，作为分发旁路文件。” |
 | D-09 | v1 兼容窗口 | 至少保留一个发布周期；迁移完成后仅告警不拒绝 | 立即拒绝纯 `mod.json`；永久兼容 | 141 | 影响发布节奏 | “批准 v1 只读兼容到 Task141 迁移可用后的下一个发布周期。” |
 | D-10 | 解包事务 | 临时目录 + 校验 + 原子替换；禁止先删后解 | 直接解到目标 + overwrite | 142 | 阻塞安全修复 | “批准解包事务模型，废止现有先删后解路径。” |
+| D-12 | Zip64 是否支持（拒绝 vs 未来支持） | 维持当前实验性行为：读取端显式拒绝（`CONT-ZIP64-UNSUPPORTED`），写入端不生成 | 完整支持 Zip64（EOCD64/Zip64 extra/16 位额外字段/偏移 64 位）或“只读降级解码” | 139/142 | 影响大包兼容与读取器实现范围 | 未决；若支持须同时定义兼容性（旧读取器拒绝新包）、实现成本（哨兵/extra/偏移验证）、测试成本（需 >4 GiB 合成包或等价伪造）三项证据 |
 | D-11 | `containerVersion` 是否进入 v2 机读契约 | 不进入：容器版本由 `manifestVersion` 整数承载，`containerVersion` 本轮不写入、不读取、不校验；若将来需要独立轴，须单独登记并提升版本 | 立即引入 `containerVersion: 2` 与 `manifestVersion` 双轴 | 137/139/142 | 冻结物理格式 | “批准 v2 不以 containerVersion 为机读字段，容器版本由 manifestVersion 承载；若未来引入独立轴须单独登记并提升版本。” |
 
 ## 12. 原型脚本说明
@@ -333,15 +369,20 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 - 工作目录：`$env:TEMP/ntl-nlmod-container-test-<guid>`，默认结束清理，`-Keep` 保留。
 - 只读中央目录并逐 entry 流式计数，**不解压到磁盘**；manifest 只读入内存校验大小与 JSON。
 - 函数 `Test-NtlmodArchive -Path <file> [-Limits <hashtable>]` 返回 findings（Code/Severity/Entry/Message）与汇总。
-- 用例覆盖：合法容器、重复 path、大小写冲突、路径穿越、绝对路径、盘符、UNC、反斜杠、空 entry 名、NUL/控制字符、重复 manifest、entry 数/单文件/总量/压缩比超限、CRC 篡改、截断、EOCD 计数伪造。
+- 用例覆盖（65 项 + 1 SKIP）：合法容器（含 UTF-8 名称置位 bit 11）、重复 path、大小写冲突、路径穿越、绝对路径、盘符、UNC、反斜杠、空 entry 名、NUL/控制字符、保留字符与 NTFS ADS（`< > : " | ? *`）、设备名、尾空格/尾点、data descriptor/强加密/掩码本地头/未知标志位、非 ASCII 名称缺 bit 11、重复 manifest、entry 数/单文件/总量/压缩比超限、CRC 篡改、截断、EOCD 计数伪造、ZIP64 显式拒绝。
+- 命名一致性：脚本改用读取器当前的统一码表（`CONT-NAME-RESERVED-CHAR`/`-DEVICE`/`-TRAILING-SPACE`/`-TRAILING-DOT`、`CONT-ENTRY-SYMLINK`、`CONT-ZIP64-UNSUPPORTED`、`CONT-MANIFEST-MISSING`、`CONT-UNREADABLE`）；旧码 `CONT-NAME-RESERVED`、`CONT-ENTRY-LINK`、`CONT-ZIP64`、`CONT-NO-ENTRIES`、`CONTAINER-UNREADABLE` 已废止，不得再被测试或文档引用。
 - 输出每个 case 的 PASS/FAIL 与末尾 `RESULT: OK checks=N failures=N`；退出码 0 通过、1 失败、2 环境不满足。
-- 已知局限：不测符号链接/重解析点（Windows 创建链接需权限；Unix mode 虽可由 `ExternalAttributes` 读出，原型未映射）、不测 TOCTOU、不测签名；这些由 Task140/142 的专项测试覆盖。
+- 已知局限：不测符号链接/重解析点（Windows 创建链接需权限；Unix mode 虽可由 `ExternalAttributes` 读出，原型未映射，唯一 SKIP = `windows-reparse-entry`）、不测 TOCTOU、不测签名；本地头/范围/重叠由 C# 读取器与其测试断言，原型只负责 ZIP framing 与名称/标志位（见下一条）。
+- **原型不承担结构范围验证**：`System.IO.Compression` 负责 EOCD/中央目录 framing，本地头字段比较、EOCD 实际位置、entry 范围与重叠由 `builder/NtlmodContainer.cs` 及其测试（`tools/ntlmod-reader-test.ps1`）断言，原型不复刻这套逻辑。
 
 本轮实测（Windows PowerShell 5.1）确认的 .NET 行为：
 
 1. `ZipArchive.CreateEntry` 接受 `../evil`、`/etc/x`、`C:/x`、反斜杠、尾随 `/`、重复名与大小写冲突名；对空串与含控制字符的名字抛异常。
 2. 空 entry 名可由手写 ZIP 生成，`ZipFile.OpenRead` 会解析为 1 条 name 为空的 entry；含 NUL 的 entry 名会被静默丢弃（解析计数小于 EOCD 声明计数）。因此原型额外做 EOCD 计数一致性检查。
 3. 存储型 entry 数据被篡改后，读取流抛 `InvalidDataException`（“Unknown block type. Stream might be corrupted.”）；截断文件打开时抛“End of Central Directory record could not be found.”。
+4. 中央目录中存在名称含 `<`、`>`、`"` 或 `|` 的 entry 时，`ZipFile.OpenRead` **不抛异常但把整个目录表解析为 0 条**（`Entries.Count == 0`），于是“看似损坏”而非“名称非法”。含 `?`、`:`、`*` 的名称可正常解析。这是原型必须额外扫描**原始中央目录名称字节**才能断言保留字符的原因。
+5. 读取中央目录 flags=0x0000 的非 ASCII 名称时，.NET 会按系统码页解码，并在内部把该 entry 的 flags **改写为 0x0800**；反射读到的已是改写后的值。因此“非 ASCII 未置 bit 11”只能由原始中央目录字节判定（`Get-RawCentralName`）。
+6. 由于上述两点，原型对名称的诊断同时保留 `CONT-CENTRAL-MISMATCH`/`CONT-MANIFEST-MISSING`（.NET 丢弃条目所致）与 `CONT-NAME-RESERVED-CHAR`/`CONT-NAME-ENCODING`（raw 探针所致）；C# 读取器只产生后者，因为它是自写解析、不依赖 .NET 的 ZIP 实现。
 
 ## 13. 变更记录与待办
 
@@ -350,4 +391,5 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 | 日期 | 变更 | 备注 |
 |---|---|---|
 | 本轮 | 初稿：方案比较、读取顺序、路径规则、版本模型、限额、威胁模型、接口候选、D-01..D-11 | 未批准、未冻结 |
-| 待办 | Owner 裁定 D-01..D-11；Task137/138 交付后回填 Manifest 引用；Task140/142 落实签名与事务 | 不得在裁定前实现生产格式 |
+| P3-R3（本轮） | 补强 §4.2 结构闸门、§5.1 保留字符与 ADS/UTF-8 规则、§7.1 Zip64 改为“当前实验性行为：拒绝”、新增 §7.3 标志位/本地头、§7.4 范围与重叠、§9.1/§9.2 fatal 与优先级语义、D-12；§12 更新原型证据（65 项 + 1 SKIP）与 .NET 行为第 4–6 条 | 仍为 Proposed — Not Approved — Not Frozen；ZIP64 支持与否未决（D-12），不得据此宣称 Owner 批准 |
+| 待办 | Owner 裁定 D-01..D-12；Task137/138 交付后回填 Manifest 引用；Task140/142 落实签名与事务 | 不得在裁定前实现生产格式 |

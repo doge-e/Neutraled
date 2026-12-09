@@ -292,6 +292,46 @@ internal static class Program
         var nestedShadowParsed = JsonNode.Parse(NtlmodManifestWriter.Serialize(nested.Manifest!))!;
         Check(nestedShadowParsed["author"]?["name"]?.ToString() == "A", "nested-unknown-known-field-wins", nestedShadowParsed["author"]?.ToJsonString());
 
+        // ---------- explicit empty nested objects (P3-R3) ----------
+        const string emptyText = "{" +
+            "\"manifestVersion\":2," +
+            "\"id\":\"empty.nested\"," +
+            "\"name\":\"Empty nested\"," +
+            "\"version\":\"1.0.0\"," +
+            "\"compatibility\":{\"neutraled\":{},\"game\":{\"chapters\":[],\"versions\":{}}}," +
+            "\"resources\":[]," +
+            "\"dependencies\":[]," +
+            "\"conflicts\":[]," +
+            "\"environment\":{}," +
+            "\"extra\":{}}";
+        var emptyResult = NtlmodManifestReader.ReadText(emptyText, "empty-nested");
+        Check(emptyResult.Ok && emptyResult.ErrorCount == 0, "empty-nested-exit-0", Detail(emptyResult));
+        var emptyModel = emptyResult.Manifest!;
+        Check(emptyModel.Compatibility is not null, "empty-compatibility-model-present", "compatibility");
+        Check(emptyModel.Compatibility!.Neutraled is not null && emptyModel.Compatibility.Neutraled.MinText is null && emptyModel.Compatibility.Neutraled.MaxText is null, "empty-neutraled-model-present", "neutraled");
+        Check(emptyModel.Compatibility.Game is not null && emptyModel.Compatibility.Game.Chapters.Count == 0 && emptyModel.Compatibility.Game.Versions is not null, "empty-game-model-present", "game");
+        Check(emptyModel.Resources.Count == 0 && emptyModel.Dependencies.Count == 0 && emptyModel.Conflicts.Count == 0, "empty-lists-empty", "lists");
+        Check(emptyModel.Environment is not null && emptyModel.Environment.Os.Count == 0, "empty-environment-model-present", "environment");
+        Check(emptyModel.Extra is not null && emptyModel.Extra.Count == 0, "empty-extra-model-present", "extra");
+
+        var emptyOut = NtlmodManifestWriter.Serialize(emptyModel);
+        Console.WriteLine("OBSERVE empty-nested-serialized=" + emptyOut.Replace("\r", "").Replace("\n", " "));
+        var emptyParsed = JsonNode.Parse(emptyOut)!;
+        Check(emptyParsed["compatibility"] is JsonObject emptyCompat && emptyCompat["game"] is JsonObject emptyGame && emptyGame.Count == 0, "empty-compatibility-keeps-empty-game", emptyParsed["compatibility"]?.ToJsonString());
+        Check(!emptyOut.Contains("\"neutraled\"", StringComparison.Ordinal) && !emptyOut.Contains("\"versions\"", StringComparison.Ordinal), "empty-constraints-omitted", emptyOut);
+        Check(emptyParsed["environment"] is JsonObject emptyEnvironment && emptyEnvironment.Count == 0, "empty-environment-object-kept", emptyParsed["environment"]?.ToJsonString());
+        Check(emptyParsed["extra"] is JsonObject emptyExtra && emptyExtra.Count == 0, "empty-extra-object-kept", emptyParsed["extra"]?.ToJsonString());
+        Check(emptyParsed["resources"] is null && emptyParsed["dependencies"] is null && emptyParsed["conflicts"] is null, "empty-lists-omitted", "arrays present");
+        var emptyReread = NtlmodManifestReader.ReadText(emptyOut, "empty-nested-roundtrip");
+        Check(emptyReread.Ok, "empty-nested-roundtrip-ok", Detail(emptyReread));
+        var emptyModel2 = emptyReread.Manifest!;
+        Check(emptyModel2.Compatibility is not null && emptyModel2.Compatibility.Game is not null && emptyModel2.Environment is not null, "empty-nested-roundtrip-models", "models");
+        Check(NtlmodManifestWriter.Serialize(emptyModel2) == emptyOut, "empty-nested-roundtrip-deterministic", "serialize differs");
+
+        // An author object with no name is a Schema violation, not a model round-trip case.
+        var emptyAuthor = NtlmodManifestReader.ReadText("{\"manifestVersion\":2,\"id\":\"empty.author\",\"name\":\"Empty author\",\"version\":\"1.0.0\",\"author\":{}}", "empty-author");
+        Check(emptyAuthor.ExitCode == 3 && emptyAuthor.Diagnostics.Any(d => d.Code == NtlmodManifestCodes.SchemaViolation && d.Layer == "schema"), "empty-author-schema-rejected", Detail(emptyAuthor));
+
         // ---------- version grammar ----------
         Check(NtlmodSemVer.TryParse("1.2.3", out var sem, out _) && sem.Major == 1 && sem.Minor == 2 && sem.Patch == 3, "semver-basic", sem.ToString());
         Check(!NtlmodSemVer.TryParse("01.2.3", out _, out var leadingZero) && leadingZero is not null, "semver-leading-zero-rejected", null);

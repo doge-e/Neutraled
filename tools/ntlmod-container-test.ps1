@@ -1,5 +1,5 @@
 <#
-NTLMOD container reader-boundary prototype and tests (P3-R1 Task136, revised by P3-R2 A1/A2/A3).
+NTLMOD container reader-boundary prototype and tests (P3-R1 Task136; revised by P3-R2 A1/A2/A3 and P3-R3 A1/A2/A4).
 
 Contract: docs/contracts/NTLMOD_CONTAINER.md (Proposed - Not Approved - Not Frozen).
 This script is a minimal executable prototype of the container reading rules. It reads
@@ -20,37 +20,82 @@ P3-R2 revision (version axis, path safety, ZIP metadata):
        checks.
   A3 - ZIP metadata checks: unsupported compression methods (CONT-ENTRY-METHOD),
        encrypted entries (CONT-ENTRY-ENCRYPTED), Unix symlink entries
-       (CONT-ENTRY-LINK), ZIP64 containers (CONT-ZIP64 warning; read-side accepted),
-       central-directory CRC mismatch (CONT-ENTRY-READ), declared-vs-actual size
-       mismatch (CONT-SIZE-MISMATCH), per-entry/total/ratio limits and damaged or
-       truncated central directories (CONTAINER-UNREADABLE / CONT-CENTRAL-MISMATCH).
+       (CONT-ENTRY-SYMLINK), ZIP64 containers (CONT-ZIP64-UNSUPPORTED; the reader
+       rejects them instead of reading them), central-directory CRC mismatch
+       (CONT-ENTRY-READ), declared-vs-actual size mismatch (CONT-SIZE-MISMATCH),
+       per-entry/total/ratio limits and damaged or truncated central directories
+       (CONT-UNREADABLE / CONT-CENTRAL-MISMATCH).
 
-Case table (52 checks + 1 SKIP; expectation -> case names):
+P3-R3 revision (path characters, general-purpose flags, code unification):
+  A1 - Windows reserved characters < > : " | ? * are fatal CONT-NAME-RESERVED-CHAR;
+       the NTFS alternate-data-stream form (assets/file.txt:payload) is rejected by
+       the same rule. Device names are CONT-NAME-DEVICE, trailing space
+       CONT-NAME-TRAILING-SPACE and trailing dot CONT-NAME-TRAILING-DOT (the old
+       shared CONT-NAME-RESERVED code is gone).
+  A2 - general-purpose bit flags: data descriptor (bit 3)
+       CONT-ENTRY-DATA-DESCRIPTOR, strong encryption (bit 6)
+       CONT-ENTRY-STRONG-ENCRYPT, masked local header (bit 13)
+       CONT-ENTRY-MASKED-HEADER, patched data (bit 5) and unknown bits
+       CONT-ENTRY-FLAGS; a non-ASCII name without the UTF-8 name flag (bit 11) is
+       CONT-NAME-ENCODING. Bit 3 entries are rejected, never parsed as a descriptor.
+  A4 - diagnostic codes are unified with the C# reader (builder/NtlmodContainer.cs):
+       the prototype no longer emits CONT-NAME-RESERVED, CONT-ENTRY-LINK,
+       CONT-ZIP64, CONT-NO-ENTRIES or CONTAINER-UNREADABLE. A structural fatal also
+       stops manifest resolution, so no manifest code is produced for a container
+       that already failed layout validation.
+
+System.IO.Compression validates the archive framing this prototype reads, so the
+byte-level local-header comparison, central-directory/EOCD boundary and per-entry
+range/overlap rules are not repeated here: the C# reader owns them and
+tools/ntlmod-reader-test.ps1 asserts them (CONT-CENTRAL-MISMATCH,
+CONT-CENTRAL-GAP, CONT-ENTRY-RANGE, CONT-ENTRY-OVERLAP).
+
+The one exception is the entry name: System.IO.Compression drops names it cannot
+represent (observed with < > " |) and normalises the general-purpose UTF-8 flag when it
+decodes a name itself, so the prototype also scans the raw central-directory name bytes
+for the reserved-character and bit-11 rules (A1/A2). That probe reads names only; it
+never computes offsets or ranges.
+
+Case table (65 checks + 1 SKIP; expectation -> case names):
   accept : legal-v2, legal-v2-container-version-ignored (containerVersion ignored),
            container-version-other-value-ignored, manifest-priority (CONT-MANIFEST-PRIORITY),
-           legacy-v1 (CONT-LEGACY-MODJSON warning), zip64-container (CONT-ZIP64 warning)
+           legacy-v1 (CONT-LEGACY-MODJSON warning), name-utf8-flagged
   reject : manifest-version-missing/string/float/bool/null/one/three (CONT-MANIFEST-VERSION),
            manifest-not-object (CONT-MANIFEST-JSON), manifest-missing (CONT-MANIFEST-MISSING),
-           manifest-duplicate (CONT-DUP-PATH + CONT-MANIFEST-DUPLICATE)
+           manifest-duplicate (CONT-DUP-PATH; the L1 duplicate-path check fires before the
+           manifest layer, so CONT-MANIFEST-DUPLICATE is not produced)
   reject : duplicate-path, case-collision, traversal, absolute, drive, unc, backslash,
-           empty-name (CONT-NAME-EMPTY), device-name-con/nul/com1/lpt1/con-txt,
-           trailing-space, trailing-dot, empty-segment, dot-segment,
+           empty-name (CONT-NAME-EMPTY), device-name-con/nul/com1/lpt1/con-txt
+           (CONT-NAME-DEVICE), trailing-space (CONT-NAME-TRAILING-SPACE), trailing-dot
+           (CONT-NAME-TRAILING-DOT), reserved-char-ads/question/pipe/lt/gt/quote/star
+           (CONT-NAME-RESERVED-CHAR), empty-segment, dot-segment,
            dir-slash-with-content, dir-attribute-with-content (CONT-NAME-*/CONT-DIR-NONEMPTY);
-           nul-name/control-name are dropped by the ZIP parser, so they are caught as
-           CONT-CENTRAL-MISMATCH + CONT-NO-ENTRIES (documented limitation)
+           the reserved-character cases are also seen by the raw central-directory name
+           probe when the .NET reader drops the entry; nul-name/control-name are dropped
+           by the ZIP parser, so they are caught as CONT-CENTRAL-MISMATCH +
+           CONT-MANIFEST-MISSING (documented limitation)
   reject : single-size-limit, total-size-limit, ratio-limit, entry-count-limit,
            entry-declared-size-limit (declared-value precheck) ->
            CONT-ENTRY-SIZE / CONT-TOTAL-SIZE / CONT-RATIO / CONT-ENTRY-COUNT
   reject : entry-method-99 (CONT-ENTRY-METHOD), entry-encrypted (CONT-ENTRY-ENCRYPTED),
            cd-crc-mismatch, crc-corruption (CONT-ENTRY-READ), declared-size-mismatch
-           (CONT-SIZE-MISMATCH), symlink-entry (CONT-ENTRY-LINK)
-  reject : truncated, truncated-eocd, forged-eocd (CONTAINER-UNREADABLE),
-           broken-central-directory (CONT-CENTRAL-MISMATCH + CONT-NO-ENTRIES)
+           (CONT-SIZE-MISMATCH), symlink-entry (CONT-ENTRY-SYMLINK),
+           flags-data-descriptor (CONT-ENTRY-DATA-DESCRIPTOR), flags-strong-encryption
+           (CONT-ENTRY-STRONG-ENCRYPT), flags-masked-header (CONT-ENTRY-MASKED-HEADER),
+           flags-unknown (CONT-ENTRY-FLAGS), name-encoding-missing-flag (CONT-NAME-ENCODING)
+  reject : zip64-container (CONT-ZIP64-UNSUPPORTED; the reader fails closed),
+           truncated, truncated-eocd, forged-eocd (CONT-UNREADABLE),
+           broken-central-directory (CONT-CENTRAL-MISMATCH)
   SKIP   : windows-reparse-entry (see Known limits: no reliable classic-ZIP representation)
 
 Known limits (not silently passed): Windows reparse-tag entries cannot be represented
 reliably in a classic ZIP central directory, so that class is reported as SKIP, not
-PASS. TOCTOU, signature verification and extraction-target checks stay out of scope
+PASS. The prototype delegates archive framing to System.IO.Compression, so it does not
+re-read local headers, central-directory boundaries or entry ranges byte by byte; that
+surface is owned by the C# reader and asserted by tools/ntlmod-reader-test.ps1 (A3
+rules). Entry names keep one raw-bytes probe because the .NET reader hides a few names
+and rewrites bit 11; without it, reserved-character and name-encoding cases could not be
+asserted here at all. TOCTOU, signature verification and extraction-target checks stay out of scope
 (Task140/Task142). ExternalAttributes is read for Unix mode (symlink/directory); the
 reader still never maps or uses it for extraction.
 
@@ -237,6 +282,43 @@ function Get-EocdInfo([string]$Path) {
     return $info
 }
 
+
+# System.IO.Compression hides some entry names it cannot represent (for example < > " |)
+# and normalises the general-purpose UTF-8 flag of names it decodes itself, so the
+# prototype reads the raw central-directory name bytes for the A1/A2 character rules.
+# Offsets/ranges/overlaps are still owned by the C# reader; this probe only names.
+function Get-RawCentralName($Path, $Eocd) {
+    $names = New-Object System.Collections.ArrayList
+    if (($null -eq $Eocd) -or (-not $Eocd.Found) -or ($Eocd.Zip64)) { return $names }
+    $length = (New-Object System.IO.FileInfo($Path)).Length
+    $cdOffset = [long]$Eocd.CdOffset
+    $cdSize = [long]$Eocd.CdSize
+    if (($cdOffset -lt 0) -or ($cdSize -le 0) -or (($cdOffset + $cdSize) -gt $length)) { return $names }
+    $bytes = New-Object byte[] $cdSize
+    $fs = [System.IO.File]::OpenRead($Path)
+    try {
+        [void]$fs.Seek($cdOffset, [System.IO.SeekOrigin]::Begin)
+        $read = 0
+        while ($read -lt $cdSize) { $n = $fs.Read($bytes, $read, $cdSize - $read); if ($n -le 0) { break }; $read += $n }
+        if ($read -lt $cdSize) { return $names }
+    } finally { $fs.Dispose() }
+    $offset = 0
+    while (($offset + 46) -le $cdSize) {
+        if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x02014b50) { break }
+        $flags = [BitConverter]::ToUInt16($bytes, $offset + 8)
+        $nameLength = [BitConverter]::ToUInt16($bytes, $offset + 28)
+        $extraLength = [BitConverter]::ToUInt16($bytes, $offset + 30)
+        $commentLength = [BitConverter]::ToUInt16($bytes, $offset + 32)
+        $next = $offset + 46 + $nameLength + $extraLength + $commentLength
+        if ($next -gt $cdSize) { break }
+        $nameBytes = @()
+        if ($nameLength -gt 0) { $nameBytes = $bytes[($offset + 46)..($offset + 46 + $nameLength - 1)] }
+        [void]$names.Add([pscustomobject]@{ NameBytes = [byte[]]$nameBytes; Flags = $flags })
+        $offset = $next
+    }
+    return $names
+}
+
 # ZIP64 locator layout: signature(4) disk(4) zip64-eocd-offset(8) total-disks(4);
 # the offset sits at locator+8, i.e. tail index (i-20)+8 = i-12.
 function Get-EntryMeta($Entry) {
@@ -320,7 +402,7 @@ function Test-NtlmodArchive {
     $zip = $null
     try { $zip = [System.IO.Compression.ZipFile]::OpenRead($Path) }
     catch {
-        Add-Finding $findings 'CONTAINER-UNREADABLE' 'fatal' '' ('cannot open container: ' + $_.Exception.Message)
+        Add-Finding $findings 'CONT-UNREADABLE' 'fatal' '' ('cannot open container: ' + $_.Exception.Message)
         $result.Findings = $findings.ToArray()
         return $result
     }
@@ -331,9 +413,22 @@ function Test-NtlmodArchive {
         if ($eocd.Found -and ($eocd.TotalEntries -ne $zip.Entries.Count)) {
             Add-Finding $findings 'CONT-CENTRAL-MISMATCH' 'fatal' '' ('EOCD declares ' + $eocd.TotalEntries + ' entries, parser produced ' + $zip.Entries.Count)
         }
-        if ($eocd.Zip64) { Add-Finding $findings 'CONT-ZIP64' 'warning' '' 'ZIP64 end-of-central-directory structures present; accepted for read-only inspection' }
-        if ($zip.Entries.Count -eq 0) { Add-Finding $findings 'CONT-NO-ENTRIES' 'fatal' '' 'container has no readable entries' }
+        if ($eocd.Zip64) { Add-Finding $findings 'CONT-ZIP64-UNSUPPORTED' 'fatal' '' 'ZIP64 archive structures are not supported by this reader (explicit rejection; contract D-05/D-07)' }
+        if ($zip.Entries.Count -eq 0) { Add-Finding $findings 'CONT-MANIFEST-MISSING' 'fatal' '' 'container has no entries and no root manifest' }
         if ($zip.Entries.Count -gt [int]$lim.MaxEntries) { Add-Finding $findings 'CONT-ENTRY-COUNT' 'fatal' '' ('entry count ' + $zip.Entries.Count + ' exceeds ' + $lim.MaxEntries) }
+        # A1/A2 raw name probe (see Get-RawCentralName): names and flag bits that
+        # System.IO.Compression hides from the entry list stay visible in the raw bytes.
+        $strictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+        foreach ($raw in (Get-RawCentralName $Path $eocd)) {
+            $rawName = $null
+            try { $rawName = $strictUtf8.GetString($raw.NameBytes) }
+            catch { Add-Finding $findings 'CONT-NAME-ENCODING' 'fatal' '' 'entry name bytes are not valid UTF-8'; continue }
+            if ($rawName.Length -eq 0) { continue }
+            if ($rawName.IndexOfAny([char[]]@('<', '>', ':', '"', '|', '?', '*')) -ge 0) { Add-Finding $findings 'CONT-NAME-RESERVED-CHAR' 'fatal' $rawName 'entry name contains a Windows reserved character' }
+            $rawNonAscii = $false
+            foreach ($ch in $rawName.ToCharArray()) { if ([int]$ch -gt 0x7F) { $rawNonAscii = $true; break } }
+            if ($rawNonAscii -and (($raw.Flags -band 0x800) -eq 0)) { Add-Finding $findings 'CONT-NAME-ENCODING' 'fatal' $rawName 'non-ASCII entry name is not marked with the UTF-8 name flag (general-purpose bit 11)' }
+        }
         $exact = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
         $folded = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
         $manifestCandidates = New-Object System.Collections.ArrayList
@@ -345,6 +440,8 @@ function Test-NtlmodArchive {
             $name = [string]$entry.FullName
             $entryFatal = $false
             $meta = Get-EntryMeta $entry
+            $hasNonAsciiName = $false
+            foreach ($ch in $name.ToCharArray()) { if ([int]$ch -gt 0x7F) { $hasNonAsciiName = $true; break } }
             if ($name.Length -eq 0) { Add-Finding $findings 'CONT-NAME-EMPTY' 'fatal' '' 'entry name is empty'; $entryFatal = $true }
             else {
                 foreach ($ch in $name.ToCharArray()) {
@@ -357,7 +454,7 @@ function Test-NtlmodArchive {
             elseif ($name.StartsWith('/')) { Add-Finding $findings 'CONT-NAME-ABSOLUTE' 'fatal' $name 'entry name is absolute'; $entryFatal = $true }
             if ($name -match '^[A-Za-z]:') { Add-Finding $findings 'CONT-NAME-DRIVE' 'fatal' $name 'entry name starts with a drive letter'; $entryFatal = $true }
             if ($name.Contains('..')) { Add-Finding $findings 'CONT-NAME-TRAVERSAL' 'fatal' $name 'entry name contains a dot-dot sequence'; $entryFatal = $true }
-            if ($name -match '[<>:"|?*]') { Add-Finding $findings 'CONT-NAME-RESERVED' 'fatal' $name 'entry name contains a Windows reserved character'; $entryFatal = $true }
+            if ($name -match '[<>:"|?*]') { Add-Finding $findings 'CONT-NAME-RESERVED-CHAR' 'fatal' $name 'entry name contains a Windows reserved character'; $entryFatal = $true }
             if ($name.Length -gt [int]$lim.MaxEntryPathLength) { Add-Finding $findings 'CONT-NAME-TOO-LONG' 'fatal' $name 'entry path exceeds the length limit'; $entryFatal = $true }
             $proof = $name
             if ($proof.EndsWith('/')) { $proof = $proof.Substring(0, $proof.Length - 1) }
@@ -372,19 +469,28 @@ function Test-NtlmodArchive {
                     elseif ($segment -eq '.') { Add-Finding $findings 'CONT-NAME-DOT-SEGMENT' 'fatal' $name 'entry path contains a dot segment'; $entryFatal = $true }
                     elseif ($segment -eq '..') { }
                     else {
-                        if ($segment.EndsWith(' ')) { Add-Finding $findings 'CONT-NAME-RESERVED' 'fatal' $name 'entry path has a segment ending in a space'; $entryFatal = $true }
-                        if ($segment.EndsWith('.')) { Add-Finding $findings 'CONT-NAME-RESERVED' 'fatal' $name 'entry path has a segment ending in a dot'; $entryFatal = $true }
-                        if (Test-ReservedDeviceName $segment) { Add-Finding $findings 'CONT-NAME-RESERVED' 'fatal' $name 'entry path uses a Windows reserved device name'; $entryFatal = $true }
+                        if ($segment.EndsWith(' ')) { Add-Finding $findings 'CONT-NAME-TRAILING-SPACE' 'fatal' $name 'entry path has a segment ending in a space'; $entryFatal = $true }
+                        if ($segment.EndsWith('.')) { Add-Finding $findings 'CONT-NAME-TRAILING-DOT' 'fatal' $name 'entry path has a segment ending in a dot'; $entryFatal = $true }
+                        if (Test-ReservedDeviceName $segment) { Add-Finding $findings 'CONT-NAME-DEVICE' 'fatal' $name 'entry path uses a Windows reserved device name'; $entryFatal = $true }
                     }
                 }
-                if ($segments.Length -gt [int]$lim.MaxPathSegments) { Add-Finding $findings 'CONT-NAME-TOO-DEEP' 'fatal' $name 'entry path has too many segments'; $entryFatal = $true }
+                if ($segments.Length -gt [int]$lim.MaxPathSegments) { Add-Finding $findings 'CONT-NAME-SEGMENTS' 'fatal' $name 'entry path has too many segments'; $entryFatal = $true }
             }
             if ($name.EndsWith('/') -and ($entry.Length -ne 0)) { Add-Finding $findings 'CONT-DIR-NONEMPTY' 'fatal' $name 'directory entry carries content'; $entryFatal = $true }
             if (Test-DirectoryAttribute $meta.ExternalAttributes ([long]$entry.Length)) { Add-Finding $findings 'CONT-DIR-NONEMPTY' 'fatal' $name 'directory-attribute entry carries content'; $entryFatal = $true }
             if ($meta.Available) {
                 if (($meta.Flags -band 0x1) -ne 0) { Add-Finding $findings 'CONT-ENTRY-ENCRYPTED' 'fatal' $name 'entry is encrypted (general purpose bit 0)'; $entryFatal = $true }
                 if (($meta.Method -ne 0) -and ($meta.Method -ne 8)) { Add-Finding $findings 'CONT-ENTRY-METHOD' 'fatal' $name ('unsupported compression method ' + $meta.Method); $entryFatal = $true }
-                if (Test-SymlinkAttribute $meta.ExternalAttributes) { Add-Finding $findings 'CONT-ENTRY-LINK' 'fatal' $name 'entry carries a Unix symbolic-link mode'; $entryFatal = $true }
+                if (Test-SymlinkAttribute $meta.ExternalAttributes) { Add-Finding $findings 'CONT-ENTRY-SYMLINK' 'fatal' $name 'entry carries a Unix symbolic-link mode'; $entryFatal = $true }
+                # A2: flags this reader does not implement are rejected, not guessed.
+                if (($meta.Flags -band 0x8) -ne 0) { Add-Finding $findings 'CONT-ENTRY-DATA-DESCRIPTOR' 'fatal' $name 'entry uses a data descriptor (general-purpose bit 3); data-descriptor entries are not supported'; $entryFatal = $true }
+                if (($meta.Flags -band 0x40) -ne 0) { Add-Finding $findings 'CONT-ENTRY-STRONG-ENCRYPT' 'fatal' $name 'entry uses strong encryption (general-purpose bit 6)'; $entryFatal = $true }
+                if (($meta.Flags -band 0x2000) -ne 0) { Add-Finding $findings 'CONT-ENTRY-MASKED-HEADER' 'fatal' $name 'entry uses masked local headers (general-purpose bit 13)'; $entryFatal = $true }
+                if (($meta.Flags -band 0x20) -ne 0) { Add-Finding $findings 'CONT-ENTRY-FLAGS' 'fatal' $name 'entry declares patched data (general-purpose bit 5)'; $entryFatal = $true }
+                $unknownFlags = ([int]$meta.Flags) -band 0xD790
+                if ($unknownFlags -ne 0) { Add-Finding $findings 'CONT-ENTRY-FLAGS' 'fatal' $name ('entry uses unsupported general-purpose flag bits 0x' + ('{0:X4}' -f $unknownFlags)); $entryFatal = $true }
+                if (($meta.Method -ne 8) -and (($meta.Flags -band 0x6) -ne 0)) { Add-Finding $findings 'CONT-ENTRY-FLAGS' 'fatal' $name 'general-purpose compression option bits are only defined for deflate entries'; $entryFatal = $true }
+                if ((($meta.Flags -band 0x800) -eq 0) -and ($hasNonAsciiName)) { Add-Finding $findings 'CONT-NAME-ENCODING' 'fatal' $name 'non-ASCII entry name is not marked with the UTF-8 name flag (general-purpose bit 11)'; $entryFatal = $true }
             }
             if ($exact.ContainsKey($name)) { Add-Finding $findings 'CONT-DUP-PATH' 'fatal' $name 'duplicate entry path'; $entryFatal = $true }
             else {
@@ -444,8 +550,14 @@ function Test-NtlmodArchive {
             }
         }
         $result.TotalUncompressed = $totalActual
+        # A5: a structural fatal means the entry set is not trustworthy, so the manifest layer
+        # never runs. Two root candidates can only reach this point as duplicate paths or case
+        # collisions (CONT-DUP-PATH / CONT-CASE-COLLISION), so CONT-MANIFEST-DUPLICATE is not
+        # produced here (parity with the C# reader).
+        $structuralFatal = @($findings | Where-Object { $_.Severity -eq 'fatal' }).Count
+        if ($structuralFatal -eq 0) {
         if ($manifestCandidates.Count -gt 1) {
-            Add-Finding $findings 'CONT-MANIFEST-DUPLICATE' 'fatal' '' ('container has ' + $manifestCandidates.Count + ' root ntlmod.json entries')
+            # rejected at L1 as duplicate paths or case collisions; no manifest is selected.
         } elseif ($manifestCandidates.Count -eq 1) {
             $result.ManifestKind = 'v2'
             $manifestEntry = $manifestCandidates[0]
@@ -492,6 +604,7 @@ function Test-NtlmodArchive {
             Add-Finding $findings 'CONT-MANIFEST-NOT-ROOT' 'fatal' '' 'ntlmod.json exists only below the archive root'
         } else {
             Add-Finding $findings 'CONT-MANIFEST-MISSING' 'fatal' '' 'no root ntlmod.json or mod.json'
+        }
         }
     } finally { $zip.Dispose() }
     $result.Findings = $findings.ToArray()
@@ -545,6 +658,14 @@ $M2 = J @{ manifestVersion = 2 }
 $BigZeros = New-Object byte[] 1048576
 $cases = @(
     C 'legal-v2' 'accept' $null @(E 'ntlmod.json' $M2; E 'assets/hello.txt' (U 'hello world'))
+    # A2: a non-ASCII entry name is only accepted when the UTF-8 name flag (bit 11) is set.
+    @{ Name = 'name-utf8-flagged'; Expect = 'accept'; Build = {
+        param($Root)
+        $p = Join-Path $Root 'name-utf8-flagged.ntlmod'
+        $cafe = [byte[]](0x61, 0x73, 0x73, 0x65, 0x74, 0x73, 0x2F, 0x63, 0x61, 0x66, 0xC3, 0xA9, 0x2E, 0x70, 0x6E, 0x67)
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = $cafe; Data = (U 'png'); Flags = [uint16]0x800 })
+        return $p
+    } }
     C 'legal-v2-container-version-ignored' 'accept' $null @(E 'ntlmod.json' (J @{ containerVersion = 1; manifestVersion = 2 }); E 'assets/hello.txt' (U 'hello'))
     C 'container-version-other-value-ignored' 'accept' $null @(E 'ntlmod.json' (J @{ containerVersion = 99; manifestVersion = 2 }); E 'assets/hello.txt' (U 'hello'))
     C 'manifest-priority' 'accept' 'CONT-MANIFEST-PRIORITY' @(E 'ntlmod.json' $M2; E 'mod.json' (J @{ id = 'old' }); E 'assets/hello.txt' (U 'hello'))
@@ -556,7 +677,7 @@ $cases = @(
     C 'drive-path' 'reject' 'CONT-NAME-DRIVE' @(E 'ntlmod.json' $M2; E 'C:/evil.txt' (U 'x'))
     C 'unc-path' 'reject' 'CONT-NAME-UNC' @(E 'ntlmod.json' $M2; E '//server/share/evil.txt' (U 'x'))
     C 'backslash-path' 'reject' 'CONT-NAME-BACKSLASH' @(E 'ntlmod.json' $M2; E '..\evil.txt' (U 'x'))
-    C 'manifest-duplicate' 'reject' 'CONT-MANIFEST-DUPLICATE' @(E 'ntlmod.json' $M2; E 'ntlmod.json' $M2)
+    C 'manifest-duplicate' 'reject' 'CONT-DUP-PATH' @(E 'ntlmod.json' $M2; E 'ntlmod.json' $M2)
     C 'manifest-missing' 'reject' 'CONT-MANIFEST-MISSING' @(E 'assets/hello.txt' (U 'hello'))
     C 'manifest-version-missing' 'reject' 'CONT-MANIFEST-VERSION' @(E 'ntlmod.json' (J @{ id = 'no-version' }); E 'assets/hello.txt' (U 'hello'))
     C 'manifest-version-string' 'reject' 'CONT-MANIFEST-VERSION' @(E 'ntlmod.json' (J @{ manifestVersion = '2' }); E 'assets/hello.txt' (U 'hello'))
@@ -575,58 +696,57 @@ $cases = @(
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (New-Object byte[] 0); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'nul-name'; Expect = 'reject'; MustContainAny = @('CONT-CENTRAL-MISMATCH', 'CONT-NO-ENTRIES'); Build = {
+    @{ Name = 'nul-name'; Expect = 'reject'; MustContainAny = @('CONT-CENTRAL-MISMATCH', 'CONT-MANIFEST-MISSING'); Build = {
         param($Root)
         $p = Join-Path $Root 'nul-name.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = [byte[]](0x61, 0x00, 0x62); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'control-name'; Expect = 'reject'; MustContainAny = @('CONT-NAME-CONTROL', 'CONT-CENTRAL-MISMATCH', 'CONT-NO-ENTRIES'); Build = {
+    @{ Name = 'control-name'; Expect = 'reject'; MustContainAny = @('CONT-NAME-CONTROL', 'CONT-CENTRAL-MISMATCH', 'CONT-MANIFEST-MISSING'); Build = {
         param($Root)
         $p = Join-Path $Root 'control-name.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = [byte[]](0x61, 0x01, 0x62); Data = (U 'x') })
         return $p
     } }
-    # A2: Windows reserved device names (container contract §5.2/T-11 "reserved names";
-    # no dedicated diagnostic code exists yet, so CONT-NAME-RESERVED is reused).
-    @{ Name = 'device-name-con'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED'); Build = {
+    # A2: Windows reserved device names (container contract §5.2/T-11 "reserved names").
+    @{ Name = 'device-name-con'; Expect = 'reject'; MustContain = @('CONT-NAME-DEVICE'); Build = {
         param($Root)
         $p = Join-Path $Root 'device-name-con.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'CON'); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'device-name-nul'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED'); Build = {
+    @{ Name = 'device-name-nul'; Expect = 'reject'; MustContain = @('CONT-NAME-DEVICE'); Build = {
         param($Root)
         $p = Join-Path $Root 'device-name-nul.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'NUL'); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'device-name-com1'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED'); Build = {
+    @{ Name = 'device-name-com1'; Expect = 'reject'; MustContain = @('CONT-NAME-DEVICE'); Build = {
         param($Root)
         $p = Join-Path $Root 'device-name-com1.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/COM1'); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'device-name-lpt1'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED'); Build = {
+    @{ Name = 'device-name-lpt1'; Expect = 'reject'; MustContain = @('CONT-NAME-DEVICE'); Build = {
         param($Root)
         $p = Join-Path $Root 'device-name-lpt1.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'LPT1'); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'device-name-con-txt'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED'); Build = {
+    @{ Name = 'device-name-con-txt'; Expect = 'reject'; MustContain = @('CONT-NAME-DEVICE'); Build = {
         param($Root)
         $p = Join-Path $Root 'device-name-con-txt.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'CON.txt'); Data = (U 'x') })
         return $p
     } }
     # A2: trailing space / trailing dot segments (container contract §5.1 rule 4, proposed).
-    @{ Name = 'trailing-space'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED'); Build = {
+    @{ Name = 'trailing-space'; Expect = 'reject'; MustContain = @('CONT-NAME-TRAILING-SPACE'); Build = {
         param($Root)
         $p = Join-Path $Root 'trailing-space.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets /hello.txt'); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'trailing-dot'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED'); Build = {
+    @{ Name = 'trailing-dot'; Expect = 'reject'; MustContain = @('CONT-NAME-TRAILING-DOT'); Build = {
         param($Root)
         $p = Join-Path $Root 'trailing-dot.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets./hello.txt'); Data = (U 'x') })
@@ -642,6 +762,49 @@ $cases = @(
         param($Root)
         $p = Join-Path $Root 'dot-segment.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'a/./b.txt'); Data = (U 'x') })
+        return $p
+    } }
+    # A1: Windows reserved characters, including the NTFS alternate-data-stream form.
+    @{ Name = 'reserved-char-ads'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED-CHAR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'reserved-char-ads.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/file.txt:payload'); Data = (U 'x') })
+        return $p
+    } }
+    @{ Name = 'reserved-char-question'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED-CHAR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'reserved-char-question.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/a?.png'); Data = (U 'x') })
+        return $p
+    } }
+    @{ Name = 'reserved-char-pipe'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED-CHAR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'reserved-char-pipe.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/a|b.png'); Data = (U 'x') })
+        return $p
+    } }
+    @{ Name = 'reserved-char-lt'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED-CHAR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'reserved-char-lt.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/a<b.png'); Data = (U 'x') })
+        return $p
+    } }
+    @{ Name = 'reserved-char-gt'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED-CHAR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'reserved-char-gt.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/a>b.png'); Data = (U 'x') })
+        return $p
+    } }
+    @{ Name = 'reserved-char-quote'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED-CHAR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'reserved-char-quote.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/a"b.png'); Data = (U 'x') })
+        return $p
+    } }
+    @{ Name = 'reserved-char-star'; Expect = 'reject'; MustContain = @('CONT-NAME-RESERVED-CHAR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'reserved-char-star.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'assets/a*b.png'); Data = (U 'x') })
         return $p
     } }
     # A2: directory entry carrying content, both trailing-slash and external-attribute forms.
@@ -670,7 +833,40 @@ $cases = @(
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'enc.txt'); Data = (U 'secret'); Flags = [uint16]0x801 })
         return $p
     } }
-    @{ Name = 'zip64-container'; Expect = 'accept'; MustContain = @('CONT-ZIP64'); Build = {
+    # A2: general-purpose bit flags this reader does not implement are rejected, not guessed.
+    @{ Name = 'flags-data-descriptor'; Expect = 'reject'; MustContain = @('CONT-ENTRY-DATA-DESCRIPTOR'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'flags-data-descriptor.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'dd.txt'); Data = (U 'descriptor'); Flags = [uint16]0x808 })
+        return $p
+    } }
+    @{ Name = 'flags-strong-encryption'; Expect = 'reject'; MustContain = @('CONT-ENTRY-STRONG-ENCRYPT'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'flags-strong-encryption.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'strong.txt'); Data = (U 'secret'); Flags = [uint16]0x840 })
+        return $p
+    } }
+    @{ Name = 'flags-masked-header'; Expect = 'reject'; MustContain = @('CONT-ENTRY-MASKED-HEADER'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'flags-masked-header.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'masked.txt'); Data = (U 'secret'); Flags = [uint16]0x2800 })
+        return $p
+    } }
+    @{ Name = 'flags-unknown'; Expect = 'reject'; MustContain = @('CONT-ENTRY-FLAGS'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'flags-unknown.ntlmod'
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'unk.txt'); Data = (U 'x'); Flags = [uint16]0x810 })
+        return $p
+    } }
+    # A2: a non-ASCII name without the UTF-8 name flag is rejected (strict UTF-8 rule).
+    @{ Name = 'name-encoding-missing-flag'; Expect = 'reject'; MustContain = @('CONT-NAME-ENCODING'); Build = {
+        param($Root)
+        $p = Join-Path $Root 'name-encoding-missing-flag.ntlmod'
+        $cafe = [byte[]](0x61, 0x73, 0x73, 0x65, 0x74, 0x73, 0x2F, 0x63, 0x61, 0x66, 0xC3, 0xA9, 0x2E, 0x70, 0x6E, 0x67)
+        Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = $cafe; Data = (U 'png'); Flags = [uint16]0 })
+        return $p
+    } }
+    @{ Name = 'zip64-container'; Expect = 'reject'; MustContain = @('CONT-ZIP64-UNSUPPORTED'); Build = {
         param($Root)
         $p = Join-Path $Root 'zip64-container.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2; Zip64 = $true }, @{ NameBytes = (U 'z.txt'); Data = (U 'zip64 data'); Zip64 = $true }) -Zip64Eocd
@@ -699,7 +895,7 @@ $cases = @(
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'big.bin'); Data = (U '0123456789'); Declared = [uint32]2048 })
         return $p
     } }
-    @{ Name = 'symlink-entry'; Expect = 'reject'; MustContain = @('CONT-ENTRY-LINK'); Build = {
+    @{ Name = 'symlink-entry'; Expect = 'reject'; MustContain = @('CONT-ENTRY-SYMLINK'); Build = {
         param($Root)
         $p = Join-Path $Root 'symlink-entry.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (U 'link.txt'); Data = (U '/etc/passwd'); ExtAttr = (Hex32 'A1FF0000') })
@@ -726,7 +922,7 @@ $cases = @(
         [System.IO.File]::WriteAllBytes($p, $bytes)
         return $p
     } }
-    @{ Name = 'truncated'; Expect = 'reject'; MustContain = @('CONTAINER-UNREADABLE'); Build = {
+    @{ Name = 'truncated'; Expect = 'reject'; MustContain = @('CONT-UNREADABLE'); Build = {
         param($Root)
         $p = Join-Path $Root 'truncated.ntlmod'
         New-ZipFixture -Path $p -Entries @(E 'ntlmod.json' $M2; E 'assets/hello.txt' (U 'hello'))
@@ -736,7 +932,7 @@ $cases = @(
         [System.IO.File]::WriteAllBytes($p, $short)
         return $p
     } }
-    @{ Name = 'truncated-eocd'; Expect = 'reject'; MustContain = @('CONTAINER-UNREADABLE'); Build = {
+    @{ Name = 'truncated-eocd'; Expect = 'reject'; MustContain = @('CONT-UNREADABLE'); Build = {
         param($Root)
         $p = Join-Path $Root 'truncated-eocd.ntlmod'
         New-ZipFixture -Path $p -Entries @(E 'ntlmod.json' $M2; E 'assets/hello.txt' (U 'hello'))
@@ -757,7 +953,7 @@ $cases = @(
         [System.IO.File]::WriteAllBytes($p, $bytes)
         return $p
     } }
-    @{ Name = 'forged-eocd'; Expect = 'reject'; MustContainAny = @('CONTAINER-UNREADABLE', 'CONT-CENTRAL-MISMATCH'); Build = {
+    @{ Name = 'forged-eocd'; Expect = 'reject'; MustContainAny = @('CONT-UNREADABLE', 'CONT-CENTRAL-MISMATCH'); Build = {
         param($Root)
         $p = Join-Path $Root 'forged-eocd.ntlmod'
         New-ZipFixture -Path $p -Entries @(E 'ntlmod.json' $M2)

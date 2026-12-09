@@ -229,6 +229,34 @@ bytes / text
 
 Writer 不做 Schema/语义校验；调用方必须先把文本交给 `NtlmodManifestReader` 并确认 `Ok`。Writer 对空 `id`、非法版本等不阻塞，属于“宁可写出、由 Reader 拒绝”的分工。
 
+### 8.3 空对象与空数组的规范化（P3-R3 实测）
+
+模型无法区分“显式空”与“缺席”：空版本约束投影为 `MinText`/`MaxText` 均为 `null` 的约束模型，空数组投影为空集合。Writer 因此把下列输入规范化为固定输出；规范化**不改变语义**，只消除表示差异：
+
+| 输入 | 规范化输出 | 语义 |
+|---|---|---|
+| `compatibility: {}` | `"compatibility": {}` | 外层对象存在即保留 |
+| `compatibility: {"neutraled": {}}` | `"compatibility": {}`（省略 `neutraled`） | 空约束 = 无约束 |
+| `compatibility: {"game": {"versions": {}}}` | `"compatibility": {"game": {}}`（省略 `versions`） | 空约束 = 无约束 |
+| `compatibility: {"game": {"chapters": []}}` | `"compatibility": {"game": {}}` | 空数组 = 无条目；`game` 存在即保留 |
+| `resources: []` / `dependencies: []` / `conflicts: []` | 省略该键 | 空数组 = 无条目 |
+| `environment: {}` / `environment: {"os": []}` | `"environment": {}` | 对象存在即保留；空数组省略 |
+| `extra: {}` | `"extra": {}` | 扩展对象存在即保留 |
+| `author: {}` | **Schema 拒绝**：exit 3，`ntlmod-manifest-schema-violation`，Pointer `/author` | `author.name` 必填且 1–128；不属于可规范化的空对象 |
+
+规则：
+
+1. 空数组（`resources`、`dependencies`、`conflicts`、`game.chapters`、`environment.os`）一律省略对应键；不得写成 `[]` 之外的填充值。
+2. 空版本约束（`neutraled`、`game.versions`）省略；`compatibility` 与 `game` 只要在输入中出现就保留为对象（空则 `{}`）。
+3. `environment`、`extra` 出现即保留，空则 `{}`。
+4. 规范化幂等：Reader→Writer→Reader 后模型字段保持；再序列化字节不变（测试 `empty-nested-roundtrip-deterministic`）。
+5. 语义等价：空约束表示无约束，空数组表示无条目；规范化不得引入默认值（不写 `os: ["windows"]`、不写 `appId`）。
+6. 本节的“显式空被丢弃”是**有意设计**，不是隐式丢失：Reader 不暴露 presence 标志，Writer 无法区分。若未来要求字节层保留显式空，需提升 `manifestVersion` 或增加 presence 语义（见 M-10）。
+
+实测样例（`OBSERVE empty-nested-serialized`）：
+
+`{ "manifestVersion": 2, "id": "empty.nested", "name": "Empty nested", "version": "1.0.0", "compatibility": { "game": {} }, "environment": {}, "extra": {} }`
+
 ## 9. 诊断码与退出码
 
 ### 9.1 退出码
@@ -313,21 +341,23 @@ Writer 不做 Schema/语义校验；调用方必须先把文本交给 `NtlmodMan
 | M-07 | v1 `mod.json` 的兼容期限 | 未定 | Task142 迁移 |
 | M-08 | 容器 `containerVersion` 字段是否引入 | D-11 未决 | 两级版本正交 |
 | M-09 | SemVer 数值标识符的表示与公开 API | P3-R2 采用任意精度 `BigInteger` 并移除 9 位上限；`NtlmodSemVer.Major/Minor/Patch` 由 `int` 改为 `BigInteger` 属公开 API 变更 | 仓库外消费者需重新编译；若必须保持 `int`，需退回位数上限或另提供字符串 API |
+| M-10 | 显式空对象/空数组是否需在字节层保留 | 当前规范化为省略（§8.3）；Reader 不暴露 presence 标志 | 若未来要求“显式空”与“缺席”可区分，需提升 `manifestVersion` 或增加 presence 语义；当前无消费者依赖该区别 |
 
 **阻塞项（不因本契约而关闭）**：B-03 项目锁、B-10 所有权/命名、B-11 排序键仍阻塞；本契约未批准任何 Owner 决策，也未冻结任何 P2 决策。
 
-## 12. 测试证据（P3-R1 / P3-R2 实测）
+## 12. 测试证据（P3-R1 / P3-R2 / P3-R3 实测）
 
 | 项 | 命令 | 结果 |
 |---|---|---|
 | 契约测试（P3-R1） | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-manifest-test.ps1` | `RESULT: OK checks=194 failures=0`，exit 0 |
-| 契约测试（P3-R2 当前） | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-manifest-test.ps1` | `RESULT: OK checks=254 failures=0`，exit 0 |
+| 契约测试（P3-R2） | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-manifest-test.ps1` | `RESULT: OK checks=254 failures=0`，exit 0 |
+| 契约测试（P3-R3 当前） | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-manifest-test.ps1` | `RESULT: OK checks=270 failures=0`，exit 0 |
 | builder 构建（P3-R2） | `dotnet build builder\Neutraled.Builder.csproj -c Release`（`NTL_UTMT_DIR` 指向游戏 UTMT） | 39 个警告 / 0 个错误，exit 0；警告均在既有文件（Program.cs、Installer.cs 等），`Ntlmod*` 0 条 |
 | 容器原型 | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-container-test.ps1` | `RESULT: OK checks=22 failures=0`，exit 0 |
 
 测试环境：Windows、PowerShell 5.1、.NET SDK 9.0.320（用户级）、JsonSchema.Net 9.7.1。测试项目只链接 `JsonText.cs`、`ProjectFileReader.cs`、`NtlmodVersion.cs`、`NtlmodManifest.cs`、`NtlmodManifestValidation.cs`，不接触游戏目录、真实项目树或用户文件。
 
-覆盖清单：Schema available/dialect/元校验；11 个 Schema 有效示例；6 类拒绝；21 个 fixture 的 exit/code/layer；内联文本与字节边界；Writer 确定性与键序；嵌套未知字段逐层保留（模型/Writer/往返/重复往返稳定/已知字段优先）；SemVer 任意精度（10/50 位、int.MaxValue 边界、前导零、预发布/build、比较顺序、极值 `^` 与 `~` 不溢出、清单往返）；范围文法；18 项路径规则；不修改输入；字节长度；无静态污染。
+覆盖清单：Schema available/dialect/元校验；11 个 Schema 有效示例；6 类拒绝；21 个 fixture 的 exit/code/layer；内联文本与字节边界；Writer 确定性与键序；嵌套未知字段逐层保留（模型/Writer/往返/重复往返稳定/已知字段优先）；SemVer 任意精度（10/50 位、int.MaxValue 边界、前导零、预发布/build、比较顺序、极值 `^` 与 `~` 不溢出、清单往返）；范围文法；18 项路径规则；不修改输入；字节长度；无静态污染；显式空嵌套对象与空数组的规范化（§8.3：空 compatibility/空版本约束/空 environment/空 extra/空数组省略/空 author 由 Schema 拒绝/往返幂等）。
 
 ## 13. 变更记录
 
@@ -335,3 +365,4 @@ Writer 不做 Schema/语义校验；调用方必须先把文本交给 `NtlmodMan
 |---|---|---|
 | ntlmod-manifest/0.1.0-proposed | 2026-12-09 | P3-R1 初稿：五层流水线、Schema 嵌入、字段表、未知字段、确定性序列化、诊断码、测试证据。 |
 | ntlmod-manifest/0.1.0-proposed (r2) | 2026-12-09 | P3-R2（仍为 **Proposed — Not Approved — Not Frozen**）：B1 嵌套未知字段按 Proposed 方向保留并新增 `ntlmod-manifest-unknown-nested-field`（§6.8.3/§7/§9.2，M-01 仍未批准）；B2 SemVer 数值标识符移除 9 位上限、改用任意精度且 `^` 与 `~` 上界不回绕（§6.3 第 2 条，M-09）；§11/§12 同步。Schema `additionalProperties` 策略未改变。 |
+| ntlmod-manifest/0.1.0-proposed (r3) | 2026-12-10 | P3-R3（仍为 **Proposed — Not Approved — Not Frozen**）：新增 §8.3 空对象与空数组规范化（空版本约束/空数组省略；`compatibility`/`game`/`environment`/`extra` 存在即保留；空 `author` 由 Schema 拒绝）与 M-10；测试 254→270。SemVer、未知字段与 Schema 策略未变。 |

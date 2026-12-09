@@ -177,6 +177,10 @@ internal static class Program
         Check(Sha256(valid) == before, "reader/valid-input-unchanged", "sha changed");
         Check(Directory.GetFiles(dir).Length == 1, "reader/valid-no-files-created", "files=" + Directory.GetFiles(dir).Length);
         Check(r.Entries.Any(e => e.RawName == "ntlmod.json" && e.IsManifest), "reader/valid-manifest-entry-flagged");
+        Check(r.Entries.First(e => e.RawName == "assets/a.png").GeneralPurposeFlags == 0,
+            "reader/flags-exposed-zero");
+        Check(!r.Entries.First(e => e.RawName == "assets/a.png").UsesDataDescriptor,
+            "reader/flags-data-descriptor-exposed-false");
 
         // ReadEntryData: valid read, directory refusal, encrypted refusal, read limit.
         using (var stream = File.OpenRead(valid))
@@ -294,7 +298,9 @@ internal static class Program
         });
         var dr2 = NtlmodContainerReader.Open(duplicateManifest);
         Check(dr2.ExitCode == 3 && dr2.HasCode(NtlmodContainerCodes.DupPath), "reader/manifest-duplicate-dup", Dump(dr2));
-        Check(dr2.HasCode(NtlmodContainerCodes.ManifestDuplicate), "reader/manifest-duplicate-code", Dump(dr2));
+        // Two root manifest candidates are necessarily duplicate paths (or case collisions) and are
+        // rejected at L1, so the manifest layer never runs and cannot emit CONT-MANIFEST-DUPLICATE.
+        Check(!dr2.HasCode(NtlmodContainerCodes.ManifestDuplicate), "reader/manifest-duplicate-l1-precedence", Dump(dr2));
 
         var caseVariant = WriteContainer(dir, "manifest-case.ntlmod", new[]
         {
@@ -477,6 +483,197 @@ internal static class Program
         });
         var bur = NtlmodContainerReader.Open(badUtf8Name);
         Check(bur.ExitCode == 3 && bur.HasCode(NtlmodContainerCodes.NameEncoding), "reader/bad-utf8-name", Dump(bur));
+
+        // ---------------------------------------------------------------- P3-R3 A1: reserved path characters
+
+        // Windows-reserved characters are rejected in any path segment. ':' also covers NTFS alternate
+        // data streams ("assets/file.txt:payload"), which must never be accepted as an asset name.
+        PathCase(dir, "path-reserved-ads.ntlmod", "assets/file.txt:payload", NtlmodContainerCodes.NameReservedChar);
+        PathCase(dir, "path-reserved-question.ntlmod", "assets/a?.png", NtlmodContainerCodes.NameReservedChar);
+        PathCase(dir, "path-reserved-pipe.ntlmod", "assets/a|b.png", NtlmodContainerCodes.NameReservedChar);
+        PathCase(dir, "path-reserved-lt.ntlmod", "assets/a<b.png", NtlmodContainerCodes.NameReservedChar);
+        PathCase(dir, "path-reserved-gt.ntlmod", "assets/a>b.png", NtlmodContainerCodes.NameReservedChar);
+        PathCase(dir, "path-reserved-quote.ntlmod", "assets/a\"b.png", NtlmodContainerCodes.NameReservedChar);
+        PathCase(dir, "path-reserved-star.ntlmod", "assets/a*b.png", NtlmodContainerCodes.NameReservedChar);
+        PathCase(dir, "path-reserved-mid-segment.ntlmod", "assets/sub:stream/x.png", NtlmodContainerCodes.NameReservedChar);
+
+        // ---------------------------------------------------------------- P3-R3 A2: flags and local headers
+
+        // Data descriptors (bit 3) are rejected outright: the reader never parses the trailing descriptor.
+        var dataDescriptor = WriteContainer(dir, "flags-data-descriptor.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, Flags = 0x0008 },
+        });
+        var ddr = NtlmodContainerReader.Open(dataDescriptor);
+        Check(ddr.ExitCode == 3 && ddr.HasCode(NtlmodContainerCodes.EntryDataDescriptor),
+            "reader/flags-data-descriptor", Dump(ddr));
+
+        var strongEncryption = WriteContainer(dir, "flags-strong-encryption.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, Flags = 0x0040 },
+        });
+        var ser = NtlmodContainerReader.Open(strongEncryption);
+        Check(ser.ExitCode == 3 && ser.HasCode(NtlmodContainerCodes.EntryStrongEncryption),
+            "reader/flags-strong-encryption", Dump(ser));
+
+        var maskedHeader = WriteContainer(dir, "flags-masked-header.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, Flags = 0x2000 },
+        });
+        var mhr = NtlmodContainerReader.Open(maskedHeader);
+        Check(mhr.ExitCode == 3 && mhr.HasCode(NtlmodContainerCodes.EntryMaskedHeader),
+            "reader/flags-masked-header", Dump(mhr));
+
+        var unknownFlag = WriteContainer(dir, "flags-unknown.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, Flags = 0x0010 },
+        });
+        var ufr = NtlmodContainerReader.Open(unknownFlag);
+        Check(ufr.ExitCode == 3 && ufr.HasCode(NtlmodContainerCodes.EntryFlags),
+            "reader/flags-unknown", Dump(ufr));
+
+        // UTF-8 name flag (bit 11): a non-ASCII name must set it; marked UTF-8 names are accepted.
+        var utf8Missing = WriteContainer(dir, "name-utf8-missing.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            E("assets/caf\u00E9.png", new byte[] { 1 }),
+        });
+        var umr = NtlmodContainerReader.Open(utf8Missing);
+        Check(umr.ExitCode == 3 && umr.HasCode(NtlmodContainerCodes.NameEncoding),
+            "reader/name-utf8-missing-flag", Dump(umr));
+
+        var utf8Marked = WriteContainer(dir, "name-utf8-flagged.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/caf\u00E9.png", Data = new byte[] { 1 }, Flags = 0x0800 },
+        });
+        var ufm = NtlmodContainerReader.Open(utf8Marked);
+        Check(ufm.ExitCode == 0, "reader/name-utf8-flagged", Dump(ufm));
+
+        // Local header cross-check for entries without bit 3: name, flags, method, CRC and sizes.
+        var localFlagsMismatch = WriteContainer(dir, "local-header-flags.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, LocalFlags = 0x0800 },
+        });
+        var lfr = NtlmodContainerReader.Open(localFlagsMismatch);
+        Check(lfr.ExitCode == 3 && lfr.HasCode(NtlmodContainerCodes.CentralMismatch),
+            "reader/local-header-flags", Dump(lfr));
+
+        var localMethodMismatch = WriteContainer(dir, "local-header-method.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, Method = 8, LocalMethod = 0 },
+        });
+        var lmr = NtlmodContainerReader.Open(localMethodMismatch);
+        Check(lmr.ExitCode == 3 && lmr.HasCode(NtlmodContainerCodes.CentralMismatch),
+            "reader/local-header-method", Dump(lmr));
+
+        var localNameMismatch = WriteContainer(dir, "local-header-name.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, LocalNameBytes = Encoding.UTF8.GetBytes("assets/b.bin") },
+        });
+        var lnr = NtlmodContainerReader.Open(localNameMismatch);
+        Check(lnr.ExitCode == 3 && lnr.HasCode(NtlmodContainerCodes.CentralMismatch),
+            "reader/local-header-name", Dump(lnr));
+
+        var localCrcMismatch = WriteContainer(dir, "local-header-crc.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, LocalCrc = 0 },
+        });
+        var lcr = NtlmodContainerReader.Open(localCrcMismatch);
+        Check(lcr.ExitCode == 3 && lcr.HasCode(NtlmodContainerCodes.CrcMismatch),
+            "reader/local-header-crc", Dump(lcr));
+
+        var localSizeMismatch = WriteContainer(dir, "local-header-size.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, LocalUncompressed = 7 },
+        });
+        var lsr = NtlmodContainerReader.Open(localSizeMismatch);
+        Check(lsr.ExitCode == 3 && lsr.HasCode(NtlmodContainerCodes.SizeMismatch),
+            "reader/local-header-size", Dump(lsr));
+
+        // ---------------------------------------------------------------- P3-R3 A3: layout ranges and overlap
+
+        var gap = WriteContainerBytes(dir, "layout-gap.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            E("assets/a.bin", new byte[] { 1, 2 }),
+        }, gapBeforeEocd: 4);
+        var gr = NtlmodContainerReader.Open(gap);
+        Check(gr.ExitCode == 3 && gr.HasCode(NtlmodContainerCodes.CentralGap),
+            "reader/layout-central-gap", Dump(gr));
+
+        var cdSizeOverrun = WriteContainerBytes(dir, "layout-cd-size.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            E("assets/a.bin", new byte[] { 1, 2 }),
+        }, cdSizeExtra: 4);
+        var csr = NtlmodContainerReader.Open(cdSizeOverrun);
+        Check(csr.ExitCode == 3
+              && (csr.HasCode(NtlmodContainerCodes.CentralMismatch) || csr.HasCode(NtlmodContainerCodes.CentralGap)),
+            "reader/layout-cd-size-overrun", Dump(csr));
+
+        // Declared compressed length of one entry reaches into the next entry's local header.
+        var overlap = WriteContainer(dir, "layout-overlap.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, CompressedOverride = 9 },
+            E("assets/b.bin", new byte[] { 1, 2 }),
+        });
+        var ovr = NtlmodContainerReader.Open(overlap);
+        Check(ovr.ExitCode == 3 && ovr.HasCode(NtlmodContainerCodes.EntryOverlap),
+            "reader/layout-entry-overlap", Dump(ovr));
+
+        // A local-header offset that lands outside the local-entry area (here: far beyond the file).
+        var outOfRange = WriteContainer(dir, "layout-range.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, LocalHeaderOffsetOverride = 0x7FFFFFF0 },
+        });
+        var orr = NtlmodContainerReader.Open(outOfRange);
+        Check(orr.ExitCode == 3 && orr.HasCode(NtlmodContainerCodes.EntryRange),
+            "reader/layout-local-offset-out-of-range", Dump(orr));
+
+        // ---------------------------------------------------------------- P3-R3 A5: fatal vs manifest priority
+
+        // A structural fatal keeps the entry list for diagnosis but must never resolve a manifest.
+        var structuralFatal = WriteContainer(dir, "structural-fatal-manifest.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            E("../evil.txt", new byte[] { 1 }),
+        });
+        var sfr = NtlmodContainerReader.Open(structuralFatal);
+        Check(sfr.ExitCode == 3 && sfr.HasCode(NtlmodContainerCodes.NameTraversal),
+            "reader/structural-fatal-exit-3", Dump(sfr));
+        Check(!sfr.Ok, "reader/structural-fatal-not-ok", Dump(sfr));
+        Check(sfr.Manifest is null, "reader/structural-fatal-manifest-null", DumpManifest(sfr.Manifest));
+        Check(sfr.ManifestEntryName is null, "reader/structural-fatal-manifest-name-null",
+            "name=" + sfr.ManifestEntryName);
+        Check(sfr.Entries.Count == 2, "reader/structural-fatal-entries-kept", "entries=" + sfr.Entries.Count);
+
+        // Root ntlmod.json and root mod.json: v2 wins with a warning; legacy mode is not entered.
+        var manifestPriority = WriteContainer(dir, "manifest-priority.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            E("mod.json", "{\"id\":\"legacy.test\",\"name\":\"Legacy\"}"),
+            E("assets/a.png", new byte[] { 1 }),
+        });
+        var mpr = NtlmodContainerReader.Open(manifestPriority);
+        Check(mpr.ExitCode == 0, "reader/manifest-priority-exit-0", Dump(mpr));
+        Check(mpr.HasCode(NtlmodContainerCodes.ManifestPriority), "reader/manifest-priority-warning", Dump(mpr));
+        Check(!mpr.HasCode(NtlmodContainerCodes.LegacyModJson), "reader/manifest-priority-not-legacy-mode", Dump(mpr));
+        Check(mpr.Manifest is not null && mpr.Manifest.Ok, "reader/manifest-priority-manifest-ok",
+            DumpManifest(mpr.Manifest));
+        Check(mpr.ManifestEntryName == "ntlmod.json" && !mpr.ManifestIsLegacy,
+            "reader/manifest-priority-v2-wins", "name=" + mpr.ManifestEntryName + " legacy=" + mpr.ManifestIsLegacy);
     }
 
     private static void PathCase(string dir, string fileName, string entryName, string expectedCode)
@@ -567,7 +764,32 @@ internal static class Program
         Check(!brokenIndex.IsUsable, "index/broken-not-usable", "exit=" + brokenContainer.ExitCode);
         Check(brokenIndex.Records.Count == 2, "index/broken-records-present", "count=" + brokenIndex.Records.Count);
         Check(brokenIndex.Records.All(r => !r.ContentVerified), "index/broken-unverified");
-        Check(brokenIndex.Diagnostics.Count == 0, "index/broken-no-declaration-diagnostics", "diags=" + brokenIndex.Diagnostics.Count);
+        Check(brokenIndex.Records.All(r => r.Status == NtlmodResourceStatus.Unverified),
+            "index/broken-records-unverified", string.Join(",", brokenIndex.Records.Select(r => r.Status)));
+        // Container-level errors stay visible through the index instead of being dropped.
+        Check(brokenIndex.Diagnostics.Any(d => d.Code == NtlmodContainerCodes.ManifestJson),
+            "index/broken-container-diagnostic-visible",
+            string.Join(",", brokenIndex.Diagnostics.Select(d => d.Code)));
+
+        // Entry-level fatal (local header mismatch) must reach the record, not just the container.
+        var localHeader = WriteContainer(dir, "index-local-header.ntlmod", new[]
+        {
+            E("ntlmod.json", manifest),
+            new ZipBuilder.Entry { Name = "assets/a.png", Data = new byte[] { 1, 2, 3 }, LocalCrc = 0 },
+        });
+        var localHeaderContainer = NtlmodContainerReader.Open(localHeader);
+        var localHeaderIndex = NtlmodResourceIndex.Build(localHeaderContainer);
+        var localHeaderRecord = localHeaderIndex.Records.Single(r => r.RawPath == "assets/a.png");
+        Check(localHeaderRecord.Status == NtlmodResourceStatus.Rejected, "index/entry-fatal-rejected",
+            "status=" + localHeaderRecord.Status);
+        Check(localHeaderRecord.DiagnosticCodes.Contains(NtlmodContainerCodes.CrcMismatch),
+            "index/entry-fatal-code", string.Join(",", localHeaderRecord.DiagnosticCodes));
+        Check(!localHeaderIndex.IsUsable, "index/entry-fatal-not-usable", "exit=" + localHeaderContainer.ExitCode);
+        Check(!localHeaderIndex.Records.Any(r => r.Status == NtlmodResourceStatus.Ok),
+            "index/entry-fatal-no-ok-records", string.Join(",", localHeaderIndex.Records.Select(r => r.Status)));
+        Check(localHeaderIndex.Diagnostics.All(d => d.Code != NtlmodContainerCodes.CrcMismatch),
+            "index/entry-diagnostic-not-duplicated",
+            string.Join(",", localHeaderIndex.Diagnostics.Select(d => d.Code)));
 
         var nullIndex = NtlmodResourceIndex.Build(null);
         Check(!nullIndex.IsUsable && nullIndex.Diagnostics.Count == 1, "index/null-result-rejected");
@@ -601,10 +823,10 @@ internal static class Program
         WriteContainerBytes(dir, fileName, entries, zip64Eocd: zip64Eocd);
 
     private static string WriteContainerBytes(string dir, string fileName, IReadOnlyList<ZipBuilder.Entry> entries,
-        bool zip64Eocd = false, long? cdOffsetOverride = null)
+        bool zip64Eocd = false, long? cdOffsetOverride = null, int gapBeforeEocd = 0, long? cdSizeExtra = null)
     {
         var path = Path.Combine(dir, fileName);
-        File.WriteAllBytes(path, ZipBuilder.Build(entries, zip64Eocd, cdOffsetOverride));
+        File.WriteAllBytes(path, ZipBuilder.Build(entries, zip64Eocd, cdOffsetOverride, gapBeforeEocd, cdSizeExtra));
         return path;
     }
 
@@ -630,6 +852,18 @@ internal sealed class ZipBuilder
         public long? UncompressedOverride;
         public uint ExternalAttributes;
         public byte[] Extra = Array.Empty<byte>();
+
+        // Local-header overrides: the central directory keeps the canonical values while the local
+        // header can be made inconsistent on purpose (P3-R3 A2 corruption fixtures).
+        public ushort? LocalFlags;
+        public ushort? LocalMethod;
+        public uint? LocalCrc;
+        public long? LocalCompressed;
+        public long? LocalUncompressed;
+        public byte[]? LocalNameBytes;
+
+        // Central-directory local-header offset override (P3-R3 A3 out-of-range fixtures).
+        public long? LocalHeaderOffsetOverride;
     }
 
     private static readonly uint[] Table = CreateTable();
@@ -654,7 +888,8 @@ internal sealed class ZipBuilder
         return crc ^ 0xFFFFFFFFu;
     }
 
-    public static byte[] Build(IReadOnlyList<Entry> entries, bool zip64Eocd = false, long? cdOffsetOverride = null)
+    public static byte[] Build(IReadOnlyList<Entry> entries, bool zip64Eocd = false, long? cdOffsetOverride = null,
+        int gapBeforeEocd = 0, long? cdSizeExtra = null)
     {
         using var memory = new MemoryStream();
         using var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true);
@@ -665,18 +900,23 @@ internal sealed class ZipBuilder
             var crc = entry.OverrideCrc ? entry.Crc : Crc(entry.Data);
             var compressed = entry.CompressedOverride ?? payload.Length;
             var uncompressed = entry.UncompressedOverride ?? entry.Data.Length;
-            var nameBytes = entry.NameBytes ?? Encoding.UTF8.GetBytes(entry.Name);
+            var nameBytes = entry.LocalNameBytes ?? entry.NameBytes ?? Encoding.UTF8.GetBytes(entry.Name);
+            var localFlags = entry.LocalFlags ?? entry.Flags;
+            var localMethod = entry.LocalMethod ?? entry.Method;
+            var localCrc = entry.LocalCrc ?? crc;
+            var localCompressed = entry.LocalCompressed ?? compressed;
+            var localUncompressed = entry.LocalUncompressed ?? uncompressed;
             offsets.Add(memory.Position);
 
             writer.Write(0x04034b50u);
             writer.Write((ushort)20);
-            writer.Write(entry.Flags);
-            writer.Write(entry.Method);
+            writer.Write(localFlags);
+            writer.Write(localMethod);
             writer.Write((ushort)0);
             writer.Write((ushort)0);
-            writer.Write(crc);
-            writer.Write((uint)compressed);
-            writer.Write((uint)uncompressed);
+            writer.Write(localCrc);
+            writer.Write((uint)localCompressed);
+            writer.Write((uint)localUncompressed);
             writer.Write((ushort)nameBytes.Length);
             writer.Write((ushort)entry.Extra.Length);
             writer.Write(nameBytes);
@@ -710,20 +950,21 @@ internal sealed class ZipBuilder
             writer.Write((ushort)0);
             writer.Write((ushort)0);
             writer.Write(entry.ExternalAttributes);
-            writer.Write((uint)offsets[i]);
+            writer.Write((uint)(entry.LocalHeaderOffsetOverride ?? offsets[i]));
             writer.Write(nameBytes);
             writer.Write(entry.Extra);
         }
 
         var cdSize = memory.Position - cdStart;
         var cdOffset = cdOffsetOverride ?? cdStart;
+        for (var i = 0; i < gapBeforeEocd; i++) writer.Write((byte)0);
         var count = zip64Eocd ? (ushort)0xFFFF : (ushort)entries.Count;
         writer.Write(0x06054b50u);
         writer.Write((ushort)0);
         writer.Write((ushort)0);
         writer.Write(count);
         writer.Write(count);
-        writer.Write((uint)cdSize);
+        writer.Write((uint)(cdSize + (cdSizeExtra ?? 0)));
         writer.Write((uint)cdOffset);
         writer.Write((ushort)0);
         writer.Flush();

@@ -35,6 +35,9 @@ public static class NtlmodContainerCodes
 
     // L1 - entry set rejected before any extraction.
     public const string CentralMismatch = "CONT-CENTRAL-MISMATCH";
+    public const string CentralGap = "CONT-CENTRAL-GAP";
+    public const string EntryRange = "CONT-ENTRY-RANGE";
+    public const string EntryOverlap = "CONT-ENTRY-OVERLAP";
     public const string EntryCount = "CONT-ENTRY-COUNT";
     public const string NameEmpty = "CONT-NAME-EMPTY";
     public const string NameTooLong = "CONT-NAME-TOO-LONG";
@@ -45,6 +48,7 @@ public static class NtlmodContainerCodes
     public const string NameDrive = "CONT-NAME-DRIVE";
     public const string NameUnc = "CONT-NAME-UNC";
     public const string NameControl = "CONT-NAME-CONTROL";
+    public const string NameReservedChar = "CONT-NAME-RESERVED-CHAR";
     public const string NameDevice = "CONT-NAME-DEVICE";
     public const string NameTrailingSpace = "CONT-NAME-TRAILING-SPACE";
     public const string NameTrailingDot = "CONT-NAME-TRAILING-DOT";
@@ -57,6 +61,10 @@ public static class NtlmodContainerCodes
     public const string DirMarkerMismatch = "CONT-DIR-MARKER";
     public const string EntryMethod = "CONT-ENTRY-METHOD";
     public const string EntryEncrypted = "CONT-ENTRY-ENCRYPTED";
+    public const string EntryStrongEncryption = "CONT-ENTRY-STRONG-ENCRYPT";
+    public const string EntryMaskedHeader = "CONT-ENTRY-MASKED-HEADER";
+    public const string EntryDataDescriptor = "CONT-ENTRY-DATA-DESCRIPTOR";
+    public const string EntryFlags = "CONT-ENTRY-FLAGS";
     public const string EntrySymlink = "CONT-ENTRY-SYMLINK";
     public const string EntrySize = "CONT-ENTRY-SIZE";
     public const string TotalSize = "CONT-TOTAL-SIZE";
@@ -114,6 +122,7 @@ public sealed class NtlmodContainerEntry
     public required string NormalizedName { get; init; }
     public required NtlmodContainerEntryKind Kind { get; init; }
     public int CompressionMethod { get; init; }
+    public ushort GeneralPurposeFlags { get; init; }
     public bool Encrypted { get; init; }
     public bool IsSymlink { get; init; }
     public bool UsesZip64 { get; init; }
@@ -128,6 +137,7 @@ public sealed class NtlmodContainerEntry
 
     public bool HasError => Diagnostics.Any(d => d.Severity == NtlmodContainerSeverity.Error);
     public bool HasWarning => Diagnostics.Any(d => d.Severity == NtlmodContainerSeverity.Warning);
+    public bool UsesDataDescriptor => (GeneralPurposeFlags & 0x0008) != 0;
 }
 
 /// <summary>Limits applied before and during reading (contract §7.2, D-05 Proposed).</summary>
@@ -179,6 +189,13 @@ public static class NtlmodContainerReader
     private const ushort Zip64ExtraFieldId = 0x0001;
     private const ushort Utf8NameFlag = 0x0800;
     private const ushort EncryptedFlag = 0x0001;
+    private const ushort CompressionOptionFlags = 0x0006;
+    private const ushort DataDescriptorFlag = 0x0008;
+    private const ushort PatchedDataFlag = 0x0020;
+    private const ushort StrongEncryptionFlag = 0x0040;
+    private const ushort MaskedLocalHeaderFlag = 0x2000;
+    private const int DataDescriptorReserveBytes = 16;
+    private static readonly char[] ReservedNameChars = { '<', '>', ':', '"', '|', '?', '*' };
     private const int EndOfCentralDirectorySize = 22;
     private const int MaxCommentSize = 65535;
 
@@ -260,31 +277,48 @@ public static class NtlmodContainerReader
             return Result(sourceLabel, fileLength, false, false, diagnostics, entries, null, null, false);
         }
 
-        ValidateLocalHeaders(stream, entries, diagnostics);
-        var v2 = LocateManifest(entries, diagnostics);
+        ValidateLayout(stream, eocd, entries, diagnostics);
+
+        // A structural failure (L0/L1) means the entry set is not trustworthy. Keep the partial entry list
+        // for diagnostics, but never resolve or read the manifest from it: Ok stays false, ExitCode stays 3
+        // and Manifest stays null (contract §9.1; no silent downgrade).
         NtlmodManifestReadResult? manifest = null;
-        var manifestName = v2?.RawName;
+        string? manifestName = null;
         var legacy = false;
-        if (v2 is not null)
+        if (!diagnostics.Any(d => d.Fatal))
         {
-            manifest = ReadManifest(stream, v2, limits, diagnostics);
-        }
-        else if (TryLocateLegacyManifest(entries, out var legacyEntry, diagnostics))
-        {
-            legacy = true;
-            manifestName = legacyEntry!.RawName;
-            diagnostics.Add(new NtlmodContainerDiagnostic
+            var v2 = LocateManifest(entries, diagnostics);
+            var hasLegacy = TryLocateLegacyManifest(entries, out var legacyEntry, diagnostics);
+            if (v2 is not null)
             {
-                Code = NtlmodContainerCodes.LegacyModJson,
-                Severity = NtlmodContainerSeverity.Warning,
-                Entry = legacyEntry.RawName,
-                Message = "legacy v1 mod.json; accepted in read-only compatibility mode",
-            });
-        }
-        else
-        {
-            diagnostics.Add(Fatal(NtlmodContainerCodes.ManifestMissing, null,
-                "container has no root ntlmod.json and no legacy root mod.json"));
+                if (hasLegacy)
+                    diagnostics.Add(new NtlmodContainerDiagnostic
+                    {
+                        Code = NtlmodContainerCodes.ManifestPriority,
+                        Severity = NtlmodContainerSeverity.Warning,
+                        Entry = legacyEntry!.RawName,
+                        Message = "root ntlmod.json and root mod.json both exist; the v2 manifest wins and mod.json is ignored",
+                    });
+                manifestName = v2.RawName;
+                manifest = ReadManifest(stream, v2, limits, diagnostics);
+            }
+            else if (hasLegacy)
+            {
+                legacy = true;
+                manifestName = legacyEntry!.RawName;
+                diagnostics.Add(new NtlmodContainerDiagnostic
+                {
+                    Code = NtlmodContainerCodes.LegacyModJson,
+                    Severity = NtlmodContainerSeverity.Warning,
+                    Entry = legacyEntry.RawName,
+                    Message = "legacy v1 mod.json; accepted in read-only compatibility mode",
+                });
+            }
+            else
+            {
+                diagnostics.Add(Fatal(NtlmodContainerCodes.ManifestMissing, null,
+                    "container has no root ntlmod.json and no legacy root mod.json"));
+            }
         }
 
         return Result(sourceLabel, fileLength, true, false, diagnostics, entries, manifest, manifestName, legacy);
@@ -301,6 +335,7 @@ public static class NtlmodContainerReader
         if (!stream.CanRead || !stream.CanSeek) { error = "stream is not readable/seekable"; return null; }
         if (entry.Kind == NtlmodContainerEntryKind.Directory) { error = "entry is a directory"; return null; }
         if (entry.Encrypted) { error = "entry is encrypted"; return null; }
+        if (entry.UsesDataDescriptor) { error = "entry uses a data descriptor"; return null; }
         if (entry.CompressionMethod != 0 && entry.CompressionMethod != 8) { error = "unsupported compression method " + entry.CompressionMethod; return null; }
         if (entry.UncompressedLength > maxBytes) { error = "entry exceeds the read limit"; return null; }
 
@@ -408,7 +443,7 @@ public static class NtlmodContainerReader
 
     private readonly struct EndOfCentralDirectory
     {
-        public EndOfCentralDirectory(int entriesThisDisk, int totalEntries, long cdSize, long cdOffset, bool isZip64, int commentLength)
+        public EndOfCentralDirectory(int entriesThisDisk, int totalEntries, long cdSize, long cdOffset, bool isZip64, int commentLength, long eocdOffset)
         {
             EntriesThisDisk = entriesThisDisk;
             TotalEntries = totalEntries;
@@ -416,6 +451,7 @@ public static class NtlmodContainerReader
             CdOffset = cdOffset;
             IsZip64 = isZip64;
             CommentLength = commentLength;
+            EocdOffset = eocdOffset;
         }
 
         public int EntriesThisDisk { get; }
@@ -424,6 +460,7 @@ public static class NtlmodContainerReader
         public long CdOffset { get; }
         public bool IsZip64 { get; }
         public int CommentLength { get; }
+        public long EocdOffset { get; }
     }
 
     private static bool TryReadEndOfCentralDirectory(Stream stream, long fileLength, out EndOfCentralDirectory eocd, out string? error)
@@ -448,7 +485,8 @@ public static class NtlmodContainerReader
             var isZip64 = entriesThisDisk == 0xFFFF || totalEntries == 0xFFFF
                 || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF
                 || HasZip64EndRecord(stream, fileLength);
-            eocd = new EndOfCentralDirectory(entriesThisDisk, totalEntries, cdSize, cdOffset, isZip64, commentLength);
+            var eocdOffset = fileLength - scanLength + i;
+            eocd = new EndOfCentralDirectory(entriesThisDisk, totalEntries, cdSize, cdOffset, isZip64, commentLength, eocdOffset);
             return true;
         }
 
@@ -570,6 +608,7 @@ public static class NtlmodContainerReader
                 NormalizedName = NormalizePath(name),
                 Kind = isDirectory ? NtlmodContainerEntryKind.Directory : NtlmodContainerEntryKind.File,
                 CompressionMethod = method,
+                GeneralPurposeFlags = flags,
                 Encrypted = (flags & EncryptedFlag) != 0,
                 IsSymlink = isSymlink,
                 UsesZip64 = usesZip64,
@@ -691,6 +730,9 @@ public static class NtlmodContainerReader
                 break;
             }
         }
+        if (name.IndexOfAny(ReservedNameChars) >= 0)
+            problems.Add(Fatal(NtlmodContainerCodes.NameReservedChar, name,
+                "entry path contains a Windows reserved character (< > : \" | ? *)"));
 
         var withoutTrailingSlash = entry.Kind == NtlmodContainerEntryKind.Directory && name.EndsWith("/", StringComparison.Ordinal)
             ? name[..^1]
@@ -718,6 +760,35 @@ public static class NtlmodContainerReader
             problems.Add(Fatal(NtlmodContainerCodes.EntryMethod, name, "unsupported compression method " + entry.CompressionMethod));
         if (entry.Encrypted)
             problems.Add(Fatal(NtlmodContainerCodes.EntryEncrypted, name, "encrypted entries are not supported"));
+
+        // General-purpose bit flags are rejected unless this reader knows how to honour them. Bit 3
+        // (data descriptor) is rejected explicitly instead of guessed: a wrong descriptor parse would
+        // hide a size or CRC mismatch rather than fail closed.
+        var flags = entry.GeneralPurposeFlags;
+        if ((flags & DataDescriptorFlag) != 0)
+            problems.Add(Fatal(NtlmodContainerCodes.EntryDataDescriptor, name,
+                "entry uses a data descriptor (general-purpose bit 3); data-descriptor entries are not supported"));
+        if ((flags & StrongEncryptionFlag) != 0)
+            problems.Add(Fatal(NtlmodContainerCodes.EntryStrongEncryption, name,
+                "entry uses strong encryption (general-purpose bit 6)"));
+        if ((flags & MaskedLocalHeaderFlag) != 0)
+            problems.Add(Fatal(NtlmodContainerCodes.EntryMaskedHeader, name,
+                "entry uses masked local headers (general-purpose bit 13)"));
+        if ((flags & PatchedDataFlag) != 0)
+            problems.Add(Fatal(NtlmodContainerCodes.EntryFlags, name,
+                "entry declares patched data (general-purpose bit 5)"));
+        var unknownFlags = flags & ~(EncryptedFlag | CompressionOptionFlags | DataDescriptorFlag | PatchedDataFlag
+            | StrongEncryptionFlag | MaskedLocalHeaderFlag | Utf8NameFlag);
+        if (unknownFlags != 0)
+            problems.Add(Fatal(NtlmodContainerCodes.EntryFlags, name,
+                "entry uses unsupported general-purpose flag bits 0x" + unknownFlags.ToString("X4")));
+        if (entry.CompressionMethod != 8 && (flags & CompressionOptionFlags) != 0)
+            problems.Add(Fatal(NtlmodContainerCodes.EntryFlags, name,
+                "general-purpose compression option bits are only defined for deflate entries"));
+        if ((flags & Utf8NameFlag) == 0 && name.Any(c => c > 0x7F))
+            problems.Add(Fatal(NtlmodContainerCodes.NameEncoding, name,
+                "non-ASCII entry name is not marked with the UTF-8 name flag (general-purpose bit 11)"));
+
         if (entry.IsSymlink)
             problems.Add(Fatal(NtlmodContainerCodes.EntrySymlink, name, "symbolic-link entry is not allowed"));
         if (entry.UncompressedLength > limits.MaxEntryUncompressedBytes)
@@ -740,62 +811,170 @@ public static class NtlmodContainerReader
         return problems;
     }
 
-    private static void ValidateLocalHeaders(Stream stream, List<NtlmodContainerEntry> entries, List<NtlmodContainerDiagnostic> diagnostics)
+    /// <summary>
+    /// Validate the structural layout: the central directory must end exactly where the EOCD starts, every
+    /// local header plus its data (and reserved data-descriptor space) must fit before the central
+    /// directory, and no two entries may share bytes. All offsets are 32-bit values summed as long, so
+    /// no sum can overflow. Every failure is fatal and attached to the affected entry as well as to the
+    /// container, so the resource index can reject the matching record.
+    /// </summary>
+    private static void ValidateLayout(
+        Stream stream, EndOfCentralDirectory eocd, List<NtlmodContainerEntry> entries,
+        List<NtlmodContainerDiagnostic> diagnostics)
     {
+        if (eocd.CdOffset + eocd.CdSize != eocd.EocdOffset)
+        {
+            diagnostics.Add(Fatal(NtlmodContainerCodes.CentralGap, null,
+                "central directory occupies " + eocd.CdOffset + "+" + eocd.CdSize + " bytes but the EOCD record starts at "
+                + eocd.EocdOffset + "; archive extra data, non-standard gaps and overlaps are not supported"));
+        }
+
+        var extents = new List<(NtlmodContainerEntry Entry, long Start, long End)>(entries.Count);
         var header = new byte[30];
         foreach (var entry in entries)
         {
-            if (entry.LocalHeaderOffset <= 0 && entry.LocalHeaderOffset != 0) continue;
+            var offset = entry.LocalHeaderOffset;
+            if (offset < 0 || offset + 30 > eocd.CdOffset)
+            {
+                Report(diagnostics, entry, NtlmodContainerCodes.EntryRange,
+                    "local header at offset " + offset + " does not fit before the central directory at " + eocd.CdOffset);
+                continue;
+            }
+
             try
             {
-                stream.Seek(entry.LocalHeaderOffset, SeekOrigin.Begin);
+                stream.Seek(offset, SeekOrigin.Begin);
                 if (!ReadExactly(stream, header, 0, 30))
                 {
-                    diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, entry.RawName, "local header is truncated"));
+                    Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch, "local header is truncated");
                     continue;
-                }
-                if (BinaryPrimitives.ReadUInt32LittleEndian(header) != LocalHeaderSignature)
-                {
-                    diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, entry.RawName,
-                        "local header signature mismatch at offset " + entry.LocalHeaderOffset));
-                    continue;
-                }
-                var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(26));
-                var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(28));
-                var localNameBytes = new byte[nameLength];
-                if (!ReadExactly(stream, localNameBytes, 0, nameLength))
-                {
-                    diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, entry.RawName, "local header name is truncated"));
-                    continue;
-                }
-                string localName;
-                try
-                {
-                    localName = new UTF8Encoding(false, true).GetString(localNameBytes);
-                }
-                catch (DecoderFallbackException)
-                {
-                    diagnostics.Add(Fatal(NtlmodContainerCodes.NameEncoding, entry.RawName, "local header name is not valid UTF-8"));
-                    continue;
-                }
-                if (!string.Equals(localName, entry.RawName, StringComparison.Ordinal))
-                {
-                    diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, entry.RawName,
-                        "local header name '" + localName + "' differs from the central directory"));
-                }
-                var localMethod = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(8));
-                if (localMethod != entry.CompressionMethod)
-                {
-                    diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, entry.RawName,
-                        "local header method " + localMethod + " differs from the central directory"));
                 }
             }
             catch (Exception ex)
             {
-                diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, entry.RawName,
-                    "local header could not be read: " + ex.GetType().Name + ": " + ex.Message));
+                Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
+                    "local header could not be read: " + ex.GetType().Name + ": " + ex.Message);
+                continue;
             }
+
+            if (BinaryPrimitives.ReadUInt32LittleEndian(header) != LocalHeaderSignature)
+            {
+                Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
+                    "local header signature mismatch at offset " + offset);
+                continue;
+            }
+
+            var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(26));
+            var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(28));
+            var headerEnd = offset + 30 + nameLength + extraLength;
+            if (headerEnd > eocd.CdOffset)
+            {
+                Report(diagnostics, entry, NtlmodContainerCodes.EntryRange,
+                    "local header name/extra fields at offset " + offset + " extend past the central directory at " + eocd.CdOffset);
+                continue;
+            }
+
+            var localNameBytes = new byte[nameLength];
+            try
+            {
+                if (!ReadExactly(stream, localNameBytes, 0, nameLength))
+                {
+                    Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch, "local header name is truncated");
+                    continue;
+                }
+            }
+            catch (Exception ex)
+            {
+                Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
+                    "local header name could not be read: " + ex.GetType().Name + ": " + ex.Message);
+                continue;
+            }
+
+            string localName;
+            try
+            {
+                localName = new UTF8Encoding(false, true).GetString(localNameBytes);
+            }
+            catch (DecoderFallbackException)
+            {
+                Report(diagnostics, entry, NtlmodContainerCodes.NameEncoding, "local header name is not valid UTF-8");
+                continue;
+            }
+            if (!string.Equals(localName, entry.RawName, StringComparison.Ordinal))
+                Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
+                    "local header name '" + localName + "' differs from the central directory");
+
+            var localFlags = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(6));
+            if (localFlags != entry.GeneralPurposeFlags)
+                Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
+                    "local header flags 0x" + localFlags.ToString("X4") + " differ from the central directory 0x"
+                    + entry.GeneralPurposeFlags.ToString("X4"));
+
+            var localMethod = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(8));
+            if (localMethod != entry.CompressionMethod)
+                Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
+                    "local header method " + localMethod + " differs from the central directory");
+
+            if ((entry.GeneralPurposeFlags & DataDescriptorFlag) == 0)
+            {
+                var localCrc = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(14));
+                if (localCrc != entry.Crc32)
+                    Report(diagnostics, entry, NtlmodContainerCodes.CrcMismatch,
+                        "local header CRC 0x" + localCrc.ToString("X8") + " differs from the central directory 0x"
+                        + entry.Crc32.ToString("X8"));
+                var localCompressed = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(18));
+                if (localCompressed != entry.CompressedLength)
+                    Report(diagnostics, entry, NtlmodContainerCodes.SizeMismatch,
+                        "local header compressed size " + localCompressed + " differs from the central directory " + entry.CompressedLength);
+                var localUncompressed = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(22));
+                if (localUncompressed != entry.UncompressedLength)
+                    Report(diagnostics, entry, NtlmodContainerCodes.SizeMismatch,
+                        "local header uncompressed size " + localUncompressed + " differs from the central directory " + entry.UncompressedLength);
+            }
+
+            var dataEnd = headerEnd + entry.CompressedLength;
+            if (dataEnd > eocd.CdOffset)
+            {
+                Report(diagnostics, entry, NtlmodContainerCodes.EntryRange,
+                    "entry data ends at " + dataEnd + ", past the central directory at " + eocd.CdOffset);
+                continue;
+            }
+
+            var regionEnd = dataEnd;
+            if ((entry.GeneralPurposeFlags & DataDescriptorFlag) != 0)
+            {
+                // Data-descriptor entries are rejected by ValidateEntry; still reserve the largest descriptor
+                // form so a layout that overlaps its neighbour is never accepted on a technicality.
+                regionEnd = dataEnd + DataDescriptorReserveBytes;
+                if (regionEnd > eocd.CdOffset)
+                {
+                    Report(diagnostics, entry, NtlmodContainerCodes.EntryRange,
+                        "data descriptor at offset " + dataEnd + " does not fit before the central directory at " + eocd.CdOffset);
+                    continue;
+                }
+            }
+
+            extents.Add((entry, offset, regionEnd));
         }
+
+        extents.Sort((left, right) => left.Start.CompareTo(right.Start));
+        for (var i = 1; i < extents.Count; i++)
+        {
+            var previous = extents[i - 1];
+            var current = extents[i];
+            if (previous.End <= current.Start) continue;
+            var message = "entry regions overlap: '" + previous.Entry.RawName + "' ends at " + previous.End
+                + " but '" + current.Entry.RawName + "' starts at " + current.Start;
+            Report(diagnostics, previous.Entry, NtlmodContainerCodes.EntryOverlap, message);
+            Report(diagnostics, current.Entry, NtlmodContainerCodes.EntryOverlap, message);
+        }
+    }
+
+    private static void Report(List<NtlmodContainerDiagnostic> diagnostics, NtlmodContainerEntry entry, string code, string message)
+    {
+        var diagnostic = Fatal(code, entry.RawName, message);
+        entry.Diagnostics.Add(diagnostic);
+        diagnostics.Add(diagnostic);
     }
 
     private static NtlmodContainerEntry? LocateManifest(List<NtlmodContainerEntry> entries, List<NtlmodContainerDiagnostic> diagnostics)

@@ -108,11 +108,16 @@ public sealed class NtlmodResourceIndex
             var key = entry.NormalizedName;
             declared.TryGetValue(key, out var declaredEntry);
             var diagnosisCodes = entry.Diagnostics.Select(d => d.Code).Distinct(StringComparer.Ordinal).ToList();
+            // Entry-level failures (path, flags, local header, range/layout) surface as Rejected records.
+            // A container that failed at all is not usable, so no record may advertise a clean Ok status:
+            // entries whose own bytes were never proven good stay Unverified.
             var status = entry.Diagnostics.Any(d => d.Severity == NtlmodContainerSeverity.Error)
                 ? NtlmodResourceStatus.Rejected
-                : entry.Diagnostics.Count > 0
-                    ? NtlmodResourceStatus.Warning
-                    : NtlmodResourceStatus.Ok;
+                : !result.Ok
+                    ? NtlmodResourceStatus.Unverified
+                    : entry.Diagnostics.Count > 0
+                        ? NtlmodResourceStatus.Warning
+                        : NtlmodResourceStatus.Ok;
 
             var isManifest = entry.IsManifest || string.Equals(entry.RawName, "mod.json", StringComparison.Ordinal);
             var contentVerified = entry.IsManifest && result.Manifest is not null && result.Manifest.Ok;
@@ -151,6 +156,15 @@ public sealed class NtlmodResourceIndex
                 Status = status,
                 DiagnosticCodes = diagnosisCodes,
             });
+        }
+
+        // Container-level diagnostics stay visible through the index instead of being dropped. Diagnostics
+        // already attached to an entry are not duplicated: the record carries those codes.
+        var entryDiagnostics = new HashSet<NtlmodContainerDiagnostic>(result.Entries.SelectMany(e => e.Diagnostics));
+        foreach (var diagnostic in result.Diagnostics)
+        {
+            if (entryDiagnostics.Contains(diagnostic)) continue;
+            diagnostics.Add(diagnostic);
         }
 
         // Declarations that match no entry are a manifest/container inconsistency.
