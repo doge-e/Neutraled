@@ -1,0 +1,7 @@
+{
+  "manifestVersion": 2,
+  "id": "example.dupkey",
+  "id": "example.dupkey2",
+  "name": "Duplicate Key",
+  "version": "1.0.0"
+}

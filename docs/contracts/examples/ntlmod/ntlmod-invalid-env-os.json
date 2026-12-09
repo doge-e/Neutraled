@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 2,
+  "id": "example.os",
+  "name": "Bad OS",
+  "version": "1.0.0",
+  "environment": {
+    "os": [
+      "Windows"
+    ]
+  }
+}

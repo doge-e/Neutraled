@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "id": "example.resdup",
+  "name": "Duplicate Resource",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "path": "assets/a.json"
+    },
+    {
+      "path": "Assets\\A.json"
+    }
+  ]
+}

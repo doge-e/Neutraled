@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 2,
+  "id": "example.depdup",
+  "name": "Duplicate Dependency",
+  "version": "1.0.0",
+  "dependencies": [
+    {
+      "id": "example.base",
+      "version": "^1.0.0"
+    },
+    {
+      "id": "example.base",
+      "version": "^1.2.0"
+    }
+  ]
+}

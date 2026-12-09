@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "id": "example.range",
+  "name": "Bad Range",
+  "version": "1.0.0",
+  "dependencies": [
+    {
+      "id": "example.base",
+      "version": ">=1.0.0 || <2.0.0"
+    }
+  ]
+}

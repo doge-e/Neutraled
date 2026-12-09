@@ -1,0 +1,6 @@
+{
+  "manifestVersion": 2,
+  "id": "example.semver",
+  "name": "Bad Semver",
+  "version": "1.0"
+}

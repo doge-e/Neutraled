@@ -1,0 +1,9 @@
+{
+  "manifestVersion": 2,
+  "id": "example.unknown",
+  "name": "Unknown Field Example",
+  "version": "0.1.0",
+  "experimentalFlag": {
+    "nested": true
+  }
+}

@@ -9,6 +9,8 @@
 # invalid path, directory argument, BOM-only file, empty file, and the P2-R10 A3 exit-code split:
 # fatal path failures (text-invalid, escape, not-directory, not-file, missing data source) exit 3,
 # a missing mods[].path stays informational (exit 0), and schema-only violations stay exit 2.
+# P3-R1: a mods[].path that walks through a regular file reports nls-proj-path-parent-not-directory
+# and exits 3 (it is not treated as a missing leaf).
 #
 # Isolated: every fixture is created under %TEMP%\ntl-project-check-e2e-<pid>; nothing outside that
 # tree is read or written, and no game file is touched.
@@ -377,6 +379,24 @@ try {
 if ($junctionOk) {
     Invoke-Case 'e2e/junction-escape-exit-3' $junctionDir 3 'nls-proj-path-escape' | Out-Null
 }
+
+# ---- 20. mods[].path walks through a regular file (fatal, exit 3) --------------------
+# P3-R1: the deepest existing prefix is a regular file, so this is not a "missing leaf" (which would be
+# informational for mods[].path) - the path can never resolve and must be fatal with its own code.
+$modThroughFileJson = @'
+{
+  "schemaVersion": "1.0",
+  "id": "proj-e2e",
+  "displayName": "E2E",
+  "dataSource": { "kind": "custom", "gameRoot": "game", "dataWin": "data.win" },
+  "mods": [ { "path": "plain-file/child-mod" } ]
+}
+'@
+$modThroughFileDir = New-Case 'mod-through-plain-file' $modThroughFileJson
+New-Item -ItemType Directory -Force -Path (Join-Path $modThroughFileDir 'game') | Out-Null
+New-DataWin $modThroughFileDir
+[System.IO.File]::WriteAllText((Join-Path $modThroughFileDir 'plain-file'), 'not a directory', $utf8)
+Invoke-Case 'e2e/mod-through-plain-file-exit-3' $modThroughFileDir 3 'nls-proj-path-parent-not-directory' | Out-Null
 
 
 if (-not $Keep) {

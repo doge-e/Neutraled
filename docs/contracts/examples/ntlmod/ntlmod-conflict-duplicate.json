@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "id": "example.condup",
+  "name": "Duplicate Conflict",
+  "version": "1.0.0",
+  "conflicts": [
+    {
+      "id": "example.broken"
+    },
+    {
+      "id": "example.broken"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 2,
+  "id": "example.abs",
+  "name": "Absolute Path",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "path": "C:/windows/system32/x.png"
+    }
+  ]
+}

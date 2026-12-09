@@ -344,8 +344,9 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 3. **缺失与访问失败区分**：叶子缺失且父目录安全 → `nls-proj-path-missing`（`mods[].path` 缺失记 info，见 §7.2；`gameRoot`/`dataWin` 缺失记 error）；父目录或路径链上任一段**无法解析**（句柄/属性读取失败、权限拒绝、reparse 目标不可解析、IO 错误）→ `nls-proj-path-unreadable`（error，fatal），不得降级为 `missing`，也不得视为通过。
 4. **不得用词法键作安全判据**：§6.2.1 的词法规范化键只用于 C-02 候选去重，不参与本小节的包含判定；包含判定必须使用真实文件系统路径（§6.2 第三行）。
 5. **无法判定即拒绝**：宿主不提供可靠的真实路径或重解析信息时，按「不可验证」失败关闭（fatal），不得回退到纯文本判定。
+6. **缺失目标的最近已存在前缀必须是目录**（P3-R1 Task121 修复项，Proposed，未冻结）：叶子缺失时，返回的最深已存在前缀本身必须是**目录**。若路径上的某个已存在前缀是**普通文件**（即路径「穿过」一个普通文件），则不属「缺失叶子」，而是独立的不可解析条件 → `nls-proj-path-parent-not-directory`（error，fatal，exit 3）；该判定对全部角色一致，`mods[].path` 也不得降级为 info。理由：普通文件没有子项，这类路径在任何机器上都不可能解析成功；若当作「缺失可接受」，契约就会接受一个永远无法指向 mod 的位置。
 
-实现落点（P2-R10）：`builder/ProjectPathValidation.cs` 的 `TryResolveReal`/`ValidateOne` 与本小节一致。以上只记录本轮实现事实，不构成本契约任何条目的批准。
+实现落点（P2-R10，P3-R1 修订）：`builder/ProjectPathValidation.cs` 的 `ResolveReal`/`ValidateOne` 与本小节一致；第 6 条由 `RealPathStatus.ParentNotDirectory` 实现。以上只记录本轮实现事实，不构成本契约任何条目的批准。
 ### 6.3 `..` 的策略：文本级拒绝（更严格）
 
 本契约选择**「拒绝任何包含连续两个点 `..` 的文本」**（文本级），而不是「只拒绝 `..` 路径段」（段级）。
@@ -381,6 +382,7 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 | 路径存在但不可读（权限、占用、IO） | 3（装载器） | `nls-proj-path-unreadable`（不可读）/ `nls-proj-io-read`（读取失败） | 3 |
 | 路径结构或包含关系非法 | 3（装载器） | `nls-proj-path-invalid` / `nls-proj-path-escape` / `nls-proj-path-drive-relative` | 3 |
 | 路径不存在 / 类型不符 | 3 | `nls-proj-path-missing` / `nls-proj-path-not-file` / `nls-proj-path-not-directory` | 3 |
+| 路径穿过普通文件（最近已存在前缀不是目录，见 §6.2.2 第 6 条） | 3（装载器） | `nls-proj-path-parent-not-directory`（P3-R1 Task121 修复项，Proposed） | 3 |
 | 路径合法但解析不出 `data.win` | 3 | `nls-proj-datasource-unresolved` | 3 |
 | 真实路径包含检查所需信息不可得（父目录/路径链不可解析、属性读取失败、权限拒绝） | 3（装载器） | `nls-proj-path-unreadable`（fatal） | 3 |
 
@@ -508,6 +510,7 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 | `nls-proj-path-unreadable` | error | 目标不可读 | 字段 pointer |
 | `nls-proj-path-not-file` | error | `dataWin` 指向目录 | 字段 pointer |
 | `nls-proj-path-not-directory` | error | `gameRoot` 指向文件 | 字段 pointer |
+| `nls-proj-path-parent-not-directory` | error | 目标不存在且最深已存在前缀是普通文件（路径穿过文件，见 §6.2.2 第 6 条）；对所有角色 fatal，exit 3。**Proposed**（P3-R1 Task121 修复项，未冻结；命名与 severity 待 Owner 确认，见 DECISIONS C-09） | 字段 pointer |
 | `nls-proj-path-absolute` | info | 使用了绝对路径（`portabilityRisk`） | 字段 pointer |
 | `nls-proj-datasource-unresolved` | error | `kind`/`gameRoot` 组合无法解析出 `data.win`；或探测的允许检查集合全部未命中（§6.5 6c；`relatedInformation` 区分 `miss` 与 `unreadable`） | `/dataSource` |
 | `nls-proj-datasource-probe-multiple` | info | 全部候选检查完毕后，两个或更多**不同的词法规范化键**（§6.2.1；即两个最终候选路径）均有可读 `data.win`；采用顺序第一个（§6.5 6c）；同一词法键的重复来源已去重，不计入 | `/dataSource` |
@@ -733,6 +736,8 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 
 > 表 13 只证明上列脚本在所述环境下的断言结果；`project-check-e2e.ps1` 使用隔离临时项目树，不访问正式游戏安装。
 
+**表 13-P3-R1：Task121 修复后的复测（实测，2026-12-09）**——同一 worktree、同一环境，`tools/project-path-test.ps1` **50** 项（新增 5 项 P3-R1 场景）、`tools/project-check-e2e.ps1` **20** 项（新增 case 20）、`tools/project-context-test.ps1` 32 项、`tools/project-schema-test.ps1` 58 项，全部 0 失败 / 0 跳过、真实退出码 0；`gui Release` 构建 0 错误（57 条基线警告）。新增断言覆盖：路径穿过项目根内普通文件 → `nls-proj-path-parent-not-directory`（error/fatal，不得降级为 `missing`）、普通目录下的缺失子目录仍为 info、junction 逃逸路径上的缺失叶子仍报 `nls-proj-path-escape` 而非新码。
+
 **表 14：P2-R10 B/C/D 实现契约交叉引用（各自 Proposed，未批准）**
 
 | 能力 | 独立契约（Proposed） | 测试与实测 |
@@ -803,3 +808,4 @@ C-02 的候选去重（§6.5 第 4 条）只使用**词法规范化键**。它�
 | 2026-12-08 | P2-R8 A1/A2 术语与语义修补（`0.2.7-proposed`）：§6.5 6b 显式写明单个候选 `miss`/`unreadable` 不终止整个枚举、整体结论只在全部候选检查完毕后产生；C-02 去重与多命中计数统一为 §6.2.1 的**词法规范化键**、保留路径文本称**最终候选路径**、安全判定保留**真实文件系统路径**；§4.8/§6.2.1/§6.5 6a/6c/§6.6/§7.2/§10.3/§11 与 DECISIONS A-05/C-02、Schema 两处 description 同步；声明词法去重不访问文件系统、不调用 `Path.GetFullPath`、不解析 junction/symlink、不代替路径安全检查。C-02/C-08 仍为 Proposed、未裁定。 |
 | 2026-12-09 | P2-R9 实现层同步（`0.2.8-proposed`）：新增 `nls-proj-file-bom-only`（error，仅 BOM 无有效字节）、`nls-proj-schema-violation`（error，阶段 2 Schema 违例、非 fatal）、`nls-proj-schema-unavailable`（error，校验器/内嵌 Schema 不可用、fail-closed）；§10.3 新增第 12 条真实 Schema 校验；`nls-proj-path-missing` 补注 `mods[].path` 缺失在本轮记 info；§11 追加 P2-R9 段。C-01..C-08 仍未裁定，B-03/B-10/B-11 保持阻塞。 |
 | 2026-12-09 | P2-R10 A 流实现同步（`0.2.9-proposed`）：新增 §6.2.2 缺失叶子真实路径检查（父目录逃逸仍拒绝、缺失与不可读区分、词法键不得作安全判据）；§6.4 失败表补「真实路径链不可验证」；§7.2 `schema-unavailable` 覆盖元校验/编译/无 issue 兜底；§7.3 明确 severity、Fatal 与退出码的分层及三态核对；§10.3 新增第 13–14 条；§10.4 新增表 13（A 流实测）与表 14（B/C/D 实现契约交叉引用）；§11 追加 P2-R10 段。C-01..C-08 仍未裁定；C-02 未实现生产探测；B-03/B-10/B-11 保持阻塞。 |
+| 2026-12-09 | P3-R1 Task121 修复项（契约版本保持 `0.2.9-proposed`）：新增 `nls-proj-path-parent-not-directory`（error，fatal，**Proposed 不冻结**，见 DECISIONS C-09）；§6.2.2 增加第 6 条「缺失目标的最近已存在前缀必须是目录」，明确路径穿过普通文件不属「缺失叶子」；§6.4 失败表同步；实现落点由 `TryResolveReal` 更正为 `ResolveReal`。C-01..C-08 与新增 C-09 均未裁定。 |

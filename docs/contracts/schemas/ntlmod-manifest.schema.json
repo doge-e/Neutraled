@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:neutraled:ntlmod-manifest.schema:2.0-proposed",
+  "$comment": "NTLMOD manifest v2 (ntlmod.json). Status: Proposed - Not Approved - Not Frozen. Contract: ntlmod-manifest/0.1.0-proposed (P3-R1, Task137/Task138).",
+  "title": "Neutraled NTLMOD manifest (manifestVersion 2)",
+  "description": "Machine-readable contract for the manifest embedded as ntlmod.json in an NTLMOD container. The schema constrains structure, identifiers, versions and lexical resource paths only. Filesystem containment, resource existence, dependency resolution and unknown-field policy are defined by docs/contracts/NTLMOD_MANIFEST.md and are NOT expressed here.",
+  "type": "object",
+  "required": [
+    "manifestVersion",
+    "id",
+    "name",
+    "version"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "manifestVersion": {
+      "const": 2,
+      "description": "Manifest format version. Only 2 is accepted by this contract; any other value is rejected before schema evaluation."
+    },
+    "id": {
+      "$ref": "#/$defs/modId"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Human-readable mod name."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "author": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://"
+        },
+        "contact": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "version": {
+      "$ref": "#/$defs/semver"
+    },
+    "compatibility": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "neutraled": {
+          "$ref": "#/$defs/versionRangeObject"
+        },
+        "game": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "appId": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "chapters": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "versions": {
+              "$ref": "#/$defs/versionRangeObject"
+            }
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/resourcePath"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": "^[a-z][a-z0-9._-]*$"
+          },
+          "optional": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/modId"
+          },
+          "version": {
+            "$ref": "#/$defs/versionRange"
+          },
+          "optional": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/modId"
+          },
+          "version": {
+            "$ref": "#/$defs/versionRange"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "os": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "windows",
+              "linux",
+              "macos"
+            ]
+          }
+        },
+        "requiresExternalExecutables": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "extra": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "modId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "Lower-case ASCII mod identifier. The reader additionally rejects Windows reserved device names as ids through the semantic layer."
+    },
+    "semver": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "versionRange": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^(\\*|([<>=^~]{0,2})(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){0,2}(\\s+([<>=^~]{0,2})(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){0,2}){0,7})$",
+      "description": "One comparator or a space-separated conjunction of up to eight comparators. '||', comma lists and hyphen ranges are not part of this contract."
+    },
+    "versionRangeObject": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/semver"
+        },
+        "max": {
+          "$ref": "#/$defs/semver"
+        }
+      }
+    },
+    "resourcePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?![\\\\/])(?![A-Za-z]:)(?!.*[<>:\"|?*])(?!.*(^|\\/)\\.{1,2}(\\/|$)).+$",
+      "description": "Relative, forward-slash resource path. This is a lexical check only: it does not prove that the path stays inside a container root, does not resolve reparse points and does not check existence."
+    }
+  }
+}

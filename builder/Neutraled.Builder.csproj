@@ -81,6 +81,10 @@
          must stay in sync with ProjectSchemaValidation.ResourceName. -->
     <EmbeddedResource Include="..\docs\contracts\schemas\project.schema.json"
                       LogicalName="Neutraled.Builder.Schemas.project.schema.json" />
+    <!-- P3-R1 / Task138: the NTLMOD manifest v2 schema is embedded for the same reason. Keep the logical
+         name in sync with NtlmodManifestFormat.SchemaResourceName. The schema is Proposed - Not Approved. -->
+    <EmbeddedResource Include="..\docs\contracts\schemas\ntlmod-manifest.schema.json"
+                      LogicalName="Neutraled.Builder.Schemas.ntlmod-manifest.schema.json" />
   </ItemGroup>
 
 </Project>

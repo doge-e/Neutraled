@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "id": "example.compat",
+  "name": "Max Below Min",
+  "version": "1.0.0",
+  "compatibility": {
+    "neutraled": {
+      "min": "2.0.0",
+      "max": "1.0.0"
+    }
+  }
+}

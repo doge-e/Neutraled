@@ -270,6 +270,12 @@ public static class ProjectPathValidation
                 issues.Add(new ProjectPathIssue { Pointer = pointer, Code = resolution.Code, Severity = "error", Message = resolution.Message, Normalized = normalized, Resolved = resolution.RealPath, Fatal = true });
                 return;
 
+            case RealPathStatus.ParentNotDirectory:
+                // P3-R1: the target walks through an existing regular file. That is not a "missing leaf" for any
+                // role - the path can never resolve - so it is a fatal path error (contract 6.2.2 rule 6, 7.2).
+                issues.Add(new ProjectPathIssue { Pointer = pointer, Code = resolution.Code, Severity = "error", Message = resolution.Message, Normalized = normalized, Resolved = resolution.RealPath, Fatal = true });
+                return;
+
             case RealPathStatus.Unreadable:
             case RealPathStatus.Invalid:
             default:
@@ -533,6 +539,8 @@ public static class ProjectPathValidation
     {
         Resolved,
         Missing,
+        // P3-R1: the deepest existing prefix is a regular file, so the path can never resolve.
+        ParentNotDirectory,
         Unreadable,
         Invalid,
     }
@@ -541,7 +549,7 @@ public static class ProjectPathValidation
     {
         public RealPathStatus Status { get; init; }
 
-        /// <summary>For Resolved: the final real path. For Missing/Unreadable/Invalid: the deepest prefix that resolved (still reparse-resolved).</summary>
+        /// <summary>For Resolved: the final real path. For Missing/ParentNotDirectory/Unreadable/Invalid: the deepest prefix that resolved (still reparse-resolved).</summary>
         public string RealPath { get; init; } = string.Empty;
         public FileAttributes Attributes { get; init; }
         public string Code { get; init; } = "nls-proj-path-missing";
@@ -564,6 +572,11 @@ public static class ProjectPathValidation
 
         foreach (var segment in segments)
         {
+            // P3-R1 (contract 6.2.2 rule 6): a path that walks through an existing regular file can never
+            // resolve. Report it as its own stable condition instead of accepting it as a missing leaf.
+            if (IsRegularFile(current))
+                return ParentNotDirectory(current);
+
             var next = Path.Combine(current, segment);
             FileAttributes attributes;
             try
@@ -572,11 +585,11 @@ public static class ProjectPathValidation
             }
             catch (FileNotFoundException)
             {
-                return Missing(current, "path does not exist: " + next);
+                return MissingBelow(current, "path does not exist: " + next);
             }
             catch (DirectoryNotFoundException)
             {
-                return Missing(current, "path does not exist: " + next);
+                return MissingBelow(current, "path does not exist: " + next);
             }
             catch (UnauthorizedAccessException)
             {
@@ -584,6 +597,11 @@ public static class ProjectPathValidation
             }
             catch (IOException ex)
             {
+                // A path that walks through an existing regular file can surface as a generic IO error on some
+                // hosts; it is still "parent is not a directory", never an access failure of the file.
+                if (IsRegularFile(current))
+                    return ParentNotDirectory(current);
+
                 // "Device not ready" (e.g. a declared path on a drive letter that does not exist on this
                 // machine) means the path cannot exist, not that an existing path is unreadable. Only call it
                 // unreadable when the volume itself is available.
@@ -652,6 +670,35 @@ public static class ProjectPathValidation
 
     private static RealPathResolution Missing(string prefix, string message)
         => new() { Status = RealPathStatus.Missing, RealPath = prefix, Code = "nls-proj-path-missing", Message = message };
+
+    /// <summary>
+    /// A leaf (or a segment) does not exist. Its deepest existing prefix must itself be a directory: a path that
+    /// walks through a regular file is not a "missing leaf" - it can never resolve - so it is reported as its own
+    /// condition (P3-R1, contract 6.2.2 rule 6). A prefix whose kind cannot be inspected keeps the conservative
+    /// "missing" result instead of guessing.
+    /// </summary>
+    private static RealPathResolution MissingBelow(string prefix, string message)
+    {
+        if (Directory.Exists(prefix))
+            return new() { Status = RealPathStatus.Missing, RealPath = prefix, Code = "nls-proj-path-missing", Message = message };
+
+        if (File.Exists(prefix))
+            return ParentNotDirectory(prefix);
+
+        return Missing(prefix, message);
+    }
+
+    private static RealPathResolution ParentNotDirectory(string prefix)
+        => new()
+        {
+            Status = RealPathStatus.ParentNotDirectory,
+            RealPath = prefix,
+            Code = "nls-proj-path-parent-not-directory",
+            Message = "the deepest existing ancestor is a regular file, not a directory: " + prefix,
+        };
+
+    private static bool IsRegularFile(string path)
+        => !Directory.Exists(path) && File.Exists(path);
 
     private static RealPathResolution Unreadable(string prefix, string message)
         => new() { Status = RealPathStatus.Unreadable, RealPath = prefix, Code = "nls-proj-path-unreadable", Message = message };

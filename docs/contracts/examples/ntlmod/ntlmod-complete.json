@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 2,
+  "id": "example.complete",
+  "name": "Complete Example",
+  "description": "Every field of the manifest v2 contract, used as a positive schema fixture.",
+  "author": {
+    "name": "Example Author",
+    "url": "https://example.invalid/author",
+    "contact": "author@example.invalid"
+  },
+  "version": "1.4.2-beta.1+build.7",
+  "compatibility": {
+    "neutraled": {
+      "min": "1.1.0",
+      "max": "1.9.9"
+    },
+    "game": {
+      "appId": 1671210,
+      "chapters": [
+        "ch1",
+        "ch2"
+      ],
+      "versions": {
+        "min": "1.0.0"
+      }
+    }
+  },
+  "resources": [
+    {
+      "path": "assets/sprites/hero.png",
+      "kind": "image"
+    },
+    {
+      "path": "assets/data/strings.json",
+      "kind": "data",
+      "optional": true
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "example.base",
+      "version": ">=1.2.0 <2.0.0"
+    },
+    {
+      "id": "example.optional",
+      "version": "^0.3.0",
+      "optional": true
+    }
+  ],
+  "conflicts": [
+    {
+      "id": "example.broken",
+      "version": "*",
+      "reason": "overrides the same rooms"
+    }
+  ],
+  "environment": {
+    "os": [
+      "windows"
+    ],
+    "requiresExternalExecutables": false,
+    "notes": "no external executables"
+  },
+  "extra": {
+    "customField": "preserved verbatim"
+  }
+}

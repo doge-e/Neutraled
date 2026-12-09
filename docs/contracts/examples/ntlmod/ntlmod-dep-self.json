@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "id": "example.self",
+  "name": "Self Dependency",
+  "version": "1.0.0",
+  "dependencies": [
+    {
+      "id": "example.self",
+      "version": "^1.0.0"
+    }
+  ]
+}

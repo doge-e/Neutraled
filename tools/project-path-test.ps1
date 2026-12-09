@@ -7,6 +7,8 @@ What is proven here (contract docs/contracts/PROJECT_MODEL.md 6.1-6.6, 7.2-7.3):
     never used as the real-path safety decision (6.2.1);
   - A1: a missing leaf still proves its deepest RESOLVED ancestor is inside the project root; a parent
     junction that escapes the root stays nls-proj-path-escape (fatal), it is never downgraded to info;
+  - P3-R1: a missing target's deepest existing prefix must be a directory - a path that walks through a
+    regular file reports nls-proj-path-parent-not-directory (error, fatal) instead of a missing leaf;
   - A2: dataSource.gameRoot must be an accessible directory (a plain file is rejected), dataSource.dataWin
     must be a readable file (a directory or an unreadable file is rejected);
   - A3: every contract-fatal path failure carries Fatal=true so ProjectContext maps it to exit code 3;
@@ -172,6 +174,8 @@ internal static class Program
         File.WriteAllText(Path.Combine(root, "game", "DELTARUNE.exe"), "stub");
         File.WriteAllText(Path.Combine(root, "data", "data.win"), "stub");
         File.WriteAllText(Path.Combine(root, "game-ordinary-file.bin"), "stub");
+        // P3-R1: a regular file inside the project root; a path that walks through it can never resolve.
+        File.WriteAllText(Path.Combine(root, "existing-file"), "stub");
         File.WriteAllText(Path.Combine(outside, "game", "data.win"), "stub");
         File.WriteAllText(Path.Combine(outside, "outside.win"), "stub");
 
@@ -294,9 +298,31 @@ internal static class Program
         Check(!escapingRelative.Ok && escapeText is not null && escapeText.Code == "nls-proj-path-invalid" && escapeText.Fatal,
             "mods-dotdot-text-rejected-fatal", Codes(escapingRelative));
 
+        // ---- P3-R1: a missing target's deepest existing prefix must be a directory ----
+        // root/existing-file is a regular file. (a) a plain missing leaf under it, (b) a tail segment that names a
+        // real directory inside the root (must not be mistaken for "exists"), (c) an ordinary missing directory
+        // under an existing directory is still info-only.
+        var underPlainFile = ProjectPathValidation.Validate(Document(null, null, "existing-file/child-mod"), root);
+        var underPlainFileIssue = Find(underPlainFile, "nls-proj-path-parent-not-directory");
+        Check(!underPlainFile.Ok && underPlainFileIssue is not null && underPlainFileIssue.Severity == "error" && underPlainFileIssue.Fatal,
+            "mod-missing-leaf-under-plain-file-is-error-fatal", Codes(underPlainFile));
+        Check(underPlainFileIssue is not null && Find(underPlainFile, "nls-proj-path-missing") is null,
+            "mod-plain-file-parent-not-accepted-as-missing", Codes(underPlainFile));
+
+        var throughPlainFile = ProjectPathValidation.Validate(Document(null, null, "existing-file/mods/ok"), root);
+        var throughPlainFileIssue = Find(throughPlainFile, "nls-proj-path-parent-not-directory");
+        Check(!throughPlainFile.Ok && throughPlainFileIssue is not null && throughPlainFileIssue.Severity == "error" && throughPlainFileIssue.Fatal,
+            "mod-path-through-plain-file-with-existing-tail-rejected", Codes(throughPlainFile));
+
+        var missingDirUnderDir = ProjectPathValidation.Validate(Document(null, null, "mods/absent-directory"), root);
+        var missingDirIssue = Find(missingDirUnderDir, "nls-proj-path-missing");
+        Check(missingDirUnderDir.Ok && missingDirIssue is not null && missingDirIssue.Severity == "info" && !missingDirIssue.Fatal
+              && Find(missingDirUnderDir, "nls-proj-path-parent-not-directory") is null,
+            "mod-missing-directory-under-existing-directory-still-info", Codes(missingDirUnderDir));
+
         // A1: junction matrix. Junctions are created with mklink /J in the fixture above; a creation failure
         // is a SKIP with the real message, never a PASS.
-        var allResults = new List<ProjectPathCheckResult> { insideMod, missingLeaf, gameRootDir, gameRootRelativeDir, gameRootFile, gameRootMissing, gameRootOutside, dataWinFile, dataWinDir, dataWinMissing, dataWinOutside, absoluteMod, escapingRelative };
+        var allResults = new List<ProjectPathCheckResult> { insideMod, missingLeaf, gameRootDir, gameRootRelativeDir, gameRootFile, gameRootMissing, gameRootOutside, dataWinFile, dataWinDir, dataWinMissing, dataWinOutside, absoluteMod, escapingRelative, underPlainFile, throughPlainFile, missingDirUnderDir };
         if (!junctionOk)
         {
             Skip("a1-junction-escape-matrix", "junction creation failed: " + junctionError);
@@ -321,10 +347,18 @@ internal static class Program
             Check(!gameRootEscapeRelative.Ok && gameRootEscapeRelative.Issues.Any(i => i.Code == "nls-proj-path-escape" && i.Fatal),
                 "gameRoot-relative-through-junction-escape-fatal", Codes(gameRootEscapeRelative));
 
+            // (d) an escaping junction with a missing leaf stays an escape error, not the new parent-not-directory code.
+            var escapeMissingLeaf = ProjectPathValidation.Validate(Document(null, null, "mods/escape/child-missing"), root);
+            var escapeMissingLeafIssue = Find(escapeMissingLeaf, "nls-proj-path-escape");
+            Check(!escapeMissingLeaf.Ok && escapeMissingLeafIssue is not null && escapeMissingLeafIssue.Severity == "error" && escapeMissingLeafIssue.Fatal
+                  && Find(escapeMissingLeaf, "nls-proj-path-parent-not-directory") is null,
+                "mod-missing-leaf-under-junction-escape-still-escape", Codes(escapeMissingLeaf));
+
             allResults.Add(escape);
             allResults.Add(parentEscape);
             allResults.Add(dangling);
             allResults.Add(gameRootEscapeRelative);
+            allResults.Add(escapeMissingLeaf);
 
             // A1: a missing leaf inside the root is info; a missing leaf under an escaping parent is an error.
             Check(missingLeaf.Issues.All(i => i.Severity == "info") && parentEscape.Issues.Any(i => i.Severity == "error"),

@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 2,
+  "id": "example.path",
+  "name": "Bad Path",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "path": "../outside/game.win"
+    }
+  ]
+}
