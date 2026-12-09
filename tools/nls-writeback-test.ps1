@@ -44,7 +44,7 @@ if (-not $dotnet) {
     $userDotnet = Join-Path $env:USERPROFILE '.dotnet\dotnet.exe'
     if (Test-Path -LiteralPath $userDotnet) { $dotnet = $userDotnet }
 }
-if (-not $dotnet) { $dotnet = 'C:\Program Files\dotnet\dotnet.exe' }
+if (-not $dotnet) { $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
 if (-not (Test-Path -LiteralPath $dotnet)) { Write-Host ('dotnet not found: ' + $dotnet) -ForegroundColor Red; exit 2 }
 
 if (-not (Test-Path -LiteralPath $work)) { New-Item -ItemType Directory -Force -Path $work | Out-Null }
