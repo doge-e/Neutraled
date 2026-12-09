@@ -43,7 +43,7 @@
 | Schema 层 | 用 Draft 2020-12 元 Schema 校验文档结构。 |
 | 语义层 | Schema 通过后的跨字段规则（自依赖、重复、范围、保留名等）。 |
 | 投影 | 把已通过 Schema 的 `JsonObject` 映射为 `NtlmodManifest` 类型。 |
-| 未知字段 | 不在 v2 已知顶层字段集合中的顶层属性；读取时保留并告警。 |
+| 未知字段 | 不在已知字段集合中的属性：顶层未知字段，或已知嵌套对象（§6.8.3）内部的未知属性；读取时保留并告警（P3-R2 起嵌套同样保留，M-01 仍未批准）。 |
 | extra | 契约预留的顶层对象，用于第三方扩展；原样保留，不参与决策。 |
 
 ## 3. 版本模型
@@ -86,7 +86,7 @@ bytes / text
 | text | 已解码字符串 | 是 | `ntlmod-manifest-null-text`、`ntlmod-manifest-empty-text`、`ntlmod-manifest-json-malformed`、`ntlmod-manifest-root-not-object`、`ntlmod-manifest-duplicate-key` |
 | version | `JsonObject` | 是 | `ntlmod-manifest-version-missing`、`ntlmod-manifest-version-unsupported` |
 | schema | `JsonObject` | 是 | `ntlmod-manifest-schema-unavailable`、`ntlmod-manifest-schema-violation` |
-| semantics | `NtlmodManifest` | 汇总全部错误后返回 | `ntlmod-manifest-*-invalid`、`ntlmod-manifest-resource-duplicate`、`ntlmod-manifest-unknown-field`（warning） |
+| semantics | `NtlmodManifest` | 汇总全部错误后返回 | `ntlmod-manifest-*-invalid`、`ntlmod-manifest-resource-duplicate`、`ntlmod-manifest-unknown-field` / `ntlmod-manifest-unknown-nested-field`（warning） |
 
 硬性规则：
 
@@ -116,7 +116,7 @@ bytes / text
 | `name` | 是 | string | 1–128，无控制字符 | 展示名 |
 | `description` | 否 | string | ≤4096，允许 tab/CR/LF | 人类可读描述 |
 | `author` | 否 | object | `name` 必填 1–128；`url` `^https?://` ≤2048；`contact` ≤256 | 作者信息 |
-| `version` | 是 | string | SemVer 2.0.0 | Mod 版本 |
+| `version` | 是 | string | SemVer 2.0.0；数值标识符无位数上限（§6.3） | Mod 版本 |
 | `compatibility` | 否 | object | 见 §6.3 | 兼容范围 |
 | `resources` | 否 | array | ≤5000；项见 §6.4 | 声明资源 |
 | `dependencies` | 否 | array | ≤256；项见 §6.5 | 依赖声明 |
@@ -135,10 +135,11 @@ bytes / text
 ### 6.3 version 与 compatibility
 
 1. `version` 必须能被严格 SemVer 2.0.0 解析（三段数字、可选 `-prerelease`、可选 `+build`；拒绝 `01` 前导零、两段 `1.2`、`v1.2.3`）。
-2. `parsedVersion` 由语义层填充；同一字符串必须稳定往返（写入端优先写原始 `version` 文本）。
-3. `compatibility.neutraled` 与 `compatibility.game.versions` 都是 `{ "min": semver, "max": semver }` 的闭区间约束；`min > max` 为错误；只有 `max` 为告警（Proposed）。
-4. `compatibility.game.appId` 为整数（Steam App ID，1–2147483647）；`chapters` 为 1–64 个非空字符串且不重复。
-5. 约束里出现的版本字符串必须符合 §6.3.1；无法解析即语义错误。
+2. 数值标识符**没有位数上限**：SemVer 2.0.0 本身不规定上界，实现使用任意精度整数（`System.Numerics.BigInteger`）存储与比较，`10` 位、`50` 位乃至更长都合法；唯一上界是 128 字符的版本字符串总长度。范围 `^` 与 `~` 的上界运算（`Major+1`、`Minor+1`、`Patch+1`）同样按任意精度计算，不得溢出回绕（P3-R2 B2）。
+3. `parsedVersion` 由语义层填充；同一字符串必须稳定往返（写入端优先写原始 `version` 文本）。
+4. `compatibility.neutraled` 与 `compatibility.game.versions` 都是 `{ "min": semver, "max": semver }` 的闭区间约束；`min > max` 为错误；只有 `max` 为告警（Proposed）。
+5. `compatibility.game.appId` 为整数（Steam App ID，1–2147483647）；`chapters` 为 1–64 个非空字符串且不重复。
+6. 约束里出现的版本字符串必须符合 §6.3 第 1 条；无法解析即语义错误。
 
 ### 6.4 resources
 
@@ -168,7 +169,7 @@ bytes / text
 #### 6.5.1 依赖范围文法（有界的子集）
 
 1. `*` 表示任意版本。
-2. 否则为 1–8 个空格分隔的 comparator，每个形如 `[<>=^~]{0,2}<major>[.<minor>[.<patch>]]`。
+2. 否则为 1–8 个空格分隔的 comparator，每个形如 `[<>=^~]{0,2}<major>[.<minor>[.<patch>]]`；comparator 中的数值部分与 §6.3 第 2 条一样没有位数上限（任意精度）。
 3. 支持 `=<`、`>`、`>=`、`<`、`<=`、`^`、`~`；无前缀视为精确匹配。
 4. `^` 遵循 SemVer 的上界规则（`^0.x` 上界为 `0.(x+1).0`，`^0.0.x` 上界为 `0.0.(x+1)`）；`~` 锁定行为。
 5. **不支持** `||`、逗号列表、连字符区间、通配符 `1.x`、预发布标签匹配。遇到即 Schema 校验失败（而非静默忽略）。
@@ -190,7 +191,7 @@ bytes / text
 
 1. `author.name` 必填；`url` 只接受 `http`/`https`（拒绝 `file:`、`javascript:`）。
 2. `extra` 只做类型约束（object）；内部结构不校验、不参与决策、写入时原样保留。
-3. **嵌套未知字段不保留**：只有顶层未知字段与 `extra` 会被投影保留。已知对象（author/compatibility/environment 等）内部的额外属性在 Schema 层允许（`additionalProperties: true`），但**投影会丢弃它们**。若第三方需要嵌套扩展，必须放进 `extra`。这是本轮已知限制，列入 §11 未决。
+3. **嵌套未知字段保留（P3-R2 Proposed 实现方向，M-01 仍未批准）**：已知对象（`author`、`compatibility`、`compatibility.neutraled`、`compatibility.game`、`compatibility.game.versions`、`resources[]`、`dependencies[]`、`conflicts[]`、`environment`）内部的额外属性在 Schema 层允许（`additionalProperties: true`）；Reader 把它们逐层保留到对应模型的 `UnknownFields`（Ordinal），Writer 在每个对象内已知字段之后按 Ordinal 重写，语义层产生 `ntlmod-manifest-unknown-nested-field`（warning，见 §7 与 §9.2）。嵌套未知字段**不参与任何业务决策**。M-01 的“是否保留”仍是未决项：本轮实现不代表 Owner 已批准，也不排斥 `extra` 继续作为推荐的扩展位置；Schema 的 `additionalProperties` 策略未因此改变。
 
 ## 7. 未知字段策略
 
@@ -198,15 +199,16 @@ bytes / text
 2. 任何其他顶层属性：读取时保留原始 `JsonNode`（深拷贝），产生 `ntlmod-manifest-unknown-field`（warning），**不拒绝**。
 3. 写入时按 Ordinal 序把未知字段追加在已知字段之后；值逐字节语义保留（JSON 重新格式化除外）。
 4. 未知字段**不参与任何决策**：不改变版本、Schema、语义结果，也不改变依赖解析输入。
-5. 本策略与 P2 A-03、`PROJECT_MODEL.md` 的未知字段策略同向；两者是独立契约，不得互相引用为“已批准依据”。
-6. 未来若引入 `additionalProperties: false`，必须提升 `manifestVersion`，并给出迁移路径；本轮明确为 true。
+5. **嵌套未知字段（P3-R2 Proposed 方向，M-01 未批准）**：§6.8.3 列出的每个已知嵌套对象各自维护 Ordinal 的 `UnknownFields`；Reader 保留，Writer 在对象内已知字段之后按 Ordinal 追加。语义层为每个未知属性产生 `ntlmod-manifest-unknown-nested-field`（warning），Pointer 指向具体属性（如 `/author/x-author`、`/resources/0/x-res`）。嵌套未知字段同样不参与任何决策；Writer 不允许未知字段覆盖或重复同名已知字段（已知字段优先）。
+6. 本策略与 P2 A-03、`PROJECT_MODEL.md` 的未知字段策略同向；两者是独立契约，不得互相引用为“已批准依据”。
+7. 未来若引入 `additionalProperties: false`，必须提升 `manifestVersion`，并给出迁移路径；本轮明确为 true，且 P3-R2 未改变 Schema 的 `additionalProperties` 策略（顶层与嵌套对象均保持 true）。
 
 ## 8. 确定性序列化
 
 ### 8.1 规则
 
 1. 键序固定：`manifestVersion`、`id`、`name`、`description`、`author`、`version`、`compatibility`、`resources`、`dependencies`、`conflicts`、`environment`、`extra`，随后未知字段按 Ordinal 升序。
-2. 子对象键序同样固定：author（name/url/contact）、compatibility（neutraled/game；game 内 appId/chapters/versions）、资源（path/kind/optional）、依赖（id/version/optional）、冲突（id/version/reason）、environment（os/requiresExternalExecutables/notes）。
+2. 子对象键序同样固定：author（name/url/contact）、compatibility（neutraled/game；game 内 appId/chapters/versions）、资源（path/kind/optional）、依赖（id/version/optional）、冲突（id/version/reason）、environment（os/requiresExternalExecutables/notes）。每个子对象在已知键之后追加该对象保留的未知字段（Ordinal 升序）；同名已知键优先，未知字段不得覆盖或重复已知键（P3-R2）。
 3. 缩进两空格；对象/数组按 §8.1.1 的换行规则；不写尾随空格；不写尾随换行由调用方决定（当前 Writer 不追加）。
 4. 编码：UTF-8，**无 BOM**；`SerializeToUtf8Bytes` 使用 `UTF8Encoding(false)`。
 5. 数字：`appId` 以 JSON 整数写出；布尔值不写成字符串。
@@ -272,6 +274,7 @@ Writer 不做 Schema/语义校验；调用方必须先把文本交给 `NtlmodMan
 | `ntlmod-manifest-resource-kind-invalid` | semantics | error | kind 不匹配 |
 | `ntlmod-manifest-environment-invalid` | semantics | error | os 重复/未知值/notes 超长 |
 | `ntlmod-manifest-unknown-field` | semantics | warning | 顶层未知字段 |
+| `ntlmod-manifest-unknown-nested-field` | semantics | warning | 已知嵌套对象内部的未知属性；P3-R2 起保留，M-01 未批准 |
 
 ### 9.3 诊断对象
 
@@ -301,7 +304,7 @@ Writer 不做 Schema/语义校验；调用方必须先把文本交给 `NtlmodMan
 
 | ID | 事项 | 当前状态 | 影响 |
 |---|---|---|---|
-| M-01 | 嵌套未知字段是否保留 | 已明确“不保留”，但未获批准 | 需要 `extra` 承载嵌套扩展 |
+| M-01 | 嵌套未知字段是否保留 | P3-R2 已按 Proposed 方向实现“保留 + warning”（§6.8.3/§7），但**仍未获 Owner 批准**；若驳回需退回“仅 `extra`”并移除该诊断/模型字段 | 保留的数据在模型 `UnknownFields` 中，撤回成本低；`extra` 仍是推荐扩展位置 |
 | M-02 | 依赖范围是否支持 `||` 与连字符区间 | 本轮不支持（Schema 拒绝） | 复杂依赖需要拆成多条或扩展文法 |
 | M-03 | `compatibility.game.appId` 是否允许字符串（避免 JS 精度问题） | 本轮整数 | 与 Steam Web API 字符串形态的适配 |
 | M-04 | 是否允许 `resources[].kind` 为空（当前可选） | 可选 | 资源分类与部署策略 |
@@ -309,22 +312,26 @@ Writer 不做 Schema/语义校验；调用方必须先把文本交给 `NtlmodMan
 | M-06 | 跨平台字节稳定是否要求固定 LF | 当前不保证 | 签名/缓存键 |
 | M-07 | v1 `mod.json` 的兼容期限 | 未定 | Task142 迁移 |
 | M-08 | 容器 `containerVersion` 字段是否引入 | D-11 未决 | 两级版本正交 |
+| M-09 | SemVer 数值标识符的表示与公开 API | P3-R2 采用任意精度 `BigInteger` 并移除 9 位上限；`NtlmodSemVer.Major/Minor/Patch` 由 `int` 改为 `BigInteger` 属公开 API 变更 | 仓库外消费者需重新编译；若必须保持 `int`，需退回位数上限或另提供字符串 API |
 
 **阻塞项（不因本契约而关闭）**：B-03 项目锁、B-10 所有权/命名、B-11 排序键仍阻塞；本契约未批准任何 Owner 决策，也未冻结任何 P2 决策。
 
-## 12. 测试证据（P3-R1 实测）
+## 12. 测试证据（P3-R1 / P3-R2 实测）
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 契约测试 | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-manifest-test.ps1` | `RESULT: OK checks=194 failures=0`，exit 0 |
+| 契约测试（P3-R1） | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-manifest-test.ps1` | `RESULT: OK checks=194 failures=0`，exit 0 |
+| 契约测试（P3-R2 当前） | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-manifest-test.ps1` | `RESULT: OK checks=254 failures=0`，exit 0 |
+| builder 构建（P3-R2） | `dotnet build builder\Neutraled.Builder.csproj -c Release`（`NTL_UTMT_DIR` 指向游戏 UTMT） | 39 个警告 / 0 个错误，exit 0；警告均在既有文件（Program.cs、Installer.cs 等），`Ntlmod*` 0 条 |
 | 容器原型 | `powershell -ExecutionPolicy Bypass -File tools\ntlmod-container-test.ps1` | `RESULT: OK checks=22 failures=0`，exit 0 |
 
 测试环境：Windows、PowerShell 5.1、.NET SDK 9.0.320（用户级）、JsonSchema.Net 9.7.1。测试项目只链接 `JsonText.cs`、`ProjectFileReader.cs`、`NtlmodVersion.cs`、`NtlmodManifest.cs`、`NtlmodManifestValidation.cs`，不接触游戏目录、真实项目树或用户文件。
 
-覆盖清单：Schema available/dialect/元校验；11 个 Schema 有效示例；6 类拒绝；21 个 fixture 的 exit/code/layer；内联文本与字节边界；Writer 确定性与键序；SemVer/range；18 项路径规则；不修改输入；字节长度；无静态污染。
+覆盖清单：Schema available/dialect/元校验；11 个 Schema 有效示例；6 类拒绝；21 个 fixture 的 exit/code/layer；内联文本与字节边界；Writer 确定性与键序；嵌套未知字段逐层保留（模型/Writer/往返/重复往返稳定/已知字段优先）；SemVer 任意精度（10/50 位、int.MaxValue 边界、前导零、预发布/build、比较顺序、极值 `^` 与 `~` 不溢出、清单往返）；范围文法；18 项路径规则；不修改输入；字节长度；无静态污染。
 
 ## 13. 变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | ntlmod-manifest/0.1.0-proposed | 2026-12-09 | P3-R1 初稿：五层流水线、Schema 嵌入、字段表、未知字段、确定性序列化、诊断码、测试证据。 |
+| ntlmod-manifest/0.1.0-proposed (r2) | 2026-12-09 | P3-R2（仍为 **Proposed — Not Approved — Not Frozen**）：B1 嵌套未知字段按 Proposed 方向保留并新增 `ntlmod-manifest-unknown-nested-field`（§6.8.3/§7/§9.2，M-01 仍未批准）；B2 SemVer 数值标识符移除 9 位上限、改用任意精度且 `^` 与 `~` 上界不回绕（§6.3 第 2 条，M-09）；§11/§12 同步。Schema `additionalProperties` 策略未改变。 |

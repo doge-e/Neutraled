@@ -6,12 +6,16 @@ What is proven here (docs/contracts/NTLMOD_MANIFEST.md section 4):
     meta-schema; the schema embedded into the builder assembly is available too;
   - every valid example loads with exit 0 and zero diagnostics; every invalid example fails with the
     documented exit code and diagnostic code (schema violations exit 3, semantic errors exit 2);
-  - unknown top-level fields are preserved, reported as a warning and never fail a load;
+  - unknown top-level fields AND unknown properties inside every known nested object are preserved,
+    reported as a warning (stable code, RFC 6901 pointer) and never fail a load;
   - the byte layer rejects empty files, BOM-only files and invalid encodings; a UTF-8 BOM is stripped;
   - the text layer rejects malformed JSON, null text, non-object roots and duplicate keys;
-  - the writer is deterministic, emits keys in contract order, preserves unknown fields and never
-    writes a BOM; a serialized manifest reads back identically;
-  - SemVer 2.0.0 and the deliberately small range grammar behave as documented;
+  - the writer is deterministic, emits keys in contract order, preserves unknown fields at every
+    level (deep round-trip, repeated round-trip stable) and never writes a BOM; a serialized manifest
+    reads back identically;
+  - SemVer 2.0.0 with arbitrary-precision numeric identifiers (no 9-digit cap; 10/50-digit values,
+    int.MaxValue boundaries, overflow-free ^ and ~ upper bounds) and the deliberately small range
+    grammar behave as documented;
   - resource paths are normalized lexically (separators, case-insensitive duplicates) without any
     file-system access, and every forbidden form is rejected;
   - the reader has no static state: a rejected document never changes the result of the next load;
@@ -238,6 +242,56 @@ internal static class Program
         var unknownReread = NtlmodManifestReader.ReadText(unknownRoundtrip, "unknown-roundtrip");
         Check(unknownReread.Ok && unknownReread.Manifest?.UnknownFields.ContainsKey("experimentalFlag") == true, "unknown-field-roundtrip", Detail(unknownReread));
 
+        // ---------- nested unknown fields (P3-R2 B1): every known nested object ----------
+        const string nestedUnknownText = "{\"manifestVersion\":2,\"id\":\"inline.nested\",\"name\":\"Nested\",\"version\":\"1.0.0\"," +
+            "\"author\":{\"name\":\"A\",\"url\":\"https://example.invalid/a\",\"x-author\":\"kept\",\"id\":\"example.other\"}," +
+            "\"compatibility\":{\"x-compat\":true,\"version\":\"9.9.9\",\"neutraled\":{\"min\":\"1.0.0\",\"x-min\":1}," +
+            "\"game\":{\"appId\":1671210,\"x-game\":\"g\",\"versions\":{\"max\":\"2.0.0\",\"x-versions\":[1,2]}}}," +
+            "\"resources\":[{\"path\":\"assets/a.png\",\"x-res\":\"r\"}]," +
+            "\"dependencies\":[{\"id\":\"example.base\",\"version\":\">=1.0.0\",\"x-dep\":{\"k\":\"v\"}}]," +
+            "\"conflicts\":[{\"id\":\"example.bad\",\"x-conf\":null}]," +
+            "\"environment\":{\"os\":[\"windows\"],\"x-env\":2}," +
+            "\"experimentalFlag\":{\"nested\":true}}";
+        var nested = NtlmodManifestReader.ReadText(nestedUnknownText, "nested-unknown");
+        Check(nested.Ok && nested.ErrorCount == 0, "nested-unknown-exit-0", Detail(nested));
+        Check(nested.Diagnostics.Any(d => d.Code == NtlmodManifestCodes.UnknownNestedField && d.Severity == NtlmodManifestSeverity.Warning), "nested-unknown-warning", Detail(nested));
+        foreach (var expectedPointer in new[] { "/author/x-author", "/author/id", "/compatibility/x-compat", "/compatibility/neutraled/x-min", "/compatibility/game/x-game", "/compatibility/game/versions/x-versions", "/resources/0/x-res", "/dependencies/0/x-dep", "/conflicts/0/x-conf", "/environment/x-env" })
+        {
+            Check(nested.Diagnostics.Any(d => d.Code == NtlmodManifestCodes.UnknownNestedField && d.Pointer == expectedPointer && d.Layer == "semantics"), "nested-unknown-pointer" + expectedPointer.Replace("/", "-"), Detail(nested));
+        }
+        var nm = nested.Manifest!;
+        Check(nm.Author is not null && nm.Author.Name == "A" && nm.Author.UnknownFields.Count == 2 && nm.Author.UnknownFields["x-author"]?.ToString() == "kept", "nested-author-preserved", "author");
+        Check(nm.Author!.UnknownFields.ContainsKey("id") && nm.Author.UnknownFields["id"]?.ToString() == "example.other", "nested-author-unknown-id-kept", "id");
+        Check(nm.Id == "inline.nested" && nm.Version == "1.0.0" && nm.ParsedVersion?.ToString() == "1.0.0", "nested-unknown-no-business-change", nm.Version);
+        Check(nm.Compatibility is not null && nm.Compatibility.UnknownFields.Count == 2 && nm.Compatibility.UnknownFields["version"]?.ToString() == "9.9.9" && nm.Compatibility.UnknownFields["x-compat"]?.ToJsonString() == "true", "nested-compatibility-preserved", "compat");
+        Check(nm.Compatibility!.Neutraled is not null && nm.Compatibility.Neutraled.UnknownFields["x-min"]?.ToJsonString() == "1", "nested-neutraled-preserved", "neutraled");
+        Check(nm.Compatibility.Game is not null && nm.Compatibility.Game.UnknownFields["x-game"]?.ToString() == "g" && nm.Compatibility.Game.AppId == 1671210, "nested-game-preserved", "game");
+        Check(nm.Compatibility.Game!.Versions is not null && nm.Compatibility.Game.Versions.UnknownFields["x-versions"]?.ToJsonString() == "[1,2]", "nested-versions-preserved", "versions");
+        Check(nm.Resources.Count == 1 && nm.Resources[0].UnknownFields["x-res"]?.ToString() == "r" && nm.Resources[0].Path == "assets/a.png", "nested-resource-preserved", "resource");
+        Check(nm.Dependencies.Count == 1 && nm.Dependencies[0].UnknownFields["x-dep"]?.ToJsonString() == "{\"k\":\"v\"}" && nm.Dependencies[0].Range is not null, "nested-dependency-preserved", "dependency");
+        Check(nm.Conflicts.Count == 1 && nm.Conflicts[0].UnknownFields.ContainsKey("x-conf") && nm.Conflicts[0].UnknownFields["x-conf"] is null, "nested-conflict-null-preserved", "conflict");
+        Check(nm.Environment is not null && nm.Environment.UnknownFields["x-env"]?.ToJsonString() == "2" && nm.Environment.Os.Count == 1, "nested-environment-preserved", "environment");
+
+        var nestedOut = NtlmodManifestWriter.Serialize(nested.Manifest!);
+        Check(nestedOut.Contains("\"x-author\"", StringComparison.Ordinal) && nestedOut.Contains("\"x-min\"", StringComparison.Ordinal)
+            && nestedOut.Contains("\"x-versions\"", StringComparison.Ordinal) && nestedOut.Contains("\"x-dep\"", StringComparison.Ordinal)
+            && nestedOut.Contains("\"x-conf\": null", StringComparison.Ordinal) && nestedOut.Contains("\"x-env\"", StringComparison.Ordinal),
+            "nested-unknown-writer-emits", "writer lost a nested unknown field");
+        var nestedParsed = JsonNode.Parse(nestedOut)!;
+        var authoredKeys = nestedParsed["author"] is JsonObject authoredObject ? string.Join(",", authoredObject.Select(p => p.Key)) : "missing";
+        Check(authoredKeys == "name,url,id,x-author", "nested-unknown-key-order", authoredKeys);
+        var nestedReread = NtlmodManifestReader.ReadText(nestedOut, "nested-unknown-roundtrip");
+        Check(nestedReread.Ok, "nested-unknown-roundtrip-ok", Detail(nestedReread));
+        Check(nestedReread.Manifest?.Compatibility?.Game?.Versions?.UnknownFields["x-versions"]?.ToJsonString() == "[1,2]"
+            && nestedReread.Manifest?.Conflicts[0].UnknownFields.ContainsKey("x-conf") == true
+            && nestedReread.Manifest?.Author?.UnknownFields["x-author"]?.ToString() == "kept",
+            "nested-unknown-roundtrip-values", "roundtrip lost values");
+        var nestedOut2 = NtlmodManifestWriter.Serialize(nestedReread.Manifest!);
+        Check(nestedOut == nestedOut2, "nested-unknown-roundtrip-deterministic", "serialize differs");
+        nested.Manifest!.Author!.UnknownFields["name"] = JsonValue.Create("shadow");
+        var nestedShadowParsed = JsonNode.Parse(NtlmodManifestWriter.Serialize(nested.Manifest!))!;
+        Check(nestedShadowParsed["author"]?["name"]?.ToString() == "A", "nested-unknown-known-field-wins", nestedShadowParsed["author"]?.ToJsonString());
+
         // ---------- version grammar ----------
         Check(NtlmodSemVer.TryParse("1.2.3", out var sem, out _) && sem.Major == 1 && sem.Minor == 2 && sem.Patch == 3, "semver-basic", sem.ToString());
         Check(!NtlmodSemVer.TryParse("01.2.3", out _, out var leadingZero) && leadingZero is not null, "semver-leading-zero-rejected", null);
@@ -249,6 +303,31 @@ internal static class Program
         Check(NtlmodSemVer.TryParse("1.0.0+build", out var withBuild, out _) && withBuild.Build == "build", "semver-build", withBuild.Build);
         Check(NtlmodSemVer.TryParse("1.0.0-alpha", out var a1, out _) && NtlmodSemVer.TryParse("1.0.0", out var a2, out _) && a1.CompareTo(a2) < 0, "semver-precedence-prerelease", "compare");
         Check(NtlmodSemVer.TryParse("1.0.0+1", out var b1, out _) && NtlmodSemVer.TryParse("1.0.0+2", out var b2, out _) && b1.CompareTo(b2) == 0, "semver-build-ignored", "compare");
+
+        // ---------- SemVer numeric boundaries: arbitrary precision (P3-R2 B2, option A) ----------
+        const string huge = "12345678901234567890123456789012345678901234567890";
+        Check(NtlmodSemVer.TryParse("1234567890.2.3", out var tenDigit, out var tenDigitError) && tenDigit.Major == 1234567890 && tenDigit.ToString() == "1234567890.2.3", "semver-10-digit", tenDigitError ?? tenDigit.ToString());
+        Check(!NtlmodSemVer.TryParse("0123456789.2.3", out _, out _), "semver-10-digit-leading-zero-rejected", null);
+        Check(NtlmodSemVer.TryParse("2147483647.2147483647.2147483647", out var intMaxVersion, out _) && intMaxVersion.ToString() == "2147483647.2147483647.2147483647", "semver-int-max", intMaxVersion.ToString());
+        Check(NtlmodSemVer.TryParse("2147483648.0.0", out var aboveIntMax, out _) && aboveIntMax.CompareTo(intMaxVersion) > 0, "semver-above-int-max", aboveIntMax.ToString());
+        Check(NtlmodSemVer.TryParse(huge + ".0.1", out var hugeVersion, out _) && hugeVersion.ToString() == huge + ".0.1" && hugeVersion.Major.ToString() == huge, "semver-50-digit-roundtrip", hugeVersion.ToString());
+        var hugeLowerText = huge.Substring(0, 47) + "7" + huge.Substring(48);
+        var hugeUpperText = huge.Substring(0, 47) + "9" + huge.Substring(48);
+        Check(NtlmodSemVer.TryParse(huge + ".0.1", out var hugeA, out _)
+            && NtlmodSemVer.TryParse(hugeLowerText + ".0.1", out var hugeLower, out _)
+            && NtlmodSemVer.TryParse(hugeUpperText + ".0.1", out var hugeUpper, out _)
+            && hugeLower.CompareTo(hugeA) < 0 && hugeA.CompareTo(hugeUpper) < 0
+            && NtlmodSemVer.TryParse(new string('9', 49) + ".0.1", out var huge49, out _) && huge49.CompareTo(hugeA) < 0
+            && NtlmodSemVer.TryParse("1" + new string('0', 50) + ".0.1", out var huge51, out _) && hugeA.CompareTo(huge51) < 0,
+            "semver-50-digit-compare", hugeA.ToString());
+        Check(!NtlmodSemVer.TryParse("0" + huge + ".0.0", out _, out var hugeLeadingZero) && hugeLeadingZero is not null, "semver-50-digit-leading-zero-rejected", null);
+        Check(NtlmodSemVer.TryParse(huge + ".0.0-alpha.12345678901234567890+build.12345678901234567890", out var hugePre, out _)
+            && hugePre.PreRelease == "alpha.12345678901234567890" && hugePre.Build == "build.12345678901234567890"
+            && hugePre.ToString() == huge + ".0.0-alpha.12345678901234567890+build.12345678901234567890",
+            "semver-50-digit-prerelease-build", hugePre.ToString());
+        Check(NtlmodSemVer.TryParse("1.0.0-2", out var preNumericTwo, out _) && NtlmodSemVer.TryParse("1.0.0-10", out var preNumericTen, out _) && preNumericTwo.CompareTo(preNumericTen) < 0, "semver-prerelease-numeric-order", "compare");
+        Check(NtlmodSemVer.TryParse("1.0.0-99999999999999999999", out var preBig, out _) && NtlmodSemVer.TryParse("1.0.0-100000000000000000000", out var preBigger, out _) && preBig.CompareTo(preBigger) < 0, "semver-prerelease-big-numeric-order", "compare");
+        Check(NtlmodSemVer.TryParse("1.0.0+" + huge, out var hugeBuildA, out _) && NtlmodSemVer.TryParse("1.0.0+" + huge, out var hugeBuildB, out _) && hugeBuildA.CompareTo(hugeBuildB) == 0, "semver-build-ignored-50-digit", "compare");
 
         CheckRange("*", "9.9.9", true); CheckRange("*", "0.0.1", true);
         CheckRange("1.2.3", "1.2.3", true); CheckRange("1.2.3", "1.2.4", false);
@@ -263,6 +342,34 @@ internal static class Program
         Check(!NtlmodVersionRange.TryParse("1.0.0,2.0.0", out _, out _), "range-comma-rejected", null);
         Check(!NtlmodVersionRange.TryParse("", out _, out _), "range-empty-rejected", null);
         Check(!NtlmodVersionRange.TryParse(">=1.0.0 <2.0.0 <3.0.0 <4.0.0 <5.0.0 <6.0.0 <7.0.0 <8.0.0 <9.0.0", out _, out _), "range-too-many-comparators-rejected", null);
+
+        // ---------- ranges at extreme values: ^ and ~ upper bounds must not overflow ----------
+        CheckRange(">=2147483647.0.0 <2147483648.0.0", "2147483647.9.9", true);
+        CheckRange(">=2147483647.0.0 <2147483648.0.0", "2147483648.0.0", false);
+        CheckRange("^2147483647.2.3", "2147483647.9.9", true);
+        CheckRange("^2147483647.2.3", "2147483648.0.0", false);
+        CheckRange("^0.2147483647.0", "0.2147483647.9", true);
+        CheckRange("^0.2147483647.0", "0.2147483648.0", false);
+        CheckRange("^0.0.2147483647", "0.0.2147483647", true);
+        CheckRange("^0.0.2147483647", "0.0.2147483648", false);
+        CheckRange(">2147483648.0.0", "2147483648.0.1", true);
+        CheckRange(">2147483648.0.0", "2147483648.0.0", false);
+        CheckRange("~" + huge, huge + ".9.9", true);
+        CheckRange("~" + huge, "100000000000000000000.0.0", false);
+        CheckRange("~1234567890", "1234567890.0.0", true);
+        CheckRange("^" + huge + ".1.0", huge + ".9.9", true);
+        CheckRange("^" + huge + ".1.0", "100000000000000000000.0.0", false);
+        CheckRange(">=" + huge + ".0.0", huge + ".0.1", true);
+        CheckRange("=" + huge + ".0.0", huge + ".0.0", true);
+        Check(NtlmodVersionRange.TryParse("^" + huge + ".2.3", out var hugeRange, out _)
+            && hugeRange.Text == "^" + huge + ".2.3"
+            && NtlmodSemVer.TryParse(huge + ".5.0", out var hugeInRange, out _) && hugeRange.Allows(hugeInRange),
+            "range-huge-text-roundtrip", hugeRange.Text);
+
+        var bigVersionManifest = NtlmodManifestReader.ReadText("{\"manifestVersion\":2,\"id\":\"inline.big\",\"name\":\"Big\",\"version\":\"" + huge + ".0.1\"}", "big-version");
+        Check(bigVersionManifest.Ok && bigVersionManifest.Manifest?.ParsedVersion?.Major.ToString() == huge, "manifest-50-digit-version", Detail(bigVersionManifest));
+        var bigVersionReread = NtlmodManifestReader.ReadText(NtlmodManifestWriter.Serialize(bigVersionManifest.Manifest!), "big-version-roundtrip");
+        Check(bigVersionReread.Ok && bigVersionReread.Manifest?.ParsedVersion?.ToString() == huge + ".0.1", "manifest-50-digit-version-roundtrip", Detail(bigVersionReread));
 
         // ---------- path rules (lexical only) ----------
         CheckPath("a/b.png", true, "a/b.png");

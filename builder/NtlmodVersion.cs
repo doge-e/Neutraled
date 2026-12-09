@@ -2,8 +2,8 @@
 // manifests (Task137/138, P3-R1).
 //
 // Scope:
-//   * strict SemVer 2.0.0 parsing (three numeric identifiers, optional pre-release/build, no leading
-//     zeroes in numeric identifiers);
+//   * strict SemVer 2.0.0 parsing (three numeric identifiers of arbitrary size, optional
+//     pre-release/build, no leading zeroes in numeric identifiers);
 //   * SemVer precedence comparison (build metadata ignored);
 //   * a deliberately small range grammar: '*', exact '1.2.3', comparators '>=', '>', '<=', '<', '=',
 //     caret '^' and tilde '~' (the latter two accept partial versions), space-separated AND.
@@ -16,13 +16,19 @@
 // BCL-only so tools/ntlmod-manifest-test.ps1 can compile this file standalone.
 
 using System.Globalization;
+using System.Numerics;
 
 namespace Neutraled.Builder;
 
 /// <summary>A parsed SemVer 2.0.0 version. <see cref="CompareTo"/> implements SemVer precedence (build ignored).</summary>
 public readonly struct NtlmodSemVer : IComparable<NtlmodSemVer>, IEquatable<NtlmodSemVer>
 {
-    public NtlmodSemVer(int major, int minor, int patch, string? preRelease = null, string? build = null)
+    /// <summary>
+    /// SemVer 2.0.0 has no upper bound on numeric identifiers, so they are stored as
+    /// <see cref="BigInteger"/> (P3-R2). Callers that pass <c>int</c> values keep compiling through
+    /// the implicit conversion; callers that read the properties must not assume 32-bit range.
+    /// </summary>
+    public NtlmodSemVer(BigInteger major, BigInteger minor, BigInteger patch, string? preRelease = null, string? build = null)
     {
         Major = major;
         Minor = minor;
@@ -31,9 +37,9 @@ public readonly struct NtlmodSemVer : IComparable<NtlmodSemVer>, IEquatable<Ntlm
         Build = string.IsNullOrEmpty(build) ? null : build;
     }
 
-    public int Major { get; }
-    public int Minor { get; }
-    public int Patch { get; }
+    public BigInteger Major { get; }
+    public BigInteger Minor { get; }
+    public BigInteger Patch { get; }
 
     /// <summary>Pre-release text without the leading '-', null when absent.</summary>
     public string? PreRelease { get; }
@@ -94,16 +100,17 @@ public readonly struct NtlmodSemVer : IComparable<NtlmodSemVer>, IEquatable<Ntlm
         return true;
     }
 
-    private static bool TryParseNumericIdentifier(string part, out int value, out string? error)
+    private static bool TryParseNumericIdentifier(string part, out BigInteger value, out string? error)
     {
-        value = 0;
+        value = BigInteger.Zero;
         error = null;
         if (part.Length == 0) { error = "numeric identifier is empty"; return false; }
         if (part.Length > 1 && part[0] == '0') { error = "numeric identifier '" + part + "' has a leading zero"; return false; }
-        if (part.Length > 9) { error = "numeric identifier '" + part + "' is longer than 9 digits"; return false; }
+        // SemVer 2.0.0 puts no digit-count limit on numeric identifiers; the 128-character input
+        // cap above is the only bound. BigInteger keeps comparison exact and overflow-free.
         foreach (var c in part)
             if (c < '0' || c > '9') { error = "numeric identifier '" + part + "' is not a number"; return false; }
-        value = int.Parse(part, NumberStyles.None, CultureInfo.InvariantCulture);
+        value = BigInteger.Parse(part, NumberStyles.None, CultureInfo.InvariantCulture);
         return true;
     }
 
@@ -305,25 +312,25 @@ public sealed class NtlmodVersionRange
 
         var parts = text.Split('.');
         if (parts.Length is < 1 or > 3) { error = "partial version must have 1 to 3 numeric parts"; return false; }
-        var numbers = new int[3];
+        var numbers = new BigInteger[3];
         for (var i = 0; i < parts.Length; i++)
         {
-            if (!TryParseSmallNumber(parts[i], out numbers[i], out error)) return false;
+            if (!TryParseNumericPart(parts[i], out numbers[i], out error)) return false;
         }
         partCount = parts.Length;
         version = new NtlmodSemVer(numbers[0], numbers[1], numbers[2]);
         return true;
     }
 
-    private static bool TryParseSmallNumber(string part, out int value, out string? error)
+    private static bool TryParseNumericPart(string part, out BigInteger value, out string? error)
     {
-        value = 0;
+        value = BigInteger.Zero;
         error = null;
         if (part.Length == 0) { error = "empty numeric part"; return false; }
         if (part.Length > 1 && part[0] == '0') { error = "numeric part '" + part + "' has a leading zero"; return false; }
-        if (part.Length > 9) { error = "numeric part '" + part + "' is longer than 9 digits"; return false; }
+        // No 9-digit cap: caret/tilde upper bounds must stay exact at arbitrary magnitude.
         foreach (var c in part) if (c < '0' || c > '9') { error = "numeric part '" + part + "' is not a number"; return false; }
-        value = int.Parse(part, NumberStyles.None, CultureInfo.InvariantCulture);
+        value = BigInteger.Parse(part, NumberStyles.None, CultureInfo.InvariantCulture);
         return true;
     }
 

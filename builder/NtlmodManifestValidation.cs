@@ -12,8 +12,9 @@
 // The validator never repairs input, never writes files, and never resolves resource paths against
 // the file system: resource paths are checked lexically only (Task139 owns archive access).
 //
-// Deliberately not decided here: the final unknown-field policy (warning vs error, D-02), duplicate
-// dependency severity (D-05), and whether the range grammar is final (D-04).
+// Deliberately not decided here: the final unknown-field policy (warning vs error, D-02; nested
+// fields stay under M-01), duplicate dependency severity (D-05), and whether the range grammar is
+// final (D-04).
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -405,6 +406,67 @@ public static class NtlmodManifestSemantics
                 Layer = "semantics",
                 Pointer = "/" + EscapePointer(pair.Key),
                 Message = "unknown top-level field is preserved verbatim but is not interpreted (policy: warning, see D-02)",
+            });
+        }
+
+        ValidateNestedUnknownFields(root, diagnostics);
+    }
+
+    /// <summary>
+    /// Unknown properties inside every known nested object are preserved by the reader/writer and
+    /// reported here. They never change ids, versions, ranges, paths or any other business decision
+    /// (contract section 7; M-01 is still an open decision, this is only the Proposed implementation).
+    /// </summary>
+    private static void ValidateNestedUnknownFields(JsonObject root, List<NtlmodManifestDiagnostic> diagnostics)
+    {
+        if (root["author"] is JsonObject author)
+            WarnUnknownNestedFields(author, "/author", NtlmodManifestKnownNestedFields.Author, diagnostics);
+
+        if (root["compatibility"] is JsonObject compatibility)
+        {
+            WarnUnknownNestedFields(compatibility, "/compatibility", NtlmodManifestKnownNestedFields.Compatibility, diagnostics);
+            if (compatibility["neutraled"] is JsonObject neutraled)
+                WarnUnknownNestedFields(neutraled, "/compatibility/neutraled", NtlmodManifestKnownNestedFields.VersionConstraint, diagnostics);
+            if (compatibility["game"] is JsonObject game)
+            {
+                WarnUnknownNestedFields(game, "/compatibility/game", NtlmodManifestKnownNestedFields.GameCompatibility, diagnostics);
+                if (game["versions"] is JsonObject versions)
+                    WarnUnknownNestedFields(versions, "/compatibility/game/versions", NtlmodManifestKnownNestedFields.VersionConstraint, diagnostics);
+            }
+        }
+
+        WarnUnknownNestedArray(root, "resources", NtlmodManifestKnownNestedFields.Resource, diagnostics);
+        WarnUnknownNestedArray(root, "dependencies", NtlmodManifestKnownNestedFields.Dependency, diagnostics);
+        WarnUnknownNestedArray(root, "conflicts", NtlmodManifestKnownNestedFields.Conflict, diagnostics);
+
+        if (root["environment"] is JsonObject environment)
+            WarnUnknownNestedFields(environment, "/environment", NtlmodManifestKnownNestedFields.Environment, diagnostics);
+    }
+
+    private static void WarnUnknownNestedArray(JsonObject root, string name, IReadOnlyList<string> known, List<NtlmodManifestDiagnostic> diagnostics)
+    {
+        if (root[name] is not JsonArray array) return;
+        var index = 0;
+        foreach (var item in array)
+        {
+            if (item is JsonObject node)
+                WarnUnknownNestedFields(node, "/" + name + "/" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), known, diagnostics);
+            index++;
+        }
+    }
+
+    private static void WarnUnknownNestedFields(JsonObject node, string pointer, IReadOnlyList<string> known, List<NtlmodManifestDiagnostic> diagnostics)
+    {
+        foreach (var pair in node)
+        {
+            if (known.Contains(pair.Key, StringComparer.Ordinal)) continue;
+            diagnostics.Add(new NtlmodManifestDiagnostic
+            {
+                Code = NtlmodManifestCodes.UnknownNestedField,
+                Severity = NtlmodManifestSeverity.Warning,
+                Layer = "semantics",
+                Pointer = pointer + "/" + EscapePointer(pair.Key),
+                Message = "unknown nested field is preserved verbatim but is not interpreted (policy: warning, see M-01)",
             });
         }
     }

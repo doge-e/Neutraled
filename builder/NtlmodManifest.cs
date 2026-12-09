@@ -10,8 +10,10 @@
 //   5. model -> rules : NtlmodManifestSemantics (id, semver, ranges, dependencies, resources, conflicts).
 //
 // The reader never writes files and never repairs input. The writer is deterministic for the same
-// in-memory model (fixed key order; unknown top-level fields sorted by ordinal), but it does not
-// promise byte-identical output for semantically equal inputs (whitespace / unknown-field order).
+// in-memory model (fixed key order for known fields; unknown fields at every preserved level are
+// sorted by ordinal), but it does not promise byte-identical output for semantically equal inputs
+// (whitespace / unknown-field order). Unknown fields at the top level AND inside every known nested
+// object are preserved verbatim; they never influence any business decision (see contract section 7).
 //
 // BCL-only except for JsonSchema.Net usage in NtlmodManifestValidation.cs.
 
@@ -43,6 +45,23 @@ public static class NtlmodManifestFormat
         "manifestVersion", "id", "name", "description", "author", "version",
         "compatibility", "resources", "dependencies", "conflicts", "environment", "extra",
     };
+}
+
+/// <summary>
+/// Known property names of every nested object that the reader projects. Everything else inside such
+/// an object is an unknown nested field: preserved verbatim in the model/writer, reported with
+/// <see cref="NtlmodManifestCodes.UnknownNestedField"/>, never interpreted (contract section 7).
+/// </summary>
+public static class NtlmodManifestKnownNestedFields
+{
+    public static readonly IReadOnlyList<string> Author = new[] { "name", "url", "contact" };
+    public static readonly IReadOnlyList<string> Compatibility = new[] { "neutraled", "game" };
+    public static readonly IReadOnlyList<string> VersionConstraint = new[] { "min", "max" };
+    public static readonly IReadOnlyList<string> GameCompatibility = new[] { "appId", "chapters", "versions" };
+    public static readonly IReadOnlyList<string> Resource = new[] { "path", "kind", "optional" };
+    public static readonly IReadOnlyList<string> Dependency = new[] { "id", "version", "optional" };
+    public static readonly IReadOnlyList<string> Conflict = new[] { "id", "version", "reason" };
+    public static readonly IReadOnlyList<string> Environment = new[] { "os", "requiresExternalExecutables", "notes" };
 }
 
 /// <summary>Stable diagnostic codes of the NTLMOD manifest pipeline.</summary>
@@ -79,6 +98,9 @@ public static class NtlmodManifestCodes
     public const string ResourceKindInvalid = "ntlmod-manifest-resource-kind-invalid";
     public const string EnvironmentInvalid = "ntlmod-manifest-environment-invalid";
     public const string UnknownField = "ntlmod-manifest-unknown-field";
+
+    /// <summary>Unknown property inside a known nested object (author, compatibility, resources, ...).</summary>
+    public const string UnknownNestedField = "ntlmod-manifest-unknown-nested-field";
 }
 
 public enum NtlmodManifestSeverity
@@ -113,6 +135,9 @@ public sealed class NtlmodManifestAuthor
     public string Name { get; set; } = "";
     public string? Url { get; set; }
     public string? Contact { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>Inclusive min/max constraint used for Neutraled and game compatibility (strings kept for round-trip).</summary>
@@ -122,6 +147,9 @@ public sealed class NtlmodVersionConstraint
     public string? MaxText { get; set; }
     public NtlmodSemVer? Min { get; set; }
     public NtlmodSemVer? Max { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 public sealed class NtlmodGameCompatibility
@@ -129,12 +157,18 @@ public sealed class NtlmodGameCompatibility
     public int? AppId { get; set; }
     public List<string> Chapters { get; } = new();
     public NtlmodVersionConstraint? Versions { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 public sealed class NtlmodCompatibility
 {
     public NtlmodVersionConstraint? Neutraled { get; set; }
     public NtlmodGameCompatibility? Game { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 public sealed class NtlmodResourceEntry
@@ -142,6 +176,9 @@ public sealed class NtlmodResourceEntry
     public string Path { get; set; } = "";
     public string? Kind { get; set; }
     public bool Optional { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 public sealed class NtlmodDependency
@@ -150,6 +187,9 @@ public sealed class NtlmodDependency
     public string? VersionText { get; set; }
     public NtlmodVersionRange? Range { get; set; }
     public bool Optional { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 public sealed class NtlmodConflict
@@ -158,6 +198,9 @@ public sealed class NtlmodConflict
     public string? VersionText { get; set; }
     public NtlmodVersionRange? Range { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 public sealed class NtlmodEnvironment
@@ -165,6 +208,9 @@ public sealed class NtlmodEnvironment
     public List<string> Os { get; } = new();
     public bool RequiresExternalExecutables { get; set; }
     public string? Notes { get; set; }
+
+    /// <summary>Unknown properties of this object, preserved verbatim (Ordinal keys; never interpreted).</summary>
+    public Dictionary<string, JsonNode?> UnknownFields { get; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>Typed projection of a manifest that passed the schema layer. Unknown fields are preserved verbatim.</summary>
@@ -483,12 +529,14 @@ public static class NtlmodManifestReader
 
         if (root["author"] is JsonObject author)
         {
-            manifest.Author = new NtlmodManifestAuthor
+            var authorModel = new NtlmodManifestAuthor
             {
                 Name = OptString(author, "name") ?? "",
                 Url = OptString(author, "url"),
                 Contact = OptString(author, "contact"),
             };
+            CaptureUnknownFields(author, NtlmodManifestKnownNestedFields.Author, authorModel.UnknownFields);
+            manifest.Author = authorModel;
         }
 
         if (root["compatibility"] is JsonObject compatibility)
@@ -505,8 +553,10 @@ public static class NtlmodManifestReader
                             gameModel.Chapters.Add(chapterValue.GetValue<string>());
                 if (game["versions"] is JsonObject versions)
                     gameModel.Versions = ProjectConstraint(versions);
+                CaptureUnknownFields(game, NtlmodManifestKnownNestedFields.GameCompatibility, gameModel.UnknownFields);
                 model.Game = gameModel;
             }
+            CaptureUnknownFields(compatibility, NtlmodManifestKnownNestedFields.Compatibility, model.UnknownFields);
             manifest.Compatibility = model;
         }
 
@@ -515,12 +565,14 @@ public static class NtlmodManifestReader
             foreach (var item in resources)
             {
                 if (item is not JsonObject resource) continue;
-                manifest.Resources.Add(new NtlmodResourceEntry
+                var model = new NtlmodResourceEntry
                 {
                     Path = OptString(resource, "path") ?? "",
                     Kind = OptString(resource, "kind"),
                     Optional = OptBool(resource, "optional") ?? false,
-                });
+                };
+                CaptureUnknownFields(resource, NtlmodManifestKnownNestedFields.Resource, model.UnknownFields);
+                manifest.Resources.Add(model);
             }
         }
 
@@ -537,6 +589,7 @@ public static class NtlmodManifestReader
                 };
                 if (model.VersionText is not null && NtlmodVersionRange.TryParse(model.VersionText, out var range, out _))
                     model.Range = range;
+                CaptureUnknownFields(dependency, NtlmodManifestKnownNestedFields.Dependency, model.UnknownFields);
                 manifest.Dependencies.Add(model);
             }
         }
@@ -554,6 +607,7 @@ public static class NtlmodManifestReader
                 };
                 if (model.VersionText is not null && NtlmodVersionRange.TryParse(model.VersionText, out var range, out _))
                     model.Range = range;
+                CaptureUnknownFields(conflict, NtlmodManifestKnownNestedFields.Conflict, model.UnknownFields);
                 manifest.Conflicts.Add(model);
             }
         }
@@ -569,6 +623,7 @@ public static class NtlmodManifestReader
                 foreach (var entry in os)
                     if (entry is JsonValue osValue && osValue.GetValueKind() == JsonValueKind.String)
                         model.Os.Add(osValue.GetValue<string>());
+            CaptureUnknownFields(environment, NtlmodManifestKnownNestedFields.Environment, model.UnknownFields);
             manifest.Environment = model;
         }
 
@@ -593,7 +648,17 @@ public static class NtlmodManifestReader
         };
         if (model.MinText is not null && NtlmodSemVer.TryParse(model.MinText, out var min, out _)) model.Min = min;
         if (model.MaxText is not null && NtlmodSemVer.TryParse(model.MaxText, out var max, out _)) model.Max = max;
+        CaptureUnknownFields(node, NtlmodManifestKnownNestedFields.VersionConstraint, model.UnknownFields);
         return model;
+    }
+
+    private static void CaptureUnknownFields(JsonObject node, IReadOnlyList<string> known, Dictionary<string, JsonNode?> target)
+    {
+        foreach (var pair in node)
+        {
+            if (known.Contains(pair.Key, StringComparer.Ordinal)) continue;
+            target[pair.Key] = pair.Value?.DeepClone();
+        }
     }
 
     private static string? OptString(JsonObject node, string name)
@@ -654,6 +719,7 @@ public static class NtlmodManifestWriter
             var node = new JsonObject { ["name"] = author.Name };
             if (author.Url is not null) node["url"] = author.Url;
             if (author.Contact is not null) node["contact"] = author.Contact;
+            WriteUnknownFields(node, author.UnknownFields, NtlmodManifestKnownNestedFields.Author);
             root["author"] = node;
         }
 
@@ -676,8 +742,10 @@ public static class NtlmodManifestWriter
                     gameNode["chapters"] = chapters;
                 }
                 if (BuildConstraint(game.Versions) is { } versions) gameNode["versions"] = versions;
+                WriteUnknownFields(gameNode, game.UnknownFields, NtlmodManifestKnownNestedFields.GameCompatibility);
                 node["game"] = gameNode;
             }
+            WriteUnknownFields(node, compatibility.UnknownFields, NtlmodManifestKnownNestedFields.Compatibility);
             root["compatibility"] = node;
         }
 
@@ -689,6 +757,7 @@ public static class NtlmodManifestWriter
                 var node = new JsonObject { ["path"] = resource.Path };
                 if (resource.Kind is not null) node["kind"] = resource.Kind;
                 if (resource.Optional) node["optional"] = true;
+                WriteUnknownFields(node, resource.UnknownFields, NtlmodManifestKnownNestedFields.Resource);
                 resources.Add(node);
             }
             root["resources"] = resources;
@@ -703,6 +772,7 @@ public static class NtlmodManifestWriter
                 var version = dependency.VersionText ?? dependency.Range?.Text;
                 if (version is not null) node["version"] = version;
                 if (dependency.Optional) node["optional"] = true;
+                WriteUnknownFields(node, dependency.UnknownFields, NtlmodManifestKnownNestedFields.Dependency);
                 dependencies.Add(node);
             }
             root["dependencies"] = dependencies;
@@ -717,6 +787,7 @@ public static class NtlmodManifestWriter
                 var version = conflict.VersionText ?? conflict.Range?.Text;
                 if (version is not null) node["version"] = version;
                 if (conflict.Reason is not null) node["reason"] = conflict.Reason;
+                WriteUnknownFields(node, conflict.UnknownFields, NtlmodManifestKnownNestedFields.Conflict);
                 conflicts.Add(node);
             }
             root["conflicts"] = conflicts;
@@ -733,16 +804,13 @@ public static class NtlmodManifestWriter
             }
             if (environment.RequiresExternalExecutables) node["requiresExternalExecutables"] = true;
             if (environment.Notes is not null) node["notes"] = environment.Notes;
+            WriteUnknownFields(node, environment.UnknownFields, NtlmodManifestKnownNestedFields.Environment);
             root["environment"] = node;
         }
 
         if (manifest.Extra is not null) root["extra"] = manifest.Extra.DeepClone();
 
-        foreach (var key in manifest.UnknownFields.Keys.OrderBy(k => k, StringComparer.Ordinal))
-        {
-            if (NtlmodManifestFormat.KnownTopLevelFields.Contains(key, StringComparer.Ordinal)) continue;
-            root[key] = manifest.UnknownFields[key]?.DeepClone();
-        }
+        WriteUnknownFields(root, manifest.UnknownFields, NtlmodManifestFormat.KnownTopLevelFields);
 
         return root.ToJsonString(indented ? IndentedOptions : CompactOptions);
     }
@@ -759,6 +827,21 @@ public static class NtlmodManifestWriter
         var max = constraint.MaxText ?? constraint.Max?.ToString();
         if (min is not null) node["min"] = min;
         if (max is not null) node["max"] = max;
+        WriteUnknownFields(node, constraint.UnknownFields, NtlmodManifestKnownNestedFields.VersionConstraint);
         return node.Count == 0 ? null : node;
+    }
+
+    /// <summary>
+    /// Append preserved unknown properties after the known ones, sorted ordinal, without ever
+    /// overriding a known property. Values are cloned so a node never gets two parents.
+    /// </summary>
+    private static void WriteUnknownFields(JsonObject node, Dictionary<string, JsonNode?> unknown, IReadOnlyList<string> known)
+    {
+        foreach (var key in unknown.Keys.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            if (known.Contains(key, StringComparer.Ordinal)) continue;
+            if (node.ContainsKey(key)) continue;
+            node[key] = unknown[key]?.DeepClone();
+        }
     }
 }
