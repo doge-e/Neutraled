@@ -674,6 +674,160 @@ internal static class Program
             DumpManifest(mpr.Manifest));
         Check(mpr.ManifestEntryName == "ntlmod.json" && !mpr.ManifestIsLegacy,
             "reader/manifest-priority-v2-wins", "name=" + mpr.ManifestEntryName + " legacy=" + mpr.ManifestIsLegacy);
+
+        // ---------------------------------------------------------------- P3-R4 A1: structural ZIP64 detection
+
+        // A classic archive without any ZIP64 marker stays acceptable.
+        var classic = WriteContainer(dir, "zip64-absent.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            E("assets/a.bin", new byte[] { 1, 2 }),
+        });
+        var classicResult = NtlmodContainerReader.Open(classic);
+        Check(classicResult.ExitCode == 0 && !classicResult.HasCode(NtlmodContainerCodes.Zip64Unsupported),
+            "reader/zip64-absent-accepted", Dump(classicResult));
+
+        // A real ZIP64 end-of-central-directory record plus a valid locator is rejected as unsupported.
+        var realZip64 = WriteContainerBytes(dir, "zip64-real.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+        }, zip64Locator: true);
+        var realZip64Result = NtlmodContainerReader.Open(realZip64);
+        Check(realZip64Result.ExitCode == 3 && realZip64Result.HasCode(NtlmodContainerCodes.Zip64Unsupported),
+            "reader/zip64-real-rejected", Dump(realZip64Result));
+        Check(realZip64Result.Manifest is null, "reader/zip64-real-manifest-null", DumpManifest(realZip64Result.Manifest));
+
+        // A locator whose stored offset points at something that is not a ZIP64 EOCD is malformed, not classic.
+        var badLocatorOffset = WriteContainerBytes(dir, "zip64-locator-offset.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+        }, zip64Locator: true, zip64LocatorTargetOverride: 0);
+        var badLocatorOffsetResult = NtlmodContainerReader.Open(badLocatorOffset);
+        Check(badLocatorOffsetResult.ExitCode == 3 && badLocatorOffsetResult.HasCode(NtlmodContainerCodes.Zip64Structure),
+            "reader/zip64-locator-offset-bad", Dump(badLocatorOffsetResult));
+
+        // A ZIP64 EOCD record that declares an impossible record size is malformed too.
+        var badRecordSize = WriteContainerBytes(dir, "zip64-record-size.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+        }, zip64Locator: true, zip64RecordSizeOverride: 20);
+        var badRecordSizeResult = NtlmodContainerReader.Open(badRecordSize);
+        Check(badRecordSizeResult.ExitCode == 3 && badRecordSizeResult.HasCode(NtlmodContainerCodes.Zip64Structure),
+            "reader/zip64-record-size-bad", Dump(badRecordSizeResult));
+
+        // The ZIP64 EOCD signature inside the archive comment is not evidence of a ZIP64 archive.
+        var signatureInComment = WriteContainerBytes(dir, "zip64-comment.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+        }, comment: new byte[] { 0x50, 0x4B, 0x06, 0x06, 0x2C, 0x00, 0x00, 0x00, 0x2D, 0x00 });
+        var signatureInCommentResult = NtlmodContainerReader.Open(signatureInComment);
+        Check(signatureInCommentResult.ExitCode == 0, "reader/zip64-comment-signature-ignored",
+            Dump(signatureInCommentResult));
+
+        // The same signature inside a payload is not evidence either.
+        var signatureInPayload = WriteContainer(dir, "zip64-payload.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            E("assets/bytes.bin", new byte[] { 0x50, 0x4B, 0x06, 0x06, 0x2C, 0x00, 0x00, 0x00 }),
+        });
+        var signatureInPayloadResult = NtlmodContainerReader.Open(signatureInPayload);
+        Check(signatureInPayloadResult.ExitCode == 0, "reader/zip64-payload-signature-ignored",
+            Dump(signatureInPayloadResult));
+
+        // A ZIP64 extra field in the central directory is rejected; the local header disagrees as well.
+        var cdZip64Extra = WriteContainer(dir, "zip64-cd-extra.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, CentralExtra = Zip64Extra(16) },
+        });
+        var cdZip64ExtraResult = NtlmodContainerReader.Open(cdZip64Extra);
+        Check(cdZip64ExtraResult.ExitCode == 3 && cdZip64ExtraResult.HasCode(NtlmodContainerCodes.Zip64Unsupported),
+            "reader/zip64-cd-extra-rejected", Dump(cdZip64ExtraResult));
+        Check(cdZip64ExtraResult.HasCode(NtlmodContainerCodes.Zip64ExtraMismatch),
+            "reader/zip64-cd-extra-mismatch", Dump(cdZip64ExtraResult));
+
+        // A ZIP64 extra field in the local header only: rejected and reported as a mismatch.
+        var localZip64Extra = WriteContainer(dir, "zip64-local-extra.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, LocalExtra = Zip64Extra(16) },
+        });
+        var localZip64ExtraResult = NtlmodContainerReader.Open(localZip64Extra);
+        Check(localZip64ExtraResult.ExitCode == 3 && localZip64ExtraResult.HasCode(NtlmodContainerCodes.Zip64Unsupported),
+            "reader/zip64-local-extra-rejected", Dump(localZip64ExtraResult));
+        Check(localZip64ExtraResult.HasCode(NtlmodContainerCodes.Zip64ExtraMismatch),
+            "reader/zip64-local-extra-mismatch", Dump(localZip64ExtraResult));
+
+        // Malformed extra-field blocks are rejected on either side, not silently ignored.
+        var extraHeaderTruncated = WriteContainer(dir, "extra-header-truncated.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, CentralExtra = new byte[] { 0x01, 0x00 } },
+        });
+        Check(NtlmodContainerReader.Open(extraHeaderTruncated).HasCode(NtlmodContainerCodes.ExtraField),
+            "reader/extra-cd-header-truncated");
+
+        var extraSizeOverrun = WriteContainer(dir, "extra-size-overrun.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, CentralExtra = new byte[] { 0x01, 0x00, 0x60, 0x00 } },
+        });
+        Check(NtlmodContainerReader.Open(extraSizeOverrun).HasCode(NtlmodContainerCodes.ExtraField),
+            "reader/extra-cd-size-overrun");
+
+        var extraShortZip64 = WriteContainer(dir, "extra-short-zip64.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, CentralExtra = Zip64Extra(4) },
+        });
+        Check(NtlmodContainerReader.Open(extraShortZip64).HasCode(NtlmodContainerCodes.ExtraField),
+            "reader/extra-cd-zip64-too-short");
+
+        var localExtraTruncated = WriteContainer(dir, "extra-local-truncated.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, LocalExtra = new byte[] { 0x01, 0x00 } },
+        });
+        Check(NtlmodContainerReader.Open(localExtraTruncated).HasCode(NtlmodContainerCodes.ExtraField),
+            "reader/extra-local-header-truncated");
+
+        // A complete unknown extra field is ignored; it never widens what the reader accepts.
+        var unknownExtra = WriteContainer(dir, "extra-unknown.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, CentralExtra = new byte[] { 0x55, 0x54, 0x04, 0x00, 0x01, 0x02, 0x03, 0x04 } },
+        });
+        var unknownExtraResult = NtlmodContainerReader.Open(unknownExtra);
+        Check(unknownExtraResult.ExitCode == 0, "reader/extra-unknown-ignored", Dump(unknownExtraResult));
+
+        // ---------------------------------------------------------------- P3-R4 A3: single-volume disk numbers
+
+        // A central-directory entry that claims to start on another disk is fatal even though the EOCD still
+        // says "single volume": the container must not stay usable and the manifest must not resolve.
+        var entryDisk = WriteContainer(dir, "disk-entry.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+            new ZipBuilder.Entry { Name = "assets/a.bin", Data = new byte[] { 1 }, CentralDiskNumberStart = 1 },
+        });
+        var entryDiskResult = NtlmodContainerReader.Open(entryDisk);
+        Check(entryDiskResult.ExitCode == 3 && entryDiskResult.HasCode(NtlmodContainerCodes.EntryDisk),
+            "reader/entry-disk-number-rejected", Dump(entryDiskResult));
+        Check(entryDiskResult.Manifest is null, "reader/entry-disk-manifest-null", DumpManifest(entryDiskResult.Manifest));
+        Check(!NtlmodResourceIndex.Build(entryDiskResult).IsUsable, "reader/entry-disk-index-not-usable");
+
+        var eocdDisk = WriteContainerBytes(dir, "disk-eocd.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+        }, eocdDiskNumber: 1);
+        Check(NtlmodContainerReader.Open(eocdDisk).HasCode(NtlmodContainerCodes.CentralMismatch),
+            "reader/eocd-disk-number-rejected");
+
+        var eocdCdStartDisk = WriteContainerBytes(dir, "disk-cd-start.ntlmod", new[]
+        {
+            E("ntlmod.json", MinimalManifest()),
+        }, eocdCdStartDisk: 1);
+        Check(NtlmodContainerReader.Open(eocdCdStartDisk).HasCode(NtlmodContainerCodes.CentralMismatch),
+            "reader/eocd-cd-start-disk-rejected");
     }
 
     private static void PathCase(string dir, string fileName, string entryName, string expectedCode)
@@ -796,6 +950,77 @@ internal static class Program
 
         Check(!index.ToText().Contains(":\\\\", StringComparison.Ordinal) && index.ToText().Contains("index-valid.ntlmod"),
             "index/text-uses-basename");
+        // ---------------------------------------------------------------- P3-R4 A4: declared directories
+
+        // A declaration that matches only a directory is a missing resource. It must never be reported as
+        // a case-only match and must never satisfy a file declaration.
+        var dirManifest = "{\"manifestVersion\":2,\"id\":\"example.dir\",\"name\":\"Dir\",\"version\":\"1.0.0\",\"resources\":[{\"path\":\"assets/a.png\",\"kind\":\"image\"}]}";
+        var dirOnly = WriteContainer(dir, "index-declared-dir.ntlmod", new[]
+        {
+            E("ntlmod.json", dirManifest),
+            E("assets/a.png/", Array.Empty<byte>()),
+        });
+        var dirOnlyContainer = NtlmodContainerReader.Open(dirOnly);
+        var dirOnlyIndex = NtlmodResourceIndex.Build(dirOnlyContainer);
+        var dirOnlyRecord = dirOnlyIndex.Records.Single(r => r.RawPath == "assets/a.png/");
+        Check(dirOnlyIndex.IsUsable, "index/declared-dir-usable", "exit=" + dirOnlyContainer.ExitCode);
+        Check(dirOnlyRecord.Kind == NtlmodContainerEntryKind.Directory, "index/declared-dir-kind");
+        Check(dirOnlyRecord.DiagnosticCodes.Contains(NtlmodIndexCodes.DeclaredDirectory),
+            "index/declared-dir-code", string.Join(",", dirOnlyRecord.DiagnosticCodes));
+        Check(!dirOnlyRecord.DiagnosticCodes.Contains(NtlmodIndexCodes.DeclaredCase),
+            "index/declared-dir-not-case", string.Join(",", dirOnlyRecord.DiagnosticCodes));
+        Check(!dirOnlyRecord.DeclaredByManifest, "index/declared-dir-not-declared");
+        Check(dirOnlyIndex.Diagnostics.Any(d => d.Code == NtlmodIndexCodes.DeclaredMissing),
+            "index/declared-dir-missing", string.Join(",", dirOnlyIndex.Diagnostics.Select(d => d.Code)));
+
+        // A different case does not turn the directory into a case-only file match either.
+        var dirCaseManifest = "{\"manifestVersion\":2,\"id\":\"example.dircase\",\"name\":\"DirCase\",\"version\":\"1.0.0\",\"resources\":[{\"path\":\"Assets/A.PNG\",\"kind\":\"image\"}]}";
+        var dirCase = WriteContainer(dir, "index-declared-dir-case.ntlmod", new[]
+        {
+            E("ntlmod.json", dirCaseManifest),
+            E("assets/a.png/", Array.Empty<byte>()),
+        });
+        var dirCaseIndex = NtlmodResourceIndex.Build(NtlmodContainerReader.Open(dirCase));
+        var dirCaseRecord = dirCaseIndex.Records.Single(r => r.RawPath == "assets/a.png/");
+        Check(dirCaseRecord.DiagnosticCodes.Contains(NtlmodIndexCodes.DeclaredDirectory),
+            "index/declared-dir-case-code", string.Join(",", dirCaseRecord.DiagnosticCodes));
+        Check(!dirCaseRecord.DiagnosticCodes.Contains(NtlmodIndexCodes.DeclaredCase),
+            "index/declared-dir-case-not-case", string.Join(",", dirCaseRecord.DiagnosticCodes));
+
+        // A trailing separator on the container entry does not make the directory a declared file, and the
+        // directory is never reported as undeclared.
+        var trailingManifest = "{\"manifestVersion\":2,\"id\":\"example.trailing\",\"name\":\"Trailing\",\"version\":\"1.0.0\",\"resources\":[{\"path\":\"assets/dir\",\"kind\":\"image\"}]}";
+        var trailing = WriteContainer(dir, "index-declared-trailing.ntlmod", new[]
+        {
+            E("ntlmod.json", trailingManifest),
+            E("assets/dir/", Array.Empty<byte>()),
+        });
+        var trailingIndex = NtlmodResourceIndex.Build(NtlmodContainerReader.Open(trailing));
+        var trailingRecord = trailingIndex.Records.Single(r => r.RawPath == "assets/dir/");
+        Check(trailingRecord.DiagnosticCodes.Contains(NtlmodIndexCodes.DeclaredDirectory),
+            "index/declared-trailing-dir", string.Join(",", trailingRecord.DiagnosticCodes));
+        Check(!trailingRecord.DiagnosticCodes.Contains(NtlmodIndexCodes.Undeclared),
+            "index/declared-trailing-not-undeclared", string.Join(",", trailingRecord.DiagnosticCodes));
+        Check(trailingIndex.Diagnostics.Any(d => d.Code == NtlmodIndexCodes.DeclaredMissing),
+            "index/declared-trailing-missing", string.Join(",", trailingIndex.Diagnostics.Select(d => d.Code)));
+
+        // A file and a directory that normalize to the same path must stay distinguishable; a declaration is
+        // only ever satisfied by a file record.
+        var clashManifest = "{\"manifestVersion\":2,\"id\":\"example.clash\",\"name\":\"Clash\",\"version\":\"1.0.0\",\"resources\":[{\"path\":\"assets/z.png\",\"kind\":\"image\"}]}";
+        var clash = WriteContainer(dir, "index-path-clash.ntlmod", new[]
+        {
+            E("ntlmod.json", clashManifest),
+            E("assets/z.png", new byte[] { 1 }),
+            E("assets/z.png/", Array.Empty<byte>()),
+        });
+        var clashContainer = NtlmodContainerReader.Open(clash);
+        var clashIndex = NtlmodResourceIndex.Build(clashContainer);
+        Check(clashContainer.HasCode(NtlmodContainerCodes.DupPath) || clashContainer.HasCode(NtlmodContainerCodes.CaseCollision),
+            "index/path-clash-container-rejected", Dump(clashContainer));
+        Check(!clashIndex.IsUsable, "index/path-clash-not-usable");
+        Check(clashIndex.Records.Where(r => r.DeclaredByManifest).All(r => r.Kind == NtlmodContainerEntryKind.File),
+            "index/path-clash-declared-only-files");
+
     }
 
     private static string RecordKey(NtlmodResourceRecord r) =>
@@ -813,6 +1038,16 @@ internal static class Program
     private static string MinimalManifest(string id = "example.test") =>
         "{\"manifestVersion\":2,\"id\":\"" + id + "\",\"name\":\"Test Mod\",\"version\":\"1.0.0\"}";
 
+    private static byte[] Zip64Extra(int dataSize)
+    {
+        var extra = new byte[4 + dataSize];
+        extra[0] = 0x01;
+        extra[1] = 0x00;
+        extra[2] = (byte)(dataSize & 0xFF);
+        extra[3] = (byte)(dataSize >> 8);
+        return extra;
+    }
+
     private static ZipBuilder.Entry E(string name, string text) =>
         new() { Name = name, Data = Encoding.UTF8.GetBytes(text) };
 
@@ -823,10 +1058,13 @@ internal static class Program
         WriteContainerBytes(dir, fileName, entries, zip64Eocd: zip64Eocd);
 
     private static string WriteContainerBytes(string dir, string fileName, IReadOnlyList<ZipBuilder.Entry> entries,
-        bool zip64Eocd = false, long? cdOffsetOverride = null, int gapBeforeEocd = 0, long? cdSizeExtra = null)
+        bool zip64Eocd = false, long? cdOffsetOverride = null, int gapBeforeEocd = 0, long? cdSizeExtra = null,
+        ushort eocdDiskNumber = 0, ushort eocdCdStartDisk = 0, byte[]? comment = null, bool zip64Locator = false,
+        long? zip64LocatorTargetOverride = null, long? zip64RecordSizeOverride = null)
     {
         var path = Path.Combine(dir, fileName);
-        File.WriteAllBytes(path, ZipBuilder.Build(entries, zip64Eocd, cdOffsetOverride, gapBeforeEocd, cdSizeExtra));
+        File.WriteAllBytes(path, ZipBuilder.Build(entries, zip64Eocd, cdOffsetOverride, gapBeforeEocd, cdSizeExtra,
+            eocdDiskNumber, eocdCdStartDisk, comment, zip64Locator, zip64LocatorTargetOverride, zip64RecordSizeOverride));
         return path;
     }
 
@@ -852,6 +1090,14 @@ internal sealed class ZipBuilder
         public long? UncompressedOverride;
         public uint ExternalAttributes;
         public byte[] Extra = Array.Empty<byte>();
+
+        // Per-header extra-field overrides: the central directory and the local header each carry their
+        // own block, so a fixture can make the two sides disagree (P3-R4 A2).
+        public byte[]? LocalExtra;
+        public byte[]? CentralExtra;
+
+        // Central-directory disk-number-start override (P3-R4 A3).
+        public ushort? CentralDiskNumberStart;
 
         // Local-header overrides: the central directory keeps the canonical values while the local
         // header can be made inconsistent on purpose (P3-R3 A2 corruption fixtures).
@@ -889,7 +1135,9 @@ internal sealed class ZipBuilder
     }
 
     public static byte[] Build(IReadOnlyList<Entry> entries, bool zip64Eocd = false, long? cdOffsetOverride = null,
-        int gapBeforeEocd = 0, long? cdSizeExtra = null)
+        int gapBeforeEocd = 0, long? cdSizeExtra = null, ushort eocdDiskNumber = 0, ushort eocdCdStartDisk = 0,
+        byte[]? comment = null, bool zip64Locator = false, long? zip64LocatorTargetOverride = null,
+        long? zip64RecordSizeOverride = null)
     {
         using var memory = new MemoryStream();
         using var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true);
@@ -917,10 +1165,11 @@ internal sealed class ZipBuilder
             writer.Write(localCrc);
             writer.Write((uint)localCompressed);
             writer.Write((uint)localUncompressed);
+            var localExtra = entry.LocalExtra ?? entry.Extra;
             writer.Write((ushort)nameBytes.Length);
-            writer.Write((ushort)entry.Extra.Length);
+            writer.Write((ushort)localExtra.Length);
             writer.Write(nameBytes);
-            writer.Write(entry.Extra);
+            writer.Write(localExtra);
             writer.Write(payload);
         }
 
@@ -944,29 +1193,54 @@ internal sealed class ZipBuilder
             writer.Write(crc);
             writer.Write((uint)compressed);
             writer.Write((uint)uncompressed);
+            var centralExtra = entry.CentralExtra ?? entry.Extra;
             writer.Write((ushort)nameBytes.Length);
-            writer.Write((ushort)entry.Extra.Length);
+            writer.Write((ushort)centralExtra.Length);
             writer.Write((ushort)0);
-            writer.Write((ushort)0);
+            writer.Write(entry.CentralDiskNumberStart ?? (ushort)0);
             writer.Write((ushort)0);
             writer.Write(entry.ExternalAttributes);
             writer.Write((uint)(entry.LocalHeaderOffsetOverride ?? offsets[i]));
             writer.Write(nameBytes);
-            writer.Write(entry.Extra);
+            writer.Write(centralExtra);
         }
 
         var cdSize = memory.Position - cdStart;
         var cdOffset = cdOffsetOverride ?? cdStart;
         for (var i = 0; i < gapBeforeEocd; i++) writer.Write((byte)0);
-        var count = zip64Eocd ? (ushort)0xFFFF : (ushort)entries.Count;
+
+        if (zip64Locator)
+        {
+            // A structurally valid ZIP64 end-of-central-directory record followed by its locator. The
+            // classic EOCD after it carries the 0xFFFF sentinel values.
+            var zip64Offset = memory.Position;
+            writer.Write(0x06064b50u);
+            writer.Write(zip64RecordSizeOverride ?? 44L);
+            writer.Write((ushort)45);
+            writer.Write((ushort)45);
+            writer.Write(0u);
+            writer.Write(0u);
+            writer.Write((ulong)entries.Count);
+            writer.Write((ulong)entries.Count);
+            writer.Write((ulong)cdSize);
+            writer.Write((ulong)cdOffset);
+            writer.Write(0x07064b50u);
+            writer.Write(0u);
+            writer.Write(zip64LocatorTargetOverride ?? zip64Offset);
+            writer.Write(1u);
+        }
+
+        var count = zip64Eocd || zip64Locator ? (ushort)0xFFFF : (ushort)entries.Count;
+        var commentBytes = comment ?? Array.Empty<byte>();
         writer.Write(0x06054b50u);
-        writer.Write((ushort)0);
-        writer.Write((ushort)0);
+        writer.Write(eocdDiskNumber);
+        writer.Write(eocdCdStartDisk);
         writer.Write(count);
         writer.Write(count);
         writer.Write((uint)(cdSize + (cdSizeExtra ?? 0)));
         writer.Write((uint)cdOffset);
-        writer.Write((ushort)0);
+        writer.Write((ushort)commentBytes.Length);
+        writer.Write(commentBytes);
         writer.Flush();
         return memory.ToArray();
     }

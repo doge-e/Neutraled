@@ -4,7 +4,7 @@
 - **契约版本**：`ntlmod-reader/0.1.0-proposed`
 - **基线**：`05b1f93`（P3-R1）+ P3-R2 增量（Task139）+ P3-R3 增量（容器读取器/资源索引安全加固）
 - **实现落点**：`builder/NtlmodContainer.cs`、`builder/NtlmodResourceIndex.cs`
-- **测试落点**：`tools/ntlmod-reader-test.ps1`（141 项）、`tools/ntlmod-manifest-test.ps1`（254 项）、`tools/ntlmod-container-test.ps1`（65 项 + 1 SKIP）
+- **测试落点**：`tools/ntlmod-reader-test.ps1`（176 项）、`tools/ntlmod-manifest-test.ps1`（254 项）、`tools/ntlmod-container-test.ps1`（65 项 + 1 SKIP）
 - **依赖契约**：`docs/contracts/NTLMOD_CONTAINER.md`（容器布局，0.1.0-proposed）、`docs/contracts/NTLMOD_MANIFEST.md`（清单 v2，0.1.0-proposed）
 - **关联任务**：Task136（容器原型）、Task137/138（Manifest v2 与 Schema）、Task139（资源索引与只读读取器）
 
@@ -134,6 +134,20 @@
 
 **data descriptor（bit 3）本轮显式拒绝、不解析**：不接受“无签名”与“带签名（`0x08074b50`）”两种形态中的任何一种，也不在 `ReadEntryData` 中读取此类条目；本地头校验只在其后预留 16 字节描述符空间用于范围计算。若未来支持，须定义两种描述符形态的验证、损坏/尺寸不符/CRC 不符诊断，并新增合成用例。
 
+**ZIP64 结构、extra field 与磁盘号**（P3-R4）：
+
+| 规则 | 诊断码 | 层 |
+| --- | --- | --- |
+| classic EOCD 经典字段出现 ZIP64 哨兵（`0xFFFF`/`0xFFFFFFFF`），或 classic EOCD − 20 处存在结构合法的 ZIP64 locator | `CONT-ZIP64-UNSUPPORTED` | L0（容器不可用） |
+| locator 存在但 total disks ≠ 1 / disk with ZIP64 EOCD ≠ 0 / 指向偏移越界 / 目标签名不是 `PK\x06\x06` / `sizeOfRecord < 44` / 记录越过 locator | `CONT-ZIP64-STRUCTURE` | L0 |
+| 中央目录或本地头 extra field 结构损坏（字段头不足 4 字节、`DataSize` 越界、末尾残留） | `CONT-EXTRA-FIELD` | L1（entry） |
+| ZIP64 extra（`0x0001`）存在；`DataSize < 8` 时叠加结构错误 | `CONT-ZIP64-UNSUPPORTED`（+ `CONT-EXTRA-FIELD`） | L1（entry） |
+| 中央目录与本地头 ZIP64 extra 存在性不一致 | `CONT-ZIP64-EXTRA-MISMATCH` | L1（entry） |
+| EOCD `disk number` / `cd start disk` 非 0 | `CONT-CENTRAL-MISMATCH` | L0 |
+| 中央目录记录 `disk number start` 非 0 | `CONT-ENTRY-DISK` | L1（entry） |
+
+未知但结构完整的 extra field 可忽略；注释、payload、名称中的 ZIP64 签名字节不构成证据；全部为显式拒绝，不实现部分 ZIP64 读取。D-12/R-06 的未决性质不变。
+
 ### 5.3 重复与大小写冲突
 
 - 归一化：去掉尾部 `/`，其余字符按不变区域性 ASCII 小写化；不做 Unicode 归一化。
@@ -206,7 +220,8 @@
 ### 9.3 声明匹配
 
 - 清单 `resources[].path` 与条目归一化路径比较；大小写不同但归一化相同 → `CONT-INDEX-DECLARED-CASE`（warning，记录状态由 `Ok` 提升为 `Warning`）。
-- 清单声明但容器缺失 → `CONT-INDEX-DECLARED-MISSING`（**warning**，挂在索引级诊断上，`Entry` 为声明路径；当前不产生对应记录，也不把任何记录改成 `Rejected`）。
+- 清单声明但容器缺失（在**文件**条目集合中不存在）→ `CONT-INDEX-DECLARED-MISSING`（**warning**，挂在索引级诊断上，`Entry` 为声明路径；当前不产生对应记录，也不把任何记录改成 `Rejected`）。
+- 清单声明的路径同名对象只有**目录**条目 → `CONT-INDEX-DECLARED-DIRECTORY`（**warning**，挂索引级诊断，`Entry` 为声明路径，`DeclaredByManifest=false`）。不得改报 `CONT-INDEX-DECLARED-CASE`、`CONT-INDEX-DECLARED-MISSING` 或 `CONT-INDEX-UNDECLARED` 掩盖该情形：目录条目不得作为文件资源成功匹配，三类诊断语义不得互相替代。
 - 容器存在但清单未声明 → `CONT-INDEX-UNDECLARED`（info，**不改变**记录状态）。
 - 清单条目自身 → `CONT-INDEX-MANIFEST-ENTRY`（info），`ContentVerified` 仅在清单读取成功时为 true。
 - 目录条目不参与内容验证；非清单条目 `ContentVerified=false`（未读取数据）。
@@ -234,7 +249,7 @@ diag: <code>\t<path>\t<message>
 2. **不落盘**：读取器不写文件、不建临时目录、不改容器字节。
 3. **不作为路径安全实现**：条目名校验只判断 ZIP 内名称形态，不等于文件系统落地检查；任何解压/部署实现必须另做真实路径与重解析点检查（见 PROJECT_MODEL §6）。
 4. **符号链接**：只从外部属性 Unix 模式判定；不跟随、不解析目标。
-5. **ZIP64**：当前实验性行为是**显式拒绝**（`CONT-ZIP64-UNSUPPORTED`），不是截断处理、也不降级猜测；支持与否为未决项 R-06。
+5. **ZIP64**：结构判定只依据 classic EOCD 经典字段哨兵与 classic EOCD 前 20 字节的 locator（校验签名、total disks、disk with ZIP64 EOCD、目标偏移与 `sizeOfRecord`）；结构非法 → `CONT-ZIP64-STRUCTURE`，结构合法即显式拒绝 `CONT-ZIP64-UNSUPPORTED`；注释/payload 中的同签名不触发判定。不实现部分 ZIP64 读取，支持与否仍为未决项 R-06。
 6. **本地头与中央目录**：校验本地头字段一致性、EOCD 实际位置、entry 范围与重叠（§3 第 16 步）；但仍只按中央目录遍历，不枚举本地头去发现“隐藏条目”——被中央目录遗漏的本地数据只能通过范围/重叠或尾部剩余字节间接发现（部分情形）。
 7. **data descriptor**：bit 3 条目显式拒绝，既不解析也不消费其数据。
 8. **不检测 ZIP 注释中的伪造内容**；名称含 `:` 的 NTFS ADS 形态已在名称层拒绝，但不做文件系统级 ADS/重解析点检查；不做防病毒扫描。
@@ -254,7 +269,7 @@ diag: <code>\t<path>\t<message>
 
 | 脚本 | 覆盖 | 结果 |
 | --- | --- | --- |
-| `tools/ntlmod-reader-test.ps1` | 141 项：打开/版本轴/清单映射/路径矩阵（含保留字符与 NTFS ADS 8 例）/大小写冲突/限额/损坏/标志位 6 例/本地头 5 例/布局范围与重叠 4 例/结构闸门 5 例/清单优先级 5 例/索引 8 例 | `RESULT: OK checks=141 failures=0`，exit 0 |
+| `tools/ntlmod-reader-test.ps1` | 176 项：打开/版本轴/清单映射/路径矩阵（含保留字符与 NTFS ADS）/大小写冲突/限额/损坏/标志位 6 例/本地头 5 例/布局范围与重叠 4 例/结构闸门 5 例/清单优先级 5 例/索引 8 例；P3-R4 新增 ZIP64 结构 9 例、extra field 5 例、单卷磁盘号 3 例、索引目录与路径冲突 12 例 | `RESULT: OK checks=176 failures=0`，exit 0 |
 | `tools/ntlmod-manifest-test.ps1` | 254 项：Schema 元校验、21 fixtures、文本/字节边界、writer 确定性、SemVer 任意精度、路径规则 | `RESULT: OK checks=254 failures=0`，exit 0 |
 | `tools/ntlmod-container-test.ps1` | 65 项 + 1 SKIP：只读中央目录原型（R1 遗留），已按统一码表对齐并补保留字符/标志位/UTF-8/名称 raw 探针；SKIP 为 `windows-reparse-entry` | `RESULT: OK checks=65 failures=0 skips=1`，exit 0 |
 
@@ -279,3 +294,4 @@ diag: <code>\t<path>\t<message>
 | --- | --- | --- |
 | 0.1.0-proposed | 2026-12-09 | P3-R2 Task139 初稿：只读读取器、清单映射、资源索引、100 项测试 |
 | 0.1.1-proposed（P3-R3） | 2026-12-10 | 路径保留字符与 NTFS ADS（`CONT-NAME-RESERVED-CHAR`）；通用标志位/强加密/掩码本地头/data descriptor（`CONT-ENTRY-FLAGS` 等）；UTF-8 名称须置 bit 11；本地头 CRC/尺寸/标志/名称不一致映射；EOCD 实际位置、`CONT-CENTRAL-GAP`/`CONT-ENTRY-RANGE`/`CONT-ENTRY-OVERLAP`；结构 fatal 后不再解析清单（`Manifest=null`、exit 3）；v2+legacy → `CONT-MANIFEST-PRIORITY`；索引状态与诊断传播；ZIP64 统一为“当前实验性行为：拒绝”（R-06 未决）；测试 141 项 + 容器原型 65 项 |
+| 0.1.2-proposed（P3-R4） | 2026-12-10 | ZIP64 结构判定精确化（经典字段哨兵 + locator 结构校验；注释/payload 同签名不作证据；`CONT-ZIP64-STRUCTURE`）；中央目录与本地头 extra field 遍历与 ZIP64 extra 一致性（`CONT-EXTRA-FIELD`/`CONT-ZIP64-EXTRA-MISMATCH`）；单卷磁盘号（EOCD 两字段 → `CONT-CENTRAL-MISMATCH`、条目 `disk number start` → `CONT-ENTRY-DISK`）；索引声明只匹配文件条目（`CONT-INDEX-DECLARED-DIRECTORY`）；测试 176 项 |

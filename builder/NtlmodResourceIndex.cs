@@ -23,6 +23,7 @@ public static class NtlmodIndexCodes
     public const string Undeclared = "CONT-INDEX-UNDECLARED";
     public const string DeclaredCase = "CONT-INDEX-DECLARED-CASE";
     public const string ManifestNotIndexed = "CONT-INDEX-MANIFEST-ENTRY";
+    public const string DeclaredDirectory = "CONT-INDEX-DECLARED-DIRECTORY";
 }
 
 public enum NtlmodResourceStatus
@@ -121,21 +122,26 @@ public sealed class NtlmodResourceIndex
 
             var isManifest = entry.IsManifest || string.Equals(entry.RawName, "mod.json", StringComparison.Ordinal);
             var contentVerified = entry.IsManifest && result.Manifest is not null && result.Manifest.Ok;
+            // Only a file entry can satisfy a manifest file declaration. A directory that happens to share
+            // the normalized path is reported as a declared directory, never as a case-only match and never
+            // as a declared file: the three index diagnostics never substitute for one another.
+            var declaredAsFile = entry.Kind == NtlmodContainerEntryKind.File ? declaredEntry : null;
 
             if (isManifest) diagnosisCodes.Add(NtlmodIndexCodes.ManifestNotIndexed);
-            if (declaredEntry is not null && !string.Equals(declaredEntry.Path, entry.RawName, StringComparison.Ordinal))
+            if (declaredAsFile is not null && !string.Equals(declaredAsFile.Path, entry.RawName, StringComparison.Ordinal))
             {
                 diagnosisCodes.Add(NtlmodIndexCodes.DeclaredCase);
                 if (status == NtlmodResourceStatus.Ok) status = NtlmodResourceStatus.Warning;
             }
-            if (declaredEntry is null && entry.Kind == NtlmodContainerEntryKind.File && !isManifest)
+            if (declaredAsFile is null && entry.Kind == NtlmodContainerEntryKind.File && !isManifest)
             {
                 diagnosisCodes.Add(NtlmodIndexCodes.Undeclared);
             }
             if (declaredEntry is not null && entry.Kind == NtlmodContainerEntryKind.Directory)
             {
-                // Directories are not resources; keep the relationship visible but do not treat it as a file match.
-                diagnosisCodes.Add(NtlmodIndexCodes.DeclaredCase);
+                // A manifest declares files; a same-path directory is a distinct failure ("declared resource
+                // is a directory"), not a case inconsistency and not a successful match.
+                diagnosisCodes.Add(NtlmodIndexCodes.DeclaredDirectory);
                 if (status == NtlmodResourceStatus.Ok) status = NtlmodResourceStatus.Warning;
             }
 
@@ -149,9 +155,9 @@ public sealed class NtlmodResourceIndex
                 Crc32 = entry.Crc32,
                 CompressionMethod = entry.CompressionMethod,
                 IsManifest = isManifest,
-                DeclaredByManifest = declaredEntry is not null,
-                DeclaredPath = declaredEntry?.Path,
-                DeclaredKind = declaredEntry?.Kind,
+                DeclaredByManifest = declaredAsFile is not null,
+                DeclaredPath = declaredAsFile?.Path,
+                DeclaredKind = declaredAsFile?.Kind,
                 ContentVerified = contentVerified,
                 Status = status,
                 DiagnosticCodes = diagnosisCodes,
@@ -168,7 +174,11 @@ public sealed class NtlmodResourceIndex
         }
 
         // Declarations that match no entry are a manifest/container inconsistency.
-        var known = new HashSet<string>(result.Entries.Select(e => e.NormalizedName), StringComparer.OrdinalIgnoreCase);
+        // Only a file entry can satisfy a declaration; a directory with the same normalized path must stay
+        // a DeclaredMissing manifest inconsistency plus its DeclaredDirectory record warning.
+        var known = new HashSet<string>(
+            result.Entries.Where(e => e.Kind == NtlmodContainerEntryKind.File).Select(e => e.NormalizedName),
+            StringComparer.OrdinalIgnoreCase);
         foreach (var pair in declared)
         {
             if (known.Contains(pair.Key)) continue;

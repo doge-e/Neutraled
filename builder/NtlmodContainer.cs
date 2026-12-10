@@ -32,6 +32,7 @@ public static class NtlmodContainerCodes
     public const string NotZip = "CONT-NOT-ZIP";
     public const string Zip64Unsupported = "CONT-ZIP64-UNSUPPORTED";
     public const string Truncated = "CONT-TRUNCATED";
+    public const string Zip64Structure = "CONT-ZIP64-STRUCTURE";
 
     // L1 - entry set rejected before any extraction.
     public const string CentralMismatch = "CONT-CENTRAL-MISMATCH";
@@ -39,6 +40,9 @@ public static class NtlmodContainerCodes
     public const string EntryRange = "CONT-ENTRY-RANGE";
     public const string EntryOverlap = "CONT-ENTRY-OVERLAP";
     public const string EntryCount = "CONT-ENTRY-COUNT";
+    public const string ExtraField = "CONT-EXTRA-FIELD";
+    public const string EntryDisk = "CONT-ENTRY-DISK";
+    public const string Zip64ExtraMismatch = "CONT-ZIP64-EXTRA-MISMATCH";
     public const string NameEmpty = "CONT-NAME-EMPTY";
     public const string NameTooLong = "CONT-NAME-TOO-LONG";
     public const string NameSegments = "CONT-NAME-SEGMENTS";
@@ -186,6 +190,7 @@ public static class NtlmodContainerReader
     private const uint CentralHeaderSignature = 0x02014b50;
     private const uint EndOfCentralDirectorySignature = 0x06054b50;
     private const uint Zip64EndOfCentralDirectorySignature = 0x06064b50;
+    private const uint Zip64EndOfCentralDirectoryLocatorSignature = 0x07064b50;
     private const ushort Zip64ExtraFieldId = 0x0001;
     private const ushort Utf8NameFlag = 0x0800;
     private const ushort EncryptedFlag = 0x0001;
@@ -254,6 +259,13 @@ public static class NtlmodContainerReader
         catch (Exception ex)
         {
             return Unopened(sourceLabel, NtlmodContainerCodes.Unreadable, "end of central directory could not be read: " + ex.Message, fileLength);
+        }
+
+        if (eocd.Zip64Malformed)
+        {
+            diagnostics.Add(Fatal(NtlmodContainerCodes.Zip64Structure, null,
+                "ZIP64 end-of-central-directory locator is present but malformed: " + eocd.Zip64Problem));
+            return Result(sourceLabel, fileLength, false, true, diagnostics, Array.Empty<NtlmodContainerEntry>(), null, null, false);
         }
 
         if (eocd.IsZip64)
@@ -443,22 +455,33 @@ public static class NtlmodContainerReader
 
     private readonly struct EndOfCentralDirectory
     {
-        public EndOfCentralDirectory(int entriesThisDisk, int totalEntries, long cdSize, long cdOffset, bool isZip64, int commentLength, long eocdOffset)
+        public EndOfCentralDirectory(
+            int entriesThisDisk, int totalEntries, int diskNumber, int cdStartDisk,
+            long cdSize, long cdOffset, bool isZip64, bool zip64Malformed, string? zip64Problem,
+            int commentLength, long eocdOffset)
         {
             EntriesThisDisk = entriesThisDisk;
             TotalEntries = totalEntries;
+            DiskNumber = diskNumber;
+            CdStartDisk = cdStartDisk;
             CdSize = cdSize;
             CdOffset = cdOffset;
             IsZip64 = isZip64;
+            Zip64Malformed = zip64Malformed;
+            Zip64Problem = zip64Problem;
             CommentLength = commentLength;
             EocdOffset = eocdOffset;
         }
 
         public int EntriesThisDisk { get; }
         public int TotalEntries { get; }
+        public int DiskNumber { get; }
+        public int CdStartDisk { get; }
         public long CdSize { get; }
         public long CdOffset { get; }
         public bool IsZip64 { get; }
+        public bool Zip64Malformed { get; }
+        public string? Zip64Problem { get; }
         public int CommentLength { get; }
         public long EocdOffset { get; }
     }
@@ -482,11 +505,21 @@ public static class NtlmodContainerReader
             var totalEntries = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(i + 10));
             var cdSize = BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(i + 12));
             var cdOffset = BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(i + 16));
-            var isZip64 = entriesThisDisk == 0xFFFF || totalEntries == 0xFFFF
-                || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF
-                || HasZip64EndRecord(stream, fileLength);
+            var diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(i + 4));
+            var cdStartDisk = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(i + 6));
             var eocdOffset = fileLength - scanLength + i;
-            eocd = new EndOfCentralDirectory(entriesThisDisk, totalEntries, cdSize, cdOffset, isZip64, commentLength, eocdOffset);
+
+            // ZIP64 is detected structurally, never by scanning the file tail for a byte pattern: a byte
+            // sequence that merely looks like the ZIP64 signature inside a comment or payload is not
+            // evidence. The classic EOCD is authoritative for an entry set that does not use ZIP64.
+            var hasZip64Sentinel = entriesThisDisk == 0xFFFF || totalEntries == 0xFFFF
+                || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF
+                || diskNumber == 0xFFFF || cdStartDisk == 0xFFFF;
+            var hasLocator = ProbeZip64Locator(stream, fileLength, eocdOffset, out var locatorProblem);
+            var isZip64 = hasZip64Sentinel || hasLocator;
+            var zip64Malformed = hasLocator && locatorProblem is not null;
+            eocd = new EndOfCentralDirectory(entriesThisDisk, totalEntries, diskNumber, cdStartDisk, cdSize, cdOffset,
+                isZip64, zip64Malformed, locatorProblem, commentLength, eocdOffset);
             return true;
         }
 
@@ -494,24 +527,72 @@ public static class NtlmodContainerReader
         return false;
     }
 
-    private static bool HasZip64EndRecord(Stream stream, long fileLength)
+    /// <summary>
+    /// Check whether a ZIP64 end-of-central-directory locator sits immediately before the classic EOCD and
+    /// whether it is structurally valid. Returns true only when the locator signature is present at that
+    /// exact position; <paramref name="problem"/> is null only when the locator points at a plausible ZIP64
+    /// end-of-central-directory record. A signature anywhere else in the file is not evidence of ZIP64.
+    /// </summary>
+    private static bool ProbeZip64Locator(Stream stream, long fileLength, long eocdOffset, out string? problem)
     {
-        // The ZIP64 EOCD locator sits immediately before the classic EOCD; look for its signature nearby.
+        problem = null;
+        const int locatorSize = 20;
+        if (eocdOffset < locatorSize) return false;
+        var offset = eocdOffset - locatorSize;
+        var buffer = new byte[locatorSize];
         try
         {
-            var probe = (int)Math.Min(fileLength, 4096);
-            var buffer = new byte[probe];
-            stream.Seek(fileLength - probe, SeekOrigin.Begin);
-            if (!ReadExactly(stream, buffer, 0, probe)) return false;
-            for (var i = 0; i + 4 <= probe; i++)
-                if (BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(i)) == Zip64EndOfCentralDirectorySignature)
-                    return true;
-            return false;
+            stream.Seek(offset, SeekOrigin.Begin);
+            if (!ReadExactly(stream, buffer, 0, locatorSize))
+            {
+                problem = "ZIP64 locator could not be read";
+                return true;
+            }
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            problem = "ZIP64 locator could not be read: " + ex.GetType().Name + ": " + ex.Message;
+            return true;
         }
+
+        if (BinaryPrimitives.ReadUInt32LittleEndian(buffer) != Zip64EndOfCentralDirectoryLocatorSignature)
+            return false;
+
+        var diskWithEocd = BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(4));
+        var zip64Offset = BinaryPrimitives.ReadInt64LittleEndian(buffer.AsSpan(8));
+        var totalDisks = BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(16));
+        if (diskWithEocd != 0)
+            problem = "ZIP64 locator declares end-of-central-directory disk " + diskWithEocd + " instead of disk 0";
+        else if (totalDisks != 1)
+            problem = "ZIP64 locator declares " + totalDisks + " disks instead of 1";
+        else if (zip64Offset < 0 || zip64Offset + 56 > offset)
+            problem = "ZIP64 locator points outside the record area before the classic EOCD";
+        else
+        {
+            var header = new byte[12];
+            try
+            {
+                stream.Seek(zip64Offset, SeekOrigin.Begin);
+                if (!ReadExactly(stream, header, 0, 12))
+                    problem = "ZIP64 end-of-central-directory record is truncated";
+                else if (BinaryPrimitives.ReadUInt32LittleEndian(header) != Zip64EndOfCentralDirectorySignature)
+                    problem = "ZIP64 locator does not point at a ZIP64 end-of-central-directory record";
+                else
+                {
+                    var sizeOfRecord = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(4));
+                    if (sizeOfRecord < 44)
+                        problem = "ZIP64 end-of-central-directory record declares a record size of " + sizeOfRecord;
+                    else if (zip64Offset + 12 + sizeOfRecord > offset)
+                        problem = "ZIP64 end-of-central-directory record extends past the classic EOCD";
+                }
+            }
+            catch (Exception ex)
+            {
+                problem = "ZIP64 record could not be read: " + ex.GetType().Name + ": " + ex.Message;
+            }
+        }
+
+        return true;
     }
 
     private static bool ReadCentralDirectory(
@@ -522,6 +603,13 @@ public static class NtlmodContainerReader
         {
             diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, null,
                 "multi-disk archives are not supported (entries this disk " + eocd.EntriesThisDisk + " of " + eocd.TotalEntries + ")"));
+            return false;
+        }
+        if (eocd.DiskNumber != 0 || eocd.CdStartDisk != 0)
+        {
+            diagnostics.Add(Fatal(NtlmodContainerCodes.CentralMismatch, null,
+                "end of central directory declares disk " + eocd.DiskNumber + " and central directory start disk "
+                + eocd.CdStartDisk + "; single-volume containers require disk 0"));
             return false;
         }
         if (eocd.CdSize > limits.MaxCentralDirectoryBytes)
@@ -568,6 +656,7 @@ public static class NtlmodContainerReader
             var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(cd.AsSpan(offset + 28));
             var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(cd.AsSpan(offset + 30));
             var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(cd.AsSpan(offset + 32));
+            var diskNumberStart = BinaryPrimitives.ReadUInt16LittleEndian(cd.AsSpan(offset + 34));
             var externalAttributes = BinaryPrimitives.ReadUInt32LittleEndian(cd.AsSpan(offset + 38));
             var localOffset = BinaryPrimitives.ReadUInt32LittleEndian(cd.AsSpan(offset + 42));
             var variableLength = nameLength + extraLength + commentLength;
@@ -590,19 +679,18 @@ public static class NtlmodContainerReader
                 return false;
             }
 
-            var usesZip64 = false;
-            if (TryFindZip64Extra(extra))
-            {
-                usesZip64 = true;
-                diagnostics.Add(Fatal(NtlmodContainerCodes.Zip64Unsupported, name, "entry stores sizes in a ZIP64 extra field"));
-            }
+            // Extra fields are parsed structurally (HeaderID + DataSize + Data) on the exact byte block.
+            // A truncated header, a field that runs past the block or a malformed ZIP64 field is fatal:
+            // unknown-but-well-formed fields are ignored, but they never widen what the reader accepts.
+            var extraParse = TryParseExtraFields(extra);
+            var usesZip64 = extraParse.HasZip64;
 
             var isDirectory = name.EndsWith("/", StringComparison.Ordinal)
                 || (externalAttributes & 0x10) != 0;
             var unixMode = (externalAttributes >> 16) & 0xFFFF;
             var isSymlink = (unixMode & 0xF000) == 0xA000;
 
-            entries.Add(new NtlmodContainerEntry
+            var entry = new NtlmodContainerEntry
             {
                 RawName = name,
                 NormalizedName = NormalizePath(name),
@@ -616,7 +704,30 @@ public static class NtlmodContainerReader
                 UncompressedLength = uncompressed,
                 Crc32 = crc,
                 LocalHeaderOffset = localOffset,
-            });
+            };
+            entries.Add(entry);
+
+            if (extraParse.Problem is not null)
+            {
+                var problem = Fatal(NtlmodContainerCodes.ExtraField, name,
+                    "central directory extra fields are malformed: " + extraParse.Problem);
+                entry.Diagnostics.Add(problem);
+                diagnostics.Add(problem);
+                return false;
+            }
+            if (usesZip64)
+            {
+                var zip64 = Fatal(NtlmodContainerCodes.Zip64Unsupported, name, "entry stores sizes in a ZIP64 extra field");
+                entry.Diagnostics.Add(zip64);
+                diagnostics.Add(zip64);
+            }
+            if (diskNumberStart != 0)
+            {
+                var disk = Fatal(NtlmodContainerCodes.EntryDisk, name,
+                    "entry declares disk number " + diskNumberStart + "; single-volume containers require disk 0");
+                entry.Diagnostics.Add(disk);
+                diagnostics.Add(disk);
+            }
 
             offset += 46 + variableLength;
         }
@@ -904,6 +1015,45 @@ public static class NtlmodContainerReader
                 Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
                     "local header name '" + localName + "' differs from the central directory");
 
+            // The central directory is not the only copy of the extra fields: the local header carries its
+            // own block at the same position after the name. It is parsed on its actual bytes and must agree
+            // with the central directory about ZIP64; either side declaring ZIP64 is rejected.
+            var localUsesZip64 = false;
+            if (extraLength > 0)
+            {
+                var localExtra = new byte[extraLength];
+                try
+                {
+                    if (!ReadExactly(stream, localExtra, 0, extraLength))
+                    {
+                        Report(diagnostics, entry, NtlmodContainerCodes.ExtraField, "local header extra fields are truncated");
+                        continue;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Report(diagnostics, entry, NtlmodContainerCodes.ExtraField,
+                        "local header extra fields could not be read: " + ex.GetType().Name + ": " + ex.Message);
+                    continue;
+                }
+
+                var localExtraParse = TryParseExtraFields(localExtra);
+                if (localExtraParse.Problem is not null)
+                {
+                    Report(diagnostics, entry, NtlmodContainerCodes.ExtraField,
+                        "local header extra fields are malformed: " + localExtraParse.Problem);
+                    continue;
+                }
+                localUsesZip64 = localExtraParse.HasZip64;
+            }
+
+            if (localUsesZip64)
+                Report(diagnostics, entry, NtlmodContainerCodes.Zip64Unsupported,
+                    "local header stores sizes in a ZIP64 extra field");
+            if (localUsesZip64 != entry.UsesZip64)
+                Report(diagnostics, entry, NtlmodContainerCodes.Zip64ExtraMismatch,
+                    "local header ZIP64 extra presence (" + localUsesZip64 + ") differs from the central directory (" + entry.UsesZip64 + ")");
+
             var localFlags = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(6));
             if (localFlags != entry.GeneralPurposeFlags)
                 Report(diagnostics, entry, NtlmodContainerCodes.CentralMismatch,
@@ -1057,18 +1207,28 @@ public static class NtlmodContainerReader
         };
     }
 
-    private static bool TryFindZip64Extra(byte[] extra)
+    private static (bool HasZip64, string? Problem) TryParseExtraFields(byte[] extra)
     {
         var offset = 0;
-        while (offset + 4 <= extra.Length)
+        var hasZip64 = false;
+        while (offset < extra.Length)
         {
+            if (offset + 4 > extra.Length)
+                return (hasZip64, "extra field header is truncated at byte " + offset);
             var id = BinaryPrimitives.ReadUInt16LittleEndian(extra.AsSpan(offset));
             var size = BinaryPrimitives.ReadUInt16LittleEndian(extra.AsSpan(offset + 2));
-            if (offset + 4 + size > extra.Length) return false;
-            if (id == Zip64ExtraFieldId) return true;
+            if (offset + 4 + size > extra.Length)
+                return (hasZip64, "extra field 0x" + id.ToString("X4") + " declares " + size
+                    + " bytes past the end of the " + extra.Length + " byte extra block");
+            if (id == Zip64ExtraFieldId)
+            {
+                if (size < 8)
+                    return (true, "ZIP64 extra field is only " + size + " bytes long");
+                hasZip64 = true;
+            }
             offset += 4 + size;
         }
-        return false;
+        return (hasZip64, null);
     }
 
     private static bool ReadExactly(Stream stream, byte[] buffer, int offset, int count)

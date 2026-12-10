@@ -276,6 +276,34 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 - **整数安全**：范围运算统一用 64 位整数。输入字段最宽 32 位无符号，任何 `offset + length` 都不溢出；不使用可能溢出的 16/32 位中间量。
 - **验证证据**：合成 fixture 覆盖“合法边界通过、EOCD 前存在间隙、`cdSize` 夸大、entry 数据区互相重叠、本地偏移越界”五种布局，见 `NTLMOD_READER.md` §12。
 
+### 7.5 ZIP64 结构判定与 extra field（Proposed，P3-R4 A1/A2）
+
+> 状态：Proposed — Not Approved — Not Frozen
+
+**判定只看结构位置与经典字段**，不在文件任意位置搜索签名：
+
+| 证据 | 判定 |
+|---|---|
+| classic EOCD 的任一经典字段等于 ZIP64 哨兵（`entries this disk`/`entries total` = `0xFFFF`，`cd size`/`cd offset` = `0xFFFFFFFF`，`disk number`/`cd start disk` = `0xFFFF`） | ZIP64 |
+| classic EOCD 起始偏移 − 20 处存在 ZIP64 locator 签名 `PK\x06\x07`（`0x07064b50`），且该 locator 结构可解析 | ZIP64 |
+| 两处均不成立 | 按经典 ZIP 解析 |
+
+- **locator 结构校验**（locator 存在时）：`total disks` 必须为 1、`disk with ZIP64 EOCD` 必须为 0；`zip64Offset` 必须落在文件内、`zip64Offset + 56 <= locatorOffset`；该偏移的 4 字节签名必须是 ZIP64 EOCD `PK\x06\x06`（`0x06064b50`）；记录声明的 `sizeOfRecord >= 44`，且记录不越过 locator。任一不满足 → fatal `CONT-ZIP64-STRUCTURE`（L0，容器不可用）；**不得**退化为“当作经典 ZIP 继续解析”。
+- **签名不是孤立证据**：ZIP 注释、payload、entry 数据或中央目录名称中出现与 ZIP64 记录相同的字节序列，不触发任何 ZIP64 判定（`reader/zip64-comment-signature-ignored`、`reader/zip64-payload-signature-ignored`）。
+- **extra field 遍历**（中央目录与本地头各自独立）：按 `HeaderID(2) + DataSize(2) + Data` 逐字段前进直到字段区末尾；字段头不足 4 字节、`DataSize` 超出字段区、末尾残留不足 4 字节 → fatal `CONT-EXTRA-FIELD`（挂该 entry，L1）。未知但结构完整的 HeaderID 可忽略，不改变接受面。
+- **ZIP64 extra（`0x0001`）**：存在即 `CONT-ZIP64-UNSUPPORTED`（entry 级 fatal）；`DataSize < 8` 同时视为结构错误 → `CONT-EXTRA-FIELD`。
+- **中央目录与本地头一致性**：两侧 ZIP64 extra 存在性不一致 → 追加 `CONT-ZIP64-EXTRA-MISMATCH`（L1 fatal）。两侧都存在时各产生 `CONT-ZIP64-UNSUPPORTED`；不从中解码 64 位尺寸/偏移，不实现“部分 ZIP64”读取。
+- 以上不改变 D-12 的未决性质：本轮是**更精确的显式拒绝规则**，不构成 Owner 批准拒绝或支持 ZIP64。
+
+### 7.6 单卷磁盘号（Proposed，P3-R4 A3）
+
+> 状态：Proposed — Not Approved — Not Frozen
+
+- classic EOCD 的 `disk number` 或 `cd start disk` 非 0 → fatal `CONT-CENTRAL-MISMATCH`（L0）。
+- 每条中央目录记录的 `disk number start`（相对记录起点 +34，2 字节）非 0 → fatal `CONT-ENTRY-DISK`（挂该 entry，L1）。
+- 不能只依赖 EOCD 的 `entries this disk` 与 `entries total` 相等：计数一致但某条目来自其它磁盘的容器同样必须整体拒绝。
+- 结果：容器不可用（`Ok=false`、`ExitCode=3`）、`Manifest=null`；`NtlmodResourceIndex` 不得返回 `IsUsable=true`，也不得把该容器解析为有效 Manifest 模型。
+
 ## 8. 威胁模型（fail-closed）
 
 > 状态：Proposed — Not Approved — Not Frozen
@@ -302,8 +330,8 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 
 | 层 | 情形 | severity | 结果 | 退出码 |
 |---|---|---|---|---|
-| L0 | 文件不存在/不可读/非 ZIP/EOCD 无法定位 | fatal | 容器不可用 | 3 |
-| L1 | 中央目录可读，但 entry 数、路径、重复、大小写、限额、标志位、本地头不一致、范围/重叠违规 | fatal | 容器不可用**且不进入 L2**：`Manifest=null`、`EntryCount` 保留仅供诊断 | 3 |
+| L0 | 文件不存在/不可读/非 ZIP/EOCD 无法定位/ZIP64 结构证据非法（`CONT-ZIP64-STRUCTURE`） | fatal | 容器不可用 | 3 |
+| L1 | 中央目录可读，但 entry 数、路径、重复、大小写、限额、标志位、本地头不一致、扩展字段结构、ZIP64 extra、单卷磁盘号、范围/重叠违规 | fatal | 容器不可用**且不进入 L2**：`Manifest=null`、`EntryCount` 保留仅供诊断 | 3 |
 | L2 | 根 manifest 缺失/重复/非根/超限/JSON 非法/版本不支持 | fatal | 容器不可用（`Manifest=null`） | 3 |
 | L3 | 仅 v1 `mod.json`、manifest 拼写非小写、v2/v1 并存（v2 胜） | 当前原型：warning（仍可加载） | 可加载但带诊断 | 0（生产候选为 2，见 D-09） |
 | L4 | payload entry 读取失败/CRC 失败/声明大小不符 | fatal | 不产生部分安装 | 3 |
@@ -320,6 +348,7 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 5. **结构 fatal 不产生“可用清单”**：L1 出现任何 fatal 后，读取器不得继续定位/读取 manifest，`Manifest` 与 `ManifestEntryName` 均为 `null`、`Ok=false`、`ExitCode=3`。部分 entry 仍可返回，但调用者必须依据 `Ok`/`ExitCode` 判断可用性，不得“有 Manifest 就加载”。
 6. **清单优先级**：v2 根 `ntlmod.json` 与 legacy 根 `mod.json` 并存时，v2 胜并产生 `CONT-MANIFEST-PRIORITY`（warning）；仅 legacy 时进入只读兼容模式（`ManifestIsLegacy=true`、`Manifest=null`），**不**投影为 v2 Manifest，也不视为失败。
 7. **索引不得掩盖错误**：容器级诊断进入 `NtlmodResourceIndex.Diagnostics`；entry 级 fatal 必须落到对应记录的 `DiagnosticCodes` 且 `Status=Rejected`；容器整体无效时 `IsUsable=false`，未读取内容的记录 `ContentVerified=false`。
+8. **ZIP64 是结构判定，不是猜测**：只在 classic EOCD 经典字段出现哨兵值、或 classic EOCD 前 20 字节的结构化 locator 完整校验通过时判定 ZIP64；注释、payload、名称中的同签字节不构成证据。locator 存在但校验失败 → `CONT-ZIP64-STRUCTURE`（fatal），不得当作可忽略的前缀数据或经典 ZIP。
 
 ### 9.3 原型覆盖的退出码
 
@@ -372,6 +401,7 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 - 用例覆盖（65 项 + 1 SKIP）：合法容器（含 UTF-8 名称置位 bit 11）、重复 path、大小写冲突、路径穿越、绝对路径、盘符、UNC、反斜杠、空 entry 名、NUL/控制字符、保留字符与 NTFS ADS（`< > : " | ? *`）、设备名、尾空格/尾点、data descriptor/强加密/掩码本地头/未知标志位、非 ASCII 名称缺 bit 11、重复 manifest、entry 数/单文件/总量/压缩比超限、CRC 篡改、截断、EOCD 计数伪造、ZIP64 显式拒绝。
 - 命名一致性：脚本改用读取器当前的统一码表（`CONT-NAME-RESERVED-CHAR`/`-DEVICE`/`-TRAILING-SPACE`/`-TRAILING-DOT`、`CONT-ENTRY-SYMLINK`、`CONT-ZIP64-UNSUPPORTED`、`CONT-MANIFEST-MISSING`、`CONT-UNREADABLE`）；旧码 `CONT-NAME-RESERVED`、`CONT-ENTRY-LINK`、`CONT-ZIP64`、`CONT-NO-ENTRIES`、`CONTAINER-UNREADABLE` 已废止，不得再被测试或文档引用。
 - 输出每个 case 的 PASS/FAIL 与末尾 `RESULT: OK checks=N failures=N`；退出码 0 通过、1 失败、2 环境不满足。
+- R3 遗留的 65 项原型用例保持通过；ZIP64 结构判定、extra field、单卷磁盘号与索引目录语义由 C# 读取器测试覆盖（`tools/ntlmod-reader-test.ps1`，176 项，见 `NTLMOD_READER.md` §12）。
 - 已知局限：不测符号链接/重解析点（Windows 创建链接需权限；Unix mode 虽可由 `ExternalAttributes` 读出，原型未映射，唯一 SKIP = `windows-reparse-entry`）、不测 TOCTOU、不测签名；本地头/范围/重叠由 C# 读取器与其测试断言，原型只负责 ZIP framing 与名称/标志位（见下一条）。
 - **原型不承担结构范围验证**：`System.IO.Compression` 负责 EOCD/中央目录 framing，本地头字段比较、EOCD 实际位置、entry 范围与重叠由 `builder/NtlmodContainer.cs` 及其测试（`tools/ntlmod-reader-test.ps1`）断言，原型不复刻这套逻辑。
 
@@ -392,4 +422,5 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 |---|---|---|
 | 本轮 | 初稿：方案比较、读取顺序、路径规则、版本模型、限额、威胁模型、接口候选、D-01..D-11 | 未批准、未冻结 |
 | P3-R3（本轮） | 补强 §4.2 结构闸门、§5.1 保留字符与 ADS/UTF-8 规则、§7.1 Zip64 改为“当前实验性行为：拒绝”、新增 §7.3 标志位/本地头、§7.4 范围与重叠、§9.1/§9.2 fatal 与优先级语义、D-12；§12 更新原型证据（65 项 + 1 SKIP）与 .NET 行为第 4–6 条 | 仍为 Proposed — Not Approved — Not Frozen；ZIP64 支持与否未决（D-12），不得据此宣称 Owner 批准 |
+| P3-R4（本轮） | 新增 §7.5 ZIP64 结构判定与 extra field、§7.6 单卷磁盘号；§9.1 L0/L1 补 `CONT-ZIP64-STRUCTURE`/`CONT-EXTRA-FIELD`/`CONT-ENTRY-DISK`/`CONT-ZIP64-EXTRA-MISMATCH`；§9.2 第 8 条；§12 注记 C# 读取器 176 项测试 | 仍为 Proposed — Not Approved — Not Frozen；D-12 未决性质不变 |
 | 待办 | Owner 裁定 D-01..D-12；Task137/138 交付后回填 Manifest 引用；Task140/142 落实签名与事务 | 不得在裁定前实现生产格式 |
