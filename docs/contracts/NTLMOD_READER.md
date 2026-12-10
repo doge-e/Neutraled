@@ -4,7 +4,7 @@
 - **契约版本**：`ntlmod-reader/0.1.0-proposed`
 - **基线**：`05b1f93`（P3-R1）+ P3-R2 增量（Task139）+ P3-R3 增量（容器读取器/资源索引安全加固）
 - **实现落点**：`builder/NtlmodContainer.cs`、`builder/NtlmodResourceIndex.cs`
-- **测试落点**：`tools/ntlmod-reader-test.ps1`（176 项）、`tools/ntlmod-manifest-test.ps1`（254 项）、`tools/ntlmod-container-test.ps1`（65 项 + 1 SKIP）
+- **测试落点**：`tools/ntlmod-reader-test.ps1`（176 项）、`tools/ntlmod-manifest-test.ps1`（270 项）、`tools/ntlmod-container-test.ps1`（65 项 + 1 SKIP）
 - **依赖契约**：`docs/contracts/NTLMOD_CONTAINER.md`（容器布局，0.1.0-proposed）、`docs/contracts/NTLMOD_MANIFEST.md`（清单 v2，0.1.0-proposed）
 - **关联任务**：Task136（容器原型）、Task137/138（Manifest v2 与 Schema）、Task139（资源索引与只读读取器）
 
@@ -270,7 +270,7 @@ diag: <code>\t<path>\t<message>
 | 脚本 | 覆盖 | 结果 |
 | --- | --- | --- |
 | `tools/ntlmod-reader-test.ps1` | 176 项：打开/版本轴/清单映射/路径矩阵（含保留字符与 NTFS ADS）/大小写冲突/限额/损坏/标志位 6 例/本地头 5 例/布局范围与重叠 4 例/结构闸门 5 例/清单优先级 5 例/索引 8 例；P3-R4 新增 ZIP64 结构 9 例、extra field 5 例、单卷磁盘号 3 例、索引目录与路径冲突 12 例 | `RESULT: OK checks=176 failures=0`，exit 0 |
-| `tools/ntlmod-manifest-test.ps1` | 254 项：Schema 元校验、21 fixtures、文本/字节边界、writer 确定性、SemVer 任意精度、路径规则 | `RESULT: OK checks=254 failures=0`，exit 0 |
+| `tools/ntlmod-manifest-test.ps1` | 270 项：Schema 元校验、21 fixtures、文本/字节边界、writer 确定性、SemVer 任意精度、路径规则 | `RESULT: OK checks=270 failures=0`，exit 0 |
 | `tools/ntlmod-container-test.ps1` | 65 项 + 1 SKIP：只读中央目录原型（R1 遗留），已按统一码表对齐并补保留字符/标志位/UTF-8/名称 raw 探针；SKIP 为 `windows-reparse-entry` | `RESULT: OK checks=65 failures=0 skips=1`，exit 0 |
 
 均为合成 ZIP fixture（脚本内构造），**不是**真实 Steam/游戏环境测试。

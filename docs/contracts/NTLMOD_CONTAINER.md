@@ -402,6 +402,7 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 - 命名一致性：脚本改用读取器当前的统一码表（`CONT-NAME-RESERVED-CHAR`/`-DEVICE`/`-TRAILING-SPACE`/`-TRAILING-DOT`、`CONT-ENTRY-SYMLINK`、`CONT-ZIP64-UNSUPPORTED`、`CONT-MANIFEST-MISSING`、`CONT-UNREADABLE`）；旧码 `CONT-NAME-RESERVED`、`CONT-ENTRY-LINK`、`CONT-ZIP64`、`CONT-NO-ENTRIES`、`CONTAINER-UNREADABLE` 已废止，不得再被测试或文档引用。
 - 输出每个 case 的 PASS/FAIL 与末尾 `RESULT: OK checks=N failures=N`；退出码 0 通过、1 失败、2 环境不满足。
 - R3 遗留的 65 项原型用例保持通过；ZIP64 结构判定、extra field、单卷磁盘号与索引目录语义由 C# 读取器测试覆盖（`tools/ntlmod-reader-test.ps1`，176 项，见 `NTLMOD_READER.md` §12）。
+- 打包（`NtlmodPack`）与隔离解包（`NtlmodExtract`）原型及其 `PACK-*`/`EXT-*` 诊断码见 `NTLMOD_PACK_EXTRACT.md`（P3-R4）。
 - 已知局限：不测符号链接/重解析点（Windows 创建链接需权限；Unix mode 虽可由 `ExternalAttributes` 读出，原型未映射，唯一 SKIP = `windows-reparse-entry`）、不测 TOCTOU、不测签名；本地头/范围/重叠由 C# 读取器与其测试断言，原型只负责 ZIP framing 与名称/标志位（见下一条）。
 - **原型不承担结构范围验证**：`System.IO.Compression` 负责 EOCD/中央目录 framing，本地头字段比较、EOCD 实际位置、entry 范围与重叠由 `builder/NtlmodContainer.cs` 及其测试（`tools/ntlmod-reader-test.ps1`）断言，原型不复刻这套逻辑。
 
