@@ -24,9 +24,13 @@
 // Explicit modelling decisions (tested by tools/dependency-resolver-test.ps1):
 //   * a self-dependency is reported once as DEP-SELF and contributes NO graph edge; because the
 //     invalid self-loop is removed, TopologicalOrder() stays well-defined for such a graph;
-//   * FindCycles() works on back edges of a depth-first traversal of the multi-module edges and
-//     returns each distinct simple cycle once, rotated so that the Ordinal-smallest id comes first
-//     and with the first id repeated at the end (for example ["a","b","c","a"]);
+//   * FindCycles() reports the cycles closed by back edges of a depth-first traversal of the
+//     multi-module edges. Every reported path is a real simple cycle, rotated so that the
+//     Ordinal-smallest id comes first and with the first id repeated at the end (for example
+//     ["a","b","c","a"]), and duplicate paths are removed. It is NOT a full simple-cycle
+//     enumeration: a simple cycle that no back edge closes is not reported (for example
+//     a->b, b->c, c->a, a->c reports a->b->c->a but not a->c->a). The guaranteed contract is
+//     "non-empty exactly when the graph is cyclic", which TopologicalOrder() relies on;
 //   * TopologicalOrder() returns null exactly when FindCycles() is non-empty (Kahn's algorithm
 //     cannot drain every node); ties are broken by Ordinal id so the order is deterministic;
 //   * Edges keeps one entry per distinct dependency id of a mod (the first declaration wins; extra
@@ -191,8 +195,11 @@ public sealed class NtlmodDependencyGraph
         => Traverse(modId, _reverse);
 
     /// <summary>
-    /// All simple dependency cycles, each returned as a full path whose first id is repeated at the
-    /// end (for example ["a","b","c","a"]). Distinct cycles are returned once, in deterministic order.
+    /// Dependency cycles closed by back edges of a depth-first traversal. Each path is a real simple
+    /// cycle whose first id is repeated at the end (for example ["a","b","c","a"]); duplicate paths
+    /// are removed and the order is deterministic. This is not a full simple-cycle enumeration: a
+    /// cycle that no back edge closes is not listed. The list is non-empty exactly when the graph is
+    /// cyclic, and <see cref="TopologicalOrder"/> returns null in that same case.
     /// </summary>
     public IReadOnlyList<IReadOnlyList<string>> FindCycles()
     {

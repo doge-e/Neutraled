@@ -160,10 +160,14 @@
 ### 4.4 有界变更（Add/Replace/Delete/Move）
 
 - 输入路径先归一（反斜杠→斜杠）并拒绝根、`..`、盘符、UNC、绝对路径与空段（`RES-INVALID-PATH`/`RES-PATH-ESCAPE`）。
-- 目标父链逐段拒绝 reparse point（`RES-REPARSE-POINT`）；文件/目录同名冲突 → `RES-FILE-DIRECTORY-CONFLICT`。
+- 目标父链逐段、目标自身与 `MoveFile` 源均拒绝 reparse point（`RES-REPARSE-POINT`）；文件/目录同名冲突 → `RES-FILE-DIRECTORY-CONFLICT`。目标是文件级链接时 `ReplaceFile`/`DeleteFile` 一律拒绝，绝不透过链接写或删。
 - `AddFile`：目标已存在 → `RES-TARGET-EXISTS`（不覆盖）；`ReplaceFile`：目标不存在 → `RES-TARGET-MISSING`。
 - `DeleteFile`：只删文件，不删目录；`MoveFile`：源存在、目标不存在、不跨 mod。
-- 写盘一律“同目录临时文件 + 发布”：Add `File.Move(overwrite:false)`、Replace `File.Move(overwrite:true)`；失败清理临时产物，清理失败 → `RES-CLEANUP-FAILED`。
+- 写盘一律“同目录临时文件 + 发布”：Add/Move `File.Move(overwrite:false)`、Replace `File.Move(overwrite:true)`；失败清理临时产物，清理失败 → `RES-CLEANUP-FAILED`（不吞）。
+- **覆盖语义**：`ReplaceFile` 是显式覆盖——同卷 `Move(overwrite:true)` 原子替换，会覆盖发布瞬间出现的并发写入，**不提供 CAS**；`AddFile`/`MoveFile` 用 `overwrite:false`，目标在发布瞬间出现 → `RES-TARGET-EXISTS` 且并发内容保留。
+- **失败不改目标**：发布前的任何失败（写临时文件、`Flush(true)`、长度校验、注入钩子异常）只影响临时文件；被锁/权限失败 → `RES-WRITE-FAILED`，目标字节不变。
+- **无多文件事务**：一次变更只发布一个文件，索引只是内存快照/可重建缓存，不参与发布的原子性（见 §8 第 5 条）。
+- **故障注入**：`internal static Action<string>? OnBeforePublish` / `OnBeforeCleanup` 仅同程序集可见，生产恒为 `null`，供测试在发布/清理窗口注入并发与 I/O 失败（不构成对外 API）。
 - 成功后只对受影响 mod 做增量刷新（`RefreshMod`），不写缓存、不改 manifest；需要 manifest 同步时返回 `RES-MANIFEST-UPDATE-REQUIRED`（调用方决定）。
 - 操作结果 `NtlmodResourceOperationResult{Ok, Path, SourcePath, Length, Sha256, Diagnostics, HasError}`；资源层不定义进程退出码，由调用方按 `Diagnostics` 严重度决定。
 
@@ -199,6 +203,8 @@
 
 `NtlmodDependencyGraph`：`Nodes`（`SortedDictionary` Ordinal）、`Edges`、`Count`、`Contains`、`GetDirect`、`GetTransitive`（排除起点，BFS 稳定排序）、`GetReverse`、`GetTransitiveReverse`、`FindCycles()`（DFS 回边；路径旋转到最小 id 开头、首尾闭合、去重排序）、`TopologicalOrder()`（Kahn；同层 `SortedSet` Ordinal 破平；有环返回 null）。所有返回值确定性，重复调用签名相同。
 
+`FindCycles()` 的语义边界（A4）：报告的是**由 DFS 回边闭合的**环，每条路径都是真实简单环且去重；它**不是**全部简单环的枚举——某个简单环若没有回边闭合则不会被列出（例如 `a→b, b→c, c→a, a→c` 只报 `a→b→c→a`，不报 `a→c→a`）。保证的契约是「非空 ⟺ 图有环」，`TopologicalOrder()` 返回 `null` 也恰好在此情形；判环结论不受漏报影响。输入顺序无关：`Resolve` 先按 `(Id, DirectoryName, Version, 原索引)` 排序，`Edges`/诊断顺序由排序后的键决定。
+
 ### 5.4 结果与退出码
 
 `NtlmodDependencyResolutionResult{ExitCode, Ok, Graph（恒非 null）, Missing, OptionalMissing, VersionMismatches, InvalidConstraints, DuplicateDependencies, SelfDependencies, Cycles, Diagnostics, ResolvedCount, UnresolvedCount, ErrorCount, WarningCount, InfoCount}`；`ResolvedCount + UnresolvedCount = Nodes.Count`（直接依赖视角）。
@@ -209,10 +215,10 @@
 
 | 脚本 | checks | failures | SKIP | 说明 |
 |---|---|---|---|---|
-| `tools/workspace-test.ps1` | 204 | 0 | 0 | Task143：创建/打开/验证/迁移、元数据严格读取、mods 扫描、junction、大小写冲突、只读性（前后递归 SHA 相等） |
-| `tools/resource-manager-test.ps1` | 266 | 0 | 0 | Task144：索引构建/重建/损坏、声明匹配、CRUD、reparse、大小写、原子写 |
-| `tools/dependency-resolver-test.ps1` | 237 | 0 | 0 | Task145：20 组场景，含环/菱形/自依赖/重复/拓扑确定性 |
-| `tools/ntlmod-extract-test.ps1` | 220 | 0 | 1 | P3-R5 A 流（staging 所有权/清理）+ 既有结构 |
+| `tools/workspace-test.ps1` | 231 | 0 | 0 | Task143：创建/打开/验证/迁移、元数据严格读取、mods 扫描、junction、大小写冲突、只读性（前后递归 SHA 相等）；P3-R6 A1 创建失败回滚 7 组 27 断言 |
+| `tools/resource-manager-test.ps1` | 280 | 0 | 1 | Task144：索引构建/重建/损坏、声明匹配、CRUD、reparse、大小写、原子写；P3-R6 A3 注入并发发布/清理失败/钩子异常，文件级 reparse 用例因无 `SeCreateSymbolicLinkPrivilege` SKIP |
+| `tools/dependency-resolver-test.ps1` | 248 | 0 | 0 | Task145：21 组场景，含环/菱形/自依赖/重复/拓扑确定性；P3-R6 A4 回边边界与环路径合法性 |
+| `tools/ntlmod-extract-test.ps1` | 221 | 0 | 1 | P3-R5 A 流（staging 所有权/清理）+ P3-R6 A2（非 Windows 显式拒绝的平台断言）+ 既有结构 |
 | `tools/ntlmod-container-test.ps1` | 65 | 0 | 1 | 容器加固回归 |
 | `tools/ntlmod-reader-test.ps1` | 176 | 0 | 0 | 读取器/ZIP64/索引回归 |
 | `tools/ntlmod-manifest-test.ps1` | 270 | 0 | 0 | 清单回归 |
@@ -220,7 +226,7 @@
 | `tools/ntlmod-integrity-test.ps1` | 122 | 0 | 0 | 完整性回归 |
 | `tools/ntlmod-pack-test.ps1` | 138 | 0 | 2 | 打包回归 |
 
-合计 1,888 checks / 0 failures / 4 SKIP。SKIP 原因：目录符号链接权限不足（extract 1）、NTFS reparse tag 无经典 ZIP 表示（container 1）、文件符号链接/目录符号链接权限（pack 2）；对应 junction 场景真实执行。
+合计 1,941 checks / 0 failures / 5 SKIP。SKIP 原因：目录符号链接权限不足（extract 1）、NTFS reparse tag 无经典 ZIP 表示（container 1）、文件符号链接/目录符号链接权限（pack 2）、文件符号链接权限（resource-manager 1）；对应 junction 场景真实执行。
 
 ## 7. 构建
 
@@ -235,7 +241,7 @@
 2. **不跟随 reparse**：工作区根、mod 目录、资源父链、缓存写入路径均拒绝 reparse point；测试用真实 junction 执行。
 3. **不越界写**：所有写路径经归一与根内包含检查；移动只允许工作区内。
 4. **只读默认**：Open/Validate/Load 零写盘；只有显式 Create/CRUD/缓存写才写盘。
-5. **原子性**：单文件写用同目录临时文件 + 不覆盖/覆盖发布；不保证多文件事务（索引与资源文件可能短暂不一致，由 `CacheStale` 暴露）。
+5. **原子性**：单文件写用同目录临时文件 + 不覆盖/覆盖发布；`ReplaceFile` 的覆盖窗口不提供 CAS（见 §4.4）；不保证多文件事务（索引与资源文件可能短暂不一致，由 `CacheStale` 暴露）。
 6. **大小写**：依赖卷的大小写敏感性差异；跨平台行为未承诺，仅本机 Windows NTFS 实测。
 7. **未接生产链**：三个服务尚无 CLI/安装器消费者，接口可能随集成调整（P3-R6 D 流补只读 CLI）。
 8. **非 Windows 独占创建**：`Create` 的非 Windows 后备是「预检 + `Directory.CreateDirectory`」，**不提供严格独占保证**，代码注释与本文档都不宣称独占；Windows 路径用 `CreateDirectoryW` 保持独占语义。
@@ -258,4 +264,6 @@
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 0.1.0-proposed | 2026-12-10 | P3-R5 初稿：共享模型、Task143/144/145 规则、码表、测试证据、未决 D-01..D-07 |
-| 0.2.0-proposed | 2026-12-11 | P3-R6 A1：`Create` 创建顺序、逐级独占创建、失败回滚与 `WS-CREATE-LAYOUT-CONFLICT`/`WS-CREATE-ROLLBACK-FAILED`；A3/A4 边界补充（见 §4.4、§5.3） |
+| 0.2.0-proposed | 2026-12-11 | P3-R6 A1：`Create` 创建顺序、逐级独占创建、失败回滚与 `WS-CREATE-LAYOUT-CONFLICT`/`WS-CREATE-ROLLBACK-FAILED` |
+| 0.2.1-proposed | 2026-12-11 | P3-R6 A3：CRUD 目标/源自身 reparse 拒绝、Replace 覆盖与无 CAS 语义、失败不改目标、无多文件事务、故障注入钩子；§6 回归计数（workspace 231 / resource-manager 280 / extract 221，合计 1,930） |
+| 0.2.2-proposed | 2026-12-11 | P3-R6 A4：`FindCycles()` 语义边界澄清（回边闭合的环，非全部简单环枚举；非空 ⟺ 有环），补反例断言与确定性用例；§6 计数 dependency 237→248，合计 1,941 |

@@ -126,7 +126,8 @@ internal static class Program
         Run("diamond", DiamondQueries);
         Run("ring-cycle", RingCycle);
         Run("double-cycle", DoubleCycle);
-        Run("topo-determinism", TopologyDeterminism);
+        Run("back-edge-boundary", BackEdgeBoundary);
+    Run("topo-determinism", TopologyDeterminism);
         Run("repeat-determinism", RepeatDeterminism);
         Run("invalid-input", InvalidInputs);
 
@@ -246,6 +247,8 @@ internal static class Program
 
     private static int CountCode(NtlmodDependencyResolutionResult result, string code)
         => result.Diagnostics.Count(diagnostic => diagnostic.Code == code);
+
+    private static void Observe(string text) => Console.WriteLine("OBSERVE " + text);
 
     private static string Seq(IEnumerable<string>? values) => values is null ? "<null>" : string.Join(">", values);
 
@@ -571,6 +574,42 @@ internal static class Program
         Check(result.Graph!.TopologicalOrder() is null, "double/topological-order-null");
         Check(result.Graph!.FindCycles().Count == 2, "double/graph-find-cycles", "cycles=" + result.Graph!.FindCycles().Count);
         Check(result.UnresolvedCount == 4 && result.ResolvedCount == 0, "double/all-unresolved", Dump(result));
+    }
+
+    private static void BackEdgeBoundary()
+    {
+        // A4: a->b, b->c, c->a, a->c contains the simple cycle a->c->a that no back edge closes.
+        var a = ReadMod("be-a", "1.0.0", ("be-b", null, false), ("be-c", null, false));
+        var b = ReadMod("be-b", "1.0.0", ("be-c", null, false));
+        var c = ReadMod("be-c", "1.0.0", ("be-a", null, false));
+        var result = NtlmodDependencyResolver.Resolve(new[] { b, a, c });
+        var cycles = result.Graph!.FindCycles();
+        var rendered = Seq(cycles.Select(cycle => string.Join(">", cycle)));
+
+        Check(result.ExitCode == 3 && HasCode(result, NtlmodDependencyCodes.Cycle), "backedge/cycle-reported", Dump(result));
+        Check(cycles.Count > 0, "backedge/find-cycles-non-empty", rendered);
+        Check(result.Graph!.TopologicalOrder() is null, "backedge/topological-order-null");
+        Check(CycleEquals(cycles, "be-a", "be-b", "be-c", "be-a"), "backedge/closed-by-a-back-edge", rendered);
+        Check(cycles.All(IsClosedSimpleCycle), "backedge/every-path-is-a-closed-simple-cycle", rendered);
+        Check(cycles.Count == cycles.Select(path => string.Join("\u0001", path)).Distinct(StringComparer.Ordinal).Count(),
+            "backedge/paths-are-distinct", rendered);
+        var again = result.Graph!.FindCycles();
+        Check(SeqEqual(cycles.Select(path => string.Join(">", path)), again.Select(path => string.Join(">", path))),
+            "backedge/repeat-call-stable", rendered);
+        var names = cycles.Select(path => string.Join(">", path)).ToList();
+        Check(!names.Contains("be-a>be-c>be-a"),
+            "backedge/only-back-edge-cycles-are-enumerated", "a->c->a is a simple cycle but no back edge closes it: " + rendered);
+        Observe("FindCycles reports back-edge cycles only; full simple-cycle enumeration is not claimed (cycles=" + cycles.Count + ")");
+    }
+
+    private static bool IsClosedSimpleCycle(IReadOnlyList<string> path)
+    {
+        if (path.Count < 3) return false;
+        if (!string.Equals(path[0], path[^1], StringComparison.Ordinal)) return false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < path.Count - 1; i++)
+            if (!seen.Add(path[i])) return false;
+        return true;
     }
 
     private static void TopologyDeterminism()

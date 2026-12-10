@@ -560,6 +560,10 @@ public sealed class NtlmodResourceManager
 
     private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
+    // P3-R6 A3: internal fault-injection hooks for the publish/cleanup window. Always null in production.
+    internal static Action<string>? OnBeforePublish { get; set; }
+    internal static Action<string>? OnBeforeCleanup { get; set; }
+
     private readonly string _rootPath;
     private readonly NtlmodWorkspaceOpenResult? _workspace;
 
@@ -579,7 +583,7 @@ public sealed class NtlmodResourceManager
     /// <param name="rootPath">Workspace root (absolute path).</param>
     /// <param name="workspace">
     /// Optional Task143 open result. Its <c>RootPath</c> is cross-checked against <paramref name="rootPath"/>
-    /// because the type does not exist in this worktree yet; only the shared model shape is consumed.
+    /// because the shared model is the only cross-workflow contract; only its shape is consumed.
     /// </param>
     public NtlmodResourceManager(string rootPath, NtlmodWorkspaceOpenResult? workspace = null)
     {
@@ -1495,6 +1499,12 @@ public sealed class NtlmodResourceManager
                 "target exists but is a directory", target.WorkspacePath, mod.Id));
             return Failure(target.WorkspacePath, diagnostics);
         }
+        if (NtlmodArchivePaths.IsReparsePoint(attributes))
+        {
+            diagnostics.Add(Diag(NtlmodResourceCodes.ReparsePoint, NtlmodWorkspaceSeverity.Error,
+                "target is a reparse point; replace never writes over or through a link", target.WorkspacePath, mod.Id));
+            return Failure(target.WorkspacePath, diagnostics);
+        }
 
         return PublishContent(mod, target, content, replace: true, diagnostics);
     }
@@ -1522,6 +1532,12 @@ public sealed class NtlmodResourceManager
         {
             diagnostics.Add(Diag(NtlmodResourceCodes.FileDirectoryConflict, NtlmodWorkspaceSeverity.Error,
                 "target is a directory; bounded delete removes files only", target.WorkspacePath, mod.Id));
+            return Failure(target.WorkspacePath, diagnostics);
+        }
+        if (NtlmodArchivePaths.IsReparsePoint(attributes))
+        {
+            diagnostics.Add(Diag(NtlmodResourceCodes.ReparsePoint, NtlmodWorkspaceSeverity.Error,
+                "target is a reparse point; delete never removes a link", target.WorkspacePath, mod.Id));
             return Failure(target.WorkspacePath, diagnostics);
         }
 
@@ -1594,6 +1610,12 @@ public sealed class NtlmodResourceManager
         {
             diagnostics.Add(Diag(NtlmodResourceCodes.FileDirectoryConflict, NtlmodWorkspaceSeverity.Error,
                 "source is a directory; bounded move moves files only", source.WorkspacePath, mod.Id));
+            return Failure(source.WorkspacePath, diagnostics);
+        }
+        if (NtlmodArchivePaths.IsReparsePoint(sourceAttributes))
+        {
+            diagnostics.Add(Diag(NtlmodResourceCodes.ReparsePoint, NtlmodWorkspaceSeverity.Error,
+                "source is a reparse point; move never moves or reinterprets a link", source.WorkspacePath, mod.Id));
             return Failure(source.WorkspacePath, diagnostics);
         }
 
@@ -1678,6 +1700,8 @@ public sealed class NtlmodResourceManager
                 return Failure(target.WorkspacePath, diagnostics);
             }
 
+            OnBeforePublish?.Invoke(target.FullPath);
+
             if (replace)
             {
                 File.Move(temporary, target.FullPath, overwrite: true);
@@ -1723,6 +1747,7 @@ public sealed class NtlmodResourceManager
         if (temporary is null) return;
         try
         {
+            OnBeforeCleanup?.Invoke(temporary);
             if (File.Exists(temporary)) File.Delete(temporary);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -164,6 +164,10 @@ try {
     $mutationsBeta = New-Mod $mutations 'beta' @('assets/x.txt')
     New-FixtureFile (Join-Path $mutationsBeta 'assets\x.txt') 'bx'
 
+    $faults = New-Fixture 'faults'
+    $faultsMod = New-Mod $faults 'alpha' @('assets/a.txt')
+    New-FixtureFile (Join-Path $faultsMod 'assets\a.txt') 'abc'
+
     $index = New-Fixture 'index'
     $indexMod = New-Mod $index 'alpha' @('assets/a.txt')
     New-FixtureFile (Join-Path $indexMod 'assets\a.txt') 'abc'
@@ -245,6 +249,7 @@ internal static class Program
         RunSection("case-files", CaseSensitiveFilesWorkspace);
         RunSection("reparse", ReparseWorkspace);
         RunSection("mutations", MutationWorkspace);
+        RunSection("faults", FaultInjectionWorkspace);
         RunSection("index-cache", IndexCacheWorkspace);
         RunSection("roots", UnusableRoots);
 
@@ -791,6 +796,120 @@ internal static class Program
             "mutations: a failed replace does not change the index");
         Check(File.ReadAllBytes(manifestPath).SequenceEqual(manifestBefore),
             "mutations: no bounded change rewrote the manifest");
+    }
+
+    private static void FaultInjectionWorkspace()
+    {
+        var root = Root("faults");
+        var alphaRoot = Path.Combine(root, "mods", "alpha");
+        var manager = new NtlmodResourceManager(root);
+        manager.BuildIndex();
+
+        // A3-1: the target appears between the existence pre-check and the publish.
+        var racePath = Path.Combine(alphaRoot, "assets", "race.txt");
+        NtlmodResourceManager.OnBeforePublish = _ => File.WriteAllText(racePath, "concurrent");
+        NtlmodResourceOperationResult raceAdd;
+        try
+        {
+            raceAdd = manager.AddFile("alpha", "assets/race.txt", Encoding.UTF8.GetBytes("mine"));
+        }
+        finally
+        {
+            NtlmodResourceManager.OnBeforePublish = null;
+        }
+        Reject(raceAdd, NtlmodResourceCodes.TargetExists, "faults: a concurrent target wins over AddFile");
+        Check(File.ReadAllText(racePath) == "concurrent", "faults: the concurrent content survives the refused add");
+        Check(TemporaryFiles(root).Length == 0, "faults: the refused add cleaned its temporary file");
+
+        // A3-2: Replace is an explicit overwrite, so it publishes even when the target changed meanwhile.
+        NtlmodResourceManager.OnBeforePublish = _ => File.WriteAllText(racePath, "concurrent-2");
+        NtlmodResourceOperationResult raceReplace;
+        try
+        {
+            raceReplace = manager.ReplaceFile("alpha", "assets/race.txt", Encoding.UTF8.GetBytes("replaced"));
+        }
+        finally
+        {
+            NtlmodResourceManager.OnBeforePublish = null;
+        }
+        Check(raceReplace.Ok, "faults: ReplaceFile publishes over a target that appeared during the publish", OpText(raceReplace));
+        Check(File.ReadAllText(racePath) == "replaced", "faults: the explicit replace publishes its own bytes");
+        Check(TemporaryFiles(root).Length == 0, "faults: the successful replace cleaned its temporary file");
+
+        // A3-3: an I/O failure injected inside the publish window is reported and cleaned up.
+        NtlmodResourceManager.OnBeforePublish = _ => throw new IOException("injected publish failure");
+        NtlmodResourceOperationResult hookFailure;
+        try
+        {
+            hookFailure = manager.AddFile("alpha", "assets/hook.txt", Encoding.UTF8.GetBytes("h"));
+        }
+        finally
+        {
+            NtlmodResourceManager.OnBeforePublish = null;
+        }
+        Reject(hookFailure, NtlmodResourceCodes.WriteFailed, "faults: a publish hook failure reports RES-WRITE-FAILED");
+        Check(!File.Exists(Path.Combine(alphaRoot, "assets", "hook.txt")), "faults: a failed publish writes no target");
+        Check(TemporaryFiles(root).Length == 0, "faults: a failed publish cleaned its temporary file");
+
+        // A3-4: a failing cleanup is reported, never swallowed, and leaves the temporary file behind.
+        var cleanupRacePath = Path.Combine(alphaRoot, "assets", "cleanup.txt");
+        NtlmodResourceManager.OnBeforePublish = _ => File.WriteAllText(cleanupRacePath, "concurrent");
+        NtlmodResourceManager.OnBeforeCleanup = _ => throw new IOException("injected cleanup failure");
+        NtlmodResourceOperationResult cleanupFailure;
+        try
+        {
+            cleanupFailure = manager.AddFile("alpha", "assets/cleanup.txt", Encoding.UTF8.GetBytes("c"));
+        }
+        finally
+        {
+            NtlmodResourceManager.OnBeforePublish = null;
+            NtlmodResourceManager.OnBeforeCleanup = null;
+        }
+        Reject(cleanupFailure, NtlmodResourceCodes.TargetExists, "faults: the cleanup fixture fails on the publish race");
+        Check(cleanupFailure.HasCode(NtlmodResourceCodes.CleanupFailed),
+            "faults: a failed cleanup is reported as RES-CLEANUP-FAILED", OpText(cleanupFailure));
+        var leftover = TemporaryFiles(root);
+        Check(leftover.Length == 1, "faults: the failed cleanup leaves exactly one temporary file",
+            "leftovers=" + leftover.Length);
+        foreach (var file in leftover) File.Delete(file);
+        Check(TemporaryFiles(root).Length == 0, "faults: the test removed the injected leftover");
+        Check(File.ReadAllText(cleanupRacePath) == "concurrent", "faults: the cleanup failure did not touch the target");
+
+        // A3-5: file-level reparse points are refused by replace, delete and move.
+        var outsideFile = Path.Combine(_fixtures, "faults-outside.txt");
+        File.WriteAllText(outsideFile, "outside");
+        var linkPath = Path.Combine(alphaRoot, "assets", "filelink.txt");
+        var linkCreated = false;
+        try
+        {
+            File.CreateSymbolicLink(linkPath, outsideFile);
+            linkCreated = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            Observe("file symbolic link unavailable: " + ex.GetType().Name);
+        }
+        if (!linkCreated)
+        {
+            Skip("faults: file-level reparse targets", "creating a file symbolic link needs SeCreateSymbolicLinkPrivilege");
+        }
+        else
+        {
+            var linkAttributes = File.GetAttributes(linkPath);
+            Check((linkAttributes & FileAttributes.ReparsePoint) != 0, "faults: the file fixture is a reparse point");
+            Reject(manager.ReplaceFile("alpha", "assets/filelink.txt", Encoding.UTF8.GetBytes("through")),
+                NtlmodResourceCodes.ReparsePoint, "faults: ReplaceFile refuses a reparse target");
+            Check(File.ReadAllText(outsideFile) == "outside", "faults: the refused replace did not write through the link");
+            Reject(manager.DeleteFile("alpha", "assets/filelink.txt"),
+                NtlmodResourceCodes.ReparsePoint, "faults: DeleteFile refuses a reparse target");
+            Check(File.Exists(linkPath), "faults: the refused delete kept the link");
+            Reject(manager.MoveFile("alpha", "assets/filelink.txt", "assets/filelink-moved.txt"),
+                NtlmodResourceCodes.ReparsePoint, "faults: MoveFile refuses a reparse source");
+            Check(File.Exists(linkPath) && !File.Exists(Path.Combine(alphaRoot, "assets", "filelink-moved.txt")),
+                "faults: the refused move changed nothing");
+            File.Delete(linkPath);
+        }
+        File.Delete(outsideFile);
     }
 
     private static void IndexCacheWorkspace()
