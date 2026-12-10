@@ -27,7 +27,9 @@
 //      Existing outside content is never touched.
 //
 // Known limits of this prototype: TOCTOU between validation and move is not closed; a baseline is
-// only compared when the caller explicitly supplies one AND sets VerifyBaseline=true.
+// only compared when the caller explicitly supplies one AND sets VerifyBaseline=true. Staging creation
+// is Windows-only: another platform is refused with EXT-STAGE-PLATFORM-UNSUPPORTED instead of falling
+// back to a create that cannot prove ownership (P3-R6 A2).
 
 using System;
 using System.Collections.Generic;
@@ -173,13 +175,12 @@ public sealed class NtlmodExtractResult
 public static class NtlmodExtract
 {
     public const string StagingDirectoryPrefix = ".ntl-extract-";
-    public const string StagingOwnerMarker = ".ntl-staging-owner";
     private const int MaxStagingNameAttempts = 8;
     private const int ErrorAlreadyExists = 183;
 
-    // A1: Windows exposes the only atomic "create directory or fail" primitive. BCL
+    // A1/A2: Windows exposes the only atomic "create directory or fail" primitive. BCL
     // Directory.CreateDirectory silently succeeds when the directory already exists, which is
-    // exactly the adoption bug this prototype must not have.
+    // exactly the adoption bug this prototype must not have, and an ownership marker cannot fix it.
     [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateDirectoryNative(string path, IntPtr securityAttributes);
 
@@ -547,6 +548,19 @@ public static class NtlmodExtract
         message = "";
         var sawExisting = false;
         var lastError = "";
+
+        // A2: only CreateDirectoryW proves exclusive creation. Directory.CreateDirectory succeeds on an
+        // existing empty directory, and an ownership marker cannot distinguish that case either, so the
+        // previous non-Windows fallback never provided the A1 guarantee. Refuse the platform explicitly
+        // instead of silently weakening the ownership rule.
+        if (!OperatingSystem.IsWindows())
+        {
+            code = NtlmodArchiveCodes.ExtractStagePlatformUnsupported;
+            message = "strict exclusive staging creation is implemented only for Windows (CreateDirectoryW); "
+                + "extract refuses to run on this platform instead of claiming an exclusivity it cannot prove";
+            return false;
+        }
+
         for (var attempt = 0; attempt < MaxStagingNameAttempts; attempt++)
         {
             string name;
@@ -590,56 +604,19 @@ public static class NtlmodExtract
                 continue;
             }
 
-            if (OperatingSystem.IsWindows())
+            if (CreateDirectoryNative(candidate, IntPtr.Zero))
             {
-                if (CreateDirectoryNative(candidate, IntPtr.Zero))
-                {
-                    path = candidate;
-                    return true;
-                }
-                var win32Error = Marshal.GetLastWin32Error();
-                if (win32Error == ErrorAlreadyExists)
-                {
-                    sawExisting = true;
-                    continue;
-                }
-                lastError = "CreateDirectoryW failed with Win32 error " + win32Error;
-                continue;
+                path = candidate;
+                return true;
             }
-
-            try
-            {
-                Directory.CreateDirectory(candidate);
-            }
-            catch (IOException)
+            var win32Error = Marshal.GetLastWin32Error();
+            if (win32Error == ErrorAlreadyExists)
             {
                 sawExisting = true;
                 continue;
             }
-            catch (Exception ex)
-            {
-                lastError = "the staging directory could not be created: " + ex.GetType().Name + ": " + ex.Message;
-                continue;
-            }
-            // Non-Windows fallback: an exclusive ownership marker proves we created the directory.
-            try
-            {
-                using (var owner = new FileStream(Path.Combine(candidate, StagingOwnerMarker), FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    owner.WriteByte(0x4E);
-                File.Delete(Path.Combine(candidate, StagingOwnerMarker));
-            }
-            catch (IOException)
-            {
-                sawExisting = true;
-                continue;
-            }
-            catch (Exception ex)
-            {
-                lastError = "the staging ownership marker could not be written: " + ex.GetType().Name + ": " + ex.Message;
-                continue;
-            }
-            path = candidate;
-            return true;
+            lastError = "CreateDirectoryW failed with Win32 error " + win32Error;
+            continue;
         }
 
         message = sawExisting && lastError.Length == 0

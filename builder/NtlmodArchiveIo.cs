@@ -95,6 +95,7 @@ public static class NtlmodArchiveCodes
     public const string ExtractStageParent = "EXT-STAGE-PARENT";
     public const string ExtractStageReparse = "EXT-STAGE-REPARSE";
     public const string ExtractStageCreate = "EXT-STAGE-CREATE";
+    public const string ExtractStagePlatformUnsupported = "EXT-STAGE-PLATFORM-UNSUPPORTED";
     public const string ExtractStageScan = "EXT-STAGE-SCAN";
     public const string ExtractStageRetained = "EXT-STAGING-RETAINED";
     public const string ExtractCleanupFailed = "EXT-CLEANUP-FAILED";

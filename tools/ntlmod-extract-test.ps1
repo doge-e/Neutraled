@@ -513,6 +513,12 @@ internal static class Program
 
     private static void StagingOwnershipTests(string root)
     {
+        // A2: the non-Windows fallback was removed. On Windows only the code contract can be asserted;
+        // the refusal branch itself needs a non-Windows host and is reported as not executed.
+        Check(NtlmodArchiveCodes.ExtractStagePlatformUnsupported == "EXT-STAGE-PLATFORM-UNSUPPORTED",
+            "staging/platform-unsupported code is stable", NtlmodArchiveCodes.ExtractStagePlatformUnsupported);
+        Observe("staging/platform-unsupported branch: refused on non-Windows hosts, not executable on Windows");
+
         var (container, _) = ValidContainer(root, "staging", new[] { "assets/a.txt" },
             ("assets/a.txt", "staging payload"));
 
