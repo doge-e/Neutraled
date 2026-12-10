@@ -117,6 +117,7 @@ public static class NtlmodMigrationCodes
     public const string OutputSameAsSource = "ntlmod-migration-output-same-as-source";
     public const string OutputIsDirectory = "ntlmod-migration-output-is-directory";
     public const string OutputExists = "ntlmod-migration-output-exists";
+    public const string OutputReparseLink = "ntlmod-migration-output-reparse-link";
     public const string OutputWriteFailed = "ntlmod-migration-output-write-failed";
 }
 
@@ -325,9 +326,18 @@ public static class NtlmodLegacyManifestMigrator
     }
 
     /// <summary>
-    /// Write an appliable candidate to an explicit target path. Refuses blocked/failed plans, the
-    /// source container itself and existing files; never creates directories.
+    /// Write an appliable candidate to an explicit target path with an atomic, no-overwrite publish.
+    /// Refuses blocked/failed plans, the source container itself, existing files, directories and
+    /// reparse points (symbolic links, junctions, dangling links); never creates directories.
     /// </summary>
+    /// <remarks>
+    /// Publish protocol: a unique temp file is created next to the target with FileMode.CreateNew,
+    /// the complete candidate is written and flushed to disk, the written length is verified, and the
+    /// temp file is then renamed with a non-overwriting File.Move (same directory, so the same volume).
+    /// A concurrent creator wins: the publish fails and the existing file is never replaced. Any
+    /// failure cleans up this call's temp file on a best-effort basis; cleanup errors never mask the
+    /// original error and never touch an existing target.
+    /// </remarks>
     public static NtlmodMigrationWriteResult WriteCandidate(NtlmodMigrationPlan? plan, string? targetPath)
     {
         if (plan is null || !plan.IsAppliable || plan.CandidateBytes is null || plan.CandidateBytes.Length == 0)
@@ -348,8 +358,15 @@ public static class NtlmodLegacyManifestMigrator
         }
 
         var targetFileName = SafeFileName(fullPath);
+        var candidateBytes = plan.CandidateBytes;
+
+        // Guard phase: every rejection is side-effect free (no temp file is created yet).
         try
         {
+            if (IsReparsePoint(fullPath) || HasReparsePointAncestor(fullPath))
+                return WriteFailure(NtlmodMigrationCodes.OutputReparseLink,
+                    "refusing to write through a symbolic link, junction or other reparse point; nothing was written", targetFileName);
+
             if (Directory.Exists(fullPath))
                 return WriteFailure(NtlmodMigrationCodes.OutputIsDirectory,
                     "target path is an existing directory; nothing was written", targetFileName);
@@ -362,19 +379,72 @@ public static class NtlmodLegacyManifestMigrator
             if (File.Exists(fullPath))
                 return WriteFailure(NtlmodMigrationCodes.OutputExists,
                     "refusing to overwrite an existing file; nothing was written", targetFileName);
-
-            File.WriteAllBytes(fullPath, plan.CandidateBytes);
-            return new NtlmodMigrationWriteResult
-            {
-                Ok = true,
-                TargetFileName = targetFileName,
-                ByteLength = plan.CandidateBytes.Length,
-            };
         }
         catch (Exception ex)
         {
             return WriteFailure(NtlmodMigrationCodes.OutputWriteFailed,
-                "candidate could not be written (" + ex.GetType().Name + "); nothing was written", targetFileName);
+                "the target path could not be inspected (" + ex.GetType().Name + "); nothing was written", targetFileName);
+        }
+
+        var targetDirectory = Path.GetDirectoryName(fullPath);
+        if (string.IsNullOrEmpty(targetDirectory))
+            return WriteFailure(NtlmodMigrationCodes.OutputPathInvalid,
+                "output path has no parent directory; nothing was written", targetFileName);
+
+        // The temp file is a sibling of the target so the rename below stays on one volume and is atomic.
+        var tempPath = Path.Combine(targetDirectory,
+            "." + Path.GetFileName(fullPath) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        var published = false;
+        try
+        {
+            using (var stream = NtlmodMigrationIo.CreateNew(tempPath))
+            {
+                stream.Write(candidateBytes, 0, candidateBytes.Length);
+                NtlmodMigrationIo.BeforeFlush(stream);
+                NtlmodMigrationIo.Flush(stream);
+                if (stream.Length != candidateBytes.Length)
+                    throw new IOException("the temp file length " + stream.Length.ToString()
+                        + " does not match the candidate length " + candidateBytes.Length.ToString());
+            }
+
+            // File.Move(temp, target) is the non-overwriting form: on Windows it maps to MoveFileEx
+            // without REPLACE_EXISTING, so a target that exists (including a concurrently created one)
+            // makes the publish fail instead of being replaced.
+            NtlmodMigrationIo.Publish(tempPath, fullPath);
+            published = true;
+            return new NtlmodMigrationWriteResult
+            {
+                Ok = true,
+                TargetFileName = targetFileName,
+                ByteLength = candidateBytes.Length,
+            };
+        }
+        catch (Exception ex)
+        {
+            var code = NtlmodMigrationCodes.OutputWriteFailed;
+            var message = "candidate could not be written (" + ex.GetType().Name + "); nothing was published";
+            if (!published && File.Exists(fullPath))
+            {
+                code = NtlmodMigrationCodes.OutputExists;
+                message = "the target path was created concurrently while the candidate was being published ("
+                    + ex.GetType().Name + "); the existing file was not overwritten";
+            }
+
+            return WriteFailure(code, message, targetFileName);
+        }
+        finally
+        {
+            if (!published)
+            {
+                try
+                {
+                    NtlmodMigrationIo.Cleanup(tempPath);
+                }
+                catch (Exception)
+                {
+                    // Best effort: a failing cleanup must never mask the original error.
+                }
+            }
         }
     }
 
@@ -384,6 +454,69 @@ public static class NtlmodLegacyManifestMigrator
         var result = WriteCandidate(plan, targetPath);
         error = result.Ok ? null : result.Message;
         return result.Ok;
+    }
+
+    /// <summary>
+    /// True when the path itself is a reparse point (symbolic link, junction, mount point, or a
+    /// dangling link). Attribute probing is the authoritative gate here: <see cref="File.Exists(string)"/>
+    /// and <see cref="Directory.Exists(string)"/> both return false for a dangling link, and a dangling
+    /// link is exactly the case that must not be silently treated as "the target does not exist".
+    /// </summary>
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception)
+        {
+            // The path may not exist yet or may be unreachable. Fall through to the link-target probe
+            // so a dangling link reported oddly by attribute probing is still rejected.
+        }
+
+        try
+        {
+            return File.ResolveLinkTarget(path, returnFinalTarget: false) is not null;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when any ancestor directory of the full target path is a reparse point. Missing ancestors
+    /// are skipped because a missing parent is refused later by temp-file creation: directories are
+    /// never created implicitly.
+    /// </summary>
+    private static bool HasReparsePointAncestor(string fullPath)
+    {
+        string? directory;
+        try
+        {
+            directory = Path.GetDirectoryName(fullPath);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+
+        while (!string.IsNullOrEmpty(directory))
+        {
+            if (IsReparsePoint(directory))
+                return true;
+
+            try
+            {
+                directory = Path.GetDirectoryName(directory);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static NtlmodMigrationPlan Build(
@@ -1149,5 +1282,54 @@ public static class NtlmodLegacyManifestMigrator
         public string? Name { get; init; }
         public JsonElement Value { get; init; }
         public string? Ambiguity { get; init; }
+    }
+}
+
+/// <summary>
+/// Replaceable I/O hooks for the atomic candidate publish. The defaults are the real file-system
+/// operations; tests replace the delegates to inject create/flush/publish/cleanup failures without
+/// changing the production path. The hook contract mirrors the publish protocol in
+/// <see cref="NtlmodLegacyManifestMigrator.WriteCandidate"/>.
+/// </summary>
+internal static class NtlmodMigrationIo
+{
+    /// <summary>Creates a brand-new temp file; the default uses <see cref="FileMode.CreateNew"/>.</summary>
+    internal static Func<string, FileStream> CreateNew = DefaultCreateNew;
+
+    /// <summary>Runs after the candidate bytes are written and before the flush.</summary>
+    internal static Action<FileStream> BeforeFlush = DefaultBeforeFlush;
+
+    /// <summary>Flushes the temp stream to disk; the default calls <c>Flush(flushToDisk: true)</c>.</summary>
+    internal static Action<FileStream> Flush = DefaultFlush;
+
+    /// <summary>Publishes the temp file to the final path; the default is the non-overwriting <c>File.Move</c>.</summary>
+    internal static Action<string, string> Publish = DefaultPublish;
+
+    /// <summary>Best-effort removal of this call's temp artifact on failure.</summary>
+    internal static Action<string> Cleanup = DefaultCleanup;
+
+    private static FileStream DefaultCreateNew(string path)
+        => new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+
+    private static void DefaultBeforeFlush(FileStream stream)
+    {
+        // No-op in production; keeps the write/flush boundary injectable for tests.
+    }
+
+    private static void DefaultFlush(FileStream stream) => stream.Flush(flushToDisk: true);
+
+    private static void DefaultPublish(string tempPath, string targetPath)
+        => File.Move(tempPath, targetPath);
+
+    private static void DefaultCleanup(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception)
+        {
+            // Best effort only: cleanup must never mask the original write error.
+        }
     }
 }

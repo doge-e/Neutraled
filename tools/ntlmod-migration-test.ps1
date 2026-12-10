@@ -392,6 +392,356 @@ Check(!noIdWrite.Ok && noIdWrite.Code == NtlmodMigrationCodes.OutputNotAppliable
 Check(!File.Exists(noIdTarget), "missing-id: no installable output was produced");
 
 // =============================================================================================
+// Case 4b: atomic publish behaviour and injected I/O failures (P3-R4 workstream B).
+// The internal NtlmodMigrationIo hooks are reached through reflection with NonPublic|Static.
+// =============================================================================================
+const System.Reflection.BindingFlags HookFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+Type migrationIo = typeof(NtlmodLegacyManifestMigrator).Assembly.GetType("Neutraled.Builder.NtlmodMigrationIo")
+    ?? throw new InvalidOperationException("NtlmodMigrationIo was not found in the linked migration source");
+System.Reflection.FieldInfo HookField(string name)
+    => migrationIo.GetField(name, HookFlags) ?? throw new InvalidOperationException("migration I/O hook not found: " + name);
+object HookValue(string name) => HookField(name).GetValue(null)!;
+void HookSet(string name, object value) => HookField(name).SetValue(null, value);
+
+var defaultCreateNew = (Func<string, FileStream>)HookValue("CreateNew");
+var defaultBeforeFlush = (Action<FileStream>)HookValue("BeforeFlush");
+var defaultFlush = (Action<FileStream>)HookValue("Flush");
+var defaultPublish = (Action<string, string>)HookValue("Publish");
+var defaultCleanup = (Action<string>)HookValue("Cleanup");
+void RestoreHooks()
+{
+    HookSet("CreateNew", defaultCreateNew);
+    HookSet("BeforeFlush", defaultBeforeFlush);
+    HookSet("Flush", defaultFlush);
+    HookSet("Publish", defaultPublish);
+    HookSet("Cleanup", defaultCleanup);
+}
+
+string[] TempArtifacts(string directory)
+    => Directory.Exists(directory)
+        ? Directory.GetFiles(directory).Where(path =>
+            Path.GetFileName(path).StartsWith(".", StringComparison.Ordinal)
+            && Path.GetFileName(path).EndsWith(".tmp", StringComparison.Ordinal)).ToArray()
+        : Array.Empty<string>();
+
+bool CreateJunction(string linkPath, string targetPath)
+{
+    try
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            "/c mklink /J \"" + linkPath + "\" \"" + targetPath + "\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using var process = System.Diagnostics.Process.Start(startInfo);
+        if (process is null)
+            return false;
+        process.StandardOutput.ReadToEnd();
+        process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return process.ExitCode == 0 && Directory.Exists(linkPath);
+    }
+    catch (Exception)
+    {
+        return false;
+    }
+}
+
+string atomicRoot = Path.Combine(writeRoot, "atomic");
+Directory.CreateDirectory(atomicRoot);
+string candidateSha = ShaBytes(metadata.CandidateBytes!);
+
+// --- fresh target: success, bytes/length/SHA-256, no temp residue ---------------------------
+string freshTarget = Path.Combine(atomicRoot, "fresh.json");
+NtlmodMigrationWriteResult freshWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, freshTarget);
+Check(freshWrite.Ok && freshWrite.Code is null, "atomic: a fresh target is published successfully",
+    (freshWrite.Code ?? "null") + " " + (freshWrite.Message ?? ""));
+Check(File.Exists(freshTarget) && File.ReadAllBytes(freshTarget).AsSpan().SequenceEqual(metadata.CandidateBytes!),
+    "atomic: the published file bytes equal the candidate bytes");
+Check(new FileInfo(freshTarget).Length == metadata.CandidateBytes!.Length && freshWrite.ByteLength == metadata.CandidateBytes.Length,
+    "atomic: the published file length equals the candidate length");
+Check(ShaFile(freshTarget) == candidateSha, "atomic: the published file SHA-256 equals the candidate SHA-256");
+Check(TempArtifacts(atomicRoot).Length == 0, "atomic: a successful publish leaves no temp file",
+    string.Join(",", TempArtifacts(atomicRoot)));
+
+// --- existing target: never overwritten -----------------------------------------------------
+string existingTarget = Path.Combine(atomicRoot, "existing.json");
+File.WriteAllText(existingTarget, "pre-existing content");
+byte[] existingBytes = File.ReadAllBytes(existingTarget);
+NtlmodMigrationWriteResult existingWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, existingTarget);
+Check(!existingWrite.Ok && existingWrite.Code == NtlmodMigrationCodes.OutputExists,
+    "atomic: an existing target is refused with output-exists", existingWrite.Code ?? "null");
+Check(File.ReadAllBytes(existingTarget).AsSpan().SequenceEqual(existingBytes),
+    "atomic: the existing target bytes are completely unchanged");
+Check(TempArtifacts(atomicRoot).Length == 0, "atomic: refusing an existing target creates no temp file");
+
+// --- source container: refused, source SHA-256 unchanged ------------------------------------
+string sourceShaBeforeWrite = ShaFile(zipMetadata);
+NtlmodMigrationWriteResult sourceWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, zipMetadata);
+Check(!sourceWrite.Ok && sourceWrite.Code == NtlmodMigrationCodes.OutputSameAsSource,
+    "atomic: writing over the source container is refused", sourceWrite.Code ?? "null");
+Check(ShaFile(zipMetadata) == sourceShaBeforeWrite, "atomic: the source container SHA-256 is unchanged after the refusal");
+Check(TempArtifacts(Path.GetDirectoryName(zipMetadata)!).Length == 0,
+    "atomic: the source container directory gains no temp file");
+
+// --- directory target and missing parent ----------------------------------------------------
+NtlmodMigrationWriteResult atomicDirectoryWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, atomicRoot);
+Check(!atomicDirectoryWrite.Ok && atomicDirectoryWrite.Code == NtlmodMigrationCodes.OutputIsDirectory,
+    "atomic: a directory target is refused", atomicDirectoryWrite.Code ?? "null");
+string atomicMissingParentDir = Path.Combine(atomicRoot, "missing-parent");
+string atomicMissingParentTarget = Path.Combine(atomicMissingParentDir, "ntlmod.json");
+NtlmodMigrationWriteResult missingParentWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, atomicMissingParentTarget);
+Check(!missingParentWrite.Ok && missingParentWrite.Code == NtlmodMigrationCodes.OutputWriteFailed,
+    "atomic: a missing parent directory fails the write", missingParentWrite.Code ?? "null");
+Check(!Directory.Exists(atomicMissingParentDir) && !File.Exists(atomicMissingParentTarget),
+    "atomic: a missing parent directory is never created");
+Check(TempArtifacts(atomicRoot).Length == 0, "atomic: a missing parent directory leaves no temp file");
+
+// --- injected failure: write phase (BeforeFlush) --------------------------------------------
+string beforeFlushTarget = Path.Combine(atomicRoot, "before-flush.json");
+string? beforeFlushTempPath = null;
+List<string> beforeFlushCleanups = new();
+try
+{
+    HookSet("Cleanup", new Action<string>(path =>
+    {
+        beforeFlushCleanups.Add(path);
+        defaultCleanup(path);
+    }));
+    HookSet("BeforeFlush", new Action<FileStream>(stream =>
+    {
+        beforeFlushTempPath = stream.Name;
+        throw new IOException("injected before-flush failure");
+    }));
+    NtlmodMigrationWriteResult beforeFlushWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, beforeFlushTarget);
+    Check(!beforeFlushWrite.Ok && beforeFlushWrite.Code == NtlmodMigrationCodes.OutputWriteFailed,
+        "atomic: a mid-write failure is reported as output-write-failed", beforeFlushWrite.Code ?? "null");
+}
+finally
+{
+    RestoreHooks();
+}
+Check(beforeFlushTempPath is not null
+    && string.Equals(Path.GetDirectoryName(beforeFlushTempPath), atomicRoot, StringComparison.OrdinalIgnoreCase)
+    && Path.GetFileName(beforeFlushTempPath).StartsWith(".before-flush.json.", StringComparison.Ordinal)
+    && Path.GetFileName(beforeFlushTempPath).EndsWith(".tmp", StringComparison.Ordinal),
+    "atomic: the temp file is a same-directory sibling named .<target>.<guid>.tmp", beforeFlushTempPath ?? "null");
+Check(beforeFlushCleanups.Count == 1
+    && string.Equals(beforeFlushCleanups[0], beforeFlushTempPath, StringComparison.OrdinalIgnoreCase),
+    "atomic: the failing call cleans exactly its own temp file", string.Join(",", beforeFlushCleanups));
+Check(!File.Exists(beforeFlushTarget) && TempArtifacts(atomicRoot).Length == 0,
+    "atomic: a mid-write failure publishes no target and leaves no temp file");
+
+// --- injected failure: flush ----------------------------------------------------------------
+string flushTarget = Path.Combine(atomicRoot, "flush-failure.json");
+try
+{
+    HookSet("Flush", new Action<FileStream>(_ => throw new IOException("injected flush failure")));
+    NtlmodMigrationWriteResult flushWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, flushTarget);
+    Check(!flushWrite.Ok && flushWrite.Code == NtlmodMigrationCodes.OutputWriteFailed,
+        "atomic: a flush failure is reported as output-write-failed", flushWrite.Code ?? "null");
+}
+finally
+{
+    RestoreHooks();
+}
+Check(!File.Exists(flushTarget) && TempArtifacts(atomicRoot).Length == 0,
+    "atomic: a flush failure publishes no partial target and cleans the temp file");
+
+// --- injected failure: temp-file creation ---------------------------------------------------
+string createFailureTarget = Path.Combine(atomicRoot, "create-failure.json");
+string bystanderTarget = Path.Combine(atomicRoot, "bystander.bin");
+File.WriteAllText(bystanderTarget, "bystander content");
+string createFailureSourceSha = ShaFile(zipMetadata);
+try
+{
+    HookSet("CreateNew", new Func<string, FileStream>(_ => throw new IOException("injected temp create failure")));
+    NtlmodMigrationWriteResult createWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, createFailureTarget);
+    Check(!createWrite.Ok && createWrite.Code == NtlmodMigrationCodes.OutputWriteFailed,
+        "atomic: a temp-file creation failure is reported as output-write-failed", createWrite.Code ?? "null");
+}
+finally
+{
+    RestoreHooks();
+}
+Check(!File.Exists(createFailureTarget) && TempArtifacts(atomicRoot).Length == 0,
+    "atomic: a temp-file creation failure leaves no target and no temp file");
+Check(File.ReadAllText(bystanderTarget) == "bystander content" && ShaFile(zipMetadata) == createFailureSourceSha,
+    "atomic: a temp-file creation failure leaves existing files and the source container unchanged");
+
+// --- cleanup failures never mask the original error -----------------------------------------
+string cleanupFailureDir = Path.Combine(atomicRoot, "cleanup-failure");
+Directory.CreateDirectory(cleanupFailureDir);
+string cleanupFailureTarget = Path.Combine(cleanupFailureDir, "ntlmod.json");
+try
+{
+    HookSet("BeforeFlush", new Action<FileStream>(_ => throw new IOException("injected before-flush failure")));
+    HookSet("Cleanup", new Action<string>(_ => throw new IOException("injected cleanup failure")));
+    NtlmodMigrationWriteResult cleanupWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, cleanupFailureTarget);
+    Check(!cleanupWrite.Ok && cleanupWrite.Code == NtlmodMigrationCodes.OutputWriteFailed,
+        "atomic: a cleanup failure does not mask the original write error", cleanupWrite.Code ?? "null");
+}
+finally
+{
+    RestoreHooks();
+}
+Check(!File.Exists(cleanupFailureTarget), "atomic: a cleanup failure still publishes no target");
+Check(TempArtifacts(cleanupFailureDir).Length == 1,
+    "atomic: the injected cleanup failure leaves the temp artifact (cleanup itself failed)",
+    string.Join(",", TempArtifacts(cleanupFailureDir)));
+foreach (string leftover in Directory.GetFiles(cleanupFailureDir))
+    File.Delete(leftover);
+
+// --- publish race: a target created during publish is not overwritten -----------------------
+string concurrentTarget = Path.Combine(atomicRoot, "concurrent.json");
+try
+{
+    HookSet("Publish", new Action<string, string>((tempPath, targetPath) =>
+    {
+        File.WriteAllText(targetPath, "concurrent winner");
+        defaultPublish(tempPath, targetPath);
+    }));
+    NtlmodMigrationWriteResult concurrentWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, concurrentTarget);
+    Check(!concurrentWrite.Ok && concurrentWrite.Code == NtlmodMigrationCodes.OutputExists,
+        "atomic: a target created during publish is refused with output-exists", concurrentWrite.Code ?? "null");
+}
+finally
+{
+    RestoreHooks();
+}
+Check(File.Exists(concurrentTarget) && File.ReadAllText(concurrentTarget) == "concurrent winner",
+    "atomic: the concurrently created content survives the failed publish");
+Check(TempArtifacts(atomicRoot).Length == 0, "atomic: the publish race cleans the temp file");
+
+// --- injected failure: publish without a concurrent creator ---------------------------------
+string publishFailureTarget = Path.Combine(atomicRoot, "publish-failure.json");
+try
+{
+    HookSet("Publish", new Action<string, string>((_, _) => throw new IOException("injected publish failure")));
+    NtlmodMigrationWriteResult publishWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, publishFailureTarget);
+    Check(!publishWrite.Ok && publishWrite.Code == NtlmodMigrationCodes.OutputWriteFailed,
+        "atomic: a publish failure is reported as output-write-failed", publishWrite.Code ?? "null");
+}
+finally
+{
+    RestoreHooks();
+}
+Check(!File.Exists(publishFailureTarget) && TempArtifacts(atomicRoot).Length == 0,
+    "atomic: a publish failure leaves no target and no temp file");
+
+// --- repeated identical write: second call refuses and keeps the first bytes ---------------
+string repeatTarget = Path.Combine(atomicRoot, "repeat.json");
+NtlmodMigrationWriteResult repeatFirst = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, repeatTarget);
+byte[] repeatFirstBytes = File.Exists(repeatTarget) ? File.ReadAllBytes(repeatTarget) : Array.Empty<byte>();
+string repeatFirstSha = File.Exists(repeatTarget) ? ShaFile(repeatTarget) : string.Empty;
+NtlmodMigrationWriteResult repeatSecond = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, repeatTarget);
+Check(repeatFirst.Ok, "atomic: the first of two identical writes succeeds", repeatFirst.Code ?? "null");
+Check(!repeatSecond.Ok && repeatSecond.Code == NtlmodMigrationCodes.OutputExists,
+    "atomic: the second identical write is refused with output-exists", repeatSecond.Code ?? "null");
+Check(File.ReadAllBytes(repeatTarget).AsSpan().SequenceEqual(repeatFirstBytes) && ShaFile(repeatTarget) == repeatFirstSha,
+    "atomic: the second identical write leaves the first result byte-identical");
+Check(TempArtifacts(atomicRoot).Length == 0, "atomic: the repeated write leaves no temp file");
+
+// --- blocked / failed / no-candidate plans are not writable ---------------------------------
+NtlmodMigrationPlan failedPlan = NtlmodLegacyManifestMigrator.FromContainer(null, Encoding.UTF8.GetBytes(minimalJson));
+string failedPlanTarget = Path.Combine(atomicRoot, "failed-plan.json");
+NtlmodMigrationWriteResult failedPlanWrite = NtlmodLegacyManifestMigrator.WriteCandidate(failedPlan, failedPlanTarget);
+Check(failedPlan.Status == NtlmodMigrationStatus.Failed && failedPlan.CandidateBytes is null
+    && !failedPlanWrite.Ok && failedPlanWrite.Code == NtlmodMigrationCodes.OutputNotAppliable && !File.Exists(failedPlanTarget),
+    "atomic: a Failed plan cannot be written", failedPlanWrite.Code ?? "null");
+Check(!noId.IsAppliable && noId.CandidateBytes is null && !noIdWrite.Ok && !File.Exists(noIdTarget),
+    "atomic: a Blocked plan cannot be written");
+NtlmodMigrationPlan noCandidatePlan = new() { Status = NtlmodMigrationStatus.Appliable, CandidateBytes = null };
+NtlmodMigrationPlan emptyCandidatePlan = new() { Status = NtlmodMigrationStatus.Warning, CandidateBytes = Array.Empty<byte>() };
+NtlmodMigrationWriteResult noCandidateWrite = NtlmodLegacyManifestMigrator.WriteCandidate(noCandidatePlan, Path.Combine(atomicRoot, "no-candidate.json"));
+NtlmodMigrationWriteResult emptyCandidateWrite = NtlmodLegacyManifestMigrator.WriteCandidate(emptyCandidatePlan, Path.Combine(atomicRoot, "empty-candidate.json"));
+Check(!noCandidateWrite.Ok && noCandidateWrite.Code == NtlmodMigrationCodes.OutputNotAppliable
+    && !emptyCandidateWrite.Ok && emptyCandidateWrite.Code == NtlmodMigrationCodes.OutputNotAppliable,
+    "atomic: plans without candidate bytes are not writable");
+Check(!File.Exists(Path.Combine(atomicRoot, "no-candidate.json")) && !File.Exists(Path.Combine(atomicRoot, "empty-candidate.json")),
+    "atomic: no output file is produced for plans without candidate bytes");
+
+// --- candidate eligibility still needs the real reader/schema re-validation -----------------
+NtlmodMigrationPlan warningPlan = Migrate(MakeZipText("atomic-warning",
+    ("mod.json", """{"id":"atomic.warning","name":"Atomic Warning","version":"1.0.0","chapter":1}""")));
+Check(warningPlan.Status == NtlmodMigrationStatus.Warning && warningPlan.IsAppliable,
+    "atomic: an unmapped-field plan stays at Warning and is appliable", Describe(warningPlan));
+Check(warningPlan.CandidateValidation is not null && warningPlan.CandidateValidation.Ok,
+    "atomic: a Warning plan still carries a real reader/schema-validated candidate",
+    warningPlan.CandidateValidation is null ? "no validation" : string.Join(",", warningPlan.CandidateValidation.Diagnostics.Select(d => d.Code)));
+string warningTarget = Path.Combine(atomicRoot, "warning.json");
+NtlmodMigrationWriteResult warningWrite = NtlmodLegacyManifestMigrator.WriteCandidate(warningPlan, warningTarget);
+Check(warningWrite.Ok && File.Exists(warningTarget) && File.ReadAllBytes(warningTarget).AsSpan().SequenceEqual(warningPlan.CandidateBytes!),
+    "atomic: a Warning plan publishes its re-validated candidate bytes");
+NtlmodMigrationPlan invalidCandidatePlan = Migrate(MakeZipText("atomic-invalid-candidate",
+    ("mod.json", """{"id":"Bad Mod","name":"Atomic Invalid","version":"1.0.0"}""")));
+Check(invalidCandidatePlan.Status == NtlmodMigrationStatus.Blocked
+    && invalidCandidatePlan.CandidateBytes is null
+    && invalidCandidatePlan.CandidateValidation is not null
+    && !invalidCandidatePlan.CandidateValidation.Ok,
+    "atomic: a candidate rejected by the real reader/schema re-validation has no candidate bytes", Describe(invalidCandidatePlan));
+string invalidCandidateTarget = Path.Combine(atomicRoot, "invalid-candidate.json");
+NtlmodMigrationWriteResult invalidCandidateWrite = NtlmodLegacyManifestMigrator.WriteCandidate(invalidCandidatePlan, invalidCandidateTarget);
+Check(!invalidCandidateWrite.Ok && invalidCandidateWrite.Code == NtlmodMigrationCodes.OutputNotAppliable && !File.Exists(invalidCandidateTarget),
+    "atomic: a plan rejected by the real reader/schema re-validation cannot be written");
+Check(TempArtifacts(atomicRoot).Length == 0, "atomic: no refused write leaves a temp file");
+
+// --- reparse points: target itself, dangling link, parent chain -----------------------------
+string reparseRoot = Path.Combine(fixturesRoot, "reparse");
+Directory.CreateDirectory(reparseRoot);
+string realJunctionDir = Path.Combine(reparseRoot, "real-dir");
+Directory.CreateDirectory(realJunctionDir);
+string junctionLink = Path.Combine(reparseRoot, "junction-link");
+bool junctionReady = CreateJunction(junctionLink, realJunctionDir);
+Check(junctionReady, "reparse: a junction fixture could be created (no symlink privilege needed)", junctionLink);
+if (junctionReady)
+{
+    NtlmodMigrationWriteResult junctionWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, junctionLink);
+    Check(!junctionWrite.Ok && junctionWrite.Code == NtlmodMigrationCodes.OutputReparseLink,
+        "reparse: a target that is itself a reparse point is refused", junctionWrite.Code ?? "null");
+}
+string danglingJunctionLink = Path.Combine(reparseRoot, "dangling-junction");
+string danglingRealDir = Path.Combine(reparseRoot, "dangling-real");
+Directory.CreateDirectory(danglingRealDir);
+bool danglingReady = CreateJunction(danglingJunctionLink, danglingRealDir);
+if (danglingReady)
+    Directory.Delete(danglingRealDir);
+Check(danglingReady && !Directory.Exists(danglingRealDir),
+    "reparse: a dangling junction fixture could be created", danglingJunctionLink);
+if (danglingReady)
+{
+    Check(!File.Exists(danglingJunctionLink) && !Directory.Exists(danglingRealDir),
+        "reparse: the dangling junction has no live target but still exists as a reparse point");
+    NtlmodMigrationWriteResult danglingWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, danglingJunctionLink);
+    Check(!danglingWrite.Ok && danglingWrite.Code == NtlmodMigrationCodes.OutputReparseLink,
+        "reparse: a dangling reparse point is refused (File.Exists is false, attributes still say link)",
+        danglingWrite.Code ?? "null");
+}
+string parentLink = Path.Combine(reparseRoot, "parent-link");
+string parentRealDir = Path.Combine(reparseRoot, "parent-real");
+Directory.CreateDirectory(parentRealDir);
+bool parentReady = CreateJunction(parentLink, parentRealDir);
+Check(parentReady, "reparse: a parent-chain junction fixture could be created", parentLink);
+if (parentReady)
+{
+    string parentLinkTarget = Path.Combine(parentLink, "ntlmod.json");
+    NtlmodMigrationWriteResult parentWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, parentLinkTarget);
+    Check(!parentWrite.Ok && parentWrite.Code == NtlmodMigrationCodes.OutputReparseLink,
+        "reparse: a target below a reparse-point parent is refused", parentWrite.Code ?? "null");
+    Check(!File.Exists(Path.Combine(parentRealDir, "ntlmod.json")) && TempArtifacts(parentRealDir).Length == 0,
+        "reparse: the refusal writes nothing through the parent junction");
+}
+string normalUnderReparseRoot = Path.Combine(reparseRoot, "normal.json");
+NtlmodMigrationWriteResult normalWrite = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, normalUnderReparseRoot);
+Check(normalWrite.Ok && File.Exists(normalUnderReparseRoot),
+    "reparse: an ordinary sibling path is still writable (the guard is not over-broad)", normalWrite.Code ?? "null");
+Check(TempArtifacts(atomicRoot).Length == 0 && TempArtifacts(reparseRoot).Length == 0,
+    "atomic: the whole fault matrix leaves no temp file");
+
+// =============================================================================================
 // Case 5-6: id of the wrong type / blank id.
 // =============================================================================================
 NtlmodMigrationPlan idNumber = Migrate(MakeZipText("id-number", ("mod.json", """{"id":5,"name":"Number Id","version":"1.0.0"}""")));

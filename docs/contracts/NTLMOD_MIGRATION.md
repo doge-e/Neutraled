@@ -4,9 +4,9 @@
 |---|---|
 | 文档 ID | P3-R3 Workstream B：Task141 legacy v1 → Manifest v2 迁移候选生成器 |
 | 状态 | **Proposed — Not Approved — Not Frozen** |
-| 契约版本 | ntlmod-migration/0.1.0-proposed |
-| 实现基线 | 32751ebcf90289308e420098de5cb8ae9c8b6a4f（分支 task/p3-r3-b-legacy-migration） |
-| 实现文件 | builder/NtlmodLegacyMigration.cs（新增，1153 行）；tools/ntlmod-migration-test.ps1（新增，131 checks） |
+| 契约版本 | ntlmod-migration/0.2.0-proposed |
+| 实现基线 | 4b023d8b084c036bdddf379ce537e8b7ed33836a（分支 task/p3-r4-b-migration-atomic；R3 基线 32751ebcf90289308e420098de5cb8ae9c8b6a4f） |
+| 实现文件 | builder/NtlmodLegacyMigration.cs（1335 行）；tools/ntlmod-migration-test.ps1（190 checks） |
 | 依赖 | docs/contracts/NTLMOD_CONTAINER.md（容器读取，Task136–139）、docs/contracts/NTLMOD_MANIFEST.md（Manifest v2，Task137–138）、docs/contracts/NTLMOD_READER.md（读取器退出码与诊断） |
 | 效力 | 设计草案。不构成批准、冻结或实现授权；在 Owner 书面批准并去掉 -proposed 之前没有约束力。 |
 
@@ -21,7 +21,7 @@
 3. **四态**（Appliable / Warning / Blocked / Failed）的判定规则与诊断分层。
 4. **校验顺序**：容器 → 字节 → JSON → 映射 → 资源 → 候选写出 → 真实读取器 + Schema 重验证。
 5. **只读与确定性约束**：源容器不被改写、SHA-256 前后一致、同一输入两次生成相同字节、候选 UTF-8 无 BOM、诊断与候选不含绝对本机路径。
-6. **写入守卫**：候选文件只能写入显式指定、且不是源容器、不是既有文件的路径。
+6. **写入守卫与原子发布**：候选文件只能写入显式指定、且不是源容器、不是既有文件、不穿过符号链接/重解析点的路径；发布采用同目录临时文件 + 非覆盖重命名（§7）。
 7. 未决决策 M-01..M-12 与建议批准措辞。
 
 ### 1.2 本契约不定义什么（非目标）
@@ -45,7 +45,7 @@
 | `NtlmodLegacyManifestMigrator.FromContainer(NtlmodContainerResult? container, byte[]? legacyManifestBytes, string? sourceLabel = null)` | 输入端已读容器 + 根 mod.json 原始字节；可对字节做 SHA-256 与字节长度记录 |
 | `NtlmodLegacyManifestMigrator.FromContainerText(NtlmodContainerResult? container, string? legacyManifestText, string? sourceLabel = null)` | 同上，输入已解码文本（无法声明字节 SHA-256，`LegacyManifestSha256` 为 null） |
 | `NtlmodLegacyManifestMigrator.FromContainerFile(string? path, NtlmodContainerLimits? limits = null)` | 便捷入口：以 `FileShare.Read` 只读打开、用容器读取器定位并读取根 mod.json、记录容器 SHA-256 前后值 |
-| `NtlmodLegacyManifestMigrator.WriteCandidate(NtlmodMigrationPlan? plan, string? targetPath)` | 把可应用候选写入显式目标路径；返回 `NtlmodMigrationWriteResult` |
+| `NtlmodLegacyManifestMigrator.WriteCandidate(NtlmodMigrationPlan? plan, string? targetPath)` | 把可应用候选以原子、无覆盖方式发布到显式目标路径；返回 `NtlmodMigrationWriteResult` |
 | `NtlmodLegacyManifestMigrator.TryWriteCandidate(plan, targetPath, out string? error)` | 同上，bool 形式 |
 | 常量 `CandidateSourceLabel = "ntlmod.json (migration candidate)"` | 候选重验证时使用的固定 source label（不含本机路径） |
 
@@ -158,6 +158,7 @@ legacy mod.json 在真实程序里被两处读取，二者都**宽容**且带兜
 5. 不修改旧 mod.json：迁移器对 legacy 字节只解码/解析，输入数组不被写回；不提供任何重写 legacy 清单的 API。
 6. 不创建父目录：目标父目录不存在时 `OutputWriteFailed`，不隐式建目录。
 7. 不写入 `reports/`、不写游戏目录、不启动游戏。
+8. 不穿过重解析点：目标路径本身是符号链接 / junction / 悬空重解析点，或目标父目录链上存在重解析点 → `output-reparse-link`，不创建临时文件、不写入（§7.4）。
 
 ### 6.2 源容器不变性
 
@@ -183,19 +184,70 @@ legacy mod.json 在真实程序里被两处读取，二者都**宽容**且带兜
 4. 候选与诊断**不含绝对本机路径**：容器只保留文件名 label（`SourceContainerFileName`），候选重验证使用常量 `CandidateSourceLabel`；写盘失败消息只含异常类型名与目标文件名。
 5. 候选 UTF-8 **无 BOM**（`UTF8Encoding(false)`），测试断言前 3 字节不是 EF BB BF。
 
-## 7. 写入守卫（`WriteCandidate`）
+## 7. 写入守卫与原子发布（`WriteCandidate`）
 
-顺序固定，先拒绝先返回：
+> 状态：Proposed（P3-R4 增量）。本节 10 条原子发布规则、失败清理语义、重解析点拒绝策略与故障注入入口均为草案，不构成批准、冻结或生产就绪声明。
+
+### 7.1 守卫顺序
+
+顺序固定，先拒绝先返回；第 1–6 步只读检查，不产生任何文件（临时产物尚未创建）：
 
 1. `plan == null` 或 `!IsAppliable` 或 `CandidateBytes` 空 → `output-not-appliable`。
 2. 空白路径 / `Path.GetFullPath` 抛异常 → `output-path-invalid`。
-3. 目标是已存在目录 → `output-is-directory`。
-4. 目标等于 `SourceContainerPath`（OrdinalIgnoreCase）→ `output-same-as-source`。
-5. 目标已存在文件 → `output-exists`（**永不覆盖**）。
-6. 写入异常（含父目录不存在）→ `output-write-failed`，且不留下文件。
-7. 成功：`Ok=true`、`TargetFileName`（仅文件名）、`ByteLength`。
+3. 目标本身或目标父目录链上存在重解析点（符号链接、junction、挂载点、悬空链接）→ `output-reparse-link`（§7.4）。
+4. 目标是已存在目录 → `output-is-directory`。
+5. 目标等于 `SourceContainerPath`（OrdinalIgnoreCase）→ `output-same-as-source`。
+6. 目标已存在文件 → `output-exists`（**永不覆盖**）。
+7. 原子发布（§7.2）：任一阶段失败 → `output-write-failed`；发布时目标被并发创建 → `output-exists`。
+8. 成功：`Ok=true`、`TargetFileName`（仅文件名）、`ByteLength`；落盘字节必须与 `CandidateBytes` 完全一致。
 
-写入后的文件字节必须与 `CandidateBytes` 完全一致（测试断言）。
+### 7.2 原子发布流程（Proposed，10 条规则）
+
+| # | 规则 | 实现与验证 |
+|---|---|---|
+| A-01 | 在目标**同目录**创建唯一全新临时文件，`FileMode.CreateNew`（存在即失败，不覆盖）；名为 `.<目标文件名>.<guid>.tmp` | `NtlmodMigrationIo.CreateNew`；测试断言临时文件与目标同目录且符合命名 |
+| A-02 | 完整写入全部候选字节 | `stream.Write(candidateBytes, 0, candidateBytes.Length)` |
+| A-03 | `Flush(flushToDisk: true)`，落盘后才允许发布 | `NtlmodMigrationIo.Flush` 默认 `stream.Flush(true)` |
+| A-04 | 校验写入长度等于候选字节长度；不等即失败且不发布 | `stream.Length != candidateBytes.Length` → `IOException` |
+| A-05 | 仅当临时文件完整后发布：`File.Move(temp, target)`；.NET 在 Windows 上映射为不带 `REPLACE_EXISTING` 的 `MoveFileEx`，同目录保证同卷原子 | `NtlmodMigrationIo.Publish` 默认 `File.Move(temp, target)` |
+| A-06 | 目标已存在（守卫阶段）→ `output-exists`，不进入发布 | §7.1 第 6 步 |
+| A-07 | 发布期间目标被并发创建 → 发布失败，绝不覆盖；返回 `output-exists` | 捕获发布异常后 `File.Exists(target)` 为真即判定并发 |
+| A-08 | 发布本身失败（权限、目录消失等）→ `output-write-failed`，不覆盖目标 | 发布异常且目标不存在 |
+| A-09 | 任何阶段失败都尽力删除本次临时产物；清理失败不得掩盖原错误；**不删除既有目标** | `finally` 调用 `NtlmodMigrationIo.Cleanup`，外层 try/catch 吞掉清理异常 |
+| A-10 | 不创建缺失父目录；不写源容器本身；结果只报告文件名与字节长度 | 父目录缺失时临时文件创建失败 → `output-write-failed`；`output-same-as-source` |
+
+规则 A-01..A-10 的测试标签见 §11（`atomic:` 与 `reparse:` 系列）。
+
+### 7.3 失败清理语义
+
+1. 守卫阶段（§7.1 第 1–6 步）返回的拒绝在临时文件创建之前完成，因此不留下任何临时产物。
+2. 进入发布后，无论临时文件创建、写入、flush、长度校验、发布哪一步失败，`finally` 都会以本次生成的临时路径调用 `NtlmodMigrationIo.Cleanup`。
+3. 默认清理为 `File.Delete`（尽力而为，内部吞掉异常）；调用方还会额外包一层 try/catch，因此**清理钩子自身抛异常也不会掩盖原始错误码/消息**。
+4. 清理只针对本次调用生成的临时路径（含新 GUID）；不删除目标、源容器或任何既有文件。
+5. 测试用注入的 `Cleanup` 抛异常验证：结果仍是原始的 `output-write-failed`，目标不存在，残留的临时文件正是本次调用的那个。
+
+### 7.4 符号链接 / 重解析点拒绝策略
+
+1. 检查目标路径本身与目标父目录链上的每一级已存在目录。
+2. 判定用 `File.GetAttributes(path) & FileAttributes.ReparsePoint`。**不能用 `File.Exists`/`Directory.Exists` 作为唯一依据**：悬空链接两者都返回 false，但属性仍报告 `ReparsePoint`。
+3. 属性探测抛异常时，再以 `File.ResolveLinkTarget(path, returnFinalTarget: false)` 兜底（异常按「非链接」处理，后续守卫仍会覆盖）。
+4. 命中 → `output-reparse-link`，不创建临时文件，不写入目标；目录 junction 即使 `Directory.Exists` 为 true 也先于 `output-is-directory` 返回该码。
+5. 缺失的父目录不视为重解析点：该路径稍后由临时文件创建失败（`output-write-failed`）拒绝，且**不隐式建目录**。
+6. 向上遍历到盘符根/UNC 根为止，不追随链接目标到其他位置。
+
+### 7.5 故障注入入口（测试专用）
+
+`builder/NtlmodLegacyMigration.cs` 末尾的 `internal static class NtlmodMigrationIo` 提供可替换委托；默认实现即真实 I/O，生产路径从不替换：
+
+| 钩子 | 签名 | 默认实现 | 注入用途 |
+|---|---|---|---|
+| `CreateNew` | `Func<string, FileStream>` | `new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)` | 临时文件创建失败 |
+| `BeforeFlush` | `Action<FileStream>` | 空操作 | 写入中途失败（钩子抛异常） |
+| `Flush` | `Action<FileStream>` | `stream.Flush(flushToDisk: true)` | flush 失败 |
+| `Publish` | `Action<string, string>` | `File.Move(temp, target)` | 发布失败、发布期间并发创建 |
+| `Cleanup` | `Action<string>` | `File.Delete`（尽力而为） | 清理失败不得掩盖原错误 |
+
+测试项目用 `BindingFlags.NonPublic | BindingFlags.Static` 反射读取/替换委托，每个用例结束恢复默认实现；生产行为不变。
 
 ## 8. 与 Task142 的边界
 
@@ -237,20 +289,52 @@ legacy mod.json 在真实程序里被两处读取，二者都**宽容**且带兜
 | 未映射 | `unmapped-field` |
 | 资源 | `resource-path-invalid` |
 | 候选 | `candidate-schema-violation`、`candidate-semantic-violation`、`candidate-rejected`、`candidate-warning` |
-| 写出 | `output-not-appliable`、`output-path-invalid`、`output-same-as-source`、`output-is-directory`、`output-exists`、`output-write-failed` |
+| 写出 | `output-not-appliable`、`output-path-invalid`、`output-same-as-source`、`output-is-directory`、`output-exists`、`output-reparse-link`、`output-write-failed` |
 
 每条诊断含 `Code`、`Severity`（Info/Warning/Error）、`Layer`（`container`/`bytes`/`json`/`mapping`/`resources`/`candidate`/`output`）、`Message`（不含绝对路径），可选 `Pointer`、`Entry`、`Field`、`DetailCode`（候选失败时保留原 `ntlmod-manifest-*` 码）。
 
 ## 11. 测试证据（Proposed）
 
-`tools/ntlmod-migration-test.ps1`（Windows PowerShell 5.1，临时 csproj + `dotnet run`，fixture 用 `System.IO.Compression.ZipArchive` 在测试程序内构造，不落仓库）：
+`tools/ntlmod-migration-test.ps1`（Windows PowerShell 5.1，临时 csproj + `dotnet run`，fixture 用 `System.IO.Compression.ZipArchive` 在测试程序内构造，不落仓库）。
+
+### 11.1 基线覆盖（R3，保持不变）
 
 - 覆盖：最小合法、作者/版本/依赖/多 payload、缺失/非法/重复/自依赖 ID 与依赖、非法 SemVer、未支持的 author 类型、宽容 JSON 与损坏 JSON、根非对象、非法资源路径、Manifest 限额（name>128、dependencies>256）、未映射字段 Warning、候选 Schema/语义失败、重验证通过、源容器 SHA-256 不变（计划内 + 外部独立）、失败时不产生可安装输出、写盘守卫（同源/已存在/目录/父目录缺失）、同输入两次字节相同、`FromContainer`/`FromContainerText`、v2 容器与无清单容器拒绝、非 UTF-8/空 mod.json、目录条目排除、诊断不含绝对路径。
-- 实测：`RESULT: OK checks=131 failures=0`，exit 0。
-- 同时实测 `builder/Neutraled.Builder.csproj` Release 构建 0 错误（39 个警告均来自既有文件）。
+- 被本轮扩展后仍全部通过。
+
+### 11.2 P3-R4 新增矩阵（原子发布 / 故障注入 / 重解析点）
+
+| 组 | 真实断言 |
+|---|---|
+| 原子成功 | 新目标成功；目标字节/长度/SHA-256 与候选一致；无临时文件残留 |
+| 已存在目标 | `output-exists`；原字节完全不变；不产生临时文件 |
+| 源容器 | `output-same-as-source`；源容器 SHA-256 前后不变；源目录无临时文件 |
+| 目录 / 缺父目录 | 目录 → `output-is-directory`；缺失父目录 → `output-write-failed`，父目录未被创建 |
+| 写入中途失败 | `BeforeFlush` 钩子抛异常 → `output-write-failed`；目标不存在；临时文件已清理；清理回调收到且仅收到本次临时路径 |
+| flush 失败 | `Flush` 钩子抛异常 → 无部分目标、无临时残留 |
+| 临时创建失败 | `CreateNew` 钩子抛异常 → `output-write-failed`；既有旁路文件与源容器不变；无目标/无临时 |
+| 清理失败 | `Cleanup` 钩子抛异常 → 原始错误码不被掩盖；目标不存在；残留仅是本次临时文件 |
+| 发布竞态 | `Publish` 钩子先创建目标再执行真实发布 → `output-exists`；并发内容原样保留；临时文件被清理 |
+| 发布失败 | `Publish` 钩子抛异常 → `output-write-failed`；无目标/无临时 |
+| 重复写 | 第一次成功；第二次 `output-exists`；第一次结果字节与 SHA-256 不变 |
+| 不可写计划 | Blocked / Failed / `CandidateBytes` 为 null 或空 → `output-not-appliable`，无输出文件 |
+| 候选资格 | Warning 计划仍带真实 Reader/Schema 重验证通过的字节并可发布；被真实重验拒绝的计划 `CandidateBytes == null` 且不可写 |
+| 重解析点 | 目标本身为 junction → `output-reparse-link`；悬空 junction（`File.Exists` 为 false）→ 同码；父目录链含 junction → 同码且未穿透写入；普通兄弟路径仍可写 |
+
+### 11.3 实测结果（2026-12-10，本工作流）
+
+- `tools/ntlmod-migration-test.ps1`：`RESULT: OK checks=190 failures=0`，exit 0。
+- `tools/ntlmod-container-test.ps1`：`RESULT: OK checks=65 failures=0 skips=1`，exit 0（未受本轮改动影响）。
+- `tools/ntlmod-reader-test.ps1`：`RESULT: OK checks=141 failures=0`，exit 0（未受本轮改动影响）。
+- `dotnet build builder/Neutraled.Builder.csproj -c Debug --no-incremental`：0 错误、39 警告（均为既有文件）。
+
+### 11.4 环境限制（不宣称已验证）
+
+本机无符号链接创建权限（非管理员、未开开发者模式），测试用 **junction** 覆盖重解析点家族：目标本身、悬空目标、父目录链三种场景均为真实断言。符号链接与 junction 在 `File.GetAttributes` 下同为 `ReparsePoint`，走同一拒绝码；文件符号链接未能在本机实测，属未验证项。
 
 ## 12. 变更记录
 
 | 契约版本 | 日期 | 摘要 |
 |---|---|---|
 | ntlmod-migration/0.1.0-proposed | 2026-12-10 | 初稿：输入/输出、映射表与不映射字段、四态、校验顺序、只读与确定性、写入守卫、Task142 边界、M-01..M-12 未决 |
+| ntlmod-migration/0.2.0-proposed | 2026-12-10 | P3-R4 B1–B3：WriteCandidate 改为原子无覆盖发布（同目录 CreateNew 临时文件 + Flush(true) + 长度校验 + 非覆盖 File.Move）；失败清理与清理失败不掩盖原错误；新增 `output-reparse-link` 与目标/父链重解析点拒绝；新增 internal `NtlmodMigrationIo` 故障注入钩子；测试 190 checks / 0 failures / exit 0 |
