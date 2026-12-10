@@ -151,9 +151,24 @@ public sealed class NtlmodWorkspace
         };
     }
 
+    /// <summary>Test-only fault injection: invoked with the path of every directory this call created.</summary>
+    internal static Action<string>? OnDirectoryCreated { get; set; }
+
+    /// <summary>Test-only fault injection: invoked right before workspace.json is published.</summary>
+    internal static Action<string>? OnBeforeMetadataPublish { get; set; }
+
+    /// <summary>Test-only fault injection: invoked right before a rollback deletes a directory it created.</summary>
+    internal static Action<string>? OnBeforeRollbackDirectory { get; set; }
+
     /// <summary>
     /// Create the workspace layout below <paramref name="root"/> and publish workspace.json atomically.
-    /// Never overwrites an existing workspace.json; on every failure path nothing is left behind.
+    /// Never overwrites an existing workspace.json.
+    /// <para>
+    /// P3-R6 A1 failure guarantees: every directory created by this call is tracked. When any step fails,
+    /// the call rolls back only paths it can prove it created, and only while they are still plain, empty
+    /// directories or the exact temporary file it wrote. Pre-existing content is never deleted or
+    /// overwritten. A failed rollback is reported together with the original failure and the residual paths.
+    /// </para>
     /// </summary>
     public static NtlmodWorkspaceCreateResult Create(string root, NtlmodWorkspaceMetadata metadata)
     {
@@ -199,10 +214,8 @@ public sealed class NtlmodWorkspace
 
         // 2. Create never overwrites an existing workspace, and it must not touch an existing file either.
         var metadataPath = Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.MetadataFileName);
-        var metadataExists = false;
         if (NtlmodArchivePaths.TryGetAttributes(metadataPath, out _, out var metadataAttributeError))
         {
-            metadataExists = true;
             Add(diagnostics, NtlmodWorkspaceCodes.CreateAlreadyExists, NtlmodWorkspaceSeverity.Error,
                 "workspace.json already exists; create never overwrites an existing workspace",
                 path: NtlmodWorkspaceLayout.MetadataFileName, fatal: true);
@@ -215,49 +228,80 @@ public sealed class NtlmodWorkspace
                 path: NtlmodWorkspaceLayout.MetadataFileName, fatal: true);
             return CreateFailure(normalizedRoot, diagnostics, metadataPresent: false);
         }
-        _ = metadataExists;
 
         // 3. Validate the metadata in memory before creating anything on disk.
         if (!ValidateMetadataForCreate(metadata, diagnostics))
             return CreateFailure(normalizedRoot, diagnostics, metadataPresent: false);
 
-        // 4. Create the layout. Directory.CreateDirectory is idempotent and never deletes content.
+        // 4. Create the layout, tracking exactly what this call created, then publish workspace.json.
+        var created = new List<string>();
+        var metadataPublished = false;
+        var metadataDigest = (string?)null;
+        var temporaryPath = (string?)null;
         try
         {
-            Directory.CreateDirectory(normalizedRoot);
-            Directory.CreateDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.ModsDirectoryName));
-            Directory.CreateDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.CacheDirectoryName,
-                NtlmodWorkspaceLayout.CacheSubdirectoryName));
-            Directory.CreateDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.CacheDirectoryName,
-                NtlmodWorkspaceLayout.TempSubdirectoryName));
-            Directory.CreateDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.CacheDirectoryName,
-                NtlmodWorkspaceLayout.DiagnosticsSubdirectoryName));
-            Directory.CreateDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.ReportsDirectoryName));
+            if (!Directory.Exists(normalizedRoot))
+            {
+                CreateRootDirectoryTracked(normalizedRoot, created);
+                VerifyRootDirectory(normalizedRoot);
+            }
+
+            VerifyRootDirectory(normalizedRoot);
+
+            EnsureLayoutDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.ModsDirectoryName), created);
+            EnsureLayoutDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.CacheDirectoryName), created);
+            EnsureLayoutDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.CacheDirectoryName,
+                NtlmodWorkspaceLayout.CacheSubdirectoryName), created);
+            EnsureLayoutDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.CacheDirectoryName,
+                NtlmodWorkspaceLayout.TempSubdirectoryName), created);
+            EnsureLayoutDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.CacheDirectoryName,
+                NtlmodWorkspaceLayout.DiagnosticsSubdirectoryName), created);
+            EnsureLayoutDirectory(Path.Combine(normalizedRoot, NtlmodWorkspaceLayout.ReportsDirectoryName), created);
+
+            VerifyRootDirectory(normalizedRoot);
+            var text = SerializeMetadata(metadata);
+            OnBeforeMetadataPublish?.Invoke(metadataPath);
+            if (!TryPublishMetadataAtomically(normalizedRoot, metadataPath, text, out temporaryPath,
+                    out var publishCode, out var publishMessage, out var cleanupFailed))
+            {
+                if (cleanupFailed)
+                {
+                    Add(diagnostics, NtlmodWorkspaceCodes.CleanupFailed, NtlmodWorkspaceSeverity.Error,
+                        "the workspace.json temporary file could not be removed after a failed publish: "
+                        + (temporaryPath ?? "unknown path"),
+                        path: NtlmodWorkspaceLayout.MetadataFileName, fatal: true);
+                }
+                throw new WorkspaceCreateStepException(publishCode, publishMessage,
+                    NtlmodWorkspaceLayout.MetadataFileName);
+            }
+            metadataPublished = true;
+            metadataDigest = NtlmodArchivePaths.TrySha256Hex(metadataPath);
+            temporaryPath = null;
+
+            // 5. Re-inspect what was just written: the created result is the real read-only open result.
+            var open = Inspect(normalizedRoot);
+            return new NtlmodWorkspaceCreateResult
+            {
+                Created = true,
+                AlreadyExisted = false,
+                Open = open,
+            };
+        }
+        catch (WorkspaceCreateStepException ex)
+        {
+            Add(diagnostics, ex.Code, NtlmodWorkspaceSeverity.Error, ex.Message, path: ex.Path, fatal: true);
+            RollbackCreate(created, metadataPublished ? metadataPath : null, metadataDigest, temporaryPath,
+                ex.Code + ": " + ex.Message, diagnostics);
+            return CreateFailure(normalizedRoot, diagnostics, metadataPresent: false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Add(diagnostics, NtlmodWorkspaceCodes.CreateFailed, NtlmodWorkspaceSeverity.Error,
                 "workspace layout could not be created: " + Describe(ex), fatal: true);
+            RollbackCreate(created, metadataPublished ? metadataPath : null, metadataDigest, temporaryPath,
+                NtlmodWorkspaceCodes.CreateFailed + ": " + Describe(ex), diagnostics);
             return CreateFailure(normalizedRoot, diagnostics, metadataPresent: false);
         }
-
-        // 5. Publish workspace.json: same-directory temporary file, then a move that refuses to overwrite.
-        var text = SerializeMetadata(metadata);
-        if (!TryPublishMetadataAtomically(normalizedRoot, metadataPath, text, out var publishCode, out var publishMessage))
-        {
-            Add(diagnostics, publishCode, NtlmodWorkspaceSeverity.Error, publishMessage,
-                path: NtlmodWorkspaceLayout.MetadataFileName, fatal: true);
-            return CreateFailure(normalizedRoot, diagnostics, metadataPresent: false);
-        }
-
-        // 6. Re-inspect what was just written: the created result is the real read-only open result.
-        var open = Inspect(normalizedRoot);
-        return new NtlmodWorkspaceCreateResult
-        {
-            Created = true,
-            AlreadyExisted = false,
-            Open = open,
-        };
     }
 
     /// <summary>Read-only inspection of an existing workspace. Never creates or writes anything.</summary>
@@ -1017,31 +1061,46 @@ public sealed class NtlmodWorkspace
     }
 
     /// <summary>
-    /// Publish workspace.json with a same-directory temporary file and a move that refuses to overwrite
-    /// the destination. The temporary file is always removed, including on every failure path.
+    /// Publish workspace.json with a same-directory temporary file that is created exclusively, fully
+    /// written, flushed to disk and length-checked, then moved without overwriting the destination.
+    /// The temporary file is always removed; a failed removal is reported through <paramref name="cleanupFailed"/>.
     /// </summary>
     private static bool TryPublishMetadataAtomically(string root, string targetPath, string text,
-        out string code, out string message)
+        out string? temporaryPath, out string code, out string message, out bool cleanupFailed)
     {
         code = NtlmodWorkspaceCodes.WriteFailed;
         message = "";
-        var temporaryPath = Path.Combine(root,
+        cleanupFailed = false;
+        var candidate = Path.Combine(root,
             NtlmodWorkspaceLayout.TemporaryFilePrefix + Guid.NewGuid().ToString("N") + ".json");
+        temporaryPath = candidate;
+        var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
         try
         {
-            File.WriteAllText(temporaryPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            using (var stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
+            var written = new FileInfo(candidate).Length;
+            if (written != bytes.Length)
+            {
+                message = "workspace.json temporary file has " + written.ToString(CultureInfo.InvariantCulture)
+                    + " bytes, expected " + bytes.Length.ToString(CultureInfo.InvariantCulture);
+                return false;
+            }
             if (File.Exists(targetPath))
             {
                 code = NtlmodWorkspaceCodes.CreateAlreadyExists;
                 message = "workspace.json appeared while creating the workspace; refusing to overwrite it";
                 return false;
             }
-            File.Move(temporaryPath, targetPath, overwrite: false);
+            File.Move(candidate, targetPath, overwrite: false);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (ex is IOException && File.Exists(targetPath))
+            if (File.Exists(targetPath))
             {
                 code = NtlmodWorkspaceCodes.CreateAlreadyExists;
                 message = "workspace.json appeared while creating the workspace; refusing to overwrite it";
@@ -1056,13 +1115,283 @@ public sealed class NtlmodWorkspace
         {
             try
             {
-                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+                if (File.Exists(candidate)) File.Delete(candidate);
             }
-            catch
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Best effort: the temporary file is .ntl-tmp-* and is reported as an unknown entry next time.
+                cleanupFailed = true;
             }
         }
+    }
+
+    /// <summary>
+    /// Create one workspace directory and prove ownership: a pre-existing entry is never claimed and a
+    /// concurrently created entry is refused instead of being adopted.
+    /// </summary>
+    private static void CreateRootDirectoryTracked(string path, List<string> created)
+    {
+        // A deep root needs its missing ancestors first: CreateDirectoryW creates exactly one level and
+        // fails with ERROR_PATH_NOT_FOUND otherwise. Every ancestor this call creates is tracked so the
+        // rollback removes it again while it is still empty; a pre-existing ancestor is never claimed.
+        var missing = new List<string>();
+        for (var current = Path.GetDirectoryName(path); !string.IsNullOrEmpty(current);
+             current = Path.GetDirectoryName(current))
+        {
+            if (Directory.Exists(current) || File.Exists(current)) break;
+            missing.Add(current);
+        }
+        for (var i = missing.Count - 1; i >= 0; i--)
+            CreateSingleDirectoryTracked(missing[i], created);
+        CreateSingleDirectoryTracked(path, created);
+    }
+
+    private static void CreateSingleDirectoryTracked(string path, List<string> created)
+    {
+        if (!TryCreateDirectoryExclusive(path, out var error))
+        {
+            if (error is null)
+            {
+                throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.CreateLayoutConflict,
+                    "workspace path appeared concurrently while create was running; refusing to claim it: "
+                    + path, null);
+            }
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.CreateFailed,
+                "workspace path could not be created: " + path + ": " + error, null);
+        }
+        created.Add(path);
+        OnDirectoryCreated?.Invoke(path);
+    }
+
+    /// <summary>
+    /// Ensure one fixed layout entry: when it already exists it must be a plain directory; when it is
+    /// missing it is created exclusively and tracked. A reparse point or file is a hard conflict.
+    /// </summary>
+    private static void EnsureLayoutDirectory(string path, List<string> created)
+    {
+        var exists = NtlmodArchivePaths.TryGetAttributes(path, out var attributes, out var attributeError);
+        if (attributeError is not null)
+        {
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.ReadFailed,
+                "workspace layout entry cannot be inspected: " + path + ": " + attributeError, null);
+        }
+
+        if (exists)
+        {
+            AssertPlainDirectory(path, attributes);
+            return;
+        }
+
+        if (!TryCreateDirectoryExclusive(path, out var createError))
+        {
+            if (createError is not null)
+            {
+                throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.CreateFailed,
+                    "workspace layout directory could not be created: " + path + ": " + createError, null);
+            }
+            if (!NtlmodArchivePaths.TryGetAttributes(path, out attributes, out attributeError))
+            {
+                throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.CreateFailed,
+                    "workspace layout directory appeared but cannot be inspected: " + path
+                    + (attributeError is null ? "" : ": " + attributeError), null);
+            }
+            AssertPlainDirectory(path, attributes);
+            return;
+        }
+
+        created.Add(path);
+        OnDirectoryCreated?.Invoke(path);
+        if (!NtlmodArchivePaths.TryGetAttributes(path, out attributes, out attributeError))
+        {
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.CreateFailed,
+                "newly created workspace directory cannot be inspected: " + path
+                + (attributeError is null ? " (it disappeared)" : ": " + attributeError), null);
+        }
+        AssertPlainDirectory(path, attributes);
+    }
+
+    private static void AssertPlainDirectory(string path, FileAttributes attributes)
+    {
+        if (NtlmodArchivePaths.IsReparsePoint(attributes))
+        {
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.CreateLayoutConflict,
+                "workspace layout entry is a reparse point; create refuses to write through it: " + path, null);
+        }
+        if (!NtlmodArchivePaths.IsDirectory(attributes))
+        {
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.CreateLayoutConflict,
+                "workspace layout entry is a file, not a directory: " + path, null);
+        }
+    }
+
+    /// <summary>Re-check the root between steps: it must still be a plain directory.</summary>
+    private static void VerifyRootDirectory(string normalizedRoot)
+    {
+        if (!NtlmodArchivePaths.TryGetAttributes(normalizedRoot, out var attributes, out var error))
+        {
+            if (error is null)
+            {
+                throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.RootMissing,
+                    "workspace root disappeared while it was being created: " + normalizedRoot, null);
+            }
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.ReadFailed,
+                "workspace root cannot be inspected: " + normalizedRoot + ": " + error, null);
+        }
+        if (NtlmodArchivePaths.IsReparsePoint(attributes))
+        {
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.RootReparse,
+                "workspace root was replaced by a reparse point during create: " + normalizedRoot, null);
+        }
+        if (!NtlmodArchivePaths.IsDirectory(attributes))
+        {
+            throw new WorkspaceCreateStepException(NtlmodWorkspaceCodes.RootNotDirectory,
+                "workspace root was replaced by a non-directory during create: " + normalizedRoot, null);
+        }
+    }
+
+    /// <summary>
+    /// Create a directory and report whether this call owns it. Windows uses CreateDirectoryW because
+    /// only the native result distinguishes "created" from "already existed" without a check-then-use
+    /// window. Other platforms fall back to a pre-check plus Directory.CreateDirectory, which cannot
+    /// prove exclusive creation; that weaker guarantee is documented and never claimed as exclusive.
+    /// </summary>
+    private static bool TryCreateDirectoryExclusive(string path, out string? error)
+    {
+        error = null;
+        if (OperatingSystem.IsWindows())
+        {
+            if (CreateDirectoryWindows(path, IntPtr.Zero)) return true;
+            var win32 = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            const int ErrorAlreadyExists = 183;
+            if (win32 == ErrorAlreadyExists) return false;
+            error = new System.ComponentModel.Win32Exception(win32).Message
+                + " (win32 " + win32.ToString(CultureInfo.InvariantCulture) + ")";
+            return false;
+        }
+
+        if (Directory.Exists(path) || File.Exists(path)) return false;
+        try
+        {
+            Directory.CreateDirectory(path);
+            return true;
+        }
+        catch (IOException) when (Directory.Exists(path) || File.Exists(path))
+        {
+            return false;
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+        SetLastError = true, EntryPoint = "CreateDirectoryW")]
+    private static extern bool CreateDirectoryWindows(string path, IntPtr securityAttributes);
+
+    /// <summary>
+    /// Remove only what this call can prove it created: the exact temporary file, workspace.json only when
+    /// its digest still matches what this call published, and tracked directories that are still plain and
+    /// empty. Anything else is left in place and reported, together with the original failure.
+    /// </summary>
+    private static void RollbackCreate(List<string> created, string? publishedMetadataPath,
+        string? publishedMetadataDigest, string? temporaryPath, string originalFailure,
+        List<NtlmodWorkspaceDiagnostic> diagnostics)
+    {
+        var failures = new List<string>();
+
+        if (publishedMetadataPath is not null)
+        {
+            try
+            {
+                if (File.Exists(publishedMetadataPath))
+                {
+                    var current = publishedMetadataDigest is null
+                        ? null
+                        : NtlmodArchivePaths.TrySha256Hex(publishedMetadataPath);
+                    if (publishedMetadataDigest is not null
+                        && string.Equals(current, publishedMetadataDigest, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(publishedMetadataPath);
+                    }
+                    else
+                    {
+                        failures.Add("workspace.json was published but its content changed afterwards; left in place: "
+                            + publishedMetadataPath);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                failures.Add("workspace.json could not be removed: " + Describe(ex));
+            }
+        }
+
+        if (temporaryPath is not null)
+        {
+            try
+            {
+                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                failures.Add("temporary file could not be removed: " + temporaryPath + ": " + Describe(ex));
+            }
+        }
+
+        for (var i = created.Count - 1; i >= 0; i--)
+        {
+            var path = created[i];
+            try
+            {
+                if (!NtlmodArchivePaths.TryGetAttributes(path, out var attributes, out var error))
+                {
+                    if (error is not null)
+                        failures.Add("created directory cannot be inspected: " + path + ": " + error);
+                    continue;
+                }
+                if (NtlmodArchivePaths.IsReparsePoint(attributes))
+                {
+                    failures.Add("created directory was replaced by a reparse point; left in place: " + path);
+                    continue;
+                }
+                if (!NtlmodArchivePaths.IsDirectory(attributes))
+                {
+                    failures.Add("created directory was replaced by a non-directory; left in place: " + path);
+                    continue;
+                }
+                if (Directory.EnumerateFileSystemEntries(path).Any())
+                {
+                    failures.Add("created directory is no longer empty; left in place: " + path);
+                    continue;
+                }
+                OnBeforeRollbackDirectory?.Invoke(path);
+                Directory.Delete(path, recursive: false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                failures.Add("created directory could not be removed: " + path + ": " + Describe(ex));
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            Add(diagnostics, NtlmodWorkspaceCodes.CreateRollbackFailed, NtlmodWorkspaceSeverity.Error,
+                "create failed and the rollback could not remove every path this call created. original failure: "
+                + originalFailure + ". rollback problems: " + string.Join("; ", failures.Take(8))
+                + (failures.Count > 8
+                    ? "; and " + (failures.Count - 8).ToString(CultureInfo.InvariantCulture) + " more"
+                    : ""),
+                fatal: true);
+        }
+    }
+
+    private sealed class WorkspaceCreateStepException : Exception
+    {
+        public WorkspaceCreateStepException(string code, string message, string? path) : base(message)
+        {
+            Code = code;
+            Path = path;
+        }
+
+        public string Code { get; }
+
+        public string? Path { get; }
     }
 
     // ------------------------------------------------------------------ small helpers

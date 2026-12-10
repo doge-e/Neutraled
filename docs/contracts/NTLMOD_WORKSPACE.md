@@ -52,7 +52,7 @@
 
 ### 2.3 码表（共享模型常量化，服务只引用）
 
-**Task143（`WS-*`，30 个）**：`WS-ROOT-MISSING`、`WS-ROOT-NOT-DIRECTORY`、`WS-ROOT-REPARSE`、`WS-METADATA-MISSING`、`WS-METADATA-UNREADABLE`、`WS-METADATA-JSON`、`WS-METADATA-VERSION`、`WS-METADATA-INVALID`、`WS-MODS-DIRECTORY-MISSING`、`WS-MODS-DIRECTORY-REPARSE`、`WS-MOD-DIRECTORY-INVALID`、`WS-MOD-DIRECTORY-REPARSE`、`WS-MOD-MANIFEST-MISSING`、`WS-MOD-MANIFEST-INVALID`、`WS-MOD-ID-DUPLICATE`、`WS-MOD-ID-MISMATCH`、`WS-CASE-COLLISION`、`WS-INVALID-PATH`、`WS-PATH-ESCAPE`、`WS-REPARSE-POINT`、`WS-FILE-DIRECTORY-CONFLICT`、`WS-UNKNOWN-ENTRY`、`WS-CREATE-EXISTS`、`WS-CREATE-FAILED`、`WS-WRITE-FAILED`、`WS-READ-FAILED`、`WS-CLEANUP-FAILED`、`WS-MIGRATION-UNAVAILABLE`、`WS-GAME-REFERENCE-UNVERIFIED`、`WS-INVALID-ARGUMENT`。
+**Task143（`WS-*`，32 个）**：`WS-ROOT-MISSING`、`WS-ROOT-NOT-DIRECTORY`、`WS-ROOT-REPARSE`、`WS-METADATA-MISSING`、`WS-METADATA-UNREADABLE`、`WS-METADATA-JSON`、`WS-METADATA-VERSION`、`WS-METADATA-INVALID`、`WS-MODS-DIRECTORY-MISSING`、`WS-MODS-DIRECTORY-REPARSE`、`WS-MOD-DIRECTORY-INVALID`、`WS-MOD-DIRECTORY-REPARSE`、`WS-MOD-MANIFEST-MISSING`、`WS-MOD-MANIFEST-INVALID`、`WS-MOD-ID-DUPLICATE`、`WS-MOD-ID-MISMATCH`、`WS-CASE-COLLISION`、`WS-INVALID-PATH`、`WS-PATH-ESCAPE`、`WS-REPARSE-POINT`、`WS-FILE-DIRECTORY-CONFLICT`、`WS-UNKNOWN-ENTRY`、`WS-CREATE-EXISTS`、`WS-CREATE-FAILED`、`WS-CREATE-LAYOUT-CONFLICT`、`WS-CREATE-ROLLBACK-FAILED`、`WS-WRITE-FAILED`、`WS-READ-FAILED`、`WS-CLEANUP-FAILED`、`WS-MIGRATION-UNAVAILABLE`、`WS-GAME-REFERENCE-UNVERIFIED`、`WS-INVALID-ARGUMENT`。
 
 **Task144（`RES-*`，22 个）**：`RES-INDEX-REBUILT`、`RES-INDEX-STALE`、`RES-INDEX-CORRUPT`、`RES-INDEX-UNREADABLE`、`RES-INDEX-WRITE-FAILED`、`RES-DECLARED-MISSING`、`RES-DECLARED-DIRECTORY`、`RES-DECLARED-CASE`、`RES-UNDECLARED`、`RES-DUPLICATE-DECLARED`、`RES-CASE-COLLISION`、`RES-PATH-ESCAPE`、`RES-INVALID-PATH`、`RES-REPARSE-POINT`、`RES-FILE-DIRECTORY-CONFLICT`、`RES-READ-FAILED`、`RES-WRITE-FAILED`、`RES-TARGET-EXISTS`、`RES-TARGET-MISSING`、`RES-MANIFEST-UPDATE-REQUIRED`、`RES-CLEANUP-FAILED`、`RES-INVALID-ARGUMENT`。
 
@@ -75,11 +75,17 @@
 - **未知顶层字段原样保留**：以该字段的原始紧凑 JSON 文本存入 `Metadata.UnknownFields`，保存时按字典序写回，保证对象/数组/字符串往返不失真。
 - `workspaceId` 非空、`displayName` 非空；`game.kind` 只接受两个枚举值；`gameRoot`/`dataWin` 只做词法检查（绝对路径、无 `..`、无控制字符、无尾随点/空格）与 reparse 检查；**不要求路径存在**，不存在仅 `WS-GAME-REFERENCE-UNVERIFIED`（Info/Warning），绝不创建或扫描。
 
-### 3.2 创建 `Create(root, metadata)`
+### 3.2 创建 `Create(root, metadata)`（P3-R6 A1：创建顺序与失败回滚）
 
-- 目标根必须不存在或为空目录；`workspace.json` 已存在 → `WS-CREATE-EXISTS`，**不覆盖、不建 mods/、不写任何文件**。
-- 元数据非法（如 schemaVersion≠1）在写盘前拒绝，磁盘零改动。
-- 写入顺序：`workspace.json`（同目录 `.ntl-tmp-<guid>` + `FileMode.CreateNew` + `File.Move(overwrite:false)`，失败必清理）→ `mods/`。任何失败报 `WS-CREATE-FAILED`/`WS-WRITE-FAILED`/`WS-CLEANUP-FAILED`。
+- 前置检查（磁盘零改动）：根已存在则必须是普通目录（`WS-ROOT-NOT-DIRECTORY`/`WS-ROOT-REPARSE`）；`workspace.json` 已存在 → `WS-CREATE-EXISTS`，不覆盖；元数据非法 → `WS-METADATA-INVALID`。
+- 步骤 1：确保根存在。根缺失时逐级独占创建（Windows 用 `CreateDirectoryW` 单层结果区分「本次创建」与「已存在」，`ERROR_PATH_NOT_FOUND` 不可能出现，因为父链先行）；缺失的祖先逐级由本次调用创建并记录，**已存在的祖先不认领、不检查、不删除**。
+- 步骤 2：依次独占创建固定布局 `mods/`、`.ntl/`、`.ntl/cache/`、`.ntl/cache/tmp/`、`.ntl/cache/diagnostics/`、`reports/`。已存在的条目必须仍是普通目录（reparse point 或文件 → `WS-CREATE-LAYOUT-CONFLICT`），且**不视为本次创建**。
+- 步骤 3：在根被创建/布局目录创建之后各复查一次根（`WS-ROOT-MISSING`/`WS-ROOT-REPARSE`/`WS-ROOT-NOT-DIRECTORY`），缩小「根在操作期间被替换」的窗口。
+- 步骤 4：原子发布 `workspace.json`（根内 `.ntl-tmp-<guid>`、`FileMode.CreateNew`、`FileShare.None`、`Flush(true)`、长度校验、`File.Move(overwrite:false)`）；临时文件任何情况下都尝试删除，删除失败报 `WS-CLEANUP-FAILED`。目标在发布瞬间已存在 → `WS-CREATE-EXISTS`，并发内容保留。
+- 步骤 5：只读复检（等价 `Open`）；`Created=true` 时返回的 `Open` 即真实读取结果，不允许用内存模型宣称成功。
+- 失败保证：任何失败（含注入的目录创建、发布、并发冲突）都回滚本次创建的全部目录，逆序执行，只删除「仍是普通目录且仍为空」的路径；预存在内容、被替换为文件/reparse 的路径、非空目录一律保留。
+- 回滚本身失败 → 追加 `WS-CREATE-ROLLBACK-FAILED`（Error，fatal），消息含原始失败、最多 8 条回滚问题与残余路径，绝不掩盖原始失败。
+- 剩余窗口（不消除）：目录创建与后续复查之间存在替换窗口，复查只缩小不关闭 TOCTOU；创建成功后调用方仍应自行验证。
 - 成功返回 `NtlmodWorkspaceCreateResult{Open, Created=true, AlreadyExisted}`；`Created=true` 时 `Open.ExitCode=0`。
 
 ### 3.3 打开/验证/关闭
@@ -231,7 +237,9 @@
 4. **只读默认**：Open/Validate/Load 零写盘；只有显式 Create/CRUD/缓存写才写盘。
 5. **原子性**：单文件写用同目录临时文件 + 不覆盖/覆盖发布；不保证多文件事务（索引与资源文件可能短暂不一致，由 `CacheStale` 暴露）。
 6. **大小写**：依赖卷的大小写敏感性差异；跨平台行为未承诺，仅本机 Windows NTFS 实测。
-7. **未接生产链**：三个服务尚无 CLI/安装器消费者，接口可能随集成调整。
+7. **未接生产链**：三个服务尚无 CLI/安装器消费者，接口可能随集成调整（P3-R6 D 流补只读 CLI）。
+8. **非 Windows 独占创建**：`Create` 的非 Windows 后备是「预检 + `Directory.CreateDirectory`」，**不提供严格独占保证**，代码注释与本文档都不宣称独占；Windows 路径用 `CreateDirectoryW` 保持独占语义。
+9. **创建窗口**：根/布局目录的创建后替换窗口只被复查缩小，未被消除（见 §3.2）。
 
 ## 9. 未决（D-01..D-07）
 
@@ -250,3 +258,4 @@
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 0.1.0-proposed | 2026-12-10 | P3-R5 初稿：共享模型、Task143/144/145 规则、码表、测试证据、未决 D-01..D-07 |
+| 0.2.0-proposed | 2026-12-11 | P3-R6 A1：`Create` 创建顺序、逐级独占创建、失败回滚与 `WS-CREATE-LAYOUT-CONFLICT`/`WS-CREATE-ROLLBACK-FAILED`；A3/A4 边界补充（见 §4.4、§5.3） |

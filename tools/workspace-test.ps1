@@ -184,6 +184,7 @@ internal static class Program
         try
         {
             RunCreateTests();
+            RunCreateFailureTests();
             RunMetadataTests();
             RunModsTests();
             RunUnknownEntryTests();
@@ -383,6 +384,196 @@ internal static class Program
         {
             Skip("create/root-junction", "mklink /J failed: " + junctionMessage);
         }
+    }
+
+    // ------------------------------------------------------------------ create failure recovery (P3-R6 A1)
+
+    private static NtlmodWorkspaceMetadata CreateMetadata(string workspaceId)
+        => new()
+        {
+            SchemaVersion = 1,
+            WorkspaceId = workspaceId,
+            DisplayName = workspaceId,
+        };
+
+    private static void RunCreateFailureTests()
+    {
+        // 1. A failing layout step rolls back the root this call created.
+        var failRoot = P("create-fail/directory");
+        NtlmodWorkspace.OnDirectoryCreated = path =>
+        {
+            if (path.EndsWith("mods", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("injected directory failure");
+        };
+        try
+        {
+            var failed = NtlmodWorkspace.Create(failRoot, CreateMetadata("ws-fail-directory"));
+            Check(!failed.Created, "create-fail/directory refuses to report success", Dump(failed));
+            Check(HasCode(failed, NtlmodWorkspaceCodes.CreateFailed), "create-fail/directory reports WS-CREATE-FAILED", Dump(failed));
+            Check(!Directory.Exists(failRoot), "create-fail/directory removes the empty root it created");
+            Check(TemporaryFiles(failRoot).Length == 0, "create-fail/directory leaves no temporary file");
+        }
+        finally
+        {
+            NtlmodWorkspace.OnDirectoryCreated = null;
+        }
+
+        // 2. A pre-existing root and its unknown content are never touched.
+        var keptRoot = NewDir("create-fail/preexisting");
+        WriteText(Path.Combine(keptRoot, "keep.txt"), "user content");
+        NtlmodWorkspace.OnDirectoryCreated = path =>
+        {
+            if (path.EndsWith("mods", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("injected directory failure");
+        };
+        try
+        {
+            var failed = NtlmodWorkspace.Create(keptRoot, CreateMetadata("ws-fail-preexisting"));
+            Check(!failed.Created && HasCode(failed, NtlmodWorkspaceCodes.CreateFailed),
+                "create-fail/preexisting reports WS-CREATE-FAILED", Dump(failed));
+            Check(Directory.Exists(keptRoot), "create-fail/preexisting keeps the pre-existing root");
+            Check(File.Exists(Path.Combine(keptRoot, "keep.txt")), "create-fail/preexisting keeps unknown user content");
+            Check(!Directory.Exists(Path.Combine(keptRoot, "mods")), "create-fail/preexisting removes the empty mods directory it created");
+            Check(!File.Exists(Path.Combine(keptRoot, "workspace.json")), "create-fail/preexisting never publishes metadata");
+        }
+        finally
+        {
+            NtlmodWorkspace.OnDirectoryCreated = null;
+        }
+
+        // 3. A metadata publish failure rolls back every directory this call created.
+        var publishRoot = P("create-fail/publish");
+        NtlmodWorkspace.OnBeforeMetadataPublish = _ => throw new IOException("injected publish failure");
+        try
+        {
+            var failed = NtlmodWorkspace.Create(publishRoot, CreateMetadata("ws-fail-publish"));
+            Check(!failed.Created && HasCode(failed, NtlmodWorkspaceCodes.CreateFailed),
+                "create-fail/publish reports WS-CREATE-FAILED", Dump(failed));
+            Check(!Directory.Exists(publishRoot), "create-fail/publish removes every directory it created");
+            Check(!File.Exists(Path.Combine(publishRoot, "workspace.json")), "create-fail/publish writes no workspace.json");
+        }
+        finally
+        {
+            NtlmodWorkspace.OnBeforeMetadataPublish = null;
+        }
+
+        // 4. A workspace.json that appears during create is never overwritten.
+        var concurrentRoot = P("create-fail/concurrent");
+        NtlmodWorkspace.OnBeforeMetadataPublish = path => File.WriteAllText(path, "concurrent");
+        try
+        {
+            var failed = NtlmodWorkspace.Create(concurrentRoot, CreateMetadata("ws-fail-concurrent"));
+            Check(!failed.Created && HasCode(failed, NtlmodWorkspaceCodes.CreateAlreadyExists),
+                "create-fail/concurrent reports WS-CREATE-EXISTS", Dump(failed));
+            Check(File.ReadAllText(Path.Combine(concurrentRoot, "workspace.json")) == "concurrent",
+                "create-fail/concurrent keeps the concurrently created metadata");
+            Check(Directory.Exists(concurrentRoot), "create-fail/concurrent keeps the root holding unknown content");
+            Check(!Directory.Exists(Path.Combine(concurrentRoot, "mods")),
+                "create-fail/concurrent removes the empty directories it created");
+        }
+        finally
+        {
+            NtlmodWorkspace.OnBeforeMetadataPublish = null;
+        }
+
+        // 5. The root is replaced by a file during create: refused, replacement preserved and reported.
+        var replacedRoot = P("create-fail/root-file");
+        NtlmodWorkspace.OnDirectoryCreated = path =>
+        {
+            if (string.Equals(path, replacedRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.Delete(path);
+                File.WriteAllText(path, "replacement");
+            }
+        };
+        try
+        {
+            var failed = NtlmodWorkspace.Create(replacedRoot, CreateMetadata("ws-fail-root-file"));
+            Check(!failed.Created && HasCode(failed, NtlmodWorkspaceCodes.RootNotDirectory),
+                "create-fail/root-file reports WS-ROOT-NOT-DIRECTORY", Dump(failed));
+            Check(File.Exists(replacedRoot) && File.ReadAllText(replacedRoot) == "replacement",
+                "create-fail/root-file never deletes the replacement file");
+            Check(HasCode(failed, NtlmodWorkspaceCodes.CreateRollbackFailed),
+                "create-fail/root-file reports WS-CREATE-ROLLBACK-FAILED", Dump(failed));
+        }
+        finally
+        {
+            NtlmodWorkspace.OnDirectoryCreated = null;
+        }
+
+        // 6. The root is replaced by a junction during create: refused, nothing written through the link.
+        var junctionRoot = P("create-fail/root-junction");
+        var junctionOutside = NewDir("create-fail/outside");
+        var junctionCreated = false;
+        NtlmodWorkspace.OnDirectoryCreated = path =>
+        {
+            if (!string.Equals(path, junctionRoot, StringComparison.OrdinalIgnoreCase)) return;
+            Directory.Delete(path);
+            junctionCreated = TryJunction(path, junctionOutside, out _);
+            if (!junctionCreated) Directory.CreateDirectory(path);
+        };
+        try
+        {
+            var failed = NtlmodWorkspace.Create(junctionRoot, CreateMetadata("ws-fail-root-junction"));
+            if (junctionCreated)
+            {
+                Check(!failed.Created && HasCode(failed, NtlmodWorkspaceCodes.RootReparse),
+                    "create-fail/root-junction reports WS-ROOT-REPARSE", Dump(failed));
+                Check(HasCode(failed, NtlmodWorkspaceCodes.CreateRollbackFailed),
+                    "create-fail/root-junction reports WS-CREATE-ROLLBACK-FAILED", Dump(failed));
+                Check(!File.Exists(Path.Combine(junctionOutside, "workspace.json")),
+                    "create-fail/root-junction writes nothing through the link");
+            }
+            else
+            {
+                Skip("create-fail/root-junction", "mklink /J was refused on this machine");
+            }
+        }
+        finally
+        {
+            NtlmodWorkspace.OnDirectoryCreated = null;
+            TryRemoveLink(junctionRoot);
+        }
+
+        // 7. A failing rollback reports the original failure, the rollback failure and the residual paths.
+        var rollbackRoot = P("create-fail/rollback");
+        NtlmodWorkspace.OnDirectoryCreated = path =>
+        {
+            if (path.EndsWith("mods", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("injected directory failure");
+        };
+        NtlmodWorkspace.OnBeforeRollbackDirectory = _ => throw new IOException("injected rollback failure");
+        try
+        {
+            var failed = NtlmodWorkspace.Create(rollbackRoot, CreateMetadata("ws-fail-rollback"));
+            Check(!failed.Created && HasCode(failed, NtlmodWorkspaceCodes.CreateFailed),
+                "create-fail/rollback keeps the original failure", Dump(failed));
+            Check(HasCode(failed, NtlmodWorkspaceCodes.CreateRollbackFailed),
+                "create-fail/rollback reports WS-CREATE-ROLLBACK-FAILED", Dump(failed));
+            Check(HasMessage(failed.Open, NtlmodWorkspaceCodes.CreateRollbackFailed, "original failure"),
+                "create-fail/rollback names the original failure", Messages(failed.Open, NtlmodWorkspaceCodes.CreateRollbackFailed));
+            Check(HasMessage(failed.Open, NtlmodWorkspaceCodes.CreateRollbackFailed, "injected rollback failure"),
+                "create-fail/rollback names the rollback problem", Messages(failed.Open, NtlmodWorkspaceCodes.CreateRollbackFailed));
+            Check(Directory.Exists(rollbackRoot), "create-fail/rollback leaves the residual root in place");
+        }
+        finally
+        {
+            NtlmodWorkspace.OnDirectoryCreated = null;
+            NtlmodWorkspace.OnBeforeRollbackDirectory = null;
+            if (Directory.Exists(rollbackRoot))
+            {
+                try { Directory.Delete(rollbackRoot, recursive: true); } catch (IOException) { }
+            }
+        }
+    }
+
+    private static void TryRemoveLink(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: false);
+        }
+        catch (IOException) { }
     }
 
     // ------------------------------------------------------------------ metadata
@@ -901,7 +1092,10 @@ internal static class Program
     private static string Dump(NtlmodWorkspaceOpenResult result)
         => "exit=" + result.ExitCode + " structureValid=" + result.StructureValid
            + " metadataPresent=" + result.MetadataPresent + " mods=" + result.Mods.Count
-           + " codes=[" + Codes(result) + "]";
+           + " codes=[" + Codes(result) + "]"
+           + (result.Diagnostics.Count == 0
+               ? ""
+               : " msgs=[" + string.Join(" | ", result.Diagnostics.Select(d => d.Message)) + "]");
 
     private static string Dump(NtlmodWorkspaceCreateResult result)
         => "created=" + result.Created + " alreadyExisted=" + result.AlreadyExisted + " " + Dump(result.Open);

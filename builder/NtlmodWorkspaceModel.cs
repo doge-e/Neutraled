@@ -67,6 +67,8 @@ public static class NtlmodWorkspaceCodes
     public const string UnknownEntry = "WS-UNKNOWN-ENTRY";
     public const string CreateAlreadyExists = "WS-CREATE-EXISTS";
     public const string CreateFailed = "WS-CREATE-FAILED";
+    public const string CreateLayoutConflict = "WS-CREATE-LAYOUT-CONFLICT";
+    public const string CreateRollbackFailed = "WS-CREATE-ROLLBACK-FAILED";
     public const string WriteFailed = "WS-WRITE-FAILED";
     public const string ReadFailed = "WS-READ-FAILED";
     public const string CleanupFailed = "WS-CLEANUP-FAILED";
