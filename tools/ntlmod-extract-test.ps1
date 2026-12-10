@@ -144,6 +144,7 @@ internal static class Program
         Run("prevalidation", () => PrevalidationFailures(root));
         Run("unsafe", () => UnsafeEntryFailures(root));
         Run("transaction", () => TransactionFailures(root));
+        Run("staging", () => StagingOwnershipTests(root));
         Run("junction", () => JunctionTests(root));
         Run("symlink", () => DirectorySymlinkTest(root));
         Console.WriteLine("SKIP=" + _skips);
@@ -508,6 +509,209 @@ internal static class Program
         CheckStagingCleaned(moveParent, "extract/move-parent-missing");
     }
 
+    // ------------------------------------------------------------------ A1/A2/A3 staging ownership + cleanup
+
+    private static void StagingOwnershipTests(string root)
+    {
+        var (container, _) = ValidContainer(root, "staging", new[] { "assets/a.txt" },
+            ("assets/a.txt", "staging payload"));
+
+        // 1. An existing directory with the first candidate name is never adopted or deleted: the
+        //    extractor allocates another name and the pre-existing directory is untouched.
+        var (existingParent, existingTarget) = NewStage(root, "stage-existing-name");
+        var preExisting = Path.Combine(existingParent, NtlmodExtract.StagingDirectoryPrefix + "fixed");
+        Directory.CreateDirectory(preExisting);
+        File.WriteAllText(Path.Combine(preExisting, "keep.txt"), "pre-existing");
+        var calls = 0;
+        var existing = Extract(container, existingParent, existingTarget, new NtlmodExtractOptions
+        {
+            StagingNameFactory = () => calls++ == 0
+                ? NtlmodExtract.StagingDirectoryPrefix + "fixed"
+                : NtlmodExtract.StagingDirectoryPrefix + "second",
+        });
+        Check(existing.Ok, "staging/existing-name-extract-ok", Dump(existing));
+        Check(Directory.Exists(existingTarget), "staging/existing-name-target-exists");
+        Check(File.ReadAllText(Path.Combine(preExisting, "keep.txt")) == "pre-existing",
+            "staging/existing-name-preexisting-unchanged");
+
+        // 2. Every candidate name collides: fail with EXT-STAGE-CREATE and never delete the directories.
+        var (exhaustedParent, exhaustedTarget) = NewStage(root, "stage-name-exhausted");
+        var blocked = Path.Combine(exhaustedParent, NtlmodExtract.StagingDirectoryPrefix + "blocked");
+        Directory.CreateDirectory(blocked);
+        File.WriteAllText(Path.Combine(blocked, "keep.txt"), "blocked");
+        var exhausted = Extract(container, exhaustedParent, exhaustedTarget, new NtlmodExtractOptions
+        {
+            StagingNameFactory = () => NtlmodExtract.StagingDirectoryPrefix + "blocked",
+        });
+        Check(!exhausted.Ok, "staging/name-exhausted-rejected", Dump(exhausted));
+        Check(exhausted.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractStageCreate),
+            "staging/name-exhausted-code", Dump(exhausted));
+        Check(exhausted.Diagnostics.Any(d => d.Message.Contains("never reused or deleted", StringComparison.Ordinal)),
+            "staging/name-exhausted-message", Dump(exhausted));
+        Check(File.ReadAllText(Path.Combine(blocked, "keep.txt")) == "blocked",
+            "staging/name-exhausted-preexisting-unchanged");
+        Check(!Directory.Exists(exhaustedTarget), "staging/name-exhausted-no-target");
+
+        // 3. Invalid factory names and throwing factories are argument errors, before any create.
+        foreach (var invalid in new[] { "", "..", "a/b", "trailing.", "trailing ", new string('x', 129) })
+        {
+            var (badParent, badTarget) = NewStage(root, "stage-name-invalid");
+            var invalidName = Extract(container, badParent, badTarget, new NtlmodExtractOptions
+            {
+                StagingNameFactory = () => invalid,
+            });
+            Check(!invalidName.Ok, "staging/name-invalid-rejected", "name='" + invalid + "' " + Dump(invalidName));
+            Check(invalidName.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractArgument),
+                "staging/name-invalid-code", "name='" + invalid + "' " + Dump(invalidName));
+            CheckNoStaging(badParent, "staging/name-invalid");
+        }
+
+        var (throwParent, throwTarget) = NewStage(root, "stage-name-throws");
+        var thrown = Extract(container, throwParent, throwTarget, new NtlmodExtractOptions
+        {
+            StagingNameFactory = () => throw new InvalidOperationException("no name"),
+        });
+        Check(!thrown.Ok && thrown.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractArgument),
+            "staging/name-factory-throws-argument", Dump(thrown));
+        CheckNoStaging(throwParent, "staging/name-factory-throws");
+
+        // 4. The staging directory is replaced by a junction immediately after the exclusive create:
+        //    the post-create check must reject it and the outside target must survive cleanup.
+        var outside = NewCase(root, "stage-becomes-reparse-outside");
+        File.WriteAllText(Path.Combine(outside, "keep.txt"), "outside-keep");
+        var (reparseParent, reparseTarget) = NewStage(root, "stage-becomes-reparse");
+        var linkExit = -1;
+        var reparse = Extract(container, reparseParent, reparseTarget, new NtlmodExtractOptions
+        {
+            OnStagingDirectoryCreated = staging =>
+            {
+                Directory.Delete(staging, recursive: true);
+                linkExit = RunCmd("/c mklink /J \"" + staging + "\" \"" + outside + "\"", out _);
+            },
+        });
+        Check(linkExit == 0, "staging/becomes-reparse-junction-created", "exit=" + linkExit);
+        Check(!reparse.Ok, "staging/becomes-reparse-rejected", Dump(reparse));
+        Check(reparse.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractStageReparse),
+            "staging/becomes-reparse-code", Dump(reparse));
+        Check(File.ReadAllText(Path.Combine(outside, "keep.txt")) == "outside-keep",
+            "staging/becomes-reparse-outside-unchanged");
+        Check(!File.Exists(Path.Combine(outside, "assets", "a.txt")),
+            "staging/becomes-reparse-no-outside-write");
+        Check(!Directory.Exists(reparseTarget), "staging/becomes-reparse-no-target");
+        CheckStagingCleaned(reparseParent, "staging/becomes-reparse");
+
+        // 5. Default failure cleanup removes the staging tree and reports no cleanup failure.
+        var (cleanParent, cleanTarget) = NewStage(root, "stage-default-cleanup");
+        var corrupt = WriteZip(NewCase(root, "staging-containers"), "staging-corrupt.ntlmod",
+            ("ntlmod.json", Utf8(MinimalManifest())),
+            ("assets/a.txt", Utf8("payload that will be corrupted")));
+        Check(CorruptLastPayloadByte(corrupt, "assets/a.txt"), "staging/corrupt-fixture-built");
+        var cleaned = Extract(corrupt, cleanParent, cleanTarget);
+        Check(!cleaned.Ok, "staging/default-cleanup-failed-extract", Dump(cleaned));
+        Check(cleaned.StagingCreated, "staging/default-cleanup-staging-created");
+        Check(!cleaned.StagingCleanupFailed, "staging/default-cleanup-not-failed", Dump(cleaned));
+        Check(!cleaned.StagingRetained, "staging/default-cleanup-not-retained", Dump(cleaned));
+        CheckStagingCleaned(cleanParent, "staging/default-cleanup");
+        Check(!Directory.Exists(cleanTarget), "staging/default-cleanup-no-target");
+
+        // 6. A locked staging payload makes cleanup fail: EXT-CLEANUP-FAILED, exit 1, tree stays.
+        var (lockParent2, lockTarget2) = NewStage(root, "stage-cleanup-locked");
+        var lockHolder = new List<FileStream>();
+        var locked = Extract(corrupt, lockParent2, lockTarget2, new NtlmodExtractOptions
+        {
+            OnBeforeCleanup = staging =>
+            {
+                // The failed extract may leave an empty staging tree, so plant a locked file here.
+                var probe = Path.Combine(staging, "cleanup-lock.bin");
+                File.WriteAllText(probe, "locked");
+                lockHolder.Add(new FileStream(probe, FileMode.Open, FileAccess.Read, FileShare.None));
+            },
+        });
+        foreach (var handle in lockHolder) handle.Dispose();
+        Check(!locked.Ok, "staging/cleanup-locked-rejected", Dump(locked));
+        Check(locked.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractCleanupFailed),
+            "staging/cleanup-locked-code", Dump(locked));
+        Check(locked.StagingCleanupFailed, "staging/cleanup-locked-flag", Dump(locked));
+        Check(locked.ExitCode == 1, "staging/cleanup-locked-exit", "exit=" + locked.ExitCode);
+        var lockedLeft = Directory.Exists(lockParent2)
+            ? Directory.GetDirectories(lockParent2, NtlmodExtract.StagingDirectoryPrefix + "*")
+            : Array.Empty<string>();
+        Check(lockedLeft.Length == 1, "staging/cleanup-locked-tree-retained",
+            string.Join(",", lockedLeft.Select(Path.GetFileName)));
+        foreach (var leftover in lockedLeft) NtlmodArchivePaths.TryDeleteTree(leftover, out _);
+
+        // 7. A throwing cleanup hook is also a reported cleanup failure.
+        var (hookParent, hookTarget) = NewStage(root, "stage-cleanup-hook-throws");
+        var hookThrown = Extract(corrupt, hookParent, hookTarget, new NtlmodExtractOptions
+        {
+            OnBeforeCleanup = _ => throw new InvalidOperationException("cleanup hook"),
+        });
+        Check(!hookThrown.Ok, "staging/cleanup-hook-throws-rejected", Dump(hookThrown));
+        Check(hookThrown.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractCleanupFailed),
+            "staging/cleanup-hook-throws-code", Dump(hookThrown));
+        Check(hookThrown.StagingCleanupFailed, "staging/cleanup-hook-throws-flag", Dump(hookThrown));
+        if (Directory.Exists(hookParent))
+        {
+            foreach (var leftover in Directory.GetDirectories(hookParent, NtlmodExtract.StagingDirectoryPrefix + "*"))
+                NtlmodArchivePaths.TryDeleteTree(leftover, out _);
+        }
+
+        // 8. KeepStagingOnFailure retains the failed tree with an explicit info diagnostic.
+        var (keepParent, keepTarget) = NewStage(root, "stage-keep");
+        var kept = Extract(corrupt, keepParent, keepTarget, new NtlmodExtractOptions { KeepStagingOnFailure = true });
+        Check(!kept.Ok, "staging/keep-rejected", Dump(kept));
+        Check(kept.StagingRetained, "staging/keep-flag", Dump(kept));
+        Check(kept.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractStageRetained),
+            "staging/keep-code", Dump(kept));
+        Check(!kept.StagingCleanupFailed, "staging/keep-no-cleanup-failure", Dump(kept));
+        Check(kept.StagingPath is not null && Directory.Exists(kept.StagingPath),
+            "staging/keep-tree-exists", "staging=" + kept.StagingPath);
+        Check(!Directory.Exists(keepTarget), "staging/keep-no-target");
+        if (kept.StagingPath is not null) NtlmodArchivePaths.TryDeleteTree(kept.StagingPath, out _);
+
+        // 9. Success never leaves a staging tree behind even with KeepStagingOnFailure set.
+        var (successParent, successTarget) = NewStage(root, "stage-keep-success");
+        var success = Extract(container, successParent, successTarget,
+            new NtlmodExtractOptions { KeepStagingOnFailure = true });
+        Check(success.Ok, "staging/keep-success-ok", Dump(success));
+        Check(!success.StagingRetained, "staging/keep-success-not-retained");
+        Check(Directory.Exists(successTarget), "staging/keep-success-target-exists");
+        CheckStagingCleaned(successParent, "staging/keep-success");
+
+        // 10. TryDeleteTree distinguishes "absent" from "could not be inspected".
+        var absent = Path.Combine(root, "never-created");
+        var absentOk = NtlmodArchivePaths.TryDeleteTree(absent, out var absentError);
+        Check(absentOk && absentError is null, "staging/delete-tree-absent-true",
+            "ok=" + absentOk + " error=" + (absentError ?? "<null>"));
+        var held = NewCase(root, "stage-delete-tree-held");
+        var heldFile = Path.Combine(held, "held.bin");
+        File.WriteAllText(heldFile, "held");
+        using (var holder = new FileStream(heldFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var heldOk = NtlmodArchivePaths.TryDeleteTree(held, out var heldError);
+            Check(!heldOk, "staging/delete-tree-locked-false", "error=" + heldError);
+            Check(!string.IsNullOrEmpty(heldError), "staging/delete-tree-locked-error");
+            Check(Directory.Exists(held), "staging/delete-tree-locked-tree-kept");
+        }
+        Check(NtlmodArchivePaths.TryDeleteTree(held, out _), "staging/delete-tree-unlocked-true");
+
+        // 11. Cleanup never follows a reparse point planted inside the staging tree.
+        var outsideClean = NewCase(root, "stage-cleanup-outside");
+        File.WriteAllText(Path.Combine(outsideClean, "keep.txt"), "outside-cleanup-keep");
+        var (reparseCleanParent, reparseCleanTarget) = NewStage(root, "stage-cleanup-reparse");
+        var plantedExit = -1;
+        var planted = Extract(container, reparseCleanParent, reparseCleanTarget, new NtlmodExtractOptions
+        {
+            OnBeforePublish = staging => plantedExit = RunCmd(
+                "/c mklink /J \"" + Path.Combine(staging, "link") + "\" \"" + outsideClean + "\"", out _),
+        });
+        Check(plantedExit == 0, "staging/cleanup-reparse-link-created", "exit=" + plantedExit);
+        Check(!planted.Ok, "staging/cleanup-reparse-rejected", Dump(planted));
+        Check(File.ReadAllText(Path.Combine(outsideClean, "keep.txt")) == "outside-cleanup-keep",
+            "staging/cleanup-reparse-outside-unchanged");
+        CheckStagingCleaned(reparseCleanParent, "staging/cleanup-reparse");
+        Check(!Directory.Exists(reparseCleanTarget), "staging/cleanup-reparse-no-target");
+    }
     // ------------------------------------------------------------------ real reparse points (D4)
 
     private static void JunctionTests(string root)

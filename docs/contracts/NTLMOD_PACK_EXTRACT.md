@@ -1,8 +1,8 @@
 # NTLMOD 确定性打包与隔离解包契约（实验性原型）
 
 > 状态：Proposed — Not Approved — Not Frozen
-> 契约版本：ntlmod-pack-extract/0.1.0-proposed
-> 基线：P3-R3 `4b023d8`（Task136/139/141 交付）；本轮 P3-R4 新增 Task142 原型
+> 契约版本：ntlmod-pack-extract/0.2.0-proposed
+> 基线：P3-R3 `4b023d8`（Task136/139/141 交付）；P3-R4 新增 Task142 原型；P3-R5 修订 staging 所有权与失败清理（A1/A2/A3）
 
 ## 1. 范围与非目标
 
@@ -85,11 +85,14 @@
 
 失败 → `EXT-CONTAINER-NOT-OPENED`/`EXT-CONTAINER-REJECTED`/`EXT-MANIFEST-REJECTED`，staging 不存在。
 
-### 4.2 staging 目录
+### 4.2 staging 目录（A1：独占所有权）
 
 - `stagingParent` 必须存在、是目录、本身不是 reparse point（`EXT-STAGE-PARENT`）。
-- staging = `stagingParent/.ntl-extract-<32 hex guid>`，唯一、`CreateNew` 语义创建（`EXT-STAGE-CREATE`）；不复用、不覆盖既有目录。
 - `stagingParent` 与 `targetDirectory` 必须同卷（`EXT-PUBLISH-CROSS-VOLUME`），否则目录移动不是原子操作，直接拒绝。
+- 默认名 `stagingParent/.ntl-extract-<32 hex guid>`。测试可注入名字工厂（`NtlmodExtractOptions.StagingNameFactory`）；名字必须非空、≤128 字符、不是 `.` 或 `..`、不含目录分隔符与 `Path.GetInvalidFileNameChars()`、不以空格或点结尾，否则报 `EXT-ARGUMENT` 且**不创建任何目录**。
+- **独占创建**：Windows 用 `CreateDirectoryW` 一次创建，`ERROR_ALREADY_EXISTS` 视为候选名已被占用；BCL `Directory.CreateDirectory` 的“目录已存在即成功”**不得**作为所有权证据。非 Windows 回退用 `Directory.CreateDirectory` + 独占所有权标记文件（`FileMode.CreateNew`）证明本次创建。
+- **已有目录绝不收养、复用或删除**：创建前先探测候选名，已存在（或创建返回已存在）即换下一候选名，最多 8 次；全部冲突报 `EXT-STAGE-CREATE`，并保留既有目录原样（消息明确“an existing directory is never reused or deleted”）。
+- 创建成功后立即复查属性：目录缺失、不是目录或是 reparse point → `EXT-STAGE-REPARSE`，不写任何 payload。该复查在故障注入钩子 `OnStagingDirectoryCreated` **之后**执行，因此钩子把新目录替换为 junction 时会被拒绝。
 
 ### 4.3 逐 entry 写入
 
@@ -111,24 +114,28 @@
 - 仅当显式传入 baseline 时比较：缺失（`EXT-BASELINE-MISSING`）、摘要不符（`EXT-BASELINE-MISMATCH`）、baseline 有而 staging 无（`EXT-BASELINE-EXTRA`）。
 - 不默认启用、不把 baseline 写入 staging、不把“未提供 baseline”当成已验证。
 
-### 4.6 发布
+### 4.6 发布与失败清理（A3：默认清理、失败必报）
 
 - 目标必须**不存在**（`EXT-PUBLISH-TARGET-EXISTS`）、父目录必须存在（`EXT-PUBLISH-PARENT`）、同卷（见 4.2）；原型不提供覆盖或替换模式。
-- 发布 = `Directory.Move(staging, target)`；失败报 `EXT-PUBLISH-MOVE`，staging 保留供诊断（不删除已写内容，避免掩盖故障）。
-- 任何发布前失败：删除本次 staging，目标目录完全不存在；清理过程不跟随 junction/symlink（不删除 link 目标）。
+- 发布 = `Directory.Move(staging, target)`；失败报 `EXT-PUBLISH-MOVE`。发布成功后不得再删除或改动目标。
+- **默认清理**：除“已发布成功”外，所有路径（逐 entry 失败、重扫失败、baseline 失败、发布前复查失败、发布失败、内部异常）都必须删除本次创建的 staging 目录；目标目录保持完全不存在。
+- 唯一例外是调用方显式设置 `KeepStagingOnFailure=true`：保留本次 staging 并追加 info `EXT-STAGING-RETAINED`，退出码保持原失败码不变；成功路径**不**保留 staging。
+- **清理失败不得吞掉**：删除失败、清理前钩子失败、或删除后复查仍存在 → 追加 error `EXT-CLEANUP-FAILED`，结果 `StagingCleanupFailed=true`、`ExitCode=1`，并保留可诊断的 `StagingPath`。
+- 清理不得跟随 junction/symlink：只删除 reparse point 本身，link 指向的外部目录与文件保持不变。
+- `NtlmodArchivePaths.TryDeleteTree(path, out error)` 语义：路径**不存在** → 成功（`error=null`）；路径**无法检查**（权限/IO 等探测错误）→ 失败且 `error` 非空；绝不把“无法检查”当成“不存在”。清理后仍能观察到 staging 路径 → 视为清理失败。
 
 ### 4.7 诊断码（稳定前缀）
 
-`EXT-ARGUMENT`、`EXT-CONTAINER-MISSING`、`EXT-CONTAINER-NOT-OPENED`、`EXT-CONTAINER-REJECTED`、`EXT-MANIFEST-REJECTED`、`EXT-ENTRY-DIRECTORY`、`EXT-ENTRY-SYMLINK`、`EXT-ENTRY-FLAGS`、`EXT-ENTRY-METHOD`、`EXT-ENTRY-PATH`、`EXT-ENTRY-DUPLICATE`、`EXT-ENTRY-LIMIT`、`EXT-ENTRY-READ`、`EXT-ENTRY-CRC`、`EXT-ENTRY-SIZE`、`EXT-STAGE-PARENT`、`EXT-STAGE-REPARSE`、`EXT-STAGE-CREATE`、`EXT-STAGE-SCAN`、`EXT-STAGE-CONTENT`、`EXT-STAGE-REPARSE-FOUND`、`EXT-PATH-ESCAPE`、`EXT-PATH-REPARSE`、`EXT-PATH-CONFLICT`、`EXT-PATH-CREATE`、`EXT-BASELINE-MISSING`、`EXT-BASELINE-MISMATCH`、`EXT-BASELINE-EXTRA`、`EXT-PUBLISH-CROSS-VOLUME`、`EXT-PUBLISH-TARGET-EXISTS`、`EXT-PUBLISH-PARENT`、`EXT-PUBLISH-MOVE`、`EXT-HOOK`、`EXT-IO`、`EXT-INTERNAL`。
+`EXT-ARGUMENT`、`EXT-CONTAINER-MISSING`、`EXT-CONTAINER-NOT-OPENED`、`EXT-CONTAINER-REJECTED`、`EXT-MANIFEST-REJECTED`、`EXT-ENTRY-DIRECTORY`、`EXT-ENTRY-SYMLINK`、`EXT-ENTRY-FLAGS`、`EXT-ENTRY-METHOD`、`EXT-ENTRY-PATH`、`EXT-ENTRY-DUPLICATE`、`EXT-ENTRY-LIMIT`、`EXT-ENTRY-READ`、`EXT-ENTRY-CRC`、`EXT-ENTRY-SIZE`、`EXT-STAGE-PARENT`、`EXT-STAGE-REPARSE`、`EXT-STAGE-CREATE`、`EXT-STAGE-SCAN`、`EXT-STAGE-CONTENT`、`EXT-STAGE-REPARSE-FOUND`、`EXT-STAGING-RETAINED`、`EXT-CLEANUP-FAILED`、`EXT-PATH-ESCAPE`、`EXT-PATH-REPARSE`、`EXT-PATH-CONFLICT`、`EXT-PATH-CREATE`、`EXT-BASELINE-MISSING`、`EXT-BASELINE-MISMATCH`、`EXT-BASELINE-EXTRA`、`EXT-PUBLISH-CROSS-VOLUME`、`EXT-PUBLISH-TARGET-EXISTS`、`EXT-PUBLISH-PARENT`、`EXT-PUBLISH-MOVE`、`EXT-HOOK`、`EXT-IO`、`EXT-INTERNAL`。
 
-`EXT-HOOK` 仅由故障注入钩子产生，正常路径不出现。
+`EXT-HOOK` 仅由故障注入钩子产生，正常路径不出现；`EXT-STAGING-RETAINED` 是 info，仅在显式 `KeepStagingOnFailure=true` 时出现；`EXT-CLEANUP-FAILED` 是 error，同时置 `StagingCleanupFailed=true`。
 
 ## 5. 故障注入与测试证据
 
 | 脚本 | 覆盖 | 结果 |
 |---|---|---|
 | `tools/ntlmod-pack-test.ps1` | 138 项：忽略调用方模型、真实清单校验、路径复检与排除、大小写冲突、限额、确定性字节（两次 SHA-256 相等）、临时文件与发布、并发目标、reparse 输入、失败清理；2 SKIP 为普通账户无法创建文件符号链接（已记录真实异常，junction 用例真实执行） | `RESULT: OK checks=138 failures=0`，exit 0 |
-| `tools/ntlmod-extract-test.ps1` | 149 项：预检闸门、staging 唯一与同卷、逐 entry CRC/长度、路径逃逸/reparse/冲突、staging 重扫、baseline 三态、发布目标已存在/父缺失/跨卷、失败清理不跟随 junction、悬空 junction；1 SKIP 为目录符号链接权限不足（junction 与悬空 junction 真实执行） | `RESULT: OK checks=149 failures=0`，exit 0 |
+| `tools/ntlmod-extract-test.ps1` | 220 项：预检闸门、staging 唯一与同卷、逐 entry CRC/长度、路径逃逸/reparse/冲突、staging 重扫、baseline 三态、发布目标已存在/父缺失/跨卷、失败清理不跟随 junction、悬空 junction；P3-R5 新增 A1/A2/A3：既有同名目录不收养不删除、名字耗尽 `EXT-STAGE-CREATE`、非法/抛异常名字工厂 `EXT-ARGUMENT`、创建后被替换为 junction 拒绝且外部零写入、默认清理成功、锁住 staging 使清理失败（`EXT-CLEANUP-FAILED`/`StagingCleanupFailed`/exit 1/目录保留）、清理钩子异常、`KeepStagingOnFailure` 保留（`EXT-STAGING-RETAINED`）、成功路径不保留、`TryDeleteTree` 不存在 vs 无法检查、清理不跟随 reparse；1 SKIP 为目录符号链接权限不足（junction 与悬空 junction 真实执行） | `RESULT: OK checks=220 failures=0`，exit 0 |
 
 均为合成 fixture 与临时目录，**不是**真实 Steam/游戏环境或真实 Mod 包测试。
 
@@ -139,6 +146,7 @@
 3. **无签名**：打包不签名，解包不验证发布者；完整性只有 CRC-32 与可选 SHA-256 baseline（L1/L2 信任层级）。
 4. **不防资源耗尽**：依赖容器契约限额；原型不设额外磁盘配额。
 5. **路径**：只处理 Windows 本机 NTFS；跨卷发布直接拒绝，不做回退复制。
+6. **staging 所有权与清理**：A1 只保证本次创建的是“新目录且未被复用”，不消除 ETW/文件系统审计之外的外部进程在创建后立即替换目录的窗口（复查只缩小窗口）；A2/A3 保证清理失败不被吞掉，但清理失败时残留目录需要调用方/运维清理，契约不自动扩大删除范围。
 
 ## 7. 未决决策
 
@@ -149,6 +157,7 @@
 | E-03 | baseline 是否默认生成/校验 | 打包默认生成 sidecar，解包默认校验需显式开关 | 默认关闭 | Task140 集成 |
 | E-04 | staging 位置是否强制同卷 | 强制同卷；跨卷直接拒绝 | 跨卷复制到临时文件再发布 | 部署布局 |
 | E-05 | 与 Task140 快照的绑定方式 | sidecar detached + 容器 SHA-256 绑定 | 容器内 entry | Task140 |
+| E-06 | 清理失败（`EXT-CLEANUP-FAILED`）后的运维策略 | 保留 `StagingPath` 供诊断并报 error；由调用方决定重试/人工清理 | 自动扩大删除范围/强制重试 | Task142 生产化 |
 
 全部为 Proposed，未获 Owner 批准；不得据本契约宣称 Task142 完成或格式冻结。
 
@@ -157,3 +166,4 @@
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 0.1.0-proposed | 2026-12-10 | P3-R4 初稿：打包（D1）与隔离解包（D2/D3/D4）原型规则、诊断码、测试证据与未决 E-01..E-05 |
+| 0.2.0-proposed | 2026-12-10 | P3-R5：A1 staging 独占创建（CreateDirectoryW/所有权标记、不收养不删除、名字校验与重试）、A2 `TryDeleteTree` 区分不存在与无法检查、A3 默认清理/失败必报/`KeepStagingOnFailure`；新增 `EXT-STAGING-RETAINED`、`EXT-CLEANUP-FAILED`，测试 149→220，未决 E-06 |

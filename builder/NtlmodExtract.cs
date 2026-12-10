@@ -9,8 +9,9 @@
 //      is itself Ok. Any structural, path, flag, limit or manifest failure stops before staging.
 //   2. Every entry is re-validated (normalized relative path, no symlink, no directory entry, no
 //      data descriptor, no encryption, no ZIP64, method 0/8, per-entry/total limits).
-//   3. A unique staging directory is created below the explicit staging parent. Nothing is ever
-//      written directly to the target.
+//   3. A unique staging directory is created below the explicit staging parent with an exclusive
+//      create (CreateDirectoryW on Windows), so an existing directory is never reused, adopted or
+//      deleted. Nothing is ever written directly to the target.
 //   4. Each payload is read through NtlmodContainerReader.ReadEntryData, which inflates with a hard
 //      byte limit and verifies the actual output length and CRC-32 (the central-directory claims are
 //      not trusted). It is then written with FileMode.CreateNew through a parent chain whose existing
@@ -20,7 +21,10 @@
 //   6. The target directory must not exist and its parent must exist on the same volume. The staging
 //      directory is published with Directory.Move (no overwrite, no delete-then-extract).
 //   7. Any failure stops extraction, returns a structured diagnostic and removes the staging tree
-//      without following reparse points. Existing outside content is never touched.
+//      without following reparse points. Cleanup runs on every non-published path by default; a
+//      cleanup failure is never swallowed - it is reported as EXT-CLEANUP-FAILED and the result is
+//      exit 1 with StagingCleanupFailed=true (KeepStagingOnFailure opts out explicitly).
+//      Existing outside content is never touched.
 //
 // Known limits of this prototype: TOCTOU between validation and move is not closed; a baseline is
 // only compared when the caller explicitly supplies one AND sets VerifyBaseline=true.
@@ -29,6 +33,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Neutraled.Builder;
@@ -84,6 +89,31 @@ public sealed class NtlmodExtractOptions
     public bool VerifyBaseline { get; init; }
 
     /// <summary>
+    /// Explicit opt-in to keep a failed staging tree instead of cleaning it. Cleanup is the default
+    /// on every non-published path (A3); a cleanup failure is always reported.
+    /// </summary>
+    public bool KeepStagingOnFailure { get; init; }
+
+    /// <summary>
+    /// Test-only name factory for the staging directory. Each call must return a single directory
+    /// name (no separators); production callers leave it null and get a random name. The extractor
+    /// never adopts an existing directory, so a repeated name forces the next attempt.
+    /// </summary>
+    public Func<string>? StagingNameFactory { get; init; }
+
+    /// <summary>
+    /// Fault-injection hook invoked immediately after the exclusive staging create and before the
+    /// post-create attribute check. Tests replace the directory with a junction here.
+    /// </summary>
+    public Action<string>? OnStagingDirectoryCreated { get; init; }
+
+    /// <summary>
+    /// Fault-injection hook invoked immediately before the failure-path cleanup. Tests use it to
+    /// hold a payload open and prove that a cleanup failure is reported, not swallowed.
+    /// </summary>
+    public Action<string>? OnBeforeCleanup { get; init; }
+
+    /// <summary>
     /// Observability/fault-injection hook invoked after the staging directory exists and before any
     /// payload is written. Production callers must not mutate the staging tree from it; tests use it
     /// to plant a junction and prove the extractor refuses to follow it.
@@ -116,6 +146,10 @@ public sealed class NtlmodExtractResult
     public string? TargetPath { get; init; }
     public bool StagingCreated { get; init; }
     public bool Published { get; init; }
+    /// <summary>True when staging was created but could not be removed after a failure (A3).</summary>
+    public bool StagingCleanupFailed { get; init; }
+    /// <summary>True when the caller explicitly asked to keep the failed staging tree.</summary>
+    public bool StagingRetained { get; init; }
     public long TotalBytes { get; init; }
     public IReadOnlyList<NtlmodExtractFile> Files { get; init; } = Array.Empty<NtlmodExtractFile>();
     public IReadOnlyList<NtlmodArchiveDiagnostic> Diagnostics { get; init; } = Array.Empty<NtlmodArchiveDiagnostic>();
@@ -139,12 +173,37 @@ public sealed class NtlmodExtractResult
 public static class NtlmodExtract
 {
     public const string StagingDirectoryPrefix = ".ntl-extract-";
+    public const string StagingOwnerMarker = ".ntl-staging-owner";
+    private const int MaxStagingNameAttempts = 8;
+    private const int ErrorAlreadyExists = 183;
+
+    // A1: Windows exposes the only atomic "create directory or fail" primitive. BCL
+    // Directory.CreateDirectory silently succeeds when the directory already exists, which is
+    // exactly the adoption bug this prototype must not have.
+    [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateDirectoryNative(string path, IntPtr securityAttributes);
 
     private sealed class ExpectedEntry
     {
         public required NtlmodContainerEntry Entry { get; init; }
         public required string Name { get; init; }
         public required long Length { get; init; }
+    }
+
+    /// <summary>Mutable per-attempt state shared by the core run and the outer cleanup step.</summary>
+    private sealed class RunState
+    {
+        public string? ContainerPath;
+        public string? StagingParent;
+        public string? TargetPath;
+        public string? StagingPath;
+        public bool StagingCreated;
+        public bool Published;
+        public bool StagingRetained;
+        public NtlmodContainerResult? Container;
+        public long TotalBytes;
+        public readonly List<NtlmodExtractFile> Files = new();
+        public readonly List<NtlmodArchiveDiagnostic> Diagnostics = new();
     }
 
     public static NtlmodExtractResult Extract(
@@ -154,102 +213,125 @@ public static class NtlmodExtract
         NtlmodExtractOptions? options = null)
     {
         options ??= new NtlmodExtractOptions();
-        var limits = options.Limits;
-        var diagnostics = new List<NtlmodArchiveDiagnostic>();
-        string? resolvedContainer = null;
-        string? resolvedStagingParent = null;
-        string? resolvedTarget = null;
-        string? stagingPath = null;
-        var stagingCreated = false;
-        var published = false;
-        NtlmodContainerResult? container = null;
-        var extractedFiles = new List<NtlmodExtractFile>();
-        long totalBytes = 0;
-
-        NtlmodExtractResult Fail(string code, string message, string? entry = null)
+        var state = new RunState();
+        NtlmodExtractResult result;
+        try
         {
-            diagnostics.Add(new NtlmodArchiveDiagnostic
-            {
-                Code = code,
-                Severity = NtlmodArchiveSeverity.Error,
-                Entry = entry,
-                Message = message,
-            });
-            return new NtlmodExtractResult
-            {
-                ExitCode = 1,
-                ContainerPath = resolvedContainer,
-                StagingParent = resolvedStagingParent,
-                StagingPath = stagingPath,
-                TargetPath = resolvedTarget,
-                StagingCreated = stagingCreated,
-                Published = published,
-                TotalBytes = totalBytes,
-                Files = extractedFiles.ToArray(),
-                Diagnostics = diagnostics.ToArray(),
-                Container = container,
-            };
+            result = Run(state, options, containerPath, stagingParent, targetDirectory);
         }
+        catch (Exception ex)
+        {
+            result = Fail(state, NtlmodArchiveCodes.ExtractInternal,
+                "unexpected extract failure: " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        // A3: cleanup runs on every non-published path. It is skipped only when the caller
+        // explicitly retains the staging tree; a cleanup failure is reported, never swallowed.
+        if (state.Published || state.StagingPath is null)
+            return result;
+
+        // A3: retention is an explicit opt-out; without it cleanup is mandatory.
+        if (options.KeepStagingOnFailure)
+            state.StagingRetained = true;
+
+        if (state.StagingRetained)
+        {
+            state.Diagnostics.Add(new NtlmodArchiveDiagnostic
+            {
+                Code = NtlmodArchiveCodes.ExtractStageRetained,
+                Severity = NtlmodArchiveSeverity.Info,
+                Message = "the failed staging directory was kept because KeepStagingOnFailure was requested",
+            });
+            return Build(state, result.ExitCode == 0 ? 1 : result.ExitCode);
+        }
+
+        if (!RunHook(options.OnBeforeCleanup, state.StagingPath, out var beforeCleanupError))
+            return WithCleanupFailure(state, "the OnBeforeCleanup hook failed: " + beforeCleanupError);
+
+        if (!NtlmodArchivePaths.TryDeleteTree(state.StagingPath, out var cleanupError))
+            return WithCleanupFailure(state, cleanupError ?? "the staging directory could not be deleted");
+        if (NtlmodArchivePaths.TryGetAttributes(state.StagingPath, out _, out _)
+            || Directory.Exists(state.StagingPath))
+            return WithCleanupFailure(state, "the staging directory still exists after cleanup");
+        return result;
+    }
+
+    private static NtlmodExtractResult Run(
+        RunState state,
+        NtlmodExtractOptions options,
+        string? containerPath,
+        string? stagingParent,
+        string? targetDirectory)
+    {
+        var limits = options.Limits;
+
+        NtlmodExtractResult FailWith(string code, string message, string? entry = null)
+            => Fail(state, code, message, entry);
 
         try
         {
             if (string.IsNullOrWhiteSpace(containerPath))
-                return Fail(NtlmodArchiveCodes.ExtractArgument, "containerPath is required");
+                return FailWith(NtlmodArchiveCodes.ExtractArgument, "containerPath is required");
             if (string.IsNullOrWhiteSpace(stagingParent))
-                return Fail(NtlmodArchiveCodes.ExtractArgument, "stagingParent is required");
+                return FailWith(NtlmodArchiveCodes.ExtractArgument, "stagingParent is required");
             if (string.IsNullOrWhiteSpace(targetDirectory))
-                return Fail(NtlmodArchiveCodes.ExtractArgument, "targetDirectory is required");
+                return FailWith(NtlmodArchiveCodes.ExtractArgument, "targetDirectory is required");
 
             try
             {
-                resolvedContainer = Path.GetFullPath(containerPath);
-                resolvedStagingParent = NtlmodArchivePaths.NormalizeRoot(stagingParent);
-                resolvedTarget = NtlmodArchivePaths.NormalizeRoot(targetDirectory);
+                state.ContainerPath = Path.GetFullPath(containerPath);
+                state.StagingParent = NtlmodArchivePaths.NormalizeRoot(stagingParent);
+                state.TargetPath = NtlmodArchivePaths.NormalizeRoot(targetDirectory);
             }
             catch (Exception ex)
             {
-                return Fail(NtlmodArchiveCodes.ExtractArgument, "a path argument is invalid: " + ex.Message);
+                return FailWith(NtlmodArchiveCodes.ExtractArgument, "a path argument is invalid: " + ex.Message);
             }
 
+            var resolvedContainer = state.ContainerPath;
+            var resolvedStagingParent = state.StagingParent;
+            var resolvedTarget = state.TargetPath;
+
             if (!NtlmodArchivePaths.TryGetAttributes(resolvedContainer, out var containerAttributes, out var containerError))
-                return Fail(NtlmodArchiveCodes.ExtractContainerMissing, containerError ?? "container file does not exist");
+                return FailWith(NtlmodArchiveCodes.ExtractContainerMissing, containerError ?? "container file does not exist");
             if (NtlmodArchivePaths.IsDirectory(containerAttributes))
-                return Fail(NtlmodArchiveCodes.ExtractContainerMissing, "containerPath is a directory");
+                return FailWith(NtlmodArchiveCodes.ExtractContainerMissing, "containerPath is a directory");
 
             if (!NtlmodArchivePaths.TryGetAttributes(resolvedStagingParent, out var stagingParentAttributes, out var stagingParentError))
-                return Fail(NtlmodArchiveCodes.ExtractStageParent, stagingParentError ?? "stagingParent does not exist");
+                return FailWith(NtlmodArchiveCodes.ExtractStageParent, stagingParentError ?? "stagingParent does not exist");
             if (!NtlmodArchivePaths.IsDirectory(stagingParentAttributes))
-                return Fail(NtlmodArchiveCodes.ExtractStageParent, "stagingParent is not a directory");
+                return FailWith(NtlmodArchiveCodes.ExtractStageParent, "stagingParent is not a directory");
             if (NtlmodArchivePaths.IsReparsePoint(stagingParentAttributes))
-                return Fail(NtlmodArchiveCodes.ExtractStageParent, "stagingParent is a reparse point");
+                return FailWith(NtlmodArchiveCodes.ExtractStageParent, "stagingParent is a reparse point");
 
             if (NtlmodArchivePaths.TryGetAttributes(resolvedTarget, out _, out _) || Directory.Exists(resolvedTarget))
-                return Fail(NtlmodArchiveCodes.ExtractPublishTargetExists,
+                return FailWith(NtlmodArchiveCodes.ExtractPublishTargetExists,
                     "targetDirectory already exists; the extractor never overwrites");
 
             if (string.Equals(resolvedStagingParent, resolvedTarget, NtlmodArchivePaths.Comparison)
                 || NtlmodArchivePaths.IsWithinRoot(resolvedTarget, resolvedStagingParent))
-                return Fail(NtlmodArchiveCodes.ExtractArgument,
+                return FailWith(NtlmodArchiveCodes.ExtractArgument,
                     "targetDirectory must not contain the staging parent");
 
             var stagingVolume = Path.GetPathRoot(resolvedStagingParent);
             var targetVolume = Path.GetPathRoot(resolvedTarget);
             if (stagingVolume is null || targetVolume is null
                 || !string.Equals(stagingVolume, targetVolume, StringComparison.OrdinalIgnoreCase))
-                return Fail(NtlmodArchiveCodes.ExtractPublishCrossVolume,
+                return FailWith(NtlmodArchiveCodes.ExtractPublishCrossVolume,
                     "stagingParent and targetDirectory must be on the same volume for an atomic move");
 
             // ---- open + full pre-validation (before any staging exists) ----------------------
-            container = NtlmodContainerReader.Open(resolvedContainer, limits);
+            state.Container = NtlmodContainerReader.Open(resolvedContainer, limits);
+            var container = state.Container;
             if (!container.Opened)
-                return Fail(NtlmodArchiveCodes.ExtractContainerNotOpened,
+                return FailWith(NtlmodArchiveCodes.ExtractContainerNotOpened,
                     "container could not be opened: " + FirstContainerDiagnostic(container));
             if (container.ExitCode != 0)
-                return Fail(NtlmodArchiveCodes.ExtractContainerRejected,
+                return FailWith(NtlmodArchiveCodes.ExtractContainerRejected,
                     "container rejected by NtlmodContainerReader (exit=" + container.ExitCode + "): "
                     + FirstContainerDiagnostic(container));
             if (container.Manifest is null || !container.Manifest.Ok || container.ManifestIsLegacy)
-                return Fail(NtlmodArchiveCodes.ExtractManifestRejected,
+                return FailWith(NtlmodArchiveCodes.ExtractManifestRejected,
                     "container has no valid v2 manifest: " + FirstManifestDiagnostic(container));
 
             var expected = new List<ExpectedEntry>();
@@ -258,39 +340,39 @@ public static class NtlmodExtract
             foreach (var entry in container.Entries)
             {
                 if (entry.Kind != NtlmodContainerEntryKind.File)
-                    return Fail(NtlmodArchiveCodes.ExtractEntryDirectory,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryDirectory,
                         "directory entries are not supported by this extractor", entry.RawName);
                 if (entry.IsSymlink)
-                    return Fail(NtlmodArchiveCodes.ExtractEntrySymlink,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntrySymlink,
                         "symbolic-link entries are not extracted", entry.RawName);
                 if (entry.Encrypted)
-                    return Fail(NtlmodArchiveCodes.ExtractEntryFlags,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryFlags,
                         "encrypted entries are not supported", entry.RawName);
                 if (entry.UsesDataDescriptor)
-                    return Fail(NtlmodArchiveCodes.ExtractEntryFlags,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryFlags,
                         "data-descriptor entries are not supported", entry.RawName);
                 if (entry.UsesZip64)
-                    return Fail(NtlmodArchiveCodes.ExtractEntryFlags,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryFlags,
                         "ZIP64 entries are not supported", entry.RawName);
                 if (entry.CompressionMethod != 0 && entry.CompressionMethod != 8)
-                    return Fail(NtlmodArchiveCodes.ExtractEntryMethod,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryMethod,
                         "unsupported compression method " + entry.CompressionMethod, entry.RawName);
                 if (!NtlmodArchivePaths.TryNormalizeEntryPath(entry.NormalizedName, out var normalized, out var pathError))
-                    return Fail(NtlmodArchiveCodes.ExtractEntryPath,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryPath,
                         pathError ?? "entry path is invalid", entry.RawName);
                 if (!expectedNames.Add(normalized))
-                    return Fail(NtlmodArchiveCodes.ExtractEntryDuplicate,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryDuplicate,
                         "two entries resolve to the same normalized path", entry.RawName);
                 if (entry.UncompressedLength < 0)
-                    return Fail(NtlmodArchiveCodes.ExtractEntrySize,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntrySize,
                         "entry declares a negative uncompressed size", entry.RawName);
                 if (entry.UncompressedLength > limits.MaxEntryUncompressedBytes)
-                    return Fail(NtlmodArchiveCodes.ExtractEntryLimit,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryLimit,
                         "entry declares " + entry.UncompressedLength + " bytes, over the "
                         + limits.MaxEntryUncompressedBytes + " byte per-entry limit", entry.RawName);
                 declaredTotal += entry.UncompressedLength;
                 if (declaredTotal > limits.MaxTotalUncompressedBytes)
-                    return Fail(NtlmodArchiveCodes.ExtractEntryLimit,
+                    return FailWith(NtlmodArchiveCodes.ExtractEntryLimit,
                         "entries declare " + declaredTotal + " bytes, over the "
                         + limits.MaxTotalUncompressedBytes + " byte total limit", entry.RawName);
 
@@ -302,29 +384,32 @@ public static class NtlmodExtract
                 });
             }
 
-            // ---- unique staging directory ----------------------------------------------------
-            var stagingName = StagingDirectoryPrefix + Guid.NewGuid().ToString("N");
-            stagingPath = Path.Combine(resolvedStagingParent, stagingName);
-            if (NtlmodArchivePaths.TryGetAttributes(stagingPath, out _, out _))
-                return Fail(NtlmodArchiveCodes.ExtractStageCreate,
-                    "a unique staging directory could not be allocated");
-            try
-            {
-                Directory.CreateDirectory(stagingPath);
-            }
-            catch (Exception ex)
-            {
-                return Fail(NtlmodArchiveCodes.ExtractStageCreate,
-                    "staging directory could not be created: " + ex.Message);
-            }
-            stagingCreated = true;
-            if (!NtlmodArchivePaths.TryGetAttributes(stagingPath, out var stagingAttributes, out _)
-                || NtlmodArchivePaths.IsReparsePoint(stagingAttributes))
-                return Fail(NtlmodArchiveCodes.ExtractStageReparse,
-                    "the new staging directory is missing or a reparse point");
+            // ---- exclusive staging directory (A1) -------------------------------------------
+            if (!TryCreateStagingDirectory(
+                    resolvedStagingParent,
+                    options.StagingNameFactory,
+                    out var stagingPath,
+                    out var stagingCreateCode,
+                    out var stagingCreateMessage))
+                return FailWith(stagingCreateCode, stagingCreateMessage);
+            state.StagingPath = stagingPath;
+            state.StagingCreated = true;
+
+            if (!RunHook(options.OnStagingDirectoryCreated, stagingPath, out var createdHookError))
+                return FailWith(NtlmodArchiveCodes.ExtractHook,
+                    "OnStagingDirectoryCreated hook failed: " + createdHookError);
+
+            // A1: re-check the directory that was just created; a staging directory replaced by a
+            // junction between create and this point is rejected before any payload is written.
+            if (!NtlmodArchivePaths.TryGetAttributes(stagingPath, out var stagingAttributes, out var stagingProbeError)
+                || NtlmodArchivePaths.IsReparsePoint(stagingAttributes)
+                || !NtlmodArchivePaths.IsDirectory(stagingAttributes))
+                return FailWith(NtlmodArchiveCodes.ExtractStageReparse,
+                    "the new staging directory is missing, not a directory, or a reparse point"
+                    + (stagingProbeError is null ? "" : ": " + stagingProbeError));
 
             if (!RunHook(options.OnStagingCreated, stagingPath, out var hookError))
-                return Fail(NtlmodArchiveCodes.ExtractHook,
+                return FailWith(NtlmodArchiveCodes.ExtractHook,
                     "OnStagingCreated hook failed: " + hookError);
 
             // ---- bounded per-entry extraction ------------------------------------------------
@@ -338,30 +423,30 @@ public static class NtlmodExtract
                         item.Name.Replace('/', Path.DirectorySeparatorChar)));
                     if (!NtlmodArchivePaths.IsWithinRoot(stagingPath, fullPath)
                         || string.Equals(stagingPath, fullPath, NtlmodArchivePaths.Comparison))
-                        return Fail(NtlmodArchiveCodes.ExtractPathEscape,
+                        return FailWith(NtlmodArchiveCodes.ExtractPathEscape,
                             "normalized entry path escapes the staging root", item.Name);
 
                     if (!TryEnsureParentDirectories(stagingPath, item.Name, out var parentCode, out var parentMessage, out var parentEntry))
-                        return Fail(parentCode, parentMessage, parentEntry);
+                        return FailWith(parentCode, parentMessage, parentEntry);
 
                     if (NtlmodArchivePaths.TryGetAttributes(fullPath, out _, out _))
-                        return Fail(NtlmodArchiveCodes.ExtractPathConflict,
+                        return FailWith(NtlmodArchiveCodes.ExtractPathConflict,
                             "the destination already exists in staging", item.Name);
 
                     var data = NtlmodContainerReader.ReadEntryData(
                         stream, item.Entry, limits.MaxEntryUncompressedBytes, out var readError);
                     if (data is null)
-                        return Fail(MapReadError(readError ?? "entry could not be read"),
+                        return FailWith(MapReadError(readError ?? "entry could not be read"),
                             readError ?? "entry could not be read", item.Name);
 
                     if (data.LongLength != item.Length)
-                        return Fail(NtlmodArchiveCodes.ExtractEntrySize,
+                        return FailWith(NtlmodArchiveCodes.ExtractEntrySize,
                             "actual output length " + data.LongLength + " does not match the declared "
                             + item.Length, item.Name);
 
-                    totalBytes += data.LongLength;
-                    if (totalBytes > limits.MaxTotalUncompressedBytes)
-                        return Fail(NtlmodArchiveCodes.ExtractEntryLimit,
+                    state.TotalBytes += data.LongLength;
+                    if (state.TotalBytes > limits.MaxTotalUncompressedBytes)
+                        return FailWith(NtlmodArchiveCodes.ExtractEntryLimit,
                             "actual output exceeds the " + limits.MaxTotalUncompressedBytes + " byte total limit",
                             item.Name);
 
@@ -372,58 +457,58 @@ public static class NtlmodExtract
                     }
                     catch (Exception ex)
                     {
-                        return Fail(NtlmodArchiveCodes.ExtractPathCreate,
+                        return FailWith(NtlmodArchiveCodes.ExtractPathCreate,
                             "payload could not be written with CreateNew: " + ex.Message, item.Name);
                     }
 
                     if (!NtlmodArchivePaths.TryGetAttributes(fullPath, out var fileAttributes, out _)
                         || NtlmodArchivePaths.IsReparsePoint(fileAttributes)
                         || NtlmodArchivePaths.IsDirectory(fileAttributes))
-                        return Fail(NtlmodArchiveCodes.ExtractPathReparse,
+                        return FailWith(NtlmodArchiveCodes.ExtractPathReparse,
                             "the written payload is missing, a directory, or a reparse point", item.Name);
                     var actualLength = new FileInfo(fullPath).Length;
                     if (actualLength != data.LongLength)
-                        return Fail(NtlmodArchiveCodes.ExtractEntrySize,
+                        return FailWith(NtlmodArchiveCodes.ExtractEntrySize,
                             "written file length " + actualLength + " does not match " + data.LongLength,
                             item.Name);
                 }
             }
             catch (Exception ex)
             {
-                return Fail(NtlmodArchiveCodes.ExtractIo,
+                return FailWith(NtlmodArchiveCodes.ExtractIo,
                     "extraction failed while reading the container: " + ex.GetType().Name + ": " + ex.Message);
             }
 
             // The hook runs before the final scan on purpose: a test (or a future observer) that
             // mutates the staging tree must be caught by validation, not silently published.
             if (!RunHook(options.OnBeforePublish, stagingPath, out var beforePublishError))
-                return Fail(NtlmodArchiveCodes.ExtractHook,
+                return FailWith(NtlmodArchiveCodes.ExtractHook,
                     "OnBeforePublish hook failed: " + beforePublishError);
 
             // ---- staging rescan and optional integrity baseline ------------------------------
-            if (!TryScanStaging(stagingPath, expected, extractedFiles, out var scanCode, out var scanMessage))
-                return Fail(scanCode, scanMessage);
+            if (!TryScanStaging(stagingPath, expected, state.Files, out var scanCode, out var scanMessage))
+                return FailWith(scanCode, scanMessage);
 
             if (options.VerifyBaseline)
             {
                 if (options.Baseline is null)
-                    return Fail(NtlmodArchiveCodes.ExtractBaselineMissing,
+                    return FailWith(NtlmodArchiveCodes.ExtractBaselineMissing,
                         "VerifyBaseline was requested but no baseline was supplied");
-                if (!TryVerifyBaseline(extractedFiles, options.Baseline, out var baselineCode, out var baselineMessage))
-                    return Fail(baselineCode, baselineMessage);
+                if (!TryVerifyBaseline(state.Files, options.Baseline, out var baselineCode, out var baselineMessage))
+                    return FailWith(baselineCode, baselineMessage);
             }
 
             // ---- transactional publish -------------------------------------------------------
             if (NtlmodArchivePaths.TryGetAttributes(resolvedTarget, out _, out _) || Directory.Exists(resolvedTarget))
-                return Fail(NtlmodArchiveCodes.ExtractPublishTargetExists,
+                return FailWith(NtlmodArchiveCodes.ExtractPublishTargetExists,
                     "targetDirectory appeared before publish; refusing to overwrite");
             var targetParent = Path.GetDirectoryName(resolvedTarget);
             if (string.IsNullOrEmpty(targetParent) || !Directory.Exists(targetParent))
-                return Fail(NtlmodArchiveCodes.ExtractPublishParent,
+                return FailWith(NtlmodArchiveCodes.ExtractPublishParent,
                     "the target parent directory does not exist: " + (targetParent ?? "(none)"));
             if (!NtlmodArchivePaths.TryGetAttributes(stagingPath, out var publishStagingAttributes, out _)
                 || NtlmodArchivePaths.IsReparsePoint(publishStagingAttributes))
-                return Fail(NtlmodArchiveCodes.ExtractStageReparse,
+                return FailWith(NtlmodArchiveCodes.ExtractStageReparse,
                     "the staging directory disappeared or became a reparse point before publish");
 
             try
@@ -435,38 +520,184 @@ public static class NtlmodExtract
                 var code = (NtlmodArchivePaths.TryGetAttributes(resolvedTarget, out _, out _) || Directory.Exists(resolvedTarget))
                     ? NtlmodArchiveCodes.ExtractPublishTargetExists
                     : NtlmodArchiveCodes.ExtractPublishMove;
-                return Fail(code, "the staging directory could not be published: " + ex.Message);
+                return FailWith(code, "the staging directory could not be published: " + ex.Message);
             }
 
-            published = true;
-            stagingPath = null;
-            return new NtlmodExtractResult
-            {
-                ExitCode = 0,
-                ContainerPath = resolvedContainer,
-                StagingParent = resolvedStagingParent,
-                StagingPath = null,
-                TargetPath = resolvedTarget,
-                StagingCreated = stagingCreated,
-                Published = true,
-                TotalBytes = totalBytes,
-                Files = extractedFiles.ToArray(),
-                Diagnostics = diagnostics.ToArray(),
-                Container = container,
-            };
+            state.Published = true;
+            state.StagingPath = null;
+            return Build(state, 0);
         }
         catch (Exception ex)
         {
-            return Fail(NtlmodArchiveCodes.ExtractInternal,
+            return FailWith(NtlmodArchiveCodes.ExtractInternal,
                 "unexpected extract failure: " + ex.GetType().Name + ": " + ex.Message);
-        }
-        finally
-        {
-            if (!published && stagingPath is not null)
-                NtlmodArchivePaths.TryDeleteTree(stagingPath, out _);
         }
     }
 
+    /// <summary>A1: create a staging directory that is provably ours, or fail.</summary>
+    private static bool TryCreateStagingDirectory(
+        string parent,
+        Func<string>? nameFactory,
+        out string path,
+        out string code,
+        out string message)
+    {
+        path = "";
+        code = NtlmodArchiveCodes.ExtractStageCreate;
+        message = "";
+        var sawExisting = false;
+        var lastError = "";
+        for (var attempt = 0; attempt < MaxStagingNameAttempts; attempt++)
+        {
+            string name;
+            if (nameFactory is not null)
+            {
+                try
+                {
+                    name = nameFactory() ?? "";
+                }
+                catch (Exception ex)
+                {
+                    code = NtlmodArchiveCodes.ExtractArgument;
+                    message = "the staging name factory failed: " + ex.GetType().Name + ": " + ex.Message;
+                    return false;
+                }
+                if (!IsValidStagingName(name))
+                {
+                    code = NtlmodArchiveCodes.ExtractArgument;
+                    message = "the staging name factory returned an invalid directory name";
+                    return false;
+                }
+            }
+            else
+            {
+                name = StagingDirectoryPrefix + Guid.NewGuid().ToString("N");
+            }
+
+            var candidate = Path.Combine(parent, name);
+            if (!NtlmodArchivePaths.TryGetAttributes(candidate, out _, out var probeError))
+            {
+                if (probeError is not null)
+                {
+                    lastError = "the staging path could not be inspected: " + probeError;
+                    continue;
+                }
+            }
+            else
+            {
+                // An existing directory is never adopted, reused or deleted (A1).
+                sawExisting = true;
+                continue;
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                if (CreateDirectoryNative(candidate, IntPtr.Zero))
+                {
+                    path = candidate;
+                    return true;
+                }
+                var win32Error = Marshal.GetLastWin32Error();
+                if (win32Error == ErrorAlreadyExists)
+                {
+                    sawExisting = true;
+                    continue;
+                }
+                lastError = "CreateDirectoryW failed with Win32 error " + win32Error;
+                continue;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(candidate);
+            }
+            catch (IOException)
+            {
+                sawExisting = true;
+                continue;
+            }
+            catch (Exception ex)
+            {
+                lastError = "the staging directory could not be created: " + ex.GetType().Name + ": " + ex.Message;
+                continue;
+            }
+            // Non-Windows fallback: an exclusive ownership marker proves we created the directory.
+            try
+            {
+                using (var owner = new FileStream(Path.Combine(candidate, StagingOwnerMarker), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    owner.WriteByte(0x4E);
+                File.Delete(Path.Combine(candidate, StagingOwnerMarker));
+            }
+            catch (IOException)
+            {
+                sawExisting = true;
+                continue;
+            }
+            catch (Exception ex)
+            {
+                lastError = "the staging ownership marker could not be written: " + ex.GetType().Name + ": " + ex.Message;
+                continue;
+            }
+            path = candidate;
+            return true;
+        }
+
+        message = sawExisting && lastError.Length == 0
+            ? "a fresh staging directory name could not be allocated after " + MaxStagingNameAttempts
+              + " attempts; an existing directory is never reused or deleted"
+            : "the staging directory could not be created: " + (lastError.Length == 0 ? "unknown error" : lastError);
+        return false;
+    }
+
+    private static bool IsValidStagingName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 128) return false;
+        if (name == "." || name == "..") return false;
+        if (name.IndexOf(Path.DirectorySeparatorChar) >= 0 || name.IndexOf(Path.AltDirectorySeparatorChar) >= 0) return false;
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        if (name.EndsWith(" ", StringComparison.Ordinal) || name.EndsWith(".", StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    private static NtlmodExtractResult Build(RunState state, int exitCode, bool cleanupFailed = false) => new()
+    {
+        ExitCode = exitCode,
+        ContainerPath = state.ContainerPath,
+        StagingParent = state.StagingParent,
+        StagingPath = state.StagingPath,
+        TargetPath = state.TargetPath,
+        StagingCreated = state.StagingCreated,
+        Published = state.Published,
+        StagingCleanupFailed = cleanupFailed,
+        StagingRetained = state.StagingRetained,
+        TotalBytes = state.TotalBytes,
+        Files = state.Files.ToArray(),
+        Diagnostics = state.Diagnostics.ToArray(),
+        Container = state.Container,
+    };
+
+    private static NtlmodExtractResult Fail(RunState state, string code, string message, string? entry = null)
+    {
+        state.Diagnostics.Add(new NtlmodArchiveDiagnostic
+        {
+            Code = code,
+            Severity = NtlmodArchiveSeverity.Error,
+            Entry = entry,
+            Message = message,
+        });
+        return Build(state, 1);
+    }
+
+    private static NtlmodExtractResult WithCleanupFailure(RunState state, string message)
+    {
+        state.Diagnostics.Add(new NtlmodArchiveDiagnostic
+        {
+            Code = NtlmodArchiveCodes.ExtractCleanupFailed,
+            Severity = NtlmodArchiveSeverity.Error,
+            Message = "the failed staging directory could not be removed: " + message,
+        });
+        return Build(state, 1, cleanupFailed: true);
+    }
     private static bool TryEnsureParentDirectories(
         string stagingRoot,
         string relativeEntryPath,

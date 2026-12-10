@@ -96,6 +96,8 @@ public static class NtlmodArchiveCodes
     public const string ExtractStageReparse = "EXT-STAGE-REPARSE";
     public const string ExtractStageCreate = "EXT-STAGE-CREATE";
     public const string ExtractStageScan = "EXT-STAGE-SCAN";
+    public const string ExtractStageRetained = "EXT-STAGING-RETAINED";
+    public const string ExtractCleanupFailed = "EXT-CLEANUP-FAILED";
     public const string ExtractStageContent = "EXT-STAGE-CONTENT";
     public const string ExtractStageReparseFound = "EXT-STAGE-REPARSE-FOUND";
     public const string ExtractPathEscape = "EXT-PATH-ESCAPE";
@@ -291,8 +293,17 @@ public static class NtlmodArchivePaths
         error = null;
         try
         {
-            if (!TryGetAttributes(path, out var attributes, out _))
+            if (!TryGetAttributes(path, out var attributes, out var probeError))
+            {
+                // A2: only a genuinely absent path is a successful no-op. An access/permission/IO
+                // failure is reported, never mistaken for "nothing to delete".
+                if (probeError is not null)
+                {
+                    error = "the path could not be inspected: " + probeError;
+                    return false;
+                }
                 return true;
+            }
             if (IsReparsePoint(attributes))
             {
                 DeleteReparsePoint(path, attributes);
