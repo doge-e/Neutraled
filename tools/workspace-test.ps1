@@ -131,6 +131,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Neutraled.Builder;
 
 internal static class Program
@@ -184,6 +185,7 @@ internal static class Program
         try
         {
             RunCreateTests();
+            RunConcurrentCreateTests();
             RunCreateFailureTests();
             RunMetadataTests();
             RunModsTests();
@@ -395,6 +397,49 @@ internal static class Program
             WorkspaceId = workspaceId,
             DisplayName = workspaceId,
         };
+
+    private static void RunConcurrentCreateTests()
+    {
+        const int workers = 8;
+        var root = P("create/concurrent-workers");
+        using var ready = new CountdownEvent(workers);
+        using var start = new ManualResetEventSlim(false);
+        var results = new (string Id, NtlmodWorkspaceCreateResult Result)[workers];
+        var threads = new Thread[workers];
+        for (var i = 0; i < workers; i++)
+        {
+            var workerIndex = i;
+            var id = "ws-concurrent-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            threads[i] = new Thread(() =>
+            {
+                ready.Signal();
+                start.Wait();
+                results[workerIndex] = (id, NtlmodWorkspace.Create(root, CreateMetadata(id)));
+            });
+            threads[i].Start();
+        }
+
+        ready.Wait();
+        start.Set();
+        foreach (var thread in threads) thread.Join();
+
+        var winners = results.Where(item => item.Result.Created).ToArray();
+        Check(winners.Length == 1, "create/concurrent-one-winner", "workers=" + workers + " winners=" + winners.Length);
+        Check(results.All(item => item.Result.Created || item.Result.Open.ExitCode >= 2),
+            "create/concurrent-losers-report-contention",
+            string.Join(";", results.Where(item => !item.Result.Created)
+                .Select(item => item.Id + ":" + item.Result.Open.ExitCode + ":" + Codes(item.Result.Open))));
+
+        var opened = NtlmodWorkspace.Open(root);
+        Check(opened.ExitCode == 0 && opened.StructureValid && opened.MetadataPresent,
+            "create/concurrent-final-workspace-valid", Dump(opened));
+        Check(winners.Length == 1 && opened.Metadata?.WorkspaceId == winners[0].Id,
+            "create/concurrent-published-metadata-belongs-to-winner", Dump(opened));
+        Check(TopLevel(root).SequenceEqual(new[] { ".ntl", "mods", "reports", "workspace.json" }),
+            "create/concurrent-no-partial-layout", string.Join(",", TopLevel(root)));
+        Check(TemporaryFiles(root).Length == 0, "create/concurrent-no-temporary-files",
+            string.Join(",", TemporaryFiles(root)));
+    }
 
     private static void RunCreateFailureTests()
     {
