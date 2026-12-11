@@ -54,7 +54,7 @@ public static class CliCatalog
         "--template", "--theme-import", "--theme-list", "--theme-show", "--theme-use",
         "--ttf", "--uninstall", "--update-check", "--url", "--validate-kristal", "--verify",
         "--verify-backup", "--verify-refcopy", "--version", "--watch-autostart", "--watch-external", "--web",
-        "--with", "--workspace-config", "--workspace-dependencies", "--workspace-filter",
+        "--with", "--workspace-config", "--workspace-conflicts", "--workspace-dependencies", "--workspace-filter",
         "--workspace-open", "--workspace-resources", "--workspace-validate", "--yes",
     };
 
@@ -73,7 +73,7 @@ public static class CliCatalog
         "--out", "--pack", "--per-page", "--probe-code", "--probe-object", "--project-check", "--room", "--route-probe",
         "--phase", "--search", "--send-keys", "--send-text", "--size", "--slot",
         "--source-font", "--sprite", "--src", "--template", "--ttf", "--validate-kristal",
-        "--verify-refcopy", "--with", "--workspace-config", "--workspace-dependencies",
+        "--verify-refcopy", "--with", "--workspace-config", "--workspace-conflicts", "--workspace-dependencies",
         "--workspace-filter", "--workspace-open", "--workspace-resources", "--workspace-validate",
     };
 
@@ -133,6 +133,7 @@ public static class CliCatalog
         ["--workspace-open"] = "workspace-open",
         ["--workspace-validate"] = "workspace-validate",
         ["--workspace-config"] = "workspace-config",
+        ["--workspace-conflicts"] = "workspace-conflicts",
         ["--workspace-resources"] = "workspace-resources",
         ["--workspace-dependencies"] = "workspace-dependencies",
         ["--verify-refcopy"] = "verify-refcopy",

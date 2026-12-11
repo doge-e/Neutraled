@@ -147,7 +147,7 @@ public static class Program
         for (int k = 0; k + 1 < args.Length; k++)
             if (args[k] == "--lang") cliLang = args[k + 1];
         var workspaceCli = args.Any(a => a is "--workspace-open" or "--workspace-validate" or "--workspace-config"
-            or "--workspace-resources" or "--workspace-dependencies");
+            or "--workspace-resources" or "--workspace-dependencies" or "--workspace-conflicts");
         // A workspace query has no dependency on the installed game. In particular, do not detect a game root
         // or read Neutraled/config.json just to choose the language for this read-only CLI surface.
         Lang.Init(cliLang, workspaceCli ? null : EffectiveGameRoot(args));
@@ -437,6 +437,7 @@ public static class Program
                 case "--workspace-config" when i + 1 < args.Length: cmd = "workspace-config"; importPath = args[++i]; break;
                 case "--workspace-resources" when i + 1 < args.Length: cmd = "workspace-resources"; importPath = args[++i]; break;
                 case "--workspace-dependencies" when i + 1 < args.Length: cmd = "workspace-dependencies"; importPath = args[++i]; break;
+                case "--workspace-conflicts" when i + 1 < args.Length: cmd = "workspace-conflicts"; importPath = args[++i]; break;
                 case "--workspace-filter" when i + 1 < args.Length: workspaceFilter = args[++i]; break;
                 case "--probe-code" when i + 2 < args.Length: cmd = "probe-code"; importPath = args[++i]; probeCode = args[++i]; break;
                 case "--verify-refcopy" when i + 2 < args.Length: cmd = "verify-refcopy"; importPath = args[++i]; probeCode = args[++i]; break;
@@ -603,7 +604,7 @@ public static class Program
             // print the human-readable "game root" line and must not look at the game installation, so they
             // run before EffectiveGameRoot as well.
             if (cmd is "workspace-open" or "workspace-validate" or "workspace-config"
-                or "workspace-resources" or "workspace-dependencies")
+                or "workspace-resources" or "workspace-dependencies" or "workspace-conflicts")
                 return WorkspaceCli.Run(cmd, importPath ?? string.Empty, workspaceFilter);
 
             var gameRoot = EffectiveGameRoot(args);
@@ -674,7 +675,7 @@ public static class Program
                 // Unreachable in practice (the read-only workspace commands return before EffectiveGameRoot),
                 // kept for symmetry with --project-check so the switch stays complete.
                 "workspace-open" or "workspace-validate" or "workspace-config"
-                    or "workspace-resources" or "workspace-dependencies" =>
+                    or "workspace-resources" or "workspace-dependencies" or "workspace-conflicts" =>
                     WorkspaceCli.Run(cmd, importPath ?? string.Empty, workspaceFilter),
                 "probe-code" => CodeProbe.Dump(importPath!, probeCode!, 30),
                 "probe-selftest" => CodeProbe.SelfTest(),

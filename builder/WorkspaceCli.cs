@@ -79,6 +79,8 @@ public static class WorkspaceCli
                 return RunResources(normalizedRoot, filter);
             case "dependencies":
                 return RunDependencies(normalizedRoot);
+            case "conflicts":
+                return RunConflicts(normalizedRoot);
             default:
                 return FailArgument(name, root, "unknown workspace command: " + (name.Length == 0 ? "(none)" : name));
         }
@@ -213,6 +215,68 @@ public static class WorkspaceCli
         collector.AddWorkspace("dependencies", resolved.Diagnostics, resolved.ExitCode);
         doc["dependencies"] = DependencyNode(resolved);
         Finish(doc, collector, resolved.ExitCode);
+        Write(doc);
+        return LastExit(doc);
+    }
+
+    private static int RunConflicts(string root)
+    {
+        var collector = new Collector();
+        var open = NtlmodWorkspace.Open(root);
+        collector.AddWorkspace("workspace", open.Diagnostics, open.ExitCode);
+        var doc = NewDocument("conflicts", root, ExitInvalid);
+        doc["workspace"] = WorkspaceNode(open);
+
+        if (open.ExitCode >= 3)
+        {
+            doc["conflicts"] = null;
+            Finish(doc, collector, open.ExitCode);
+            Write(doc);
+            return LastExit(doc);
+        }
+
+        // BuildIndex is an in-memory scan. This CLI never loads/rebuilds the persistent cache.
+        var index = new NtlmodResourceManager(root, open).BuildIndex();
+        collector.AddWorkspace("index", index.Diagnostics, 0);
+        var analysis = NtlmodWorkspaceCoexistenceAnalyzer.Analyze(open.Mods, index);
+        foreach (var diagnostic in analysis.Diagnostics)
+        {
+            collector.Add("coexistence", diagnostic.Code, (int)diagnostic.Severity, diagnostic.Severity.ToString(),
+                diagnostic.Message, diagnostic.ResourcePath, diagnostic.ModIds.FirstOrDefault(), diagnostic.Fatal);
+        }
+
+        var items = new JsonArray();
+        foreach (var diagnostic in analysis.Diagnostics)
+        {
+            var ids = new JsonArray();
+            foreach (var id in diagnostic.ModIds) ids.Add(id);
+            var directories = new JsonArray();
+            foreach (var directory in diagnostic.ModDirectories) directories.Add(directory);
+            items.Add(new JsonObject
+            {
+                ["code"] = diagnostic.Code,
+                ["severity"] = diagnostic.Severity.ToString(),
+                ["fatal"] = diagnostic.Fatal,
+                ["message"] = diagnostic.Message,
+                ["resourcePath"] = diagnostic.ResourcePath,
+                ["dependencyId"] = diagnostic.DependencyId,
+                ["modIds"] = ids,
+                ["modDirectories"] = directories,
+                ["priorityWinnerDirectory"] = diagnostic.PriorityWinnerDirectory,
+                ["priorityLoserDirectory"] = diagnostic.PriorityLoserDirectory,
+            });
+        }
+        doc["conflicts"] = new JsonObject
+        {
+            ["proposedPolicy"] = true,
+            ["analysisOnly"] = true,
+            ["diagnosticCount"] = items.Count,
+            ["errorCount"] = analysis.ErrorCount,
+            ["warningCount"] = analysis.WarningCount,
+            ["infoCount"] = analysis.InfoCount,
+            ["diagnostics"] = items,
+        };
+        Finish(doc, collector, open.ExitCode);
         Write(doc);
         return LastExit(doc);
     }
@@ -533,6 +597,7 @@ public static class WorkspaceCli
         ["environment"] = null,
         ["resources"] = null,
         ["dependencies"] = null,
+        ["conflicts"] = null,
         ["diagnostics"] = new JsonArray(),
         ["diagnosticCount"] = 0,
     };
@@ -572,6 +637,7 @@ public static class WorkspaceCli
         "workspace-config" => "config",
         "workspace-resources" => "resources",
         "workspace-dependencies" => "dependencies",
+        "workspace-conflicts" => "conflicts",
         _ => command ?? "",
     };
 

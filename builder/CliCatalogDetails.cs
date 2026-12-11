@@ -242,6 +242,7 @@ public static class CliCatalogDetails
         new("--workspace-open", "tool", "只读打开 Mod 工作区并输出 JSON 诊断", "read-only workspace open with JSON diagnostics", 2),
         new("--workspace-validate", "tool", "只读校验 Mod 工作区结构并输出 JSON 诊断", "read-only workspace validation with JSON diagnostics", 2),
         new("--workspace-config", "tool", "只读读取工作区配置与环境引用", "read-only workspace config and environment reference", 2),
+        new("--workspace-conflicts", "tool", "只读分析工作区 Mod 共存冲突（不修改文件）", "read-only Mod coexistence analysis (never modifies files)", 2),
         new("--workspace-resources", "tool", "只读枚举工作区资源索引（不写缓存）", "read-only workspace resource index enumeration (never writes the cache)", 2),
         new("--workspace-dependencies", "tool", "只读解析 Mod 依赖图并输出 JSON", "read-only mod dependency resolution with JSON output", 2),
         new("--workspace-filter", "tool", "限定资源枚举的路径前缀", "limit resource enumeration to a path prefix", 2),

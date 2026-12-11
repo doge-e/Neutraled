@@ -5,7 +5,7 @@
 .DESCRIPTION
     Builds the real GUI/Builder executable and invokes it through the production entry point.
     Temporary fixtures cover Open, Validate, config/environment, resource indexing, dependency
-    resolution, invalid/missing inputs, locked-file I/O failures, dependency errors, reparse points,
+    resolution, coexistence analysis, invalid/missing inputs, locked-file I/O failures, dependency errors, reparse points,
     diagnostic severity/exit mapping, and byte-for-byte zero-write behavior.
 
     All fixture data is created under a unique temp directory and removed unless -Keep is passed.
@@ -214,6 +214,13 @@ try {
     $dependencies = Invoke-Case 'dependencies/resolved-and-optional-info' '--workspace-dependencies' $valid 2 'DEP-OPTIONAL-MISSING'
     Check (@($dependencies.Document.dependencies.edges | Where-Object { $_.from -eq 'mod-a' -and $_.to -eq 'mod-b' -and $_.satisfied }).Count -eq 1) 'dependencies use real resolver graph'
     Check ($null -ne $dependencies.Document.dependencies.topologicalOrder -and $dependencies.Document.dependencies.topologicalOrder.Count -eq 2) 'dependencies include valid topology'
+
+    $conflictRoot = New-Workspace 'coexistence-conflict'
+    Write-Utf8 (Join-Path $conflictRoot 'mods\mod-b\ntlmod.json') '{"manifestVersion":2,"id":"mod-b","name":"Mod B","version":"1.2.0","resources":[{"path":"assets/data.txt"}]}'
+    $conflictBefore = Get-TreeSnapshot $conflictRoot
+    $conflicts = Invoke-Case 'coexistence/conflict-report' '--workspace-conflicts' $conflictRoot 3 'COEX-RESOURCE-CONFLICT'
+    Check ($conflicts.Document.conflicts.analysisOnly -and @($conflicts.Document.conflicts.diagnostics | Where-Object { $_.code -eq 'COEX-RESOURCE-CONFLICT' -and $_.modDirectories.Count -eq 2 }).Count -eq 1) 'coexistence CLI reports both Mod directories without choosing a winner'
+    Check ((Get-TreeSnapshot $conflictRoot) -ceq $conflictBefore) 'coexistence CLI leaves the workspace byte-identical'
 
     $warningRoot = New-Workspace 'warning'
     Write-Utf8 (Join-Path $warningRoot 'notes.md') 'unknown top-level file'
