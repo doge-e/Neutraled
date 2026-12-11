@@ -409,11 +409,12 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 本轮实测（Windows PowerShell 5.1）确认的 .NET 行为：
 
 1. `ZipArchive.CreateEntry` 接受 `../evil`、`/etc/x`、`C:/x`、反斜杠、尾随 `/`、重复名与大小写冲突名；对空串与含控制字符的名字抛异常。
-2. 空 entry 名可由手写 ZIP 生成，`ZipFile.OpenRead` 会解析为 1 条 name 为空的 entry；含 NUL 的 entry 名会被静默丢弃（解析计数小于 EOCD 声明计数）。因此原型额外做 EOCD 计数一致性检查。
+2. 空 entry 名可由手写 ZIP 生成，`ZipFile.OpenRead` 会解析为 1 条 name 为空的 entry。历史 Windows PowerShell 5.1/.NET Framework 运行记录中，含 NUL 的 entry 名被静默丢弃；本次 P3-R7 在 PowerShell 7.7/.NET 9 重跑时，ZipArchive 保留了该名称并可检测为 `CONT-NAME-CONTROL`。原型现在直接从严格 UTF-8 解码后的原始中央目录名称检查 C0/DEL（含 NUL），因此诊断不依赖运行时是否保留该 entry；若运行时另行丢弃条目，EOCD 计数不一致仍会作为独立结构诊断出现。
 3. 存储型 entry 数据被篡改后，读取流抛 `InvalidDataException`（“Unknown block type. Stream might be corrupted.”）；截断文件打开时抛“End of Central Directory record could not be found.”。
 4. 中央目录中存在名称含 `<`、`>`、`"` 或 `|` 的 entry 时，`ZipFile.OpenRead` **不抛异常但把整个目录表解析为 0 条**（`Entries.Count == 0`），于是“看似损坏”而非“名称非法”。含 `?`、`:`、`*` 的名称可正常解析。这是原型必须额外扫描**原始中央目录名称字节**才能断言保留字符的原因。
 5. 读取中央目录 flags=0x0000 的非 ASCII 名称时，.NET 会按系统码页解码，并在内部把该 entry 的 flags **改写为 0x0800**；反射读到的已是改写后的值。因此“非 ASCII 未置 bit 11”只能由原始中央目录字节判定（`Get-RawCentralName`）。
-6. 由于上述两点，原型对名称的诊断同时保留 `CONT-CENTRAL-MISMATCH`/`CONT-MANIFEST-MISSING`（.NET 丢弃条目所致）与 `CONT-NAME-RESERVED-CHAR`/`CONT-NAME-ENCODING`（raw 探针所致）；C# 读取器只产生后者，因为它是自写解析、不依赖 .NET 的 ZIP 实现。
+6. 保留字符和编码错误继续从原始中央目录名称诊断。原型也在 raw name probe 中检查 C0/DEL，以保证 NUL 与其他控制字符稳定产生 `CONT-NAME-CONTROL`；C# 读取器以同一契约码拒绝这些名称。运行时丢弃 entry 时，EOCD 计数差异可以额外产生 `CONT-CENTRAL-MISMATCH`，不替代精确名称诊断。
+7. 本次 R7 将原型的 `declared-size-mismatch` fixture 核实为中央目录 uncompressed size 从 20 改为 5、本地头仍为 20。ZipArchive 因随后的 CRC 校验在首个 Read 返回字节前抛出 `InvalidDataException`，所以把任意 Read/CRC 异常映射为尺寸错误并不安全。原型现在仅对原始本地头与中央目录 size 字段的精确不一致报告 `CONT-SIZE-MISMATCH`；其他解压/CRC/read 故障仍为 `CONT-ENTRY-READ`。C# reader 对本地头尺寸的正式检查规则不变。
 
 ## 13. 变更记录与待办
 
@@ -424,4 +425,5 @@ segment     = 1*( UTF-8 字符，排除控制字符与 Windows 保留字符 )
 | 本轮 | 初稿：方案比较、读取顺序、路径规则、版本模型、限额、威胁模型、接口候选、D-01..D-11 | 未批准、未冻结 |
 | P3-R3（本轮） | 补强 §4.2 结构闸门、§5.1 保留字符与 ADS/UTF-8 规则、§7.1 Zip64 改为“当前实验性行为：拒绝”、新增 §7.3 标志位/本地头、§7.4 范围与重叠、§9.1/§9.2 fatal 与优先级语义、D-12；§12 更新原型证据（65 项 + 1 SKIP）与 .NET 行为第 4–6 条 | 仍为 Proposed — Not Approved — Not Frozen；ZIP64 支持与否未决（D-12），不得据此宣称 Owner 批准 |
 | P3-R4（本轮） | 新增 §7.5 ZIP64 结构判定与 extra field、§7.6 单卷磁盘号；§9.1 L0/L1 补 `CONT-ZIP64-STRUCTURE`/`CONT-EXTRA-FIELD`/`CONT-ENTRY-DISK`/`CONT-ZIP64-EXTRA-MISMATCH`；§9.2 第 8 条；§12 注记 C# 读取器 176 项测试 | 仍为 Proposed — Not Approved — Not Frozen；D-12 未决性质不变 |
+| P3-R7（本轮） | 原型 raw central-directory 检查稳定拒绝 NUL/C0/DEL 为 `CONT-NAME-CONTROL`；只对本地头与中央目录 size 字段的明确不一致报 `CONT-SIZE-MISMATCH`；其他 CRC/read 异常保持 `CONT-ENTRY-READ` | 仍为 Proposed — Not Approved — Not Frozen；这是原型分类一致性修复，不批准或冻结格式 |
 | 待办 | Owner 裁定 D-01..D-12；Task137/138 交付后回填 Manifest 引用；Task140/142 落实签名与事务 | 不得在裁定前实现生产格式 |

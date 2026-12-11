@@ -354,6 +354,8 @@ internal static class Program
         PathCase(dir, "path-unc.ntlmod", "//server/share/x", NtlmodContainerCodes.NameUnc);
         PathCase(dir, "path-drive.ntlmod", "C:/windows/system32/x.dll", NtlmodContainerCodes.NameDrive);
         PathCase(dir, "path-backslash.ntlmod", "dir\\file.txt", NtlmodContainerCodes.NameBackslash);
+        PathCase(dir, "path-nul-control.ntlmod", "assets/a\0b", NtlmodContainerCodes.NameControl);
+        PathCase(dir, "path-c0-control.ntlmod", "assets/a\u0001b", NtlmodContainerCodes.NameControl);
         PathCase(dir, "path-device-con.ntlmod", "CON", NtlmodContainerCodes.NameDevice);
         PathCase(dir, "path-device-con-ext.ntlmod", "con.txt", NtlmodContainerCodes.NameDevice);
         PathCase(dir, "path-device-com1.ntlmod", "assets/COM1.bin", NtlmodContainerCodes.NameDevice);

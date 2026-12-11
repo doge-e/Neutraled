@@ -71,9 +71,9 @@ Case table (65 checks + 1 SKIP; expectation -> case names):
            (CONT-NAME-RESERVED-CHAR), empty-segment, dot-segment,
            dir-slash-with-content, dir-attribute-with-content (CONT-NAME-*/CONT-DIR-NONEMPTY);
            the reserved-character cases are also seen by the raw central-directory name
-           probe when the .NET reader drops the entry; nul-name/control-name are dropped
-           by the ZIP parser, so they are caught as CONT-CENTRAL-MISMATCH +
-           CONT-MANIFEST-MISSING (documented limitation)
+           probe when the .NET reader drops the entry; NUL/C0/DEL names are classified as
+           CONT-NAME-CONTROL from raw UTF-8 names regardless of whether .NET preserves or
+           drops the entry
   reject : single-size-limit, total-size-limit, ratio-limit, entry-count-limit,
            entry-declared-size-limit (declared-value precheck) ->
            CONT-ENTRY-SIZE / CONT-TOTAL-SIZE / CONT-RATIO / CONT-ENTRY-COUNT
@@ -285,8 +285,10 @@ function Get-EocdInfo([string]$Path) {
 
 # System.IO.Compression hides some entry names it cannot represent (for example < > " |)
 # and normalises the general-purpose UTF-8 flag of names it decodes itself, so the
-# prototype reads the raw central-directory name bytes for the A1/A2 character rules.
-# Offsets/ranges/overlaps are still owned by the C# reader; this probe only names.
+# prototype reads raw central-directory name bytes for the A1/A2 character rules.
+# It also checks local size fields to classify a central/local size mismatch before
+# ZipArchive surfaces it as a generic CRC/read exception. Full layout and range checks
+# remain owned by the C# reader.
 function Get-RawCentralName($Path, $Eocd) {
     $names = New-Object System.Collections.ArrayList
     if (($null -eq $Eocd) -or (-not $Eocd.Found) -or ($Eocd.Zip64)) { return $names }
@@ -309,14 +311,59 @@ function Get-RawCentralName($Path, $Eocd) {
         $nameLength = [BitConverter]::ToUInt16($bytes, $offset + 28)
         $extraLength = [BitConverter]::ToUInt16($bytes, $offset + 30)
         $commentLength = [BitConverter]::ToUInt16($bytes, $offset + 32)
+        $compressedSize = [BitConverter]::ToUInt32($bytes, $offset + 20)
+        $uncompressedSize = [BitConverter]::ToUInt32($bytes, $offset + 24)
+        $localHeaderOffset = [BitConverter]::ToUInt32($bytes, $offset + 42)
         $next = $offset + 46 + $nameLength + $extraLength + $commentLength
         if ($next -gt $cdSize) { break }
         $nameBytes = @()
         if ($nameLength -gt 0) { $nameBytes = $bytes[($offset + 46)..($offset + 46 + $nameLength - 1)] }
-        [void]$names.Add([pscustomobject]@{ NameBytes = [byte[]]$nameBytes; Flags = $flags })
+        [void]$names.Add([pscustomobject]@{
+            NameBytes = [byte[]]$nameBytes
+            Flags = $flags
+            CompressedSize = [long]$compressedSize
+            UncompressedSize = [long]$uncompressedSize
+            LocalHeaderOffset = [long]$localHeaderOffset
+        })
         $offset = $next
     }
     return $names
+}
+
+function Get-RawLocalHeaderSizeMismatch([string]$Path, $Entry) {
+    # Local sizes are not authoritative when a data descriptor is present.
+    if (($Entry.Flags -band 0x0008) -ne 0) { return $null }
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        $offset = [long]$Entry.LocalHeaderOffset
+        if (($offset -lt 0) -or (($offset + 30) -gt $stream.Length)) { return $null }
+        [void]$stream.Seek($offset, [System.IO.SeekOrigin]::Begin)
+        $header = New-Object byte[] 30
+        $read = 0
+        while ($read -lt $header.Length) {
+            $n = $stream.Read($header, $read, $header.Length - $read)
+            if ($n -le 0) { break }
+            $read += $n
+        }
+        if (($read -ne 30) -or ([BitConverter]::ToUInt32($header, 0) -ne 0x04034b50)) { return $null }
+        $localFlags = [BitConverter]::ToUInt16($header, 6)
+        if (($localFlags -band 0x0008) -ne 0) { return $null }
+        $localCompressed = [long][BitConverter]::ToUInt32($header, 18)
+        $localUncompressed = [long][BitConverter]::ToUInt32($header, 22)
+        if (($localCompressed -ne [long]$Entry.CompressedSize) -or
+            ($localUncompressed -ne [long]$Entry.UncompressedSize)) {
+            return ('local header sizes (compressed=' + $localCompressed + ', uncompressed=' + $localUncompressed +
+                ') differ from central directory (compressed=' + $Entry.CompressedSize + ', uncompressed=' +
+                $Entry.UncompressedSize + ')')
+        }
+        return $null
+    } catch {
+        # This prototype does not replace the C# reader's full structural diagnostics.
+        return $null
+    } finally {
+        if ($stream) { $stream.Dispose() }
+    }
 }
 
 # ZIP64 locator layout: signature(4) disk(4) zip64-eocd-offset(8) total-disks(4);
@@ -419,15 +466,25 @@ function Test-NtlmodArchive {
         # A1/A2 raw name probe (see Get-RawCentralName): names and flag bits that
         # System.IO.Compression hides from the entry list stay visible in the raw bytes.
         $strictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+        $rawLocalSizeMismatches = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
         foreach ($raw in (Get-RawCentralName $Path $eocd)) {
             $rawName = $null
             try { $rawName = $strictUtf8.GetString($raw.NameBytes) }
             catch { Add-Finding $findings 'CONT-NAME-ENCODING' 'fatal' '' 'entry name bytes are not valid UTF-8'; continue }
             if ($rawName.Length -eq 0) { continue }
+            foreach ($ch in $rawName.ToCharArray()) {
+                $code = [int]$ch
+                if (($code -lt 0x20) -or ($code -eq 0x7f)) {
+                    Add-Finding $findings 'CONT-NAME-CONTROL' 'fatal' $rawName 'entry name contains a control character'
+                    break
+                }
+            }
             if ($rawName.IndexOfAny([char[]]@('<', '>', ':', '"', '|', '?', '*')) -ge 0) { Add-Finding $findings 'CONT-NAME-RESERVED-CHAR' 'fatal' $rawName 'entry name contains a Windows reserved character' }
             $rawNonAscii = $false
             foreach ($ch in $rawName.ToCharArray()) { if ([int]$ch -gt 0x7F) { $rawNonAscii = $true; break } }
             if ($rawNonAscii -and (($raw.Flags -band 0x800) -eq 0)) { Add-Finding $findings 'CONT-NAME-ENCODING' 'fatal' $rawName 'non-ASCII entry name is not marked with the UTF-8 name flag (general-purpose bit 11)' }
+            $sizeMismatch = Get-RawLocalHeaderSizeMismatch $Path $raw
+            if ($sizeMismatch) { $rawLocalSizeMismatches[$rawName] = $sizeMismatch }
         }
         $exact = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
         $folded = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -440,6 +497,10 @@ function Test-NtlmodArchive {
             $name = [string]$entry.FullName
             $entryFatal = $false
             $meta = Get-EntryMeta $entry
+            if ($rawLocalSizeMismatches.ContainsKey($name)) {
+                Add-Finding $findings 'CONT-SIZE-MISMATCH' 'fatal' $name ([string]$rawLocalSizeMismatches[$name])
+                $entryFatal = $true
+            }
             $hasNonAsciiName = $false
             foreach ($ch in $name.ToCharArray()) { if ([int]$ch -gt 0x7F) { $hasNonAsciiName = $true; break } }
             if ($name.Length -eq 0) { Add-Finding $findings 'CONT-NAME-EMPTY' 'fatal' '' 'entry name is empty'; $entryFatal = $true }
@@ -696,13 +757,13 @@ $cases = @(
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = (New-Object byte[] 0); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'nul-name'; Expect = 'reject'; MustContainAny = @('CONT-CENTRAL-MISMATCH', 'CONT-MANIFEST-MISSING'); Build = {
+    @{ Name = 'nul-name'; Expect = 'reject'; MustContain = @('CONT-NAME-CONTROL'); Build = {
         param($Root)
         $p = Join-Path $Root 'nul-name.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = [byte[]](0x61, 0x00, 0x62); Data = (U 'x') })
         return $p
     } }
-    @{ Name = 'control-name'; Expect = 'reject'; MustContainAny = @('CONT-NAME-CONTROL', 'CONT-CENTRAL-MISMATCH', 'CONT-MANIFEST-MISSING'); Build = {
+    @{ Name = 'control-name'; Expect = 'reject'; MustContain = @('CONT-NAME-CONTROL'); Build = {
         param($Root)
         $p = Join-Path $Root 'control-name.ntlmod'
         Write-RawZip -Path $p -Items @(@{ NameBytes = (U 'ntlmod.json'); Data = $M2 }, @{ NameBytes = [byte[]](0x61, 0x01, 0x62); Data = (U 'x') })
