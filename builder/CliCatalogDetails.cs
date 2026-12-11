@@ -239,6 +239,12 @@ public static class CliCatalogDetails
         new("--watch-external", "external", "静默守候并拉起外部引擎", "run the silent watcher for external engines", 1),
         new("--web", "web", "启动本地网页界面", "start the local web interface", 1),
         new("--with", "kristal", "指定合并进宿主的插件目录", "set plugin directories to merge into the host", 2),
+        new("--workspace-open", "tool", "只读打开 Mod 工作区并输出 JSON 诊断", "read-only workspace open with JSON diagnostics", 2),
+        new("--workspace-validate", "tool", "只读校验 Mod 工作区结构并输出 JSON 诊断", "read-only workspace validation with JSON diagnostics", 2),
+        new("--workspace-config", "tool", "只读读取工作区配置与环境引用", "read-only workspace config and environment reference", 2),
+        new("--workspace-resources", "tool", "只读枚举工作区资源索引（不写缓存）", "read-only workspace resource index enumeration (never writes the cache)", 2),
+        new("--workspace-dependencies", "tool", "只读解析 Mod 依赖图并输出 JSON", "read-only mod dependency resolution with JSON output", 2),
+        new("--workspace-filter", "tool", "限定资源枚举的路径前缀", "limit resource enumeration to a path prefix", 2),
         new("--yes", "start", "对确认提示一律回答是", "answer yes to confirmation prompts", 0),
     };
 }

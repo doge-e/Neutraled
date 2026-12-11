@@ -146,7 +146,11 @@ public static class Program
         string? cliLang = null;
         for (int k = 0; k + 1 < args.Length; k++)
             if (args[k] == "--lang") cliLang = args[k + 1];
-        Lang.Init(cliLang, EffectiveGameRoot(args));
+        var workspaceCli = args.Any(a => a is "--workspace-open" or "--workspace-validate" or "--workspace-config"
+            or "--workspace-resources" or "--workspace-dependencies");
+        // A workspace query has no dependency on the installed game. In particular, do not detect a game root
+        // or read Neutraled/config.json just to choose the language for this read-only CLI surface.
+        Lang.Init(cliLang, workspaceCli ? null : EffectiveGameRoot(args));
 
         // ---- C4/P0-4 parse order: --help → pre-scan main command → (feature commands only when there is no main command) → main switch validation ----
         // --help must be handled first: otherwise `--help --gb-search x` gets grabbed by the feature scan to run a search (same class of bug as A3 F03)
@@ -208,6 +212,7 @@ public static class Program
             string? dumpTarget = null;
             string? listFilter = null;
             string? importPath = null;
+            string? workspaceFilter = null;   // --workspace-filter <prefix>: optional prefix filter of --workspace-resources
             string mapId = "";
             string mapOut = "";
             string cacheMaxMb = "";
@@ -427,6 +432,12 @@ public static class Program
                 case "--diff-verbose": diffVerbose = true; break;
                 case "--layer-from-base" when i + 1 < args.Length: cmd = "layer-from-base"; importPath = args[++i]; break;
                 case "--project-check" when i + 1 < args.Length: cmd = "project-check"; importPath = args[++i]; break;
+                case "--workspace-open" when i + 1 < args.Length: cmd = "workspace-open"; importPath = args[++i]; break;
+                case "--workspace-validate" when i + 1 < args.Length: cmd = "workspace-validate"; importPath = args[++i]; break;
+                case "--workspace-config" when i + 1 < args.Length: cmd = "workspace-config"; importPath = args[++i]; break;
+                case "--workspace-resources" when i + 1 < args.Length: cmd = "workspace-resources"; importPath = args[++i]; break;
+                case "--workspace-dependencies" when i + 1 < args.Length: cmd = "workspace-dependencies"; importPath = args[++i]; break;
+                case "--workspace-filter" when i + 1 < args.Length: workspaceFilter = args[++i]; break;
                 case "--probe-code" when i + 2 < args.Length: cmd = "probe-code"; importPath = args[++i]; probeCode = args[++i]; break;
                 case "--verify-refcopy" when i + 2 < args.Length: cmd = "verify-refcopy"; importPath = args[++i]; probeCode = args[++i]; break;
                 case "--probe-selftest": cmd = "probe-selftest"; break;
@@ -588,6 +599,13 @@ public static class Program
             if (cmd == "project-check")
                 return ProjectCheckCli.Run(importPath ?? string.Empty);
 
+            // P3-R6 (workspace CLI, D): these commands are read-only JSON commands too. They must not
+            // print the human-readable "game root" line and must not look at the game installation, so they
+            // run before EffectiveGameRoot as well.
+            if (cmd is "workspace-open" or "workspace-validate" or "workspace-config"
+                or "workspace-resources" or "workspace-dependencies")
+                return WorkspaceCli.Run(cmd, importPath ?? string.Empty, workspaceFilter);
+
             var gameRoot = EffectiveGameRoot(args);
             // builder-cli-011: when an explicit --game pointed at a nonexistent directory, read-only commands used to silently exit 0 (empty data / everything missing).
             if (!string.IsNullOrWhiteSpace(gameRootArg) && !Directory.Exists(gameRootArg))
@@ -653,6 +671,11 @@ public static class Program
                 "extract-diff" => DiffLayer.Extract(gameRoot, importPath!, chapterExplicit ? chapter : null, modName, author, baseArg, dryRun, diffOverride, diffVerbose, modForce),
                 "layer-from-base" => LayerFromBase.Extract(gameRoot, importPath!, chapterExplicit ? chapter : null, modName, author, baseArg, dryRun, 20000, diffVerbose),
                 "project-check" => ProjectCheckCli.Run(importPath ?? string.Empty),
+                // Unreachable in practice (the read-only workspace commands return before EffectiveGameRoot),
+                // kept for symmetry with --project-check so the switch stays complete.
+                "workspace-open" or "workspace-validate" or "workspace-config"
+                    or "workspace-resources" or "workspace-dependencies" =>
+                    WorkspaceCli.Run(cmd, importPath ?? string.Empty, workspaceFilter),
                 "probe-code" => CodeProbe.Dump(importPath!, probeCode!, 30),
                 "probe-selftest" => CodeProbe.SelfTest(),
                 "merge-selftest" => MergeSelfTest.Run(),

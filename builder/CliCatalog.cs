@@ -54,7 +54,8 @@ public static class CliCatalog
         "--template", "--theme-import", "--theme-list", "--theme-show", "--theme-use",
         "--ttf", "--uninstall", "--update-check", "--url", "--validate-kristal", "--verify",
         "--verify-backup", "--verify-refcopy", "--version", "--watch-autostart", "--watch-external", "--web",
-        "--with", "--yes",
+        "--with", "--workspace-config", "--workspace-dependencies", "--workspace-filter",
+        "--workspace-open", "--workspace-resources", "--workspace-validate", "--yes",
     };
 
     /// <summary>Switches that must be followed by a value (missing value → usage error, exit 2). A value starting with - counts as missing.</summary>
@@ -72,7 +73,8 @@ public static class CliCatalog
         "--out", "--pack", "--per-page", "--probe-code", "--probe-object", "--project-check", "--room", "--route-probe",
         "--phase", "--search", "--send-keys", "--send-text", "--size", "--slot",
         "--source-font", "--sprite", "--src", "--template", "--ttf", "--validate-kristal",
-        "--verify-refcopy", "--with",
+        "--verify-refcopy", "--with", "--workspace-config", "--workspace-dependencies",
+        "--workspace-filter", "--workspace-open", "--workspace-resources", "--workspace-validate",
     };
 
     /// <summary>Main command switch → internal command name (a command may have several switch aliases).</summary>
@@ -128,6 +130,11 @@ public static class CliCatalog
         ["--layer-from-base"] = "layer-from-base",
         ["--probe-code"] = "probe-code",
         ["--project-check"] = "project-check",
+        ["--workspace-open"] = "workspace-open",
+        ["--workspace-validate"] = "workspace-validate",
+        ["--workspace-config"] = "workspace-config",
+        ["--workspace-resources"] = "workspace-resources",
+        ["--workspace-dependencies"] = "workspace-dependencies",
         ["--verify-refcopy"] = "verify-refcopy",
         ["--probe-selftest"] = "probe-selftest",
         ["--merge-selftest"] = "merge-selftest",

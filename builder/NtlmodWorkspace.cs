@@ -408,7 +408,12 @@ public sealed class NtlmodWorkspace
         var read = ProjectFileReader.ReadText(metadataPath);
         if (!read.Ok)
         {
-            Add(diagnostics, NtlmodWorkspaceCodes.MetadataUnreadable, NtlmodWorkspaceSeverity.Error,
+            // Keep malformed encodings as metadata/structure errors, but expose actual file-system
+            // read failures separately so callers can map permission and I/O failures to their I/O exit.
+            var ioFailure = read.ErrorCode is ProjectFileErrorCodes.IoRead or ProjectFileErrorCodes.IoLocked;
+            Add(diagnostics,
+                ioFailure ? NtlmodWorkspaceCodes.ReadFailed : NtlmodWorkspaceCodes.MetadataUnreadable,
+                NtlmodWorkspaceSeverity.Error,
                 "workspace.json cannot be read: " + (read.ErrorMessage ?? "unknown read error"),
                 path: NtlmodWorkspaceLayout.MetadataFileName, fatal: true);
             return false;
