@@ -164,6 +164,22 @@ internal static class Program
         Console.WriteLine("fixtures-root: " + _root);
         try
         {
+            // This harness compiles the real serializer into a private test process.
+            // Limit nesting for just this call so a valid nested value fails during snapshot writing.
+            var source = new NtlmodWorkspaceMetadata { SchemaVersion = 1, WorkspaceId = "snapshot-test", DisplayName = "Snapshot" };
+            source.UnknownFields["nested"] = "{\"value\":1}";
+            var options = NtlmodVersionMetadataText.WriteOptions;
+            var originalDepth = options.MaxDepth;
+            try
+            {
+                options.MaxDepth = 1;
+                var failed = RegistryWithUpgrade().Migrate(source, 2);
+                Check(!failed.Ok && HasCode(failed, NtlmodVersionCodes.MigrationSnapshotFailed)
+                    && failed.SnapshotText is null && failed.SnapshotSha256 is null && failed.MigratedText is null
+                    && failed.AppliedSteps.Count == 0 && source.SchemaVersion == 1 && source.UnknownFields["nested"] == "{\"value\":1}",
+                    "migrate/snapshot-failed", Dump(failed));
+            }
+            finally { options.MaxDepth = originalDepth; }
             RunSchemaSupportTests();
             RunRegistryTests();
             RunMigrationGateTests();
@@ -173,7 +189,6 @@ internal static class Program
             RunWriterTests();
             RunWriterFaultTests();
             RunReadOnlyTests();
-            Skip("migrate/snapshot-failed", "cannot be injected through the public API: UnknownFields is a concrete Dictionary and serialization of a metadata instance cannot be made to fail");
         }
         catch (Exception ex)
         {

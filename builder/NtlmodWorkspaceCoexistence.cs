@@ -86,6 +86,7 @@ public static class NtlmodWorkspaceCoexistenceAnalyzer
     {
         var diagnostics = new List<NtlmodWorkspaceCoexistenceDiagnostic>();
         var usable = new List<NtlmodWorkspaceMod>();
+        var identities = new List<NtlmodWorkspaceMod>();
         var priorities = new Dictionary<string, int>(StringComparer.Ordinal);
 
         if (mods is null)
@@ -103,6 +104,12 @@ public static class NtlmodWorkspaceCoexistenceAnalyzer
                         "workspace Mod collection contains a null entry");
                     continue;
                 }
+
+                // Workspace.Open marks both directories unusable when validated manifests
+                // share an identity. Retain this evidence only for identity diagnostics.
+                if ((mod.Ok || mod.ManifestResult is { Ok: true } read && ReferenceEquals(read.Manifest, mod.Manifest))
+                    && !string.IsNullOrWhiteSpace(mod.Id) && !string.IsNullOrWhiteSpace(mod.DirectoryName))
+                    identities.Add(mod);
 
                 if (!mod.Ok || mod.Manifest is null || string.IsNullOrWhiteSpace(mod.DirectoryName)
                     || string.IsNullOrWhiteSpace(mod.Id))
@@ -137,7 +144,7 @@ public static class NtlmodWorkspaceCoexistenceAnalyzer
             }
         }
 
-        var identityGroups = usable
+        var identityGroups = identities
             .GroupBy(m => m.Id, IdentityComparer)
             .Where(g => g.Select(m => m.DirectoryName).Distinct(StringComparer.Ordinal).Count() > 1)
             .OrderBy(g => g.Key, IdentityComparer)

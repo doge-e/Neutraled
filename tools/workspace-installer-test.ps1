@@ -36,6 +36,8 @@ using System.Reflection;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Neutraled.Builder;
+using System.Text.Json.Nodes;
+using System.Security.Cryptography;
 
 internal static class Program
 {
@@ -50,9 +52,9 @@ internal static class Program
         Directory.CreateDirectory(scratch);
         try { Run(); }
         catch (Exception ex) { Check(false, "harness exception", ex.ToString()); }
-        Console.WriteLine($"CHECKS {checks}; FAILURES {failures}; SKIPPED {skips}");
         try { Directory.Delete(scratch, true); }
-        catch (Exception ex) { Console.WriteLine("CLEANUP BLOCKED: " + ex.Message); }
+        catch (Exception ex) { Check(false, "fixture cleanup", ex.Message); }
+        Console.WriteLine($"CHECKS {checks}; FAILURES {failures}; SKIPPED {skips}");
         return failures == 0 ? 0 : 1;
     }
 
@@ -63,6 +65,11 @@ internal static class Program
         var v2 = Package("test-mod", "2.0.0", "version-two");
         var otherId = Package("other-id", "1.0.0", "wrong-identity");
         var missingResource = PackageMissingResource();
+
+        TestBarrier(v1, v2);
+        TestInvalidJournal(v1, v2);
+        TestLockedReplacement(v1, v2);
+        TestInterruptedRollback(v1, v2);
 
         var committedRoot = Workspace("committed-boundary");
         Check(NtlmodWorkspaceInstaller.Install(committedRoot, v1).Ok, "committed-boundary fixture initial install");
@@ -214,6 +221,256 @@ internal static class Program
             "package with missing required resource is rejected before publication", Codes(missingResourceResult));
     }
 
+    private static string Transactions(string root) => Path.Combine(root, ".ntl", "installer", "transactions");
+    private static string Receipt(string root) => Path.Combine(root, ".ntl", "installer", "receipts", "test-mod.json");
+    private static string Target(string root) => Path.Combine(root, "mods", "test-mod");
+    private static string Journal(string root) => Path.Combine(Directory.GetDirectories(Transactions(root)).Single(), "journal.json");
+    private static string Tree(string root) => !Directory.Exists(root) ? "<absent>" :
+        string.Join("\n", Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
+            .OrderBy(p => p, StringComparer.Ordinal).Select(p => Path.GetRelativePath(root, p) + "|" +
+                (Directory.Exists(p) ? "dir" : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))))));
+
+    private static NtlmodWorkspaceInstallResult WithFault(Action<string> hook, Func<NtlmodWorkspaceInstallResult> run)
+    {
+        SetFault(hook);
+        try { return run(); }
+        finally { SetFault(null); }
+    }
+
+    private static void TestBarrier(string v1, string v2)
+    {
+        foreach (var op in new[] { "install", "update", "uninstall" })
+        foreach (var mode in new[] { "before", "rollback-fails", "after", "cleanup-fails" })
+        {
+            var label = "barrier/" + op + "/" + mode;
+            var root = Workspace(op + "-" + mode);
+            if (op != "install" && !NtlmodWorkspaceInstaller.Install(root, v1).Ok) throw new Exception("fixture setup");
+            var before = Tree(root);
+            var priorTarget = Tree(Target(root));
+            var beforeCommit = mode is "before" or "rollback-fails";
+            var pending = mode is "rollback-fails" or "cleanup-fails";
+            var point = beforeCommit ? "before-commit-replace" : "committed";
+            bool reached = false;
+            string? inFlight = null;
+            var result = WithFault(p =>
+            {
+                if (p == point)
+                {
+                    reached = true;
+                    var journal = Journal(root);
+                    var dir = Path.GetDirectoryName(journal)!;
+                    var state = JsonNode.Parse(File.ReadAllText(journal))!["state"]!.GetValue<string>();
+                    Check(state == (beforeCommit ? "receipt-published" : "committed")
+                        && Directory.GetFiles(dir, "journal.json.tmp-*").Length == (beforeCommit ? 1 : 0)
+                        && Tree(Path.Combine(dir, "old")) == priorTarget && !Directory.Exists(Path.Combine(dir, "new")),
+                        label + "/published-state-and-backup");
+                    Check(op == "uninstall" ? !Directory.Exists(Target(root)) && !File.Exists(Receipt(root)) :
+                        ReadPayload(root, "test-mod") == "version-two" && File.ReadAllText(Receipt(root)).Contains("2.0.0")
+                        && File.ReadAllText(Path.Combine(Target(root), "ntlmod.json")).Contains("2.0.0"),
+                        label + "/live-files-and-receipt");
+                    inFlight = Tree(Target(root)) + File.ReadAllText(journal) +
+                        (File.Exists(Receipt(root)) ? File.ReadAllText(Receipt(root)) : "");
+                    if (mode != "cleanup-fails") throw new IOException("simulated " + point);
+                }
+                if ((mode == "rollback-fails" && p == "rollback") || (mode == "cleanup-fails" && p == "cleanup"))
+                    throw new IOException("simulated " + p);
+            }, () => op switch
+            {
+                "install" => NtlmodWorkspaceInstaller.Install(root, v2),
+                "update" => NtlmodWorkspaceInstaller.Update(root, "test-mod", v2),
+                _ => NtlmodWorkspaceInstaller.Uninstall(root, "test-mod")
+            });
+            Check(reached && result.ExitCode == (mode == "after" ? 0 : 3) && result.Changed == !beforeCommit
+                && result.Recovered == (mode == "before")
+                && Has(result, NtlmodWorkspaceInstallerCodes.PostCommitInterruption) == (mode == "after")
+                && Has(result, NtlmodWorkspaceInstallerCodes.RecoveryRequired) == pending
+                && Has(result, NtlmodWorkspaceInstallerCodes.RecoveryFailed) == pending
+                && Has(result, NtlmodWorkspaceInstallerCodes.IoFailure) == beforeCommit, label + "/outcome", Codes(result));
+            if (pending)
+            {
+                var j = Journal(root);
+                Check(Tree(Path.Combine(Path.GetDirectoryName(j)!, "old")) == priorTarget && inFlight ==
+                    Tree(Target(root)) + File.ReadAllText(j) + (File.Exists(Receipt(root)) ? File.ReadAllText(Receipt(root)) : ""),
+                    label + "/failed-recovery-preserves-journal-backup-and-live-state");
+            }
+            var retry = NtlmodWorkspaceInstaller.Recover(root);
+            Check(retry.Ok && !retry.Changed && retry.Recovered == pending && Tree(Transactions(root)) == "",
+                label + "/retry-and-scratch", Codes(retry));
+            if (beforeCommit)
+            {
+                // A first attempted installation may leave only installer infrastructure.
+                Check(op == "install" ? !Directory.Exists(Target(root)) && !File.Exists(Receipt(root)) : Tree(root) == before,
+                    label + "/original-tree-restored");
+            }
+            else
+            {
+                Check(op == "uninstall" ? !Directory.Exists(Target(root)) && !File.Exists(Receipt(root)) :
+                    ReadPayload(root, "test-mod") == "version-two" && NtlmodWorkspaceInstaller.Update(root, "test-mod", v2) is { Ok: true, Changed: false },
+                    label + "/committed-result-retained");
+            }
+        }
+    }
+
+    private static void TestLockedReplacement(string v1, string v2)
+    {
+        if (!OperatingSystem.IsWindows()) { skips++; Console.WriteLine("SKIP Windows share-delete denial"); return; }
+        var root = Workspace("locked-journal-replacement");
+        if (!NtlmodWorkspaceInstaller.Install(root, v1).Ok) throw new Exception("locked-journal setup");
+        var before = Tree(root);
+        var initial = Tree(Target(root));
+        var receipt = File.ReadAllBytes(Receipt(root));
+        FileStream? held = null;
+        try
+        {
+            // Let File.Move itself fail. FileShare.Read permits recovery to re-read the
+            // journal but denies both its atomic replacement and final deletion.
+            var denied = WithFault(point =>
+            {
+                if (point == "before-commit-replace")
+                    held = File.Open(Journal(root), FileMode.Open, FileAccess.Read, FileShare.Read);
+            }, () => NtlmodWorkspaceInstaller.Update(root, "test-mod", v2));
+            Check(held != null && !denied.Ok && !denied.Changed && !denied.Recovered
+                && Has(denied, NtlmodWorkspaceInstallerCodes.IoFailure) && Has(denied, NtlmodWorkspaceInstallerCodes.RecoveryRequired)
+                && !Has(denied, NtlmodWorkspaceInstallerCodes.PostCommitInterruption),
+                "journal/real-replace-denied", Codes(denied));
+            var j = Journal(root);
+            Check(JsonNode.Parse(File.ReadAllText(j))!["state"]!.GetValue<string>() == "receipt-published"
+                && Tree(Target(root)) == initial && File.ReadAllBytes(Receipt(root)).SequenceEqual(receipt)
+                && Directory.GetFileSystemEntries(Path.GetDirectoryName(j)!).Single() == j,
+                "journal/real-replace-restored-original-before-cleanup-retry");
+        }
+        finally { held?.Dispose(); }
+        var retry = NtlmodWorkspaceInstaller.Recover(root);
+        Check(retry.Ok && retry.Recovered && Tree(root) == before, "journal/real-replace-cleanup-retried", Codes(retry));
+    }
+
+    private static void TestInterruptedRollback(string v1, string v2)
+    {
+        if (!OperatingSystem.IsWindows()) { skips++; Console.WriteLine("SKIP Windows receipt lock"); return; }
+        var root = Workspace("locked-rollback-receipt");
+        if (!NtlmodWorkspaceInstaller.Install(root, v1).Ok) throw new Exception("rollback setup");
+        var before = Tree(root);
+        var prior = Tree(Target(root));
+        FileStream? held = null;
+        try
+        {
+            var blocked = WithFault(point =>
+            {
+                if (point != "before-commit-replace") return;
+                held = File.Open(Receipt(root), FileMode.Open, FileAccess.Read, FileShare.Read);
+                throw new IOException("commit interrupted with locked receipt");
+            }, () => NtlmodWorkspaceInstaller.Update(root, "test-mod", v2));
+            var j = Journal(root);
+            var tx = Path.GetDirectoryName(j)!;
+            Check(!blocked.Ok && !blocked.Changed && !blocked.Recovered && Has(blocked, NtlmodWorkspaceInstallerCodes.RecoveryRequired)
+                && JsonNode.Parse(File.ReadAllText(j))!["state"]!.GetValue<string>() == "receipt-published"
+                && Tree(Target(root)) == prior && !Directory.Exists(Path.Combine(tx, "old"))
+                && File.ReadAllText(Receipt(root)).Contains("2.0.0")
+                && File.ReadAllText(Path.Combine(tx, "new", "assets", "shared.txt")) == "version-two",
+                "rollback/receipt-blocked-after-old-tree-restored", Codes(blocked));
+        }
+        finally { held?.Dispose(); }
+        var retry = NtlmodWorkspaceInstaller.Recover(root);
+        Check(retry.Ok && retry.Recovered && Tree(root) == before, "rollback/retry-restores-receipt-and-cleans-stage", Codes(retry));
+    }
+
+    private static void TestInvalidJournal(string v1, string v2)
+    {
+        var root = Workspace("invalid-journals");
+        if (!NtlmodWorkspaceInstaller.Install(root, v1).Ok) throw new Exception("journal fixture");
+        var pristine = Tree(root);
+        var blocked = WithFault(p =>
+        {
+            if (p is "before-commit-replace" or "rollback") throw new IOException(p);
+        }, () => NtlmodWorkspaceInstaller.Update(root, "test-mod", v2));
+        Check(!blocked.Ok && !blocked.Recovered && Has(blocked, NtlmodWorkspaceInstallerCodes.RecoveryRequired),
+            "journal/fixture-requires-recovery", Codes(blocked));
+        var path = Journal(root);
+        var original = File.ReadAllText(path);
+        var backup = Path.Combine(Path.GetDirectoryName(path)!, "old");
+        var oldFile = Path.Combine(backup, "assets", "shared.txt");
+        void Refuse(string name, string code = NtlmodWorkspaceInstallerCodes.TransactionInvalid)
+        {
+            var before = Tree(root);
+            var denied = NtlmodWorkspaceInstaller.Recover(root);
+            Check(!denied.Ok && !denied.Changed && !denied.Recovered && denied.ExitCode == 3
+                && denied.Diagnostics.Any(d => d.Code == code && d.Fatal) && Tree(root) == before, "journal/" + name, Codes(denied));
+        }
+        void Mutate(string name, Action<JsonNode> edit)
+        {
+            var doc = JsonNode.Parse(original)!;
+            edit(doc);
+            File.WriteAllText(path, doc.ToJsonString());
+            Refuse(name);
+        }
+        Mutate("old-flag-without-receipt", j => j["oldReceipt"] = null);
+        Mutate("unexpected-old", j => j["oldReceiptExisted"] = false);
+        Mutate("missing-flag", j => j.AsObject().Remove("oldReceiptExisted"));
+        Mutate("update-without-new", j => j["newReceipt"] = null);
+        Mutate("install-with-old", j => j["operation"] = "install");
+        Mutate("uninstall-with-new", j => j["operation"] = "uninstall");
+        Mutate("uninstall-publishing", j => { j["operation"] = "uninstall"; j["newReceipt"] = null; j["state"] = "publishing"; });
+        Mutate("uninstall-new-moved", j => { j["operation"] = "uninstall"; j["newReceipt"] = null; j["state"] = "new-moved"; });
+        Mutate("install-old-moved", j => { j["operation"] = "install"; j["oldReceipt"] = null; j["oldReceiptExisted"] = false; j["state"] = "old-moved"; });
+        Mutate("wrong-id", j => j["oldReceipt"]!["modId"] = "other-id");
+        Mutate("wrong-new-id", j => j["newReceipt"]!["modId"] = "other-id");
+        Mutate("downgrade", j => j["oldReceipt"]!["version"] = "9.0.0");
+        Mutate("bad-version", j => j["oldReceipt"]!["version"] = "not-semver");
+        Mutate("null-sha", j => j["oldReceipt"]!["files"]![0]!["sha256"] = null);
+        Mutate("bad-sha", j => j["oldReceipt"]!["files"]![0]!["sha256"] = new string('z', 64));
+        Mutate("bad-length", j => j["oldReceipt"]!["files"]![0]!["length"] = -1);
+        Mutate("unsafe-file", j => j["oldReceipt"]!["files"]![0]!["path"] = "../escape");
+        Mutate("missing-parent", j => j["oldReceipt"]!["directories"]!.AsArray().Clear());
+        Mutate("case-alias", j => j["oldReceipt"]!["directories"]!.AsArray().Add("ASSETS"));
+        Mutate("file-dir-collision", j => j["newReceipt"]!["directories"]!.AsArray().Add("ntlmod.json"));
+        Mutate("empty-inventory", j => j["newReceipt"]!["files"]!.AsArray().Clear());
+        Mutate("wrong-target", j => j["targetRelative"] = "mods/other-id");
+        Mutate("wrong-receipt", j => j["receiptRelative"] = ".ntl/installer/receipts/other-id.json");
+        Mutate("wrong-tx", j => j["id"] = Guid.NewGuid().ToString("N"));
+        File.WriteAllText(path, "{\"state\":\"committed\"," + original[1..]);
+        Refuse("duplicate-key");
+        File.WriteAllText(path, "{");
+        Refuse("broken-json");
+        File.Delete(path);
+        Refuse("missing-journal");
+        File.WriteAllText(path, original);
+        var stage = Path.Combine(Path.GetDirectoryName(path)!, "new");
+        var beforeLink = Tree(root);
+        if (OperatingSystem.IsWindows() && TryCreateJunction(stage, backup, out _))
+        {
+            try
+            {
+                var deniedLink = NtlmodWorkspaceInstaller.Recover(root);
+                Check(!deniedLink.Ok && Has(deniedLink, NtlmodWorkspaceInstallerCodes.RecoveryFailed)
+                    && Directory.Exists(stage), "journal/reparse-stage-points-to-only-backup", Codes(deniedLink));
+            }
+            finally { Directory.Delete(stage); }
+            Check(Tree(root) == beforeLink, "journal/reparse-stage-all-trees-preserved");
+        }
+        else { skips++; Console.WriteLine("SKIP journal/reparse-stage: Windows junction unavailable"); }
+        var pristineBackup = File.ReadAllBytes(oldFile);
+        File.WriteAllText(oldFile, "corrupt");
+        Refuse("tampered-only-backup", NtlmodWorkspaceInstallerCodes.RecoveryFailed);
+        File.WriteAllBytes(oldFile, pristineBackup);
+        var receipt = File.ReadAllText(Receipt(root));
+        File.WriteAllText(Receipt(root), receipt.Replace("2.0.0", "2.1.0"));
+        Refuse("foreign-receipt", NtlmodWorkspaceInstallerCodes.RecoveryFailed);
+        File.WriteAllText(Receipt(root), receipt);
+        File.WriteAllText(Receipt(root), JsonNode.Parse(original)!["oldReceipt"]!.ToJsonString());
+        Refuse("receipt-published-with-stale-receipt", NtlmodWorkspaceInstallerCodes.RecoveryFailed);
+        File.WriteAllText(Receipt(root), receipt);
+        var snapshot = Tree(root);
+        using (var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var denied = NtlmodWorkspaceInstaller.Recover(root);
+            Check(!denied.Ok && denied.Diagnostics.Any(d => d.Fatal && d.Code == NtlmodWorkspaceInstallerCodes.TransactionInvalid),
+                "journal/locked-journal-refused", Codes(denied));
+        }
+        Check(Tree(root) == snapshot, "journal/locked-no-mutation");
+        var retry = NtlmodWorkspaceInstaller.Recover(root);
+        Check(retry.Ok && retry.Recovered && Tree(root) == pristine, "journal/restored-exact-original-after-repair", Codes(retry));
+    }
+
     private static int CrashWorker(string[] args)
     {
         var root = args[1];
@@ -263,6 +520,15 @@ internal static class Program
         Check(!result.Ok && Has(result, NtlmodWorkspaceInstallerCodes.ReparsePoint) && File.ReadAllText(Path.Combine(outside, "marker.txt")) == "outside"
             && !File.Exists(Path.Combine(outside, "assets", "shared.txt")),
             "installer refuses a reparse stage directory without writing outside", Codes(result));
+        var junction = Path.Combine(Path.GetDirectoryName(Journal(root))!, "new");
+        Check(Has(result, NtlmodWorkspaceInstallerCodes.RecoveryRequired) &&
+            File.GetAttributes(junction).HasFlag(FileAttributes.ReparsePoint), "stage-reparse/preserved-for-review");
+        // Remove only the junction this test placed, then let the installer clean its transaction.
+        Directory.Delete(junction);
+        var retry = NtlmodWorkspaceInstaller.Recover(root);
+        Check(retry.Ok && retry.Recovered && Tree(Transactions(root)) == "" && !Directory.Exists(Target(root))
+            && !File.Exists(Receipt(root)) && File.ReadAllText(Path.Combine(outside, "marker.txt")) == "outside",
+            "stage-reparse/retry-after-removing-junction", Codes(retry));
     }
 
     private static bool TryCreateJunction(string link, string target, out string detail)
