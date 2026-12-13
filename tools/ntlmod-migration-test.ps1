@@ -90,6 +90,9 @@ try {
     <Compile Include="__REPO_ROOT__\builder\NtlmodManifestValidation.cs" Link="NtlmodManifestValidation.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodContainer.cs" Link="NtlmodContainer.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodLegacyMigration.cs" Link="NtlmodLegacyMigration.cs" />
+    <Compile Include="__REPO_ROOT__/builder/NtlmodArchiveIo.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCoordination.cs" />
+    <Compile Include="__REPO_ROOT__/builder/InstallerPaths.cs" />
     <Compile Include="Program.cs" />
     <EmbeddedResource Include="__REPO_ROOT__\docs\contracts\schemas\ntlmod-manifest.schema.json" LogicalName="Neutraled.Builder.Schemas.ntlmod-manifest.schema.json" />
   </ItemGroup>
@@ -370,6 +373,11 @@ Check(tryOk && tryError is null && File.Exists(tryTarget), "metadata: TryWriteCa
 string authorsJson = """{"id":"authors.mod","name":"Authors Mod","author":"Old Author","authors":["New Author"],"version":"1.0.0"}""";
 NtlmodMigrationPlan authors = Migrate(MakeZipText("authors", ("mod.json", authorsJson)));
 Check(authors.Status == NtlmodMigrationStatus.Appliable, "authors: status is Appliable", Describe(authors));
+Check(authors.HasCode(NtlmodMigrationCodes.AuthorPrecedence), "authors: competing author field has a diagnostic");
+var multiple = Migrate(MakeZipText("authors-many",
+    ("mod.json", """{"id":"many.mod","name":"Many","authors":["A","B"],"version":"1.0.0"}""")));
+Check(multiple.Status == NtlmodMigrationStatus.Warning && multiple.HasCode(NtlmodMigrationCodes.AdditionalAuthors),
+    "authors: additional authors require review");
 Check(authors.Manifest?.Author?.Name == "New Author", "authors: authors[0] takes precedence over author",
     authors.Manifest?.Author?.Name ?? "null");
 
@@ -571,6 +579,51 @@ Check(!File.Exists(createFailureTarget) && TempArtifacts(atomicRoot).Length == 0
     "atomic: a temp-file creation failure leaves no target and no temp file");
 Check(File.ReadAllText(bystanderTarget) == "bystander content" && ShaFile(zipMetadata) == createFailureSourceSha,
     "atomic: a temp-file creation failure leaves existing files and the source container unchanged");
+
+// A CreateNew collision is not proof of ownership. Failure must preserve the other creator.
+string? collisionPath = null;
+try
+{
+    HookSet("CreateNew", new Func<string, FileStream>(path =>
+    {
+        collisionPath = path;
+        File.WriteAllText(path, "external creator");
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }));
+    var collision = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, createFailureTarget);
+    Check(!collision.Ok && !File.Exists(createFailureTarget) && File.Exists(collisionPath)
+        && File.ReadAllText(collisionPath) == "external creator", "atomic: temp name collision preserved");
+}
+finally
+{
+    RestoreHooks();
+    if (File.Exists(collisionPath)) File.Delete(collisionPath);
+}
+
+string? swappedPath = null;
+try
+{
+    HookSet("Publish", new Action<string, string>((temporary, _) =>
+    {
+        swappedPath = temporary;
+        File.Delete(temporary);
+        File.WriteAllText(temporary, "replacement");
+        throw new IOException("injected temporary replacement");
+    }));
+    var swapped = NtlmodLegacyManifestMigrator.WriteCandidate(metadata, createFailureTarget);
+    Check(!swapped.Ok && !File.Exists(createFailureTarget) && File.Exists(swappedPath)
+        && File.ReadAllText(swappedPath) == "replacement", "atomic: replaced temporary file preserved");
+}
+finally
+{
+    RestoreHooks();
+    if (File.Exists(swappedPath)) File.Delete(swappedPath);
+}
+
+var editedPlan = new NtlmodMigrationPlan { Status = NtlmodMigrationStatus.Appliable, CandidateBytes = "{}"u8.ToArray() };
+var edited = NtlmodLegacyManifestMigrator.WriteCandidate(editedPlan, createFailureTarget);
+Check(!edited.Ok && edited.Code == NtlmodMigrationCodes.OutputNotAppliable && !File.Exists(createFailureTarget),
+    "atomic: do not publish a plan whose candidate is invalid");
 
 // --- cleanup failures never mask the original error -----------------------------------------
 string cleanupFailureDir = Path.Combine(atomicRoot, "cleanup-failure");

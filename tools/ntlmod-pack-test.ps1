@@ -79,7 +79,10 @@ try {
     <Compile Include="__REPO_ROOT__\builder\NtlmodManifestValidation.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodContainer.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodArchiveIo.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCoordination.cs" />
+    <Compile Include="__REPO_ROOT__/builder/NtlmodPackageResources.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodPack.cs" />
+    <Compile Include="__REPO_ROOT__\builder\InstallerPaths.cs" />
     <Compile Include="Program.cs" />
     <EmbeddedResource Include="__REPO_ROOT__\docs\contracts\schemas\ntlmod-manifest.schema.json" LogicalName="Neutraled.Builder.Schemas.ntlmod-manifest.schema.json" />
   </ItemGroup>
@@ -165,6 +168,24 @@ internal static class Program
         LimitFailures(root);
         ReparseFailures(root);
         VerificationCleanup(root);
+        var sample = MakeMod(root, "tamper", Manifest("a"), ("a", "byte"));
+        var output = Path.Combine(NewCase(root, "out-tamper"), "release.ntlmod");
+        string? changed = null;
+        NtlmodPack.OnBeforePublish = temporary =>
+        {
+            changed = temporary;
+            File.WriteAllText(temporary, "foreign");
+        };
+        try
+        {
+            var rejected = Pack(sample, output);
+            Check(!rejected.Ok && !rejected.OutputCreated && !File.Exists(output)
+                && rejected.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.PackVerify),
+                "pack/tamper-rejected", Dump(rejected));
+            Check(changed != null && File.Exists(changed) && File.ReadAllText(changed) == "foreign",
+                "pack/tamper-preserved");
+        }
+        finally { NtlmodPack.OnBeforePublish = null; }
     }
 
     private static void ValidAndDeterministic(string root)

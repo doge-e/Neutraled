@@ -572,6 +572,7 @@ public static class NtlmodMigrationWriter
 {
     /// <summary>Fault-injection hook called with the temporary file path just before publishing.</summary>
     internal static Action<string>? OnBeforePublish = null;
+    internal static Action<string>? OnAfterPublish = null;
 
     /// <summary>Fault-injection hook called before deleting a leftover temporary file.</summary>
     internal static Action<string>? OnBeforeCleanup = null;
@@ -591,6 +592,13 @@ public static class NtlmodMigrationWriter
             return Result(false, targetPath, false, null, null, diagnostics);
         }
 
+        using var lease = WorkspaceCoordination.TryEnterWrite(normalizedRoot);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(normalizedRoot))
+        {
+            Add(diagnostics, lease == null ? "VER-BUSY" : NtlmodVersionCodes.MigrationRootInvalid,
+                NtlmodVersionSeverity.Error, "workspace busy or unsafe parent", fatal: true);
+            return Result(false, targetPath, false, null, null, diagnostics);
+        }
         if (!CheckRoot(normalizedRoot, diagnostics))
             return Result(false, targetPath, false, null, null, diagnostics);
 
@@ -621,7 +629,7 @@ public static class NtlmodMigrationWriter
         }
 
         var intendedSha = NtlmodVersionMetadataText.Sha256Hex(text);
-        var coreOk = WriteCore(normalizedRoot, targetPath, metadata, text, overwrite, targetExisted,
+        var coreOk = WriteCore(normalizedRoot, targetPath, metadata, text, overwrite, targetExisted, originalSha,
             diagnostics, out var publishedSha);
         return Result(coreOk, targetPath, coreOk && !targetExisted, originalSha,
             coreOk ? (publishedSha ?? intendedSha) : null, diagnostics);
@@ -749,10 +757,11 @@ public static class NtlmodMigrationWriter
     }
 
     private static bool WriteCore(string root, string targetPath, NtlmodWorkspaceMetadata metadata,
-        string text, bool overwrite, bool targetExisted, List<NtlmodVersionDiagnostic> diagnostics,
+        string text, bool overwrite, bool targetExisted, string? originalSha, List<NtlmodVersionDiagnostic> diagnostics,
         out string? publishedSha)
     {
         publishedSha = null;
+        using var publication = new WorkspaceCandidate();
         string? temporaryPath = null;
         try
         {
@@ -762,14 +771,7 @@ public static class NtlmodMigrationWriter
             try
             {
                 var bytes = NtlmodVersionMetadataText.Utf8NoBom.GetBytes(text);
-                using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
-                           FileShare.None))
-                {
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(flushToDisk: true);
-                    if (stream.Length != bytes.Length)
-                        throw new IOException("temporary workspace.json length mismatch after flush");
-                }
+                publication.Write(temporaryPath, bytes);
             }
             catch (Exception ex)
             {
@@ -816,8 +818,16 @@ public static class NtlmodMigrationWriter
 
             try
             {
-                File.Move(temporaryPath, targetPath, overwrite);
+                if (NtlmodArchivePaths.TrySha256Hex(temporaryPath) != NtlmodVersionMetadataText.Sha256Hex(text)
+                    || (targetExisted && (originalSha == null || NtlmodArchivePaths.TrySha256Hex(targetPath) != originalSha)))
+                {
+                    Add(diagnostics, NtlmodVersionCodes.MigrationValidationFailed, NtlmodVersionSeverity.Error,
+                        "candidate or original changed before publication", fatal: true);
+                    return false;
+                }
+                publication.Publish(targetPath, overwrite && targetExisted);
                 temporaryPath = null;
+                OnAfterPublish?.Invoke(targetPath);
             }
             catch (IOException ex)
             {
@@ -856,7 +866,7 @@ public static class NtlmodMigrationWriter
         finally
         {
             if (temporaryPath is not null)
-                CleanupTemporary(temporaryPath, diagnostics);
+                CleanupTemporary(temporaryPath, diagnostics, publication);
         }
     }
 
@@ -896,7 +906,7 @@ public static class NtlmodMigrationWriter
         return NtlmodVersionWorkspaceProbe.TryValidateDowngradedCopy(text, metadata, diagnostics);
     }
 
-    private static void CleanupTemporary(string temporaryPath, List<NtlmodVersionDiagnostic> diagnostics)
+    private static void CleanupTemporary(string temporaryPath, List<NtlmodVersionDiagnostic> diagnostics, WorkspaceCandidate publication)
     {
         if (!File.Exists(temporaryPath)) return;
         var hook = OnBeforeCleanup;
@@ -916,7 +926,7 @@ public static class NtlmodMigrationWriter
         }
         try
         {
-            File.Delete(temporaryPath);
+            publication.Discard();
         }
         catch (Exception ex)
         {

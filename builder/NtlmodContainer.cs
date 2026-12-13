@@ -750,11 +750,24 @@ public static class NtlmodContainerReader
         // the raw central-directory bytes for exact duplicates and on the normalized (lower-case) form
         // for case-insensitive collisions, so the two diagnostics stay distinguishable.
         var exact = new Dictionary<string, NtlmodContainerEntry>(StringComparer.Ordinal);
-        var caseFold = new Dictionary<string, string>(StringComparer.Ordinal);
+        var caseFold = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var fileNames = entries.Where(e => e.Kind == NtlmodContainerEntryKind.File)
+            .Select(e => e.NormalizedName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
         {
             var raw = entry.RawName;
             var folded = entry.NormalizedName;
+            // A file cannot also be the implicit parent of another entry, in either ZIP order.
+            if (folded.Length <= limits.MaxEntryPathLength)
+            {
+                for (int slash = folded.IndexOf('/'); slash >= 0; slash = folded.IndexOf('/', slash + 1))
+                {
+                    if (!fileNames.Contains(folded[..slash])) continue;
+                    entry.Diagnostics.Add(Fatal("CONT-FILE-PARENT", raw, "entry has a regular file as parent"));
+                    diagnostics.Add(entry.Diagnostics[^1]);
+                    break;
+                }
+            }
             if (exact.ContainsKey(raw))
             {
                 entry.Diagnostics.Add(Fatal(NtlmodContainerCodes.DupPath, raw, "duplicate entry path"));

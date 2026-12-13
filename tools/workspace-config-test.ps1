@@ -111,6 +111,9 @@ try {
     <Compile Include="__REPO_ROOT__\builder\NtlmodManifest.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodManifestValidation.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodArchiveIo.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCoordination.cs" />
+    <Compile Include="__REPO_ROOT__/builder/InstallerPaths.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCandidate.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodWorkspaceModel.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodWorkspace.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodWorkspaceConfig.cs" />
@@ -495,6 +498,27 @@ internal static class Program
         Check(!cleaned.Ok && HasCode(cleaned, WriteFailed), "inject/cleanup reports CFG-WRITE-FAILED", DumpSave(cleaned));
         Check(HasCode(cleaned, CleanupFailed), "inject/cleanup reports CFG-CLEANUP-FAILED", Codes(cleaned.Diagnostics));
         Check(TemporaryFiles(Path.Combine(cleanupRoot, ".ntl")).Length == 0, "inject/cleanup still removes the temporary file");
+
+        string? tampered = null;
+        NtlmodWorkspaceConfigService.OnBeforePublish = temporary =>
+        {
+            tampered = temporary;
+            File.WriteAllText(temporary, "tampered", Utf8NoBom);
+        };
+        try
+        {
+            var rejected = SaveConfig(lockRoot, ConfigFor("ws-lock", "Changed"), overwrite: true);
+            Check(!rejected.Ok && HasCode(rejected, WriteFailed)
+                && File.ReadAllBytes(lockTarget).SequenceEqual(lockBytes),
+                "inject/tamper rejected before replace", DumpSave(rejected));
+            Check(HasCode(rejected, CleanupFailed) && tampered != null && File.Exists(tampered)
+                && File.ReadAllText(tampered) == "tampered",
+                "inject/tamper preserved unknown bytes", DumpSave(rejected));
+        }
+        finally
+        {
+            NtlmodWorkspaceConfigService.OnBeforePublish = null;
+        }
 
         var recoveredRoot = NewDir("inject/recovered");
         var recovered = SaveConfig(recoveredRoot, ConfigFor("ws-recovered", "Recovered"));

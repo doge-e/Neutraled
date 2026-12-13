@@ -209,56 +209,60 @@ public sealed class NtlmodDependencyGraph
         var path = new List<string>();
         var pathIndex = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        foreach (var start in _nodes.Keys)
-        {
-            if (state.TryGetValue(start, out var known) && known != 0) continue;
-            Visit(start);
-        }
-
-        return cycles;
-
-        void Visit(string id)
+        // A long, acyclic chain can exhaust the CLR stack before a cycle is ever reached.
+        // Save each next-neighbour index explicitly, preserving the original DFS order.
+        var frames = new Stack<(string Id, int Next)>();
+        void Push(string id)
         {
             state[id] = 1;
             pathIndex[id] = path.Count;
             path.Add(id);
-
-            foreach (var next in _forward[id])
+            frames.Push((id, 0));
+        }
+        foreach (var start in _nodes.Keys)
+        {
+            if (state.ContainsKey(start)) continue;
+            Push(start);
+            while (frames.TryPop(out var frame))
             {
-                if (!state.TryGetValue(next, out var nextState) || nextState == 0)
+                var (id, offset) = frame;
+                if (offset == _forward[id].Count)
                 {
-                    state[next] = 0;
-                    Visit(next);
+                    state[id] = 2;
+                    path.RemoveAt(path.Count - 1);
+                    pathIndex.Remove(id);
+                    continue;
                 }
+                frames.Push((id, offset + 1));
+                var next = _forward[id][offset];
+                if (!state.TryGetValue(next, out var nextState)) Push(next);
                 else if (nextState == 1)
                 {
-                    var from = pathIndex[next];
-                    var cycle = new List<string>();
-                    for (var i = from; i < path.Count; i++) cycle.Add(path[i]);
+                    int from = pathIndex[next];
+                    var cycle = path.GetRange(from, path.Count - from);
                     cycle.Add(next);
                     var canonical = CanonicalCycle(cycle);
-                    var key = string.Join("\u0001", canonical);
-                    if (keys.Add(key)) cycles.Add(canonical);
+                    if (keys.Add(string.Join("\u0001", canonical))) cycles.Add(canonical);
                 }
             }
-
-            path.RemoveAt(path.Count - 1);
-            pathIndex.Remove(id);
-            state[id] = 2;
         }
+        return cycles;
     }
 
-    /// <summary>
-    /// Kahn topological order (dependencies before dependents), ties broken by Ordinal id.
-    /// Returns null when the graph contains a cycle (exactly when <see cref="FindCycles"/> is non-empty).
-    /// </summary>
-    public IReadOnlyList<string>? TopologicalOrder()
+    /// <summary>Existing graph order along From -> To edges (dependents first). Null on cycles.</summary>
+    public IReadOnlyList<string>? TopologicalOrder() => Order(_forward);
+
+    /// <summary>Activation order (dependencies first). Ordinal ties, null on cycles.
+    /// The caller must separately check required dependencies and compatibility.</summary>
+    public IReadOnlyList<string>? DependencyFirstOrder() => Order(_reverse);
+
+    private IReadOnlyList<string>? Order(Dictionary<string, List<string>> adjacency)
     {
         var inDegree = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var id in _nodes.Keys) inDegree[id] = 0;
         foreach (var id in _nodes.Keys)
-            foreach (var next in _forward[id])
-                inDegree[next] = inDegree[next] + 1;
+            foreach (var next in adjacency[id])
+                inDegree[next]++;
 
         var ready = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var id in _nodes.Keys)
@@ -270,7 +274,7 @@ public sealed class NtlmodDependencyGraph
             var id = ready.Min!;
             ready.Remove(id);
             order.Add(id);
-            foreach (var next in _forward[id])
+            foreach (var next in adjacency[id])
             {
                 var remaining = inDegree[next] - 1;
                 inDegree[next] = remaining;

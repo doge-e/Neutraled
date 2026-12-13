@@ -687,10 +687,6 @@ public static class NtlmodIntegrity
         if (string.IsNullOrWhiteSpace(path))
             return Fail(null, NtlmodIntegrityCodes.NoSource, null, "container path is empty");
 
-        var container = NtlmodContainerReader.Open(path, containerLimits);
-        if (!container.Opened || !container.Ok)
-            return FromUnusableContainer(container);
-
         FileStream stream;
         try
         {
@@ -698,11 +694,14 @@ public static class NtlmodIntegrity
         }
         catch (Exception ex)
         {
-            return Fail(container, NtlmodIntegrityCodes.EntryRead, null, "container could not be re-opened read-only: " + ex.Message);
+            return Fail(null, NtlmodIntegrityCodes.EntryRead, null, "container could not be opened read-only: " + ex.Message);
         }
 
         using (stream)
+        {
+            var container = NtlmodContainerReader.Open(stream, path, containerLimits);
             return BuildFromStream(stream, container, limits);
+        }
     }
 
     /// <summary>Build a snapshot from an already-opened container result, re-opening its source path read-only.</summary>

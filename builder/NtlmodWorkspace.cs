@@ -188,6 +188,14 @@ public sealed class NtlmodWorkspace
             return CreateFailure(normalizedRoot, diagnostics, metadataPresent: false);
         }
 
+        using var lease = WorkspaceCoordination.TryEnterWrite(normalizedRoot);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(normalizedRoot))
+        {
+            Add(diagnostics, lease == null ? "WS-BUSY" : NtlmodWorkspaceCodes.RootReparse,
+                NtlmodWorkspaceSeverity.Error, "workspace busy or unsafe parent", fatal: true);
+            return CreateFailure(normalizedRoot, diagnostics, metadataPresent: false);
+        }
+
         // 1. The root may exist, but it must be a real directory and never a reparse point.
         if (NtlmodArchivePaths.TryGetAttributes(normalizedRoot, out var rootAttributes, out var rootAttributeError))
         {
@@ -331,6 +339,13 @@ public sealed class NtlmodWorkspace
             return Result(3, null, null, mods, diagnostics, unknownEntries, metadataPresent: false, structureValid: false);
         }
 
+        using var lease = WorkspaceCoordination.TryEnter(normalizedRoot);
+        if (lease == null || !WorkspaceCoordination.SafeAncestors(normalizedRoot))
+        {
+            Add(diagnostics, lease == null ? "WS-BUSY" : NtlmodWorkspaceCodes.RootReparse,
+                NtlmodWorkspaceSeverity.Error, "workspace busy or unsafe parent", fatal: true);
+            return Result(3, normalizedRoot, null, mods, diagnostics, unknownEntries, metadataPresent: false, structureValid: false);
+        }
         if (!NtlmodArchivePaths.TryGetAttributes(normalizedRoot, out var rootAttributes, out var rootAttributeError))
         {
             if (rootAttributeError is null)
@@ -1078,15 +1093,12 @@ public sealed class NtlmodWorkspace
         cleanupFailed = false;
         var candidate = Path.Combine(root,
             NtlmodWorkspaceLayout.TemporaryFilePrefix + Guid.NewGuid().ToString("N") + ".json");
-        temporaryPath = candidate;
+        temporaryPath = null; // no path-only deletion during outer rollback
+        using var publication = new WorkspaceCandidate();
         var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
         try
         {
-            using (var stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes, 0, bytes.Length);
-                stream.Flush(flushToDisk: true);
-            }
+            publication.Write(candidate, bytes);
             var written = new FileInfo(candidate).Length;
             if (written != bytes.Length)
             {
@@ -1100,7 +1112,7 @@ public sealed class NtlmodWorkspace
                 message = "workspace.json appeared while creating the workspace; refusing to overwrite it";
                 return false;
             }
-            File.Move(candidate, targetPath, overwrite: false);
+            publication.Publish(targetPath, replace: false);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -1120,7 +1132,7 @@ public sealed class NtlmodWorkspace
         {
             try
             {
-                if (File.Exists(candidate)) File.Delete(candidate);
+                publication.Discard();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -1259,7 +1271,7 @@ public sealed class NtlmodWorkspace
     /// window. Other platforms fall back to a pre-check plus Directory.CreateDirectory, which cannot
     /// prove exclusive creation; that weaker guarantee is documented and never claimed as exclusive.
     /// </summary>
-    private static bool TryCreateDirectoryExclusive(string path, out string? error)
+    internal static bool TryCreateDirectoryExclusive(string path, out string? error)
     {
         error = null;
         if (OperatingSystem.IsWindows())

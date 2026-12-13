@@ -612,8 +612,7 @@ public sealed class NtlmodResourceManager
     {
         get
         {
-            if (_index is null) BuildIndex();
-            return _index!;
+            return _index ?? BuildIndex();
         }
     }
 
@@ -626,8 +625,19 @@ public sealed class NtlmodResourceManager
     // ------------------------------------------------------------------ build
 
     /// <summary>Scan the tree and the manifests and publish a fresh index. Never writes the cache file.</summary>
+    public NtlmodWorkspaceResourceIndex Refresh() => BuildIndex();
+
+    private NtlmodWorkspaceResourceIndex Unavailable() => new()
+    {
+        RootPath = _rootPath,
+        Diagnostics = new[] { Diag("RES-WORKSPACE-UNAVAILABLE", NtlmodWorkspaceSeverity.Error,
+            "workspace busy or unsafe ancestor", null) }
+    };
+
     public NtlmodWorkspaceResourceIndex BuildIndex()
     {
+        using var lease = WorkspaceCoordination.TryEnter(_rootPath);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(_rootPath)) return Unavailable();
         ScanForIndex();
         return Commit(AssembleIndex(cacheStale: false, stalePaths: null, extras: null));
     }
@@ -1061,6 +1071,8 @@ public sealed class NtlmodResourceManager
     /// </summary>
     public NtlmodWorkspaceResourceIndex LoadOrRebuild()
     {
+        using var lease = WorkspaceCoordination.TryEnterWrite(_rootPath);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(_rootPath)) return Unavailable();
         ScanForIndex();
         var fresh = AssembleIndex(cacheStale: false, stalePaths: null, extras: null);
         if (!_rootOk) return Commit(fresh);
@@ -1068,6 +1080,14 @@ public sealed class NtlmodResourceManager
         var extras = new List<NtlmodWorkspaceDiagnostic>();
         var indexPath = IndexFilePath;
 
+        if (!WorkspaceCoordination.SafeAncestors(indexPath)
+            || NtlmodArchivePaths.TryGetAttributes(indexPath, out var existing, out _)
+                && NtlmodArchivePaths.IsReparsePoint(existing))
+        {
+            extras.Add(Diag(NtlmodResourceCodes.ReparsePoint, NtlmodWorkspaceSeverity.Error,
+                "unsafe resource cache path; returning the disk scan without reading or publishing a cache", IndexRelativePath));
+            return Commit(AssembleIndex(cacheStale: true, stalePaths: null, extras: extras));
+        }
         if (!File.Exists(indexPath))
         {
             extras.Add(Diag(NtlmodResourceCodes.IndexRebuilt, NtlmodWorkspaceSeverity.Info,
@@ -1130,13 +1150,14 @@ public sealed class NtlmodResourceManager
         byte[] bytes;
         try
         {
-            var info = new FileInfo(path);
-            if (info.Length > MaxIndexBytes)
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (input.Length > MaxIndexBytes)
             {
                 message = "resource index is larger than " + MaxIndexBytes.ToString(CultureInfo.InvariantCulture) + " bytes";
                 return false;
             }
-            bytes = File.ReadAllBytes(path);
+            bytes = new byte[checked((int)input.Length)];
+            input.ReadExactly(bytes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -1185,24 +1206,22 @@ public sealed class NtlmodResourceManager
         var fullPath = IndexFilePath;
         var directory = Path.GetDirectoryName(fullPath)!;
         var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(index.ToJson());
+        using var publication = new WorkspaceCandidate();
         string? temporary = null;
         try
         {
-            temporary = Path.Combine(directory, NtlmodWorkspaceLayout.TemporaryFilePrefix + Guid.NewGuid().ToString("N"));
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
-            {
-                stream.Write(bytes, 0, bytes.Length);
-                stream.Flush(flushToDisk: true);
-            }
+            var candidate = Path.Combine(directory, NtlmodWorkspaceLayout.TemporaryFilePrefix + Guid.NewGuid().ToString("N"));
+            publication.Write(candidate, bytes);
+            temporary = candidate;
             if (new FileInfo(temporary).Length != bytes.Length)
                 throw new IOException("resource index length verification failed after writing");
-            File.Move(temporary, fullPath, overwrite: true);
+            publication.Publish(fullPath, replace: true);
             temporary = null;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            CleanupTemporary(temporary, sink);
+            CleanupTemporary(temporary, sink, publication);
             sink.Add(Diag(NtlmodResourceCodes.IndexWriteFailed, NtlmodWorkspaceSeverity.Error,
                 "resource index could not be written: " + Describe(ex), IndexRelativePath));
             return false;
@@ -1436,6 +1455,13 @@ public sealed class NtlmodResourceManager
     public NtlmodResourceOperationResult AddFile(string modId, string relativePath, byte[]? content)
     {
         var diagnostics = new List<NtlmodWorkspaceDiagnostic>();
+        using var lease = WorkspaceCoordination.TryEnterWrite(_rootPath);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(_rootPath))
+        {
+            diagnostics.Add(Diag("RES-WORKSPACE-UNAVAILABLE", NtlmodWorkspaceSeverity.Error,
+                "workspace busy or unsafe ancestor", relativePath, modId));
+            return Failure(relativePath, diagnostics);
+        }
         var mod = ResolveMod(modId, relativePath, diagnostics);
         if (mod is null) return Failure(relativePath, diagnostics);
         if (content is null)
@@ -1473,6 +1499,13 @@ public sealed class NtlmodResourceManager
     public NtlmodResourceOperationResult ReplaceFile(string modId, string relativePath, byte[]? content)
     {
         var diagnostics = new List<NtlmodWorkspaceDiagnostic>();
+        using var lease = WorkspaceCoordination.TryEnterWrite(_rootPath);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(_rootPath))
+        {
+            diagnostics.Add(Diag("RES-WORKSPACE-UNAVAILABLE", NtlmodWorkspaceSeverity.Error,
+                "workspace busy or unsafe ancestor", relativePath, modId));
+            return Failure(relativePath, diagnostics);
+        }
         var mod = ResolveMod(modId, relativePath, diagnostics);
         if (mod is null) return Failure(relativePath, diagnostics);
         if (content is null)
@@ -1516,6 +1549,13 @@ public sealed class NtlmodResourceManager
     public NtlmodResourceOperationResult DeleteFile(string modId, string relativePath)
     {
         var diagnostics = new List<NtlmodWorkspaceDiagnostic>();
+        using var lease = WorkspaceCoordination.TryEnterWrite(_rootPath);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(_rootPath))
+        {
+            diagnostics.Add(Diag("RES-WORKSPACE-UNAVAILABLE", NtlmodWorkspaceSeverity.Error,
+                "workspace busy or unsafe ancestor", relativePath, modId));
+            return Failure(relativePath, diagnostics);
+        }
         var mod = ResolveMod(modId, relativePath, diagnostics);
         if (mod is null) return Failure(relativePath, diagnostics);
         if (!TryResolveBoundedPath(mod, relativePath, diagnostics, out var target)) return Failure(relativePath, diagnostics);
@@ -1586,6 +1626,13 @@ public sealed class NtlmodResourceManager
     public NtlmodResourceOperationResult MoveFile(string modId, string sourceRelativePath, string destinationRelativePath)
     {
         var diagnostics = new List<NtlmodWorkspaceDiagnostic>();
+        using var lease = WorkspaceCoordination.TryEnterWrite(_rootPath);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(_rootPath))
+        {
+            diagnostics.Add(Diag("RES-WORKSPACE-UNAVAILABLE", NtlmodWorkspaceSeverity.Error,
+                "workspace busy or unsafe ancestor", sourceRelativePath, modId));
+            return Failure(sourceRelativePath, diagnostics);
+        }
         var mod = ResolveMod(modId, sourceRelativePath, diagnostics);
         if (mod is null) return Failure(sourceRelativePath, diagnostics);
         if (!TryResolveBoundedPath(mod, sourceRelativePath, diagnostics, out var source)) return Failure(sourceRelativePath, diagnostics);
@@ -1680,45 +1727,45 @@ public sealed class NtlmodResourceManager
         bool replace, List<NtlmodWorkspaceDiagnostic> diagnostics)
     {
         var directory = Path.GetDirectoryName(target.FullPath)!;
+        using var publication = new WorkspaceCandidate();
         string? temporary = null;
         try
         {
-            temporary = Path.Combine(directory,
-                NtlmodWorkspaceLayout.TemporaryFilePrefix + Guid.NewGuid().ToString("N"));
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                       64 * 1024, FileOptions.WriteThrough))
-            {
-                stream.Write(content, 0, content.Length);
-                stream.Flush(flushToDisk: true);
-            }
+            var candidate = Path.Combine(directory, NtlmodWorkspaceLayout.TemporaryFilePrefix + Guid.NewGuid().ToString("N"));
+            publication.Write(candidate, content);
+            temporary = candidate;
 
             if (new FileInfo(temporary).Length != content.Length)
             {
                 diagnostics.Add(Diag(NtlmodResourceCodes.WriteFailed, NtlmodWorkspaceSeverity.Error,
                     "length verification failed after writing the temporary file", target.WorkspacePath, mod.Id));
-                CleanupTemporary(temporary, diagnostics);
+                CleanupTemporary(temporary, diagnostics, publication);
                 return Failure(target.WorkspacePath, diagnostics);
             }
 
             OnBeforePublish?.Invoke(target.FullPath);
+            if (!WorkspaceCoordination.SafeAncestors(target.FullPath)
+                || NtlmodArchivePaths.IsReparsePoint(File.GetAttributes(temporary))
+                || replace && NtlmodArchivePaths.IsReparsePoint(File.GetAttributes(target.FullPath)))
+                throw new IOException("resource path changed during publication");
 
             if (replace)
             {
-                File.Move(temporary, target.FullPath, overwrite: true);
+                publication.Publish(target.FullPath, replace: true);
                 temporary = null;
             }
             else
             {
                 try
                 {
-                    File.Move(temporary, target.FullPath, overwrite: false);
+                    publication.Publish(target.FullPath, replace: false);
                     temporary = null;
                 }
                 catch (IOException) when (File.Exists(target.FullPath) || Directory.Exists(target.FullPath))
                 {
                     diagnostics.Add(Diag(NtlmodResourceCodes.TargetExists, NtlmodWorkspaceSeverity.Error,
                         "target appeared while publishing; nothing was overwritten", target.WorkspacePath, mod.Id));
-                    CleanupTemporary(temporary, diagnostics);
+                    CleanupTemporary(temporary, diagnostics, publication);
                     return Failure(target.WorkspacePath, diagnostics);
                 }
             }
@@ -1727,7 +1774,7 @@ public sealed class NtlmodResourceManager
         {
             diagnostics.Add(Diag(NtlmodResourceCodes.WriteFailed, NtlmodWorkspaceSeverity.Error,
                 "file could not be written: " + Describe(ex), target.WorkspacePath, mod.Id));
-            CleanupTemporary(temporary, diagnostics);
+            CleanupTemporary(temporary, diagnostics, publication);
             return Failure(target.WorkspacePath, diagnostics);
         }
 
@@ -1742,13 +1789,15 @@ public sealed class NtlmodResourceManager
         };
     }
 
-    private void CleanupTemporary(string? temporary, List<NtlmodWorkspaceDiagnostic> diagnostics)
+    private void CleanupTemporary(string? temporary, List<NtlmodWorkspaceDiagnostic> diagnostics,
+        WorkspaceCandidate publication)
     {
         if (temporary is null) return;
         try
         {
             OnBeforeCleanup?.Invoke(temporary);
-            if (File.Exists(temporary)) File.Delete(temporary);
+            if (!WorkspaceCoordination.SafeAncestors(temporary)) throw new IOException("unsafe temporary parent");
+            publication.Discard();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1812,9 +1861,27 @@ public sealed class NtlmodResourceManager
             return null;
         }
 
-        // Touching Index guarantees that _modLookup reflects the current tree.
-        _ = Index;
-        if (_modLookup.TryGetValue(modId!, out var mod)) return mod;
+        // A snapshot can outlive an install or rollback. Never authorize a write from it.
+        Refresh();
+        if (_modLookup.TryGetValue(modId!, out var mod))
+        {
+            try
+            {
+                if (WorkspaceCoordination.Pending(_rootPath)) throw new IOException("pending installer work");
+                var receipt = Path.Combine(_rootPath, ".ntl", "installer", "receipts", mod.DirName + ".json");
+                if (!NtlmodArchivePaths.TryGetAttributes(receipt, out _, out var error) && error == null)
+                    return mod;
+                if (error != null) throw new IOException(error);
+                diagnostics.Add(Diag("RES-INSTALLER-MANAGED", NtlmodWorkspaceSeverity.Error,
+                    "installed Mods are managed by the installer; edit a separate authoring copy", requestPath, modId));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                diagnostics.Add(Diag("RES-OWNERSHIP-UNKNOWN", NtlmodWorkspaceSeverity.Error,
+                    "installation ownership unavailable; check pending recovery first", requestPath, modId));
+            }
+            return null;
+        }
 
         diagnostics.Add(Diag(NtlmodResourceCodes.InvalidArgument, NtlmodWorkspaceSeverity.Error,
             "mod '" + modId + "' is not present in this workspace", requestPath, modId));

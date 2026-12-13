@@ -101,6 +101,9 @@ try {
     <Compile Include="__REPO_ROOT__\builder\NtlmodManifest.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodManifestValidation.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodArchiveIo.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCoordination.cs" />
+    <Compile Include="__REPO_ROOT__/builder/InstallerPaths.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCandidate.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodWorkspaceModel.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodWorkspace.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodVersionManager.cs" />
@@ -803,8 +806,29 @@ internal static class Program
             "writer/locked-target-reports-unreadable-original", Dump(lockedResult));
         Check(File.ReadAllBytes(lockedTarget).SequenceEqual(lockedBytes), "writer/locked-target-is-unchanged");
 
-        var corruptRoot = NewDir("fault/corrupt-temp");
-        NtlmodMigrationWriter.OnBeforePublish = temp => File.WriteAllText(temp, "not json", Utf8NoBom);
+        string? tampered = null;
+        NtlmodMigrationWriter.OnBeforePublish = temp =>
+        {
+            tampered = temp;
+            File.WriteAllText(temp, "not json", Utf8NoBom);
+        };
+        try
+        {
+            var rejected = NtlmodMigrationWriter.Write(lockedRoot, metadata, overwrite: true);
+            Check(!rejected.Ok && HasCode(rejected, NtlmodVersionCodes.MigrationValidationFailed)
+                && File.ReadAllBytes(lockedTarget).SequenceEqual(lockedBytes),
+                "writer/changed-candidate-rejected-before-replace", Dump(rejected));
+            Check(HasCode(rejected, NtlmodVersionCodes.MigrationCleanupFailed)
+                && tampered != null && File.Exists(tampered) && File.ReadAllText(tampered) == "not json",
+                "writer/changed-candidate-preserved", Dump(rejected));
+        }
+        finally
+        {
+            NtlmodMigrationWriter.OnBeforePublish = null;
+        }
+
+        var corruptRoot = NewDir("fault/corrupt-published");
+        NtlmodMigrationWriter.OnAfterPublish = target => File.WriteAllText(target, "not json", Utf8NoBom);
         try
         {
             var corrupt = NtlmodMigrationWriter.Write(corruptRoot, metadata);
@@ -817,7 +841,7 @@ internal static class Program
         }
         finally
         {
-            NtlmodMigrationWriter.OnBeforePublish = null;
+            NtlmodMigrationWriter.OnAfterPublish = null;
         }
 
         var reparseRoot = NewDir("fault/reparse");

@@ -73,6 +73,9 @@ try {
     <Compile Include="__REPO_ROOT__/builder/NtlmodManifest.cs" />
     <Compile Include="__REPO_ROOT__/builder/NtlmodManifestValidation.cs" />
     <Compile Include="__REPO_ROOT__/builder/NtlmodArchiveIo.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCoordination.cs" />
+    <Compile Include="__REPO_ROOT__/builder/InstallerPaths.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCandidate.cs" />
     <Compile Include="__REPO_ROOT__/builder/NtlmodWorkspaceModel.cs" />
     <Compile Include="__REPO_ROOT__/builder/NtlmodResourceManager.cs" />
     <Compile Include="__REPO_ROOT__/builder/NtlmodDependencyResolver.cs" />

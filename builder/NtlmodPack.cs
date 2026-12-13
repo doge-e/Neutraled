@@ -102,6 +102,7 @@ public static class NtlmodPackRules
 public static class NtlmodPack
 {
     public const string ManifestEntryName = "ntlmod.json";
+    internal static Action<string>? OnBeforePublish { get; set; }
 
     /// <summary>Fixed DOS-compatible timestamp used for every entry (1980-01-01T00:00:00Z).</summary>
     public static readonly DateTimeOffset FixedTimestamp = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -131,6 +132,9 @@ public static class NtlmodPack
         string? resolvedManifest = null;
         string? resolvedOutput = null;
         string? temporaryPath = null;
+        string? temporaryId = null;
+        string? writtenDigest = null;
+        using var outputPins = new InstallerPaths();
         var entryNames = new List<string>();
         NtlmodContainerResult? verification = null;
 
@@ -199,6 +203,10 @@ public static class NtlmodPack
                 return Fail(NtlmodArchiveCodes.PackManifestReparse, "manifest file is a reparse point");
 
             // ---- output path -----------------------------------------------------------------
+            if (!WorkspaceCoordination.SafeAncestors(resolvedRoot))
+                return Fail(NtlmodArchiveCodes.PackInputRootReparse, "unsafe input parent");
+            if (WorkspaceCoordination.IsProtectedOutput(resolvedOutput))
+                return Fail(NtlmodArchiveCodes.PackOutputDirectory, "unsafe or workspace-controlled output");
             if (NtlmodArchivePaths.IsWithinRoot(resolvedRoot, resolvedOutput))
                 return Fail(NtlmodArchiveCodes.PackOutputInside, "outputPath must not be inside inputRoot");
             var outputFileName = Path.GetFileName(resolvedOutput);
@@ -215,7 +223,11 @@ public static class NtlmodPack
             byte[] manifestBytes;
             try
             {
-                manifestBytes = File.ReadAllBytes(resolvedManifest);
+                using var input = new FileStream(resolvedManifest, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (input.Length > limits.MaxManifestBytes || input.Length > int.MaxValue)
+                    return Fail(NtlmodArchiveCodes.PackManifestLimit, "manifest exceeds configured byte limit", ManifestEntryName);
+                manifestBytes = new byte[(int)input.Length];
+                input.ReadExactly(manifestBytes);
             }
             catch (Exception ex)
             {
@@ -347,32 +359,52 @@ public static class NtlmodPack
 
             // ---- deterministic write to a unique temporary file ------------------------------
             var temporaryName = "." + outputFileName + ".tmp-" + Guid.NewGuid().ToString("N");
-            temporaryPath = Path.Combine(outputDirectory, temporaryName);
-            if (NtlmodArchivePaths.TryGetAttributes(temporaryPath, out _, out _))
+            var candidate = Path.Combine(outputDirectory, temporaryName);
+            if (NtlmodArchivePaths.TryGetAttributes(candidate, out _, out _))
                 return Fail(NtlmodArchiveCodes.PackInternal, "a unique temporary path could not be allocated");
 
             try
             {
-                using (var file = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: false,
-                           entryNameEncoding: new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+                if (OperatingSystem.IsWindows()) outputPins.Pin(outputDirectory);
+                using (var file = new FileStream(candidate, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
                 {
-                    foreach (var item in planned)
+                    if (OperatingSystem.IsWindows()) temporaryId = InstallerPaths.Identity(file.SafeFileHandle);
+                    temporaryPath = candidate;
+                    using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true,
+                        entryNameEncoding: new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
                     {
-                        var zipEntry = archive.CreateEntry(item.EntryName, CompressionLevel.Optimal);
-                        zipEntry.LastWriteTime = FixedTimestamp;
-                        zipEntry.ExternalAttributes = 0;
-                        using var destination = zipEntry.Open();
-                        if (item.IsManifest)
+                        foreach (var item in planned)
                         {
-                            destination.Write(manifestBytes, 0, manifestBytes.Length);
-                        }
-                        else
-                        {
-                            using var source = new FileStream(item.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                            source.CopyTo(destination);
+                            var zipEntry = archive.CreateEntry(item.EntryName, CompressionLevel.Optimal);
+                            zipEntry.LastWriteTime = FixedTimestamp;
+                            zipEntry.ExternalAttributes = 0;
+                            using var destination = zipEntry.Open();
+                            if (item.IsManifest)
+                            {
+                                destination.Write(manifestBytes, 0, manifestBytes.Length);
+                            }
+                            else
+                            {
+                                if (!WorkspaceCoordination.SafeAncestors(item.FullPath)
+                                    || NtlmodArchivePaths.IsReparsePoint(File.GetAttributes(item.FullPath)))
+                                    throw new IOException("resource path changed before packing");
+                                using var source = new FileStream(item.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                                if (source.Length != item.Length) throw new IOException("resource length changed before packing");
+                                var remaining = item.Length;
+                                var buffer = new byte[(int)Math.Min(remaining, 81920)];
+                                while (remaining > 0)
+                                {
+                                    int count = (int)Math.Min(remaining, buffer.Length);
+                                    source.ReadExactly(buffer, 0, count);
+                                    destination.Write(buffer, 0, count);
+                                    remaining -= count;
+                                }
+                            }
                         }
                     }
+                    file.Flush(true);
+                    file.Position = 0;
+                    writtenDigest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(file));
                 }
             }
             catch (Exception ex)
@@ -402,6 +434,9 @@ public static class NtlmodPack
             if (verification.Entries.Any(entry => entry.Kind != NtlmodContainerEntryKind.File))
                 return Fail(NtlmodArchiveCodes.PackVerify, "the packed container contains a directory entry");
 
+            if (!NtlmodPackageResources.Validate(verification, out var invalidResource))
+                return Fail(NtlmodArchiveCodes.PackVerify, invalidResource!);
+
             var actualNames = verification.Entries.Select(entry => entry.RawName).ToList();
             if (actualNames.Count != planned.Count
                 || !actualNames.SequenceEqual(planned.Select(entry => entry.EntryName), StringComparer.Ordinal))
@@ -410,9 +445,10 @@ public static class NtlmodPack
                     "the packed entry set does not match the manifest-declared set");
             }
 
-            var sha256 = NtlmodArchivePaths.TrySha256Hex(temporaryPath);
-            if (sha256 is null)
-                return Fail(NtlmodArchiveCodes.PackIo, "the written container could not be hashed");
+            var sha256 = writtenDigest;
+            OnBeforePublish?.Invoke(temporaryPath);
+            if (sha256 is null || NtlmodArchivePaths.TrySha256Hex(temporaryPath) != sha256)
+                return Fail(NtlmodArchiveCodes.PackVerify, "the written container changed before publication");
 
             // ---- publish atomically; File.Move never overwrites ------------------------------
             if (NtlmodArchivePaths.TryGetAttributes(resolvedOutput, out _, out _))
@@ -420,7 +456,9 @@ public static class NtlmodPack
                     "outputPath appeared while packing; refusing to overwrite");
             try
             {
-                File.Move(temporaryPath, resolvedOutput);
+                if (OperatingSystem.IsWindows())
+                    InstallerPaths.Rename(temporaryPath, resolvedOutput, false, sourceId: temporaryId, contentHash: sha256);
+                else File.Move(temporaryPath, resolvedOutput);
             }
             catch (Exception ex)
             {
@@ -452,8 +490,18 @@ public static class NtlmodPack
         }
         finally
         {
-            if (temporaryPath is not null)
-                NtlmodArchivePaths.TryDeleteTree(temporaryPath, out _);
+            if (temporaryPath is not null && WorkspaceCoordination.SafeAncestors(temporaryPath))
+            {
+                try
+                {
+                    if (OperatingSystem.IsWindows())
+                        InstallerPaths.Remove(temporaryPath, false, sourceId: temporaryId, contentHash: writtenDigest);
+                    else if (writtenDigest != null && writtenDigest == NtlmodArchivePaths.TrySha256Hex(temporaryPath))
+                        File.Delete(temporaryPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { /* Preserve the failed output if it cannot be removed. Never recursively delete a replacement. */ }
+            }
         }
     }
 

@@ -300,6 +300,13 @@ public static class NtlmodWorkspaceConfigService
             return LoadResult(3, false, null, diagnostics);
         }
 
+        using var lease = WorkspaceCoordination.TryEnter(normalizedRoot);
+        if (lease == null || !WorkspaceCoordination.SafeAncestors(normalizedRoot))
+        {
+            Add(diagnostics, lease == null ? "CFG-BUSY" : NtlmodWorkspaceConfigCodes.Reparse,
+                NtlmodWorkspaceConfigSeverity.Fatal, "workspace busy or unsafe parent", fatal: true);
+            return LoadResult(3, false, null, diagnostics);
+        }
         if (!CheckRoot(normalizedRoot, diagnostics))
             return LoadResult(3, false, null, diagnostics);
 
@@ -446,6 +453,13 @@ public static class NtlmodWorkspaceConfigService
                 "workspace root must be a non-empty path", fatal: true);
             return WriteResult(false, false, null, diagnostics);
         }
+        using var lease = WorkspaceCoordination.TryEnterWrite(normalizedRoot);
+        if (lease == null || WorkspaceCoordination.IsProtectedOutput(normalizedRoot))
+        {
+            Add(diagnostics, lease == null ? "CFG-BUSY" : NtlmodWorkspaceConfigCodes.Reparse,
+                NtlmodWorkspaceConfigSeverity.Fatal, "workspace busy or unsafe parent", fatal: true);
+            return WriteResult(false, false, null, diagnostics);
+        }
         if (!CheckRoot(normalizedRoot, diagnostics))
             return WriteResult(false, false, null, diagnostics);
         if (config is null)
@@ -471,7 +485,8 @@ public static class NtlmodWorkspaceConfigService
             }
             try
             {
-                Directory.CreateDirectory(ntlDirectory);
+                if (!NtlmodWorkspace.TryCreateDirectoryExclusive(ntlDirectory, out var createError))
+                    throw new IOException(createError ?? "configuration directory already exists");
                 createdNtl = true;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -502,19 +517,18 @@ public static class NtlmodWorkspaceConfigService
         var temporaryPath = Path.Combine(ntlDirectory,
             NtlmodWorkspaceLayout.TemporaryFilePrefix + Guid.NewGuid().ToString("N") + ".json");
 
+        using var publication = new WorkspaceCandidate();
         // 1. Same-directory temporary file, FileMode.CreateNew, full content, flushed to disk.
         try
         {
-            using var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            stream.Write(bytes, 0, bytes.Length);
-            stream.Flush(flushToDisk: true);
+            publication.Write(temporaryPath, bytes);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Add(diagnostics, NtlmodWorkspaceConfigCodes.WriteFailed, NtlmodWorkspaceConfigSeverity.Fatal,
                 "the temporary config file could not be written: " + Describe(ex),
                 path: NtlmodWorkspaceConfigLayout.RelativePath, fatal: true);
-            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics);
+            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics, publication);
             return WriteResult(false, false, targetPath, diagnostics);
         }
 
@@ -529,7 +543,7 @@ public static class NtlmodWorkspaceConfigService
             Add(diagnostics, NtlmodWorkspaceConfigCodes.WriteFailed, NtlmodWorkspaceConfigSeverity.Fatal,
                 "the temporary config file length could not be checked: " + Describe(ex),
                 path: NtlmodWorkspaceConfigLayout.RelativePath, fatal: true);
-            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics);
+            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics, publication);
             return WriteResult(false, false, targetPath, diagnostics);
         }
         if (writtenLength != bytes.LongLength)
@@ -538,7 +552,7 @@ public static class NtlmodWorkspaceConfigService
                 "the temporary config file length check failed: expected " + bytes.LongLength.ToString(CultureInfo.InvariantCulture)
                 + " bytes, found " + writtenLength.ToString(CultureInfo.InvariantCulture),
                 path: NtlmodWorkspaceConfigLayout.RelativePath, fatal: true);
-            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics);
+            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics, publication);
             return WriteResult(false, false, targetPath, diagnostics);
         }
 
@@ -552,7 +566,7 @@ public static class NtlmodWorkspaceConfigService
             Add(diagnostics, NtlmodWorkspaceConfigCodes.WriteFailed, NtlmodWorkspaceConfigSeverity.Fatal,
                 "publishing was aborted before the target check: " + Describe(ex),
                 path: NtlmodWorkspaceConfigLayout.RelativePath, fatal: true);
-            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics);
+            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics, publication);
             return WriteResult(false, false, targetPath, diagnostics);
         }
 
@@ -563,7 +577,7 @@ public static class NtlmodWorkspaceConfigService
             Add(diagnostics, NtlmodWorkspaceConfigCodes.ReadFailed, NtlmodWorkspaceConfigSeverity.Fatal,
                 "the config.json target cannot be inspected: " + targetError,
                 path: NtlmodWorkspaceConfigLayout.RelativePath, fatal: true);
-            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics);
+            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics, publication);
             return WriteResult(false, false, targetPath, diagnostics);
         }
         if (targetExists && !overwrite)
@@ -571,14 +585,14 @@ public static class NtlmodWorkspaceConfigService
             Add(diagnostics, NtlmodWorkspaceConfigCodes.TargetExists, NtlmodWorkspaceConfigSeverity.Error,
                 "config.json already exists; save refuses to overwrite it unless overwrite:true is passed explicitly",
                 path: NtlmodWorkspaceConfigLayout.RelativePath);
-            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics);
+            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics, publication);
             return WriteResult(false, false, targetPath, diagnostics);
         }
 
         // 5. Publish. overwrite:true is an explicit replacement in one move, never an in-place edit.
         try
         {
-            File.Move(temporaryPath, targetPath, overwrite);
+            publication.Publish(targetPath, overwrite);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -594,7 +608,7 @@ public static class NtlmodWorkspaceConfigService
                     "config.json could not be published: " + Describe(ex),
                     path: NtlmodWorkspaceConfigLayout.RelativePath, fatal: true);
             }
-            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics);
+            CleanupTemporary(temporaryPath, ntlDirectory, createdNtl, diagnostics, publication);
             return WriteResult(false, false, targetPath, diagnostics);
         }
 
@@ -896,7 +910,7 @@ public static class NtlmodWorkspaceConfigService
     // ------------------------------------------------------------------ cleanup / hooks
 
     private static void CleanupTemporary(string temporaryPath, string ntlDirectory, bool createdNtl,
-        List<NtlmodWorkspaceConfigDiagnostic> diagnostics)
+        List<NtlmodWorkspaceConfigDiagnostic> diagnostics, WorkspaceCandidate publication)
     {
         var cleanupProblem = false;
         string? detail = null;
@@ -914,7 +928,7 @@ public static class NtlmodWorkspaceConfigService
             }
             try
             {
-                File.Delete(temporaryPath);
+                publication.Discard();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -923,6 +937,7 @@ public static class NtlmodWorkspaceConfigService
             }
         }
 
+        publication.Dispose();
         // Only remove the .ntl directory when THIS save created it and it is empty again.
         if (createdNtl && Directory.Exists(ntlDirectory))
         {

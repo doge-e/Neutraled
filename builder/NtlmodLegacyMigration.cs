@@ -95,6 +95,8 @@ public static class NtlmodMigrationCodes
     public const string AuthorTypeUnsupported = "ntlmod-migration-author-type-unsupported";
     public const string AuthorEmpty = "ntlmod-migration-author-empty";
     public const string AuthorAmbiguous = "ntlmod-migration-author-ambiguous";
+    public const string AuthorPrecedence = "ntlmod-migration-author-precedence";
+    public const string AdditionalAuthors = "ntlmod-migration-additional-authors";
     public const string DependenciesTypeUnsupported = "ntlmod-migration-dependencies-type-unsupported";
     public const string DependenciesAmbiguous = "ntlmod-migration-dependencies-ambiguous";
     public const string DependencyNotString = "ntlmod-migration-dependency-not-string";
@@ -358,7 +360,13 @@ public static class NtlmodLegacyManifestMigrator
         }
 
         var targetFileName = SafeFileName(fullPath);
-        var candidateBytes = plan.CandidateBytes;
+        // The public plan holds a mutable byte array. Validate a private snapshot immediately
+        // before writing rather than trusting a previous validation of possibly different bytes.
+        var candidateBytes = plan.CandidateBytes.ToArray();
+        if (candidateBytes.LongLength > NtlmodContainerLimits.Default.MaxManifestBytes ||
+            !NtlmodManifestReader.FromBytes(candidateBytes, CandidateSourceLabel).Ok)
+            return WriteFailure(NtlmodMigrationCodes.OutputNotAppliable,
+                "candidate bytes failed validation before publication", targetFileName);
 
         // Guard phase: every rejection is side-effect free (no temp file is created yet).
         try
@@ -366,6 +374,10 @@ public static class NtlmodLegacyManifestMigrator
             if (IsReparsePoint(fullPath) || HasReparsePointAncestor(fullPath))
                 return WriteFailure(NtlmodMigrationCodes.OutputReparseLink,
                     "refusing to write through a symbolic link, junction or other reparse point; nothing was written", targetFileName);
+
+            if (WorkspaceCoordination.IsProtectedOutput(fullPath))
+                return WriteFailure(NtlmodMigrationCodes.OutputPathInvalid,
+                    "unsafe or workspace-controlled output", targetFileName);
 
             if (Directory.Exists(fullPath))
                 return WriteFailure(NtlmodMigrationCodes.OutputIsDirectory,
@@ -395,10 +407,16 @@ public static class NtlmodLegacyManifestMigrator
         var tempPath = Path.Combine(targetDirectory,
             "." + Path.GetFileName(fullPath) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         var published = false;
+        var owned = false;
+        string? identity = null;
+        using var pins = new InstallerPaths();
         try
         {
+            if (OperatingSystem.IsWindows()) pins.Pin(targetDirectory);
             using (var stream = NtlmodMigrationIo.CreateNew(tempPath))
             {
+                if (OperatingSystem.IsWindows()) identity = InstallerPaths.Identity(stream.SafeFileHandle);
+                owned = true;
                 stream.Write(candidateBytes, 0, candidateBytes.Length);
                 NtlmodMigrationIo.BeforeFlush(stream);
                 NtlmodMigrationIo.Flush(stream);
@@ -407,10 +425,9 @@ public static class NtlmodLegacyManifestMigrator
                         + " does not match the candidate length " + candidateBytes.Length.ToString());
             }
 
-            // File.Move(temp, target) is the non-overwriting form: on Windows it maps to MoveFileEx
-            // without REPLACE_EXISTING, so a target that exists (including a concurrently created one)
-            // makes the publish fail instead of being replaced.
-            NtlmodMigrationIo.Publish(tempPath, fullPath);
+            if (WorkspaceCoordination.IsProtectedOutput(fullPath))
+                throw new IOException("output became protected while writing");
+            NtlmodMigrationIo.PublishOwned(tempPath, fullPath, identity, candidateBytes);
             published = true;
             return new NtlmodMigrationWriteResult
             {
@@ -434,11 +451,11 @@ public static class NtlmodLegacyManifestMigrator
         }
         finally
         {
-            if (!published)
+            if (!published && owned)
             {
                 try
                 {
-                    NtlmodMigrationIo.Cleanup(tempPath);
+                    NtlmodMigrationIo.CleanupOwned(tempPath, identity, candidateBytes);
                 }
                 catch (Exception)
                 {
@@ -836,6 +853,10 @@ public static class NtlmodLegacyManifestMigrator
             }
             else
             {
+                if (authorsLookup.Value.GetArrayLength() > 1)
+                    Add(NtlmodMigrationCodes.AdditionalAuthors, NtlmodMigrationSeverity.Warning, NtlmodMigrationLayers.Mapping,
+                        "v2 author.name represents only authors[0]; additional authors remain in the original",
+                        field: "authors");
                 var first = FirstArrayItem(authorsLookup.Value);
                 if (first is null)
                 {
@@ -865,6 +886,10 @@ public static class NtlmodLegacyManifestMigrator
         }
 
         var authorLookup = FindField(root, "author");
+        if (authorName is not null && authorLookup.Found)
+            Add(NtlmodMigrationCodes.AuthorPrecedence, NtlmodMigrationSeverity.Info, NtlmodMigrationLayers.Mapping,
+                "legacy authors[0] takes precedence over author; the alternate value remains in the original",
+                field: "author");
         if (authorName is null && authorLookup.Found)
         {
             ReportCaseVariant(authorLookup, "author", Add);
@@ -1307,6 +1332,24 @@ internal static class NtlmodMigrationIo
 
     /// <summary>Best-effort removal of this call's temp artifact on failure.</summary>
     internal static Action<string> Cleanup = DefaultCleanup;
+
+    // Tests replace individual delegates. The production Windows path pins the parent and
+    // reopens the actual object to verify its file identity before rename or deletion.
+    internal static void PublishOwned(string temporary, string target, string? identity, byte[] bytes)
+    {
+        if (identity != null && Publish == DefaultPublish)
+            InstallerPaths.Rename(temporary, target, false, expected: bytes, sourceId: identity);
+        else Publish(temporary, target);
+    }
+
+    internal static void CleanupOwned(string path, string? identity, byte[] bytes)
+    {
+        if (identity != null && Cleanup == DefaultCleanup)
+            InstallerPaths.Remove(path, false, sourceId: identity);
+        else if (identity != null || NtlmodArchivePaths.TrySha256Hex(path) ==
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant())
+            Cleanup(path);
+    }
 
     private static FileStream DefaultCreateNew(string path)
         => new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);

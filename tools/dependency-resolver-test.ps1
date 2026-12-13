@@ -515,6 +515,7 @@ internal static class Program
         Check(SeqEquals(result.Graph!.GetReverse("chain-c"), "chain-b"), "chain/reverse-c", Seq(result.Graph!.GetReverse("chain-c")));
         Check(SeqEquals(result.Graph!.GetReverse("chain-a")), "chain/reverse-a-empty");
         Check(SeqEquals(result.Graph!.GetTransitiveReverse("chain-c"), "chain-a", "chain-b"), "chain/transitive-reverse-c", Seq(result.Graph!.GetTransitiveReverse("chain-c")));
+        Check(SeqEquals(result.Graph!.DependencyFirstOrder(), "chain-c", "chain-b", "chain-a"), "chain/activation-dependencies-first");
         Check(SeqEquals(result.Graph!.TopologicalOrder(), "chain-a", "chain-b", "chain-c"), "chain/topological-order", Seq(result.Graph!.TopologicalOrder()));
         Check(result.ResolvedCount == 3 && result.UnresolvedCount == 0, "chain/counts", Dump(result));
     }
@@ -533,6 +534,7 @@ internal static class Program
         Check(SeqEquals(result.Graph!.GetTransitive("diamond-a"), "diamond-b", "diamond-c", "diamond-d"), "diamond/transitive-a", Seq(result.Graph!.GetTransitive("diamond-a")));
         Check(SeqEquals(result.Graph!.GetReverse("diamond-d"), "diamond-b", "diamond-c"), "diamond/reverse-d", Seq(result.Graph!.GetReverse("diamond-d")));
         Check(SeqEquals(result.Graph!.GetTransitiveReverse("diamond-d"), "diamond-a", "diamond-b", "diamond-c"), "diamond/transitive-reverse-d", Seq(result.Graph!.GetTransitiveReverse("diamond-d")));
+        Check(SeqEquals(result.Graph!.DependencyFirstOrder(), "diamond-d", "diamond-b", "diamond-c", "diamond-a"), "diamond/activation-ordinal-ties");
         Check(SeqEquals(result.Graph!.TopologicalOrder(), "diamond-a", "diamond-b", "diamond-c", "diamond-d"), "diamond/topological-order", Seq(result.Graph!.TopologicalOrder()));
         Check(result.Graph!.FindCycles().Count == 0, "diamond/no-cycles");
         Check(result.Graph!.GetDirect("missing-id").Count == 0, "diamond/unknown-id-empty");
@@ -551,6 +553,7 @@ internal static class Program
         Check(result.Cycles.Count == 1, "ring/one-cycle", "cycles=" + result.Cycles.Count);
         Check(result.Cycles.Count == 1 && SeqEquals(result.Cycles[0], "ring-a", "ring-b", "ring-c", "ring-a"), "ring/complete-path", result.Cycles.Count == 1 ? Seq(result.Cycles[0]) : "<none>");
         Check(result.Graph!.FindCycles().Count == 1 && SeqEquals(result.Graph!.FindCycles()[0], "ring-a", "ring-b", "ring-c", "ring-a"), "ring/graph-find-cycles", result.Graph!.FindCycles().Count == 1 ? Seq(result.Graph!.FindCycles()[0]) : "<none>");
+        Check(result.Graph!.DependencyFirstOrder() is null, "ring/no-activation-order");
         Check(result.Graph!.TopologicalOrder() is null, "ring/topological-order-null", Seq(result.Graph!.TopologicalOrder()));
         Check(result.ResolvedCount == 0 && result.UnresolvedCount == 3, "ring/counts", Dump(result));
         Check(SeqEquals(result.Graph!.GetDirect("ring-a"), "ring-b"), "ring/direct-a");

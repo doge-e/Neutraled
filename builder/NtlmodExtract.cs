@@ -322,7 +322,13 @@ public static class NtlmodExtract
                     "stagingParent and targetDirectory must be on the same volume for an atomic move");
 
             // ---- open + full pre-validation (before any staging exists) ----------------------
-            state.Container = NtlmodContainerReader.Open(resolvedContainer, limits);
+            if (NtlmodArchivePaths.IsReparsePoint(containerAttributes)
+                || !WorkspaceCoordination.SafeAncestors(resolvedContainer)
+                || WorkspaceCoordination.IsProtectedOutput(resolvedStagingParent)
+                || WorkspaceCoordination.IsProtectedOutput(resolvedTarget))
+                return FailWith(NtlmodArchiveCodes.ExtractPathReparse, "unsafe or workspace-controlled path");
+            using var stream = new FileStream(resolvedContainer, FileMode.Open, FileAccess.Read, FileShare.Read);
+            state.Container = NtlmodContainerReader.Open(stream, resolvedContainer, limits);
             var container = state.Container;
             if (!container.Opened)
                 return FailWith(NtlmodArchiveCodes.ExtractContainerNotOpened,
@@ -335,6 +341,8 @@ public static class NtlmodExtract
                 return FailWith(NtlmodArchiveCodes.ExtractManifestRejected,
                     "container has no valid v2 manifest: " + FirstManifestDiagnostic(container));
 
+            if (!NtlmodPackageResources.Validate(container, out var invalidResource))
+                return FailWith(NtlmodArchiveCodes.ExtractManifestRejected, invalidResource!);
             var expected = new List<ExpectedEntry>();
             var expectedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             long declaredTotal = 0;
@@ -416,7 +424,6 @@ public static class NtlmodExtract
             // ---- bounded per-entry extraction ------------------------------------------------
             try
             {
-                using var stream = new FileStream(resolvedContainer, FileMode.Open, FileAccess.Read, FileShare.Read);
                 foreach (var item in expected.OrderBy(entry => entry.Name, StringComparer.Ordinal))
                 {
                     var fullPath = Path.GetFullPath(Path.Combine(

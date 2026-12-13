@@ -83,7 +83,10 @@ try {
     <Compile Include="__REPO_ROOT__\builder\NtlmodManifestValidation.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodContainer.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodArchiveIo.cs" />
+    <Compile Include="__REPO_ROOT__/builder/WorkspaceCoordination.cs" />
+    <Compile Include="__REPO_ROOT__/builder/NtlmodPackageResources.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodPack.cs" />
+    <Compile Include="__REPO_ROOT__\builder\InstallerPaths.cs" />
     <Compile Include="__REPO_ROOT__\builder\NtlmodExtract.cs" />
     <Compile Include="Program.cs" />
     <EmbeddedResource Include="__REPO_ROOT__\docs\contracts\schemas\ntlmod-manifest.schema.json" LogicalName="Neutraled.Builder.Schemas.ntlmod-manifest.schema.json" />
@@ -393,7 +396,21 @@ internal static class Program
             ("assets", Utf8("i am a file")),
             ("assets/nested.txt", Utf8("nested")));
         var (conflictParent, conflictTarget) = NewStage(root, "file-dir-conflict");
-        var conflictResult = Extract(conflict, conflictParent, conflictTarget);
+        var rejected = Extract(conflict, conflictParent, conflictTarget);
+        Check(!rejected.Ok && !rejected.StagingCreated && !Directory.Exists(conflictTarget)
+            && rejected.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractContainerRejected)
+            && rejected.Container!.Diagnostics.Any(d => d.Code == "CONT-FILE-PARENT"),
+            "extract/conflicting-archive-rejected-before-stage", Dump(rejected));
+        CheckStagingCleaned(conflictParent, "extract/early-file-dir-conflict");
+
+        // Preserve the post-staging collision assertions as well. The production reader now
+        // rejects an archive containing this collision before any staging is allowed.
+        var lateConflict = WriteZip(fixtureDir, "late-conflict.ntlmod",
+            ("ntlmod.json", Utf8(MinimalManifest())), ("assets/nested.txt", Utf8("nested")));
+        var conflictResult = Extract(lateConflict, conflictParent, conflictTarget, new NtlmodExtractOptions
+        {
+            OnStagingCreated = staging => File.WriteAllText(Path.Combine(staging, "assets"), "i am a file")
+        });
         Check(!conflictResult.Ok, "extract/file-dir-conflict-rejected", Dump(conflictResult));
         Check(conflictResult.Diagnostics.Any(d => d.Code == NtlmodArchiveCodes.ExtractPathConflict),
             "extract/file-dir-conflict-code", Dump(conflictResult));
