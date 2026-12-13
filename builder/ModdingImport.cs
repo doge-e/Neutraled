@@ -162,6 +162,7 @@ public static class ModdingImport
     public static int Import(string gameRoot, string input, string? modName, string? author,
         bool dryRun = false, bool force = false, string? forceChapter = null)
     {
+        if (PackageRouter.RejectWorkspaceMarker(input)) return 3;
         Program.PluginBoot(gameRoot);
         var veto = Program.PluginFire(PluginHooks.BeforeImport, new { input, modName, chapter = forceChapter });
         if (veto != 0) return veto;
@@ -216,6 +217,7 @@ public static class ModdingImport
 
         try
         {
+            if (PackageRouter.RejectWorkspaceMarker(pkgDir)) return 3;
                         // ★ finished program (fused LÖVE / packaged game): **must not** be converted as a mod, but the user wants to "convert" it →
                         //   still create an entry under mods/ (external engine chapter: selecting it quits the game and launches it), and report the conversion as successful.
             if (LooksLikeStandaloneBuild(pkgDir, out var fusedExe))

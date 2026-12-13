@@ -56,6 +56,11 @@ public static class CliCatalog
         "--verify-backup", "--verify-refcopy", "--version", "--watch-autostart", "--watch-external", "--web",
         "--with", "--workspace-config", "--workspace-conflicts", "--workspace-dependencies", "--workspace-filter",
         "--workspace-open", "--workspace-resources", "--workspace-validate", "--yes",
+        "--mod-id", "--workspace-package", "--workspace-create", "--workspace-install",
+        "--workspace-update", "--workspace-uninstall", "--workspace-recover",
+        "--workspace-installed", "--workspace-install-check", "--ntlmod-check",
+        "--ntlmod-manifest", "--ntlmod-integrity", "--ntlmod-pack",
+        "--ntlmod-extract", "--ntlmod-migrate", "--ntlmod-convert",
     };
 
     /// <summary>Switches that must be followed by a value (missing value → usage error, exit 2). A value starting with - counts as missing.</summary>
@@ -75,6 +80,11 @@ public static class CliCatalog
         "--source-font", "--sprite", "--src", "--template", "--ttf", "--validate-kristal",
         "--verify-refcopy", "--with", "--workspace-config", "--workspace-conflicts", "--workspace-dependencies",
         "--workspace-filter", "--workspace-open", "--workspace-resources", "--workspace-validate",
+        "--mod-id", "--workspace-package", "--workspace-create", "--workspace-install",
+        "--workspace-update", "--workspace-uninstall", "--workspace-recover",
+        "--workspace-installed", "--workspace-install-check", "--ntlmod-check",
+        "--ntlmod-manifest", "--ntlmod-integrity", "--ntlmod-pack",
+        "--ntlmod-extract", "--ntlmod-migrate", "--ntlmod-convert",
     };
 
     /// <summary>Main command switch → internal command name (a command may have several switch aliases).</summary>
@@ -130,6 +140,20 @@ public static class CliCatalog
         ["--layer-from-base"] = "layer-from-base",
         ["--probe-code"] = "probe-code",
         ["--project-check"] = "project-check",
+        ["--workspace-create"] = "workspace-create",
+        ["--workspace-install"] = "workspace-install",
+        ["--workspace-update"] = "workspace-update",
+        ["--workspace-uninstall"] = "workspace-uninstall",
+        ["--workspace-recover"] = "workspace-recover",
+        ["--workspace-installed"] = "workspace-installed",
+        ["--workspace-install-check"] = "workspace-install-check",
+        ["--ntlmod-check"] = "ntlmod-check",
+        ["--ntlmod-manifest"] = "ntlmod-manifest",
+        ["--ntlmod-integrity"] = "ntlmod-integrity",
+        ["--ntlmod-pack"] = "ntlmod-pack",
+        ["--ntlmod-extract"] = "ntlmod-extract",
+        ["--ntlmod-migrate"] = "ntlmod-migrate",
+        ["--ntlmod-convert"] = "ntlmod-convert",
         ["--workspace-open"] = "workspace-open",
         ["--workspace-validate"] = "workspace-validate",
         ["--workspace-config"] = "workspace-config",

@@ -25,7 +25,9 @@ public static class PackageRouter
 {
     public const string Xdelta = "xdelta";
     public const string DataWin = "datawin";
-    public const string Ntlmod = "ntlmod";
+    public const string Ntlmod = "ntlmod"; // legacy mod.json
+    // Detection-only. Never an --as override for a game deployment operation.
+    public const string WorkspacePackage = "ntlmod-v2";
     public const string Kristal = "kristal";
     public const string Gm3p = "gm3p";
     public const string External = "external";
@@ -48,6 +50,7 @@ public static class PackageRouter
 
     public static string ImporterFor(string kind) => kind switch
     {
+        WorkspacePackage => "workspace",
         Xdelta or DataWin => "delta",
         Ntlmod or Kristal or Gm3p or External => "modding",
         _ => "none",
@@ -61,6 +64,10 @@ public static class PackageRouter
         bool isDir = Directory.Exists(full);
         string kind;
         string reason;
+        // A format marker takes precedence over --as. A routing hint is not validation:
+        // Workspace installation still requires the full Reader / Installer checks.
+        if (HasWorkspaceMarker(full))
+            return new ProbeResult(full, WorkspacePackage, "workspace", "workspace_manifest", false, isDir);
         if (!string.IsNullOrWhiteSpace(forcedKind))
         {
             kind = forcedKind.Trim().ToLowerInvariant();
@@ -76,6 +83,51 @@ public static class PackageRouter
         }
         return new ProbeResult(full, kind, ImporterFor(kind), reason,
             !string.IsNullOrWhiteSpace(forcedKind), isDir);
+    }
+
+    internal static bool HasWorkspaceMarker(string path)
+    {
+        if (Directory.Exists(path))
+            return File.Exists(Path.Combine(path, NtlmodManifestFormat.FileName));
+        if (!File.Exists(path)) return false;
+        var magic = ReadMagic(path, 4);
+        if (magic.Length != 4 || magic[0] != 'P' || magic[1] != 'K') return false;
+        try
+        {
+            using var zip = ZipFile.OpenRead(path);
+            // The old importer also unpacks wrapper directories. A wrapped or dual-format
+            // marker must not fall through to legacy deployment or honor an --as override.
+            return zip.Entries.Any(e => e.Name.Equals(NtlmodManifestFormat.FileName, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // A malformed archive is not a route to Workspace. Its specific consumer must still
+            // validate it. Legacy extractors also check the staged tree before interpreting it.
+            return false;
+        }
+    }
+
+    // Legacy records can be nested under an installed v2 Mod. Never let their relative
+    // position, an install.json or a second mod.json authorize writes into that tree.
+    internal static bool HasWorkspaceAncestor(string directory, string modsRoot)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modsRoot));
+        if (WorkspaceCoordination.IsProtectedOutput(root)) return true;
+        for (var path = Path.GetFullPath(directory); path != null; path = Path.GetDirectoryName(path))
+        {
+            if (path.Equals(root, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!NtlmodArchivePaths.IsWithinRoot(root, path)) return true;
+            if (NtlmodArchivePaths.TryGetAttributes(Path.Combine(path, NtlmodManifestFormat.FileName),
+                out _, out var error) || error != null) return true;
+        }
+        return true;
+    }
+
+    internal static bool RejectWorkspaceMarker(string path)
+    {
+        if (!HasWorkspaceMarker(path)) return false;
+        Console.Error.WriteLine(ReasonText("workspace_manifest"));
+        return true;
     }
 
     // ---------------- directories ----------------
@@ -239,6 +291,9 @@ public static class PackageRouter
 
     public static string ReasonText(string code) => code switch
     {
+        "workspace_manifest" => Lang.IsEn
+            ? "Found ntlmod.json. Use --ntlmod-check and --workspace-install ROOT --workspace-package PACKAGE."
+            : "检测到 ntlmod.json，请用 --ntlmod-check 校验并用 --workspace-install ROOT --workspace-package PACKAGE 安装到工作区。",
         "dir_kristal_mod_lua" => L("目录里有 mod.lua（Kristal 工程）"),
         "dir_kristal_enginever" => L("mod.json 声明了 engineVer（Kristal mod）"),
         "dir_external" => L("目录是成品程序（exe + 运行库，无 mod 签名）"),

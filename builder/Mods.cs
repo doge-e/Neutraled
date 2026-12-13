@@ -407,16 +407,15 @@ public static class Mods
     /// Cache reads/in-memory memoization work as usual, it just no longer writes <mods>/../cache/modscan-*.json.</summary>
     public static bool NoCacheWrite = false;
 
-    private static readonly Dictionary<string, List<ModEntry>> _scanCache = new();
+    private static readonly Dictionary<string, ScanCacheEntry> _scanCache = new();
 
     
-    /// <summary>**Directory-level fingerprint** of the mods tree: (relative path, mtime) of every directory + (size, mtime) of every mod.json.
-    /// Why that is enough: ScanMods only produces the **manifests** "which mods exist, which files each mod has";
-    /// changed file contents do not affect the manifest, while **adding/removing files changes the parent directory's mtime** (Windows semantics), so the directory fingerprint covers it.
-    /// Cost: only stat directories, no file enumeration and no JSON parsing -- measured, it took the 7.3s scan down to the hundred-millisecond range.</summary>
+    /// <summary>Directory metadata and package format markers for the legacy scanner.
+    /// Both in-memory and disk caches must invalidate if a tree or archive becomes workspace-only.</summary>
     private static string ScanToken(string modsRoot)
     {
         var sb = new System.Text.StringBuilder(4096);
+        sb.Append("legacy-only/1;"); // invalidate pre-separation scan results
         try
         {
             var dirs = new List<string> { modsRoot };
@@ -427,15 +426,20 @@ public static class Mods
                 try { sb.Append(Path.GetRelativePath(modsRoot, d)).Append('=').Append(Directory.GetLastWriteTimeUtc(d).Ticks).Append(';'); }
                 catch { }
             }
-            var jsons = Directory.GetFiles(modsRoot, "mod.json", SearchOption.AllDirectories);
+            var jsons = Directory.GetFiles(modsRoot, "mod.json", SearchOption.AllDirectories)
+                .Concat(Directory.GetFiles(modsRoot, NtlmodManifestFormat.FileName, SearchOption.AllDirectories))
+                .Concat(Directory.GetFiles(modsRoot, "*.ntlmod", SearchOption.AllDirectories)).ToArray();
             Array.Sort(jsons, StringComparer.OrdinalIgnoreCase);
             foreach (var j in jsons)
             {
-                try { var fi = new FileInfo(j); sb.Append(Path.GetRelativePath(modsRoot, j)).Append('=').Append(fi.Length).Append('@').Append(fi.LastWriteTimeUtc.Ticks).Append(';'); }
-                catch { }
+                var fi = new FileInfo(j);
+                sb.Append(Path.GetRelativePath(modsRoot, j)).Append('=').Append(fi.Length).Append('@').Append(fi.LastWriteTimeUtc.Ticks);
+                if (fi.Extension.Equals(".ntlmod", StringComparison.OrdinalIgnoreCase))
+                    sb.Append(PackageRouter.HasWorkspaceMarker(j) ? "-workspace" : "-legacy");
+                sb.Append(';');
             }
         }
-        catch { }
+        catch { return ""; } // incomplete fingerprint must never authorize a previous scan
         var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sb.ToString()));
         return Convert.ToHexString(bytes)[..24];
     }
@@ -482,14 +486,16 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
         // ★ Memoization: ScanMods is called 3~4 times in one deploy (dependency analysis/registry/signing),
         //   and each call walks the whole mods tree and parses every mod.json. Same arguments -> same result, so caching is enough.
         var _ck = modsRoot + "|" + chapter + "|" + includeDisabled + "|" + allChapters;
-        if (!NoCache) lock (_scanCache) { if (_scanCache.TryGetValue(_ck, out var _hit)) return new List<ModEntry>(_hit); }
-        // ★ Disk cache: reuse the previous scan result as long as the directory fingerprint is unchanged (measured: scan 7.3s -> hundred-millisecond range)
         var _token = ScanToken(modsRoot);
+        if (!NoCache && _token.Length > 0)
+            lock (_scanCache)
+                if (_scanCache.TryGetValue(_ck, out var hit) && hit.Token == _token)
+                    return new List<ModEntry>(hit.Mods);
         var _cachePath = ScanCachePath(modsRoot, chapter, includeDisabled, allChapters);
-        var _cached = NoCache ? null : ScanCacheLoad(_cachePath, _token);
+        var _cached = NoCache || _token.Length == 0 ? null : ScanCacheLoad(_cachePath, _token);
         if (_cached != null)
         {
-            lock (_scanCache) { _scanCache[_ck] = new List<ModEntry>(_cached); }
+            lock (_scanCache) { _scanCache[_ck] = new ScanCacheEntry { Token = _token, Mods = new(_cached) }; }
             Paths.Log(L("  [扫描] mods 清单命中磁盘缓存（{0} 个）", _cached.Count));
             return _cached;
         }
@@ -503,6 +509,11 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
         // 0) Packed mods (*.ntlmod, zip content) -> unpack into .unpacked and let the scan see them
         foreach (var f in Directory.GetFiles(modsRoot, "*.ntlmod", SearchOption.AllDirectories))
         {
+            if (PackageRouter.HasWorkspaceMarker(f))
+            {
+                Paths.Log(PackageRouter.ReasonText("workspace_manifest"));
+                continue;
+            }
             var chFromDir = Path.GetFileName(Path.GetDirectoryName(f)!) ?? "";
             var ch = IsChapterFolder(chFromDir) ? chFromDir : (File.Exists(Path.Combine(Path.GetDirectoryName(f)!, "mod.json")) ? "" : "");
             if (ch == "")
@@ -538,6 +549,7 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
 
         foreach (var (dir, dirChapter, modName, author) in candidates)
         {
+            if (PackageRouter.HasWorkspaceMarker(dir)) continue;
             var mj = Path.Combine(dir, "mod.json");
             if (!File.Exists(mj)) continue;
             ModEntry? m;
@@ -581,8 +593,11 @@ public static List<ModEntry> ScanMods(string modsRoot, string chapter, bool incl
             else Paths.Log(L("  [警告] mod id 重复（{0}，章节 {1}）：保留 {2}，跳过 {3} —— 请删掉多余目录",
                 m.Id, m.Chapter ?? "", seen[key], m.Dir));
         }
-        lock (_scanCache) { _scanCache[_ck] = new List<ModEntry>(deduped); }
-        if (!NoCacheWrite) ScanCacheSave(_cachePath, _token, deduped);
+        if (_token.Length > 0)
+        {
+            lock (_scanCache) { _scanCache[_ck] = new ScanCacheEntry { Token = _token, Mods = new(deduped) }; }
+            if (!NoCacheWrite) ScanCacheSave(_cachePath, _token, deduped);
+        }
         return deduped;
     }
 

@@ -24,7 +24,7 @@ using System.Text.Json.Nodes;
 
 namespace Neutraled.Builder;
 
-public static class WorkspaceCli
+public static partial class WorkspaceCli
 {
     public const string ToolName = "ntl-workspace";
 
@@ -34,6 +34,18 @@ public static class WorkspaceCli
     public const int ExitInternal = 4;
 
     private static readonly JsonSerializerOptions OutputOptions = new() { WriteIndented = true };
+
+    public static bool Handles(string[] args) => args.Any(a => a.StartsWith("--workspace-", StringComparison.OrdinalIgnoreCase)
+        || a.StartsWith("--ntlmod-", StringComparison.OrdinalIgnoreCase) || a.Equals("--mod-id", StringComparison.OrdinalIgnoreCase));
+
+    private static int RefuseBusy(string command, string root)
+    {
+        var doc = NewDocument(command, root, ExitInvalid);
+        AddRaw(doc, "workspace", NtlmodWorkspaceInstallerCodes.Busy, "Error",
+            "another operation owns the workspace; retry the query", null, null, true);
+        Write(doc);
+        return ExitInvalid;
+    }
 
     /// <summary>Runs one workspace command. Never throws: internal failures become exit code 4 plus a diagnostic.</summary>
     public static int Run(string? command, string? root, string? filter)
@@ -68,6 +80,8 @@ public static class WorkspaceCli
         if (normalizedRoot is null)
             return FailArgument(name, root, "the workspace root is not a usable absolute path");
 
+        using var lease = WorkspaceCoordination.TryEnter(normalizedRoot);
+        if (lease is null) return RefuseBusy(name, normalizedRoot);
         switch (name)
         {
             case "open":
@@ -564,7 +578,19 @@ public static class WorkspaceCli
         or NtlmodResourceCodes.IndexWriteFailed
         or NtlmodResourceCodes.ReadFailed
         or NtlmodResourceCodes.WriteFailed
-        or NtlmodResourceCodes.CleanupFailed;
+        or NtlmodResourceCodes.CleanupFailed
+        or NtlmodWorkspaceInstallerCodes.IoFailure
+        or NtlmodArchiveCodes.PackIo
+        or NtlmodArchiveCodes.PackInternal
+        or NtlmodArchiveCodes.ExtractIo
+        or NtlmodArchiveCodes.ExtractInternal
+        or NtlmodArchiveCodes.ExtractCleanupFailed
+        or NtlmodManifestCodes.IoRead
+        or NtlmodManifestCodes.IoLocked
+        or NtlmodContainerCodes.Unreadable
+        or NtlmodMigrationCodes.OutputWriteFailed
+        or "MIG-IO"
+        or "MIG-CLEANUP";
 
     private static string ConfigDiagnosticKey(NtlmodWorkspaceConfigDiagnostic diagnostic)
         => (int)diagnostic.Severity + "\0" + diagnostic.Code + "\0" + (diagnostic.Path ?? "")

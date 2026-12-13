@@ -49,6 +49,10 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // Resolve isolated package/workspace invocations before any manager action, even when
+        // somebody accidentally mixes them with a game-setting switch or --gui.
+        if (Neutraled.Builder.WorkspaceCli.Handles(args)) return Neutraled.Builder.Program.Main(args);
+
         // ── 1) Manager self-check/emergency entries (no window, no deploy, no touching the game folder) ──
         //   ntl-gui.exe --print-deploy-args [--fast-deploy on|off]  → prints the command lines built by the three deploy paths
         //   ntl-gui.exe --check-toolbox-layout [zh|en]              → measures the toolbox dialog's control bounds / text height

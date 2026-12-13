@@ -16,7 +16,8 @@
 [CmdletBinding()]
 param(
     [string] $RepoRoot,
-    [switch] $Keep
+    [switch] $Keep,
+    [switch] $NoBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,9 +40,12 @@ if (-not $env:NTL_UTMT_DIR -or -not (Test-Path -LiteralPath (Join-Path $env:NTL_
 }
 
 $guiDll = Join-Path $RepoRoot 'gui\bin\Debug\net9.0-windows\ntl-gui.dll'
-$buildOutput = & $dotnetPath build $guiProject -c Debug --no-incremental --nologo 2>&1
-$buildExit = $LASTEXITCODE
-$buildOutput | ForEach-Object { Write-Output $_ }
+$buildExit = 0
+if (-not $NoBuild) {
+    $buildOutput = & $dotnetPath build $guiProject -c Debug --no-incremental --nologo 2>&1
+    $buildExit = $LASTEXITCODE
+    $buildOutput | ForEach-Object { Write-Output $_ }
+}
 if ($buildExit -ne 0 -or -not (Test-Path -LiteralPath $guiDll)) {
     Write-Output "ERROR: GUI/Builder Debug build failed; exit=$buildExit"
     exit 2

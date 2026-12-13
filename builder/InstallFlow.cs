@@ -220,6 +220,7 @@ public static class InstallFlow
             kind = probe.Kind;
             reason = probe.ReasonCode;
             Info(o, L("[安装] 探测结果: {0}（{1}）", probe.Kind, PackageRouter.ReasonText(probe.ReasonCode)));
+            if (probe.Kind == PackageRouter.WorkspacePackage) return code = 3;
             path = EnsureImportableExtension(path, probe.Kind);
 
             if (probe.Kind is PackageRouter.Xdelta or PackageRouter.DataWin)
@@ -256,7 +257,8 @@ public static class InstallFlow
                     schemaVersion = 1,
                     ok = code == 0,
                     kind,
-                    importer = kind is PackageRouter.Xdelta or PackageRouter.DataWin ? "delta"
+                    importer = kind == PackageRouter.WorkspacePackage ? "workspace"
+                        : kind is PackageRouter.Xdelta or PackageRouter.DataWin ? "delta"
                         : (string.IsNullOrEmpty(path) ? "none" : "modding"),
                     reason,
                     path,

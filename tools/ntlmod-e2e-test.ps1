@@ -4,7 +4,7 @@
     All packages, workspaces and fault fixtures live under a new temporary directory.
 #>
 [CmdletBinding()]
-param([string] $RepoRoot, [switch] $Keep)
+param([string] $RepoRoot, [switch] $Keep, [switch] $NoBuild)
 $ErrorActionPreference = 'Stop'
 if (-not $RepoRoot) { $RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
 $dotnetCommand = Get-Command dotnet -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -14,8 +14,11 @@ if (-not $IsWindows -or -not $env:NTL_UTMT_DIR -or -not (Test-Path -LiteralPath 
     exit 2
 }
 $gui = Join-Path $RepoRoot 'gui\bin\Debug\net9.0-windows\ntl-gui.dll'
-& $dotnetPath build (Join-Path $RepoRoot 'gui\Neutraled.Gui.csproj') -c Debug --no-incremental --nologo
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $gui)) { exit 2 }
+if (-not $NoBuild) {
+    & $dotnetPath build (Join-Path $RepoRoot 'gui\Neutraled.Gui.csproj') -c Debug --no-incremental --nologo
+    if ($LASTEXITCODE -ne 0) { exit 2 }
+}
+if (-not (Test-Path -LiteralPath $gui)) { throw 'Missing Debug CLI' }
 $work = [IO.Directory]::CreateTempSubdirectory('ntl-task150-').FullName
 $project = Join-Path $work 'e2e.csproj'
 $builder = [Security.SecurityElement]::Escape((Join-Path $RepoRoot 'builder\Neutraled.Builder.csproj'))

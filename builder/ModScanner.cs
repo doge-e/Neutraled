@@ -52,6 +52,7 @@ public static class ModScanner
 
         foreach (var modDir in Directory.GetDirectories(modsRoot))
         {
+            if (PackageRouter.HasWorkspaceMarker(modDir)) continue;
             var modName = Path.GetFileName(modDir);
             if (IsChapterFolder(modName))
             {
@@ -65,6 +66,7 @@ public static class ModScanner
             bool matchedNew = false;
             foreach (var authorDir in Directory.GetDirectories(modDir))
             {
+                if (PackageRouter.HasWorkspaceMarker(authorDir)) continue;
                 var author = Path.GetFileName(authorDir);
                 foreach (var chDir in Directory.GetDirectories(authorDir))
                 {
@@ -80,6 +82,7 @@ public static class ModScanner
             if (File.Exists(Path.Combine(modDir, "mod.json")))
                 leaves.Add(new Leaf(modDir, "", modName, ""));
         }
+        leaves.RemoveAll(leaf => PackageRouter.HasWorkspaceMarker(leaf.Dir));
         return leaves;
     }
 

@@ -146,16 +146,15 @@ public static class Program
         string? cliLang = null;
         for (int k = 0; k + 1 < args.Length; k++)
             if (args[k] == "--lang") cliLang = args[k + 1];
-        var workspaceCli = args.Any(a => a is "--workspace-open" or "--workspace-validate" or "--workspace-config"
-            or "--workspace-resources" or "--workspace-dependencies" or "--workspace-conflicts");
-        // A workspace query has no dependency on the installed game. In particular, do not detect a game root
-        // or read Neutraled/config.json just to choose the language for this read-only CLI surface.
+        var workspaceCli = WorkspaceCli.Handles(args);
+        // Workspace and package tools never detect a game installation or read its configuration.
         Lang.Init(cliLang, workspaceCli ? null : EffectiveGameRoot(args));
 
         // ---- C4/P0-4 parse order: --help → pre-scan main command → (feature commands only when there is no main command) → main switch validation ----
         // --help must be handled first: otherwise `--help --gb-search x` gets grabbed by the feature scan to run a search (same class of bug as A3 F03)
         // C4 P1-1: this must go through CliHelp too, otherwise --help all / --help <switch> / --help --audit never reach the layered logic.
         if (args.Contains("--help") || args.Contains("-h")) return CliHelp.Dispatch(args, PrintHelp);
+        if (workspaceCli) return WorkspaceCli.RunArguments(args);
 
         var scanFeature = Array.Find(args, CliCatalog.IsFeatureSwitch);
         // builder-cli-004: --version is also a named option of feature commands (--snapshot-create <id> --version 1.0.0),
@@ -212,7 +211,6 @@ public static class Program
             string? dumpTarget = null;
             string? listFilter = null;
             string? importPath = null;
-            string? workspaceFilter = null;   // --workspace-filter <prefix>: optional prefix filter of --workspace-resources
             string mapId = "";
             string mapOut = "";
             string cacheMaxMb = "";
@@ -432,13 +430,6 @@ public static class Program
                 case "--diff-verbose": diffVerbose = true; break;
                 case "--layer-from-base" when i + 1 < args.Length: cmd = "layer-from-base"; importPath = args[++i]; break;
                 case "--project-check" when i + 1 < args.Length: cmd = "project-check"; importPath = args[++i]; break;
-                case "--workspace-open" when i + 1 < args.Length: cmd = "workspace-open"; importPath = args[++i]; break;
-                case "--workspace-validate" when i + 1 < args.Length: cmd = "workspace-validate"; importPath = args[++i]; break;
-                case "--workspace-config" when i + 1 < args.Length: cmd = "workspace-config"; importPath = args[++i]; break;
-                case "--workspace-resources" when i + 1 < args.Length: cmd = "workspace-resources"; importPath = args[++i]; break;
-                case "--workspace-dependencies" when i + 1 < args.Length: cmd = "workspace-dependencies"; importPath = args[++i]; break;
-                case "--workspace-conflicts" when i + 1 < args.Length: cmd = "workspace-conflicts"; importPath = args[++i]; break;
-                case "--workspace-filter" when i + 1 < args.Length: workspaceFilter = args[++i]; break;
                 case "--probe-code" when i + 2 < args.Length: cmd = "probe-code"; importPath = args[++i]; probeCode = args[++i]; break;
                 case "--verify-refcopy" when i + 2 < args.Length: cmd = "verify-refcopy"; importPath = args[++i]; probeCode = args[++i]; break;
                 case "--probe-selftest": cmd = "probe-selftest"; break;
@@ -600,13 +591,6 @@ public static class Program
             if (cmd == "project-check")
                 return ProjectCheckCli.Run(importPath ?? string.Empty);
 
-            // P3-R6 (workspace CLI, D): these commands are read-only JSON commands too. They must not
-            // print the human-readable "game root" line and must not look at the game installation, so they
-            // run before EffectiveGameRoot as well.
-            if (cmd is "workspace-open" or "workspace-validate" or "workspace-config"
-                or "workspace-resources" or "workspace-dependencies" or "workspace-conflicts")
-                return WorkspaceCli.Run(cmd, importPath ?? string.Empty, workspaceFilter);
-
             var gameRoot = EffectiveGameRoot(args);
             // builder-cli-011: when an explicit --game pointed at a nonexistent directory, read-only commands used to silently exit 0 (empty data / everything missing).
             if (!string.IsNullOrWhiteSpace(gameRootArg) && !Directory.Exists(gameRootArg))
@@ -672,11 +656,6 @@ public static class Program
                 "extract-diff" => DiffLayer.Extract(gameRoot, importPath!, chapterExplicit ? chapter : null, modName, author, baseArg, dryRun, diffOverride, diffVerbose, modForce),
                 "layer-from-base" => LayerFromBase.Extract(gameRoot, importPath!, chapterExplicit ? chapter : null, modName, author, baseArg, dryRun, 20000, diffVerbose),
                 "project-check" => ProjectCheckCli.Run(importPath ?? string.Empty),
-                // Unreachable in practice (the read-only workspace commands return before EffectiveGameRoot),
-                // kept for symmetry with --project-check so the switch stays complete.
-                "workspace-open" or "workspace-validate" or "workspace-config"
-                    or "workspace-resources" or "workspace-dependencies" or "workspace-conflicts" =>
-                    WorkspaceCli.Run(cmd, importPath ?? string.Empty, workspaceFilter),
                 "probe-code" => CodeProbe.Dump(importPath!, probeCode!, 30),
                 "probe-selftest" => CodeProbe.SelfTest(),
                 "merge-selftest" => MergeSelfTest.Run(),
@@ -954,6 +933,17 @@ public static class Program
         lines.Add(L("  --install [--game <目录>] [--src <内容目录>]   把 Neutraled 装进游戏目录（默认自动检测；会建原版备份与快捷方式）"));
         lines.Add(L("      --no-shell                  不写桌面/开始菜单快捷方式、不改开机守候脚本（沙箱/CI/回归测试用）"));
         lines.Add("");
+        lines.Add(Lang.IsEn ? "  Workspace and NTLMOD (JSON, no game deployment)" : "  工作区及 NTLMOD（输出 JSON，不部署到游戏）");
+        lines.Add("  --workspace-create ROOT [--name DISPLAY]");
+        lines.Add("  --ntlmod-pack SOURCE --out PACKAGE    --ntlmod-check PACKAGE");
+        lines.Add("  --workspace-install-check ROOT --workspace-package PACKAGE [--mod-id UPDATE_ID]");
+        lines.Add("  --workspace-install ROOT --workspace-package PACKAGE");
+        lines.Add("  --workspace-update ROOT --mod-id ID --workspace-package PACKAGE");
+        lines.Add("  --workspace-installed ROOT [--mod-id ID]    --workspace-recover ROOT");
+        lines.Add("  --workspace-uninstall ROOT --mod-id ID");
+        lines.Add("  --ntlmod-migrate LEGACY [--out FILE]    --ntlmod-convert LEGACY --out PACKAGE");
+        lines.Add("  --ntlmod-integrity PACKAGE    --ntlmod-manifest FILE    --ntlmod-extract PACKAGE --out DIRECTORY");
+        lines.Add("");
         lines.Add(L("  导入 mod（全部自动识别包形态）:"));
         lines.Add(L("  --import-mod <包|目录>          传统 mod 自动转 ntl 格式（modding.xml / meta.toml / xdelta / zip / 原生 mod）"));
         lines.Add(L("      --dry-run                   只分析不写盘（配合 --import-mod 做预检）"));
@@ -967,6 +957,8 @@ public static class Program
         lines.Add(L("  --install-url <url> [--dry-run] [--json]   从直链下载并自动导入"));
         lines.Add(L("  --route-probe <路径|目录> [--as 包型] [--json]   只读探测包型与建议导入器"));
         lines.Add(L("      --as xdelta|datawin|ntlmod|kristal|gm3p|external   强制包型（探测失败或误判时用）"));
+        lines.Add(Lang.IsEn ? "      An ntlmod.json marker always routes to Workspace. --as cannot override it."
+            : "      含 ntlmod.json 的包只进入工作区，--as 不能覆盖此限制。");
         lines.Add(L("  --fetch <id> / --gb-install <id>   旧名（已弃用）：改用 --install-id"));
         lines.Add(L("      --model Mod|Wip             指定 GameBanana 条目类型（默认 Mod）"));
         lines.Add(L("  --extract-diff <data.win|目录>  把整包 mod 提取成**可叠加的差异层**（让多个整包 mod 共存）"));

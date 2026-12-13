@@ -38,6 +38,7 @@ public static class ModInstall
     /// <summary>Install or update one mod package</summary>
     public static int Install(string gameRoot, string packagePath, bool force = false)
     {
+        if (PackageRouter.RejectWorkspaceMarker(packagePath)) return 3;
         var ntlRoot = Paths.NeutraledRoot(gameRoot);
         var modsRoot = Path.Combine(ntlRoot, "mods");
 
@@ -75,6 +76,7 @@ public static class ModInstall
                 return 1;
             }
             var modRoot = Path.GetDirectoryName(modJson)!;
+            if (PackageRouter.RejectWorkspaceMarker(modRoot)) return 3;
             Console.WriteLine(L("  mod 根目录: {0}", Path.GetRelativePath(stageDir, modRoot)));
 
             // ---------- 3) Read the metadata ----------
@@ -153,6 +155,11 @@ public static class ModInstall
             {
                 targetRoot = Path.Combine(modsRoot, safeName, safeAuthor, leaf);
             }
+            if (PackageRouter.HasWorkspaceAncestor(targetRoot, modsRoot))
+            {
+                Console.Error.WriteLine(PackageRouter.ReasonText("workspace_manifest"));
+                return 3;
+            }
             if (existing != null && !force)
             {
                 Console.WriteLine(L("  已安装（版本 {0}）→ 将更新到 {1}", existing.Version, version));
@@ -211,7 +218,8 @@ public static class ModInstall
         {
             try
             {
-                var doc = JsonDocument.Parse(File.ReadAllText(rec));
+                if (PackageRouter.HasWorkspaceAncestor(Path.GetDirectoryName(rec)!, modsRoot)) continue;
+                using var doc = JsonDocument.Parse(File.ReadAllText(rec));
                 var r = doc.RootElement;
                 list.Add(new Installed
                 {
@@ -231,7 +239,7 @@ public static class ModInstall
         foreach (var mj in Directory.GetFiles(modsRoot, "mod.json", SearchOption.AllDirectories))
         {
             var dir = Path.GetDirectoryName(mj)!;
-            if (File.Exists(Path.Combine(dir, "install.json"))) continue;
+            if (File.Exists(Path.Combine(dir, "install.json")) || PackageRouter.HasWorkspaceAncestor(dir, modsRoot)) continue;
             try
             {
                 var doc = JsonDocument.Parse(File.ReadAllText(mj),
