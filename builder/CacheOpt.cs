@@ -88,7 +88,7 @@ public static class CacheOpt
         using var fs = File.OpenRead(path);
         // Large files: hash only the first 1 MB + length (enough to distinguish, and very fast)
         var buf = new byte[Math.Min(1024 * 1024, fs.Length)];
-        fs.Read(buf, 0, buf.Length);
+        fs.ReadExactly(buf);
         var head = sha.ComputeHash(buf);
         return Convert.ToHexString(head) + "-" + fs.Length;
     }

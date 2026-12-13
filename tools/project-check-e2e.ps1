@@ -18,7 +18,7 @@
 # Usage: powershell -ExecutionPolicy Bypass -File tools\project-check-e2e.ps1 [-Keep]
 # Exit codes: 0 = all checks passed, 1 = a check failed, 2 = the environment is not usable.
 
-param([switch]$Keep)
+param([switch]$Keep, [switch]$NoBuild)
 
 $ErrorActionPreference = 'Stop'
 $toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -49,11 +49,13 @@ if (-not $env:NTL_UTMT_DIR -and (Test-Path -LiteralPath 'C:\Program Files (x86)\
     $env:NTL_UTMT_DIR = 'C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE\UTMT'
 }
 
-Write-Host "building $guiProj (Release)"
-& $dotnet build $guiProj -c Release --nologo -v q | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "SKIP: GUI Release build failed (exit $LASTEXITCODE)"
-    exit 2
+if (-not $NoBuild) {
+    Write-Host "building $guiProj (Release)"
+    & $dotnet build $guiProj -c Release --nologo -v q | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "SKIP: GUI Release build failed (exit $LASTEXITCODE)"
+        exit 2
+    }
 }
 $dll = Join-Path $repo 'gui\bin\Release\net9.0-windows\ntl-gui.dll'
 if (-not (Test-Path -LiteralPath $dll)) {

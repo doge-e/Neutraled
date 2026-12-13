@@ -674,18 +674,23 @@ public static class ProjectPathValidation
     /// <summary>
     /// A leaf (or a segment) does not exist. Its deepest existing prefix must itself be a directory: a path that
     /// walks through a regular file is not a "missing leaf" - it can never resolve - so it is reported as its own
-    /// condition (P3-R1, contract 6.2.2 rule 6). A prefix whose kind cannot be inspected keeps the conservative
-    /// "missing" result instead of guessing.
+    /// condition (P3-R1, contract 6.2.2 rule 6). Inspection failures cannot establish absence.
     /// </summary>
     private static RealPathResolution MissingBelow(string prefix, string message)
     {
-        if (Directory.Exists(prefix))
-            return new() { Status = RealPathStatus.Missing, RealPath = prefix, Code = "nls-proj-path-missing", Message = message };
-
-        if (File.Exists(prefix))
-            return ParentNotDirectory(prefix);
-
-        return Missing(prefix, message);
+        try
+        {
+            return (File.GetAttributes(prefix) & FileAttributes.Directory) == 0
+                ? ParentNotDirectory(prefix) : Missing(prefix, message);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or DriveNotFoundException)
+        {
+            return Missing(prefix, message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return Unreadable(prefix, "cannot verify the deepest parent: " + e.GetType().Name);
+        }
     }
 
     private static RealPathResolution ParentNotDirectory(string prefix)

@@ -324,7 +324,12 @@ public static class WatchAutostart
     private static string TaskXml(string gameRoot)
     {
         string user;
-        try { user = System.Security.Principal.WindowsIdentity.GetCurrent().Name; }
+        try
+        {
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            user = identity.Name;
+        }
         catch { user = Environment.UserDomainName + "\\" + Environment.UserName; }
         var vbs = WatcherVbs(gameRoot);
         var sb = new StringBuilder();

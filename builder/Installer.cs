@@ -62,6 +62,7 @@ public static class Installer
         }
 
         // 2) Registry (Steam App 1671210)
+        if (!OperatingSystem.IsWindows()) return found;
         try
         {
             using var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 1671210");
