@@ -1,4 +1,4 @@
-// Neutraled.Builder.NtlmodWorkspaceInstaller - transactional NTLMOD Workspace install service (P3-R8).
+// Neutraled.Builder.NtlmodWorkspaceInstaller - transactional NTLMOD Workspace install service (P3-R9).
 // Status: Proposed - Not Approved - Not Frozen. SHA-256 values below provide byte-integrity checks,
 // not publisher authentication or signature verification.
 
@@ -65,7 +65,7 @@ public sealed class NtlmodWorkspaceInstallResult
 /// operation is serialized by an exclusive workspace lock and journaled beneath .ntl/installer.
 /// No operation writes outside the Workspace. An unrecognized or modified target is never deleted.
 /// </summary>
-public static class NtlmodWorkspaceInstaller
+public static partial class NtlmodWorkspaceInstaller
 {
     private const string InstallerDirectory = "installer";
     private const string TransactionsDirectory = "transactions";
@@ -101,12 +101,30 @@ public static class NtlmodWorkspaceInstaller
     private static NtlmodWorkspaceInstallResult Execute(string? rootInput, string operation, string? packagePath, string? requestedId)
     {
         var diagnostics = new List<NtlmodWorkspaceInstallDiagnostic>();
+        var recovered = false;
         var conflicts = Array.Empty<NtlmodWorkspaceCoexistenceDiagnostic>();
         var root = NtlmodWorkspacePaths.NormalizeRoot(rootInput);
-        if (root is null)
+        if (root is null || WorkspaceCoordination.IsProtectedOutput(root))
             return Result(operation, null, null, null, false, false, 3,
                 Add(diagnostics, NtlmodWorkspaceInstallerCodes.InvalidArgument, NtlmodWorkspaceInstallSeverity.Fatal, "workspace root is invalid", fatal: true));
 
+        using var lease = WorkspaceCoordination.TryEnterWrite(root);
+        if (lease == null)
+            return Result(operation, requestedId, null, null, false, false, 3,
+                Add(diagnostics, NtlmodWorkspaceInstallerCodes.Busy, NtlmodWorkspaceInstallSeverity.Error,
+                    "another operation holds the Workspace lock"));
+        using var pins = new InstallerPaths();
+        try
+        {
+            pins.Pin(root);
+            pins.Pin(Path.Combine(root, "mods"));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return Result(operation, requestedId, null, null, false, false, 3,
+                Add(diagnostics, NtlmodWorkspaceInstallerCodes.WorkspaceInvalid, NtlmodWorkspaceInstallSeverity.Fatal,
+                    "cannot protect Workspace roots: " + Describe(ex), fatal: true));
+        }
         var open = NtlmodWorkspace.Open(root);
         if (open.ExitCode >= 3 || open.RootPath is null)
             return Result(operation, null, null, null, false, false, 3,
@@ -132,13 +150,17 @@ public static class NtlmodWorkspaceInstaller
         try
         {
             var installerRoot = Path.Combine(root, NtlmodWorkspaceLayout.CacheDirectoryName, InstallerDirectory);
-            EnsureSafeDirectory(root, Path.Combine(root, NtlmodWorkspaceLayout.CacheDirectoryName));
-            EnsureSafeDirectory(root, installerRoot);
-            EnsureSafeDirectory(root, Path.Combine(installerRoot, TransactionsDirectory));
-            EnsureSafeDirectory(root, Path.Combine(installerRoot, ReceiptsDirectory));
+            foreach (var path in new[] { Path.GetDirectoryName(installerRoot)!, installerRoot,
+                         Path.Combine(installerRoot, TransactionsDirectory), Path.Combine(installerRoot, ReceiptsDirectory) })
+            {
+                EnsureSafeDirectory(root, path);
+                pins.Pin(path);
+            }
+            Fault("installer-pinned");
             using var workspaceLock = AcquireWorkspaceLock(Path.Combine(installerRoot, LockFile));
 
-            var recovered = RecoverPending(root, diagnostics);
+            Fault("installer-locked");
+            recovered = RecoverPending(root, diagnostics);
             if (diagnostics.Any(d => d.Severity >= NtlmodWorkspaceInstallSeverity.Error))
                 return Result(operation, requestedId, null, null, false, recovered, 3, diagnostics, conflicts);
             if (operation == "recover")
@@ -177,6 +199,13 @@ public static class NtlmodWorkspaceInstaller
                     if (diagnostics.Any(d => d.Severity >= NtlmodWorkspaceInstallSeverity.Error))
                         return Result(operation, targetId, manifest.Version, targetPath, false, recovered, 3, diagnostics, conflicts);
 
+                    if (operation == "update" && open.Mods.Any(m =>
+                        m.Manifest?.Id == targetId && !string.Equals(m.RootPath, targetPath, StringComparison.Ordinal)))
+                    {
+                        Add(diagnostics, NtlmodWorkspaceInstallerCodes.TargetExists, NtlmodWorkspaceInstallSeverity.Error,
+                            "another Workspace directory declares this identity", targetId, targetId);
+                        return Result(operation, targetId, manifest.Version, targetPath, false, recovered, 3, diagnostics);
+                    }
                     var sameVersion = false;
                     if (operation == "install")
                     {
@@ -242,38 +271,29 @@ public static class NtlmodWorkspaceInstaller
                         return Result(operation, targetId, manifest.Version, targetPath, false, recovered, 3, diagnostics, conflicts);
                     }
 
-                    var index = new NtlmodResourceManager(root, open).BuildIndex();
-                    var candidate = new NtlmodWorkspaceMod
-                    {
-                        DirectoryName = "mods/" + targetId,
-                        RootPath = targetPath,
-                        ManifestPath = Path.Combine(targetPath, "ntlmod.json"),
-                        Manifest = manifest,
-                        ManifestResult = verifiedPackage.Container.Manifest,
-                        Ok = true,
-                    };
-                    var analysisMods = open.Mods.Where(m => !string.Equals(m.Id, targetId, StringComparison.Ordinal)).Append(candidate).ToArray();
-                    conflicts = NtlmodWorkspaceCoexistenceAnalyzer.Analyze(analysisMods, index).Diagnostics.ToArray();
+                    conflicts = ProjectConflicts(root, open, targetId, verifiedPackage, newReceipt);
                     // Potential conflicts are returned to the caller. This installer places each Mod in
                     // its identity directory and does not apply overwrite/load-order policy.
                     foreach (var conflict in conflicts.Where(c => c.Severity >= NtlmodWorkspaceSeverity.Error))
                         Add(diagnostics, NtlmodWorkspaceInstallerCodes.ConflictAnalysis, NtlmodWorkspaceInstallSeverity.Warning,
                             conflict.Code + ": " + conflict.Message, conflict.ResourcePath, conflict.ModIds.FirstOrDefault());
 
-                    var tx = NewTransaction(root, operation, targetId, oldReceipt, newReceipt, diagnostics);
+                    var tx = NewTransaction(root, operation, targetId, oldReceipt, newReceipt, diagnostics, ref recovered);
                     if (tx is null)
                         return Result(operation, targetId, manifest.Version, targetPath, false, recovered, 3, diagnostics, conflicts);
                     try
                     {
                         Fault("transaction-created");
                         StagePackage(root, verifiedPackage, tx.StagePath, newReceipt);
+                        RequireTree(tx.StagePath, newReceipt);
                         tx.Journal.State = "prepared";
                         WriteJournal(root, tx.JournalPath, tx.Journal);
                         Fault("prepared");
                         if (oldReceipt is not null)
                         {
-                            EnsureSafeDirectory(root, tx.DirectoryPath);
-                            Directory.Move(targetPath, tx.BackupPath);
+                            // Refuse a changed candidate before displacing the only live copy.
+                            RequireTree(tx.StagePath, newReceipt);
+                            MoveTree(root, targetPath, tx.BackupPath, oldReceipt, "old-rename");
                             tx.Journal.State = "old-moved";
                             WriteJournal(root, tx.JournalPath, tx.Journal);
                             Fault("old-moved");
@@ -283,13 +303,14 @@ public static class NtlmodWorkspaceInstaller
                             throw new IOException("staged tree changed before publication: " + stageError);
                         tx.Journal.State = "publishing";
                         WriteJournal(root, tx.JournalPath, tx.Journal);
-                        Directory.Move(tx.StagePath, targetPath);
+                        MoveTree(root, tx.StagePath, targetPath, newReceipt, "new-rename");
                         tx.Journal.State = "new-moved";
                         WriteJournal(root, tx.JournalPath, tx.Journal);
                         Fault("new-moved");
                         if (!VerifyTree(targetPath, newReceipt, out var publishError))
                             throw new IOException("published tree verification failed: " + publishError);
-                        WriteReceipt(root, receiptPath, newReceipt);
+                        WriteReceipt(root, receiptPath, newReceipt, oldReceipt, tx.Journal.Id);
+                        Fault("after-receipt-replace");
                         PublishCommit(root, tx);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -306,18 +327,18 @@ public static class NtlmodWorkspaceInstaller
         {
             Add(diagnostics, NtlmodWorkspaceInstallerCodes.Busy, NtlmodWorkspaceInstallSeverity.Error,
                 "another installer operation holds the workspace lock: " + ex.Message, fatal: false);
-            return Result(operation, requestedId, null, null, false, false, 3, diagnostics, conflicts);
+            return Result(operation, requestedId, null, null, false, recovered, 3, diagnostics, conflicts);
         }
         catch (InstallerReparsePointException ex)
         {
             Add(diagnostics, NtlmodWorkspaceInstallerCodes.ReparsePoint, NtlmodWorkspaceInstallSeverity.Fatal,
                 Describe(ex), fatal: true);
-            return Result(operation, requestedId, null, null, false, false, 3, diagnostics, conflicts);
+            return Result(operation, requestedId, null, null, false, recovered, 3, diagnostics, conflicts);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Add(diagnostics, NtlmodWorkspaceInstallerCodes.IoFailure, NtlmodWorkspaceInstallSeverity.Error, Describe(ex), fatal: true);
-            return Result(operation, requestedId, null, null, false, false, 3, diagnostics, conflicts);
+            return Result(operation, requestedId, null, null, false, recovered, 3, diagnostics, conflicts);
         }
     }
 
@@ -338,18 +359,19 @@ public static class NtlmodWorkspaceInstaller
             return Result("uninstall", modId, null, target, false, recovered, 3, diagnostics);
         }
 
-        var tx = NewTransaction(root, "uninstall", modId, receipt, null, diagnostics);
+        var tx = NewTransaction(root, "uninstall", modId, receipt, null, diagnostics, ref recovered);
         if (tx is null) return Result("uninstall", modId, receipt.Version, target, false, recovered, 3, diagnostics);
         try
         {
             tx.Journal.State = "prepared";
             WriteJournal(root, tx.JournalPath, tx.Journal);
-            EnsureSafeDirectory(root, tx.DirectoryPath);
-            Directory.Move(target, tx.BackupPath);
+            Fault("prepared");
+            MoveTree(root, target, tx.BackupPath, receipt, "old-rename");
             tx.Journal.State = "old-moved";
             WriteJournal(root, tx.JournalPath, tx.Journal);
             Fault("old-moved");
-            DeleteReceipt(root, receiptPath);
+            DeleteReceipt(root, receiptPath, receipt);
+            Fault("after-receipt-replace");
             PublishCommit(root, tx);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -416,19 +438,40 @@ public static class NtlmodWorkspaceInstaller
         public void Dispose() => Stream.Dispose();
     }
 
-    private static bool TryReadPackage(string path, out PackagePlan? plan, out string? error)
+    private static bool TryReadPackage(string path, out PackagePlan? plan, out string? error,
+        NtlmodInstallationStatus? inspection = null)
     {
         plan = null;
         error = null;
         FileStream? stream = null;
         try
         {
+            using var packageParents = new InstallerPaths();
+            path = Path.GetFullPath(path);
+            if (!WorkspaceCoordination.SafeAncestors(path)) throw new IOException("package ancestor is unsafe");
+            packageParents.Pin(Path.GetDirectoryName(path)!);
+            var packageId = InstallerPaths.Identity(path, false);
             stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (packageId != InstallerPaths.Identity(stream.SafeFileHandle) || packageId != InstallerPaths.Identity(path, false))
+                throw new IOException("package path changed while opening");
             if (stream.Length > MaxPackageBytes) { error = "package exceeds the installer size limit"; stream.Dispose(); return false; }
             var container = NtlmodContainerReader.Open(stream, path);
+            if (inspection != null)
+            {
+                inspection.ContainerValid = container.Opened && !container.HasFatal;
+                inspection.ManifestValid = container.Manifest?.Ok == true && !container.ManifestIsLegacy;
+                inspection.IntegrityVerified = false;
+                if (container.Manifest?.Manifest is { } read)
+                {
+                    inspection.ModId = read.Id;
+                    inspection.CandidateVersion = read.Version;
+                }
+            }
             if (!container.Ok || !container.Opened || container.Manifest?.Manifest is null || container.ManifestIsLegacy || container.HasFatal)
             {
-                error = "NTLMOD validation failed: " + string.Join("; ", container.Diagnostics.Select(d => d.Code + " " + d.Message));
+                error = "NTLMOD validation failed: " + string.Join("; ", container.Diagnostics.Select(d => d.Code + " " + d.Message)
+                    .Concat(container.Manifest?.Diagnostics.Select(d => d.Code + " " + d.Message) ?? Array.Empty<string>()));
+                if (container.ManifestIsLegacy) error += " legacy mod.json requires explicit migration";
                 stream.Dispose(); return false;
             }
             var manifest = container.Manifest.Manifest;
@@ -439,20 +482,7 @@ public static class NtlmodWorkspaceInstaller
             }
             var files = container.Entries.Where(e => e.Kind == NtlmodContainerEntryKind.File).OrderBy(e => e.NormalizedName, StringComparer.Ordinal).ToArray();
             if (files.Any(e => e.HasError)) { error = "container contains an entry with validation errors"; stream.Dispose(); return false; }
-            var entryNames = container.Entries.ToDictionary(e => e.NormalizedName, StringComparer.OrdinalIgnoreCase);
-            foreach (var resource in manifest.Resources)
-            {
-                if (!NtlmodManifestPathRules.TryNormalize(resource.Path, out var resourcePath, out var pathError))
-                { error = "manifest resource path is invalid: " + pathError; stream.Dispose(); return false; }
-                var found = entryNames.ContainsKey(resourcePath)
-                    || container.Entries.Any(e => e.NormalizedName.StartsWith(resourcePath.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase));
-                if (!found && !resource.Optional)
-                { error = "required manifest resource is missing from package: " + resourcePath; stream.Dispose(); return false; }
-                var exactEntry = container.Entries.Any(e => string.Equals(e.NormalizedName, resourcePath, StringComparison.Ordinal));
-                var exactDescendant = container.Entries.Any(e => e.NormalizedName.StartsWith(resourcePath.TrimEnd('/') + "/", StringComparison.Ordinal));
-                if (found && !exactEntry && !exactDescendant)
-                { error = "manifest resource differs from package entry by letter case: " + resourcePath; stream.Dispose(); return false; }
-            }
+            if (!NtlmodPackageResources.Validate(container, out error)) { stream.Dispose(); return false; }
             var dirs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in container.Entries)
             {
@@ -474,13 +504,14 @@ public static class NtlmodWorkspaceInstaller
 
     private static InstallerReceipt ReceiptFromPackage(PackagePlan package, string modId)
     {
-        var files = new List<ReceiptFile>();
-        foreach (var entry in package.Files)
+        var integrity = NtlmodIntegrity.BuildFromStream(package.Stream, package.Container);
+        if (!integrity.Ok || integrity.Snapshot == null || integrity.Snapshot.Files.Count != package.Files.Count
+            || integrity.Snapshot.Files.Any(f => !f.Verified))
+            throw new InvalidDataException("package integrity failed: " + string.Join(", ", integrity.Failures.Select(f => f.Code)));
+        var files = integrity.Snapshot.Files.Select(f => new ReceiptFile
         {
-            var data = NtlmodContainerReader.ReadEntryData(package.Stream, entry, MaxEntryBytes, out var error);
-            if (data is null) throw new InvalidDataException("container entry could not be verified: " + entry.NormalizedName + ": " + error);
-            files.Add(new ReceiptFile { Path = entry.NormalizedName, Length = data.LongLength, Sha256 = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant() });
-        }
+            Path = f.NormalizedPath, Length = f.UncompressedLength, Sha256 = f.Sha256
+        });
         return new InstallerReceipt
         {
             FormatVersion = JournalVersion,
@@ -493,26 +524,51 @@ public static class NtlmodWorkspaceInstaller
 
     private static void StagePackage(string workspaceRoot, PackagePlan package, string stage, InstallerReceipt receipt)
     {
-        EnsureSafeDirectory(workspaceRoot, stage);
+        using var pins = new InstallerPaths();
+        var directory = Path.GetDirectoryName(stage)!;
+        pins.Pin(directory);
+        if (Inspect(workspaceRoot, stage, true)) throw new IOException("staging path is occupied");
+        if (!NtlmodWorkspace.TryCreateDirectoryExclusive(stage, out var detail))
+            throw new IOException("staging directory was not exclusively created: " + detail);
+        pins.Pin(stage);
+        Fault("stage-created-before-proof");
+        CreateDocument(Path.Combine(directory, "stage.id"), StageId(directory, stage));
+        Fault("stage-owned");
+        var writing = Path.Combine(directory, "entry.id");
         foreach (var relative in receipt.Directories)
-            EnsureSafeDirectory(workspaceRoot, CombineRelative(stage, relative));
+        {
+            var dir = CombineRelative(stage, relative);
+            if (!NtlmodWorkspace.TryCreateDirectoryExclusive(dir, out detail))
+                throw new IOException("staging child was not exclusively created: " + detail);
+            if (!Inspect(workspaceRoot, dir, true)) throw new IOException("staging child disappeared");
+        }
+        var entries = package.Files.ToDictionary(e => e.NormalizedName, StringComparer.Ordinal);
         foreach (var item in receipt.Files)
         {
-            var entry = package.Files.Single(e => string.Equals(e.NormalizedName, item.Path, StringComparison.Ordinal));
+            var entry = entries[item.Path];
             var data = NtlmodContainerReader.ReadEntryData(package.Stream, entry, MaxEntryBytes, out var readError);
             if (data is null) throw new InvalidDataException("entry read failed before staging: " + item.Path + ": " + readError);
             var digest = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
             if (!string.Equals(digest, item.Sha256, StringComparison.Ordinal) || data.LongLength != item.Length)
                 throw new InvalidDataException("entry changed between validation and staging: " + item.Path);
             var target = CombineRelative(stage, item.Path);
-            EnsureSafeDirectory(workspaceRoot, Path.GetDirectoryName(target)!);
+            using var parent = new InstallerPaths();
+            parent.Pin(Path.GetDirectoryName(target)!);
+            Fault("before-entry-create");
+            if (Inspect(workspaceRoot, target, false)) throw new IOException("unexpected staging file");
+            byte[] evidence;
             using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
+                // A crash mid-write can leave a partial file. Never infer ownership of that
+                // file solely because its name happened to occur in the expected inventory.
+                evidence = Encode(new StagingEntry(item.Path, InstallerPaths.Identity(output.SafeFileHandle)));
+                CreateDocument(writing, evidence);
                 Fault("entry-write");
                 output.Write(data);
                 Fault("entry-flush");
                 output.Flush(true);
             }
+            InstallerPaths.Remove(writing, false, evidence);
             Fault("entry-staged");
         }
         if (!VerifyTree(stage, receipt, out var error)) throw new IOException("staged data verification failed: " + error);
@@ -529,15 +585,20 @@ public static class NtlmodWorkspaceInstaller
 
     private static TransactionHandle? NewTransaction(string root, string operation, string modId,
         InstallerReceipt? oldReceipt, InstallerReceipt? newReceipt,
-        List<NtlmodWorkspaceInstallDiagnostic> diagnostics)
+        List<NtlmodWorkspaceInstallDiagnostic> diagnostics, ref bool recovered)
     {
         var transactions = Path.Combine(root, NtlmodWorkspaceLayout.CacheDirectoryName, InstallerDirectory, TransactionsDirectory);
         var id = Guid.NewGuid().ToString("N");
         var directory = Path.Combine(transactions, id);
+        bool proven = false;
         try
         {
-            Directory.CreateDirectory(directory);
-            Fault("transaction-initialize");
+            Fault("transaction-candidate:" + id);
+            if (!NtlmodWorkspace.TryCreateDirectoryExclusive(directory, out var detail))
+                throw new IOException("transaction directory was not exclusively created: " + detail);
+            using var pins = new InstallerPaths();
+            pins.Pin(directory);
+            Fault("directory-created-before-proof");
             var handle = new TransactionHandle
             {
                 DirectoryPath = directory,
@@ -558,22 +619,25 @@ public static class NtlmodWorkspaceInstaller
                     NewReceipt = newReceipt,
                 },
             };
+            var proof = new Owner(id, InstallerPaths.Identity(directory, true), Hash(Encode(handle.Journal)));
+            CreateDocument(directory + ".initializing", Encode(proof));
+            proven = true;
+            Fault("transaction-initialize");
             WriteJournal(root, handle.JournalPath, handle.Journal);
+            Fault("initial-journal-published");
+            InstallerPaths.Rename(directory + ".initializing", directory + ".active", false, expected: Encode(proof));
+            Fault("owner-activated");
             return handle;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Add(diagnostics, NtlmodWorkspaceInstallerCodes.IoFailure, NtlmodWorkspaceInstallSeverity.Error,
                 "transaction could not be initialized: " + Describe(ex), directory, modId);
-            try
-            {
-                if (Inspect(root, directory, true)) Directory.Delete(directory, false);
-            }
-            catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
-            {
+            if (proven && RecoverOne(root, directory, diagnostics, expectCommitted: false))
+                recovered = true;
+            else
                 Add(diagnostics, NtlmodWorkspaceInstallerCodes.RecoveryRequired, NtlmodWorkspaceInstallSeverity.Fatal,
-                    "cannot remove uninitialized directory: " + cleanupError.Message, directory, modId, true);
-            }
+                    "initialization interrupted; inspect transaction ownership before retry", directory, modId, true);
             return null;
         }
     }
@@ -581,13 +645,17 @@ public static class NtlmodWorkspaceInstaller
     private static bool RecoverPending(string root, List<NtlmodWorkspaceInstallDiagnostic> diagnostics)
     {
         var directory = Path.Combine(root, NtlmodWorkspaceLayout.CacheDirectoryName, InstallerDirectory, TransactionsDirectory);
-        var recovered = false;
-        foreach (var child in Directory.GetFileSystemEntries(directory).OrderBy(p => p, StringComparer.Ordinal))
+        try
         {
-            if (!RecoverOne(root, child, diagnostics)) break;
-            recovered = true;
+            InspectTransactionRoot(root, directory, out var child);
+            return child != null && RecoverOne(root, child, diagnostics);
         }
-        return recovered;
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Add(diagnostics, NtlmodWorkspaceInstallerCodes.TransactionInvalid, NtlmodWorkspaceInstallSeverity.Fatal,
+                "unrecognized installer materials: " + Describe(ex), directory, fatal: true);
+            return false;
+        }
     }
 
     private static bool RecoverOne(string root, string transactionDirectory,
@@ -598,10 +666,14 @@ public static class NtlmodWorkspaceInstaller
         try
         {
             if (!Inspect(root, transactionDirectory, true) || !Inspect(root, journalPath, false))
-                throw new InvalidDataException("missing transaction directory or journal");
+            {
+                RecoverWithoutJournal(root, transactionDirectory);
+                return true;
+            }
             journal = ReadDocument<TransactionJournal>(journalPath);
             if (!ValidateJournal(root, transactionDirectory, journal, out var error))
                 throw new InvalidDataException(error);
+            RequireOwnedDirectory(root, transactionDirectory, journal);
             if (expectCommitted.HasValue && expectCommitted.Value != (journal.State == "committed"))
                 throw new InvalidDataException("journal differs from the observed publication result");
         }
@@ -621,6 +693,9 @@ public static class NtlmodWorkspaceInstaller
         var committed = journal.State == "committed";
         try
         {
+            using var transaction = new InstallerPaths();
+            transaction.Pin(transactionDirectory);
+            RequireOwnedDirectory(root, transactionDirectory, journal);
             // Validate all evidence, including the only backup, before changing any live path.
             var targetExists = Inspect(root, target, true);
             var backupExists = Inspect(root, backup, true);
@@ -637,18 +712,56 @@ public static class NtlmodWorkspaceInstaller
             if (stageExists && (next is null || committed))
                 throw new InvalidDataException("unexpected staging tree");
 
-            var scratch = Directory.GetFileSystemEntries(transactionDirectory);
-            foreach (var item in scratch)
+            var publishedBytes = ReadBounded(journalPath, 32 * 1024 * 1024);
+            if (!Encode(ReadDocument<TransactionJournal>(journalPath)).AsSpan().SequenceEqual(Encode(journal)))
+                throw new InvalidDataException("published journal changed during recovery");
+            var stageToken = Path.Combine(transactionDirectory, "stage.id");
+            byte[]? stageProof = null;
+            var owned = GetOwner(root, transactionDirectory, out _) != null;
+            if (Inspect(root, stageToken, false))
             {
-                if (item == journalPath || item == stage || item == backup) continue;
-                if (!item.StartsWith(journalPath + ".tmp-", StringComparison.Ordinal)
-                    || !Guid.TryParseExact(item[(journalPath.Length + 5)..], "N", out _) || !Inspect(root, item, false))
-                    throw new InvalidDataException("unexpected transaction entry");
+                if (!owned || next == null || new FileInfo(stageToken).Length != 73)
+                    throw new InvalidDataException("unrecognized stage record");
+                stageProof = ReadBounded(stageToken, 73);
+                if (stageProof.Length != 73) throw new InvalidDataException("stage record changed");
+                var stamp = System.Text.Encoding.ASCII.GetString(stageProof);
+                if (!stamp.StartsWith(journal.Id + ":", StringComparison.Ordinal) || !stamp[33..].All(char.IsAsciiHexDigitLower))
+                    throw new InvalidDataException("invalid stage record");
             }
-            if (stageExists) CheckScratch(stage, next!);
+            if (owned && stageExists && (stageProof == null || !stageProof.AsSpan().SequenceEqual(StageId(transactionDirectory, stage))))
+                throw new InvalidDataException("stage identity changed");
+            var entryToken = Path.Combine(transactionDirectory, "entry.id");
+            StagingEntry? writing = null;
+            if (Inspect(root, entryToken, false))
+            {
+                if (!owned || journal.State != "preparing" || !stageExists || next == null)
+                    throw new InvalidDataException("unexpected in-progress entry");
+                writing = ReadDocument<StagingEntry>(entryToken);
+                if (!BytesMatch(entryToken, Encode(writing)) || writing.Identity is not { Length: 40 }
+                    || !writing.Identity.All(char.IsAsciiHexDigitLower)
+                    || !next.Files.Any(file => file.Path == writing.Path))
+                    throw new InvalidDataException("invalid staging entry evidence");
+                var partial = CombineRelative(stage, writing.Path);
+                if (Inspect(root, partial, false) && InstallerPaths.Identity(partial, false) != writing.Identity)
+                    throw new InvalidDataException("in-progress file identity changed");
+            }
+            var temporary = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var item in Directory.EnumerateFileSystemEntries(transactionDirectory))
+            {
+                if (item == journalPath || item == stage || item == backup || item == stageToken || item == entryToken) continue;
+                if (temporary.Count > 0) throw new InvalidDataException("multiple journal candidates");
+                temporary.Add(item, JournalCandidate(root, item, journalPath, journal));
+            }
+            foreach (var item in ReceiptCandidates(Path.GetDirectoryName(receiptPath)!))
+                temporary.Add(item, ReceiptCandidate(root, item, receiptPath, journal));
+            void DiscardCandidates()
+            {
+                foreach (var (path, bytes) in temporary) InstallerPaths.Remove(path, false, bytes);
+            }
+            if (stageExists) CheckScratch(stage, next!, writing?.Path);
             if (backupExists)
             {
-                if (committed) CheckScratch(backup, old!, verifyBytes: true);
+                if (committed) CheckScratch(backup, old!);
                 else RequireTree(backup, old!);
             }
 
@@ -657,6 +770,7 @@ public static class NtlmodWorkspaceInstaller
                 if (targetExists != (next is not null))
                     throw new InvalidDataException("committed target presence does not match operation");
                 if (next is not null) RequireTree(target, next);
+                DiscardCandidates();
             }
             else
             {
@@ -676,39 +790,49 @@ public static class NtlmodWorkspaceInstaller
                     && !(journal.Operation == "uninstall" && journal.State == "old-moved"))
                     throw new InvalidDataException("receipt changed before publication");
 
+                if (published && owned && (stageProof == null || !stageProof.AsSpan().SequenceEqual(StageId(transactionDirectory, target))))
+                    throw new InvalidDataException("published directory identity changed");
                 Fault("rollback");
+                DiscardCandidates();
                 // Keep the entire new tree available until the old tree and receipt are restored.
-                if (published) Directory.Move(target, stage);
-                if (backupExists) Directory.Move(backup, target);
+                if (published) MoveTree(root, target, stage, next!, "rollback-new");
+                if (backupExists) MoveTree(root, backup, target, old!, "rollback-old");
                 if (old is not null) RequireTree(target, old);
                 if (!matchesOld)
                 {
-                    if (old is null) DeleteReceipt(root, receiptPath);
-                    else WriteReceipt(root, receiptPath, old);
+                    if (old is null) DeleteReceipt(root, receiptPath, next!);
+                    else WriteReceipt(root, receiptPath, old, next, journal.Id);
+                    Fault("rollback-receipt-restored");
                 }
             }
 
             // The journal must outlive every fallible removal of payload or backup files.
             Fault("cleanup");
-            foreach (var item in scratch)
-                if (item.StartsWith(journalPath + ".tmp-", StringComparison.Ordinal)) File.Delete(item);
-            // Do not treat a previously absent backup that appeared after validation as ours.
+            if (writing != null)
+            {
+                var partial = CombineRelative(stage, writing.Path);
+                using var pins = new InstallerPaths();
+                if (Inspect(root, partial, false))
+                {
+                    pins.Pin(Path.GetDirectoryName(partial)!);
+                    InstallerPaths.Remove(partial, false, sourceId: writing.Identity);
+                    Fault("partial-entry-removed");
+                }
+                InstallerPaths.Remove(entryToken, false, Encode(writing));
+            }
             var disposable = committed ? backup : stage;
             if (Inspect(root, disposable, true))
             {
-                if (committed ? !backupExists : next is null)
+                if (committed ? !backupExists : next is null || (owned &&
+                    (stageProof == null || !stageProof.AsSpan().SequenceEqual(StageId(transactionDirectory, stage)))))
                     throw new InvalidDataException("unexpected transaction data during cleanup");
-                if (!committed) CheckScratch(disposable, next!);
-                if (!NtlmodArchivePaths.TryDeleteTree(disposable, out var cleanupError))
-                    throw new IOException("transaction cleanup failed: " + cleanupError);
+                RemoveScratch(root, disposable, (committed ? old : next)!, committed);
             }
-            File.Delete(journalPath);
-            try { Directory.Delete(transactionDirectory); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                WriteJournal(root, journalPath, journal);
-                throw;
-            }
+            if (stageProof != null) InstallerPaths.Remove(stageToken, false, stageProof);
+            if (Directory.EnumerateFileSystemEntries(transactionDirectory).Any(item => item != journalPath))
+                throw new InvalidDataException("unexpected material during cleanup");
+            transaction.Dispose();
+            FinishOwnedDirectory(root, transactionDirectory, publishedBytes);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -724,20 +848,21 @@ public static class NtlmodWorkspaceInstaller
         if (!VerifyTree(path, receipt, out var error)) throw new InvalidDataException("tree verification failed: " + error);
     }
 
-    private static void CheckScratch(string path, InstallerReceipt receipt, bool verifyBytes = false)
+    private static void CheckScratch(string path, InstallerReceipt receipt, string? writing = null)
     {
         var files = new HashSet<string>(StringComparer.Ordinal);
         var directories = new HashSet<string>(StringComparer.Ordinal);
-        ScanTree(path, "", files, directories);
+        ScanTree(path, "", files, directories, receipt);
         if (!files.IsSubsetOf(receipt.Files.Select(f => f.Path)) || !directories.IsSubsetOf(receipt.Directories))
             throw new InvalidDataException("unknown files in transaction scratch");
-        if (!verifyBytes) return;
-        // A prior cleanup may have already removed part of a committed backup.
-        foreach (var file in receipt.Files.Where(f => files.Contains(f.Path)))
+        // Recovery may have removed part of a backup or stage. Every remaining closed file
+        // must still match its hash, even when it is in an uncommitted staging directory.
+        foreach (var file in receipt.Files.Where(f => files.Contains(f.Path) && f.Path != writing))
         {
             var full = CombineRelative(path, file.Path);
-            if (new FileInfo(full).Length != file.Length || NtlmodArchivePaths.Sha256Hex(full) != file.Sha256)
-                throw new InvalidDataException("backup changed after commit");
+            using var input = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (input.Length != file.Length || Convert.ToHexStringLower(SHA256.HashData(input)) != file.Sha256)
+                throw new InvalidDataException("scratch file changed");
             if (file.Path == NtlmodManifestFormat.FileName) RequireManifest(path, receipt);
         }
     }
@@ -749,6 +874,7 @@ public static class NtlmodWorkspaceInstaller
     private static T ReadDocument<T>(string path) where T : class
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > 32L * 1024 * 1024) throw new InvalidDataException("installer document too large");
         using var doc = JsonDocument.Parse(stream);
         RejectDuplicateKeys(doc.RootElement);
         return doc.Deserialize<T>(JsonOptions) ?? throw new InvalidDataException("empty installer document");
@@ -810,16 +936,15 @@ public static class NtlmodWorkspaceInstaller
             var expectedDirectories = new HashSet<string>(receipt.Directories, StringComparer.Ordinal);
             var seenFiles = new HashSet<string>(StringComparer.Ordinal);
             var seenDirectories = new HashSet<string>(StringComparer.Ordinal);
-            ScanTree(root, "", seenFiles, seenDirectories);
+            ScanTree(root, "", seenFiles, seenDirectories, receipt);
             foreach (var file in receipt.Files)
             {
                 var full = CombineRelative(root, file.Path);
                 if (!NtlmodWorkspacePaths.IsWithinRoot(root, full)) { error = "receipt path escapes directory"; return false; }
                 var fileAttrs = File.GetAttributes(full);
                 if ((fileAttrs & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0) { error = "file is a reparse point or directory: " + file.Path; return false; }
-                var info = new FileInfo(full);
-                if (info.Length != file.Length) { error = "file length changed: " + file.Path; return false; }
                 using var input = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (input.Length != file.Length) { error = "file length changed: " + file.Path; return false; }
                 var hash = Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant();
                 if (!string.Equals(hash, file.Sha256, StringComparison.Ordinal)) { error = "file hash changed: " + file.Path; return false; }
             }
@@ -838,19 +963,24 @@ public static class NtlmodWorkspaceInstaller
             throw new InvalidDataException("manifest does not match receipt identity/version");
     }
 
-    private static void ScanTree(string root, string relative, HashSet<string> files, HashSet<string> directories)
+    private static void ScanTree(string root, string relative, HashSet<string> files, HashSet<string> directories,
+        InstallerReceipt receipt)
     {
+        if (relative.Length > 0 && relative.Count(c => c == '/') >= NtlmodContainerLimits.Default.MaxPathSegments)
+            throw new InvalidDataException("tree depth exceeds container limits");
         var current = relative.Length == 0 ? root : CombineRelative(root, relative);
-        foreach (var item in new DirectoryInfo(current).GetFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false }))
+        foreach (var item in new DirectoryInfo(current).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false }))
         {
             if ((item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("reparse point found: " + item.FullName);
             var child = relative.Length == 0 ? item.Name : relative + "/" + item.Name;
             if ((item.Attributes & FileAttributes.Directory) != 0)
             {
                 directories.Add(child);
-                ScanTree(root, child, files, directories);
+                if (directories.Count > receipt.Directories.Count) throw new InvalidDataException("unexpected directories");
+                ScanTree(root, child, files, directories, receipt);
             }
-            else files.Add(child);
+            else if (files.Add(child) && files.Count > receipt.Files.Count)
+                throw new InvalidDataException("unexpected files");
         }
     }
 
@@ -878,14 +1008,20 @@ public static class NtlmodWorkspaceInstaller
         }
     }
 
-    private static FileStream AcquireWorkspaceLock(string path)
+    private static IDisposable AcquireWorkspaceLock(string path)
     {
-        if (NtlmodArchivePaths.TryGetAttributes(path, out var attributes, out var probeError)
-            && (NtlmodArchivePaths.IsReparsePoint(attributes) || NtlmodArchivePaths.IsDirectory(attributes)))
+        var exists = NtlmodArchivePaths.TryGetAttributes(path, out var attributes, out var probeError);
+        if (exists && (NtlmodArchivePaths.IsReparsePoint(attributes) || NtlmodArchivePaths.IsDirectory(attributes)))
             throw new InstallerReparsePointException("workspace lock is not a plain file or is a reparse point");
         if (probeError is not null) throw new IOException("workspace lock cannot be inspected: " + probeError);
-        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException ex) { throw new WorkspaceLockException(ex.Message, ex); }
+        try
+        {
+            var original = exists ? InstallerPaths.Identity(path, false) : null;
+            Fault("before-lock-open");
+            return InstallerPaths.AcquireLock(path, original);
+        }
+        catch (IOException ex) when (ex.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 32 or 33 })
+        { throw new WorkspaceLockException(ex.Message, ex); }
     }
 
     private static InstallerReceipt? ReadReceipt(string path, string modId, List<NtlmodWorkspaceInstallDiagnostic> diagnostics)
@@ -952,38 +1088,83 @@ public static class NtlmodWorkspaceInstaller
         return true;
     }
 
-    private static void DeleteReceipt(string root, string path)
+    private static void DeleteReceipt(string root, string path, InstallerReceipt expected)
     {
+        Fault("before-receipt-replace");
         if (!Inspect(root, path, false)) throw new IOException("expected receipt is absent");
-        File.Delete(path);
+        InstallerPaths.Remove(path, false, Encode(expected));
     }
 
-    private static void WriteReceipt(string root, string path, InstallerReceipt receipt) =>
-        WriteDocument(root, path, JsonSerializer.SerializeToUtf8Bytes(receipt, JsonOptions), committing: false);
+    private static void WriteReceipt(string root, string path, InstallerReceipt receipt, InstallerReceipt? previous, string id) =>
+        WriteDocument(root, path, Encode(receipt), id, previous == null ? null : Encode(previous), "receipt");
 
-    private static void WriteJournal(string root, string path, TransactionJournal journal) =>
-        WriteDocument(root, path, JsonSerializer.SerializeToUtf8Bytes(journal, JsonOptions), journal.State == "committed");
-
-    private static void WriteDocument(string root, string path, byte[] bytes, bool committing)
+    private static void WriteJournal(string root, string path, TransactionJournal journal)
     {
-        var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        var directory = Path.GetDirectoryName(path)!;
+        using var pins = new InstallerPaths();
+        pins.Pin(directory);
+        if (GetOwner(root, directory, out _) == null) throw new IOException("transaction owner disappeared");
+        RequireOwnedDirectory(root, directory, journal);
+        byte[]? previous = null;
+        if (journal.State != "preparing")
+        {
+            if (!Inspect(root, path, false)) throw new IOException("published journal disappeared");
+            var prior = ReadDocument<TransactionJournal>(path);
+            if (!ValidateJournal(root, directory, prior, out _) || NextState(prior) != journal.State)
+                throw new InvalidDataException("invalid journal transition");
+            RequireOwnedDirectory(root, directory, prior);
+            previous = Encode(prior);
+        }
+        WriteDocument(root, path, Encode(journal), journal.Id, previous, journal.State,
+            journal.State == "committed" ? () => CheckCommitEvidence(root, directory, journal) : null);
+    }
+
+    private static void CheckCommitEvidence(string root, string directory, TransactionJournal journal)
+    {
+        var target = TargetPath(root, journal.ModId);
+        var receipt = ReceiptPath(root, journal.ModId);
+        var backup = Path.Combine(directory, "old");
+        var stageProof = Path.Combine(directory, "stage.id");
+        if (Inspect(root, target, true) != (journal.NewReceipt != null)
+            || Inspect(root, receipt, false) != (journal.NewReceipt != null)
+            || Inspect(root, backup, true) != (journal.OldReceipt != null)
+            || Inspect(root, Path.Combine(directory, "new"), true))
+            throw new InvalidDataException("commit evidence changed");
+        if (journal.NewReceipt != null)
+        {
+            if (!Inspect(root, stageProof, false) || !BytesMatch(stageProof, StageId(directory, target))
+                || !BytesMatch(receipt, Encode(journal.NewReceipt)))
+                throw new InvalidDataException("published identity or receipt changed");
+            RequireTree(target, journal.NewReceipt);
+        }
+        if (journal.OldReceipt != null) RequireTree(backup, journal.OldReceipt);
+    }
+
+    private static void WriteDocument(string root, string path, byte[] bytes, string id, byte[]? previous, string publication,
+        Action? check = null)
+    {
+        var temporary = path + ".tmp-" + id;
         if (!Inspect(root, Path.GetDirectoryName(path)!, true)) throw new IOException("missing publication directory");
-        var created = false;
+        if (bytes.Length > 32L * 1024 * 1024) throw new InvalidDataException("installer document too large");
+        var existed = Inspect(root, path, false);
+        var previousId = existed ? InstallerPaths.Identity(path, false) : null;
+        if (existed != (previous != null)) throw new IOException("unexpected document presence before publication");
+        CreateDocument(temporary, bytes);
+        var temporaryId = InstallerPaths.Identity(temporary, false);
         try
         {
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                created = true;
-                stream.Write(bytes);
-                stream.Flush(true);
-            }
-            Inspect(root, path, false);
-            if (committing) Fault("before-commit-replace");
-            File.Move(temporary, path, true);
+            Fault(publication == "committed" ? "before-commit-replace" : "before-" + publication + "-replace");
+            check?.Invoke();
+            if (Inspect(root, path, false) != existed ||
+                (existed && (InstallerPaths.Identity(path, false) != previousId || !BytesMatch(path, previous!))))
+                throw new IOException("publication destination changed");
+            if (!Inspect(root, temporary, false)) throw new IOException("publication candidate unavailable");
+            InstallerPaths.Rename(temporary, path, false, existed, bytes, temporaryId);
         }
         catch
         {
-            if (created && Inspect(root, temporary, false)) File.Delete(temporary);
+            if (Inspect(root, temporary, false))
+                InstallerPaths.Remove(temporary, false, bytes, temporaryId);
             throw;
         }
     }
@@ -1008,7 +1189,7 @@ public static class NtlmodWorkspaceInstaller
         && NtlmodArchivePaths.TryNormalizeEntryPath(id, out var normalized, out _) && normalized == id;
 
     private static string TargetPath(string root, string modId) => Path.Combine(root, "mods", modId);
-    private static string ReceiptPath(string root, string modId) => Path.Combine(root, ".ntl", InstallerDirectory, ReceiptsDirectory, modId + ".json");
+    internal static string ReceiptPath(string root, string modId) => Path.Combine(root, ".ntl", InstallerDirectory, ReceiptsDirectory, modId + ".json");
     private static string CombineRelative(string root, string relative) => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
     private static void Fault(string point) => FaultInjectionHook?.Invoke(point);
 

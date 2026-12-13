@@ -132,16 +132,28 @@ internal static class Program
         SetFault(null);
         Check(!failedUpdate.Ok && ReadPayload(root, "test-mod") == "version-one-point-one", "failed replacement restores the prior version", Codes(failedUpdate));
 
+        string? stagedFile = null;
+        byte[]? stagedBytes = null;
         SetFault(point =>
         {
             if (point != "prepared") return;
             var transactions = Path.Combine(root, ".ntl", "installer", "transactions");
             var transaction = Directory.GetDirectories(transactions).Single();
-            File.WriteAllText(Path.Combine(transaction, "new", "assets", "shared.txt"), "staging-tamper");
+            stagedFile = Path.Combine(transaction, "new", "assets", "shared.txt");
+            stagedBytes = File.ReadAllBytes(stagedFile);
+            File.WriteAllText(stagedFile, "staging-tamper");
         });
         var tamperedStage = NtlmodWorkspaceInstaller.Update(root, "test-mod", v2);
         SetFault(null);
         Check(!tamperedStage.Ok && ReadPayload(root, "test-mod") == "version-one-point-one", "staging verification failure restores prior version", Codes(tamperedStage));
+
+        Check(Has(tamperedStage, NtlmodWorkspaceInstallerCodes.RecoveryRequired)
+            && File.ReadAllText(stagedFile!) == "staging-tamper" && !NtlmodWorkspaceInstaller.Recover(root).Ok,
+            "untrusted stage is preserved and blocks cleanup");
+        File.WriteAllBytes(stagedFile!, stagedBytes!);
+        Check(NtlmodWorkspaceInstaller.Recover(root) is { Ok: true, Recovered: true }
+            && ReadPayload(root, "test-mod") == "version-one-point-one",
+            "verified stage repair permits cleanup without displacing prior version");
 
         var blockedTarget = Path.Combine(root, "mods", "test-mod");
         SetFault(point =>
